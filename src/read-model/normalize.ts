@@ -6,8 +6,8 @@ import type { MergeMethod, PrCheck, PrClosingIssue, PrMergeState, PrReviewDecisi
 import type { CheckRow, CommentRow, IssueKind, IssueRow, PullChecks, PullFlags, PullPage, RepoRow, ReviewRow } from './rows.js';
 import { sortedNames } from './rows.js';
 
-// The wire is untrusted (#178): every field read is checked, and anything that is not GitHub's shape throws instead of storing half a row
-type Json = Record<string, unknown>;
+// The wire is untrusted (#178): every field read is checked, and anything that is not the source's shape throws instead of storing half a row. GitLab's normalizer (#1055) reads with the same helpers
+export type Json = Record<string, unknown>;
 
 export class WireError extends Error {
   constructor(what: string) {
@@ -16,31 +16,31 @@ export class WireError extends Error {
   }
 }
 
-function objectOf(value: unknown, what: string): Json {
+export function objectOf(value: unknown, what: string): Json {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new WireError(what);
   return value as Json;
 }
 
-function textOf(json: Json, key: string): string {
+export function textOf(json: Json, key: string): string {
   const value = json[key];
   if (typeof value !== 'string') throw new WireError(key);
   return value;
 }
 
-function nullableText(json: Json, key: string): string | null {
+export function nullableText(json: Json, key: string): string | null {
   const value = json[key];
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string') throw new WireError(key);
   return value;
 }
 
-function countOf(json: Json, key: string): number {
+export function countOf(json: Json, key: string): number {
   const value = json[key];
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw new WireError(key);
   return value;
 }
 
-function flagOf(json: Json, key: string): boolean {
+export function flagOf(json: Json, key: string): boolean {
   const value = json[key];
   if (typeof value !== 'boolean') throw new WireError(key);
   return value;
@@ -50,7 +50,7 @@ function flagOf(json: Json, key: string): boolean {
 const loginOf = (value: unknown): string | null => (value === null || value === undefined ? null : textOf(objectOf(value, 'user'), 'login'));
 
 // Labels by name, assignees by login, in GitHub's order: an issues row sorts them (sortedNames)
-function listOf(value: unknown, what: string, key: string): string[] {
+export function listOf(value: unknown, what: string, key: string): string[] {
   if (!Array.isArray(value)) throw new WireError(what);
   return value.map((item) => textOf(objectOf(item, what), key));
 }
