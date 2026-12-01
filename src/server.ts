@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { access, mkdir, rm, writeFile } from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -94,6 +95,7 @@ import type { ReadModel, SyncKind } from './read-model/db.js';
 import type { ItemStore } from './read-model/items.js';
 import type { UsageStore } from './usage-store.js';
 import { isRateLimited, type ReportRetry } from './source-errors.js';
+import { applyRetrying, sourceActionContext, sourceActionMessage, type SourceActionTarget } from './source-action-retry.js';
 import { jiraRoundSources } from './read-model/jira-round.js';
 import { createReadModelLoop, readModelEvent, type ReadModelLoop, type RefetchOutcome } from './read-model/loop.js';
 import { githubRefs, gitlabOriginHost, listRepositories, type RepoRef } from './repos/repositories.js';
@@ -249,6 +251,8 @@ export interface ServerDeps {
   githubAccount?: GithubAccount;
   /** #959: tests hand a loop that counts kicks; absent, the read model's own when there is one. */
   readLoop?: ReadModelLoop;
+  /** #1075: the wait between a source action's attempts; tests inject one that records it, the default is a real timer. */
+  sourceActionSleep?: (ms: number) => Promise<void>;
   /** #475: a benchmark run's home (benchmark.json): GET /benchmark-run, the viewer's writes and first terminal input recorded or, frozen, refused. */
   runMode?: RunMode;
   /** #955: the draw.io webapp's folder; tests inject a fixture. Absent: DRAWIO_ROOT, which a skipped fetch leaves missing (every answer a 404). */
@@ -795,7 +799,7 @@ export function createServer(deps: ServerDeps): HiveServer {
 
   // #286, #515: the source takes an action of a stage's onStart / onFinish. Awaited like the delete activity, so the answer lands inside this batch:
   // a leaving action closes the task once the source confirms (task and session go, the worktree stays), a refusal is logged and handed back
-  // as sourceActionFailed with the adapter's words and whether the refused action was the leaving one. No source (removed in Settings, #180): nothing to write, and a leaving task is closed instead of left stuck.
+  // as sourceActionFailed with the adapter's words and whether the refused action was the leaving one. A transient error is made again first, four attempts at most (#1075); a rate limit goes to the source backoff as before. No source (removed in Settings, #180): nothing to write, and a leaving task is closed instead of left stuck.
   async function runSourceAction(runtime: Runtime, effect: Extract<Effect, { type: 'sourceAction' }>): Promise<void> {
     const name = itemSource(effect.itemId) ?? '';
     // #353: the close time is the source's ok, not the action's start: a read begun while the write was in flight can still see the item.
@@ -812,13 +816,17 @@ export function createServer(deps: ServerDeps): HiveServer {
       await leave(false);
       return;
     }
-    const url = live?.state.tasks.find((c) => taskId(c) === effect.taskId)?.item.url ?? ''; // #568: an issue off the Project is reached by its url
+    const task = live?.state.tasks.find((c) => taskId(c) === effect.taskId);
+    const url = task?.item.url ?? ''; // #568: an issue off the Project is reached by its url
+    const target: SourceActionTarget = { action: effect.action.type, task: task?.item.id ?? '', taskId: effect.taskId };
+    const retry = { sleep: deps.sourceActionSleep ?? delay, warn: (line: string) => log.warn(line) };
     try {
-      await wiring.sourceAction(live?.state, effect.taskId, effect.action.type, source.apply(effect.itemId, effect.action, url)); // source.action (#742)
+      // source.action (#742) records the whole retried call once; the task keeps its leaving mark through the waits (#1075 decision 2)
+      await wiring.sourceAction(live?.state, effect.taskId, effect.action.type, applyRetrying(() => source.apply(effect.itemId, effect.action, url), target, retry));
     } catch (err) {
       await retryOf(name, err);
-      await fail(`source.apply(${effect.action.type})`, err);
-      await dispatch({ type: 'sourceActionFailed', taskId: effect.taskId, message: errorMessage(err), leaving: isLeaving(effect.action) });
+      await fail(sourceActionContext(target), err); // #1075 decision 8: the task named in hive.log and on the bar
+      await dispatch({ type: 'sourceActionFailed', taskId: effect.taskId, message: sourceActionMessage(effect.action.type, errorMessage(err)), leaving: isLeaving(effect.action) });
       return;
     }
     log.info(`${describeEffect(effect)} ok`);

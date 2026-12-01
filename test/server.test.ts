@@ -2901,14 +2901,69 @@ test('a leaving sourceAction (#286): the source applies it and the task leaves t
   assert.ok(lines.includes('DEBUG close task=#board:I1 confirmed'), lines.join('\n')); // #856: the source's ok confirms the close
 
   const refusing = fakeSourceFactory(0, undefined, 'must have admin rights');
-  const other = await start(t, archived, undefined, {}, { sourceFactory: refusing.factory });
+  const refusingWaits = sleeper();
+  const other = await start(t, archived, undefined, {}, { sourceFactory: refusing.factory, sourceActionSleep: refusingWaits.sleep });
   const otherId = worker0(other.server).runId!;
   await markDone(other.server, otherId);
   await hookEvent(other.base, otherId, { hook_event_name: 'Stop' });
-  assert.deepEqual(refusing.applied, ['I1 archive']);
+  assert.deepEqual([refusing.applied, refusingWaits.waits], [['I1 archive'], []], 'a refusal is not retried (#1075)');
   const kept = task0(other.server);
-  assert.deepEqual([kept.stage, kept.leaving, work0(other.server)?.error], ['fila', undefined, 'must have admin rights']);
-  assert.equal(other.server.getState()?.error, 'source.apply(archive): must have admin rights');
+  assert.deepEqual([kept.stage, kept.leaving, work0(other.server)?.error], ['fila', undefined, 'source action failed: archive · must have admin rights']);
+  assert.equal(other.server.getState()?.error, 'source.apply(archive) task=1 task_id=board:I1: must have admin rights');});
+
+// GitHub's own words for a request that failed on its side (#1075)
+const GITHUB_GENERIC = 'Something went wrong while executing your query on 2026-11-25T14:02:11Z. Please include `C3F2:1A2B:3C4D` when reporting this issue.';
+
+// The source action's wait, recorded and never slept (#1075)
+function sleeper(): { waits: number[]; sleep(ms: number): Promise<void> } {
+  const waits: number[] = [];
+  return { waits, sleep: async (ms) => { waits.push(ms); } };
+}
+
+// fakeSourceFactory's source, whose apply fails with GitHub's generic error on its first `failures` calls (#1075)
+function flakySource(failures: number): { factory: (config: SourceSpec) => Source; applied: string[] } {
+  const accepting = fakeSourceFactory();
+  let made = 0;
+  const factory = (config: SourceSpec): Source => {
+    const source = accepting.factory(config);
+    return {
+      ...source,
+      async apply(itemId, action, url) {
+        await source.apply(itemId, action, url);
+        made += 1;
+        if (made <= failures) throw new Error(GITHUB_GENERIC);
+      },
+    };
+  };
+  return { factory, applied: accepting.applied };
+}
+
+test('a leaving sourceAction GitHub fails transiently is made again: a blip, then the task leaves; four failures, then the task keeps the action named and hive.log names the task (#1075)', async (t) => {
+  const leaving: LegacyStage = { ...STAGES[0], onFinish: { board: [{ type: 'archive' }] } };
+  const archived: Omit<SettingsBody, 'workspaces'> = { ...BODY, flows: bodyFlows([leaving]) };
+  const blip = flakySource(1);
+  const blipWaits = sleeper();
+  const blipLog = fakeLog();
+  const { base, server } = await start(t, archived, blipLog.log, {}, { sourceFactory: blip.factory, sourceActionSleep: blipWaits.sleep });
+  const ptyId = worker0(server).runId!;
+  await markDone(server, ptyId);
+  assert.equal((await hookEvent(base, ptyId, { hook_event_name: 'Stop' })).status, 204);
+  assert.deepEqual([blip.applied, blipWaits.waits], [['I1 archive', 'I1 archive'], [2000]]);
+  assert.deepEqual(server.getState()?.tasks, [], 'the second attempt closed it');
+  assert.ok(blipLog.lines.includes(`WARN source.apply(archive) task=1 task_id=board:I1: attempt 1 failed, retrying in 2s: ${GITHUB_GENERIC}`), blipLog.lines.join('\n'));
+
+  const down = flakySource(Number.POSITIVE_INFINITY);
+  const downWaits = sleeper();
+  const downLog = fakeLog();
+  const other = await start(t, archived, downLog.log, {}, { sourceFactory: down.factory, sourceActionSleep: downWaits.sleep });
+  const otherId = worker0(other.server).runId!;
+  await markDone(other.server, otherId);
+  await hookEvent(other.base, otherId, { hook_event_name: 'Stop' });
+  assert.deepEqual([down.applied.length, downWaits.waits], [4, [2000, 5000, 10000]]);
+  const kept = task0(other.server);
+  assert.deepEqual([kept.stage, kept.leaving, work0(other.server)?.error], ['fila', undefined, `source action failed: archive · ${GITHUB_GENERIC}`]);
+  assert.ok(downLog.lines.includes(`ERROR source.apply(archive) task=1 task_id=board:I1: ${GITHUB_GENERIC}`), downLog.lines.join('\n'));
+  assert.ok(downLog.lines.includes(`DEBUG sourceActionFailed #board:I1: source action failed: archive · ${GITHUB_GENERIC}`), downLog.lines.join('\n'));
 });
 
 test('a poll whose read began before a leaving action answered does not bring the closed task back; a later poll that lists it again lets it enter (#353)', async (t) => {
