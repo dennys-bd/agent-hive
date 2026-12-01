@@ -220,6 +220,10 @@ export interface GitlabAccountRow { host: string; username: string; expiresAt?: 
 export const GITLAB_ACCOUNT_ERRORS = ['host', 'token', 'refused', 'scope', 'unverifiable', 'unreachable', 'unknown'] as const;
 export type GitlabAccountError = (typeof GITLAB_ACCOUNT_ERRORS)[number];
 
+/** What POST /report answers (#736): the app's version, the OS label, the last lines of hive.log and, when the body sent one, the toast's
+ * error text, paths and names masked with one alias table. */
+export interface ReportAttachments { version: string; os: string; log: string; error?: string }
+
 /** What GET /settings/github/auth answers: never the token, only what the screen shows. */
 export interface GithubAuthStatus {
   connected: boolean;
