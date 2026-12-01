@@ -265,6 +265,29 @@ export const mrIdsPage = (ids: string[], endCursor: string | null = null): Recor
   data: { project: { mergeRequests: { pageInfo: pageInfo(endCursor), nodes: ids.map((id) => ({ id })) } } },
 });
 
+// #1056: a merge request's page as GITLAB_MR_PAGE_QUERY answers it: a branch of bob's fork into acme/platform, 3 commits, +10 -4
+/** A note's GraphQL global id, as GitLab names it. */
+export const noteId = (n: number): string => `gid://gitlab/Note/${n}`;
+/** A user note of bob's at T1, with no diff position; `extra` overrides any field. */
+export const noteNode = (n: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: noteId(n), body: `note ${n}`, system: false, createdAt: T1, updatedAt: T1, author: { username: 'bob' }, position: null, ...extra,
+});
+/** A notes connection; a cursor says another page follows. */
+export const notesOf = (nodes: unknown[], endCursor: string | null = null): Record<string, unknown> => ({ pageInfo: pageInfo(endCursor), nodes });
+/** A merge request as GITLAB_MR_PAGE_QUERY answers it: mrNode's list fields, the page fields and no notes. */
+export const mrDetailNode = (iid: number, updatedAt: string, extra: Record<string, unknown> = {}): Record<string, unknown> => mrNode(iid, updatedAt, {
+  sourceBranch: 'feature', targetBranch: 'main', commitCount: 3, diffStatsSummary: { additions: 10, deletions: 4 },
+  sourceProject: { namespace: { fullPath: 'bob' } }, targetProject: { namespace: { fullPath: 'acme/platform' } }, notes: notesOf([]), ...extra,
+});
+/** GITLAB_MR_PAGE_QUERY's answer: the project and this MR (null: the project has none of that iid). */
+export const mrPageAnswer = (mr: unknown, project: Record<string, unknown> = GL_PROJECT): Record<string, unknown> => ({
+  data: { project: { ...project, mergeRequest: mr } },
+});
+/** GITLAB_MR_NOTES_QUERY's answer. */
+export const mrNotesAnswer = (nodes: unknown[], endCursor: string | null = null): Record<string, unknown> => ({
+  data: { project: { mergeRequest: { notes: notesOf(nodes, endCursor) } } },
+});
+
 export interface GitlabCall { query: string; variables: Record<string, unknown> }
 /** A GitlabApi whose graphql answers `answers` in order (an Error is thrown), recording each call; any other method, or a call past the end, fails. */
 export function fakeGitlab(answers: unknown[]): { api: GitlabApi; calls: GitlabCall[] } {

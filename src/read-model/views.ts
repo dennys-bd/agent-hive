@@ -101,11 +101,14 @@ export type StoredPr = Omit<PrData, 'conflicts'>;
 // GitHub logins ignore case
 const sameLogin = (a: string | null, b: string): boolean => a !== null && a.toLowerCase() === b.toLowerCase();
 
-/** How many reviewers approve (#187): those whose latest approval, change request or dismissal is an approval, as latestOpinionatedReviews.
- * The reviews come oldest first, so a later entry replaces an earlier one. */
+/** Each reviewer's latest approval, change request or dismissal (#187), keyed by author (`ghost` for a deleted account). The reviews come
+ * oldest first, so a later entry replaces an earlier one. The GitLab page reconciles its approvals with it (#1056). */
+export const lastOpinionsOf = (reviews: readonly ReviewRow[]): Map<string, ReviewRow['state']> =>
+  new Map(reviews.filter((r) => OPINIONS.includes(r.state)).map((r) => [r.author ?? GHOST, r.state]));
+
+/** How many reviewers approve (#187): those whose latest opinion is an approval, as latestOpinionatedReviews. */
 export function approvalsOf(reviews: ReviewRow[]): number {
-  const lastOpinion = new Map(reviews.filter((r) => OPINIONS.includes(r.state)).map((r) => [r.author ?? GHOST, r.state]));
-  return [...lastOpinion.values()].filter((state) => state === 'APPROVED').length;
+  return [...lastOpinionsOf(reviews).values()].filter((state) => state === 'APPROVED').length;
 }
 
 const checkOf = (row: CheckRow): PrCheck => ({
