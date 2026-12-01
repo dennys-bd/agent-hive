@@ -14,6 +14,7 @@ import { jiraFetch } from '../sources/jira-fetch.js';
 import type { JiraCall } from '../sources/jira-queries.js';
 import { syncJira, type JiraRoundDeps, type JiraRoundSource } from './jira-round.js';
 import { gitlabRoundOf, type GitlabRoundDeps } from './gitlab-round.js';
+import { refetchGitlabPage } from './gitlab-details.js';
 
 export { RECONCILE_EVERY_MS } from './reconcile.js';
 export const REFETCH_COOLDOWN_MS = 10_000; // an issue page opened again within it reads the model, not GitHub
@@ -113,6 +114,7 @@ export interface ReadModelLoop {
   runOnce(): Promise<void>;
   kick(): void; // #959: a round now, or one right after the running one; several kicks during a round leave one
   refetch(repository: string, number: number, options?: { again?: boolean }): Promise<RefetchOutcome>; // again: past the cooldown (#187)
+  refetchGitlab(host: string, repository: string, number: number, options?: { again?: boolean }): Promise<RefetchOutcome>; // #1056: a GitLab MR's page, under its host's account
   refreshOptions(repositories: string[]): Promise<void>; // #282: the tab's refresh: the option scopes of these repositories now; never rejects
   start(): void;
   stop(): Promise<void>; // resolves once the running round, every refetch and every options refresh in flight settled
@@ -187,14 +189,17 @@ function repositoriesRound(deps: ReadModelLoopDeps, core: LoopCore, isStopped: (
   };
 }
 
+// The GitLab round's and the GitLab refetch's deps (#1055, #1056): the loop's own, and each host's stored account unless a test gives one
+const gitlabDepsOf = (deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => boolean): GitlabRoundDeps => ({
+  db: deps.db, notify: deps.notify, log: deps.log, now: core.now, isStopped, access: deps.gitlab?.access ?? ((host: string) => gitlabReadAccess(host)),
+});
+
 function roundsOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => boolean): { runOnce(): Promise<void>; kick(): void; running(): Promise<void> | undefined } {
   let round: Promise<void> | undefined;
   let pending = false; // #959: a kick during a round: one more right after it, however many kicks came
   const repositories = repositoriesRound(deps, core, isStopped);
   const jira = jiraDepsOf(deps, core, isStopped);
-  const gitlab = gitlabRoundOf({
-    db: deps.db, notify: deps.notify, log: deps.log, now: core.now, isStopped, access: deps.gitlab?.access ?? ((host: string) => gitlabReadAccess(host)),
-  });
+  const gitlab = gitlabRoundOf(gitlabDepsOf(deps, core, isStopped));
   // #824: the repositories first, so GitHub's round keeps its timing; each part in its own try, so none stops another. #1055: GitLab's
   // between them, apart from GitHub's backoff and login
   async function runRound(): Promise<void> {
@@ -232,10 +237,33 @@ function roundsOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => bool
   };
 }
 
-// One refetch per issue in flight, its promise shared; a REFETCH_COOLDOWN_MS cooldown from its last start, so reopening a page reads the model
-function refetchesOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => boolean): { refetch: ReadModelLoop['refetch']; inFlight(): Promise<RefetchOutcome>[] } {
+// One read per key in flight, its promise shared; a REFETCH_COOLDOWN_MS cooldown from the key's last start, so reopening a page reads the
+// model. blocked: GitHub's REST backoff, which only GitHub's keys take (#1056)
+function keyedOf(core: LoopCore, isStopped: () => boolean): {
+  once(key: string, again: boolean | undefined, blocked: boolean, read: () => Promise<RefetchOutcome>): Promise<RefetchOutcome>; inFlight(): Promise<RefetchOutcome>[];
+} {
   const inFlight = new Map<string, Promise<RefetchOutcome>>();
   const started = new Map<string, number>();
+  return {
+    inFlight: () => [...inFlight.values()],
+    once: (key, again, blocked, read) => {
+      const running = inFlight.get(key);
+      if (running !== undefined) return running;
+      const at = core.now().getTime();
+      for (const [other, start] of started) if (at - start >= REFETCH_COOLDOWN_MS) started.delete(other); // pruned on each call: the map holds only the last 10 s
+      if (isStopped() || blocked || (started.has(key) && again !== true)) return Promise.resolve('skipped');
+      started.set(key, at);
+      const promise = read().finally(() => inFlight.delete(key));
+      inFlight.set(key, promise);
+      return promise;
+    },
+  };
+}
+
+// The issue and PR page refetches (#180, #187) and the GitLab MR page's (#1056), sharing keyedOf's in-flight and cooldown maps
+function refetchesOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => boolean): Pick<ReadModelLoop, 'refetch' | 'refetchGitlab'> & { inFlight(): Promise<RefetchOutcome>[] } {
+  const keyed = keyedOf(core, isStopped);
+  const gitlab = gitlabDepsOf(deps, core, isStopped);
   // A PR's page also needs its poll (#187): pulls/{n}, its reviews and its head's checks, conditional. Its failure is logged and never turns the
   // refetch's own outcome into a failure: the page still answers from the model
   async function polled(access: RefetchDeps, repository: string, number: number): Promise<SyncReport> {
@@ -263,19 +291,11 @@ function refetchesOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => b
     }
   }
   return {
-    inFlight: () => [...inFlight.values()],
-    refetch: (repository, number, options = {}) => {
-      const key = `${repository}#${number}`;
-      const running = inFlight.get(key);
-      if (running !== undefined) return running;
-      const at = core.now().getTime();
-      for (const [other, start] of started) if (at - start >= REFETCH_COOLDOWN_MS) started.delete(other); // pruned on each call: the map holds only the last 10 s
-      if (isStopped() || core.inBackoff() || (started.has(key) && options.again !== true)) return Promise.resolve('skipped');
-      started.set(key, at);
-      const promise = run(repository, number).finally(() => inFlight.delete(key));
-      inFlight.set(key, promise);
-      return promise;
-    },
+    inFlight: keyed.inFlight,
+    refetch: (repository, number, options = {}) => keyed.once(`${repository}#${number}`, options.again, core.inBackoff(), () => run(repository, number)),
+    // the host first: never the key of a GitHub repository's PR, whose path has no host
+    refetchGitlab: (host, repository, number, options = {}) =>
+      keyed.once(`${host}/${repository}#${number}`, options.again, false, () => refetchGitlabPage(gitlab, host, repository, number)),
   };
 }
 
@@ -329,6 +349,7 @@ export function createReadModelLoop(deps: ReadModelLoopDeps): ReadModelLoop {
     runOnce: rounds.runOnce,
     kick: rounds.kick,
     refetch: refetches.refetch,
+    refetchGitlab: refetches.refetchGitlab,
     refreshOptions: options.refreshOptions,
     start: () => {
       void rounds.runOnce();
