@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createGithubAccount, type GithubSelection, type SelectedGithub } from '../../src/github-account.js';
 import { createGhToken, type GhToken } from '../../src/github-token.js';
-import { accessFor } from '../../src/read-model/access.js';
+import { accessFor, gitlabReadAccess, gitlabSourceOf } from '../../src/read-model/access.js';
 import { VIEWER } from '../../src/sources/github-queries.js';
 import type { Exec } from '../../src/types.js';
-import { SOURCE } from './fixtures.js';
+import { GL_SOURCE, SOURCE } from './fixtures.js';
+import { saveGitlabCredential } from '../../src/credentials.js';
+import { tempDir } from '../temp-dir.js';
 
 const PATH = 'repos/acme/hive/issues';
 const TOKEN_RUN = ['gh', 'auth', 'token', '--hostname', 'github.com'];
@@ -92,4 +94,16 @@ test('a 401 for a stored login rejects naming it over REST and GraphQL (#959)', 
   const refused = 'the token of alice was refused: log in again in Settings';
   await assert.rejects(access!.rest(PATH), { message: `github rest: HTTP 401: ${refused}` });
   await assert.rejects(access!.gql(VIEWER), { message: `github api: HTTP 401: ${refused}` });
+});
+
+test('a GitLab host reads as its stored account: a source naming the host and the username, and the host\'s client; a host with none has neither (#1055)', async (t) => {
+  const env = { XDG_CONFIG_HOME: await tempDir(t, 'gitlab-read-') };
+  assert.equal(await gitlabSourceOf('gitlab.com', env), undefined);
+  assert.equal(await gitlabReadAccess('gitlab.com', env), undefined);
+  await saveGitlabCredential('gitlab.com', { token: `glpat-test-${randomUUID()}`, username: 'ana' }, env); // built at runtime: no token in a fixture
+  assert.equal(await gitlabSourceOf('gitlab.com', env), GL_SOURCE);
+  assert.equal(await gitlabSourceOf('git.example.com', env), undefined, 'another host');
+  const access = await gitlabReadAccess('gitlab.com', env);
+  assert.equal(access?.source, GL_SOURCE);
+  assert.equal(typeof access?.api.graphql, 'function');
 });
