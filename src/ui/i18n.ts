@@ -28,6 +28,7 @@ const en = {
   'rail.monitor': 'monitor · soon',
   'rail.shortcutMap': 'shortcut map',
   'rail.settings': 'settings',
+  'rail.report': 'report a problem', // #736: above the shortcut map
   'report.action': 'report…', // #736: every error toast's action
   'report.title': 'Report a problem',
   'report.context': 'becomes an issue in {repo}. you see and edit everything before it leaves.',
@@ -3747,6 +3748,7 @@ const pt: Record<MessageKey, string> = {
   'rail.monitor': 'monitor · em breve',
   'rail.shortcutMap': 'mapa de atalhos',
   'rail.settings': 'configurações',
+  'rail.report': 'reportar problema',
   'report.action': 'reportar…',
   'report.title': 'Reportar problema',
   'report.context': 'vira uma issue em {repo}. você vê e edita tudo antes de sair.',
