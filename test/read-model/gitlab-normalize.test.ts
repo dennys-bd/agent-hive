@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeStateOfMr, mrIdsPageOf, mrPageOf, type MrRows } from '../../src/read-model/gitlab-normalize.js';
-import { GL_HEAD, GL_PROJECT, GL_REPO, GL_SOURCE, mrId, mrIdsPage, mrNode, mrPage, T1, T2, T3 } from './fixtures.js';
+import { GL_HEAD, GL_HOST, GL_PROJECT, GL_REPO, GL_SOURCE, mrId, mrIdsPage, mrNode, mrPage, T1, T2, T3 } from './fixtures.js';
 
-const rowsOf = (...nodes: unknown[]): MrRows[] => mrPageOf(GL_SOURCE, GL_REPO, mrPage(nodes)).mrs;
+const rowsOf = (...nodes: unknown[]): MrRows[] => mrPageOf(GL_HOST, GL_SOURCE, GL_REPO, mrPage(nodes)).mrs;
 const decisionOf = (extra: Record<string, unknown>): MrRows['read']['decision'] | undefined => rowsOf(mrNode(1, T1, extra))[0]?.read.decision;
 const reviewer = (reviewState: string | null): Record<string, unknown> => ({ mergeRequestInteraction: reviewState === null ? null : { reviewState } });
 const APPROVER = { nodes: [{ username: 'bob' }] };
 
 test('a page answers the project\'s repos row and each MR as its issue row, flags, read and poll, with the cursor and the next page (#1055)', () => {
-  const page = mrPageOf(GL_SOURCE, GL_REPO, mrPage([mrNode(7, T2)], 'c1'));
+  const page = mrPageOf(GL_HOST, GL_SOURCE, GL_REPO, mrPage([mrNode(7, T2)], 'c1'));
   assert.deepEqual(page.repo, {
     source: GL_SOURCE, repository: GL_REPO, url: 'https://gitlab.com/acme/platform/app', canPush: true, issuesEnabled: false, forkParent: null, pushedAt: T2, methods: [],
   });
@@ -25,7 +25,7 @@ test('a page answers the project\'s repos row and each MR as its issue row, flag
     poll: { headSha: GL_HEAD, mergeState: 'clean', checks: null },
   }]);
   assert.deepEqual([page.skipped, page.last, page.next], [[], T2, 'c1']);
-  assert.deepEqual(mrPageOf(GL_SOURCE, GL_REPO, mrPage([])), { repo: page.repo, mrs: [], skipped: [] }, 'an empty page moves no cursor');
+  assert.deepEqual(mrPageOf(GL_HOST, GL_SOURCE, GL_REPO, mrPage([])), { repo: page.repo, mrs: [], skipped: [] }, 'an empty page moves no cursor');
 });
 
 test('every detailedMergeStatus of the map, and any other, reads its merge state (#1055)', () => {
@@ -63,7 +63,7 @@ test('merged and closed are both a closed row, told apart by merged_at; locked i
 });
 
 test('an MR of a state the Hive does not know is skipped by iid, its row untouched, and the cursor still moves past it (#1055)', () => {
-  const page = mrPageOf(GL_SOURCE, GL_REPO, mrPage([mrNode(1, T1), mrNode(2, T2, { state: 'archived' })]));
+  const page = mrPageOf(GL_HOST, GL_SOURCE, GL_REPO, mrPage([mrNode(1, T1), mrNode(2, T2, { state: 'archived' })]));
   assert.deepEqual([page.mrs.map((mr) => mr.key.number), page.skipped, page.last], [[1], ['2'], T2]);
 });
 
@@ -78,7 +78,7 @@ test('an answer of the wrong shape throws, naming what; no field is guessed (#10
     ['a next page with no cursor', noCursor, /unexpected endCursor/],
     ['push rights that are no flag', mrPage([], null, { ...GL_PROJECT, userPermissions: { pushCode: 'yes' } }), /unexpected pushCode/],
   ];
-  for (const [name, body, error] of cases) assert.throws(() => mrPageOf(GL_SOURCE, GL_REPO, body), error, name);
+  for (const [name, body, error] of cases) assert.throws(() => mrPageOf(GL_HOST, GL_SOURCE, GL_REPO, body), error, name);
 });
 
 test('an id page answers its ids and the next cursor (#1055)', () => {

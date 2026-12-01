@@ -11,7 +11,7 @@ const MR_FIELDS = `id iid title description state draft createdAt updatedAt clos
 /** A page of a project's MRs updated after a time, oldest update first, with the project's own fields (#1055). */
 export const GITLAB_MR_QUERY = `query($fullPath: ID!, $updatedAfter: Time, $after: String) {
   project(fullPath: $fullPath) {
-    webUrl lastActivityAt userPermissions { pushCode }
+    lastActivityAt userPermissions { pushCode }
     mergeRequests(updatedAfter: $updatedAfter, sort: UPDATED_ASC, first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
       nodes { ${MR_FIELDS} }
@@ -110,21 +110,22 @@ function nextOf(connection: Json): string | undefined {
   return flagOf(info, 'hasNextPage') ? textOf(info, 'endCursor') : undefined;
 }
 
-// Push code is the Developer right; issues are not read until #792, and a fork's parent is GitHub's notion only. methods: #1056's
-const repoRowOf = (source: string, repository: string, project: Json): RepoRow => ({
-  source, repository, url: textOf(project, 'webUrl'), canPush: flagOf(objectOf(project.userPermissions, 'userPermissions'), 'pushCode'),
+// Push code is the Developer right; issues are not read until #792, and a fork's parent is GitHub's notion only. methods: #1056's.
+// The link is built on the listed host, never read from the answer, since a host could point it elsewhere (the header opens it)
+const repoRowOf = (host: string, source: string, repository: string, project: Json): RepoRow => ({
+  source, repository, url: `https://${host}/${repository}`, canPush: flagOf(objectOf(project.userPermissions, 'userPermissions'), 'pushCode'),
   issuesEnabled: false, forkParent: null, pushedAt: nullableText(project, 'lastActivityAt'), methods: [],
 });
 
 /** One page of GITLAB_MR_QUERY's answer as rows (#1055). An answer of the wrong shape throws: no field is guessed. */
-export function mrPageOf(source: string, repository: string, body: unknown): MrPage {
+export function mrPageOf(host: string, source: string, repository: string, body: unknown): MrPage {
   const project = projectOf(body, repository);
   const connection = objectOf(project.mergeRequests, 'mergeRequests');
   const read = nodesOf(connection, 'mergeRequests').map((node) => ({ node: objectOf(node, 'merge request'), rows: mrRowsOf(source, repository, node) }));
   const last = read.at(-1);
   const next = nextOf(connection);
   return {
-    repo: repoRowOf(source, repository, project), mrs: read.flatMap(({ rows }) => (rows === undefined ? [] : [rows])),
+    repo: repoRowOf(host, source, repository, project), mrs: read.flatMap(({ rows }) => (rows === undefined ? [] : [rows])),
     skipped: read.flatMap(({ node, rows }) => (rows === undefined ? [textOf(node, 'iid')] : [])),
     ...(last === undefined ? {} : { last: textOf(last.node, 'updatedAt') }), ...(next === undefined ? {} : { next }),
   };

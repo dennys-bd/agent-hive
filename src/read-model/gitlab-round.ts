@@ -70,7 +70,7 @@ async function readListing(sync: GitlabSync, repository: string, from: string | 
       if (count === MAX_PAGES) throw new Error(`read model: more than ${MAX_PAGES} pages of merge requests in ${repository}`);
       throwIfStopped(sync);
       const answer = await sync.api.graphql(GITLAB_MR_QUERY, { fullPath: repository, updatedAfter: from, after: after ?? null });
-      const page = mrPageOf(sync.source, repository, answer.body);
+      const page = mrPageOf(sync.host, sync.source, repository, answer.body);
       for (const iid of page.skipped) sync.log.debug(`read model: ${sync.host}/${repository}!${iid} is skipped: a merge request state the Hive does not know`);
       report = mergeReports(report, { ...ONE_PAGE, kinds: storePage(sync, repository, page) });
       after = page.next;
