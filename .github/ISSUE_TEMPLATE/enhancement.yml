@@ -1,0 +1,41 @@
+name: Suggestion
+description: An improvement to the Hive, filed from a report.
+title: ""
+labels: [enhancement]
+body:
+  - type: input
+    id: reporter
+    attributes:
+      label: Reported by
+      description: Who sent the report.
+    validations:
+      required: false
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you suggest
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hive version
+      description: The version of the release that was downloaded.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and version
+      placeholder: macOS 15.3 / Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: hive.log
+      description: The relevant lines.
+      render: text
+    validations:
+      required: false
