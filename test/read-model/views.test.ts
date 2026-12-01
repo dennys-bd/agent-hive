@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IssueDetails } from '../../src/read-model/rows.js';
-import { issuePageOf, issuesOf, prsOf, summaryOf } from '../../src/read-model/views.js';
+import { issuePageOf, issuesOf, prDataOf, prsOf, summaryOf } from '../../src/read-model/views.js';
 import { GL_SOURCE, issueRow, prIssueRow, REF, REPO, REPO_ROW, SOURCE, SYNCED, T1, T2, tempModel } from './fixtures.js';
 
 // What a Project read stores beside an issue's REST columns: here only the parent matters
@@ -48,4 +48,13 @@ test('a PR row links on its ref\'s host: a GitLab MR\'s merge request page, a Gi
   const self = { host: 'git.example.com', repository: REPO, workspace: 'self' };
   assert.equal(prsOf(db, GL_SOURCE, self, 'open').rows[0]?.url, 'https://git.example.com/acme/hive/-/merge_requests/7');
   assert.equal(prsOf(db, SOURCE, REF, 'open').rows[0]?.url, 'https://github.com/acme/hive/pull/7');
+});
+
+test('a PR page links on its ref\'s host: a GitLab MR\'s merge request page, a GitHub PR\'s pull (#1056)', async (t) => {
+  const db = await tempModel(t);
+  db.upsertIssue(prIssueRow(7, T1, { source: GL_SOURCE }), 'sync');
+  const page = db.prPage(GL_SOURCE, REPO, 7);
+  assert.ok(page !== undefined);
+  assert.equal(prDataOf(page, 'ana', 'git.example.com').url, 'https://git.example.com/acme/hive/-/merge_requests/7');
+  assert.equal(prDataOf(page, 'ana', 'github.com').url, 'https://github.com/acme/hive/pull/7');
 });

@@ -260,7 +260,7 @@ test('prDataOf builds the page\'s PrData from the model as #758\'s page fixture 
   db.upsertComment({ ...commentRow('IC1', 'PR_1', AT), author: null, body: 'thanks' }, 'sync');
   const found = db.prPage(SOURCE, REPO, 7);
   assert.ok(found);
-  assert.deepEqual(prDataOf(found, 'ana'), {
+  assert.deepEqual(prDataOf(found, 'ana', 'github.com'), {
     url: 'https://github.com/acme/hive/pull/7', id: 'PR_1', number: 7, title: 'The PR', state: 'open', isDraft: false, mergeState: 'clean', head: HEAD,
     methods: ['merge', 'squash'], viewer: 'ana', body: 'The description', author: 'bia', createdAt: AT, updatedAt: AT, headRef: 'feature', baseRef: 'main',
     commits: 2, additions: 10, deletions: 3, decision: 'approved', approvals: 1, canEdit: true, canPush: true, headOwner: 'bia', baseOwner: 'acme',
@@ -278,7 +278,7 @@ test('approvals follow each reviewer\'s latest opinion; a dismissed review is no
   ];
   assert.equal(approvalsOf(reviews), 1, 'dana alone: a comment is no opinion');
   const bare: PrPage = { issue: prIssueRow(7, T1), pull: undefined, reviews, comments: [], checks: [], repo: undefined };
-  const data = prDataOf(bare, 'Bia');
+  const data = prDataOf(bare, 'Bia', 'github.com');
   assert.deepEqual(data.reviews.map((e) => [e.id, e.kind]), [['R1', 'approved'], ['R2', 'changes'], ['R3', 'approved'], ['R4', 'commented'], ['R5', 'approved']]);
   assert.deepEqual([data.canEdit, data.canPush, data.methods, data.head, data.mergeState, 'checks' in data], [true, false, [], '', 'unknown', false]);
 });
@@ -290,7 +290,7 @@ test('workflows awaiting alone make a pending box with no item; a user request n
   db.setPullPage(pullKey(7), page({ requested: [{ reviewer: 'ana', team: false }, { reviewer: 'core', team: true }] }));
   const found = db.prPage(SOURCE, REPO, 7);
   assert.ok(found);
-  const data = prDataOf(found, 'ANA');
+  const data = prDataOf(found, 'ANA', 'github.com');
   assert.deepEqual(data.checks, { state: 'pending', items: [], awaiting: ['CI'] });
   assert.deepEqual(data.reviewRequests, [{ reviewer: 'ana', team: false, viewer: true }, { reviewer: 'core', team: true, viewer: false }]);
 });

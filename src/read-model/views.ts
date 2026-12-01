@@ -1,4 +1,3 @@
-import { prLink } from '../pull-requests.js';
 import { issueUrl } from '../repos/issue-task.js';
 import type { RepoRef } from '../repos/repositories.js';
 import { buildPrLink, GITHUB_HOST } from '../repo-host.js';
@@ -147,13 +146,14 @@ function pullFieldsOf(page: PrPage, login: string): Omit<StoredPr, 'url' | 'id' 
 }
 
 /** One PR's page from the model (#187): the issues row's title, body, author and dates, the pulls row's fields, the reviews and comments, the
- * checks, and the repos row's methods and push rights. viewer is the source's login; canEdit is push rights or the PR being the login's. */
-export function prDataOf(page: PrPage, login: string): StoredPr {
+ * checks, and the repos row's methods and push rights. viewer is the source's login; canEdit is push rights or the PR being the login's. The
+ * link is built on the ref's host (#1056): the stored row has none, and GitHub's would be wrong on GitLab. */
+export function prDataOf(page: PrPage, login: string, host: string): StoredPr {
   const { issue, repo } = page;
   const canPush = repo?.canPush ?? false;
   const mergedAt = page.pull?.mergedAt ?? null;
   return {
-    url: prLink(issue.repository, issue.number), id: issue.nodeId, number: issue.number, title: issue.title,
+    url: buildPrLink({ host, repository: issue.repository, number: issue.number }), id: issue.nodeId, number: issue.number, title: issue.title,
     state: issue.state === 'open' ? 'open' : (mergedAt === null ? 'closed' : 'merged'), body: issue.body, author: issue.author ?? GHOST,
     createdAt: issue.createdAt, updatedAt: issue.updatedAt, methods: repo?.methods ?? [], viewer: login, canPush, canEdit: canPush || sameLogin(issue.author, login),
     ...pullFieldsOf(page, login), ...conversationOf(page),

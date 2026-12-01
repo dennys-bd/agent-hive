@@ -115,11 +115,11 @@ async function prFields(reading: Reading, url: string): Promise<{ data: StoredPr
   const page = reading.model.db.prPage(reading.source, repository, number);
   if (page !== undefined) {
     void reading.model.refetch(repository, number); // never rejects: the loop logs its failure
-    return { data: prDataOf(page, login) };
+    return { data: prDataOf(page, login, GITHUB_HOST) };
   }
   const outcome = await reading.model.refetch(repository, number);
   const late = outcome === 'gone' ? undefined : reading.model.db.prPage(reading.source, repository, number);
-  if (late !== undefined) return { data: prDataOf(late, login) };
+  if (late !== undefined) return { data: prDataOf(late, login, GITHUB_HOST) };
   if (outcome === 'failed' || outcome === 'skipped') return { refusal: { status: HTTP_SERVICE_UNAVAILABLE, message: UNREACHABLE_MESSAGE } };
   return { refusal: githubFailure(new PrNotFound()) };
 }
@@ -251,7 +251,7 @@ function registerChecksRoute(app: Express, deps: PrRouteDeps): void {
     if (!found || !reading) return;
     const page = reading.model.db.prPage(reading.source, prRepo(found.url), Number(prNumber(found.url)));
     if (page === undefined) return refuse(res, githubFailure(new PrNotFound()));
-    const { checks, mergeState, updatedAt } = prDataOf(page, sourceLogin(reading.source));
+    const { checks, mergeState, updatedAt } = prDataOf(page, sourceLogin(reading.source), GITHUB_HOST);
     const answer: PrChecksRead = { mergeState, updatedAt, ...(checks === undefined ? {} : { checks }) };
     res.json(answer);
   });
