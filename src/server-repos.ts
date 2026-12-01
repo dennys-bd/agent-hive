@@ -13,7 +13,7 @@ import { listRepositories, type RepoRef } from './repos/repositories.js';
 import type { GqlJson } from './sources/github-gql.js';
 import { quotaFrom } from './sources/github-pages.js';
 import type { GhRateLimit } from './sources/github-queries.js';
-import type { Config, RepoIssues, RepoPrs, SourceQuota, State } from './types.js';
+import type { Config, RepoIssues, SourceQuota, State } from './types.js';
 import type { MachineFor } from './machine.js';
 import { GITHUB_HOST } from './repo-host.js';
 
@@ -33,8 +33,8 @@ const STATE_MESSAGE = 'state must be open or closed';
 const PR_STATE_MESSAGE = 'state must be open, merged or closed';
 const NUMBER_MESSAGE = 'number must be an issue number';
 const UNKNOWN_REPOSITORY_MESSAGE = 'repository is not one the Hive lists';
-/** A GitLab repository's issue page, issue writes and PR routes until #1055 (#1045, decision 8), shown as any route error is. */
-export const GITLAB_NOT_READ_MESSAGE = 'GitLab repositories are not read yet';
+/** A GitLab repository's issue page and issue writes (#1045, decision 8) until #792, and its PR page until #1056, shown as any route error is. */
+export const GITLAB_NOT_READ_MESSAGE = 'GitLab issues and PR pages are not read yet';
 const STATES: readonly RepoIssues['state'][] = ['open', 'closed'];
 const ISSUE_NUMBER = /^[1-9]\d{0,9}$/;
 const HTTP_TOO_MANY_REQUESTS = 429;
@@ -51,9 +51,9 @@ export interface RepoRouteDeps {
   readModel?: RepoReadModel; // absent: the daemon could not open the model, or setup mode (#181)
 }
 
-/** What the read routes answer from (#181), and where a write's answer goes (#183): the model, whose rows to read, the issue page's refetch
- * and the readModel event. */
-export interface RepoReadModel { db: ReadModel; source(): Promise<string | undefined>; refetch: ReadModelLoop['refetch']; notify(repository: string, kinds: SyncKind[]): void }
+/** What the read routes answer from (#181), and where a write's answer goes (#183): the model, whose rows a ref reads (#1055: its host's
+ * GitHub login or GitLab account), the issue page's refetch and the readModel event. */
+export interface RepoReadModel { db: ReadModel; source(ref: Pick<RepoRef, 'host'>): Promise<string | undefined>; refetch: ReadModelLoop['refetch']; notify(repository: string, kinds: SyncKind[]): void }
 
 interface Refusal { status: number; message: string }
 
@@ -102,11 +102,11 @@ async function named(ctx: RepoContext, req: Request, res: Response): Promise<{ s
   return undefined;
 }
 
-// A GitLab repository's lists until #1055 (#1045, decision 8): their empty shapes, never the GitHub rows of the same path
+// A GitLab repository's issue lists until #792 (#1045, decision 8): their empty shapes, never the GitHub rows of the same path
 const noIssues = (state: RepoIssues['state']): RepoIssues => ({ state, total: 0, issues: [], truncated: false, syncedAt: null });
-const NO_PRS: RepoPrs = { rows: [], counts: { open: 0, merged: 0, closed: 0 }, truncated: false, canPush: false, syncedAt: null };
 
-// A ref off GitHub until #1055 (#1045, decision 8): a list answers `empty`, anything else the 409; true once it answered
+// A ref off GitHub, for what GitLab does not read yet (#1045, decision 8; #1055 reads its PR list): a list answers `empty`, anything else
+// the 409; true once it answered
 function answeredGitlab(res: Response, ref: RepoRef, empty?: unknown): boolean {
   if (ref.host === GITHUB_HOST) return false;
   if (empty === undefined) refuse(res, { status: HTTP_CONFLICT, message: GITLAB_NOT_READ_MESSAGE });
@@ -165,7 +165,7 @@ export async function storeWriteAnswer(deps: Pick<RepoRouteDeps, 'readModel' | '
   const model = deps.readModel;
   if (model === undefined || answerOf === undefined) return;
   try {
-    const source = await model.source();
+    const source = await model.source({ host: GITHUB_HOST }); // every write is GitHub's, with its login (#757)
     if (source !== undefined) applyWriteAnswer(model, repository, answerOf(source));
   } catch (err) {
     deps.log.error(`repositories: the answer of a write on ${repository} was not stored: ${err instanceof Error ? err.message : String(err)}`);
@@ -231,28 +231,43 @@ function inQuotaBackoff(ctx: RepoContext, res: Response): boolean {
 
 export interface Reading { model: RepoReadModel; source: string }
 
-/** The read model and whose rows to read, or undefined once the 503 is out: a read never falls back to GitHub (#181). Shared with the PR page (#187). */
-export async function readingOf(deps: Pick<RepoRouteDeps, 'readModel' | 'log'>, res: Response): Promise<Reading | undefined> {
+// The 503 of a ref whose host has no login (#1055): GitHub's as before, a GitLab host's naming it and where to connect one
+const noSourceMessage = (host: string): string => (host === GITHUB_HOST ? NO_LOGIN_MESSAGE : `no GitLab account for ${host}: connect one in Settings`);
+
+// Whose rows a host's refs read, or undefined: no login, or a lookup that failed. The failure's text stays in the log: a store error may name a path
+async function sourceOrNone(deps: Pick<RepoRouteDeps, 'log'>, model: RepoReadModel, host: string): Promise<string | undefined> {
+  try {
+    return await model.source({ host });
+  } catch (err) {
+    deps.log.error(`repositories: the read model's source could not be read: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/** The read model and whose rows to read for the ref's host, or undefined once the 503 is out: a read never falls back to the host (#181).
+ * Shared with the PR page (#187). */
+export async function readingOf(deps: Pick<RepoRouteDeps, 'readModel' | 'log'>, res: Response, ref: Pick<RepoRef, 'host'>): Promise<Reading | undefined> {
   const model = deps.readModel;
   if (model === undefined) return void refuse(res, { status: HTTP_SERVICE_UNAVAILABLE, message: MODEL_CLOSED_MESSAGE });
-  let source: string | undefined;
-  try {
-    source = await model.source();
-  } catch (err) {
-    deps.log.error(`repositories: the read model's source could not be read: ${err instanceof Error ? err.message : String(err)}`); // the text stays in the log: a store error may name a path
-  }
-  if (source === undefined) return void refuse(res, { status: HTTP_SERVICE_UNAVAILABLE, message: NO_LOGIN_MESSAGE });
+  const source = await sourceOrNone(deps, model, ref.host);
+  if (source === undefined) return void refuse(res, { status: HTTP_SERVICE_UNAVAILABLE, message: noSourceMessage(ref.host) });
   return { model, source };
 }
 
+type Named = { state: State; repository: string; ref: RepoRef };
 type NamedReading = Reading & { repository: string; ref: RepoRef };
+
+// A named repository's reading (#181), under its own host's source (#1055)
+async function readingFor(ctx: RepoContext, res: Response, found: Named): Promise<NamedReading | undefined> {
+  const reading = await readingOf(ctx.deps, res, found.ref);
+  return reading ? { ...reading, repository: found.repository, ref: found.ref } : undefined;
+}
 
 // A read's repository and the model to read it from (#181); a GitLab ref answers `empty`, or the 409 when none is given (#1045)
 async function namedReading(ctx: RepoContext, req: Request, res: Response, empty?: unknown): Promise<NamedReading | undefined> {
   const found = await named(ctx, req, res);
   if (!found || answeredGitlab(res, found.ref, empty)) return undefined;
-  const reading = await readingOf(ctx.deps, res);
-  return reading ? { ...reading, repository: found.repository, ref: found.ref } : undefined;
+  return readingFor(ctx, res, found);
 }
 
 // The issue page (#181): a stored row at once, its refetch started and not awaited (the loop logs a failure; a change comes back as a
@@ -278,10 +293,16 @@ async function issuePage(res: Response, reading: NamedReading, number: number): 
 
 // GET /repositories and a repository's issues, page, labels and PRs (#757, #186), from the read model alone (#181)
 function registerReadRoutes(app: Express, ctx: RepoContext): void {
+  // #1055: one source per host; a host with none answers its refs' defaults, so a missing GitLab account never hides the GitHub repositories,
+  // nor the other way round. Only a closed model is a 503
   app.get('/repositories', async (_req: Request, res: Response) => {
     const found = await listed(ctx, res);
-    const reading = found && (await readingOf(ctx.deps, res));
-    if (found && reading) res.json(found.refs.map((ref) => summaryOf(reading.model.db, reading.source, ref)));
+    if (!found) return;
+    const model = ctx.deps.readModel;
+    if (model === undefined) return refuse(res, { status: HTTP_SERVICE_UNAVAILABLE, message: MODEL_CLOSED_MESSAGE });
+    const hosts = [...new Set(found.refs.map((ref) => ref.host))];
+    const sources = new Map(await Promise.all(hosts.map(async (host) => [host, await sourceOrNone(ctx.deps, model, host)] as const)));
+    res.json(found.refs.map((ref) => summaryOf(model.db, sources.get(ref.host), ref)));
   });
   app.get('/repositories/:host/:repository/issues', async (req: Request, res: Response) => {
     const state = STATES.find((s) => s === req.query.state);
@@ -299,11 +320,12 @@ function registerReadRoutes(app: Express, ctx: RepoContext): void {
     const reading = await namedReading(ctx, req, res, []);
     if (reading) res.json(reading.model.db.labels(reading.source, reading.repository));
   });
-  // #186: no GitHub call; an original lists only the login's PRs, as the search's author:@me did
+  // #186: no GitHub call; an original lists only the login's PRs, as the search's author:@me did. #1055: a GitLab ref reads its host's rows
   app.get('/repositories/:host/:repository/pulls', async (req: Request, res: Response) => {
     const state = PR_STATES.find((s) => s === req.query.state);
     if (state === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: PR_STATE_MESSAGE });
-    const reading = await namedReading(ctx, req, res, NO_PRS);
+    const found = await named(ctx, req, res);
+    const reading = found && (await readingFor(ctx, res, found));
     if (reading) res.json(prsOf(reading.model.db, reading.source, reading.ref, state));
   });
 }

@@ -89,14 +89,14 @@ import { registerCopilotTrustRoute } from './server-copilot-trust.js';
 import { registerNestedRoute } from './server-nested.js';
 import { registerMachineRoutes } from './server-machines.js';
 import { registerRepoRoutes } from './server-repos.js';
-import { accessFor, type ReadAccess } from './read-model/access.js';
+import { accessFor, gitlabSourceOf, type ReadAccess } from './read-model/access.js';
 import type { ReadModel, SyncKind } from './read-model/db.js';
 import type { ItemStore } from './read-model/items.js';
 import type { UsageStore } from './usage-store.js';
 import { isRateLimited, type ReportRetry } from './source-errors.js';
 import { jiraRoundSources } from './read-model/jira-round.js';
 import { createReadModelLoop, readModelEvent, type ReadModelLoop, type RefetchOutcome } from './read-model/loop.js';
-import { githubRefs, gitlabOriginHost, listRepositories } from './repos/repositories.js';
+import { githubRefs, gitlabOriginHost, listRepositories, type RepoRef } from './repos/repositories.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { registerPrRoutes } from './server-pr.js';
 import { preloaderOf } from './server-pr-changes.js';
@@ -1515,9 +1515,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   };
   registerProjectRoutes(app, { requireLive, dispatch, log, reportRetry, ...(readLoop === undefined ? {} : { refreshOptions: readLoop.refreshOptions }) }); // GET /sources/:name/project, POST …/project/status and an item's fields (#756, #686), GET /sources/:name/create-options (#768): a write dispatches itemRead, no poll; ?fresh=1 refreshes the options through the loop (#282)
   // #181: the reads answer from the model, as the login the sync reads with (ponytail: a stat of gh's hosts.yml per read in cli mode); the writes
-  // go to GitHub with the Hive's own login (#757), and their answer is upserted and named by the sync's own readModel event (#183)
+  // go to GitHub with the Hive's own login (#757), and their answer is upserted and named by the sync's own readModel event (#183). #1055: a
+  // GitLab ref reads its host's stored account
+  const readSource = async (ref: Pick<RepoRef, 'host'>): Promise<string | undefined> =>
+    (ref.host === GITHUB_HOST ? (await readAccess())?.source : gitlabSourceOf(ref.host));
   const repoModel = deps.readModel === undefined || readLoop === undefined ? {} : {
-    readModel: { db: deps.readModel, source: async () => (await readAccess())?.source, refetch: readLoop.refetch, notify: notifyReadModel },
+    readModel: { db: deps.readModel, source: readSource, refetch: readLoop.refetch, notify: notifyReadModel },
   };
   registerRepoRoutes(app, { requireLive, machineFor, gql: cliGqlJson(gh), poll, log, ...repoModel });
   // The PR page (#592, #758): its read and review file, then its writes to GitHub; its reads answer from the read model and its writes upsert
