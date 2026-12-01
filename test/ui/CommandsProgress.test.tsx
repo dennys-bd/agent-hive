@@ -35,13 +35,13 @@ test('the bar translates an account refusal only; any other error stays as the s
 
 test('a refused source action reads the action in the viewer\'s language, then the source\'s own words (#1075)', () => {
   const words = 'Something went wrong while executing your query on 2026-11-25T14:02:11Z. Please include `C3F2:1A2B:3C4D` when reporting this issue.';
-  expect(taskError(`${SOURCE_ACTION_FAILED}archive · ${words}`)).toBe(`couldn't archive the card: ${words}`);
-  expect(taskError(`${SOURCE_ACTION_FAILED}remove · nope`)).toBe('couldn\'t remove the card from the project: nope');
+  expect(taskError(`${SOURCE_ACTION_FAILED}archive · ${words}`)).toBe(`couldn't archive the task: ${words}`);
+  expect(taskError(`${SOURCE_ACTION_FAILED}remove · nope`)).toBe('couldn\'t remove the task from the project: nope');
   expect(taskError(`${SOURCE_ACTION_FAILED}close · drafts cannot be closed`)).toBe('couldn\'t close the issue: drafts cannot be closed');
   expect(taskError(`${SOURCE_ACTION_FAILED}delete · a · b`)).toBe('couldn\'t delete the issue: a · b');
   setLanguage('pt');
-  expect(taskError(`${SOURCE_ACTION_FAILED}archive · ${words}`)).toBe(`não foi possível arquivar o card: ${words}`);
-  expect(taskError(`${SOURCE_ACTION_FAILED}remove · nope`)).toBe('não foi possível remover o card do projeto: nope');
+  expect(taskError(`${SOURCE_ACTION_FAILED}archive · ${words}`)).toBe(`não foi possível arquivar a tarefa: ${words}`);
+  expect(taskError(`${SOURCE_ACTION_FAILED}remove · nope`)).toBe('não foi possível remover a tarefa do projeto: nope');
   expect(taskError(`${SOURCE_ACTION_FAILED}close · nope`)).toBe('não foi possível fechar a issue: nope');
   expect(taskError(`${SOURCE_ACTION_FAILED}delete · nope`)).toBe('não foi possível excluir a issue: nope');
 });

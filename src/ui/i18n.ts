@@ -1785,8 +1785,8 @@ const en = {
   'tries.line': '{n}/{max} ✕ {cause}',
   'stage.error.noTransition': 'no transition for "{trigger}"', // #134: a stage end no transition matches
   'stage.error.stageGone': 'The stage "{stage}" no longer exists', // #861: its run's stage was deleted in Settings
-  'sourceAction.failed.archive': 'couldn\'t archive the card: {reason}', // #1075: a stage's source action the source refused, then its words
-  'sourceAction.failed.remove': 'couldn\'t remove the card from the project: {reason}',
+  'sourceAction.failed.archive': 'couldn\'t archive the task: {reason}', // #1075: a stage's source action the source refused, then its words
+  'sourceAction.failed.remove': 'couldn\'t remove the task from the project: {reason}',
   'sourceAction.failed.close': 'couldn\'t close the issue: {reason}',
   'sourceAction.failed.delete': 'couldn\'t delete the issue: {reason}',
   'stage.error.triesOut': 'out of tries · {trigger} {n}x', // #134: an automatic transition out of its maxTries
@@ -5466,8 +5466,8 @@ const pt: Record<MessageKey, string> = {
   'tries.line': '{n}/{max} ✕ {cause}',
   'stage.error.noTransition': 'nenhuma transição para "{trigger}"',
   'stage.error.stageGone': 'A etapa "{stage}" não existe mais',
-  'sourceAction.failed.archive': 'não foi possível arquivar o card: {reason}',
-  'sourceAction.failed.remove': 'não foi possível remover o card do projeto: {reason}',
+  'sourceAction.failed.archive': 'não foi possível arquivar a tarefa: {reason}',
+  'sourceAction.failed.remove': 'não foi possível remover a tarefa do projeto: {reason}',
   'sourceAction.failed.close': 'não foi possível fechar a issue: {reason}',
   'sourceAction.failed.delete': 'não foi possível excluir a issue: {reason}',
   'stage.error.triesOut': 'esgotou · {trigger} {n}x',

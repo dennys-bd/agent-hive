@@ -818,7 +818,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     }
     const task = live?.state.tasks.find((c) => taskId(c) === effect.taskId);
     const url = task?.item.url ?? ''; // #568: an issue off the Project is reached by its url
-    const target: SourceActionTarget = { action: effect.action.type, task: task?.item.id ?? '', taskId: effect.taskId };
+    const target: SourceActionTarget = { action: effect.action.type, task: task?.item.id ?? effect.taskId, taskId: effect.taskId };
     const retry = { sleep: deps.sourceActionSleep ?? delay, warn: (line: string) => log.warn(line) };
     try {
       // source.action (#742) records the whole retried call once; the task keeps its leaving mark through the waits (#1075 decision 2)
