@@ -1,7 +1,7 @@
 import { prLink } from '../pull-requests.js';
 import { issueUrl } from '../repos/issue-task.js';
 import type { RepoRef } from '../repos/repositories.js';
-import { GITHUB_HOST } from '../repo-host.js';
+import { buildPrLink, GITHUB_HOST } from '../repo-host.js';
 import type { IssuePage, PrCheck, PrChecks, PrData, PrReviewEvent, PrState, RepoIssue, RepoIssues, RepoPrs, RepoSummary, TaskComment } from '../types.js';
 import type { ReadModel, RepoCounts } from './db.js';
 import { worstOf } from './normalize.js';
@@ -13,7 +13,7 @@ export const REPO_ISSUE_LIMIT = 1000;
 export const PR_LIST_LIMIT = 100;
 const COMMENT_LIMIT = 100; // the page's first comments, oldest first; commentCount says how many there are
 const GHOST = 'ghost'; // what GitHub itself shows for a deleted account
-const NO_COUNTS: RepoCounts = { openIssues: 0, closedIssues: 0, openPrs: 0 }; // a GitLab ref's until #1055 (#1045)
+const NO_COUNTS: RepoCounts = { openIssues: 0, closedIssues: 0, openPrs: 0 }; // a ref with no source: no login on its host (#1055)
 
 // ISO strings in GitHub's one format sort as the instants they name
 const latest = (dates: (string | null | undefined)[]): string | undefined =>
@@ -27,21 +27,20 @@ const repoIssueOf = (issue: IssueView): RepoIssue => ({
 
 const commentOf = (comment: CommentRow): TaskComment => ({ author: comment.author ?? GHOST, createdAt: comment.createdAt, body: comment.body, url: comment.url });
 
-/** One sidebar summary (#181): the repos row and the rows' counts. With no repos row, what the Hive already knows, so the sidebar never
- * loses a repository it lists: the ref's fields, its https://<host>/<path> url, no push rights, issues on, syncedAt null. A GitLab ref is
- * never read until #1055 (#1045, decision 8): the rows are keyed by the GitHub source, so its path there would be a GitHub repository's; it
- * is that fallback with issues off, as 4.1 stores for GitLab. */
-export function summaryOf(db: ReadModel, source: string, ref: RepoRef): RepoSummary {
-  const isRead = ref.host === GITHUB_HOST;
-  const row = isRead ? db.repo(source, ref.repository) : undefined;
-  const counts = isRead ? db.counts(source, ref.repository) : NO_COUNTS;
+/** One sidebar summary (#181): the repos row and the rows' counts, under the source of the ref's host (#1055: the GitHub login's, or the
+ * GitLab account's). With no repos row, what the Hive already knows, so the sidebar never loses a repository it lists: the ref's fields, its
+ * https://<host>/<path> url, no push rights, issues on for GitHub only (a GitLab ref's are not read until #792), syncedAt null. With no
+ * source, no login on the host, that fallback and no row read. */
+export function summaryOf(db: ReadModel, source: string | undefined, ref: RepoRef): RepoSummary {
+  const row = source === undefined ? undefined : db.repo(source, ref.repository);
+  const counts = source === undefined ? NO_COUNTS : db.counts(source, ref.repository);
   const lastActivity = latest([row?.pushedAt, counts.lastUpdatedAt]);
   const parent = row?.forkParent ?? null;
-  const syncedAt = isRead ? (db.scope(source, ref.repository, 'repo')?.syncedAt ?? null) : null;
+  const syncedAt = source === undefined ? null : (db.scope(source, ref.repository, 'repo')?.syncedAt ?? null);
   return {
     host: ref.host, repository: ref.repository, url: row?.url ?? `https://${ref.host}/${ref.repository}`, workspace: ref.workspace,
     openPrs: counts.openPrs, openIssues: counts.openIssues, closedIssues: counts.closedIssues,
-    canPush: row?.canPush ?? false, issuesEnabled: row?.issuesEnabled ?? isRead, syncedAt,
+    canPush: row?.canPush ?? false, issuesEnabled: row?.issuesEnabled ?? (ref.host === GITHUB_HOST), syncedAt,
     ...(lastActivity === undefined ? {} : { lastActivity }), ...(parent === null ? {} : { fork: { parent } }),
     ...(ref.role === undefined ? {} : { role: ref.role }), ...(ref.pr === undefined ? {} : { pr: ref.pr }), ...(ref.pair === undefined ? {} : { pair: ref.pair }),
   };
@@ -74,13 +73,16 @@ export const prAuthorOf = (source: string, ref: RepoRef): string | undefined =>
   (ref.role === 'original' && ref.pair !== undefined ? sourceLogin(source) : undefined);
 
 /** A repository's PRs in one state (#186), from the model alone: newest update first, up to PR_LIST_LIMIT, the counts of every state, canPush
- * from the repos row (none without one), and syncedAt from the issues scope, whose rows the PRs are. */
+ * from the repos row (none without one), and syncedAt from the issues scope, whose rows the PRs are. Each row links on the ref's host (#1055):
+ * the stored row has no url, and pull-tables' reader builds a GitHub one. */
 export function prsOf(db: ReadModel, source: string, ref: RepoRef, state: PrState): RepoPrs {
   const author = prAuthorOf(source, ref);
   const counts = db.prCounts(source, ref.repository, author);
+  const rows = db.prs(source, ref.repository, state, { author, limit: PR_LIST_LIMIT });
   return {
-    rows: db.prs(source, ref.repository, state, { author, limit: PR_LIST_LIMIT }), counts, truncated: counts[state] > PR_LIST_LIMIT,
-    canPush: db.repo(source, ref.repository)?.canPush ?? false, syncedAt: db.scope(source, ref.repository, 'issues')?.syncedAt ?? null,
+    rows: rows.map((row) => ({ ...row, url: buildPrLink({ host: ref.host, repository: ref.repository, number: row.number }) })), counts,
+    truncated: counts[state] > PR_LIST_LIMIT, canPush: db.repo(source, ref.repository)?.canPush ?? false,
+    syncedAt: db.scope(source, ref.repository, 'issues')?.syncedAt ?? null,
   };
 }
 

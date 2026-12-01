@@ -164,7 +164,7 @@ function registerReadRoutes(app: Express, deps: PrRouteDeps): ChangesReader {
   const changes = changesReaderOf(deps);
   app.get(PR_ROUTE, async (req: Request, res: Response) => {
     const found = await prTarget(deps, req, res);
-    const reading = found && (await readingOf(deps, res));
+    const reading = found && (await readingOf(deps, res, { host: GITHUB_HOST }));
     if (!found || !reading) return;
     const read = await prFields(reading, found.url);
     if ('refusal' in read) return refuse(res, read.refusal);
@@ -178,7 +178,7 @@ function registerReadRoutes(app: Express, deps: PrRouteDeps): ChangesReader {
   // #497: the diff, the threads, the compare and the times, apart from the fields. Only the latest read drops marks
   app.get(`${PR_ROUTE}/changes`, async (req: Request, res: Response) => {
     const found = await prTarget(deps, req, res);
-    const reading = found && (await readingOf(deps, res));
+    const reading = found && (await readingOf(deps, res, { host: GITHUB_HOST }));
     if (!found || !reading) return;
     try {
       const { changes: answer, isLatest } = await changes.read(reading, found.url, req.query.fresh === '1');
@@ -247,7 +247,7 @@ function registerDraftEdits(app: Express, deps: PrRouteDeps): void {
 function registerChecksRoute(app: Express, deps: PrRouteDeps): void {
   app.get(`${PR_ROUTE}/checks`, async (req: Request, res: Response) => {
     const found = await prTarget(deps, req, res);
-    const reading = found && (await readingOf(deps, res));
+    const reading = found && (await readingOf(deps, res, { host: GITHUB_HOST }));
     if (!found || !reading) return;
     const page = reading.model.db.prPage(reading.source, prRepo(found.url), Number(prNumber(found.url)));
     if (page === undefined) return refuse(res, githubFailure(new PrNotFound()));

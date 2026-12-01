@@ -4,9 +4,10 @@ import { openReadModel, READ_MODEL_FILE, type ReadModel } from '../../src/read-m
 import { checkPath, pullPath, reviewsPath } from '../../src/read-model/pulls.js';
 import { assigneesPath, issueTypesPath, labelsPath, milestonesPath, repoPath } from '../../src/read-model/repo-scopes.js';
 import type { JiraCredential } from '../../src/credentials.js';
+import type { GitlabApi } from '../../src/gitlab/api.js';
 import type { RefetchDeps } from '../../src/read-model/reconcile.js';
 import type { RestAnswer, RestGet, RestQuota } from '../../src/read-model/rest.js';
-import type { CommentRow, IssueRow, PullKey, RepoRow } from '../../src/read-model/rows.js';
+import { sourceOf, type CommentRow, type IssueRow, type PullKey, type RepoRow } from '../../src/read-model/rows.js';
 import type { JiraCall, JiraIssue } from '../../src/sources/jira-queries.js';
 import type { GhItemNode, GhPullRequest } from '../../src/sources/github-queries.js';
 import type { RepoRef } from '../../src/repos/repositories.js';
@@ -235,4 +236,52 @@ export function fakeJira(searches: Record<string, unknown[]>): { call(site: stri
     return answer;
   };
   return { call, sent, searches: () => sent.filter((s) => s.path === '/search/jql') };
+}
+
+// #1055: a GitLab host's rows, as the round stores them under ana's account; a nested-group project, as GitLab allows
+export const GL_HOST = 'gitlab.com';
+export const GL_REPO = 'acme/platform/app';
+export const GL_SOURCE = sourceOf(GL_HOST, 'ana');
+export const GL_REF: RepoRef = { host: GL_HOST, repository: GL_REPO, workspace: 'lab' };
+export const GL_HEAD = 'b'.repeat(40);
+export const GL_PROJECT = { lastActivityAt: T2, userPermissions: { pushCode: true } };
+/** A merge request's GraphQL global id, as GitLab names it. */
+export const mrId = (iid: number): string => `gid://gitlab/MergeRequest/${1000 + iid}`;
+/** A merge request as GITLAB_MR_QUERY answers it: open, mergeable, nobody reviewing; `extra` overrides any field. */
+export const mrNode = (iid: number, updatedAt: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: mrId(iid), iid: String(iid), title: `MR ${iid}`, description: `body ${iid}`, state: 'opened', draft: false,
+  createdAt: T1, updatedAt, closedAt: null, mergedAt: null, author: { username: 'ana' },
+  labels: { nodes: [{ title: 'bug' }] }, assignees: { nodes: [{ username: 'bob' }, { username: 'ana' }] }, userNotesCount: 2,
+  diffHeadSha: GL_HEAD, detailedMergeStatus: 'MERGEABLE', approved: false, approvalsLeft: 0, approvedBy: { nodes: [] }, reviewers: { nodes: [] },
+  ...extra,
+});
+const pageInfo = (endCursor: string | null): Record<string, unknown> => ({ hasNextPage: endCursor !== null, endCursor });
+/** One page of GITLAB_MR_QUERY's answer: the project and these MRs; a cursor says another page follows. */
+export const mrPage = (nodes: unknown[], endCursor: string | null = null, project: Record<string, unknown> = GL_PROJECT): Record<string, unknown> => ({
+  data: { project: { ...project, mergeRequests: { pageInfo: pageInfo(endCursor), nodes } } },
+});
+/** One page of GITLAB_MR_IDS_QUERY's answer. */
+export const mrIdsPage = (ids: string[], endCursor: string | null = null): Record<string, unknown> => ({
+  data: { project: { mergeRequests: { pageInfo: pageInfo(endCursor), nodes: ids.map((id) => ({ id })) } } },
+});
+
+export interface GitlabCall { query: string; variables: Record<string, unknown> }
+/** A GitlabApi whose graphql answers `answers` in order (an Error is thrown), recording each call; any other method, or a call past the end, fails. */
+export function fakeGitlab(answers: unknown[]): { api: GitlabApi; calls: GitlabCall[] } {
+  const queue = [...answers];
+  const calls: GitlabCall[] = [];
+  const refuse = async (): Promise<never> => {
+    throw new Error('fake gitlab: only graphql is answered');
+  };
+  const api: GitlabApi = {
+    get: refuse, post: refuse, put: refuse, delete: refuse,
+    graphql: async (query, variables) => {
+      calls.push({ query, variables });
+      if (queue.length === 0) throw new Error('fake gitlab: no answer left');
+      const answer = queue.shift();
+      if (answer instanceof Error) throw answer;
+      return { body: answer };
+    },
+  };
+  return { api, calls };
 }

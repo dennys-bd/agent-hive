@@ -38,7 +38,7 @@ async function get(url: string): Promise<[number, unknown]> {
 test('a PR route names its repository by host and one encoded path segment: a GitHub PR answers its link, a GitLab one the 409, a wrong or unlisted host the 404 (#1045, decisions 6 to 8)', async (t) => {
   const base = await serve(t);
   assert.deepEqual(await get(`${base}/repositories/github.com/acme%2Fapp/pulls/7`), [200, { url: 'https://github.com/acme/app/pull/7' }]);
-  const notRead = [409, { error: 'GitLab repositories are not read yet' }];
+  const notRead = [409, { error: 'GitLab issues and PR pages are not read yet' }];
   assert.deepEqual(await get(`${base}/repositories/gitlab.com/acme%2Fplatform%2Fapp/pulls/3`), notRead);
   assert.deepEqual(await get(`${base}/repositories/git.example.com/group%2Fsub%2Fproj/pulls/3`), notRead, 'a nested path decodes from one segment');
   assert.deepEqual(await get(`${base}/repositories/gitlab.com/acme%2Fapp/pulls/7`), [404, UNLISTED], 'acme/app is listed on github.com only');

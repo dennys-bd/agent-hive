@@ -11,8 +11,9 @@ import { registerRepoRoutes, type RepoReadModel, type RepoRouteDeps } from '../.
 import type { GqlJson } from '../../src/sources/github-gql.js';
 import type { CombConfig, Exec, RepoPrs, Workspace } from '../../src/types.js';
 import {
-  CLOSING_PRS, COMMENT_ROW, commentRow, GQL_COMMENT, GQL_ISSUE, HEAD, ISSUE_ROW, issueRow, OTHER_SOURCE, prIssueRow, pullKey, REPO, REPO_ROW, SOURCE, SYNCED, T1, T2, T3, tempModel,
+  CLOSING_PRS, COMMENT_ROW, commentRow, GL_SOURCE, GQL_COMMENT, GQL_ISSUE, HEAD, ISSUE_ROW, issueRow, mrId, OTHER_SOURCE, prIssueRow, pullKey, REPO, REPO_ROW, SOURCE, SYNCED, T1, T2, T3, tempModel,
 } from './fixtures.js';
+import type { IssueRow, PullKey } from '../../src/read-model/rows.js';
 import { fakeMachine } from '../fake-machine.js';
 
 const SITE = 'acme/site';
@@ -26,7 +27,7 @@ const LAB_COMB: CombConfig = { ...COMB, workspaces: [...COMB.workspaces, workspa
 const READS = ['/repositories', '/repositories/github.com/acme%2Fhive/issues?state=open', '/repositories/github.com/acme%2Fhive/issues/12', '/repositories/github.com/acme%2Fhive/labels', '/repositories/github.com/acme%2Fhive/pulls?state=open'];
 
 type Refetch = (db: ReadModel, repository: string, number: number) => Promise<RefetchOutcome>;
-interface Options { model?: boolean; source?: string | undefined; sourceFails?: true; refetch?: Refetch; gql?: GqlJson; lab?: true }
+interface Options { model?: boolean; source?: string | undefined; gitlabSource?: string; sourceFails?: true; refetch?: Refetch; gql?: GqlJson; lab?: true }
 interface Harness { base: string; db: ReadModel; gqlCalls(): number; refetched: string[]; errors: string[]; notified: [string, SyncKind[]][] }
 
 // The repository routes over a real read model in a temporary home; GraphQL throws on any call and counts it, unless the test answers it
@@ -38,8 +39,10 @@ async function routesOn(t: TestContext, options: Options = {}): Promise<Harness>
   let gqlCalls = 0;
   const readModel: RepoReadModel = {
     db,
-    source: async () => {
+    // #1055: whose rows a ref reads goes by its host: the GitHub login's, or the GitLab account's (none unless the test gives one)
+    source: async (ref) => {
       if (options.sourceFails) throw new Error('credential store corrupt');
+      if (ref.host !== 'github.com') return options.gitlabSource;
       return 'source' in options ? options.source : SOURCE;
     },
     notify: (repository, kinds) => { notified.push([repository, kinds]); },
@@ -89,6 +92,24 @@ const listed = (n: number, updatedAt: string) => ({
 });
 const NEVER_SYNCED_SITE = { host: 'github.com', repository: SITE, url: 'https://github.com/acme/site', workspace: 'site', openPrs: 0, openIssues: 0, closedIssues: 0, canPush: false, issuesEnabled: true, syncedAt: null };
 const NO_ISSUES = { state: 'open', total: 0, truncated: false, syncedAt: null, issues: [] };
+const NEVER_SYNCED_HIVE = { ...NEVER_SYNCED_SITE, repository: REPO, url: 'https://github.com/acme/hive', workspace: 'hive' };
+const LAB = '/repositories/gitlab.com/acme%2Fhive';
+const NOT_READ = [409, { error: 'GitLab issues and PR pages are not read yet' }];
+const glKey = (n: number): PullKey => ({ source: GL_SOURCE, nodeId: mrId(n), repository: REPO, number: n });
+
+// acme/hive on gitlab.com as ana's account read it: its repos row, both scopes stamped, MR 7 open with changes asked and blocked, 8 an open
+// draft, 5 merged, 4 closed
+function seedGitlab(db: ReadModel): void {
+  db.setRepo({ source: GL_SOURCE, repository: REPO, url: 'https://gitlab.com/acme/hive', canPush: true, issuesEnabled: false, forkParent: null, pushedAt: T1, methods: [] });
+  for (const kind of ['issues', 'repo'] as const) db.setScope(GL_SOURCE, REPO, kind, { cursor: T2, etag: null, syncedAt: SYNCED });
+  const mr = (n: number, updatedAt: string, extra: Partial<IssueRow> = {}): boolean => db.upsertIssue(prIssueRow(n, updatedAt, { source: GL_SOURCE, nodeId: mrId(n), title: `MR ${n}`, ...extra }), 'sync');
+  mr(7, T2);
+  mr(8, T1);
+  for (const n of [5, 4]) mr(n, T1, { state: 'closed', closedAt: T1 });
+  for (const [n, draft, mergedAt] of [[8, true, null], [5, false, T1]] as const) db.setPullFlags({ ...glKey(n), draft, mergedAt });
+  db.setPullRead(glKey(7), { decision: 'changes', readAt: T2 });
+  for (const [n, mergeState] of [[7, 'blocked'], [8, 'draft']] as const) db.setPullPoll(glKey(n), { headSha: HEAD, mergeState, checks: null });
+}
 
 test('the five read routes answer a synced repository from the model and never call GraphQL (#181, #186)', async (t) => {
   const { base, db, gqlCalls } = await routesOn(t);
@@ -135,21 +156,43 @@ test('a route names its repository by host and path: the old shape, a wrong host
   assert.deepEqual(await get(`${base}/repositories/code.example.org/acme%2Fhive/labels`), unlisted);
 });
 
-test('a GitLab repository lists beside the GitHub one of its path with the fallback summary and never its rows; its lists answer empty and its issue page and writes the 409 (#1045, decision 8)', async (t) => {
+test('a GitLab repository reads its host account\'s rows: GET /repositories counts its open PRs and last activity beside the GitHub one of its path, and …/pulls answers each state with its MR links and no checks (#1055)', async (t) => {
+  const { base, db, gqlCalls } = await routesOn(t, { lab: true, gitlabSource: GL_SOURCE });
+  seed(db);
+  seedGitlab(db);
+  const all = (await get(`${base}/repositories`))[1] as Record<string, unknown>[];
+  assert.equal(all[0]?.openPrs, 1, 'the GitHub ref of the same path keeps its own rows');
+  assert.deepEqual(all.at(-1), {
+    host: 'gitlab.com', repository: REPO, url: 'https://gitlab.com/acme/hive', workspace: 'lab', openPrs: 2, openIssues: 0, closedIssues: 0, canPush: true, issuesEnabled: false,
+    lastActivity: T2, syncedAt: SYNCED,
+  });
+  const MR = 'https://gitlab.com/acme/hive/-/merge_requests/';
+  const answer = (rows: unknown[]): RepoPrs => ({ rows: rows as RepoPrs['rows'], counts: { open: 2, merged: 1, closed: 1 }, truncated: false, canPush: true, syncedAt: SYNCED });
+  assert.deepEqual(await get(`${base}${LAB}/pulls?state=open`), [200, answer([
+    { url: `${MR}7`, number: 7, title: 'MR 7', state: 'open', isDraft: false, mergeState: 'blocked', updatedAt: T2, decision: 'changes' },
+    { url: `${MR}8`, number: 8, title: 'MR 8', state: 'open', isDraft: true, mergeState: 'draft', updatedAt: T1 },
+  ])]);
+  assert.deepEqual(await get(`${base}${LAB}/pulls?state=merged`), [200, answer([{ url: `${MR}5`, number: 5, title: 'MR 5', state: 'merged', isDraft: false, mergeState: 'unknown', updatedAt: T1 }])]);
+  assert.deepEqual(await get(`${base}${LAB}/pulls?state=closed`), [200, answer([{ url: `${MR}4`, number: 4, title: 'MR 4', state: 'closed', isDraft: false, mergeState: 'unknown', updatedAt: T1 }])]);
+  assert.equal(gqlCalls(), 0);
+});
+
+test('a GitLab repository with no account lists with the defaults beside the GitHub ones; its PR list is the 503 naming the host, its issue lists stay empty, its issue page and writes the 409 (#1055)', async (t) => {
   const { base, db, gqlCalls, refetched } = await routesOn(t, { lab: true });
   seed(db);
-  const [, summaries] = await get(`${base}/repositories`);
+  seedGitlab(db); // the rows of an account since removed: never read without it
+  const [status, summaries] = await get(`${base}/repositories`);
+  assert.equal(status, 200);
   assert.deepEqual((summaries as unknown[]).at(-1), {
     host: 'gitlab.com', repository: REPO, url: 'https://gitlab.com/acme/hive', workspace: 'lab', openPrs: 0, openIssues: 0, closedIssues: 0, canPush: false, issuesEnabled: false, syncedAt: null,
   });
-  const LAB = `${base}/repositories/gitlab.com/acme%2Fhive`;
-  assert.deepEqual(await get(`${LAB}/issues?state=closed`), [200, { ...NO_ISSUES, state: 'closed' }]);
-  assert.deepEqual(await get(`${LAB}/pulls?state=open`), [200, { rows: [], counts: { open: 0, merged: 0, closed: 0 }, truncated: false, canPush: false, syncedAt: null }]);
-  assert.deepEqual(await get(`${LAB}/labels`), [200, []]);
-  const notRead = [409, { error: 'GitLab repositories are not read yet' }];
-  assert.deepEqual(await get(`${LAB}/issues/12`), notRead);
+  assert.equal((summaries as unknown[]).length, 3, 'the GitHub repositories are still listed');
+  assert.deepEqual(await get(`${base}${LAB}/pulls?state=open`), [503, { error: 'no GitLab account for gitlab.com: connect one in Settings' }]);
+  assert.deepEqual(await get(`${base}${LAB}/issues?state=closed`), [200, { ...NO_ISSUES, state: 'closed' }]);
+  assert.deepEqual(await get(`${base}${LAB}/labels`), [200, []]);
+  assert.deepEqual(await get(`${base}${LAB}/issues/12`), NOT_READ);
   const writes: [string, unknown][] = [['', { title: 'New', updatedAt: T1 }], ['/labels', { add: ['bug'], remove: [] }], ['/comments', { body: 'Looks good' }]];
-  for (const [path, body] of writes) assert.deepEqual(await post(`${LAB}/issues/12${path}`, body), notRead, path || 'edit');
+  for (const [path, body] of writes) assert.deepEqual(await post(`${base}${LAB}/issues/12${path}`, body), NOT_READ, path || 'edit');
   assert.deepEqual([gqlCalls(), refetched], [0, []]);
 });
 
@@ -215,19 +258,20 @@ test('rows stored under another source never show in any of the read answers (#1
   assert.deepEqual(await get(`${base}/repositories/github.com/acme%2Fsite/labels`), [200, []]);
 });
 
-test('with no read model, or no login, the read routes answer 503 and none calls GraphQL (#181)', async (t) => {
-  const cases: [Options, string][] = [[{ model: false }, 'the read model is not open yet'], [{ source: undefined }, 'no GitHub login']];
-  for (const [options, error] of cases) {
-    const { base, gqlCalls } = await routesOn(t, options);
-    for (const path of READS) assert.deepEqual(await get(`${base}${path}`), [503, { error }], `${error}: ${path}`);
-    assert.equal(gqlCalls(), 0);
-  }
+test('with no read model every read route answers 503; with no login GET /repositories answers the defaults and the other reads 503; none calls GraphQL (#181, #1055)', async (t) => {
+  const closed = await routesOn(t, { model: false });
+  for (const path of READS) assert.deepEqual(await get(`${closed.base}${path}`), [503, { error: 'the read model is not open yet' }], path);
+  const { base, gqlCalls } = await routesOn(t, { source: undefined });
+  assert.deepEqual(await get(`${base}/repositories`), [200, [NEVER_SYNCED_HIVE, NEVER_SYNCED_SITE]]);
+  for (const path of READS.slice(1)) assert.deepEqual(await get(`${base}${path}`), [503, { error: 'no GitHub login' }], path);
+  assert.equal(gqlCalls() + closed.gqlCalls(), 0);
 });
 
-test('a source lookup that rejects answers 503 with the fixed message, logs the cause and never leaks it (#181)', async (t) => {
+test('a source lookup that rejects is logged with its cause, never answered: the list shows the defaults, the other reads the fixed 503 (#181, #1055)', async (t) => {
   const { base, errors } = await routesOn(t, { sourceFails: true });
-  for (const path of READS) assert.deepEqual(await get(`${base}${path}`), [503, { error: 'no GitHub login' }], path);
-  assert.equal(errors.length, READS.length);
+  assert.deepEqual(await get(`${base}/repositories`), [200, [NEVER_SYNCED_HIVE, NEVER_SYNCED_SITE]]);
+  for (const path of READS.slice(1)) assert.deepEqual(await get(`${base}${path}`), [503, { error: 'no GitHub login' }], path);
+  assert.equal(errors.length, READS.length, 'one line per request: the list reads one source per host');
   assert.match(errors[0] as string, /credential store corrupt/);
 });
 

@@ -6,6 +6,7 @@ import { parseThreads, PR_THREADS_QUERY, prDiffArgs, PrNotFound, requestTimesOf,
 import { dropStalePrMarks, type PrReviewStore } from './pr-review-store.js';
 import { prLink, prNumber, prRepo } from './pull-requests.js';
 import { REFETCH_COOLDOWN_MS } from './read-model/loop.js';
+import { GITHUB_HOST } from './repo-host.js';
 import { type PrPage, type PullChangesRow, sourceLogin } from './read-model/rows.js';
 import { prDataOf, type StoredPr } from './read-model/views.js';
 import type { Reading, RepoReadModel } from './server-repos.js';
@@ -265,7 +266,7 @@ export function preloaderOf(deps: PreloadDeps, reader: ChangesReader): (url: str
       const model = deps.readModel;
       if (model === undefined) return skip('no read model');
       if (!(await deps.isListed(repository))) return skip('its repository is not listed');
-      const source = await model.source();
+      const source = await model.source({ host: GITHUB_HOST }); // hive_pr's preload takes GitHub links only (#1045)
       if (source === undefined) return skip('no GitHub login');
       await model.refetch(repository, number);
       await reader.preload({ model, source }, url);
