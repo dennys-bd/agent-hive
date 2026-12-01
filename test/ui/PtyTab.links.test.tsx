@@ -3,14 +3,14 @@ import type { ILinkHandler } from '@xterm/xterm';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PtyTab, TaskRefContext } from '@/components/PtyTab';
 import { setTrustedDomains } from '@/lib/trusted-links';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { RunTab } from '@/components/terminal-tabs';
 import { setLanguage } from '@/i18n';
 import { FakeTerminal, FakeWebSocket, resetFakes } from './xterm-fakes';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // A task's stage run, what each test attaches
 const STAGE: RunTab = { ptyId: 'W1', kind: 'stage', task: 'I1', title: '#1 Task 1' };

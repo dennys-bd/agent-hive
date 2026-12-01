@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SleepDialog } from '@/components/benchmark/sleep/SleepDialog';
 import { setLanguage } from '@/i18n';
 import type { Experiment } from '../../src/types';
 import { SLEEPY, stubBenchmarkFetch } from './benchmark-fixtures';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 beforeEach(() => setLanguage('pt'));
 afterEach(() => { vi.unstubAllGlobals(); vi.mocked(toast.error).mockClear(); });
 

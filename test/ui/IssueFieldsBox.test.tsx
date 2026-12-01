@@ -5,7 +5,7 @@ import { IssueFieldsBox } from '@/components/IssueFieldsBox';
 import { setLanguage } from '@/i18n';
 import type { ItemField, ProjectItem, Task } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const URL12 = 'https://github.com/acme/site/issues/12';
 const ITEM = 'roadmap:PVTI_12';

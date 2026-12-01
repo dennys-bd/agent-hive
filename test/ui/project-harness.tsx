@@ -1,7 +1,7 @@
 // The native view's table (#756): its fixtures, its fetch, and what its tests read off the screen; each test file mocks sonner itself.
 import { render, screen, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { vi } from 'vitest';
 import { ProjectTable } from '@/components/ProjectTable';
 import { forgetProjects } from '@/hooks/use-project';

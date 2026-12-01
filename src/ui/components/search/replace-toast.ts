@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { formatCount, t, tPlural } from '@/i18n';
 import { WriteCancelled } from '@/lib/api';
 import { undoReplace } from '@/lib/search-replace';

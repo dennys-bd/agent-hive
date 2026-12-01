@@ -9,7 +9,7 @@ import { emptyWorkspace, type WorkspaceDraft } from '@/lib/settings-form';
 import type { HeldActivity, WorkspaceHoldings, WorktreeRow } from '../../src/types';
 
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock('sonner', () => ({ toast: { error: toastError } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: toastError } }));
 
 // The × of a saved workspace card (#751): it reads what the workspace holds, and anything held opens the removal dialog.
 const NONE: WorkspaceHoldings = { activities: [], worktrees: [], branches: [], tasks: [], running: false };

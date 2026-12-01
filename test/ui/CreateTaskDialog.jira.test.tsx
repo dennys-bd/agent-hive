@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CreateTaskDialog } from '@/components/CreateTaskDialog';
 import { type CreateDraft, withOptions } from '@/hooks/use-create-draft';
 import { setLanguage } from '@/i18n';
 import { type CreateTargets, CreateTargetsContext } from '@/lib/create-targets';
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 
 // #831: a GitHub source and a Jira one, whose new issues default to Story
 const TARGETS: CreateTargets = { hiveSource: true, createIn: 'hive', sources: [{ name: 'work', type: 'github', repository: 'acme/app' }, { name: 'tickets', type: 'jira', project: 'ABC', issueType: 'Story' }] };

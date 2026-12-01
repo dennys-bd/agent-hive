@@ -1,6 +1,6 @@
 // A sleeping run's continue (#672): its session in a new run, through the paths a sleeping line already uses, and the new run taking over its tab.
 import type { AgentId, OpenResult } from '../../types';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { continueTaskSession } from '@/components/actions';
 import { forgetRun } from '@/components/close-tab-notice';
 import { continueLocalRun } from '@/components/local-runs';

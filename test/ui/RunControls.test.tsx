@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { primaryFor } from '@/components/benchmark/execution/RunControls';
 import { TABS, type TabId } from '@/components/benchmark/tabs';
@@ -10,7 +10,7 @@ import { experiment, run } from '../benchmark/fixtures';
 import { SCREEN } from './benchmark-execution-fixtures';
 import { json } from './plugins-fixtures';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const DRAFT = experiment({ id: 'draft-1', name: 'skills: comandos × plugin', arms: SCREEN.arms, pace: { ...SCREEN.pace, workersPerArm: 3, cap: { tokens: 4_000_000, planPercent: 40 } } });
 const COMPLETE = experiment({ id: 'done-1', status: 'done', pace: { ...experiment().pace, pairs: 1 }, rounds: [{ n: 1, runs: [run('aaaa1', { armId: 'a1', status: 'done' }), run('bbbb1', { armId: 'a2', status: 'done' })] }] });

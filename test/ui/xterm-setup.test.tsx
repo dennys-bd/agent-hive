@@ -1,13 +1,13 @@
 import { fireEvent } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Terminal } from '@xterm/xterm';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { setShortcuts } from '@/lib/shortcut-bindings';
 import { clearTerminal, escapePath, findOptions, FONT_FAMILY, linkTaskRefs, openRefUrl, paintTerminal, pastedPath, shownSize, terminalFontStack, terminalKeys, terminalPaste, trackTerminal } from '@/lib/xterm-setup';
 import type { Shortcuts } from '../../src/types';
 import { FakeTerminal } from './xterm-fakes';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } })); // the clipboard's error is observable without a Toaster
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } })); // the clipboard's error is observable without a Toaster
 
 afterEach(() => { setShortcuts({}); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 

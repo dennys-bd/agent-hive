@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { IssuePage } from '@/components/IssuePage';
 import { setLanguage } from '@/i18n';
@@ -9,7 +9,7 @@ import type { IssuePage as Issue, State, Task } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { flowed } from '../fixtures/main-flow.js';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const URL12 = 'https://github.com/acme/site/issues/12';
 const ISSUE: Issue = {

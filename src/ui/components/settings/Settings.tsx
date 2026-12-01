@@ -1,6 +1,6 @@
 import { ArrowLeftIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Confirm } from '@/components/Confirm';
 import { SectionContent, settingsEntries } from '@/components/settings/SectionContent';
 import type { TransitionFocus } from '@/components/settings/StageEditor';

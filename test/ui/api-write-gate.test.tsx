@@ -1,10 +1,10 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act } from '@/components/actions';
 import { sendJson, setWriteGate, WriteCancelled } from '@/lib/api';
 import { jsonResponse } from '../fakes';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
 afterEach(() => { setWriteGate(undefined); vi.unstubAllGlobals(); fetchMock.mockClear(); vi.mocked(toast.error).mockClear(); });
 

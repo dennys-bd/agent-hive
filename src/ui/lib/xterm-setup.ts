@@ -3,7 +3,7 @@
 // that act in a terminal (#448), the paste of files copied in Finder (#843) and the find bar's search addon (#12).
 import { type ISearchOptions, SearchAddon } from '@xterm/addon-search';
 import type { IBufferRange, Terminal } from '@xterm/xterm';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { FIXED_BINDINGS, matches } from '../../shortcuts.js';
 import { pwshQuote } from '../../pwsh-quote.js';
 import type { RefTarget } from '../../task-refs.js';

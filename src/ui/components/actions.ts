@@ -1,5 +1,5 @@
 // Every dashboard action: same route and body as before, a toast instead of the error bar.
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { RunKind } from '../../task-runs';
 import { activityOf } from '../../activities';
 import { localKey } from '@/lib/activities';

@@ -9,7 +9,7 @@ import type { LocalActivity, TaskActivity } from '@/lib/activities';
 import { runShortcut } from '@/lib/dock-layout';
 import { localPairOf, taskPairOf } from '../fixtures/work';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/hooks/use-tree-lease', () => ({ useTreeLease: () => undefined })); // #502: the lease's POST is none of this file's requests
 
 // The tree's right-click menus (#818): a file's, a folder's and the empty area's, each item with its key (jsdom runs as off macOS)

@@ -1,6 +1,6 @@
 import { ChevronDownIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { AGENTS, planLimitAgents } from '../../../agents';
 import type { AgentId, PlanReadings, RateLimits, State } from '../../../types';
 import { sendJson, WriteCancelled } from '@/lib/api';

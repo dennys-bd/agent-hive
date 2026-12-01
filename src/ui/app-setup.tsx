@@ -1,7 +1,7 @@
 // What App and a detached window (#553) both set up: the settings' effects on the page, the values the center's panes read, and the providers that carry them.
 // ReviewerContext and Settings stay App's: a detached window has no plugins view and no settings page.
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { act } from '@/components/actions';
 import { barError } from '@/components/CommandsProgress';
 import { CloseTabContext, type CloseTabSettings, type NoticeKey } from '@/components/close-tab-notice';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { JIRA_CONNECT_ERRORS, type JiraConnectError, type JiraSiteStatus } from '../../types';
 import { t } from '@/i18n';
 import { getJson, postJson, sendJson } from '@/lib/api';

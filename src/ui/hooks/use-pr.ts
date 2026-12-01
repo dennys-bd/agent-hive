@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { prNumber, prRepo } from '../../pull-requests';
 import { GITHUB_HOST, parsePrLink } from '../../repo-host';
 import type { PrChanges, PrChecksRead, PrData, PrReviewFile } from '../../types';

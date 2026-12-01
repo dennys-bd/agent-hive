@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ProjectTable } from '@/components/ProjectTable';
 import { CreateTargetsContext, HIVE_ONLY } from '@/lib/create-targets';
@@ -8,7 +8,7 @@ import { resetViewState } from '@/lib/view-state';
 import type { BlockerRef, ItemField, ProjectItem, ProjectView, Task } from '../../src/types';
 import { ALL, fetchMock, jsonRes, numbers, renderTable, resetProjectTest, rowOf, SOURCE, state, TASK, VIEW } from './project-harness';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 beforeEach(resetProjectTest);
 afterEach(() => vi.unstubAllGlobals());

@@ -1,6 +1,6 @@
 import { HexagonIcon, type LucideIcon, MoreHorizontalIcon, SquareKanbanIcon, TicketIcon } from 'lucide-react';
 import { useEffect } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { fixedShortcut } from '../../shortcut-registry';
 import { displayBinding, fixedKeys } from '../../shortcuts';
 import { HIVE_SOURCE, sourceOf } from '../../tasks';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { ReviewFile } from '../../types';
 import { submitReview } from '@/components/review-actions';
 import { sessionName } from '@/components/review-context';

@@ -1,13 +1,13 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DecompositionHost } from '@/components/DecompositionDialog';
 import { openDecomposition, resetDecompositionWrites, writeDecomposition } from '@/hooks/use-decomposition-write';
 import { setLanguage } from '@/i18n';
 import type { DecompositionHive, DecompositionPreview, TaskEntry } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 
 // The decomposition dialog's hive variant (#784): the hive offered first, its own words, rows and entra em, its gate and its write. A preview
 // with no hive is DecompositionDialog.test.tsx's, unchanged.

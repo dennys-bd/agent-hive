@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ResultsList } from '@/components/DetailSections';
 import { FileOpenerContext, type OpenFile } from '@/components/terminal-tabs';
@@ -8,7 +8,7 @@ import { setLanguage } from '@/i18n';
 import type { Task, TaskFile } from '../../src/types';
 import { jsonResponse } from '../fakes';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true };
 const FILES: TaskFile[] = [{ key: 'spec', path: 'docs/spec.md', base: 'worktree' }, { key: 'data', path: '/docs-repo/data.json', base: 'outside' }];

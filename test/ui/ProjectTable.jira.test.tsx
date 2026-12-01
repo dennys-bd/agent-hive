@@ -5,7 +5,7 @@ import { resetViewState } from '@/lib/view-state';
 import type { ProjectItem, ProjectView } from '../../src/types';
 import { fetchMock, jsonRes, openMenu, renderTable, resetProjectTest, rowOf } from './project-harness';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // #827: a Jira source's rows: the key as id, the browse url, no repository
 const jiraRow = (n: number, title: string, extra: Partial<ProjectItem> = {}): ProjectItem => ({

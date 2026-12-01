@@ -1,5 +1,5 @@
 import { type ReactElement, useId, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Confirm } from '@/components/Confirm';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';

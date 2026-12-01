@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PrTaskPopover } from '@/components/PrTaskPopover';
 import { setLanguage } from '@/i18n';
@@ -8,7 +8,7 @@ import { CreateTargetsContext, HIVE_ONLY } from '@/lib/create-targets';
 import { jsonResponse } from '../fakes';
 import { PR, prData, STATE } from './pr-harness';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ id: 'HIVE-1', itemId: 'local:1' }, 201));
 beforeEach(() => {

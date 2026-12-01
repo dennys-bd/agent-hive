@@ -2,7 +2,7 @@
 // context instead of a prop drilled through Dashboard → AutomationPanel → TasksSidebar. No optimism: the rows keep rendering state.signals,
 // which the server pushes after the save, so a failure leaves the old value on screen.
 import { createContext, useContext, useRef } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { patchedSignals } from '../../signals.js';
 import type { SettingsResult, Signal, SignalBehaviour, SignalSettings } from '../../types.js';
 import { t } from '@/i18n';

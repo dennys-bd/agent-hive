@@ -1,10 +1,10 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, expect, test, vi } from 'vitest';
 import { useTaskFiles } from '@/hooks/use-task-files';
 import { jsonResponse } from '../fakes';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 afterEach(() => vi.unstubAllGlobals());
 
 test('the task\'s files as the route answers them, once per task; none while loading or with no task; a failure toasts and lists none (#258)', async () => {

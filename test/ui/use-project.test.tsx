@@ -1,11 +1,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { forgetProjects, useProject } from '@/hooks/use-project';
 import { setLanguage } from '@/i18n';
 import type { ProjectView } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const view = (title: string): ProjectView => ({
   statuses: [], fields: [], builtins: {}, truncated: false,

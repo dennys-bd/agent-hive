@@ -1,5 +1,5 @@
 // The report tab's routes (#467): the report under a filter, report.md as a download, and a new evaluation of every ended run.
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { ReportFilter } from '../../../../benchmark/report.js';
 import type { Experiment } from '../../../../types.js';
 import { t } from '@/i18n';

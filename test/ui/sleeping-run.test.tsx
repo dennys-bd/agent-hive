@@ -1,10 +1,10 @@
 // .tsx without JSX: vitest.config.ts only picks test/ui/**/*.test.tsx. sonner is mocked so a refusal's toast needs no Toaster.
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, expect, test, vi } from 'vitest';
 import { continueSleeping, wakeTerminal } from '@/components/sleeping-run';
 import type { Activity } from '@/lib/activities';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 afterEach(() => vi.unstubAllGlobals());
 
 // Only what continueSleeping reads: a local activity with one sleeping run

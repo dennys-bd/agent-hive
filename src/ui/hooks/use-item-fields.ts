@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { itemSource } from '../../tasks';
 import type { FieldValue, ItemField, ProjectItem } from '../../types';
 import { readQuotaJson } from '@/hooks/use-project';

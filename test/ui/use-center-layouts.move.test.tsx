@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useCenterLayouts } from '@/hooks/use-center-layouts';
 import { setLanguage } from '@/i18n';
@@ -15,7 +15,7 @@ import { taskPairOf } from '../fixtures/work';
 import { resetMonacoFakes } from './monaco-fake';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // The main window's move (#554) over a fake bridge: task I1's activity, its stored layout, src/a.ts's buffer dirty
 const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true };

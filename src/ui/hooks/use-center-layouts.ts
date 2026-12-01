@@ -1,5 +1,5 @@
 import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { stageChannel } from '../../console';
 import { dropBuffer } from '@/components/CenterGroup';
 import { applyLanding, type Landing } from '@/components/center-drag';

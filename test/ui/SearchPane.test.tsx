@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ActivitySide } from '@/components/FilesPanel';
 import { SearchPane } from '@/components/search/SearchPane';
@@ -11,7 +11,7 @@ import { setSearchPane } from '@/lib/search-query';
 import type { SearchEnd, SearchFileResult, SearchLine, Task } from '../../src/types';
 import { taskPairOf } from '../fixtures/work';
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 // the editor's buffers: which paths hold unsaved edits is the test's to say
 const dirtyPaths = new Set<string>();
 vi.mock('@/lib/editor-models', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/editor-models')>()), isDirty: (_id: string, path: string) => dirtyPaths.has(path) }));

@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useDetachedLayout } from '@/hooks/use-detached-layout';
 import { setLanguage } from '@/i18n';
@@ -14,7 +14,7 @@ import { withWork } from '../fixtures/work';
 import { resetMonacoFakes } from './monaco-fake';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // A detached window's layout (#553) over a fake bridge: the activity A, listed by its worktree; window:open delivered by the test
 const task: Task = { item: { itemId: 'A', id: '1', title: 'Task A', body: '', url: '' }, stage: 'dev', boardColumn: '', auto: true };

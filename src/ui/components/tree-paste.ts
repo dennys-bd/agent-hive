@@ -1,5 +1,5 @@
 import type { ClipboardEvent, DOMAttributes } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { act } from '@/components/actions';
 import * as models from '@/lib/editor-models';
 

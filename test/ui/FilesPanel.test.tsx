@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SPRING_OPEN_MS } from '@/components/tree-drag';
 import { ActivitySide, type SideTab } from '@/components/FilesPanel';
@@ -13,7 +13,7 @@ import type { Task, TaskTree } from '../../src/types';
 import type { LocalActivity, TaskActivity } from '@/lib/activities';
 import { localPairOf, taskPairOf } from '../fixtures/work';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } })); // the no-bridge toast is observable without a Toaster
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } })); // the no-bridge toast is observable without a Toaster
 vi.mock('@/hooks/use-tree-lease', () => ({ useTreeLease: () => undefined })); // #502: the lease's POST is none of this file's requests
 
 // Redesign 07: the activity sidebar's arquivos view, a tree of the worktree with its git marks.

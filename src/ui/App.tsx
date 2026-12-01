@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { FullScreenContext, useFullScreen } from '@/hooks/use-full-screen';

@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ConnectionsGroup } from '@/components/settings/ConnectionsGroup';
 import { JIRA_FORM_KEYS, REFUSAL_KEY, REFUSAL_RECONNECT_KEY, STATE_KEY } from '@/components/settings/JiraConnections';
 import { setLanguage, t } from '@/i18n';
 import type { JiraConnectError, JiraSiteStatus } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const SITE = 'acme.atlassian.net';
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

@@ -1,7 +1,7 @@
 // An untitled file's ⌘S (#818): the OS's save dialog, from the tree's selected folder (else its root) with the tab's name, then tree/file,
 // which refuses a path outside the activity's tree; the dialog's own Replace? already answered for an existing file. A plain browser has no
 // dialog, and says why.
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { t } from '@/i18n';
 import { postJson } from '@/lib/api';
 import * as models from '@/lib/editor-models';

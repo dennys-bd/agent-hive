@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { CreatedRef, SourceFields, State } from '../../types.js';
 import type { CreateDraft } from '@/hooks/use-create-draft';
 import { t } from '@/i18n';

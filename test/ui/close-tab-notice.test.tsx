@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { type CloseTabNoticeInput, type CloseTabSettings, sleepsOnClose, noticeInput, noticeKey, noticeOn, showCloseTabNotice } from '@/components/close-tab-notice';
 import { NOTICE_MS } from '@/components/NoticeShell';
@@ -10,7 +10,7 @@ import type { Task } from '../../src/types';
 import { localPairOf, taskPairOf } from '../fixtures/work';
 
 // sonner is mocked so the custom toast, its options and its dismissals are observable
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), custom: vi.fn(), dismiss: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), custom: vi.fn(), dismiss: vi.fn() }) }));
 
 const STAGE: LiveRun = { ptyId: 'W1', label: 'Claude · a1b2c3d4', kind: 'stage', session: 'a1b2c3d4' };
 const FREE: LiveRun = { ptyId: 'W2', label: 'Claude · 9e03b7c2', kind: 'session', session: '9e03b7c2' };

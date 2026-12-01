@@ -8,7 +8,7 @@ import { FakeTerminal, FakeWebSocket, resetFakes } from './xterm-fakes';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 // The paste itself is xterm-setup.test.tsx's; here only what the tab hands it (#843)
 vi.mock('@/lib/xterm-setup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/xterm-setup')>()), terminalPaste: vi.fn(),

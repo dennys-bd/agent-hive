@@ -6,7 +6,7 @@ import { setLanguage } from '@/i18n';
 import { type CreateTargets, CreateTargetsContext, createTargetsOf } from '@/lib/create-targets';
 import type { Flow, SourceConfig } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 
 const base = { qualifyId: false, type: 'github' as const, owner: 'me', number: 1, epics: 'show' as const, epicFollows: 'aheadThenBehind' as const, epicDeleteActivity: false, switchAt: 'Spec' };
 const hiveSource: SourceConfig = {

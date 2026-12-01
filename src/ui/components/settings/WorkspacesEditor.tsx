@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useRef } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { EnvEditor } from '@/components/settings/EnvEditor';
 import { MemorySection } from '@/components/settings/MemorySection';
 import { WorkspaceBenchmarkPr } from '@/components/settings/WorkspaceBenchmarkPr';

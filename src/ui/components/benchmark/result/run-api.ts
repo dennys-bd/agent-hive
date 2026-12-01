@@ -1,6 +1,6 @@
 // The run result's routes (#466): judge again (#474) and the median override (#476) go through the shell's send (#461), so a refusal is its
 // toast and never the server's words; the run's own Hive (#475) goes through the execution tab's helpers (#465), so both buttons move alike.
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { send } from '@/components/benchmark/send';
 import { t } from '@/i18n';
 import { goToRunHive, openRunHive } from '@/lib/benchmark-run-api';

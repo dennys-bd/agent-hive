@@ -1,6 +1,6 @@
 import { type ReactNode, useRef } from 'react';
 import { Copy, FileCode } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { IssueMarkdown } from '@/components/IssueMarkdown';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';

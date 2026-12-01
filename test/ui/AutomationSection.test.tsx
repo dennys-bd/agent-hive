@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AutomationSection } from '@/components/tasks/AutomationSection';
 import { SignalsContext, signalsSaver } from '@/hooks/use-signals';
@@ -10,7 +10,7 @@ import { SIGNALS_DEFAULTS } from '../../src/types';
 import { workerCount } from '../../src/worker-count';
 import { SIDEBAR_STATE } from './sidebar-fixtures.js';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const PREFIX = 'HIVE';
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

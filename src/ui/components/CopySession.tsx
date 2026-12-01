@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { activityOf, localActivityId } from '../../activities.js';
 import { taskLabel } from '../../tasks.js';
 import { hasDirectory } from '../../local-sessions.js';
