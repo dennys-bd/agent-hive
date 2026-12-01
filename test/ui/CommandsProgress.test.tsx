@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { barError, evaluateProgress, taskError } from '@/components/CommandsProgress';
 import { setLanguage } from '@/i18n';
 import type { Stage, State, Task } from '../../src/types';
-import { STAGE_GONE } from '../../src/types';
+import { SOURCE_ACTION_FAILED, STAGE_GONE } from '../../src/types';
 import { withWork } from '../fixtures/work';
 
 beforeEach(() => setLanguage('en'));
@@ -31,4 +31,23 @@ test('the bar translates an account refusal only; any other error stays as the s
   setLanguage('en');
   expect(barError('account copilot unreachable')).toBe('could not check the account chosen for Copilot: try again');
   expect(barError('workspace "api" não existe mais')).toBe('workspace "api" não existe mais');
+});
+
+test('a refused source action reads the action in the viewer\'s language, then the source\'s own words (#1075)', () => {
+  const words = 'Something went wrong while executing your query on 2026-11-25T14:02:11Z. Please include `C3F2:1A2B:3C4D` when reporting this issue.';
+  expect(taskError(`${SOURCE_ACTION_FAILED}archive · ${words}`)).toBe(`couldn't archive the task: ${words}`);
+  expect(taskError(`${SOURCE_ACTION_FAILED}remove · nope`)).toBe('couldn\'t remove the task from the project: nope');
+  expect(taskError(`${SOURCE_ACTION_FAILED}close · drafts cannot be closed`)).toBe('couldn\'t close the issue: drafts cannot be closed');
+  expect(taskError(`${SOURCE_ACTION_FAILED}delete · a · b`)).toBe('couldn\'t delete the issue: a · b');
+  setLanguage('pt');
+  expect(taskError(`${SOURCE_ACTION_FAILED}archive · ${words}`)).toBe(`não foi possível arquivar a tarefa: ${words}`);
+  expect(taskError(`${SOURCE_ACTION_FAILED}remove · nope`)).toBe('não foi possível remover a tarefa do projeto: nope');
+  expect(taskError(`${SOURCE_ACTION_FAILED}close · nope`)).toBe('não foi possível fechar a issue: nope');
+  expect(taskError(`${SOURCE_ACTION_FAILED}delete · nope`)).toBe('não foi possível excluir a issue: nope');
+});
+
+test('an unprefixed error, and a prefixed one with no known action, read as the state holds them (#1075)', () => {
+  expect(taskError('must have admin rights')).toBe('must have admin rights');
+  expect(taskError(`${SOURCE_ACTION_FAILED}move · x`)).toBe(`${SOURCE_ACTION_FAILED}move · x`);
+  expect(taskError(`${SOURCE_ACTION_FAILED}archive`)).toBe(`${SOURCE_ACTION_FAILED}archive`);
 });

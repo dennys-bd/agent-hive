@@ -6,6 +6,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { DESIGN_KEY, ROOT_KEY, designComment, designLink, issueBody, rootBody } from './decomposition.js';
 import { parentOf } from './decomposition-check.js';
+import { isTransient, messageOf, retryTransient } from './transient.js';
 import { ownerName, repositoryOf } from './repos/github-repos.js';
 import { ADD_COMMENT } from './repos/github-repo-queries.js';
 import type { GqlJson } from './sources/github-gql.js';
@@ -39,33 +40,15 @@ interface Ctx extends WriteDeps { target: WriteTarget; recorded: Readonly<Record
 
 // ponytail: GitHub's words for a sub-issue or a blocker already linked; a stricter match if it ever swallows a real refusal
 const EXISTING_LINK = /already|duplicate/i;
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const LABEL_COLOR = 'ededed'; // GitHub's own grey for a new label (#936): the user recolours it on GitHub
-
-// #702: what gh's stderr says when GitHub or the network failed rather than the request: it carries no structured status, so the text decides.
-// A GraphQL errors[] answer (validation, permission, rate limit) fails at once. ponytail: a bare "timeout" also matches such an answer that
-// echoes user text (an issue titled "timeout"), costing two extra attempts; anchor it to gh's transport words if that ever shows up
-const TRANSIENT = /REFUSED_STREAM|stream error|ECONNRESET|connection reset|timeout|timed out|HTTP 502|HTTP 503|Bad Gateway|Service Unavailable/i;
-export const isTransient = (err: unknown): boolean => TRANSIENT.test(messageOf(err));
 
 /** The waits between the attempts (#702): 3 attempts in total, about 3 s at worst before the dialog shows the error. */
 export const RETRY_DELAYS_MS: readonly number[] = [1000, 2000];
 
 // Every call of the write made again on a transient error, creates included: a retry after a timeout may leave one duplicate, as a second
 // press does today (#702, decision 2). The last attempt's error is rethrown as it is
-function retrying(gql: GqlJson, sleep: (ms: number) => Promise<void>): GqlJson {
-  return async (query, variables) => {
-    for (const wait of RETRY_DELAYS_MS) {
-      try {
-        return await gql(query, variables);
-      } catch (err) {
-        if (!isTransient(err)) throw err;
-        await sleep(wait);
-      }
-    }
-    return gql(query, variables);
-  };
-}
+const retrying = (gql: GqlJson, sleep: (ms: number) => Promise<void>): GqlJson =>
+  (query, variables) => retryTransient(() => gql(query, variables), RETRY_DELAYS_MS, sleep);
 
 const once = <T>(make: () => Promise<T>): (() => Promise<T>) => {
   let made: Promise<T> | undefined;

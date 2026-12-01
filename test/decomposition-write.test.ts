@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ADD_BLOCKED_BY, ADD_PROJECT_ITEM, ADD_SUB_ISSUE, CREATE_ISSUE, CREATE_LABEL, ISSUE_ID, REPOSITORY_BRANCH, REPOSITORY_LABEL, SET_OPTION,
 } from '../src/sources/github-queries.js';
-import { isTransient, readRepository, writeDecomposition, type WriteTarget } from '../src/decomposition-write.js';
+import { readRepository, writeDecomposition, type WriteTarget } from '../src/decomposition-write.js';
 import { designComment, issueBody, parseDecomposition, rootBody } from '../src/decomposition.js';
 import { ADD_COMMENT } from '../src/repos/github-repo-queries.js';
 import type { Decomposition } from '../src/types.js';
@@ -169,18 +169,6 @@ test('the first other error stops the write with GitHub\'s message; what was don
   assert.deepEqual(await writeDecomposition({ gql, record }, example(), GITHUB_GOAL, {}), { error: 'was submitted too quickly' });
   assert.deepEqual(recorded, [['design', 7], ['1', 101]]);
   assert.equal(steps(calls).includes('sub'), false);
-});
-
-test('isTransient matches a refused or reset stream, a timeout, a 502 and a 503 in any case; a GraphQL refusal is not transient (#702)', () => {
-  for (const message of [
-    'stream error: stream ID 5; REFUSED_STREAM; received from peer', 'read ECONNRESET', 'Connection reset by peer',
-    'Post "https://api.github.com/graphql": net/http: TLS handshake timeout', 'i/o timed out',
-    'HTTP 502: Bad Gateway (https://api.github.com/graphql)', 'HTTP 503', 'bad gateway', 'service unavailable',
-  ]) assert.equal(isTransient(new Error(message)), true, message);
-  for (const message of ['Resource not accessible by integration', 'was submitted too quickly', 'HTTP 401: Bad credentials']) {
-    assert.equal(isTransient(new Error(message)), false, message);
-  }
-  assert.equal(isTransient('HTTP 503'), true, 'a thrown string is read as its own message');
 });
 
 test('a call refused once is made again after 1 s and the write finishes (#702)', async () => {

@@ -3,7 +3,7 @@ import { activityOf, resultOf } from '../../activities';
 import { stageChannel } from '../../console';
 import { type SpawnFailureCode, spawnFailureCode } from '../../spawn-failure';
 import { stageOf } from '../../tasks';
-import { CHECKS_FAILED, CI_FAILED, EVALUATION_FAILED, EVALUATION_REJECTED, NO_TRANSITION, SPAWN_FAILED, STAGE_GONE, TRIES_OUT, type State, type Task } from '../../types';
+import { CHECKS_FAILED, CI_FAILED, EVALUATION_FAILED, EVALUATION_REJECTED, type ItemAction, NO_TRANSITION, SOURCE_ACTION_FAILED, SPAWN_FAILED, STAGE_GONE, TRIES_OUT, type State, type Task } from '../../types';
 import { ciProgress } from '@/components/CiProgress';
 import { Button } from '@/components/ui/button';
 import { useOpenStageOutput } from '@/hooks/use-console';
@@ -66,8 +66,23 @@ export function startFailureText(message: string): string {
 /** The bar's toast (#953): an account refusal's copy; any other State.error as the server wrote it. */
 export const barError = (error: string): string => (spawnFailureCode(error).startsWith('account_') ? startFailureText(error) : error);
 
+// #1075: one key per source action, so tsc checks every action has its copy
+const SOURCE_ACTION_KEY: Record<ItemAction['type'], MessageKey> = {
+  archive: 'sourceAction.failed.archive', remove: 'sourceAction.failed.remove', close: 'sourceAction.failed.close', delete: 'sourceAction.failed.delete',
+};
+const isItemAction = (name: string): name is ItemAction['type'] => Object.hasOwn(SOURCE_ACTION_KEY, name);
+const WORDS_AT = ' · ';
+
+// The action before the first ` · `, the source's words after it; anything else stays as the server wrote it
+function sourceActionText(error: string): string {
+  const rest = error.slice(SOURCE_ACTION_FAILED.length);
+  const at = rest.indexOf(WORDS_AT);
+  const action = at < 0 ? '' : rest.slice(0, at);
+  return isItemAction(action) ? t(SOURCE_ACTION_KEY[action], { reason: rest.slice(at + WORDS_AT.length) }) : error;
+}
+
 /** A task's error as the page shows it: a failed start's short message, a commands stage's, a wait for CI's or an evaluation's failure, a stage end with no
- * transition, a transition out of tries (#945, #755, #834, #134), in the viewer's language; any other as the state holds it. */
+ * transition, a transition out of tries, a refused source action (#945, #755, #834, #134, #1075), in the viewer's language; any other as the state holds it. */
 export function taskError(error: string): string {
   if (error.startsWith(SPAWN_FAILED)) return startFailureText(startFailureRaw(error)); // not isStartFailure: its guard would narrow the rest to never
   if (error.startsWith(CHECKS_FAILED)) return t('stageCommands.failed', { list: error.slice(CHECKS_FAILED.length) });
@@ -76,6 +91,7 @@ export function taskError(error: string): string {
   if (error.startsWith(EVALUATION_FAILED)) return t('stageEvaluate.failed', { reason: error.slice(EVALUATION_FAILED.length) }); // #877
   if (error.startsWith(STAGE_GONE)) return t('stage.error.stageGone', { stage: error.slice(STAGE_GONE.length) }); // #861
   if (error.startsWith(NO_TRANSITION)) return t('stage.error.noTransition', { trigger: exitLabel(error.slice(NO_TRANSITION.length)) });
+  if (error.startsWith(SOURCE_ACTION_FAILED)) return sourceActionText(error); // #1075: not in FAILURES, a source's refusal is no stage's commands failing
   if (!error.startsWith(TRIES_OUT)) return error;
   const [name, max] = error.slice(TRIES_OUT.length).split(' · ');
   return t('stage.error.triesOut', { trigger: exitLabel(name), n: max ?? '' });
