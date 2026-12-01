@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFlow, entryIssues, flowIssues, overrideIssues } from '../../src/benchmark/flow-copy.js';
+import { copyFlow, entryIssues, flowIssues, overrideIssues, withAgents } from '../../src/benchmark/flow-copy.js';
 import type { BenchFlow, BenchStage, Stage, Transition } from '../../src/types.js';
 import { mainFlows } from '../fixtures/main-flow.js';
 import { BENCH_STAGES, benchComb, NOW } from './fixtures.js';
@@ -37,17 +37,98 @@ test('a stage named Delivered, an empty flow and a command with no line refuse (
   assert.match((withStage(deploy) as { refused: string }).refused, /Ship runs deploy, which has no line in workspace bench/);
 });
 
-test('flowIssues: an edit of the editable fields passes; a renamed stage, a moved transition or a foreign command does not (#536)', () => {
+test('flowIssues: an edit of the editable fields passes; a foreign command or a bad field value does not (#536, #1077)', () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   const edit = (i: number, patch: Partial<BenchStage>): BenchFlow => ({ ...flow, stages: flow.stages.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
-  assert.deepEqual(flowIssues(flow, edit(0, { agent: 'claude', model: 'opus', prompt: '/x {id}' })), []);
-  assert.deepEqual(flowIssues(flow, edit(4, { judge: { agent: 'codex' }, threshold: 8 })), []);
-  assert.match(flowIssues(flow, edit(0, { name: 'Other' }))[0], /structure/);
-  assert.match(flowIssues(flow, edit(0, { approval: true }))[0], /structure/);
-  assert.match(flowIssues(flow, { ...flow, transitions: flow.transitions.slice(1) })[0], /structure/);
-  assert.match(flowIssues(flow, edit(3, { commands: ['deploy'] }))[0], /Checks: no line for command deploy/);
-  assert.match(flowIssues(flow, edit(4, { threshold: 11 }))[0], /Review/);
-  assert.match(flowIssues(flow, edit(0, { model: null as unknown as string }))[0], /Spec/);
+  assert.deepEqual(flowIssues(flow, flow, 'claude'), [], 'the copy as it was made passes');
+  assert.deepEqual(flowIssues(flow, edit(0, { agent: 'claude', model: 'opus', prompt: '/x {id}' }), 'claude'), []);
+  assert.deepEqual(flowIssues(flow, edit(4, { judge: { agent: 'codex' }, threshold: 8 }), 'claude'), []);
+  assert.deepEqual(flowIssues(flow, edit(3, { commands: ['deploy'] }), 'claude'), ['base.flow.Checks: no line for command deploy']);
+  assert.match(flowIssues(flow, edit(4, { threshold: 11 }), 'claude')[0], /^base\.flow\.stages\[4\]\.threshold: /);
+  assert.match(flowIssues(flow, edit(0, { model: null as unknown as string }), 'claude')[0], /^base\.flow\.stages\[0\]\.model: /);
+});
+
+const renamed = (flow: BenchFlow, from: string, to: string): BenchFlow => ({
+  ...flow,
+  stages: flow.stages.map((s) => (s.name === from ? { ...s, name: to } : s)),
+  transitions: flow.transitions.map((t) => ({ ...t, from: t.from === from ? to : t.from, to: t.to === from ? to : t.to })),
+});
+
+test('flowIssues: the experiment owns its structure: a renamed, added, reordered or agent-less stage and a removed transition pass (#1077)', () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  assert.deepEqual(flowIssues(flow, renamed(flow, 'Plan', 'Design'), 'claude'), []);
+  const router: BenchStage = { name: 'Router', prompt: '/route {id}', agent: 'claude', verdicts: ['spec', 'plan'] };
+  const routed: BenchFlow = {
+    ...flow, entry: 'Router', stages: [router, ...flow.stages],
+    transitions: [{ from: 'Router', to: 'Spec', when: 'verdict', verdict: 'spec' }, { from: 'Router', to: 'Plan', when: 'verdict', verdict: 'plan' }, ...flow.transitions],
+  };
+  assert.deepEqual(flowIssues(flow, routed, 'claude'), []);
+  assert.deepEqual(flowIssues(flow, { ...flow, transitions: flow.transitions.filter((t) => !(t.from === 'Review' && t.verdict === 'failed')) }, 'claude'), []);
+  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages].reverse() }, 'claude'), []);
+  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, { name: 'Extra', prompt: '/x {id}' }] }, 'claude'), []);
+});
+
+test("flowIssues: a structural problem answers alone, as the config's parser words it, under base.flow (#1077)", () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const plus = (extra: BenchFlow['transitions'][number]): BenchFlow => ({ ...flow, transitions: [...flow.transitions, extra], copiedAt: 'changed too' });
+  assert.equal(flow.transitions.length, 8);
+  assert.deepEqual(flowIssues(flow, plus({ from: 'Ghost', to: 'end', when: 'done' }), 'claude'), ['base.flow.transitions[8].from: names no stage']);
+  assert.deepEqual(flowIssues(flow, plus({ from: 'Spec', to: 'end', when: 'verdict', verdict: 'maybe' }), 'claude'), ['base.flow.transitions[8].verdict: names a verdict "Spec" cannot give: it has none']);
+  assert.deepEqual(flowIssues(flow, plus(flow.transitions[0]), 'claude'), ['base.flow.transitions[8]: repeats the "from", "when" and "verdict" of an earlier transition']);
+  assert.deepEqual(flowIssues(flow, plus({ from: 'Build', to: 'Build', when: 'feedback' }), 'claude'), ['base.flow.transitions[8].when: "feedback" needs "Build" to have "approval"']);
+});
+
+test("flowIssues: the run's rules, a command with no line and a changed copy record answer together (#1077)", () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const stages: BenchStage[] = [
+    ...flow.stages.map((s) => {
+      if (s.name === 'Spec') return { ...s, maxWorkers: 1 };
+      if (s.name === 'Checks') return { ...s, commands: ['test', 'lint', 'deploy'] };
+      return s.name === 'Done' ? { ...s, after: '5d' } : s;
+    }),
+    { name: 'CI', action: 'waitForCi', ciChecks: 'all', rerunOnce: false },
+    { name: 'Gate', prompt: '/gate {id}', agent: 'claude', approval: true },
+    { name: 'Delivered', prompt: '/d {id}', agent: 'claude' },
+  ];
+  assert.deepEqual(flowIssues(flow, { ...flow, stages, copiedAt: '2020-01-01T00:00:00.000Z' }, 'claude'), [
+    'base.flow.copiedAt: is when the flow was copied and cannot change',
+    'base.flow.stages[0].maxWorkers: a run caps no stage',
+    'base.flow.stages[5].after: would hold the run until its timeout',
+    'base.flow.stages[6].action: a run has no CI to wait for',
+    'base.flow.stages[7].approval: a run has no one to approve; only a decomposition skill stage keeps its gate',
+    'base.flow.stages[8].name: Delivered is the stage a run holds its finished tasks in',
+    'base.flow.Checks: no line for command deploy',
+  ]);
+  assert.deepEqual(flowIssues(flow, { ...flow, dropped: [] }, 'claude'), ['base.flow.dropped: is what the copy took out and cannot change']);
+  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, { name: '__proto__', prompt: '/p {id}' }] }, 'claude'), ['base.flow.stages[6].name: __proto__ is a name an arm cannot override']);
+  const decompose: BenchStage = { name: 'decompose', action: 'skill', skill: 'decomposition', approval: true };
+  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, decompose] }, 'claude'), [], "a decomposition's gate stays, as the copy keeps it");
+});
+
+test("flowIssues: the flow's commands are the experiment's own: a new line runs a new commands stage; a blank or doubled entry does not pass (#1077)", () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const ship: BenchStage = { name: 'Ship', action: 'commands', commands: ['deploy'], stopOnFailure: true, onMissing: 'fail' };
+  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, ship], commands: [...flow.commands, { name: 'deploy', line: 'make deploy' }] }, 'claude'), []);
+  const commands = [...flow.commands, { name: 'test', line: 'x' }, { name: ' ', line: 'y' }, { name: 'z', line: '  ' }];
+  assert.deepEqual(flowIssues(flow, { ...flow, commands }, 'claude'), [
+    'base.flow.commands[2].name: must be unique',
+    'base.flow.commands[3].name: must be a non-empty name',
+    'base.flow.commands[4].line: must be a non-empty line',
+  ]);
+  // as the config's parseCommands: names compared trimmed, no control character in a name or a line
+  const loose = [...flow.commands, { name: 'test ', line: 'x' }, { name: 'a\u0007', line: 'y' }, { name: 'b', line: 'make\u001b]0;x' }];
+  assert.deepEqual(flowIssues(flow, { ...flow, commands: loose }, 'claude'), [
+    'base.flow.commands[2].name: must be unique',
+    'base.flow.commands[3].name: must not contain control characters',
+    'base.flow.commands[4].line: must not contain control characters',
+  ]);
+});
+
+test('withAgents freezes the default agent on a stage that runs one and has none, and leaves every other stage as it is (#1077)', () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const added = withAgents({ ...flow, stages: [...flow.stages, { name: 'Extra', prompt: '/x {id}' }, { name: 'Wait' }] }, 'codex');
+  assert.deepEqual(added.stages.slice(-2), [{ name: 'Extra', prompt: '/x {id}', agent: 'codex' }, { name: 'Wait' }]);
+  assert.deepEqual(added.stages.slice(0, -2), flow.stages, 'a stage with its own agent keeps it');
 });
 
 test('overrideIssues: an override must name a stage of the flow, a command of the flow and fields that fit the stage action (#536)', () => {
@@ -63,11 +144,11 @@ test('overrideIssues: an override must name a stage of the flow, a command of th
   assert.match(overrideIssues(flow, { Done: { model: 'opus' } })[0], /Done: model does not fit/);
 });
 
-test('flowIssues applies the same action fit to base edits (#536)', () => {
+test('flowIssues: a field the stage action does not take is refused by the parser (#536, #1077)', () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   const edit = (i: number, patch: Partial<BenchStage>): BenchFlow => ({ ...flow, stages: flow.stages.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
-  assert.match(flowIssues(flow, edit(3, { agent: 'claude' }))[0], /Checks: agent does not fit/);
-  assert.match(flowIssues(flow, edit(0, { threshold: 3 }))[0], /Spec: threshold does not fit/);
+  assert.deepEqual(flowIssues(flow, edit(3, { agent: 'claude' }), 'claude'), ['base.flow.stages[3].agent: cannot be combined with "action"']);
+  assert.deepEqual(flowIssues(flow, edit(0, { threshold: 3 }), 'claude'), ['base.flow.stages[0].threshold: needs "action": "evaluate"']);
 });
 
 test('a copied flow never holds a stage named __proto__, which arms could not override (#536)', () => {
@@ -140,7 +221,7 @@ test("a copy drops every gate but a decomposition skill stage's: its approved ex
 test('entry: a draft may set it to a stage of the copy; a stage the copy lacks or Delivered gives its message (#672)', () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   assert.deepEqual(entryIssues(flow), [], 'absent is the first stage');
-  assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Plan' }), []);
-  assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Nope' }), ['base.flow.entry: no such stage in the flow']);
-  assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Delivered' }), ['base.flow.entry: Delivered is where a run holds its finished tasks']);
+  assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Plan' }, 'claude'), []);
+  assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Nope' }, 'claude'), ['base.flow.entry: no such stage in the flow']);
+  assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Delivered' }, 'claude'), ['base.flow.entry: Delivered is where a run holds its finished tasks']);
 });
