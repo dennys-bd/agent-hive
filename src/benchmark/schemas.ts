@@ -21,7 +21,7 @@ const SETUP_FIELDS = {
   rules: z.strictObject({ allow: z.array(z.string()), deny: z.array(z.string()) }), tasks: z.array(TASK),
   items: z.record(z.string().refine((id) => parseItemId(id) !== undefined, 'an item id'), z.string().refine(isVersionName, 'a version name')), worktree: z.strictObject({ setup: z.string(), teardown: z.string() }),
 };
-// The flow's shape is the guard's; what a patch may change of it is flowIssues', against the experiment's own copy
+// The flow's shape is the guard's; whether a patch's flow may run is flowIssues' (#1077)
 export const ARM_SETUP: z.ZodType<ArmSetup> = z.strictObject({ flow: z.custom<BenchFlow>(isFlow, 'a copied flow'), ...SETUP_FIELDS });
 
 // A repo path (a file or a folder at the commit, no trailing slash) or upload:<name>

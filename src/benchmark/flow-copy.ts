@@ -1,3 +1,6 @@
+import { CONFIG_FILE, parseStage } from '../config.js';
+import { parseFlows } from '../config-flows.js';
+import { checkClearedResumes, type SourcesParser } from '../config-transitions.js';
 import { resolveCommand } from '../run-commands.js';
 import { runsAgent } from '../stage-agent.js';
 import type { BenchFlow, BenchStage, BenchTransition, Config, Stage, StageOverride, Transition } from '../types.js';
@@ -21,11 +24,19 @@ function refusal(stages: readonly Stage[]): string | undefined {
 }
 
 // #672: a run is unattended, so its gates go; a decomposition's stays, since its hive write is the user's own press (the decompose gate)
-const keepsGate = (stage: Stage): boolean => stage.action === 'skill' && stage.skill === 'decomposition';
+const keepsGate = (stage: Pick<Stage, 'action' | 'skill'>): boolean => stage.action === 'skill' && stage.skill === 'decomposition';
 const losesGate = (stage: Stage): boolean => stage.approval === true && !keepsGate(stage);
 
+// The agent is frozen so a later change of the default agent in Settings cannot change the experiment (#536); a stage a draft adds keeps that (#1077)
+const frozenAgent = (stage: BenchStage, defaultAgent: Config['defaultAgent']): BenchStage =>
+  (runsAgent(stage) ? { ...stage, agent: stage.agent ?? defaultAgent } : stage);
+
+/** The flow with the default agent on every stage that runs one and names none (#1077 decision 6). */
+export const withAgents = (flow: BenchFlow, defaultAgent: Config['defaultAgent']): BenchFlow =>
+  ({ ...flow, stages: flow.stages.map((s) => frozenAgent(s, defaultAgent)) });
+
 // from/onStart talk to a source the run does not have. after is dropped too: a delayed deleteActivity ("Done · 5d") would hold every run
-// until its timeout, and so is maxWorkers: 0, which would pause the run for as long. The agent is frozen here so a later change of the default agent in Settings cannot change the experiment.
+// until its timeout, and so is maxWorkers: 0, which would pause the run for as long.
 function benchStage(stage: Stage, defaultAgent: Config['defaultAgent']): { stage: BenchStage; dropped: string[] } {
   const { from, onStart, after, maxWorkers, approval, ...rest } = stage;
   const kept: BenchStage = approval === true && keepsGate(stage) ? { ...rest, approval } : rest;
@@ -33,7 +44,7 @@ function benchStage(stage: Stage, defaultAgent: Config['defaultAgent']): { stage
     isFilled(from) ? `${stage.name}.from` : '', isFilled(onStart) ? `${stage.name}.onStart` : '', losesGate(stage) ? `${stage.name}.approval` : '',
     after === undefined ? '' : `${stage.name}.after`, maxWorkers === undefined ? '' : `${stage.name}.maxWorkers`,
   ].filter((d) => d !== '');
-  return { stage: runsAgent(kept) ? { ...kept, agent: kept.agent ?? defaultAgent } : kept, dropped };
+  return { stage: frozenAgent(kept, defaultAgent), dropped };
 }
 
 // #672: out of a stage that lost its gate, approved is its done and feedback has nothing to answer; the parser refuses both without approval
@@ -139,12 +150,6 @@ export function copyFlow(config: Comb, workspace: string, now: Date): FlowCopy {
   };
 }
 
-// The flow with every editable field taken out: what must stay as the copy made it. entry is the experiment's own choice (#672)
-function frame(flow: BenchFlow): string {
-  const { entry: _entry, ...framed } = flow;
-  return canonicalJson({ ...framed, stages: framed.stages.map((s) => Object.fromEntries(Object.entries(s).filter(([k]) => !(STAGE_OVERRIDE_FIELDS as readonly string[]).includes(k)))) });
-}
-
 /** Where a run's tasks start (#672): a stage of the copy; DONE_STAGE holds the finished ones and runs nothing. */
 export function entryIssues(flow: BenchFlow): string[] {
   if (flow.entry === undefined) return [];
@@ -181,9 +186,74 @@ export function overrideIssues(flow: BenchFlow, stages: Record<string, StageOver
   });
 }
 
-/** What a patched base's flow may not do (#536): change the copy's structure (every field but STAGE_OVERRIDE_FIELDS, the stage order, the
- *  transitions, the commands, copiedAt, dropped), give an editable field a bad value, or name a command the copy has no line for. */
-export function flowIssues(copy: BenchFlow, next: BenchFlow): string[] {
-  if (frame(copy) !== frame(next)) return ['base.flow: the flow is the copy the experiment was created with; change its structure in Settings and create another experiment'];
-  return [...entryIssues(next), ...next.stages.flatMap((s) => fieldIssues(s, next.commands))];
+const present = (issues: readonly string[]): string[] => issues.filter((issue) => issue !== '');
+
+// The parser's "hive.config.json: "comb.flows[0].<rest>" <what>", read back as the base's own path
+const PARSER_FAULT = /^hive\.config\.json: "comb\.flows\[0\]\.?([^"]*)" ([\s\S]*)$/;
+
+// A copied flow talks to no source: isFlow refuses a transition's sources before this runs, so this only guards a direct caller
+const noSources: SourcesParser = (_raw, field) => {
+  throw new Error(`${CONFIG_FILE}: "${field}" names no source: a run has none`);
+};
+
+function asIssue(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const fault = PARSER_FAULT.exec(message);
+  if (fault === null) return `base.flow: ${message}`;
+  return `base.flow${fault[1] === '' ? '' : `.${fault[1]}`}: ${fault[2]}`;
+}
+
+/** The flow's structure as hive.config.json checks a flow (#1077 decision 2): one flow, no source, then the cleared resumes. The parser stops
+ *  at its first problem, so this answers one. checkResumedAgents is left out: an arm's agents may differ, and runStages handles that (decision 3). */
+function structureIssue(flow: BenchFlow): string | undefined {
+  const comb = { flows: [{ name: 'experiment', stages: flow.stages.map((s) => ({ ...s, from: {} })), transitions: flow.transitions }] };
+  try {
+    const flows = parseFlows(comb, [], { stage: (raw, field) => parseStage(raw, field, []), sources: noSources });
+    for (const f of flows) checkClearedResumes(f.stages, f.transitions, 'comb.flows[0]');
+    return undefined;
+  } catch (err) {
+    return asIssue(err);
+  }
+}
+
+// What copyFlow drops or refuses (#536, #672), as a refusal here: a run has no CI, no source, no one to approve, and an after or a maxWorkers
+// would hold the run until its timeout
+function runIssues(stage: BenchStage, i: number): string[] {
+  const at = `base.flow.stages[${i}]`;
+  return present([
+    stage.name === DONE_STAGE ? `${at}.name: ${DONE_STAGE} is the stage a run holds its finished tasks in` : '',
+    STAGE_NAME.safeParse(stage.name).success ? '' : `${at}.name: ${stage.name} is a name an arm cannot override`,
+    stage.action === 'waitForCi' ? `${at}.action: a run has no CI to wait for` : '',
+    stage.approval === true && !keepsGate(stage) ? `${at}.approval: a run has no one to approve; only a decomposition skill stage keeps its gate` : '',
+    stage.after === undefined ? '' : `${at}.after: would hold the run until its timeout`,
+    stage.maxWorkers === undefined ? '' : `${at}.maxWorkers: a run caps no stage`,
+  ]);
+}
+
+// The lines are the experiment author's own text (#1077 decision 5); a stage's commands must name one of them, which fieldIssues checks
+function commandIssues(commands: BenchFlow['commands']): string[] {
+  return commands.flatMap(({ name, line }, i) => present([
+    name.trim() === '' ? `base.flow.commands[${i}].name: must be a non-empty name` : '',
+    name.trim() !== '' && commands.findIndex((c) => c.name === name) !== i ? `base.flow.commands[${i}].name: must be unique` : '',
+    line.trim() === '' ? `base.flow.commands[${i}].line: must be a non-empty line` : '',
+  ]));
+}
+
+// copiedAt and dropped describe the copy, which the dialog's note shows; an edit is no copy (#1077 decision 7)
+const copyIssues = (stored: BenchFlow, next: BenchFlow): string[] => present([
+  next.copiedAt === stored.copiedAt ? '' : 'base.flow.copiedAt: is when the flow was copied and cannot change',
+  canonicalJson(next.dropped) === canonicalJson(stored.dropped) ? '' : 'base.flow.dropped: is what the copy took out and cannot change',
+]);
+
+/** What a patched base's flow may not do (#1077): fail the config's own flow check, which answers alone; or, all together, change the copy's
+ *  record, hold a bad command line, break a run's rule, give a stage field a bad value or name a command it has no line for, or a bad entry.
+ *  stored is read only for copiedAt and dropped; next is checked as it will be written, its agents frozen. */
+export function flowIssues(stored: BenchFlow, next: BenchFlow, defaultAgent: Config['defaultAgent']): string[] {
+  const flow = withAgents(next, defaultAgent);
+  const structure = structureIssue(flow);
+  if (structure !== undefined) return [structure];
+  return [
+    ...copyIssues(stored, flow), ...commandIssues(flow.commands), ...flow.stages.flatMap(runIssues),
+    ...flow.stages.flatMap((s) => fieldIssues(s, flow.commands)), ...entryIssues(flow),
+  ];
 }

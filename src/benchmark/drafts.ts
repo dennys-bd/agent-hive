@@ -159,8 +159,8 @@ async function fork(ctx: DraftCtx, experiment: Experiment, sections: Sections & 
 
 /** Writes the sections: the experiment's id, or a new draft's when a seed edit forks an experiment with rounds. */
 export async function editSections(ctx: DraftCtx, experiment: Experiment, sections: Sections): Promise<string | DraftRefusal> {
-  // #536: the base keeps the flow the experiment copied; only its stages' editable fields change
-  const issues = sections.base === undefined ? [] : flowIssues(experiment.base.flow, sections.base.flow);
+  // #1077: the base's flow is the experiment's own, checked as Settings checks a flow plus the run's rules
+  const issues = sections.base === undefined ? [] : flowIssues(experiment.base.flow, sections.base.flow, ctx.config.defaultAgent);
   if (issues.length > 0) return badBody(issues);
   const { seed, ...others } = sections;
   if (seed === undefined) return edit(ctx, experiment, sections, undefined);
@@ -178,11 +178,11 @@ const NO_CONFIG = 'the Hive has no config yet';
 const armId = (taken: readonly string[]): string => newId(taken, draw);
 
 // The composed result, or every issue it has; nothing is written yet
-function checked(start: Experiment, body: DraftInput): Experiment | DraftRefusal {
+function checked(start: Experiment, body: DraftInput, defaultAgent: Config['defaultAgent']): Experiment | DraftRefusal {
   const composed = composeDraft(start, body, armId);
   if (Array.isArray(composed)) return badBody(composed);
   const armIssues = composed.arms.flatMap((a) => overrideIssues(composed.base.flow, a.overrides.stages ?? {}).map((i) => `arm ${a.name}: ${i}`));
-  const issues = [...resultIssues(composed), ...flowIssues(start.base.flow, composed.base.flow), ...armIssues];
+  const issues = [...resultIssues(composed), ...flowIssues(start.base.flow, composed.base.flow, defaultAgent), ...armIssues];
   return issues.length > 0 ? badBody(issues) : composed;
 }
 
@@ -191,7 +191,7 @@ async function replaceDraft(ctx: DraftCtx, id: string, body: DraftInput): Promis
   const draft = ctx.experiments.find((e) => e.id === id);
   if (draft === undefined) return unknownExperiment(id);
   if (draft.status !== 'draft' || draft.rounds.length > 0) return { status: HTTP_CONFLICT, error: 'not_draft', message: `${id} is not a draft without rounds: only such a draft can be replaced` };
-  const result = checked(draft, body);
+  const result = checked(draft, body, ctx.config.defaultAgent);
   if (isRefusal(result)) return result;
   const { id: _id, from: _from, workspace: _workspace, arms, ...sections } = body;
   return editSections(ctx, draft, { ...sections, ...(arms === undefined ? {} : { arms: result.arms }) });
@@ -206,7 +206,7 @@ export async function draftExperiment(ctx: DraftCtx, input: unknown, createdBy: 
   const start = body.from === undefined ? await emptyStart(ctx, body.workspace ?? '', undefined, createdBy) : duplicateStart(ctx, body.from, createdBy);
   if (isRefusal(start)) return start;
   if (body.workspace !== undefined && body.workspace !== start.experiment.workspace) return badBody([`workspace: ${body.from} belongs to ${start.experiment.workspace}`]);
-  const result = checked(start.experiment, body);
+  const result = checked(start.experiment, body, ctx.config.defaultAgent);
   if (isRefusal(result)) return result;
   const made = await writeNew(ctx, start, result);
   return isRefusal(made) ? made : made.id;

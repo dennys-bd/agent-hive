@@ -267,7 +267,7 @@ function parseSourceMap<T>(raw: unknown, field: string, sources: SourceRef[], va
   }));
 }
 
-function parseStage(raw: unknown, field: string, sources: SourceRef[]): Stage {
+export function parseStage(raw: unknown, field: string, sources: SourceRef[]): Stage {
   if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
   const from = parseSourceMap(raw.from, `${field}.from`, sources, stringList);
   const onStart = raw.onStart === undefined ? {} : { onStart: parseSourceMap(raw.onStart, `${field}.onStart`, sources, requireActionList(true)) };

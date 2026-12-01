@@ -150,7 +150,7 @@ test('a duplicate whose source folder cannot be copied answers 500 and leaves no
   assert.deepEqual(await readdir(join(bench.home, 'benchmark')), ['exp-1']);
 });
 
-test('PATCH base may change a stage\'s agent and prompt, never the flow\'s structure, and writes nothing on a refusal (#536)', async (t) => {
+test('PATCH base may change a stage\'s agent and prompt; a dangling rename is refused by the guard, a transition the parser refuses answers its line, and neither writes (#536, #1077)', async (t) => {
   const bench = await serve(t);
   const [, created] = await call(bench, 'POST', E, { kind: 'empty', workspace: 'bench' });
   const e = created as Experiment;
@@ -159,7 +159,11 @@ test('PATCH base may change a stage\'s agent and prompt, never the flow\'s struc
   const renamed = stages.map((s) => (s.name === 'Spec' ? { ...s, name: 'Other' } : s));
   const answer = await call(bench, 'PATCH', `${E}/${e.id}`, { base: { ...e.base, flow: { ...e.base.flow, stages: renamed } } });
   assert.deepEqual(errorOf(answer), [400, 'bad_body']);
-  assert.match((answer[1] as { message: string }).message, /structure|copied flow/);
+  assert.equal((answer[1] as { message: string }).message, 'base.flow: a copied flow', 'isFlow refuses a transition that names no stage before flowIssues runs');
+  const transitions = [...e.base.flow.transitions, { from: 'Spec', to: 'end', when: 'verdict' as const, verdict: 'maybe' }];
+  const unparsed = await call(bench, 'PATCH', `${E}/${e.id}`, { base: { ...e.base, flow: { ...e.base.flow, stages, transitions } } });
+  assert.deepEqual(errorOf(unparsed), [400, 'bad_body']);
+  assert.equal((unparsed[1] as { message: string }).message, `base.flow.transitions[${e.base.flow.transitions.length}].verdict: names a verdict "Spec" cannot give: it has none`);
   const missing = stages.map((s) => (s.name === 'Checks' ? { ...s, commands: ['deploy'] } : s));
   assert.match(((await call(bench, 'PATCH', `${E}/${e.id}`, { base: { ...e.base, flow: { ...e.base.flow, stages: missing } } }))[1] as { message: string }).message, /no line for command deploy/);
   assert.deepEqual(bench.state().benchmark.experiments[0].base.flow.stages[0].prompt, '/x {id}');
