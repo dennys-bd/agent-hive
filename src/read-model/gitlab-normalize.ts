@@ -3,10 +3,11 @@ import type { PrMergeState, PrReviewDecision } from '../types.js';
 import { countOf, flagOf, type Json, listOf, nullableText, objectOf, textOf, WireError } from './normalize.js';
 import { type IssueRow, type PullFlags, type PullKey, type PullPoll, type PullRead, type RepoRow, sortedNames } from './rows.js';
 
-// One call per 100 MRs carries every list column, the reviewers' states and the approvals (#1055): REST would cost two calls per MR
-const MR_FIELDS = `id iid title description state draft createdAt updatedAt closedAt mergedAt author { username }
+// One call per 100 MRs carries every list column, the reviewers' states and the approvals (#1055): REST would cost two calls per MR. The
+// reviewers' usernames are the PR page's review requests (#1056)
+export const MR_FIELDS = `id iid title description state draft createdAt updatedAt closedAt mergedAt author { username }
       labels { nodes { title } } assignees { nodes { username } } userNotesCount diffHeadSha detailedMergeStatus
-      approved approvalsLeft approvedBy { nodes { username } } reviewers { nodes { mergeRequestInteraction { reviewState } } }`;
+      approved approvalsLeft approvedBy { nodes { username } } reviewers { nodes { username mergeRequestInteraction { reviewState } } }`;
 
 /** A page of a project's MRs updated after a time, oldest update first, with the project's own fields (#1055). */
 export const GITLAB_MR_QUERY = `query($fullPath: ID!, $updatedAfter: Time, $after: String) {
@@ -46,9 +47,9 @@ export interface MrRows { key: PullKey; issue: IssueRow; flags: PullFlags; read:
 export interface MrPage { repo: RepoRow; mrs: MrRows[]; skipped: string[]; last?: string; next?: string }
 
 // A deleted account answers a null author
-const usernameOf = (value: unknown): string | null => (value === null || value === undefined ? null : textOf(objectOf(value, 'author'), 'username'));
+export const usernameOf = (value: unknown): string | null => (value === null || value === undefined ? null : textOf(objectOf(value, 'author'), 'username'));
 
-function nodesOf(value: unknown, what: string): unknown[] {
+export function nodesOf(value: unknown, what: string): unknown[] {
   const { nodes } = objectOf(value, what);
   if (!Array.isArray(nodes)) throw new WireError(what);
   return nodes;
@@ -77,7 +78,7 @@ function iidOf(mr: Json): number {
 }
 
 // The MR as rows; undefined for a state mrState does not know, which the caller skips: no guess
-function mrRowsOf(source: string, repository: string, json: unknown): MrRows | undefined {
+export function mrRowsOf(source: string, repository: string, json: unknown): MrRows | undefined {
   const mr = objectOf(json, 'merge request');
   const state = mrState(textOf(mr, 'state'));
   if (state === undefined) return undefined;
@@ -99,20 +100,21 @@ function mrRowsOf(source: string, repository: string, json: unknown): MrRows | u
 }
 
 // The answer's project; null is a path that does not exist or the account cannot see, named so the log line says which
-function projectOf(body: unknown, repository: string): Json {
+export function projectOf(body: unknown, repository: string): Json {
   const data = objectOf(objectOf(body, 'answer').data, 'data');
   if (data.project === null) throw new Error(`read model: no GitLab project ${repository}: not found, or not visible to the account`);
   return objectOf(data.project, 'project');
 }
 
-function nextOf(connection: Json): string | undefined {
+export function nextOf(connection: Json): string | undefined {
   const info = objectOf(connection.pageInfo, 'pageInfo');
   return flagOf(info, 'hasNextPage') ? textOf(info, 'endCursor') : undefined;
 }
 
-// Push code is the Developer right; issues are not read until #792, and a fork's parent is GitHub's notion only. methods: #1056's.
-// The link is built on the listed host, never read from the answer, since a host could point it elsewhere (the header opens it)
-const repoRowOf = (host: string, source: string, repository: string, project: Json): RepoRow => ({
+// Push code is the Developer right; issues are not read until #792, and a fork's parent is GitHub's notion only. methods: none here, since
+// the PR page reads them from REST (#1056) and each caller that stores the row sets them. The link is built on the listed host, never read
+// from the answer, since a host could point it elsewhere (the header opens it)
+export const repoRowOf = (host: string, source: string, repository: string, project: Json): RepoRow => ({
   source, repository, url: `https://${host}/${repository}`, canPush: flagOf(objectOf(project.userPermissions, 'userPermissions'), 'pushCode'),
   issuesEnabled: false, forkParent: null, pushedAt: nullableText(project, 'lastActivityAt'), methods: [],
 });

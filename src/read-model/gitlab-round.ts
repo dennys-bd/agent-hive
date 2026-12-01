@@ -7,7 +7,7 @@ import { GITLAB_MR_IDS_QUERY, GITLAB_MR_QUERY, mrIdsPageOf, mrPageOf, type MrPag
 import { isReconcileDue } from './reconcile.js';
 import { EMPTY_REPORT, mergeReports, PartialSyncError, SyncStopped, type SyncReport } from './sync.js';
 
-const MAX_PAGES = 1000; // as listAll's (#1047): 100 000 MRs; past it the endCursor is looping, not listing
+export const MAX_PAGES = 1000; // as listAll's (#1047): 100 000 MRs; past it the endCursor is looping, not listing
 const ONE_PAGE: SyncReport = { kinds: [], requests: { 200: 1, 304: 0 } };
 
 /** One GitLab repository's read (#1055): the model, the host, its account's rows and client, the clock, the stop and the debug log. */
@@ -36,8 +36,9 @@ function stamp(sync: GitlabSync, repository: string, kind: Extract<ScopeKind, 'i
   sync.db.setScope(sync.source, repository, kind, { cursor, etag: null, syncedAt: sync.now().toISOString() });
 }
 
-// Every writer runs, each answering whether it wrote: no short circuit may skip one
-function storeMr(db: ReadModel, mr: MrRows): { issue: boolean; pull: boolean } {
+/** One MR's list rows (#1055): every writer runs, each answering whether it wrote. No short circuit may skip one. Shared with the PR page's
+ * refetch (#1056). */
+export function storeMr(db: ReadModel, mr: MrRows): { issue: boolean; pull: boolean } {
   const issue = db.upsertIssue(mr.issue, 'sync');
   const pull = [db.setPullFlags(mr.flags), db.setPullRead(mr.key, mr.read), db.setPullPoll(mr.key, mr.poll)].some(Boolean);
   return { issue, pull };
@@ -48,7 +49,8 @@ function storeMr(db: ReadModel, mr: MrRows): { issue: boolean; pull: boolean } {
 function storePage(sync: GitlabSync, repository: string, page: MrPage): SyncKind[] {
   const { db, source } = sync;
   return db.transaction((): SyncKind[] => {
-    const repo = db.setRepo(page.repo);
+    // the methods are the PR page's read (#1056): a round carries the stored ones forward and never erases them
+    const repo = db.setRepo({ ...page.repo, methods: db.repo(source, repository)?.methods ?? [] });
     const stored = page.mrs.map((mr) => storeMr(db, mr));
     if (page.last !== undefined) {
       db.setScope(source, repository, 'issues', { cursor: page.last, etag: null, syncedAt: db.scope(source, repository, 'issues')?.syncedAt ?? null });

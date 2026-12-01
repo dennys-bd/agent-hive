@@ -8,7 +8,8 @@ import { prTextOf } from './pr-bodies.js';
 import { PrNotFound } from './pr-github.js';
 import { conflictedFiles } from './pr-conflicts.js';
 import { addPrDraft, markPrReviewed, type PrReviewStore, removePrDraft, updatePrDraft } from './pr-review-store.js';
-import { prNumber, prRepo } from './pull-requests.js';
+import { prNumber } from './pull-requests.js';
+import type { RefetchOutcome } from './read-model/loop.js';
 import { sourceLogin } from './read-model/rows.js';
 import { prDataOf, type StoredPr } from './read-model/views.js';
 import { listRepositories, type RepoRef } from './repos/repositories.js';
@@ -33,6 +34,7 @@ const PR_NUMBER = /^[1-9]\d{0,9}$/;
 const NUMBER_MESSAGE = 'number must be a PR number';
 const UNKNOWN_REPOSITORY_MESSAGE = 'repository is not one the Hive lists';
 const UNREACHABLE_MESSAGE = 'could not reach GitHub'; // the issue page's words (#181)
+const GITLAB_UNREACHABLE_MESSAGE = 'could not reach GitLab';
 const HEAD_MOVED_MESSAGE = 'o PR mudou durante a leitura, atualize';
 const TOO_LARGE_MESSAGE = 'diff grande demais para o visualizador'; // #270's words
 const MARK_MESSAGE = 'path um texto não vazio, hash um sha256 e reviewed true ou false';
@@ -87,12 +89,14 @@ export async function listedRepository(deps: Pick<PrRouteDeps, 'requireLive' | '
   return undefined;
 }
 
-/** The PR a route names (#758): its link, the State and the live config it was named in, and the task that holds it, when one does. */
-export interface PrTarget { url: string; state: State; config: LiveView['runtime']['config']; task?: Task }
+/** The PR a route names (#758): its link, its repository's ref and its number, the State and the live config it was named in, and the task
+ * that holds it, when one does. */
+export interface PrTarget { url: string; ref: RepoRef; number: number; state: State; config: LiveView['runtime']['config']; task?: Task }
 
 /** The PR a route's :host, :repository and :number name, or undefined once the refusal is out: a malformed number 400, an unlisted repository
- * 404, a GitLab one 409 until #1055 (#1045, decision 8). No task is needed: a PR without one is read, reviewed and merged the same way. */
-export async function prTarget(deps: Pick<PrRouteDeps, 'requireLive' | 'machineFor'>, req: Request, res: Response): Promise<PrTarget | undefined> {
+ * 404, a GitLab one 409 (#1045, decision 8) unless the route reads GitLab (#1056: the page and its checks). No task is needed: a PR without
+ * one is read, reviewed and merged the same way. */
+export async function prTarget(deps: Pick<PrRouteDeps, 'requireLive' | 'machineFor'>, req: Request, res: Response, options: { gitlab?: true } = {}): Promise<PrTarget | undefined> {
   const raw = req.params.number;
   if (typeof raw !== 'string' || !PR_NUMBER.test(raw)) {
     badRequest(res, NUMBER_MESSAGE);
@@ -100,27 +104,36 @@ export async function prTarget(deps: Pick<PrRouteDeps, 'requireLive' | 'machineF
   }
   const listed = await listedRepository(deps, req, res);
   if (!listed) return undefined;
-  if (listed.ref.host !== GITHUB_HOST) return void refuse(res, { status: HTTP_CONFLICT, message: GITLAB_NOT_READ_MESSAGE });
-  const url = buildPrLink({ host: listed.ref.host, repository: listed.repository, number: Number(raw) });
+  if (listed.ref.host !== GITHUB_HOST && options.gitlab !== true) return void refuse(res, { status: HTTP_CONFLICT, message: GITLAB_NOT_READ_MESSAGE });
+  const number = Number(raw);
+  const url = buildPrLink({ host: listed.ref.host, repository: listed.repository, number });
   const task = taskOfPr(listed.state, url);
-  return { url, state: listed.state, config: listed.config, ...(task === undefined ? {} : { task }) };
+  return { url, ref: listed.ref, number, state: listed.state, config: listed.config, ...(task === undefined ? {} : { task }) };
 }
+
+// The refetch of the ref's host (#1056): GitHub's, or the GitLab MR page's under that host's account
+const refetchOf = (reading: Reading, host: string): ((repository: string, number: number) => Promise<RefetchOutcome>) =>
+  (host === GITHUB_HOST ? (repository, number) => reading.model.refetch(repository, number) : (repository, number) => reading.model.refetchGitlab(host, repository, number));
 
 // The PR's fields from the model (#497), as #181's issue page: a stored PR at once, its refetch started and not awaited (the loop logs a failure,
 // a change comes back as a readModel event); a PR the model lacks waits for the refetch, so one the sync has not reached yet is no 404
-async function prFields(reading: Reading, url: string): Promise<{ data: StoredPr } | { refusal: Refusal }> {
-  const repository = prRepo(url);
-  const number = Number(prNumber(url));
-  const login = sourceLogin(reading.source);
-  const page = reading.model.db.prPage(reading.source, repository, number);
-  if (page !== undefined) {
-    void reading.model.refetch(repository, number); // never rejects: the loop logs its failure
-    return { data: prDataOf(page, login) };
+async function prFields(reading: Reading, found: PrTarget): Promise<{ data: StoredPr } | { refusal: Refusal }> {
+  const { host, repository } = found.ref;
+  const { number } = found;
+  const refetch = refetchOf(reading, host);
+  const stored = (): StoredPr | undefined => {
+    const page = reading.model.db.prPage(reading.source, repository, number);
+    return page === undefined ? undefined : prDataOf(page, sourceLogin(reading.source), host);
+  };
+  const now = stored();
+  if (now !== undefined) {
+    void refetch(repository, number); // never rejects: the loop logs its failure
+    return { data: now };
   }
-  const outcome = await reading.model.refetch(repository, number);
-  const late = outcome === 'gone' ? undefined : reading.model.db.prPage(reading.source, repository, number);
-  if (late !== undefined) return { data: prDataOf(late, login) };
-  if (outcome === 'failed' || outcome === 'skipped') return { refusal: { status: HTTP_SERVICE_UNAVAILABLE, message: UNREACHABLE_MESSAGE } };
+  const outcome = await refetch(repository, number);
+  const late = outcome === 'gone' ? undefined : stored();
+  if (late !== undefined) return { data: late };
+  if (outcome === 'failed' || outcome === 'skipped') return { refusal: { status: HTTP_SERVICE_UNAVAILABLE, message: host === GITHUB_HOST ? UNREACHABLE_MESSAGE : GITLAB_UNREACHABLE_MESSAGE } };
   return { refusal: githubFailure(new PrNotFound()) };
 }
 
@@ -163,16 +176,16 @@ const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Re
 function registerReadRoutes(app: Express, deps: PrRouteDeps): ChangesReader {
   const changes = changesReaderOf(deps);
   app.get(PR_ROUTE, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
-    const reading = found && (await readingOf(deps, res, { host: GITHUB_HOST }));
+    const found = await prTarget(deps, req, res, { gitlab: true });
+    const reading = found && (await readingOf(deps, res, found.ref));
     if (!found || !reading) return;
-    const read = await prFields(reading, found.url);
+    const read = await prFields(reading, found);
     if ('refusal' in read) return refuse(res, read.refusal);
     try {
       const conflicts = await conflictsOf(deps, found, read.data);
       res.json(conflicts === undefined ? read.data : { ...read.data, conflicts });
     } catch (err) {
-      githubRefusal(deps, res, err, `pr #${prNumber(found.url)}`);
+      githubRefusal(deps, res, err, `pr #${found.number}`);
     }
   });
   // #497: the diff, the threads, the compare and the times, apart from the fields. Only the latest read drops marks
@@ -243,15 +256,15 @@ function registerDraftEdits(app: Express, deps: PrRouteDeps): void {
   });
 }
 
-// The checks the open page reloads on a readModel event (#758, #187): from the model, no GitHub call
+// The checks the open page reloads on a readModel event (#758, #187): from the model, no GitHub call. A GitLab MR has none until #790 (#1056)
 function registerChecksRoute(app: Express, deps: PrRouteDeps): void {
   app.get(`${PR_ROUTE}/checks`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
-    const reading = found && (await readingOf(deps, res, { host: GITHUB_HOST }));
+    const found = await prTarget(deps, req, res, { gitlab: true });
+    const reading = found && (await readingOf(deps, res, found.ref));
     if (!found || !reading) return;
-    const page = reading.model.db.prPage(reading.source, prRepo(found.url), Number(prNumber(found.url)));
+    const page = reading.model.db.prPage(reading.source, found.ref.repository, found.number);
     if (page === undefined) return refuse(res, githubFailure(new PrNotFound()));
-    const { checks, mergeState, updatedAt } = prDataOf(page, sourceLogin(reading.source));
+    const { checks, mergeState, updatedAt } = prDataOf(page, sourceLogin(reading.source), found.ref.host);
     const answer: PrChecksRead = { mergeState, updatedAt, ...(checks === undefined ? {} : { checks }) };
     res.json(answer);
   });

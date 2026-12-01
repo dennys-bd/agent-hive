@@ -113,7 +113,7 @@ export async function readFresh(deps: ChangesDeps, reading: Reading, url: string
   for (const again of [false, true]) {
     const outcome = again ? await reading.model.refetch(repository, number, { again }) : undefined;
     const page = await pageOf(reading, repository, number);
-    const stored = prDataOf(page, sourceLogin(reading.source));
+    const stored = prDataOf(page, sourceLogin(reading.source), GITHUB_HOST);
     const row = await readAll(deps, url, stored);
     const head = page.pull?.headSha ?? row.head; // never polled: the threads' head is all there is
     const refetched = outcome !== 'failed' && outcome !== 'skipped';
@@ -156,7 +156,7 @@ async function revalidate(deps: ChangesDeps, reading: Reading, url: string, late
     const page = reading.model.db.prPage(reading.source, repository, number);
     const kept = reading.model.db.prChanges(reading.source, repository, number);
     if (page === undefined || kept === undefined) return; // closed or gone since the answer
-    const stored = prDataOf(page, sourceLogin(reading.source));
+    const stored = prDataOf(page, sourceLogin(reading.source), GITHUB_HOST);
     const [threads, behind, requestTimes] = await Promise.all([deps.gql(PR_THREADS_QUERY, { url }), behindOf(deps, url, stored), timesOf(deps, url, stored)]);
     const read = parseThreads(threads, skipOf(deps, url));
     const diff = read.head === kept.head ? kept.diff : await movedDiff(deps, reading, url);
@@ -242,7 +242,7 @@ export function changesReaderOf(deps: ChangesDeps, now: () => number = Date.now)
       const kept = reading.model.db.prChanges(reading.source, repository, number);
       if (kept !== undefined && kept.head === page.pull?.headSha) {
         void revalidations.start(reading, url, fresh); // never rejects: revalidate logs its own failure
-        return { changes: changesOf(prDataOf(page, sourceLogin(reading.source)), kept), isLatest };
+        return { changes: changesOf(prDataOf(page, sourceLogin(reading.source), GITHUB_HOST), kept), isLatest };
       }
       const { stored, row } = await fullRead(reading, url);
       return { changes: changesOf(stored, row), isLatest };

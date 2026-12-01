@@ -265,16 +265,54 @@ export const mrIdsPage = (ids: string[], endCursor: string | null = null): Recor
   data: { project: { mergeRequests: { pageInfo: pageInfo(endCursor), nodes: ids.map((id) => ({ id })) } } },
 });
 
+// #1056: a merge request's page as GITLAB_MR_PAGE_QUERY answers it: a branch of bob's fork into acme/platform, 3 commits, +10 -4
+/** A note's GraphQL global id, as GitLab names it. */
+export const noteId = (n: number): string => `gid://gitlab/Note/${n}`;
+/** A user note of bob's at T1, with no diff position; `extra` overrides any field. */
+export const noteNode = (n: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: noteId(n), body: `note ${n}`, system: false, createdAt: T1, updatedAt: T1, author: { username: 'bob' }, position: null, ...extra,
+});
+/** A notes connection; a cursor says another page follows. */
+export const notesOf = (nodes: unknown[], endCursor: string | null = null): Record<string, unknown> => ({ pageInfo: pageInfo(endCursor), nodes });
+/** A merge request as GITLAB_MR_PAGE_QUERY answers it: mrNode's list fields, the page fields and no notes. */
+export const mrDetailNode = (iid: number, updatedAt: string, extra: Record<string, unknown> = {}): Record<string, unknown> => mrNode(iid, updatedAt, {
+  sourceBranch: 'feature', targetBranch: 'main', commitCount: 3, diffStatsSummary: { additions: 10, deletions: 4 },
+  sourceProject: { namespace: { fullPath: 'bob' } }, targetProject: { namespace: { fullPath: 'acme/platform' } }, notes: notesOf([]), ...extra,
+});
+/** GITLAB_MR_PAGE_QUERY's answer: the project and this MR (null: the project has none of that iid). */
+export const mrPageAnswer = (mr: unknown, project: Record<string, unknown> = GL_PROJECT): Record<string, unknown> => ({
+  data: { project: { ...project, mergeRequest: mr } },
+});
+/** GITLAB_MR_NOTES_QUERY's answer. */
+export const mrNotesAnswer = (nodes: unknown[], endCursor: string | null = null): Record<string, unknown> => ({
+  data: { project: { mergeRequest: { notes: notesOf(nodes, endCursor) } } },
+});
+/** The project's REST path, as projectPath encodes it (#1056). */
+export const GL_PROJECT_PATH = `projects/${encodeURIComponent(GL_REPO)}`;
+/** An MR's closes_issues listing, one page of 100. */
+export const closesPath = (iid: number): string => `${GL_PROJECT_PATH}/merge_requests/${iid}/closes_issues?per_page=100`;
+/** `projects/:id`'s merge settings: merge commits, squash allowed. */
+export const GL_SETTINGS: Record<string, unknown> = { merge_method: 'merge', squash_option: 'default_off' };
+
 export interface GitlabCall { query: string; variables: Record<string, unknown> }
-/** A GitlabApi whose graphql answers `answers` in order (an Error is thrown), recording each call; any other method, or a call past the end, fails. */
-export function fakeGitlab(answers: unknown[]): { api: GitlabApi; calls: GitlabCall[] } {
+/** A GitlabApi whose graphql answers `answers` in order and whose get answers `rest` by path (an Error is thrown), recording each call;
+ * post, put, delete, a path `rest` lacks, and a graphql call past the end fail. */
+export function fakeGitlab(answers: unknown[], rest: Record<string, unknown> = {}): { api: GitlabApi; calls: GitlabCall[]; gets: string[] } {
   const queue = [...answers];
   const calls: GitlabCall[] = [];
+  const gets: string[] = [];
   const refuse = async (): Promise<never> => {
-    throw new Error('fake gitlab: only graphql is answered');
+    throw new Error('fake gitlab: only graphql and get are answered');
   };
   const api: GitlabApi = {
-    get: refuse, post: refuse, put: refuse, delete: refuse,
+    post: refuse, put: refuse, delete: refuse,
+    get: async (path) => {
+      gets.push(path);
+      if (!Object.hasOwn(rest, path)) throw new Error(`fake gitlab: no answer for ${path}`);
+      const answer = rest[path];
+      if (answer instanceof Error) throw answer;
+      return { body: answer };
+    },
     graphql: async (query, variables) => {
       calls.push({ query, variables });
       if (queue.length === 0) throw new Error('fake gitlab: no answer left');
@@ -283,5 +321,5 @@ export function fakeGitlab(answers: unknown[]): { api: GitlabApi; calls: GitlabC
       return { body: answer };
     },
   };
-  return { api, calls };
+  return { api, calls, gets };
 }

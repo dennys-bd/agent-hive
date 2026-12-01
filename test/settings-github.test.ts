@@ -50,7 +50,7 @@ interface Harness { base: string; home: string; repo: string; env: NodeJS.Proces
 function countingLoop(): { loop: ReadModelLoop; kicks(): number } {
   let kicks = 0;
   const loop: ReadModelLoop = {
-    runOnce: async () => undefined, refetch: async () => 'skipped', refreshOptions: async () => undefined, start: () => undefined, stop: async () => undefined,
+    runOnce: async () => undefined, refetch: async () => 'skipped', refetchGitlab: async () => 'skipped', refreshOptions: async () => undefined, start: () => undefined, stop: async () => undefined,
     kick: () => { kicks += 1; },
   };
   return { loop, kicks: () => kicks };

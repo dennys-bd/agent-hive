@@ -235,7 +235,7 @@ function preloadRig(failWith?: string) {
 async function preloadModel(refetches: number[] = []): Promise<RepoReadModel> {
   const { db } = await openReadModel(':memory:');
   seedPr(db, 7);
-  return { db, source: async () => PR_SOURCE, refetch: async (_repository, number) => { refetches.push(number); return 'unchanged'; }, notify: () => undefined };
+  return { db, source: async () => PR_SOURCE, refetch: async (_repository, number) => { refetches.push(number); return 'unchanged'; }, refetchGitlab: async () => 'skipped', notify: () => undefined };
 }
 
 test('the preload refetches the PR, then stores its row by the full read; a second report of the same PR preloads nothing (#497)', async () => {

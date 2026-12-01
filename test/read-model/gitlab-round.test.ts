@@ -124,3 +124,14 @@ test('a host with no account makes no call and is logged once until it has one; 
   assert.deepEqual(errors, ['read model: the GitLab round of gitlab.com/acme/other failed: gitlab api: HTTP 502']);
   assert.equal(db.issueByNode(GL_SOURCE, mrId(1))?.repository, GL_REPO, 'the next repository of the host ran');
 });
+
+test('a round keeps the merge methods the PR page stored on the repos row (#1056)', async (t) => {
+  const db = await tempModel(t);
+  await syncGitlabRepository(syncOn(db, [mrPage([mrNode(1, T1)])]).sync, GL_REPO);
+  const repo = db.repo(GL_SOURCE, GL_REPO);
+  assert.ok(repo !== undefined);
+  db.setRepo({ ...repo, methods: ['rebase', 'squash'] });
+  const report = await syncGitlabRepository(syncOn(db, [mrPage([mrNode(1, T1)])]).sync, GL_REPO);
+  assert.deepEqual(report.kinds, [], 'the round carries the stored methods forward: an identical row writes nothing');
+  assert.deepEqual(db.repo(GL_SOURCE, GL_REPO)?.methods, ['rebase', 'squash']);
+});
