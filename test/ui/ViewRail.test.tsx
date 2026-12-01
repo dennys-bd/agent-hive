@@ -14,9 +14,9 @@ const button = (name: string): HTMLElement => within(rail()).getByRole('button',
 beforeEach(() => setLanguage('pt'));
 afterEach(() => setShortcuts({}));
 
-test('activities, flow and monitor at the top, a spacer, then the shortcut map and Settings at the bottom; no feedback button (#220)', () => {
+test('activities, flow and monitor at the top, a spacer, then report a problem, the shortcut map and Settings at the bottom (#220, #736)', () => {
   render(<ViewRail {...props()} />);
-  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'plugins', 'benchmark', 'monitor · em breve', 'mapa de atalhos', 'configurações']);
+  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'plugins', 'benchmark', 'monitor · em breve', 'reportar problema', 'mapa de atalhos', 'configurações']);
   expect(button('monitor · em breve').nextElementSibling?.tagName).toBe('DIV'); // the spacer that pushes the last two down
 });
 
@@ -79,7 +79,7 @@ test('the keyboard and settings buttons call their openers; each title is the na
   const onOpenSettings = vi.fn();
   const { rerender } = render(<ViewRail {...props({ onOpenShortcuts, onOpenSettings })} />);
   // jsdom runs as off macOS: CmdOrCtrl reads Ctrl
-  expect(buttons().map((b) => b.title)).toEqual(['atividades Ctrl+1', 'tarefas Ctrl+2', 'plugins Ctrl+3', 'benchmark Ctrl+4', 'monitor · em breve', 'mapa de atalhos Ctrl+/', 'configurações Ctrl+,']);
+  expect(buttons().map((b) => b.title)).toEqual(['atividades Ctrl+1', 'tarefas Ctrl+2', 'plugins Ctrl+3', 'benchmark Ctrl+4', 'monitor · em breve', 'reportar problema', 'mapa de atalhos Ctrl+/', 'configurações Ctrl+,']);
   await user.click(button('mapa de atalhos'));
   await user.click(button('configurações'));
   expect(onOpenShortcuts).toHaveBeenCalledOnce();
@@ -90,7 +90,7 @@ test('the keyboard and settings buttons call their openers; each title is the na
   expect(button('mapa de atalhos')).toHaveAttribute('title', 'mapa de atalhos Ctrl+K');
 });
 
-test('without an opener its button does not render (#220)', () => {
+test('without an opener its button does not render; report a problem needs none (#220, #736)', () => {
   render(<ViewRail center="activities" onView={vi.fn()} hasWaiting={false} />);
-  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'plugins', 'benchmark', 'monitor · em breve']);
+  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'plugins', 'benchmark', 'monitor · em breve', 'reportar problema']);
 });

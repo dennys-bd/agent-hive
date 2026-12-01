@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { failedText } from '@/components/benchmark/failed';
 import { sendJson } from '@/lib/api';
 

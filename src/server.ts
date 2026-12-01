@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { access, mkdir, rm, writeFile } from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -63,6 +64,7 @@ import type { GitlabReadAccess } from './gitlab/pr-states.js';
 import { pollPrStates } from './server-pr-states.js';
 import { formatRateLimits, PLAN_LIMITS_INTERVAL_MS } from './rate-limits.js';
 import { readUnlisted, unlistedStarted } from './poll-reads.js';
+import { appVersion, liveNames, machineNames, osFacts, osLabel, registerReportRoutes } from './server-report.js';
 import { registerTaskRoutes } from './server-tasks.js';
 import { registerTimelineRoute } from './server-timeline.js';
 import { deleteActivityOnDisk } from './activity-delete.js';
@@ -1548,6 +1550,14 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerCopilotTrustRoute(app, { workspacePaths: () => live?.runtime.config.comb.workspaces.filter((w) => w.machine === LOCAL_MACHINE).map((w) => w.path) ?? [], info: () => machines.local.info() });
   // GET /machines (#946): also in setup mode, for the Settings field of #933; a selected Claude account skips the distros' login check
   registerMachineRoutes(app, { machines, platform: process.platform, wsl: wslDeps, accounts: () => live?.runtime.config.accounts });
+  // POST /report (#736): also in setup mode; the names it masks are read on each request
+  registerReportRoutes(app, {
+    home, log, version: appVersion, os: () => osLabel(osFacts(process.platform)), platform: process.platform, userHome: homedir(),
+    names: () => liveNames({
+      live: () => (live === undefined ? undefined : { config: live.runtime.config, state: live.state }),
+      machineFor, credentialsEnv: deps.credentialsEnv, ghLogin: () => account.machine.login().catch(() => ''), machine: machineNames,
+    }),
+  });
 
   // The usage group's ↻ (#223): `{ agent }` reads that agent only, `{}` every agent with plan limits (↻ todos); either replaces the held
   // reading, e.g. after a plan upgrade lowered the percent. The page only offers ↻ on agents with plan limits: anything else is a 400

@@ -84,12 +84,23 @@
         "src/github-login-gh.ts", // #960: gh's scratch GH_CONFIG_DIR is the Hive's home, and gh a child of the daemon
         "src/custom-*.ts", "src/command-shim.ts", "src/shim.ts", "src/shell-init.ts", "src/exec-path.ts", "src/posix-shell.ts",
         "src/kill-tree.ts", "src/pty-host.ts", "src/spawn.ts", "src/spawn-internal.ts", "src/terminal-files.ts", "src/terminal-wire.ts",
-        "src/headless-run.ts", "src/worker-lsp.ts", "src/server-memory.ts", "src/settings-save.ts", "src/replace-file.ts",
+        "src/headless-run.ts", "src/worker-lsp.ts", "src/server-memory.ts", "src/server-report.ts", "src/settings-save.ts", "src/replace-file.ts",
         "src/keep-awake.ts", "src/locale-env.ts", "src/main-window-bounds.ts", "src/item-sources.ts", "src/items-catalogue.ts",
         "src/machine.ts", "src/machine-local*.ts", "src/machine-run.ts", "src/host-fs.ts",
         "src/wsl/**" // #927: the host side of a distro, wsl.exe and its pipe; #941: the helper that runs in the distro, on its own disk
       ],
       "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+    },
+    // #736: every toast comes from src/ui/lib/toast.ts, whose error offers to report itself; sonner is its own and the Toaster's alone
+    {
+      "includes": ["src/ui/**", "test/ui/**", "!src/ui/lib/toast.ts", "!src/ui/components/ui/sonner.tsx", "!test/ui/toast.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": { "level": "error", "options": { "paths": { "sonner": "Import toast from @/lib/toast (#736): its error toasts offer to report themselves." } } }
+          }
+        }
+      }
     },
     // Pending: src/server.ts, whose exists' access and the config write are the host's own; #161 moved only its call sites, and no node owns the file
     {

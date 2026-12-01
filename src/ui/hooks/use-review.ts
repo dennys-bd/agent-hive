@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { ReviewFile } from '../../types';
 import { getJson } from '../lib/api.js';
 import { onReviewEvent, type ReviewKey } from '@/lib/review-events';

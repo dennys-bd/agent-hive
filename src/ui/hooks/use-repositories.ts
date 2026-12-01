@@ -2,7 +2,7 @@
 // never polled and never in the State; the sidebar, the Dashboard's pick and the header read the same answer. The pins live in the view
 // state (#484) under `repositories`, as repoKeys (#1045).
 import { useState, useSyncExternalStore } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { RepoSummary } from '../../types';
 import { repoKey } from '../../repo-host';
 import { readQuotaJson } from '@/hooks/use-project';

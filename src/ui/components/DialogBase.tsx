@@ -9,8 +9,8 @@ import { isMac } from '@/lib/shortcut-bindings';
 
 /** One confirming action of a dialog (#75): its button's text and what it runs. A returned promise holds the dialog open until it settles.
  * danger (#461): the primary of an action that destroys, red, the one place colour marks a status in a dialog.
- * shortcut (#536): a <kbd> after the label. */
-export interface DialogAction { label: ReactNode; onConfirm(): void | Promise<void>; disabled?: boolean; pending?: boolean; danger?: boolean; shortcut?: string }
+ * shortcut (#536): a <kbd> after the label. staysOpen (#736): the action runs and the dialog stays, as a report's copy text. */
+export interface DialogAction { label: ReactNode; onConfirm(): void | Promise<void>; disabled?: boolean; pending?: boolean; danger?: boolean; shortcut?: string; staysOpen?: boolean }
 
 export interface DialogBaseProps {
   title: ReactNode; children: ReactNode;
@@ -52,13 +52,16 @@ function useDialogState(open: boolean | undefined, onOpenChange: ((open: boolean
   };
   const run = (action: DialogAction | undefined): void => {
     if (action === undefined || action.disabled || action.pending || isBusy) return;
+    const close = (): void => {
+      if (action.staysOpen !== true) setOpen(false);
+    };
     const result = action.onConfirm();
     if (!(result instanceof Promise)) {
-      setOpen(false);
+      close();
       return;
     }
     setIsBusy(true);
-    void result.then(() => setOpen(false), () => undefined).finally(() => setIsBusy(false));
+    void result.then(close, () => undefined).finally(() => setIsBusy(false));
   };
   return { isOpen: open ?? own, setOpen, run, isBusy };
 }

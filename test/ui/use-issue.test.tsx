@@ -4,7 +4,7 @@ import { useIssue } from '@/hooks/use-issue';
 import { emitReadModelEvent } from '@/lib/review-events';
 import type { IssuePage } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const ISSUE: IssuePage = {
   repository: 'acme/site', number: 12, title: 'Pager breaks', url: 'https://github.com/acme/site/issues/12', labels: [], assignees: [], updatedAt: '2026-10-05T09:00:00Z',

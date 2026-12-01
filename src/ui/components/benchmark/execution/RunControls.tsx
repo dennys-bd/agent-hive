@@ -1,5 +1,5 @@
 import { type ReactElement, type ReactNode, useId, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { missingRuns } from '../../../../benchmark/scheduler.js';
 import type { Experiment } from '../../../../types';
 import { pairsText, runContext, runText } from '@/components/benchmark/execution/run-text';

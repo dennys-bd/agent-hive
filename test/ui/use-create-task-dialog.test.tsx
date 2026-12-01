@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CreateTaskOpenContext, type CreateTaskRequest, useCreateTaskDialog } from '@/hooks/use-create-task-dialog';
 import { setLanguage } from '@/i18n';
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 
 // A reader of the context, as the source header is one (#774, decision 11)
 function Opener({ request }: { request: CreateTaskRequest }) {

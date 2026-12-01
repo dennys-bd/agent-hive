@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { OpenResult } from '../../types';
 import { act, attachRun } from '@/components/actions';
 import { copyFiles, cutFiles, pasteInto } from '@/components/tree-paste';

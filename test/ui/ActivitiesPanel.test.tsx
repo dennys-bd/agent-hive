@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type ActivitiesNav, ActivitiesPanel, type ActivitiesPanelProps } from '@/components/ActivitiesPanel';
 import { setLanguage, statusText, t } from '@/i18n';
@@ -11,7 +11,7 @@ import { localActivityId } from '../../src/activities';
 import { localPairOf, type WithWork } from '../fixtures/work';
 import { mainFlows } from '../fixtures/main-flow.js';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } })); // the batch's one toast is observable without a Toaster
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } })); // the batch's one toast is observable without a Toaster
 
 const task = (id: string, title: string, project: string, stage = 'dev'): WithWork => ({
   item: { itemId: `I${id}`, id, title, body: '', url: '' }, stage, boardColumn: 'Ready', auto: true, workspace: project,

@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { RunResult } from '@/components/benchmark/result/RunResult';
 import { setLanguage } from '@/i18n';
 import { EVALUATION, PREVIEW, RESULT_EXP, RUN_B1, RUN_B2 } from './benchmark-result-fixtures';
 import { json } from './plugins-fixtures';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const RUN_PATH = '/benchmark/experiments/exp-1/runs/7d03b2a1';
 let evaluateAnswer: () => Response | Promise<Response> = () => json({ tokens: [RUN_B1.token] }, 202);

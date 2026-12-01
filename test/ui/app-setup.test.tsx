@@ -1,11 +1,11 @@
 import { renderHook } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, expect, test, vi } from 'vitest';
 import { closeTabSettings, editorLanguagesOf, useAppSetup } from '@/app-setup';
 import { initialState } from '../../src/orchestrator';
 import type { SettingsInfo } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // What App and a detached window share (#553): the window opens no Settings, so its notices and its editor have no link there
 const INFO: SettingsInfo = { configured: true, home: '/home', language: 'pt', agents: [] };

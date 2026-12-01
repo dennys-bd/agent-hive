@@ -2,7 +2,7 @@
 // provides from the config, and the notice that follows a close that keeps the session, while its kind's switch is on. A close that puts the
 // session to sleep shows the sleep notice instead (sleep-notice.tsx).
 import { createContext, useContext } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { LiveRun } from '../../task-runs';
 import { ranAgent } from '../../agents';
 import { taskLabel } from '../../tasks';

@@ -1,6 +1,6 @@
 import { CheckIcon } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { STATUS } from '../../field-values';
 import type { FieldValue, ItemField } from '../../types';
 import { FieldCell } from '@/components/FieldCell';

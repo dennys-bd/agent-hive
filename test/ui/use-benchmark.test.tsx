@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useBenchmark } from '@/components/benchmark/benchmark-dock';
 import { setLanguage } from '@/i18n';
@@ -7,7 +7,7 @@ import type { Experiment } from '../../src/types';
 import { ARCHIVED, DONE, DRAFT, EXPERIMENTS, MCP_DRAFT, RUNNING, stubBenchmarkFetch } from './benchmark-fixtures';
 import { experiment } from '../benchmark/fixtures';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 beforeEach(() => setLanguage('pt'));
 afterEach(() => { vi.unstubAllGlobals(); vi.mocked(toast.error).mockClear(); });
 const hook = (experiments: Experiment[]) => renderHook(({ list }) => useBenchmark(list), { initialProps: { list: experiments } });

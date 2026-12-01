@@ -1,5 +1,5 @@
 // .tsx without JSX: vitest.config.ts only picks test/ui/**/*.test.tsx. sonner is mocked so the toast text is observable without a Toaster.
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, actThen, attachRun, continueTaskSession, focusOrOpen, focusRun, stageMoves } from '@/components/actions';
 import { localRunTab, type RunTab } from '@/components/terminal-tabs';
@@ -8,7 +8,7 @@ import { shownSize, trackTerminal } from '@/lib/xterm-setup';
 import type { Terminal } from '@xterm/xterm';
 import type { Stage, Task } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const failing = (status: number, error: string) =>
   vi.fn(async () => new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } }));

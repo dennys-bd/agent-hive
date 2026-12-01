@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useContext, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { isAvailable } from '../../../../agents.js';
 import type { AgentId, Experiment } from '../../../../types.js';
 import { ButtonKeyHint } from '@/components/KeyHint';

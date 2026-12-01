@@ -1,12 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FieldEditor } from '@/components/FieldEditor';
 import { setLanguage } from '@/i18n';
 import type { ItemField, ProjectItem } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const ITEM = 'roadmap:PVTI_12';
 const PATH = '/sources/roadmap/items/roadmap%3APVTI_12/fields';

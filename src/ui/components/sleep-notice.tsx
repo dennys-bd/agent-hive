@@ -1,7 +1,7 @@
 // The sleep notice (#672): every time a session sleeps, under its cause's switch: a manual sleep, the auto flow's end of a stage run, the idle
 // shutdown, a sleep all. The view is SleepNotice.tsx; this mounts it in sonner and builds what it says.
 import { useEffect, useRef } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { LiveRun } from '../../task-runs';
 import { ranAgent } from '../../agents';
 import type { AgentId, SleepCause } from '../../types';

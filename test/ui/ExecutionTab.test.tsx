@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useBenchmark } from '@/components/benchmark/benchmark-dock';
 import { ExecutionTab } from '@/components/benchmark/execution/ExecutionTab';
@@ -14,7 +14,7 @@ import { json } from './plugins-fixtures';
 
 // jsdom's location cannot be spied on: the navigation is mocked, its URL tested through runHiveUrl
 vi.mock('@/lib/benchmark-run-api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/benchmark-run-api')>()), goToRunHive: vi.fn() }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // Through TABS, so the execution entry's wiring is what renders
 function Tab({ experiment = SCREEN }: { experiment?: Experiment }) {

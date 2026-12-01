@@ -8,7 +8,7 @@ import type { Task, TaskTree } from '../../src/types';
 import type { LocalActivity, TaskActivity } from '@/lib/activities';
 import { localPairOf, taskPairOf } from '../fixtures/work';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/hooks/use-tree-lease', () => ({ useTreeLease: () => undefined })); // #502: the lease's POST is none of this file's requests
 
 // The tree's clipboard (#818): ⌘C / ⌘X / ⌘V reach it as the container's DOM events; the pasteboard is the bridge's stub

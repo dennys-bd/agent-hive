@@ -1,10 +1,10 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act } from '@/components/actions';
 import { sendJson, setWriteGate, WriteCancelled } from '@/lib/api';
 import { jsonResponse } from '../fakes';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
 afterEach(() => { setWriteGate(undefined); vi.unstubAllGlobals(); fetchMock.mockClear(); vi.mocked(toast.error).mockClear(); });
 
@@ -39,4 +39,15 @@ test('act drops a cancel without a toast and still toasts any other refusal, a f
   await act('/signal');
   expect(toast.error).toHaveBeenCalledWith('este run está congelado');
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test('POST /report never asks the run-mode gate: a read sent as a POST for its body (#736)', async () => {
+  vi.stubGlobal('fetch', fetchMock);
+  const ask = vi.fn(async () => undefined);
+  const written = vi.fn();
+  setWriteGate({ ask, written });
+  await sendJson('POST', '/report', { error: 'boom' });
+  expect(ask).not.toHaveBeenCalled();
+  expect(written).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

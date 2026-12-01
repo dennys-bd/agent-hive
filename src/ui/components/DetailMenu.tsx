@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MoreHorizontalIcon } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { activityOf } from '../../activities';
 import { nothingToDelete, } from '../../tasks';
 import type { Task, State } from '../../types';

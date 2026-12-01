@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AskAgentDialog } from '@/components/benchmark/ask/AskAgentDialog';
 import { setLanguage } from '@/i18n';
 import { experiment } from '../benchmark/fixtures';
 import { jsonResponse } from '../fakes';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 const EXPS = [
   experiment({ id: 'exp-1', name: 'Skills', workspace: 'hive' }), experiment({ id: 'exp-2', name: 'Old', workspace: 'hive', archived: true }),
   experiment({ id: 'exp-3', name: 'Site', workspace: 'site' }),

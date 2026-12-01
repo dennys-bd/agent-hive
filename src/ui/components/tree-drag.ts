@@ -1,5 +1,5 @@
 import { type DragEvent, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { act } from '@/components/actions';
 import { followMoves, type MoveAnswer } from '@/components/tree-paste';
 import { t } from '@/i18n';

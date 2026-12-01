@@ -5,7 +5,7 @@ import { CreateTaskButton } from '@/components/CreateTaskButton';
 import { setLanguage } from '@/i18n';
 import { CreateTargetsContext, HIVE_ONLY } from '@/lib/create-targets';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const ITEM = { title: 'Fix login', body: 'steps', url: 'https://github.com/acme/app/issues/12', itemId: 'roadmap:PVTI_12', workspaceHint: 'site' };
 let settle: (res: Response) => void = () => undefined;

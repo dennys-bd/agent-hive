@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as models from '@/lib/editor-models';
 import { jsonResponse } from '../fakes';
@@ -10,7 +10,7 @@ import { FakeEditor, resetMonacoFakes } from './monaco-fake';
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 // The +'s untitled file (#818): a buffer with no file, saved through the OS's dialog; the page's count names it, so a test matches any n
 const UNTITLED = /^Sem título-\d+$/;

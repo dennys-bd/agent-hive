@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { type MouseEvent, type ReactNode, useContext, useState } from 'react';
 import { agentName } from '../../agents';
 import { liveRuns, openFeedbackSession, startMode } from '../../task-runs';

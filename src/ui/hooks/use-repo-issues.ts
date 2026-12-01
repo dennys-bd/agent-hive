@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { RepoIssues } from '../../types';
 import { readQuotaJson } from '@/hooks/use-project';
 import { repoPath } from '@/hooks/use-repositories';

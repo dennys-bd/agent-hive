@@ -7,7 +7,7 @@ import { flatten } from '../../src/flows';
 import type { Flow, ProjectView, Stage, State, Task } from '../../src/types';
 import { ALL, fetchMock, heads, numbers, jsonRes, openMenu, renderTable, resetProjectTest, row, rowOf, state, TASK, VIEW } from './project-harness';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 beforeEach(resetProjectTest);
 afterEach(() => vi.unstubAllGlobals());

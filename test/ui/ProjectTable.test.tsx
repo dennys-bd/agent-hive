@@ -1,13 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
 import { readView, resetViewState } from '@/lib/view-state';
 import type { ProjectItem, ProjectView, Task } from '../../src/types';
 import { ALL, fetchMock, heads, jsonRes, numbers, openMenu, renderTable, resetProjectTest, row, rowOf, TASK, VIEW } from './project-harness';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 beforeEach(resetProjectTest);
 afterEach(() => vi.unstubAllGlobals());

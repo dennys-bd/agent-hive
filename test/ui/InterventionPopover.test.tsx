@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApprovalActions } from '@/components/ApprovalActions';
 import { bootRunHive, readRunHive, resetRunHive } from '@/components/benchmark/run-mode/run-hive';
@@ -11,7 +11,7 @@ import type { RunHive } from '@/components/benchmark/run-mode/run-hive';
 import type { Task } from '../../src/types';
 import { frozen, RUN, stubRunFetch, writes } from './run-hive-fixtures';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 const TASK: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true };
 const AWAITING = { id: 'a-I1', approval: { since: '2026-10-22T10:00:00.000Z' } };
 const APPROVED = 'POST /activities/a-I1/approve';

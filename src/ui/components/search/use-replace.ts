@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { WriteCancelled } from '@/lib/api';
 import * as models from '@/lib/editor-models';
 import { fileSpans, replaceIn } from '@/lib/search-replace';

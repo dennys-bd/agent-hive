@@ -1,7 +1,7 @@
 // The decomposition write's state (#781), above the dialog so the write outlives its mount: per activity, whether its dialog is open, whether a
 // write runs and how the last one failed. Module state, as use-repositories.ts: each window has its own store, so each window hosts its own dialog.
 import { useSyncExternalStore } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { t } from '@/i18n';
 import { postJson } from '@/lib/api';
 import { HIVE_SOURCE } from '../../tasks';

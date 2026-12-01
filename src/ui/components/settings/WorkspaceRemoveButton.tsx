@@ -1,6 +1,6 @@
 import { XIcon } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { WorkspaceRemoval } from '@/components/settings/WorkspaceRemoval';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';

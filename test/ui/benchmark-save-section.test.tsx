@@ -1,10 +1,10 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { evaluateAgain, refusalOf, saveSection, toastRefusal, uploadSeedFile } from '@/components/benchmark/config/save-section';
 import { setLanguage } from '@/i18n';
 import { CONFIG, stubConfigFetch } from './benchmark-config-fixtures';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 beforeEach(() => setLanguage('pt'));
 afterEach(() => { vi.unstubAllGlobals(); vi.mocked(toast.error).mockClear(); });
 

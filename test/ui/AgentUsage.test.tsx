@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AgentUsage } from '@/components/footer/AgentUsage';
 import { setWriteGate, WriteCancelled } from '@/lib/api';
@@ -8,7 +8,7 @@ import { setLanguage } from '@/i18n';
 import type { AgentId, RateLimits } from '../../src/types';
 import { jsonResponse } from '../fakes';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const NOW = new Date('2026-10-12T12:00:00.000Z');
 const MIN = 60_000;

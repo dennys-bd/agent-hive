@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { getJson, postJson } from '@/lib/api';
 import { onEditorInstall } from '@/lib/editor-install-events';
 import { withInstallEvent } from '@/lib/settings-languages';

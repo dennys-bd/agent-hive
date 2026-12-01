@@ -5,7 +5,7 @@ import { HiveStageMenu } from '@/components/HiveStageMenu';
 import { setLanguage } from '@/i18n';
 import type { Flow, Stage, Task } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const stage = (name: string): Stage => ({ name, from: {}, prompt: 'x' });
 const FLOWS: Flow[] = [{ name: 'build', stages: [stage('spec'), stage('dev')], transitions: [] }, { name: 'ship', stages: [stage('review')], transitions: [] }];

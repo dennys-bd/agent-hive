@@ -1,6 +1,6 @@
 import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { IssuePage } from '../../types';
 import { GITHUB_HOST } from '../../repo-host';
 import { act } from '@/components/actions';

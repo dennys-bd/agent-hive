@@ -1,9 +1,10 @@
-import { BoxesIcon, FlaskConicalIcon, KeyboardIcon, LayersIcon, type LucideIcon, PuzzleIcon, SettingsIcon, WaypointsIcon } from 'lucide-react';
+import { BoxesIcon, FlaskConicalIcon, KeyboardIcon, LayersIcon, type LucideIcon, MessageSquareIcon, PuzzleIcon, SettingsIcon, WaypointsIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useRunHive } from '@/components/benchmark/run-mode/run-hive';
 import type { CenterMode } from '@/hooks/use-activity';
 import { type MessageKey, t } from '@/i18n';
 import { type PanelId, VIEW_SHORTCUTS } from '@/lib/dock-layout';
+import { openReport } from '@/lib/report-store';
 import { binding, isMac } from '@/lib/shortcut-bindings';
 import { fixedShortcut } from '../../shortcut-registry.js';
 import { displayBinding, fixedKeys } from '../../shortcuts.js';
@@ -59,7 +60,7 @@ function RailButton({ Icon, label, keys, isActive = false, isDimmed = false, dis
   );
 }
 
-/** The window's view rail (#220): the views, the monitor to come, then the shortcut map and Settings at the bottom. One dot on activities
+/** The window's view rail (#220): the views, the monitor to come, then report a problem, the shortcut map and Settings at the bottom. One dot on activities
  * while any session needs the user, whatever its status: the home lists which. */
 export function ViewRail({ center, onView, hasWaiting, onOpenShortcuts, onOpenSettings }: ViewRailProps) {
   const isRun = useRunHive() !== undefined;
@@ -76,6 +77,7 @@ export function ViewRail({ center, onView, hasWaiting, onOpenShortcuts, onOpenSe
       })}
       <RailButton Icon={BoxesIcon} label={t('rail.monitor')} keys={null} disabled />
       <div aria-hidden="true" className="flex-1" />
+      {!isRun && <RailButton Icon={MessageSquareIcon} label={t('rail.report')} keys={null} onClick={() => openReport()} />}
       {!isRun && onOpenShortcuts && <RailButton Icon={KeyboardIcon} label={t('rail.shortcutMap')} keys={binding('shortcutMap')} onClick={onOpenShortcuts} />}
       {!isRun && onOpenSettings && <RailButton Icon={SettingsIcon} label={t('rail.settings')} keys={settingsKey()} onClick={onOpenSettings} />}
     </nav>

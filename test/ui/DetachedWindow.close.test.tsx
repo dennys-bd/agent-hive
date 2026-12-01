@@ -1,14 +1,14 @@
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
-vi.mock('sonner', async (importOriginal) => ({ ...(await importOriginal<typeof import('sonner')>()), toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/toast')>()), toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/hooks/use-hive-state', async () => ({ useHiveState: (await import('./detached-state')).hiveState }));
 vi.mock('@/hooks/use-settings-info', async () => ({ useSettingsInfo: (await import('./detached-state')).settingsInfo }));
 vi.mock('@/hooks/use-comments', () => ({ useComments: () => ({ kind: 'unsupported' }) }));
 vi.mock('@/hooks/use-task-files', () => ({ useTaskFiles: () => [] }));
 
 import { act, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as models from '@/lib/editor-models';
 import type { CenterTabRef } from '../../src/tab-carry';

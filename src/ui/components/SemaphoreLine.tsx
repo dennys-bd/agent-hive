@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { semaphoreWait } from '@/lib/task-state';
 import { postJson } from '@/lib/api';
 import { useTick } from '@/hooks/use-tick';

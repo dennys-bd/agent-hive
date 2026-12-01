@@ -1,5 +1,5 @@
 import { act as run, renderHook, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { prPath, prReadError, UNKNOWN_RETRY_MS, usePr } from '@/hooks/use-pr';
 import { emitPrReviewEvent, emitReadModelEvent } from '@/lib/review-events';
@@ -7,7 +7,7 @@ import type { PrView } from '@/lib/pr-view';
 import type { PrChanges } from '../../src/types';
 import { fakePrHive, type FakePrHive, PR, PR2, prChanges, prData, ROUTE } from './pr-harness';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } })); // the toasts are observable without a Toaster
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } })); // the toasts are observable without a Toaster
 
 let hive: FakePrHive;
 beforeEach(() => { hive = fakePrHive(); vi.mocked(toast.error).mockClear(); });

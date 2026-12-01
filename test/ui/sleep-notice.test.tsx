@@ -1,5 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { CloseTabContext, type CloseTabSettings } from '@/components/close-tab-notice';
 import { showSleepNotice, sleepInput, useSleptNotices } from '@/components/sleep-notice';
@@ -11,7 +11,7 @@ import type { SleepCause, Task } from '../../src/types';
 import { taskPairOf } from '../fixtures/work';
 
 // sonner is mocked so the custom toast is observable
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), custom: vi.fn(), dismiss: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), custom: vi.fn(), dismiss: vi.fn() }) }));
 
 const STAGE: LiveRun = { ptyId: 'W1', label: 'Claude · a1b2c3d4', kind: 'stage', session: 'a1b2c3d4' };
 const task: Task = { item: { itemId: 'I1', id: '11', title: 'Task 11', body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true };

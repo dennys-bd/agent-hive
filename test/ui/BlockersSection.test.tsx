@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { BlockersSection, blockersSummary } from '@/components/BlockersSection';
 import { setLanguage } from '@/i18n';
@@ -9,7 +9,7 @@ import { CreateTargetsContext, HIVE_ONLY } from '@/lib/create-targets';
 import { initialState } from '../../src/orchestrator';
 import type { BlockerRef, ItemBlockers, SourceConfig, State, Task } from '../../src/types';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 vi.mock('@/lib/blockers-api', () => ({ editBlocker: vi.fn(), findBlockerCandidates: vi.fn(async () => []) }));
 const edit = vi.mocked(editBlocker);
 

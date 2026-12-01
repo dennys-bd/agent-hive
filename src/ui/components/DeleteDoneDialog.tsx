@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { taskLabel } from '../../tasks';
 import { Confirm } from '@/components/Confirm';
 import { activityDeletionUrl, refusalText, type Removal, UNEXPECTED_REFUSAL } from '@/components/DeleteActivity';

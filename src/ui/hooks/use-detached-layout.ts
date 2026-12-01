@@ -2,7 +2,7 @@
 // shows only the tabs main sent it. Tabs arrive through window:open, go back through dock, and every change of the refs is reported to main,
 // whose focusTab and detachedTabs answer from it (#552).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { type MovedTab, parseMovedTab } from '../../tab-carry';
 import { dropBuffer } from '@/components/CenterGroup';
 import type { TabRequest } from '@/hooks/use-activity';

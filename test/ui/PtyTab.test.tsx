@@ -2,7 +2,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PtyTab } from '@/components/PtyTab';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { FileOpenerContext, localRunTab, type OpenFile, type RunTab } from '@/components/terminal-tabs';
 import { setLanguage } from '@/i18n';
 import { FakeWebSocket, FakeFitAddon, FakeSearchAddon, FakeTerminal, resetFakes } from './xterm-fakes';
@@ -10,7 +10,7 @@ import { FakeWebSocket, FakeFitAddon, FakeSearchAddon, FakeTerminal, resetFakes 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
 vi.mock('@xterm/addon-search', async () => ({ SearchAddon: (await import('./xterm-fakes')).FakeSearchAddon }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // A task's stage run, what each test attaches
 const STAGE: RunTab = { ptyId: 'W1', kind: 'stage', task: 'I1', title: '#1 Task 1' };

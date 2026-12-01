@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
+import { ReportHost } from '@/components/ReportDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { FullScreenContext, useFullScreen } from '@/hooks/use-full-screen';
 import { closeTabSettings, SetupProviders, taskRefsOf, useAppSetup } from '@/app-setup';
@@ -98,6 +99,7 @@ export function App() {
       <>
         <Settings info={info} state={state} onSaved={onSaved} />
         <Toaster theme={setup.theme} />
+        <ReportHost />
       </>
     );
   }
@@ -119,6 +121,7 @@ export function App() {
       {settingsOpen && <Settings info={info} state={state} view={settingsView} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
       <Toaster theme={setup.theme} />
       <DecompositionHost />
+      <ReportHost />
     </>
   );
 }

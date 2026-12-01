@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ReportTable } from '@/components/benchmark/report/ReportTable';
 import type { Benchmark } from '@/components/benchmark/benchmark-dock';
@@ -12,7 +12,7 @@ import { arm, experiment, run } from '../benchmark/fixtures';
 import { stubDownload } from './benchmark-fixtures';
 import { json } from './plugins-fixtures';
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 const M = 1_000_000;
 const MIN = 60_000;

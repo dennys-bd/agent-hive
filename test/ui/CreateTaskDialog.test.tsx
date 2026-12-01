@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CreateTaskDialog } from '@/components/CreateTaskDialog';
 import { setLanguage } from '@/i18n';
@@ -8,7 +8,7 @@ import { type CreateTargets, CreateTargetsContext, HIVE_ONLY } from '@/lib/creat
 import type { Flow, Stage } from '../../src/types';
 import { mainFlows } from '../fixtures/main-flow.js';
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 
 const stages: Stage[] = [{ name: 'backlog', from: { board: ['Todo'] }, prompt: 'x' }, { name: 'dev', from: { board: ['Doing'] }, prompt: 'x' }];
 const bug: Stage = { name: 'triage', from: {}, prompt: 'x' };
