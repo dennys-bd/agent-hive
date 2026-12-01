@@ -573,6 +573,9 @@ export interface StageCommands {
 }
 /** How a commands stage's failure starts on its activity's error (#755), the failed commands after it: the card shows it in the viewer's language. */
 export const CHECKS_FAILED = 'checks failed: ';
+/** How a refused source action starts on its task's error (#1075): `source action failed: archive · <the source's words>`; the card shows the
+ * action in the viewer's language, then the words. */
+export const SOURCE_ACTION_FAILED = 'source action failed: ';
 /** How a failed start begins on its activity's error (#945), the spawn's raw message after it: the page shows its spawnFailureCode's short
  * message in the viewer's language, the raw text only behind details. State.error keeps the raw message. */
 export const SPAWN_FAILED = 'start failed: ';
