@@ -28,6 +28,7 @@ const en = {
   'rail.monitor': 'monitor · soon',
   'rail.shortcutMap': 'shortcut map',
   'rail.settings': 'settings',
+  'report.action': 'report…', // #736: every error toast's action
   'shutdown.arm': 'shut down when done',
   'power.keepAwake.off': 'keep awake: no sleep and the display stays on', // #226: the footer's power buttons, their titles and aria-labels
   'power.keepAwake.on': 'keeping awake: no sleep and the display stays on · click to turn off',
@@ -3717,6 +3718,7 @@ const pt: Record<MessageKey, string> = {
   'rail.monitor': 'monitor · em breve',
   'rail.shortcutMap': 'mapa de atalhos',
   'rail.settings': 'configurações',
+  'report.action': 'reportar…',
   'shutdown.arm': 'desligar ao terminar',
   'power.keepAwake.off': 'manter ligado: sem hibernar e sem desligar a tela',
   'power.keepAwake.on': 'mantendo ligado: sem hibernar e sem desligar a tela · clique para desligar',
