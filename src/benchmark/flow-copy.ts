@@ -1,7 +1,7 @@
 import { CONFIG_FILE, parseStage } from '../config.js';
 import { parseFlows } from '../config-flows.js';
 import { checkClearedResumes, type SourcesParser } from '../config-transitions.js';
-import { resolveCommand } from '../run-commands.js';
+import { isControlExceptTab, resolveCommand } from '../run-commands.js';
 import { runsAgent } from '../stage-agent.js';
 import type { BenchFlow, BenchStage, BenchTransition, Config, Stage, StageOverride, Transition } from '../types.js';
 import { STAGE_OVERRIDE_FIELDS } from './arms.js';
@@ -230,12 +230,17 @@ function runIssues(stage: BenchStage, i: number): string[] {
   ]);
 }
 
-// The lines are the experiment author's own text (#1077 decision 5); a stage's commands must name one of them, which fieldIssues checks
+const hasControl = (value: string): boolean => [...value].some(isControlExceptTab);
+
+// The lines are the experiment author's own text (#1077 decision 5); a stage's commands must name one of them, which fieldIssues checks.
+// Checked as the config's parseCommands checks them (names compared trimmed, no control character), so the run's config never refuses them later
 function commandIssues(commands: BenchFlow['commands']): string[] {
   return commands.flatMap(({ name, line }, i) => present([
     name.trim() === '' ? `base.flow.commands[${i}].name: must be a non-empty name` : '',
-    name.trim() !== '' && commands.findIndex((c) => c.name === name) !== i ? `base.flow.commands[${i}].name: must be unique` : '',
+    name.trim() !== '' && commands.findIndex((c) => c.name.trim() === name.trim()) !== i ? `base.flow.commands[${i}].name: must be unique` : '',
+    hasControl(name) ? `base.flow.commands[${i}].name: must not contain control characters` : '',
     line.trim() === '' ? `base.flow.commands[${i}].line: must be a non-empty line` : '',
+    hasControl(line) ? `base.flow.commands[${i}].line: must not contain control characters` : '',
   ]));
 }
 

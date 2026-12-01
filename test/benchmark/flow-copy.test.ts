@@ -115,6 +115,13 @@ test("flowIssues: the flow's commands are the experiment's own: a new line runs 
     'base.flow.commands[3].name: must be a non-empty name',
     'base.flow.commands[4].line: must be a non-empty line',
   ]);
+  // as the config's parseCommands: names compared trimmed, no control character in a name or a line
+  const loose = [...flow.commands, { name: 'test ', line: 'x' }, { name: 'a\u0007', line: 'y' }, { name: 'b', line: 'make\u001b]0;x' }];
+  assert.deepEqual(flowIssues(flow, { ...flow, commands: loose }, 'claude'), [
+    'base.flow.commands[2].name: must be unique',
+    'base.flow.commands[3].name: must not contain control characters',
+    'base.flow.commands[4].line: must not contain control characters',
+  ]);
 });
 
 test('withAgents freezes the default agent on a stage that runs one and has none, and leaves every other stage as it is (#1077)', () => {

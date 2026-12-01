@@ -22,7 +22,7 @@ function trimmed(value: unknown, field: string): string {
 // A comparison, not a regex class: Biome's noControlCharactersInRegex refuses one in a pattern (see tasks.ts's BAD_SEGMENT).
 // The line is one shell line in a terminal (#300): a C0 control character other than tab could end it early or act on the terminal before
 // the shell sees shellQuote's own quotes, so a command or an env value carrying one is refused, not sanitized.
-const isControlExceptTab = (c: string): boolean => (c < ' ' && c !== '\t') || c === '\u007f';
+export const isControlExceptTab =(c: string): boolean => (c < ' ' && c !== '\t') || c === '\u007f';
 
 function noControlChars(value: string, field: string): string {
   return [...value].some(isControlExceptTab) ? fail(field, 'must not contain control characters') : value;
