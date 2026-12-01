@@ -287,17 +287,32 @@ export const mrPageAnswer = (mr: unknown, project: Record<string, unknown> = GL_
 export const mrNotesAnswer = (nodes: unknown[], endCursor: string | null = null): Record<string, unknown> => ({
   data: { project: { mergeRequest: { notes: notesOf(nodes, endCursor) } } },
 });
+/** The project's REST path, as projectPath encodes it (#1056). */
+export const GL_PROJECT_PATH = `projects/${encodeURIComponent(GL_REPO)}`;
+/** An MR's closes_issues listing, one page of 100. */
+export const closesPath = (iid: number): string => `${GL_PROJECT_PATH}/merge_requests/${iid}/closes_issues?per_page=100`;
+/** `projects/:id`'s merge settings: merge commits, squash allowed. */
+export const GL_SETTINGS: Record<string, unknown> = { merge_method: 'merge', squash_option: 'default_off' };
 
 export interface GitlabCall { query: string; variables: Record<string, unknown> }
-/** A GitlabApi whose graphql answers `answers` in order (an Error is thrown), recording each call; any other method, or a call past the end, fails. */
-export function fakeGitlab(answers: unknown[]): { api: GitlabApi; calls: GitlabCall[] } {
+/** A GitlabApi whose graphql answers `answers` in order and whose get answers `rest` by path (an Error is thrown), recording each call;
+ * post, put, delete, a path `rest` lacks, and a graphql call past the end fail. */
+export function fakeGitlab(answers: unknown[], rest: Record<string, unknown> = {}): { api: GitlabApi; calls: GitlabCall[]; gets: string[] } {
   const queue = [...answers];
   const calls: GitlabCall[] = [];
+  const gets: string[] = [];
   const refuse = async (): Promise<never> => {
-    throw new Error('fake gitlab: only graphql is answered');
+    throw new Error('fake gitlab: only graphql and get are answered');
   };
   const api: GitlabApi = {
-    get: refuse, post: refuse, put: refuse, delete: refuse,
+    post: refuse, put: refuse, delete: refuse,
+    get: async (path) => {
+      gets.push(path);
+      if (!Object.hasOwn(rest, path)) throw new Error(`fake gitlab: no answer for ${path}`);
+      const answer = rest[path];
+      if (answer instanceof Error) throw answer;
+      return { body: answer };
+    },
     graphql: async (query, variables) => {
       calls.push({ query, variables });
       if (queue.length === 0) throw new Error('fake gitlab: no answer left');
@@ -306,5 +321,5 @@ export function fakeGitlab(answers: unknown[]): { api: GitlabApi; calls: GitlabC
       return { body: answer };
     },
   };
-  return { api, calls };
+  return { api, calls, gets };
 }
