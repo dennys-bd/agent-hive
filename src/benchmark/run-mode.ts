@@ -99,15 +99,17 @@ export function createRecorder(home: string, now: () => Date, log: (line: string
 const HTTP_CONFLICT = 409;
 const HTTP_ERROR = 400; // a refused request changed nothing
 const VIEW_STATE_PREFIX = '/view-state/';
+const REPORT_PATH = '/report'; // #736: POST /report reads the report's attachments; its body only carries the toast's text, so it is no act
 
 /** home (#469): the daemon's own home, which the run window's footer names as its isolated home. */
 export interface RunMode { marker: RunMarker; recorder: InterventionRecorder; home: string }
 
 // What the user did in the run's window. The viewer's page authenticates with its HttpOnly cookie and cannot send x-hive-secret, which a
-// worker, the CLI, the menu bar and the main Hive always send. The view state is the window's layout and the hooks are the workers', so
-// neither is the user's act
+// worker, the CLI, the menu bar and the main Hive always send. The view state is the window's layout, the hooks are the workers' and POST
+// /report is a read (#736), so none is the user's act
 const isViewerWrite = (req: Request): boolean =>
-  WRITE_METHODS.includes(req.method) && req.header(SECRET_HEADER) === undefined && !req.path.startsWith(HOOKS_PREFIX) && !req.path.startsWith(VIEW_STATE_PREFIX);
+  WRITE_METHODS.includes(req.method) && req.header(SECRET_HEADER) === undefined && !req.path.startsWith(HOOKS_PREFIX)
+  && !req.path.startsWith(VIEW_STATE_PREFIX) && req.path !== REPORT_PATH;
 
 /** Mounted right after server.ts's secret gate, before the body parser: GET /benchmark-run (2.9's shell and the main Hive's watcher), and
  *  each viewer write refused when frozen (the run branch must not change after its evaluation) or recorded once it answered below 400. */

@@ -40,3 +40,14 @@ test('act drops a cancel without a toast and still toasts any other refusal, a f
   expect(toast.error).toHaveBeenCalledWith('este run está congelado');
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+test('POST /report never asks the run-mode gate: a read sent as a POST for its body (#736)', async () => {
+  vi.stubGlobal('fetch', fetchMock);
+  const ask = vi.fn(async () => undefined);
+  const written = vi.fn();
+  setWriteGate({ ask, written });
+  await sendJson('POST', '/report', { error: 'boom' });
+  expect(ask).not.toHaveBeenCalled();
+  expect(written).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

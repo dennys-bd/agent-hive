@@ -89,6 +89,7 @@ async function runApp(t: TestContext, frozen = false): Promise<Harness> {
     res.status(req.params.id === 'nope' ? 404 : 200).json({ ok: true });
   });
   app.post('/view-state/:key', (_req, res) => void res.json({ ok: true }));
+  app.post('/report', (_req, res) => void res.json({ ok: true }));
   app.post('/hooks/event', (_req, res) => void res.status(204).end());
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -202,4 +203,14 @@ test('a malformed benchmark.json fails the boot naming the file, and hive.log sa
   await writeFile(join(home, MARKER_FILE), '{"frozen":');
   await assert.rejects(bootHive(home), /benchmark\.json: does not parse/);
   assert.match(await readFile(join(home, 'hive.log'), 'utf8'), /ERROR benchmark: benchmark\.json: does not parse/);
+});
+
+test('POST /report is no viewer write: a frozen run lets it through and an open one records nothing for it (#736)', async (t) => {
+  const frozen = await runApp(t, true);
+  assert.equal(await post(frozen.base, '/report', VIEWER), 200);
+  assert.deepEqual(await settled(frozen.recorder, 1), []);
+  const open = await runApp(t);
+  assert.equal(await post(open.base, '/report', VIEWER), 200);
+  assert.equal(await post(open.base, '/tasks/RUN-AB12-3/approve', VIEWER), 200); // the one that counts, last
+  assert.deepEqual(await settled(open.recorder, 1), [entry('POST /tasks/:id/approve', '/tasks/RUN-AB12-3/approve')]);
 });

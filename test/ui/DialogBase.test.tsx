@@ -131,3 +131,17 @@ test('isOverlayDismissable: a click on the overlay closes as Esc does (#536)', a
   await user.click(document.querySelector('[data-slot="alert-dialog-overlay"]') as HTMLElement);
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
+
+test('an action with staysOpen runs and leaves the dialog open, a sync one and a resolved promise alike (#736)', async () => {
+  const user = userEvent.setup();
+  const copy = vi.fn(async () => undefined);
+  const mark = vi.fn();
+  await show(user, { primary: { label: 'p', onConfirm: vi.fn() }, secondary: { label: 'copiar', onConfirm: copy, staysOpen: true }, tertiary: { label: 'marcar', onConfirm: mark, staysOpen: true } });
+  await user.click(within(dialog()).getByRole('button', { name: 'copiar' }));
+  await waitFor(() => expect(copy).toHaveBeenCalledTimes(1));
+  // the footer is disabled while an action's promise runs: wait for it to settle before the next click
+  await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'marcar' })).toBeEnabled());
+  await user.click(within(dialog()).getByRole('button', { name: 'marcar' }));
+  expect(mark).toHaveBeenCalledTimes(1);
+  expect(dialog()).toBeInTheDocument();
+});

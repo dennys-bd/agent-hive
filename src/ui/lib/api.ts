@@ -22,15 +22,16 @@ export interface WriteGate { ask(path: string): Promise<void>; written(): void }
 export class WriteCancelled extends Error { override readonly name = 'WriteCancelled'; }
 
 const VIEW_STATE_PREFIX = '/view-state/'; // the window's layout: never an intervention (3.5 skips it too)
+const REPORT_PATH = '/report'; // #736: a read sent as a POST for its body (the toast's error text): never an intervention, never asked
 let writeGate: WriteGate | undefined;
 
 /** Set once by run mode's boot (#469); a normal Hive never sets it. */
 export const setWriteGate = (gate: WriteGate | undefined): void => { writeGate = gate; };
 
-/** `send` behind the gate (#469). No gate, or the view state: at once, in the same tick, as every write went out before run mode. */
+/** `send` behind the gate (#469). No gate, the view state or POST /report (#736): at once, in the same tick, as every write went out before run mode. */
 export function gated<T>(path: string, send: () => Promise<T>): Promise<T> {
   const gate = writeGate;
-  if (gate === undefined || path.startsWith(VIEW_STATE_PREFIX)) return send();
+  if (gate === undefined || path.startsWith(VIEW_STATE_PREFIX) || path === REPORT_PATH) return send();
   return gate.ask(path).then(() => send().finally(() => gate.written()));
 }
 
