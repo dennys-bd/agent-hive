@@ -3,12 +3,12 @@
 import { randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readCatalogue } from '../items-catalogue.js';
-import type { BenchmarkEvent, BenchSeed, Config, Exec, Experiment, ExperimentPatch, Workspace } from '../types.js';
+import type { Arm, BenchFlow, BenchmarkEvent, BenchSeed, Config, Exec, Experiment, ExperimentPatch, Workspace } from '../types.js';
 import type { Logger } from '../log.js';
 import { type Git, gitOrWords } from '../worktree-base.js';
 import { seedHash, tasksHash, treeHash } from './hash.js';
 import { composeDraft, DRAFT, type DraftInput, resultIssues, zodIssues } from './draft-schema.js';
-import { flowIssues, overrideIssues } from './flow-copy.js';
+import { flowIssues, overrideIssues, withAgents } from './flow-copy.js';
 import { baseSnapshot, copyName, defaultName, duplicateOf, emptyExperiment, emptySeed, forkName, forkOf, newId } from './new-experiment.js';
 import { pluginTrees } from './pin.js';
 import { copyFolder, createFolder, experimentFolder, pinPlugin, removeFolder, SeedFileMissing, seedCommit, syncSeed } from './store.js';
@@ -157,11 +157,26 @@ async function fork(ctx: DraftCtx, experiment: Experiment, sections: Sections & 
   return id;
 }
 
+// Arms override stages by name (#536): an override of a stage the flow no longer has is refused, never dropped (#1077 decision 9)
+const armIssues = (arms: readonly Pick<Arm, 'name' | 'overrides'>[], flow: BenchFlow): string[] =>
+  arms.flatMap((a) => overrideIssues(flow, a.overrides.stages ?? {}).map((i) => `arm ${a.name}: ${i}`));
+
+// #1077: the base's flow is the experiment's own, checked as Settings checks a flow plus the run's rules, and every arm against it
+function baseIssues(ctx: DraftCtx, experiment: Experiment, sections: Sections): string[] {
+  if (sections.base === undefined) return [];
+  const { flow } = sections.base;
+  return [...flowIssues(experiment.base.flow, flow, ctx.config.defaultAgent), ...armIssues(sections.arms ?? experiment.arms, flow)];
+}
+
+// #1077 decision 6: a stage the base gained without an agent keeps the default it was written under
+const withBaseAgents = (sections: Sections, defaultAgent: Config['defaultAgent']): Sections =>
+  (sections.base === undefined ? sections : { ...sections, base: { ...sections.base, flow: withAgents(sections.base.flow, defaultAgent) } });
+
 /** Writes the sections: the experiment's id, or a new draft's when a seed edit forks an experiment with rounds. */
-export async function editSections(ctx: DraftCtx, experiment: Experiment, sections: Sections): Promise<string | DraftRefusal> {
-  // #1077: the base's flow is the experiment's own, checked as Settings checks a flow plus the run's rules
-  const issues = sections.base === undefined ? [] : flowIssues(experiment.base.flow, sections.base.flow, ctx.config.defaultAgent);
+export async function editSections(ctx: DraftCtx, experiment: Experiment, given: Sections): Promise<string | DraftRefusal> {
+  const issues = baseIssues(ctx, experiment, given);
   if (issues.length > 0) return badBody(issues);
+  const sections = withBaseAgents(given, ctx.config.defaultAgent);
   const { seed, ...others } = sections;
   if (seed === undefined) return edit(ctx, experiment, sections, undefined);
   if (seed.workspace !== experiment.workspace) return { status: HTTP_BAD_REQUEST, error: 'bad_body', message: 'seed.workspace: an experiment keeps the workspace it was created in' };
@@ -177,13 +192,12 @@ const HTTP_CONFLICT = 409;
 const NO_CONFIG = 'the Hive has no config yet';
 const armId = (taken: readonly string[]): string => newId(taken, draw);
 
-// The composed result, or every issue it has; nothing is written yet
+// The composed result, or every issue it has; nothing is written yet. A new draft is written from it, so its agents are frozen here
 function checked(start: Experiment, body: DraftInput, defaultAgent: Config['defaultAgent']): Experiment | DraftRefusal {
   const composed = composeDraft(start, body, armId);
   if (Array.isArray(composed)) return badBody(composed);
-  const armIssues = composed.arms.flatMap((a) => overrideIssues(composed.base.flow, a.overrides.stages ?? {}).map((i) => `arm ${a.name}: ${i}`));
-  const issues = [...resultIssues(composed), ...flowIssues(start.base.flow, composed.base.flow, defaultAgent), ...armIssues];
-  return issues.length > 0 ? badBody(issues) : composed;
+  const issues = [...resultIssues(composed), ...flowIssues(start.base.flow, composed.base.flow, defaultAgent), ...armIssues(composed.arms, composed.base.flow)];
+  return issues.length > 0 ? badBody(issues) : { ...composed, base: { ...composed.base, flow: withAgents(composed.base.flow, defaultAgent) } };
 }
 
 // A replace (#478): only a draft no round has read; it keeps its id, createdBy and createdAt, and is one benchmarkEdited

@@ -4,7 +4,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createEmptyExperiment, draftExperiment, drafter, duplicateExperiment, editSections, isRefusal, serial } from '../../src/benchmark/drafts.js';
 import { benchDeps } from './bench-server.js';
-import { benchExperiment, ISOLATION, run, SHA } from './fixtures.js';
+import { arm, benchExperiment, ISOLATION, run, SHA } from './fixtures.js';
 
 const USER = { kind: 'user' } as const;
 const MCP = { kind: 'mcp', agent: 'claude', model: 'opus' } as const;
@@ -34,6 +34,31 @@ test('editSections answers the id it edited, or the seed-workspace refusal (#478
   assert.deepEqual(await editSections(bench.ctx(), draft, { seed: { ...draft.seed, workspace: 'other' } }), { status: 400, error: 'bad_body', message: 'seed.workspace: an experiment keeps the workspace it was created in' });
   assert.equal(await editSections(bench.ctx(), draft, { pace: { ...draft.pace, pairs: 5 } }), 'exp-1');
   assert.equal(bench.state().benchmark.experiments[0].pace.pairs, 5);
+});
+
+test('editSections refuses a base that drops a stage an arm overrides, naming the arm, and writes nothing (#1077)', async (t) => {
+  const e = benchExperiment({ arms: [arm('a1', 'A', { stages: { Plan: { model: 'opus' } } }), arm('a2', 'B')] });
+  const bench = await benchDeps(t, { experiments: [e] });
+  const { flow } = e.base;
+  const transitions = [{ from: 'Spec', to: 'Build', when: 'done' as const }, ...flow.transitions.filter((tr) => tr.from !== 'Spec' && tr.from !== 'Plan')];
+  const base = { ...e.base, flow: { ...flow, stages: flow.stages.filter((s) => s.name !== 'Plan'), transitions } };
+  assert.deepEqual(await editSections(bench.ctx(), e, { base }), { status: 400, error: 'bad_body', message: 'arm arm A: stage Plan: no such stage in the flow' });
+  assert.deepEqual(bench.state().benchmark.experiments[0].base, e.base);
+  assert.equal(await editSections(bench.ctx(), e, { base, arms: [arm('a1', 'A'), arm('a2', 'B')] }), 'exp-1', 'the arms change in the same call');
+});
+
+test('editSections takes a structural edit of an experiment with rounds in place, and a stage added without agent gets the default (#1077)', async (t) => {
+  const e = benchExperiment({ status: 'done', rounds: [{ n: 1, runs: [run('aaaa1')] }] });
+  const bench = await benchDeps(t, { experiments: [e] });
+  const { flow } = e.base;
+  const stages = [...flow.stages.slice(0, 3), { name: 'QA', prompt: '/qa {id}' }, ...flow.stages.slice(3)];
+  const transitions = [...flow.transitions.filter((tr) => tr.from !== 'Build'), { from: 'Build', to: 'QA', when: 'done' as const }, { from: 'QA', to: 'PR', when: 'done' as const }];
+  assert.equal(await editSections(bench.ctx(), e, { base: { ...e.base, flow: { ...flow, stages, transitions } } }), 'exp-1');
+  const [edited] = bench.state().benchmark.experiments;
+  assert.equal(bench.state().benchmark.experiments.length, 1, 'no fork');
+  assert.deepEqual(edited.base.flow.stages.map((s) => s.name), ['Spec', 'Plan', 'Build', 'QA', 'PR']);
+  assert.deepEqual(edited.base.flow.stages[3], { name: 'QA', prompt: '/qa {id}', agent: 'claude' });
+  assert.deepEqual(edited.rounds, e.rounds);
 });
 
 test('serial runs one write at a time, in order, and a failed one does not stop the next (#478)', async () => {
@@ -118,6 +143,7 @@ test("benchmark_draft may change the copied flow's structure; an agent-less stag
   assert.ok('id' in edited, JSON.stringify(edited));
   assert.equal(find(edited.id)?.base.flow.stages[0].model, 'gpt-5-mini');
   assert.equal(find(edited.id)?.base.flow.transitions.length, flow.transitions.length - 1);
+  assert.deepEqual(find(edited.id)?.base.flow.stages.at(-1), { name: 'Extra', prompt: '/x {id}', agent: 'claude' });
   const replaced = await tool.draft({ id: made.id, base: { ...made.base, flow: { ...flow, copiedAt: '2020-01-01T00:00:00.000Z' } } }, MCP);
   assert.deepEqual(replaced, { refused: 'base.flow.copiedAt: is when the flow was copied and cannot change' });
 });
