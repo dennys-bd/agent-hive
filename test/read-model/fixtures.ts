@@ -4,6 +4,7 @@ import { openReadModel, READ_MODEL_FILE, type ReadModel } from '../../src/read-m
 import { checkPath, pullPath, reviewsPath } from '../../src/read-model/pulls.js';
 import { assigneesPath, issueTypesPath, labelsPath, milestonesPath, repoPath } from '../../src/read-model/repo-scopes.js';
 import type { JiraCredential } from '../../src/credentials.js';
+import type { GitlabApi } from '../../src/gitlab/api.js';
 import type { RefetchDeps } from '../../src/read-model/reconcile.js';
 import type { RestAnswer, RestGet, RestQuota } from '../../src/read-model/rest.js';
 import { sourceOf, type CommentRow, type IssueRow, type PullKey, type RepoRow } from '../../src/read-model/rows.js';
@@ -263,3 +264,24 @@ export const mrPage = (nodes: unknown[], endCursor: string | null = null, projec
 export const mrIdsPage = (ids: string[], endCursor: string | null = null): Record<string, unknown> => ({
   data: { project: { mergeRequests: { pageInfo: pageInfo(endCursor), nodes: ids.map((id) => ({ id })) } } },
 });
+
+export interface GitlabCall { query: string; variables: Record<string, unknown> }
+/** A GitlabApi whose graphql answers `answers` in order (an Error is thrown), recording each call; any other method, or a call past the end, fails. */
+export function fakeGitlab(answers: unknown[]): { api: GitlabApi; calls: GitlabCall[] } {
+  const queue = [...answers];
+  const calls: GitlabCall[] = [];
+  const refuse = async (): Promise<never> => {
+    throw new Error('fake gitlab: only graphql is answered');
+  };
+  const api: GitlabApi = {
+    get: refuse, post: refuse, put: refuse, delete: refuse,
+    graphql: async (query, variables) => {
+      calls.push({ query, variables });
+      if (queue.length === 0) throw new Error('fake gitlab: no answer left');
+      const answer = queue.shift();
+      if (answer instanceof Error) throw answer;
+      return { body: answer };
+    },
+  };
+  return { api, calls };
+}
