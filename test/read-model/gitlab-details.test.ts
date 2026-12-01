@@ -106,9 +106,9 @@ test('the merge methods are what the project allows: merge and rebase_merge merg
   assert.throws(() => methodsOf({ merge_method: 'octopus', squash_option: 'never' }), /merge_method/);
 });
 
-test('the closing issues are the entries with an iid, their repository read from references.full; an external tracker\'s entry is left out (#1056)', () => {
+test('the closing issues are the entries with an iid, their repository read from references.full and their link built on the host, never web_url; an external tracker\'s entry is left out (#1056)', () => {
   const url = 'https://gitlab.com/acme/platform/app/-/issues/12';
-  assert.deepEqual(closesOf([{ iid: 12, web_url: url, references: { full: 'acme/platform/app#12' } }, { id: 'JIRA-1', title: 'external' }]), [
+  assert.deepEqual(closesOf('gitlab.com', [{ iid: 12, web_url: 'https://elsewhere.example/x', references: { full: 'acme/platform/app#12' } }, { id: 'JIRA-1', title: 'external' }]), [
     { repository: GL_REPO, number: 12, url },
   ]);
 });

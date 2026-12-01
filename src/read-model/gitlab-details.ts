@@ -155,13 +155,16 @@ export function methodsOf(body: unknown): MergeMethod[] {
 }
 
 /** `closes_issues` as the page's closes (#1056): each GitLab issue, its project from references.full. An external tracker's entry has no iid
- * and no GitLab project to link, so it is left out; GitLab's issues are not read until #792, so the page shows only the link. */
-export function closesOf(entries: readonly unknown[]): PrClosingIssue[] {
+ * and no GitLab project to link, so it is left out; GitLab's issues are not read until #792, so the page shows only the link. The link is
+ * built on the listed host, never read from web_url, since a host could point it elsewhere (as repoRowOf's). */
+export function closesOf(host: string, entries: readonly unknown[]): PrClosingIssue[] {
   return entries.flatMap((value): PrClosingIssue[] => {
     const entry = objectOf(value, 'closes_issues');
     if (entry.iid === null || entry.iid === undefined) return [];
     const full = textOf(objectOf(entry.references, 'references'), 'full');
-    return [{ repository: full.slice(0, full.lastIndexOf('#')), number: countOf(entry, 'iid'), url: textOf(entry, 'web_url') }];
+    const repository = full.slice(0, full.lastIndexOf('#'));
+    const number = countOf(entry, 'iid');
+    return [{ repository, number, url: `https://${host}/${repository}/-/issues/${number}` }];
   });
 }
 
@@ -240,7 +243,7 @@ export async function refetchGitlabPr(sync: GitlabSync, repository: string, numb
   }
   const notes = await restOfNotes(sync, repository, number, read);
   const methods = methodsOf((await sync.api.get(projectRoute(repository))).body);
-  const closes = closesOf(await listAll(sync.api, `${projectRoute(repository)}/merge_requests/${number}/closes_issues?per_page=100`));
+  const closes = closesOf(sync.host, await listAll(sync.api, `${projectRoute(repository)}/merge_requests/${number}/closes_issues?per_page=100`));
   const kinds = storeMrPage(sync, repository, { read, notes, methods, closes });
   return { outcome: kinds.length > 0 ? 'changed' : 'unchanged', kinds };
 }
