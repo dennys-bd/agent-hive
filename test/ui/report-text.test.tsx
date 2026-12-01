@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { errorLine, errorParts, errorText, issueUrl, type ReportAttach, type ReportForm, reportText } from '@/lib/report-text';
+import { errorLine, errorParts, errorText, issueUrl, type ReportAttach, type ReportForm, reportText, URL_DESCRIPTION_MAX } from '@/lib/report-text';
 import type { ReportAttachments } from '../../src/types';
 
 const FENCE = '```';
@@ -47,4 +47,16 @@ test('a problem\'s URL: bug.yml, the bug label, the title, the description in ac
 test('a suggestion\'s URL: enhancement.yml, the enhancement label, the description in idea; an unchecked environment sends no version or os (#736)', () => {
   const url = new URL(issueUrl(SUGGESTION, ATTACHMENTS, { ...ALL, environment: false }));
   expect(Object.fromEntries(url.searchParams)).toEqual({ template: 'enhancement.yml', labels: 'enhancement', title: 'More themes', idea: 'A light one.' });
+});
+
+test('an empty description leaves its field out of the URL: an edited preview sends only through the clipboard (#736, decision 8)', () => {
+  const url = new URL(issueUrl({ ...PROBLEM, description: '' }, ATTACHMENTS, ALL));
+  expect(url.searchParams.has('actual')).toBe(false);
+  expect(url.searchParams.get('title')).toBe('Session does not start');
+});
+
+test('a long description is capped in the URL with an ellipsis, since GitHub refuses a URL past about 8 KB (#736)', () => {
+  const url = new URL(issueUrl({ ...PROBLEM, description: 'x'.repeat(URL_DESCRIPTION_MAX + 50) }, ATTACHMENTS, ALL));
+  expect(url.searchParams.get('actual')).toBe(`${'x'.repeat(URL_DESCRIPTION_MAX - 1)}…`);
+  expect(new URL(issueUrl({ ...PROBLEM, description: 'x'.repeat(URL_DESCRIPTION_MAX) }, ATTACHMENTS, ALL)).searchParams.get('actual')).toBe('x'.repeat(URL_DESCRIPTION_MAX));
 });

@@ -93,7 +93,7 @@ export interface LiveNamesDeps {
 }
 
 /** The names POST /report masks (#736, decision 5), gathered on each request so a workspace or an account added since is masked too. The
- * service hosts are the saved self-hosted GitLab hosts and the stored Jira sites. */
+ * service hosts are the saved self-hosted GitLab hosts, the stored GitLab accounts' hosts (known in setup mode too) and the Jira sites. */
 export async function liveNames(deps: LiveNamesDeps): Promise<ReportName[]> {
   const live = deps.live();
   const [refs, credentials, ghLogin] = await Promise.all([
@@ -104,7 +104,7 @@ export async function liveNames(deps: LiveNamesDeps): Promise<ReportName[]> {
   const known: KnownNames = {
     repositories: refs.map((r) => r.repository),
     accounts: [...accountNames(credentials), ghLogin],
-    hosts: [...(live?.config.gitlabHosts ?? []), ...Object.keys(credentials.jira ?? {})],
+    hosts: [...new Set([...(live?.config.gitlabHosts ?? []), ...Object.keys(credentials.gitlab ?? {}), ...Object.keys(credentials.jira ?? {})])],
     ...deps.machine(),
   };
   return reportNames(live?.config ?? NO_COMB, live?.state ?? NO_STATE, known);

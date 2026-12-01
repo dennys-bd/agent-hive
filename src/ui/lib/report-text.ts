@@ -13,6 +13,8 @@ export interface ReportAttach { error: boolean; environment: boolean; log: boole
 export const REPORT_REPOSITORY = 'dennys-bd/agent-hive';
 const NEW_ISSUE = `https://github.com/${REPORT_REPOSITORY}/issues/new`;
 const FENCE = '```';
+/** The most of the description the URL carries: GitHub refuses a URL past about 8 KB; the clipboard keeps the whole text. */
+export const URL_DESCRIPTION_MAX = 6000;
 const HEADING: Record<ReportKind, string> = { problem: 'What happened', suggestion: 'What you suggest' };
 // decision 10: GitHub's issue forms prefill a field by its id; the log never goes in the URL, which holds about 8 KB
 const ISSUE_FORM: Record<ReportKind, { template: string; label: string; field: string }> = {
@@ -50,10 +52,16 @@ export function reportText(form: ReportForm, attachments: ReportAttachments | un
   return `${sections.join('\n\n')}\n`;
 }
 
+// An empty description leaves its field out: the dialog sends one once its preview was edited, so the form's text cannot leave behind it
+const urlDescription = (field: string, description: string): Record<string, string> => {
+  if (description === '') return {};
+  return { [field]: description.length > URL_DESCRIPTION_MAX ? `${description.slice(0, URL_DESCRIPTION_MAX - 1)}…` : description };
+};
+
 /** The new-issue form of the report's type, prefilled (decisions 9, 10). */
 export function issueUrl(form: ReportForm, attachments: ReportAttachments | undefined, attach: ReportAttach): string {
   const { template, label, field } = ISSUE_FORM[form.kind];
   const environment: Record<string, string> = attach.environment && attachments !== undefined ? { version: attachments.version, os: attachments.os } : {};
-  const query = new URLSearchParams({ template, labels: label, title: form.title, [field]: form.description, ...environment });
+  const query = new URLSearchParams({ template, labels: label, title: form.title, ...urlDescription(field, form.description), ...environment });
   return `${NEW_ISSUE}?${query.toString()}`;
 }

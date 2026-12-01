@@ -126,7 +126,7 @@ const STATE: State = {
   activityRecords: [{ id: 'A1', taskIds: ['board:12'], slug: '12-fix-login', sessions: [] }],
 };
 
-test('liveNames: the comb\'s, the state\'s, the repositories\', the accounts\', the service hosts\' and the machine\'s names; in setup mode no comb, state, repository or GitLab host (#736)', async (t) => {
+test('liveNames: the comb\'s, the state\'s, the repositories\', the accounts\', the service hosts\' and the machine\'s names; the stored GitLab accounts\' hosts too; in setup mode no comb, state, repository or saved GitLab host (#736)', async (t) => {
   const env = { XDG_CONFIG_HOME: await tempDir(t, 'report-names-') };
   await writeCredentials(CREDENTIALS, env);
   const base = { machineFor: () => fakeMachine({ exec }), credentialsEnv: env, ghLogin: async () => 'ana-machine', machine: () => ({ user: 'ana', machines: ['ana-mbp.local', 'ana-mbp'] }) };
@@ -134,13 +134,13 @@ test('liveNames: the comb\'s, the state\'s, the repositories\', the accounts\', 
   const live = await liveNames({ ...base, live: () => ({ config: { comb: COMB, gitlabHosts: ['git.example.com'] }, state: STATE }) });
   assert.deepEqual(of(live, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'ana-machine', 'acme']);
   assert.deepEqual(of(live, 'repo'), ['acme/widgets']);
-  assert.deepEqual(of(live, 'host'), ['git.example.com', 'acme.atlassian.net']);
+  assert.deepEqual(of(live, 'host'), ['git.example.com', 'gitlab.com', 'acme.atlassian.net']);
   assert.deepEqual(of(live, 'workspace'), ['hive', 'board']);
   assert.deepEqual(of(live, 'task'), ['Fix login', '12-fix-login', '12-fix-login', 'hive/12-fix-login']);
   assert.deepEqual([...of(live, 'user'), ...of(live, 'machine')], ['ana', 'ana-mbp.local', 'ana-mbp']);
   const setup = await liveNames({ ...base, live: () => undefined });
   assert.deepEqual(of(setup, 'workspace'), []);
   assert.deepEqual(of(setup, 'repo'), []);
-  assert.deepEqual(of(setup, 'host'), ['acme.atlassian.net']);
+  assert.deepEqual(of(setup, 'host'), ['gitlab.com', 'acme.atlassian.net']);
   assert.deepEqual(of(setup, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'ana-machine']);
 });

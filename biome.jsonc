@@ -91,6 +91,17 @@
       ],
       "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
     },
+    // #736: every toast comes from src/ui/lib/toast.ts, whose error offers to report itself; sonner is its own and the Toaster's alone
+    {
+      "includes": ["src/ui/**", "test/ui/**", "!src/ui/lib/toast.ts", "!src/ui/components/ui/sonner.tsx", "!test/ui/toast.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": { "level": "error", "options": { "paths": { "sonner": "Import toast from @/lib/toast (#736): its error toasts offer to report themselves." } } }
+          }
+        }
+      }
+    },
     // Pending: src/server.ts, whose exists' access and the config write are the host's own; #161 moved only its call sites, and no node owns the file
     {
       "includes": ["src/server.ts"],

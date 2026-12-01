@@ -1,6 +1,6 @@
 import { CheckIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { ReportAttachments } from '../../types';
+import type { ReportAttachments } from '../../types.js';
 import { DialogBase } from '@/components/DialogBase';
 import { SEGMENT } from '@/components/StartFields';
 import { Input } from '@/components/ui/input';
@@ -62,7 +62,7 @@ function useReportDraft(prefill: ReportPrefill | undefined) {
   }, [attachments]);
   const error = prefill === undefined || attachments?.error === undefined ? {} : { error: { text: attachments.error, at: prefill.at } };
   const form: ReportForm = { kind, title, description, ...error };
-  return { form, attach, attachments, text: edited ?? reportText(form, attachments, attach), setKind, setTitle, setDescription, setAttach, setEdited };
+  return { form, attach, attachments, isEdited: edited !== undefined, text: edited ?? reportText(form, attachments, attach), setKind, setTitle, setDescription, setAttach, setEdited };
 }
 type ReportDraft = ReturnType<typeof useReportDraft>;
 
@@ -139,7 +139,9 @@ export function ReportDialog({ prefill, onClose }: { prefill?: ReportPrefill; on
   const openOnGithub = async (): Promise<void> => {
     const { text } = draft; // the text copied now is the one "copy again" copies, whatever the form becomes
     await copyReport(text);
-    window.open(issueUrl(draft.form, draft.attachments, draft.attach), '_blank', 'noopener');
+    // decision 8: an edited preview is the report, so the form's description stays out of the URL; the clipboard carries the edit
+    const form = draft.isEdited ? { ...draft.form, description: '' } : draft.form;
+    window.open(issueUrl(form, draft.attachments, draft.attach), '_blank', 'noopener');
     toast(t('report.done.title'), { description: t('report.done.body'), action: { label: t('report.copyAgain'), onClick: () => { copyReport(text).catch(() => undefined); } } });
   };
   return (

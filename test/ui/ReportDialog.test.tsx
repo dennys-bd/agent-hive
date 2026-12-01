@@ -147,3 +147,21 @@ test('a clipboard refusal toasts without a report action and keeps the dialog op
   expect(open).not.toHaveBeenCalled();
   expect(dialog()).toBeInTheDocument();
 });
+
+test('after the preview is edited, open on GitHub sends no description in the URL: the edited report goes only to the clipboard (#736, decision 8)', async () => {
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  show();
+  await user.type(textbox('title'), 'Crash');
+  await user.type(textbox('what happened'), 'secret detail');
+  const text = await preview(user);
+  await user.clear(text);
+  await user.type(text, 'my own words');
+  await user.click(button(/open on GitHub/));
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  const url = new URL(String(open.mock.calls[0]?.[0]));
+  expect(url.searchParams.has('actual')).toBe(false);
+  expect(url.href).not.toContain('secret');
+  expect(writeText).toHaveBeenCalledWith('my own words');
+});
