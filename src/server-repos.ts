@@ -52,8 +52,11 @@ export interface RepoRouteDeps {
 }
 
 /** What the read routes answer from (#181), and where a write's answer goes (#183): the model, whose rows a ref reads (#1055: its host's
- * GitHub login or GitLab account), the issue page's refetch and the readModel event. */
-export interface RepoReadModel { db: ReadModel; source(ref: Pick<RepoRef, 'host'>): Promise<string | undefined>; refetch: ReadModelLoop['refetch']; notify(repository: string, kinds: SyncKind[]): void }
+ * GitHub login or GitLab account), the issue page's refetch (#1056: and a GitLab MR page's refetch) and the readModel event. */
+export interface RepoReadModel {
+  db: ReadModel; source(ref: Pick<RepoRef, 'host'>): Promise<string | undefined>; refetch: ReadModelLoop['refetch']; refetchGitlab: ReadModelLoop['refetchGitlab'];
+  notify(repository: string, kinds: SyncKind[]): void;
+}
 
 interface Refusal { status: number; message: string }
 

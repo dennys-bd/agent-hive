@@ -45,7 +45,7 @@ async function routesOn(t: TestContext, options: Options = {}): Promise<Harness>
       if (ref.host !== 'github.com') return options.gitlabSource;
       return 'source' in options ? options.source : SOURCE;
     },
-    notify: (repository, kinds) => { notified.push([repository, kinds]); },
+    notify: (repository, kinds) => { notified.push([repository, kinds]); }, refetchGitlab: async () => 'skipped',
     refetch: (repository, number) => {
       refetched.push(`${repository}#${number}`);
       return options.refetch?.(db, repository, number) ?? Promise.resolve('unchanged');

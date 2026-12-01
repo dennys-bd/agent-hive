@@ -1528,7 +1528,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const readSource = async (ref: Pick<RepoRef, 'host'>): Promise<string | undefined> =>
     (ref.host === GITHUB_HOST ? (await readAccess())?.source : gitlabSourceOf(ref.host));
   const repoModel = deps.readModel === undefined || readLoop === undefined ? {} : {
-    readModel: { db: deps.readModel, source: readSource, refetch: readLoop.refetch, notify: notifyReadModel },
+    readModel: { db: deps.readModel, source: readSource, refetch: readLoop.refetch, refetchGitlab: readLoop.refetchGitlab, notify: notifyReadModel },
   };
   registerRepoRoutes(app, { requireLive, machineFor, gql: cliGqlJson(gh), poll, log, ...repoModel });
   // The PR page (#592, #758): its read and review file, then its writes to GitHub; its reads answer from the read model and its writes upsert
