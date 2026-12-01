@@ -2,7 +2,7 @@ import { jiraCredential } from '../credentials.js';
 import type { Logger } from '../log.js';
 import { POLL_INTERVAL_MS, QUOTA_RESERVE_RATIO } from '../polling.js';
 import type { RepoRef } from '../repos/repositories.js';
-import type { ReadAccess } from './access.js';
+import { gitlabReadAccess, type ReadAccess } from './access.js';
 import type { ReadModel, SyncKind } from './db.js';
 import { pollOne, syncPulls } from './pulls.js';
 import { isReconcileDue, reconcile, refetchIssue, stampReconcile, type RefetchDeps } from './reconcile.js';
@@ -13,6 +13,7 @@ import type { ReportRetry } from '../source-errors.js';
 import { jiraFetch } from '../sources/jira-fetch.js';
 import type { JiraCall } from '../sources/jira-queries.js';
 import { syncJira, type JiraRoundDeps, type JiraRoundSource } from './jira-round.js';
+import { gitlabRoundOf, type GitlabRoundDeps } from './gitlab-round.js';
 
 export { RECONCILE_EVERY_MS } from './reconcile.js';
 export const REFETCH_COOLDOWN_MS = 10_000; // an issue page opened again within it reads the model, not GitHub
@@ -98,12 +99,14 @@ export interface ReadModelLoopDeps {
   db: ReadModel;
   access(): Promise<ReadAccess | undefined>; // the login auth.github names now, and its transports; none without a login
   repositories(): Promise<RepoRef[]>; // what listRepositories lists now, an original's role and pair included (#186); none before a config
+  gitlabRepositories(): Promise<RepoRef[]>; // #1055: the listed refs on a GitLab host; none before a config
   jiraSources(): Promise<JiraRoundSource[]>; // #824: each jira member of the config now, with its retry wait; none before a config
   notify(repository: string, kinds: SyncKind[]): void; // the readModel event
   log: Pick<Logger, 'error' | 'warn' | 'debug'>;
   now?: () => Date;
   reportRetry: ReportRetry; // #812: a call the source rate limited reports its retry here; the Jira round's 429 (#824)
   jira?: Partial<Pick<JiraRoundDeps, 'credential' | 'call'>>; // #824: a test's fakes; absent, the stored login and jiraFetch, as SourceDeps.jira
+  gitlab?: Pick<GitlabRoundDeps, 'access'>; // #1055: a test's fake; absent, each host's stored account (gitlabReadAccess)
 }
 
 export interface ReadModelLoop {
@@ -189,9 +192,18 @@ function roundsOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => bool
   let pending = false; // #959: a kick during a round: one more right after it, however many kicks came
   const repositories = repositoriesRound(deps, core, isStopped);
   const jira = jiraDepsOf(deps, core, isStopped);
-  // #824: the repositories first, so GitHub's round keeps its timing; each part in its own try, so neither stops the other
+  const gitlab = gitlabRoundOf({
+    db: deps.db, notify: deps.notify, log: deps.log, now: core.now, isStopped, access: deps.gitlab?.access ?? ((host: string) => gitlabReadAccess(host)),
+  });
+  // #824: the repositories first, so GitHub's round keeps its timing; each part in its own try, so none stops another. #1055: GitLab's
+  // between them, apart from GitHub's backoff and login
   async function runRound(): Promise<void> {
     await repositories();
+    try {
+      await gitlab(await deps.gitlabRepositories());
+    } catch (err) {
+      deps.log.error(`read model: the GitLab round failed: ${reasonOf(err)}`);
+    }
     try {
       await syncJira(jira, await deps.jiraSources());
     } catch (err) {

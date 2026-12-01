@@ -13,7 +13,7 @@ import { scopePath } from '../../src/read-model/sync.js';
 import type { JiraCall } from '../../src/sources/jira-queries.js';
 import type { Gql } from '../../src/types.js';
 import { tempDir } from '../temp-dir.js';
-import { deferred, fakeJira, fakeLinks, fakeRest, github, HEAD, issueRow, JIRA_CRED, JIRA_ROWS, JIRA_SITE, jiraIssue, jiraPage, NO_GQL, NOW, ok, OPTION_PATHS, pagesAt, REF, REPO, REPO_SCOPE_PATHS, REPO_SCOPES, REST_REPO, restComment, restIssue, restLabel, restPr, SOURCE, SYNCED, T1, T2, tempModel } from './fixtures.js';
+import { deferred, fakeGitlab, fakeJira, fakeLinks, fakeRest, github, GL_HOST, GL_REF, GL_REPO, GL_SOURCE, HEAD, issueRow, JIRA_CRED, JIRA_ROWS, JIRA_SITE, jiraIssue, jiraPage, mrNode, mrPage, NO_GQL, NOW, ok, OPTION_PATHS, pagesAt, REF, REPO, REPO_SCOPE_PATHS, REPO_SCOPES, REST_REPO, restComment, restIssue, restLabel, restPr, SOURCE, SYNCED, T1, T2, tempModel } from './fixtures.js';
 
 const OTHER = 'acme/other';
 const listing = (repository: string): string[] => [`repos/${repository}/issues?state=all&per_page=100`, `repos/${repository}/issues/comments?per_page=100`];
@@ -84,7 +84,7 @@ function loopOn(db: ReadModel, rest: RestGet, extra: Partial<ReadModelLoopDeps> 
   const notified: [string, SyncKind[]][] = [];
   const links = fakeLinks();
   const loop = createReadModelLoop({
-    db, access: async () => ({ source: SOURCE, rest, gql: links.gql }), repositories: async () => [REF], jiraSources: async () => [], reportRetry: async () => undefined, log: quiet, now: NOW,
+    db, access: async () => ({ source: SOURCE, rest, gql: links.gql }), repositories: async () => [REF], gitlabRepositories: async () => [], jiraSources: async () => [], reportRetry: async () => undefined, log: quiet, now: NOW,
     notify: (repository, kinds) => {
       notified.push([repository, kinds]);
     },
@@ -512,6 +512,37 @@ test('stop() waits for a Jira group in flight: its writes land before the databa
   await Promise.all([round, stopped]);
   assert.deepEqual(order, ['round', 'stop']);
   assert.notEqual(db.items.cursor(JIRA_ROWS, 'ABC'), null, 'the group finished its writes');
+});
+
+test('a GitLab round that fails is logged with its host while the same tick stores GitHub\'s and Jira\'s rows; a host with no account makes no call (#1055)', async (t) => {
+  const db = await tempModel(t);
+  const errors: string[] = [];
+  const asked: string[] = [];
+  const { api, calls } = fakeGitlab([new Error('gitlab api: HTTP 502')]);
+  const jira = fakeJira({ [JIRA_ABC]: [jiraPage([jiraIssue('ABC', 1)])] });
+  const rest: RestGet = async (path) => (path === repoPath(REPO) ? ok(REST_REPO) : ok([]));
+  const log = { ...quiet, error: (message: string): void => { errors.push(message); } };
+  const { loop } = loopOn(db, rest, {
+    ...jiraOn(jira.call), log,
+    gitlabRepositories: async () => [GL_REF, { host: 'git.example.com', repository: 'group/proj', workspace: 'self' }],
+    gitlab: { access: async (host) => { asked.push(host); return host === GL_HOST ? { source: GL_SOURCE, api } : undefined; } },
+  });
+  await loop.runOnce();
+  assert.deepEqual(errors, ['read model: the GitLab round of gitlab.com/acme/platform/app failed: gitlab api: HTTP 502']);
+  assert.deepEqual([asked, calls.length], [['gitlab.com', 'git.example.com'], 1], 'git.example.com has no account: no call');
+  assert.equal(db.repo(SOURCE, REPO)?.url, 'https://github.com/acme/hive', 'GitHub\'s rows of the same tick');
+  assert.deepEqual(db.items.listing(JIRA_ROWS, 'ABC'), ['10001'], 'Jira\'s rows of the same tick');
+});
+
+test('with no GitHub login the GitLab round still stores its rows and names them in the readModel event (#1055)', async (t) => {
+  const db = await tempModel(t);
+  const { api } = fakeGitlab([mrPage([mrNode(1, T1)])]);
+  const { loop, notified } = loopOn(db, async () => ok([]), {
+    access: async () => undefined, gitlabRepositories: async () => [GL_REF], gitlab: { access: async () => ({ source: GL_SOURCE, api }) },
+  });
+  await loop.runOnce();
+  assert.equal(db.repo(GL_SOURCE, GL_REPO)?.canPush, true);
+  assert.deepEqual(notified, [[GL_REPO, ['issues', 'repo', 'pulls']]]);
 });
 
 // Turns the event loop until `check` holds; fails instead of hanging when it never does

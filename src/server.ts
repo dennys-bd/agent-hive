@@ -97,6 +97,7 @@ import { isRateLimited, type ReportRetry } from './source-errors.js';
 import { jiraRoundSources } from './read-model/jira-round.js';
 import { createReadModelLoop, readModelEvent, type ReadModelLoop, type RefetchOutcome } from './read-model/loop.js';
 import { githubRefs, gitlabOriginHost, listRepositories } from './repos/repositories.js';
+import { GITHUB_HOST } from './repo-host.js';
 import { registerPrRoutes } from './server-pr.js';
 import { preloaderOf } from './server-pr-changes.js';
 import { registerPrGithubRoutes } from './server-pr-github.js';
@@ -1502,7 +1503,9 @@ export function createServer(deps: ServerDeps): HiveServer {
   const readAccess = deps.readAccess ?? (() => accessFor(live?.runtime.config.auth?.github ?? 'cli', { ghToken, log }));
   const readLoop = deps.readLoop ?? (deps.readModel && createReadModelLoop({
     db: deps.readModel, log, notify: notifyReadModel, access: readAccess, reportRetry,
-    repositories: async () => (live ? githubRefs(await listRepositories(live.runtime.config, live.state, machineFor)) : []), // #1045: GitHub's only until GitLab is read (#1055)
+    repositories: async () => (live ? githubRefs(await listRepositories(live.runtime.config, live.state, machineFor)) : []), // #1045: GitHub's round reads GitHub's refs only
+    // #1055: the rest are on a GitLab host, since listRepositories lists only refs of a host kind. ponytail: the list is read twice per round
+    gitlabRepositories: async () => (live ? (await listRepositories(live.runtime.config, live.state, machineFor)).filter((ref) => ref.host !== GITHUB_HOST) : []),
     jiraSources: async () => (live ? jiraRoundSources(live.runtime.config.comb.sources, live.state.syncs) : []), // #824: per round, so a Settings save takes the next one
   }));
   // #190: what a Settings save's GitHub adapters store their items in: the daemon's model, under the login the read sync reads with
