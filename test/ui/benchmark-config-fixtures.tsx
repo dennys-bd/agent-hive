@@ -5,6 +5,7 @@ import { arm, experiment, ISOLATION, run } from '../benchmark/fixtures';
 import type { Call } from './benchmark-fixtures';
 import { ConfigTab } from '@/components/benchmark/config/ConfigTab';
 import type { TabContext } from '@/components/benchmark/tabs';
+import { NestedReposContext } from '@/lib/nested-repos';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { json } from './plugins-fixtures';
 
@@ -64,7 +65,12 @@ export function stubConfigFetch(answers: Record<string, Answer> = {}): Call[] {
 }
 
 const COLORS = { 'agent-hive': '#7c8cff' };
-const tab = (e: Experiment, context: TabContext) => <WorkspaceColorsContext.Provider value={COLORS}><ConfigTab experiment={e} context={context} /></WorkspaceColorsContext.Provider>;
+const NESTED = { 'agent-hive': ['docs'] };
+const tab = (e: Experiment, context: TabContext) => (
+  <WorkspaceColorsContext.Provider value={COLORS}>
+    <NestedReposContext.Provider value={NESTED}><ConfigTab experiment={e} context={context} /></NestedReposContext.Provider>
+  </WorkspaceColorsContext.Provider>
+);
 
 /** The config tab of `e` with the dock's select spied on; rerender keeps the tab mounted (same experiment, a new status). */
 export function renderConfig(e: Experiment, rateLimits?: PlanReadings) {

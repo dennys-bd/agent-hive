@@ -11,6 +11,7 @@ import { TaskRefContext, type TaskRefs } from '@/components/PtyTab';
 import { FileIconsContext } from '@/hooks/use-file-icons';
 import { LOCALE, setLanguage, t } from '@/i18n';
 import { AgentModelsContext, offeredAgents } from '@/lib/agent-settings';
+import { NestedReposContext, nestedReposOf } from '@/lib/nested-repos';
 import type { SettingsView } from '@/lib/settings-sections';
 import { setShortcuts } from '@/lib/shortcut-bindings';
 import { refPrefixes } from '@/lib/task-refs';
@@ -84,6 +85,7 @@ export function useAppSetup({ info, reload, state, connected, openLanguage }: Ap
 
 /** The contexts the center's panes read. */
 export function SetupProviders({ info, setup, closeTab, taskRefs, children }: { info: SettingsInfo; setup: AppSetup; closeTab: CloseTabSettings; taskRefs: TaskRefs; children: ReactNode }): ReactNode {
+  const nestedRepos = useMemo(() => nestedReposOf(info.config), [info.config]);
   return (
     // the panel's tabs take a saved terminal font at once (#376): a save reloads info and re-renders them
     <DefaultAgentContext.Provider value={info.config?.defaultAgent ?? DEFAULT_AGENT}>
@@ -94,7 +96,10 @@ export function SetupProviders({ info, setup, closeTab, taskRefs, children }: { 
           <FileIconsContext.Provider value={{ ...(info.config?.fileIcons ?? FILE_ICONS_DEFAULTS), theme: setup.resolvedTheme }}>
             <CloseTabContext.Provider value={closeTab}>
               <TaskRefContext.Provider value={taskRefs}>
-                <EditorLanguagesContext.Provider value={setup.editorLanguages}>{children}</EditorLanguagesContext.Provider>
+                <EditorLanguagesContext.Provider value={setup.editorLanguages}>
+                  {/* #1087: the benchmark seed's nested repos row reads each workspace's paths */}
+                  <NestedReposContext.Provider value={nestedRepos}>{children}</NestedReposContext.Provider>
+                </EditorLanguagesContext.Provider>
               </TaskRefContext.Provider>
             </CloseTabContext.Provider>
           </FileIconsContext.Provider>

@@ -6,9 +6,11 @@ import { refusalOf } from '@/components/benchmark/config/save-section';
 import { EntryPill, SeedEntries } from '@/components/benchmark/config/SeedEntries';
 import { EditFoot, Field, FieldError, Note, Pill, Row, Section, type SectionEdit, useDraft, useSave, Values } from '@/components/benchmark/config/Section';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { t } from '@/i18n';
+import { useNestedRepos } from '@/lib/nested-repos';
 
 interface SeedProps { experiment: Experiment; edit: SectionEdit }
 type EntryList = 'reference' | 'files';
@@ -19,6 +21,7 @@ const COMMIT_CHARS = 7;
 const L = {
   workspace: (): string => t('benchmark.config.seed.workspace'), commit: (): string => t('benchmark.config.seed.commit'),
   reference: (): string => t('benchmark.config.seed.reference'), sample: (): string => t('benchmark.config.seed.sample'), scenarios: (): string => t('benchmark.config.seed.scenarios'),
+  nested: (): string => t('benchmark.config.seed.nested'),
 };
 
 // The base branch is not in the UI's state (the plan's QUESTIONS): the commit reads alone, as the header's baseline does
@@ -43,6 +46,18 @@ const WorkspaceRow = ({ workspace }: { workspace: string }) => (
   </Row>
 );
 
+// #1087: all or nothing, the same for every arm; the paths are the workspace's current ones, which each run reads when it is prepared
+function NestedRow({ seed }: { seed: BenchSeed }) {
+  const paths = useNestedRepos(seed.workspace);
+  return (
+    <Row label={L.nested()} hint={t('benchmark.config.seed.nested.hint')}>
+      {seed.withNestedRepos
+        ? <><Pill>{t('benchmark.config.seed.nestedOn')}</Pill>{paths.map((path) => <Pill key={path} isMono>{path}</Pill>)}</>
+        : <Pill>{t('benchmark.config.off')}</Pill>}
+    </Row>
+  );
+}
+
 function SeedRows({ experiment }: { experiment: Experiment }) {
   const { seed } = experiment;
   const { command, url, files } = seed.sample;
@@ -53,6 +68,7 @@ function SeedRows({ experiment }: { experiment: Experiment }) {
       <Row label={L.commit()} hint={t('benchmark.config.seed.commit.hint')}>
         <Pill isMono>{commitText(seed)}</Pill><Pill>{t('benchmark.config.seed.origin')}</Pill>
       </Row>
+      <NestedRow seed={seed} />
       <Row label={L.reference()} hint={t('benchmark.config.seed.reference.hint')}>
         <Values texts={seed.reference} pillOf={entryPill} />
       </Row>
@@ -116,6 +132,9 @@ function SeedForm({ experiment, edit }: SeedProps) {
       <WorkspaceRow workspace={draft.workspace} />
       <Row label={L.commit()} hint={t('benchmark.config.seed.commit.hint')}>
         <Field label={L.commit()} value={draft.commit} onChange={(commit) => set({ commit })} className="w-80 font-mono" error={isCommitValid ? undefined : t('benchmark.config.error.commit')} />
+      </Row>
+      <Row label={L.nested()} hint={t('benchmark.config.seed.nested.hint')}>
+        <Switch aria-label={L.nested()} checked={draft.withNestedRepos} onCheckedChange={(withNestedRepos) => set({ withNestedRepos })} />
       </Row>
       <Row label={L.reference()} hint={t('benchmark.config.seed.reference.hint')}><SeedEntries {...entries} label={L.reference()} entries={draft.reference} onChange={(reference) => set({ reference })} error={unknown('reference')} /></Row>
       <Row label={L.sample()} hint={t('benchmark.config.seed.sample.hint')}>
