@@ -1,8 +1,9 @@
 import { EllipsisIcon, MoonIcon } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Experiment, ExperimentStatus } from '../../../types';
 import type { Benchmark } from '@/components/benchmark/benchmark-dock';
 import { DeleteConfirm, DuplicateConfirm } from '@/components/benchmark/confirms';
+import { headerActions } from '@/components/benchmark/execution/RunControls';
 import { roundOf } from '@/components/benchmark/sidebar-groups';
 import { SleepDialog } from '@/components/benchmark/sleep/SleepDialog';
 import { WakeDialog } from '@/components/benchmark/sleep/WakeDialog';
@@ -11,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '@/components/ui/input';
 import { type MessageKey, t } from '@/i18n';
 
-export interface ExperimentHeaderProps { benchmark: Benchmark; experiment: Experiment; primary?: ReactNode }
+export interface ExperimentHeaderProps { benchmark: Benchmark; experiment: Experiment }
 
 // running and sleeping read the round; the sleeping chip carries the moon (#468 owns the sleeping header)
 const CHIP: Record<ExperimentStatus, { key: MessageKey; className: string }> = {
@@ -98,9 +99,9 @@ function MoreMenu({ benchmark, experiment, onRename, onDelete }: MoreMenuProps) 
 type HeaderDialog = 'duplicate' | 'delete' | 'sleep' | 'wake';
 
 /** The experiment's head in the window header's centre (#461, benchmark.hv.html's header slot): the name (renamed inline) and its chip, the mono
- * line, dormir while running, duplicar, the selected tab's primary action (acordar in its place while asleep, #468), the ⋯ menu, and the
+ * line, dormir while running, duplicar, the state's run actions on every tab (#1101; acordar in their place while asleep, #468), the ⋯ menu, and the
  * confirmations and the sleep dialogs it opens. */
-export function ExperimentHeader({ benchmark, experiment, primary }: ExperimentHeaderProps) {
+export function ExperimentHeader({ benchmark, experiment }: ExperimentHeaderProps) {
   const [isRenaming, setRenaming] = useState(false);
   const [dialog, setDialog] = useState<HeaderDialog>();
   const finish = (next?: string): void => {
@@ -110,10 +111,10 @@ export function ExperimentHeader({ benchmark, experiment, primary }: ExperimentH
   };
   const close = (open: boolean): void => { if (!open) setDialog(undefined); };
   const done = (): void => setDialog(undefined);
-  // The screen's data-exp="dormindo": acordar is the only action, on every tab, in place of the tab's own
+  // The screen's data-exp="dormindo": acordar is the only action, on every tab, in place of the run actions
   const action = experiment.status === 'sleeping'
     ? <Button type="button" size="sm" onClick={() => setDialog('wake')}>{t('benchmark.sleep.wake')}</Button>
-    : primary;
+    : headerActions(experiment);
   return (
     <div className={`flex h-full min-w-0 flex-1 items-center gap-2 px-3 ${NO_DRAG_CONTROLS}`}>
       <div className="flex min-w-0 flex-1 flex-col">

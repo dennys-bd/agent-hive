@@ -7,9 +7,9 @@ import { setLanguage } from '@/i18n';
 import type { Experiment } from '../../src/types';
 import { ASLEEP, DONE, DRAFT, EXPERIMENTS, MCP_DRAFT, RUNNING, SLEEPY, stubBenchmarkFetch } from './benchmark-fixtures';
 
-function Head({ experiment, list = EXPERIMENTS, slots, primary }: { experiment: Experiment; list?: Experiment[]; slots?: BenchmarkSlots; primary?: string }) {
+function Head({ experiment, list = EXPERIMENTS, slots }: { experiment: Experiment; list?: Experiment[]; slots?: BenchmarkSlots }) {
   const benchmark = useBenchmark(list, slots);
-  return <ExperimentHeader benchmark={benchmark} experiment={experiment} primary={primary && <button type="button">{primary}</button>} />;
+  return <ExperimentHeader benchmark={benchmark} experiment={experiment} />;
 }
 
 beforeEach(() => setLanguage('pt'));
@@ -30,25 +30,25 @@ test('the chip and the mono line per status and creator (#461)', () => {
   expect(screen.getByText('concluído')).toBeInTheDocument();
 });
 
-test('dormir sits only while running and opens Dormir experimento; awake, the tab primary renders (#461, #468)', async () => {
+test('dormir sits only while running and opens Dormir experimento; awake, the state\'s action renders (#461, #468, #1101)', async () => {
   const user = userEvent.setup();
-  const { rerender } = render(<Head experiment={SLEEPY} primary="executar" />);
-  expect(screen.getByRole('button', { name: 'executar' })).toBeInTheDocument();
+  const { rerender } = render(<Head experiment={SLEEPY} />);
+  expect(screen.getByRole('button', { name: 'parar após a rodada' })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'dormir' }));
   expect(await screen.findByRole('alertdialog', { name: 'Dormir experimento' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   rerender(<Head experiment={DRAFT} />);
   expect(screen.queryByRole('button', { name: 'dormir' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'executar' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'executar' })).toBeInTheDocument();
 });
 
-test("asleep: the moon chip, no dormir, and acordar in the tab primary's place, opening Acordar experimento (#468)", async () => {
+test("asleep: the moon chip, no dormir, and acordar in the actions' place, opening Acordar experimento (#468)", async () => {
   const user = userEvent.setup();
-  render(<Head experiment={ASLEEP} primary="executar" />);
+  render(<Head experiment={ASLEEP} />);
   expect(screen.getByText('dormindo · rodada 2/3')).toHaveClass('border-empty');
   expect(screen.queryByRole('button', { name: 'dormir' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'executar' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'parar após a rodada' })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'acordar' }));
   expect(await screen.findByRole('alertdialog', { name: 'Acordar experimento' })).toBeInTheDocument();
 });
