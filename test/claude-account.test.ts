@@ -1,8 +1,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ADD_TIMEOUT_MS, type ClaudeAdd, createClaudeAdd, CURSOR_ANSWER, nameRefusal, plainScreen, SETUP_TOKEN_COLS, SETUP_TOKEN_ROWS, setupTokenEnv, tokenFrom, trimmedName, urlFrom,
+  ADD_TIMEOUT_MS, type ClaudeAdd, createClaudeAdd, CURSOR_ANSWER, nameRefusal, SETUP_TOKEN_COLS, SETUP_TOKEN_ROWS, setupTokenEnv, tokenFrom, trimmedName, urlFrom,
 } from '../src/claude-account.js';
+import { plainScreen } from '../src/screen-text.js';
 import { type ClaudeCredential, credentialsPath, readCredentials, saveClaudeCredential } from '../src/credentials.js';
 import { NO_PTY } from '../src/pty-host.js';
 import type { ClaudeAddStatus } from '../src/types.js';

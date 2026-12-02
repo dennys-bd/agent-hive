@@ -1,5 +1,5 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { cleanEnv, inDir, type Run } from './exec.js';
 import { EXPERIMENT_PATHS, runBranch, runPrefix, taskBranchPrefix } from './names.js';
 
@@ -11,6 +11,8 @@ export const BASELINE_BRANCH = 'main';
 export const ORIGIN_DIR = 'repo.git';
 export const NESTED_DIR = 'nested';
 export const CLONE_DIR = 'clone';
+/** A run home is <experiment>/runs/<token>; the experiment's clone, where every run's worktrees live, sits beside runs/. */
+export const runClone = (home: string): string => join(dirname(dirname(home)), CLONE_DIR);
 // The harness's own files and mentions (#105, #79), out of every baseline until #479 retires the harness: constants, since they exist only in this repository
 /** What a nested baseline drops (#79): every doc naming the harness, as git grep -E reads it. The #105 spec and plan are among them, and
  *  so is any plan of another delivery that lists a harness file it touched: a worker reading it would learn of the experiment. */

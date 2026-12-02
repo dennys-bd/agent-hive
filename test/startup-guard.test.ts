@@ -1,0 +1,234 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { setImmediate as settle } from 'node:timers/promises';
+import { SCREEN_TAIL_CHARS, STARTUP_LIVENESS_MS, type StartupDeps, type StartupRun, startupGuard, watchStartup } from '../src/benchmark/startup-guard.js';
+import { runClone } from '../src/benchmark/git.js';
+import type { RunMode } from '../src/benchmark/run-mode.js';
+import type { AgentId, HiveEvent, Worker } from '../src/types.js';
+import { fakeLog } from './fakes.js';
+
+const RUN = 'W1';
+// Claude Code 2.1.334's folder-trust screen as its renderer draws it, split so the first phrase crosses the chunks
+const TRUST_CHUNKS = [
+  '\x1b[2J\x1b[1;1H\x1b[1mQuick safety check:\x1b[0m Is this a project you created or one you ',
+  'trust?\r\n\x1b[36m\u276f 1. Yes, I trust this folder\x1b[0m\r\n  2. No, exit\r\n',
+];
+const SIGN_OF_LIFE = '2026-12-01T10:00:00.000Z';
+
+// Both path flavours on every OS (the Windows lane rule): a root, a worktree under it, and a sibling that shares the root's prefix
+const FLAVOURS = [
+  { name: 'posix', paths: path.posix, root: '/h/benchmark/e1/clone', inside: '/h/benchmark/e1/clone/.hive/worktrees/hive-1-task', sibling: '/h/benchmark/e1/clone-x/w' },
+  { name: 'win32', paths: path.win32, root: 'C:\\h\\benchmark\\e1\\clone', inside: 'C:\\h\\benchmark\\e1\\clone\\.hive\\worktrees\\hive-1-task', sibling: 'C:\\h\\benchmark\\e1\\clone-x\\w' },
+] as const;
+const POSIX = FLAVOURS[0];
+
+interface Rig {
+  deps: StartupDeps;
+  run: StartupRun;
+  writes: string[];
+  kills: string[];
+  events: HiveEvent[];
+  lines: string[];
+  unsubscribed(): number;
+  armed(): number; // timers armed and not cancelled
+  emit(data: string): void;
+  exit(): void;
+  fire(): Promise<void>; // fires every armed timer and lets its dispatch land
+  seen(): void; // the run's first hook arrived
+  freed(): void; // no worker holds the run any more
+}
+
+function rig(agent: AgentId = 'claude', flavour: (typeof FLAVOURS)[number] = POSIX, cwd: string = flavour.inside): Rig {
+  const writes: string[] = [];
+  const kills: string[] = [];
+  const events: HiveEvent[] = [];
+  const timers: { fire(): void; cancelled: boolean }[] = [];
+  let worker: Pick<Worker, 'seenAt'> | undefined = {};
+  let onData: (data: string) => void = () => undefined;
+  let onExit: (exitCode: number, killed: boolean) => void = () => undefined;
+  let unsubscribed = 0;
+  const { log, lines } = fakeLog();
+  const deps: StartupDeps = {
+    dispatch: async (event) => { events.push(event); return []; },
+    log,
+    worker: () => worker,
+    setTimer: (fire, ms) => {
+      assert.equal(ms, STARTUP_LIVENESS_MS);
+      const timer = { fire, cancelled: false };
+      timers.push(timer);
+      return () => { timer.cancelled = true; };
+    },
+  };
+  const pty: StartupRun['machine']['pty'] = {
+    subscribe: (ptyId, data, exit) => {
+      assert.equal(ptyId, RUN);
+      onData = data;
+      onExit = exit;
+      return () => { unsubscribed += 1; };
+    },
+    write: (_ptyId, data) => { writes.push(data); return true; },
+    kill: (ptyId) => { kills.push(ptyId); return true; },
+  };
+  const run: StartupRun = { ptyId: RUN, agent, cwd, trustRoot: flavour.root, machine: { pty, paths: flavour.paths } };
+  return {
+    deps, run, writes, kills, events, lines,
+    unsubscribed: () => unsubscribed,
+    armed: () => timers.filter((t) => !t.cancelled).length,
+    emit: (data) => onData(data),
+    exit: () => onExit(0, false),
+    fire: async () => { for (const t of timers.filter((x) => !x.cancelled)) t.fire(); await settle(); },
+    seen: () => { worker = { seenAt: SIGN_OF_LIFE }; },
+    freed: () => { worker = undefined; },
+  };
+}
+
+test('a Claude run whose screen shows the trust prompt, in two chunks with escapes, gets exactly one \\r; later output with the same words writes nothing (#1083)', () => {
+  for (const flavour of FLAVOURS) {
+    const r = rig('claude', flavour);
+    watchStartup(r.deps, r.run);
+    r.emit(TRUST_CHUNKS[0]);
+    assert.deepEqual(r.writes, [], `${flavour.name}: one phrase so far`);
+    r.emit(TRUST_CHUNKS[1]);
+    assert.deepEqual(r.writes, ['\r'], flavour.name);
+    r.emit(TRUST_CHUNKS.join(''));
+    assert.deepEqual(r.writes, ['\r'], `${flavour.name}: answered once`);
+    assert.deepEqual(r.lines, [`INFO benchmark: answered the folder-trust screen run=${RUN} cwd=${flavour.inside}`]);
+  }
+});
+
+test('the prompt in the scrollback the subscribe replays first is answered too (#1083)', () => {
+  const r = rig();
+  const subscribe = r.run.machine.pty.subscribe;
+  const replaying: StartupRun = { ...r.run, machine: { ...r.run.machine, pty: { ...r.run.machine.pty, subscribe: (ptyId, onData, onExit) => {
+    const unsubscribe = subscribe(ptyId, onData, onExit);
+    onData(TRUST_CHUNKS.join(''));
+    return unsubscribe;
+  } } } };
+  watchStartup(r.deps, replaying);
+  assert.deepEqual(r.writes, ['\r']);
+});
+
+test('once the run has a seenAt, or no worker holds it, output with the trust phrases writes nothing (#1083)', () => {
+  const seen = rig();
+  watchStartup(seen.deps, seen.run);
+  seen.seen();
+  seen.emit(TRUST_CHUNKS.join(''));
+  assert.deepEqual(seen.writes, [], 'a running session may show the words legitimately: an Enter would send a turn');
+  const freed = rig();
+  watchStartup(freed.deps, freed.run);
+  freed.freed();
+  freed.emit(TRUST_CHUNKS.join(''));
+  assert.deepEqual(freed.writes, []);
+});
+
+test('a cwd outside the trust root, a sibling sharing its prefix included, is never answered, in either path flavour (#1083)', () => {
+  for (const flavour of FLAVOURS) {
+    for (const cwd of [flavour.sibling, flavour.paths.join(flavour.root, '..', 'runs', 'tok')]) {
+      const r = rig('claude', flavour, cwd);
+      watchStartup(r.deps, r.run);
+      r.emit(TRUST_CHUNKS.join(''));
+      assert.deepEqual(r.writes, [], `${flavour.name}: ${cwd}`);
+    }
+  }
+});
+
+test('a Codex or Copilot run is never answered (#1083)', () => {
+  for (const agent of ['codex', 'copilot'] as const) {
+    const r = rig(agent);
+    watchStartup(r.deps, r.run);
+    r.emit(TRUST_CHUNKS.join(''));
+    assert.deepEqual(r.writes, [], agent);
+  }
+});
+
+test('output with only one of the two phrases is not answered (#1083)', () => {
+  const first = rig();
+  watchStartup(first.deps, first.run);
+  first.emit('Is this a project you created or one you trust?\r\n');
+  const second = rig();
+  watchStartup(second.deps, second.run);
+  second.emit('1. Yes, I trust this folder\r\n');
+  assert.deepEqual([...first.writes, ...second.writes], []);
+});
+
+test('only the last SCREEN_TAIL_CHARS of the output are matched: a phrase that scrolled out of the tail no longer counts (#1083)', () => {
+  const r = rig();
+  watchStartup(r.deps, r.run);
+  r.emit('Is this a project you created or one you trust?');
+  r.emit('x'.repeat(SCREEN_TAIL_CHARS));
+  r.emit('Yes, I trust this folder');
+  assert.deepEqual(r.writes, []);
+});
+
+test('with no seenAt after STARTUP_LIVENESS_MS, spawnFailed is dispatched with the message, the pty killed and a warn line written, for any agent (#1083)', async () => {
+  for (const agent of ['claude', 'codex'] as const) {
+    const r = rig(agent);
+    watchStartup(r.deps, r.run);
+    await r.fire();
+    assert.deepEqual(r.events, [{ type: 'spawnFailed', ptyId: RUN, message: 'no sign of life 5 min after launch: a startup screen may be waiting' }], agent);
+    assert.deepEqual(r.kills, [RUN], agent);
+    assert.deepEqual(r.lines, [`WARN benchmark: no sign of life run=${RUN} 5 min after launch`], agent);
+    r.emit(TRUST_CHUNKS.join(''));
+    assert.deepEqual(r.writes, [], `${agent}: the watch ends with the guard`);
+  }
+});
+
+test('with a seenAt, or no worker, when the guard fires, nothing happens; an exit before then cancels the timer and ends the watch (#1083)', async () => {
+  const seen = rig();
+  watchStartup(seen.deps, seen.run);
+  seen.seen();
+  await seen.fire();
+  const freed = rig();
+  watchStartup(freed.deps, freed.run);
+  freed.freed();
+  await freed.fire();
+  assert.deepEqual([...seen.events, ...freed.events, ...seen.kills, ...freed.kills], []);
+  const exited = rig();
+  watchStartup(exited.deps, exited.run);
+  assert.equal(exited.armed(), 1);
+  exited.exit();
+  assert.equal(exited.armed(), 0);
+  assert.equal(exited.unsubscribed(), 1);
+});
+
+test('a pty the machine does not know arms no timer (#1083)', () => {
+  const r = rig();
+  const unknown: StartupRun = { ...r.run, machine: { ...r.run.machine, pty: { ...r.run.machine.pty, subscribe: () => undefined } } };
+  watchStartup(r.deps, unknown);
+  assert.equal(r.armed(), 0);
+});
+
+test('a pty that already ended, whose subscribe reports the exit before it returns, arms no timer (#1083)', () => {
+  const r = rig();
+  const ended: StartupRun = { ...r.run, machine: { ...r.run.machine, pty: { ...r.run.machine.pty, subscribe: (_id, _data, exit) => { exit(0, false); return () => undefined; } } } };
+  watchStartup(r.deps, ended);
+  assert.equal(r.armed(), 0);
+});
+
+// A run home as runHome() lays it out, relative so the host's node:path joins it on every OS
+const RUN_HOME = path.join('h', 'benchmark', 'e1', 'runs', 'tok12345');
+const modeOf = (frozen: boolean): RunMode => ({
+  marker: { experiment: { id: 'e1', name: 'E1' }, arm: { letter: 'A', name: 'baseline' }, round: 1, pairs: 1, token: 'tok12345', frozen },
+  recorder: { record: async () => undefined, recordInput: async () => undefined, list: async () => [] },
+  home: RUN_HOME,
+});
+
+test('runClone is the experiment\'s clone beside the run home\'s runs/ (#1083)', () => {
+  assert.equal(runClone(RUN_HOME), path.join('h', 'benchmark', 'e1', 'clone'));
+});
+
+test('startupGuard answers no guard for a normal Hive or a frozen run, and a live run\'s guard trusts only its experiment\'s clone (#1083)', () => {
+  const r = rig();
+  assert.equal(startupGuard(undefined, r.deps), undefined, 'a normal Hive\'s workers are unchanged');
+  assert.equal(startupGuard(modeOf(true), r.deps), undefined, 'a frozen run starts no worker');
+  const guard = startupGuard(modeOf(false), r.deps);
+  assert.ok(guard);
+  const machine = { ...r.run.machine, paths: path };
+  guard({ ptyId: RUN, agent: 'claude', cwd: path.join(RUN_HOME, 'work'), machine });
+  r.emit(TRUST_CHUNKS.join(''));
+  assert.deepEqual(r.writes, [], 'the run home itself is not where a worker runs');
+  guard({ ptyId: RUN, agent: 'claude', cwd: path.join(runClone(RUN_HOME), '.hive', 'worktrees', 'hive-1-task'), machine });
+  r.emit(TRUST_CHUNKS.join(''));
+  assert.deepEqual(r.writes, ['\r']);
+});
