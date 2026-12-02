@@ -5,8 +5,9 @@ import { noMetrics } from '../../src/benchmark/metrics.js';
 import { endRun, type LiveRun, type RunContext, startRun, TOKENS_EVERY_MS, watchOne } from '../../src/benchmark/runner-run.js';
 import { createGate } from '../../src/benchmark/runner-sleep.js';
 import type { Tokens } from '../../src/facts.js';
-import type { BenchmarkEvent, Experiment } from '../../src/types.js';
-import { experiment, fakeChild, run, snap, stateWith, stubClient, stubIo, until } from './fixtures.js';
+import { startWatch } from '../../src/benchmark/watcher.js';
+import type { BenchmarkEvent, Experiment, Intervention } from '../../src/types.js';
+import { experiment, fakeChild, run, SETUP, SETUP_FLOW, snap, stateWith, stubClient, stubIo, until } from './fixtures.js';
 
 const AT = '2026-10-22T22:00:00.000Z';
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -196,4 +197,23 @@ test("endRun stops the run with the context's nested paths (#1087)", async () =>
   const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1')] }] }));
   await endRun({ ...c.ctx, nested: ['docs'] }, liveRun('tok1'), { outcome: 'done' });
   assert.deepEqual(c.rig.calls, ['stop tok1 docs']);
+});
+
+test("watchOne hands the watch the base's manual gates and the run's entry stage (#1090)", async () => {
+  const flow = { ...SETUP_FLOW, entry: 'Plan', stages: SETUP_FLOW.stages.map((s) => (s.name === 'Build' ? { ...s, approval: true as const, manualApproval: true as const } : s)) };
+  const c = context(experiment({ status: 'running', base: { ...SETUP, flow }, rounds: [{ n: 1, runs: [run('tok1')] }] }));
+  void watchOne(c.ctx, liveRun('tok1'));
+  await until(() => c.rig.watchDeps.has('tok1'));
+  const deps = c.rig.watchDeps.get('tok1');
+  assert.deepEqual([deps?.manualStages, deps?.entryStage], [['Build'], 'Plan']);
+});
+
+test("endRun keeps the run's own approvals next to the daemon's interventions, in time order (#1090)", async () => {
+  const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1')] }] }));
+  const pressed: Intervention = { at: AT, action: 'approve', detail: 'T1 · Build', by: 'run' };
+  c.ctx.watched.set('tok1', { ...startWatch([]), pressed: [pressed] });
+  await endRun(c.ctx, liveRun('tok1'), { outcome: 'done' });
+  const changed = c.events[0];
+  assert.ok(changed?.type === 'benchmarkRunChanged');
+  assert.deepEqual(changed.patch.interventions, [pressed]);
 });

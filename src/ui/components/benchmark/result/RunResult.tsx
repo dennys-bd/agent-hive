@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { HASH_SHOWN } from '../../../../benchmark/format.js';
-import type { BenchRun, Experiment } from '../../../../types.js';
+import { type BenchRun, type Experiment, userInterventions } from '../../../../types.js';
 import { BenchmarkPrDialog } from '@/components/benchmark/pr/BenchmarkPrDialog';
 import { CollectorsCard } from '@/components/benchmark/result/CollectorsCard';
 import { JudgeCard } from '@/components/benchmark/result/JudgeCard';
@@ -34,7 +34,7 @@ export function RunResult({ experiment, run }: RunResultProps) {
         <b className="font-semibold">{`${arm?.name ?? ''} · ${t('benchmark.result.pair', { round: run.round })}`}</b>
         <span className="font-mono text-muted-foreground text-xs">{run.token.slice(0, HASH_SHOWN)}</span>
         <Chip tone={chip.tone}>{chip.text}</Chip>
-        {run.interventions.length > 0 && <Chip tone="yellow">{t('benchmark.result.intervened', { n: run.interventions.length })}</Chip>}
+        {userInterventions(run.interventions).length > 0 && <Chip tone="yellow">{t('benchmark.result.intervened', { n: userInterventions(run.interventions).length })}</Chip>}
         <span className="flex-1" />
         <Button type="button" size="sm" variant="outline" disabled={isJudging} onClick={() => void judge()}>{t('benchmark.result.evaluate')}</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => void openHive(experiment.id, run.token)}>{t('benchmark.result.openHive')}</Button>

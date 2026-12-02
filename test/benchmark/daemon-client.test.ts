@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaemonClient } from '../../src/benchmark/daemon-client.js';
+import { RefusedError } from '../../src/benchmark/auto-approve.js';
 import { task } from './fixtures.js';
 
 const SECRET = 'a'.repeat(64);
@@ -106,4 +107,41 @@ test('interventions() GETs /benchmark-run with the home secret and keeps the fou
   assert.equal((f.seen[0].init.headers as Record<string, string>)['x-hive-secret'], SECRET);
   const plain = createDaemonClient('/home', { address: () => ADDRESS, fetch: fakeFetch(() => new Response('', { status: 404 })).fn });
   await assert.rejects(plain.interventions(), /^Error: GET \/benchmark-run: HTTP 404$/);
+});
+
+test('approve, decompositionPreview and writeDecomposition reach the activity routes with the secret; a refusal quotes the route error (#1090)', async () => {
+  const hive = { entries: [null, { flow: 'main' }, { flow: 'main', stage: 'Spec' }], entry: { flow: 'main' }, tasks: 2 };
+  const f = fakeFetch((url, init) => {
+    if (init.method === undefined) return Response.json({ goal: 'x', hive });
+    if (url.includes('act-2')) return Response.json({ error: 'tarefa não aguarda aprovação' }, { status: 409 });
+    return Response.json({ ok: true });
+  });
+  const client = createDaemonClient('/home', { address: () => ADDRESS, fetch: f.fn });
+  await client.approve('act-1');
+  assert.deepEqual(await client.decompositionPreview('act-1'), hive);
+  await client.writeDecomposition('act-1', { flow: 'main' });
+  assert.deepEqual(f.seen.map(({ url, init }) => [url, init.method, init.body === undefined ? undefined : JSON.parse(String(init.body))]), [
+    ['http://127.0.0.1:4321/activities/act-1/approve', 'POST', {}],
+    ['http://127.0.0.1:4321/activities/act-1/decomposition', undefined, undefined],
+    ['http://127.0.0.1:4321/activities/act-1/decomposition', 'POST', { source: 'hive', entry: { flow: 'main' } }],
+  ]);
+  for (const { init } of f.seen) assert.equal((init.headers as Record<string, string>)['x-hive-secret'], SECRET);
+  const refused = await client.approve('act-2').catch((err: unknown) => err);
+  assert.ok(refused instanceof RefusedError);
+  assert.equal(refused.message, 'POST /activities/act-2/approve: HTTP 409: tarefa não aguarda aprovação');
+  const noHive = createDaemonClient('/home', { address: () => ADDRESS, fetch: fakeFetch(() => Response.json({ goal: 'x' })).fn });
+  assert.equal(await noHive.decompositionPreview('act-1'), undefined, 'a Comb with no hive source answers no hive part');
+});
+
+test('a refusal quotes the route error on one line and cut short, and a body that is no JSON adds nothing (#1090)', async () => {
+  const f = fakeFetch((url) => {
+    if (url.includes('long')) return Response.json({ error: `line one\nline\u001b[31m two ${'x'.repeat(1000)}` }, { status: 502 });
+    return new Response('not json', { status: 409 });
+  });
+  const client = createDaemonClient('/home', { address: () => ADDRESS, fetch: f.fn });
+  const long = await client.approve('long').catch((err: unknown) => err);
+  assert.ok(long instanceof RefusedError);
+  assert.match(long.message, /^POST \/activities\/long\/approve: HTTP 502: line one line \[31m two x+$/);
+  assert.ok(long.message.length < 400, 'the route error is cut short');
+  await assert.rejects(client.approve('plain'), /^Error: POST \/activities\/plain\/approve: HTTP 409$/);
 });

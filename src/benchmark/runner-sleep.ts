@@ -56,6 +56,9 @@ export function gatedClient(client: WatchClient, gate: SleepGate, signal: AbortS
     setAuto: async (itemId) => { await awake(); await client.setAuto(itemId); },
     setGreen: async () => { await awake(); await client.setGreen(); },
     interventions: async () => { await awake(); return client.interventions(); },
+    approve: async (activityId) => { await awake(); await client.approve(activityId); },
+    decompositionPreview: async (activityId) => { await awake(); return client.decompositionPreview(activityId); },
+    writeDecomposition: async (activityId, entry) => { await awake(); await client.writeDecomposition(activityId, entry); },
   };
 }
 

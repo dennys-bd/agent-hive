@@ -1,12 +1,34 @@
 import { type DaemonAddress, recordedDaemon } from '../daemon.js';
 import { SECRET_HEADER } from '../secret.js';
 import { isJsonObject } from '../state-guards.js';
+import { HIVE_SOURCE } from '../tasks.js';
 import { sseFrames } from '../tray-signal.js';
+import type { DecompositionHive } from '../types.js';
+import { RefusedError } from './auto-approve.js';
 import { interventionsOf, RUN_ROUTE } from './metrics.js';
 import type { Snapshot, WatchClient } from './watcher.js';
 
 const UI_HEADER = 'x-hive-ui'; // mirrors server.ts's UI_HEADER, which pulls Express in
 const REQUEST_TIMEOUT_MS = 10_000;
+// #1090: a decomposition's POST answers once every task of the tree is written and the file delivered. ponytail: a write longer than this
+// is taken for no answer and pressed again on the next read; the server, still writing, answers 409, a refusal, and the round ends in
+// error. Raise it, or read the 409 as "still writing", if a run's tree ever takes longer
+const WRITE_TIMEOUT_MS = 120_000;
+
+// #1090: a refusal names the route and quotes the route's own JSON error, which a round's reason carries; a body without one adds nothing
+// The reason is stored in the run and shown in the report: one line, cut short, whatever text the route echoes (a stderr, a path)
+const ERROR_MAX = 300;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
+const CONTROLS = /[\u0000-\u001f\u007f]+/g;
+
+async function refusal(res: Response, shown: string): Promise<RefusedError> {
+  const body: unknown = await res.json().catch(async () => {
+    await res.body?.cancel().catch(() => undefined); // a body that is no JSON is not left open
+    return undefined;
+  });
+  const error = isJsonObject(body) && typeof body.error === 'string' ? `: ${body.error.replace(CONTROLS, ' ').slice(0, ERROR_MAX)}` : '';
+  return new RefusedError(`${shown}: HTTP ${res.status}${error}`);
+}
 
 export interface DaemonClient extends WatchClient {
   payload(): Promise<Record<string, unknown>>;
@@ -68,21 +90,18 @@ export function createDaemonClient(home: string, deps: ClientDeps = {}): DaemonC
   const read = async (path: string): Promise<unknown> => {
     const { port, secret } = target();
     const res = await fetchFn(`http://127.0.0.1:${port}${path}`, { headers: { [SECRET_HEADER]: secret }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' });
-    if (!res.ok) {
-      await res.body?.cancel();
-      throw new Error(`GET ${path}: HTTP ${res.status}`);
-    }
+    if (!res.ok) throw await refusal(res, `GET ${path}`);
     return res.json();
   };
   // `shown` names the route in an error without the encoding; neither carries the secret
-  const post = async (path: string, shown: string, body: Record<string, unknown>): Promise<void> => {
+  const post = async (path: string, shown: string, body: Record<string, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<void> => {
     const { port, secret } = target();
     const res = await fetchFn(`http://127.0.0.1:${port}${path}`, {
       method: 'POST', headers: { [SECRET_HEADER]: secret, [UI_HEADER]: '1', 'content-type': 'application/json' },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error',
+      body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
     });
+    if (!res.ok) throw await refusal(res, `POST ${shown}`);
     await res.body?.cancel();
-    if (!res.ok) throw new Error(`POST ${shown}: HTTP ${res.status}`);
   };
   return {
     payload,
@@ -92,6 +111,14 @@ export function createDaemonClient(home: string, deps: ClientDeps = {}): DaemonC
     // #472: a run daemon's own sleep all and Continue (server-runs.ts), with the run's secret: the run-mode recorder counts only the viewer's cookie
     sleepRuns: (ptyIds) => post('/ptys/sleep', '/ptys/sleep', { ptyIds: [...ptyIds] }),
     continueActivity: (activityId) => post(`/activities/${encodeURIComponent(activityId)}/continue`, `/activities/${activityId}/continue`, {}),
+    // #1090: a gate's press, with the run's secret as every other write: the run-mode recorder counts only the viewer's cookie
+    approve: (activityId) => post(`/activities/${encodeURIComponent(activityId)}/approve`, `/activities/${activityId}/approve`, {}),
+    decompositionPreview: async (activityId) => {
+      const body = await read(`/activities/${encodeURIComponent(activityId)}/decomposition`);
+      return isJsonObject(body) && isJsonObject(body.hive) && Array.isArray(body.hive.entries) ? (body.hive as unknown as DecompositionHive) : undefined;
+    },
+    writeDecomposition: (activityId, entry) =>
+      post(`/activities/${encodeURIComponent(activityId)}/decomposition`, `/activities/${activityId}/decomposition`, { source: HIVE_SOURCE, entry }, WRITE_TIMEOUT_MS),
     // The secret's header: the main Hive's read is no intervention (#475)
     interventions: async () => {
       const body = await read(RUN_ROUTE);

@@ -23,10 +23,6 @@ function refusal(stages: readonly Stage[]): string | undefined {
   return unnamed === undefined ? undefined : `a stage is named ${unnamed.name}, a name an arm cannot override`;
 }
 
-// #672: a run is unattended, so its gates go; a decomposition's stays, since its hive write is the user's own press (the decompose gate)
-const keepsGate = (stage: Pick<Stage, 'action' | 'skill'>): boolean => stage.action === 'skill' && stage.skill === 'decomposition';
-const losesGate = (stage: Stage): boolean => stage.approval === true && !keepsGate(stage);
-
 // The agent is frozen so a later change of the default agent in Settings cannot change the experiment (#536); a stage a draft adds keeps that (#1077)
 const frozenAgent = (stage: BenchStage, defaultAgent: Config['defaultAgent']): BenchStage =>
   (runsAgent(stage) ? { ...stage, agent: stage.agent ?? defaultAgent } : stage);
@@ -36,24 +32,20 @@ export const withAgents = (flow: BenchFlow, defaultAgent: Config['defaultAgent']
   ({ ...flow, stages: flow.stages.map((s) => frozenAgent(s, defaultAgent)) });
 
 // from/onStart talk to a source the run does not have. after is dropped too: a delayed deleteActivity ("Done · 5d") would hold every run
-// until its timeout, and so is maxWorkers: 0, which would pause the run for as long.
+// until its timeout, and so is maxWorkers: 0, which would pause the run for as long. approval stays: the run presses its own gates (#1090)
 function benchStage(stage: Stage, defaultAgent: Config['defaultAgent']): { stage: BenchStage; dropped: string[] } {
-  const { from, onStart, after, maxWorkers, approval, ...rest } = stage;
-  const kept: BenchStage = approval === true && keepsGate(stage) ? { ...rest, approval } : rest;
+  const { from, onStart, after, maxWorkers, ...rest } = stage;
   const dropped = [
-    isFilled(from) ? `${stage.name}.from` : '', isFilled(onStart) ? `${stage.name}.onStart` : '', losesGate(stage) ? `${stage.name}.approval` : '',
+    isFilled(from) ? `${stage.name}.from` : '', isFilled(onStart) ? `${stage.name}.onStart` : '',
     after === undefined ? '' : `${stage.name}.after`, maxWorkers === undefined ? '' : `${stage.name}.maxWorkers`,
   ].filter((d) => d !== '');
-  return { stage: frozenAgent(kept, defaultAgent), dropped };
+  return { stage: frozenAgent(rest, defaultAgent), dropped };
 }
 
-// #672: out of a stage that lost its gate, approved is its done and feedback has nothing to answer; the parser refuses both without approval
-function benchTransition(transition: Transition, ungated: readonly string[]): { transition?: BenchTransition; dropped: string[] } {
+// sources move a card the run does not have; approved and feedback stay, since the copy keeps its gates (#1090)
+function benchTransition(transition: Transition): { transition: BenchTransition; dropped: string[] } {
   const { sources, ...kept } = transition;
-  const lost = isFilled(sources) ? [`${transition.from} → ${transition.to}.sources`] : [];
-  if (!ungated.includes(transition.from)) return { transition: kept, dropped: lost };
-  if (transition.when === 'feedback') return { dropped: [`${transition.from} → ${transition.to}.feedback`] };
-  return { transition: transition.when === 'approved' ? { ...kept, when: 'done' } : kept, dropped: lost };
+  return { transition: kept, dropped: isFilled(sources) ? [`${transition.from} → ${transition.to}.sources`] : [] };
 }
 
 // Only { name, line }: a command's env may hold a token, and the timeout means nothing to a run's one-shot stage
@@ -139,12 +131,11 @@ export function copyFlow(config: Comb, workspace: string, now: Date): FlowCopy {
   const resolved = commandLines(stages, commands, workspace);
   if ('refused' in resolved) return resolved;
   const copiedStages = stages.map((s) => benchStage(s, config.defaultAgent));
-  const ungated = stages.filter(losesGate).map((s) => s.name);
-  const copiedTransitions = transitions.map((t) => benchTransition(t, ungated));
+  const copiedTransitions = transitions.map((t) => benchTransition(t));
   return {
     flow: {
       copiedAt: now.toISOString(), stages: copiedStages.map((c) => c.stage), commands: resolved.lines,
-      transitions: copiedTransitions.flatMap((c) => (c.transition === undefined ? [] : [c.transition])),
+      transitions: copiedTransitions.map((c) => c.transition),
       dropped: [...skipped.dropped, ...[...copiedStages, ...copiedTransitions].flatMap((c) => c.dropped)],
     },
   };
@@ -216,15 +207,15 @@ function structureIssue(flow: BenchFlow): string | undefined {
   }
 }
 
-// What copyFlow drops or refuses (#536, #672), as a refusal here: a run has no CI, no source, no one to approve, and an after or a maxWorkers
-// would hold the run until its timeout
+// What copyFlow drops or refuses (#536, #672), as a refusal here: a run has no CI and no source, and an after or a maxWorkers would hold the
+// run until its timeout. A gate stays on any stage the parser allows it on; a manual one needs a gate to keep (#1090)
 function runIssues(stage: BenchStage, i: number): string[] {
   const at = `base.flow.stages[${i}]`;
   return present([
     stage.name === DONE_STAGE ? `${at}.name: ${DONE_STAGE} is the stage a run holds its finished tasks in` : '',
     STAGE_NAME.safeParse(stage.name).success ? '' : `${at}.name: ${stage.name} is a name an arm cannot override`,
     stage.action === 'waitForCi' ? `${at}.action: a run has no CI to wait for` : '',
-    stage.approval === true && !keepsGate(stage) ? `${at}.approval: a run has no one to approve; only a decomposition skill stage keeps its gate` : '',
+    stage.manualApproval !== undefined && stage.approval !== true ? `${at}.manualApproval: only a stage with approval waits for a person` : '',
     stage.after === undefined ? '' : `${at}.after: would hold the run until its timeout`,
     stage.maxWorkers === undefined ? '' : `${at}.maxWorkers: a run caps no stage`,
   ]);

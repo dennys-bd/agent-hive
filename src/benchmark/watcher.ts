@@ -1,6 +1,7 @@
 import { activityOf, resultOf, taskOfWorker } from '../activities.js';
 import { inFlow } from '../tasks.js';
-import type { Intervention, State, Status, Task, TaskProgressState } from '../types.js';
+import { type Gate, gatesOf, mergedInterventions, pressGates } from './auto-approve.js';
+import type { DecompositionHive, Intervention, State, Status, Task, TaskEntry, TaskProgressState } from '../types.js';
 
 export const DONE_STAGE = 'Delivered'; // #536: a real flow has a Done stage of its own
 export const POLL_MS = 15_000;
@@ -17,15 +18,24 @@ export interface WatchState {
   entries: Record<string, StageEntry[]>; // every stage each task entered: the State keeps only the current one
   stageRuns: Record<string, Record<string, string[]>>; // item id → stage → every run id seen while the task sat there (#473: every stage)
   sleptRuns: string[]; // run ids seen in the daemon's slept list with cause 'all': a continue resumes them, it never restarts them (#472)
+  pressed: Intervention[]; // #1090: the run's own approvals, by: 'run'; the end's read of interventions.json has none of them
 }
 /** The execution bar (#473): a segment per task, green done, yellow waiting on the user, grey open. */
 export interface TaskProgress { key: string; state: TaskProgressState }
 export interface Progress { delivered: number; total: number; waiting: boolean; tasks: TaskProgress[] }
 export type WatchEnd = { outcome: 'done' } | { outcome: 'timeout' } | { outcome: 'aborted' } | { outcome: 'error'; reason: string };
-export interface Step { watch: WatchState; release: string[]; progress: Progress; end?: WatchEnd }
-export interface WatchClient { state(): Promise<Snapshot>; setAuto(itemId: string): Promise<void>; setGreen(): Promise<void>; interventions(): Promise<Intervention[]> }
+export interface Step { watch: WatchState; release: string[]; progress: Progress; gates: Gate[]; end?: WatchEnd }
+export interface WatchClient {
+  state(): Promise<Snapshot>; setAuto(itemId: string): Promise<void>; setGreen(): Promise<void>; interventions(): Promise<Intervention[]>;
+  // #1090: a gate's press, through the routes a person uses: the plain approve, or a pending decomposition's preview and hive write
+  approve(activityId: string): Promise<void>;
+  decompositionPreview(activityId: string): Promise<DecompositionHive | undefined>;
+  writeDecomposition(activityId: string, entry: TaskEntry): Promise<void>;
+}
 export interface WatchDeps {
   client: WatchClient; now(): Date; sleep(ms: number): Promise<void>; log(line: string): void; timeoutMs: number; pollMs?: number;
+  manualStages: readonly string[]; // #1090: the stages whose gate waits for a person; the run presses every other
+  entryStage: string; // #1090: where a decomposition's tree starts when its goal suggests no entry
   onProgress?(progress: Progress): void; // 3.2 turns it into benchmarkRunChanged
   onInterventions?(interventions: Intervention[]): void; // 3.2 turns it into benchmarkRunChanged { interventions }
   sleptMs?(): number; // the run's time asleep so far (3.2): the user's time, not the run's
@@ -38,7 +48,7 @@ const taskOf = (snapshot: Snapshot, itemId: string): Task | undefined => snapsho
 const idsOf = (watch: WatchState): string[] => watch.tasks.map((t) => t.itemId);
 
 export const startWatch = (tasks: WatchTask[]): WatchState =>
-  ({ tasks, released: tasks.filter((t) => t.blockedBy.length === 0).map((t) => t.itemId), entries: {}, stageRuns: {}, sleptRuns: [] });
+  ({ tasks, released: tasks.filter((t) => t.blockedBy.length === 0).map((t) => t.itemId), entries: {}, stageRuns: {}, sleptRuns: [], pressed: [] });
 
 function withEntries(watch: WatchState, snapshot: Snapshot, now: Date): WatchState['entries'] {
   return Object.fromEntries(idsOf(watch).map((id) => {
@@ -72,16 +82,19 @@ function withStageRuns(watch: WatchState, snapshot: Snapshot): WatchState['stage
   }));
 }
 
-// The user holds the task: a stage end waiting for approve (#268), or a worker on a question, a permission or an approval
-function isWaiting(snapshot: Snapshot, itemId: string): boolean {
-  if (activityOf(snapshot, itemId)?.approval !== undefined) return true;
-  return snapshot.workers.some((w) => WAITING.includes(w.status) && taskOfWorker(snapshot, w)?.item.itemId === itemId);
+// The user holds the task: a manual gate (#268, #1090: the run presses every other), or a worker on a question, a permission or an approval.
+// A held worker's approval status is the gate itself, so it waits only where the gate does
+function isWaiting(snapshot: Snapshot, itemId: string, manualStages: readonly string[]): boolean {
+  const isGated = activityOf(snapshot, itemId)?.approval !== undefined;
+  if (isGated && manualStages.includes(taskOf(snapshot, itemId)?.stage ?? '')) return true;
+  const statuses: readonly Status[] = isGated ? ['waiting'] : WAITING;
+  return snapshot.workers.some((w) => statuses.includes(w.status) && taskOfWorker(snapshot, w)?.item.itemId === itemId);
 }
 
-export function progressOf(watch: WatchState, snapshot: Snapshot): Progress {
+export function progressOf(watch: WatchState, snapshot: Snapshot, manualStages: readonly string[] = []): Progress {
   const tasks = watch.tasks.map(({ itemId, key }): TaskProgress => {
     if (taskOf(snapshot, itemId)?.stage === DONE_STAGE) return { key, state: 'done' };
-    return { key, state: isWaiting(snapshot, itemId) ? 'waiting' : 'open' };
+    return { key, state: isWaiting(snapshot, itemId, manualStages) ? 'waiting' : 'open' };
   });
   return { delivered: tasks.filter((t) => t.state === 'done').length, total: tasks.length, waiting: tasks.some((t) => t.state === 'waiting'), tasks };
 }
@@ -129,24 +142,24 @@ function adopt(watch: WatchState, snapshot: Snapshot): WatchState {
   return adopted.length === 0 ? watch : { ...watch, tasks, released: [...watch.released, ...adopted] };
 }
 
-/** One read of the State: the tasks it adopts (#672), its entries and runs, its progress, every task it frees (all blockers in Done), or the
- *  end it calls for. */
-export function observe(seen: WatchState, snapshot: Snapshot, now: Date): Step {
+/** One read of the State: the tasks it adopts (#672), its entries and runs, its progress, the gates the run presses (#1090), every task it
+ *  frees (all blockers in Done), or the end it calls for. */
+export function observe(seen: WatchState, snapshot: Snapshot, now: Date, manualStages: readonly string[] = []): Step {
   const watch = adopt(seen, snapshot); // first, so a child's first read already counts its entry, its failure and the total
   const sleptRuns = [...new Set([...watch.sleptRuns, ...sleptAll(snapshot)])]; // before the stage runs, so a slept record and its wake in one read still pair
   const next = { ...watch, sleptRuns, entries: withEntries(watch, snapshot, now), stageRuns: withStageRuns({ ...watch, sleptRuns }, snapshot) };
-  const progress = progressOf(watch, snapshot);
+  const progress = progressOf(watch, snapshot, manualStages);
   const reason = failure(watch, snapshot);
-  if (reason) return { watch: next, release: [], progress, end: { outcome: 'error', reason } };
-  if (progress.delivered === watch.tasks.length) return { watch: next, release: [], progress, end: { outcome: 'done' } };
+  if (reason) return { watch: next, release: [], progress, gates: [], end: { outcome: 'error', reason } };
+  if (progress.delivered === watch.tasks.length) return { watch: next, release: [], progress, gates: [], end: { outcome: 'done' } };
   const done = new Set(idsOf(watch).filter((id) => taskOf(snapshot, id)?.stage === DONE_STAGE));
   const release = watch.tasks.filter((t) => !watch.released.includes(t.itemId) && t.blockedBy.every((b) => done.has(b))).map((t) => t.itemId);
-  return { watch: { ...next, released: [...watch.released, ...release] }, release, progress };
+  return { watch: { ...next, released: [...watch.released, ...release] }, release, progress, gates: gatesOf(watch, snapshot, manualStages) };
 }
 
 async function readStep(watch: WatchState, deps: WatchDeps): Promise<Step | undefined> {
   try {
-    return observe(watch, await deps.client.state(), deps.now());
+    return observe(watch, await deps.client.state(), deps.now(), deps.manualStages);
   } catch (err) {
     deps.log(`state read failed: ${message(err)}`);
     return undefined;
@@ -179,6 +192,19 @@ async function retried(call: () => Promise<void>, deps: WatchDeps): Promise<stri
 
 const turnGreen = (deps: WatchDeps): Promise<string | undefined> => retried(() => deps.client.setGreen(), deps);
 
+interface Pressing { watch: WatchState; misses: number; end?: WatchEnd }
+
+// #1090: the run presses its gates before the read's progress is reported. A refusal ends the round; a press that got no answer is tried on
+// the next read, as a read is, UNREACHABLE_MAX reads in a row at most
+async function pressStep(step: Step, deps: WatchDeps, misses: number): Promise<Pressing> {
+  if (step.gates.length === 0) return { watch: step.watch, misses: 0 };
+  const done = await pressGates(step.gates, deps);
+  const watch = { ...step.watch, pressed: [...step.watch.pressed, ...done.pressed] };
+  if (done.refused !== undefined) return { watch, misses, end: { outcome: 'error', reason: done.refused } };
+  if (done.missed === undefined) return { watch, misses: 0 };
+  return misses + 1 >= UNREACHABLE_MAX ? { watch, misses: misses + 1, end: { outcome: 'error', reason: done.missed } } : { watch, misses: misses + 1 };
+}
+
 // The poll's sleep, cut short by an abort: a Stop must not wait out a poll
 function napOf(deps: WatchDeps): (ms: number) => Promise<void> {
   const { signal } = deps;
@@ -189,15 +215,15 @@ function napOf(deps: WatchDeps): (ms: number) => Promise<void> {
 
 const sameProgress = (a: Progress | undefined, b: Progress): boolean => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
 
-// The live count (#475): the run's interventions after each read, reported when their count moved. A failed read is skipped and the next
-// poll reads again: the count is the report's, never a reason to end a run
-function interventionReporter(deps: WatchDeps): () => Promise<void> {
+// The live count (#475): the daemon's interventions and the run's own presses (#1090), merged in time order after each read, reported when
+// their count moved. A failed read is skipped and the next poll reads again: the count is the report's, never a reason to end a run
+function interventionReporter(deps: WatchDeps): Report {
   let last = 0;
-  return async () => {
+  return async (pressed) => {
     if (!deps.onInterventions) return;
     let list: Intervention[];
     try {
-      list = await deps.client.interventions();
+      list = mergedInterventions(await deps.client.interventions(), pressed);
     } catch (err) {
       deps.log(`interventions read failed: ${message(err)}`);
       return;
@@ -208,7 +234,9 @@ function interventionReporter(deps: WatchDeps): () => Promise<void> {
   };
 }
 
-async function watchLoop(tasks: WatchTask[], deps: WatchDeps, report: () => Promise<void>): Promise<WatchResult> {
+type Report = (pressed: readonly Intervention[]) => Promise<void>;
+
+async function watchLoop(tasks: WatchTask[], deps: WatchDeps, report: Report): Promise<WatchResult> {
   const startedAt = deps.now().getTime();
   const awakeMs = (): number => deps.now().getTime() - startedAt - (deps.sleptMs?.() ?? 0);
   let watch = startWatch(tasks);
@@ -216,6 +244,7 @@ async function watchLoop(tasks: WatchTask[], deps: WatchDeps, report: () => Prom
   const refused = await turnGreen(deps);
   if (refused !== undefined) return { end: { outcome: 'error', reason: `could not turn the daemon green: ${refused}` }, watch };
   let misses = 0;
+  let pressMisses = 0;
   let reported: Progress | undefined;
   const nap = napOf(deps);
   while (awakeMs() < deps.timeoutMs && !deps.signal?.aborted) {
@@ -223,13 +252,15 @@ async function watchLoop(tasks: WatchTask[], deps: WatchDeps, report: () => Prom
     misses = step ? 0 : misses + 1;
     if (misses >= UNREACHABLE_MAX) return { end: { outcome: 'error', reason: 'the daemon stopped answering' }, watch };
     if (step) {
-      watch = step.watch;
+      const pressing = await pressStep(step, deps, pressMisses);
+      watch = pressing.watch;
+      pressMisses = pressing.misses;
       if (!sameProgress(reported, step.progress)) {
         reported = step.progress;
         deps.onProgress?.(step.progress);
       }
-      await report();
-      const end = step.end ?? (await releaseAll(step.release, deps));
+      await report(watch.pressed);
+      const end = step.end ?? pressing.end ?? (await releaseAll(step.release, deps));
       if (end) return { end, watch };
     }
     await nap(deps.pollMs ?? POLL_MS);
@@ -237,12 +268,12 @@ async function watchLoop(tasks: WatchTask[], deps: WatchDeps, report: () => Prom
   return { end: deps.signal?.aborted ? { outcome: 'aborted' } : { outcome: 'timeout' }, watch };
 }
 
-/** Polls one run's daemon until every task is in Done, the timeout passes (slept time off the clock), a task fails or the signal aborts.
- *  Never writes state.json. An abort ends the poll's sleep; a release being retried finishes its tries first. The interventions are read
- *  once more after the end, so the count reported is the run's last. */
+/** Polls one run's daemon until every task is in Done, the timeout passes (slept time off the clock), a task fails, a gate's press is refused
+ *  (#1090) or the signal aborts. Never writes state.json. An abort ends the poll's sleep; a release being retried finishes its tries first.
+ *  The interventions are read once more after the end, so the count reported is the run's last. */
 export async function watchRun(tasks: WatchTask[], deps: WatchDeps): Promise<WatchResult> {
   const report = interventionReporter(deps);
   const result = await watchLoop(tasks, deps, report);
-  await report();
+  await report(result.watch.pressed);
   return result;
 }

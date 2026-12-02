@@ -28,6 +28,13 @@ test('runStages keeps the copied stages and transitions with their verdicts and 
   assert.ok(transitions.filter((t) => t.to !== DONE_STAGE).every((t) => t.sources === undefined), 'only what reaches Delivered is closed');
 });
 
+test('runStages writes no manualApproval: the gate stays, and the run config never names a field only the watcher reads (#1090)', () => {
+  const flow: BenchFlow = { ...SETUP.flow, stages: SETUP.flow.stages.map((s) => (s.name === 'Build' ? { ...s, approval: true, manualApproval: true } : s)) };
+  const { stages } = runStages(flow, 'claude');
+  assert.equal(stages.find((s) => s.name === 'Build')?.approval, true);
+  assert.ok(stages.every((s) => !('manualApproval' in s)));
+});
+
 test('runStages: an arm that changes a continuing stage\'s agent starts a new session there (#925)', () => {
   const merged = mergeArm(SETUP, { stages: { Plan: { agent: 'codex' } } });
   assert.equal(runStages(merged.flow, 'claude').transitions.find((t) => t.to === 'Plan')?.session, 'new');

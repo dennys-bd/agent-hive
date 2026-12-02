@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HIVE_EPIC, type Activity, type Intervention, type SleptRun, type Task, type Worker } from '../../src/types.js';
+import { HIVE_EPIC, type Activity, type DecompositionHive, type Intervention, type SleptRun, type Task, type Worker } from '../../src/types.js';
+import { RefusedError } from '../../src/benchmark/auto-approve.js';
 import { DONE_STAGE, observe, type Progress, type Snapshot, startWatch, type WatchClient, watchRun } from '../../src/benchmark/watcher.js';
-import { clock, snap, task, watchTask, worker } from './fixtures.js';
+import { clock, NO_PRESS, snap, task, watchTask, worker } from './fixtures.js';
 const D = DONE_STAGE;
 
 // 1 and 4 free; 2 after 1; 3 after 1 and 2 (the shape of the seed's 4 after 3 and 2)
@@ -58,18 +59,20 @@ test('observe records one stage entry per change, at the task enteredAt or when 
   assert.deepEqual(watch.entries['local:2'], [{ stage: 'Spec', at: AT.toISOString() }]);
 });
 
-test('observe reports the progress: tasks in Done, and a task waiting on an approval or on a waiting or approval worker (#473)', () => {
+test('observe reports the progress: tasks in Done, and a task waiting on a manual gate or on a waiting or approval worker (#473, #1090)', () => {
   const tasks = [task(1, D), task(2, 'Build'), task(3, 'Spec'), task(4, 'Spec')];
   const held = snap(tasks, [worker(2, 'r2', { status: 'waiting' })], [{}, {}, { approval: { since: AT.toISOString() } }]);
-  assert.deepEqual(observe(startWatch(GRAPH), held, AT).progress, {
+  assert.deepEqual(observe(startWatch(GRAPH), held, AT, ['Spec']).progress, {
     delivered: 1, total: 4, waiting: true,
     tasks: [{ key: 'T1', state: 'done' }, { key: 'T2', state: 'waiting' }, { key: 'T3', state: 'waiting' }, { key: 'T4', state: 'open' }],
   });
+  assert.equal(observe(startWatch(GRAPH), held, AT).progress.tasks[2].state, 'open', 'a gate the run presses waits on no one');
   assert.equal(observe(startWatch(GRAPH), snap(tasks, [worker(2, 'r2')]), AT).progress.waiting, false, 'a working worker waits on no one');
   assert.equal(observe(startWatch(GRAPH), snap(tasks, [worker(4, 'r4', { status: 'approval' })]), AT).progress.tasks[3].state, 'waiting');
 });
 
-function client(snapshots: (Snapshot | Error)[]): WatchClient & { released: string[] } {
+// Every call lands in `released`, in order: green, each release, each press
+function client(snapshots: (Snapshot | Error)[], preview?: DecompositionHive): WatchClient & { released: string[] } {
   const released: string[] = [];
   let i = 0;
   return {
@@ -82,9 +85,13 @@ function client(snapshots: (Snapshot | Error)[]): WatchClient & { released: stri
     },
     setAuto: async (id) => { released.push(id); },
     interventions: async () => [], setGreen: async () => { released.push('green'); },
+    approve: async (id) => { released.push(`approve ${id}`); },
+    decompositionPreview: async () => preview,
+    writeDecomposition: async (id, entry) => { released.push(`write ${id} ${JSON.stringify(entry)}`); },
   };
 }
-const depsOf = (c: WatchClient, time: ReturnType<typeof clock>, timeoutMs = 3_600_000) => ({ client: c, now: time.now, sleep: time.sleep, log: () => undefined, timeoutMs, pollMs: 1000 });
+const depsOf = (c: WatchClient, time: ReturnType<typeof clock>, timeoutMs = 3_600_000) =>
+  ({ client: c, now: time.now, sleep: time.sleep, log: () => undefined, timeoutMs, pollMs: 1000, manualStages: [], entryStage: 'Spec' });
 
 test('watchRun releases each task once its blockers are done and ends on the last Done (#105)', async () => {
   const c = client([four(['Spec', 'Spec', 'Spec', 'Spec']), four([D, 'Spec', 'Spec', 'Build']), four([D, D, 'Spec', D]), four([D, D, D, D])]);
@@ -107,7 +114,7 @@ test('watchRun goes on after a failed read and ends with an error after four in 
 });
 
 test('watchRun ends with an error naming the task when its release is refused (#105)', async () => {
-  const refusing: WatchClient = { state: async () => four([D, 'Spec', 'Spec', 'Build']), setAuto: async () => { throw new Error('POST /tasks/local:2/auto: HTTP 409'); }, interventions: async () => [], setGreen: async () => undefined };
+  const refusing: WatchClient = { state: async () => four([D, 'Spec', 'Spec', 'Build']), setAuto: async () => { throw new Error('POST /tasks/local:2/auto: HTTP 409'); }, interventions: async () => [], setGreen: async () => undefined, ...NO_PRESS };
   assert.deepEqual((await watchRun(GRAPH, depsOf(refusing, clock(AT)))).end, { outcome: 'error', reason: 'could not release local:2: POST /tasks/local:2/auto: HTTP 409' });
 });
 
@@ -118,7 +125,7 @@ test('watchRun turns the daemon green before it releases anything: the boot open
 });
 
 test('watchRun ends with an error when the daemon refuses green, since no task would ever start (#105)', async () => {
-  const yellow: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => { throw new Error('POST /signal: HTTP 503'); } };
+  const yellow: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => { throw new Error('POST /signal: HTTP 503'); }, ...NO_PRESS };
   assert.deepEqual((await watchRun(GRAPH, depsOf(yellow, clock(AT)))).end, { outcome: 'error', reason: 'could not turn the daemon green: POST /signal: HTTP 503' });
 });
 
@@ -128,7 +135,7 @@ test('watchRun tries green again while a daemon just booted beside another is to
   const slow: WatchClient = {
     state: async () => four([D, D, D, D]),
     setAuto: async () => undefined,
-    interventions: async () => [], setGreen: async () => { greens.push(1); if (refusals-- > 0) throw new Error('The operation was aborted due to timeout'); },
+    interventions: async () => [], setGreen: async () => { greens.push(1); if (refusals-- > 0) throw new Error('The operation was aborted due to timeout'); }, ...NO_PRESS,
   };
   const time = clock(AT);
   assert.deepEqual((await watchRun(GRAPH, depsOf(slow, time))).end, { outcome: 'done' });
@@ -178,7 +185,7 @@ test('watchRun ends aborted once its signal aborts, and reads nothing after (#47
   let reads = 0;
   const c: WatchClient = {
     state: async () => { reads += 1; if (reads === 2) controller.abort(); return four(['Spec', 'Spec', 'Spec', 'Spec']); },
-    setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined,
+    setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined, ...NO_PRESS,
   };
   const result = await watchRun(GRAPH, { ...depsOf(c, clock(AT)), signal: controller.signal });
   assert.deepEqual([result.end, reads], [{ outcome: 'aborted' }, 2]);
@@ -186,7 +193,7 @@ test('watchRun ends aborted once its signal aborts, and reads nothing after (#47
 
 test('watchRun ends aborted while it sleeps between reads, without waiting out the poll (#473)', async () => {
   const controller = new AbortController();
-  const c: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined };
+  const c: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined, ...NO_PRESS };
   // A sleep that never ends: only the abort can end the watch
   const deps = { ...depsOf(c, clock(AT)), sleep: () => new Promise<void>(() => undefined), signal: controller.signal };
   const watching = watchRun(GRAPH, deps);
@@ -256,4 +263,58 @@ test("an adopted child's error ends the run, and delivered and total count the c
   const half = observe(start, snap([epicSeed('Spec'), under(2, 1, D), under(3, 1, 'Build')]), AT);
   assert.deepEqual([half.progress.delivered, half.progress.total, half.end], [1, 3, undefined]);
   assert.deepEqual(observe(half.watch, snap([epicSeed(D), under(2, 1, D), under(3, 1, D)]), AT).end, { outcome: 'done' });
+});
+
+const gated = { approval: { since: AT.toISOString() } };
+const pending = (s: Snapshot): Snapshot =>
+  ({ ...s, activityRecords: s.activityRecords.map((r, i) => (i === 0 ? { ...r, result: { decomposition: 'docs/decomposition.md' } } : r)) });
+
+test('watchRun approves a gate the run holds before it reports the progress, once, as an intervention by the run (#1090)', async () => {
+  const c = client([snap([task(1, 'Build')], [], [gated]), snap([task(1, D)])]);
+  const seen: Intervention[][] = [];
+  const result = await watchRun([watchTask(1)], { ...depsOf(c, clock(AT)), onProgress: () => { c.released.push('progress'); }, onInterventions: (list) => { seen.push(list); } });
+  const pressed: Intervention = { at: AT.toISOString(), action: 'approve', detail: 'T1 · Build', by: 'run' };
+  assert.deepEqual(result.end, { outcome: 'done' });
+  assert.deepEqual(c.released, ['green', 'approve act-1', 'progress', 'progress']);
+  assert.deepEqual([result.watch.pressed, seen], [[pressed], [[pressed]]]);
+});
+
+test("watchRun writes a pending decomposition in the suggested entry, else on the run's entry stage, and adopts what it made there (#1090)", async () => {
+  const entries = [null, { flow: 'main' }, { flow: 'main', stage: 'Spec' }, { flow: 'main', stage: 'Plan' }];
+  // what the daemon shows after the write: the goal an epic, its child in the stage the entry resolved to, then both in Done
+  const steps = (stage: string): Snapshot[] => [pending(snap([task(1, 'decompose')], [], [gated])), snap([epicSeed('Spec'), under(2, 1, stage)]), snap([epicSeed(D), under(2, 1, D)])];
+  const suggested = client(steps('Spec'), { entries, entry: { flow: 'main' }, tasks: 1 });
+  const result = await watchRun([watchTask(1)], depsOf(suggested, clock(AT)));
+  assert.deepEqual(result.end, { outcome: 'done' });
+  assert.deepEqual(suggested.released, ['green', 'write act-1 {"flow":"main"}']);
+  assert.deepEqual(result.watch.tasks.map((t) => t.key), ['T1', 'T1.1']);
+  assert.equal(result.watch.entries['local:2']?.[0]?.stage, 'Spec', "the child starts in the flow's first stage, where { flow: 'main' } lands");
+  assert.deepEqual(result.watch.pressed, [{ at: AT.toISOString(), action: 'decomposition', detail: 'T1 · decompose', by: 'run' }]);
+  const unsuggested = client(steps('Plan'), { entries, tasks: 1 });
+  const fallback = await watchRun([watchTask(1)], { ...depsOf(unsuggested, clock(AT)), entryStage: 'Plan' });
+  assert.deepEqual(unsuggested.released, ['green', 'write act-1 {"flow":"main","stage":"Plan"}']);
+  assert.equal(fallback.watch.entries['local:2']?.[0]?.stage, 'Plan', "the child starts in the run's entry stage");
+});
+
+test('a refused approval ends the round with the route error; a press with no answer is tried on the next read, four reads at most (#1090)', async () => {
+  const gate = snap([task(1, 'Build')], [], [gated]);
+  const refusing: WatchClient = { ...client([gate]), approve: async () => { throw new RefusedError('POST /activities/act-1/approve: HTTP 409: tarefa não aguarda aprovação'); } };
+  assert.deepEqual((await watchRun([watchTask(1)], depsOf(refusing, clock(AT)))).end, {
+    outcome: 'error', reason: 'MON-1: its Build approval was refused: POST /activities/act-1/approve: HTTP 409: tarefa não aguarda aprovação',
+  });
+  let tries = 0;
+  const flaky: WatchClient = { ...client([gate, gate, snap([task(1, D)])]), approve: async () => { tries += 1; if (tries === 1) throw new TypeError('fetch failed'); } };
+  assert.deepEqual((await watchRun([watchTask(1)], depsOf(flaky, clock(AT)))).end, { outcome: 'done' });
+  assert.equal(tries, 2);
+  const down: WatchClient = { ...client([gate]), approve: async () => { throw new TypeError('fetch failed'); } };
+  assert.deepEqual((await watchRun([watchTask(1)], depsOf(down, clock(AT)))).end, { outcome: 'error', reason: 'MON-1: its Build approval was refused: fetch failed' });
+});
+
+test('a manual gate is not pressed and shows waiting; a gate the run presses does not (#1090)', async () => {
+  const gate = snap([task(1, 'Build')], [], [gated]);
+  assert.deepEqual([observe(startWatch([watchTask(1)]), gate, AT, ['Build']).gates, observe(startWatch([watchTask(1)]), gate, AT, ['Build']).progress.waiting], [[], true]);
+  assert.deepEqual([observe(startWatch([watchTask(1)]), gate, AT).gates.length, observe(startWatch([watchTask(1)]), gate, AT).progress.waiting], [1, false]);
+  const c = client([gate]);
+  assert.deepEqual((await watchRun([watchTask(1)], { ...depsOf(c, clock(AT), 3000), manualStages: ['Build'] })).end, { outcome: 'timeout' });
+  assert.deepEqual(c.released, ['green']);
 });

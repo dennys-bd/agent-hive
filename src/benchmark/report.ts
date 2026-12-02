@@ -1,7 +1,7 @@
 // The report of an experiment (#476): medians and ranges per arm and metric over the runs that enter, the row's best, the intervention
 // filter and its per-run override, the sleeps and the unpaired runs. A route's answer, not state, so its types live here and the UI imports
 // them from here. New code, not the retired #105 harness's Manifest report, which shared nothing with Experiment. Pure, no I/O.
-import type { AgentId, Arm, BenchMetrics, BenchRun, BenchRunStatus, Experiment } from '../types.js';
+import { type AgentId, type Arm, type BenchMetrics, type BenchRun, type BenchRunStatus, type Experiment, userInterventions } from '../types.js';
 import { bestOf, type Spread, spread } from './median.js';
 
 export type { Spread } from './median.js';
@@ -51,8 +51,10 @@ const sum = (values: number[]): number => values.reduce((total, value) => total 
 const defined = (values: (number | undefined)[]): number[] => values.filter((value): value is number => value !== undefined);
 const marked = <C extends object>(cell: C, isBest: boolean): C => (isBest ? { ...cell, best: true as const } : cell);
 
+// #1090: the run's own approvals are no touch, so only a person's intervention puts a run under the filter
+const touched = (run: BenchRun): boolean => userInterventions(run.interventions).length > 0;
 // The filter applies to runs with interventions; a run's own inMedian overrides it either way
-const enters = (run: BenchRun, filter: ReportFilter): boolean => run.inMedian ?? (filter === 'in' || run.interventions.length === 0);
+const enters = (run: BenchRun, filter: ReportFilter): boolean => run.inMedian ?? (filter === 'in' || !touched(run));
 const hasArm = (experiment: Experiment, run: BenchRun): boolean => experiment.arms.some((a) => a.id === run.armId);
 // enters needs no change for an errored run: an eligible one has inMedian true, so it enters under either filter
 const isEligible = (experiment: Experiment) => (run: BenchRun): boolean =>
@@ -149,7 +151,7 @@ function column(arm: Arm, experiment: Experiment, eligible: BenchRun[], filter: 
   const inMedian = own.filter((r) => enters(r, filter)).length;
   return {
     armId: arm.id, letter: arm.letter, name: arm.name, runs: own.length, inMedian, out: own.length - inMedian,
-    intervened: own.filter((r) => r.interventions.length > 0).length, slept: own.filter((r) => r.sleptMs > 0).length,
+    intervened: own.filter(touched).length, slept: own.filter((r) => r.sleptMs > 0).length,
     onlyPerRun: onlyPerRun(arm, experiment),
   };
 }
@@ -194,7 +196,7 @@ export function aggregate(experiment: Experiment, filter: ReportFilter, now: num
     experimentId: experiment.id, filter, rounds: experiment.rounds.filter((r) => r.runs.some(isEligible(experiment))).length,
     unpaired: unpaired(experiment, filter), judge: model === undefined ? { agent } : { agent, model },
     mixedRubrics: new Set(entering.flatMap((r) => (r.evaluation === undefined ? [] : [r.evaluation.judge.rubricHash]))).size > 1,
-    intervened: eligible.filter((r) => r.interventions.length > 0)
+    intervened: eligible.filter(touched)
       .map((r) => ({ token: r.token, letter: letterOf(experiment, r.armId), inMedian: enters(r, filter) })),
     errored: erroredRuns(experiment),
     sleeps: sleepLines(experiment, now),
