@@ -180,6 +180,13 @@ test('errored runs are listed in round then arm order, and an errored run of a r
   assert.deepEqual(aggregate(withGone, 'in', NOW), aggregate(fixture(), 'in', NOW));
 });
 
+test("a run whose only interventions are the run's own approvals enters the median under out and counts as not intervened (#1090)", () => {
+  const pressed = { at: AT, action: 'approve', detail: 'T1 · Build', by: 'run' as const };
+  const report = aggregate(withRun(fixture(), 'aaaa01', { interventions: [pressed] }), 'out', NOW);
+  assert.deepEqual([report.arms[0].inMedian, report.arms[0].out, report.arms[0].intervened], [3, 0, 0]);
+  assert.deepEqual(report.intervened.map((r) => r.token), ['7d03b2', 'e30b71']);
+});
+
 test('sleeps group by round: an open one counts until now and a repeated reason shows once; two rubric hashes set mixedRubrics (#476)', () => {
   const sleeps = [
     { round: 2, at: '2026-10-21T23:00:00.000Z', wokeAt: '2026-10-22T01:05:00.000Z', reason: 'night' },

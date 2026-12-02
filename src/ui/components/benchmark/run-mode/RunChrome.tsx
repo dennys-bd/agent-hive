@@ -1,6 +1,6 @@
 import { ArrowLeftIcon, EyeIcon, FlaskConicalIcon } from 'lucide-react';
 import { taskTotals } from '../../../../record-kit';
-import type { State } from '../../../../types';
+import { type State, userInterventions } from '../../../../types';
 import { type RunHive, useRunHive } from '@/components/benchmark/run-mode/run-hive';
 import { Button } from '@/components/ui/button';
 import { type MessageKey, t } from '@/i18n';
@@ -72,7 +72,7 @@ export function RunBand() {
     <div role="note" className="flex shrink-0 items-center gap-2.5 border-b bg-muted px-4 py-[7px] text-muted-foreground text-xs">
       <EyeIcon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="flex-1">{t('benchmark.run.band')}</span>
-      <span className="shrink-0">{t('benchmark.run.count', { n: run.interventions.length })}</span>
+      <span className="shrink-0">{t('benchmark.run.count', { n: userInterventions(run.interventions).length })}</span>
     </div>
   );
 }

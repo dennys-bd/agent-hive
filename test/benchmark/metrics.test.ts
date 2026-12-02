@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parseShortstat, readInterventions, runMetrics, stageSpans } from '../../src/benchmark/metrics.js';
+import { interventionsOf, parseShortstat, readInterventions, runMetrics, stageSpans } from '../../src/benchmark/metrics.js';
 import { costOf } from '../../src/benchmark/prices.js';
 import { DONE_STAGE, observe, startWatch, type WatchState, type WatchTask } from '../../src/benchmark/watcher.js';
 import type { ActivityRecord, Intervention, TaskUsage, UsagePart } from '../../src/types.js';
@@ -83,6 +83,11 @@ test('readInterventions reads interventions.json, a missing file as none, and a 
   assert.deepEqual(await readInterventions(home, log), []);
   assert.equal(lines.length, 1);
   assert.ok(lines[0].includes(home));
+});
+
+test("interventionsOf keeps a person's interventions and the run's own approvals, and drops any other author (#1090)", () => {
+  const pressed: Intervention = { ...DONE, action: 'approve', detail: 'T1 · Build', by: 'run' };
+  assert.deepEqual(interventionsOf([DONE, pressed, { ...DONE, by: 'bot' }]), [DONE, pressed]);
 });
 
 test('readInterventions drops what is not an intervention, with one line that never quotes it (#473)', async (t) => {

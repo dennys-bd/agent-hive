@@ -122,6 +122,14 @@ test('the median toggle patches the run with { inMedian: false }; a run with no 
   expect(screen.getByText('0 intervenções · 0 vezes dormindo')).toBeInTheDocument();
 });
 
+test("a run's own approvals show in the registry as the run's, and count as no intervention (#1090)", () => {
+  show({ ...RUN_B2, interventions: [{ at: '2026-10-21T23:00:00.000Z', action: 'approve', detail: 'T1 · Build', by: 'run' }] });
+  expect(screen.queryByText(/com intervenção/)).not.toBeInTheDocument();
+  expect(screen.getByText('0 intervenções · 0 vezes dormindo')).toBeInTheDocument();
+  expect(screen.getByText('T1 · Build · pelo run')).toBeInTheDocument();
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+});
+
 test('a run that ended in error shows the median toggle off, patches { inMedian: true }, and shows it on once inMedian is true (#1088)', async () => {
   const user = userEvent.setup();
   const errored = { ...RUN_B2, status: 'error' as const, reason: 'cleanup failed' };

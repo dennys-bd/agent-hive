@@ -87,7 +87,7 @@ export const RUN_ROUTE = '/benchmark-run'; // 3.5's run-mode route, which the da
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isIntervention = (value: unknown): value is Intervention =>
-  isJsonObject(value) && isText(value.at) && isText(value.action) && isText(value.detail) && value.by === 'user';
+  isJsonObject(value) && isText(value.at) && isText(value.action) && isText(value.detail) && (value.by === 'user' || value.by === 'run');
 
 /** The entries that are interventions, each rebuilt from its four fields: whatever else one carries never reaches a run's state. */
 export const interventionsOf = (entries: readonly unknown[]): Intervention[] =>
@@ -104,7 +104,7 @@ async function interventionsText(home: string, log: (line: string) => void): Pro
 }
 
 /** A run's interventions (#473), for 3.2's BenchRun.interventions. The file may be read mid-write, which must not fail a run: what does not
- *  parse, or is not { at, action, detail, by: 'user' }, is dropped with one line naming the home, never the content (the user's own words). */
+ *  parse, or is not { at, action, detail, by: 'user' | 'run' }, is dropped with one line naming the home, never the content (the user's own words). */
 export async function readInterventions(home: string, log: (line: string) => void): Promise<Intervention[]> {
   const text = await interventionsText(home, log);
   if (text === undefined) return [];
