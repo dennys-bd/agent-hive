@@ -122,7 +122,7 @@ test("the cap row's spend reads the window's rate limits through the dock (#463)
   expect(screen.getByText('agora 0 · 40%')).toBeInTheDocument();
 });
 
-test('a sleeping experiment: the moon chip, no dormir, and acordar in the actions' place on every tab (#468)', async () => {
+test('a sleeping experiment: the moon chip, no dormir, and acordar in place of the actions on every tab (#468)', async () => {
   const user = userEvent.setup();
   // The report tab reads /report (#467): left loading, since the generic stub's answer is no report
   const fetch = globalThis.fetch;
