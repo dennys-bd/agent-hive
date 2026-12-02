@@ -17,7 +17,7 @@ export function SourceActions({ list, source, onStart, when, onChange }: SourceA
     <div className="flex flex-wrap items-center gap-1.5">
       {list.length === 0 && <span className="text-muted-foreground text-xs">{t('settings.stages.exit.none')}</span>}
       {list.map((a, i) => {
-        const label = actionLabel(a);
+        const label = actionLabel(a, source.type);
         return (
           <Badge key={a.type} variant="secondary" className="gap-1">
             {label}
@@ -31,7 +31,7 @@ export function SourceActions({ list, source, onStart, when, onChange }: SourceA
             <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" aria-label={t('settings.stages.exit.addTo', { source: source.name, when })}>{t('settings.stages.exit.add')}</Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            {offer.map((a) => <DropdownMenuItem key={actionLabel(a)} onSelect={() => onChange(withAction(list, a))}>{actionLabel(a)}</DropdownMenuItem>)}
+            {offer.map((a) => <DropdownMenuItem key={actionLabel(a, source.type)} onSelect={() => onChange(withAction(list, a))}>{actionLabel(a, source.type)}</DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

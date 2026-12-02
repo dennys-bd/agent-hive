@@ -9,10 +9,9 @@ import { t } from '@/i18n';
 import type { FlowsDraft } from '@/lib/settings-flows';
 import { emptyStage, type StageDraft } from '@/lib/settings-stages';
 import { emptyTransition, type TransitionDraft, withApproval, withoutStage } from '@/lib/settings-transitions';
-import type { Command, SourceFields } from '../../../types';
+import type { Command } from '../../../types';
 
-/** A source row of Settings › fluxo (#180): its draft id, its shown name, its type (what it can do, #286) and its loaded columns. */
-export interface StageSource { id: string; name: string; type: SourceFields['type']; options: string[] }
+export type { StageSource } from '@/lib/settings-stages'; // #1086: the lib builds the rows, the hive source's included
 
 /** A transition a refused save points at (#918); n changes on every refusal, so the same one is selected again after the user moved away. */
 export interface TransitionFocus { transition: string; n: number }
@@ -96,7 +95,7 @@ export function StageEditor({ flow, comb, stages, transitions, sources, commands
   return (
     <SettingsGroup title="settings.stages" hint="settings.transitions.hint" action={<StageActions onAddStage={addStage} onAddTransition={addTransition} canAddTransition={stage !== undefined} />}>
       {flowRow}
-      {sources.length > 0 && <p className="text-muted-foreground text-xs">{t('settings.stages.loadHint')}</p>}
+      {sources.some((b) => b.type !== 'hive') && <p className="text-muted-foreground text-xs">{t('settings.stages.loadHint')}</p>}
       <StageChart flow={flow} comb={comb} stages={stages} transitions={transitions} selection={transition ? selection : { kind: 'stage', id: stage?.id ?? '' }} defaultAgent={defaultAgent} onSelect={setSelection} />
       <p className="text-muted-foreground text-xs">{legendOf(comb)}</p>
       {transition && (

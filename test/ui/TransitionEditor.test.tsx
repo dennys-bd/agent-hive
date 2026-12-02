@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { TransitionEditor } from '@/components/settings/TransitionEditor';
 import type { StageSource } from '@/components/settings/StageEditor';
 import { setLanguage, t } from '@/i18n';
-import { emptyStage, type StageDraft } from '@/lib/settings-stages';
+import { emptyStage, HIVE_ROW, type StageDraft } from '@/lib/settings-stages';
 import { emptyTransition, type TransitionDraft } from '@/lib/settings-transitions';
 const FLOW = 'f';
 
@@ -139,4 +139,18 @@ test('the session offers the runner stages of the target flow as <flow> · <stag
   await user.keyboard('{Escape}');
   rerender(<TransitionEditor transition={{ ...cross, session: { continueOf: TRIAGE.id } }} stages={STAGES} comb={TWO} sources={[]} onUpdate={vi.fn()} onRemove={vi.fn()} />);
   expect(screen.getByRole('combobox', { name: 'sessão' })).toHaveTextContent('continua a de bug · Triage');
+});
+
+test('the hive row offers fechar a tarefa alone and sends it under hive (#1086)', async () => {
+  const user = userEvent.setup();
+  const onUpdate = vi.fn();
+  render(<TransitionEditor transition={emptyTransition(STAGES[1], STAGES)} stages={STAGES} comb={comb(STAGES)} sources={[...SOURCES, HIVE_ROW]} onUpdate={onUpdate} onRemove={vi.fn()} />);
+  const table = screen.getByRole('table', { name: 'nas sources' });
+  expect(within(table).getByText('hive')).toBeInTheDocument();
+  // the keyboard opens the menu: a click after the earlier tests' selects can land on a body still locked by Radix in jsdom
+  within(table).getByRole('button', { name: 'adicionar ação: hive, ao passar' }).focus();
+  await user.keyboard('{Enter}');
+  expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['fechar a tarefa']);
+  await user.click(screen.getByRole('menuitem', { name: 'fechar a tarefa' }));
+  expect(onUpdate).toHaveBeenLastCalledWith({ sources: { hive: [{ type: 'close' }] } });
 });

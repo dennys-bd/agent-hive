@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setLanguage, t } from '../src/ui/i18n.js';
 import {
-  actionLabel, addableActions, badEvaluation, canContinueSession, deletionMoves, emptyRow, emptyStage, entryKey, entryKeys, entryLabel, flowTaskCount, fromKeys, stageDraft, stageNameClash, stageFrom, stageMeta, stageRenamesFrom, withAction, withEntry, withoutAction,
+  actionLabel, addableActions, HIVE_ROW, stageSources, badEvaluation, canContinueSession, deletionMoves, emptyRow, emptyStage, entryKey, entryKeys, entryLabel, flowTaskCount, fromKeys, stageDraft, stageNameClash, stageFrom, stageMeta, stageRenamesFrom, withAction, withEntry, withoutAction,
 } from '../src/ui/lib/settings-stages.js';
 import { draftVerdicts } from '../src/ui/lib/settings-transitions.js';
 import type { Flow, SourceAction, Stage, Task } from '../src/types.js';
@@ -102,7 +102,7 @@ test('entry keys join a row id and a column, split on the first colon, and read 
 
 test('actionLabel names each action in the user\'s language (#515)', () => {
   setLanguage('pt');
-  assert.deepEqual([move('Done'), { type: 'remove' }, CLOSE, { type: 'delete' }, ARCHIVE].map((a) => actionLabel(a as SourceAction)), ['mover para Done', 'remover da source', 'concluir', 'apagar', 'arquivar']);
+  assert.deepEqual([move('Done'), { type: 'remove' }, CLOSE, { type: 'delete' }, ARCHIVE].map((a) => actionLabel(a as SourceAction, 'github')), ['mover para Done', 'remover da source', 'concluir', 'apagar', 'arquivar']);
 });
 
 test('stageFrom sends handoff only on a prompt stage that starts a new session; stageDraft reads it back (#692)', () => {
@@ -248,4 +248,27 @@ test('stageNameClash names the other flow holding a stage\'s trimmed name; flowT
   const saved: Flow[] = [{ name: 'feature', stages: [{ name: 'spec', from: {} }], transitions: [] }, { name: 'bug', stages: [{ name: 'fix', from: {} }], transitions: [] }];
   const tasks = ['fix', 'fix', 'spec'].map((stage, n) => task(n, stage, ''));
   assert.deepEqual(['bug', 'feature', 'new'].map((name) => flowTaskCount(name, saved, tasks)), [2, 1, 0]);
+});
+
+test('the hive list rides a stage\'s draft under its own key and goes back as hive; stageSources adds the hive row only while it is on (#1086)', () => {
+  const stage: Stage = { name: 'dev', from: { work: ['Ready'] }, onStart: { work: [CLOSE], hive: [CLOSE] }, prompt: 'x' };
+  const draft = stageDraft(stage, ROWS, FLOW);
+  assert.deepEqual(draft.onStart, { r1: [CLOSE], hive: [CLOSE] });
+  assert.deepEqual(stageFrom(draft, ROWS), stage);
+  const rows = [{ id: 'r1', name: ' work ', type: 'github' as const }, { id: 'r2', name: '', type: 'jira' as const }];
+  assert.deepEqual(stageSources(rows, { r1: COLUMNS }, true), [
+    { id: 'r1', name: 'work', type: 'github', options: COLUMNS }, { id: 'r2', name: '#2', type: 'jira', options: [] }, HIVE_ROW,
+  ]);
+  assert.deepEqual(stageSources(rows, {}, false).map((s) => s.id), ['r1', 'r2'], 'the hive source off: no hive row');
+  assert.deepEqual(HIVE_ROW, { id: 'hive', name: 'hive', type: 'hive', options: [] });
+});
+
+test('the hive source takes close alone, on start too, read as close the task (#1086)', () => {
+  assert.deepEqual(types(addableActions([], 'hive', [], false)), ['close']);
+  assert.deepEqual(types(addableActions([], 'hive', [], true)), ['close'], 'close never leaves, so on start too');
+  assert.deepEqual(addableActions([CLOSE], 'hive', [], false), []);
+  setLanguage('pt');
+  assert.equal(actionLabel(CLOSE, 'hive'), 'fechar a tarefa');
+  setLanguage('en');
+  assert.deepEqual([actionLabel(CLOSE, 'hive'), actionLabel(CLOSE, 'github')], ['close the task', 'complete']);
 });

@@ -1964,6 +1964,7 @@ const en = {
   'settings.stages.finish.archive': 'archive',
   'settings.stages.finish.remove': 'remove from the source',
   'settings.stages.finish.close': 'complete',
+  'settings.stages.finish.closeTask': 'close the task', // #1086: the hive source's close
   'settings.stages.finish.delete': 'delete',
   'settings.stages.add': '+ stage',
   'settings.stages.remove': 'remove stage',
@@ -5676,6 +5677,7 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.finish.archive': 'arquivar',
   'settings.stages.finish.remove': 'remover da source',
   'settings.stages.finish.close': 'concluir',
+  'settings.stages.finish.closeTask': 'fechar a tarefa', // #1086
   'settings.stages.finish.delete': 'apagar',
   'settings.stages.add': '+ etapa',
   'settings.stages.remove': 'remover etapa',
