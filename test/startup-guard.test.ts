@@ -2,18 +2,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setImmediate as settle } from 'node:timers/promises';
-import { SCREEN_TAIL_CHARS, STARTUP_LIVENESS_MS, type StartupDeps, type StartupRun, startupGuard, watchStartup } from '../src/benchmark/startup-guard.js';
+import { ANSWER_SETTLE_MS, KEY_GAP_MS, SCREEN_TAIL_CHARS, STARTUP_LIVENESS_MS, type StartupDeps, type StartupRun, startupGuard, watchStartup } from '../src/benchmark/startup-guard.js';
 import { runClone } from '../src/benchmark/git.js';
 import type { RunMode } from '../src/benchmark/run-mode.js';
 import type { AgentId, HiveEvent, Worker } from '../src/types.js';
 import { fakeLog } from './fakes.js';
 
 const RUN = 'W1';
-// Claude Code 2.1.334's folder-trust screen as its renderer draws it, split so the first phrase crosses the chunks
+// Claude Code 2.1.334's folder-trust screen as its renderer draws it, split so the first phrase crosses the chunks: "No, exit" comes first,
+// under the cursor, so Enter alone would leave
 const TRUST_CHUNKS = [
   '\x1b[2J\x1b[1;1H\x1b[1mQuick safety check:\x1b[0m Is this a project you created or one you ',
-  'trust?\r\n\x1b[36m\u276f 1. Yes, I trust this folder\x1b[0m\r\n  2. No, exit\r\n',
+  'trust?\r\nTrusting this folder loads .claude/settings.local.json.\r\n\x1b[36m\u276f No,\x1b[1Cexit\x1b[0m\r\n  Yes, I trust this folder and its repository\r\n',
 ];
+// An older layout, with "Yes" first under the cursor
+const YES_FIRST = 'Is this a project you created or one you trust?\r\n\x1b[36m\u276f 1. Yes, I trust this folder\x1b[0m\r\n  2. No, exit\r\n';
+const PICK_YES = ['\x1b[B', '\r'];
 const SIGN_OF_LIFE = '2026-12-01T10:00:00.000Z';
 
 // Both path flavours on every OS (the Windows lane rule): a root, a worktree under it, and a sibling that shares the root's prefix
@@ -34,7 +38,8 @@ interface Rig {
   armed(): number; // timers armed and not cancelled
   emit(data: string): void;
   exit(): void;
-  fire(): Promise<void>; // fires every armed timer and lets its dispatch land
+  fire(): Promise<void>; // fires every armed liveness timer and lets its dispatch land
+  tick(once?: boolean): void; // fires every armed answer timer, and those they arm unless once
   seen(): void; // the run's first hook arrived
   freed(): void; // no worker holds the run any more
 }
@@ -43,7 +48,7 @@ function rig(agent: AgentId = 'claude', flavour: (typeof FLAVOURS)[number] = POS
   const writes: string[] = [];
   const kills: string[] = [];
   const events: HiveEvent[] = [];
-  const timers: { fire(): void; cancelled: boolean }[] = [];
+  const timers: { fire(): void; ms: number; cancelled: boolean }[] = [];
   let worker: Pick<Worker, 'seenAt'> | undefined = {};
   let onData: (data: string) => void = () => undefined;
   let onExit: (exitCode: number, killed: boolean) => void = () => undefined;
@@ -54,8 +59,8 @@ function rig(agent: AgentId = 'claude', flavour: (typeof FLAVOURS)[number] = POS
     log,
     worker: () => worker,
     setTimer: (fire, ms) => {
-      assert.equal(ms, STARTUP_LIVENESS_MS);
-      const timer = { fire, cancelled: false };
+      assert.ok([STARTUP_LIVENESS_MS, ANSWER_SETTLE_MS, KEY_GAP_MS].includes(ms), `unexpected timer ${ms}`);
+      const timer = { fire, ms, cancelled: false };
       timers.push(timer);
       return () => { timer.cancelled = true; };
     },
@@ -74,27 +79,74 @@ function rig(agent: AgentId = 'claude', flavour: (typeof FLAVOURS)[number] = POS
   return {
     deps, run, writes, kills, events, lines,
     unsubscribed: () => unsubscribed,
-    armed: () => timers.filter((t) => !t.cancelled).length,
+    armed: () => timers.filter((t) => !t.cancelled && t.ms === STARTUP_LIVENESS_MS).length,
     emit: (data) => onData(data),
     exit: () => onExit(0, false),
-    fire: async () => { for (const t of timers.filter((x) => !x.cancelled)) t.fire(); await settle(); },
+    fire: async () => { for (const t of timers.filter((x) => !x.cancelled && x.ms === STARTUP_LIVENESS_MS)) { t.cancelled = true; t.fire(); } await settle(); },
+    tick: (once = false) => {
+      if (once) { for (const t of timers.filter((x) => !x.cancelled && x.ms !== STARTUP_LIVENESS_MS)) { t.cancelled = true; t.fire(); } return; }
+      for (let due = timers.filter((x) => !x.cancelled && x.ms !== STARTUP_LIVENESS_MS); due.length > 0; due = timers.filter((x) => !x.cancelled && x.ms !== STARTUP_LIVENESS_MS)) {
+        for (const t of due) { t.cancelled = true; t.fire(); }
+      }
+    },
     seen: () => { worker = { seenAt: SIGN_OF_LIFE }; },
     freed: () => { worker = undefined; },
   };
 }
 
-test('a Claude run whose screen shows the trust prompt, in two chunks with escapes, gets exactly one \\r; later output with the same words writes nothing (#1083)', () => {
+test('a Claude run whose screen shows the trust prompt, in two chunks with escapes, gets Down then Enter once the output settles; later output with the same words writes nothing (#1083)', () => {
   for (const flavour of FLAVOURS) {
     const r = rig('claude', flavour);
     watchStartup(r.deps, r.run);
     r.emit(TRUST_CHUNKS[0]);
+    r.tick();
     assert.deepEqual(r.writes, [], `${flavour.name}: one phrase so far`);
     r.emit(TRUST_CHUNKS[1]);
-    assert.deepEqual(r.writes, ['\r'], flavour.name);
+    assert.deepEqual(r.writes, [], `${flavour.name}: nothing while the screen may still be drawing`);
+    r.tick();
+    assert.deepEqual(r.writes, PICK_YES, flavour.name);
     r.emit(TRUST_CHUNKS.join(''));
-    assert.deepEqual(r.writes, ['\r'], `${flavour.name}: answered once`);
+    r.tick();
+    assert.deepEqual(r.writes, PICK_YES, `${flavour.name}: answered once`);
     assert.deepEqual(r.lines, [`INFO benchmark: answered the folder-trust screen run=${RUN} cwd=${flavour.inside}`]);
   }
+});
+
+test('a layout with "Yes" first under the cursor gets Enter alone (#1083)', () => {
+  const r = rig();
+  watchStartup(r.deps, r.run);
+  r.emit(YES_FIRST);
+  r.tick();
+  assert.deepEqual(r.writes, ['\r']);
+});
+
+test('the run getting its first hook between Down and Enter stops the Enter: it would send a turn (#1083)', () => {
+  const r = rig();
+  watchStartup(r.deps, r.run);
+  r.emit(TRUST_CHUNKS.join(''));
+  r.tick(true);
+  assert.deepEqual(r.writes, ['\x1b[B']);
+  r.seen();
+  r.tick();
+  assert.deepEqual(r.writes, ['\x1b[B']);
+});
+
+test('output that keeps coming restarts the wait: the answer goes once, after the last chunk (#1083)', () => {
+  const r = rig();
+  watchStartup(r.deps, r.run);
+  r.emit(TRUST_CHUNKS.join(''));
+  r.emit('\x1b[>0q');
+  r.tick();
+  assert.deepEqual(r.writes, PICK_YES);
+});
+
+test('the run exiting before the output settles cancels the answer (#1083)', () => {
+  const r = rig();
+  watchStartup(r.deps, r.run);
+  r.emit(TRUST_CHUNKS.join(''));
+  r.exit();
+  r.tick();
+  assert.deepEqual(r.writes, []);
 });
 
 test('the prompt in the scrollback the subscribe replays first is answered too (#1083)', () => {
@@ -106,7 +158,8 @@ test('the prompt in the scrollback the subscribe replays first is answered too (
     return unsubscribe;
   } } } };
   watchStartup(r.deps, replaying);
-  assert.deepEqual(r.writes, ['\r']);
+  r.tick();
+  assert.deepEqual(r.writes, PICK_YES);
 });
 
 test('once the run has a seenAt, or no worker holds it, output with the trust phrases writes nothing (#1083)', () => {
@@ -114,11 +167,13 @@ test('once the run has a seenAt, or no worker holds it, output with the trust ph
   watchStartup(seen.deps, seen.run);
   seen.seen();
   seen.emit(TRUST_CHUNKS.join(''));
+  seen.tick();
   assert.deepEqual(seen.writes, [], 'a running session may show the words legitimately: an Enter would send a turn');
   const freed = rig();
   watchStartup(freed.deps, freed.run);
   freed.freed();
   freed.emit(TRUST_CHUNKS.join(''));
+  freed.tick();
   assert.deepEqual(freed.writes, []);
 });
 
@@ -128,6 +183,7 @@ test('a cwd outside the trust root, a sibling sharing its prefix included, is ne
       const r = rig('claude', flavour, cwd);
       watchStartup(r.deps, r.run);
       r.emit(TRUST_CHUNKS.join(''));
+      r.tick();
       assert.deepEqual(r.writes, [], `${flavour.name}: ${cwd}`);
     }
   }
@@ -138,6 +194,7 @@ test('a Codex or Copilot run is never answered (#1083)', () => {
     const r = rig(agent);
     watchStartup(r.deps, r.run);
     r.emit(TRUST_CHUNKS.join(''));
+    r.tick();
     assert.deepEqual(r.writes, [], agent);
   }
 });
@@ -146,9 +203,11 @@ test('output with only one of the two phrases is not answered (#1083)', () => {
   const first = rig();
   watchStartup(first.deps, first.run);
   first.emit('Is this a project you created or one you trust?\r\n');
+  first.tick();
   const second = rig();
   watchStartup(second.deps, second.run);
   second.emit('1. Yes, I trust this folder\r\n');
+  second.tick();
   assert.deepEqual([...first.writes, ...second.writes], []);
 });
 
@@ -156,8 +215,11 @@ test('only the last SCREEN_TAIL_CHARS of the output are matched: a phrase that s
   const r = rig();
   watchStartup(r.deps, r.run);
   r.emit('Is this a project you created or one you trust?');
+  r.tick();
   r.emit('x'.repeat(SCREEN_TAIL_CHARS));
+  r.tick();
   r.emit('Yes, I trust this folder');
+  r.tick();
   assert.deepEqual(r.writes, []);
 });
 
@@ -170,6 +232,7 @@ test('with no seenAt after STARTUP_LIVENESS_MS, spawnFailed is dispatched with t
     assert.deepEqual(r.kills, [RUN], agent);
     assert.deepEqual(r.lines, [`WARN benchmark: no sign of life run=${RUN} 5 min after launch`], agent);
     r.emit(TRUST_CHUNKS.join(''));
+    r.tick();
     assert.deepEqual(r.writes, [], `${agent}: the watch ends with the guard`);
   }
 });
@@ -227,8 +290,10 @@ test('startupGuard answers no guard for a normal Hive or a frozen run, and a liv
   const machine = { ...r.run.machine, paths: path };
   guard({ ptyId: RUN, agent: 'claude', cwd: path.join(RUN_HOME, 'work'), machine });
   r.emit(TRUST_CHUNKS.join(''));
+  r.tick();
   assert.deepEqual(r.writes, [], 'the run home itself is not where a worker runs');
   guard({ ptyId: RUN, agent: 'claude', cwd: path.join(runClone(RUN_HOME), '.hive', 'worktrees', 'hive-1-task'), machine });
   r.emit(TRUST_CHUNKS.join(''));
-  assert.deepEqual(r.writes, ['\r']);
+  r.tick();
+  assert.deepEqual(r.writes, PICK_YES);
 });
