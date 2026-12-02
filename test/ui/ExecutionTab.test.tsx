@@ -84,6 +84,15 @@ test("abrir posts /open and sends the window to the answered port; a refusal is 
   expect(goToRunHive).toHaveBeenCalledTimes(1);
 });
 
+test('a window the app refused to open is the same toast as a refused route (#1084)', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', vi.fn(async () => json({ port: 47123 })));
+  vi.mocked(goToRunHive).mockRejectedValueOnce(new Error('no daemon secret for the run\'s port'));
+  render(<Tab />);
+  await user.click(within(card(2, 'B')).getByRole('button', { name: 'abrir' }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('não foi possível abrir o Hive do run'));
+});
+
 test("resultado opens the run's result (#466) under the back line; back returns to the rounds; a filled slot gets the token (#465)", async () => {
   const user = userEvent.setup();
   const { unmount } = render(<Tab />);

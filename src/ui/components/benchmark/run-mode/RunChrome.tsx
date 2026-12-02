@@ -15,6 +15,12 @@ const CHIP: Record<RunState, { key: MessageKey; className: string }> = {
   running: { key: 'benchmark.run.state.running', className: 'text-working' },
 };
 const NO_DRAG = '[-webkit-app-region:no-drag]'; // the header drags the window; its own controls opt out, as Header.tsx's do
+// In the app a run's Hive is its own window (#1084): closing it leaves the main window where it was, on the benchmark. A browser navigated
+// here from the main daemon's page, so it goes back one step
+const backToBenchmark = (): void => {
+  if (window.hive === undefined) window.history.back();
+  else window.close();
+};
 
 export const runStateOf = (run: RunHive, state: Pick<State, 'tasks' | 'workers' | 'activityRecords'>): RunState =>
   run.marker.frozen ? 'frozen' : pendingSessions(state).length > 0 ? 'waiting' : 'running';
@@ -37,8 +43,8 @@ export function RunBrand({ run }: { run: RunHive }) {
   );
 }
 
-/** The header's centre in a run's Hive (#469): experiment › arm › par N, the state chip, time · tokens and voltar ao benchmark, which goes back
- * to the main daemon's page this window came from by one navigation; its view state reopens the benchmark view. */
+/** The header's centre in a run's Hive (#469): experiment › arm › par N, the state chip, time · tokens and voltar ao benchmark, which closes
+ * the run's window in the app (#1084) and goes back one navigation in a browser, where the main daemon's view state reopens the benchmark view. */
 export function RunHeader({ run, state }: { run: RunHive; state: State }) {
   const { experiment, arm, round } = run.marker;
   const look = CHIP[runStateOf(run, state)];
@@ -57,7 +63,7 @@ export function RunHeader({ run, state }: { run: RunHive; state: State }) {
         <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />{t(look.key)}
       </span>
       <span className="ml-auto whitespace-nowrap text-muted-foreground text-xs">{runMeta(state, Date.now())}</span>
-      <Button type="button" variant="outline" size="sm" className={NO_DRAG} onClick={() => window.history.back()}>
+      <Button type="button" variant="outline" size="sm" className={NO_DRAG} onClick={backToBenchmark}>
         <ArrowLeftIcon aria-hidden="true" className="size-3.5" />{t('benchmark.run.back')}
       </Button>
     </div>

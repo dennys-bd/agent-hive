@@ -6,7 +6,7 @@ import { loadConfigIfPresent } from './config.js';
 import { activeWorkers, configuredTheme, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, menuLabel, ourDaemon, livePtys, setSignal, stopDaemon } from './daemon.js';
 import { type DetachedWindows, registerDetachIpc } from './detach-ipc.js';
 import { type FrameKeySettings, forwardFrameKeys } from './frame-keys.js';
-import { createDetachedWindowsFor, externalLinksToBrowser, WINDOW_PRELOAD } from './detached-window.js';
+import { createDetachedWindowsFor, externalLinksToBrowser, runWindowBuilder, WINDOW_PRELOAD } from './detached-window.js';
 import { windowChromeOptions } from './window-options.js';
 import type { ResolvedTheme } from './ui/lib/theme.js';
 import { hiveHome } from './home.js';
@@ -21,6 +21,7 @@ import { type LivePty, type Shortcuts, type Signal, VIEWER_DEFAULTS, type Viewer
 import { LOCALE, type MessageKey, type PluralFamily, setLanguage, t, tPlural } from './ui/i18n.js';
 import type { MeterBand } from './ui/lib/usage.js';
 import { createViewerAuth } from './viewer-auth.js';
+import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
 
@@ -53,6 +54,12 @@ const REASON_MAX = 80;
 const log = homeLog(); // #742: the main process's errors reach hive.log, not only a terminal it was started from
 
 const mainWindows = new Map<number, MainWindow>();
+
+// A benchmark run's own Hive (#1084): windows apart from mainWindows, so closeOtherPorts never closes them, each on a session of its own
+// holding only the cookie the open route set
+const runWindows = createRunHiveWindows({
+  build: runWindowBuilder({ theme: windowTheme, frameKeys: frameKeySettings, log }), jar: () => session.defaultSession.cookies, log,
+});
 
 // The main window's cookie (#467): the probed secret as a cookie of the daemon's port, set before any page of that daemon loads, once every
 // window of another port is closed and its cookie removed. The session is read lazily: it exists only after app ready.
@@ -520,6 +527,9 @@ const senderWindow = registerWindowIpc({
 
 // A center tab as a window of its own and back (#552): the handlers live in detach-ipc.ts
 const detach = registerDetachIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), on: (channel, listener) => ipcMain.on(channel, listener), senderWindow });
+
+// abrir on a run (#1084): a main window's page, or one of its detached windows', asks for the run's window; the checks live in run-hive-window.ts
+registerRunHiveIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, mainPorts: () => mainWindows.keys(), open: (port) => runWindows.open(port) });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the running viewer gets second-instance and opens or focuses its main window

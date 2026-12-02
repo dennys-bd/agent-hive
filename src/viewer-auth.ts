@@ -17,9 +17,9 @@ export interface CookieDetails {
   path: string;
 }
 
-/** The part of session.defaultSession.cookies this needs. */
+/** The part of a session's cookies this and the run windows (run-hive-window.ts, #1084) need. */
 export interface CookieJar {
-  get(filter: { url: string }): Promise<{ name: string; domain?: string }[]>;
+  get(filter: { url: string }): Promise<{ name: string; domain?: string; value: string }[]>;
   remove(url: string, name: string): Promise<void>;
   set(details: CookieDetails): Promise<void>;
 }

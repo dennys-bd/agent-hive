@@ -17,8 +17,16 @@ export function runHiveUrl(port: number, { protocol, hostname }: Pick<Location, 
   return `${protocol}//${hostname}:${port}/`;
 }
 
-export function goToRunHive(port: number): void {
-  window.location.assign(runHiveUrl(port, window.location));
+/** The run's own Hive (#1084). In the app the main process opens it in a window of its own: the main window's guard would hand another
+ *  origin to the default browser, which has no cookie. A browser has no bridge and navigates: its host cookie already reaches the run's port. */
+export async function goToRunHive(port: number): Promise<void> {
+  const url = runHiveUrl(port, window.location);
+  const bridge = window.hive;
+  if (bridge?.openRunHive === undefined) {
+    window.location.assign(url);
+    return;
+  }
+  await bridge.openRunHive(port);
 }
 
 export const runExperiment = (id: string): Promise<unknown> => postJson(pathOf(id, 'run'));

@@ -14,7 +14,10 @@ const worker = (status: Worker['status']): Worker => ({ id: 's1', status, activi
 const live = (status: Worker['status']): State => withPointedWork({ ...stateWith(), tasks: [TASK], workers: [worker(status)] });
 
 beforeEach(() => setLanguage('pt'));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 test('the header: the breadcrumb experiment › arm badge and name › par N, and the chip executando, aguardando aprovação or congelada (#469)', () => {
   const { rerender } = render(<RunHeader run={RUN} state={live('working')} />);
@@ -45,4 +48,15 @@ test('voltar ao benchmark goes back to the main window\'s page; the footer names
   await user.click(screen.getByRole('button', { name: 'voltar ao benchmark' }));
   expect(back).toHaveBeenCalledTimes(1);
   for (const text of ['home isolada · bench/runs/k9f2a6d1', 'origin local', 'ambiente · local', 'braço B · par 2 de 3']) expect(screen.getByText(text)).toBeInTheDocument();
+});
+
+test('in the app voltar ao benchmark closes the run window, which leaves the main window on the benchmark (#1084)', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('hive', { openRunHive: vi.fn() });
+  const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+  const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+  render(<RunHeader run={RUN} state={stateWith()} />);
+  await user.click(screen.getByRole('button', { name: 'voltar ao benchmark' }));
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(back).not.toHaveBeenCalled();
 });

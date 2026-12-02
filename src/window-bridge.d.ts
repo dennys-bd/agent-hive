@@ -52,6 +52,9 @@ interface HiveWindow {
   onFrameKey(callback: (key: import('./frame-keys.js').FrameKey) => void): () => void;
   // every theme the page resolves (#648): main recolours Windows' caption buttons with it; sent, nothing to answer, a no-op off Windows
   themeResolved(theme: import('./ui/lib/theme.js').ResolvedTheme): void;
+  // abrir on a benchmark run (#1084): main opens, or focuses, the run's own window on that port; rejects on a port with no cookie, a main
+  // window's port or a page that is not a main Hive's. Only in the app: absent in a browser, where the page navigates instead
+  openRunHive?(port: number): Promise<void>;
 }
 
 interface Window {

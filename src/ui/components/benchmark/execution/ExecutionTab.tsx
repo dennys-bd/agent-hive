@@ -54,10 +54,11 @@ function ResultSlot({ experiment, token, benchmark, result }: ExecutionTabProps 
   );
 }
 
-// The run's Hive replaces this window; a refusal (not started, unreachable, a frozen daemon that did not boot) is a toast: there is no dialog
+// In the app the run's Hive opens in a window of its own (#1084), in a browser it replaces this one; a refusal (not started, unreachable, a
+// frozen daemon that did not boot, a window the app would not open) is a toast: there is no dialog
 async function openHive(id: string, token: string): Promise<void> {
   try {
-    goToRunHive((await openRunHive(id, token)).port);
+    await goToRunHive((await openRunHive(id, token)).port);
   } catch {
     toast.error(t('benchmark.execution.failed.open'));
   }

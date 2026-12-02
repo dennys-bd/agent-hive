@@ -23,7 +23,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'iframe src/ui/components/DiagramPane.tsx': { count: 1, reason: 'draw.io; its keys reach the page through forwardFrameKeys' },
   'iframe src/ui/components/design-frame.tsx': { count: 1, reason: 'the design; its keys reach the page through forwardFrameKeys' },
   'window src/main.ts': { count: 1, reason: 'the main window; calls forwardFrameKeys' },
-  'window src/detached-window.ts': { count: 1, reason: 'a detached window; calls forwardFrameKeys' },
+  'window src/detached-window.ts': { count: 2, reason: 'a detached window and a run window (#1084); both call forwardFrameKeys' },
   'xterm keys src/ui/lib/xterm-setup.ts': { count: 1, reason: 'terminalKeys refuses only newline, clipboard, find and clear; window\'s capture listener ran first' },
   'key stop src/design-bridge.ts': { count: 1, reason: 'the comment mode\'s pointer, inside the design frame; no key' },
   'key stop src/ui/components/InfoTip.tsx': { count: 1, reason: 'a click, Enter or Space on a section\'s info button (the details panel, the variables form), so the summary does not toggle; no global shortcut' },

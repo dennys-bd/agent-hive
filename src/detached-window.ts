@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, shell } from 'electron';
+import { BrowserWindow, session, shell } from 'electron';
 import { type BuildDetached, createDetachedWindows, type DetachedEvents, type DetachedWindow, type DetachedWindows, type DockTarget } from './detach-ipc.js';
 import { type FrameKeySettings, forwardFrameKeys } from './frame-keys.js';
 import { isOpenableExternal } from './external-url.js';
 import type { Logger } from './log.js';
 import { guardUnsavedEdits } from './main-window-guards.js';
+import { secretCookie } from './secret.js';
 import { readBounds, writeBounds } from './terminal-wire.js';
+import type { RunWindow } from './run-hive-window.js';
 import type { ResolvedTheme } from './ui/lib/theme.js';
 import { windowChromeOptions } from './window-options.js';
 
@@ -111,4 +113,47 @@ function detachedWindows(deps: DetachedWindowDeps): BuildDetached {
  *  createDetachedWindows, tested with fakes. */
 export function createDetachedWindowsFor(deps: DetachedWindowDeps): DetachedWindows {
   return createDetachedWindows({ build: detachedWindows(deps), onDock: deps.onDock, onOpenTask: deps.onOpenTask });
+}
+
+/** A run window's deps (#1084): what a main window reads as it opens. */
+export interface RunWindowDeps {
+  frameKeys(): FrameKeySettings;
+  theme(): ResolvedTheme;
+  log: Pick<Logger, 'error'>;
+}
+
+// A run's own Hive (#1084): a Hive page like any other, so the main window's chrome, preload and guards, on the run's port. Its bounds are not
+// stored: the window is short-lived. The page's own IPC is refused (window-ipc.ts finds no main window for it), which every caller tolerates.
+// Its session is its own and in memory (no persist: prefix): it holds only the run's cookie, so the main daemon's never reaches the run's port.
+export function runWindowBuilder(deps: RunWindowDeps): (port: number) => RunWindow {
+  return (port) => {
+    const origin = `http://127.0.0.1:${port}`;
+    const ownSession = session.fromPartition(`run-hive-${port}-${randomUUID()}`);
+    const win = new BrowserWindow({
+      title: 'Agent Hive', ...windowChromeOptions(process.platform, deps.theme()), webPreferences: { preload: WINDOW_PRELOAD, session: ownSession },
+    });
+    if (process.platform === 'win32') win.setMenuBarVisibility(false); // #648, as every Hive window
+    externalLinksToBrowser(win, origin, deps.log);
+    // will-navigate misses a server's redirect: a process on the port once the run's daemon stopped must not move the page off it
+    win.webContents.on('will-redirect', (event, url) => {
+      if (!url.startsWith(`${origin}/`)) event.preventDefault();
+    });
+    guardUnsavedEdits(win);
+    forwardFrameKeys(win.webContents, deps.frameKeys);
+    win.on('enter-full-screen', () => win.webContents.send('window:fullScreen', true)); // #295: the header's inset
+    win.on('leave-full-screen', () => win.webContents.send('window:fullScreen', false));
+    return {
+      focus: () => {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+      },
+      reload: () => win.webContents.reload(),
+      load: (url) => load(win, url), // a failed load destroys the window, whose closed takes its cookie
+      setSecret: (secret) => ownSession.cookies.set({ url: origin, name: secretCookie(port), value: secret, httpOnly: true, sameSite: 'strict', path: '/' }),
+      onClosed: (listener) => {
+        win.on('closed', listener);
+      },
+    };
+  };
 }
