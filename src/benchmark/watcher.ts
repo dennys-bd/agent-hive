@@ -1,6 +1,6 @@
 import { activityOf, resultOf, taskOfWorker } from '../activities.js';
 import { inFlow } from '../tasks.js';
-import type { Intervention, State, Status, Task, TaskProgressState } from '../types.js';
+import type { DecompositionHive, Intervention, State, Status, Task, TaskEntry, TaskProgressState } from '../types.js';
 
 export const DONE_STAGE = 'Delivered'; // #536: a real flow has a Done stage of its own
 export const POLL_MS = 15_000;
@@ -23,7 +23,13 @@ export interface TaskProgress { key: string; state: TaskProgressState }
 export interface Progress { delivered: number; total: number; waiting: boolean; tasks: TaskProgress[] }
 export type WatchEnd = { outcome: 'done' } | { outcome: 'timeout' } | { outcome: 'aborted' } | { outcome: 'error'; reason: string };
 export interface Step { watch: WatchState; release: string[]; progress: Progress; end?: WatchEnd }
-export interface WatchClient { state(): Promise<Snapshot>; setAuto(itemId: string): Promise<void>; setGreen(): Promise<void>; interventions(): Promise<Intervention[]> }
+export interface WatchClient {
+  state(): Promise<Snapshot>; setAuto(itemId: string): Promise<void>; setGreen(): Promise<void>; interventions(): Promise<Intervention[]>;
+  // #1090: a gate's press, through the routes a person uses: the plain approve, or a pending decomposition's preview and hive write
+  approve(activityId: string): Promise<void>;
+  decompositionPreview(activityId: string): Promise<DecompositionHive | undefined>;
+  writeDecomposition(activityId: string, entry: TaskEntry): Promise<void>;
+}
 export interface WatchDeps {
   client: WatchClient; now(): Date; sleep(ms: number): Promise<void>; log(line: string): void; timeoutMs: number; pollMs?: number;
   onProgress?(progress: Progress): void; // 3.2 turns it into benchmarkRunChanged

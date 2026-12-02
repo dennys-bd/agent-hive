@@ -1,4 +1,4 @@
-import { type Snapshot, startWatch, type WatchDeps, type WatchEnd, type WatchTask } from '../../src/benchmark/watcher.js';
+import { type Snapshot, startWatch, type WatchClient, type WatchDeps, type WatchEnd, type WatchTask } from '../../src/benchmark/watcher.js';
 import type { RunIo } from '../../src/benchmark/runner-io.js';
 import type { Tokens } from '../../src/facts.js';
 import type { TestContext } from 'node:test';
@@ -197,6 +197,11 @@ export function prAnswers(overrides: Record<string, string | Error> = {}): (call
 export type StubClient = DaemonClient & { posts: string[] };
 
 /** A run daemon's client (#472) over a fixed snapshot: posts are recorded, and `down` makes every call reject as an unreachable daemon. */
+/** The three gate calls of a WatchClient (#1090), pressing nothing: for a fake that never meets a gate. */
+export const NO_PRESS: Pick<WatchClient, 'approve' | 'decompositionPreview' | 'writeDecomposition'> = {
+  approve: async () => undefined, decompositionPreview: async () => undefined, writeDecomposition: async () => undefined,
+};
+
 export function stubClient(snapshot: Snapshot, o: { down?: () => boolean } = {}): StubClient {
   const posts: string[] = [];
   const reach = async (): Promise<void> => { if (o.down?.()) throw new TypeError('fetch failed'); };
@@ -209,6 +214,9 @@ export function stubClient(snapshot: Snapshot, o: { down?: () => boolean } = {})
     interventions: async () => { await reach(); return []; },
     sleepRuns: async (ptyIds) => { await reach(); posts.push(`sleep ${ptyIds.join(',')}`); },
     continueActivity: async (activityId) => { await reach(); posts.push(`continue ${activityId}`); },
+    approve: async (activityId) => { await reach(); posts.push(`approve ${activityId}`); },
+    decompositionPreview: async () => { await reach(); return undefined; },
+    writeDecomposition: async (activityId, entry) => { await reach(); posts.push(`decomposition ${activityId} ${JSON.stringify(entry)}`); },
   };
 }
 

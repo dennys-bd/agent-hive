@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HIVE_EPIC, type Activity, type Intervention, type SleptRun, type Task, type Worker } from '../../src/types.js';
 import { DONE_STAGE, observe, type Progress, type Snapshot, startWatch, type WatchClient, watchRun } from '../../src/benchmark/watcher.js';
-import { clock, snap, task, watchTask, worker } from './fixtures.js';
+import { clock, NO_PRESS, snap, task, watchTask, worker } from './fixtures.js';
 const D = DONE_STAGE;
 
 // 1 and 4 free; 2 after 1; 3 after 1 and 2 (the shape of the seed's 4 after 3 and 2)
@@ -81,7 +81,7 @@ function client(snapshots: (Snapshot | Error)[]): WatchClient & { released: stri
       return next;
     },
     setAuto: async (id) => { released.push(id); },
-    interventions: async () => [], setGreen: async () => { released.push('green'); },
+    interventions: async () => [], setGreen: async () => { released.push('green'); }, ...NO_PRESS,
   };
 }
 const depsOf = (c: WatchClient, time: ReturnType<typeof clock>, timeoutMs = 3_600_000) => ({ client: c, now: time.now, sleep: time.sleep, log: () => undefined, timeoutMs, pollMs: 1000 });
@@ -107,7 +107,7 @@ test('watchRun goes on after a failed read and ends with an error after four in 
 });
 
 test('watchRun ends with an error naming the task when its release is refused (#105)', async () => {
-  const refusing: WatchClient = { state: async () => four([D, 'Spec', 'Spec', 'Build']), setAuto: async () => { throw new Error('POST /tasks/local:2/auto: HTTP 409'); }, interventions: async () => [], setGreen: async () => undefined };
+  const refusing: WatchClient = { state: async () => four([D, 'Spec', 'Spec', 'Build']), setAuto: async () => { throw new Error('POST /tasks/local:2/auto: HTTP 409'); }, interventions: async () => [], setGreen: async () => undefined, ...NO_PRESS };
   assert.deepEqual((await watchRun(GRAPH, depsOf(refusing, clock(AT)))).end, { outcome: 'error', reason: 'could not release local:2: POST /tasks/local:2/auto: HTTP 409' });
 });
 
@@ -118,7 +118,7 @@ test('watchRun turns the daemon green before it releases anything: the boot open
 });
 
 test('watchRun ends with an error when the daemon refuses green, since no task would ever start (#105)', async () => {
-  const yellow: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => { throw new Error('POST /signal: HTTP 503'); } };
+  const yellow: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => { throw new Error('POST /signal: HTTP 503'); }, ...NO_PRESS };
   assert.deepEqual((await watchRun(GRAPH, depsOf(yellow, clock(AT)))).end, { outcome: 'error', reason: 'could not turn the daemon green: POST /signal: HTTP 503' });
 });
 
@@ -128,7 +128,7 @@ test('watchRun tries green again while a daemon just booted beside another is to
   const slow: WatchClient = {
     state: async () => four([D, D, D, D]),
     setAuto: async () => undefined,
-    interventions: async () => [], setGreen: async () => { greens.push(1); if (refusals-- > 0) throw new Error('The operation was aborted due to timeout'); },
+    interventions: async () => [], setGreen: async () => { greens.push(1); if (refusals-- > 0) throw new Error('The operation was aborted due to timeout'); }, ...NO_PRESS,
   };
   const time = clock(AT);
   assert.deepEqual((await watchRun(GRAPH, depsOf(slow, time))).end, { outcome: 'done' });
@@ -178,7 +178,7 @@ test('watchRun ends aborted once its signal aborts, and reads nothing after (#47
   let reads = 0;
   const c: WatchClient = {
     state: async () => { reads += 1; if (reads === 2) controller.abort(); return four(['Spec', 'Spec', 'Spec', 'Spec']); },
-    setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined,
+    setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined, ...NO_PRESS,
   };
   const result = await watchRun(GRAPH, { ...depsOf(c, clock(AT)), signal: controller.signal });
   assert.deepEqual([result.end, reads], [{ outcome: 'aborted' }, 2]);
@@ -186,7 +186,7 @@ test('watchRun ends aborted once its signal aborts, and reads nothing after (#47
 
 test('watchRun ends aborted while it sleeps between reads, without waiting out the poll (#473)', async () => {
   const controller = new AbortController();
-  const c: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined };
+  const c: WatchClient = { state: async () => four(['Spec', 'Spec', 'Spec', 'Spec']), setAuto: async () => undefined, interventions: async () => [], setGreen: async () => undefined, ...NO_PRESS };
   // A sleep that never ends: only the abort can end the watch
   const deps = { ...depsOf(c, clock(AT)), sleep: () => new Promise<void>(() => undefined), signal: controller.signal };
   const watching = watchRun(GRAPH, deps);

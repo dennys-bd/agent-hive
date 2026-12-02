@@ -4,7 +4,7 @@ import {
   createGate, currentRound, deadlineEvents, gatedClient, interruptedEvents, sleepDaemon, sleepGroups, sleptSoFar, wakeDaemon, wokenEvents,
 } from '../../src/benchmark/runner-sleep.js';
 import type { WatchClient } from '../../src/benchmark/watcher.js';
-import { experiment, run, SLEEP_SNAP, snap, stubClient, task, worker } from './fixtures.js';
+import { experiment, run, NO_PRESS, SLEEP_SNAP, snap, stubClient, task, worker } from './fixtures.js';
 
 const AT = '2026-10-22T22:00:00.000Z';
 const LATER = new Date(Date.parse(AT) + 30 * 60_000);
@@ -69,7 +69,7 @@ test('interruptedEvents marks every queued, running, waiting or sleeping run int
 test('gatedClient holds every call while the gate is closed and reads again a state that came back after the gate closed (#472)', async () => {
   const gate = createGate();
   let reads = 0;
-  const inner: WatchClient = { state: async () => { reads += 1; if (reads === 1) gate.close(); return SLEEP_SNAP; }, setAuto: async () => undefined, setGreen: async () => undefined, interventions: async () => [] };
+  const inner: WatchClient = { state: async () => { reads += 1; if (reads === 1) gate.close(); return SLEEP_SNAP; }, setAuto: async () => undefined, setGreen: async () => undefined, interventions: async () => [], ...NO_PRESS };
   const client = gatedClient(inner, gate, new AbortController().signal);
   const read = client.state();
   await tick();
@@ -83,9 +83,22 @@ test("gatedClient's held calls reject once the run's signal aborts, so the watch
   const gate = createGate();
   gate.close();
   const controller = new AbortController();
-  const client = gatedClient({ state: async () => SLEEP_SNAP, setAuto: async () => undefined, setGreen: async () => undefined, interventions: async () => [] }, gate, controller.signal);
+  const client = gatedClient({ state: async () => SLEEP_SNAP, setAuto: async () => undefined, setGreen: async () => undefined, interventions: async () => [], ...NO_PRESS }, gate, controller.signal);
   const green = client.setGreen();
   controller.abort();
   await assert.rejects(green);
   assert.equal(gate.isClosed(), true);
+});
+
+test('gatedClient holds a gate press while the gate is closed, as it holds every other call (#1090)', async () => {
+  const gate = createGate();
+  gate.close();
+  const pressed: string[] = [];
+  const inner: WatchClient = { state: async () => SLEEP_SNAP, setAuto: async () => undefined, setGreen: async () => undefined, interventions: async () => [], ...NO_PRESS, approve: async (id) => { pressed.push(id); } };
+  const approving = gatedClient(inner, gate, new AbortController().signal).approve('act-1');
+  await tick();
+  assert.deepEqual(pressed, []);
+  gate.open();
+  await approving;
+  assert.deepEqual(pressed, ['act-1']);
 });
