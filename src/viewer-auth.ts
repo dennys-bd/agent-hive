@@ -38,13 +38,16 @@ export interface ViewerAuth {
 // A cookie ignores the port, so every hive_secret_<port> in the session goes to every port of 127.0.0.1 (#467): once the daemon moved, the
 // old port may be another account's, and a window still open there (an EventSource retry, a click, a reload) would hand it the new secret.
 // Closing those windows before the cookies go, and both before the new one is set, leaves nothing on the old port to send it.
-export function createViewerAuth(jar: () => CookieJar, closeOtherPorts: (port: number) => void): ViewerAuth {
+// keptPorts (#1084): the open run windows' ports. A tray reconnect authorizes the main daemon again, and must not log a run window out: its
+// EventSource, refused once, never retries (#467). Their windows are not main windows, so closeOtherPorts never sees them.
+export function createViewerAuth(jar: () => CookieJar, closeOtherPorts: (port: number) => void, keptPorts: () => Iterable<number>): ViewerAuth {
   let current: DaemonAddress | undefined; // what this viewer last set: a repeat costs no IPC and reloads nothing
   const removeOtherCookies = async (port: number): Promise<void> => {
     // By URL, not { domain }: a domain filter need not match the host-only cookies set() makes
     const ours = (await jar().get({ url: `http://${HOST}` })).filter(({ domain }) => domain === undefined || domain === HOST);
     const names = new Set(ours.map(({ name }) => name));
-    const others = [...names].filter((name) => OUR_COOKIE.test(name) && name !== secretCookie(port));
+    const kept = new Set([port, ...keptPorts()].map(secretCookie));
+    const others = [...names].filter((name) => OUR_COOKIE.test(name) && !kept.has(name));
     for (const name of others) await jar().remove(`http://${HOST}:${name.slice(COOKIE_PREFIX.length)}`, name);
   };
   const run = async ({ port, secret }: DaemonAddress): Promise<boolean> => {

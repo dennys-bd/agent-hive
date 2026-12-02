@@ -129,6 +129,7 @@ const bridge: HiveWindow = {
     };
   },
   themeResolved: (theme) => ipcRenderer.send('window:theme', theme), // #648: sent, nothing to answer
+  openRunHive: (port) => invoke('run-hive:open', port), // #1084: a benchmark run's Hive in its own window
 };
 
 contextBridge.exposeInMainWorld('hive', bridge);
