@@ -5,6 +5,7 @@ import { runHome } from '../benchmark-guards.js';
 import type { Tokens } from '../facts.js';
 import type { Arm, BenchmarkEvent, BenchRun, BenchRunPatch, BenchRunStatus, Experiment } from '../types.js';
 import { mergeArm, watchTasks } from './arm-config.js';
+import { mergedInterventions } from './auto-approve.js';
 import type { DaemonClient } from './daemon-client.js';
 import type { RunningRun } from './daemon.js';
 import { runBranch } from './git.js';
@@ -104,9 +105,12 @@ export async function watchOne(ctx: RunContext, handle: LiveRun): Promise<WatchE
   if (experiment === undefined || arm === undefined || handle.client === undefined) return { outcome: 'error', reason: 'the experiment or its arm is gone' };
   const signal = AbortSignal.any([ctx.signal, handle.controller.signal]);
   const log = runLog(ctx, handle.token);
-  const result = await ctx.io.watch(handle.token, watchTasks(mergeArm(experiment.base, arm.overrides).tasks), {
+  const setup = mergeArm(experiment.base, arm.overrides);
+  const result = await ctx.io.watch(handle.token, watchTasks(setup.tasks), {
     client: gatedClient(handle.client, ctx.gate, signal), now: ctx.now, sleep: (ms) => delay(ms), log, signal,
     timeoutMs: experiment.pace.runTimeoutMs, sleptMs: () => sleptSoFar(ctx.latest(), handle.token, ctx.now()),
+    // #1090: the gates a person keeps, and where a decomposition's tree starts when its goal suggests no entry (run-home.ts's first stage)
+    manualStages: setup.flow.stages.filter((s) => s.manualApproval === true).map((s) => s.name), entryStage: setup.flow.entry ?? setup.flow.stages[0].name,
     onProgress: (progress) => chained(ctx, handle.token, () => reportProgress(ctx, handle, progress), () => log('progress not recorded')),
     // #475: the live count; the run's end reads interventions.json again (measured)
     onInterventions: (interventions) => chained(ctx, handle.token, () => ctx.dispatch({ type: 'benchmarkRunChanged', id: ctx.id, token: handle.token, patch: { interventions } }), () => log('interventions not recorded')),
@@ -127,7 +131,9 @@ async function measured(ctx: RunContext, handle: LiveRun, at: string): Promise<B
       state, diff, modelTokens: await ctx.io.modelTokens(handle.home),
     });
     if (unpriced.length > 0) log(`no price for ${unpriced.join(', ')}`);
-    return { metrics, interventions: await ctx.io.interventions(handle.home, log), ...(unpriced.length > 0 ? { unpriced } : {}) };
+    // #1090: interventions.json holds only a person's; the run's own presses live in the watch
+    const interventions = mergedInterventions(await ctx.io.interventions(handle.home, log), ctx.watched.get(handle.token)?.pressed ?? []);
+    return { metrics, interventions, ...(unpriced.length > 0 ? { unpriced } : {}) };
   } catch {
     // a read that fails must not keep the run from ending: the log line is fixed, an error can carry a path
     log('metrics unread, counted as none');
