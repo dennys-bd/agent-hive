@@ -34,6 +34,7 @@ import { prepareNested } from './worktree-nested.js';
 import { taskDir, ensureCheckout, ensureWorktree } from './worktree.js';
 import type { FactLog } from './facts.js';
 import { agentCheck, type RunPlace, runRefusal } from './wsl/distro-status.js';
+import type { SpawnedRun } from './benchmark/startup-guard.js';
 
 // How a run starts (#283, #251), out of server.ts, which was over 900 lines: the stage run and the user's own session.
 
@@ -79,6 +80,7 @@ export interface SpawnerDeps {
   facts?: Pick<FactLog, 'write'>; // #742: the worktree setup's worktree.step
   plugin: Pick<PluginRender, 'dir' | 'ready'>; // #316: the workspace's plugin folder, once the renders queued so far have landed
   externalMcp(config: Config, workspace: string): Promise<readonly RunMcpServer[]>; // #333: the external MCP servers a run of this workspace gets, header values resolved
+  startup?: (run: SpawnedRun) => void; // #1083: a live benchmark run's guard on a stage run's startup; absent in a normal Hive
 }
 
 type SpawnEffect = Extract<Effect, { type: 'spawn' }>;
@@ -276,6 +278,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
     // the plugin folders it resolves from the workspace's name (#947)
     pool.start({ ptyId, machine, spec: { ptyId, slug, workspace, cwd, env, ...sized(size), prompt: { text: runPrompt(effect), name: slug }, protocol, agent: { id: agent, run } }, ...handlers(ptyId, slug) });
     await launched(ptyId);
+    deps.startup?.({ ptyId, agent, cwd, machine }); // #1083: once the pty exists, so the subscribe replays everything it printed
   }
 
   // The user's own agent session (#164, #283), a task's or a workspace's local one (#587). Its cwd exists (the reducer checked it), so no

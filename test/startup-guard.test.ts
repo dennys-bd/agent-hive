@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setImmediate as settle } from 'node:timers/promises';
-import { SCREEN_TAIL_CHARS, STARTUP_LIVENESS_MS, type StartupDeps, type StartupRun, watchStartup } from '../src/benchmark/startup-guard.js';
+import { SCREEN_TAIL_CHARS, STARTUP_LIVENESS_MS, type StartupDeps, type StartupRun, startupGuard, watchStartup } from '../src/benchmark/startup-guard.js';
+import { runClone } from '../src/benchmark/git.js';
+import type { RunMode } from '../src/benchmark/run-mode.js';
 import type { AgentId, HiveEvent, Worker } from '../src/types.js';
 import { fakeLog } from './fakes.js';
 
@@ -195,4 +197,31 @@ test('a pty the machine does not know arms no timer (#1083)', () => {
   const unknown: StartupRun = { ...r.run, machine: { ...r.run.machine, pty: { ...r.run.machine.pty, subscribe: () => undefined } } };
   watchStartup(r.deps, unknown);
   assert.equal(r.armed(), 0);
+});
+
+// A run home as runHome() lays it out, relative so the host's node:path joins it on every OS
+const RUN_HOME = path.join('h', 'benchmark', 'e1', 'runs', 'tok12345');
+const modeOf = (frozen: boolean): RunMode => ({
+  marker: { experiment: { id: 'e1', name: 'E1' }, arm: { letter: 'A', name: 'baseline' }, round: 1, pairs: 1, token: 'tok12345', frozen },
+  recorder: { record: async () => undefined, recordInput: async () => undefined, list: async () => [] },
+  home: RUN_HOME,
+});
+
+test('runClone is the experiment\'s clone beside the run home\'s runs/ (#1083)', () => {
+  assert.equal(runClone(RUN_HOME), path.join('h', 'benchmark', 'e1', 'clone'));
+});
+
+test('startupGuard answers no guard for a normal Hive or a frozen run, and a live run\'s guard trusts only its experiment\'s clone (#1083)', () => {
+  const r = rig();
+  assert.equal(startupGuard(undefined, r.deps), undefined, 'a normal Hive\'s workers are unchanged');
+  assert.equal(startupGuard(modeOf(true), r.deps), undefined, 'a frozen run starts no worker');
+  const guard = startupGuard(modeOf(false), r.deps);
+  assert.ok(guard);
+  const machine = { ...r.run.machine, paths: path };
+  guard({ ptyId: RUN, agent: 'claude', cwd: path.join(RUN_HOME, 'work'), machine });
+  r.emit(TRUST_CHUNKS.join(''));
+  assert.deepEqual(r.writes, [], 'the run home itself is not where a worker runs');
+  guard({ ptyId: RUN, agent: 'claude', cwd: path.join(runClone(RUN_HOME), '.hive', 'worktrees', 'hive-1-task'), machine });
+  r.emit(TRUST_CHUNKS.join(''));
+  assert.deepEqual(r.writes, ['\r']);
 });

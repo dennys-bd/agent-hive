@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type DaemonAddress, ourDaemon, stopDaemon } from '../daemon.js';
 import { DAEMON_OUT } from './daemon-files.js';
 import { buildEnv, cleanEnv, inDir, type Run } from './exec.js';
-import { CLONE_DIR, dropRunWorktrees, runPrefix } from './git.js';
+import { dropRunWorktrees, runClone, runPrefix } from './git.js';
 
 const BOOT_WAIT_MS = 60_000;
 const BOOT_POLL_MS = 500;
@@ -83,7 +83,6 @@ export interface StopRunDeps extends Pick<DaemonDeps, 'stop'> { exec: Run; neste
 /** Stops the daemon, then drops the run's worktrees and task branches. The run branch stays: it is the run's result. */
 export async function stopRun(run: RunningRun, deps: StopRunDeps): Promise<void> {
   await stopRunDaemon(run.daemon, deps);
-  // A home is <experiment>/runs/<token>; the clone sits beside runs/
-  const clone = join(dirname(dirname(run.daemon.home)), CLONE_DIR);
+  const clone = runClone(run.daemon.home);
   await dropRunWorktrees(inDir(deps.exec, clone), runPrefix(run.token), clone, deps.nestedRepos.map((path) => join(clone, path)));
 }

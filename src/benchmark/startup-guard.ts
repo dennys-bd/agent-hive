@@ -6,6 +6,8 @@ import type { Logger } from '../log.js';
 import type { Machine, MachinePty } from '../machine.js';
 import { plainScreen } from '../screen-text.js';
 import type { AgentId, Effect, HiveEvent, Worker } from '../types.js';
+import { runClone } from './git.js';
+import type { RunMode } from './run-mode.js';
 
 /** Both must appear: one alone could be any output that quotes the prompt. */
 export const TRUST_SCREEN_PHRASES = ['Is this a project you created or one you trust', 'trust this folder'] as const;
@@ -89,4 +91,15 @@ export function watchStartup(deps: StartupDeps, run: StartupRun): void {
     watching = false;
     void endSilent(deps, run);
   }, STARTUP_LIVENESS_MS);
+}
+
+/** What the spawner knows of a stage run: the trust root is the guard's own. */
+export type SpawnedRun = Omit<StartupRun, 'trustRoot'>;
+
+/** Only a live benchmark run's Hive guards its workers (spec decision 2): none for a normal Hive, whose worktrees sit under a checkout the
+ *  user trusted, and none for a frozen run, which starts nothing. The trust root is the experiment's clone, where the run's worktrees are. */
+export function startupGuard(mode: RunMode | undefined, deps: StartupDeps): ((run: SpawnedRun) => void) | undefined {
+  if (mode === undefined || mode.marker.frozen) return undefined;
+  const trustRoot = runClone(mode.home);
+  return (run) => watchStartup(deps, { ...run, trustRoot });
 }
