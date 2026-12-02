@@ -202,3 +202,15 @@ test('dropRunWorktrees removes only worktrees inside the clone folder: a forged 
   const removed = calls.filter((c) => c.args[0] === 'worktree' && c.args[1] === 'remove').map((c) => c.args[3]);
   assert.deepEqual(removed, ['/e/clone/.hive/worktrees/x']);
 });
+
+test('with nested repos off, prepareExperiment makes the outer origin and clone only: no nested origin, baseline or clone (#1087)', async (t) => {
+  const hiveDir = await tempDir(t, 'bench-');
+  const { run, calls } = prepGit();
+  const off = experiment({ seed: { ...experiment().seed, withNestedRepos: false } });
+  await prepareExperiment(off, { hiveDir, config: mainConfig(), exec: run });
+  const dir = join(hiveDir, 'benchmark', 'exp-1');
+  const at = calls.map((c) => `${c.cwd ?? '.'}$ ${line(c)}`);
+  assert.ok(at.includes(`.$ git clone -q -- ${join(dir, 'repo.git')} ${join(dir, 'clone')}`));
+  assert.ok(!at.some((l) => l.includes(join(dir, 'nested')) || l.startsWith(`${join(WS_PATH, 'docs')}$`) || l.startsWith(`${join(dir, 'clone', 'docs')}$`)), at.join('\n'));
+  assert.equal(existsSync(join(dir, 'nested')), false);
+});

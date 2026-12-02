@@ -168,3 +168,15 @@ test("prepareRun puts every task in the flow's entry when the base names one, in
   const plain = await prepareRun(EXP, EXP.arms[1], 1, (await benchHome(t)).deps);
   assert.deepEqual((await loadState(plain.home)).tasks.map((x) => x.stage), ['Spec', 'Spec']);
 });
+
+test("with nested repos off, prepareRun cuts the run branch on the outer clone only, and the run's workspace and sandbox hold no nested repo (#1087)", async (t) => {
+  const { hiveDir, calls, deps } = await benchHome(t);
+  const off = { ...EXP, seed: { ...EXP.seed, withNestedRepos: false } };
+  const run = await prepareRun(off, off.arms[1], 1, deps);
+  const dir = join(hiveDir, 'benchmark', 'exp-1');
+  assert.deepEqual([...new Set(calls.map((c) => c.cwd))], [join(dir, 'clone')]);
+  const [ws] = parseConfig(await readJson(join(run.home, 'hive.config.json'))).comb.workspaces;
+  assert.deepEqual(ws.nestedRepos, []);
+  const sandbox = (await readJson(join(run.home, 'sandbox.json'))).sandbox as { filesystem: { allowRead: string[] } };
+  assert.deepEqual(sandbox.filesystem.allowRead, [join(dir, 'clone'), join(dir, 'repo.git'), join(run.home, 'plugins', 'hive')]);
+});
