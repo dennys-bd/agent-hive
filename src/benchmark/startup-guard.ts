@@ -84,9 +84,12 @@ export function watchStartup(deps: StartupDeps, run: StartupRun): void {
   };
   let cancel = (): void => undefined;
   let unsubscribe: (() => void) | undefined;
-  const onExit = (): void => { watching = false; cancel(); unsubscribe?.(); };
+  let exited = false;
+  const onExit = (): void => { exited = true; watching = false; cancel(); unsubscribe?.(); };
   unsubscribe = machine.pty.subscribe(ptyId, onData, onExit);
   if (unsubscribe === undefined) return; // no pty: its start failed, and onSpawnFailed already freed the worker
+  // An ended pty's subscribe calls onExit before it returns, while cancel is still the no-op: no timer for a run already gone
+  if (exited) { unsubscribe(); return; }
   cancel = (deps.setTimer ?? realTimer)(() => {
     watching = false;
     void endSilent(deps, run);

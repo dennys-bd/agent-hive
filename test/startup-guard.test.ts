@@ -199,6 +199,13 @@ test('a pty the machine does not know arms no timer (#1083)', () => {
   assert.equal(r.armed(), 0);
 });
 
+test('a pty that already ended, whose subscribe reports the exit before it returns, arms no timer (#1083)', () => {
+  const r = rig();
+  const ended: StartupRun = { ...r.run, machine: { ...r.run.machine, pty: { ...r.run.machine.pty, subscribe: (_id, _data, exit) => { exit(0, false); return () => undefined; } } } };
+  watchStartup(r.deps, ended);
+  assert.equal(r.armed(), 0);
+});
+
 // A run home as runHome() lays it out, relative so the host's node:path joins it on every OS
 const RUN_HOME = path.join('h', 'benchmark', 'e1', 'runs', 'tok12345');
 const modeOf = (frozen: boolean): RunMode => ({
