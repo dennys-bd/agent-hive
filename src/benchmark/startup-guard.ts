@@ -13,13 +13,25 @@ import type { RunMode } from './run-mode.js';
 export const TRUST_SCREEN_PHRASES = ['Is this a project you created or one you trust', 'trust this folder'] as const;
 export const STARTUP_LIVENESS_MS = 5 * 60_000;
 export const SCREEN_TAIL_CHARS = 16 * 1024;
-const TRUST_ANSWER = '\r'; // Enter picks the screen's first option, "Yes, I trust this folder"
+// A key sent while the screen still draws is lost: the answer waits until the output has been quiet this long
+export const ANSWER_SETTLE_MS = 1_000;
+export const KEY_GAP_MS = 300;
+const ENTER = '\r';
+const DOWN = '\x1b[B';
 const MINUTE_MS = 60_000;
 
 /** The renderer may draw a cursor move where a space goes, which plainScreen turns into more than one space. */
 export const isTrustScreen = (plain: string): boolean => {
   const words = plain.replace(/\s+/g, ' ');
   return TRUST_SCREEN_PHRASES.every((phrase) => words.includes(phrase));
+};
+
+/** The keys that pick "Yes, I trust this folder": Claude Code 2.1.334 lists "No, exit" first, under the cursor, so Enter alone would leave.
+ *  The last render counts, since the tail may hold an older one. */
+export const trustKeys = (plain: string): string[] => {
+  const words = plain.replace(/\s+/g, ' ');
+  const no = words.lastIndexOf('No, exit');
+  return no !== -1 && no < words.lastIndexOf('trust this folder') ? [DOWN, ENTER] : [ENTER];
 };
 
 export type SetTimer = (fire: () => void, ms: number) => () => void;
@@ -67,31 +79,47 @@ async function endSilent(deps: StartupDeps, run: StartupRun): Promise<void> {
   run.machine.pty.kill(run.ptyId);
 }
 
+// Each key only while the run is still silent: once the session runs, an Enter would send a turn
+function sendKeys(deps: StartupDeps, run: StartupRun, keys: string[], later: SetTimer, onTimer: (cancel: () => void) => void): void {
+  const [key, ...rest] = keys;
+  if (key === undefined || !silent(deps, run.ptyId)) return;
+  run.machine.pty.write(run.ptyId, key);
+  if (rest.length > 0) onTimer(later(() => sendKeys(deps, run, rest, later, onTimer), KEY_GAP_MS));
+}
+
 /** One worker's startup (spec decisions 4 to 8): its output's tail matched until the answer, its first hook, its exit or the guard; the
  *  liveness guard armed until its exit. Each chunk reads seenAt first: once the session runs, an Enter would send a turn. */
 export function watchStartup(deps: StartupDeps, run: StartupRun): void {
   const { ptyId, machine } = run;
+  const later = deps.setTimer ?? realTimer;
   let watching = answerable(run);
   let tail = '';
+  let cancelAnswer = (): void => undefined;
+  const answer = (): void => {
+    watching = false;
+    if (!silent(deps, ptyId)) return; // the session started during the wait: nothing to answer
+    deps.log.info(`benchmark: answered the folder-trust screen run=${ptyId} cwd=${run.cwd}`);
+    sendKeys(deps, run, trustKeys(plainScreen(tail)), later, (cancel) => { cancelAnswer = cancel; });
+  };
   const onData = (data: string): void => {
     if (!watching) return;
-    if (!silent(deps, ptyId)) { watching = false; return; }
+    if (!silent(deps, ptyId)) { watching = false; cancelAnswer(); return; }
     tail = (tail + data).slice(-SCREEN_TAIL_CHARS);
     if (!isTrustScreen(plainScreen(tail))) return;
-    watching = false;
-    machine.pty.write(ptyId, TRUST_ANSWER);
-    deps.log.info(`benchmark: answered the folder-trust screen run=${ptyId} cwd=${run.cwd}`);
+    cancelAnswer(); // more output: the screen may still be drawing
+    cancelAnswer = later(answer, ANSWER_SETTLE_MS);
   };
   let cancel = (): void => undefined;
   let unsubscribe: (() => void) | undefined;
   let exited = false;
-  const onExit = (): void => { exited = true; watching = false; cancel(); unsubscribe?.(); };
+  const onExit = (): void => { exited = true; watching = false; cancel(); cancelAnswer(); unsubscribe?.(); };
   unsubscribe = machine.pty.subscribe(ptyId, onData, onExit);
   if (unsubscribe === undefined) return; // no pty: its start failed, and onSpawnFailed already freed the worker
   // An ended pty's subscribe calls onExit before it returns, while cancel is still the no-op: no timer for a run already gone
   if (exited) { unsubscribe(); return; }
-  cancel = (deps.setTimer ?? realTimer)(() => {
+  cancel = later(() => {
     watching = false;
+    cancelAnswer();
     void endSilent(deps, run);
   }, STARTUP_LIVENESS_MS);
 }
