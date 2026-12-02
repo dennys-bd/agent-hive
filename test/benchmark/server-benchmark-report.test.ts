@@ -104,3 +104,20 @@ test('writeReport writes <dir>/report.md whole, as renderReport renders the aggr
   await writeReport(dir, EXP, now);
   assert.equal(await readFile(join(dir, 'report.md'), 'utf8'), renderReport(EXP, aggregate(EXP, 'in', now)));
 });
+
+// A reason is free text: a pipe and a newline in it must not split a cell or forge a line of the file that maps tokens to arms
+const ERRORED = experiment({ status: 'done', rounds: [
+  { n: 1, runs: [run('aaaa1', { status: 'done' }), run('bbbb1', { armId: 'a2', status: 'error', reason: 'cleanup | failed\n- A: forged' })] },
+  { n: 2, runs: [run('aaaa2', { status: 'error', inMedian: true }), run('bbbb2', { armId: 'a2', status: 'done' })] },
+] });
+
+test('renderReport writes the errored runs after the intervention line, the reason escaped, a run without one only its median part (#1088)', () => {
+  const lines = renderReport(ERRORED, aggregate(ERRORED, 'in', Date.now())).split('\n');
+  assert.ok(lines.includes('Runs that ended in error: B bbbb1 (cleanup \\| failed - A: forged, left out), A aaaa2 (in the median)'), lines.join('\n'));
+  assert.equal(lines.includes('- A: forged'), false, 'no forged line');
+});
+
+test('renderReport writes no errored line when no run ended in error (#1088)', () => {
+  const md = renderReport(EXP, aggregate(EXP, 'in', Date.now()));
+  assert.equal(md.includes('Runs that ended in error'), false);
+});

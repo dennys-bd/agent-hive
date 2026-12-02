@@ -70,14 +70,24 @@ function armLines(experiment: Experiment): string[] {
   return experiment.arms.map((arm) => `- ${arm.letter} · ${escaped(arm.name)}: ${runs.filter((r) => r.armId === arm.id).map((r) => r.token).join(', ')}`);
 }
 
+// #1088: a reason is the run's own text, so it goes through escaped like a sleep's
+function erroredLine(report: BenchReport): string[] {
+  if (report.errored.length === 0) return [];
+  const runs = report.errored.map((r) => {
+    const median = r.inMedian ? 'in the median' : 'left out';
+    return `${r.letter} ${r.token} (${r.reason === undefined ? median : `${escaped(r.reason)}, ${median}`})`;
+  });
+  return [`Runs that ended in error: ${runs.join(', ')}`];
+}
+
 function noteLines(report: BenchReport): string[] {
   const runs = report.intervened.map((r) => `${r.letter} ${r.token} (${r.inMedian ? 'in the median' : 'left out'})`);
   const filter = report.filter === 'in' ? 'enter the median' : 'left out';
   const interventions = runs.length === 0 ? [] : [`Runs with interventions (${filter}, per-run overrides applied): ${runs.join(', ')}`];
-  return [...interventions, ...report.sleeps.map((s) => `Round ${s.round} slept ${s.times}× for ${duration(s.ms)} (${s.reasons.map(escaped).join('; ')}).`)];
+  return [...interventions, ...erroredLine(report), ...report.sleeps.map((s) => `Round ${s.round} slept ${s.times}× for ${duration(s.ms)} (${s.reasons.map(escaped).join('; ')}).`)];
 }
 
-/** The report as markdown (#476): the head line, the arms with their tokens, the intervention and sleep lines, one table per section. */
+/** The report as markdown (#476): the head line, the arms with their tokens, the intervention, errored and sleep lines, one table per section. */
 export function renderReport(experiment: Experiment, report: BenchReport): string {
   return [...headLines(experiment, report), '', ...armLines(experiment), '', ...noteLines(report), '', ...tables(report), ''].join('\n');
 }
