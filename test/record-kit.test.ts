@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityOf, prsOf } from '../src/activities.js';
+import { activityOf, prsOf, recordOf } from '../src/activities.js';
 import { initialState } from '../src/orchestrator.js';
-import { forgetSession, liveRecord, taskTotals, withPr, withRun, withTurn } from '../src/record-kit.js';
+import { forgetSession, liveRecord, taskTotals, withoutPr, withPr, withRun, withTurn } from '../src/record-kit.js';
 import { sessionsOf } from '../src/tasks.js';
 import type { AgentId, Session, State, Task, TaskUsage, UsagePart, Worker } from '../src/types.js';
-import { activityIdOf, withWork } from './fixtures/work.js';
+import { activityIdOf, withKeptRecord, withWork } from './fixtures/work.js';
 
 const URL = 'https://github.com/o/r/pull/7';
 const TASK: Task = { item: { itemId: 'item1', id: '1', title: 'Task 1', body: '', url: 'https://github.com/o/r/issues/1', source: 'board' }, stage: 'dev', boardColumn: 'Ready', auto: true };
@@ -75,4 +75,30 @@ test('forgetSession takes the session off its record and off the activity\'s ses
   assert.deepEqual([sessionsOf(ran, 'board:1').map((s) => s.id), activityOf(ran, 'board:1')?.sessionId], [[other], undefined]);
   const kept = forgetSession(state, task, other);
   assert.deepEqual([sessionsOf(kept, 'board:1').map((s) => s.id), activityOf(kept, 'board:1')?.sessionId], [[run], run]);
+});
+
+test('withoutPr takes the url off every record of the task, the live one and a deleted activity\'s, keeping the other PRs in order with their slice and session; a record left with none loses prs; another task\'s record keeps it (#1082)', () => {
+  const OTHER = 'https://github.com/o/r/pull/8';
+  const LAST = 'https://github.com/o/r/pull/9';
+  const kept = withKeptRecord(withKeptRecord({ ...initialState(0), tasks: [TASK] }, 'item1', 'old', { prs: [{ url: URL, state: 'closed' }] }), 'item2', 'theirs', { prs: [{ url: URL, state: 'open' }] });
+  const held = withWork(kept, 'item1', {}, {
+    prs: [
+      { url: OTHER, state: 'merged', slice: { k: 1, type: 'stacked' } },
+      { url: URL, state: 'open', sessionId: 'session-a' },
+      { url: LAST, state: 'open', slice: { k: 2, type: 'stacked' }, sessionId: 'session-b' },
+    ],
+  });
+  const unlinked = withoutPr(held, 'item1', URL);
+  assert.deepEqual(prsOf(unlinked, 'item1'), [
+    { url: OTHER, state: 'merged', slice: { k: 1, type: 'stacked' } },
+    { url: LAST, state: 'open', slice: { k: 2, type: 'stacked' }, sessionId: 'session-b' },
+  ]);
+  assert.equal('prs' in recordOf(unlinked, 'old')!, false, 'a record left with no PR loses the key');
+  assert.deepEqual(prsOf(unlinked, 'item2'), [{ url: URL, state: 'open' }], 'another task keeps its own');
+});
+
+test('withoutPr returns the state itself for an unknown task or a url the task does not hold (#1082)', () => {
+  const held = withWork(live, 'item1', {}, { prs: [{ url: URL, state: 'open' }] });
+  assert.equal(withoutPr(held, 'nope', URL), held);
+  assert.equal(withoutPr(held, 'item1', 'https://github.com/o/r/pull/99'), held);
 });

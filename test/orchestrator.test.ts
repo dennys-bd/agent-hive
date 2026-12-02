@@ -3948,3 +3948,16 @@ test('setSemaphores replaces the mirror whole with no effect; a semaphoreTurn fo
   const turn = reduce(set.state, { type: 'semaphoreTurn', ptyId: 'B', semaphore: 'memory', argv: ['pnpm', 'test'] });
   assert.deepEqual([turn.state, turn.effects], [set.state, []]);
 });
+
+test('prUnlinked takes the PR off the task\'s records and dispatches no fill; an unknown task or url changes no PR (#1082)', () => {
+  const first = filled(1, 1).state;
+  const id = first.workers[0].runId!;
+  const PR = 'https://github.com/o/r/pull/';
+  const two = reduce(reduce(first, { type: 'pr', ptyId: id, url: `${PR}7` }).state, { type: 'pr', ptyId: id, url: `${PR}8` }).state;
+  const unlinked = reduce(two, { type: 'prUnlinked', taskId: 'board:item1', url: `${PR}7` });
+  assert.deepEqual(prsN(unlinked.state, 1), [{ url: `${PR}8`, state: 'open' }]);
+  assert.deepEqual(unlinked.effects, [], 'a PR frees no worker: no fill');
+  assert.deepEqual(unlinked.state.workers, two.workers);
+  assert.deepEqual(prsN(reduce(two, { type: 'prUnlinked', taskId: 'board:nope', url: `${PR}7` }).state, 1), prsN(two, 1));
+  assert.deepEqual(prsN(reduce(two, { type: 'prUnlinked', taskId: 'board:item1', url: `${PR}99` }).state, 1), prsN(two, 1));
+});
