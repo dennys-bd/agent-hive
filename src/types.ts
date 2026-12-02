@@ -954,7 +954,9 @@ export type ArmOverrides = Partial<Omit<ArmSetup, 'flow'>> & { stages?: Record<s
 export interface Arm { id: string; letter: string; name: string; overrides: ArmOverrides }
 export interface BenchScenario { id: string; title: string; text: string }
 /** The seed: the problem, the same for every arm. Its hash covers every field; a change forks the experiment (1.2). */
-export interface BenchSeed { workspace: string; commit: string; reference: string[]; sample: { command: string; url: string; files: string[] }; scenarios: BenchScenario[] }
+/** withNestedRepos (#1087): every run of the experiment gets every path of the workspace's nestedRepos, or none; all or nothing, the same
+ *  for every arm, and part of the seed's hash. */
+export interface BenchSeed { workspace: string; commit: string; reference: string[]; sample: { command: string; url: string; files: string[] }; scenarios: BenchScenario[]; withNestedRepos: boolean }
 export interface BenchPace { pairs: number; until?: string; runTimeoutMs: number; workersPerArm: number; cap: { tokens?: number; planPercent?: number } }
 /** One isolation row: the value every arm gets, or a value per arm id when the row varies. */
 export interface IsolationRow<T> { all: T; perArm?: Record<string, T> }

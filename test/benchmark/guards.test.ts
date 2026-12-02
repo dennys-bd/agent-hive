@@ -155,3 +155,11 @@ test('a base flow loads with a string entry or none; any other entry drops the e
   assert.deepEqual(ids(withEntry(1)), []);
   assert.deepEqual(ids(saved({ experiments: [experiment()] })), ['exp-1']);
 });
+
+test('a stored seed without withNestedRepos loads with true and its stored seedHash; one saved with false keeps it (#1087)', () => {
+  const { withNestedRepos: _on, ...old } = experiment().seed;
+  const [loaded] = load(saved({ experiments: [{ ...experiment({ id: 'old1' }), seed: old, seedHash: 'h'.repeat(64) }] })).experiments;
+  assert.deepEqual([loaded.seed.withNestedRepos, loaded.seedHash], [true, 'h'.repeat(64)]);
+  const [off] = load(saved({ experiments: [experiment({ id: 'off1', seed: { ...experiment().seed, withNestedRepos: false } })] })).experiments;
+  assert.equal(off.seed.withNestedRepos, false);
+});

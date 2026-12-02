@@ -20,7 +20,7 @@ export const CONFIG: Experiment = experiment({
   arms: ['A', 'B', 'C', 'D'].map((letter, i) => arm(`a${i + 1}`, letter)),
   seed: {
     workspace: 'agent-hive', commit: `4c1e9a2${'0'.repeat(33)}`, reference: ['handoff_plugins', 'spec.md', 'upload:print-1.png'],
-    sample: { command: 'pnpm dev', url: 'localhost:5173', files: ['fixtures/bench-seed.sql'] }, scenarios: SCENARIOS,
+    sample: { command: 'pnpm dev', url: 'localhost:5173', files: ['fixtures/bench-seed.sql'] }, scenarios: SCENARIOS, withNestedRepos: true,
   },
   pace: { pairs: 3, until: '07:00', runTimeoutMs: 72_000_000, workersPerArm: 3, cap: { tokens: 4_000_000, planPercent: 40 } },
   isolation: {

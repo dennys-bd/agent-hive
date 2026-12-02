@@ -59,3 +59,9 @@ test('newId skips a taken id; forkName takes the next free number (#459)', () =>
   assert.equal(newId(['xaaaaaaaa'], () => draws.shift() ?? ''), 'xbbbbbbbb');
   assert.equal(forkName('Skills', ['Skills', 'Skills · 2', 'Skills · 3']), 'Skills · 4');
 });
+
+test("emptySeed takes the workspace's nested repos; a duplicate keeps the source's choice (#1087)", () => {
+  assert.equal(emptySeed('bench', 'c'.repeat(40)).withNestedRepos, true);
+  const source = benchExperiment({ seed: { ...benchExperiment().seed, withNestedRepos: false } });
+  assert.equal(duplicateOf(source, { id: 'xcopy0001', name: 'copy', createdAt: 'T' }).seed.withNestedRepos, false);
+});
