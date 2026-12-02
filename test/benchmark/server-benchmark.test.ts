@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { seedHash, tasksHash, treeHash } from '../../src/benchmark/hash.js';
+import { aggregate } from '../../src/benchmark/report.js';
 import { pluginTrees } from '../../src/benchmark/pin.js';
 import type { Experiment } from '../../src/types.js';
 import { put, snapshot } from '../custom-fixture.js';
@@ -252,6 +253,17 @@ test('removing the last arm and a 27th arm answer 409 and change nothing (#459)'
 test('registerBenchmarkRoutes mounts the PR routes: a preview of an unknown experiment answers the PR route\'s own 404 (#477)', async (t) => {
   const bench = await serve(t);
   assert.deepEqual(errorOf(await call(bench, 'GET', `${E}/nope/runs/aaaa1/pr`)), [404, 'no such experiment']);
+});
+
+test('registerBenchmarkRoutes mounts the report routes: GET …/report answers the aggregate and PATCH …/runs/:token sets inMedian (#1088)', async (t) => {
+  const source = benchExperiment({ status: 'done', rounds: [{ n: 1, runs: [run('aaaa1', { status: 'done' }), run('bbbb1', { armId: 'a2', status: 'error', reason: 'cleanup failed' })] }] });
+  const bench = await serve(t, { experiments: [source] });
+  // fetch, not call: before the mount Express answers its own HTML 404, which call's res.json() cannot read
+  const res = await fetch(`${bench.base}${E}/exp-1/report`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), JSON.parse(JSON.stringify(aggregate(source, 'in', Date.now()))));
+  assert.deepEqual(await call(bench, 'PATCH', `${E}/exp-1/runs/bbbb1`, { inMedian: true }), [204, undefined]);
+  assert.equal(bench.state().benchmark.experiments[0].rounds[0].runs[1].inMedian, true);
 });
 
 test('a PATCH of the evaluation refuses scenarioWalks 0 and saves a tester row with 3 walks (#474)', async (t) => {

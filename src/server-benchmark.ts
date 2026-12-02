@@ -24,6 +24,8 @@ import type { Logger } from './log.js';
 import { type Config, EXPERIMENT_ID, type Experiment, type State } from './types.js';
 import { registerBenchmarkControlRoutes } from './server-benchmark-control.js';
 import { registerBenchmarkEvaluateRoutes } from './server-benchmark-evaluate.js';
+import { writeReport } from './benchmark/report-md.js';
+import { registerBenchmarkReportRoutes } from './server-benchmark-report.js';
 
 const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
@@ -220,6 +222,7 @@ export function registerBenchmarkRoutes(app: Express, deps: BenchmarkRouteDeps):
   registerArmRoutes(app, deps, queue);
   registerBenchmarkPrRoutes(app, { getState: () => deps.getLive()?.state, getConfig: () => deps.getLive()?.runtime.config, hiveDir: deps.home, exec: execRun, gh: ghRun(deps.ghEnv), gitlabAccess: deps.gitlabAccess, now: Date.now, log: deps.log }); // #477: GET and POST …/runs/:token/pr
   registerBenchmarkEvaluateRoutes(app, { requireLive: deps.requireLive, evaluator: deps.evaluator, log: deps.log }); // #474
+  registerBenchmarkReportRoutes(app, { getState: () => deps.getLive()?.state, dispatch: deps.dispatch, hiveDir: deps.home, writeReport, log: deps.log }); // #476, mounted by #1088
   registerBenchmarkAgentRoutes(app, { requireLive: deps.requireLive, log: deps.log, session: deps.session }); // #478: POST /benchmark/agent
   registerBenchmarkControlRoutes(app, { requireLive: deps.requireLive, runner: deps.runner, dispatch: deps.dispatch, log: deps.log }); // #472
   return registerBenchmarkRunRoutes(app, { getState: () => deps.getLive()?.state, log: deps.log }); // #475: …/runs/:token/open, and its shutdown hook
