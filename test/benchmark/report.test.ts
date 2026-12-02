@@ -135,17 +135,49 @@ test("A alone in round 3: with B, C and D's round-3 runs interrupted, A's enters
   assert.deepEqual([report.rounds, report.arms.map((a) => a.runs)], [3, [3, 2, 2, 2]]);
 });
 
-test('an error run adds nothing; a done run with no metrics and no evaluation counts in its column and in no row (#476)', () => {
+test('an error run adds nothing but its errored entry; a done run with no metrics and no evaluation counts in its column and in no row (#476, #1088)', () => {
   const base = aggregate(fixture(), 'in', NOW);
   const added = (extra: BenchRun): Experiment => {
     const e = fixture();
     return { ...e, rounds: e.rounds.map((r) => (r.n === 1 ? { ...r, runs: [...r.runs, extra] } : r)) };
   };
   const broken = benchRun(['zzzz01', 'arm-a', 1, 'done', 9_000_000, 99, 600, 90, 9, [1, 1, 1], false, 0, [1, 1, 1, 1, 1]]);
-  assert.deepEqual(aggregate(added({ ...broken, status: 'error' }), 'in', NOW), base);
+  assert.deepEqual(aggregate(added({ ...broken, status: 'error' }), 'in', NOW), { ...base, errored: [{ token: 'zzzz01', letter: 'A', inMedian: false }] });
   const bare = aggregate(added(run('zzzz02', { armId: 'arm-d', round: 1, status: 'done' })), 'in', NOW);
   assert.deepEqual([bare.execution, bare.clicks, bare.judgeRows], [base.execution, base.clicks, base.judgeRows]);
   assert.deepEqual([bare.arms[3].runs, bare.arms[3].inMedian], [4, 4]);
+});
+
+test('an errored run with metrics and no inMedian stays out of every row under either filter, is listed with its reason and leaves its round unpaired (#1088)', () => {
+  const e = withRun(fixture(), 'bbbb03', { status: 'error', reason: 'cleanup failed' });
+  for (const filter of ['in', 'out'] as const) {
+    const report = aggregate(e, filter, NOW);
+    assert.deepEqual(report.errored, [{ token: 'bbbb03', letter: 'B', reason: 'cleanup failed', inMedian: false }], filter);
+    assert.deepEqual(report.unpaired, ['a3', 'c3', 'd3'], filter);
+    assert.deepEqual([report.rounds, report.arms[1].runs], [3, 2], filter);
+  }
+  assert.deepEqual(aggregate(e, 'in', NOW).execution.tokens.cells['arm-b'], c(2_350_000, 2_200_000, 2_500_000, false, 2));
+});
+
+test('an errored run with inMedian true enters under either filter: its metrics reach the rows, its arm counts it and its round is paired (#1088)', () => {
+  const e = withRun(fixture(), 'bbbb03', { status: 'error', reason: 'cleanup failed', inMedian: true });
+  const inReport = aggregate(e, 'in', NOW);
+  assert.deepEqual(inReport.execution, aggregate(fixture(), 'in', NOW).execution);
+  assert.deepEqual([inReport.arms[1].runs, inReport.arms[1].inMedian, inReport.unpaired], [3, 3, []]);
+  const outReport = aggregate(e, 'out', NOW);
+  // 7d03b2 is left out by the filter; bbbb03 enters through its override
+  assert.deepEqual([outReport.arms[1].runs, outReport.arms[1].inMedian, outReport.arms[1].out, outReport.unpaired], [3, 2, 1, []]);
+  for (const report of [inReport, outReport]) assert.deepEqual(report.errored, [{ token: 'bbbb03', letter: 'B', reason: 'cleanup failed', inMedian: true }]);
+});
+
+test('errored runs are listed in round then arm order, and an errored run of a removed arm is in neither the rows nor errored (#1088)', () => {
+  const errored = ['dddd01', 'aaaa01', 'bbbb03'].reduce((e, token) => withRun(e, token, { status: 'error' }), fixture());
+  const shuffled = { ...errored, rounds: [...errored.rounds].reverse().map((r) => ({ ...r, runs: [...r.runs].reverse() })) };
+  assert.deepEqual(aggregate(shuffled, 'in', NOW).errored.map((r) => r.token), ['aaaa01', 'dddd01', 'bbbb03']);
+  const e = fixture();
+  const gone = run('zzzz03', { armId: 'arm-gone', round: 1, status: 'error', inMedian: true });
+  const withGone = { ...e, rounds: e.rounds.map((r) => (r.n === 1 ? { ...r, runs: [...r.runs, gone] } : r)) };
+  assert.deepEqual(aggregate(withGone, 'in', NOW), aggregate(fixture(), 'in', NOW));
 });
 
 test('sleeps group by round: an open one counts until now and a repeated reason shows once; two rubric hashes set mixedRubrics (#476)', () => {

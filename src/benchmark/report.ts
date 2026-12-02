@@ -24,6 +24,7 @@ export interface BenchReport {
   unpaired: string[];                                   // ['a3']
   judge: { agent: AgentId; model?: string }; mixedRubrics: boolean;
   intervened: { token: string; letter: string; inMedian: boolean }[];
+  errored: { token: string; letter: string; reason?: string; inMedian: boolean }[]; // #1088: every errored run of an existing arm
   sleeps: { round: number; times: number; ms: number; reasons: string[] }[];
   arms: ArmColumn[];
   execution: {
@@ -40,7 +41,8 @@ type Direction = 'low' | 'high';
 type ByArm = Record<string, BenchRun[]>;
 type Count = Omit<RatioCell, 'best'>;
 
-// A timed-out run is a real result, its time the cut; a broken or unfinished one is not
+// A timed-out run is a real result, its time the cut; a broken or unfinished one is not. An errored run counts only through its own
+// inMedian (#1088): its error may be a real breakage, so the user lets it in run by run
 const ELIGIBLE: readonly BenchRunStatus[] = ['done', 'timeout'];
 
 const mapValues = <T, U>(record: Record<string, T>, change: (value: T, key: string) => U): Record<string, U> =>
@@ -51,9 +53,18 @@ const marked = <C extends object>(cell: C, isBest: boolean): C => (isBest ? { ..
 
 // The filter applies to runs with interventions; a run's own inMedian overrides it either way
 const enters = (run: BenchRun, filter: ReportFilter): boolean => run.inMedian ?? (filter === 'in' || run.interventions.length === 0);
+const hasArm = (experiment: Experiment, run: BenchRun): boolean => experiment.arms.some((a) => a.id === run.armId);
+// enters needs no change for an errored run: an eligible one has inMedian true, so it enters under either filter
 const isEligible = (experiment: Experiment) => (run: BenchRun): boolean =>
-  ELIGIBLE.includes(run.status) && experiment.arms.some((a) => a.id === run.armId);
+  hasArm(experiment, run) && (ELIGIBLE.includes(run.status) || (run.status === 'error' && run.inMedian === true));
 const letterOf = (experiment: Experiment, armId: string): string => experiment.arms.find((a) => a.id === armId)?.letter ?? '';
+
+// Round then arm order: the runs evaluableTokens takes and the errored runs the report names are listed the same way
+function inRunOrder(experiment: Experiment, keep: (run: BenchRun) => boolean): BenchRun[] {
+  const armIndex = (armId: string): number => experiment.arms.findIndex((a) => a.id === armId);
+  return [...experiment.rounds].sort((a, b) => a.n - b.n)
+    .flatMap((round) => round.runs.filter(keep).sort((a, b) => armIndex(a.armId) - armIndex(b.armId)));
+}
 
 // A metric a run lacks is skipped for that run, never read as 0
 function spreadRow(key: string, byArm: ByArm, pick: (run: BenchRun) => number | undefined, direction: Direction): ReportRow<SpreadCell> {
@@ -153,6 +164,14 @@ function unpaired(experiment: Experiment, filter: ReportFilter): string[] {
   });
 }
 
+// #1088: the report says which runs ended in error and why, entered or not; a removed arm's run has no column to name it by
+function erroredRuns(experiment: Experiment): BenchReport['errored'] {
+  const eligible = isEligible(experiment);
+  return inRunOrder(experiment, (r) => r.status === 'error' && hasArm(experiment, r)).map((r) => ({
+    token: r.token, letter: letterOf(experiment, r.armId), ...(r.reason === undefined ? {} : { reason: r.reason }), inMedian: eligible(r),
+  }));
+}
+
 // Sleep never excludes a run (metrics.ms already has slept time removed, 3.3): the report only describes it. An open sleep counts until now
 function sleepLines(experiment: Experiment, now: number): BenchReport['sleeps'] {
   const rounds = [...new Set(experiment.sleeps.map((s) => s.round))];
@@ -177,6 +196,7 @@ export function aggregate(experiment: Experiment, filter: ReportFilter, now: num
     mixedRubrics: new Set(entering.flatMap((r) => (r.evaluation === undefined ? [] : [r.evaluation.judge.rubricHash]))).size > 1,
     intervened: eligible.filter((r) => r.interventions.length > 0)
       .map((r) => ({ token: r.token, letter: letterOf(experiment, r.armId), inMedian: enters(r, filter) })),
+    errored: erroredRuns(experiment),
     sleeps: sleepLines(experiment, now),
     arms: experiment.arms.map((a) => column(a, experiment, eligible, filter)),
     execution: execution(byArm),
@@ -190,8 +210,5 @@ const EVALUABLE: readonly BenchRunStatus[] = ['done', 'timeout', 'error'];
 
 /** The runs the experiment route evaluates (#474): every done, timeout or error run, in round then arm order. */
 export function evaluableTokens(experiment: Experiment): string[] {
-  const armIndex = (armId: string): number => experiment.arms.findIndex((a) => a.id === armId);
-  return [...experiment.rounds].sort((a, b) => a.n - b.n)
-    .flatMap((round) => round.runs.filter((r) => EVALUABLE.includes(r.status)).sort((a, b) => armIndex(a.armId) - armIndex(b.armId)))
-    .map((r) => r.token);
+  return inRunOrder(experiment, (r) => EVALUABLE.includes(r.status)).map((r) => r.token);
 }

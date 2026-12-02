@@ -31,6 +31,7 @@ const ratio = (passed: number, total: number, best?: true): RatioCell => ({ pass
 const REPORT: BenchReport = {
   experimentId: 'exp-1', filter: 'in', rounds: 3, unpaired: ['a3'], judge: { agent: 'claude', model: 'fable' }, mixedRubrics: false,
   intervened: [{ token: '7d03b2c4', letter: 'B', inMedian: true }, { token: 'e30b71d9', letter: 'C', inMedian: true }],
+  errored: [],
   sleeps: [{ round: 2, times: 1, ms: 2 * H + 5 * MIN, reasons: ['preciso da máquina para outra coisa'] }],
   arms: [col('a1', 'A', 'comandos do repo'), col('a2', 'B', 'skills do plugin', { intervened: 1 }), col('a3', 'C', 'plugin + codex', { intervened: 1 }), col('a4', 'D', 'tarefas juntas', { onlyPerRun: true })],
   execution: {
