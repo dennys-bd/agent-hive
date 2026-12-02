@@ -16,11 +16,11 @@ export async function setInMedian(id: string, token: string, inMedian: boolean):
   await send('PATCH', runPath(id, token), { inMedian });
 }
 
-/** abrir hive do run, as the execution tab's abrir (#465): the shared open route and the move to the answered port on this host. A refusal
- *  is the execution tab's own toast line, since both buttons do the same thing. */
+/** abrir hive do run, as the execution tab's abrir (#465): the shared open route, then the run's window in the app (#1084) or the move to the
+ *  answered port in a browser. A refusal of either is the execution tab's own toast line, since both buttons do the same thing. */
 export async function openHive(id: string, token: string): Promise<void> {
   try {
-    goToRunHive((await openRunHive(id, token)).port);
+    await goToRunHive((await openRunHive(id, token)).port);
   } catch {
     toast.error(t('benchmark.execution.failed.open'));
   }
