@@ -1,3 +1,4 @@
+import { XIcon } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { type MouseEvent, type ReactNode, useContext, useState } from 'react';
 import { agentName } from '../../agents';
@@ -14,10 +15,12 @@ import { baseText } from '@/components/ForkSyncNotice';
 import { act, actThen, attachRun } from '@/components/actions';
 import { ApprovalActions, ApprovalVerdict } from '@/components/ApprovalActions';
 import { CommandsLine } from '@/components/CommandsProgress';
+import { Confirm } from '@/components/Confirm';
 import { RestartDialog } from '@/components/RestartDialog';
 import { type OpenPr, useOpenFile, useOpenIssue, useOpenPr, useOpenRun, useOpenStarted } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
 import { statusText, t } from '@/i18n';
+import { postJson } from '@/lib/api';
 import { sessionPath } from '@/lib/copy-targets';
 import { CreateTargetsContext } from '@/lib/create-targets';
 import { isMarkdownPath } from '@/lib/doc-links';
@@ -139,26 +142,58 @@ function OpenerLink({ url, opener, className, children }: { url: string; opener?
 /** What the panel's sections read of the State (#629): the workers, the activities they point at and the records. */
 type Work = Pick<State, 'workers' | 'activities' | 'activityRecords'>;
 
-// k/n, the number linking to the PR and its state (#698); then another repository's name, or on an open PR the PR it targets
-function PrLineText({ line, repo }: { line: PrLine; repo?: string }) {
+// A PR line's unlink (#1082): a ghost X the line shows on hover or focus, always in the Tab order. It asks first; a refusal stays in the
+// dialog with the route's words. The PR leaves the task's records only: nothing changes on its host
+function PrUnlink({ task, url }: { task: Task; url: string }) {
+  const [error, setError] = useState<string>();
+  const n = prNumber(url);
+  async function unlink(): Promise<void> {
+    try {
+      await postJson(`/tasks/${encodeURIComponent(task.item.itemId)}/prs/unlink`, { url });
+    } catch (err) {
+      setError((err as Error).message);
+      throw err; // keeps the dialog open (DialogBase)
+    }
+  }
+  return (
+    <Confirm
+      danger title={t('prs.unlink.title', { n })} message={<span className="break-all">{t('prs.unlink.message', { url })}</span>}
+      confirmLabel={t('prs.unlink.confirm')} onConfirm={unlink} error={error} onOpenChange={() => setError(undefined)}
+      trigger={(
+        <Button
+          type="button" size="icon-xs" variant="ghost" aria-label={t('prs.unlink', { n })}
+          className="-my-1 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+        >
+          <XIcon />
+        </Button>
+      )}
+    />
+  );
+}
+
+// k/n, the number linking to the PR and its state (#698); then another repository's name, or on an open PR the PR it targets; then its unlink (#1082)
+function PrLineText({ task, line, repo }: { task: Task; line: PrLine; repo?: string }) {
   const { pr, position, base } = line;
   const tail = repo ?? (pr.state === 'open' && base !== undefined ? t('prs.base', { n: prNumber(base) }) : undefined);
   return (
-    <span className="truncate">
-      {position && `${position.k}/${position.total} `}
-      <PrLink url={pr.url}>{`#${prNumber(pr.url)}`}</PrLink>
-      {` · ${t(`detail.pr.${pr.state}`)}${tail === undefined ? '' : ` · ${tail}`}`}
+    <span className="group flex min-w-0 items-center gap-1">
+      <span className="truncate">
+        {position && `${position.k}/${position.total} `}
+        <PrLink url={pr.url}>{`#${prNumber(pr.url)}`}</PrLink>
+        {` · ${t(`detail.pr.${pr.state}`)}${tail === undefined ? '' : ` · ${tail}`}`}
+      </span>
+      <PrUnlink task={task} url={pr.url} />
     </span>
   );
 }
 
 // One repository's PRs (#698): another repository's after a separator; a group with slices under its header
-function PrGroupLines({ group }: { group: PrGroup }) {
+function PrGroupLines({ task, group }: { task: Task; group: PrGroup }) {
   return (
     <>
       {!group.own && <hr className="my-1 border-t" />}
       {group.type !== undefined && <span className={MUTED}>{`${t(`prs.type.${group.type}`)} · ${t('prs.merged', { x: group.merged, y: group.slices })}`}</span>}
-      {group.lines.map((line) => <PrLineText key={line.pr.url} line={line} repo={group.own ? undefined : repoName(group.repo)} />)}
+      {group.lines.map((line) => <PrLineText key={line.pr.url} task={task} line={line} repo={group.own ? undefined : repoName(group.repo)} />)}
     </>
   );
 }
@@ -167,7 +202,7 @@ function PrGroupLines({ group }: { group: PrGroup }) {
 function PrValue({ task, state }: { task: Task; state: Work }) {
   const groups = prGroups(prsOf(state, task.item.itemId), task.item.facets?.repository);
   if (groups.length === 0) return <span className={MUTED}>{t('detail.noPr')}</span>;
-  return <div className="flex min-w-0 flex-col">{groups.map((group) => <PrGroupLines key={group.repo} group={group} />)}</div>;
+  return <div className="flex min-w-0 flex-col">{groups.map((group) => <PrGroupLines key={group.repo} task={task} group={group} />)}</div>;
 }
 
 // A usage's working time (the waiting left out, #248) and tokens: the total's line and each part's, so the lines add up to it on screen
