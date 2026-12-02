@@ -7,7 +7,7 @@ import { TransitionEditor } from '@/components/settings/TransitionEditor';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import type { FlowsDraft } from '@/lib/settings-flows';
-import { emptyStage, type StageDraft } from '@/lib/settings-stages';
+import { emptyStage, type StageDraft, type StageSource } from '@/lib/settings-stages';
 import { emptyTransition, type TransitionDraft, withApproval, withoutStage } from '@/lib/settings-transitions';
 import type { Command } from '../../../types';
 
