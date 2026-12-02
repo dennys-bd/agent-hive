@@ -88,6 +88,22 @@ function SleepLine({ report }: { report: BenchReport }) {
   );
 }
 
+// #1088: shown only with an errored run. Muted like the intervention line, with no colour of its own: an error is not a status here.
+// The reason is the run's own text, rendered as text
+function ErrorLine({ report }: { report: BenchReport }) {
+  const runs = report.errored.map((r) => [
+    `${r.letter} ${r.token.slice(0, TOKEN_SHOWN)}`, ...(r.reason === undefined ? [] : [r.reason]),
+    t(r.inMedian ? 'benchmark.report.erroredIn' : 'benchmark.report.erroredOut'),
+  ].join(' · ')).join(', ');
+  return (
+    <div className="flex items-center gap-2.5 text-muted-foreground text-xs">
+      <span>{t('benchmark.report.errored')}</span>
+      <span>{runs}</span>
+      <span>{t('benchmark.report.erroredNote')}</span>
+    </div>
+  );
+}
+
 function ReportBody({ answer, filter, onFilter }: BodyProps) {
   if (answer.state === 'loading') return null;
   if (answer.state === 'failed') return <p role="alert" className="text-destructive text-sm">{t('benchmark.report.failed.load')}</p>;
@@ -96,6 +112,7 @@ function ReportBody({ answer, filter, onFilter }: BodyProps) {
   return (
     <>
       {report.intervened.length > 0 && <InterventionLine report={report} filter={filter} onFilter={onFilter} />}
+      {report.errored.length > 0 && <ErrorLine report={report} />}
       {report.sleeps.length > 0 && <SleepLine report={report} />}
       <ReportTable report={report} />
       <p className="text-muted-foreground text-xs">{t('benchmark.report.legend')}</p>

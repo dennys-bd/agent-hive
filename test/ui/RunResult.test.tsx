@@ -121,3 +121,16 @@ test('the median toggle patches the run with { inMedian: false }; a run with no 
   expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   expect(screen.getByText('0 intervenções · 0 vezes dormindo')).toBeInTheDocument();
 });
+
+test('a run that ended in error shows the median toggle off, patches { inMedian: true }, and shows it on once inMedian is true (#1088)', async () => {
+  const user = userEvent.setup();
+  const errored = { ...RUN_B2, status: 'error' as const, reason: 'cleanup failed' };
+  const { unmount } = show(errored);
+  const toggle = screen.getByRole('switch', { name: 'entra na mediana do relatório' });
+  expect(toggle).not.toBeChecked();
+  await user.click(toggle);
+  await waitFor(() => expect(writes()).toEqual([{ method: 'PATCH', url: `/benchmark/experiments/exp-1/runs/${RUN_B2.token}`, body: { inMedian: true } }]));
+  unmount();
+  show({ ...errored, inMedian: true });
+  expect(screen.getByRole('switch', { name: 'entra na mediana do relatório' })).toBeChecked();
+});

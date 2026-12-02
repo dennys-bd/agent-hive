@@ -31,6 +31,7 @@ const ratio = (passed: number, total: number, best?: true): RatioCell => ({ pass
 const REPORT: BenchReport = {
   experimentId: 'exp-1', filter: 'in', rounds: 3, unpaired: ['a3'], judge: { agent: 'claude', model: 'fable' }, mixedRubrics: false,
   intervened: [{ token: '7d03b2c4', letter: 'B', inMedian: true }, { token: 'e30b71d9', letter: 'C', inMedian: true }],
+  errored: [],
   sleeps: [{ round: 2, times: 1, ms: 2 * H + 5 * MIN, reasons: ['preciso da máquina para outra coisa'] }],
   arms: [col('a1', 'A', 'comandos do repo'), col('a2', 'B', 'skills do plugin', { intervened: 1 }), col('a3', 'C', 'plugin + codex', { intervened: 1 }), col('a4', 'D', 'tarefas juntas', { onlyPerRun: true })],
   execution: {
@@ -150,6 +151,20 @@ test("the tab reads the report under entram na mediana and draws the screen's to
   expect(screen.getByText('a rodada 2 dormiu 1× por 2h05 (preciso da máquina para outra coisa). o tempo dormindo já sai de tempo e timeout; os tokens para retomar o contexto ao acordar entram em tokens e custo.')).toBeInTheDocument();
   expect(screen.getByRole('table', { name: 'relatório' })).toBeInTheDocument();
   expect(screen.getByText('negrito = melhor da linha · cenários: passou / execuções · notas do juiz de 1 a 5')).toBeInTheDocument();
+});
+
+test('runs com erro lists each errored run with its reason and whether it entered, only when the report has one (#1088)', async () => {
+  answers.in = () => json({ ...REPORT, errored: [{ token: 'f00dcafe', letter: 'B', reason: 'a limpeza falhou', inMedian: false }, { token: 'beef0042', letter: 'D', inMedian: true }] });
+  const { unmount } = render(reportTab(EXP));
+  await ready();
+  expect(screen.getByText('runs com erro')).toBeInTheDocument();
+  expect(screen.getByText('B f00dca · a limpeza falhou · fora, D beef00 · na mediana')).toBeInTheDocument();
+  expect(screen.getByText('· o resultado de cada run pode incluí-lo')).toBeInTheDocument();
+  unmount();
+  answers.in = () => json(REPORT);
+  render(reportTab(EXP));
+  await ready();
+  expect(screen.queryByText('runs com erro')).not.toBeInTheDocument();
 });
 
 test('ficam de fora refetches with filter=out and shows its medians; a new experiment object refetches, another experiment starts back on in (#467)', async () => {
