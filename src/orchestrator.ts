@@ -38,7 +38,7 @@ import { placeVanished } from './vanished-stages.js';
 import { flatten } from './flows.js';
 import { followEpics } from './epic-follow.js';
 import { startDeleteActivity } from './delete-activity.js';
-import { blockerSet, closeLeftChildren, closeRefsTo, linkParent } from './hive-blockers.js';
+import { blockerSet, closeLeftChildren, closeRefsTo, linkParent, settleRefs } from './hive-blockers.js';
 import { isUuid } from './uuid.js';
 
 export { isFree } from './reducer-kit.js';
@@ -103,8 +103,9 @@ export function reduce(state: State, event: HiveEvent): Reduced {
   // #31: every show epic where its children now put it, whatever moved them: one pass, so no event has to wire it
   const epics = followEpics(stepped.state);
   // #782: a hive task gone in the step or in the epic pass, closed on its hive parent. After followEpics, so an epic that left in that pass
-  // is marked on its own parent too; the parent epic reads the mark at the next reduction, as ended's isDue already waits for one
-  const tasks = closeLeftChildren(state.tasks, epics.state.tasks);
+  // is marked on its own parent too; the parent epic reads the mark at the next reduction, as ended's isDue already waits for one. #1086: and
+  // every ref to a hive task closed or gone, the epic pass's own included
+  const tasks = settleRefs(closeLeftChildren(state.tasks, epics.state.tasks));
   const closed = tasks === epics.state.tasks ? epics.state : { ...epics.state, tasks };
   const reduced = closed === stepped.state ? stepped : { state: closed, effects: [...stepped.effects, ...epics.effects] };
   // #629: wherever a task left, its work went with it; #696: and the terminals of any activity gone, a removed workspace's local one included;

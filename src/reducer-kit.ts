@@ -6,7 +6,7 @@ import { stageRunLaunch, withLaunch } from './launch-pick.js';
 import { handoverRun, pickedRun } from './task-runs.js';
 import { resumableBy } from './transitions.js';
 import { withColumnWrite } from './column-write.js';
-import { taskId, closeWait, isGate, onSource, resolveWorkspace, runningFirst, runTime, sessionsOf, slugFor, slugOwner, slugTakenMessage, stageOf } from './tasks.js';
+import { taskId, closeWait, isGate, onSource, resolveWorkspace, sourceOf, runningFirst, runTime, sessionsOf, slugFor, slugOwner, slugTakenMessage, stageOf } from './tasks.js';
 import { isLeaving } from './types.js';
 import { stageWorkerCount, workerCount } from './worker-count.js';
 import type { Activity, ActivityRecord, AgentId, SourceAction, Task, Stage, Effect, SessionPolicy, Worker, WorkerEventKind, SpawnRun, State, Status } from './types.js';
@@ -110,7 +110,8 @@ interface Written {
 
 // #515: one source's action list, in its order. A move is written when the source does not show it yet (the column follows along, so a later
 // move compares with it, and the task carries the write's mark until a poll shows it, #889); any other action is emitted for a task the source
-// still has, and a leaving one marks the task leaving (#286).
+// still has, and a leaving one marks the task leaving (#286). #1086: a close on a task created in the Hive is the task's own mark, with no
+// effect: the Hive is the hive source's store, and settleRefs brings the refs to it into step.
 // A failed action does not stop the list: every effect is already emitted, so with [move Done, archive] a refused archive leaves the source
 // on Done while the task keeps its stage, carrying the error.
 export function sourceWrites(task: Task, actions: readonly SourceAction[] | undefined): Written {
@@ -121,6 +122,7 @@ export function sourceWrites(task: Task, actions: readonly SourceAction[] | unde
       if (!shouldWrite(acc.task, action.column)) return acc;
       return { task: withColumnWrite(acc.task, action.column, now), effects: [...acc.effects, { type: 'setColumn', itemId: id, column: action.column }] };
     }
+    if (action.type === 'close' && acc.task.item.source === undefined) return { task: { ...acc.task, item: { ...acc.task.item, closed: true } }, effects: acc.effects };
     if (!onTheSource(acc.task)) return acc;
     const next: Task = isLeaving(action) ? { ...acc.task, leaving: true } : acc.task;
     return { task: next, effects: [...acc.effects, { type: 'sourceAction', itemId: id, taskId: id, action }] };
@@ -167,7 +169,7 @@ export function occupy(state: State, index: number, queued: Task, stage: Stage, 
     ...withLaunch(picked.pick?.launch), // #290: the run's picks; none leaves the model to runModel and the args to the config
     ...(born.state.workers[index].draining ? { draining: true } : {}),
   };
-  const written = sourceWrites(task, onSource(stage.onStart, task.item.source)); // the task's own source only (#180)
+  const written = sourceWrites(task, onSource(stage.onStart, sourceOf(task))); // the task's own source only (#180), the hive source's for a hive task (#1086)
   const workspace = resolveWorkspace(task, born.state.workspaces, born.state.sourceWorkspaces, born.state.tasks); // frozen from the first spawn on (#179): a later hint no longer moves the task
   const started: Task = { ...written.task, ...(workspace === undefined ? {} : { workspace }) };
   // #812: a stage run starts: the stage's sessions are a stage run's again, so continue may be offered once it stops
@@ -293,7 +295,7 @@ export function liveWorker(state: State, ptyId: string): Worker | undefined {
 // sees every write in order (#515); on the task's own stage (sameStage: feedback, a handoff) its start already ran, so only a move the source
 // does not show is written again. The handover the move queued is answered here, so it leaves the activity.
 export function continueInPlace(freed: State, worker: Worker, ptyId: string, moved: Task, next: Stage, finished: Effect[], prompt?: string, sameStage = false): Reduced {
-  const onStart = onSource(next.onStart, moved.item.source);
+  const onStart = onSource(next.onStart, sourceOf(moved));
   const written = sourceWrites(moved, sameStage ? onStart?.filter((a) => a.type === 'move') : onStart);
   const now = Date.now();
   const { waitingSince: _waitingSince, ...running } = worker; // it leaves waiting outside patch (#233)

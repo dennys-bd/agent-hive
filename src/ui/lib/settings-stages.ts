@@ -1,8 +1,8 @@
 import { flatten } from '../../flows.js';
 import { destinationOf } from '../../stage-delete.js';
 import { type HiveAction, rubricLines, SCORE_MAX } from '../../stage-agent.js';
-import { DURATION, inFlow, isGate, onSource } from '../../tasks.js';
-import { type AgentId, type CiChecks, DEFAULT_AGENT, type EvaluateRow, SOURCE_ACTIONS, type SourceAction, type SourceFields, isLeaving, type ItemAction, LEAVING_ACTIONS, type Flow, type OnMissing, type Stage, type StageAction, type Task } from '../../types.js';
+import { DURATION, HIVE_SOURCE, inFlow, isGate, onSource } from '../../tasks.js';
+import { type ActionSourceType, type AgentId, type CiChecks, DEFAULT_AGENT, type EvaluateRow, SOURCE_ACTIONS, type SourceAction, type SourceFields, isLeaving, type ItemAction, LEAVING_ACTIONS, type Flow, type OnMissing, type Stage, type StageAction, type Task } from '../../types.js';
 import { t, tPlural } from '../i18n.js';
 import type { FlowDraft } from './settings-flows.js';
 
@@ -26,6 +26,18 @@ export interface EvaluateRowDraft { id: string; agent: AgentId; model: string; s
 /** What a stage's maps are keyed against: a source row's id and its name as typed. */
 export interface StageRow { id: string; name: string }
 
+/** A source row of Settings › fluxo (#180): its draft id, its shown name, its type (what it can do, #286) and its loaded columns. */
+export interface StageSource { id: string; name: string; type: ActionSourceType; options: string[] }
+
+/** The hive source as a row of the action tables (#1086): keyed and named HIVE_SOURCE, as the config keys it; close only, and no column. */
+export const HIVE_ROW: StageSource = { id: HIVE_SOURCE, name: HIVE_SOURCE, type: 'hive', options: [] };
+
+/** Settings › fluxo's source rows (#180): each source as typed, an unnamed one as its place, then the hive source's while it is on (#1086). */
+export function stageSources(rows: readonly { id: string; name: string; type: SourceFields['type'] }[], options: Record<string, string[]>, hiveSource: boolean): StageSource[] {
+  const sources = rows.map((b, i): StageSource => ({ id: b.id, name: b.name.trim() || `#${i + 1}`, type: b.type, options: options[b.id] ?? [] }));
+  return hiveSource ? [...sources, HIVE_ROW] : sources;
+}
+
 const META_WORD_MAX = 24;
 
 export const emptyRow = (agent: AgentId): EvaluateRowDraft => ({ id: crypto.randomUUID(), agent, model: '', specializedAgent: '', focus: '' });
@@ -46,9 +58,10 @@ export const limitFrom = (text: string): number | undefined => (isNonNegativeInt
 /** A trimmed text under `key`, or no key at all when it is blank: hive.config.json never holds an empty optional. */
 export const optional = <K extends string>(key: K, value: string): { [P in K]?: string } => (value.trim() === '' ? {} : { [key]: value.trim() }) as { [P in K]?: string };
 
-// A saved map keyed by source name, keyed by row id for the draft (#180); an entry naming no row is dropped.
+// A saved map keyed by source name, keyed by row id for the draft (#180); an entry naming no row is dropped. The hive source's row comes along
+// (#1086): HIVE_ROW is keyed by its name, and a `from` map never holds it, since the parser refuses it there
 export const byRow = <T>(map: Record<string, T> | undefined, rows: readonly StageRow[]): Record<string, T> =>
-  Object.fromEntries(rows.flatMap((r) => { const value = onSource(map, r.name); return value === undefined ? [] : [[r.id, value]]; }));
+  Object.fromEntries([...rows, HIVE_ROW].flatMap((r) => { const value = onSource(map, r.name); return value === undefined ? [] : [[r.id, value]]; }));
 
 /** One source row's entry of a draft map set to `value`, or dropped when it is undefined; a new map either way. */
 export const withEntry = <T>(map: Record<string, T>, key: string, value: T | undefined): Record<string, T> => {
@@ -80,10 +93,10 @@ function actionKeys(c: StageDraft, action: HiveAction): Partial<Stage> {
   return { action, ciChecks: c.ciChecks, ...(c.ciChecks === 'list' ? { checks: c.checks } : {}), rerunOnce: c.rerunOnce, ...optional('timeout', c.timeout), ...optional('queueTimeout', c.queueTimeout) };
 }
 
-/** A draft map keyed by row id as the config's, keyed by the rows' trimmed names in row order (#180); a removed row's entry and an empty list
- * are left out (#515). */
+/** A draft map keyed by row id as the config's, keyed by the rows' trimmed names in row order (#180), the hive source's last (#1086); a removed
+ * row's entry and an empty list are left out (#515). */
 export const named = <T>(map: Record<string, T[]>, rows: readonly StageRow[]): Record<string, T[]> =>
-  Object.fromEntries(rows.flatMap((r) => ((map[r.id]?.length ?? 0) === 0 ? [] : [[r.name.trim(), map[r.id]]])));
+  Object.fromEntries([...rows, HIVE_ROW].flatMap((r) => ((map[r.id]?.length ?? 0) === 0 ? [] : [[r.name.trim(), map[r.id]]])));
 
 // The keys of a stage that runs an agent (#710): its session, model, agent, specialized agent, approval, worker cap, handoff (#692) and its own
 // verdicts (#134). runs: a prompt typed or a skill: only then a handoff or a specialized agent, which the parser refuses on a stage that runs nothing
@@ -108,7 +121,7 @@ export const stageFrom = (c: StageDraft, rows: StageRow[]): Stage => {
 
 // #515: what one sai cell may still take. One of each type, so one move at most; no leaving action on start (the worker still runs on the
 // task) and only one per list. The parser holds the same rules; the form only offers what passes them.
-export function addableActions(list: readonly SourceAction[], type: SourceFields['type'], columns: readonly string[], onStart: boolean): SourceAction[] {
+export function addableActions(list: readonly SourceAction[], type: ActionSourceType, columns: readonly string[], onStart: boolean): SourceAction[] {
   const has = (t: SourceAction['type']): boolean => list.some((a) => a.type === t);
   const leavingIn = list.some(isLeaving);
   const moves: SourceAction[] = has('move') ? [] : columns.map((column) => ({ type: 'move', column }));
@@ -123,9 +136,9 @@ export function withAction(list: readonly SourceAction[], action: SourceAction):
 }
 export const withoutAction = (list: readonly SourceAction[], index: number): SourceAction[] => list.filter((_, i) => i !== index);
 
-/** An action as its chip and menu read it (#515). */
-export const actionLabel = (a: SourceAction): string =>
-  (a.type === 'move' ? t('settings.stages.finish.move', { column: a.column }) : t(`settings.stages.finish.${a.type}`));
+/** An action as its chip and menu read it (#515); the hive source's close closes the task, not an issue (#1086). */
+export const actionLabel = (a: SourceAction, type: ActionSourceType): string =>
+  (a.type === 'move' ? t('settings.stages.finish.move', { column: a.column }) : t(a.type === 'close' && type === 'hive' ? 'settings.stages.finish.closeTask' : `settings.stages.finish.${a.type}`));
 
 /** A manual gate (#315): requires approval on a prompt stage whose prompt is blank. Nothing starts there, so on start is never written. */
 export const isGateDraft = (stage: StageDraft): boolean => stage.action === '' && (stage.gate || (stage.approval && stage.prompt.trim() === ''));

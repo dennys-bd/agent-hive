@@ -5,7 +5,7 @@ import { forgetSession } from './record-kit.js';
 import { ensureActivity, type Reduced, settleEntries, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
 import { renderPrompt, verdictsLine } from './spawn.js';
 import { feedbackSession, stageSession } from './task-runs.js';
-import { canDismissError, canMoveToStage, enter, inFlow, isGate, onSource, sessionsOf, stageOf, taskId } from './tasks.js';
+import { canDismissError, canMoveToStage, enter, inFlow, isGate, onSource, sessionsOf, sourceOf, stageOf, taskId } from './tasks.js';
 import { hasFixedVerdicts, hiveAction, runsAgent } from './stage-agent.js';
 import { exitName, exitOf, isAutomatic, needsHandover, resolveSession, retryTransition, takeTry, transitionKey, transitionPrompt, verdictsOf, verdictText } from './transitions.js';
 import {
@@ -181,7 +181,7 @@ function clearedRun(state: State, task: Task, transition: Transition): Cleared {
 // holding the task until the source answers; then the arrow and the tries on the activity, and the move. No end: an epic's (#213). A stage
 // with clearSession forgets its run's session on the way out (#494)
 function pass(state: State, task: Task, transition: Transition, end: EndOf | undefined, tries: Record<string, number>): Advanced {
-  const { task: written, effects } = sourceWrites(task, onSource(transition.sources, task.item.source));
+  const { task: written, effects } = sourceWrites(task, onSource(transition.sources, sourceOf(task)));
   const marked = routed(state, written, transition, tries);
   if (written.leaving) return { ...held(marked, written, effects), transition };
   const cleared = clearedRun(marked, written, transition); // #494: before the move; by the config rule no destination resumes it

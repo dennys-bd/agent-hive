@@ -11,7 +11,7 @@ import { commandFrom } from '@/lib/settings-commands';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { enteringFlow, scopedFlow, withFlowEdit, withNewFlow, withoutFlow } from '@/lib/settings-flows';
 import { flowOfStage, routeName } from '@/lib/settings-transitions';
-import { stageNameClash } from '@/lib/settings-stages';
+import { stageNameClash, stageSources } from '@/lib/settings-stages';
 import type { AgentAvailability, Command, GithubAuth, GithubAuthStatus, ProjectSummary } from '../../../types';
 
 export interface CombTabProps {
@@ -52,7 +52,7 @@ export function CombTab({ draft, options, githubProjects, github, agents, launch
       {/* (#515, #134, #887, #565) the stages card, over the open flow: StageEditor owns it, since its header's + etapa and + transição act on its selection */}
       <FlowStages
         draft={draft} newFlow={newFlow} flowTasks={flowTasks} stage={stage} focus={focus} onChange={onChange}
-        sources={draft.sources.map((b, i) => ({ id: b.id, name: b.name.trim() || `#${i + 1}`, type: b.type, options: options[b.id] ?? [] }))}
+        sources={stageSources(draft.sources, options, draft.hiveSource)}
         commands={commands} workspaces={workspaceNames} agents={agents} launchOptions={launchOptions}
       />
     </>

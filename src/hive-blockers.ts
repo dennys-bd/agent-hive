@@ -9,8 +9,8 @@ const MIRROR: Record<Kind, Kind> = { blockedBy: 'blocking', blocking: 'blockedBy
 
 const isHive = (task: Task): boolean => task.item.source === undefined;
 const hasRef = (task: Task, kind: Kind, id: string): boolean => (task.item.blockers ?? NONE)[kind].some((r) => r.id === id);
-// A hive task as the other end of a relation: open while it is in the state
-const refTo = (task: Task): BlockerRef => ({ id: task.item.id, title: task.item.title, state: 'open' });
+// A hive task as the other end of a relation: open while it is in the state and not closed (#1086)
+const refTo = (task: Task): BlockerRef => ({ id: task.item.id, title: task.item.title, state: task.item.closed === true ? 'closed' : 'open' });
 
 // The item by its itemId; the ref by display id, a hive task first, so a source's task shown under the same id never shadows it
 function pairOf(tasks: readonly Task[], itemId: string, ref: string): { task?: Task; other?: Task } {
@@ -72,6 +72,21 @@ export function closeRefsTo(tasks: Task[], dropped: Task): Task[] {
     if (!isHive(t) || b === undefined || ![...b.blockedBy, ...b.blocking].some((r) => r.id === id)) return t;
     return withRelations(t, { blockedBy: closed(b.blockedBy), blocking: closed(b.blocking) });
   });
+}
+
+/** #1086 decision 5: a ref between hive tasks reads the other task's closed mark, closed while that task is closed or gone from the state, as
+ * GitHub shows a closed issue's blocker; the gates the refs feed are recomputed. Only an open ref can change, since nothing reopens a task.
+ * Nothing to settle: `tasks` itself, which reduce's identity check relies on. */
+export function settleRefs(tasks: Task[]): Task[] {
+  const open = new Set(tasks.filter((t) => isHive(t) && t.item.closed !== true).map((t) => t.item.id));
+  const stale = (r: BlockerRef): boolean => r.state === 'open' && !open.has(r.id);
+  const settle = (list: BlockerRef[]): BlockerRef[] => list.map((r): BlockerRef => (stale(r) ? { ...r, state: 'closed' } : r));
+  const settled = tasks.map((t) => {
+    const b = t.item.blockers;
+    if (!isHive(t) || b === undefined || ![...b.blockedBy, ...b.blocking].some(stale)) return t;
+    return withRelations(t, { blockedBy: settle(b.blockedBy), blocking: settle(b.blocking) });
+  });
+  return settled.some((t, i) => t !== tasks[i]) ? settled : tasks;
 }
 
 /** #782: a new hive task's item with its parent, when that parent is a task in the state, and the tasks with a hive parent listing it last

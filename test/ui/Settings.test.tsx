@@ -343,11 +343,13 @@ test('the local source edits the prefix; removing the only source hides the GitH
   await user.click(screen.getByRole('button', { name: t('settings.sources.editSource', { source: 'board' }) }));
   const removeButton = screen.getByRole('button', { name: t('settings.sources.remove') });
   await user.click(removeButton);
-  expect(screen.getAllByText(t('settings.sources.none'))).toHaveLength(2); // the sources card and the stage's ao começar (#266)
+  expect(screen.getAllByText(t('settings.sources.none'))).toHaveLength(1); // the sources card; the stage's ao começar keeps the hive row (#1086)
   expect(screen.getByRole('heading', { level: 2, name: t('settings.connections') })).toBeInTheDocument(); // #817: the card stays for Jira
   expect(screen.queryByTestId('connection-row')).not.toBeInTheDocument(); // the GitHub row goes with the last GitHub source
   expect(screen.queryByLabelText(t('settings.owner'))).not.toBeInTheDocument();
-  expect(screen.queryByRole('table', { name: t('settings.stages.onStart') })).not.toBeInTheDocument(); // no source, no on-start actions to set (#134, #266)
+  const onStart = screen.getByRole('table', { name: t('settings.stages.onStart') }); // no source, so the hive source's row alone (#134, #266, #1086)
+  expect(within(onStart).getByText('hive')).toBeInTheDocument();
+  expect(within(onStart).queryByText('board')).not.toBeInTheDocument();
   expect(screen.getByLabelText(t('settings.stages.name'))).toHaveValue('fila');
   await user.click(screen.getByRole('button', { name: t('settings.save') }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));

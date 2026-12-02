@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockerProblem, blockerSet, closeLeftChildren, closeRefsTo } from '../src/hive-blockers.js';
+import { blockerProblem, blockerSet, closeLeftChildren, closeRefsTo, settleRefs } from '../src/hive-blockers.js';
 import { initialState } from '../src/orchestrator.js';
 import type { BlockerChange, State, Task } from '../src/types.js';
 
@@ -102,4 +102,43 @@ test('closeLeftChildren leaves a source parent untouched: its source sends its c
   const source: Task = { ...GH, item: { ...GH.item, children: ['work:PVTI_9'] } };
   const after = [source];
   assert.equal(closeLeftChildren([source, kid(2, 'work:PVTI_1')], after), after);
+});
+
+const closedTask = (task: Task): Task => ({ ...task, item: { ...task.item, closed: true } });
+const shut = (n: number) => ({ id: `HIVE-${n}`, title: `T${n}`, state: 'closed' as const });
+
+// 1 blocked by 2; 3 blocked by 2 and 4; 2 blocked by 4: so 2 holds refs on both ends, and 4 blocks 3 and 2
+const chain = (): Task[] => {
+  const one = set(stateOf([hive(1), hive(2), hive(3), hive(4), GH]), 'local:1', add('HIVE-2'));
+  const three = set(set(one, 'local:3', add('HIVE-2')), 'local:3', add('HIVE-4'));
+  return set(three, 'local:2', add('HIVE-4')).tasks;
+};
+
+test('settleRefs closes every ref to a closed hive task, on both ends, and frees a gate it alone held; another open blocker keeps the gate (#1086)', () => {
+  const [one, two, three, four, gh] = chain();
+  const tasks = [one, closedTask(two), three, four, gh];
+  const frozen = structuredClone(tasks);
+  const settled = settleRefs(tasks);
+  assert.deepEqual([settled[0].item.blockers?.blockedBy, 'blockedBy' in settled[0].item], [[shut(2)], false], 'its only blocker closed: free to start');
+  assert.deepEqual([settled[2].item.blockers?.blockedBy, settled[2].item.blockedBy], [[shut(2), open(4)], ['HIVE-4']], 'an open blocker still gates it');
+  assert.deepEqual(settled[3].item.blockers?.blocking, [open(3), shut(2)], 'the blocker of the closed task sees it closed too');
+  assert.equal(settled[1], tasks[1], 'the closed task\'s own refs point at open tasks: the same object');
+  assert.equal(settled[4], gh, 'a source task is never touched');
+  assert.deepEqual(tasks, frozen, 'the input is untouched');
+});
+
+test('settleRefs reads a hive task gone from the state as closed, and returns the tasks themselves when nothing is stale (#1086)', () => {
+  const [one, two, three, four, gh] = chain();
+  const left = settleRefs([one, three, four, gh]);
+  assert.deepEqual([left[0].item.blockers?.blockedBy, 'blockedBy' in left[0].item], [[shut(2)], false]);
+  assert.deepEqual(left[2].item.blockers?.blocking, [open(3), shut(2)]);
+  const all = [one, two, three, four, gh];
+  assert.equal(settleRefs(all), all, 'every ref already reads its task');
+  assert.equal(settleRefs(left), left, 'settled once: nothing left to settle');
+});
+
+test('blockerSet adds a ref to a closed hive task as closed, which gates nothing (#1086)', () => {
+  const after = set(stateOf([hive(1), closedTask(hive(2))]), 'local:1', add('HIVE-2'));
+  assert.deepEqual(after.tasks[0].item, { ...hive(1).item, blockers: { blockedBy: [shut(2)], blocking: [] } });
+  assert.deepEqual(after.tasks[1].item.blockers, { blockedBy: [], blocking: [open(1)] }, 'the closed task sees the open one as it is');
 });

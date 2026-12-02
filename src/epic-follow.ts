@@ -4,7 +4,7 @@ import { startDeleteActivity } from './delete-activity.js';
 import { none, type Reduced, settleEntries, shouldWrite, sourceWrites, withTask } from './reducer-kit.js';
 import { flowOf } from './flows.js';
 import { allDone, depthOf, epicStage } from './task-tree.js';
-import { enter, inFlow, isDue, onSource, stageOf, taskId } from './tasks.js';
+import { enter, inFlow, isDue, onSource, sourceOf, stageOf, taskId } from './tasks.js';
 import { follow } from './transit.js';
 import { exitOf, outgoing } from './transitions.js';
 import { END, type Stage, type State, type Task } from './types.js';
@@ -36,7 +36,7 @@ function moved(state: State, task: Task, target: Stage): Reduced {
   const went: Reduced = direct === undefined ? plainMove(state, task, target) : follow(state, task, direct);
   const placed = placedOf(went.state, task);
   if (placed === undefined || placed.stage !== target.name) return went;
-  const started = sourceWrites(placed, onSource(target.onStart, placed.item.source));
+  const started = sourceWrites(placed, onSource(target.onStart, sourceOf(placed)));
   return { state: withTask(went.state, started.task), effects: [...went.effects, ...started.effects] };
 }
 
@@ -55,10 +55,10 @@ function ended(state: State, task: Task, last: Stage): Reduced {
 
 // The epic just moved into its last stage closes its issue, as a normal card's merged PR does (#843), unless the transition it took writes a
 // close already, or the stage's onStart, which moved wrote too. Every source type supports close (SOURCE_ACTIONS); sourceWrites skips a
-// task not on a source
+// task its source no longer has, and closes a hive epic on its own (#1086)
 function closedOnEntry(into: Reduced, task: Task, placed: Task, last: Stage): Reduced {
   const direct = outgoing(into.state.transitions, task.stage).find((t) => t.to === last.name);
-  const written = [...(onSource(direct?.sources, task.item.source) ?? []), ...(onSource(last.onStart, task.item.source) ?? [])];
+  const written = [...(onSource(direct?.sources, sourceOf(task)) ?? []), ...(onSource(last.onStart, sourceOf(task)) ?? [])];
   if (written.some((a) => a.type === 'close')) return into;
   const closed = sourceWrites(placed, [{ type: 'close' }]);
   return { state: withTask(into.state, closed.task), effects: [...into.effects, ...closed.effects] };

@@ -29,7 +29,7 @@ import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
 import { parseAccounts } from './accounts-config.js';
-import { MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
+import { MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
 
 export const CONFIG_FILE = 'hive.config.json';
 
@@ -221,8 +221,13 @@ const stringList = (value: unknown, field: string): string[] => {
   return value as string[];
 };
 
-/** A Comb source as a stage's maps see it (#180, #286): its name keys the maps, its type says which actions it takes. */
-type SourceRef = Pick<SourceConfig, 'name' | 'type'>;
+/** A Comb source as a stage's maps see it (#180, #286): its name keys the maps, its type says which actions it takes; the hive source too (#1086). */
+type SourceRef = { name: string; type: ActionSourceType };
+
+// #1086: the hive source as an action map's key, on start and on a transition: close is all it takes (SOURCE_ACTIONS). Never a `from` key, since
+// a task created in the Hive enters through no column. It parses while the hive source is off, which has no task for it to close
+const HIVE_REF: SourceRef = { name: HIVE_SOURCE, type: 'hive' };
+const withHive = (sources: readonly SourceRef[]): SourceRef[] => [...sources, HIVE_REF];
 
 const SOURCE_ACTION_TYPES: readonly SourceAction['type'][] = ['move', 'archive', 'remove', 'close', 'delete'];
 const ACTION_SHAPE = '{ "type": "move", "column": "<source column>" } or { "type": "archive" | "remove" | "close" | "delete" }';
@@ -270,7 +275,7 @@ function parseSourceMap<T>(raw: unknown, field: string, sources: SourceRef[], va
 export function parseStage(raw: unknown, field: string, sources: SourceRef[]): Stage {
   if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
   const from = parseSourceMap(raw.from, `${field}.from`, sources, stringList);
-  const onStart = raw.onStart === undefined ? {} : { onStart: parseSourceMap(raw.onStart, `${field}.onStart`, sources, requireActionList(true)) };
+  const onStart = raw.onStart === undefined ? {} : { onStart: parseSourceMap(raw.onStart, `${field}.onStart`, withHive(sources), requireActionList(true)) };
   const session = raw.session === undefined ? {} : { session: requireSessionPolicy(raw.session, `${field}.session`) };
   const maxWorkers = raw.maxWorkers === undefined ? {} : { maxWorkers: requireInt(raw.maxWorkers, `${field}.maxWorkers`) }; // #475: absent = no stage cap, 0 pauses it
   const action = raw.action === undefined ? {} : { action: requireAction(raw.action, `${field}.action`) };
@@ -420,7 +425,7 @@ function parseComb(raw: unknown, semaphores: readonly string[]): CombConfig {
   const commands = parseCommands(raw.commands, 'comb.commands', workspaces.map((p) => p.name), semaphores); // #511, #755: each command's lines name its workspaces; #796: and maybe a semaphore
   const flows = parseFlows(raw, sources.map((s) => s.name), {
     stage: (value, field) => parseStage(value, field, sources),
-    sources: (value, field) => parseSourceMap(value, field, sources, requireActionList(false)), // #134: read as onStart is, a leaving action allowed last
+    sources: (value, field) => parseSourceMap(value, field, withHive(sources), requireActionList(false)), // #134: read as onStart is, a leaving action allowed last; #1086: hive too
   });
   requireSwitchAt(sources, flatten(flows).stages); // #30: once the stages are known
   checkEntries(sources, flows); // #670: the entries name flows and stages, known only now

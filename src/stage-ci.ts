@@ -3,7 +3,7 @@ import { type CiVerdict, ciVerdict, cleanName } from './ci-checks.js';
 import { mergedOnly, prNumber, prRepo } from './pull-requests.js';
 import { withResult } from './record-kit.js';
 import { ensureActivity, none, type Reduced, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
-import { onSource, stageOf, taskId } from './tasks.js';
+import { onSource, sourceOf, stageOf, taskId } from './tasks.js';
 import { timeoutMs } from './timeout.js';
 import { advance } from './transit.js';
 import { exitOf } from './transitions.js';
@@ -22,7 +22,7 @@ export function startCi(given: State, task: Task): Reduced {
   const stage = stageOf(given.stages, task.stage);
   const born = ensureActivity(given, task);
   if (!born || stage?.action !== 'waitForCi') return none(given); // dueActions and start only pass a task with a workspace
-  const written = sourceWrites(task, onSource(stage.onStart, task.item.source));
+  const written = sourceWrites(task, onSource(stage.onStart, sourceOf(task)));
   const { stopped: _stopped, stoppedAt: _stoppedAt, error: _error, ...unstopped } = born.activity;
   const waiting: Activity = { ...unstopped, ci: { stage: stage.name, since: new Date().toISOString(), reran: [] } };
   return { state: withActivity(withTask(born.state, written.task), waiting), effects: [...written.effects, { type: 'ciRead', activityId: waiting.id }] };

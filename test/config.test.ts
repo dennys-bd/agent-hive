@@ -598,6 +598,17 @@ test('on start a list may move and close, never take the task off the source (#5
   }
 });
 
+test('the hive key takes close alone, on start and on a transition; any other action is refused naming close, and from never takes it (#1086)', () => {
+  const close = [{ type: 'close' }];
+  assert.deepEqual(twoSourceStage({ onStart: { hive: close } }).onStart, { hive: close });
+  assert.deepEqual(twoSourceExit({ onFinish: { board: close, hive: close } }), { board: close, hive: close });
+  for (const type of ['archive', 'remove', 'delete']) {
+    refusedStage({ onFinish: { hive: [{ type }] } }, `"comb.flows[0].transitions[0].sources.hive[0].type" "${type}" is not supported by source hive (hive): close`);
+  }
+  refusedStage({ onStart: { hive: [{ type: 'move', column: 'Done' }] } }, '"comb.flows[0].stages[0].onStart.hive[0].type" "move" is not supported by source hive (hive): close');
+  refusedStage({ from: { hive: ['Ready'] } }, '"comb.flows[0].stages[0].from.hive" names no source');
+});
+
 test('parseConfig reads a stage\'s maxWorkers as a non-negative integer, 0 included, keeps it absent when unset and refuses the rest (#475)', () => {
   const stage = (maxWorkers?: unknown) => ({ name: 'a', from: { board: ['x'] }, ...(maxWorkers === undefined ? {} : { maxWorkers }) });
   assert.equal('maxWorkers' in parseConfig(github({ stages: [stage()] })).comb.flows[0].stages[0], false, 'absent stays absent: no stage cap');

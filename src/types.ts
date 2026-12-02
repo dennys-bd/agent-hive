@@ -378,6 +378,7 @@ export interface Item {
   parent?: string; // #28: the parent's itemId, from the sub-issues of the listed items; absent on a task created in the Hive and on an issue with no parent on the Project
   children?: string[]; // #28: the itemIds of the sub-issues on the Project, any column, in sub-issue order; absent or empty = a leaf
   closedChildren?: string[]; // #28: those of `children` closed on GitHub: what counts a child that left the Hive as done
+  closed?: true; // #1086: a hive task closed by a hive close action: it keeps its stage, and every blocker ref to it reads closed. Absent on a source task; nothing reopens it
   epic?: { follows: EpicFollows; switchAt: string; deleteActivity: boolean }; // #31: stamped by the GitHub adapter under epics: show on an issue with sub-issues: it never runs and its stage follows its children; absent otherwise. deleteActivity: the source's epicDeleteActivity (#856), read by the epic pass so the reducer needs no source lookup
   blockers?: ItemBlockers; // #56: the relations the UI shows and edits, both directions, sub-issues never; absent = none read. Not the start gate: that is blockedBy
   relations?: Relation[]; // #829: the non-blocking links, in the source's order; absent = the source has none, which hides the section
@@ -403,10 +404,14 @@ export type ItemAction = Exclude<SourceAction, MoveAction>;
 export const LEAVING_ACTIONS: readonly SourceAction['type'][] = ['archive', 'remove', 'delete'];
 export const isLeaving = (a: SourceAction): boolean => LEAVING_ACTIONS.includes(a.type);
 
+/** Who takes source actions (#286, #1086): a source type, or the hive source under the name HIVE_SOURCE (tasks.ts) gives it. */
+export type ActionSourceType = SourceFields['type'] | 'hive';
+
 /** The single source of what each source type can do (#286): the config, the adapters and the settings form read it. */
-export const SOURCE_ACTIONS: Record<SourceFields['type'], SourceAction['type'][]> = {
+export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = {
   github: ['move', 'archive', 'remove', 'close', 'delete'],
   jira: ['move', 'close', 'delete', 'archive'], // #823: no remove, since Jira has no Project to take an item off
+  hive: ['close'], // #1086: the Hive is the hive source's store, so closing the task is all it writes; it never leaves, so on start too
 };
 
 /** What a stage does with a stopped task instead of running a prompt (#573: was cleanup): deleteActivity deletes the task's activity; commands
