@@ -2,8 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { primaryFor } from '@/components/benchmark/execution/RunControls';
-import { TABS, type TabId } from '@/components/benchmark/tabs';
+import { headerActions } from '@/components/benchmark/execution/RunControls';
 import { setLanguage } from '@/i18n';
 import type { Experiment } from '../../src/types';
 import { experiment, run } from '../benchmark/fixtures';
@@ -28,34 +27,31 @@ function stubControls(): Call[] {
   }));
   return calls;
 }
-const Controls = ({ tab, of }: { tab: TabId; of: Experiment }) => <>{TABS.find((entry) => entry.id === tab)?.primary?.(of)}</>;
-// Every tab's primary, through TABS, so the entries' wiring is what is checked
-function labels(of: Experiment): string[][] {
-  return TABS.map((tab) => {
-    const { unmount } = render(<Controls tab={tab.id} of={of} />);
-    const names = screen.queryAllByRole('button').map((b) => b.textContent ?? '');
-    unmount();
-    return names;
-  });
+const Controls = ({ of }: { of: Experiment }) => <>{headerActions(of)}</>;
+function labels(of: Experiment): string[] {
+  const { unmount } = render(<Controls of={of} />);
+  const names = screen.queryAllByRole('button').map((b) => b.textContent ?? '');
+  unmount();
+  return names;
 }
 const path = (id: string, rest: string): string => `/benchmark/experiments/${id}/${rest}`;
 
 beforeEach(() => setLanguage('pt'));
 afterEach(() => { vi.unstubAllGlobals(); vi.mocked(toast.error).mockClear(); });
 
-test('the primary per tab and status, braços · config · comparar · execução · relatório: no dead button, none while sleeping (#465)', () => {
-  expect(labels(DRAFT)).toEqual([['executar'], [], ['executar'], [], []]);
-  expect(labels(SCREEN)).toEqual([[], [], [], ['parar após a rodada'], ['executar mais rodadas']]);
-  expect(labels(COMPLETE)).toEqual([[], [], [], [], ['executar mais rodadas']]);
-  expect(labels(OWING)).toEqual([['executar'], [], ['executar'], [], ['executar mais rodadas']]);
-  expect(labels(SLEEPING)).toEqual([[], [], [], [], []]);
-  expect(primaryFor('config', DRAFT)).toBeNull();
+test('the header actions by state alone: executar while it can run, parar while running, mais rodadas once done with no run owed, none asleep (#1101)', () => {
+  expect(labels(DRAFT)).toEqual(['executar']);
+  expect(labels(SCREEN)).toEqual(['parar após a rodada']);
+  expect(labels({ ...SCREEN, stopAfterRound: true })).toEqual(['para após esta rodada']);
+  expect(labels(COMPLETE)).toEqual(['executar mais rodadas']);
+  expect(labels(OWING)).toEqual(['executar']);
+  expect(labels(SLEEPING)).toEqual([]);
 });
 
 test('executar opens Executar experimento with the wording from the experiment; confirming posts /run and closes (#465)', async () => {
   const user = userEvent.setup();
   const calls = stubControls();
-  render(<Controls tab="arms" of={DRAFT} />);
+  render(<Controls of={DRAFT} />);
   await user.click(screen.getByRole('button', { name: 'executar' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Executar experimento' });
   expect(dialog).toHaveTextContent('skills: comandos × plugin · 4 braços · 3 pares');
@@ -70,7 +66,7 @@ test('a refused /run keeps the dialog with its line: a 422 blindness names where
   const user = userEvent.setup();
   stubControls();
   answer = () => json({ error: 'blindness', message: 'blindness: "benchmark" in plugins/superpowers/skills/plan.md' }, 422);
-  render(<Controls tab="compare" of={DRAFT} />);
+  render(<Controls of={DRAFT} />);
   await user.click(screen.getByRole('button', { name: 'executar' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Executar experimento' });
   const confirm = (): Promise<void> => user.click(within(dialog).getByRole('button', { name: 'executar' }));
@@ -89,13 +85,13 @@ test('parar após a rodada posts /stop-after-round and, once set, stays disabled
   const user = userEvent.setup();
   const calls = stubControls();
   answer = () => json({ ok: true });
-  const { rerender } = render(<Controls tab="execution" of={SCREEN} />);
+  const { rerender } = render(<Controls of={SCREEN} />);
   await user.click(screen.getByRole('button', { name: 'parar após a rodada' }));
   await waitFor(() => expect(calls).toEqual([{ path: path(SCREEN.id, 'stop-after-round') }]));
-  rerender(<Controls tab="execution" of={{ ...SCREEN, stopAfterRound: true }} />);
+  rerender(<Controls of={{ ...SCREEN, stopAfterRound: true }} />);
   expect(screen.getByRole('button', { name: 'para após esta rodada' })).toBeDisabled();
   answer = () => json({ error: 'status', message: 'stop-after-round is refused while the experiment is done' }, 409);
-  rerender(<Controls tab="execution" of={SCREEN} />);
+  rerender(<Controls of={SCREEN} />);
   await user.click(screen.getByRole('button', { name: 'parar após a rodada' }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('o estado do experimento não permite mais isso'));
 });
@@ -104,10 +100,10 @@ test('executar mais rodadas asks pares (default 1, the primary off below 1) and 
   const user = userEvent.setup();
   const calls = stubControls();
   answer = () => json({ ok: true });
-  render(<Controls tab="report" of={SCREEN} />);
+  render(<Controls of={COMPLETE} />);
   await user.click(screen.getByRole('button', { name: 'executar mais rodadas' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Executar mais rodadas' });
-  expect(dialog).toHaveTextContent(SCREEN.name);
+  expect(dialog).toHaveTextContent(COMPLETE.name);
   expect(dialog).toHaveTextContent('executa 1 par a mais, um run de cada braço por par.');
   const field = within(dialog).getByLabelText('pares');
   await user.clear(field);
@@ -117,5 +113,5 @@ test('executar mais rodadas asks pares (default 1, the primary off below 1) and 
   await user.type(field, '2');
   expect(dialog).toHaveTextContent('executa 2 pares a mais, um run de cada braço por par.');
   await user.click(within(dialog).getByRole('button', { name: 'executar' }));
-  await waitFor(() => expect(calls).toEqual([{ path: path(SCREEN.id, 'more-rounds'), body: { pairs: 2 } }]));
+  await waitFor(() => expect(calls).toEqual([{ path: path(COMPLETE.id, 'more-rounds'), body: { pairs: 2 } }]));
 });

@@ -3,7 +3,6 @@ import { toast } from '@/lib/toast';
 import { missingRuns } from '../../../../benchmark/scheduler.js';
 import type { Experiment } from '../../../../types';
 import { pairsText, runContext, runText } from '@/components/benchmark/execution/run-text';
-import type { TabId } from '@/components/benchmark/tabs';
 import { Confirm } from '@/components/Confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -89,14 +88,12 @@ function StopButton({ experiment }: { experiment: Experiment }) {
 
 const actionButton = (label: string): ReactElement => <Button type="button" size="sm" variant="outline">{label}</Button>;
 
-/** The header's primary for a tab (#465, the screen's .act rules): executar on braços and comparar, parar após a rodada on execução,
- *  executar mais rodadas on relatório; none on config, and none at all while sleeping (2.8 owns acordar). */
-export function primaryFor(tab: TabId, e: Experiment): ReactNode {
-  if (e.status === 'sleeping') return null;
-  if (tab === 'arms' || tab === 'compare') return canRun(e) ? <RunConfirm experiment={e} trigger={actionButton(t('benchmark.execution.action.run'))} /> : null;
-  if (tab === 'execution') return e.status === 'running' ? <StopButton experiment={e} /> : null;
-  if (tab === 'report' && (e.status === 'running' || e.status === 'done')) {
-    return <MoreRoundsConfirm experiment={e} trigger={actionButton(t('benchmark.execution.action.more'))} />;
-  }
+/** The header's run, stop and more-rounds actions by the experiment's state alone, the same on every tab (#1101): executar while /run would
+ *  take it, parar após a rodada while running, executar mais rodadas once done with no run owed (executar finishes those first); none while
+ *  sleeping, where the header's acordar takes their place (#468). */
+export function headerActions(e: Experiment): ReactNode {
+  if (canRun(e)) return <RunConfirm experiment={e} trigger={actionButton(t('benchmark.execution.action.run'))} />;
+  if (e.status === 'running') return <StopButton experiment={e} />;
+  if (e.status === 'done') return <MoreRoundsConfirm experiment={e} trigger={actionButton(t('benchmark.execution.action.more'))} />;
   return null;
 }

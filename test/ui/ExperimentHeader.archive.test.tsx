@@ -7,9 +7,9 @@ import { setLanguage } from '@/i18n';
 import type { Experiment } from '../../src/types';
 import { ARCHIVED, DRAFT, EXPERIMENTS, stubBenchmarkFetch } from './benchmark-fixtures';
 
-function Head({ experiment, list = EXPERIMENTS, slots, primary }: { experiment: Experiment; list?: Experiment[]; slots?: BenchmarkSlots; primary?: string }) {
+function Head({ experiment, list = EXPERIMENTS, slots }: { experiment: Experiment; list?: Experiment[]; slots?: BenchmarkSlots }) {
   const benchmark = useBenchmark(list, slots);
-  return <ExperimentHeader benchmark={benchmark} experiment={experiment} primary={primary && <button type="button">{primary}</button>} />;
+  return <ExperimentHeader benchmark={benchmark} experiment={experiment} />;
 }
 const more = (user: ReturnType<typeof userEvent.setup>): Promise<void> => user.click(screen.getByRole('button', { name: 'mais ações' }));
 

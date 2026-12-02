@@ -41,7 +41,7 @@ export function BenchmarkView({ benchmark, workspaces, rateLimits, ask }: { benc
   const tab = TABS.find((entry) => entry.id === benchmark.tab) ?? TABS[0];
   return (
     <div data-benchmark-tab={tab.id} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <HeaderSlot><ExperimentHeader benchmark={benchmark} experiment={selected} primary={tab.primary?.(selected)} /></HeaderSlot>
+      <HeaderSlot><ExperimentHeader benchmark={benchmark} experiment={selected} /></HeaderSlot>
       <nav aria-label={t('benchmark.header.tabs')} className="flex h-9 shrink-0 items-end gap-4 border-b px-4">
         {TABS.map((entry) => (
           <button

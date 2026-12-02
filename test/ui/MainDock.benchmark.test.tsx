@@ -8,7 +8,8 @@ import { setLanguage } from '@/i18n';
 import { resetViewState } from '@/lib/view-state';
 import type { Experiment, PlanReadings } from '../../src/types';
 import { READINGS } from './benchmark-config-fixtures';
-import { ARCHIVED, ASLEEP, EXPERIMENTS, RUNNING, stubBenchmarkFetch, WORKSPACES } from './benchmark-fixtures';
+import { experiment, run } from '../benchmark/fixtures';
+import { ARCHIVED, ASLEEP, DRAFT, EXPERIMENTS, RUNNING, stubBenchmarkFetch, WORKSPACES } from './benchmark-fixtures';
 import { FakeWebSocket, resetFakes } from './xterm-fakes';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
@@ -133,5 +134,24 @@ test('a sleeping experiment: the moon chip, no dormir, and acordar as the primar
   for (const name of ['braços', 'config', 'comparar', 'execução', 'relatório']) {
     await user.click(within(tabs()).getByRole('button', { name }));
     expect(within(head()).getByRole('button', { name: 'acordar' })).toBeInTheDocument();
+  }
+});
+
+test('the header shows the same actions on every tab, by state: executar, parar, mais rodadas, beside duplicar (#1101)', async () => {
+  const user = userEvent.setup();
+  const fetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) => (/\/report(\?|$)/.test(String(path)) ? new Promise(() => {}) : fetch(path, init)));
+  // Done with every run in: a done experiment that still owes one offers executar instead
+  const complete = experiment({ id: 'done-1', status: 'done', pace: { ...experiment().pace, pairs: 1 }, rounds: [{ n: 1, runs: [run('aaaa1', { armId: 'a1', status: 'done' }), run('bbbb1', { armId: 'a2', status: 'done' })] }] });
+  const cases: [Experiment, string][] = [[DRAFT, 'executar'], [RUNNING, 'parar após a rodada'], [complete, 'executar mais rodadas']];
+  for (const [shown, action] of cases) {
+    const { unmount } = render(<Window experiments={[shown]} />);
+    key('4');
+    for (const name of ['braços', 'config', 'comparar', 'execução', 'relatório']) {
+      await user.click(within(tabs()).getByRole('button', { name }));
+      expect(within(head()).getByRole('button', { name: action })).toBeInTheDocument();
+      expect(within(head()).getByRole('button', { name: 'duplicar' })).toBeInTheDocument();
+    }
+    unmount();
   }
 });
