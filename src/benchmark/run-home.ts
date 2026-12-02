@@ -48,6 +48,18 @@ export function runNested(experiment: Pick<Experiment, 'seed'>, workspace: Works
   return experiment.seed.withNestedRepos ? nestedPaths(workspace) : [];
 }
 
+/** The run's nested paths for the runner's stop (#1087): runNested on the current config. None when the Hive has no config or the workspace
+ *  is gone, as before; none on a path runNested refuses, since prepareExperiment refused it too and no run built a worktree there. */
+export function stopNested(config: Config | undefined, experiment: Pick<Experiment, 'seed'>): readonly string[] {
+  const workspace = config === undefined ? undefined : workspaceByName(config, experiment.seed.workspace);
+  if (workspace === undefined) return [];
+  try {
+    return runNested(experiment, workspace);
+  } catch {
+    return [];
+  }
+}
+
 export interface ExperimentDeps { hiveDir: string; config: Config; exec: Run; log?: (line: string) => void }
 
 async function makeOrigin(exec: Run, source: string, origin: string, baseline: (git: Run) => Promise<string>): Promise<void> {

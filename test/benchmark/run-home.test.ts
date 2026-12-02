@@ -4,7 +4,7 @@ import { readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadBenchmark } from '../../src/benchmark-guards.js';
-import { blindnessLeak, blindnessMessage, prepareExperiment, prepareRun, renderSource } from '../../src/benchmark/run-home.js';
+import { blindnessLeak, blindnessMessage, prepareExperiment, prepareRun, renderSource, stopNested } from '../../src/benchmark/run-home.js';
 import { parseConfig } from '../../src/config.js';
 import { shellQuote } from '../../src/shell-init.js';
 import { loadState } from '../../src/state-store.js';
@@ -179,4 +179,14 @@ test("with nested repos off, prepareRun cuts the run branch on the outer clone o
   assert.deepEqual(ws.nestedRepos, []);
   const sandbox = (await readJson(join(run.home, 'sandbox.json'))).sandbox as { filesystem: { allowRead: string[] } };
   assert.deepEqual(sandbox.filesystem.allowRead, [join(dir, 'clone'), join(dir, 'repo.git'), join(run.home, 'plugins', 'hive')]);
+});
+
+test("stopNested is runNested for the runner's stop: none with nested repos off, a missing config or workspace, or a refused path (#1087)", () => {
+  const on = experiment();
+  const off = experiment({ seed: { ...on.seed, withNestedRepos: false } });
+  const config = mainConfig();
+  const [ws] = config.comb.workspaces;
+  const badPath = { ...config, comb: { ...config.comb, workspaces: [{ ...ws, nestedRepos: ['../x'] }] } };
+  assert.deepEqual([stopNested(config, on), stopNested(config, off)], [['docs'], []]);
+  assert.deepEqual([stopNested(undefined, on), stopNested({ ...config, comb: { ...config.comb, workspaces: [] } }, on), stopNested(badPath, on)], [[], [], []]);
 });

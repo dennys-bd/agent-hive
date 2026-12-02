@@ -250,7 +250,7 @@ export function stubIo(hiveDir: string, o: { snapshot?: Snapshot; down?: (home: 
       return run(token, { armId: arm.id, round, status: 'queued', home: join(hiveDir, 'benchmark', 'exp-1', 'runs', token), branch: `work/${token}` });
     },
     boot: async (home) => ({ home, address: { port: 1, secret: 's' }, child: fakeChild().child }),
-    stop: async (running) => { calls.push(`stop ${running.token}`); },
+    stop: async (running, nested) => { calls.push(['stop', running.token, ...nested].join(' ')); },
     client: (home) => {
       const client = stubClient(o.snapshot ?? snap([]), { down: () => o.down?.(home) ?? false });
       clients.set(home, client);
