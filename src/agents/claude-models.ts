@@ -4,7 +4,7 @@
 import type { LaunchOption } from '../types.js';
 
 export const CLAUDE_ALIASES: readonly LaunchOption[] = [
-  { id: 'fable', hint: 'fable 5.1' },
+  { id: 'fable', hint: 'fable 5.2' },
   { id: 'opus', hint: 'opus 5.5' },
   { id: 'sonnet', hint: 'sonnet 5.5' },
   { id: 'haiku', hint: 'haiku 5.5' },
@@ -13,6 +13,7 @@ export const CLAUDE_ALIASES: readonly LaunchOption[] = [
 ];
 
 export const CLAUDE_VERSIONS: readonly LaunchOption[] = [
+  { id: 'claude-fable-5-2' },
   { id: 'claude-fable-5-1' },
   { id: 'claude-opus-5-5' },
   { id: 'claude-sonnet-5-5' },

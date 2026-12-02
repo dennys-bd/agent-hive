@@ -9,17 +9,21 @@ import { USAGE_FILE } from '../usage-store.js';
 
 export interface Price { input: number; output: number; cache_write: number; cache_read: number } // USD per million tokens
 
-// Checked 2026-10-21 against the Claude API pricing page (platform.claude.com/docs/en/about-claude/pricing) as mirrored by the claude-api skill
-// (model table cached 2026-10-06; cache rules in its prompt-caching guide). cache_write is the 5-minute write rate (1.25x input), the TTL
-// Claude Code writes with by default. cache_read is the published rate for opus-5-5 ($0.20) and fable-5-1 ($0.25); for sonnet-5-5 and
-// haiku-5-5 it is the guide's general 0.1x input rule: recheck both on the pricing page.
+// Checked 2026-12-01 against the Claude API pricing page (platform.claude.com/docs/en/about-claude/pricing) (#1089): every model the new
+// session dialog offers (CLAUDE_VERSIONS) has a row, and a test holds that. cache_write is the 5-minute write rate (1.25x input), the TTL
+// Claude Code writes with by default. haiku-5-5 is its rate for prompts up to 100K tokens; a longer prompt costs 5x and is undercounted here.
 // Codex/OpenAI models are left out on purpose: their prices were not verified. Check https://openai.com/api/pricing and add each model id
 // found in `tokens_by_model` of a real usage.sqlite (cache_write equals input there). Until then they are listed in `unpriced`.
 export const PRICES: Readonly<Record<string, Price>> = {
+  'claude-fable-5-2': { input: 8, output: 40, cache_write: 10, cache_read: 0.2 },
   'claude-fable-5-1': { input: 10, output: 50, cache_write: 12.5, cache_read: 0.25 },
   'claude-opus-5-5': { input: 4, output: 20, cache_write: 5, cache_read: 0.2 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cache_write: 2.5, cache_read: 0.2 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cache_write: 2.5, cache_read: 0.1 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cache_write: 0.125, cache_read: 0.01 },
+  'claude-opus-4-5': { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 },
+  'claude-sonnet-4-5': { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
+  'claude-haiku-4-5': { input: 1, output: 5, cache_write: 1.25, cache_read: 0.1 },
+  'claude-opus-4-1': { input: 15, output: 75, cache_write: 18.75, cache_read: 1.5 },
 };
 
 const PER_MILLION = 1_000_000;
