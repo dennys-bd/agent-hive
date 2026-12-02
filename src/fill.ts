@@ -81,7 +81,8 @@ export const startHeldRun = (state: State, task: Task, index: number, kind: Work
 const run = (state: State, index: number, task: Task, stage: Stage, kind: WorkerEventKind): Reduced =>
   (holdsWorker(stage) ? startHeldRun(state, task, index, kind, stage) : occupy(state, index, task, stage, kind));
 
-// #1086: the refs to a hive task this reduction closed or dropped read closed before the pick, so a task they alone held takes a free worker now
+// #1086: the refs to a hive task an earlier step of this reduction closed or dropped read closed before the pick, so a task they alone held
+// takes a free worker now. A close an onStart makes inside this fill settles at the end of reduce, and its task starts on the next fill
 function settled(reduced: Reduced): Reduced {
   const tasks = settleRefs(reduced.state.tasks);
   return tasks === reduced.state.tasks ? reduced : { ...reduced, state: { ...reduced.state, tasks } };
