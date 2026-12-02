@@ -19,12 +19,13 @@ test('mergeArm takes an override key whole; resolveRow takes the arm\'s value, e
 
 const copied = (): BenchFlow => { const r = copyFlow(benchComb(), 'bench', NOW); assert.ok('flow' in r); return r.flow; };
 
-test('runStages keeps the copied stages and transitions with their verdicts and tries; end reaches Delivered (#536)', () => {
+test('runStages keeps the copied stages and transitions with their verdicts and tries; end reaches Delivered, closing the task (#536, #1086)', () => {
   const { stages, transitions } = runStages(copied(), 'claude');
   assert.deepEqual(stages.map((s) => s.name), ['Spec', 'Plan', 'Build', 'Checks', 'Review', 'Done', DONE_STAGE]);
   assert.ok(stages.every((s) => Object.keys(s.from).length === 0));
   assert.deepEqual(transitions.find((t) => t.from === 'Review' && t.verdict === 'failed'), { from: 'Review', to: 'Build', when: 'verdict', verdict: 'failed', maxTries: 2 });
-  assert.deepEqual(transitions.filter((t) => t.from === 'Done'), [{ from: 'Done', to: DONE_STAGE, when: 'done' }]);
+  assert.deepEqual(transitions.filter((t) => t.from === 'Done'), [{ from: 'Done', to: DONE_STAGE, when: 'done', sources: { hive: [{ type: 'close' }] } }]);
+  assert.ok(transitions.filter((t) => t.to !== DONE_STAGE).every((t) => t.sources === undefined), 'only what reaches Delivered is closed');
 });
 
 test('runStages: an arm that changes a continuing stage\'s agent starts a new session there (#925)', () => {
