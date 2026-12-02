@@ -2,7 +2,6 @@
 // a test's stubs over it, so no test spawns a daemon or runs git.
 import { dirname, join } from 'node:path';
 import { experimentDir } from '../benchmark-guards.js';
-import { workspaceByName } from '../config.js';
 import type { Tokens } from '../facts.js';
 import { loadState } from '../state-store.js';
 import type { Arm, BenchMetrics, BenchRun, Config, Experiment, Intervention, State } from '../types.js';
@@ -20,7 +19,7 @@ export interface RunIo {
   prepareExperiment(experiment: Experiment): Promise<void>;
   prepareRun(experiment: Experiment, arm: Arm, round: number): Promise<BenchRun>;
   boot(home: string, signal: AbortSignal): Promise<RunningDaemon>;
-  stop(run: RunningRun, workspace: string): Promise<void>; // daemon down, worktrees gone, run branch kept
+  stop(run: RunningRun, nested: readonly string[]): Promise<void>; // daemon down, worktrees gone (the run's nested ones too), run branch kept
   client(home: string): DaemonClient;
   watch(token: string, tasks: WatchTask[], deps: WatchDeps): Promise<WatchResult>; // token: names the run for a test's stub; watchRun ignores it
   savedState(home: string): Promise<Pick<State, 'tasks' | 'activityRecords'>>; // when the daemon no longer answers
@@ -48,7 +47,7 @@ export function realIo(o: IoDeps): RunIo {
     prepareExperiment: (experiment) => prepareExperiment(experiment, isolation()),
     prepareRun: (experiment, arm, round) => prepareRun(experiment, arm, round, isolation()),
     boot: (home, signal) => bootRun(home, { signal }),
-    stop: (run, workspace) => stopRun(run, { exec: o.exec, nestedRepos: workspaceByName(config(), workspace)?.nestedRepos ?? [] }),
+    stop: (run, nested) => stopRun(run, { exec: o.exec, nestedRepos: nested }),
     client: (home) => createDaemonClient(home),
     watch: (_token, tasks, deps) => watchRun(tasks, deps),
     savedState: (home) => loadState(home),

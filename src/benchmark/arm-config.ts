@@ -44,17 +44,18 @@ const runCommands = (flow: BenchFlow): Command[] => flow.commands.map((c) => ({ 
 // COPY only reads inside the main checkout and sandbox.json lives in the run home, so the copy is a RUN line; the home goes through shellQuote
 export const sandboxSetupLine = (home: string): string => `RUN mkdir -p .claude && cp ${shellQuote(join(home, RUN_SANDBOX_FILE))} ${SANDBOX_FILE}`;
 
-export interface RunConfigPaths { clone: string; home: string; rules: RunPaths }
+export interface RunConfigPaths { clone: string; home: string; rules: RunPaths; nested: readonly string[] }
 
-// The workspace's own, at the clone: its env with the arm's env row over it, its nested repos; its base branch would override the run
-// branch, a fork has no meaning on a local origin, and the arm's worktree setup runs after the sandbox copy
+// The workspace's own, at the clone: its env with the arm's env row over it, the run's nested repos (runNested, #1087) instead of its own
+// list; its base branch would override the run branch, a fork has no meaning on a local origin, and the arm's worktree setup runs after
+// the sandbox copy
 function runWorkspace(main: Config, experiment: Experiment, arm: Arm, setup: ArmSetup, paths: RunConfigPaths): Workspace {
   const source = workspaceByName(main, experiment.seed.workspace);
   if (source === undefined) throw new Error(`workspace ${experiment.seed.workspace} is gone`);
   const { baseBranch: _base, setup: _setup, teardown: _teardown, ...kept } = source;
   const lines = [sandboxSetupLine(paths.home), setup.worktree.setup].filter((l) => l.trim() !== '').join('\n');
   const teardown = setup.worktree.teardown.trim() === '' ? {} : { teardown: setup.worktree.teardown };
-  return { ...kept, path: paths.clone, fork: false, env: { ...source.env, ...resolveRow(experiment.isolation.env, arm.id) }, setup: lines, ...teardown };
+  return { ...kept, path: paths.clone, fork: false, nestedRepos: [...paths.nested], env: { ...source.env, ...resolveRow(experiment.isolation.env, arm.id) }, setup: lines, ...teardown };
 }
 
 // Claude Code's own settings bind the isolation rows; a Codex pick gets the main config's Codex args only (spec)

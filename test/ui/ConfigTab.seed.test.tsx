@@ -111,3 +111,23 @@ test('+ caminho adds a repository path without its trailing slash; a path with .
   await user.click(within(reference).getByRole('button', { name: 'remover spec.md' }));
   expect(pills(reference)).toEqual(['handoff_plugins', 'print-1.png', 'docs/handoff']);
 });
+
+test("seed reads repos aninhados: ligado with the workspace's paths, desligado when the seed leaves them off (#1087)", () => {
+  const { rerender } = renderConfig(CONFIG);
+  expect(pills(rowIn('seed', 'repos aninhados'))).toEqual(['ligado', 'docs']);
+  rerender({ ...CONFIG, seed: { ...CONFIG.seed, withNestedRepos: false } });
+  expect(pills(rowIn('seed', 'repos aninhados'))).toEqual(['desligado']);
+});
+
+test('the seed form turns repos aninhados off with its switch and saves the seed with it (#1087)', async () => {
+  const user = userEvent.setup();
+  const calls = stubConfigFetch();
+  renderConfig(DRAFT_CONFIG);
+  await user.click(editIn('seed'));
+  const toggle = within(region('seed')).getByRole('switch', { name: 'repos aninhados' });
+  expect(toggle).toBeChecked();
+  await user.click(toggle);
+  await user.click(within(region('seed')).getByRole('button', { name: 'salvar' }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls).toEqual([{ method: 'PATCH', path: '/benchmark/experiments/draft-1', body: { seed: { ...DRAFT_CONFIG.seed, withNestedRepos: false } } }]);
+});

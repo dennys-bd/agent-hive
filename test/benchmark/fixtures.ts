@@ -43,7 +43,7 @@ export const experiment = (patch: Partial<Experiment> = {}): Experiment => ({
   id: 'exp-1', name: 'Skills', status: 'draft', createdAt: '2026-10-21T09:00:00.000Z', createdBy: { kind: 'user' },
   workspace: 'hive', plugin: { version: '0.1.0', hash: 'p'.repeat(64) }, seedHash: 's'.repeat(64), tasksHash: 't'.repeat(64),
   base: SETUP, arms: [arm('a1', 'A'), arm('a2', 'B')],
-  seed: { workspace: 'hive', commit: 'a'.repeat(40), reference: [], sample: { command: 'pnpm dev', url: '', files: [] }, scenarios: [] },
+  seed: { workspace: 'hive', commit: 'a'.repeat(40), reference: [], sample: { command: 'pnpm dev', url: '', files: [] }, scenarios: [], withNestedRepos: true },
   pace: { pairs: 3, until: '07:00', runTimeoutMs: 72_000_000, workersPerArm: 3, cap: {} },
   isolation: ISOLATION, blindness: { on: true, forbiddenWords: ['benchmark'] },
   evaluation: { collectors: [], dynamic: true, tester: { agent: 'claude', model: 'sonnet' }, scenarioWalks: 1, judge: { agent: 'claude' }, rubric: '' },
@@ -250,7 +250,7 @@ export function stubIo(hiveDir: string, o: { snapshot?: Snapshot; down?: (home: 
       return run(token, { armId: arm.id, round, status: 'queued', home: join(hiveDir, 'benchmark', 'exp-1', 'runs', token), branch: `work/${token}` });
     },
     boot: async (home) => ({ home, address: { port: 1, secret: 's' }, child: fakeChild().child }),
-    stop: async (running) => { calls.push(`stop ${running.token}`); },
+    stop: async (running, nested) => { calls.push(['stop', running.token, ...nested].join(' ')); },
     client: (home) => {
       const client = stubClient(o.snapshot ?? snap([]), { down: () => o.down?.(home) ?? false });
       clients.set(home, client);

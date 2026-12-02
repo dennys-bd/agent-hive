@@ -20,7 +20,7 @@ function context(exp: Experiment, o: { modelTokens?: Record<string, Tokens>; fai
   if (o.failReads) rig.io.modelTokens = async () => { throw new Error('unreadable'); };
   const latest = (): Experiment | undefined => state.benchmark.experiments.find((e) => e.id === 'exp-1');
   const ctx: RunContext = {
-    id: 'exp-1', workspace: 'hive', hiveDir: '/hive', signal: new AbortController().signal, io: rig.io, gate: createGate(), latest,
+    id: 'exp-1', nested: [], hiveDir: '/hive', signal: new AbortController().signal, io: rig.io, gate: createGate(), latest,
     dispatch: async (event) => { events.push(event); state = benchmarkReduce(state, event); },
     now: () => new Date(now), log: (line) => lines.push(line), ready: async () => undefined,
     handles: new Map(), watched: new Map(), tokensAt: new Map(), progress: new Map(),
@@ -190,4 +190,10 @@ test("a progress step carries each task's state in seed order, kept on the run f
   await until(() => c.events.length >= 1);
   assert.deepEqual(c.events[0], { type: 'benchmarkRunChanged', id: 'exp-1', token: 'tok1', patch: { delivered: 1, total: 3, status: 'waiting', progress: ['done', 'waiting', 'open'] } });
   assert.deepEqual(c.latest()?.rounds[0].runs[0].progress, ['done', 'waiting', 'open']);
+});
+
+test("endRun stops the run with the context's nested paths (#1087)", async () => {
+  const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1')] }] }));
+  await endRun({ ...c.ctx, nested: ['docs'] }, liveRun('tok1'), { outcome: 'done' });
+  assert.deepEqual(c.rig.calls, ['stop tok1 docs']);
 });

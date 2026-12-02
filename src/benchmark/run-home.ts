@@ -42,6 +42,24 @@ function nestedPaths(workspace: Workspace): readonly string[] {
   return workspace.nestedRepos;
 }
 
+/** #1087, the one answer to a run's nested repos: every path of the workspace's nestedRepos when the seed takes them, none when not.
+ *  prepareExperiment, prepareRun (its branches, sandbox and run workspace) and the runner's stop all read it. */
+export function runNested(experiment: Pick<Experiment, 'seed'>, workspace: Workspace): readonly string[] {
+  return experiment.seed.withNestedRepos ? nestedPaths(workspace) : [];
+}
+
+/** The run's nested paths for the runner's stop (#1087): runNested on the current config. None when the Hive has no config or the workspace
+ *  is gone, as before; none on a path runNested refuses, since prepareExperiment refused it too and no run built a worktree there. */
+export function stopNested(config: Config | undefined, experiment: Pick<Experiment, 'seed'>): readonly string[] {
+  const workspace = config === undefined ? undefined : workspaceByName(config, experiment.seed.workspace);
+  if (workspace === undefined) return [];
+  try {
+    return runNested(experiment, workspace);
+  } catch {
+    return [];
+  }
+}
+
 export interface ExperimentDeps { hiveDir: string; config: Config; exec: Run; log?: (line: string) => void }
 
 async function makeOrigin(exec: Run, source: string, origin: string, baseline: (git: Run) => Promise<string>): Promise<void> {
@@ -70,7 +88,7 @@ export async function prepareExperiment(experiment: Experiment, deps: Experiment
   if (existsSync(join(dir, ORIGIN_DIR))) return;
   const workspace = workspaceByName(deps.config, experiment.seed.workspace);
   if (workspace === undefined) throw new Error(`workspace ${experiment.seed.workspace} is gone`);
-  const nested = nestedPaths(workspace);
+  const nested = runNested(experiment, workspace);
   await privateDir(dir);
   try {
     await makeOrigin(deps.exec, workspace.path, join(dir, ORIGIN_DIR), (git) => experimentBaseline(git, { source: experiment.seed.commit, scratch: dir }));
@@ -195,7 +213,7 @@ async function writeRunHome(inputs: RunInputs, deps: RunDeps): Promise<void> {
     allowedDomains: resolveRow(experiment.isolation.network, arm.id),
   });
   const marker: RunMarker = { experiment: { id: experiment.id, name: experiment.name }, arm: { letter: arm.letter, name: arm.name }, round: inputs.round, pairs: experiment.pace.pairs, token, frozen: false };
-  await writeHome(home, runConfig(deps.config, experiment, arm, token, { clone, home, rules }), runState(setup.tasks, token, experiment.seed.workspace, experiment.pace.workersPerArm, setup.flow.entry ?? setup.flow.stages[0].name));
+  await writeHome(home, runConfig(deps.config, experiment, arm, token, { clone, home, rules, nested }), runState(setup.tasks, token, experiment.seed.workspace, experiment.pace.workersPerArm, setup.flow.entry ?? setup.flow.stages[0].name));
   await copyVersions(home, versions, experiment.seed.workspace);
   await writeFile(join(home, RUN_SANDBOX_FILE), json(sandbox), { mode: 0o600 });
   await writeFile(join(home, MARKER_FILE), json(marker), { mode: 0o600 });
@@ -217,7 +235,7 @@ async function undoRun(deps: RunDeps, dir: string, nested: readonly string[], to
 export async function prepareRun(experiment: Experiment, arm: Arm, round: number, deps: RunDeps): Promise<BenchRun> {
   const workspace = workspaceByName(deps.config, experiment.seed.workspace);
   if (workspace === undefined) throw new Error(`workspace ${experiment.seed.workspace} is gone`);
-  const nested = nestedPaths(workspace);
+  const nested = runNested(experiment, workspace);
   const dir = experimentDir(deps.hiveDir, experiment.id);
   const setup = mergeArm(experiment.base, arm.overrides);
   // #482: a stage on an agent the Hive disables would be refused in the run; refused here, before any branch, as a blindness leak is

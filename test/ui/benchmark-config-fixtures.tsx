@@ -5,6 +5,7 @@ import { arm, experiment, ISOLATION, run } from '../benchmark/fixtures';
 import type { Call } from './benchmark-fixtures';
 import { ConfigTab } from '@/components/benchmark/config/ConfigTab';
 import type { TabContext } from '@/components/benchmark/tabs';
+import { NestedReposContext } from '@/lib/nested-repos';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { json } from './plugins-fixtures';
 
@@ -20,7 +21,7 @@ export const CONFIG: Experiment = experiment({
   arms: ['A', 'B', 'C', 'D'].map((letter, i) => arm(`a${i + 1}`, letter)),
   seed: {
     workspace: 'agent-hive', commit: `4c1e9a2${'0'.repeat(33)}`, reference: ['handoff_plugins', 'spec.md', 'upload:print-1.png'],
-    sample: { command: 'pnpm dev', url: 'localhost:5173', files: ['fixtures/bench-seed.sql'] }, scenarios: SCENARIOS,
+    sample: { command: 'pnpm dev', url: 'localhost:5173', files: ['fixtures/bench-seed.sql'] }, scenarios: SCENARIOS, withNestedRepos: true,
   },
   pace: { pairs: 3, until: '07:00', runTimeoutMs: 72_000_000, workersPerArm: 3, cap: { tokens: 4_000_000, planPercent: 40 } },
   isolation: {
@@ -64,7 +65,12 @@ export function stubConfigFetch(answers: Record<string, Answer> = {}): Call[] {
 }
 
 const COLORS = { 'agent-hive': '#7c8cff' };
-const tab = (e: Experiment, context: TabContext) => <WorkspaceColorsContext.Provider value={COLORS}><ConfigTab experiment={e} context={context} /></WorkspaceColorsContext.Provider>;
+const NESTED = { 'agent-hive': ['docs'] };
+const tab = (e: Experiment, context: TabContext) => (
+  <WorkspaceColorsContext.Provider value={COLORS}>
+    <NestedReposContext.Provider value={NESTED}><ConfigTab experiment={e} context={context} /></NestedReposContext.Provider>
+  </WorkspaceColorsContext.Provider>
+);
 
 /** The config tab of `e` with the dock's select spied on; rerender keeps the tab mounted (same experiment, a new status). */
 export function renderConfig(e: Experiment, rateLimits?: PlanReadings) {

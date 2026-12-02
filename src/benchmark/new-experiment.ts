@@ -25,7 +25,8 @@ export const defaultIsolation = (): BenchIsolation => ({
 });
 export const defaultBlindness = (): BenchBlindness => ({ on: true, forbiddenWords: [...BLIND_WORDS] });
 export const defaultEvaluation = (judge: AgentId): BenchEvaluation => ({ collectors: [], dynamic: true, tester: { agent: 'claude', model: 'sonnet' }, scenarioWalks: 1, judge: { agent: judge }, rubric: '' });
-export const emptySeed = (workspace: string, commit: string): BenchSeed => ({ workspace, commit, reference: [], sample: { command: '', url: '', files: [] }, scenarios: [] });
+// #1087: today's behaviour stays the default; turning nested repos off is a choice in the draft
+export const emptySeed = (workspace: string, commit: string): BenchSeed => ({ workspace, commit, reference: [], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true });
 
 // The args after `flag` up to the next flag: Claude's tool lists are variadic
 function flagRules(args: readonly string[], flag: string): string[] {

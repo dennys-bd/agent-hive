@@ -10,7 +10,7 @@ import { untilDeadline } from './deadline.js';
 import { ABORT_WAIT_MS, type BenchEvaluator } from './evaluate-service.js';
 import { execRun, type Run, serialGit } from './exec.js';
 import { type LockDeps, releaseLock, takeLock } from './run-lock.js';
-import { blindnessLeak, blindnessMessage } from './run-home.js';
+import { blindnessLeak, blindnessMessage, stopNested } from './run-home.js';
 import { realIo, type RunIo } from './runner-io.js';
 import { endRun, type LiveRun, type RunContext, startRun, watchOne } from './runner-run.js';
 import { createGate, currentRound, deadlineEvents, interruptedEvents, sleepDaemon, untilAwake, type WakeDeadline, wakeDaemon, wokenEvents } from './runner-sleep.js';
@@ -52,7 +52,7 @@ function nextDeadline(current: Date | undefined, deadline: WakeDeadline | undefi
 function contextOf(rt: Runtime, experiment: Experiment, controller: AbortController): RunContext {
   let ready: Promise<void> | undefined;
   return {
-    id: experiment.id, workspace: experiment.seed.workspace, hiveDir: rt.deps.hiveDir, signal: controller.signal, io: rt.io, gate: createGate(),
+    id: experiment.id, nested: stopNested(rt.deps.config(), experiment), hiveDir: rt.deps.hiveDir, signal: controller.signal, io: rt.io, gate: createGate(),
     latest: () => experimentOf(rt, experiment.id), dispatch: rt.deps.dispatch, now: rt.deps.now, log: (line) => rt.deps.log.info(line),
     // once per loop, shared by a round's arms; a failure is each arm's error run, and the next round prepares again
     ready: () => (ready ??= rt.io.prepareExperiment(experiment).catch((err: unknown) => { ready = undefined; throw err; })),
@@ -165,7 +165,7 @@ async function interrupt(rt: Runtime, entry: LiveExperiment, run: LiveRun): Prom
   entry.ctx.handles.delete(run.token);
   await rt.deps.dispatch({ type: 'benchmarkRunChanged', id: entry.ctx.id, token: run.token, patch: { status: 'interrupted' } });
   run.controller.abort();
-  if (run.running !== undefined) await rt.io.stop(run.running, entry.ctx.workspace).catch(() => undefined);
+  if (run.running !== undefined) await rt.io.stop(run.running, entry.ctx.nested).catch(() => undefined);
 }
 
 async function wakeRuns(rt: Runtime, entry: LiveExperiment): Promise<void> {

@@ -115,10 +115,15 @@ function booted(experiment: Experiment): Experiment {
   return { ...rest, status: 'done', rounds: rest.rounds.map((round) => ({ ...round, runs: round.runs.map(interrupted) })) };
 }
 
+// #1087: a seed saved before withNestedRepos ran with the workspace's nested repos, so it loads on. Its stored seedHash is kept as it is,
+// so its rounds stay comparable; a new object, the parsed one is never written
+const withNestedDefault = (seed: unknown): unknown =>
+  (isJsonObject(seed) && typeof seed.withNestedRepos !== 'boolean' ? { ...seed, withNestedRepos: true } : seed);
+
 function loadExperiment(value: unknown, hiveDir: string): Experiment[] {
   if (!isExperimentHead(value)) return [];
   const rounds = uniqueTokens(value.rounds.flatMap((round) => loadRound(round, value.id, hiveDir)));
-  return [booted({ ...value, arms: firstBy(value.arms.filter(isArm), (a) => a.id), rounds } as unknown as Experiment)];
+  return [booted({ ...value, seed: withNestedDefault(value.seed), arms: firstBy(value.arms.filter(isArm), (a) => a.id), rounds } as unknown as Experiment)];
 }
 
 /** state.benchmark as state.json under hiveDir held it (#458); a missing or malformed key reads as no experiment. Duplicate ids keep the first. */

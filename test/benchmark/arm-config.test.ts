@@ -8,7 +8,7 @@ import type { ArmOverrides, BenchFlow } from '../../src/types.js';
 import { arm, benchComb, experiment, ISOLATION, mainConfig, NOW, SETUP } from './fixtures.js';
 import { flatten } from '../../src/flows.js';
 
-const PATHS = { clone: '/hive/benchmark/exp-1/clone', home: '/hive/benchmark/exp-1/runs/abcd1234', rules: { home: '/hive/benchmark/exp-1/runs/abcd1234', homes: ['/hive'], denied: [] } };
+const PATHS = { clone: '/hive/benchmark/exp-1/clone', home: '/hive/benchmark/exp-1/runs/abcd1234', rules: { home: '/hive/benchmark/exp-1/runs/abcd1234', homes: ['/hive'], denied: [] }, nested: ['docs'] };
 
 test('mergeArm takes an override key whole; resolveRow takes the arm\'s value, else the row\'s, never a prototype key (#471)', () => {
   assert.deepEqual(mergeArm(SETUP, { items: { 'hive:new-spec': 'terse' } }), { ...SETUP, items: { 'hive:new-spec': 'terse' } });
@@ -84,4 +84,11 @@ test('runConfig parses with the copied flow, its commands enabled in the run\'s 
   assert.equal(flatten(config.comb.flows).stages.at(-1)?.name, DONE_STAGE);
   const state = runState(SETUP.tasks, 'abcd1234', 'hive', 3, 'Spec');
   assert.deepEqual(state.tasks.map((t) => t.stage), ['Spec']);
+});
+
+test("runConfig's workspace has the run's nested repos, never the source workspace's own list (#1087)", () => {
+  const exp = experiment();
+  const [on] = parseConfig(runConfig(mainConfig(), exp, arm('a1', 'A'), 'abcd1234', PATHS)).comb.workspaces;
+  const [off] = parseConfig(runConfig(mainConfig(), exp, arm('a1', 'A'), 'abcd1234', { ...PATHS, nested: [] })).comb.workspaces;
+  assert.deepEqual([on.nestedRepos, off.nestedRepos], [['docs'], []]);
 });

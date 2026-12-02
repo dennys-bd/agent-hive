@@ -24,7 +24,7 @@ export interface LiveRun extends RunHandle {
   running?: RunningRun; client?: DaemonClient; // absent when prepare or boot failed
 }
 export interface RunContext {
-  id: string; workspace: string; hiveDir: string; signal: AbortSignal; io: RunIo; gate: SleepGate;
+  id: string; nested: readonly string[]; hiveDir: string; signal: AbortSignal; io: RunIo; gate: SleepGate; // nested: stopNested's, for the stop
   latest(): Experiment | undefined; dispatch(event: BenchmarkEvent): Promise<unknown>; now(): Date; log(line: string): void;
   ready(): Promise<void>; // prepareExperiment once per loop, shared by a round's arms
   handles: Map<string, LiveRun>; watched: Map<string, WatchState>; tokensAt: Map<string, number>;
@@ -150,6 +150,6 @@ export async function endRun(ctx: RunContext, handle: LiveRun, end: WatchEnd): P
   } finally {
     ctx.handles.delete(handle.token);
     ctx.progress.delete(handle.token);
-    if (handle.running !== undefined) await ctx.io.stop(handle.running, ctx.workspace).catch(() => runLog(ctx, handle.token)('stop failed'));
+    if (handle.running !== undefined) await ctx.io.stop(handle.running, ctx.nested).catch(() => runLog(ctx, handle.token)('stop failed'));
   }
 }
