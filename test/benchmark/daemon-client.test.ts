@@ -132,3 +132,16 @@ test('approve, decompositionPreview and writeDecomposition reach the activity ro
   const noHive = createDaemonClient('/home', { address: () => ADDRESS, fetch: fakeFetch(() => Response.json({ goal: 'x' })).fn });
   assert.equal(await noHive.decompositionPreview('act-1'), undefined, 'a Comb with no hive source answers no hive part');
 });
+
+test('a refusal quotes the route error on one line and cut short, and a body that is no JSON adds nothing (#1090)', async () => {
+  const f = fakeFetch((url) => {
+    if (url.includes('long')) return Response.json({ error: `line one\nline\u001b[31m two ${'x'.repeat(1000)}` }, { status: 502 });
+    return new Response('not json', { status: 409 });
+  });
+  const client = createDaemonClient('/home', { address: () => ADDRESS, fetch: f.fn });
+  const long = await client.approve('long').catch((err: unknown) => err);
+  assert.ok(long instanceof RefusedError);
+  assert.match(long.message, /^POST \/activities\/long\/approve: HTTP 502: line one line \[31m two x+$/);
+  assert.ok(long.message.length < 400, 'the route error is cut short');
+  await assert.rejects(client.approve('plain'), /^Error: POST \/activities\/plain\/approve: HTTP 409$/);
+});

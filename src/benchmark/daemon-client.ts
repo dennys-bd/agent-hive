@@ -16,9 +16,17 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const WRITE_TIMEOUT_MS = 120_000;
 
 // #1090: a refusal names the route and quotes the route's own JSON error, which a round's reason carries; a body without one adds nothing
+// The reason is stored in the run and shown in the report: one line, cut short, whatever text the route echoes (a stderr, a path)
+const ERROR_MAX = 300;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
+const CONTROLS = /[\u0000-\u001f\u007f]+/g;
+
 async function refusal(res: Response, shown: string): Promise<RefusedError> {
-  const body: unknown = await res.json().catch(() => undefined);
-  const error = isJsonObject(body) && typeof body.error === 'string' ? `: ${body.error}` : '';
+  const body: unknown = await res.json().catch(async () => {
+    await res.body?.cancel().catch(() => undefined); // a body that is no JSON is not left open
+    return undefined;
+  });
+  const error = isJsonObject(body) && typeof body.error === 'string' ? `: ${body.error.replace(CONTROLS, ' ').slice(0, ERROR_MAX)}` : '';
   return new RefusedError(`${shown}: HTTP ${res.status}${error}`);
 }
 
