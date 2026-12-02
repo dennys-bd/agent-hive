@@ -403,10 +403,14 @@ export type ItemAction = Exclude<SourceAction, MoveAction>;
 export const LEAVING_ACTIONS: readonly SourceAction['type'][] = ['archive', 'remove', 'delete'];
 export const isLeaving = (a: SourceAction): boolean => LEAVING_ACTIONS.includes(a.type);
 
+/** Who takes source actions (#286, #1086): a source type, or the hive source under the name HIVE_SOURCE (tasks.ts) gives it. */
+export type ActionSourceType = SourceFields['type'] | 'hive';
+
 /** The single source of what each source type can do (#286): the config, the adapters and the settings form read it. */
-export const SOURCE_ACTIONS: Record<SourceFields['type'], SourceAction['type'][]> = {
+export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = {
   github: ['move', 'archive', 'remove', 'close', 'delete'],
   jira: ['move', 'close', 'delete', 'archive'], // #823: no remove, since Jira has no Project to take an item off
+  hive: ['close'], // #1086: the Hive is the hive source's store, so closing the task is all it writes; it never leaves, so on start too
 };
 
 /** What a stage does with a stopped task instead of running a prompt (#573: was cleanup): deleteActivity deletes the task's activity; commands
