@@ -153,6 +153,20 @@ test("the tab reads the report under entram na mediana and draws the screen's to
   expect(screen.getByText('negrito = melhor da linha · cenários: passou / execuções · notas do juiz de 1 a 5')).toBeInTheDocument();
 });
 
+test('runs com erro lists each errored run with its reason and whether it entered, only when the report has one (#1088)', async () => {
+  answers.in = () => json({ ...REPORT, errored: [{ token: 'f00dcafe', letter: 'B', reason: 'a limpeza falhou', inMedian: false }, { token: 'beef0042', letter: 'D', inMedian: true }] });
+  const { unmount } = render(reportTab(EXP));
+  await ready();
+  expect(screen.getByText('runs com erro')).toBeInTheDocument();
+  expect(screen.getByText('B f00dca · a limpeza falhou · fora, D beef00 · na mediana')).toBeInTheDocument();
+  expect(screen.getByText('· o resultado de cada run pode incluí-lo')).toBeInTheDocument();
+  unmount();
+  answers.in = () => json(REPORT);
+  render(reportTab(EXP));
+  await ready();
+  expect(screen.queryByText('runs com erro')).not.toBeInTheDocument();
+});
+
 test('ficam de fora refetches with filter=out and shows its medians; a new experiment object refetches, another experiment starts back on in (#467)', async () => {
   const user = userEvent.setup();
   const { rerender } = render(reportTab(EXP));
