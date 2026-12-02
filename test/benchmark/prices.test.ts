@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLAUDE_VERSIONS } from '../../src/agents/claude-models.js';
-import { costOf, type Price, PRICES, readModelTokens } from '../../src/benchmark/prices.js';
+import { costOf, modelTokensOf, type Price, PRICES, readStageUsage, totalTokens } from '../../src/benchmark/prices.js';
 import { type FactRecord, SCHEMA_VERSION, type Tokens, ZERO_TOKENS } from '../../src/facts.js';
 import { openUsageStore, USAGE_FILE } from '../../src/usage-store.js';
 import { fakeLog } from '../fakes.js';
@@ -18,8 +18,8 @@ const TABLE: Record<string, Price> = {
 const M = 1_000_000;
 const tokens = (input: number, output = 0, cacheWrite = 0, cacheRead = 0): Tokens => ({ input, output, cache_write: cacheWrite, cache_read: cacheRead });
 const TS = '2026-10-21T12:00:00.000Z';
-const ended = (byModel: Record<string, Tokens>): FactRecord => ({
-  schema_version: SCHEMA_VERSION, ts: TS, event: 'stage.ended', level: 'info', task_id: 'local:1', stage: 'Build', agent: 'claude', outcome: 'done',
+const ended = (byModel: Record<string, Tokens>, where: { task_id?: string; stage?: string } = { task_id: 'local:1', stage: 'Build' }): FactRecord => ({
+  schema_version: SCHEMA_VERSION, ts: TS, event: 'stage.ended', level: 'info', ...where, agent: 'claude', outcome: 'done',
   duration_ms: 60_000, waited_ms: 0, tokens: ZERO_TOKENS, subagent_tokens: ZERO_TOKENS, models: Object.keys(byModel), tokens_by_model: byModel, tool_counts: {},
 });
 
@@ -51,14 +51,31 @@ test('costOf prices a claude-fable-5-2 usage at its published rates (#1089)', ()
   assert.deepEqual(costOf({ 'claude-fable-5-2': tokens(M, M, M, M) }), { usd: 8 + 40 + 10 + 0.2, unpriced: [] });
 });
 
-test('readModelTokens sums tokens_by_model over the stage.ended rows only, and a home without usage.sqlite reads as none and gets no file (#473)', async (t) => {
+test('readStageUsage reads one row per stage.ended with its task, its stage and its tokens per model, free sessions left out; a home without usage.sqlite reads as none and gets no file (#473, #1102)', async (t) => {
   const home = await tempDir(t, 'prices-');
-  assert.deepEqual(await readModelTokens(home), {});
+  assert.deepEqual(await readStageUsage(home), []);
   assert.equal(existsSync(join(home, USAGE_FILE)), false, 'a read never creates the store');
   const store = await openUsageStore(home, fakeLog().log);
   store.write(ended({ 'model-a': tokens(1, 2, 3, 4), 'model-b': tokens(10) }));
-  store.write(ended({ 'model-a': tokens(100, 200, 300, 400) }));
+  store.write(ended({ 'model-a': tokens(100, 200, 300, 400) }, { task_id: 'local:2', stage: 'Spec' }));
+  store.write(ended({ 'model-a': tokens(7) }, {}));
   store.write({ schema_version: SCHEMA_VERSION, ts: TS, event: 'free_session.ended', level: 'info', duration_ms: 1, worker: 1, tokens_by_model: { 'model-a': tokens(9_999) } });
   store.close();
-  assert.deepEqual(await readModelTokens(home), { 'model-a': tokens(101, 202, 303, 404), 'model-b': tokens(10) });
+  assert.deepEqual(await readStageUsage(home), [
+    { taskId: 'local:1', stage: 'Build', byModel: { 'model-a': tokens(1, 2, 3, 4), 'model-b': tokens(10) } },
+    { taskId: 'local:2', stage: 'Spec', byModel: { 'model-a': tokens(100, 200, 300, 400) } },
+    { taskId: '', stage: '', byModel: { 'model-a': tokens(7) } },
+  ]);
+});
+
+test('modelTokensOf sums the rows per model, a __proto__ model as a plain key, and totalTokens counts every token type of every row (#1102)', () => {
+  const rows = [
+    { taskId: 'local:1', stage: 'Build', byModel: { 'model-a': tokens(1, 2, 3, 4) } },
+    // parsed, as the store's JSON is: a literal's __proto__ would set the prototype instead
+    { taskId: 'local:2', stage: 'Spec', byModel: JSON.parse('{"__proto__":{"input":1,"output":0,"cache_write":0,"cache_read":0},"model-a":{"input":100,"output":0,"cache_write":0,"cache_read":0}}') as Record<string, Tokens> },
+  ];
+  const byModel = modelTokensOf(rows);
+  assert.deepEqual(byModel['model-a'], tokens(101, 2, 3, 4));
+  assert.deepEqual(Object.getOwnPropertyDescriptor(byModel, '__proto__')?.value, tokens(1));
+  assert.equal(totalTokens(rows), 1 + 2 + 3 + 4 + 100 + 1);
 });

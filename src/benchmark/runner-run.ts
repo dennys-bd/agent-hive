@@ -2,7 +2,6 @@
 // (endRun: metrics, interventions, the two dispatches, then the stop). Every I/O is RunIo's.
 import { setTimeout as delay } from 'node:timers/promises';
 import { runHome } from '../benchmark-guards.js';
-import type { Tokens } from '../facts.js';
 import type { Arm, BenchmarkEvent, BenchRun, BenchRunPatch, BenchRunStatus, Experiment } from '../types.js';
 import { mergeArm, watchTasks } from './arm-config.js';
 import { mergedInterventions } from './auto-approve.js';
@@ -10,6 +9,7 @@ import type { DaemonClient } from './daemon-client.js';
 import type { RunningRun } from './daemon.js';
 import { runBranch } from './git.js';
 import { noMetrics, runMetrics } from './metrics.js';
+import { totalTokens } from './prices.js';
 import { newToken } from './run-home.js';
 import type { RunIo } from './runner-io.js';
 import { gatedClient, type SleepGate, sleptSoFar, untilAwake } from './runner-sleep.js';
@@ -35,7 +35,6 @@ export interface RunContext {
 // A first line only: an error from git or a boot names paths, never a prompt (spec "A run that fails to prepare or boot")
 const firstLine = (err: unknown): string => (err instanceof Error ? err.message : String(err)).split('\n')[0] ?? '';
 const runOf = (experiment: Experiment | undefined, token: string): BenchRun | undefined => experiment?.rounds.flatMap((r) => r.runs).find((r) => r.token === token);
-const totalTokens = (byModel: Record<string, Tokens>): number => Object.values(byModel).reduce((sum, t) => sum + t.input + t.output + t.cache_write + t.cache_read, 0);
 const runLog = (ctx: RunContext, token: string) => (line: string): void => ctx.log(`benchmark ${ctx.id} ${token}: ${line}`);
 
 // The sleep holds a prepared run before its start: benchmarkRunStarted sets the experiment running, which a sleeping one must not read
@@ -87,7 +86,7 @@ async function reportProgress(ctx: RunContext, handle: LiveRun, progress: Progre
   const at = ctx.now().getTime();
   if (at - (ctx.tokensAt.get(handle.token) ?? Number.NEGATIVE_INFINITY) < TOKENS_EVERY_MS) return;
   ctx.tokensAt.set(handle.token, at);
-  const tokens = totalTokens(await ctx.io.modelTokens(handle.home));
+  const tokens = totalTokens(await ctx.io.stageUsage(handle.home));
   // BenchRun.metrics is the one place the cap reads; the run's end replaces this with runMetrics
   const metrics = runOf(ctx.latest(), handle.token)?.metrics ?? noMetrics();
   await ctx.dispatch({ type: 'benchmarkRunChanged', id: ctx.id, token: handle.token, patch: { metrics: { ...metrics, tokens } } });
@@ -128,7 +127,7 @@ async function measured(ctx: RunContext, handle: LiveRun, at: string): Promise<B
     const diff = await ctx.io.diff(handle.home, run?.branch ?? runBranch(handle.token)).catch(() => { log('diff unread, counted as none'); return NO_DIFF; });
     const { metrics, unpriced } = runMetrics({
       startedAt: handle.startedAt, endedAt: at, sleptMs: run?.sleptMs ?? 0, watch: ctx.watched.get(handle.token) ?? startWatch([]),
-      state, diff, modelTokens: await ctx.io.modelTokens(handle.home),
+      state, diff, usage: await ctx.io.stageUsage(handle.home),
     });
     if (unpriced.length > 0) log(`no price for ${unpriced.join(', ')}`);
     // #1090: interventions.json holds only a person's; the run's own presses live in the watch

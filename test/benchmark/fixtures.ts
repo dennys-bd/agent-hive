@@ -1,6 +1,6 @@
 import { type Snapshot, startWatch, type WatchClient, type WatchDeps, type WatchEnd, type WatchTask } from '../../src/benchmark/watcher.js';
 import type { RunIo } from '../../src/benchmark/runner-io.js';
-import type { Tokens } from '../../src/facts.js';
+import type { StageUsage } from '../../src/benchmark/prices.js';
 import type { TestContext } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -242,7 +242,7 @@ export interface IoRig {
 
 /** RunIo with no process, no git and no file (#472): runs are tok1, tok2, … in prepare order, every watch waits for the test's end() or its
  *  signal, and every client answers `snapshot` unless `down` says its home is gone. */
-export function stubIo(hiveDir: string, o: { snapshot?: Snapshot; down?: (home: string) => boolean; modelTokens?: Record<string, Tokens> } = {}): IoRig {
+export function stubIo(hiveDir: string, o: { snapshot?: Snapshot; down?: (home: string) => boolean; stageUsage?: StageUsage[] } = {}): IoRig {
   const calls: string[] = [];
   const clients = new Map<string, StubClient>();
   const watching = new Map<string, (end: WatchEnd) => void>();
@@ -273,7 +273,7 @@ export function stubIo(hiveDir: string, o: { snapshot?: Snapshot; down?: (home: 
     }),
     savedState: async () => snap([]),
     diff: async () => ({ files: 2, insertions: 10, deletions: 1 }),
-    modelTokens: async () => o.modelTokens ?? {},
+    stageUsage: async () => o.stageUsage ?? [],
     interventions: async () => [],
     report: async () => { calls.push('report'); },
   };
