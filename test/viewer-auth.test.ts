@@ -14,7 +14,7 @@ function fakeJar(log: string[] = []): { jar: CookieJar; names: () => string[]; s
   const jar: CookieJar = {
     get: async (filter) => {
       if (!('url' in filter) || filter.url !== 'http://127.0.0.1') return [];
-      return [...[...jarred.keys()].map((name) => ({ name, domain: '127.0.0.1' })), { name: 'hive_secret_1', domain: 'example.com' }];
+      return [...[...jarred].map(([name, value]) => ({ name, value, domain: '127.0.0.1' })), { name: 'hive_secret_1', value: 'x', domain: 'example.com' }];
     },
     remove: async (url, name) => {
       log.push(`remove ${name} ${url}`);
