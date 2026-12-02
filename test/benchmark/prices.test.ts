@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { CLAUDE_VERSIONS } from '../../src/agents/claude-models.js';
 import { costOf, type Price, PRICES, readModelTokens } from '../../src/benchmark/prices.js';
 import { type FactRecord, SCHEMA_VERSION, type Tokens, ZERO_TOKENS } from '../../src/facts.js';
 import { openUsageStore, USAGE_FILE } from '../../src/usage-store.js';
@@ -16,7 +17,6 @@ const TABLE: Record<string, Price> = {
 };
 const M = 1_000_000;
 const tokens = (input: number, output = 0, cacheWrite = 0, cacheRead = 0): Tokens => ({ input, output, cache_write: cacheWrite, cache_read: cacheRead });
-const CURRENT_CLAUDE = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1'];
 const TS = '2026-10-21T12:00:00.000Z';
 const ended = (byModel: Record<string, Tokens>): FactRecord => ({
   schema_version: SCHEMA_VERSION, ts: TS, event: 'stage.ended', level: 'info', task_id: 'local:1', stage: 'Build', agent: 'claude', outcome: 'done',
@@ -38,13 +38,17 @@ test('costOf costs unknown and an off-table model 0 and lists them in unpriced (
   assert.deepEqual(costOf({ unknown: tokens(M), 'model-b': tokens(M), 'model-z': tokens(0, M) }, TABLE), { usd: 5, unpriced: ['unknown', 'model-z'] });
 });
 
-test('PRICES prices every current Claude model, each token type a positive USD per million, and costOf reads it by default (#473)', () => {
-  for (const id of CURRENT_CLAUDE) {
+test('PRICES prices every Claude version the new session dialog offers, each token type a positive USD per million, and costOf reads it by default (#473, #1089)', () => {
+  for (const { id } of CLAUDE_VERSIONS) {
     const price = PRICES[id];
     assert.ok(price, id);
     for (const value of Object.values(price)) assert.ok(Number.isFinite(value) && value > 0, id);
   }
   assert.equal(costOf({ 'claude-opus-5-5': tokens(M) }).usd, PRICES['claude-opus-5-5'].input);
+});
+
+test('costOf prices a claude-fable-5-2 usage at its published rates (#1089)', () => {
+  assert.deepEqual(costOf({ 'claude-fable-5-2': tokens(M, M, M, M) }), { usd: 8 + 40 + 10 + 0.2, unpriced: [] });
 });
 
 test('readModelTokens sums tokens_by_model over the stage.ended rows only, and a home without usage.sqlite reads as none and gets no file (#473)', async (t) => {
