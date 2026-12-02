@@ -55,14 +55,15 @@ const log = homeLog(); // #742: the main process's errors reach hive.log, not on
 
 const mainWindows = new Map<number, MainWindow>();
 
-// A benchmark run's own Hive (#1084): windows apart from mainWindows, so closeOtherPorts never closes them, on the cookie the open route set
+// A benchmark run's own Hive (#1084): windows apart from mainWindows, so closeOtherPorts never closes them, each on a session of its own
+// holding only the cookie the open route set
 const runWindows = createRunHiveWindows({
   build: runWindowBuilder({ theme: windowTheme, frameKeys: frameKeySettings, log }), jar: () => session.defaultSession.cookies, log,
 });
 
 // The main window's cookie (#467): the probed secret as a cookie of the daemon's port, set before any page of that daemon loads, once every
-// window of another port is closed and its cookie removed; the run windows' cookies stay (#1084). The session is read lazily: it exists only after app ready.
-const { authorize, secretOf } = createViewerAuth(() => session.defaultSession.cookies, closeOtherPorts, () => runWindows.ports());
+// window of another port is closed and its cookie removed. The session is read lazily: it exists only after app ready.
+const { authorize, secretOf } = createViewerAuth(() => session.defaultSession.cookies, closeOtherPorts);
 
 // authorize's first step (#467): the main windows of other ports and their detached windows go at once. destroy, not close: close is async and
 // its handler may cancel it, while the page must stop before the new cookie is set; the bounds of a main window on a dead port are not kept.

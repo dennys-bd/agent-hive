@@ -47,6 +47,7 @@ function fakeBuilder(failLoad = false): { build: (port: number) => RunWindow; bu
         throw new Error('load failed');
       },
       onClosed: (listener) => { closed = listener; },
+      setSecret: async (secret) => { calls.push(`secret ${secret}`); },
     };
   };
   return { build, built };
@@ -74,7 +75,7 @@ test('open builds one window per run port, loads the run\'s page and focuses it;
   await windows.open(RUN);
   await windows.open(OTHER_RUN);
   assert.deepEqual(built.map(({ port }) => port), [RUN, OTHER_RUN]);
-  assert.deepEqual(built[0].calls, [`load http://127.0.0.1:${RUN}/`, 'focus', 'focus']);
+  assert.deepEqual(built[0].calls, ['secret a', `load http://127.0.0.1:${RUN}/`, 'focus', 'focus'], 'the cookie is in the window\'s own session before the page loads');
   assert.deepEqual(windows.ports(), [RUN, OTHER_RUN]);
 });
 
@@ -87,7 +88,16 @@ test('open reloads an open window when its port\'s cookie changed (a frozen daem
   cookies.set(`hive_secret_${RUN}`, 'b');
   await windows.open(RUN);
   await windows.open(RUN);
-  assert.deepEqual(built[0].calls, [`load http://127.0.0.1:${RUN}/`, 'focus', 'reload', 'focus', 'focus']);
+  assert.deepEqual(built[0].calls, ['secret a', `load http://127.0.0.1:${RUN}/`, 'focus', 'secret b', 'reload', 'focus', 'focus']);
+});
+
+test('two opens of one port at once build one window: a double click on abrir never orphans one (#1084)', async () => {
+  const { jar, cookies } = fakeJar();
+  const { build, built } = fakeBuilder();
+  const windows = createRunHiveWindows({ build, jar: () => jar, log: quietLog });
+  cookies.set(`hive_secret_${RUN}`, 'a');
+  await Promise.all([windows.open(RUN), windows.open(RUN)]);
+  assert.equal(built.length, 1);
 });
 
 test('a run window\'s close removes its port\'s cookie and the port; the next open builds a new window (#1084)', async () => {

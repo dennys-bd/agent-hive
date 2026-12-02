@@ -16,6 +16,7 @@ export interface RunWindow {
   focus(): void;
   reload(): void;
   load(url: string): Promise<void>; // rejects on a page that failed to load, and has destroyed the window by then
+  setSecret(secret: string): Promise<void>; // the run's cookie in the window's own session, the only cookie that session holds
   onClosed(listener: () => void): void;
 }
 
@@ -28,7 +29,7 @@ export interface RunHiveWindowDeps {
 export interface RunHiveWindows {
   /** The run's window on `port`: built and loaded, or focused, and reloaded first when the port's cookie changed since it loaded. */
   open(port: number): Promise<void>;
-  /** The ports of the open run windows: authorize keeps their cookies. */
+  /** The ports of the open run windows. */
   ports(): number[];
 }
 
@@ -37,8 +38,10 @@ const originOf = (port: number): string => `http://${HOST}:${port}`;
 export function createRunHiveWindows({ build, jar, log }: RunHiveWindowDeps): RunHiveWindows {
   // the cookie's value each window last loaded with: a new boot of the run's daemon (an ended run's abrir) means a reload
   const windows = new Map<number, { win: RunWindow; secret: string }>();
-  // What the open route just set (#475): main never reads the run's hive.secret, so a reboot in between cannot pair the port with another
-  // boot's secret. By name: a cookie ignores the port, so every port's cookie answers this URL.
+  // What the open route just set in the default session (#475): main never reads the run's hive.secret, so a reboot in between cannot pair
+  // the port with another boot's secret. By name: a cookie ignores the port, so every port's cookie answers this URL. The window gets a copy
+  // in its own session: in the default one each request would carry every hive_secret_<port>, the main daemon's too, to a run's port that
+  // another process may hold once the run's daemon stopped.
   const cookieOf = async (port: number): Promise<string | undefined> => {
     const name = secretCookie(port);
     const found = (await jar().get({ url: originOf(port) })).find((c) => c.name === name && (c.domain === undefined || c.domain === HOST));
@@ -57,14 +60,17 @@ export function createRunHiveWindows({ build, jar, log }: RunHiveWindowDeps): Ru
     if (existing !== undefined) {
       if (existing.secret !== secret) {
         windows.set(port, { win: existing.win, secret });
+        await existing.win.setSecret(secret);
         existing.win.reload(); // its EventSource, refused with the old secret, never retries (#467)
       }
       existing.win.focus();
       return;
     }
+    // Registered before any await: a second open of the same port meanwhile finds this window and only focuses it
     const win = build(port);
     windows.set(port, { win, secret });
     win.onClosed(() => forget(port, win));
+    await win.setSecret(secret);
     await win.load(`${originOf(port)}/`);
     win.focus();
   };

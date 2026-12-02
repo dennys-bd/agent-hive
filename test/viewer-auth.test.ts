@@ -31,7 +31,7 @@ function fakeJar(log: string[] = []): { jar: CookieJar; names: () => string[]; s
 
 test('authorize sets the probed secret as its port\'s HttpOnly SameSite=Strict session cookie, and says true only for a value new to that port (#467)', async () => {
   const { jar, set } = fakeJar();
-  const { authorize } = createViewerAuth(() => jar, () => {}, () => []);
+  const { authorize } = createViewerAuth(() => jar, () => {});
   const first = newSecret();
   assert.equal(await authorize({ port: 4242, secret: first }), true);
   assert.equal(await authorize({ port: 4242, secret: first }), false, 'the same secret: a page already open still holds it');
@@ -43,7 +43,7 @@ test('authorize sets the probed secret as its port\'s HttpOnly SameSite=Strict s
 test('authorize closes the windows of every other port, then removes every other port\'s cookie, then sets its own: a cookie ignores the port, so a stale window would send the new secret to whoever holds the old port (#467)', async () => {
   const log: string[] = [];
   const { jar, names } = fakeJar(log);
-  const { authorize } = createViewerAuth(() => jar, (port) => log.push(`close all but ${port}`), () => []);
+  const { authorize } = createViewerAuth(() => jar, (port) => log.push(`close all but ${port}`));
   await authorize({ port: 4242, secret: newSecret() });
   await jar.set({ ...cookie(9999, 'x'), name: 'unrelated' }); // someone else's cookie on the host stays
   log.length = 0;
@@ -54,7 +54,7 @@ test('authorize closes the windows of every other port, then removes every other
 
 test('secretOf is what authorize set, and only for the port it last authorized: the old port\'s windows are gone and nothing may reach it (#467)', async () => {
   const { jar } = fakeJar();
-  const { authorize, secretOf } = createViewerAuth(() => jar, () => {}, () => []);
+  const { authorize, secretOf } = createViewerAuth(() => jar, () => {});
   assert.equal(secretOf(4242), undefined, 'nothing set yet');
   const first = newSecret();
   await authorize({ port: 4242, secret: first });
@@ -81,7 +81,7 @@ test('overlapping authorize calls run one after the other, and a rejected one do
   await jar.set(cookie(1111, 'x'));
   await jar.set(cookie(2222, 'y'));
   log.length = 0;
-  const { authorize, secretOf } = createViewerAuth(() => slowJar, (port) => log.push(`close all but ${port}`), () => []);
+  const { authorize, secretOf } = createViewerAuth(() => slowJar, (port) => log.push(`close all but ${port}`));
   const secret = newSecret();
   const [first, second] = await Promise.allSettled([authorize({ port: 4242, secret: newSecret() }), authorize({ port: 5151, secret })]);
   assert.equal(first.status, 'rejected');
@@ -91,16 +91,4 @@ test('overlapping authorize calls run one after the other, and a rejected one do
     'close all but 5151', 'set hive_secret_5151',
   ]);
   assert.equal(secretOf(5151), secret);
-});
-
-test('authorize keeps the cookies of the ports keptPorts names, the open run windows\', and still removes any other port\'s (#1084)', async () => {
-  const log: string[] = [];
-  const { jar, names } = fakeJar(log);
-  await jar.set(cookie(4242, 'old main'));
-  await jar.set(cookie(47321, 'run'));
-  log.length = 0;
-  const { authorize } = createViewerAuth(() => jar, () => {}, () => [47321]);
-  await authorize({ port: 5151, secret: newSecret() });
-  assert.deepEqual(log, ['remove hive_secret_4242 http://127.0.0.1:4242', 'set hive_secret_5151']);
-  assert.deepEqual(names().sort(), ['hive_secret_47321', 'hive_secret_5151']);
 });
