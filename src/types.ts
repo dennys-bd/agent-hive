@@ -378,6 +378,7 @@ export interface Item {
   parent?: string; // #28: the parent's itemId, from the sub-issues of the listed items; absent on a task created in the Hive and on an issue with no parent on the Project
   children?: string[]; // #28: the itemIds of the sub-issues on the Project, any column, in sub-issue order; absent or empty = a leaf
   closedChildren?: string[]; // #28: those of `children` closed on GitHub: what counts a child that left the Hive as done
+  closed?: true; // #1086: a hive task closed by a hive close action: it keeps its stage, and every blocker ref to it reads closed. Absent on a source task; nothing reopens it
   epic?: { follows: EpicFollows; switchAt: string; deleteActivity: boolean }; // #31: stamped by the GitHub adapter under epics: show on an issue with sub-issues: it never runs and its stage follows its children; absent otherwise. deleteActivity: the source's epicDeleteActivity (#856), read by the epic pass so the reducer needs no source lookup
   blockers?: ItemBlockers; // #56: the relations the UI shows and edits, both directions, sub-issues never; absent = none read. Not the start gate: that is blockedBy
   relations?: Relation[]; // #829: the non-blocking links, in the source's order; absent = the source has none, which hides the section
