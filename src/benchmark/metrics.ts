@@ -1,15 +1,15 @@
 // A benchmark run's metrics (#473, from #105's harness): per task its tokens, time, waiting, stage spans and restarts; per run the sums, the
 // clock less its sleep, the restarts with where, the diff, the tests the tasks reported, and the cost. Pure, except readInterventions.
+// #1102: every token count and the cost come from the stage.ended rows of usage.sqlite, subagents included, as the live count does; the
+// activity records' usage, the main transcript's turn deltas only, gives the time and the waiting.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resultOf, usageOf } from '../activities.js';
-import type { Tokens } from '../facts.js';
 import { isJsonObject } from '../state-guards.js';
-import type { BenchMetrics, BenchTaskMetrics, Intervention, State, TaskUsage, UsagePart } from '../types.js';
-import { costOf } from './prices.js';
+import type { BenchMetrics, BenchTaskMetrics, Intervention, State, TaskUsage } from '../types.js';
+import { costOf, modelTokensOf, type StageUsage, totalTokens } from './prices.js';
 import { DONE_STAGE, type StageEntry, type WatchState, type WatchTask } from './watcher.js';
 
-const NO_USAGE: TaskUsage = { tokens: 0, ms: 0, waitingMs: 0, parts: [] };
 const NO_DIFF: BenchMetrics['diff'] = { files: 0, insertions: 0, deletions: 0 };
 const SHORTSTAT = /(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/;
 const between = (from: string, to: string): number => Math.max(0, Date.parse(to) - Date.parse(from));
@@ -32,18 +32,18 @@ export function parseShortstat(text: string): BenchMetrics['diff'] {
 const restartsIn = (runs: Record<string, string[]> = {}): [string, number][] =>
   Object.entries(runs).flatMap(([stage, ids]): [string, number][] => (ids.length > 1 ? [[stage, ids.length - 1]] : []));
 
-// #672: usage parts are per (stage, agent), so one stage's agents add up; `stages` stays per span, a stage entered twice shows twice there
-function tokensByStage(parts: readonly UsagePart[]): BenchTaskMetrics['stageTokens'] {
-  const stages = [...new Set(parts.map((p) => p.stage ?? ''))];
-  return stages.map((stage) => ({ stage, tokens: sum(parts.filter((p) => (p.stage ?? '') === stage).map((p) => p.tokens)) }));
+// #672: one row per stage run, so a stage's runs and agents add up; `stages` stays per span, a stage entered twice shows twice there
+function tokensByStage(rows: readonly StageUsage[]): BenchTaskMetrics['stageTokens'] {
+  const stages = [...new Set(rows.map((r) => r.stage))];
+  return stages.map((stage) => ({ stage, tokens: totalTokens(rows.filter((r) => r.stage === stage)) }));
 }
 
-function taskMetrics(task: WatchTask, usage: TaskUsage | undefined, watch: WatchState, endedAt: string): BenchTaskMetrics {
-  const { tokens, ms, waitingMs, parts } = usage ?? NO_USAGE;
+function taskMetrics(task: WatchTask, usage: TaskUsage | undefined, rows: readonly StageUsage[], watch: WatchState, endedAt: string): BenchTaskMetrics {
+  const own = rows.filter((r) => r.taskId === task.itemId);
   const restarts = sum(restartsIn(watch.stageRuns[task.itemId]).map(([, n]) => n));
   return {
-    key: task.key, title: task.title, tokens, ms, waitingMs, stages: stageSpans(watch.entries[task.itemId] ?? [], endedAt), restarts,
-    stageTokens: tokensByStage(parts),
+    key: task.key, title: task.title, tokens: totalTokens(own), ms: usage?.ms ?? 0, waitingMs: usage?.waitingMs ?? 0,
+    stages: stageSpans(watch.entries[task.itemId] ?? [], endedAt), restarts, stageTokens: tokensByStage(own),
   };
 }
 
@@ -64,15 +64,16 @@ export interface RunFacts {
   startedAt: string; endedAt: string; sleptMs: number;
   watch: WatchState; state: Pick<State, 'tasks' | 'activityRecords'>;
   diff: BenchMetrics['diff']; // parseShortstat of 3.1's git diff
-  modelTokens: Record<string, Tokens>; // readModelTokens(home)
+  usage: StageUsage[]; // readStageUsage(home)
 }
 
 /** One run's BenchMetrics (#473), and the models the price table lacks, which 3.2 stores in BenchRun.unpriced. */
 export function runMetrics(f: RunFacts): { metrics: BenchMetrics; unpriced: string[] } {
-  const tasks = f.watch.tasks.map((t) => taskMetrics(t, usageOf(f.state, t.itemId), f.watch, f.endedAt));
-  const { usd, unpriced } = costOf(f.modelTokens);
+  const tasks = f.watch.tasks.map((t) => taskMetrics(t, usageOf(f.state, t.itemId), f.usage, f.watch, f.endedAt));
+  const { usd, unpriced } = costOf(modelTokensOf(f.usage));
   const metrics: BenchMetrics = {
-    tokens: sum(tasks.map((t) => t.tokens)), costUsd: usd,
+    // every row, a task outside the watch's included: the live count and the cost read the same
+    tokens: totalTokens(f.usage), costUsd: usd,
     // The clock less the sleep: with several workers per arm the tasks' own times overlap, and their sum would pass the wall clock
     ms: Math.max(0, between(f.startedAt, f.endedAt) - f.sleptMs),
     waitingMs: sum(tasks.map((t) => t.waitingMs)),

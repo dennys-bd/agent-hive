@@ -28,7 +28,7 @@ export const PRICES: Readonly<Record<string, Price>> = {
 
 const PER_MILLION = 1_000_000;
 const TOKEN_TYPES = ['input', 'output', 'cache_write', 'cache_read'] as const;
-const STAGE_ENDED = `SELECT data FROM records WHERE event = 'stage.ended'`;
+const STAGE_ENDED = `SELECT task_id, stage, data FROM records WHERE event = 'stage.ended' ORDER BY ts, rowid`; // rowid: one ts keeps its write order
 
 // A model's own entry, else the longest table id it extends with a dash: a dated `<id>-20261001` is `<id>`, and `claude-opus-5-50` is
 // never `claude-opus-5-5`. `unknown` (a response that named no model) matches nothing
@@ -59,28 +59,44 @@ const parsedJson = (text: unknown): unknown => {
 const tokensOf = (value: unknown): Tokens | undefined =>
   isJsonObject(value) ? { input: finite(value.input), output: finite(value.output), cache_write: finite(value.cache_write), cache_read: finite(value.cache_read) } : undefined;
 
-// A Map, so a model named __proto__ sums as a key and never touches the prototype; Object.fromEntries defines own properties
-function addRow(sum: Map<string, Tokens>, data: unknown): void {
+/** One stage run's usage as usage.sqlite keeps it (#1102): its task's item id and its stage ('' where the row names none) and its tokens per
+ *  model, subagents included. A benchmark run's tokens, per task and per stage, and its cost are all read from these rows. */
+export interface StageUsage { taskId: string; stage: string; byModel: Record<string, Tokens> }
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const tokenCount = (t: Tokens): number => t.input + t.output + t.cache_write + t.cache_read;
+
+// Object.fromEntries defines own properties, so a model named __proto__ stays a key and never touches the prototype
+function byModelOf(data: unknown): Record<string, Tokens> {
   const row = parsedJson(data);
   const byModel = isJsonObject(row) && isJsonObject(row.tokens_by_model) ? row.tokens_by_model : {};
-  for (const [model, raw] of Object.entries(byModel)) {
+  return Object.fromEntries(Object.entries(byModel).flatMap(([model, raw]): [string, Tokens][] => {
     const tokens = tokensOf(raw);
-    if (tokens !== undefined) sum.set(model, addTokens(sum.get(model) ?? ZERO_TOKENS, tokens));
-  }
+    return tokens === undefined ? [] : [[model, tokens]];
+  }));
 }
 
-/** Every stage run's tokens per model in a run's home (#271's usage.sqlite), subagents included. node:sqlite is imported here, as
- *  usage-store.ts does, so its warning stays in the process that reads. A missing or unopenable store reads as none: the run costs 0, never fails. */
-export async function readModelTokens(home: string): Promise<Record<string, Tokens>> {
+/** The rows' tokens per model, for costOf. A Map, so a model named __proto__ sums as a key. */
+export function modelTokensOf(rows: readonly StageUsage[]): Record<string, Tokens> {
+  const sum = new Map<string, Tokens>();
+  for (const row of rows) for (const [model, tokens] of Object.entries(row.byModel)) sum.set(model, addTokens(sum.get(model) ?? ZERO_TOKENS, tokens));
+  return Object.fromEntries(sum);
+}
+
+/** Every token of every row: input, output, cache writes and cache reads. */
+export const totalTokens = (rows: readonly StageUsage[]): number =>
+  rows.reduce((sum, row) => sum + Object.values(row.byModel).reduce((own, t) => own + tokenCount(t), 0), 0);
+
+/** Every stage run of a run's home (#271's usage.sqlite), oldest first. node:sqlite is imported here, as usage-store.ts does, so its warning
+ *  stays in the process that reads. A missing or unopenable store reads as none: the run counts 0 and costs 0, never fails. */
+export async function readStageUsage(home: string): Promise<StageUsage[]> {
   let db: DatabaseSync | undefined;
   try {
     const { DatabaseSync: Database } = await import('node:sqlite');
     db = new Database(join(home, USAGE_FILE), { readOnly: true }); // read-only: never creates the file, never writes the daemon's store
-    const sum = new Map<string, Tokens>();
-    for (const row of db.prepare(STAGE_ENDED).all()) addRow(sum, row.data);
-    return Object.fromEntries(sum);
+    return db.prepare(STAGE_ENDED).all().map((row) => ({ taskId: text(row.task_id), stage: text(row.stage), byModel: byModelOf(row.data) }));
   } catch {
-    return {};
+    return [];
   } finally {
     db?.close();
   }

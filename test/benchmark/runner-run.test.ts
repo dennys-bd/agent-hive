@@ -4,7 +4,7 @@ import { benchmarkReduce } from '../../src/benchmark-reducer.js';
 import { noMetrics } from '../../src/benchmark/metrics.js';
 import { endRun, type LiveRun, type RunContext, startRun, TOKENS_EVERY_MS, watchOne } from '../../src/benchmark/runner-run.js';
 import { createGate } from '../../src/benchmark/runner-sleep.js';
-import type { Tokens } from '../../src/facts.js';
+import type { StageUsage } from '../../src/benchmark/prices.js';
 import { startWatch } from '../../src/benchmark/watcher.js';
 import type { BenchmarkEvent, Experiment, Intervention } from '../../src/types.js';
 import { experiment, fakeChild, run, SETUP, SETUP_FLOW, snap, stateWith, stubClient, stubIo, until } from './fixtures.js';
@@ -12,13 +12,13 @@ import { experiment, fakeChild, run, SETUP, SETUP_FLOW, snap, stateWith, stubCli
 const AT = '2026-10-22T22:00:00.000Z';
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-function context(exp: Experiment, o: { modelTokens?: Record<string, Tokens>; failReads?: boolean } = {}) {
+function context(exp: Experiment, o: { stageUsage?: StageUsage[]; failReads?: boolean } = {}) {
   let state = stateWith(exp);
   let now = Date.parse(AT);
   const events: BenchmarkEvent[] = [];
   const lines: string[] = [];
   const rig = stubIo('/hive', o);
-  if (o.failReads) rig.io.modelTokens = async () => { throw new Error('unreadable'); };
+  if (o.failReads) rig.io.stageUsage = async () => { throw new Error('unreadable'); };
   const latest = (): Experiment | undefined => state.benchmark.experiments.find((e) => e.id === 'exp-1');
   const ctx: RunContext = {
     id: 'exp-1', nested: [], hiveDir: '/hive', signal: new AbortController().signal, io: rig.io, gate: createGate(), latest,
@@ -38,7 +38,7 @@ const liveRun = (token: string): LiveRun => {
 };
 
 test('endRun reads the metrics (unpriced kept and logged) and the interventions, dispatches them, then the end, then stops the run; an aborted end does nothing (#472)', async () => {
-  const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1', { sleptMs: 1_000 })] }] }), { modelTokens: { mystery: { input: 5, output: 0, cache_write: 0, cache_read: 0 } } });
+  const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1', { sleptMs: 1_000 })] }] }), { stageUsage: [{ taskId: 'local:1', stage: 'Build', byModel: { mystery: { input: 5, output: 0, cache_write: 0, cache_read: 0 } } }] });
   const live = liveRun('tok1');
   await endRun(c.ctx, live, { outcome: 'aborted' });
   assert.deepEqual([c.events, c.rig.calls], [[], []]);
@@ -95,7 +95,7 @@ test("watchOne watches the arm's tasks with the pace's timeout and the slept tim
 });
 
 test('progress becomes delivered, total and running or waiting; the tokens are read at most once a minute; nothing while the experiment sleeps (#472)', async () => {
-  const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1')] }] }), { modelTokens: { sonnet: { input: 4, output: 3, cache_write: 2, cache_read: 1 } } });
+  const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1')] }] }), { stageUsage: [{ taskId: 'local:1', stage: 'Build', byModel: { sonnet: { input: 4, output: 3, cache_write: 2, cache_read: 1 } } }] });
   void watchOne(c.ctx, liveRun('tok1'));
   await until(() => c.rig.watchDeps.has('tok1'));
   const deps = c.rig.watchDeps.get('tok1');
