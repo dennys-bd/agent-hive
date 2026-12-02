@@ -1,7 +1,7 @@
 import { withActivity } from './activities.js';
 import { ensureActivity, type Reduced, sourceWrites, withTask } from './reducer-kit.js';
 import { closeTerminals } from './runs.js';
-import { nothingToDelete, onSource, stageOf } from './tasks.js';
+import { nothingToDelete, onSource, sourceOf, stageOf } from './tasks.js';
 import { advance } from './transit.js';
 import type { Activity, State, Task } from './types.js';
 
@@ -20,7 +20,7 @@ export function startDeleteActivity(given: State, task: Task): Reduced {
     return { state: advanced, effects };
   }
   const { state, activity } = born;
-  const written = sourceWrites(task, onSource(stageOf(state.stages, task.stage)?.onStart, task.item.source));
+  const written = sourceWrites(task, onSource(stageOf(state.stages, task.stage)?.onStart, sourceOf(task)));
   const started = written.task;
   const marked: Activity = { ...activity, deleting: true };
   const closed = closeTerminals(state, task); // its terminals first (#573): git never runs under one

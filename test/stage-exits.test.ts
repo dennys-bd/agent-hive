@@ -177,3 +177,12 @@ test('a stage end on a task already leaving keeps the caller\'s changes to it, s
   assert.equal(activityOf(ended.state, held.item.itemId)?.workerId, undefined);
   assert.equal(ended.state.tasks[0]?.leaving, true);
 });
+
+test('a close on a task created in the Hive is its own mark, with no effect; a source task\'s close is still its source\'s write (#1086)', () => {
+  const local: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'T1', body: '', url: '' }, stage: 'build', boardColumn: '', auto: true, created: true };
+  assert.deepEqual(sourceWrites(local, [move('Done'), CLOSE]), { task: { ...local, item: { ...local.item, closed: true } }, effects: [] });
+  assert.deepEqual(sourceWrites(local, [move('Done')]), { task: local, effects: [] }, 'a move still writes nothing for it');
+  const sourced: Task = { item: item('hive', 1), stage: 'build', boardColumn: 'Ready', auto: true }; // a source this fixture happens to call hive
+  const written = sourceWrites(sourced, [CLOSE]);
+  assert.deepEqual([written.task.item.closed, written.effects.map((e) => e.type)], [undefined, ['sourceAction']]);
+});

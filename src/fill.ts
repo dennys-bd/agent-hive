@@ -6,6 +6,7 @@ import { liveDefaultAgent } from './agents.js';
 import { behaviourOf, mayContinue, mayResume } from './signals.js';
 import { candidates, inFlow, isPastFirstStage, isStarted, stageOf, taskId } from './tasks.js';
 import { holdsWorker, runsAgent } from './stage-agent.js';
+import { settleRefs } from './hive-blockers.js';
 import { treeStarted } from './task-tree.js';
 import { hasBudget } from './usage.js';
 import { activeRules, applyUsageRules, disableExpired, disabledStatuses, firedRules, isGlobalRule, rulePercents, stageCapRules, stageCaps, worstSignal } from './usage-rules.js';
@@ -80,9 +81,16 @@ export const startHeldRun = (state: State, task: Task, index: number, kind: Work
 const run = (state: State, index: number, task: Task, stage: Stage, kind: WorkerEventKind): Reduced =>
   (holdsWorker(stage) ? startHeldRun(state, task, index, kind, stage) : occupy(state, index, task, stage, kind));
 
+// #1086: the refs to a hive task this reduction closed or dropped read closed before the pick, so a task they alone held takes a free worker now
+function settled(reduced: Reduced): Reduced {
+  const tasks = settleRefs(reduced.state.tasks);
+  return tasks === reduced.state.tasks ? reduced : { ...reduced, state: { ...reduced.state, tasks } };
+}
+
 /** Every free worker takes the best task the table lets the Hive start. The gate is re-checked before every start against the workers as they
  * stand, so the cap counts what was just opened. */
-export function fill(reduced: Reduced): Reduced {
+export function fill(given: Reduced): Reduced {
+  const reduced = settled(given);
   const now = Date.now();
   const gate = gateOf(reduced.state, now);
   const open = (workers: Worker[]): boolean => hasRoom(workers, gate.maxWorkers);
