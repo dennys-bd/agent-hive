@@ -928,8 +928,9 @@ export const DEFAULT_AGENT: AgentId = 'claude';
 // ── Benchmark (#458): the contract types.benchmark of docs/agent/hive/specs/2026-10-21-benchmark-view-decomposition.md, "Data model".
 // Experiments live in State so the UI reads them from the one /events stream; the heavy artifacts stay files under the experiment folder.
 export type ExperimentStatus = 'draft' | 'running' | 'sleeping' | 'done';
-/** A stage of an experiment's copied flow (#536): the Hive's Stage without what talks to a source. */
-export type BenchStage = Omit<Stage, 'from' | 'onStart'>;
+/** A stage of an experiment's copied flow (#536): the Hive's Stage without what talks to a source. manualApproval (#1090): only next to
+ *  approval, the gate waits for a person instead of the run's own press; the run's config never carries it. */
+export type BenchStage = Omit<Stage, 'from' | 'onStart'> & { manualApproval?: true };
 export type BenchTransition = Omit<Transition, 'sources'>;
 /** The Hive's flow as the experiment copied it (#536); the run's comb is built from it. commands: each named command's line for the seed's
  *  workspace. dropped: what the copy took out (`Spec.from`, `Done.after`, `Review → Done.sources`), for the dialog's note. */

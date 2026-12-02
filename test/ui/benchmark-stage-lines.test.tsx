@@ -19,7 +19,8 @@ test('verdicts and the node line per kind of stage (#536)', () => {
   expect(verdictsText(spec)).toBe('nenhum · a saída é ao terminar');
   expect(verdictsText(checks)).toBe('passou quando todos saem com 0, senão falhou');
   expect(verdictsText(evaluate)).toMatch(/^o Hive dá pelo juiz/);
-  expect(verdictsText({ name: 'Gate', approval: true })).toBe('aprovou ou pediu mudanças, por você');
+  expect(verdictsText({ name: 'Gate', approval: true })).toBe('aprovado pelo run');
+  expect(verdictsText({ name: 'Gate', approval: true, manualApproval: true })).toBe('aprovação manual');
   expect(verdictsText({ name: 'Triage', prompt: 'x', verdicts: ['passed', 'big'] })).toBe('passou, big');
   expect(nodeLine(checks)).toBe('3 comandos');
   expect(nodeLine({ ...checks, commands: ['test'] })).toBe('1 comando');

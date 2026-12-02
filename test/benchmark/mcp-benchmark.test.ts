@@ -7,7 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { drafter, serial } from '../../src/benchmark/drafts.js';
-import { type BenchmarkToolDeps, registerBenchmarkDraftTool, registerBenchmarkGetTool, registerBenchmarkListTool } from '../../src/mcp-benchmark.js';
+import { type BenchmarkToolDeps, DRAFT_DESCRIPTION, registerBenchmarkDraftTool, registerBenchmarkGetTool, registerBenchmarkListTool } from '../../src/mcp-benchmark.js';
 import type { Worker } from '../../src/types.js';
 import { type BenchDeps, benchDeps } from './bench-server.js';
 import { benchExperiment, ISOLATION } from './fixtures.js';
@@ -86,4 +86,9 @@ test('a call from no live worker answers unknown worker and drafts nothing (#478
     assert.deepEqual(await call(client, name, args), { text: 'unknown worker', isError: true });
   }
   assert.deepEqual(bench.events, []);
+});
+test('benchmark_draft tells the drafting agent a run approves every gate itself, and how a stage keeps its gate for a person (#1090)', () => {
+  assert.match(DRAFT_DESCRIPTION, /A run approves every gate itself/);
+  assert.match(DRAFT_DESCRIPTION, /manualApproval: true, only next to approval: true, keeps that gate for a person/);
+  assert.doesNotMatch(DRAFT_DESCRIPTION, /approval only on a decomposition/);
 });

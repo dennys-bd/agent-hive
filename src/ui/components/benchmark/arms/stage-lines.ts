@@ -16,7 +16,8 @@ const triggerOf = (transition: BenchTransition, flow: FlowShape): string =>
 export function verdictsText(stage: BenchStage): string {
   if (stage.action === 'commands') return t('benchmark.arms.settings.verdicts.commands');
   if (stage.action === 'evaluate') return t('benchmark.arms.settings.verdicts.evaluate');
-  if (stage.approval === true) return t('benchmark.arms.settings.verdicts.approval');
+  // #1090 decision 13: the run presses every gate but a manual one, which waits for a person
+  if (stage.approval === true) return t(stage.manualApproval === true ? 'benchmark.arms.settings.verdicts.manualApproval' : 'benchmark.arms.settings.verdicts.runApproval');
   const own = stage.verdicts ?? [];
   return own.length === 0 ? t('benchmark.arms.settings.verdicts.none') : own.map((v) => verdictLabel(v, stage.action)).join(', ');
 }

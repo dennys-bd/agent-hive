@@ -10,18 +10,18 @@ const flowOf = (result: ReturnType<typeof copyFlow>): BenchFlow => {
   return result.flow;
 };
 
-test("the user's flow copies without its source fields and its gate, delete activity kept, agents frozen (#536, #672)", () => {
+test("the user's flow copies without its source fields, its gate kept, delete activity kept, agents frozen (#536, #672, #1090)", () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   assert.equal(flow.copiedAt, NOW.toISOString());
   assert.deepEqual(flow.stages.map((s) => s.name), ['Spec', 'Plan', 'Build', 'Checks', 'Review', 'Done']);
   assert.ok(flow.stages.every((s) => !('from' in s) && !('onStart' in s) && !('after' in s)));
   assert.deepEqual(flow.stages[0], { name: 'Spec', prompt: '/hive:new-spec {id}', agent: 'codex', model: 'gpt-5' });
-  assert.deepEqual([flow.stages[1].agent, flow.stages[2].agent, 'approval' in flow.stages[2]], ['claude', 'claude', false]);
+  assert.deepEqual([flow.stages[1].agent, flow.stages[2].agent, flow.stages[2].approval], ['claude', 'claude', true]);
   assert.equal(flow.stages[5].action, 'deleteActivity');
   assert.ok(flow.transitions.every((t) => !('sources' in t)));
-  assert.deepEqual(flow.transitions.filter((t) => t.from === 'Build'), [{ from: 'Build', to: 'Checks', when: 'done' }]);
+  assert.deepEqual(flow.transitions.filter((t) => t.from === 'Build'), [{ from: 'Build', to: 'Checks', when: 'approved' }, { from: 'Build', to: 'Build', when: 'feedback' }]);
   assert.deepEqual(flow.transitions.find((t) => t.from === 'Checks' && t.verdict === 'failed'), { from: 'Checks', to: 'Build', when: 'verdict', verdict: 'failed', maxTries: 3 });
-  assert.deepEqual(flow.dropped, ['Spec.from', 'Spec.onStart', 'Build.approval', 'Done.after', 'Build → Build.feedback', 'Review → Done.sources']);
+  assert.deepEqual(flow.dropped, ['Spec.from', 'Spec.onStart', 'Done.after', 'Review → Done.sources']);
 });
 
 test("a commands stage's names resolve to the seed workspace's lines, the workspace's own first (#536)", () => {
@@ -71,11 +71,11 @@ test('flowIssues: the experiment owns its structure: a renamed, added, reordered
 test("flowIssues: a structural problem answers alone, as the config's parser words it, under base.flow (#1077)", () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   const plus = (extra: BenchFlow['transitions'][number]): BenchFlow => ({ ...flow, transitions: [...flow.transitions, extra], copiedAt: 'changed too' });
-  assert.equal(flow.transitions.length, 8);
-  assert.deepEqual(flowIssues(flow, plus({ from: 'Ghost', to: 'end', when: 'done' }), 'claude'), ['base.flow.transitions[8].from: names no stage']);
-  assert.deepEqual(flowIssues(flow, plus({ from: 'Spec', to: 'end', when: 'verdict', verdict: 'maybe' }), 'claude'), ['base.flow.transitions[8].verdict: names a verdict "Spec" cannot give: it has none']);
-  assert.deepEqual(flowIssues(flow, plus(flow.transitions[0]), 'claude'), ['base.flow.transitions[8]: repeats the "from", "when" and "verdict" of an earlier transition']);
-  assert.deepEqual(flowIssues(flow, plus({ from: 'Build', to: 'Build', when: 'feedback' }), 'claude'), ['base.flow.transitions[8].when: "feedback" needs "Build" to have "approval"']);
+  assert.equal(flow.transitions.length, 9);
+  assert.deepEqual(flowIssues(flow, plus({ from: 'Ghost', to: 'end', when: 'done' }), 'claude'), ['base.flow.transitions[9].from: names no stage']);
+  assert.deepEqual(flowIssues(flow, plus({ from: 'Spec', to: 'end', when: 'verdict', verdict: 'maybe' }), 'claude'), ['base.flow.transitions[9].verdict: names a verdict "Spec" cannot give: it has none']);
+  assert.deepEqual(flowIssues(flow, plus(flow.transitions[0]), 'claude'), ['base.flow.transitions[9]: repeats the "from", "when" and "verdict" of an earlier transition']);
+  assert.deepEqual(flowIssues(flow, plus({ from: 'Spec', to: 'Spec', when: 'feedback' }), 'claude'), ['base.flow.transitions[9].when: "feedback" needs "Spec" to have "approval"']);
 });
 
 test("flowIssues: the run's rules, a command with no line and a changed copy record answer together (#1077)", () => {
@@ -95,7 +95,6 @@ test("flowIssues: the run's rules, a command with no line and a changed copy rec
     'base.flow.stages[0].maxWorkers: a run caps no stage',
     'base.flow.stages[5].after: would hold the run until its timeout',
     'base.flow.stages[6].action: a run has no CI to wait for',
-    'base.flow.stages[7].approval: a run has no one to approve; only a decomposition skill stage keeps its gate',
     'base.flow.stages[8].name: Delivered is the stage a run holds its finished tasks in',
     'base.flow.Checks: no line for command deploy',
   ]);
@@ -201,7 +200,7 @@ test('a wait for CI refuses the copy with no passed exit, a passed exit into ano
   assert.match(refusedOf(copyFlow(combOf(CI_STAGES, [...CI_TRANSITIONS, doubled]), 'bench', NOW)), /stage Dev has two exits on done/);
 });
 
-test("a copy drops every gate but a decomposition skill stage's: its approved exits become done, its feedback goes, each listed (#672)", () => {
+test('a copy keeps every gate, its approved and feedback exits as they are, and lists none of them as dropped (#1090)', () => {
   const stages: Stage[] = [
     { name: 'Router', from: {}, prompt: '/route {id}', verdicts: ['decompose', 'spec'] },
     { name: 'decompose', from: {}, action: 'skill', skill: 'decomposition', approval: true },
@@ -212,10 +211,19 @@ test("a copy drops every gate but a decomposition skill stage's: its approved ex
     { from: 'decompose', to: 'Spec', when: 'approved' }, { from: 'Spec', to: 'end', when: 'approved' }, { from: 'Spec', to: 'Spec', when: 'feedback' },
   ];
   const flow = flowOf(copyFlow(combOf(stages, transitions), 'bench', NOW));
-  assert.equal(flow.stages[1].approval, true, 'the decompose gate stays: its hive write is the user press');
-  assert.equal('approval' in flow.stages[2], false);
-  assert.deepEqual(flow.transitions.slice(2), [{ from: 'decompose', to: 'Spec', when: 'approved' }, { from: 'Spec', to: 'end', when: 'done' }]);
-  assert.deepEqual(flow.dropped, ['Spec.approval', 'Spec → Spec.feedback']);
+  assert.deepEqual([flow.stages[1].approval, flow.stages[2].approval], [true, true]);
+  assert.deepEqual(flow.transitions.slice(2), transitions.slice(2));
+  assert.deepEqual(flow.dropped, []);
+});
+
+test('flowIssues: approval stands on a prompt stage; manualApproval only next to approval (#1090)', () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const plus = (stage: BenchStage): BenchFlow => ({ ...flow, stages: [...flow.stages, stage] });
+  assert.deepEqual(flowIssues(flow, plus({ name: 'Gate', prompt: '/gate {id}', agent: 'claude', approval: true }), 'claude'), []);
+  assert.deepEqual(flowIssues(flow, plus({ name: 'Gate', prompt: '/gate {id}', agent: 'claude', approval: true, manualApproval: true }), 'claude'), []);
+  assert.deepEqual(flowIssues(flow, plus({ name: 'Gate', prompt: '/gate {id}', agent: 'claude', manualApproval: true }), 'claude'), [
+    'base.flow.stages[6].manualApproval: only a stage with approval waits for a person',
+  ]);
 });
 
 test('entry: a draft may set it to a stage of the copy; a stage the copy lacks or Delivered gives its message (#672)', () => {

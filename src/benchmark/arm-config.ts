@@ -30,7 +30,8 @@ function resumesAnother(transition: Transition, stages: readonly Stage[], defaul
 /** The copied flow as the run's comb (#536): its stages as they are, `end` retargeted to DONE_STAGE, where the watcher (3.3) counts what
  *  reaches it and no prompt runs. */
 export function runStages(flow: BenchFlow, defaultAgent: AgentId): Pick<Flow, 'stages' | 'transitions'> {
-  const stages: Stage[] = [...flow.stages.map((s) => ({ ...s, from: {} })), { name: DONE_STAGE, from: {} }];
+  // #1090: manualApproval is the watcher's, which reads it from the base; the run's own Hive keeps the gate either way
+  const stages: Stage[] = [...flow.stages.map(({ manualApproval: _manual, ...s }) => ({ ...s, from: {} })), { name: DONE_STAGE, from: {} }];
   const transitions = flow.transitions.map((t): Transition => {
     const retargeted = t.to === END ? { ...t, to: DONE_STAGE } : t;
     return resumesAnother(retargeted, stages, defaultAgent) ? { ...retargeted, session: 'new' } : retargeted;
