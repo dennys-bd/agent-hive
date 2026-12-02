@@ -1856,6 +1856,7 @@ export type HiveEvent =
   | { type: 'moveToStage'; taskId: string; stage: string; drop?: { before?: string } } // right-click → move to, or a drag across stages (#164, #366); `drop` pins the task before `before`, or at the end without it
   | { type: 'leaveFlow'; taskId: string } // #566: out of the flow by hand; POST /tasks/:id/leave-flow checked leaveBlocker
   | { type: 'retry'; taskId: string } // #915: POST /tasks/:id/retry on a task stopped with TRIES_OUT: the spent transition again, its counter back at 0
+  | { type: 'prUnlinked'; taskId: string; url: string } // #1082: POST /tasks/:id/prs/unlink: the PR off every record of the task; nothing changes on its host
   | { type: 'dismissError'; taskId: string } // #354: POST /tasks/:id/dismiss-error: the activity's error goes, and its stop too in a stage with an action
   | { type: 'approve'; activityId: string } // Aprovar on a task awaiting approval (#268): the approved transition's sources and the move; a held worker goes on in place
   | { type: 'feedback'; activityId: string; text: string; start: boolean } // start: begin now or queue; ignored on a held worker, which always answers now (#268)

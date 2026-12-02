@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { initialState } from '../../src/orchestrator.js';
+import { withoutPr } from '../../src/record-kit.js';
 import { githubRefs, gitlabOriginHost, listRepositories, originRepository } from '../../src/repos/repositories.js';
 import type { CombConfig, Exec, State, Task, Workspace } from '../../src/types.js';
 import { NOT_SUPPORTED, unavailableMachine } from '../../src/machines.js';
@@ -170,4 +171,18 @@ test('gitlabOriginHost answers the GitLab host of a checkout\'s origin, lowercas
   const read = await Promise.all(['/code/a', '/code/b', '/code/c', '/code/d', '/code/none'].map((path) => gitlabOriginHost(machine, path, hosts)));
   assert.deepEqual(read, ['gitlab.com', 'git.example.com', undefined, undefined, undefined]);
   assert.equal(await gitlabOriginHost(machine, '/code/b', []), undefined);
+});
+
+test('a repository listed only through an open PR leaves the list once the task unlinks that PR; the workspace origin stays (#1082)', async () => {
+  const PLACEHOLDER = 'https://github.com/a/b/pull/9';
+  const state: State = {
+    ...initialState(0),
+    tasks: [task(1, 'hive')],
+    activities: [{ id: 'A1', kind: 'task', workspace: 'hive' }],
+    activityRecords: [{ id: 'A1', taskIds: ['board:1'], sessions: [], prs: [{ url: PLACEHOLDER, state: 'open' }] }],
+  };
+  const comb: CombConfig = { ...COMB, workspaces: [workspace('hive')] };
+  const list = (s: State) => listRepositories({ comb, gitlabHosts: [] }, s, () => fakeMachine({ exec }));
+  assert.deepEqual((await list(state)).map((ref) => ref.repository), ['acme/hive', 'a/b']);
+  assert.deepEqual(await list(withoutPr(state, 'board:1', PLACEHOLDER)), [{ host: 'github.com', repository: 'acme/hive', workspace: 'hive' }]);
 });

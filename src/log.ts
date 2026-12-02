@@ -269,6 +269,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'stopClosed': return `stopClosed pty=${shortId(event.ptyId)}`;
     case 'retryDue': return `retryDue pty=${shortId(event.ptyId)} until=${event.until}`; // #805
     case 'retry': return `retry #${event.taskId}`; // #915
+    case 'prUnlinked': return `prUnlinked #${event.taskId}`; // #1082: the url is the task's business, as pr logs none
     case 'dismissError': return `dismissError #${event.taskId}`; // #354
   }
 }

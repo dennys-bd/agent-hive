@@ -115,6 +115,19 @@ export const withPr = (state: State, task: Task, url: string, slice?: PrSlice, s
     return slice === undefined ? r : { ...r, prs: r.prs.map((pr) => (pr.url === url ? { ...pr, slice } : pr)) };
   });
 
+// The record without the url; one left with no PR loses the key, as a record that never had one
+function droppedPr({ prs = [], ...record }: ActivityRecord, url: string): ActivityRecord {
+  const kept = prs.filter((pr) => pr.url !== url);
+  return kept.length === 0 ? record : { ...record, prs: kept };
+}
+
+/** A PR unlinked by hand (#1082): off every record of the task, not only the live one, since a PR reported before an activity was deleted sits
+ * in an older record (#208). The other PRs keep their order, slice and session. A task or url no record holds leaves the state itself. */
+export function withoutPr(state: State, id: string, url: string): State {
+  const holders = recordsOf(state, id).filter((r) => r.prs?.some((pr) => pr.url === url));
+  return holders.reduce((acc, record) => withRecord(acc, droppedPr(record, url)), state);
+}
+
 /** Delete activity's record side (#208, #236, #629): every session of every record of the task moves to the main repo, or goes under
  * scope.session, as main's forget walked every session of the task. */
 export const keepRecord = (state: State, task: Task, scope: DeleteActivityScope): State =>

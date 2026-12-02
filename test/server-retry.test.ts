@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { initialState } from '../src/orchestrator.js';
-import { registerDismissErrorRoute, registerRetryRoute } from '../src/server-retry.js';
+import { registerDismissErrorRoute, registerPrUnlinkRoute, registerRetryRoute } from '../src/server-retry.js';
 import type { TaskRouteDeps } from '../src/server-tasks.js';
 import { transitionKey } from '../src/transitions.js';
 import type { Activity, HiveEvent, Item, Stage, State, Task, Transition } from '../src/types.js';
@@ -91,4 +91,40 @@ test('POST /tasks/:id/dismiss-error answers 404 for an unknown task and 409 when
     assert.deepEqual(await refused.post(ID, 'dismiss-error'), { status: 409, body: { error } });
     assert.deepEqual(refused.events, []);
   }
+});
+
+// POST /tasks/:id/prs/unlink (#1082) over a task holding one PR: the issue's placeholder link
+const PR = 'https://github.com/a/b/pull/9';
+
+async function unlinkRoute(t: TestContext) {
+  const state: State = withWork({ ...initialState(0), tasks: [TASK] }, ID, {}, { prs: [{ url: PR, state: 'open' }] });
+  const events: HiveEvent[] = [];
+  const app = express();
+  app.use(express.json());
+  const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); return []; };
+  registerPrUnlinkRoute(app, { requireLive: (() => ({ state })) as unknown as TaskRouteDeps['requireLive'], dispatch });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const post = async (id: string, body: unknown): Promise<{ status: number; body: unknown }> => {
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/tasks/${encodeURIComponent(id)}/prs/unlink`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  return { post, events };
+}
+
+test('POST /tasks/:id/prs/unlink dispatches one prUnlinked for a PR the task holds and answers ok (#1082)', async (t) => {
+  const { post, events } = await unlinkRoute(t);
+  assert.deepEqual(await post(ID, { url: PR }), { status: 200, body: { ok: true } });
+  assert.deepEqual(events, [{ type: 'prUnlinked', taskId: ID, url: PR }]);
+});
+
+test('POST /tasks/:id/prs/unlink answers 404 for an unknown task, 400 for a body without a string url and 409 for a url the task does not hold, dispatching nothing (#1082)', async (t) => {
+  const { post, events } = await unlinkRoute(t);
+  assert.deepEqual(await post('board:nope', { url: PR }), { status: 404, body: { error: 'tarefa desconhecida' } });
+  assert.deepEqual(await post(ID, {}), { status: 400, body: { error: 'url must be a string' } });
+  assert.deepEqual(await post(ID, { url: 9 }), { status: 400, body: { error: 'url must be a string' } });
+  assert.deepEqual(await post(ID, { url: 'https://github.com/a/b/pull/10' }), { status: 409, body: { error: 'the task holds no PR with that url' } });
+  assert.deepEqual(events, []);
 });

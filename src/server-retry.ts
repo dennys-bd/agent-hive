@@ -1,19 +1,22 @@
 import type { Express, Request, Response } from 'express';
-import { activityOf } from './activities.js';
+import { activityOf, prsOf } from './activities.js';
 import { LEAVING_MESSAGE, type Refusal, refuse, RUNNING_MESSAGE, type TaskRouteDeps, UNKNOWN_TASK_MESSAGE } from './server-tasks.js';
 import { canDismissError, canMoveToStage, type WorkersState } from './tasks.js';
 import { retryTransition } from './transitions.js';
 import { TRIES_OUT, type State, type Task } from './types.js';
 
-// Retry on a task stopped with TRIES_OUT (#915) and the dismiss of a task's error (#354), out of server-tasks.ts, which is past 400 lines.
-// The checks answer what the reducer would ignore in silence; a race between the check and the dispatch is a no-op there, never a move it
-// should not make.
+// Retry on a task stopped with TRIES_OUT (#915), the dismiss of a task's error (#354) and the unlink of a task's PR (#1082), out of
+// server-tasks.ts, which is past 400 lines. The checks answer what the reducer would ignore in silence; a race between the check and the
+// dispatch is a no-op there, never a move it should not make.
 
+const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const NOT_OUT_OF_TRIES_MESSAGE = 'tarefa não parou por falta de tentativas';
 const TRANSITION_GONE_MESSAGE = 'a transição que esgotou as tentativas não existe mais';
 const NO_ERROR_MESSAGE = 'tarefa não tem erro';
+const URL_BODY_MESSAGE = 'url must be a string';
+const NO_PR_MESSAGE = 'the task holds no PR with that url';
 
 type Deps = Pick<TaskRouteDeps, 'requireLive' | 'dispatch'>;
 type Check = (state: State, taskId: string) => Refusal | undefined;
@@ -60,3 +63,19 @@ export const registerRetryRoute = (app: Express, deps: Deps): void => registerTa
 
 /** POST /tasks/:id/dismiss-error (#354): no body; one dismissError dispatched, `{ ok: true }`. */
 export const registerDismissErrorRoute = (app: Express, deps: Deps): void => registerTaskPost(app, deps, 'dismiss-error', dismissRefusal, 'dismissError');
+
+/** POST /tasks/:id/prs/unlink (#1082): `{ url }`; the PR leaves the task's records, never its host. One prUnlinked dispatched, `{ ok: true }`. A
+ * running or leaving task is no reason to refuse: the PR is the records' alone. */
+export function registerPrUnlinkRoute(app: Express, { requireLive, dispatch }: Deps): void {
+  app.post('/tasks/:id/prs/unlink', async (req: Request, res: Response) => {
+    const current = requireLive(res);
+    if (!current) return;
+    const taskId = req.params.id as string;
+    if (!taskOf(current.state, taskId)) return refuse(res, { status: HTTP_NOT_FOUND, message: UNKNOWN_TASK_MESSAGE });
+    const url = (req.body as { url?: unknown } | undefined)?.url;
+    if (typeof url !== 'string') return refuse(res, { status: HTTP_BAD_REQUEST, message: URL_BODY_MESSAGE });
+    if (!prsOf(current.state, taskId).some((pr) => pr.url === url)) return refuse(res, { status: HTTP_CONFLICT, message: NO_PR_MESSAGE });
+    await dispatch({ type: 'prUnlinked', taskId, url });
+    res.json({ ok: true });
+  });
+}

@@ -298,6 +298,7 @@ const en = {
   'detail.start.byYou': 'by you',
   'detail.noPr': 'no PR',
   'detail.prs': 'PRs', 'prs.type.stacked': 'stack', 'prs.type.integration': 'integration', 'prs.merged': '{x} of {y} merged', 'prs.base': 'base #{n}',
+  'prs.unlink': 'Unlink #{n}', 'prs.unlink.title': 'Unlink PR #{n}?', 'prs.unlink.message': 'The task stops tracking {url}. Nothing changes on the PR itself.', 'prs.unlink.confirm': 'Unlink',
   'prs.mergedShort': '{x}/{y} merged', 'prs.moreRepo': '+{n} {repo}', 'prs.moreRepos': '+{n} repos',
   'detail.issue': 'issue',
   'detail.parent': 'parent', // #36: the properties grid's row of the parent task
@@ -4018,6 +4019,7 @@ const pt: Record<MessageKey, string> = {
   'detail.start.byYou': 'por você',
   'detail.noPr': 'sem PR',
   'detail.prs': 'PRs', 'prs.type.stacked': 'pilha', 'prs.type.integration': 'integração', 'prs.merged': '{x} de {y} mergeados', 'prs.base': 'base #{n}',
+  'prs.unlink': 'Desvincular #{n}', 'prs.unlink.title': 'Desvincular o PR #{n}?', 'prs.unlink.message': 'A tarefa deixa de acompanhar {url}. Nada muda no próprio PR.', 'prs.unlink.confirm': 'Desvincular',
   'prs.mergedShort': '{x}/{y} mergeados', 'prs.moreRepo': '+{n} {repo}', 'prs.moreRepos': '+{n} repos',
   'detail.issue': 'issue',
   'detail.parent': 'pai',
