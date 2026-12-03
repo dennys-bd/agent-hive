@@ -71,6 +71,70 @@ test('the primary gone ends the mux, once (F5F62API-1)', () => {
   assert.equal(h.ends(), 1);
 });
 
+const publish = (uri: string, diagnostics: unknown[], version?: number) =>
+  ({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, ...(version === undefined ? {} : { version }), diagnostics } });
+const lastPublish = (h: ReturnType<typeof harness>) => h.client.filter((m) => m.method === 'textDocument/publishDiagnostics').at(-1)?.params;
+const A = 'file:///w/a.ts';
+
+test('every push publishes the uri\'s merged list: the primary\'s first, then each checker in manifest order with its source, the primary\'s version (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1, 2);
+  h.mux.fromProcess(2, publish(A, [{ message: 'b', source: 'biome' }]));
+  assert.deepEqual(lastPublish(h), { uri: A, diagnostics: [{ message: 'b', source: 'biome' }] }, 'no primary version yet');
+  h.mux.fromProcess(0, publish(A, [{ message: 'p', source: 'ts' }], 3));
+  h.mux.fromProcess(1, publish(A, [{ message: 'e' }]));
+  assert.deepEqual(lastPublish(h), { uri: A, version: 3, diagnostics: [{ message: 'p', source: 'ts' }, { message: 'e', source: 'eslint' }, { message: 'b', source: 'biome' }] });
+  h.mux.fromProcess(1, publish(A, []));
+  assert.deepEqual(lastPublish(h), { uri: A, version: 3, diagnostics: [{ message: 'p', source: 'ts' }, { message: 'b', source: 'biome' }] }, 'the latest list replaces');
+});
+
+test('a secondary\'s requests are the mux\'s to answer: eslint its configuration, another null, registrations null; its other notifications are dropped (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1, 2);
+  const before = h.client.length;
+  h.mux.fromProcess(1, { jsonrpc: '2.0', id: 's1', method: 'workspace/configuration', params: { items: [{}, {}] } });
+  h.mux.fromProcess(2, { jsonrpc: '2.0', id: 's2', method: 'workspace/configuration', params: { items: [{}] } });
+  h.mux.fromProcess(2, { jsonrpc: '2.0', id: 's3', method: 'client/registerCapability', params: {} });
+  h.mux.fromProcess(1, { jsonrpc: '2.0', method: 'window/logMessage', params: { type: 3, message: 'hi' } });
+  assert.deepEqual(h.to(1).at(-1), { id: 's1', result: [{ validate: 'on' }, { validate: 'on' }] });
+  assert.deepEqual(h.to(2).slice(-2), [{ id: 's2', result: [null] }, { id: 's3', result: null }]);
+  assert.equal(h.client.length, before, 'the client never sees a checker\'s request or log');
+});
+
+test('the primary\'s requests and notifications pass through to the client unchanged (F5F62API-1)', () => {
+  const h = harness();
+  ready(h);
+  const ask = { jsonrpc: '2.0', id: 7, method: 'workspace/configuration', params: { items: [{}] } };
+  h.mux.fromProcess(0, ask);
+  h.mux.fromProcess(0, { jsonrpc: '2.0', method: 'window/logMessage', params: {} });
+  assert.deepEqual(h.client.slice(-2), [ask, { jsonrpc: '2.0', method: 'window/logMessage', params: {} }]);
+});
+
+test('a secondary gone is dropped: its diagnostics cleared with a fresh publish per uri, one log line, nothing sent to it again (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1, 2);
+  h.mux.fromProcess(0, publish(A, [{ message: 'p', source: 'ts' }]));
+  h.mux.fromProcess(1, publish(A, [{ message: 'e' }]));
+  const sentBefore = h.to(1).length;
+  h.mux.gone(1);
+  h.mux.gone(1);
+  assert.deepEqual(lastPublish(h), { uri: A, diagnostics: [{ message: 'p', source: 'ts' }] });
+  assert.deepEqual(h.logs, ['eslint stopped: its diagnostics are cleared']);
+  h.mux.fromClient(OPEN);
+  assert.equal(h.to(1).length, sentBefore);
+  assert.equal(h.ends(), 0, 'a checker never ends the mux');
+});
+
+test('a secondary that refuses initialize is told to exit and dropped (F5F62API-1)', () => {
+  const h = harness();
+  ready(h);
+  h.mux.fromProcess(1, { jsonrpc: '2.0', id: MUX_INIT_ID, error: { code: -1, message: 'no' } });
+  assert.equal(h.to(1).at(-1)?.method, 'exit');
+  assert.deepEqual(h.logs, ['eslint refused initialize: dropped']);
+  h.mux.fromClient(OPEN);
+  assert.equal(h.to(1).at(-1)?.method, 'exit');
+});
+
 test('fullSync forces Full sync on the primary\'s initialize result, keeping its other capabilities and a save that asks for text (F5F62API-1)', () => {
   assert.deepEqual(fullSync({ capabilities: { textDocumentSync: 2, hoverProvider: true }, serverInfo: { name: 'ts' } }),
     { capabilities: { textDocumentSync: { openClose: true, change: 1, save: true }, hoverProvider: true }, serverInfo: { name: 'ts' } });

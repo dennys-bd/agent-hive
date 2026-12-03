@@ -1,5 +1,6 @@
 // The LSP mux's pure core (F5F62API-1): Claude Code starts one server per extension, so the checkers ride behind the language's server.
 // This module is pure; lsp-mux-main.ts owns the processes and the streams.
+import { answerServerRequest } from './lsp-answers.js';
 
 export const PRIMARY = 0;
 const FULL = 1; // TextDocumentSyncKind.Full: a full-text change is valid for every server, so no per-server sync translation
@@ -55,6 +56,8 @@ class Multiplexer implements Mux {
   private secondaries: readonly Secondary[];
   private initId?: Id;
   private isEnded = false;
+  private lists: ReadonlyMap<string, readonly (readonly unknown[] | undefined)[]> = new Map(); // uri → each process's latest list, 0 the primary's
+  private versions: ReadonlyMap<string, number> = new Map(); // uri → the primary's last version
   constructor(private readonly deps: MuxDeps) {
     this.secondaries = deps.secondaries.map(() => ({ isReady: false, isGone: false, queue: [] }));
   }
@@ -75,18 +78,67 @@ class Multiplexer implements Mux {
   }
 
   gone(index: number): void {
-    if (index !== PRIMARY || this.isEnded) return;
-    this.isEnded = true;
-    this.deps.end();
+    if (index === PRIMARY) {
+      if (this.isEnded) return;
+      this.isEnded = true;
+      this.deps.end();
+    } else if (!this.secondaries[index - 1].isGone) {
+      this.deps.log(`${this.deps.secondaries[index - 1].id} stopped: its diagnostics are cleared`);
+      this.drop(index);
+    }
   }
 
   private fromPrimary(m: Message): void {
+    if (m.method === 'textDocument/publishDiagnostics') {
+      this.record(PRIMARY, m.params);
+      return;
+    }
     const isInit = hasId(m) && m.id === this.initId && m.error === undefined && m.method === undefined;
     this.deps.toClient(isInit ? { ...m, result: fullSync(m.result) } : m);
   }
 
+  // Everything a checker says is the mux's business, never the client's: only its diagnostics are kept
   private fromSecondary(index: number, m: Message): void {
-    if (m.id === MUX_INIT_ID && m.method === undefined && m.error === undefined) this.ready(index);
+    if (m.method === undefined) {
+      if (m.id !== MUX_INIT_ID) return; // e.g. the shutdown answer
+      if (m.error === undefined) this.ready(index);
+      else this.refused(index);
+    } else if (hasId(m)) {
+      const { configuration } = this.deps.secondaries[index - 1];
+      this.deps.send(index, answerServerRequest(m.id, m.method, m.params, this.deps.root, configuration ?? null));
+    } else if (m.method === 'textDocument/publishDiagnostics') this.record(index, m.params);
+  }
+
+  private record(index: number, params: unknown): void {
+    if (!isRecord(params) || typeof params.uri !== 'string' || !Array.isArray(params.diagnostics)) return;
+    const { uri, diagnostics } = params;
+    if (index === PRIMARY && typeof params.version === 'number') this.versions = new Map(this.versions).set(uri, params.version);
+    const row = this.lists.get(uri) ?? Array.from({ length: this.secondaries.length + 1 }, () => undefined);
+    this.lists = new Map(this.lists).set(uri, row.map((list, i) => (i === index ? diagnostics : list)));
+    this.publish(uri);
+  }
+
+  private publish(uri: string): void {
+    const version = this.versions.get(uri);
+    const names = this.deps.secondaries.map((s) => s.id);
+    this.deps.toClient({ method: 'textDocument/publishDiagnostics',
+      params: { uri, ...(version === undefined ? {} : { version }), diagnostics: mergeDiagnostics(this.lists.get(uri) ?? [], names) } });
+  }
+
+  // A checker that cannot run must not leave its last findings standing: they would never be refreshed
+  private drop(index: number): void {
+    this.patch(index, { isGone: true, queue: [] });
+    for (const [uri, row] of this.lists) {
+      if (row[index] === undefined) continue;
+      this.lists = new Map(this.lists).set(uri, row.map((list, i) => (i === index ? undefined : list)));
+      this.publish(uri);
+    }
+  }
+
+  private refused(index: number): void {
+    this.deps.log(`${this.deps.secondaries[index - 1].id} refused initialize: dropped`);
+    this.deps.send(index, { method: 'exit' });
+    this.drop(index);
   }
 
   private request(m: Request): void {
