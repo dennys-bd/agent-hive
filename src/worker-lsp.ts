@@ -5,14 +5,16 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { activityOfWorker, taskOfWorker } from './activities.js';
+import { checkerArgs, CHECKERS, checkerOn, type LspCheckerDef } from './checkers.js';
 import { taskWorkspace } from './config.js';
 import { editorDir, readInstalled } from './editor-install.js';
 import { findOnPath } from './formatter-detect.js';
 import { HOST } from './host-fs.js';
 import { type Arch, inScope, LANGUAGES, type Launch, lspLanguageId, runtimeTools, type ServerDef, serverDef, serverFor } from './languages.js';
 import type { Logger } from './log.js';
+import { LSP_MUX_JS, type MuxChecker, type MuxManifest, muxManifestName } from './lsp-mux-manifest.js';
 import { replaceFile } from './replace-file.js';
-import { AGENT_IDS, type Config, type EditorInstallEvent, type State, type Worker, type Workspace } from './types.js';
+import { AGENT_IDS, type Config, type EditorConfig, type EditorInstallEvent, type LanguageId, type State, type Worker, type Workspace } from './types.js';
 import { runners } from './agents/registry.js';
 import type { LspServerEntry } from './agents/runner.js';
 
@@ -59,9 +61,13 @@ export async function hiveLaunch(home: string, server: ServerDef, binary: string
 /** A workspace's servers (#803): one entry per server binary, named after it; each runner writes them as its plugin's files (#924). */
 export type LspFile = Record<string, LspServerEntry>;
 
-// Each catalog language's own server. The checkers' servers (#782) are no language's: Claude Code takes the first server that claims an
-// extension, so a checker on .ts would shadow the language's server or be shadowed by it
+// Each catalog language's own server. Claude Code takes the first server that claims an extension, so a checker's server (#782) cannot be an
+// entry of its own: it would shadow the language's server or be shadowed by it. It joins the entry through the LSP mux (F5F62API-1) instead
 const LANGUAGE_SERVERS = [...new Set(LANGUAGES.flatMap((l) => (l.server === undefined ? [] : [l.server])))];
+// The checkers that join an entry: dart's server is the dart language's own, already an entry
+const MUX_CHECKERS = CHECKERS.filter((def): def is LspCheckerDef => def.kind === 'lsp' && !LANGUAGE_SERVERS.includes(def.server));
+// Electron's execPath runs a script as plain Node only with it (src/daemon.ts)
+const MUX_RUNTIME = { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } as const;
 
 // .lsp.json refuses a bare command with spaces: a runtime tool (node, a system server's own) becomes the absolute path PATH gives it, which is
 // also the runtime the editor's host runs
@@ -71,9 +77,10 @@ async function absolute(launch: Launch, path: string): Promise<Launch | undefine
   return found !== undefined && isAbsolute(found) ? { ...launch, command: found } : undefined;
 }
 
-/** Every language server binary a worker on `path` could launch (#803), keyed `<server>/<binary>`, its command absolute. */
+/** Every language server and checker server binary a worker on `path` could launch (#803), keyed `<server>/<binary>`, its command absolute. */
 export async function workerLaunches(home: string, path: string, arch: Arch): Promise<ReadonlyMap<string, Launch>> {
-  const binaries = LANGUAGE_SERVERS.flatMap((id) => serverDef(id).binaries.map((binary) => ({ server: serverDef(id), binary })));
+  const ids = [...LANGUAGE_SERVERS, ...MUX_CHECKERS.map((def) => def.server)];
+  const binaries = ids.flatMap((id) => serverDef(id).binaries.map((binary) => ({ server: serverDef(id), binary })));
   const found = await Promise.all(binaries.map(async ({ server, binary }) => {
     const launch = await hiveLaunch(home, server, binary, path, arch);
     return [`${server.id}/${binary}`, 'reason' in launch ? undefined : await absolute(launch, path)] as const;
@@ -81,28 +88,67 @@ export async function workerLaunches(home: string, path: string, arch: Arch): Pr
   return new Map(found.flatMap(([key, launch]) => (launch === undefined ? [] : [[key, launch] as const])));
 }
 
-/** A workspace's .lsp.json (#803), pure. For each catalog language whose server's scope covers `workspace` and whose binary is in `launches`, its
- * extensions go under that binary's entry, each mapped to the languageId the editor sends in didOpen. web splits its extensions over its three
- * binaries (serverFor), and clangd's two languages merge into one entry. Undefined when no server is left. `bridge` is node and the bridge's
- * script: every entry runs it with its server and binary, and the host runs the server (F5F62API-2). */
-export function renderWorkerLsp(config: Pick<Config, 'editor'>, workspace: string, launches: ReadonlyMap<string, Launch>, bridge: Launch): LspFile | undefined {
+/** A workspace's plugin files (#803, F5F62API-1): its servers, and the manifest of each entry that runs the mux, keyed by file name. */
+export interface WorkerLspFiles { servers: LspFile; manifests: Record<string, MuxManifest> }
+
+interface PlainEntry { entry: LspServerEntry; languages: ReadonlySet<LanguageId> }
+
+// For each catalog language whose server's scope covers `workspace` and whose binary is in `launches`, its extensions go under that binary's
+// entry, each mapped to the languageId the editor sends in didOpen. web splits its extensions over its three binaries (serverFor), and clangd's
+// two languages merge into one entry. Every entry runs `bridge` with its server and binary, and the host runs the server (F5F62API-2)
+function plainEntries(config: Pick<Config, 'editor'>, workspace: string, launches: ReadonlyMap<string, Launch>, bridge: Launch): ReadonlyMap<string, PlainEntry> {
   const served = LANGUAGES.filter((l) => l.server !== undefined && inScope(config.editor.languages[l.id]?.server?.workspaces ?? 'all', workspace));
   const pairs = served.flatMap((l) => l.extensions.flatMap((ext) => {
     const found = serverFor(l.id, ext);
     // launches only says which binaries are installed: the command is the bridge's
     const isInstalled = found !== undefined && launches.has(`${found.server.id}/${found.binary}`);
-    return found === undefined || !isInstalled ? [] : [{ server: found.server.id, binary: found.binary, ext }];
+    return found === undefined || !isInstalled ? [] : [{ server: found.server.id, binary: found.binary, ext, language: l.id }];
   }));
-  if (pairs.length === 0) return undefined;
   // a local accumulator: spreading one in a reduce is quadratic
-  const entries = new Map<string, LspServerEntry>();
-  for (const { server, binary, ext } of pairs) {
-    const entry = entries.get(binary) ?? { command: bridge.command, args: [...bridge.args, server, binary], extensionToLanguage: {} };
-    entry.extensionToLanguage[ext] = lspLanguageId(`x${ext}`);
-    entries.set(binary, entry);
+  const entries = new Map<string, { entry: LspServerEntry; languages: Set<LanguageId> }>();
+  for (const { server, binary, ext, language } of pairs) {
+    const found = entries.get(binary) ?? { entry: { command: bridge.command, args: [...bridge.args, server, binary], extensionToLanguage: {} }, languages: new Set<LanguageId>() };
+    found.entry.extensionToLanguage[ext] = lspLanguageId(`x${ext}`);
+    found.languages.add(language);
+    entries.set(binary, found);
   }
-  return Object.fromEntries(entries);
+  return entries;
 }
+
+// One checker as the mux launches it: the Hive's install, and the worktree's own copy when the checker runs from one. Neither: it is left out
+function muxChecker(editor: EditorConfig, def: LspCheckerDef, launches: ReadonlyMap<string, Launch>): MuxChecker | undefined {
+  const extra = checkerArgs(editor, def);
+  const server = serverDef(def.server);
+  const found = launches.get(`${def.server}/${server.binaries[0]}`);
+  const hive = found === undefined ? undefined : { command: found.command, args: [...found.args, ...extra] };
+  const project = def.launchesProject && def.project.length > 0 ? { candidates: [...def.project], args: [...server.args, ...extra] } : undefined;
+  return hive === undefined && project === undefined ? undefined : { id: def.id, ...(hive === undefined ? {} : { hive }), ...(project === undefined ? {} : { project }) };
+}
+
+const entryCheckers = (editor: EditorConfig, workspace: string, languages: ReadonlySet<LanguageId>, launches: ReadonlyMap<string, Launch>): MuxChecker[] =>
+  MUX_CHECKERS.filter((def) => def.languages.some((l) => languages.has(l) && checkerOn(editor, l, def.id, workspace))).flatMap((def) => muxChecker(editor, def, launches) ?? []);
+
+/** A workspace's plugin files (#803, F5F62API-1), pure: one entry per server binary, named after it. An entry with a checker applicable runs the
+ * LSP mux on its manifest, written beside .lsp.json in `dir`, the bridge entry as its primary. Undefined when no server is left. */
+export function renderWorkerLsp(config: Pick<Config, 'editor'>, workspace: string, launches: ReadonlyMap<string, Launch>, bridge: Launch, dir: string): WorkerLspFiles | undefined {
+  const plain = plainEntries(config, workspace, launches, bridge);
+  if (plain.size === 0) return undefined;
+  const rendered = [...plain].map(([binary, { entry, languages }]) => {
+    const checkers = entryCheckers(config.editor, workspace, languages, launches);
+    if (checkers.length === 0) return { binary, entry };
+    const name = muxManifestName(binary);
+    const mux: LspServerEntry = { command: MUX_RUNTIME.command, args: [LSP_MUX_JS, join(dir, name)], env: { ...MUX_RUNTIME.env }, extensionToLanguage: entry.extensionToLanguage };
+    return { binary, entry: mux, manifest: { name, content: { primary: { command: entry.command, args: entry.args }, checkers } } };
+  });
+  return {
+    servers: Object.fromEntries(rendered.map((r) => [r.binary, r.entry])),
+    manifests: Object.fromEntries(rendered.flatMap((r) => (r.manifest === undefined ? [] : [[r.manifest.name, r.manifest.content]]))),
+  };
+}
+
+/** run.spawned's names (#803, F5F62API-1): each entry, then each checker its mux runs as <binary>+<checker>. */
+export const serverNames = ({ servers, manifests }: WorkerLspFiles): string[] =>
+  Object.keys(servers).flatMap((binary) => [binary, ...(manifests[muxManifestName(binary)]?.checkers ?? []).map((c) => `${binary}+${c.id}`)]);
 
 /** Whether an install event changes what the workers' plugins can launch (#803): a server's settled state, never an installing tick nor a
  * syntax package. */
@@ -157,15 +203,17 @@ export function createWorkerLsp(deps: WorkerLspDeps): WorkerLsp {
       const path = workspace.env.PATH ?? (deps.env ?? process.env).PATH ?? '';
       // every entry runs the bridge under node: a workspace without it gets no plugin, as one without servers
       const node = await absolute({ command: 'node', args: [] }, path);
-      const servers = node === undefined ? undefined : renderWorkerLsp(config, workspace.name, await launchesOn(path), { command: node.command, args: [BRIDGE_JS] });
-      if (servers === undefined) {
+      const files = node === undefined ? undefined : renderWorkerLsp(config, workspace.name, await launchesOn(path), { command: node.command, args: [BRIDGE_JS] }, dir);
+      if (files === undefined) {
         written.delete(workspace.name); // before the folder goes: a launch in between must not name a folder that is gone
         await rm(dir, { recursive: true, force: true });
         return;
       }
       // #924: every agent's plugin files, each in its own format, so a run of any agent finds its own in the folder
-      for (const id of AGENT_IDS) for (const file of runners[id].lspPlugin(servers)) await put(join(dir, file.path), file.content);
-      written.set(workspace.name, Object.keys(servers));
+      // The manifests before .lsp.json: a run starting mid-write never reads an entry whose manifest is not on disk
+      for (const [name, manifest] of Object.entries(files.manifests)) await put(join(dir, name), `${JSON.stringify(manifest, null, 2)}\n`);
+      for (const id of AGENT_IDS) for (const file of runners[id].lspPlugin(files.servers)) await put(join(dir, file.path), file.content);
+      written.set(workspace.name, Object.keys(files.servers)); // names with checkers come with the stale-manifest sweep
     } catch (err) {
       log.error(`worker lsp ${workspace.name}: not written (${errorName(err)})`);
     }
