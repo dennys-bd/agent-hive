@@ -61,6 +61,11 @@ test('incremental changes apply across lines, with CRLF, past a line\'s end and 
   assert.equal(applyChanges('a', [range(5, 0, 9, 0, 'Q')]), 'aQ', 'a line past the end is the end');
 });
 
+test('a range whose end precedes its start is an insertion at the start, never a duplication of text', () => {
+  const inverted = { range: { start: { line: 0, character: 3 }, end: { line: 0, character: 1 } }, text: 'X' };
+  assert.equal(applyChanges('abcdef', [inverted]), 'abcXdef');
+});
+
 test('the last writer\'s didClose with another client open sends the other\'s text, not a didClose', () => {
   const { out } = run([
     ['page', 'textDocument/didOpen', open('p')],

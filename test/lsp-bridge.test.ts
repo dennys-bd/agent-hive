@@ -73,6 +73,45 @@ test('the bridge sends the secret header to the worker route, drops the hello an
   assert.equal(io.errText().includes(secret), false);
 });
 
+test('stdin is read only once the hello arrives: a host that attaches its listener late still answers initialize (F5F62API-2)', async (t) => {
+  const port = await hive(t, (ws) => {
+    // as the daemon: the listener comes after an async resolve, and a frame received before it is dropped
+    setTimeout(() => {
+      ws.on('message', (raw) => ws.send(JSON.stringify({ jsonrpc: '2.0', id: (JSON.parse(raw.toString()) as { id: number }).id, result: 'ok' })));
+      ws.send(JSON.stringify({ root: '/r' }));
+    }, 50);
+  });
+  const { env } = await envFor(t, port);
+  const io = streams();
+  const done = runBridge(['pyright', 'pyright-langserver'], env, io);
+  io.stdin.write(frame({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }));
+  const out: unknown[] = [];
+  io.stdout.on('data', createDecoder((m) => out.push(m), assert.fail));
+  await until(() => out.length === 1);
+  assert.deepEqual(out, [{ jsonrpc: '2.0', id: 1, result: 'ok' }]);
+  io.stdin.end();
+  assert.equal(await done, 0);
+});
+
+test('the client\'s exit notification closes the socket with 1000 and exits 0 without waiting for stdin, and is not forwarded', async (t) => {
+  const received: string[] = [];
+  let closeCode = 0;
+  const port = await hive(t, (ws) => {
+    ws.send(JSON.stringify({ root: '/r' }));
+    ws.on('message', (raw) => received.push(raw.toString()));
+    ws.on('close', (code) => { closeCode = code; });
+  });
+  const { env } = await envFor(t, port);
+  const io = streams();
+  const done = runBridge(['pyright', 'pyright-langserver'], env, io);
+  io.stdin.write(frame({ jsonrpc: '2.0', method: 'exit' })); // stdin is never ended
+  assert.equal(await done, 0);
+  await until(() => closeCode !== 0);
+  assert.equal(closeCode, 1000);
+  assert.deepEqual(received, []);
+  assert.equal(io.errText(), '');
+});
+
 test('a 4404 close exits 1 with the code and reason on stderr, never the secret', async (t) => {
   const port = await hive(t, (ws) => ws.close(4404, 'not installed'));
   const { secret, env } = await envFor(t, port);

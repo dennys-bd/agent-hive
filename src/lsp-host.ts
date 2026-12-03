@@ -1,6 +1,7 @@
 // The daemon's language servers (#780) and the checkers' own (#782): one process per (activity folder, server binary), started when a page's
 // socket asks for it if the server is installed (or the project has its own copy of a checker), its runtime on PATH and the workspace in its scope; stopped LSP_IDLE_MS after its last client, on remove and with the
-// Hive; the JSON server gets SchemaStore's file name → schema associations (#794). The folder is the activity's as activityFolders resolves it: the worktree, else the workspace.
+// Hive. Its clients are the editor pages' sockets and the workers' bridges (F5F62API-2, through the worker route): both share the one process,
+// and the idle stop counts both, so it runs until the last page and the last worker have gone. The JSON server gets SchemaStore's file name → schema associations (#794). The folder is the activity's as activityFolders resolves it: the worktree, else the workspace.
 import { basename } from 'node:path';
 import { liveTarget } from './activity-routes.js';
 import { checkerOfServer, checkerOn } from './checkers.js';

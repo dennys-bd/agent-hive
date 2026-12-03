@@ -35,18 +35,24 @@ export function runBridge(argv: readonly string[], env: NodeJS.ProcessEnv, io: B
     let isEnded = false;
     let isHello = true;
     let failure = ''; // err.message never holds the header
-    ws.on('open', () => {
-      // stdin stays paused until now, so nothing is read before the socket can take it
+    // Claude Code's LSP "exit" ends the session: the host is shared, so it is not forwarded, and stdin's end is not awaited
+    const send = (m: unknown): void => {
+      if (typeof m === 'object' && m !== null && 'method' in m && m.method === 'exit') { isEnded = true; ws.close(NORMAL_CLOSE); return; }
+      ws.send(JSON.stringify(m));
+    };
+    const startReading = (): void => {
       io.stdin.on('data', createDecoder(
-        (m) => ws.send(JSON.stringify(m)),
+        send,
         (reason) => { io.stderr.write(`${reason}\n`); },
         (reason) => { io.stderr.write(`${reason}\n`); ws.close(NORMAL_CLOSE); },
       ));
       io.stdin.on('end', () => { isEnded = true; ws.close(NORMAL_CLOSE); });
-    });
+    };
     ws.on('message', (raw, isBinary) => {
       if (isBinary) return;
-      if (isHello) { isHello = false; return; } // the host's first frame describes the run; Claude Code expects none
+      // The hello is sent once the host has attached its own message listener (after an async resolve), so it is the first moment a
+      // frame of ours is not dropped; stdin stays paused until then, not until the socket's open.
+      if (isHello) { isHello = false; startReading(); return; } // the hello describes the run; Claude Code expects none
       try {
         io.stdout.write(frame(JSON.parse(raw.toString()) as object));
       } catch {

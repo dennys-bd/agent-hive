@@ -17,6 +17,9 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409; // setup mode, as every run route answers
 const NORMAL_CLOSURE = 1000; // the pty exited; the page reads any close as the run's end
+// Bounds what one frame can make the daemon parse and apply in its event loop (a didChange's JSON, a range edit on a document's text);
+// ws's own default is 100 MiB.
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 export interface PtySocketDeps {
   ptys: PtyHost;
@@ -139,7 +142,7 @@ function upgraded(ws: WebSocket, admitted: Route, viewer: boolean, deps: PtySock
 
 /** Serves the pty socket on `server`'s upgrades (#407); every other upgrade is refused. Returns what the daemon's close() calls. */
 export function attachPtySocket(server: Server, deps: PtySocketDeps): PtySocket {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy()); // a client that resets mid-handshake must not throw in the daemon
     const admitted = admit(req, deps);

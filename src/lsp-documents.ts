@@ -34,7 +34,9 @@ function applyOne(text: string, change: unknown): string | undefined {
   const range = change.range;
   if (!isRecord(range) || !isPosition(range.start) || !isPosition(range.end)) return undefined;
   const starts = lineStarts(text);
-  return text.slice(0, offsetAt(text, starts, range.start)) + change.text + text.slice(offsetAt(text, starts, range.end));
+  const from = offsetAt(text, starts, range.start);
+  // an inverted range would duplicate text; it is read as an insertion at its start
+  return text.slice(0, from) + change.text + text.slice(Math.max(from, offsetAt(text, starts, range.end)));
 }
 
 /** `text` after `changes` (full, or a range in UTF-16 line/character); undefined when a change cannot be read. */
@@ -105,10 +107,14 @@ export function syncDocument<C>(docs: Docs<C>, client: C, method: string, params
 
 /** A client gone: didClose for every URI it still had open. */
 export function closeAllOf<C>(docs: Docs<C>, client: C): Synced<C> {
-  let state: Synced<C> = unchanged(docs);
-  for (const uri of docs.keys()) {
-    const next = close(state.docs, client, uri);
-    state = { docs: next.docs, out: [...state.out, ...next.out] };
+  const next = new Map(docs); // one copy, however many URIs the client had open
+  const out: ServerNote[] = [];
+  for (const [uri, doc] of docs) {
+    if (!doc.texts.has(client)) continue;
+    const closed = close(new Map([[uri, doc]]), client, uri);
+    const after = closed.docs.get(uri);
+    if (after === undefined) next.delete(uri); else next.set(uri, after);
+    out.push(...closed.out);
   }
-  return state;
+  return { docs: next, out };
 }
