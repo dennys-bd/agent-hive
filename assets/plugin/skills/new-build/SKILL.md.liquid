@@ -131,10 +131,14 @@ a plan with no index, or a `Design:` paragraph, is built top to bottom.
    it opens only when its task is not enough. Never the whole plan. With
    no plan file, one dispatch gets the `Design:` paragraph and the test
    command. Each dispatch commits its task once the test command is green;
-   run the test command after every task to confirm it. A dispatch that
-   answers it made no commit: when the tests are red, go to step 2; when it
-   answers that its task cannot be built as written, stop with its reason
-   and name the uncommitted changes it leaves in place.
+   run the test command after every task to confirm it.
+   Once a task is green, call `hive_update` with `done` the tasks green
+   so far, `total` the plan's tasks and the task's title as `text`; then
+   call it once as each later stage starts (code review, security
+   review, PR), with one sentence and no `done` or `total`. A dispatch
+   that answers it made no commit: when the tests are red, go to step 2;
+   when it answers that its task cannot be built as written, stop with its
+   reason and name the uncommitted changes it leaves in place.
 2. **Build-fix.** When the build or the tests break and the fix is not
    obvious from the plan, fix it in this session as "Build-fix" says,
    from the failing output, the command that produced it, the failing

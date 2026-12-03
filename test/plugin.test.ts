@@ -260,7 +260,7 @@ const NEW_BUILD_VALUES: Record<string, string> = {
   uiCheck: 'run pnpm start and capture each screen as docs/ui-check.md says', testCommand: 'pnpm test',
 };
 
-test('/hive:new-build declares its own variables, interpolated where used, and reads no reference: no docsRepo, no source, no Hive tool but hive_task (#7), no model, no slices and no agent instructions file by name (#431)', async () => {
+test('/hive:new-build declares its own variables, interpolated where used, and reads no reference: no docsRepo, no source, no Hive tool but hive_task (#7) and hive_update (F5F62API-3), no model, no slices and no agent instructions file by name (#431)', async () => {
   const text = await skillText('new-build');
   assert.doesNotMatch(text, /docsRepo|conventions\.md|reference\/|CLAUDE\.md|AGENTS\.md|hiveLanguage/, 'no docsRepo (a nested docs repo is reached through the folders), no reference a user of the skill cannot see or edit, no agent instructions file by name');
   assert.doesNotMatch(text, /gh issue/, 'the task is read through the Hive, whatever its source');
@@ -279,6 +279,8 @@ test('/hive:new-build declares its own variables, interpolated where used, and r
   assert.match(text, /one per task: when "Input" found one, update\s+that file/, 'an existing walkthrough is updated, never doubled');
   assert.match(text, /tests \(the test command, when none is named above\)/, 'with testCommand unset, the test command is the repository\'s');
   assert.match(text, /A visual check compares a built screen with its reference/, 'what a visual check is does not depend on uiCheck');
+  assert.match(text, /Once a task is green, call `hive_update` with `done` the tasks green\s+so far, `total` the plan's tasks and the task's title as `text`/, 'the build reports each green plan task (F5F62API-3)');
+  assert.match(text, /\(code review, security\s+review, PR\), with one sentence and no `done` or `total`/);
   const rendered = renderedFor(text);
   assert.doesNotMatch(rendered, /\{\{|\{%/, 'no Liquid is left');
   assert.doesNotMatch(rendered, /## Conventions/, 'no list of values: each is interpolated where it is used');
