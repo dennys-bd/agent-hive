@@ -1768,6 +1768,7 @@ const en = {
   'task.dragRunning': 'stop the stage to move it to another stage',
   'task.workspace': 'workspace',
   'task.setupStep': 'preparing: {detail}', // the worktree setup's running step, on the task (#351)
+  'task.progressAge': 'updated {time} ago', // the age of a worker's hive_update line, in its title (F5F62API-3)
   'stageCommands.running': 'running {name} · {n}/{total}', // #755: a commands stage's command, on the task and in its status box
   'stageCommands.viewOutput': 'view output', // #755: its locked console tab
   'stageCommands.failed': 'checks failed: {list}', // #755: the stage's failure: each failed command with its code
@@ -5493,6 +5494,7 @@ const pt: Record<MessageKey, string> = {
   'task.dragRunning': 'pare a etapa pra mover para outra etapa',
   'task.workspace': 'workspace',
   'task.setupStep': 'preparando: {detail}',
+  'task.progressAge': 'atualizado há {time}',
   'stageCommands.running': 'executando {name} · {n}/{total}',
   'stageCommands.viewOutput': 'ver saída',
   'stageCommands.failed': 'checks falharam: {list}',
