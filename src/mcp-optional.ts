@@ -153,7 +153,8 @@ export const UPDATE_DESCRIPTION = `Tell the Hive what this run is doing now; its
 /** Why a hive_update is refused (F5F62API-3, decision 1), or undefined when it holds. Pure: the tool and the tests share it. */
 export function progressProblem({ text, done, total }: Pick<WorkerProgress, 'text' | 'done' | 'total'>): string | undefined {
   const line = text.trim();
-  if (line === '' || line.length > PROGRESS_TEXT_MAX || /[\r\n]/.test(text)) return PROGRESS_TEXT_MESSAGE;
+  // On the trimmed line, so a trailing newline passes; any control, line or paragraph separator, or bidi override inside would break or spoof the one-line footer
+  if (line === '' || line.length > PROGRESS_TEXT_MAX || /[\p{Cc}\p{Zl}\p{Zp}‪-‮⁦-⁩]/u.test(line)) return PROGRESS_TEXT_MESSAGE;
   if (done === undefined && total === undefined) return undefined;
   if (done === undefined || total === undefined) return PROGRESS_PAIR_MESSAGE;
   return Number.isInteger(done) && Number.isInteger(total) && total >= 1 && done >= 0 && done <= total ? undefined : PROGRESS_PAIR_MESSAGE;

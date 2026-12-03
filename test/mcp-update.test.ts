@@ -20,7 +20,8 @@ test('progressProblem takes text alone and a valid pair; refuses an empty or bla
   assert.equal(progressProblem({ text: 'x'.repeat(PROGRESS_TEXT_MAX) }), undefined);
   assert.equal(progressProblem({ text: 'Task 6', done: 6, total: 11 }), undefined);
   assert.equal(progressProblem({ text: 'Starting', done: 0, total: 11 }), undefined);
-  for (const text of ['', '   ', 'x'.repeat(PROGRESS_TEXT_MAX + 1), 'one\ntwo', 'one\r\ntwo']) assert.equal(progressProblem({ text }), PROGRESS_TEXT_MESSAGE, JSON.stringify(text));
+  assert.equal(progressProblem({ text: 'Reviewing the diff\n' }), undefined, 'a trailing newline is trimmed away, not refused');
+  for (const text of ['', '   ', 'x'.repeat(PROGRESS_TEXT_MAX + 1), 'one\ntwo', 'one\r\ntwo', 'one two', 'tab\u000bbed', 'nul\u0000', '‮flipped']) assert.equal(progressProblem({ text }), PROGRESS_TEXT_MESSAGE, JSON.stringify(text));
   const pairs: { done?: number; total?: number }[] = [{ done: 1 }, { total: 3 }, { done: 4, total: 3 }, { done: 0, total: 0 }, { done: -1, total: 3 }, { done: 1.5, total: 3 }, { done: 1, total: 2.5 }];
   for (const pair of pairs) assert.equal(progressProblem({ text: 'ok', ...pair }), PROGRESS_PAIR_MESSAGE, JSON.stringify(pair));
 });
