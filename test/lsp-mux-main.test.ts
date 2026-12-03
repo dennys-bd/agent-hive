@@ -25,6 +25,7 @@ function handle(m) {
   else if (m.method === 'shutdown') send({ id: m.id, result: null });
   else if (m.method === 'exit') process.exit(0);
 }
+process.stdin.on('end', () => process.exit(0)); // the mux's end must not leave a test's server running
 process.stdin.on('data', (chunk) => {
   pending = Buffer.concat([pending, chunk]);
   for (;;) {
@@ -121,6 +122,25 @@ test('the client gone ends the mux (F5F62API-1)', async (t) => {
   await mux.request(1, 'initialize', { processId: null, rootUri: fileUri(worktree), capabilities: {} });
   mux.child.stdin?.end();
   assert.equal(await mux.exited, 0);
+});
+
+test('SIGTERM ends the mux with its children, code 0 (F5F62API-1)', { skip: process.platform === 'win32' && 'win32 has no POSIX signal: kill is TerminateProcess' }, async (t) => {
+  const { manifest, worktree } = await fixture(t);
+  const mux = startMux(t, manifest, worktree);
+  await mux.request(1, 'initialize', { processId: null, rootUri: fileUri(worktree), capabilities: {} });
+  mux.child.kill('SIGTERM');
+  assert.equal(await mux.exited, 0);
+});
+
+test('a primary that cannot start ends the mux with one stderr line that never holds the command (F5F62API-1)', async (t) => {
+  const dir = await tempDir(t, 'mux-');
+  const manifest = join(dir, 'mux-x.json');
+  const missing = join(dir, 'no-such-server');
+  await writeFile(manifest, JSON.stringify({ primary: { command: missing, args: [] }, checkers: [{ id: 'biome', hive: { command: missing, args: [] } }] }));
+  const mux = startMux(t, manifest, dir);
+  assert.equal(await mux.exited, 1);
+  assert.match(mux.stderr(), /hive lsp mux: the language server could not start\n/);
+  assert.equal(mux.stderr().includes(missing), false);
 });
 
 test('a manifest the mux cannot read exits 2 with one stderr line (F5F62API-1)', async (t) => {

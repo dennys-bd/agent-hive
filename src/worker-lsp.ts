@@ -156,6 +156,7 @@ export const settles = (event: EditorInstallEvent): boolean => event.kind === 's
 
 export const LSP_DIR = 'lsp'; // <home>/lsp/<workspace>: the workers' language-server plugins (#803)
 const DIR_MODE = 0o700; // under the home, this user's only
+const FILE_MODE = 0o600; // a mux manifest holds the user's extra checker args
 
 /** A workspace's plugin folder (#803), its name encoded as its protocol folder's is. No I/O. Throws for a name that would leave <home>/lsp:
  * the config's name rule already refuses those, but this path is also what a write removes. */
@@ -187,7 +188,7 @@ async function removeStaleManifests(dir: string, kept: Readonly<Record<string, u
 // temp + rename, as the protocol files are: a run starting mid-write reads the old file or the new one, never half
 async function put(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: DIR_MODE });
-  await writeFile(`${path}.tmp`, content);
+  await writeFile(`${path}.tmp`, content, { mode: FILE_MODE });
   await replaceFile(`${path}.tmp`, path);
 }
 

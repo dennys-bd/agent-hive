@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { createMux, fullSync, MUX_INIT_ID, MUX_SHUTDOWN_ID, type MuxSecondary, mergeDiagnostics, secondaryInit } from '../src/lsp-mux.js';
 
 type Sent = Record<string, unknown>;
-function harness(secondaries: MuxSecondary[] = [{ id: 'eslint', configuration: { validate: 'on' } }, { id: 'biome' }]) {
+function harness(secondaries: MuxSecondary[] = [{ id: 'eslint', configuration: { validate: 'on' } }, { id: 'biome' }], initTimeoutMs?: number) {
   const sent: [number, Sent][] = [];
   const client: Sent[] = [];
   const logs: string[] = [];
   let ends = 0;
   const mux = createMux({ root: '/w', secondaries, send: (i, m) => { sent.push([i, m as Sent]); }, toClient: (m) => { client.push(m as Sent); },
-    log: (line) => { logs.push(line); }, end: () => { ends += 1; } });
+    log: (line) => { logs.push(line); }, end: () => { ends += 1; }, initTimeoutMs });
   return { mux, client, logs, ends: () => ends, to: (i: number) => sent.filter(([j]) => j === i).map(([, m]) => m) };
 }
 const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { processId: 9, rootUri: 'file:///w', capabilities: { textDocument: { diagnostic: {} } } } };
@@ -133,6 +133,35 @@ test('a secondary that refuses initialize is told to exit and dropped (F5F62API-
   assert.deepEqual(h.logs, ['eslint refused initialize: dropped']);
   h.mux.fromClient(OPEN);
   assert.equal(h.to(1).at(-1)?.method, 'exit');
+});
+
+test('didClose forgets the uri: a reopen shows no stale checker findings, and the primary\'s version is gone (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1, 2);
+  h.mux.fromProcess(0, publish(A, [{ message: 'p', source: 'ts' }], 3));
+  h.mux.fromProcess(1, publish(A, [{ message: 'e' }]));
+  h.mux.fromClient({ jsonrpc: '2.0', method: 'textDocument/didClose', params: { textDocument: { uri: A } } });
+  assert.equal(h.to(1).at(-1)?.method, 'textDocument/didClose', 'still forwarded');
+  h.mux.fromProcess(0, publish(A, [{ message: 'q', source: 'ts' }]));
+  assert.deepEqual(lastPublish(h), { uri: A, diagnostics: [{ message: 'q', source: 'ts' }] });
+});
+
+test('the initialize id is cleared once its result is rewritten: a later response with the same id passes unchanged (F5F62API-1)', () => {
+  const h = harness();
+  ready(h);
+  h.mux.fromProcess(0, { jsonrpc: '2.0', id: 1, result: { capabilities: { textDocumentSync: 2 } } });
+  assert.deepEqual(h.client.at(-1), { jsonrpc: '2.0', id: 1, result: { capabilities: { textDocumentSync: 2 } } });
+});
+
+test('a secondary that never answers initialize is dropped after the timeout, through the refused path; one that answers in time is kept (F5F62API-1)', async () => {
+  const h = harness([{ id: 'eslint' }, { id: 'biome' }], 20);
+  ready(h, 2);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.deepEqual(h.logs, ['eslint refused initialize: dropped']);
+  assert.equal(h.to(1).at(-1)?.method, 'exit');
+  h.mux.fromClient(OPEN);
+  assert.equal(h.to(2).at(-1)?.method, 'textDocument/didOpen');
+  assert.equal(h.to(1).at(-1)?.method, 'exit', 'nothing queued for the dropped one');
 });
 
 test('fullSync forces Full sync on the primary\'s initialize result, keeping its other capabilities and a save that asks for text (F5F62API-1)', () => {

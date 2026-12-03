@@ -40,7 +40,9 @@ export interface MuxDeps {
   toClient(message: object): void;
   log(line: string): void;
   end(): void; // the primary is gone
+  initTimeoutMs?: number; // how long a secondary may take to answer initialize before it is dropped; a test passes a short one
 }
+export const INIT_TIMEOUT_MS = 30_000; // a checker that never answers would otherwise queue every document notification for the whole session
 export interface Mux { fromClient(message: unknown): void; fromProcess(index: number, message: unknown): void; gone(index: number): void }
 
 export const MUX_INIT_ID = 'hive-mux-initialize';
@@ -94,6 +96,7 @@ class Multiplexer implements Mux {
       return;
     }
     const isInit = hasId(m) && m.id === this.initId && m.error === undefined && m.method === undefined;
+    if (isInit) this.initId = undefined; // answered: a later response with this id is not an initialize's
     this.deps.toClient(isInit ? { ...m, result: fullSync(m.result) } : m);
   }
 
@@ -116,6 +119,15 @@ class Multiplexer implements Mux {
     const row = this.lists.get(uri) ?? Array.from({ length: this.secondaries.length + 1 }, () => undefined);
     this.lists = new Map(this.lists).set(uri, row.map((list, i) => (i === index ? diagnostics : list)));
     this.publish(uri);
+  }
+
+  // A closed file's findings must not come back stale on a reopen, and the maps must not grow with every file ever opened
+  private forget(params: unknown): void {
+    const td = isRecord(params) ? params.textDocument : undefined;
+    const uri = isRecord(td) ? td.uri : undefined;
+    if (typeof uri !== 'string') return;
+    this.lists = new Map([...this.lists].filter(([key]) => key !== uri));
+    this.versions = new Map([...this.versions].filter(([key]) => key !== uri));
   }
 
   private publish(uri: string): void {
@@ -145,12 +157,25 @@ class Multiplexer implements Mux {
     this.deps.send(PRIMARY, m);
     if (m.method === 'initialize') {
       this.initId = m.id;
-      this.each((i) => this.deps.send(i, { id: MUX_INIT_ID, method: 'initialize', params: secondaryInit(m.params) }));
+      this.each((i) => {
+        this.deps.send(i, { id: MUX_INIT_ID, method: 'initialize', params: secondaryInit(m.params) });
+        this.timeInit(i);
+      });
     } else if (m.method === 'shutdown') this.each((i) => this.deps.send(i, { id: MUX_SHUTDOWN_ID, method: 'shutdown' }));
+  }
+
+  // unref'd: a pending timer must never keep the mux alive once its children are gone
+  private timeInit(index: number): void {
+    const timer = setTimeout(() => {
+      const s = this.secondaries[index - 1];
+      if (!s.isReady && !s.isGone) this.refused(index);
+    }, this.deps.initTimeoutMs ?? INIT_TIMEOUT_MS);
+    timer.unref();
   }
 
   private notify(m: Notification): void {
     this.deps.send(PRIMARY, m);
+    if (m.method === 'textDocument/didClose') this.forget(m.params);
     if (m.method === 'exit') this.each((i) => this.deps.send(i, m)); // never queued: a secondary still starting must end too
     else if (BROADCAST.has(m.method)) this.each((i) => this.toSecondary(i, m));
   }

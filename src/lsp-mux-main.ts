@@ -2,7 +2,7 @@
 // worktree. It spawns the language server and the checkers with argv arrays, never a shell, and drives the pure core in lsp-mux.ts over
 // their stdio and its own. Its node:child_process and node:fs imports carry a biome-ignore: the process is the Hive's own, not a task's.
 // biome-ignore lint/style/noRestrictedImports: the mux is a process of the Hive's own on the worker's machine; it spawns the servers itself (#158)
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 // biome-ignore lint/style/noRestrictedImports: reads its own manifest from the host's disk (#158)
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
@@ -14,6 +14,7 @@ import { configurationOf } from './lsp-answers.js';
 import { createDecoder, frame } from './lsp-framing.js';
 import { createMux, type Mux } from './lsp-mux.js';
 import { type MuxChecker, type MuxLaunch, type MuxManifest, parseManifest } from './lsp-mux-manifest.js';
+import { withoutHiveEnv } from './spawn.js';
 
 const BAD_MANIFEST = 2;
 const NO_PRIMARY = 1; // the primary could not start, or ended without a code
@@ -50,31 +51,43 @@ async function secondariesOf(checkers: readonly MuxChecker[], root: string): Pro
 
 // One child, its stdout decoded, its stderr forwarded line by line; onClose runs once, after an error or a close
 function startChild(planned: Planned, env: NodeJS.ProcessEnv, onMessage: (m: unknown) => void, onClose: (code: number | null) => void): ChildProcess | undefined {
-  let run: ReturnType<typeof resolveExec>;
+  const label = planned.name === '' ? 'the language server' : planned.name;
+  let child: ChildProcessWithoutNullStreams;
   try {
-    run = resolveExec(planned.launch.command, planned.launch.args, { platform: process.platform, env });
+    const run = resolveExec(planned.launch.command, planned.launch.args, { platform: process.platform, env });
+    child = spawn(run.file, [...run.args], { cwd: process.cwd(), env: { ...env, ...run.env }, stdio: 'pipe',
+      windowsVerbatimArguments: run.windowsVerbatimArguments, ...treeSpawnOptions(process.platform) });
   } catch {
+    // a synchronous throw must not unwind past the children already started: they are detached and would outlive the mux
+    say(`${label} could not start`); // never the command: its args may hold a token
     return undefined;
   }
-  const child = spawn(run.file, [...run.args], { cwd: process.cwd(), env: { ...env, ...run.env }, stdio: 'pipe',
-    windowsVerbatimArguments: run.windowsVerbatimArguments, ...treeSpawnOptions(process.platform) });
   let isClosed = false;
   const close = (code: number | null): void => {
     if (isClosed) return;
     isClosed = true;
     onClose(code);
   };
-  const label = planned.name === '' ? 'the language server' : planned.name;
   child.stdout.on('data', createDecoder(onMessage, (reason) => say(`${label}: ${reason}`), (reason) => {
     say(`${label}: ${reason}`);
     void killTree(child.pid, process.platform);
   }));
   createInterface({ input: child.stderr }).on('line', (line) => { process.stderr.write(planned.name === '' ? `${line}\n` : `${planned.name}: ${line}\n`); });
   child.stdin.on('error', () => undefined); // EPIPE once it died: its close tells
-  child.on('error', () => close(null));
+  child.on('error', () => {
+    say(`${label} could not start`);
+    close(null);
+  });
   child.on('close', (code) => close(code));
   return child;
 }
+
+let children: readonly (ChildProcess | undefined)[] = []; // module-level so a crash of main can still end them
+const killAll = (): Promise<unknown> => Promise.all(children.map((c) => killTree(c?.pid, process.platform)));
+
+// The Hive's own env a server must not inherit (withoutHiveEnv, as the editor's host does), and what only the pty of a run sets
+const RUN_ONLY_ENV = ['ELECTRON_RUN_AS_NODE', 'HIVE_SECRET_FILE', 'HIVE_PORT', 'HIVE_PTY_ID']; // ELECTRON_RUN_AS_NODE: how the Hive runs this script
+const childEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(withoutHiveEnv(process.env)).filter(([name]) => !RUN_ONLY_ENV.includes(name)));
 
 async function main(): Promise<void> {
   const manifest = await readManifest(process.argv[2]);
@@ -84,17 +97,19 @@ async function main(): Promise<void> {
     return;
   }
   const root = process.cwd();
-  const { ELECTRON_RUN_AS_NODE: _electron, ...env } = process.env; // how the Hive runs this script, not something a server should inherit
   const secondaries = await secondariesOf(manifest.checkers, root);
-  let children: readonly (ChildProcess | undefined)[] = [];
   let primaryCode: number | null = null;
   let isStopping = false;
   // stdout flushed first: an exit right after a write would lose the last frame on a pipe that is asynchronous
   const stop = (code: number): void => {
     if (isStopping) return;
     isStopping = true;
-    void Promise.all(children.map((c) => killTree(c?.pid, process.platform))).finally(() => process.stdout.write('', () => process.exit(code)));
+    void killAll().finally(() => process.stdout.write('', () => process.exit(code)));
   };
+  // The children are detached, so nothing but this process ends them: every way the mux can die goes through stop
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => stop(0));
+  process.stdout.on('error', () => stop(0)); // the client's pipe is gone
+  process.stdin.on('error', () => stop(0));
   const mux: Mux = createMux({
     root, secondaries: secondaries.map(({ name, configuration }) => ({ id: name, configuration })),
     send: (i, m) => {
@@ -105,7 +120,7 @@ async function main(): Promise<void> {
     log: say, end: () => stop(primaryCode ?? NO_PRIMARY),
   });
   children = [{ name: '', launch: manifest.primary }, ...secondaries].map((planned, i) =>
-    startChild(planned, env, (m) => mux.fromProcess(i, m), (code) => {
+    startChild(planned, childEnv(), (m) => mux.fromProcess(i, m), (code) => {
       if (i === 0) primaryCode = code;
       mux.gone(i);
     }));
@@ -114,4 +129,7 @@ async function main(): Promise<void> {
   process.stdin.on('end', () => stop(0)); // Claude Code is gone: nothing may outlive it
 }
 
-await main();
+main().catch(() => {
+  say('failed unexpectedly');
+  void killAll().finally(() => process.exit(NO_PRIMARY));
+});

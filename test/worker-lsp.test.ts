@@ -8,6 +8,7 @@ import { type Launch, serverDef } from '../src/languages.js';
 import { EDITOR_DEFAULTS, type EditorConfig, type ServerId } from '../src/types.js';
 import { LSP_MUX_JS } from '../src/lsp-mux-manifest.js';
 import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderWorkerLsp, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
+import { assertMode } from './posix-only.js';
 import { combConfig, fakeLog, LOCAL_STAGES, WORKSPACE } from './fakes.js';
 import { npmScriptPath, writeNpmEntry } from './npm-server.js';
 import { tempDir } from './temp-dir.js';
@@ -142,6 +143,14 @@ test('a workspace\'s own PATH is the one its runtimes are found on, as the LSP h
   const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: '' }, arch: 'arm64' });
   await lsp.write(configOf({}, [{ name: WORKSPACE, path: '/repo', env: { PATH: NODE_DIR }, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, TWO[1]]));
   assert.deepEqual([lsp.servers(WORKSPACE), lsp.servers('site')], [['pyright-langserver', 'pyright-langserver+ruff'], []]);
+});
+
+test('a manifest is written readable by its user only: it holds the user\'s extra args (F5F62API-1)', async (t) => {
+  const home = await tempDir(t, 'wlsp-home-');
+  await installServer(home, 'pyright');
+  const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: NODE_DIR }, arch: 'arm64' });
+  await lsp.write(configOf({}, [TWO[0]]));
+  await assertMode(t, join(workerLspPath(home, WORKSPACE), 'mux-pyright-langserver.json'), 0o600);
 });
 
 test('a write that fails is logged by the error\'s class and keeps the previous folder and record (#803)', async (t) => {
