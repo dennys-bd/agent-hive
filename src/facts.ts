@@ -22,7 +22,7 @@ export type GoneReason = 'finished' | 'closed' | 'hand';
 export type FinishVia = 'move' | 'archive' | 'remove' | 'delete' | 'none';
 // stop: the user's; agent_stop: a stop with no cause, hive_stop's or a command's timeout
 export type StageOutcome = 'done' | 'approval' | 'stop' | 'agent_stop' | 'killed' | 'failed' | 'exit';
-export type RefusalCode = 'unknown_worker' | 'bad_result' | 'bad_verdict' | 'bad_url' | 'bad_question' | 'duplicate_of' | 'cannot_close' | 'no_session'
+export type RefusalCode = 'unknown_worker' | 'bad_result' | 'bad_verdict' | 'bad_url' | 'bad_question' | 'bad_progress' | 'duplicate_of' | 'cannot_close' | 'no_session'
   | 'bad_reply' | 'unknown_thread' | 'not_participant' | 'thread_resolved' | 'event' | 'block_with_reason' | 'cannot_block' | 'not_blocked' | 'block_refused' | 'no_transition'
   | 'unknown_experiment' | 'bad_draft' | MemoryRefusalCode; // #478: the benchmark tools'; #797, #681, #683: hive_remember's, hive_recall's, hive_revise's and hive_forget's
 export type StepKind = 'COPY' | 'RUN' | 'LOAD' | 'DEL';

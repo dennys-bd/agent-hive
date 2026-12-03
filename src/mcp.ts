@@ -241,7 +241,7 @@ export function mountMcp(app: Express, deps: McpDeps): void {
     if (!isLocal) registerStopTool(server, deps, header);
     registerReplyTool(server, deps, header);
     // #333: read per request, so a switch reaches running sessions on their next request; no live config (setup mode) registers every tool
-    registerOptionalTools(server, deps, header, deps.live()?.config.mcp.off ?? []);
+    registerOptionalTools(server, deps, header, deps.live()?.config.mcp.off ?? [], isLocal);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
