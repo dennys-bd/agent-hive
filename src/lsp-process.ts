@@ -7,6 +7,7 @@ import { basename } from 'node:path';
 import { type ChannelInfo, type ConsoleStore, commandLine, crlf, failLine, runHeader } from './console.js';
 import { type ExecCommand, findExec, resolveExec } from './exec-path.js';
 import { closeAllOf, type Docs, SYNC_METHODS, type Synced, syncDocument } from './lsp-documents.js';
+import { answerServerRequest } from './lsp-answers.js';
 import { createDecoder, frame } from './lsp-framing.js';
 import type { Machine, MachineChild } from './machine.js';
 import { fileUri } from './lsp-uri.js';
@@ -40,7 +41,6 @@ interface Asked { peer: LspPeer; id: Id }
 
 const STOP_GRACE_MS = 2_000;
 const KILL_ATTEMPTS = ['SIGTERM', 'SIGKILL'] as const; // a server that ignores SIGTERM must not hold stopAll forever
-const METHOD_NOT_FOUND = -32601;
 const NORMAL_CLOSURE = 1000;
 const REASON_MAX = 120; // a close reason is at most 123 bytes
 const INIT_ID = 'hive-initialize';
@@ -51,18 +51,6 @@ const hasId = (m: Message): m is Message & { id: Id } => m.id !== undefined && m
 function failureOf(code: number | null, signal: NodeJS.Signals | null): string {
   if (code !== null) return `exit code ${code}`;
   return signal === null ? 'exited' : `killed by ${signal}`;
-}
-
-// The server's own requests the host answers (#780): every server runs on its defaults and reads the project's config files
-function hostAnswer(method: string, params: unknown, root: string, configuration: unknown = null): { result: unknown } | undefined {
-  switch (method) {
-    case 'workspace/configuration': return { result: (isRecord(params) && Array.isArray(params.items) ? params.items : []).map(() => configuration) };
-    case 'client/registerCapability': case 'client/unregisterCapability': case 'window/workDoneProgress/create': case 'window/showMessageRequest':
-      return { result: null };
-    case 'workspace/workspaceFolders': return { result: [{ uri: fileUri(root), name: basename(root) }] };
-    case 'workspace/applyEdit': return { result: { applied: false } };
-    default: return undefined;
-  }
 }
 
 // What spawn gets (#635): the resolver's answer, so a .cmd server runs through cmd.exe on win32. A name found nowhere reads as Node's own
@@ -252,8 +240,7 @@ class ServerProcess implements LspProcess {
   }
 
   private serverRequest(id: Id, method: string, params: unknown): void {
-    const answer = hostAnswer(method, params, this.spec.root, this.spec.configuration);
-    this.write(answer ? { id, result: answer.result } : { id, error: { code: METHOD_NOT_FOUND, message: `${method} is not handled by the Hive` } });
+    this.write(answerServerRequest(id, method, params, this.spec.root, this.spec.configuration));
   }
 
   private write(message: object): void {
