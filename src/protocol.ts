@@ -26,6 +26,9 @@ const STOP_RULES =
 // #7: the worker reads its task from the Hive instead of guessing the issue number from the branch name
 const TASK_LINE = 'When you need to know what task you are working on (its issue, the stage, what earlier stages passed on), call `hive_task` first.';
 
+// F5F62API-3: the task's card shows the run's progress; only a stage run is told, since the user driving a session sees it already
+const UPDATE_LINE = 'While a stage runs, call `hive_update` with one short line on what you are doing whenever you start a new step; when the work has countable parts (plan tasks, files, checks), pass `done` and `total` too.';
+
 // #797: what makes the workspace's memory grow. hive_recall is told in the memory section itself (#681), which exists only once a lesson does
 const REMEMBER_LINE = 'When the user corrects you, or you learn a fact about this repository that a later task would need, call `hive_remember` with it.';
 
@@ -38,15 +41,16 @@ const UNDO_LINE =
   'Before a large or risky change, commit the work that passes, so the attempt can be thrown away with git; try an experiment you may discard in a separate worktree.';
 
 // #336: one id per paragraph or rule of the text, the same in both kinds, so one anchor serves both files
-export const PROTOCOL_BLOCKS = ['intro', 'task', 'done', 'result', 'pr', 'ask', 'stop', 'remember', 'why', 'undo'] as const;
+export const PROTOCOL_BLOCKS = ['intro', 'task', 'update', 'done', 'result', 'pr', 'ask', 'stop', 'remember', 'why', 'undo'] as const;
 export type ProtocolBlockId = (typeof PROTOCOL_BLOCKS)[number];
 export const PROTOCOL_KINDS = ['stage', 'session', 'local'] as const;
 export type ProtocolKind = (typeof PROTOCOL_KINDS)[number];
 export type ProtocolTexts = Record<ProtocolKind, string>;
 /** What a workspace's runs are told above their memory section (#797), its passages rendered in (#336). */
 export type ProtocolFor = (workspace: string, off: readonly OptionalTool[]) => Promise<ProtocolTexts>;
-/** tool: the switch of mcp.off that drops the block (#333). local: what a session with no task is told (#256); none leaves the block out of that kind. */
-export interface ProtocolBlock { id: ProtocolBlockId; stage: string; session: string; local?: string; tool?: OptionalTool }
+/** tool: the switch of mcp.off that drops the block (#333). local: what a session with no task is told (#256); none leaves the block out of that kind.
+ * session: none leaves the block out of a free session (F5F62API-3). */
+export interface ProtocolBlock { id: ProtocolBlockId; stage: string; session?: string; local?: string; tool?: OptionalTool }
 
 const same = (text: string): Omit<ProtocolBlock, 'id'> => ({ stage: text, session: text });
 // #256: a rule that holds with no task, so a local session is told it too
@@ -57,6 +61,7 @@ const LOCAL_INTRO = 'This text comes from the Hive, the app that runs this sessi
 const TEXTS: Record<ProtocolBlockId, Omit<ProtocolBlock, 'id'>> = {
   intro: { ...same(FROM_THE_HIVE), local: LOCAL_INTRO },
   task: { ...same(TASK_LINE), tool: 'hive_task' }, // #7: no local text, since a local session has no task; mcp.off drops it
+  update: { stage: UPDATE_LINE, tool: 'hive_update' }, // F5F62API-3: no session (the user drives it) and no local (no task)
   done: {
     stage: 'When this command is completely finished (nothing left to do, no subagent or background task still running, no answer pending from the user), call the `hive_done` tool and end your turn. Never call it earlier.',
     session: [

@@ -28,6 +28,7 @@ import { STATUS_BORDER, STATUS_TEXT } from '@/lib/status';
 import { answerableActivity, backoffUntil, isExhausted, semaphoreWait, taskState } from '@/lib/task-state';
 import { SemaphoreLine } from '@/components/SemaphoreLine';
 import { backoffLabel } from '@/lib/usage';
+import { progressLine } from '@/lib/progress-line';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { CutTitle } from '@/lib/cut-title';
 import { shownSize } from '@/lib/xterm-setup';
@@ -95,7 +96,7 @@ const TONE_RING: Record<Tone, string> = {
   empty: 'ring-ring/35', working: 'ring-working/35', waiting: 'ring-waiting/35', review: 'ring-review/35', approval: 'ring-approval/35', backoff: 'ring-backoff/35', destructive: 'ring-destructive/35',
 };
 
-export interface TaskStatus { tone?: Tone; text?: string }
+export interface TaskStatus { tone?: Tone; text?: string; title?: string }
 
 // #54: the blockers the ⊘ line names. An epic's blockedBy holds its open sub-issues too, and its footer already counts its children, so
 // those are left out; a sub-issue off the Project is not a task here and still shows, until #55's Item.blockers tells them apart
@@ -141,6 +142,8 @@ export function taskStatus(task: Task, state: State): TaskStatus {
   const current = taskState(task, state);
   const live = activityOf(state, task.item.itemId); // the run fields are the live activity's (#629)
   const byAction = current === 'working' && workersOf(state, task).length === 0 && inAction(live); // #15: working is the stage action's, its progress below says which
+  const reported = current === 'working' && !byAction ? progressLine(workersOf(state, task), Date.now()) : undefined; // F5F62API-3: the worker's own line, only while it works
+  if (reported) return { tone: 'working', ...reported };
   if (current !== 'empty' && current !== 'new' && !byAction) return { tone: current, text: current === 'backoff' ? backoffLabel(backoffUntil(task, state), Date.now()) : statusText(current) }; // #805: with the time left
   const setup = live?.setup;
   if (setup) return { text: setup.step === undefined ? t('event.starting') : t('task.setupStep', { detail: setup.step }) };
@@ -273,7 +276,7 @@ function FooterStatus({ task, state, status, tries }: { task: Task; state: State
   return (
     <CutTitle text={full} cutRef={[groupRef, statusRef]}>
       <span ref={groupRef} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-        {status.text !== undefined && <span ref={statusRef} title={waitFor === undefined ? undefined : t('semaphore.waitTitle', { sem: waitFor })} className={`min-w-0 truncate ${status.tone ? TONE_TEXT[status.tone] : 'text-muted-foreground'}`}>{status.text}</span>}
+        {status.text !== undefined && <span ref={statusRef} title={status.title ?? (waitFor === undefined ? undefined : t('semaphore.waitTitle', { sem: waitFor }))} className={`min-w-0 truncate ${status.tone ? TONE_TEXT[status.tone] : 'text-muted-foreground'}`}>{status.text}</span>}
         <DismissErrorButton task={task} state={state} />
         {tries !== undefined && <span className="shrink-0 text-muted-foreground">{tries}</span>}
         <StageOutputButton task={task} state={state} />

@@ -1,9 +1,9 @@
 // The daemon's language servers (#780) and the checkers' own (#782): one process per (activity folder, server binary), started when a page's
 // socket asks for it if the server is installed (or the project has its own copy of a checker), its runtime on PATH and the workspace in its scope; stopped LSP_IDLE_MS after its last client, on remove and with the
-// Hive; the JSON server gets SchemaStore's file name → schema associations (#794). The folder is the activity's as activityFolders resolves it: the worktree, else the workspace.
-import { basename } from 'node:path';
+// Hive. Its clients are the editor pages' sockets and the workers' bridges (F5F62API-2, through the worker route): both share the one process,
+// and the idle stop counts both, so it runs until the last page and the last worker have gone. The JSON server gets SchemaStore's file name → schema associations (#794). The folder is the activity's as activityFolders resolves it: the worktree, else the workspace.
 import { liveTarget } from './activity-routes.js';
-import { checkerOfServer, checkerOn } from './checkers.js';
+import { checkerArgs, checkerOfServer, checkerOn } from './checkers.js';
 import { taskWorkspace, workspaceByName } from './config.js';
 import { type ConsoleStore, lspChannel } from './console.js';
 import { findCandidate } from './formatter-detect.js';
@@ -13,8 +13,8 @@ import type { Logger } from './log.js';
 import { MachineError, type MachineFor } from './machine.js';
 import { NOT_SUPPORTED } from './machines.js';
 import { type Arch, inScope, isServerId, type Launch, languagesOfServer, type ServerDef, serverDef } from './languages.js';
+import { configurationOf } from './lsp-answers.js';
 import { createLspProcess, type LspPeer, type LspProcess, type ProcessSpec } from './lsp-process.js';
-import { fileUri } from './lsp-uri.js';
 import { activityFolders } from './server-files.js';
 import { withoutHiveEnv } from './spawn.js';
 import { hiveLaunch, hostArch } from './worker-lsp.js';
@@ -63,21 +63,6 @@ function isOn(editor: Editor, id: ServerId, workspace: string): boolean {
   return languagesOfServer(id).some((l) => inScope(editor.languages[l]?.server?.workspaces ?? 'all', workspace));
 }
 
-// A checker's extra args (#782): one process serves all its languages in a folder, so the first of them that sets some gives them
-function extraArgs(editor: Editor, id: ServerId): string[] {
-  const checker = checkerOfServer(id);
-  if (checker === undefined) return [];
-  return checker.languages.map((l) => editor.languages[l]?.checkers?.[checker.id]?.args).find((args) => args !== undefined && args.length > 0) ?? [];
-}
-
-// eslint's server asks its settings and validates nothing without them (#782): validate on, run on type, the root as the working directory
-const eslintSettings = (root: string): Record<string, unknown> => ({
-  validate: 'on', run: 'onType', workingDirectory: { directory: root }, workspaceFolder: { uri: fileUri(root), name: basename(root) },
-  nodePath: null, options: {}, rulesCustomizations: [], quiet: false, onIgnoredFiles: 'off', format: false, experimental: {},
-  problems: { shortenToSingleLine: false }, codeActionOnSave: { enable: false, mode: 'all' },
-  codeAction: { disableRuleComment: { enable: true, location: 'separateLine', commentStyle: 'line' }, showDocumentation: { enable: false } },
-});
-
 const JSON_BINARY = 'vscode-json-language-server';
 
 // The JSON server knows a file name's schema only from its client (#794); without the catalog it still checks syntax, and the run says why
@@ -114,11 +99,13 @@ async function resolve(deps: LspHostDeps, activityId: string, id: string, binary
   const root = await machine.fs.realpath(folders.worktree ?? folders.workspace); // a server reports real paths: the page's URIs must match them
   const launch = await launchOf(deps, server, binary, root, env);
   if ('code' in launch) return launch;
-  const extra = extraArgs(live.config.editor, id);
+  const checker = checkerOfServer(id);
+  const extra = checker === undefined ? [] : checkerArgs(live.config.editor, checker);
   const args = [...launch.args, ...extra];
   const shown = [binary, ...launch.args.filter((arg) => !arg.startsWith('/'))].join(' '); // the user's extra args may hold a token: never in a console header
   const label = target.task ? `#${target.task.item.id}` : workspace.name;
-  const settings = id === 'eslint' ? { configuration: eslintSettings(root) } : {};
+  const configuration = configurationOf(id, root);
+  const settings = configuration === undefined ? {} : { configuration };
   const key = [root, binary, ...extra].join('\0'); // new args, a new process
   // Only a start waits for the catalog (bounded by its timeout): a running server already has what it got
   const schemas = binary === JSON_BINARY && !isRunning(key) ? jsonSchemas(await deps.schemas.load()) : {};

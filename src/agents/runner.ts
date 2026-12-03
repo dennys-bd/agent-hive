@@ -42,8 +42,9 @@ export interface AgentRun {
 /** What a run's MCP config names (#99, #467): the Hive's server for this pty, or none for a local session (#587). */
 export interface McpServer { port: number; ptyId: string; secret: string; withHive: boolean; external: readonly RunMcpServer[] }
 
-/** One server of a workspace's language-server plugin (#803), the entry its file lists per server binary: moved from worker-lsp.ts as is. */
-export interface LspServerEntry { command: string; args: string[]; extensionToLanguage: Record<string, string> }
+/** One server of a workspace's language-server plugin (#803), the entry its file lists per server binary: moved from worker-lsp.ts as is.
+ * env: what the process adds to Claude Code's own environment (F5F62API-1: the LSP mux runs under Electron's execPath as plain Node). */
+export interface LspServerEntry { command: string; args: string[]; env?: Record<string, string>; extensionToLanguage: Record<string, string> }
 /** A workspace's servers, each named after its binary (#803). */
 export type LspServers = Readonly<Record<string, LspServerEntry>>;
 

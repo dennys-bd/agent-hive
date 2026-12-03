@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { findCandidate } from '../src/formatter-detect.js';
 import { fakeFiles, fakeMachine } from './fake-machine.js';
 import { tempDir } from './temp-dir.js';
-import { CHECKERS, checkArgv, checkerOfServer, checkerOn, checkersOf, cliCheckerDef, cliCheckersFor, shownCommand } from '../src/checkers.js';
+import { CHECKERS, type LspCheckerDef, checkArgv, checkerArgs, checkerDef, checkerOfServer, checkerOn, checkersOf, cliCheckerDef, cliCheckersFor, shownCommand } from '../src/checkers.js';
 import { LANGUAGES, serverDef } from '../src/languages.js';
 import { CHECKER_IDS, CLI_CHECKER_IDS, EDITOR_DEFAULTS, type EditorConfig, type LanguageId } from '../src/types.js';
 
@@ -76,4 +76,11 @@ test('a project with .venv\\Scripts\\mypy.exe gets mypy on win32; one with .venv
   await writeFile(tool, '#!/bin/sh\n');
   await chmod(tool, 0o755);
   assert.equal(await findCandidate(fakeMachine(), candidates, folder, ''), tool);
+});
+
+test('checkerArgs: the first of a checker\'s languages that sets extra args gives them; none is [] (#782)', () => {
+  const biome = checkerDef('biome') as LspCheckerDef;
+  const on = (args: string[]) => ({ enabled: true, args, workspaces: 'all' as const });
+  assert.deepEqual(checkerArgs({ ...EDITOR_DEFAULTS, languages: {} }, biome), []);
+  assert.deepEqual(checkerArgs({ ...EDITOR_DEFAULTS, languages: { typescript: { checkers: { biome: on([]) } }, web: { checkers: { biome: on(['--x']) } } } }, biome), ['--x']);
 });

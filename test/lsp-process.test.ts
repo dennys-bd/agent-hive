@@ -163,3 +163,44 @@ test('a bare name found nowhere closes its clients with spawn ENOENT, after the 
   assert.deepEqual(a.closed, { code: 1011, reason: 'spawn stub ENOENT' });
   assert.ok(gone());
 });
+
+const URI = 'file:///w/root/a.py';
+const didOpen = (text: string) => ({ jsonrpc: '2.0', method: 'textDocument/didOpen', params: { textDocument: { uri: URI, languageId: 'python', version: 1, text } } });
+const didChange = (text: string) => ({ jsonrpc: '2.0', method: 'textDocument/didChange', params: { textDocument: { uri: URI, version: 5 }, contentChanges: [{ text }] } });
+type Note = { method: string; params: { textDocument: { version?: number; text?: string }; contentChanges?: { text: string }[] } };
+
+test('two clients of one URI: the server sees one didOpen; a leave keeps it open with the other\'s text, and diagnostics still reach the one left (F5F62API-2)', async (t) => {
+  const { proc } = start();
+  t.after(() => proc.stop());
+  const [a, b] = [fakePeer(), fakePeer()];
+  proc.join(a);
+  proc.join(b);
+  proc.fromPeer(a, didOpen('a'));
+  proc.fromPeer(b, didOpen('a'));
+  proc.fromPeer(b, didChange('b'));
+  proc.leave(b);
+  proc.fromPeer(a, { jsonrpc: '2.0', id: 9, method: 'hive/notified' });
+  const notes = (await answer(a, 9)).result as Note[];
+  assert.deepEqual(notes.map((n) => [n.method, n.params.textDocument.version, n.params.textDocument.text ?? n.params.contentChanges?.[0].text]),
+    [['textDocument/didOpen', 1, 'a'], ['textDocument/didChange', 2, 'b'], ['textDocument/didChange', 3, 'a']]);
+  proc.fromPeer(a, { jsonrpc: '2.0', id: 10, method: 'hive/ask' });
+  await answer(a, 10);
+  assert.equal(a.sent.filter((m) => m.method === 'textDocument/publishDiagnostics').length, 1);
+  assert.equal(b.sent.some((m) => m.method === 'textDocument/publishDiagnostics'), false, 'a client that left gets nothing');
+});
+
+test('the last client\'s leave closes its documents on the server; a leave without an open document sends nothing (F5F62API-2)', async (t) => {
+  const { proc } = start();
+  t.after(() => proc.stop());
+  const [a, b, c] = [fakePeer(), fakePeer(), fakePeer()];
+  proc.join(a);
+  proc.join(b);
+  proc.fromPeer(a, didOpen('a'));
+  proc.leave(b); // never opened anything
+  proc.join(c);
+  proc.fromPeer(c, { jsonrpc: '2.0', id: 1, method: 'hive/notified' });
+  assert.deepEqual(((await answer(c, 1)).result as Note[]).map((n) => n.method), ['textDocument/didOpen']);
+  proc.leave(a);
+  proc.fromPeer(c, { jsonrpc: '2.0', id: 2, method: 'hive/notified' });
+  assert.deepEqual(((await answer(c, 2)).result as Note[]).map((n) => n.method), ['textDocument/didOpen', 'textDocument/didClose']);
+});

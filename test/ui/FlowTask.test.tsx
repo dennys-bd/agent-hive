@@ -9,7 +9,7 @@ import { Flow } from '@/components/Flow';
 import { SyncBlock } from '@/components/ForkSyncNotice';
 import { CiNotice } from '@/components/CiProgress';
 import { StageOutputContext } from '@/hooks/use-console';
-import { setLanguage } from '@/i18n';
+import { setLanguage, statusText } from '@/i18n';
 import type { Activity, BaseOptions, Flow as FlowConfig, Item, Task, TaskPr, Session, Worker, Stage, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SPAWN_FAILED } from '../../src/types';
 import { activityIdOf, withPointedWork, withWork, type WithWork } from '../fixtures/work';
@@ -606,4 +606,18 @@ test('with no place in any line the card shows no semaphore line (#805)', () => 
   render(<FlowTask task={c} state={state(c, [working()], inLine([{ ptyId: 'other', place: 1 }]))} dragHandlers={{} as never} isDimmed={false} isDropBefore={false} isSelected={false} />);
   expect(within(tile()).queryByText(/na vez de|sua vez em/)).toBeNull();
   expect(within(tile()).queryByRole('button', { name: /executar .* agora/ })).toBeNull();
+});
+
+test('a working task whose worker reported progress reads it in the working tone, the full line and its age in the title; a question outranks it (F5F62API-3)', () => {
+  const progress = { text: 'Task 6: the reducer rule', done: 6, total: 11, at: new Date(Date.now() - 2 * 60_000).toISOString() };
+  const held = task({ workerId: 's1' });
+  const reporting = state(held, [working({ progress })]);
+  const { rerender } = render(<Flow state={reporting} flow={firstFlow(reporting)} />);
+  const line = within(tile()).getByText('6/11 · Task 6: the reducer rule');
+  expect(line).toHaveClass('text-working');
+  expect(line).toHaveAttribute('title', '6/11 · Task 6: the reducer rule · atualizado há 2m');
+  const asked = state(held, [working({ status: 'waiting', question: 'Which base?', progress })]);
+  rerender(<Flow state={asked} flow={firstFlow(asked)} />);
+  expect(within(tile()).queryByText(/Task 6: the reducer rule/)).not.toBeInTheDocument();
+  expect(within(tile()).getByText(statusText('waiting'))).toBeInTheDocument();
 });

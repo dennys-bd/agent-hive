@@ -160,6 +160,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'prUnlinked': return none(withoutPr(state, event.taskId, event.url)); // #1082: no fill: a PR frees no worker, as for pr
     case 'prStates': return prStates(state, event.states); // no fill: a merged PR frees no worker (#207)
     case 'ask': return ask(state, event.ptyId, event.question); // no fill: nothing freed
+    case 'update': return liveWorker(state, event.ptyId) ? patch(state, event.ptyId, { progress: event.progress }) : none(state); // F5F62API-3: no fill, a line frees nothing
     case 'spawnFailed': return settleCopy(state, event.ptyId, undefined, ended(spawnFailed(state, event.ptyId, event.message))); // the worker frees; the failed task is out of the candidates, the next one may take it
     case 'setupStarted': return setupChanged(state, event); // no fill: a display state and a lock (#351)
     case 'setupStep': return setupChanged(state, event); // idem

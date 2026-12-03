@@ -706,6 +706,40 @@ test('done, pr and ask ignore an unknown worker (#99)', () => {
   }
 });
 
+const PROGRESS = { text: 'Task 6: the reducer rule', done: 6, total: 11, at: '2026-12-03T10:00:00.000Z' };
+
+test('update sets the live worker\'s progress and nothing else, with no effect; a second call replaces it; a question keeps it; an unknown or ended pty changes nothing (F5F62API-3)', () => {
+  const first = filled(1, 1).state;
+  const id = first.workers[0].runId!;
+  const updated = reduce(first, { type: 'update', ptyId: id, progress: PROGRESS });
+  assert.deepEqual(updated.effects, []);
+  const { progress, ...rest } = updated.state.workers[0];
+  assert.deepEqual([progress, rest], [PROGRESS, first.workers[0]]);
+  assert.deepEqual({ ...updated.state, workers: first.workers }, first, 'the rest of the state is equal');
+  const next = { text: 'Task 7: the route', done: 7, total: 11, at: '2026-12-03T10:05:00.000Z' };
+  const replaced = reduce(updated.state, { type: 'update', ptyId: id, progress: next }).state;
+  assert.deepEqual(replaced.workers[0].progress, next, 'replaced whole');
+  const asked = reduce(replaced, { type: 'ask', ptyId: id, question: 'Which base?' }).state;
+  assert.deepEqual([asked.workers[0].status, asked.workers[0].progress], ['waiting', next], 'a question pauses the work: the progress stays');
+  assert.equal(reduce(first, { type: 'update', ptyId: 'ghost', progress: PROGRESS }).state, first);
+  const ended = reduce(first, { type: 'exit', ptyId: id }).state;
+  assert.equal(reduce(ended, { type: 'update', ptyId: id, progress: PROGRESS }).state, ended);
+});
+
+test('an in-place continuation clears the run\'s progress with done and verdict (F5F62API-3)', () => {
+  const first = filled(1, 1).state; // spec → dev continues the session
+  const id = first.workers[0].runId!;
+  const reported = reduce(first, { type: 'update', ptyId: id, progress: PROGRESS }).state;
+  const { state } = stopped(reported, id);
+  assert.deepEqual([state.workers[0].runId, state.workers[0].lastEvent, state.workers[0].progress], [id, { kind: 'continuing' }, undefined]);
+});
+
+test('the update log line names the pty, never the worker\'s text (F5F62API-3)', () => {
+  const line = describeEvent({ type: 'update', ptyId: 'p1', progress: PROGRESS });
+  assert.ok(line.startsWith('update pty='), line);
+  assert.equal(line.includes('reducer rule'), false);
+});
+
 test('PostToolUse with gh pr create records the PR on the task with no effect and leaves the status; other commands change nothing (#663)', () => {
   const first = filled(1, 1).state;
   const id = first.workers[0].runId!;

@@ -1768,6 +1768,7 @@ const en = {
   'task.dragRunning': 'stop the stage to move it to another stage',
   'task.workspace': 'workspace',
   'task.setupStep': 'preparing: {detail}', // the worktree setup's running step, on the task (#351)
+  'task.progressAge': 'updated {time} ago', // the age of a worker's hive_update line, in its title (F5F62API-3)
   'stageCommands.running': 'running {name} · {n}/{total}', // #755: a commands stage's command, on the task and in its status box
   'stageCommands.viewOutput': 'view output', // #755: its locked console tab
   'stageCommands.failed': 'checks failed: {list}', // #755: the stage's failure: each failed command with its code
@@ -2906,6 +2907,7 @@ const en = {
   'plugins.mcp.tool.hive_forget': 'removes a workspace lesson',
   'plugins.mcp.tool.hive_create_task': 'creates a task in the source',
   'plugins.mcp.tool.hive_task': "reads the session's own task",
+  'plugins.mcp.tool.hive_update': 'reports what the session is doing',
   'plugins.mcp.tool.benchmark_list': 'lists the benchmark experiments',
   'plugins.mcp.tool.benchmark_get': "reads an experiment's config",
   'plugins.mcp.tool.benchmark_draft': 'saves an experiment as a draft',
@@ -5492,6 +5494,7 @@ const pt: Record<MessageKey, string> = {
   'task.dragRunning': 'pare a etapa pra mover para outra etapa',
   'task.workspace': 'workspace',
   'task.setupStep': 'preparando: {detail}',
+  'task.progressAge': 'atualizado há {time}',
   'stageCommands.running': 'executando {name} · {n}/{total}',
   'stageCommands.viewOutput': 'ver saída',
   'stageCommands.failed': 'checks falharam: {list}',
@@ -6625,6 +6628,7 @@ const pt: Record<MessageKey, string> = {
   'plugins.mcp.tool.hive_forget': 'remove uma lição do workspace',
   'plugins.mcp.tool.hive_create_task': 'cria uma tarefa na source',
   'plugins.mcp.tool.hive_task': 'lê a tarefa da própria sessão',
+  'plugins.mcp.tool.hive_update': 'conta o que a sessão está fazendo',
   'plugins.mcp.tool.benchmark_list': 'lista os experimentos do benchmark',
   'plugins.mcp.tool.benchmark_get': 'lê a configuração de um experimento',
   'plugins.mcp.tool.benchmark_draft': 'salva um experimento como rascunho',

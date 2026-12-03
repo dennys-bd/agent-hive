@@ -55,7 +55,7 @@ function fakeHost(): FakeHost {
 
 // A bare http.Server on a free port with the pty socket attached. `configured: false` plays setup mode; `bound: false` a port() that
 // listen() has not set yet.
-async function serve(t: TestContext, { configured = true, bound = true, host, onViewerInput }: { configured?: boolean; bound?: boolean; host?: PtyHost; onViewerInput?: (ptyId: string) => boolean } = {}): Promise<{ port: number; fake: FakeHost; attached: string[]; debug: string[] }> {
+async function serve(t: TestContext, { configured = true, bound = true, host, onViewerInput, activityOf = (id) => (id === WORKER ? 'local:hive' : undefined) }: { configured?: boolean; bound?: boolean; host?: PtyHost; onViewerInput?: (ptyId: string) => boolean; activityOf?: (ptyId: string) => string | undefined } = {}): Promise<{ port: number; fake: FakeHost; attached: string[]; debug: string[] }> {
   const fake = fakeHost();
   const debug: string[] = [];
   const log = { debug: (message: string) => { debug.push(message); } };
@@ -65,7 +65,7 @@ async function serve(t: TestContext, { configured = true, bound = true, host, on
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
-  const socket = attachPtySocket(server, { ptys: host ?? fake.host, port: () => (bound ? port : undefined), isConfigured: () => configured, secret: SECRET, lsp, log, ...(onViewerInput === undefined ? {} : { onViewerInput }) });
+  const socket = attachPtySocket(server, { ptys: host ?? fake.host, port: () => (bound ? port : undefined), isConfigured: () => configured, secret: SECRET, lsp, log, activityOf, ...(onViewerInput === undefined ? {} : { onViewerInput }) });
   t.after(async () => {
     socket.close();
     server.closeAllConnections();
@@ -307,4 +307,33 @@ test('input on a viewer\'s socket (the cookie, no x-hive-secret) asks onViewerIn
   assert.deepEqual([fake.written, asked], [['a', 'c'], [WORKER, WORKER]]);
   viewer.ws.close();
   worker.ws.close();
+});
+
+const WORKER_LSP = `/ptys/${WORKER}/lsp/pyright?bin=pyright-langserver`;
+const fromWorker = { [SECRET_HEADER]: SECRET }; // the bridge: no Origin, the header
+
+test('the worker LSP route is admitted without Origin by the secret header and attaches the pty\'s activity; no secret, a wrong one or the cookie alone is 403; an unknown pty is 404 (F5F62API-2)', async (t) => {
+  const { port, attached } = await serve(t);
+  assert.equal((await dial(port, WORKER_LSP, {})).status, 403);
+  assert.equal((await dial(port, WORKER_LSP, { [SECRET_HEADER]: newSecret() })).status, 403);
+  assert.equal((await dial(port, WORKER_LSP, { cookie: `${secretCookie(port)}=${SECRET}` })).status, 403, 'a page on another local port carries the cookie');
+  assert.equal((await dial(port, WORKER_LSP, { ...fromWorker, host: `evil.example:${port}` })).status, 403);
+  assert.equal((await dial(port, `/ptys/other/lsp/pyright?bin=pyright-langserver`, fromWorker)).status, 404);
+  assert.equal((await dial(port, `/ptys/${WORKER}/lsp/pyright`, fromWorker)).status, 404, 'no bin');
+  const ok = await dial(port, WORKER_LSP, fromWorker);
+  assert.equal(ok.status, 101);
+  await ok.closed;
+  assert.deepEqual(attached, ['local:hive pyright pyright-langserver']);
+});
+
+test('a live pty with no activity closes the worker LSP socket with 4400 and never attaches (F5F62API-2)', async (t) => {
+  const { port, attached } = await serve(t, { activityOf: () => undefined });
+  const ws = await dial(port, WORKER_LSP, fromWorker);
+  assert.equal(await ws.closed, 4400);
+  assert.deepEqual(attached, []);
+});
+
+test('the page\'s LSP route still requires Origin with the secret header (F5F62API-2)', async (t) => {
+  const { port } = await serve(t);
+  assert.equal((await dial(port, `/activities/a/lsp/pyright?bin=x`, fromWorker)).status, 403);
 });

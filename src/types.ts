@@ -51,6 +51,10 @@ export interface WorkerEvent {
   kind: WorkerEventKind;
   detail?: string;
 }
+/** The longest progress line hive_update takes (F5F62API-3): the task's footer is one line, with room for the fraction. */
+export const PROGRESS_TEXT_MAX = 120;
+/** A run's latest progress (F5F62API-3): the worker's own line, an optional done/total pair, and when the server took it (ISO). */
+export interface WorkerProgress { text: string; done?: number; total?: number; at: string }
 /** The wait of a run whose turn ended on an API error (#805): the Hive types `continue` at `until`. */
 export interface WorkerBackoff {
   error: string; // the hook's `error` class, as Claude Code sent it
@@ -842,6 +846,7 @@ export interface Worker {
   foldedWaitingMs?: number; // #617: the waiting inside foldedMs
   semaphoreHold?: string; // #799: ISO; its Stop is held for a place in a semaphore's line until then
   semaphoreNotice?: { semaphore: string; text: string; typed?: true }; // #799: a turn's notice kept for its next Stop in that turn
+  progress?: WorkerProgress; // F5F62API-3: the run's latest hive_update, replaced whole by the next; cleared on an in-place continuation, never persisted
 }
 
 /** A line of the menu bar's list (#192): what GET /ptys returns per live pty (#570), a worker's run or a terminal (#283). */
@@ -1441,7 +1446,7 @@ export const REVIEWER_DEFAULTS: ReviewerConfig = { on: true, when: 'save', agent
 /** The Hive's MCP tools no config can turn off (#333): the stages and the skills depend on them. */
 export const LOCKED_TOOLS = ['hive_done', 'hive_ask', 'hive_stop', 'hive_pr', 'hive_reply'] as const;
 /** The tools mcp.off may turn off for the whole Hive (#333, screen 11f). */
-export const OPTIONAL_TOOLS = ['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'benchmark_list', 'benchmark_get', 'benchmark_draft'] as const;
+export const OPTIONAL_TOOLS = ['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'hive_update', 'benchmark_list', 'benchmark_get', 'benchmark_draft'] as const;
 export type OptionalTool = (typeof OPTIONAL_TOOLS)[number];
 interface McpServerBase { name: string; workspace: string | null; on: boolean }
 export type ExternalMcpServer =
@@ -1820,6 +1825,7 @@ export type HiveEvent =
   | { type: 'pr'; ptyId: string; url: string; slice?: PrSlice } // hive_pr: the PR the worker opened, https only (#99), and its slice (#698)
   | { type: 'prStates'; states: TaskPr[] } // after the poll: the states the PR query read (#207)
   | { type: 'ask'; ptyId: string; question: string } // hive_ask: the worker needs the user; 1 to 2000 characters (#99)
+  | { type: 'update'; ptyId: string; progress: WorkerProgress } // hive_update: what the run is doing now (F5F62API-3)
   | { type: 'spawnFailed'; ptyId: string; message: string } // the spawner could not open the session / tab
   | { type: 'createActivity'; taskId: string } // the first /tasks/:id/open is about to make the worktree (#629): the task's activity is born now, so its setup has an id to act on
   | { type: 'setupStarted'; activityId: string; consoleId: string; rows: SetupRow[] } // a worktree setup began, as that run of the console's setup channel (#351): the task's mark and lock; rows: the worktree and branch rows, running from the mark (#390)

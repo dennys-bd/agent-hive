@@ -21,6 +21,9 @@ const DECIMAL = /^\d+$/;
 // The header line itself, newSecret's 32 bytes as hex (#467): curl sends it with -H @hive.secret, so the value never reaches an argv
 const SECRET_LINE = /^x-hive-secret: ([0-9a-f]{64})$/;
 
+/** The bare secret out of hive.secret's header line (#467); undefined for anything else. The bridge reads HIVE_SECRET_FILE with it. */
+export const secretOfLine = (text: string): string | undefined => SECRET_LINE.exec(text.trim())?.[1];
+
 // What both lock tools exit with when another process holds the lock (EX_TEMPFAIL): -E makes flock(1) match lockf(1) (#479)
 const LOCK_HELD = 75;
 
@@ -78,7 +81,12 @@ export function readLockPid(home: string): number | undefined {
 /** This boot's secret, bare, from the header line hive.secret holds (#467); undefined without the file or with anything but that line of
  *  64 hex characters. No secret = no daemon, like a missing hive.port. */
 export function readDaemonSecret(home: string): string | undefined {
-  return SECRET_LINE.exec(readText(join(home, SECRET_FILE)) ?? '')?.[1];
+  return readSecretFile(join(home, SECRET_FILE));
+}
+
+/** The bare secret out of the file at `path` (a worker's HIVE_SECRET_FILE); undefined when it is missing, unreadable or not the header line. */
+export function readSecretFile(path: string): string | undefined {
+  return secretOfLine(readText(path) ?? '');
 }
 
 /** Records this boot's secret as the header line curl reads with -H @file, 0600 from its creation (#467). */

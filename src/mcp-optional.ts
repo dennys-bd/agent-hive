@@ -1,4 +1,4 @@
-// The tools the Hive's config may turn off (#333): hive_create_task, hive_remember, hive_recall, hive_revise, hive_forget (#683), hive_task, and the benchmark's three (#478). Registered per request, only those mcp.off leaves on.
+// The tools the Hive's config may turn off (#333): hive_create_task, hive_remember, hive_recall, hive_revise, hive_forget (#683), hive_task, hive_update (F5F62API-3), and the benchmark's three (#478). Registered per request, only those mcp.off leaves on.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { localWorkspaceOf, taskOfWorker } from './activities.js';
@@ -8,9 +8,9 @@ import { correlationOf } from './fact-derive.js';
 import type { Correlation } from './facts.js';
 import { forgetRefusal, isMemoryRefusal, lessonRefusal, memoryCounts, recalledOf, revisionRefusal, unknownMemoryMessage, withEntry, withForgotten, withRevision, withUse } from './memory.js';
 import { registerBenchmarkDraftTool, registerBenchmarkGetTool, registerBenchmarkListTool } from './mcp-benchmark.js';
-import { livePtyId, type McpDeps, recorded, refuse, reply, UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
+import { livePtyId, type McpDeps, OK, recorded, refuse, reply, UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
 import { readTaskAnswer } from './mcp-task.js';
-import { MEMORY_KINDS, type MemoryOrigin, type MemoryUse, OPTIONAL_TOOLS, type OptionalTool } from './types.js';
+import { MEMORY_KINDS, type MemoryOrigin, type MemoryUse, OPTIONAL_TOOLS, type OptionalTool, PROGRESS_TEXT_MAX, type WorkerProgress } from './types.js';
 
 // hive_create_task: a new local task in the Comb (#132).
 function registerCreateTaskTool(server: McpServer, deps: McpDeps, header: string | undefined): void {
@@ -145,12 +145,47 @@ export function registerForgetTool(server: McpServer, deps: McpDeps, header: str
   }));
 }
 
+export const PROGRESS_TEXT_MESSAGE = `text must be one line of 1 to ${PROGRESS_TEXT_MAX} characters.`;
+export const PROGRESS_PAIR_MESSAGE = 'done and total come together, as integers with total at least 1 and done from 0 to total.';
+export const UPDATE_DESCRIPTION = `Tell the Hive what this run is doing now; its task shows it while it works. text: one line of at most ${PROGRESS_TEXT_MAX} characters. `
+  + 'When the work has countable parts (plan tasks, files, checks), pass done and total too: integers, total at least 1, done from 0 to total. Each call replaces the previous one.';
+
+/** Why a hive_update is refused (F5F62API-3, decision 1), or undefined when it holds. Pure: the tool and the tests share it. */
+export function progressProblem({ text, done, total }: Pick<WorkerProgress, 'text' | 'done' | 'total'>): string | undefined {
+  const line = text.trim();
+  // On the trimmed line, so a trailing newline passes; any control, line or paragraph separator, or bidi override inside would break or spoof the one-line footer
+  if (line === '' || line.length > PROGRESS_TEXT_MAX || /[\p{Cc}\p{Zl}\p{Zp}‪-‮⁦-⁩]/u.test(line)) return PROGRESS_TEXT_MESSAGE;
+  if (done === undefined && total === undefined) return undefined;
+  if (done === undefined || total === undefined) return PROGRESS_PAIR_MESSAGE;
+  return Number.isInteger(done) && Number.isInteger(total) && total >= 1 && done >= 0 && done <= total ? undefined : PROGRESS_PAIR_MESSAGE;
+}
+
+// hive_update (F5F62API-3): the run's latest progress for its task's footer. A worker with no task has no task to show it on: refused as
+// unknown, which covers a task gone since registration. The text never reaches a record: recorded() writes the call's outcome only
+function registerUpdateTool(server: McpServer, deps: McpDeps, header: string | undefined): void {
+  server.registerTool('hive_update', {
+    description: UPDATE_DESCRIPTION,
+    inputSchema: { text: z.string(), done: z.number().optional(), total: z.number().optional() }, // integers checked by progressProblem, so a refusal is bad_progress
+  }, async ({ text, done, total }) => recorded(deps, header, 'hive_update', async () => {
+    const ptyId = livePtyId(deps, header);
+    const current = deps.live();
+    const worker = ptyId === undefined ? undefined : current?.state.workers.find((s) => s.runId === ptyId);
+    if (!ptyId || !current || !worker || !taskOfWorker(current.state, worker)) return refuse('unknown_worker', UNKNOWN_WORKER_MESSAGE);
+    const problem = progressProblem({ text, done, total });
+    if (problem) return refuse('bad_progress', problem);
+    const pair = done === undefined || total === undefined ? {} : { done, total };
+    await deps.dispatch({ type: 'update', ptyId, progress: { text: text.trim(), ...pair, at: new Date().toISOString() } });
+    return reply(OK);
+  }));
+}
+
 const REGISTER: Record<OptionalTool, Register> = {
-  hive_remember: registerRememberTool, hive_recall: registerRecallTool, hive_revise: registerReviseTool, hive_forget: registerForgetTool, hive_create_task: registerCreateTaskTool, hive_task: registerTaskTool,
+  hive_remember: registerRememberTool, hive_recall: registerRecallTool, hive_revise: registerReviseTool, hive_forget: registerForgetTool, hive_create_task: registerCreateTaskTool, hive_task: registerTaskTool, hive_update: registerUpdateTool,
   benchmark_list: registerBenchmarkListTool, benchmark_get: registerBenchmarkGetTool, benchmark_draft: registerBenchmarkDraftTool, // #478
 };
 
-/** The optional tools the Hive's config leaves on (#333): a tool in `off` is never registered, so tools/list lacks it and a call gets the SDK's unknown-tool answer. */
-export function registerOptionalTools(server: McpServer, deps: McpDeps, header: string | undefined, off: readonly OptionalTool[]): void {
-  for (const name of OPTIONAL_TOOLS) if (!off.includes(name)) REGISTER[name](server, deps, header);
+/** The optional tools the Hive's config leaves on (#333): a tool in `off` is never registered, so tools/list lacks it and a call gets the SDK's unknown-tool answer.
+ * A local session (isLocal, #256) never gets hive_update: it has no task to show progress on (F5F62API-3, decision 9). */
+export function registerOptionalTools(server: McpServer, deps: McpDeps, header: string | undefined, off: readonly OptionalTool[], isLocal: boolean): void {
+  for (const name of OPTIONAL_TOOLS) if (!off.includes(name) && !(isLocal && name === 'hive_update')) REGISTER[name](server, deps, header);
 }

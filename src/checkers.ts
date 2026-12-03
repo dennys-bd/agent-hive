@@ -83,6 +83,10 @@ export const cliCheckersFor = (language: LanguageId, file: string): CliCheckerDe
 /** The checker whose own server `id` is (#782); undefined for a language's server. */
 export const checkerOfServer = (id: ServerId): LspCheckerDef | undefined => CHECKERS.find((def): def is LspCheckerDef => def.kind === 'lsp' && def.server === id);
 
+/** A checker's extra args (#782): one process serves all its languages, so the first of them that sets some gives them. */
+export const checkerArgs = (editor: EditorConfig, def: LspCheckerDef): string[] =>
+  def.languages.map((l) => editor.languages[l]?.checkers?.[def.id]?.args).find((args) => args !== undefined && args.length > 0) ?? [];
+
 /** Whether a checker runs for `workspace` (#782): absent from the config it is on everywhere; else its switch and its scope. */
 export function checkerOn(editor: EditorConfig, language: LanguageId, id: CheckerId, workspace: string): boolean {
   const setting = editor.languages[language]?.checkers?.[id];

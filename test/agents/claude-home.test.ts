@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeMcpConfig, renderMcpConfig } from '../../src/agents/claude-home.js';
-import type { RunMcpServer } from '../../src/agents/runner.js';
+import { claudeLspPlugin, claudeMcpConfig, renderMcpConfig } from '../../src/agents/claude-home.js';
+import type { LspServers, RunMcpServer } from '../../src/agents/runner.js';
 import { SECRET } from '../secret-client.js';
 
 // The run's --mcp-config file (#333): the Hive's server for a task's run, then every external server of the run's workspace
@@ -24,4 +24,15 @@ test('a task run\'s MCP file holds the Hive\'s server, then every external one: 
 test('a local session\'s file holds only the external servers; with none it lists no server, as before (#333, #587)', () => {
   assert.deepEqual(JSON.parse(claudeMcpConfig({ ...SERVER, withHive: false })), { mcpServers: ENTRIES });
   assert.deepEqual(JSON.parse(claudeMcpConfig({ ...SERVER, withHive: false, external: [] })), { mcpServers: {} });
+});
+
+test('the language-server plugin keeps an entry\'s env, which the LSP mux runs under (F5F62API-1)', () => {
+  const servers: LspServers = {
+    'typescript-language-server': {
+      command: '/n/node', args: ['/m/lsp-mux-main.js', '/h/lsp/hive/mux-typescript-language-server.json'],
+      env: { ELECTRON_RUN_AS_NODE: '1' }, extensionToLanguage: { '.ts': 'typescript' },
+    },
+  };
+  const file = claudeLspPlugin(servers).find((f) => f.path === '.lsp.json');
+  assert.deepEqual(JSON.parse(file?.content ?? '{}'), servers);
 });
