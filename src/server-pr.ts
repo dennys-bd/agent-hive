@@ -4,6 +4,8 @@ import { activityOf, taskOfPr } from './activities.js';
 import { taskWorkspace } from './config.js';
 import { DiffTooLarge } from './diff.js';
 import { workspaceBase } from './fork.js';
+import { GitlabUnreachable } from './gitlab/changes.js';
+import type { GitlabAccess } from './gitlab/merge-requests.js';
 import { prTextOf } from './pr-bodies.js';
 import { PrNotFound } from './pr-github.js';
 import { conflictedFiles } from './pr-conflicts.js';
@@ -55,6 +57,7 @@ export interface PrRouteDeps extends Pick<TaskRouteDeps, 'requireLive' | 'dispat
   gql: Gql; // the reads: gh api graphql with its flags
   gqlJson: GqlJson; // the writes: gh api graphql --input -
   gh: GhExec; // the diff's gh api call
+  gitlab: GitlabAccess; // #1058: a GitLab host's account, which reads an MR's changes
   readModel?: RepoReadModel; // #187: the page's reads and the writes' answers; absent (setup mode, a failed open): the reads answer 503
 }
 
@@ -63,6 +66,7 @@ export interface PrRouteDeps extends Pick<TaskRouteDeps, 'requireLive' | 'dispat
 export function githubFailure(err: unknown): Refusal {
   if (err instanceof PrNotFound) return { status: HTTP_NOT_FOUND, message: err.message };
   if (err instanceof GitHubUnreachable) return { status: HTTP_SERVICE_UNAVAILABLE, message: UNREACHABLE_MESSAGE };
+  if (err instanceof GitlabUnreachable) return { status: HTTP_SERVICE_UNAVAILABLE, message: GITLAB_UNREACHABLE_MESSAGE };
   if (err instanceof HeadMoved) return { status: HTTP_CONFLICT, message: HEAD_MOVED_MESSAGE };
   if (err instanceof DiffTooLarge) return { status: HTTP_TOO_LARGE, message: TOO_LARGE_MESSAGE };
   return { status: HTTP_BAD_GATEWAY, message: errorMessage(err) };
@@ -188,10 +192,10 @@ function registerReadRoutes(app: Express, deps: PrRouteDeps): ChangesReader {
       githubRefusal(deps, res, err, `pr #${found.number}`);
     }
   });
-  // #497: the diff, the threads, the compare and the times, apart from the fields. Only the latest read drops marks
+  // #497: the diff, the threads, the compare and the times, apart from the fields; a GitLab MR's too (#1058). Only the latest read drops marks
   app.get(`${PR_ROUTE}/changes`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
-    const reading = found && (await readingOf(deps, res, { host: GITHUB_HOST }));
+    const found = await prTarget(deps, req, res, { gitlab: true });
+    const reading = found && (await readingOf(deps, res, found.ref));
     if (!found || !reading) return;
     try {
       const { changes: answer, isLatest } = await changes.read(reading, found.url, req.query.fresh === '1');

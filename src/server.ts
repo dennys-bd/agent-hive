@@ -1537,7 +1537,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerRepoRoutes(app, { requireLive, machineFor, gql: cliGqlJson(gh), poll, log, ...repoModel });
   // The PR page (#592, #758): its read and review file, then its writes to GitHub; its reads answer from the read model and its writes upsert
   // their answer (#187), so it registers after the read loop
-  const prDeps = { requireLive, dispatch, log, exec, prReviews, notifyPrReview, gql: prGql, gqlJson: cliGqlJson(gh), gh, ...repoModel, machineFor };
+  const prDeps = { requireLive, dispatch, log, exec, prReviews, notifyPrReview, gql: prGql, gqlJson: cliGqlJson(gh), gh, gitlab: gitlabAccessOf, ...repoModel, machineFor };
   const changesReader = registerPrRoutes(app, prDeps);
   // #497: hive_pr's preload, over the repositories the Hive lists now (a Settings change takes the next call)
   preloadPr ??= preloaderOf({

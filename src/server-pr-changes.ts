@@ -1,20 +1,24 @@
-// The PR page's changes (#497): what GitHub alone holds of a PR (its diff, its review threads, the compare and the review-request times), read
-// beside the fields the model answers and kept in pull_changes per open PR
+// The PR page's changes (#497): what only the host holds of a PR (its diff, its review threads, the compare and the review-request times), read
+// beside the fields the model answers and kept in pull_changes per open PR; GitHub's through gh, a GitLab MR's through its host's account (#1058)
 import { DIFF_MAX_BYTES, DiffTooLarge, parseDiff, withHash } from './diff.js';
+import type { GitlabApi } from './gitlab/api.js';
+import { GitlabUnreachable, readMrChanges, revalidateMrChanges } from './gitlab/changes.js';
+import type { GitlabAccess } from './gitlab/merge-requests.js';
+import { requestTimesOfNotes, threadsOf } from './gitlab/threads.js';
 import type { Logger } from './log.js';
 import { parseThreads, PR_THREADS_QUERY, prDiffArgs, PrNotFound, requestTimesOf, timelineArgs, withRequestTimes } from './pr-github.js';
 import { dropStalePrMarks, type PrReviewStore } from './pr-review-store.js';
 import { prLink, prNumber, prRepo } from './pull-requests.js';
-import { REFETCH_COOLDOWN_MS } from './read-model/loop.js';
-import { GITHUB_HOST } from './repo-host.js';
+import { REFETCH_COOLDOWN_MS, type RefetchOutcome } from './read-model/loop.js';
+import { GITHUB_HOST, parsePrLink, type PrLink } from './repo-host.js';
 import { type PrPage, type PullChangesRow, sourceLogin } from './read-model/rows.js';
 import { prDataOf, type StoredPr } from './read-model/views.js';
 import type { Reading, RepoReadModel } from './server-repos.js';
 import type { Exec as GhExec } from './sources/github-gql.js';
 import type { FileDiff, Gql, PrChanges } from './types.js';
 
-/** What the changes' reads need (#497); PrRouteDeps carries all of it. */
-export interface ChangesDeps { gql: Gql; gh: GhExec; log: Pick<Logger, 'debug' | 'error'>; prReviews: Pick<PrReviewStore, 'read' | 'update'>; notifyPrReview(url: string): void }
+/** What the changes' reads need (#497); PrRouteDeps carries all of it. gitlab (#1058): a GitLab host's account, which reads an MR's. */
+export interface ChangesDeps { gql: Gql; gh: GhExec; gitlab: GitlabAccess; log: Pick<Logger, 'debug' | 'error'>; prReviews: Pick<PrReviewStore, 'read' | 'update'>; notifyPrReview(url: string): void }
 
 /** A head that moved twice while the changes were read (#592): the route's 409. */
 export class HeadMoved extends Error {
@@ -78,11 +82,35 @@ async function diffAndThreads(deps: ChangesDeps, url: string): Promise<[string, 
   return [diff, await deps.gql(PR_THREADS_QUERY, { url })];
 }
 
-// The four reads (#497): the diff then the threads, in parallel with the compare and the times
-async function readAll(deps: ChangesDeps, url: string, stored: StoredPr): Promise<PullChangesRow> {
+/** A full read's row, and the head its threads were read at: the head guard compares both with the model's (#1058). */
+interface FullRead { row: PullChangesRow; threadsHead: string }
+
+// GitHub's four reads (#497): the diff then the threads, in parallel with the compare and the times. The diff carries no head: the threads' is the row's
+async function readGithub(deps: ChangesDeps, url: string, stored: StoredPr): Promise<FullRead> {
   const [[diff, threads], behind, requestTimes] = await Promise.all([diffAndThreads(deps, url), behindOf(deps, url, stored), timesOf(deps, url, stored)]);
   const read = parseThreads(threads, skipOf(deps, url));
-  return { head: read.head, diff: capped(diff), threads: read.threads, truncated: read.truncated, ...behind, requestTimes };
+  return { row: { head: read.head, diff: capped(diff), threads: read.threads, truncated: read.truncated, ...behind, requestTimes }, threadsHead: read.head };
+}
+
+// The host's account (#1058); none, or a credential store that could not be read, reaches no GitLab
+async function gitlabApiOf(deps: ChangesDeps, host: string): Promise<Pick<GitlabApi, 'get'>> {
+  const api = await deps.gitlab(host).catch(() => undefined);
+  if (api === undefined) throw new GitlabUnreachable();
+  return api;
+}
+
+// An MR's threads and request times off one discussions listing (#1058); the times only while a request is pending, as GitHub's timeline
+function mrDetails(deps: ChangesDeps, url: string, stored: Pick<StoredPr, 'reviewRequests'>, discussions: unknown[], head: string): Pick<PullChangesRow, 'threads' | 'truncated' | 'requestTimes'> {
+  const { threads, truncated } = threadsOf(discussions, head, skipOf(deps, url));
+  return { threads, truncated, requestTimes: stored.reviewRequests.length === 0 ? [] : requestTimesOfNotes(discussions) };
+}
+const behindOfMr = (behindBy: number | undefined): { behindBy?: number } => (behindBy === undefined ? {} : { behindBy });
+
+// An MR's full read (#1058): its newest version is the row's head and diff; the MR's own head is the threads', for the head guard
+async function readGitlab(deps: ChangesDeps, link: PrLink, url: string, stored: StoredPr): Promise<FullRead> {
+  const read = await readMrChanges(await gitlabApiOf(deps, link.host), link.repository, link.number);
+  const row = { head: read.head, diff: capped(read.diff), ...mrDetails(deps, url, stored, read.discussions, read.head), ...behindOfMr(read.behindBy) };
+  return { row, threadsHead: read.threadsHead };
 }
 
 /** A PR the model lacks while the refetch could not reach GitHub (#497): the route's 503, not a 404 for a PR that may exist. */
@@ -93,31 +121,44 @@ export class GitHubUnreachable extends Error {
   }
 }
 
-// The PR's page. One the model lacks waits for the refetch, the same promise the fields' read awaits; none after it is PrNotFound, or
-// GitHubUnreachable when the refetch did not read GitHub (as prFields)
-async function pageOf(reading: Reading, repository: string, number: number): Promise<PrPage> {
+// A link a route checked or the preload built: always one parsePrLink reads (#1058), a GitHub PR or a GitLab MR
+function linkOf(url: string): PrLink {
+  const link = parsePrLink(url);
+  if (link === undefined) throw new PrNotFound();
+  return link;
+}
+const onGithub = (link: PrLink): boolean => link.host === GITHUB_HOST;
+
+// The refetch of the link's host (#1058): GitHub's, or the MR page's under its GitLab host's account
+const refetchOf = (reading: Reading, link: PrLink, options: { again?: boolean } = {}): Promise<RefetchOutcome> =>
+  (onGithub(link) ? reading.model.refetch(link.repository, link.number, options) : reading.model.refetchGitlab(link.host, link.repository, link.number, options));
+
+// The PR's page. One the model lacks waits for the refetch, the same promise the fields' read awaits; none after it is PrNotFound, or the
+// host's unreachable error when the refetch did not read it (as prFields)
+async function pageOf(reading: Reading, link: PrLink): Promise<PrPage> {
+  const { repository, number } = link;
   const page = reading.model.db.prPage(reading.source, repository, number);
   if (page !== undefined) return page;
-  const outcome = await reading.model.refetch(repository, number);
+  const outcome = await refetchOf(reading, link);
   const late = outcome === 'gone' ? undefined : reading.model.db.prPage(reading.source, repository, number);
   if (late !== undefined) return late;
-  throw outcome === 'failed' || outcome === 'skipped' ? new GitHubUnreachable() : new PrNotFound();
+  if (outcome !== 'failed' && outcome !== 'skipped') throw new PrNotFound();
+  throw onGithub(link) ? new GitHubUnreachable() : new GitlabUnreachable();
 }
 
-/** No row at the model's head (#497): the four reads. The diff carries no oid, so a threads head other than the model's is refetched and read
- * once more, and a second move is HeadMoved. The exception is a refetch that did not read GitHub: then the answer is at the threads' head, which
- * is the diff's own (#187). */
+/** No row at the model's head (#497): the full read. A row head other than the model's, or than the threads' (#1058: an MR's version and the
+ * MR read apart), is refetched and read once more, and a second move is HeadMoved. The exception is a refetch that did not read the host: then
+ * the answer is at the read's own head (#187). */
 export async function readFresh(deps: ChangesDeps, reading: Reading, url: string): Promise<{ stored: StoredPr; row: PullChangesRow }> {
-  const repository = prRepo(url);
-  const number = Number(prNumber(url)); // the text of a link a route checked: digits
+  const link = linkOf(url);
   for (const again of [false, true]) {
-    const outcome = again ? await reading.model.refetch(repository, number, { again }) : undefined;
-    const page = await pageOf(reading, repository, number);
-    const stored = prDataOf(page, sourceLogin(reading.source), GITHUB_HOST);
-    const row = await readAll(deps, url, stored);
-    const head = page.pull?.headSha ?? row.head; // never polled: the threads' head is all there is
+    const outcome = again ? await refetchOf(reading, link, { again }) : undefined;
+    const page = await pageOf(reading, link);
+    const stored = prDataOf(page, sourceLogin(reading.source), link.host);
+    const { row, threadsHead } = onGithub(link) ? await readGithub(deps, url, stored) : await readGitlab(deps, link, url, stored);
+    const head = page.pull?.headSha ?? row.head; // never polled: the read's own head is all there is
     const refetched = outcome !== 'failed' && outcome !== 'skipped';
-    if (row.head !== head && (!again || refetched)) continue;
+    if ((row.head !== head || row.head !== threadsHead) && (!again || refetched)) continue;
     return { stored, row };
   }
   throw new HeadMoved();
@@ -145,27 +186,41 @@ async function movedDiff(deps: ChangesDeps, reading: Reading, url: string): Prom
   return capped(await deps.gh(prDiffArgs(url)));
 }
 
-// The revalidation (#497): the threads, the compare and the times in parallel, since threads change without the head moving. The diff is read
-// only when the threads' head left the row's, as the diff carries no oid. A changed row sends the pullChanges event, and a new diff drops the
-// stale marks unless a read began since. A failure is a debug line by number and leaves the row
+// GitHub's revalidated row (#497): the threads, the compare and the times in parallel, since threads change without the head moving. The diff
+// is read only when the threads' head left the row's, as the diff carries no oid
+async function githubRevalidated(deps: ChangesDeps, reading: Reading, url: string, stored: StoredPr, kept: PullChangesRow): Promise<PullChangesRow> {
+  const [threads, behind, requestTimes] = await Promise.all([deps.gql(PR_THREADS_QUERY, { url }), behindOf(deps, url, stored), timesOf(deps, url, stored)]);
+  const read = parseThreads(threads, skipOf(deps, url));
+  const diff = read.head === kept.head ? kept.diff : await movedDiff(deps, reading, url);
+  return { head: read.head, diff, threads: read.threads, truncated: read.truncated, ...behind, requestTimes };
+}
+
+// An MR's revalidated row (#1058): the discussions and the MR; a head that left the row's reads the newest version, and the model is refetched
+// after it, so the next fields read names a head at least as new as the diff's
+async function gitlabRevalidated(deps: ChangesDeps, reading: Reading, link: PrLink, url: string, stored: StoredPr, kept: PullChangesRow): Promise<PullChangesRow> {
+  const read = await revalidateMrChanges(await gitlabApiOf(deps, link.host), link.repository, link.number, kept.head);
+  if (read.version !== undefined) await refetchOf(reading, link, { again: true });
+  const head = read.version?.head ?? kept.head;
+  const diff = read.version === undefined ? kept.diff : capped(read.version.diff);
+  return { head, diff, ...mrDetails(deps, url, stored, read.discussions, head), ...behindOfMr(read.behindBy) };
+}
+
+// The revalidation (#497, #1058): the host's row. A changed row sends the pullChanges event, and a new diff drops the stale marks unless a read
+// began since. A failure is a debug line by number and leaves the row
 async function revalidate(deps: ChangesDeps, reading: Reading, url: string, latestOf: (url: string) => number): Promise<void> {
   const seen = latestOf(url);
-  const repository = prRepo(url);
-  const number = Number(prNumber(url));
   try {
-    const page = reading.model.db.prPage(reading.source, repository, number);
-    const kept = reading.model.db.prChanges(reading.source, repository, number);
+    const link = linkOf(url);
+    const page = reading.model.db.prPage(reading.source, link.repository, link.number);
+    const kept = reading.model.db.prChanges(reading.source, link.repository, link.number);
     if (page === undefined || kept === undefined) return; // closed or gone since the answer
-    const stored = prDataOf(page, sourceLogin(reading.source), GITHUB_HOST);
-    const [threads, behind, requestTimes] = await Promise.all([deps.gql(PR_THREADS_QUERY, { url }), behindOf(deps, url, stored), timesOf(deps, url, stored)]);
-    const read = parseThreads(threads, skipOf(deps, url));
-    const diff = read.head === kept.head ? kept.diff : await movedDiff(deps, reading, url);
-    const row: PullChangesRow = { head: read.head, diff, threads: read.threads, truncated: read.truncated, ...behind, requestTimes };
-    if (!reading.model.db.setPrChanges(reading.source, repository, number, row)) return;
-    reading.model.notify(repository, ['pullChanges']);
-    if (diff !== kept.diff && latestOf(url) === seen) await dropStale(deps, url, filesOf(diff));
+    const stored = prDataOf(page, sourceLogin(reading.source), link.host);
+    const row = onGithub(link) ? await githubRevalidated(deps, reading, url, stored, kept) : await gitlabRevalidated(deps, reading, link, url, stored, kept);
+    if (!reading.model.db.setPrChanges(reading.source, link.repository, link.number, row)) return;
+    reading.model.notify(link.repository, ['pullChanges']);
+    if (row.diff !== kept.diff && latestOf(url) === seen) await dropStale(deps, url, filesOf(row.diff));
   } catch (err) {
-    deps.log.debug(`pr #${number}: the changes were not revalidated (${errorName(err)})`);
+    deps.log.debug(`pr #${prNumber(url)}: the changes were not revalidated (${errorName(err)})`);
   }
 }
 
@@ -224,7 +279,8 @@ export function changesReaderOf(deps: ChangesDeps, now: () => number = Date.now)
     if (running !== undefined) return running;
     revalidations.stamp(url); // a full read counts as the PR's last read for the cooldown
     const promise = readFresh(deps, reading, url).then((read) => {
-      reading.model.db.setPrChanges(reading.source, prRepo(url), Number(prNumber(url)), read.row); // the table takes only an open PR's
+      const { repository, number } = linkOf(url);
+      reading.model.db.setPrChanges(reading.source, repository, number, read.row); // the table takes only an open PR's
       return read;
     }).finally(() => fulls.delete(url));
     fulls.set(url, promise);
@@ -236,13 +292,12 @@ export function changesReaderOf(deps: ChangesDeps, now: () => number = Date.now)
       const mine = latestOf(url) + 1;
       latest.set(url, mine);
       const isLatest = (): boolean => latestOf(url) === mine;
-      const repository = prRepo(url);
-      const number = Number(prNumber(url));
-      const page = await pageOf(reading, repository, number);
-      const kept = reading.model.db.prChanges(reading.source, repository, number);
+      const link = linkOf(url);
+      const page = await pageOf(reading, link);
+      const kept = reading.model.db.prChanges(reading.source, link.repository, link.number);
       if (kept !== undefined && kept.head === page.pull?.headSha) {
         void revalidations.start(reading, url, fresh); // never rejects: revalidate logs its own failure
-        return { changes: changesOf(prDataOf(page, sourceLogin(reading.source), GITHUB_HOST), kept), isLatest };
+        return { changes: changesOf(prDataOf(page, sourceLogin(reading.source), link.host), kept), isLatest };
       }
       const { stored, row } = await fullRead(reading, url);
       return { changes: changesOf(stored, row), isLatest };

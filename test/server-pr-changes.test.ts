@@ -228,6 +228,7 @@ function preloadRig(failWith?: string) {
     log: { debug: (line) => lines.push(line), error: (line) => lines.push(line) },
     prReviews: { read: async () => ({ reviewed: [], drafts: [] }), update: async (_url, change) => change({ reviewed: [], drafts: [] }) },
     notifyPrReview: () => undefined,
+    gitlab: async () => undefined,
   };
   return { deps, diffs, lines, reader: changesReaderOf(deps) };
 }
