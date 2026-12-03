@@ -22,6 +22,7 @@ async function installServer(home: string, id: ServerId, version = '1.0.0', with
   const dir = editorDir(home, { kind: 'server', id });
   await mkdir(dir, { recursive: true });
   if (id === 'pyright' && withEntry) await writeNpmEntry(dir, 'pyright', 'pyright-langserver', ''); // win32 reads the package's own bin entry (#635)
+  if (id === 'biome' && withEntry) await writeNpmEntry(dir, '@biomejs/biome', 'biome', '');
   await writeFile(join(dir, 'installed.json'), JSON.stringify({ version, installedAt: '2026-10-09T00:00:00.000Z' }));
 }
 
