@@ -303,7 +303,7 @@ export function continueInPlace(freed: State, worker: Worker, ptyId: string, mov
   const ran = runTime(worker, now);
   const kept: Worker = {
     ...running, ...closeWait(worker, now), stage: next.name, foldedMs: ran.ms, foldedWaitingMs: ran.waitingMs,
-    status: 'working', done: undefined, verdict: undefined, question: undefined, lastEvent: { kind: 'continuing' },
+    status: 'working', done: undefined, verdict: undefined, question: undefined, progress: undefined, lastEvent: { kind: 'continuing' },
   };
   const task = written.task;
   const counted = withRun(freed, task, worker, now);
