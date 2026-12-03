@@ -1,6 +1,75 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fullSync, mergeDiagnostics, secondaryInit } from '../src/lsp-mux.js';
+import { createMux, fullSync, MUX_INIT_ID, MUX_SHUTDOWN_ID, type MuxSecondary, mergeDiagnostics, secondaryInit } from '../src/lsp-mux.js';
+
+type Sent = Record<string, unknown>;
+function harness(secondaries: MuxSecondary[] = [{ id: 'eslint', configuration: { validate: 'on' } }, { id: 'biome' }]) {
+  const sent: [number, Sent][] = [];
+  const client: Sent[] = [];
+  const logs: string[] = [];
+  let ends = 0;
+  const mux = createMux({ root: '/w', secondaries, send: (i, m) => { sent.push([i, m as Sent]); }, toClient: (m) => { client.push(m as Sent); },
+    log: (line) => { logs.push(line); }, end: () => { ends += 1; } });
+  return { mux, client, logs, ends: () => ends, to: (i: number) => sent.filter(([j]) => j === i).map(([, m]) => m) };
+}
+const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { processId: 9, rootUri: 'file:///w', capabilities: { textDocument: { diagnostic: {} } } } };
+const OPEN = { jsonrpc: '2.0', method: 'textDocument/didOpen', params: { textDocument: { uri: 'file:///w/a.ts', text: 'x' } } };
+function ready(h: ReturnType<typeof harness>, ...secondaries: number[]): void {
+  h.mux.fromClient(INIT);
+  h.mux.fromProcess(0, { jsonrpc: '2.0', id: 1, result: { capabilities: { textDocumentSync: 2 } } });
+  h.mux.fromClient({ jsonrpc: '2.0', method: 'initialized', params: {} });
+  for (const i of secondaries) h.mux.fromProcess(i, { jsonrpc: '2.0', id: MUX_INIT_ID, result: { capabilities: {} } });
+}
+
+test('a request goes to the primary only and its answer back unchanged (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1, 2);
+  const hover = { jsonrpc: '2.0', id: 5, method: 'textDocument/hover', params: {} };
+  h.mux.fromClient(hover);
+  assert.deepEqual([h.to(0).at(-1), h.to(1).some((m) => m.id === 5), h.to(2).some((m) => m.id === 5)], [hover, false, false]);
+  h.mux.fromProcess(0, { jsonrpc: '2.0', id: 5, result: { contents: 'T' } });
+  assert.deepEqual(h.client.at(-1), { jsonrpc: '2.0', id: 5, result: { contents: 'T' } });
+});
+
+test('initialize: the primary gets the client\'s, each secondary the mux\'s own and then initialized; the client gets the primary\'s result in Full sync (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1);
+  assert.deepEqual(h.to(0)[0], INIT);
+  assert.deepEqual(h.client[0], { jsonrpc: '2.0', id: 1, result: { capabilities: { textDocumentSync: { openClose: true, change: 1, save: true } } } });
+  assert.deepEqual(h.to(1).map((m) => m.method), ['initialize', 'initialized']);
+  assert.deepEqual(h.to(1)[0], { id: MUX_INIT_ID, method: 'initialize', params: { processId: 9, rootUri: 'file:///w', capabilities: { textDocument: {} } } });
+  assert.equal(h.to(0).filter((m) => m.method === 'initialized').length, 1, 'the client\'s initialized reaches the primary once');
+});
+
+test('document notifications reach every process; a secondary still initializing gets them after its initialized, in order; other notifications are the primary\'s (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1);
+  h.mux.fromClient(OPEN);
+  h.mux.fromClient({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id: 5 } });
+  assert.deepEqual([h.to(0).at(-1)?.method, h.to(1).at(-1)?.method], ['$/cancelRequest', 'textDocument/didOpen']);
+  assert.deepEqual(h.to(2).map((m) => m.method), ['initialize'], 'queued');
+  h.mux.fromProcess(2, { jsonrpc: '2.0', id: MUX_INIT_ID, result: { capabilities: {} } });
+  assert.deepEqual(h.to(2).map((m) => m.method), ['initialize', 'initialized', 'textDocument/didOpen']);
+});
+
+test('shutdown goes to the primary with the client\'s id and to each secondary with the mux\'s, whose answers stay in the mux; exit goes to all (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1, 2);
+  h.mux.fromClient({ jsonrpc: '2.0', id: 9, method: 'shutdown' });
+  assert.deepEqual([h.to(0).at(-1)?.id, h.to(1).at(-1)?.id, h.to(2).at(-1)?.id], [9, MUX_SHUTDOWN_ID, MUX_SHUTDOWN_ID]);
+  const before = h.client.length;
+  h.mux.fromProcess(1, { jsonrpc: '2.0', id: MUX_SHUTDOWN_ID, result: null });
+  assert.equal(h.client.length, before);
+  h.mux.fromClient({ jsonrpc: '2.0', method: 'exit' });
+  for (const i of [0, 1, 2]) assert.equal(h.to(i).at(-1)?.method, 'exit', String(i));
+});
+
+test('the primary gone ends the mux, once (F5F62API-1)', () => {
+  const h = harness();
+  h.mux.gone(0);
+  h.mux.gone(0);
+  assert.equal(h.ends(), 1);
+});
 
 test('fullSync forces Full sync on the primary\'s initialize result, keeping its other capabilities and a save that asks for text (F5F62API-1)', () => {
   assert.deepEqual(fullSync({ capabilities: { textDocumentSync: 2, hoverProvider: true }, serverInfo: { name: 'ts' } }),
