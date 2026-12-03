@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { type ChannelInfo, type ConsoleStore, commandLine, crlf, failLine, runHeader } from './console.js';
 import { type ExecCommand, findExec, resolveExec } from './exec-path.js';
+import { closeAllOf, type Docs, SYNC_METHODS, type Synced, syncDocument } from './lsp-documents.js';
 import { createDecoder, frame } from './lsp-framing.js';
 import type { Machine, MachineChild } from './machine.js';
 import { fileUri } from './lsp-uri.js';
@@ -91,6 +92,7 @@ class ServerProcess implements LspProcess {
   private isStopping = false;
   private closing?: { code: number; reason: string };
   private isGone = false;
+  private docs: Docs<LspPeer> = new Map(); // F5F62API-2: one server document per URI, whatever the clients
 
   constructor(spec: ProcessSpec) {
     this.spec = spec;
@@ -123,6 +125,7 @@ class ServerProcess implements LspProcess {
 
   leave(peer: LspPeer): number {
     this.peers.delete(peer);
+    this.sync(closeAllOf(this.docs, peer)); // the leaver's documents stay open for the others, on the text one of them has
     for (const [key, asked] of this.pending) if (asked.peer === peer) this.pending.delete(key);
     this.waiting = this.waiting.filter((asked) => asked.peer !== peer);
     return this.peers.size;
@@ -169,7 +172,16 @@ class ServerProcess implements LspProcess {
       this.cancel(peer, message.params);
       return;
     }
+    if (SYNC_METHODS.has(message.method)) {
+      this.sync(syncDocument(this.docs, peer, message.method, message.params));
+      return;
+    }
     this.write(message);
+  }
+
+  private sync({ docs, out }: Synced<LspPeer>): void {
+    this.docs = docs;
+    for (const note of out) this.write(note);
   }
 
   private track(peer: LspPeer, id: Id): string {
