@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import express from 'express';
 import { createSemaphores } from '../src/command-semaphores.js';
 import { initialState } from '../src/orchestrator.js';
-import { NOT_IN_LINE_CODE, registerSemaphoreRoutes } from '../src/server-semaphores.js';
+import { activityOfPty, NOT_IN_LINE_CODE, registerSemaphoreRoutes } from '../src/server-semaphores.js';
 import type { State } from '../src/types.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -70,6 +70,13 @@ test('acquire answers plain lines: a grant names its semaphore, an agent is refu
   assert.equal(await acquire(base, undefined), 'run\n');
   assert.equal((await post(`${base}/hooks/semaphores/release`, { semaphore: 'memory' }, 'R1')).status, 204);
   assert.equal(await acquire(base, 'R2'), 'run memory\n', 'the release gave R2 its turn');
+});
+
+test('activityOfPty finds a worker\'s runId, a terminal, a commands stage\'s pty, and nothing for an unknown id (F5F62API-2)', () => {
+  assert.equal(activityOfPty(STATE, 'R1'), 'A1');
+  assert.equal(activityOfPty(STATE, 'T1'), 'A1');
+  assert.equal(activityOfPty(STATE, 'C1'), 'A2');
+  assert.equal(activityOfPty(STATE, 'nobody'), undefined);
 });
 
 test('acquire reads the shim\'s form: each arg field whole, in order, a space, a line break and an & included (#800)', async (t) => {

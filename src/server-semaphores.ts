@@ -36,15 +36,19 @@ const isArgv = (value: unknown): value is string[] =>
 const isPid = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= PID_MAX;
 const plain = (res: Response, answer: string): void => { res.type('text/plain').send(`${answer}\n`); };
 
+/** The activity behind a pty (#798's lookup, F5F62API-2): a Worker's runId, a terminal, or a commands stage's pty; undefined for none. */
+export function activityOfPty(state: State, ptyId: string): string | undefined {
+  return state.workers.find((w) => w.runId === ptyId)?.activityId
+    ?? state.terminals.find((t) => t.terminalId === ptyId)?.activityId
+    ?? state.activities.find((a) => a.commands?.ptyId === ptyId)?.id; // a commands stage's worker has no runId (stage-commands.ts)
+}
+
 /** The pty behind x-hive-pty (#798, decision 4): an agent's when it is a Worker's runId (a stage run, a session, a session captured in a
  * terminal); a terminal or a commands stage's command waits in place. undefined: unknown, which runs. */
 export function ptyOf(state: State, ptyId: string): { isAgent: boolean; workspace: string } | undefined {
-  const worker = state.workers.find((w) => w.runId === ptyId);
-  const activityId = worker?.activityId
-    ?? state.terminals.find((t) => t.terminalId === ptyId)?.activityId
-    ?? state.activities.find((a) => a.commands?.ptyId === ptyId)?.id; // a commands stage's worker has no runId (stage-commands.ts)
+  const activityId = activityOfPty(state, ptyId);
   const workspace = state.activities.find((a) => a.id === activityId)?.workspace;
-  return workspace === undefined ? undefined : { isAgent: worker !== undefined, workspace };
+  return workspace === undefined ? undefined : { isAgent: state.workers.some((w) => w.runId === ptyId), workspace };
 }
 
 // #800: the shim's form (sh cannot JSON-escape an arg; curl url-encodes each value whole, #932); the bounds are #798's

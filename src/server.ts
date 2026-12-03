@@ -155,7 +155,7 @@ import { killStray, runTmpDir, withoutHiveEnv, writePrompt } from './spawn.js';
 import { launchInternalPty } from './spawn-internal.js';
 import { createPtyPool, type PtyPool } from './ptys.js';
 import { type CommandSemaphores, createSemaphores, isPidAlive } from './command-semaphores.js';
-import { registerSemaphoreRoutes } from './server-semaphores.js';
+import { activityOfPty, registerSemaphoreRoutes } from './server-semaphores.js';
 import type { TerminalSize } from './terminal-wire.js';
 import { loadState, saveState } from './state-store.js';
 import { dropCopiedTranscript } from './transcript.js';
@@ -1668,7 +1668,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // The terminals ride this port too (#407). The socket reads boundPort per upgrade, so nothing is admitted before the line below
     // #475: a run's terminal input is recorded under the task the pty's worker runs, or the pty id for a plain terminal
     const ptyDetail = (ptyId: string): string => { const worker = workerOf(ptyId); return (worker && live ? taskOfWorker(live.state, worker)?.item.id : undefined) ?? ptyId; };
-    ptySocket = attachPtySocket(server, { ptys, port: () => boundPort, isConfigured: () => live !== undefined, secret: deps.secret, lsp, log, ...(deps.runMode === undefined ? {} : { onViewerInput: viewerInput(deps.runMode, ptyDetail) }) });
+    ptySocket = attachPtySocket(server, { ptys, port: () => boundPort, isConfigured: () => live !== undefined, secret: deps.secret, lsp, log, activityOf: (ptyId) => (live === undefined ? undefined : activityOfPty(live.state, ptyId)), ...(deps.runMode === undefined ? {} : { onViewerInput: viewerInput(deps.runMode, ptyDetail) }) });
     boundPort = bound;
     log.info(`listening port=${bound}`);
     // Hive mode (#466): the Runtime is built on the bound port, hooks.json included, before the first dispatch
