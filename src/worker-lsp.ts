@@ -1,8 +1,9 @@
 // The language servers for the workers (#803): the servers the Hive installs for the editor pane (#780), handed to every agent run through a
 // plugin per workspace, <home>/lsp/<workspace>/, in which each runner writes its own files (#924: Claude's LSP tool reads its .lsp.json at
-// launch). Each worker starts its own processes; nothing is shared with the LSP host.
+// launch). Each entry runs the bridge to the LSP host (F5F62API-2), so a worker and the editor pane share one process per binary.
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { activityOfWorker, taskOfWorker } from './activities.js';
 import { taskWorkspace } from './config.js';
 import { editorDir, readInstalled } from './editor-install.js';
@@ -14,6 +15,9 @@ import { replaceFile } from './replace-file.js';
 import { AGENT_IDS, type Config, type EditorInstallEvent, type State, type Worker, type Workspace } from './types.js';
 import { runners } from './agents/registry.js';
 import type { LspServerEntry } from './agents/runner.js';
+
+/** The built bridge beside this module (F5F62API-2), as bin/hive.js finds dist/. */
+export const BRIDGE_JS = fileURLToPath(new URL('./lsp-bridge.js', import.meta.url));
 
 /** This Mac's arch as the installs name it (#780). */
 export const hostArch = (): Arch => (process.arch === 'arm64' ? 'arm64' : 'x64');
@@ -79,19 +83,21 @@ export async function workerLaunches(home: string, path: string, arch: Arch): Pr
 
 /** A workspace's .lsp.json (#803), pure. For each catalog language whose server's scope covers `workspace` and whose binary is in `launches`, its
  * extensions go under that binary's entry, each mapped to the languageId the editor sends in didOpen. web splits its extensions over its three
- * binaries (serverFor), and clangd's two languages merge into one entry. Undefined when no server is left. */
-export function renderWorkerLsp(config: Pick<Config, 'editor'>, workspace: string, launches: ReadonlyMap<string, Launch>): LspFile | undefined {
+ * binaries (serverFor), and clangd's two languages merge into one entry. Undefined when no server is left. `bridge` is node and the bridge's
+ * script: every entry runs it with its server and binary, and the host runs the server (F5F62API-2). */
+export function renderWorkerLsp(config: Pick<Config, 'editor'>, workspace: string, launches: ReadonlyMap<string, Launch>, bridge: Launch): LspFile | undefined {
   const served = LANGUAGES.filter((l) => l.server !== undefined && inScope(config.editor.languages[l.id]?.server?.workspaces ?? 'all', workspace));
   const pairs = served.flatMap((l) => l.extensions.flatMap((ext) => {
     const found = serverFor(l.id, ext);
-    const launch = found === undefined ? undefined : launches.get(`${found.server.id}/${found.binary}`);
-    return found === undefined || launch === undefined ? [] : [{ binary: found.binary, launch, ext }];
+    // launches only says which binaries are installed: the command is the bridge's
+    const isInstalled = found !== undefined && launches.has(`${found.server.id}/${found.binary}`);
+    return found === undefined || !isInstalled ? [] : [{ server: found.server.id, binary: found.binary, ext }];
   }));
   if (pairs.length === 0) return undefined;
   // a local accumulator: spreading one in a reduce is quadratic
   const entries = new Map<string, LspServerEntry>();
-  for (const { binary, launch, ext } of pairs) {
-    const entry = entries.get(binary) ?? { command: launch.command, args: [...launch.args], extensionToLanguage: {} };
+  for (const { server, binary, ext } of pairs) {
+    const entry = entries.get(binary) ?? { command: bridge.command, args: [...bridge.args, server, binary], extensionToLanguage: {} };
     entry.extensionToLanguage[ext] = lspLanguageId(`x${ext}`);
     entries.set(binary, entry);
   }
@@ -149,7 +155,9 @@ export function createWorkerLsp(deps: WorkerLspDeps): WorkerLsp {
     try {
       const dir = workerLspPath(home, workspace.name);
       const path = workspace.env.PATH ?? (deps.env ?? process.env).PATH ?? '';
-      const servers = renderWorkerLsp(config, workspace.name, await launchesOn(path));
+      // every entry runs the bridge under node: a workspace without it gets no plugin, as one without servers
+      const node = await absolute({ command: 'node', args: [] }, path);
+      const servers = node === undefined ? undefined : renderWorkerLsp(config, workspace.name, await launchesOn(path), { command: node.command, args: [BRIDGE_JS] });
       if (servers === undefined) {
         written.delete(workspace.name); // before the folder goes: a launch in between must not name a folder that is gone
         await rm(dir, { recursive: true, force: true });

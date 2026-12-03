@@ -6,7 +6,7 @@ import { parseConfig } from '../src/config.js';
 import { editorDir } from '../src/editor-install.js';
 import { type Launch, serverDef } from '../src/languages.js';
 import { EDITOR_DEFAULTS, type EditorConfig, type ServerId } from '../src/types.js';
-import { createWorkerLsp, hiveLaunch, renderWorkerLsp, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
+import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderWorkerLsp, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
 import { combConfig, fakeLog, LOCAL_STAGES, WORKSPACE } from './fakes.js';
 import { npmScriptPath, writeNpmEntry } from './npm-server.js';
 import { tempDir } from './temp-dir.js';
@@ -34,6 +34,7 @@ test('hiveLaunch answers an installed server\'s launch, "not installed" without 
 });
 
 const launch = (command: string): Launch => ({ command, args: ['--stdio'] });
+const BRIDGE: Launch = { command: '/n/node', args: ['/d/lsp-bridge.js'] };
 const editor = (languages: EditorConfig['languages'] = {}): { editor: EditorConfig } => ({ editor: { ...EDITOR_DEFAULTS, languages } });
 // Every binary a test may launch, a checker's two among them: those must never reach a worker
 const ALL: ReadonlyMap<string, Launch> = new Map([
@@ -59,12 +60,14 @@ test('workerLaunches keys each language server binary that would launch, node as
 });
 
 test('renderWorkerLsp: one entry per binary, named after it, each extension mapped to the languageId the editor sends; .tsx is typescriptreact; web splits over its three binaries; clangd\'s two languages merge; no checker (#803)', () => {
-  const file = renderWorkerLsp(editor(), WORKSPACE, ALL);
+  const file = renderWorkerLsp(editor(), WORKSPACE, ALL, BRIDGE);
   assert.deepEqual(Object.keys(file ?? {}).sort(), ['clangd', 'typescript-language-server', 'vscode-css-language-server', 'vscode-html-language-server', 'vscode-json-language-server']);
   assert.deepEqual(file?.['typescript-language-server'], {
-    command: '/n/node', args: ['--stdio'],
+    command: '/n/node', args: ['/d/lsp-bridge.js', 'typescript-language-server', 'typescript-language-server'],
     extensionToLanguage: { '.ts': 'typescript', '.tsx': 'typescriptreact', '.js': 'javascript', '.jsx': 'javascriptreact', '.mjs': 'javascript', '.cjs': 'javascript' },
   });
+  assert.deepEqual(file?.clangd.args, ['/d/lsp-bridge.js', 'clangd', 'clangd']);
+  assert.deepEqual(file?.['vscode-css-language-server'].args, ['/d/lsp-bridge.js', 'vscode-langservers-extracted', 'vscode-css-language-server']);
   assert.deepEqual(file?.clangd.extensionToLanguage, { '.c': 'c', '.h': 'c', '.cc': 'cpp', '.cpp': 'cpp', '.hpp': 'cpp', '.m': 'objective-c', '.mm': 'objective-cpp' });
   assert.deepEqual(file?.['vscode-html-language-server'].extensionToLanguage, { '.html': 'html' });
   assert.deepEqual(file?.['vscode-css-language-server'].extensionToLanguage, { '.css': 'css', '.scss': 'scss', '.less': 'less' });
@@ -73,12 +76,12 @@ test('renderWorkerLsp: one entry per binary, named after it, each extension mapp
 
 test('renderWorkerLsp follows each language\'s server scope: a workspace outside it gets none of that language\'s extensions; nothing left, or nothing installed, is no file (#803)', () => {
   const objcOnSite = editor({ 'objective-c': { server: { workspaces: ['site'] } } });
-  assert.deepEqual(Object.keys(renderWorkerLsp(objcOnSite, WORKSPACE, ALL)?.clangd.extensionToLanguage ?? {}), ['.c', '.h', '.cc', '.cpp', '.hpp']);
-  assert.equal(renderWorkerLsp(objcOnSite, 'site', ALL)?.clangd.extensionToLanguage['.m'], 'objective-c');
+  assert.deepEqual(Object.keys(renderWorkerLsp(objcOnSite, WORKSPACE, ALL, BRIDGE)?.clangd.extensionToLanguage ?? {}), ['.c', '.h', '.cc', '.cpp', '.hpp']);
+  assert.equal(renderWorkerLsp(objcOnSite, 'site', ALL, BRIDGE)?.clangd.extensionToLanguage['.m'], 'objective-c');
   const none = { workspaces: [] as string[] };
   const off = editor({ typescript: { server: none }, cpp: { server: none }, 'objective-c': { server: none }, web: { server: none } });
-  assert.equal(renderWorkerLsp(off, WORKSPACE, ALL), undefined, 'every installed server out of scope');
-  assert.equal(renderWorkerLsp(editor(), WORKSPACE, new Map()), undefined, 'nothing installed');
+  assert.equal(renderWorkerLsp(off, WORKSPACE, ALL, BRIDGE), undefined, 'every installed server out of scope');
+  assert.equal(renderWorkerLsp(editor(), WORKSPACE, new Map(), BRIDGE), undefined, 'nothing installed');
 });
 
 test('settles: a server\'s installed, absent, failed or requires state rewrites the plugins; an installing tick and a syntax package do not (#803)', () => {
@@ -98,17 +101,26 @@ const gone = (path: string): Promise<boolean> => access(path).then(() => false, 
 test('write gives each workspace its plugin (manifest and .lsp.json) and records its folder and entries; a workspace left with no server, and one removed from the config, lose their folder (#803)', async (t) => {
   const home = await tempDir(t, 'wlsp-home-');
   await installServer(home, 'gopls');
-  const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: '' }, arch: 'arm64' });
+  const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: NODE_DIR }, arch: 'arm64' });
   await lsp.write(configOf());
   const dir = workerLspPath(home, WORKSPACE);
   assert.deepEqual([lsp.dir(WORKSPACE), lsp.servers(WORKSPACE)], [dir, ['gopls']]);
   assert.equal((JSON.parse(await readFile(join(dir, '.claude-plugin', 'plugin.json'), 'utf8')) as { name: string }).name, 'hive-lsp');
-  assert.deepEqual(JSON.parse(await readFile(join(dir, '.lsp.json'), 'utf8')), { gopls: { command: GOPLS(home), args: [], extensionToLanguage: { '.go': 'go' } } });
+  assert.deepEqual(JSON.parse(await readFile(join(dir, '.lsp.json'), 'utf8')), { gopls: { command: join(NODE_DIR, basename(process.execPath)), args: [BRIDGE_JS, 'gopls', 'gopls'], extensionToLanguage: { '.go': 'go' } } });
+  await access(BRIDGE_JS); // the build emitted the script the entry names
   await lsp.write(configOf({ go: { server: { workspaces: ['site'] } } }));
   assert.deepEqual([lsp.dir(WORKSPACE), lsp.servers(WORKSPACE), await gone(dir)], [undefined, [], true], 'no server left in hive');
   assert.equal(lsp.dir('site'), workerLspPath(home, 'site'));
   await lsp.write(configOf({}, [TWO[0]]));
   assert.deepEqual([lsp.dir('site'), await gone(workerLspPath(home, 'site'))], [undefined, true], 'site left the config');
+});
+
+test('a workspace with an installed server but no node on its PATH gets no plugin: the bridge needs node (F5F62API-2)', async (t) => {
+  const home = await tempDir(t, 'wlsp-home-');
+  await installServer(home, 'gopls');
+  const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: '' }, arch: 'arm64' });
+  await lsp.write(configOf({}, [TWO[0]]));
+  assert.deepEqual([lsp.dir(WORKSPACE), lsp.servers(WORKSPACE)], [undefined, []]);
 });
 
 test('a workspace\'s own PATH is the one its runtimes are found on, as the LSP host resolves them (#803)', async (t) => {
@@ -123,7 +135,7 @@ test('a write that fails is logged by the error\'s class and keeps the previous 
   const home = await tempDir(t, 'wlsp-home-');
   await installServer(home, 'gopls');
   const { log, lines } = fakeLog();
-  const lsp = createWorkerLsp({ home, log, env: { PATH: '' }, arch: 'arm64' });
+  const lsp = createWorkerLsp({ home, log, env: { PATH: NODE_DIR }, arch: 'arm64' });
   const config = configOf({}, [TWO[0]]);
   await lsp.write(config);
   const dir = workerLspPath(home, WORKSPACE);
@@ -148,7 +160,7 @@ test('two writes in flight run one at a time: the second waits for the first, an
     if (calls === 1) await held; // the first write is slow: without the chain the second would overtake it
     return gopls;
   };
-  const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: '' }, launches });
+  const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: NODE_DIR }, launches });
   const config = configOf({}, [TWO[0]]);
   const first = lsp.write(config);
   const second = lsp.write(configOf({ go: { server: { workspaces: [] } } }, [TWO[0]]));
