@@ -74,8 +74,9 @@ const REMEMBER = 'When the user corrects you, or you learn a fact about this rep
 const WHY = 'To learn why code is the way it is, follow it back: `git blame` or `git log` on the lines, the PR the commit names (`gh pr view`), the issue it closes and the spec or plan it links.';
 const PR = 'When you open a pull request for this task, or find one already open for its branch, call `hive_pr` with its URL, once per PR.';
 const UNDO = 'Before a large or risky change, commit the work that passes, so the attempt can be thrown away with git; try an experiment you may discard in a separate worktree.';
+const UPDATE = 'While a stage runs, call `hive_update` with one short line on what you are doing whenever you start a new step; when the work has countable parts (plan tasks, files, checks), pass `done` and `total` too.';
 const TODAY_STAGE = [
-  INTRO, '', TASK,
+  INTRO, '', TASK, UPDATE,
   'When this command is completely finished (nothing left to do, no subagent or background task still running, no answer pending from the user), call the `hive_done` tool and end your turn. Never call it earlier.',
   RESULT, PR,
   'Every question for the user goes through `hive_ask`: call it with the question, ask it in chat and end your turn without `hive_done`.', ASK_LAST,
@@ -100,11 +101,11 @@ const KINDS = ['stage', 'session'] as const;
 const passage = (id: string, after: string, text?: string): RenderedPassage =>
   ({ id, after, orphan: !(PROTOCOL_BLOCKS as readonly string[]).includes(after), ...(text === undefined ? {} : { text }), errors: [] });
 
-test('renderProtocol with no passage and nothing off is today\'s text for both kinds; remember is the one block a tool drops (#336)', () => {
+test('renderProtocol with no passage and nothing off is today\'s text for both kinds; remember, task and update are the blocks a tool drops (#336)', () => {
   assert.equal(renderProtocol('stage', [], []), TODAY_STAGE);
   assert.equal(renderProtocol('session', [], []), TODAY_SESSION);
   assert.deepEqual(BLOCKS.map((b) => b.id), [...PROTOCOL_BLOCKS]);
-  assert.deepEqual(BLOCKS.filter((b) => b.tool !== undefined).map((b) => [b.id, b.tool]), [['task', 'hive_task'], ['remember', 'hive_remember']]);
+  assert.deepEqual(BLOCKS.filter((b) => b.tool !== undefined).map((b) => [b.id, b.tool]), [['task', 'hive_task'], ['update', 'hive_update'], ['remember', 'hive_remember']]);
 });
 
 test('stage and free sessions are told to call hive_task first, right after the intro; a local session is not; hive_task off drops the block (#7)', () => {
@@ -115,6 +116,15 @@ test('stage and free sessions are told to call hive_task first, right after the 
   }
   assert.equal(LOCAL_PROTOCOL.includes('hive_task'), false);
   assert.equal(renderProtocol('local', ['hive_task'], []), LOCAL_PROTOCOL);
+});
+
+test('a stage run is told to call hive_update right after hive_task; a free session and a local one are not; hive_update off drops it (F5F62API-3)', () => {
+  const lines = STAGE_PROTOCOL.split('\n');
+  assert.equal(lines[lines.indexOf(TASK) + 1], UPDATE);
+  for (const text of [SESSION_PROTOCOL, LOCAL_PROTOCOL]) assert.equal(text.includes('hive_update'), false);
+  assert.equal(renderProtocol('stage', ['hive_update'], []), STAGE_PROTOCOL.replace(`${UPDATE}\n`, ''));
+  assert.equal(renderProtocol('session', ['hive_update'], []), SESSION_PROTOCOL);
+  assert.equal(renderProtocol('local', ['hive_update'], []), LOCAL_PROTOCOL);
 });
 
 test('hive_remember off drops the remember block from both kinds; hive_recall and hive_create_task have no block (#336, #681)', () => {
@@ -153,7 +163,7 @@ test('the local protocol holds the task-independent blocks only: its own intro, 
   assert.equal(LOCAL_PROTOCOL, LOCAL_TEXT);
   assert.equal(renderProtocol('local', [], []), LOCAL_TEXT);
   for (const word of ['hive_done', 'hive_stop', '`result`']) assert.equal(LOCAL_PROTOCOL.includes(word), false, word);
-  assert.deepEqual(BLOCKS.filter((b) => b.local === undefined).map((b) => b.id), ['task', 'done', 'result', 'pr', 'stop']);
+  assert.deepEqual(BLOCKS.filter((b) => b.local === undefined).map((b) => b.id), ['task', 'update', 'done', 'result', 'pr', 'stop']);
   assert.deepEqual(protocolTexts([], []), { stage: TODAY_STAGE, session: TODAY_SESSION, local: LOCAL_TEXT });
 });
 
