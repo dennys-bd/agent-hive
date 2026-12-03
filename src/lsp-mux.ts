@@ -40,6 +40,7 @@ export interface MuxDeps {
   toClient(message: object): void;
   log(line: string): void;
   end(): void; // the primary is gone
+  kill(index: number): void; // a process that must go now: a hung checker ignores exit
   initTimeoutMs?: number; // how long a secondary may take to answer initialize before it is dropped; a test passes a short one
 }
 export const INIT_TIMEOUT_MS = 30_000; // a checker that never answers would otherwise queue every document notification for the whole session
@@ -60,6 +61,7 @@ class Multiplexer implements Mux {
   private isEnded = false;
   private lists: ReadonlyMap<string, readonly (readonly unknown[] | undefined)[]> = new Map(); // uri → each process's latest list, 0 the primary's
   private versions: ReadonlyMap<string, number> = new Map(); // uri → the primary's last version
+  private closed: ReadonlySet<string> = new Set(); // a server's trailing publish after didClose would recreate the row the close just dropped
   constructor(private readonly deps: MuxDeps) {
     this.secondaries = deps.secondaries.map(() => ({ isReady: false, isGone: false, queue: [] }));
   }
@@ -102,6 +104,7 @@ class Multiplexer implements Mux {
 
   // Everything a checker says is the mux's business, never the client's: only its diagnostics are kept
   private fromSecondary(index: number, m: Message): void {
+    if (this.secondaries[index - 1].isGone) return; // a late answer of a dropped checker must not revive it
     if (m.method === undefined) {
       if (m.id !== MUX_INIT_ID) return; // e.g. the shutdown answer
       if (m.error === undefined) this.ready(index);
@@ -115,6 +118,7 @@ class Multiplexer implements Mux {
   private record(index: number, params: unknown): void {
     if (!isRecord(params) || typeof params.uri !== 'string' || !Array.isArray(params.diagnostics)) return;
     const { uri, diagnostics } = params;
+    if (this.closed.has(uri)) return;
     if (index === PRIMARY && typeof params.version === 'number') this.versions = new Map(this.versions).set(uri, params.version);
     const row = this.lists.get(uri) ?? Array.from({ length: this.secondaries.length + 1 }, () => undefined);
     this.lists = new Map(this.lists).set(uri, row.map((list, i) => (i === index ? diagnostics : list)));
@@ -122,10 +126,8 @@ class Multiplexer implements Mux {
   }
 
   // A closed file's findings must not come back stale on a reopen, and the maps must not grow with every file ever opened
-  private forget(params: unknown): void {
-    const td = isRecord(params) ? params.textDocument : undefined;
-    const uri = isRecord(td) ? td.uri : undefined;
-    if (typeof uri !== 'string') return;
+  private forget(uri: string): void {
+    this.closed = new Set(this.closed).add(uri);
     this.lists = new Map([...this.lists].filter(([key]) => key !== uri));
     this.versions = new Map([...this.versions].filter(([key]) => key !== uri));
   }
@@ -150,6 +152,7 @@ class Multiplexer implements Mux {
   private refused(index: number): void {
     this.deps.log(`${this.deps.secondaries[index - 1].id} refused initialize: dropped`);
     this.deps.send(index, { method: 'exit' });
+    this.deps.kill(index);
     this.drop(index);
   }
 
@@ -175,9 +178,17 @@ class Multiplexer implements Mux {
 
   private notify(m: Notification): void {
     this.deps.send(PRIMARY, m);
-    if (m.method === 'textDocument/didClose') this.forget(m.params);
+    this.track(m);
     if (m.method === 'exit') this.each((i) => this.deps.send(i, m)); // never queued: a secondary still starting must end too
     else if (BROADCAST.has(m.method)) this.each((i) => this.toSecondary(i, m));
+  }
+
+  private track(m: Notification): void {
+    const td = isRecord(m.params) ? m.params.textDocument : undefined;
+    const uri = isRecord(td) ? td.uri : undefined;
+    if (typeof uri !== 'string') return;
+    if (m.method === 'textDocument/didClose') this.forget(uri);
+    else if (m.method === 'textDocument/didOpen') this.closed = new Set([...this.closed].filter((u) => u !== uri));
   }
 
   private toSecondary(index: number, message: object): void {

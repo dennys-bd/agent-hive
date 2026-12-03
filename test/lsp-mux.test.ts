@@ -7,10 +7,11 @@ function harness(secondaries: MuxSecondary[] = [{ id: 'eslint', configuration: {
   const sent: [number, Sent][] = [];
   const client: Sent[] = [];
   const logs: string[] = [];
+  const kills: number[] = [];
   let ends = 0;
   const mux = createMux({ root: '/w', secondaries, send: (i, m) => { sent.push([i, m as Sent]); }, toClient: (m) => { client.push(m as Sent); },
-    log: (line) => { logs.push(line); }, end: () => { ends += 1; }, initTimeoutMs });
-  return { mux, client, logs, ends: () => ends, to: (i: number) => sent.filter(([j]) => j === i).map(([, m]) => m) };
+    log: (line) => { logs.push(line); }, end: () => { ends += 1; }, kill: (i) => { kills.push(i); }, initTimeoutMs });
+  return { mux, client, logs, kills, ends: () => ends, to: (i: number) => sent.filter(([j]) => j === i).map(([, m]) => m) };
 }
 const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { processId: 9, rootUri: 'file:///w', capabilities: { textDocument: { diagnostic: {} } } } };
 const OPEN = { jsonrpc: '2.0', method: 'textDocument/didOpen', params: { textDocument: { uri: 'file:///w/a.ts', text: 'x' } } };
@@ -130,6 +131,7 @@ test('a secondary that refuses initialize is told to exit and dropped (F5F62API-
   ready(h);
   h.mux.fromProcess(1, { jsonrpc: '2.0', id: MUX_INIT_ID, error: { code: -1, message: 'no' } });
   assert.equal(h.to(1).at(-1)?.method, 'exit');
+  assert.deepEqual(h.kills, [1], 'a hung server ignores exit: the process is killed too');
   assert.deepEqual(h.logs, ['eslint refused initialize: dropped']);
   h.mux.fromClient(OPEN);
   assert.equal(h.to(1).at(-1)?.method, 'exit');
@@ -142,6 +144,7 @@ test('didClose forgets the uri: a reopen shows no stale checker findings, and th
   h.mux.fromProcess(1, publish(A, [{ message: 'e' }]));
   h.mux.fromClient({ jsonrpc: '2.0', method: 'textDocument/didClose', params: { textDocument: { uri: A } } });
   assert.equal(h.to(1).at(-1)?.method, 'textDocument/didClose', 'still forwarded');
+  h.mux.fromClient(OPEN);
   h.mux.fromProcess(0, publish(A, [{ message: 'q', source: 'ts' }]));
   assert.deepEqual(lastPublish(h), { uri: A, diagnostics: [{ message: 'q', source: 'ts' }] });
 });
@@ -184,4 +187,34 @@ test('mergeDiagnostics: the primary\'s list, then each checker\'s in manifest or
   const d = (message: string, source?: string) => ({ message, ...(source === undefined ? {} : { source }) });
   assert.deepEqual(mergeDiagnostics([[d('p')], [d('e', '')], undefined, [d('b', 'biome-x')]], ['eslint', 'oxlint', 'biome']),
     [d('p'), d('e', 'eslint'), d('b', 'biome-x')]);
+});
+
+test('a secondary already dropped is ignored: a late initialize answer does not make it ready and its publishes are not recorded (F5F62API-1)', async () => {
+  const h = harness([{ id: 'eslint' }, { id: 'biome' }], 20);
+  ready(h, 2);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const sentBefore = h.to(1).length;
+  const clientBefore = h.client.length;
+  h.mux.fromProcess(1, { jsonrpc: '2.0', id: MUX_INIT_ID, result: { capabilities: {} } });
+  h.mux.fromProcess(1, publish(A, [{ message: 'late' }]));
+  assert.equal(h.to(1).length, sentBefore, 'no initialized for a dropped one');
+  assert.equal(h.client.length, clientBefore, 'its late publish never reaches the client');
+  assert.deepEqual(h.kills, [1]);
+});
+
+test('didClose: a checker\'s trailing publish for the closed uri is ignored and keeps no row; a reopen publishes again (F5F62API-1)', () => {
+  const h = harness();
+  ready(h, 1, 2);
+  h.mux.fromProcess(1, publish(A, [{ message: 'e' }]));
+  h.mux.fromClient({ jsonrpc: '2.0', method: 'textDocument/didClose', params: { textDocument: { uri: A } } });
+  const before = h.client.length;
+  h.mux.fromProcess(1, publish(A, [{ message: 'late' }]));
+  h.mux.fromProcess(0, publish(A, [{ message: 'late', source: 'ts' }], 4));
+  assert.equal(h.client.length, before, 'nothing published for a closed uri');
+  h.mux.gone(2);
+  h.mux.gone(1);
+  assert.equal(h.client.length, before, 'and no row was kept for a drop to republish');
+  h.mux.fromClient(OPEN);
+  h.mux.fromProcess(0, publish(A, [{ message: 'again', source: 'ts' }]));
+  assert.deepEqual(lastPublish(h), { uri: A, diagnostics: [{ message: 'again', source: 'ts' }] });
 });

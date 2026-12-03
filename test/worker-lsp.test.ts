@@ -153,6 +153,19 @@ test('a manifest is written readable by its user only: it holds the user\'s extr
   await assertMode(t, join(workerLspPath(home, WORKSPACE), 'mux-pyright-langserver.json'), 0o600);
 });
 
+test('a manifest is 0600 even when a stale temp file with looser rights holds its name (F5F62API-1)', async (t) => {
+  const home = await tempDir(t, 'wlsp-home-');
+  await installServer(home, 'pyright');
+  const dir = workerLspPath(home, WORKSPACE);
+  await mkdir(dir, { recursive: true });
+  const stale = join(dir, 'mux-pyright-langserver.json.tmp');
+  await writeFile(stale, 'old', { mode: 0o644 });
+  await chmod(stale, 0o644);
+  const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: NODE_DIR }, arch: 'arm64' });
+  await lsp.write(configOf({}, [TWO[0]]));
+  await assertMode(t, join(dir, 'mux-pyright-langserver.json'), 0o600);
+});
+
 test('a write that fails is logged by the error\'s class and keeps the previous folder and record (#803)', async (t) => {
   const home = await tempDir(t, 'wlsp-home-');
   await installServer(home, 'gopls');
@@ -167,7 +180,7 @@ test('a write that fails is logged by the error\'s class and keeps the previous 
   await lsp.write(config);
   assert.equal(await readFile(join(dir, '.lsp.json'), 'utf8'), before);
   assert.deepEqual([lsp.dir(WORKSPACE), lsp.servers(WORKSPACE)], [dir, ['gopls']]);
-  assert.ok(lines.includes(`ERROR worker lsp ${WORKSPACE}: not written (Error)`), lines.join('\n'));
+  assert.ok(lines.some((line) => new RegExp(`^ERROR worker lsp ${WORKSPACE}: not written \\(\\w*Error\\)$`).test(line)), lines.join('\n')); // the class only, whichever the fs raises (SystemError for a folder)
   assert.equal(lines.join('\n').includes(home), false, 'no path in the log');
 });
 

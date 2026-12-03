@@ -75,6 +75,7 @@ function startChild(planned: Planned, env: NodeJS.ProcessEnv, onMessage: (m: unk
   createInterface({ input: child.stderr }).on('line', (line) => { process.stderr.write(planned.name === '' ? `${line}\n` : `${planned.name}: ${line}\n`); });
   child.stdin.on('error', () => undefined); // EPIPE once it died: its close tells
   child.on('error', () => {
+    if (child.pid !== undefined) return; // a running child's error (a failed kill, say) is not a failure to start: its close tells when it is gone
     say(`${label} could not start`);
     close(null);
   });
@@ -118,6 +119,7 @@ async function main(): Promise<void> {
     },
     toClient: (m) => { process.stdout.write(frame({ jsonrpc: '2.0', ...m })); },
     log: say, end: () => stop(primaryCode ?? NO_PRIMARY),
+    kill: (i) => { void killTree(children[i]?.pid, process.platform); },
   });
   children = [{ name: '', launch: manifest.primary }, ...secondaries].map((planned, i) =>
     startChild(planned, childEnv(), (m) => mux.fromProcess(i, m), (code) => {

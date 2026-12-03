@@ -188,6 +188,7 @@ async function removeStaleManifests(dir: string, kept: Readonly<Record<string, u
 // temp + rename, as the protocol files are: a run starting mid-write reads the old file or the new one, never half
 async function put(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: DIR_MODE });
+  await rm(`${path}.tmp`, { force: true }); // a stale temp keeps its old mode: writeFile's mode applies only to a new file
   await writeFile(`${path}.tmp`, content, { mode: FILE_MODE });
   await replaceFile(`${path}.tmp`, path);
 }
