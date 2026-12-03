@@ -1,6 +1,10 @@
 // The LSP mux's manifest (F5F62API-1): written beside a workspace's .lsp.json by worker-lsp.ts, read by lsp-mux-main.ts at every start.
 // Strict: the same build writes and reads it, and a shape the mux does not know must never start half a mux.
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+
+/** The mux's script in the compiled output, beside run.js (dist/src/): resolved as the daemon's RUN_JS is. */
+export const LSP_MUX_JS: string = fileURLToPath(new URL('./lsp-mux-main.js', import.meta.url));
 
 const launch = z.strictObject({ command: z.string().min(1), args: z.array(z.string()) });
 const checker = z.strictObject({
