@@ -141,7 +141,7 @@ test('a workspace\'s own PATH is the one its runtimes are found on, as the LSP h
   await installServer(home, 'pyright');
   const lsp = createWorkerLsp({ home, log: fakeLog().log, env: { PATH: '' }, arch: 'arm64' });
   await lsp.write(configOf({}, [{ name: WORKSPACE, path: '/repo', env: { PATH: NODE_DIR }, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, TWO[1]]));
-  assert.deepEqual([lsp.servers(WORKSPACE), lsp.servers('site')], [['pyright-langserver'], []]);
+  assert.deepEqual([lsp.servers(WORKSPACE), lsp.servers('site')], [['pyright-langserver', 'pyright-langserver+ruff'], []]);
 });
 
 test('a write that fails is logged by the error\'s class and keeps the previous folder and record (#803)', async (t) => {
@@ -262,4 +262,14 @@ test('write puts each mux manifest in the workspace\'s plugin folder, where its 
   const entry = (JSON.parse(await readFile(join(dir, '.lsp.json'), 'utf8')) as Record<string, { args: string[] }>)['typescript-language-server'];
   assert.equal(entry.args[1], join(dir, 'mux-typescript-language-server.json'));
   assert.equal((JSON.parse(await readFile(entry.args[1], 'utf8')) as { checkers: { id: string }[] }).checkers[0].id, 'eslint');
+});
+
+test('servers() lists each attached checker as <binary>+<checker>; a manifest whose entry lost its checkers is removed (F5F62API-1)', async (t) => {
+  const home = await tempDir(t, 'wlsp-home-');
+  const lsp = createWorkerLsp({ home, log: fakeLog().log, launches: async () => ALL });
+  await lsp.write(configOf(only({ typescript: { checkers: { eslint: on() } } }), [TWO[0]]));
+  const manifest = join(workerLspPath(home, WORKSPACE), 'mux-typescript-language-server.json');
+  assert.deepEqual(lsp.servers(WORKSPACE).filter((n) => n.startsWith('typescript')), ['typescript-language-server', 'typescript-language-server+eslint']);
+  await lsp.write(configOf(NO_CHECKERS, [TWO[0]]));
+  assert.deepEqual([lsp.servers(WORKSPACE).filter((n) => n.startsWith('typescript')), await gone(manifest)], [['typescript-language-server'], true]);
 });

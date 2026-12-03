@@ -175,7 +175,13 @@ export interface WorkerLspDeps {
 export interface WorkerLsp {
   write(config: Pick<Config, 'comb' | 'editor'>): Promise<void>; // every workspace's plugin; queued, never rejects
   dir(workspace: string): string | undefined; // the folder the last write left, for the spawn: no I/O
-  servers(workspace: string): string[]; // its .lsp.json's entry names, for run.spawned: no I/O
+  servers(workspace: string): string[]; // its .lsp.json's entry names and each attached checker as <binary>+<checker>, for run.spawned: no I/O
+}
+
+const MUX_FILE = /^mux-.+\.json$/;
+// An entry that lost its checkers runs its plain server again: its old manifest would only mislead whoever reads the folder
+async function removeStaleManifests(dir: string, kept: Readonly<Record<string, unknown>>): Promise<void> {
+  for (const name of await readdir(dir)) if (MUX_FILE.test(name) && !Object.hasOwn(kept, name)) await rm(join(dir, name), { force: true });
 }
 
 // temp + rename, as the protocol files are: a run starting mid-write reads the old file or the new one, never half
@@ -213,7 +219,8 @@ export function createWorkerLsp(deps: WorkerLspDeps): WorkerLsp {
       // The manifests before .lsp.json: a run starting mid-write never reads an entry whose manifest is not on disk
       for (const [name, manifest] of Object.entries(files.manifests)) await put(join(dir, name), `${JSON.stringify(manifest, null, 2)}\n`);
       for (const id of AGENT_IDS) for (const file of runners[id].lspPlugin(files.servers)) await put(join(dir, file.path), file.content);
-      written.set(workspace.name, Object.keys(files.servers)); // names with checkers come with the stale-manifest sweep
+      await removeStaleManifests(dir, files.manifests);
+      written.set(workspace.name, serverNames(files));
     } catch (err) {
       log.error(`worker lsp ${workspace.name}: not written (${errorName(err)})`);
     }
