@@ -56,7 +56,7 @@ test('diffOfVersion keeps a text that already opens with the --- / +++ pair (uni
 test('diffOfVersion: overflow is DiffTooLarge, without_files has no files, any other state or no head throws (#1058)', () => {
   assert.throws(() => diffOfVersion(version([], { state: 'overflow' })), DiffTooLarge);
   assert.deepEqual(diffOfVersion(version([], { state: 'without_files' })), { head: HEAD, diff: '' });
-  assert.throws(() => diffOfVersion(version([], { state: 'timeout' })), /a diff version in state timeout/);
+  assert.throws(() => diffOfVersion(version([], { state: 'timeout' })), /a diff version in a state the Hive does not read/);
   assert.throws(() => diffOfVersion(version([], { head_commit_sha: null })), /head_commit_sha/);
 });
 
@@ -90,4 +90,17 @@ test('a read GitLab never answered (a network error, the timeout) is GitlabUnrea
   }
   const { api } = fakeGitlabApi({ ...ANSWERS, [`GET ${VERSIONS}`]: new GitlabHttpError(404) });
   await assert.rejects(readMrChanges(api, PROJECT, 7), (err: unknown) => err instanceof GitlabHttpError && err.status === 404);
+});
+
+test('diffOfVersion refuses a path with a line break and reads a mode that is not six digits as the default: neither forges a header line (#1058)', () => {
+  assert.throws(() => diffOfVersion(version([entry({ new_path: 'x\ndiff --git a/evil b/evil' })])), /new_path holds a line break/);
+  const { diff } = diffOfVersion(version([entry({ new_file: true, b_mode: '100644\nrename to ../x' })]));
+  assert.ok(diff.includes('new file mode 100644\n--- /dev/null'), diff);
+  assert.equal(parseDiff(diff).length, 1);
+});
+
+test('diffOfVersion: every overflow state is DiffTooLarge, empty has no files, another state throws without GitLab\'s text (#1058)', () => {
+  assert.throws(() => diffOfVersion(version([], { state: 'overflow_diff_files_limit' })), DiffTooLarge);
+  assert.deepEqual(diffOfVersion(version([], { state: 'empty' })), { head: HEAD, diff: '' });
+  assert.throws(() => diffOfVersion(version([], { state: 'timed_out <b>' })), (err: unknown) => err instanceof Error && !err.message.includes('timed_out'));
 });

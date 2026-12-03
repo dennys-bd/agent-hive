@@ -27,7 +27,8 @@ const DEFAULT_MODE = '100644';
 const NO_ANSWER = new Set(['TimeoutError', 'AbortError']);
 const isUnanswered = (err: unknown): boolean => err instanceof TypeError || (err instanceof Error && NO_ANSWER.has(err.name));
 const mrRoute = (path: string, iid: number): string => `projects/${projectPath(path)}/merge_requests/${iid}`;
-const modeOf = (value: unknown): string => (typeof value === 'string' && value !== '' ? value : DEFAULT_MODE);
+// git's six octal digits; anything else (a line break would forge a header line) reads as the default
+const modeOf = (value: unknown): string => (typeof value === 'string' && /^\d{6}$/.test(value) ? value : DEFAULT_MODE);
 
 /** One GitLab read, a fetch that got no answer turned into GitlabUnreachable. */
 export async function reached<T>(read: Promise<T>): Promise<T> {
@@ -43,12 +44,19 @@ function text(value: unknown, name: string): string {
   return value;
 }
 
+// A path goes unquoted into git's header lines: a line break in one would forge another file section for parseDiff
+function headerText(value: unknown, name: string): string {
+  const read = text(value, name);
+  if (/[\r\n]/.test(read)) throw new Error(`gitlab api: ${name} holds a line break`);
+  return read;
+}
+
 // One entry of a version's diffs as git's file section, with the extended header parseDiff reads the status and the rename from. A collapsed,
 // too large or empty one is the header alone: a file with no hunks
 function fileSection(value: unknown): string {
   const entry = isObject(value) ? value : {};
-  const from = text(entry.old_path, 'old_path');
-  const to = text(entry.new_path, 'new_path');
+  const from = headerText(entry.old_path, 'old_path');
+  const to = headerText(entry.new_path, 'new_path');
   const added = entry.new_file === true;
   const deleted = entry.deleted_file === true;
   const head = [
@@ -64,14 +72,15 @@ function fileSection(value: unknown): string {
   return `${[...head, ...pair].join('\n')}\n${hunks.endsWith('\n') ? hunks : `${hunks}\n`}`;
 }
 
-/** `…/versions/:id`'s answer as its head and git's text (#1058). overflow (GitLab cut the diff) is DiffTooLarge, the 413; without_files has
- * no files; any other state but collected throws. */
+/** `…/versions/:id`'s answer as its head and git's text (#1058). Every overflow state (GitLab cut the diff) is DiffTooLarge, the 413;
+ * without_files and empty have no files; any other state but collected throws, without GitLab's text, which the 502 would show. */
 export function diffOfVersion(body: unknown): MrVersion {
   const version = isObject(body) ? body : {};
   const head = text(version.head_commit_sha, 'head_commit_sha');
-  if (version.state === 'overflow') throw new DiffTooLarge();
-  if (version.state === 'without_files') return { head, diff: '' };
-  if (version.state !== 'collected') throw new Error(`gitlab api: a diff version in state ${typeof version.state === 'string' ? version.state : 'unknown'}`);
+  const state = typeof version.state === 'string' ? version.state : '';
+  if (state.startsWith('overflow')) throw new DiffTooLarge();
+  if (state === 'without_files' || state === 'empty') return { head, diff: '' };
+  if (state !== 'collected') throw new Error('gitlab api: a diff version in a state the Hive does not read');
   if (!Array.isArray(version.diffs)) throw new Error('gitlab api: a diff version with no diffs');
   return { head, diff: (version.diffs as unknown[]).map(fileSection).join('') };
 }
