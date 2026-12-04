@@ -118,3 +118,10 @@ test('the cleanup changes nothing the report reads: the experiment is only read 
   await cleanExperiment(r.e, SCOPE, r.deps); // deepFreeze: any write into the experiment throws here
   assert.equal(renderReport(r.e, aggregate(r.e, 'in', 0)), before);
 });
+
+test("a daemon that boots in setup mode (its first frame has no activities) fails the run with read, never reads as cleaned (#1110)", async (t) => {
+  const r = await rig(t, { aaaa1: { status: 'done', activities: ['a1'] } });
+  const deps: CleanDeps = { ...r.deps, client: () => ({ payload: async () => ({ setup: true }), deleteActivity: async () => undefined }) };
+  assert.deepEqual(await cleanExperiment(r.e, SCOPE, deps), { cleaned: [], skipped: [], failed: [{ token: 'aaaa1', code: 'read' }] });
+  assert.deepEqual(r.stopped, [r.homes.aaaa1]);
+});

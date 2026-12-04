@@ -105,7 +105,12 @@ const wired = (deps: CleanDeps): Wired => ({
 
 // One task at a time: each delete runs git in the run's clone. A refused one is logged and listed, and the next goes on (decision 8)
 async function deleteEach(id: string, token: string, client: CleanClient, log: Wired['log']): Promise<CleanFailure[]> {
-  const activities = taskActivities(await step('read', () => client.payload()));
+  // A daemon whose config did not parse boots in setup mode with no activities: that run was never read, not found clean
+  const activities = taskActivities(await step('read', async () => {
+    const payload = await client.payload();
+    if (!Array.isArray(payload.activities)) throw new Error('the daemon is not configured');
+    return payload;
+  }));
   let failed: CleanFailure[] = [];
   for (const activity of activities) {
     try {
