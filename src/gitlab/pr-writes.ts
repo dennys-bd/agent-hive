@@ -22,8 +22,8 @@ export class UnknownThread extends Error {
   }
 }
 
-// One call: a fetch with no answer as GitlabUnreachable, GitLab's 404 as `missing`
-async function found<T>(call: Promise<T>, missing: () => Error): Promise<T> {
+/** One call: a fetch with no answer as GitlabUnreachable, GitLab's 404 as `missing`. The merge's guard reads through it too (#1061). */
+export async function found<T>(call: Promise<T>, missing: () => Error): Promise<T> {
   try {
     return await reached(call);
   } catch (err) {
