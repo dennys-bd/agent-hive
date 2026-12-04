@@ -26,7 +26,6 @@ const MR_BODY = { state: 'opened', updated_at: UPDATED, sha: HEAD, author: { use
 const OPEN: Record<string, unknown> = { [`GET ${MR}`]: MR_BODY };
 const REFETCHED = 'refetch gitlab.com acme/platform/app #7 again=true';
 const NOTIFIED = `notify ${MR_URL}`;
-const NOT_READ = [409, { error: 'GitLab issues and PR pages are not read yet' }];
 const quiet = { error: (): void => undefined, debug: (): void => undefined, info: (): void => undefined };
 
 interface Served { base: string; calls: GitlabCall[]; events: string[]; warnings: string[]; drafts: () => PrDraft[] }
@@ -105,12 +104,6 @@ test('a GitLab MR\'s comment is refused: merged 409, gone 404, no account or no 
   assert.deepEqual(await post(`${refused.base}${PAGE}/comments`, { body: 'x' }), [502, { error: 'gitlab api: HTTP 403: 403 Forbidden' }]);
   assert.deepEqual(refused.warnings, ['pr #7: GitLab refused the write: gitlab api: HTTP 403: 403 Forbidden']);
   assert.deepEqual(refused.events, [], 'no prReview on a refusal');
-});
-
-test('the merge stays the 409 on a GitLab MR, with no GitLab call (#1059, #1060)', async (t) => {
-  const s = await serve(t, OPEN);
-  assert.deepEqual(await post(`${s.base}${PAGE}/merge`, {}), NOT_READ);
-  assert.deepEqual(s.calls, []);
 });
 
 const THREAD = 'd'.repeat(40);

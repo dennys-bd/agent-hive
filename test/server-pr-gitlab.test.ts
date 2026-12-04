@@ -8,8 +8,9 @@ import { initialState } from '../src/orchestrator.js';
 import { createReadModelLoop } from '../src/read-model/loop.js';
 import { type PrRouteDeps, registerPrRoutes } from '../src/server-pr.js';
 import type { RepoReadModel } from '../src/server-repos.js';
-import type { CombConfig, Exec, PrChanges, PrData, PrReviewFile, Workspace } from '../src/types.js';
+import type { CombConfig, Exec, PrChanges, PrData, PrReviewFile, State, Task, Workspace } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
+import { withWork } from './fixtures/work.js';
 import { until } from './pr-server.js';
 import { closesPath, fakeGitlab, type GitlabCall, GL_HEAD, GL_PROJECT_PATH, GL_SETTINGS, GL_SOURCE, mrDetailNode, mrPageAnswer, NOW, T2, tempModel } from './read-model/fixtures.js';
 
@@ -42,8 +43,8 @@ const UNREACHABLE = [503, { error: 'could not reach GitLab' }];
 const mrPage = (): unknown => mrPageAnswer(mrDetailNode(7, T2));
 
 /** rest: more REST answers by path; account false: no GitLab account for the changes; get: a GitLab get in front of the fake's; review: the
- * PR review file the route reads and writes. */
-interface ServeOptions { rest?: Record<string, unknown>; account?: false; get?: (path: string, fallback: GitlabApi['get']) => Promise<GitlabAnswer>; review?: PrReviewFile }
+ * PR review file the route reads and writes; state: the live state (no task by default); exec: the machine's (the origin's URL by default). */
+interface ServeOptions { rest?: Record<string, unknown>; account?: false; get?: (path: string, fallback: GitlabApi['get']) => Promise<GitlabAnswer>; review?: PrReviewFile; state?: State; exec?: Exec }
 interface Served { base: string; calls: GitlabCall[]; gets: string[]; review(): PrReviewFile }
 
 async function serve(t: TestContext, answers: unknown[], options: ServeOptions = {}): Promise<Served> {
@@ -62,7 +63,7 @@ async function serve(t: TestContext, answers: unknown[], options: ServeOptions =
   let review: PrReviewFile = options.review ?? { reviewed: [], drafts: [] };
   const prReviews = { read: async () => review, update: async (_url: string, edit: (file: PrReviewFile) => PrReviewFile) => { review = edit(review); } };
   const deps = {
-    requireLive: () => ({ state: initialState(0), runtime: { config: { comb: COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec }), log: quiet, readModel,
+    requireLive: () => ({ state: options.state ?? initialState(0), runtime: { config: { comb: COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec: options.exec ?? exec }), log: quiet, readModel,
     prReviews, notifyPrReview: () => undefined, gitlab: async () => (options.account === false ? undefined : api),
   } as unknown as PrRouteDeps;
   const app = express();
@@ -95,6 +96,34 @@ test('GET an MR\'s page answers its PrData from GitLab with no checks on its hos
   assert.deepEqual(await get(`${base}${PAGE}/checks`), [200, { mergeState: 'clean', updatedAt: T2 }]);
   assert.equal((await get(`${base}${PAGE}`))[0], 200);
   assert.equal(calls.length, 1, 'the second open is within REFETCH_COOLDOWN_MS: no GitLab call');
+});
+
+const MR_URL = 'https://gitlab.com/acme/platform/app/-/merge_requests/7';
+const WORKTREE = '/code/lab/.hive/worktrees/hive-1';
+
+test('GET a GitLab MR in conflict lists its conflicted files from its task\'s worktree against the workspace\'s base remote, as a GitHub PR\'s (#1061)', async (t) => {
+  const gits: string[][] = [];
+  const conflicting: Exec = async (file, args, opts) => {
+    if (args.includes('fetch')) {
+      gits.push(args);
+      return { stdout: '' };
+    }
+    if (args.includes('merge-tree')) {
+      gits.push(args);
+      throw Object.assign(new Error('exit 1'), { code: 1, stdout: 'f00d\na.txt\n' }); // git merge-tree's exit 1: a merge with conflicts
+    }
+    return exec(file, args, opts);
+  };
+  const task: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'Task 1', body: '', url: '' }, stage: 'fila', boardColumn: '', auto: true, created: true, workspace: 'lab' };
+  const state = withWork({ ...initialState(0), localCount: 1, tasks: [task] }, 'local:1', { worktree: WORKTREE }, { prs: [{ url: MR_URL, state: 'open' }] });
+  const { base } = await serve(t, [mrPageAnswer(mrDetailNode(7, T2, { detailedMergeStatus: 'CONFLICT' }))], { state, exec: conflicting });
+  const [status, body] = await get(`${base}${PAGE}`);
+  assert.equal(status, 200);
+  assert.deepEqual([(body as PrData).mergeState, (body as PrData).conflicts], ['conflicts', ['a.txt']]);
+  assert.deepEqual(gits, [
+    ['-C', WORKTREE, 'fetch', 'origin', 'main'],
+    ['-C', WORKTREE, 'merge-tree', '--write-tree', '--name-only', '--no-messages', 'origin/main', GL_HEAD],
+  ]);
 });
 
 test('an MR GitLab does not have is the 404 and a failed read the 503; the review file and its writes stay the 409 on GitLab (#1056, #1058)', async (t) => {
