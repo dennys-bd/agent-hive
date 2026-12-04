@@ -12,8 +12,8 @@ import type { WriteAnswer } from './read-model/write-answer.js';
 import { clearSubmitted } from './pr-review-store.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
-import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, PR_ROUTE, type PrRouteDeps, type PrTarget, prTarget, readPrFile, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
-import { gitlabComment, gitlabEdit, gitlabReply, gitlabResolve } from './server-pr-gitlab.js';
+import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, OWN_MESSAGE, PR_ROUTE, type PrRouteDeps, type PrTarget, prTarget, readPrFile, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
+import { gitlabComment, gitlabEdit, gitlabLineComment, gitlabReply, gitlabResolve } from './server-pr-gitlab.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
@@ -33,7 +33,6 @@ const MERGE_MESSAGE = 'method (merge, squash ou rebase) e head são obrigatório
 const METHOD_MESSAGE = 'método de merge não permitido neste repositório';
 const NOTHING_MESSAGE = 'nothing to send: a comment review needs a summary or a draft';
 const REVIEW_MESSAGE = `head (o sha que a página mostrou), event (comment, approve ou request_changes) e body (até ${PR_BODY_MAX} caracteres) são obrigatórios`;
-const OWN_MESSAGE = 'o GitHub não deixa aprovar o próprio PR, nem pedir mudanças nele';
 const EDIT_MESSAGE = `title (1 a ${TITLE_MAX} caracteres) ou body (até ${BODY_MAX}) e o updatedAt que a página leu são obrigatórios`;
 const PR_COMMENT_MESSAGE = `body must be 1 to ${PR_BODY_MAX} characters`;
 const SUBMITTING_MESSAGE = 'a revisão já está sendo enviada';
@@ -98,15 +97,16 @@ async function doneWith(deps: PrRouteDeps, res: Response, url: string, answerOf:
   done(deps, res, url);
 }
 
-// enviar (#592): a review with that comment alone, published at once
+// enviar (#592): a review with that comment alone, published at once. A GitLab MR's is a diff discussion (#1060)
 function registerCommentRoute(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/comment`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const { head } = bodyOf(req);
     const anchor = parseLineAnchor(bodyOf(req).anchor);
     const text = prTextOf(bodyOf(req).text);
     if (!isOid(head) || !anchor || text === undefined) return badRequest(res, COMMENT_MESSAGE);
+    if (found.ref.host !== GITHUB_HOST) return gitlabLineComment(deps, res, found, head, anchor, text);
     const view = await openPr(deps, res, found.url, head);
     const sent = view && (await mutate(deps, res, found.url, REVIEW_MUTATION, reviewVariables(view.id, head, 'comment', '', [{ anchor, text }])));
     if (sent) await doneWith(deps, res, found.url, reviewAnswer(found.url, sent.data));

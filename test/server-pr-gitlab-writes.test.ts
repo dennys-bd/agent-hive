@@ -98,9 +98,9 @@ test('a GitLab MR\'s comment is refused: merged 409, gone 404, no account or no 
   assert.deepEqual(refused.events, [], 'no prReview on a refusal');
 });
 
-test('the review, the line comment and the merge stay the 409 on a GitLab MR, with no GitLab call (#1059)', async (t) => {
+test('the review and the merge stay the 409 on a GitLab MR, with no GitLab call (#1059, #1060)', async (t) => {
   const s = await serve(t, OPEN);
-  for (const route of ['review', 'comment', 'merge']) assert.deepEqual(await post(`${s.base}${PAGE}/${route}`, {}), NOT_READ, route);
+  for (const route of ['review', 'merge']) assert.deepEqual(await post(`${s.base}${PAGE}/${route}`, {}), NOT_READ, route);
   assert.deepEqual(s.calls, []);
 });
 
@@ -141,4 +141,34 @@ test('the checks re-run on a GitLab MR is the 409 with its words, before any Git
   const s = await serve(t, OPEN);
   assert.deepEqual(await post(`${s.base}${PAGE}/checks/rerun`, {}), [409, { error: 'GitLab PR checks are not read yet' }]);
   assert.deepEqual(s.calls, []);
+});
+
+const BASE = 'b'.repeat(40);
+const ANCHOR = { path: 'a.txt', side: 'new' as const, start: 1, end: 1, excerpt: ['two'] };
+// The open MR with its newest diff version at HEAD: a.txt's one line changed
+const VERSIONED: Record<string, unknown> = {
+  ...OPEN, [`GET ${MR}/versions`]: [{ id: 12, head_commit_sha: HEAD, base_commit_sha: BASE, start_commit_sha: BASE }],
+  [`GET ${MR}/versions/12?unidiff=true`]: { id: 12, head_commit_sha: HEAD, state: 'collected', diffs: [{ old_path: 'a.txt', new_path: 'a.txt', diff: '@@ -1 +1 @@\n-one\n+two\n' }] },
+};
+const POSITION = { base_sha: BASE, start_sha: BASE, head_sha: HEAD, position_type: 'text', old_path: 'a.txt', new_path: 'a.txt', new_line: 1 };
+const STALE = [409, { error: 'o PR mudou desde a leitura da página, atualize' }];
+
+test('a line comment on a GitLab MR opens a diff discussion at the newest version\'s position, then answers as a reply does: prReview and ok, no refetch (#1060)', async (t) => {
+  const s = await serve(t, { ...VERSIONED, [`POST ${MR}/discussions`]: { id: 'e'.repeat(40) } });
+  assert.deepEqual(await post(`${s.base}${PAGE}/comment`, { head: HEAD, anchor: ANCHOR, text: ' why? ' }), [200, { ok: true }]);
+  assert.deepEqual(s.calls.at(-1), { method: 'POST', path: `${MR}/discussions`, body: { body: 'why?', position: POSITION } });
+  assert.deepEqual(s.events, [NOTIFIED]);
+  assert.equal((await post(`${s.base}${PAGE}/comment`, { head: 'x', anchor: ANCHOR, text: 'x' }))[0], 400);
+});
+
+test('a line comment on a GitLab MR is refused with nothing written: a head that moved or a line off the diff 409, a merged MR 409, no account 503 (#1060)', async (t) => {
+  const s = await serve(t, VERSIONED);
+  assert.deepEqual(await post(`${s.base}${PAGE}/comment`, { head: 'c'.repeat(40), anchor: ANCHOR, text: 'x' }), STALE);
+  assert.deepEqual(await post(`${s.base}${PAGE}/comment`, { head: HEAD, anchor: { ...ANCHOR, start: 5, end: 5 }, text: 'x' }), STALE);
+  assert.equal(s.calls.some((call) => call.method !== 'GET'), false);
+  assert.deepEqual(s.events, []);
+  const merged = await serve(t, { ...VERSIONED, [`GET ${MR}`]: { ...MR_BODY, state: 'merged' } });
+  assert.deepEqual(await post(`${merged.base}${PAGE}/comment`, { head: HEAD, anchor: ANCHOR, text: 'x' }), [409, { error: 'PR não está aberto' }]);
+  const none = await serve(t, VERSIONED, { account: false });
+  assert.deepEqual(await post(`${none.base}${PAGE}/comment`, { head: HEAD, anchor: ANCHOR, text: 'x' }), [503, { error: 'could not reach GitLab' }]);
 });

@@ -41,6 +41,8 @@ const GITLAB_UNREACHABLE_MESSAGE = 'could not reach GitLab';
 export const NOT_OPEN_MESSAGE = 'PR não está aberto';
 export const CHANGED_MESSAGE = 'o PR mudou no GitHub desde a leitura da página, atualize';
 export const UNKNOWN_THREAD_MESSAGE = 'conversa desconhecida';
+/** An approval or a change request on one's own PR (#758): GitHub refuses it, GitLab may allow it by setting; the Hive refuses it on both (#1060). */
+export const OWN_MESSAGE = 'não dá para aprovar o próprio PR, nem pedir mudanças nele';
 const HEAD_MOVED_MESSAGE = 'o PR mudou durante a leitura, atualize';
 const TOO_LARGE_MESSAGE = 'diff grande demais para o visualizador'; // #270's words
 const MARK_MESSAGE = 'path um texto não vazio, hash um sha256 e reviewed true ou false';

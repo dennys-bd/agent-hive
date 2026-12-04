@@ -1,19 +1,30 @@
-// The PR page's conversation writes on a GitLab MR (#1059): a general note, the title and description, a thread's reply and its resolve, each
-// under the host's account after the open guard. server-pr-github.ts's routes branch here on the host; a GitHub PR never reaches this file.
+// The PR page's writes on a GitLab MR (#1059, #1060): a general note, the title and description, a thread's reply and its resolve, a line
+// comment and the review, each under the host's account after the open guard. server-pr-github.ts's routes branch here on the host; a GitHub PR
+// never reaches this file.
 import type { Response } from 'express';
 import type { GitlabApi } from './gitlab/api.js';
 import { GitlabUnreachable } from './gitlab/changes.js';
+import { type MrRefusalReason, MrReviewRefused, postLineComment } from './gitlab/pr-review.js';
 import { discussionThread, editMr, type MrGuard, mrGuard, postNote, replyToThread, resolveThread, UnknownThread } from './gitlab/pr-writes.js';
 import type { IssueEdit } from './repos/github-repos.js';
-import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, type PrRouteDeps, type PrTarget, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
+import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, OWN_MESSAGE, type PrRouteDeps, type PrTarget, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
 import { refuse } from './server-review.js';
+import type { Refusal } from './server-tasks.js';
+import type { LineAnchor } from './types.js';
 
+const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const OPENED = 'opened'; // `locked` is a merge in flight: no longer written to
+// A review's or a line comment's refusals before any write (#1060)
+const REVIEW_REFUSALS: Record<MrRefusalReason, Refusal> = {
+  stale: { status: HTTP_CONFLICT, message: 'o PR mudou desde a leitura da página, atualize' },
+  own: { status: HTTP_BAD_REQUEST, message: OWN_MESSAGE },
+  pending: { status: HTTP_CONFLICT, message: 'há rascunhos pendentes da sua conta neste MR no GitLab; publique ou apague-os lá' },
+};
 
 /** One write on the guarded MR: true once GitLab took it, false once its own refusal is out. */
-type Write = (api: Pick<GitlabApi, 'get' | 'post' | 'put'>, guard: MrGuard) => Promise<boolean>;
+type Write = (api: GitlabApi, guard: MrGuard) => Promise<boolean>;
 
 // The page reads updatedAt from GraphQL, the guard from REST: one instant may come in another precision. Either unparsable is a change
 function sameInstant(a: string, b: string): boolean {
@@ -22,7 +33,7 @@ function sameInstant(a: string, b: string): boolean {
 }
 
 // The account, the open guard, then the write. A failure is the answer githubFailure maps it to, logged under GitLab; an unknown thread the
-// 404. False once a refusal is out
+// 404, a review's refusal its own answer (#1060). False once a refusal is out
 async function written(deps: PrRouteDeps, res: Response, found: PrTarget, write: Write): Promise<boolean> {
   const { host, repository } = found.ref;
   try {
@@ -33,6 +44,7 @@ async function written(deps: PrRouteDeps, res: Response, found: PrTarget, write:
     refuse(res, { status: HTTP_CONFLICT, message: NOT_OPEN_MESSAGE });
   } catch (err) {
     if (err instanceof UnknownThread) refuse(res, { status: HTTP_NOT_FOUND, message: UNKNOWN_THREAD_MESSAGE });
+    else if (err instanceof MrReviewRefused) refuse(res, REVIEW_REFUSALS[err.reason]);
     else githubRefusal(deps, res, err, `pr #${found.number}`, 'write', host);
   }
   return false;
@@ -83,6 +95,16 @@ export async function gitlabResolve(deps: PrRouteDeps, res: Response, found: PrT
   const { repository } = found.ref;
   const sent = await written(deps, res, found, async (api) => {
     await resolveThread(api, repository, found.number, await discussionThread(api, repository, found.number, thread), resolved);
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: false });
+}
+
+/** POST …/comment on a GitLab MR (#1060): one line comment as a diff discussion at the head the page showed. As a reply, no refetch: the page
+ * reads …/changes?fresh=1 for the new thread. */
+export async function gitlabLineComment(deps: PrRouteDeps, res: Response, found: PrTarget, head: string, anchor: LineAnchor, text: string): Promise<void> {
+  const sent = await written(deps, res, found, async (api, guard) => {
+    await postLineComment(api, found.ref.repository, found.number, guard, head, anchor, text);
     return true;
   });
   if (sent) await done(deps, res, found, { refetch: false });
