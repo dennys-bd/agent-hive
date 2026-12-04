@@ -2,7 +2,7 @@ import { CornerDownRightIcon, GitForkIcon, MoreHorizontalIcon } from 'lucide-rea
 import { useEffect, useState } from 'react';
 import { repoName } from '../../pull-requests';
 import type { RepoSummary } from '../../types';
-import { repoKey } from '../../repo-host';
+import { hostName, repoKey } from '../../repo-host';
 import { Button } from '@/components/ui/button';
 import { Syncing } from '@/components/ui/spinner';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -18,7 +18,7 @@ const GROUP = 'px-2 py-0.5 text-[11px] text-muted-foreground';
 type RepoIdentity = Pick<RepoSummary, 'host' | 'repository'>;
 interface RepoRowProps { repo: RepoSummary; isSelected: boolean; isPinned: boolean; onPick(repo: RepoIdentity): void; onPin(key: string, isPinned: boolean): void }
 
-// fixar / desafixar and abrir no github (handoff 02): shown on the picked row and on hover, always reachable by Tab
+// fixar / desafixar and open on its host (handoff 02, #1062): shown on the picked row and on hover, always reachable by Tab
 function RepoMenu({ repo, isPinned, onPin }: Pick<RepoRowProps, 'repo' | 'isPinned' | 'onPin'>) {
   return (
     <DropdownMenu>
@@ -32,7 +32,7 @@ function RepoMenu({ repo, isPinned, onPin }: Pick<RepoRowProps, 'repo' | 'isPinn
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-[200px]">
         <DropdownMenuItem onSelect={() => onPin(repoKey(repo), !isPinned)}>{t(isPinned ? 'repos.menu.unpin' : 'repos.menu.pin')}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => window.open(repo.url, '_blank', 'noreferrer')}>{t('repos.menu.open')}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => window.open(repo.url, '_blank', 'noreferrer')}>{t('repos.menu.open', { host: hostName(repo.host).toLowerCase() })}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

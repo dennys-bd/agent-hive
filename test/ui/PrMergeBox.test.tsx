@@ -156,6 +156,11 @@ test('without push rights: sem permissão de merge in muted with the facts, abri
   expect(box().getByText('checks aguardam aprovação · sem conflitos')).toBeInTheDocument();
 });
 
+test('without push rights on a GitLab MR: its open button names GitLab (#1062)', () => {
+  renderBox(prData({ canPush: false, url: 'https://gitlab.com/acme/app/-/merge_requests/7' }));
+  expect(box().getByRole('button', { name: 'abrir no gitlab' })).toBeEnabled();
+});
+
 test('a PR no task holds that awaits review: ● aguarda review in muted, the facts that hold, the merge off in outline with the same words as its tooltip, no note; it comes before the no-permission box (#68)', () => {
   const asked = prData({
     decision: 'pending', approvals: 1, reviewRequests: [{ reviewer: 'ana', team: false, viewer: true }],

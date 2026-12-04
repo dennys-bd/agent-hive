@@ -911,7 +911,7 @@ test('the GitLab connect form and every refusal read in both languages (#1048)',
 });
 
 test('the PR screens\' copy names the host (#1062): each changed key holds {host} in both languages and names no host itself; the GitHub keys are gone', () => {
-  const keys = ['header.host', 'header.host.title', 'pr.changed', 'pr.notListed', 'pr.review.own', 'pr.error.notFound', 'pr.error.host', 'pr.other.createBody', 'pr.other.note'] as const;
+  const keys = ['header.host', 'header.host.title', 'pr.changed', 'pr.notListed', 'pr.review.own', 'pr.error.notFound', 'pr.error.host', 'pr.other.createBody', 'pr.other.note', 'repos.menu.open'] as const;
   for (const language of ['en', 'pt'] as const) {
     for (const key of keys) {
       assert.match(MESSAGES[language][key], /\{host\}/, `${language}.${key}`);

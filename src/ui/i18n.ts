@@ -2369,7 +2369,7 @@ const en = {
   'repos.menu': 'actions of {name}',
   'repos.menu.pin': 'pin',
   'repos.menu.unpin': 'unpin',
-  'repos.menu.open': 'open on github',
+  'repos.menu.open': 'open on {host}', // #1062: the host's name in lowercase, as handoff 02 writes it
   'repos.workspace': 'workspace {name}', // #757: the repository header and its issue list
   'repos.tab.issues': 'issues',
   'repos.search': 'search in repository',
@@ -6105,7 +6105,7 @@ const pt: Record<MessageKey, string> = {
   'repos.menu': 'ações de {name}',
   'repos.menu.pin': 'fixar',
   'repos.menu.unpin': 'desafixar',
-  'repos.menu.open': 'abrir no github',
+  'repos.menu.open': 'abrir no {host}',
   'repos.workspace': 'workspace {name}',
   'repos.tab.issues': 'issues',
   'repos.search': 'buscar no repositório',

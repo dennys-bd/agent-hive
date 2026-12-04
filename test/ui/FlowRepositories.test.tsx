@@ -64,6 +64,19 @@ test('pin and unpin in the ⋯ move a row and save the pins; abrir no github ope
   expect(open).toHaveBeenCalledWith('https://github.com/acme/g', '_blank', 'noreferrer');
 });
 
+test('a GitLab repository\'s ⋯ opens it on GitLab (#1062)', async () => {
+  const user = userEvent.setup();
+  const open = vi.fn();
+  vi.stubGlobal('open', open);
+  listed = [{ ...repo('g', 7), host: 'gitlab.com', url: 'https://gitlab.com/acme/g' }];
+  render(<FlowRepositories onPick={vi.fn()} />);
+  await screen.findByTitle('acme/g');
+  screen.getByRole('button', { name: 'ações de acme/g' }).focus(); // Radix's menu opens on a key under jsdom, not on a click
+  await user.keyboard('{Enter}');
+  await user.click(screen.getByRole('menuitem', { name: 'abrir no gitlab' }));
+  expect(open).toHaveBeenCalledWith('https://gitlab.com/acme/g', '_blank', 'noreferrer');
+});
+
 test('a row\'s click picks its repository and the picked row is pressed; with nothing listed no row shows (#757, #572)', async () => {
   const user = userEvent.setup();
   const onPick = vi.fn();

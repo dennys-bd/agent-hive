@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { activityOf, prsOf } from '../../activities';
 import { mergeOrderBlocker, prRepo } from '../../pull-requests';
+import { prHostName } from '../../repo-host';
 import { answerable } from '../../transitions';
 import type { State, Task } from '../../types';
 import { act } from '@/components/actions';
@@ -108,14 +109,14 @@ function permissionFacts(pr: PrView): string[] {
   return failed > 0 ? [t('pr.merge.facts.failed', { n: failed }), t('pr.merge.facts.clean')] : [t('pr.merge.facts.clean')];
 }
 
-// no push rights (#854, handoff item 9): in muted, as nothing is the user's to do; abrir no github and the merge off, its reason as the tooltip
+// no push rights (#854, handoff item 9): in muted, as nothing is the user's to do; open on its host and the merge off, its reason as the tooltip
 function NoPermissionBox({ pr, orderBlocker, onSettled, onMerged }: BoxProps) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Head tone={MUTED} title={t('pr.merge.noPermission')} facts={factsOf(pr, permissionFacts(pr))} />
         <span className="flex-1" />
-        <Button type="button" size="xs" variant="outline" onClick={() => window.open(pr.url, '_blank', 'noreferrer')}>{t('repos.menu.open')}</Button>
+        <Button type="button" size="xs" variant="outline" onClick={() => window.open(pr.url, '_blank', 'noreferrer')}>{t('repos.menu.open', { host: prHostName(pr.url).toLowerCase() })}</Button>
         <MergeButton pr={pr} orderBlocker={orderBlocker} variant="outline" onSettled={onSettled} onMerged={onMerged} />
       </div>
       <p className={`${MUTED} text-xs`}>{t('pr.merge.noPermissionNote', { repo: prRepo(pr.url) })}</p>
