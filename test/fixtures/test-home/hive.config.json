@@ -64,6 +64,7 @@
   "auth": { "github": "cli" },
   "onClose": "quit",
   "deleteActivity": { "session": true, "transcripts": false, "nonAutoTasks": false },
+  "cleanExperiment": { "session": true, "transcripts": true },
   "shutdownIdleMinutes": 30,
   "approvalMinutes": 10,
   "rateLimitWaitMinutes": 300,

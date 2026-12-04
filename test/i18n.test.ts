@@ -185,6 +185,8 @@ test('the glossary sweep (#573): no settings-screen setup. key and no limits, la
   // clearing, not deleting an activity: a session's limpar (#304), the console's and the terminal's, a stage's filter (#374), a field's value (#686),
   // a stage's clear-session switch (#494)
   const CLEAR: readonly string[] = ['detail.clearSession', 'console.clear', 'shortcuts.clear', 'stage.clearFilter', 'field.clear', 'settings.stages.clearSession.hint', 'settings.stages.clearSession.noPrompt'];
+  // an experiment's clean up (#1110): the benchmark's own word for removing what its finished runs left, not a delete activity's
+  const CLEAN_EXPERIMENT: readonly string[] = ['settings.cleanExperiment', 'benchmark.header.clean', 'benchmark.header.cleaning', 'benchmark.header.cleanNone', 'benchmark.header.cleanArchive'];
   // a benchmark run waiting for its round, na fila (#465, benchmark.hv.html): not a stage's order, which the glossary keeps off queue
   const QUEUED_RUN: readonly string[] = ['benchmark.execution.sub.queued', 'benchmark.execution.sub.queuedAfter', 'benchmark.execution.state.queued'];
   // a check waiting for a runner, GitHub's own queue and the stage key queueTimeout (#598): not a stage's order either
@@ -197,7 +199,7 @@ test('the glossary sweep (#573): no settings-screen setup. key and no limits, la
     ],
   };
   for (const language of ['en', 'pt'] as const) {
-    const found = Object.entries(MESSAGES[language]).filter(([key, text]) => !CLEAR.includes(key) && !QUEUED_RUN.includes(key) && !RUNNER_QUEUE.includes(key) && retired[language].some((word) => word.test(text))).map(([key]) => key);
+    const found = Object.entries(MESSAGES[language]).filter(([key, text]) => !CLEAR.includes(key) && !CLEAN_EXPERIMENT.includes(key) && !QUEUED_RUN.includes(key) && !RUNNER_QUEUE.includes(key) && retired[language].some((word) => word.test(text))).map(([key]) => key);
     assert.deepEqual(found, [], language);
   }
 });

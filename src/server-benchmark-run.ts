@@ -3,8 +3,7 @@
 // at most one at a time, which this module holds and stops. Errors answer { error } with the status, as server-benchmark-report.ts does.
 import type { Express, Request, Response } from 'express';
 import { bootRun, type RunningDaemon, stopRunDaemon } from './benchmark/daemon.js';
-import { MARKER_FILE } from './benchmark/run-home.js';
-import { readMarker, writeMarker } from './benchmark/run-mode.js';
+import { freezeMarker } from './benchmark/run-mode.js';
 import { type DaemonAddress, ourDaemon } from './daemon.js';
 import type { Logger } from './log.js';
 import { secretCookie } from './secret.js';
@@ -24,8 +23,9 @@ export interface BenchmarkRunDeps {
   stop?(daemon: RunningDaemon): Promise<void>; // default stopRunDaemon (3.1)
   log: Pick<Logger, 'error'>;
 }
-/** The shutdown hook: the main Hive's close() stops the frozen daemon this module holds. */
-export interface BenchmarkRunRoutes { close(): Promise<void> }
+/** The shutdown hook: the main Hive's close() stops the frozen daemon this module holds. released (#1110): work on a run's home with the
+ *  window off it: the frozen daemon held on that home stops first, and no open boots one until the work is done. */
+export interface BenchmarkRunRoutes { close(): Promise<void>; released<T>(home: string, work: () => Promise<T>): Promise<T> }
 
 const refuse = (res: Response, status: number, error: string): void => void res.status(status).json({ error });
 
@@ -65,9 +65,7 @@ export function registerBenchmarkRunRoutes(app: Express, deps: BenchmarkRunDeps)
   // The run branch must not change after its evaluation: the marker says frozen before the daemon reads it
   async function bootFrozen(home: string): Promise<RunningDaemon> {
     await release();
-    const marker = await readMarker(home);
-    if (marker === undefined) throw new Error(`${MARKER_FILE} is missing`);
-    await writeMarker(home, { ...marker, frozen: true });
+    await freezeMarker(home);
     held = await boot(home);
     return held;
   }
@@ -87,5 +85,9 @@ export function registerBenchmarkRunRoutes(app: Express, deps: BenchmarkRunDeps)
     }
   }
   app.post('/benchmark/experiments/:id/runs/:token/open', (req: Request, res: Response) => serial(() => open(req, res)));
-  return { close: () => serial(release) };
+  const released = <T>(home: string, work: () => Promise<T>): Promise<T> => serial(async () => {
+    if (held?.home === home) await release();
+    return work();
+  });
+  return { close: () => serial(release), released };
 }

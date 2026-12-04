@@ -145,3 +145,16 @@ test('a refusal quotes the route error on one line and cut short, and a body tha
   assert.ok(long.message.length < 400, 'the route error is cut short');
   await assert.rejects(client.approve('plain'), /^Error: POST \/activities\/plain\/approve: HTTP 409$/);
 });
+
+test("deleteActivity POSTs force true to the activity's delete route with the secret and the dashboard header, and a refusal rejects naming the route (#1110)", async () => {
+  const f = fakeFetch((url) => new Response('{"error":"unexpected"}', { status: url.includes('act%3A2') ? 500 : 200 }));
+  const client = createDaemonClient('/home', { address: () => ADDRESS, fetch: f.fn });
+  await client.deleteActivity('act:1');
+  const { url, init } = f.seen[0];
+  assert.equal(url, 'http://127.0.0.1:4321/activities/act%3A1/delete');
+  assert.equal(init.method, 'POST');
+  assert.deepEqual(JSON.parse(String(init.body)), { force: true });
+  const headers = init.headers as Record<string, string>;
+  assert.deepEqual([headers['x-hive-secret'], headers['x-hive-ui']], [SECRET, '1']);
+  await assert.rejects(client.deleteActivity('act:2'), /^Error: POST \/activities\/act:2\/delete: HTTP 500: unexpected$/);
+});

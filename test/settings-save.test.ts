@@ -5,6 +5,7 @@ import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageRenamesOf, strandedMessage, strandedTasks, workspacesRefusal } from '../src/settings-save.js';
+import { CLEAN_EXPERIMENT_DEFAULTS } from '../src/types.js';
 import type { AccountsConfig, Flow, SourceConfig, Stage, Task, Workspace } from '../src/types.js';
 import { CONFIG_FILE, parseConfig } from '../src/config.js';
 import type { MachineFor } from '../src/machine.js';
@@ -121,6 +122,13 @@ test('strandedTasks passes an empty flow\'s deletion, a flow rename and a stage 
 test('strandedMessage counts one task in the singular and several in the plural (#565)', () => {
   assert.match(strandedMessage('bug', 1), /^Flow "bug" holds 1 task and none of its stages survives/);
   assert.match(strandedMessage('bug', 3), /^Flow "bug" holds 3 tasks and none of its stages survives/);
+});
+
+test('configFrom saves the clean up experiment scope a body sends and keeps the saved one when it sends none (#1110)', async (t) => {
+  const home = await tempDir(t, 'home-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, cleanExperiment: { session: false, transcripts: false } })));
+  assert.deepEqual((await configFrom(home, { prefix: 'HIVE' })).cleanExperiment, { session: false, transcripts: false }, 'an API caller that omits it');
+  assert.deepEqual((await configFrom(home, { prefix: 'HIVE', cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS })).cleanExperiment, CLEAN_EXPERIMENT_DEFAULTS);
 });
 
 test('configFrom saves the accounts a body sends and keeps the saved ones when it sends none; the parser still names a bad one (#952)', async (t) => {

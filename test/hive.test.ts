@@ -17,7 +17,7 @@ import { SECRET_HEADER } from '../src/secret.js';
 import { saveState } from '../src/state-store.js';
 import { USAGE_FILE } from '../src/usage-store.js';
 import type { AgentAvailability, RateLimits, SettingsInfo, Source, SourceItem, SourceSpec, Task } from '../src/types.js';
-import { APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, VIEWER_DEFAULTS, MCP_DEFAULTS } from '../src/types.js';
+import { APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, VIEWER_DEFAULTS, MCP_DEFAULTS } from '../src/types.js';
 import { AUTH, GITHUB_ENTRY, LOCAL_STAGES, STAGES, combConfig, fakeSourceFactory, tempHive, claudePlan } from './fakes.js';
 import { settingsBody } from './review-server.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
@@ -251,6 +251,16 @@ test('a hive.config.json from before #513 (menuBar false, stopOnClose true) boot
   assert.equal(onDisk.menuBar, false, 'the file on disk is untouched: no boot writes it');
   assert.equal(onDisk.stopOnClose, true);
   assert.equal('onClose' in onDisk, false);
+});
+
+test('a hive.config.json without cleanExperiment opens setup mode with the parse error, prefilled with both switches on (#1110)', async (t) => {
+  const { home } = await hiveWithConfig(t, { cleanExperiment: undefined });
+  const { server, port } = await bootHive(home);
+  t.after(() => server.close());
+  const info = await settingsInfo(home, port);
+  assert.equal(info.configured, false);
+  assert.equal(info.error, 'hive.config.json: "cleanExperiment" must be an object with session, transcripts');
+  assert.deepEqual(info.config?.cleanExperiment, CLEAN_EXPERIMENT_DEFAULTS, 'the form defaults for the scope');
 });
 
 test('a hive.config.json without deleteActivity opens setup mode with the parse error, prefilled with the form\'s defaults; one still carrying delete activity fails the boot naming deleteActivity (#236, #573)', async (t) => {

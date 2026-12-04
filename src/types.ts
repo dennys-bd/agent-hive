@@ -997,6 +997,14 @@ export interface BenchRun {
   metrics?: BenchMetrics; evaluation?: BenchRunEvaluation; interventions: Intervention[]; inMedian?: boolean;
   unpriced?: string[]; // #473: models off the price table, costed 0
 }
+/** #1110: a finished run that still holds task activities, as GET …/leftovers answers it. */
+export interface ExperimentLeftover { token: string; activities: number }
+/** #1110: the step of one run's cleanup that failed: a daemon already up on its home, its config or marker, the boot, the read of its
+ *  state, a task's delete, or anything else. hive.log has the words. */
+export type CleanFailureCode = 'live' | 'config' | 'boot' | 'read' | 'delete' | 'unexpected';
+export interface CleanFailure { token: string; task?: string; code: CleanFailureCode }
+/** #1110: POST …/clean's answer: the runs cleaned whole, the runs in progress left alone, and what a step left. */
+export interface CleanExperimentAnswer { cleaned: string[]; skipped: string[]; failed: CleanFailure[] }
 export interface BenchTaskMetrics {
   key: string; title: string; tokens: number; ms: number; waitingMs: number; stages: { stage: string; ms: number }[]; restarts: number;
   stageTokens: { stage: string; tokens: number }[]; // #672: one per stage name of the task's usage parts, '' for a part with no stage
@@ -1624,6 +1632,8 @@ export interface Config {
   closeTerminalTabNotice: boolean;
   /** What deleting an activity forgets (#236, #573): the delete-activity stage and the details panel's item alike; copied to State.deleteActivity. */
   deleteActivity: DeleteActivityScope;
+  /** What an experiment's clean up forgets (#1110): written over a finished run's deleteActivity before its daemon boots for the cleanup. */
+  cleanExperiment: CleanExperimentScope;
   /** How long a worker may wait for the user while shutdown-when-done is armed (#233), in minutes; copied to State.shutdownIdleMinutes. */
   shutdownIdleMinutes: number;
   /** How long a stage awaiting approval keeps its session alive (#268), in minutes; copied to State.approvalMinutes. */
@@ -1669,6 +1679,12 @@ export interface DeleteActivityScope {
 }
 /** What a new form shows and what a file without the key is prefilled with (#236, #496, #573). The parser itself has no default. */
 export const DELETE_ACTIVITY_DEFAULTS: DeleteActivityScope = { session: false, transcripts: false, nonAutoTasks: false };
+/** What an experiment's clean up forgets besides the worktrees, the task branches and the terminals of its finished runs, which always go
+ * (#1110): the delete activity card's two session switches, same rule (transcripts needs session). nonAutoTasks has no meaning where no stage runs. */
+export type CleanExperimentScope = Pick<DeleteActivityScope, 'session' | 'transcripts'>;
+/** What a new form shows, what a file without the key is prefilled with and what a first save writes (#1110): both on, the agents' sessions
+ * are what a cleanup is for. The parser itself has no default. */
+export const CLEAN_EXPERIMENT_DEFAULTS: CleanExperimentScope = { session: true, transcripts: true };
 /** What closing a tab does on a new form (#614, #696), and what a file from before the keys is prefilled with. The parser has no default. */
 export const CLOSE_TAB_DEFAULTS: Pick<Config, 'closeSessionTab' | 'closeStageTab' | 'closeTerminalTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'closeTerminalTabNotice'> = {
   closeSessionTab: 'keep', closeStageTab: 'keep', closeTerminalTab: 'sleep', closeSessionTabNotice: true, closeStageTabNotice: true, closeTerminalTabNotice: true,
@@ -2042,6 +2058,8 @@ export interface SettingsBody {
   notifications?: NotificationSettings;
   /** The form always sends it; an API caller that omits it keeps the saved one. A first setup without it is a parse error naming deleteActivity (#236, #573). */
   deleteActivity?: DeleteActivityScope;
+  /** The form always sends it; an API caller that omits it keeps the saved one, and a first save without it writes CLEAN_EXPERIMENT_DEFAULTS (#1110). */
+  cleanExperiment?: CleanExperimentScope;
   /** The form always sends it; an API caller that omits it keeps the saved value. A first setup without it is a parse error naming it (#233). */
   shutdownIdleMinutes?: number;
   /** Same rules as shutdownIdleMinutes (#268). */

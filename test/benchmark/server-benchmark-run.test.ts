@@ -106,3 +106,14 @@ test('a boot that fails answers 502 boot with no cookie and logs the experiment 
   assert.equal(h.lines.length, 1);
   assert.match(h.lines[0], /^ERROR benchmark exp-1: .*the daemon exited with 1/);
 });
+
+test("released stops the frozen daemon the window holds on that home before the work, leaves another home's alone, and answers the work's result (#1110)", async (t) => {
+  const h = await harness(t, { aaaa1: 'done', bbbb1: 'done' });
+  assert.equal((await open(h, 'aaaa1')).status, 200);
+  const seen: string[][] = [];
+  assert.equal(await h.routes.released(h.homes.bbbb1, async () => { seen.push([...h.stopped]); return 'other'; }), 'other');
+  await h.routes.released(h.homes.aaaa1, async () => { seen.push([...h.stopped]); });
+  assert.deepEqual(seen, [[], [h.homes.aaaa1]], 'the window held aaaa1: only its own release stops it, before the work runs');
+  await h.routes.close();
+  assert.deepEqual(h.stopped, [h.homes.aaaa1], 'nothing is held after the release');
+});
