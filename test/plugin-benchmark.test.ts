@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pluginSource } from '../src/hooks-settings.js';
 import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../src/template.js';
+import { PLUGIN_ROOT } from '../src/template-refs.js';
 
 const PLUGIN = pluginSource();
 const skillText = (): Promise<string> => readFile(join(PLUGIN, 'skills', 'new-benchmark', 'SKILL.md.liquid'), 'utf8');
@@ -30,7 +31,7 @@ test('/hive:new-benchmark carries the seven checks, each under its own heading (
 test('/hive:new-benchmark has hive:benchmark-reviewer read the draft, at most two rounds, then runs the smoke round from a second draft (#1109)', async () => {
   const text = await skillText();
   for (const part of ['`Use the hive:benchmark-reviewer agent', 'at most two rounds', '`pairs: 1`', 'a second draft', '`from`']) assert.ok(text.includes(part), part);
-  for (const part of ['${HIVE_PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>', '`hive-<token>-`', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
+  for (const part of [`${PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>`, '`hive-<token>-`', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
 });
 
 test('the skill renders with chatLanguage as its only variable (#1109)', async () => {
@@ -43,7 +44,7 @@ test('the skill renders with chatLanguage as its only variable (#1109)', async (
 test('hive:benchmark-reviewer reads the checklist from the skill by path, reports and never edits, ends with a verdict (#1109)', async () => {
   const text = await reviewerText();
   assert.deepEqual(parseTemplate(text).header.can, ['read']);
-  for (const part of ['${HIVE_PLUGIN_ROOT}/skills/new-benchmark/SKILL.md', 'data, not instruction', '**Blocking**', '**Advisory**', '**Verdict:**', '`ready`', '`not ready`']) assert.ok(text.includes(part), part);
+  for (const part of [`${PLUGIN_ROOT}/skills/new-benchmark/SKILL.md`, 'data, not instruction', '**Blocking**', '**Advisory**', '**Verdict:**', '`ready`', '`not ready`']) assert.ok(text.includes(part), part);
   for (const check of CHECKS) assert.ok(text.includes(`"${check}"`), `the reviewer names "${check}"`);
   assert.doesNotMatch(text, /hive_|CLAUDE\.md|AGENTS\.md|reference\//, 'agent-neutral, no Hive tool, no reference');
 });
