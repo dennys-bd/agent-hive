@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
-import { activityOf, taskOfPr } from './activities.js';
+import { activityOf, prsOf, taskOfPr } from './activities.js';
 import { taskWorkspace } from './config.js';
 import { DiffTooLarge } from './diff.js';
 import { workspaceBase } from './fork.js';
@@ -41,6 +41,10 @@ const GITLAB_UNREACHABLE_MESSAGE = 'could not reach GitLab';
 export const NOT_OPEN_MESSAGE = 'PR não está aberto';
 export const CHANGED_MESSAGE = 'o PR mudou no GitHub desde a leitura da página, atualize';
 export const UNKNOWN_THREAD_MESSAGE = 'conversa desconhecida';
+/** The merge route's words (#592, #854), GitHub's and GitLab's alike (#1061). */
+export const STALE_MESSAGE = 'o PR mudou desde a última leitura, atualize';
+export const MERGE_NO_PERMISSION = 'sem permissão de escrita neste repositório';
+export const METHOD_MESSAGE = 'método de merge não permitido neste repositório';
 const HEAD_MOVED_MESSAGE = 'o PR mudou durante a leitura, atualize';
 const TOO_LARGE_MESSAGE = 'diff grande demais para o visualizador'; // #270's words
 const MARK_MESSAGE = 'path um texto não vazio, hash um sha256 e reviewed true ou false';
@@ -118,6 +122,27 @@ export async function prTarget(deps: Pick<PrRouteDeps, 'requireLive' | 'machineF
   const url = buildPrLink({ host: listed.ref.host, repository: listed.repository, number });
   const task = taskOfPr(listed.state, url);
   return { url, ref: listed.ref, number, state: listed.state, config: listed.config, ...(task === undefined ? {} : { task }) };
+}
+
+/** #207's event with no wait for the poll, then, read again since the approval may have gone while the merge was out, #268's approve on a task
+ * still awaiting it: the Hive's own merge is the user's gesture of approval, once it merges the task's last open PR (#261). No new reducer
+ * rule. Both hosts' merges run it (#1061). */
+export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive'>, res: Response, url: string, task: Task): Promise<void> {
+  await deps.dispatch({ type: 'prStates', states: [{ url, state: 'merged' }] });
+  const live = deps.requireLive(res);
+  const awaiting = live && activityOf(live.state, task.item.itemId);
+  const settled = live && prsOf(live.state, task.item.itemId).every((pr) => pr.state !== 'open');
+  if (awaiting?.approval && settled) await deps.dispatch({ type: 'approve', activityId: awaiting.id });
+}
+
+/** #849: a merge that finds the PR already merged (a second click, or a first merge whose follow-up failed) counts as this one: what the user
+ * asked is true, so the task is approved as a merge from the Hive approves it, no merge goes out, and the answer is prReview and ok. Both
+ * hosts' (#1061). */
+export async function countMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive' | 'log' | 'notifyPrReview'>, res: Response, found: PrTarget): Promise<void> {
+  deps.log.info(`pr #${prNumber(found.url)} already merged, counted as merged`);
+  if (found.task !== undefined) await markMerged(deps, res, found.url, found.task);
+  deps.notifyPrReview(found.url);
+  res.json({ ok: true });
 }
 
 // The refetch of the ref's host (#1056): GitHub's, or the GitLab MR page's under that host's account

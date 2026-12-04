@@ -95,9 +95,9 @@ test('a GitLab MR\'s comment is refused: merged 409, gone 404, no account or no 
   assert.deepEqual(refused.events, [], 'no prReview on a refusal');
 });
 
-test('the review, the line comment and the merge stay the 409 on a GitLab MR, with no GitLab call (#1059)', async (t) => {
+test('the review and the line comment stay the 409 on a GitLab MR, with no GitLab call (#1059, #1060)', async (t) => {
   const s = await serve(t, OPEN);
-  for (const route of ['review', 'comment', 'merge']) assert.deepEqual(await post(`${s.base}${PAGE}/${route}`, {}), NOT_READ, route);
+  for (const route of ['review', 'comment']) assert.deepEqual(await post(`${s.base}${PAGE}/${route}`, {}), NOT_READ, route);
   assert.deepEqual(s.calls, []);
 });
 

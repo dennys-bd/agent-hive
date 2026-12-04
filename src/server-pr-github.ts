@@ -1,5 +1,4 @@
 import type { Express, Request, Response } from 'express';
-import { activityOf, prsOf } from './activities.js';
 import { ciQuery, parseCi } from './ci-checks.js';
 import { isNodeId, isOid, prBodyOf, prTextOf } from './pr-bodies.js';
 import {
@@ -12,25 +11,25 @@ import type { WriteAnswer } from './read-model/write-answer.js';
 import { clearSubmitted } from './pr-review-store.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
-import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, PR_ROUTE, type PrRouteDeps, type PrTarget, prTarget, readPrFile, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
-import { gitlabComment, gitlabEdit, gitlabReply, gitlabResolve } from './server-pr-gitlab.js';
+import {
+  CHANGED_MESSAGE, countMerged, githubRefusal, markMerged, MERGE_NO_PERMISSION, METHOD_MESSAGE, NOT_OPEN_MESSAGE, PR_ROUTE, type PrRouteDeps, prTarget,
+  readPrFile, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
+} from './server-pr.js';
+import { gitlabComment, gitlabEdit, gitlabMerge, gitlabReply, gitlabResolve } from './server-pr-gitlab.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
-import { PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX, type Task } from './types.js';
+import { PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX } from './types.js';
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_FORBIDDEN = 403;
-const MERGE_NO_PERMISSION = 'sem permissão de escrita neste repositório';
 const RERUN_NO_PERMISSION = 'sem permissão para re-executar neste repositório';
 const CHECKS_NOT_READ_MESSAGE = 'GitLab PR checks are not read yet'; // #790 reads them
-const STALE_MESSAGE = 'o PR mudou desde a última leitura, atualize';
 const COMMENT_MESSAGE = `head (o sha que a página mostrou), anchor e text (1 a ${REVIEW_TEXT_MAX} caracteres) são obrigatórios`;
 const TEXT_MESSAGE = `text precisa ter de 1 a ${REVIEW_TEXT_MAX} caracteres`;
 const RESOLVE_MESSAGE = 'resolved precisa ser true ou false';
 const MERGE_MESSAGE = 'method (merge, squash ou rebase) e head são obrigatórios';
-const METHOD_MESSAGE = 'método de merge não permitido neste repositório';
 const NOTHING_MESSAGE = 'nothing to send: a comment review needs a summary or a draft';
 const REVIEW_MESSAGE = `head (o sha que a página mostrou), event (comment, approve ou request_changes) e body (até ${PR_BODY_MAX} caracteres) são obrigatórios`;
 const OWN_MESSAGE = 'o GitHub não deixa aprovar o próprio PR, nem pedir mudanças nele';
@@ -197,31 +196,15 @@ function registerThreadRoutes(app: Express, deps: PrRouteDeps): void {
   });
 }
 
-// #207's event with no wait for the poll, then, read again since the approval may have gone while the merge was out, #268's approve on a task
-// still awaiting it: the Hive's own merge is the user's gesture of approval, once it merges the task's last open PR (#261). No new reducer rule.
-async function markMerged(deps: PrRouteDeps, res: Response, url: string, task: Task): Promise<void> {
-  await deps.dispatch({ type: 'prStates', states: [{ url, state: 'merged' }] });
-  const live = deps.requireLive(res);
-  const awaiting = live && activityOf(live.state, task.item.itemId);
-  const settled = live && prsOf(live.state, task.item.itemId).every((pr) => pr.state !== 'open');
-  if (awaiting?.approval && settled) await deps.dispatch({ type: 'approve', activityId: awaiting.id });
-}
-
-// #849: a merge that finds the PR already merged (a second click, or a first merge whose follow-up failed) counts as this one: what the user
-// asked is true, so the task is approved as a merge from the Hive approves it, and no mutation goes out
-async function countMerged(deps: PrRouteDeps, res: Response, found: PrTarget): Promise<void> {
-  deps.log.info(`pr #${prNumber(found.url)} already merged, counted as merged`);
-  if (found.task !== undefined) await markMerged(deps, res, found.url, found.task);
-  done(deps, res, found.url);
-}
-
-// mergear (#592): a method the repository allows, at the head the page showed; #592's rule on a task's PR. A PR without a task only merges (#758)
+// mergear (#592): a method the repository allows, at the head the page showed; #592's rule on a task's PR. A PR without a task only merges (#758).
+// A GitLab MR merges on GitLab (#1061)
 function registerMergeRoute(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/merge`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const { method, head } = bodyOf(req);
     if (!isMergeMethod(method) || !isOid(head)) return badRequest(res, MERGE_MESSAGE);
+    if (found.ref.host !== GITHUB_HOST) return gitlabMerge(deps, res, found, { method, head });
     const view = await openPr(deps, res, found.url, head, { allowMerged: true });
     if (!view) return;
     if (view.state === 'merged') return countMerged(deps, res, found);
