@@ -16,8 +16,8 @@ const en = {
   'header.collapseLeft': 'collapse sidebar',
   'header.expandLeft': 'open sidebar',
   'header.openRight': 'open right sidebar',
-  'header.github': 'GitHub', // #352: a proper noun, the same in both languages
-  'header.github.title': 'open on GitHub',
+  'header.host': '{host}', // #352, #1062: the host's name, GitHub or GitLab, a proper noun in both languages
+  'header.host.title': 'open on {host}',
   'header.createTask': '+ create task', // #774: the source header's way into the create-task dialog
   'header.createTask.title': 'create a task in this source · opens the create-task dialog',
   'rail.label': 'views', // #220: the view rail
@@ -2369,7 +2369,7 @@ const en = {
   'repos.menu': 'actions of {name}',
   'repos.menu.pin': 'pin',
   'repos.menu.unpin': 'unpin',
-  'repos.menu.open': 'open on github',
+  'repos.menu.open': 'open on {host}', // #1062: the host's name in lowercase, as handoff 02 writes it
   'repos.workspace': 'workspace {name}', // #757: the repository header and its issue list
   'repos.tab.issues': 'issues',
   'repos.search': 'search in repository',
@@ -2414,13 +2414,13 @@ const en = {
   'pr.task': 'task #{n} · {repo}',
   'pr.commits.one': '{n} commit', 'pr.commits.other': '{n} commits',
   'pr.readOnly': '{state}: read only',
-  'pr.description': 'description', 'pr.changed': 'the PR changed on GitHub; reloaded, your text is kept', // #758: the PR page's edits
+  'pr.description': 'description', 'pr.changed': 'the PR changed on {host}; reloaded, your text is kept', // #758: the PR page's edits; #1062: {host} is GitHub or GitLab
   'pr.description.opened': 'opened', 'pr.description.viaSession': 'via session {id}', // #62: the description panel
   'pr.description.showAll': 'show all', 'pr.description.moreLines.one': '+{n} line', 'pr.description.moreLines.other': '+{n} lines',
   'pr.description.collapse': 'collapse', 'pr.description.empty': 'no description',
   'pr.checks.passed': 'checks · {n} of {m} passed', 'pr.checks.failed': '{n} failed', 'pr.checks.pending': '{n} pending', // #758: the PR page's checks
   'pr.stack': 'stack', 'pr.stack.this': 'this PR', 'pr.stack.outside': 'outside the stack', 'pr.stack.base': 'base #{n}', // #758: the PR page's stack
-  'pr.notListed': 'repository not listed by the Hive: opening on GitHub',
+  'pr.notListed': 'repository not listed by the Hive: opening on {host}',
   'pr.timeline.approved': 'approved', 'pr.timeline.changes': 'requested changes', 'pr.timeline.commented': 'commented', // #758: the PR page's timeline
   'pr.timeline.openInDiff': 'open in diff',
   'pr.comment.placeholder': 'comment on the PR…',
@@ -2429,7 +2429,7 @@ const en = {
   'pr.review.comment': 'comment', 'pr.review.commentHint': 'feedback without approving',
   'pr.review.approve': 'approve', 'pr.review.approveHint': 'unblocks the merge',
   'pr.review.changes': 'request changes', 'pr.review.changesHint': 'blocks the merge until a new review',
-  'pr.review.own': 'GitHub does not let you approve your own PR',
+  'pr.review.own': '{host} does not let you approve your own PR',
   'pr.merge.ready': 'ready to merge', 'pr.merge.facts.approvals.one': '{n} approval', 'pr.merge.facts.approvals.other': '{n} approvals', // #758: the merge box
   'pr.merge.facts.checks': 'checks ok', 'pr.merge.facts.clean': 'no conflicts', 'pr.merge.nextStage': 'moves the task to its next stage',
   'pr.merge.conflicts': 'conflicts', 'pr.merge.conflictsN.one': 'conflicts in {n} file', 'pr.merge.conflictsN.other': 'conflicts in {n} files',
@@ -2512,13 +2512,13 @@ const en = {
   'pr.block.branch': 'branch', 'pr.block.you': 'you', // #68: this PR on a PR no task holds
   'pr.others': 'other PRs of the task', // #66: below the this PR block
   'pr.other.create': 'create task…', // #68: the PR without activity
-  'pr.other.createBody': '#{n} is linked to a new task in the hive source, without sync: changes on GitHub do not reach the task.',
+  'pr.other.createBody': '#{n} is linked to a new task in the hive source, without sync: changes on {host} do not reach the task.',
   'pr.other.by': 'PR by {author}', 'pr.other.opened': 'opened {time} · no activity in the Hive', 'pr.other.requested': 'review requested from you',
-  'pr.other.note': 'create task links this PR to a new task in the hive source, without sync with GitHub.',
+  'pr.other.note': 'create task links this PR to a new task in the hive source, without sync with {host}.',
   'pr.other.inFlow': 'in the flow', 'pr.other.noTask': 'no task in the flow', 'pr.other.taskLink': 'task ›',
   'pr.closes': 'closes {list}', // #68: the PR page's tab bar on a PR no task holds
-  'pr.error.notFound': 'This PR was not found on GitHub.', 'pr.error.moved': 'The PR changed while it was read. Refresh.', // #849: the PR page's reads
-  'pr.error.tooLarge': "This PR's diff is too large to show.", 'pr.error.github': "Couldn't read this PR from GitHub. Try again in a moment.",
+  'pr.error.notFound': 'This PR was not found on {host}.', 'pr.error.moved': 'The PR changed while it was read. Refresh.', // #849: the PR page's reads
+  'pr.error.tooLarge': "This PR's diff is too large to show.", 'pr.error.host': "Couldn't read this PR from {host}. Try again in a moment.",
   'pr.error.unexpected': 'Unexpected error.',
   'repos.original': 'original', 'repos.fork': 'fork', 'repos.nested': 'nested repo', 'repos.forkOf': 'fork of', // #854: a fork workspace's pair
   'repos.fork.noPrs': "no PRs on {fork}. in this workspace, the agents' PRs go to the original.",
@@ -3763,8 +3763,8 @@ const pt: Record<MessageKey, string> = {
   'header.collapseLeft': 'recolher lateral',
   'header.expandLeft': 'abrir lateral',
   'header.openRight': 'abrir lateral direita',
-  'header.github': 'GitHub',
-  'header.github.title': 'abrir no GitHub',
+  'header.host': '{host}',
+  'header.host.title': 'abrir no {host}',
   'header.createTask': '+ criar tarefa',
   'header.createTask.title': 'criar tarefa nesta source · abre o diálogo criar tarefa',
   'rail.label': 'views',
@@ -6105,7 +6105,7 @@ const pt: Record<MessageKey, string> = {
   'repos.menu': 'ações de {name}',
   'repos.menu.pin': 'fixar',
   'repos.menu.unpin': 'desafixar',
-  'repos.menu.open': 'abrir no github',
+  'repos.menu.open': 'abrir no {host}',
   'repos.workspace': 'workspace {name}',
   'repos.tab.issues': 'issues',
   'repos.search': 'buscar no repositório',
@@ -6150,13 +6150,13 @@ const pt: Record<MessageKey, string> = {
   'pr.task': 'tarefa #{n} · {repo}',
   'pr.commits.one': '{n} commit', 'pr.commits.other': '{n} commits',
   'pr.readOnly': '{state}: só leitura',
-  'pr.description': 'descrição', 'pr.changed': 'o PR mudou no GitHub; recarregado, seu texto foi mantido',
+  'pr.description': 'descrição', 'pr.changed': 'o PR mudou no {host}; recarregado, seu texto foi mantido',
   'pr.description.opened': 'abriu', 'pr.description.viaSession': 'via sessão {id}',
   'pr.description.showAll': 'mostrar tudo', 'pr.description.moreLines.one': '+{n} linha', 'pr.description.moreLines.other': '+{n} linhas',
   'pr.description.collapse': 'recolher', 'pr.description.empty': 'sem descrição',
   'pr.checks.passed': 'checks · {n} de {m} passaram', 'pr.checks.failed': '{n} falharam', 'pr.checks.pending': '{n} pendentes',
   'pr.stack': 'pilha', 'pr.stack.this': 'este PR', 'pr.stack.outside': 'fora da pilha', 'pr.stack.base': 'base #{n}',
-  'pr.notListed': 'repositório fora da lista do Hive: abrindo no GitHub',
+  'pr.notListed': 'repositório fora da lista do Hive: abrindo no {host}',
   'pr.timeline.approved': 'aprovou', 'pr.timeline.changes': 'pediu mudanças', 'pr.timeline.commented': 'comentou',
   'pr.timeline.openInDiff': 'abrir na diff',
   'pr.comment.placeholder': 'comentar no PR…',
@@ -6165,7 +6165,7 @@ const pt: Record<MessageKey, string> = {
   'pr.review.comment': 'comentar', 'pr.review.commentHint': 'feedback sem aprovar',
   'pr.review.approve': 'aprovar', 'pr.review.approveHint': 'libera o merge',
   'pr.review.changes': 'pedir mudanças', 'pr.review.changesHint': 'bloqueia o merge até nova review',
-  'pr.review.own': 'o GitHub não deixa aprovar o próprio PR',
+  'pr.review.own': 'o {host} não deixa aprovar o próprio PR',
   'pr.merge.ready': 'pronto para merge', 'pr.merge.facts.approvals.one': '{n} aprovação', 'pr.merge.facts.approvals.other': '{n} aprovações',
   'pr.merge.facts.checks': 'checks ok', 'pr.merge.facts.clean': 'sem conflitos', 'pr.merge.nextStage': 'passa a tarefa para a próxima etapa',
   'pr.merge.conflicts': 'conflitos', 'pr.merge.conflictsN.one': 'conflitos em {n} arquivo', 'pr.merge.conflictsN.other': 'conflitos em {n} arquivos',
@@ -6248,13 +6248,13 @@ const pt: Record<MessageKey, string> = {
   'pr.block.branch': 'branch', 'pr.block.you': 'você',
   'pr.others': 'outros PRs da tarefa',
   'pr.other.create': 'criar tarefa…',
-  'pr.other.createBody': '#{n} fica ligado a uma tarefa nova na source hive, sem sync: mudanças no GitHub não chegam à tarefa.',
+  'pr.other.createBody': '#{n} fica ligado a uma tarefa nova na source hive, sem sync: mudanças no {host} não chegam à tarefa.',
   'pr.other.by': 'PR de {author}', 'pr.other.opened': 'abriu {time} · sem atividade no Hive', 'pr.other.requested': 'review pedido a você',
-  'pr.other.note': 'criar tarefa liga este PR a uma tarefa nova na source hive, sem sync com o GitHub.',
+  'pr.other.note': 'criar tarefa liga este PR a uma tarefa nova na source hive, sem sync com o {host}.',
   'pr.other.inFlow': 'no fluxo', 'pr.other.noTask': 'sem tarefa no fluxo', 'pr.other.taskLink': 'tarefa ›',
   'pr.closes': 'fecha {list}',
-  'pr.error.notFound': 'Este PR não foi encontrado no GitHub.', 'pr.error.moved': 'O PR mudou durante a leitura. Atualize.',
-  'pr.error.tooLarge': 'O diff deste PR é grande demais para mostrar.', 'pr.error.github': 'Não foi possível ler este PR no GitHub. Tente de novo em instantes.',
+  'pr.error.notFound': 'Este PR não foi encontrado no {host}.', 'pr.error.moved': 'O PR mudou durante a leitura. Atualize.',
+  'pr.error.tooLarge': 'O diff deste PR é grande demais para mostrar.', 'pr.error.host': 'Não foi possível ler este PR no {host}. Tente de novo em instantes.',
   'pr.error.unexpected': 'Erro inesperado.',
   'repos.original': 'original', 'repos.fork': 'fork', 'repos.nested': 'repo aninhado', 'repos.forkOf': 'fork de',
   'repos.fork.noPrs': 'nenhum PR em {fork}. neste workspace, os PRs dos agentes vão para o original.',

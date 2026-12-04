@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react';
 import { prRepo } from '../../pull-requests';
+import { prHostName } from '../../repo-host';
 import type { PrCheck, PrChecks as Checks, PrData } from '../../types';
 import { act } from '@/components/actions';
 import { Button } from '@/components/ui/button';
@@ -46,7 +47,7 @@ function AwaitingChecks({ workflows, url }: { workflows: string[]; url?: string 
         <span aria-hidden="true" className="text-muted-foreground">◷</span>
         <span className="font-medium">{t('pr.checks.awaiting')}</span>
         <span className="flex-1" />
-        {url !== undefined && <a href={url} target="_blank" rel="noreferrer" className="text-muted-foreground">{t('repos.menu.open')}</a>}
+        {url !== undefined && <a href={url} target="_blank" rel="noreferrer" className="text-muted-foreground">{t('repos.menu.open', { host: prHostName(url).toLowerCase() })}</a>}
       </header>
       <p className="px-3 pt-2 text-muted-foreground leading-[18px]">{t('pr.checks.awaitingText', { n: workflows.length, repo: url === undefined ? '' : prRepo(url) })}</p>
       <ul className="flex flex-col gap-1 px-3 py-2">

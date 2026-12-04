@@ -10,7 +10,7 @@ import { setLanguage } from '@/i18n';
 import { type CreateTargets, CreateTargetsContext, HIVE_ONLY } from '@/lib/create-targets';
 import { resetViewState } from '@/lib/view-state';
 import { setShortcuts } from '@/lib/shortcut-bindings';
-import type { SourceConfig, Task, Stage, State } from '../../src/types';
+import type { RepoSummary, SourceConfig, Task, Stage, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { type WithWork, movedWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
@@ -29,6 +29,8 @@ const state = (tasks: Task[], extra: Partial<State> = {}): State => movedWork({
   deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, ...extra,
 });
 const ROADMAP: SourceConfig = { name: 'roadmap', qualifyId: false, type: 'github', owner: 'acme', number: 6, filter: [], taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'show', epicFollows: 'aheadThenBehind', epicDeleteActivity: false, switchAt: 'fila' };
+// #1062: a repository on gitlab.com, with no issues read (#792)
+const LAB: RepoSummary = { host: 'gitlab.com', repository: 'acme/platform/app', url: 'https://gitlab.com/acme/platform/app', workspace: 'site', openPrs: 2, openIssues: 0, closedIssues: 0, canPush: true, issuesEnabled: false, syncedAt: null };
 const tasks = [task('1', 'roadmap', { branch: 'hive/1-pager' }), task('2', 'notes'), task('3', 'roadmap', { branch: 'hive/3-pager' })];
 const titles = () => screen.getAllByText(/^#\d Task/).map((el) => el.textContent);
 const header = (): HTMLElement => screen.getByRole('region', { name: 'tarefas' });
@@ -250,7 +252,7 @@ test('with github, GitHub sits right before atualizar, titled abrir no GitHub, i
   const open = vi.spyOn(window, 'open').mockReturnValue(null);
   onTestFinished(() => open.mockRestore());
   const summary = { host: 'github.com', repository: 'acme/web', url: 'https://github.com/acme/web', workspace: 'site', openPrs: 2, openIssues: 23, closedIssues: 4, canPush: true, issuesEnabled: true, syncedAt: null };
-  const page = (github?: string) => <FlowHeader state={state(tasks)} search="" onSearch={vi.fn()} mode={{ kind: 'repo', header: { summary, tab: 'issues', onTab: vi.fn() } }} github={github} />;
+  const page = (github?: string) => <FlowHeader state={state(tasks)} search="" onSearch={vi.fn()} mode={{ kind: 'repo', header: { summary, tab: 'issues', onTab: vi.fn() } }} external={github} />;
   const { rerender } = render(page());
   expect(within(header()).queryByRole('button', { name: 'GitHub' })).not.toBeInTheDocument();
   rerender(page('https://github.com/acme/web/issues'));
@@ -266,8 +268,20 @@ test('with github, GitHub sits right before atualizar, titled abrir no GitHub, i
   expect(within(screen.getByRole('region', { name: 'tasks' })).getByRole('button', { name: 'GitHub' })).toHaveAttribute('title', 'open on GitHub');
 });
 
+test('the link-out button names the host of the URL it opens: GitLab on a GitLab repository, titled abrir no GitLab (#1062)', async () => {
+  const user = userEvent.setup();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  onTestFinished(() => open.mockRestore());
+  render(<FlowHeader state={state(tasks)} search="" onSearch={vi.fn()} mode={{ kind: 'repo', header: { summary: LAB, tab: 'prs', onTab: vi.fn() } }} external="https://gitlab.com/acme/platform/app/-/merge_requests" />);
+  const button = within(header()).getByRole('button', { name: 'GitLab' });
+  expect(button).toHaveAttribute('title', 'abrir no GitLab');
+  expect(within(header()).queryByRole('button', { name: 'GitHub' })).not.toBeInTheDocument();
+  await user.click(button);
+  expect(open).toHaveBeenCalledWith('https://gitlab.com/acme/platform/app/-/merge_requests', '_blank', 'noreferrer');
+});
+
 test('in the tasks mode the display slot sits at the right, right before the search; GitHub never shows there, even when passed (#571, #911)', () => {
-  render(<FlowHeader state={state(tasks)} search="" onSearch={vi.fn()} display={<button type="button">exibir</button>} github="https://github.com/acme" />);
+  render(<FlowHeader state={state(tasks)} search="" onSearch={vi.fn()} display={<button type="button">exibir</button>} external="https://github.com/acme" />);
   expect(within(header()).getByText('tarefas', { selector: 'span' })).toHaveClass('font-semibold');
   expect(within(header()).getByText('todas as sources').nextElementSibling).toHaveClass('flex-1');
   expect(within(header()).getByRole('button', { name: 'exibir' }).nextElementSibling).toBe(within(header()).getByRole('textbox', { name: 'buscar tarefas' }).closest('label'));
@@ -369,4 +383,13 @@ test('the tasks header (todas em lista) and a repository list start with the bac
   expect(header().firstElementChild).toBe(within(header()).getByRole('button', { name: 'build' }));
   rerender(<FlowHeader state={state(tasks)} mode={{ kind: 'repo', header: { summary, tab: 'prs', onTab: vi.fn() } }} back={back} />);
   expect(header().firstElementChild).toBe(within(header()).getByRole('button', { name: 'build' }));
+});
+
+test('a GitLab repository\'s header shows its PRs tab alone; a GitHub one shows PRs and issues (#1062)', () => {
+  const repoHeader = (summary: RepoSummary) => <FlowHeader state={state(tasks)} mode={{ kind: 'repo', header: { summary, tab: 'prs', onTab: vi.fn() } }} />;
+  const { rerender } = render(repoHeader(LAB));
+  const tabs = (): (string | null)[] => within(within(header()).getByRole('tablist')).getAllByRole('tab').map((tab) => tab.textContent);
+  expect(tabs()).toEqual(['PRs 2']);
+  rerender(repoHeader({ ...LAB, host: 'github.com', repository: 'acme/web', url: 'https://github.com/acme/web', openIssues: 23, issuesEnabled: true }));
+  expect(tabs()).toEqual(['PRs 2', 'issues 23']);
 });

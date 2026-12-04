@@ -1,4 +1,5 @@
 import { taskOfIssue } from '../../repos/issue-task';
+import { prHostName } from '../../repo-host';
 import type { State } from '../../types';
 import { PrBlock } from '@/components/PrBlock';
 import { PrTaskPopover } from '@/components/PrTaskPopover';
@@ -45,7 +46,7 @@ function NeutralBlock({ pr, state, drafts, onReloaded }: NeutralProps) {
         {pr.state === 'open' && <ReviewPopover pr={pr} drafts={drafts} trigger="primary" onSent={onReloaded} />}
         <PrTaskPopover pr={pr} state={state} />
       </div>
-      <p className={`${MUTED} leading-4`}>{t('pr.other.note')}</p>
+      <p className={`${MUTED} leading-4`}>{t('pr.other.note', { host: prHostName(pr.url) })}</p>
     </div>
   );
 }

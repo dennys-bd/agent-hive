@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { taskOfIssue } from '../../repos/issue-task';
+import { repoLink } from '../../repo-host';
 import type { RepoIssue, RepoIssues, RepoSummary, State } from '../../types';
 import type { RowTree } from '@/components/ProjectRow';
 import { ColumnScroll, HeaderHandles, useColumnWidths } from '@/components/ColumnDividers';
@@ -136,7 +137,7 @@ export function RepoIssueTable({ state, summary, onTab, onOpen, onRepository, ba
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <FlowHeader state={state} search={search} onSearch={setSearch} isShown={isShown} mode={{ kind: 'repo', header: { summary, tab: 'issues', onTab, onRepository } }} onRefresh={refresh} back={back} github={`${summary.url}/issues`} />
+      <FlowHeader state={state} search={search} onSearch={setSearch} isShown={isShown} mode={{ kind: 'repo', header: { summary, tab: 'issues', onTab, onRepository } }} onRefresh={refresh} back={back} external={repoLink(summary, 'issues')} />
       {summary.role === 'fork' && summary.issuesEnabled === false ? ( // #854: GitHub turns a fork's issues off by default
         <ForkEmpty text={t('repos.fork.noIssues', { fork: summary.repository })} original={summary.fork?.parent} onRepository={onRepository} />
       ) : (

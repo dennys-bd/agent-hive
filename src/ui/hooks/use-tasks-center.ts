@@ -4,7 +4,7 @@ import type { Flow, ProjectItem, RepoSummary, SourceConfig, State, Task } from '
 import { taskOfPr } from '../../activities';
 import { flowOf } from '../../flows';
 import { issueOfLink, issueUrl, taskOfIssue } from '../../repos/issue-task';
-import { buildPrLink, GITHUB_HOST, parsePrLink, repoKey } from '../../repo-host';
+import { buildPrLink, GITHUB_HOST, parsePrLink, prHostName, repoKey } from '../../repo-host';
 import { HIVE_SOURCE } from '../../tasks';
 import type { DetailPage, Selection } from '@/components/DetailPanel';
 import type { BackLink, RepoTab } from '@/components/FlowHeader';
@@ -24,11 +24,14 @@ export type TasksCenter =
 export const FIRST_CENTER: TasksCenter = { kind: 'tasks', view: 'flow' };
 
 /** Decision 7 (#571): a center whose flow, source or repository a Settings save or the last read removed reads as the first flow, so a stale
- * one never renders. #572: the hive source is a source while it is on, with no SourceConfig of its own. */
+ * one never renders. #572: the hive source is a source while it is on, with no SourceConfig of its own. #1062: a GitLab repository has only
+ * its PRs tab, so a center left on its issues reads as its PR list. */
 export function resolveCenter(center: TasksCenter, flows: readonly Flow[], sources: readonly SourceConfig[], repositories: readonly RepoSummary[], hasHive: boolean): TasksCenter {
   if (center.kind === 'tasks') return center.flow === undefined || flows.some((f) => f.name === center.flow) ? center : FIRST_CENTER;
   if (center.kind === 'source') return (hasHive && center.source === HIVE_SOURCE) || sources.some((s) => s.name === center.source) ? center : FIRST_CENTER;
-  return repositories.some((r) => repoKey(r) === repoKey(center)) ? center : FIRST_CENTER;
+  const repo = repositories.find((r) => repoKey(r) === repoKey(center));
+  if (repo === undefined) return FIRST_CENTER;
+  return center.tab === 'issues' && repo.host !== GITHUB_HOST ? { kind: 'repo', host: center.host, repository: center.repository, tab: 'prs' } : center;
 }
 
 // Stage names are unique across the comb (#564), so a task's stage alone names its flow; a stage of no flow is outside every flowchart
@@ -108,7 +111,7 @@ function prOpener(isListed: IsListed, openPr: (ref: PrRef) => void): (url: strin
     // listed refs hold the host lowercased; an MR link keeps it as written
     const link = parsed === undefined ? undefined : { ...parsed, host: parsed.host.toLowerCase() };
     if (link !== undefined && isListed(link)) return openPr(link);
-    toast(t('pr.notListed'));
+    toast(t('pr.notListed', { host: prHostName(url) })); // #1062: on the link's own host
     window.open(url, '_blank', 'noreferrer');
   };
 }

@@ -75,13 +75,17 @@ test('the unknown-mergeability retry is armed again for another PR: a new url is
 
 const failed = (status?: number): Error => Object.assign(new Error('gh api graphql: raw GitHub text'), status === undefined ? {} : { status });
 const GITHUB = "Couldn't read this PR from GitHub. Try again in a moment.";
+const MR = 'https://gitlab.com/acme/platform/app/-/merge_requests/3';
 
-test('prReadError names a failed read by its status alone: 404, 409, 413, 502 and 503 their own copy; anything else, a network failure included, unexpected (#849)', () => {
-  expect([404, 409, 413, 502, 503].map((status) => prReadError(failed(status)))).toEqual([
+test('prReadError names a failed read by its status alone: 404, 409, 413, 502 and 503 their own copy; anything else, a network failure included, unexpected (#849); the host is the link\'s (#1062)', () => {
+  expect([404, 409, 413, 502, 503].map((status) => prReadError(failed(status), PR))).toEqual([
     'This PR was not found on GitHub.', 'The PR changed while it was read. Refresh.', "This PR's diff is too large to show.", GITHUB, GITHUB,
   ]);
-  expect([prReadError(failed(500)), prReadError(failed(400)), prReadError(failed()), prReadError(new TypeError('Failed to fetch')), prReadError('boom')])
+  expect([prReadError(failed(500), PR), prReadError(failed(400), PR), prReadError(failed(), PR), prReadError(new TypeError('Failed to fetch'), PR), prReadError('boom', PR)])
     .toEqual(Array(5).fill('Unexpected error.'));
+  expect([404, 502].map((status) => prReadError(failed(status), MR))).toEqual([
+    'This PR was not found on GitLab.', "Couldn't read this PR from GitLab. Try again in a moment.",
+  ]);
 });
 
 test('a failed first read shows the error screen with the human copy and no toast (#849)', async () => {

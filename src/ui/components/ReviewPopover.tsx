@@ -1,5 +1,6 @@
 import { ChevronDownIcon } from 'lucide-react';
 import { useState } from 'react';
+import { prHostName } from '../../repo-host';
 import type { PrData, PrReviewEventInput } from '../../types';
 import { prSubmit } from '@/components/pr-actions';
 import { Button } from '@/components/ui/button';
@@ -18,10 +19,10 @@ const EVENTS: EventChoice[] = [
  * body for one. */
 export const canSendReview = (event: PrReviewEventInput, summary: string, drafts: number): boolean => event !== 'comment' || summary.trim() !== '' || drafts > 0;
 
-// One choice of the event (handoff 03): its name and what it does, the chosen one on muted; off on one's own PR, with GitHub's reason
-function EventOption({ choice, isChecked, isOff, onPick }: { choice: EventChoice; isChecked: boolean; isOff: boolean; onPick(event: PrReviewEventInput): void }) {
+// One choice of the event (handoff 03): its name and what it does, the chosen one on muted; off on one's own PR, with the host's reason (#1062)
+function EventOption({ choice, isChecked, isOff, host, onPick }: { choice: EventChoice; isChecked: boolean; isOff: boolean; host: string; onPick(event: PrReviewEventInput): void }) {
   return (
-    <label title={isOff ? t('pr.review.own') : undefined} className={`flex items-start gap-2 rounded-md px-2 py-1 text-xs ${isChecked ? 'bg-muted' : ''} ${isOff ? 'opacity-50' : ''}`}>
+    <label title={isOff ? t('pr.review.own', { host }) : undefined} className={`flex items-start gap-2 rounded-md px-2 py-1 text-xs ${isChecked ? 'bg-muted' : ''} ${isOff ? 'opacity-50' : ''}`}>
       <input type="radio" name="pr-review-event" className="mt-0.5" checked={isChecked} disabled={isOff} onChange={() => onPick(choice.id)} />
       <span><span className="font-medium">{t(choice.label)}</span> <span className="text-muted-foreground">{t(choice.hint)}</span></span>
     </label>
@@ -43,7 +44,8 @@ export function ReviewPopover({ pr, drafts, onSent, trigger = 'bar' }: ReviewPop
   const [event, setEvent] = useState<PrReviewEventInput>('comment');
   const [error, setError] = useState<string>();
   const [isSending, setIsSending] = useState(false);
-  const isOwn = pr.author === pr.viewer; // GitHub refuses an approval or a change request on one's own PR
+  const isOwn = pr.author === pr.viewer; // the host refuses an approval or a change request on one's own PR
+  const host = prHostName(pr.url);
   const canSend = !isSending && canSendReview(event, summary, drafts);
   const send = (): void => {
     if (!canSend) return;
@@ -66,7 +68,7 @@ export function ReviewPopover({ pr, drafts, onSent, trigger = 'bar' }: ReviewPop
         <Textarea aria-label={t('pr.review.summary')} placeholder={t('pr.review.summary')} value={summary} className="h-[72px]" onChange={(e) => setSummary(e.target.value)} />
         <fieldset aria-label={t('pr.review.title')} className="flex flex-col gap-1">
           {EVENTS.map((choice) => (
-            <EventOption key={choice.id} choice={choice} isChecked={event === choice.id} isOff={isOwn && choice.id !== 'comment'} onPick={setEvent} />
+            <EventOption key={choice.id} choice={choice} isChecked={event === choice.id} isOff={isOwn && choice.id !== 'comment'} host={host} onPick={setEvent} />
           ))}
         </fieldset>
         {error !== undefined && <p role="alert" className="text-destructive text-xs">{error}</p>}

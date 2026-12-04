@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { taskOfPr } from '../../activities';
 import { prRepo, repoName } from '../../pull-requests';
-import { buildPrLink } from '../../repo-host';
+import { buildPrLink, GITHUB_HOST } from '../../repo-host';
 import { issueOfLink } from '../../repos/issue-task';
 import type { State, Task } from '../../types';
 import { DetailSlot } from '@/components/DetailSlot';
@@ -26,7 +26,7 @@ type PageTab = 'conversation' | 'files';
 
 export interface PrPageProps {
   state: State; pr: PrRef;
-  header(reload: () => Promise<void>, github: string): ReactNode; // the repository header; its atualizar reads the PR again, its GitHub ↗ opens `github` (#352)
+  header(reload: () => Promise<void>, external: string): ReactNode; // the repository header; its atualizar reads the PR again, its {host} ↗ opens `external` (#352, #1062)
   onGoTo(taskId: string): void; // a task with no GitHub issue: its detail in the flow
   onOpenIssue(url: string): void; // task #N: its issue's page
   onOpenPr(url: string): void; // a stack's part: its PR's page, or GitHub
@@ -109,8 +109,10 @@ export function PrPage({ state, pr: ref, header, onGoTo, onOpenIssue, onOpenPr, 
   const loaded = load.status === 'ready' ? load.pr : undefined;
   const read = changes.status === 'ready' ? changes.changes : undefined;
   const pr = useMemo(() => (loaded === undefined ? undefined : prViewOf(loaded, read)), [loaded, read]);
-  // #352: GitHub's own URL once read, the ref's before, so the button is there from the first frame; the files tab has its own page there
-  const github = `${pr?.url ?? url}${tab === 'files' ? '/files' : ''}`;
+  // #352: the PR's own URL once read, the ref's before, so the button is there from the first frame; the files tab has its own page there,
+  // GitHub's /files or GitLab's /diffs (#1062)
+  const filesPage = ref.host === GITHUB_HOST ? '/files' : '/diffs';
+  const external = `${pr?.url ?? url}${tab === 'files' ? filesPage : ''}`;
   const reload = async (): Promise<void> => {
     reread();
     await refresh();
@@ -128,13 +130,13 @@ export function PrPage({ state, pr: ref, header, onGoTo, onOpenIssue, onOpenPr, 
     setJump(path);
   };
   if (pr === undefined || view.surface === undefined) {
-    return <div className="flex min-h-0 flex-1 flex-col">{header(reload, github)}<PrStatus load={load} /><DetailSlot><PrStatus load={load} /></DetailSlot></div>;
+    return <div className="flex min-h-0 flex-1 flex-col">{header(reload, external)}<PrStatus load={load} /><DetailSlot><PrStatus load={load} /></DetailSlot></div>;
   }
   const task = taskOfPr(state, url);
   const drafts = review?.drafts.length ?? 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {header(reload, github)}
+      {header(reload, external)}
       <div className="px-6 pt-4 pb-2"><PrTitle pr={pr} onChanged={reload} /></div>
       <PageTabs tab={tab} pr={pr} files={changes.status === 'ready' ? pr.files.length : undefined} onTab={setTab}>
         {pr.state === 'open' && <ReviewPopover pr={pr} drafts={drafts} onSent={() => void reload()} />}

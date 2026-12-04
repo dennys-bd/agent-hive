@@ -25,6 +25,9 @@ const EMPTY: RepoPrs = { counts: { open: 0, merged: 0, closed: 0 }, truncated: f
 const NEW: RepoSummary = { ...SITE, repository: 'acme/new', url: 'https://github.com/acme/new' };
 const UNSYNCED: RepoPrs = { ...EMPTY, syncedAt: null };
 const OPEN_PATH = '/repositories/github.com/acme%2Fsite/pulls?state=open';
+// #1062: a repository on gitlab.com and its one open MR, as #1056's list answers it
+const LAB: RepoSummary = { ...SITE, host: 'gitlab.com', repository: 'acme/platform/app', url: 'https://gitlab.com/acme/platform/app', issuesEnabled: false };
+const MR_ROWS: RepoPrs = { ...OPEN, counts: { open: 1, merged: 0, closed: 0 }, rows: [{ ...row(4), url: 'https://gitlab.com/acme/platform/app/-/merge_requests/4', title: 'MR 4' }] };
 // #12 is a task of roadmap whose stack is #6 (merged) then #7
 const TASK: Task = { item: { itemId: 'roadmap:PVTI_12', id: '12', title: 'Issue 12', body: '', url: 'https://github.com/acme/site/issues/12', source: 'roadmap' }, stage: 'dev', boardColumn: 'Ready', auto: true };
 const STACK = [{ url: `${LINK}6`, state: 'merged' as const, slice: { k: 1, type: 'stacked' as const } }, { url: `${LINK}7`, state: 'open' as const, slice: { k: 2, type: 'stacked' as const } }];
@@ -219,5 +222,18 @@ test('the header\'s GitHub opens the repository\'s pulls; a fork\'s opens the fo
   render(<RepoPrTable state={state} summary={FORK} onTab={vi.fn()} />);
   await user.click(screen.getByRole('button', { name: 'GitHub' }));
   expect(open).toHaveBeenLastCalledWith('https://github.com/me/site/pulls', '_blank', 'noreferrer');
+  open.mockRestore();
+});
+
+test('a GitLab repository\'s list reads its host\'s route, opens its rows and links out to /-/merge_requests (#1062)', async () => {
+  const user = userEvent.setup();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const onOpen = vi.fn<(read: PrRow) => void>();
+  fetchMock.mockImplementation(async (input) => jsonRes(String(input) === '/repositories/gitlab.com/acme%2Fplatform%2Fapp/pulls?state=open' ? MR_ROWS : { ok: true }));
+  render(<RepoPrTable state={state} summary={LAB} onTab={vi.fn()} onOpen={onOpen} />);
+  await user.click(await screen.findByText('MR 4'));
+  expect(onOpen.mock.calls.map(([read]) => read.number)).toEqual([4]);
+  await user.click(screen.getByRole('button', { name: 'GitLab' }));
+  expect(open).toHaveBeenCalledWith('https://gitlab.com/acme/platform/app/-/merge_requests', '_blank', 'noreferrer');
   open.mockRestore();
 });

@@ -909,3 +909,21 @@ test('the GitLab connect form and every refusal read in both languages (#1048)',
     'este host não tem conta guardada', 'não deu para conectar a conta agora · tente de novo',
   ]);
 });
+
+test('the PR screens\' copy names the host (#1062): each changed key holds {host} in both languages and names no host itself; the GitHub keys are gone', () => {
+  const keys = ['header.host', 'header.host.title', 'pr.changed', 'pr.notListed', 'pr.review.own', 'pr.error.notFound', 'pr.error.host', 'pr.other.createBody', 'pr.other.note', 'repos.menu.open'] as const;
+  for (const language of ['en', 'pt'] as const) {
+    for (const key of keys) {
+      assert.match(MESSAGES[language][key], /\{host\}/, `${language}.${key}`);
+      assert.doesNotMatch(MESSAGES[language][key], /GitHub|GitLab/, `${language}.${key}`);
+    }
+  }
+  for (const gone of ['header.github', 'header.github.title', 'pr.error.github']) assert.equal(Object.hasOwn(MESSAGES.en, gone), false, gone);
+  setLanguage('en');
+  assert.equal(t('pr.error.notFound', { host: 'GitLab' }), 'This PR was not found on GitLab.');
+  assert.equal(t('header.host.title', { host: 'GitLab' }), 'open on GitLab');
+  setLanguage('pt');
+  assert.equal(t('header.host.title', { host: 'GitLab' }), 'abrir no GitLab');
+  assert.equal(t('pr.review.own', { host: 'GitLab' }), 'o GitLab não deixa aprovar o próprio PR');
+  setLanguage('en');
+});

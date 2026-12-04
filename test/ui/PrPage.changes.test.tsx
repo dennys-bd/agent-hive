@@ -32,7 +32,7 @@ test('a failed …/changes is a message inside the files tab and no toast; the c
   renderPage();
   await screen.findByRole('heading', { name: 'The PR' });
   await user.click(screen.getByRole('tab', { name: 'arquivos' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(t('pr.error.github'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(t('pr.error.host', { host: 'GitHub' }));
   expect(toast.error).not.toHaveBeenCalled();
 });
 
