@@ -20,7 +20,10 @@ const MR_URL = 'https://gitlab.com/acme/platform/app/-/merge_requests/7';
 const MR = 'projects/acme%2Fplatform%2Fapp/merge_requests/7';
 const UPDATED = '2026-10-05T10:00:00.000Z'; // REST's precision, the guard's
 const PAGE_UPDATED = '2026-10-05T10:00:00Z'; // GraphQL's, the page's: the same instant
-const OPEN: Record<string, unknown> = { [`GET ${MR}`]: { state: 'opened', updated_at: UPDATED } };
+const HEAD = 'a'.repeat(40);
+// The MR as GitLab's REST answers it: open, at HEAD, opened by bia (the account is ana in #1060's tests)
+const MR_BODY = { state: 'opened', updated_at: UPDATED, sha: HEAD, author: { username: 'bia' } };
+const OPEN: Record<string, unknown> = { [`GET ${MR}`]: MR_BODY };
 const REFETCHED = 'refetch gitlab.com acme/platform/app #7 again=true';
 const NOTIFIED = `notify ${MR_URL}`;
 const NOT_READ = [409, { error: 'GitLab issues and PR pages are not read yet' }];
@@ -80,7 +83,7 @@ test('an edit on a GitLab MR puts the title and the body as description; another
 });
 
 test('a GitLab MR\'s comment is refused: merged 409, gone 404, no account or no answer 503, GitLab\'s refusal 502 with its words logged under GitLab (#1059)', async (t) => {
-  const merged = await serve(t, { [`GET ${MR}`]: { state: 'merged', updated_at: UPDATED } });
+  const merged = await serve(t, { [`GET ${MR}`]: { ...MR_BODY, state: 'merged' } });
   assert.deepEqual(await post(`${merged.base}${PAGE}/comments`, { body: 'late' }), [409, { error: 'PR não está aberto' }]);
   assert.deepEqual(merged.calls.map((call) => call.method), ['GET'], 'nothing written');
   const gone = await serve(t, { [`GET ${MR}`]: new GitlabHttpError(404) });
@@ -130,7 +133,7 @@ test('a thread a GitLab MR does not have is the 404: a malformed id, a discussio
   const general = await serve(t, { ...OPEN, [`GET ${DISCUSSION}`]: { id: THREAD, notes: [{ id: 1, type: null, resolvable: false }] } });
   assert.deepEqual(await post(`${general.base}${PAGE}/threads/${THREAD}/reply`, { text: 'x' }), UNKNOWN);
   assert.equal(general.calls.some((call) => call.method !== 'GET'), false, 'nothing written');
-  const merged = await serve(t, { ...THREAD_ANSWERS, [`GET ${MR}`]: { state: 'merged', updated_at: UPDATED } });
+  const merged = await serve(t, { ...THREAD_ANSWERS, [`GET ${MR}`]: { ...MR_BODY, state: 'merged' } });
   assert.deepEqual(await post(`${merged.base}${PAGE}/threads/${THREAD}/reply`, { text: 'x' }), [409, { error: 'PR não está aberto' }]);
 });
 
