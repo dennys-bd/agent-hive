@@ -30,7 +30,7 @@ test('/hive:new-benchmark carries the seven checks, each under its own heading (
 test('/hive:new-benchmark has hive:benchmark-reviewer read the draft, at most two rounds, then runs the smoke round from a second draft (#1109)', async () => {
   const text = await skillText();
   for (const part of ['`Use the hive:benchmark-reviewer agent', 'at most two rounds', '`pairs: 1`', 'a second draft', '`from`']) assert.ok(text.includes(part), part);
-  for (const part of ['${HIVE_PLUGIN_ROOT}/../../benchmark/<smoke id>/runs/', '`state.json`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
+  for (const part of ['${HIVE_PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>', '`hive-<token>-`', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
 });
 
 test('the skill renders with chatLanguage as its only variable (#1109)', async () => {

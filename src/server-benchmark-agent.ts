@@ -25,7 +25,7 @@ const NEEDED: readonly OptionalTool[] = ['benchmark_get', 'benchmark_draft'];
 const TOOLS = 'mcp__hive__benchmark_list, mcp__hive__benchmark_get and mcp__hive__benchmark_draft';
 export const ASK_RULE = 'Nothing runs: never run, sleep or evaluate an experiment; save the drafts with benchmark_draft and report their ids.';
 // #1109: the skill walks the checklist, has the draft reviewed and proposes the smoke round, whichever agent runs the session
-export const SKILL_RULE = "Follow the hive:new-benchmark skill of the Hive's plugin: its checks, its review and its smoke round.";
+export const SKILL_RULE = "Follow the hive:new-benchmark skill of the Hive's plugin: its checks, its review and its smoke round, whose run files it reads from disk.";
 
 export type AskSessionDeps = Pick<TaskRouteDeps, 'dispatch' | 'started' | 'language' | 'plugin'>;
 export interface BenchmarkAgentDeps { requireLive: BenchmarkRouteDeps['requireLive']; log: Pick<Logger, 'warn'>; session: AskSessionDeps }
