@@ -24,7 +24,7 @@ function text(value: unknown, name: string): string {
 }
 
 // Node 5's Design: a thread is a resolvable diff discussion; a general comment, a system note or an image-less reply chain is none
-function isThread(discussion: unknown): boolean {
+export function isThread(discussion: unknown): boolean {
   const first = notesOf(discussion)[0];
   return first !== undefined && first.type === 'DiffNote' && first.resolvable === true && isObject(first.position);
 }

@@ -26,7 +26,7 @@ const DEFAULT_MODE = '100644';
 // a 401, a 429) passes as it is
 const NO_ANSWER = new Set(['TimeoutError', 'AbortError']);
 const isUnanswered = (err: unknown): boolean => err instanceof TypeError || (err instanceof Error && NO_ANSWER.has(err.name));
-const mrRoute = (path: string, iid: number): string => `projects/${projectPath(path)}/merge_requests/${iid}`;
+export const mrRoute = (path: string, iid: number): string => `projects/${projectPath(path)}/merge_requests/${iid}`;
 // git's six octal digits; anything else (a line break would forge a header line) reads as the default
 const modeOf = (value: unknown): string => (typeof value === 'string' && /^\d{6}$/.test(value) ? value : DEFAULT_MODE);
 
