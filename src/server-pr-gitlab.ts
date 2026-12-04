@@ -3,7 +3,7 @@
 import type { Response } from 'express';
 import type { GitlabApi } from './gitlab/api.js';
 import { GitlabUnreachable } from './gitlab/changes.js';
-import { editMr, type MrGuard, mrGuard, postNote, UnknownThread } from './gitlab/pr-writes.js';
+import { discussionThread, editMr, type MrGuard, mrGuard, postNote, replyToThread, resolveThread, UnknownThread } from './gitlab/pr-writes.js';
 import type { IssueEdit } from './repos/github-repos.js';
 import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, type PrRouteDeps, type PrTarget, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
 import { refuse } from './server-review.js';
@@ -66,4 +66,24 @@ export async function gitlabEdit(deps: PrRouteDeps, res: Response, found: PrTarg
     return true;
   });
   if (sent) await done(deps, res, found, { refetch: true });
+}
+
+/** POST …/threads/:thread/reply on a GitLab MR (#1059): a note in the thread's discussion. The page reads …/changes?fresh=1 for it. */
+export async function gitlabReply(deps: PrRouteDeps, res: Response, found: PrTarget, thread: string, text: string): Promise<void> {
+  const { repository } = found.ref;
+  const sent = await written(deps, res, found, async (api) => {
+    await replyToThread(api, repository, found.number, await discussionThread(api, repository, found.number, thread), text);
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: false });
+}
+
+/** POST …/threads/:thread/resolve on a GitLab MR (#1059): resolve or reopen. The page reads …/changes?fresh=1 for it. */
+export async function gitlabResolve(deps: PrRouteDeps, res: Response, found: PrTarget, thread: string, resolved: boolean): Promise<void> {
+  const { repository } = found.ref;
+  const sent = await written(deps, res, found, async (api) => {
+    await resolveThread(api, repository, found.number, await discussionThread(api, repository, found.number, thread), resolved);
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: false });
 }

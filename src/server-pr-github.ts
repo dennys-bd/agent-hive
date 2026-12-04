@@ -13,7 +13,7 @@ import { clearSubmitted } from './pr-review-store.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
 import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, PR_ROUTE, type PrRouteDeps, type PrTarget, prTarget, readPrFile, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
-import { gitlabComment, gitlabEdit } from './server-pr-gitlab.js';
+import { gitlabComment, gitlabEdit, gitlabReply, gitlabResolve } from './server-pr-gitlab.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
@@ -24,6 +24,7 @@ const HTTP_CONFLICT = 409;
 const HTTP_FORBIDDEN = 403;
 const MERGE_NO_PERMISSION = 'sem permissão de escrita neste repositório';
 const RERUN_NO_PERMISSION = 'sem permissão para re-executar neste repositório';
+const CHECKS_NOT_READ_MESSAGE = 'GitLab PR checks are not read yet'; // #790 reads them
 const STALE_MESSAGE = 'o PR mudou desde a última leitura, atualize';
 const COMMENT_MESSAGE = `head (o sha que a página mostrou), anchor e text (1 a ${REVIEW_TEXT_MAX} caracteres) são obrigatórios`;
 const TEXT_MESSAGE = `text precisa ter de 1 a ${REVIEW_TEXT_MAX} caracteres`;
@@ -173,21 +174,24 @@ async function threadOn(deps: PrRouteDeps, req: Request, res: Response, url: str
   return undefined;
 }
 
-// A reply and resolver / reabrir (#592): straight to GitHub, one call each; a reply belongs to a public conversation, never a draft
+// A reply and resolver / reabrir (#592): straight to GitHub, one call each; a reply belongs to a public conversation, never a draft. A GitLab
+// MR's go to GitLab (#1059)
 function registerThreadRoutes(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/threads/:thread/reply`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const text = prTextOf(bodyOf(req).text);
     if (text === undefined) return badRequest(res, TEXT_MESSAGE);
+    if (found.ref.host !== GITHUB_HOST) return gitlabReply(deps, res, found, String(req.params.thread), text);
     const thread = await threadOn(deps, req, res, found.url);
     if (thread !== undefined && (await mutate(deps, res, found.url, REPLY_MUTATION, { thread, body: text }))) done(deps, res, found.url);
   });
   app.post(`${PR_ROUTE}/threads/:thread/resolve`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const { resolved } = bodyOf(req);
     if (typeof resolved !== 'boolean') return badRequest(res, RESOLVE_MESSAGE);
+    if (found.ref.host !== GITHUB_HOST) return gitlabResolve(deps, res, found, String(req.params.thread), resolved);
     const thread = await threadOn(deps, req, res, found.url);
     if (thread !== undefined && (await mutate(deps, res, found.url, resolved ? RESOLVE_MUTATION : UNRESOLVE_MUTATION, { thread }))) done(deps, res, found.url);
   });
@@ -261,8 +265,10 @@ function registerPageWrites(app: Express, deps: PrRouteDeps): void {
 // re-executar falhas (#854): the head's failed Actions runs, each once, through gh with an argv; refused without push rights on the PR's repository
 function registerRerunRoute(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/checks/rerun`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
-    if (!found || await openPr(deps, res, found.url) === undefined) return;
+    const found = await prTarget(deps, req, res, { gitlab: true });
+    if (!found) return;
+    if (found.ref.host !== GITHUB_HOST) return refuse(res, { status: HTTP_CONFLICT, message: CHECKS_NOT_READ_MESSAGE });
+    if (await openPr(deps, res, found.url) === undefined) return;
     const subject = `pr #${prNumber(found.url)}`;
     let read: ReturnType<typeof parseCi>[number] | undefined;
     try {

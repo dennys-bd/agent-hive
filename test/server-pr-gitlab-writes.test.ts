@@ -100,3 +100,42 @@ test('the review, the line comment and the merge stay the 409 on a GitLab MR, wi
   for (const route of ['review', 'comment', 'merge']) assert.deepEqual(await post(`${s.base}${PAGE}/${route}`, {}), NOT_READ, route);
   assert.deepEqual(s.calls, []);
 });
+
+const THREAD = 'd'.repeat(40);
+const DISCUSSION = `${MR}/discussions/${THREAD}`;
+const DIFF_NOTE = { id: 501, type: 'DiffNote', resolvable: true, position: { position_type: 'text', new_path: 'a.txt', new_line: 1 } };
+const THREAD_ANSWERS: Record<string, unknown> = {
+  ...OPEN, [`GET ${DISCUSSION}`]: { id: THREAD, notes: [DIFF_NOTE] }, [`POST ${DISCUSSION}/notes`]: { id: 10 },
+  [`PUT ${DISCUSSION}?resolved=true`]: {}, [`PUT ${DISCUSSION}?resolved=false`]: {},
+};
+const UNKNOWN = [404, { error: 'conversa desconhecida' }];
+
+test('a reply and a resolve / unresolve on a GitLab MR reach their discussion after the guard and the lookup, then answer as GitHub\'s: prReview and ok, no refetch (#1059)', async (t) => {
+  const s = await serve(t, THREAD_ANSWERS);
+  assert.deepEqual(await post(`${s.base}${PAGE}/threads/${THREAD}/reply`, { text: ' agreed ' }), [200, { ok: true }]);
+  assert.deepEqual(s.calls, [{ method: 'GET', path: MR }, { method: 'GET', path: DISCUSSION }, { method: 'POST', path: `${DISCUSSION}/notes`, body: { body: 'agreed' } }]);
+  assert.deepEqual(await post(`${s.base}${PAGE}/threads/${THREAD}/resolve`, { resolved: true }), [200, { ok: true }]);
+  assert.deepEqual(await post(`${s.base}${PAGE}/threads/${THREAD}/resolve`, { resolved: false }), [200, { ok: true }]);
+  assert.deepEqual(s.calls.filter((call) => call.method === 'PUT').map((call) => call.path), [`${DISCUSSION}?resolved=true`, `${DISCUSSION}?resolved=false`]);
+  assert.deepEqual(s.events, [NOTIFIED, NOTIFIED, NOTIFIED]);
+  assert.equal((await post(`${s.base}${PAGE}/threads/${THREAD}/reply`, { text: ' ' }))[0], 400);
+  assert.equal((await post(`${s.base}${PAGE}/threads/${THREAD}/resolve`, { resolved: 'yes' }))[0], 400);
+});
+
+test('a thread a GitLab MR does not have is the 404: a malformed id, a discussion GitLab does not know, a general discussion; a merged MR the 409 (#1059)', async (t) => {
+  const s = await serve(t, THREAD_ANSWERS);
+  assert.deepEqual(await post(`${s.base}${PAGE}/threads/PRRT_kwDOA/reply`, { text: 'x' }), UNKNOWN);
+  const missing = await serve(t, { ...OPEN, [`GET ${DISCUSSION}`]: new GitlabHttpError(404) });
+  assert.deepEqual(await post(`${missing.base}${PAGE}/threads/${THREAD}/resolve`, { resolved: true }), UNKNOWN);
+  const general = await serve(t, { ...OPEN, [`GET ${DISCUSSION}`]: { id: THREAD, notes: [{ id: 1, type: null, resolvable: false }] } });
+  assert.deepEqual(await post(`${general.base}${PAGE}/threads/${THREAD}/reply`, { text: 'x' }), UNKNOWN);
+  assert.equal(general.calls.some((call) => call.method !== 'GET'), false, 'nothing written');
+  const merged = await serve(t, { ...THREAD_ANSWERS, [`GET ${MR}`]: { state: 'merged', updated_at: UPDATED } });
+  assert.deepEqual(await post(`${merged.base}${PAGE}/threads/${THREAD}/reply`, { text: 'x' }), [409, { error: 'PR não está aberto' }]);
+});
+
+test('the checks re-run on a GitLab MR is the 409 with its words, before any GitLab call (#1059)', async (t) => {
+  const s = await serve(t, OPEN);
+  assert.deepEqual(await post(`${s.base}${PAGE}/checks/rerun`, {}), [409, { error: 'GitLab PR checks are not read yet' }]);
+  assert.deepEqual(s.calls, []);
+});
