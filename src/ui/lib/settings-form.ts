@@ -5,7 +5,7 @@ import { createInProblem } from '../../create-in.js';
 import { branchProblem, COMB_PREFIX, HIVE_SOURCE, DEFAULT_PREFIX, WORKSPACE_NAME, workspaceNameFor, isReservedSource } from '../../tasks.js';
 import { shortcutDef } from '../../shortcut-registry.js';
 import { collisions } from '../../shortcuts.js';
-import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
+import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
 import { t } from '../i18n.js';
 import { EMPTY_JIRA, type JiraDraft, isJiraChosen, jiraColumnsUrl, jiraDraft, jiraFilterOptionsUrl, jiraProblem } from './settings-jira.js';
@@ -59,7 +59,7 @@ export interface SettingsDraft {
   flows: FlowDraft[]; // #565: in order; each stage draft names its flow's id
   stages: StageDraft[]; transitions: TransitionDraft[]; // #134: by stage draft id; #565: flat in flow order, each stage tagged with its flow
   language: Language; branch: string; baseBranch: string;
-  budgetHour: string; budgetDay: string; rules: RuleDraft[]; onClose: OnClose; notifications: NotificationSettings; /* #199: one switch per kind, edited on app beside onClose */ showGithubQuota: boolean; deleteActivity: DeleteActivityScope;
+  budgetHour: string; budgetDay: string; rules: RuleDraft[]; onClose: OnClose; notifications: NotificationSettings; /* #199: one switch per kind, edited on app beside onClose */ showGithubQuota: boolean; deleteActivity: DeleteActivityScope; cleanExperiment: CleanExperimentScope;
   closeSessionTab: CloseTabAction; closeStageTab: CloseTabAction; closeTerminalTab: CloseTabAction; closeSessionTabNotice: boolean; closeStageTabNotice: boolean; closeTerminalTabNotice: boolean; // #614, #696: what closing a tab does, and whether it warns
   sleepNotice: boolean; sleepAutoNotice: boolean; sleepIdleNotice: boolean; sleepAllNotice: boolean; // #672: one notice per cause of a sleep
   shutdownIdleMinutes: string;
@@ -147,6 +147,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
     notifications: config?.notifications ?? VIEWER_DEFAULTS.notifications, // every kind on in a new form (#199); the parser still requires the key
     sidebarsPerView: config?.sidebarsPerView ?? SIDEBARS_PER_VIEW_DEFAULTS, // both sides shared and the tab kept in a new form (#821); the parser still requires the key
     signals: config?.signals ?? SIGNALS_DEFAULTS, // today's table in a new form (#727); the parser still requires the key
+    cleanExperiment: config?.cleanExperiment ?? CLEAN_EXPERIMENT_DEFAULTS, // both on in a new form (#1110); the parser still requires the key
     deleteActivity: config?.deleteActivity ?? DELETE_ACTIVITY_DEFAULTS, // the form defaults on a new form (#236, #573); the parser still requires the key
     shutdownIdleMinutes: String(config?.shutdownIdleMinutes ?? SHUTDOWN_IDLE_DEFAULT), // 10 on a new form (#233); the parser still requires the key
     approvalMinutes: String(config?.approvalMinutes ?? APPROVAL_MINUTES_DEFAULT), // 10 on a new form (#268); the parser still requires the key
@@ -336,6 +337,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     baseBranch: draft.baseBranch.trim(),
     onClose: draft.onClose, // always sent (#513)
     notifications: draft.notifications, // always sent (#199)
+    cleanExperiment: draft.cleanExperiment, // always sent (#1110)
     deleteActivity: draft.deleteActivity, // always sent (#236, #573)
     shutdownIdleMinutes: Number(draft.shutdownIdleMinutes.trim()), // always sent (#233); validateSettings ran first
     approvalMinutes: Number(draft.approvalMinutes.trim()), // always sent (#268); validateSettings ran first

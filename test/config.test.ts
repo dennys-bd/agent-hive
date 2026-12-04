@@ -8,7 +8,7 @@ import { flatten } from '../src/flows.js';
 import { spawnFailureCode } from '../src/spawn-failure.js';
 import { SHORTCUTS } from '../src/shortcut-registry.js';
 import type { SourceTaskProps, Config } from '../src/types.js';
-import { MCP_DEFAULTS, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, SIGNALS_DEFAULTS, APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RESERVED_ENV_NAMES, SHUTDOWN_IDLE_DEFAULT, WORKSPACE_PRESET_COLORS } from '../src/types.js';
+import { MCP_DEFAULTS, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, SIGNALS_DEFAULTS, APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, RESERVED_ENV_NAMES, SHUTDOWN_IDLE_DEFAULT, WORKSPACE_PRESET_COLORS } from '../src/types.js';
 import { sourceEntry, FIXED, STAGES, FILTER, LOCAL_STAGES, chained, combConfig, move, EPICS } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 
@@ -217,6 +217,20 @@ test('parseConfig refuses a baseBranch that is not a branch name: a leading dash
   }
   for (const ok of ['main', 'master', 'develop', 'release/2.0', 'v1.2.3', 'feature_x', '0.x']) {
     assert.equal(parseConfig({ ...GITHUB, baseBranch: ok }).baseBranch, ok, ok);
+  }
+});
+
+test('parseConfig requires cleanExperiment and its two switches with no default, accepts both off, and refuses transcripts without the sessions (#1110)', () => {
+  assert.deepEqual(parseConfig(GITHUB).cleanExperiment, CLEAN_EXPERIMENT_DEFAULTS, 'what combConfig writes: the form defaults');
+  assert.deepEqual(parseConfig({ ...GITHUB, cleanExperiment: { session: false, transcripts: false } }).cleanExperiment, { session: false, transcripts: false });
+  const refused: [unknown, string][] = [
+    [undefined, '"cleanExperiment" must be an object with session, transcripts'],
+    [{ transcripts: false }, '"cleanExperiment.session" must be true or false'],
+    [{ session: true }, '"cleanExperiment.transcripts" must be true or false'],
+    [{ session: false, transcripts: true }, '"cleanExperiment.transcripts" needs "cleanExperiment.session"'],
+  ];
+  for (const [cleanExperiment, message] of refused) {
+    assert.throws(() => parseConfig({ ...GITHUB, cleanExperiment }), { message: `hive.config.json: ${message}` }, JSON.stringify(cleanExperiment));
   }
 });
 
