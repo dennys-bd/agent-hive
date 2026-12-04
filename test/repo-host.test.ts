@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPrLink, hostKind, isPrUrl, isTrackedPrUrl, type PrLink, parsePrLink, PR_LINK_SHAPES, remoteRepository, repoKey } from '../src/repo-host.js';
+import { buildPrLink, hostKind, hostName, isPrUrl, isTrackedPrUrl, type PrLink, parsePrLink, prHostName, PR_LINK_SHAPES, remoteRepository, repoKey, repoLink } from '../src/repo-host.js';
 import { githubRepository } from '../src/task-refs.js';
 import { isPrUrl as orchestratorIsPrUrl } from '../src/orchestrator.js';
 import { prLink, prNumber, prRepo } from '../src/pull-requests.js';
@@ -105,4 +105,22 @@ test('repoKey is the host, then the path: one path on two hosts is two keys (#10
   assert.equal(repoKey({ host: 'github.com', repository: 'acme/app' }), 'github.com/acme/app');
   assert.equal(repoKey({ host: 'git.example.com', repository: 'acme/platform/app' }), 'git.example.com/acme/platform/app');
   assert.notEqual(repoKey({ host: 'github.com', repository: 'acme/app' }), repoKey({ host: 'gitlab.com', repository: 'acme/app' }));
+});
+
+test('hostName is GitHub for github.com and GitLab for gitlab.com or a self-hosted GitLab; prHostName reads it off a PR link, GitHub for one parsePrLink does not read (#1062)', () => {
+  assert.deepEqual([hostName('github.com'), hostName('gitlab.com'), hostName('git.example.com')], ['GitHub', 'GitLab', 'GitLab']);
+  assert.equal(prHostName('https://github.com/acme/app/pull/7'), 'GitHub');
+  assert.equal(prHostName('https://gitlab.com/acme/platform/app/-/merge_requests/7'), 'GitLab');
+  assert.equal(prHostName('https://git.example.com/acme/platform/app/-/merge_requests/7'), 'GitLab');
+  assert.equal(prHostName('https://github.com/acme/app/pull/7/files'), 'GitHub');
+});
+
+test('repoLink builds a repository\'s PR and issue lists on its host: /pulls and /issues on GitHub, /-/merge_requests and /-/issues on GitLab (#1062)', () => {
+  const github = { host: 'github.com', url: 'https://github.com/acme/app' };
+  const gitlab = { host: 'git.example.com', url: 'https://git.example.com/acme/platform/app' };
+  assert.deepEqual([repoLink(github, 'pulls'), repoLink(github, 'issues')], ['https://github.com/acme/app/pulls', 'https://github.com/acme/app/issues']);
+  assert.deepEqual(
+    [repoLink(gitlab, 'pulls'), repoLink(gitlab, 'issues')],
+    ['https://git.example.com/acme/platform/app/-/merge_requests', 'https://git.example.com/acme/platform/app/-/issues'],
+  );
 });

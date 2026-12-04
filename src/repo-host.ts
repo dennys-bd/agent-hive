@@ -87,3 +87,16 @@ export const PR_LINK_SHAPES = 'https://github.com/<owner>/<repo>/pull/<n>, or ht
 /** A repository's one identity outside a route (#1045, decision 2): its host, then its path. The list deduplicates by it and the UI selects,
  * pins, pairs and keys rows by it, so one path on two hosts is two repositories. */
 export const repoKey = ({ host, repository }: { host: string; repository: string }): string => `${host}/${repository}`;
+
+/** The name copy gives a host (#1062): GitHub for github.com, GitLab for any other, since only github.com and the GitLab hosts reach the
+ * screens. A self-hosted GitLab reads GitLab too: the kind is what the user recognises. */
+export const hostName = (host: string): 'GitHub' | 'GitLab' => (host === GITHUB_HOST ? 'GitHub' : 'GitLab');
+
+/** A PR link's host name (#1062); a link parsePrLink does not read (a GitHub one with a tail) keeps GitHub's, as prPath does. */
+export const prHostName = (url: string): 'GitHub' | 'GitLab' => hostName(parsePrLink(url)?.host ?? GITHUB_HOST);
+
+const GITLAB_PAGE = { pulls: '/-/merge_requests', issues: '/-/issues' } as const;
+
+/** A repository's PR list or issue list on its host (#1062): GitLab's pages sit under its /-/ separator. */
+export const repoLink = ({ host, url }: { host: string; url: string }, page: 'pulls' | 'issues'): string =>
+  `${url}${host === GITHUB_HOST ? `/${page}` : GITLAB_PAGE[page]}`;
