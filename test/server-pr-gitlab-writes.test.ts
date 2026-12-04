@@ -7,7 +7,7 @@ import { initialState } from '../src/orchestrator.js';
 import type { RefetchOutcome } from '../src/read-model/loop.js';
 import type { PrRouteDeps } from '../src/server-pr.js';
 import { registerPrGithubRoutes } from '../src/server-pr-github.js';
-import { type CombConfig, type Exec, PR_BODY_MAX, type Workspace } from '../src/types.js';
+import { type CombConfig, type Exec, PR_BODY_MAX, type PrDraft, type PrReviewFile, type Workspace } from '../src/types.js';
 import { fakeGitlabApi, type GitlabCall } from './fake-gitlab.js';
 import { fakeMachine } from './fake-machine.js';
 
@@ -29,13 +29,22 @@ const NOTIFIED = `notify ${MR_URL}`;
 const NOT_READ = [409, { error: 'GitLab issues and PR pages are not read yet' }];
 const quiet = { error: (): void => undefined, debug: (): void => undefined, info: (): void => undefined };
 
-interface Served { base: string; calls: GitlabCall[]; events: string[]; warnings: string[] }
+interface Served { base: string; calls: GitlabCall[]; events: string[]; warnings: string[]; drafts: () => PrDraft[] }
 
-/** answers: the fake GitLab's, by `${method} ${path}`; account false: the host has none. events: the refetches and prReview events, in order. */
-async function serve(t: TestContext, answers: Record<string, unknown>, { account = true }: { account?: boolean } = {}): Promise<Served> {
+/** answers: the fake GitLab's, by `${method} ${path}`; account false: the host has none; drafts: the PR's stored ones. events: the refetches
+ * and prReview events, in order. */
+async function serve(t: TestContext, answers: Record<string, unknown>, { account = true, drafts = [] }: { account?: boolean; drafts?: PrDraft[] } = {}): Promise<Served> {
   const { api, calls } = fakeGitlabApi(answers);
   const events: string[] = [];
   const warnings: string[] = [];
+  let file: PrReviewFile = { reviewed: [], drafts };
+  const prReviews = {
+    read: async () => file,
+    update: async (_url: string, edit: (current: PrReviewFile) => PrReviewFile) => {
+      file = edit(file);
+      return file;
+    },
+  };
   const refetchGitlab = async (host: string, repository: string, number: number, options?: { again?: boolean }): Promise<RefetchOutcome> => {
     await new Promise((resolve) => setImmediate(resolve)); // a refetch that takes a turn: the answer must wait for it
     events.push(`refetch ${host} ${repository} #${number} again=${String(options?.again)}`);
@@ -43,7 +52,7 @@ async function serve(t: TestContext, answers: Record<string, unknown>, { account
   };
   const deps = {
     requireLive: () => ({ state: initialState(0), runtime: { config: { comb: COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec }),
-    log: { ...quiet, warn: (line: string) => warnings.push(line) }, readModel: { refetchGitlab },
+    log: { ...quiet, warn: (line: string) => warnings.push(line) }, readModel: { refetchGitlab }, prReviews,
     notifyPrReview: (url: string) => events.push(`notify ${url}`), gitlab: async () => (account ? api : undefined),
   } as unknown as PrRouteDeps;
   const app = express();
@@ -51,7 +60,7 @@ async function serve(t: TestContext, answers: Record<string, unknown>, { account
   registerPrGithubRoutes(app, deps);
   const server = app.listen(0);
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, events, warnings };
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, events, warnings, drafts: () => file.drafts };
 }
 
 async function post(url: string, body: unknown): Promise<[number, unknown]> {
@@ -98,9 +107,9 @@ test('a GitLab MR\'s comment is refused: merged 409, gone 404, no account or no 
   assert.deepEqual(refused.events, [], 'no prReview on a refusal');
 });
 
-test('the review and the merge stay the 409 on a GitLab MR, with no GitLab call (#1059, #1060)', async (t) => {
+test('the merge stays the 409 on a GitLab MR, with no GitLab call (#1059, #1060)', async (t) => {
   const s = await serve(t, OPEN);
-  for (const route of ['review', 'merge']) assert.deepEqual(await post(`${s.base}${PAGE}/${route}`, {}), NOT_READ, route);
+  assert.deepEqual(await post(`${s.base}${PAGE}/merge`, {}), NOT_READ);
   assert.deepEqual(s.calls, []);
 });
 
@@ -171,4 +180,64 @@ test('a line comment on a GitLab MR is refused with nothing written: a head that
   assert.deepEqual(await post(`${merged.base}${PAGE}/comment`, { head: HEAD, anchor: ANCHOR, text: 'x' }), [409, { error: 'PR não está aberto' }]);
   const none = await serve(t, VERSIONED, { account: false });
   assert.deepEqual(await post(`${none.base}${PAGE}/comment`, { head: HEAD, anchor: ANCHOR, text: 'x' }), [503, { error: 'could not reach GitLab' }]);
+});
+
+const DRAFT: PrDraft = { id: 'd1', anchor: ANCHOR, text: 'why?' };
+// The account is ana; the MR is bia's
+const REVIEWABLE: Record<string, unknown> = {
+  ...VERSIONED, 'GET user': { username: 'ana' }, [`GET ${MR}/draft_notes`]: [], [`POST ${MR}/draft_notes`]: { id: 31 },
+  [`POST ${MR}/approve`]: {}, [`POST ${MR}/draft_notes/bulk_publish`]: {}, [`DELETE ${MR}/draft_notes/31`]: {},
+  [`GET ${MR}/reviewers`]: [{ user: { username: 'ana' }, state: 'requested_changes' }],
+};
+const writesOf = (calls: GitlabCall[]): GitlabCall[] => calls.filter((call) => call.method !== 'GET');
+const DOWNGRADED = 'o GitLab publicou a revisão mas não marcou mudanças pedidas (registrou reviewed)';
+
+test('a review on a GitLab MR publishes the stored drafts with its event and summary, clears them, awaits the refetch, then answers ok (#1060)', async (t) => {
+  const s = await serve(t, REVIEWABLE, { drafts: [DRAFT] });
+  assert.deepEqual(await post(`${s.base}${PAGE}/review`, { head: HEAD, event: 'approve', body: 'ship it' }), [200, { ok: true }]);
+  assert.deepEqual(writesOf(s.calls), [
+    { method: 'POST', path: `${MR}/draft_notes`, body: { note: 'why?', position: POSITION } },
+    { method: 'POST', path: `${MR}/approve`, body: { sha: HEAD } },
+    { method: 'POST', path: `${MR}/draft_notes/bulk_publish`, body: { note: 'ship it' } },
+  ]);
+  assert.deepEqual(s.drafts(), []);
+  assert.deepEqual(s.events, [REFETCHED, NOTIFIED], 'the answer waited for the refetch');
+});
+
+test('a review on one\'s own GitLab MR 400, at a head that moved 409, with nothing to send 409: no GitLab write, the drafts stay (#1060)', async (t) => {
+  const own = await serve(t, { ...REVIEWABLE, [`GET ${MR}`]: { ...MR_BODY, author: { username: 'ana' } } }, { drafts: [DRAFT] });
+  for (const event of ['approve', 'request_changes']) {
+    assert.deepEqual(await post(`${own.base}${PAGE}/review`, { head: HEAD, event, body: 'x' }), [400, { error: 'não dá para aprovar o próprio PR, nem pedir mudanças nele' }], event);
+  }
+  const moved = await serve(t, REVIEWABLE, { drafts: [DRAFT] });
+  assert.deepEqual(await post(`${moved.base}${PAGE}/review`, { head: 'c'.repeat(40), event: 'comment', body: '' }), STALE);
+  for (const s of [own, moved]) {
+    assert.deepEqual(writesOf(s.calls), []);
+    assert.deepEqual(s.drafts(), [DRAFT]);
+    assert.deepEqual(s.events, []);
+  }
+  const empty = await serve(t, REVIEWABLE);
+  assert.deepEqual(await post(`${empty.base}${PAGE}/review`, { head: HEAD, event: 'comment', body: '' }), [409, { error: 'nothing to send: a comment review needs a summary or a draft' }]);
+  assert.deepEqual(empty.calls, [], 'nothing to send reaches no GitLab');
+});
+
+test('a draft GitLab refuses answers 502 with its words and the draft, publishes nothing and keeps the drafts; a merged MR 409, no account 503 (#1060)', async (t) => {
+  const refused = await serve(t, { ...REVIEWABLE, [`POST ${MR}/draft_notes`]: new GitlabHttpError(400, 'note is invalid') }, { drafts: [DRAFT] });
+  assert.deepEqual(await post(`${refused.base}${PAGE}/review`, { head: HEAD, event: 'comment', body: '' }), [502, { error: 'gitlab api: HTTP 400: note is invalid (rascunho em a.txt:1)' }]);
+  assert.equal(refused.calls.some((call) => call.path.endsWith('/bulk_publish')), false);
+  assert.deepEqual(refused.drafts(), [DRAFT]);
+  assert.deepEqual(refused.events, []);
+  const merged = await serve(t, { ...REVIEWABLE, [`GET ${MR}`]: { ...MR_BODY, state: 'merged' } }, { drafts: [DRAFT] });
+  assert.deepEqual(await post(`${merged.base}${PAGE}/review`, { head: HEAD, event: 'comment', body: '' }), [409, { error: 'PR não está aberto' }]);
+  const none = await serve(t, REVIEWABLE, { account: false, drafts: [DRAFT] });
+  assert.deepEqual(await post(`${none.base}${PAGE}/review`, { head: HEAD, event: 'comment', body: '' }), [503, { error: 'could not reach GitLab' }]);
+});
+
+test('a change request GitLab recorded as reviewed answers its 502 after publishing: the drafts are cleared, the page refetched, the downgrade logged (#1060)', async (t) => {
+  const s = await serve(t, { ...REVIEWABLE, [`GET ${MR}/reviewers`]: [{ user: { username: 'ana' }, state: 'reviewed' }] }, { drafts: [DRAFT] });
+  assert.deepEqual(await post(`${s.base}${PAGE}/review`, { head: HEAD, event: 'request_changes', body: 'fix it' }), [502, { error: DOWNGRADED }]);
+  assert.deepEqual(writesOf(s.calls).at(-1), { method: 'POST', path: `${MR}/draft_notes/bulk_publish`, body: { note: 'fix it', reviewer_state: 'requested_changes' } });
+  assert.deepEqual(s.drafts(), []);
+  assert.deepEqual(s.events, [REFETCHED, NOTIFIED]);
+  assert.deepEqual(s.warnings, [`pr #7: ${DOWNGRADED}`]);
 });

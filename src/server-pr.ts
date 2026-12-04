@@ -9,7 +9,7 @@ import type { GitlabAccess } from './gitlab/merge-requests.js';
 import { prTextOf } from './pr-bodies.js';
 import { PrNotFound } from './pr-github.js';
 import { conflictedFiles } from './pr-conflicts.js';
-import { addPrDraft, markPrReviewed, type PrReviewStore, removePrDraft, updatePrDraft } from './pr-review-store.js';
+import { addPrDraft, clearSubmitted, markPrReviewed, type PrReviewStore, removePrDraft, updatePrDraft } from './pr-review-store.js';
 import { prNumber } from './pull-requests.js';
 import type { RefetchOutcome } from './read-model/loop.js';
 import { sourceLogin } from './read-model/rows.js';
@@ -23,7 +23,7 @@ import { badRequest, errorMessage, refuse } from './server-review.js';
 import type { LiveView, Refusal, TaskRouteDeps } from './server-tasks.js';
 import type { Exec as GhExec, GqlJson } from './sources/github-gql.js';
 import type { Logger } from './log.js';
-import { type Gql, type PrChecksRead, type PrData, type PrReviewFile, REVIEW_TEXT_MAX, type State, type Task } from './types.js';
+import { type Gql, type PrChecksRead, type PrData, type PrDraft, type PrReviewFile, REVIEW_TEXT_MAX, type State, type Task } from './types.js';
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
@@ -164,6 +164,16 @@ export async function readPrFile(deps: Pick<PrRouteDeps, 'prReviews'>, res: Resp
   } catch (err) {
     refuse(res, { status: HTTP_SERVER_ERROR, message: errorMessage(err) });
     return undefined;
+  }
+}
+
+/** A review the host took (#592, #1060): the drafts it carried cleared. A failed clear is logged, never a 500, or the UI's retry would post the
+ * review twice; the drafts stay and show again. */
+export async function clearSentDrafts(deps: Pick<PrRouteDeps, 'prReviews' | 'log'>, url: string, drafts: PrDraft[]): Promise<void> {
+  try {
+    await deps.prReviews.update(url, (current) => clearSubmitted(current, drafts.map((d) => d.id)));
+  } catch (err) {
+    deps.log.error(`pr review #${prNumber(url)}: the review was sent but its file could not be cleared (${err instanceof Error ? err.name : 'error'})`);
   }
 }
 
