@@ -54,6 +54,15 @@ const ANSWERS: Record<string, unknown> = {
   '/repositories/github.com/acme%2Fsite/pulls/7': PR_PAGE, '/repositories/github.com/acme%2Fsite/pulls/7/changes': PR_CHANGES, '/repositories/github.com/acme%2Fsite/pulls/7/review': { reviewed: [], drafts: [] },
   '/repositories/github.com/acme%2Fsite/pulls/8': PR_8, '/repositories/github.com/acme%2Fsite/pulls/8/changes': PR_CHANGES, '/repositories/github.com/acme%2Fsite/pulls/8/review': { reviewed: [], drafts: [] },
 };
+// #1062: acme/site on gitlab.com beside acme/site on github.com, older, so its sidebar row is second; its list and its MR's reads
+const LAB: RepoSummary = { ...SITE, host: 'gitlab.com', url: 'https://gitlab.com/acme/site', openPrs: 1, issuesEnabled: false, lastActivity: '2026-10-04T09:00:00Z' };
+const MR_PAGE: PrData = { ...PR_PAGE, url: 'https://gitlab.com/acme/site/-/merge_requests/3', id: 'MR_3', number: 3, title: 'Fix the lab pager' };
+const LAB_ANSWERS: Record<string, unknown> = {
+  ...ANSWERS, '/repositories': [SITE, LAB],
+  '/repositories/gitlab.com/acme%2Fsite/pulls?state=open': { ...PRS, counts: { open: 1, merged: 0, closed: 0 }, rows: [{ ...PRS.rows[0], url: MR_PAGE.url, number: 3, title: 'Fix the lab pager' }] },
+  '/repositories/gitlab.com/acme%2Fsite/pulls/3': MR_PAGE, '/repositories/gitlab.com/acme%2Fsite/pulls/3/changes': PR_CHANGES,
+  '/repositories/gitlab.com/acme%2Fsite/pulls/3/review': { reviewed: [], drafts: [] },
+};
 const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => jsonRes(Object.hasOwn(ANSWERS, String(input)) ? ANSWERS[String(input)] : { ok: true }));
 
 beforeEach(() => {
@@ -237,5 +246,29 @@ test('a native view\'s issue page shows GitHub in its source header; the flow an
   await main().findByRole('heading', { name: 'Pager breaks' });
   await user.click(bar().getByRole('button', { name: 'GitHub' }));
   expect(open).toHaveBeenLastCalledWith('https://github.com/acme/site/issues/12', '_blank', 'noreferrer');
+  open.mockRestore();
+});
+
+test('one path on github.com and gitlab.com is two rows; the GitLab one reads its own list, shows its PRs tab alone, links out to /-/merge_requests and its row opens the MR\'s page (#1062)', async () => {
+  const user = userEvent.setup();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => jsonRes(Object.hasOwn(LAB_ANSWERS, String(input)) ? LAB_ANSWERS[String(input)] : { ok: true })));
+  render(<Dashboard state={state} locale="pt-BR" tick={0} sources={NAV} onSelect={() => {}} />);
+  showFlow();
+  const rows = await automation().findAllByRole('button', { name: /^site/ });
+  expect(rows).toHaveLength(2);
+  await user.click(rows[1]);
+  expect(await main().findByText('Fix the lab pager')).toBeInTheDocument();
+  expect(bar().getByRole('tab', { name: 'PRs 1' })).toHaveAttribute('aria-selected', 'true');
+  expect(bar().queryByRole('tab', { name: /^issues/ })).not.toBeInTheDocument();
+  await user.click(bar().getByRole('button', { name: 'GitLab' }));
+  expect(open).toHaveBeenLastCalledWith('https://gitlab.com/acme/site/-/merge_requests', '_blank', 'noreferrer');
+  await user.click(main().getByText('Fix the lab pager'));
+  expect(await main().findByRole('heading', { name: 'Fix the lab pager' })).toBeInTheDocument();
+  await user.click(bar().getByRole('button', { name: 'GitLab' }));
+  expect(open).toHaveBeenLastCalledWith(MR_PAGE.url, '_blank', 'noreferrer');
+  await user.click((await automation().findAllByRole('button', { name: /^site/ }))[0]);
+  expect(await main().findByText('Fix the pager')).toBeInTheDocument();
+  expect(bar().getByRole('tab', { name: 'issues 3' })).toBeInTheDocument();
   open.mockRestore();
 });

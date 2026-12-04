@@ -36,6 +36,16 @@ test('resolveCenter keeps a center whose flow, source and repository exist, and 
   expect(resolveCenter({ kind: 'source', source: 'hive' }, FLOWS, [ROADMAP], [SITE], false)).toEqual(FIRST_CENTER);
 });
 
+test('a GitLab repository\'s center left on issues reads as its PRs tab, its issue page dropped; a GitHub one keeps issues (#1062)', () => {
+  const lab: RepoSummary = { ...SITE, host: 'gitlab.com', url: 'https://gitlab.com/acme/site', issuesEnabled: false };
+  const onIssues: TasksCenter = { kind: 'repo', host: 'gitlab.com', repository: 'acme/site', tab: 'issues', issue: { host: 'gitlab.com', repository: 'acme/site', number: 4 } };
+  expect(resolveCenter(onIssues, FLOWS, [ROADMAP], [SITE, lab], true)).toEqual({ kind: 'repo', host: 'gitlab.com', repository: 'acme/site', tab: 'prs' });
+  const onPrs: TasksCenter = { kind: 'repo', host: 'gitlab.com', repository: 'acme/site', tab: 'prs' };
+  expect(resolveCenter(onPrs, FLOWS, [ROADMAP], [SITE, lab], true)).toBe(onPrs);
+  const github: TasksCenter = { kind: 'repo', host: 'github.com', repository: 'acme/site', tab: 'issues' };
+  expect(resolveCenter(github, FLOWS, [ROADMAP], [SITE, lab], true)).toBe(github);
+});
+
 test('centerOfTask places a task in the flow its stage belongs to, else outside (#571)', () => {
   expect(centerOfTask(FLOWS, { stage: 'review' })).toEqual({ kind: 'tasks', view: 'flow', flow: 'ship' });
   expect(centerOfTask(FLOWS, { stage: '' })).toEqual({ kind: 'tasks', view: 'outside' });

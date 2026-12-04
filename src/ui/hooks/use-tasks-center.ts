@@ -24,11 +24,14 @@ export type TasksCenter =
 export const FIRST_CENTER: TasksCenter = { kind: 'tasks', view: 'flow' };
 
 /** Decision 7 (#571): a center whose flow, source or repository a Settings save or the last read removed reads as the first flow, so a stale
- * one never renders. #572: the hive source is a source while it is on, with no SourceConfig of its own. */
+ * one never renders. #572: the hive source is a source while it is on, with no SourceConfig of its own. #1062: a GitLab repository has only
+ * its PRs tab, so a center left on its issues reads as its PR list. */
 export function resolveCenter(center: TasksCenter, flows: readonly Flow[], sources: readonly SourceConfig[], repositories: readonly RepoSummary[], hasHive: boolean): TasksCenter {
   if (center.kind === 'tasks') return center.flow === undefined || flows.some((f) => f.name === center.flow) ? center : FIRST_CENTER;
   if (center.kind === 'source') return (hasHive && center.source === HIVE_SOURCE) || sources.some((s) => s.name === center.source) ? center : FIRST_CENTER;
-  return repositories.some((r) => repoKey(r) === repoKey(center)) ? center : FIRST_CENTER;
+  const repo = repositories.find((r) => repoKey(r) === repoKey(center));
+  if (repo === undefined) return FIRST_CENTER;
+  return center.tab === 'issues' && repo.host !== GITHUB_HOST ? { kind: 'repo', host: center.host, repository: center.repository, tab: 'prs' } : center;
 }
 
 // Stage names are unique across the comb (#564), so a task's stage alone names its flow; a stage of no flow is outside every flowchart

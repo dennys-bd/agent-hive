@@ -1,7 +1,7 @@
 import { ExternalLinkIcon, SearchIcon } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { repoName } from '../../pull-requests';
-import { hostName } from '../../repo-host';
+import { GITHUB_HOST, hostName } from '../../repo-host';
 import { ariaKeyShortcut, displayBinding } from '../../shortcuts';
 import type { HIVE_SOURCE } from '../../tasks';
 import type { RepoSummary, SourceConfig, SourceSync, State } from '../../types';
@@ -118,7 +118,7 @@ function RepoContext({ summary, onRepository }: Pick<RepoHeader, 'summary' | 'on
 }
 
 // The repository header (handoff 02, 03): the workspace square, the repository's name, workspace {name}, a divider, then PRs and issues with
-// GitHub's open counts
+// the host's open counts. A GitLab repository shows PRs alone: its issues are not read until #792, and an empty list would read as none (#1062)
 function RepoTitle({ header }: { header: RepoHeader }) {
   const { summary } = header;
   const tab = (id: RepoTab, label: string, n: number | string) => (
@@ -135,7 +135,7 @@ function RepoTitle({ header }: { header: RepoHeader }) {
       <span title={summary.repository} className="flex-none whitespace-nowrap font-semibold text-[13px] text-foreground">{summary.role === undefined ? repoName(summary.repository) : summary.repository}</span>
       <RepoContext summary={summary} onRepository={header.onRepository} />
       <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
-      <div role="tablist" className="flex gap-0.5 self-stretch">{tab('prs', t('repos.tab.prs'), summary.openPrs)}{tab('issues', t('repos.tab.issues'), summary.issuesEnabled === false ? '—' : summary.openIssues)}</div>
+      <div role="tablist" className="flex gap-0.5 self-stretch">{tab('prs', t('repos.tab.prs'), summary.openPrs)}{summary.host === GITHUB_HOST && tab('issues', t('repos.tab.issues'), summary.issuesEnabled === false ? '—' : summary.openIssues)}</div>
     </>
   );
 }

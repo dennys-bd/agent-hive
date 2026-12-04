@@ -384,3 +384,12 @@ test('the tasks header (todas em lista) and a repository list start with the bac
   rerender(<FlowHeader state={state(tasks)} mode={{ kind: 'repo', header: { summary, tab: 'prs', onTab: vi.fn() } }} back={back} />);
   expect(header().firstElementChild).toBe(within(header()).getByRole('button', { name: 'build' }));
 });
+
+test('a GitLab repository\'s header shows its PRs tab alone; a GitHub one shows PRs and issues (#1062)', () => {
+  const repoHeader = (summary: RepoSummary) => <FlowHeader state={state(tasks)} mode={{ kind: 'repo', header: { summary, tab: 'prs', onTab: vi.fn() } }} />;
+  const { rerender } = render(repoHeader(LAB));
+  const tabs = (): (string | null)[] => within(within(header()).getByRole('tablist')).getAllByRole('tab').map((tab) => tab.textContent);
+  expect(tabs()).toEqual(['PRs 2']);
+  rerender(repoHeader({ ...LAB, host: 'github.com', repository: 'acme/web', url: 'https://github.com/acme/web', openIssues: 23, issuesEnabled: true }));
+  expect(tabs()).toEqual(['PRs 2', 'issues 23']);
+});
