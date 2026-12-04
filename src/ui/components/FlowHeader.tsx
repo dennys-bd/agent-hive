@@ -189,13 +189,13 @@ interface FlowHeaderProps {
   legend?: string; // #574: the tasks mode's sources legend; absent: todas as sources
   display?: ReactNode; // #571: the tasks mode's display control (exibir, #574), at the right, just before the search (#911)
   back?: BackLink; // #911, #380: the way back; a page's to its list, the list's, a source table's and a repository list's to the last flow (#921)
-  github?: string; // #352: the GitHub page of what the center shows; only the repository views and the issue/PR pages pass it
+  external?: string; // #352, #1062: the page of what the center shows on its host, GitHub or GitLab; only the repository views and the issue/PR pages pass it
 }
 
 /** The flow's header (redesign 10, #542): fluxo and the sources legend, then exibir (#574, at the right since #911), buscar tarefas, the last poll and atualizar, which polls every source as the sidebar's atualizar agora does.
- * With `mode` source it is the source header (#756, handoff §2) and with `mode` repo the repository header (#757, handoff 02): no last poll, a narrower search. With `back` (#911) it starts with the back button. With `github` (#352), GitHub ↗ sits right before atualizar. With mode source and inside the dock, + criar tarefa (#774) sits before the search. It renders in the window header's center column (#295, HeaderSlot),
+ * With `mode` source it is the source header (#756, handoff §2) and with `mode` repo the repository header (#757, handoff 02): no last poll, a narrower search. With `back` (#911) it starts with the back button. With `external` (#352, #1062), {host} ↗ sits right before atualizar. With mode source and inside the dock, + criar tarefa (#774) sits before the search. It renders in the window header's center column (#295, HeaderSlot),
  * the header's 44px and border its own. */
-export function FlowHeader({ state, search, onSearch, isShown = true, onRefresh, mode = TASKS_MODE, legend, display, back, github }: FlowHeaderProps) {
+export function FlowHeader({ state, search, onSearch, isShown = true, onRefresh, mode = TASKS_MODE, legend, display, back, external }: FlowHeaderProps) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isTasks = mode.kind === 'tasks';
   const polled = isTasks ? lastPolled(state.syncs) : undefined;
@@ -221,7 +221,7 @@ export function FlowHeader({ state, search, onSearch, isShown = true, onRefresh,
       {isTasks && display}
       {onSearch && <SearchField label={t(mode.kind === 'repo' ? 'repos.search' : 'flow.search')} value={search ?? ''} isShown={isShown} isNarrow={!isTasks} onChange={onSearch} />}
       {polled !== undefined && <span>{t('flow.updated', { time: polled })}</span>}
-      {github !== undefined && !isTasks && <ExternalButton url={github} />}
+      {external !== undefined && !isTasks && <ExternalButton url={external} />}
       <Button type="button" variant="outline" size="xs" disabled={isRefreshing} onClick={refresh}>
         {t('flow.refresh')}<ButtonKeyHint id="refreshFlow" />
       </Button>

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { PrRef } from '@/components/PrPage';
@@ -54,4 +54,41 @@ test('a 409 on an MR\'s title edit says the PR changed on GitLab (#1062)', async
   await user.type(screen.getByRole('textbox', { name: 'título' }), ' again');
   await user.click(screen.getByRole('button', { name: 'salvar' }));
   expect(await screen.findByText('o PR mudou no GitLab; recarregado, seu texto foi mantido')).toBeInTheDocument();
+});
+
+test('an MR\'s page renders from #1056\'s PrData: description, timeline, properties and files; no checks block and no re-run (#1062)', async () => {
+  const user = userEvent.setup();
+  renderPage(STATE, { pr: MR_REF }, { slotted: true });
+  expect(await screen.findByRole('heading', { name: 'The PR' })).toBeInTheDocument();
+  expect(hive.calls.some((c) => c.method === 'GET' && c.url === MR_ROUTE)).toBe(true);
+  expect(screen.getByRole('region', { name: 'descrição' })).toHaveTextContent('The description');
+  expect(screen.getByRole('region', { name: 'conversa' })).toBeInTheDocument();
+  expect(slot().getByRole('region', { name: 'este PR' })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'checks' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 're-executar falhas' })).toBeNull();
+  await user.click(await screen.findByRole('tab', { name: 'arquivos 1' }));
+  expect(await screen.findByRole('region', { name: 'src/a.ts' })).toBeInTheDocument();
+});
+
+// Its own test file's one menu: Radix's menus open reliably once per file under jsdom
+test('the merge picker offers only the project\'s squash (#1062)', async () => {
+  const user = userEvent.setup();
+  renderPage(STATE, { pr: MR_REF });
+  await screen.findByRole('heading', { name: 'The PR' });
+  const box = within(screen.getByRole('region', { name: 'mergear' }));
+  expect(box.getByRole('button', { name: 'squash e merge' })).toBeInTheDocument();
+  box.getByRole('button', { name: 'método de merge' }).focus();
+  await user.keyboard('{Enter}');
+  expect((await screen.findAllByRole('menuitemradio')).map((item) => item.textContent)).toEqual(['squash']);
+});
+
+test('the header opens the MR on its host, with /diffs while the files tab is open (#1062)', async () => {
+  const user = userEvent.setup();
+  renderPage(STATE, { pr: MR_REF, header: (_reload, external) => <p>{`external ${external}`}</p> });
+  expect(screen.getByText(`external ${MR}`)).toBeInTheDocument(); // before the read: buildPrLink(ref)
+  await screen.findByRole('heading', { name: 'The PR' });
+  await user.click(await screen.findByRole('tab', { name: 'arquivos 1' }));
+  expect(screen.getByText(`external ${MR}/diffs`)).toBeInTheDocument();
+  await user.click(screen.getByRole('tab', { name: /^conversa/ }));
+  expect(screen.getByText(`external ${MR}`)).toBeInTheDocument();
 });

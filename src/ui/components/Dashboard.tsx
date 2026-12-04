@@ -83,7 +83,7 @@ function repoCenter(state: State, nav: TasksNav, repo: RepoSummary, center: Repo
   // #854: a fork's original is on its fork's host, GitHub, since forks on GitLab are refused (#1045, decision 5)
   const onRepository = (name: string): void => nav.show(centerOfRepo(repo.host, name));
   const mode: HeaderMode = { kind: 'repo', header: { summary: repo, tab: center.tab, onTab: nav.onRepoTab, onRepository } };
-  const header = (reload: () => Promise<void>, github: string) => <FlowHeader state={state} mode={mode} onRefresh={reload} back={nav.back} github={github} />;
+  const header = (reload: () => Promise<void>, external: string) => <FlowHeader state={state} mode={mode} onRefresh={reload} back={nav.back} external={external} />;
   const { issue, pr } = center;
   if (pr) return <PrPage key={`${repoKey(pr)}#${pr.number}`} state={state} pr={pr} header={header} onGoTo={nav.goTo} onOpenIssue={nav.openIssueUrl} onOpenPr={nav.openPrUrl} onMerged={() => nav.onMerged(pr)} />;
   if (issue) return <IssuePage key={`${repoKey(issue)}#${issue.number}`} state={state} issue={issue} meta={repo.repository} workspace={repo.workspace} header={header} onOpenPr={nav.openPrUrl} />;
@@ -98,7 +98,7 @@ function sourceCenter(state: State, nav: TasksNav, source: SourceConfig, reposit
     <IssuePage
       key={`${repoKey(issue)}#${issue.number}`} state={state} issue={issue} meta={source.name}
       workspace={repositories.find((r) => repoKey(r) === repoKey(issue))?.workspace}
-      header={(reload, github) => <FlowHeader state={state} mode={{ kind: 'source', source }} onRefresh={reload} back={nav.back} github={github} />}
+      header={(reload, external) => <FlowHeader state={state} mode={{ kind: 'source', source }} onRefresh={reload} back={nav.back} external={external} />}
       onOpenPr={nav.openPrUrl}
     />
   );
