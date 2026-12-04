@@ -23,7 +23,9 @@ type Ask = z.infer<typeof ASK>;
 // A session that cannot read or save the draft would only spend a run
 const NEEDED: readonly OptionalTool[] = ['benchmark_get', 'benchmark_draft'];
 const TOOLS = 'mcp__hive__benchmark_list, mcp__hive__benchmark_get and mcp__hive__benchmark_draft';
-export const ASK_RULE = 'Nothing runs: never run, sleep or evaluate an experiment; save one draft with benchmark_draft and report its id.';
+export const ASK_RULE = 'Nothing runs: never run, sleep or evaluate an experiment; save the drafts with benchmark_draft and report their ids.';
+// #1109: the skill walks the checklist, has the draft reviewed and proposes the smoke round, whichever agent runs the session
+export const SKILL_RULE = "Follow the hive:new-benchmark skill of the Hive's plugin: its checks, its review and its smoke round, whose run files it reads from disk.";
 
 export type AskSessionDeps = Pick<TaskRouteDeps, 'dispatch' | 'started' | 'language' | 'plugin'>;
 export interface BenchmarkAgentDeps { requireLive: BenchmarkRouteDeps['requireLive']; log: Pick<Logger, 'warn'>; session: AskSessionDeps }
@@ -36,7 +38,7 @@ export function askPrompt({ description, workspace, from }: Ask): string {
     ? `Start from the empty experiment: pass workspace "${workspace}" to benchmark_draft.`
     : `Start from experiment ${from}: call mcp__hive__benchmark_get with id "${from}" first, then pass from "${from}" to benchmark_draft.`;
   return [`Draft a benchmark experiment in the Hive's workspace ${workspace}, from this description:`, '', description, '', start,
-    `Read and write it only with the Hive's MCP tools ${TOOLS}.`, ASK_RULE].join('\n');
+    `Read and write it only with the Hive's MCP tools ${TOOLS}.`, ASK_RULE, SKILL_RULE].join('\n');
 }
 
 // What the post may not open, in the spec's order; undefined: it may

@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localActivityId } from '../../src/activities.js';
-import { ASK_RULE, askPrompt } from '../../src/server-benchmark-agent.js';
+import { ASK_RULE, askPrompt, SKILL_RULE } from '../../src/server-benchmark-agent.js';
 import { call, errorOf, serve } from './bench-server.js';
 import { benchExperiment } from './fixtures.js';
 
 const A = '/benchmark/agent';
 
-test('askPrompt names the description, the workspace, the from experiment with benchmark_get first, the three tools and the rule (#478)', () => {
+test('askPrompt names the description, the workspace, the from experiment with benchmark_get first, the three tools, the rule and the skill to follow (#478, #1109)', () => {
   const prompt = askPrompt({ description: 'compare tdd', workspace: 'bench', from: 'exp-1' });
-  for (const part of ['compare tdd', 'bench', 'mcp__hive__benchmark_get with id "exp-1" first', 'mcp__hive__benchmark_list', 'mcp__hive__benchmark_draft', ASK_RULE]) assert.ok(prompt.includes(part), part);
+  for (const part of ['compare tdd', 'bench', 'mcp__hive__benchmark_get with id "exp-1" first', 'mcp__hive__benchmark_list', 'mcp__hive__benchmark_draft', ASK_RULE, SKILL_RULE]) assert.ok(prompt.includes(part), part);
   assert.ok(askPrompt({ description: 'x', workspace: 'bench' }).includes('pass workspace "bench" to benchmark_draft'));
 });
 
