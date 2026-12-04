@@ -9,16 +9,25 @@ import { fakeGitlabApi } from '../fake-gitlab.js';
 const PROJECT = 'acme/platform/app';
 const MR = 'projects/acme%2Fplatform%2Fapp/merge_requests/7';
 const UPDATED = '2026-10-05T10:00:00.000Z';
+const HEAD = 'a'.repeat(40);
 const THREAD = 'd'.repeat(40);
 const DISCUSSION = `${MR}/discussions/${THREAD}`;
 const DIFF_NOTE = { id: 501, type: 'DiffNote', resolvable: true, position: { position_type: 'text', new_path: 'a.txt', new_line: 1 } };
 
-test('mrGuard reads the MR\'s state and updated_at; a 404 is PrNotFound, an answer without them throws, a fetch with no answer is GitlabUnreachable (#1059)', async () => {
-  const { api, calls } = fakeGitlabApi({ [`GET ${MR}`]: { state: 'merged', updated_at: UPDATED } });
-  assert.deepEqual(await mrGuard(api, PROJECT, 7), { state: 'merged', updatedAt: UPDATED });
+test('mrGuard reads the MR\'s state, updated_at, head sha and author; a 404 is PrNotFound, an answer without one of them throws, a fetch with no answer is GitlabUnreachable (#1059, #1060)', async () => {
+  const { api, calls } = fakeGitlabApi({ [`GET ${MR}`]: { state: 'merged', updated_at: UPDATED, sha: HEAD, author: { username: 'bia' } } });
+  assert.deepEqual(await mrGuard(api, PROJECT, 7), { state: 'merged', updatedAt: UPDATED, sha: HEAD, author: 'bia' });
   assert.deepEqual(calls, [{ method: 'GET', path: MR }]);
   await assert.rejects(mrGuard(fakeGitlabApi({ [`GET ${MR}`]: new GitlabHttpError(404) }).api, PROJECT, 7), PrNotFound);
-  await assert.rejects(mrGuard(fakeGitlabApi({ [`GET ${MR}`]: { state: 'opened' } }).api, PROJECT, 7), /no state or updated_at/);
+  const partial = [
+    { state: 'opened' },
+    { state: 'opened', updated_at: UPDATED, author: { username: 'bia' } },
+    { state: 'opened', updated_at: UPDATED, sha: HEAD },
+    { state: 'opened', updated_at: UPDATED, sha: HEAD, author: {} },
+  ];
+  for (const body of partial) {
+    await assert.rejects(mrGuard(fakeGitlabApi({ [`GET ${MR}`]: body }).api, PROJECT, 7), /no state, updated_at, sha or author/, JSON.stringify(body));
+  }
   await assert.rejects(mrGuard(fakeGitlabApi({ [`GET ${MR}`]: new TypeError('fetch failed') }).api, PROJECT, 7), GitlabUnreachable);
   await assert.rejects(mrGuard(fakeGitlabApi({ [`GET ${MR}`]: new GitlabHttpError(500) }).api, PROJECT, 7), GitlabHttpError);
 });
