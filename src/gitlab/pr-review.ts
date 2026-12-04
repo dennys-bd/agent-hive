@@ -4,12 +4,13 @@
 import { createHash } from 'node:crypto';
 import { type ParsedFile, parseDiff } from '../diff.js';
 import { isObject } from '../pr-checks.js';
-import type { DiffLine, LineAnchor } from '../types.js';
-import type { GitlabApi } from './api.js';
+import type { DiffLine, LineAnchor, PrDraft, PrReviewEventInput } from '../types.js';
+import { type GitlabApi, GitlabHttpError } from './api.js';
 import { diffOfVersion, mrRoute, reached } from './changes.js';
 import type { MrGuard } from './pr-writes.js';
 
 const HUNK_START = /^@@ -(\d+)(?:,\d+)? \+(\d+)/;
+const HTTP_CONFLICT = 409; // GitLab's answer to an approval whose sha is no longer the MR's head
 
 /** Why a review or a line comment is refused before anything is written: a head that moved (or a line its diff no longer has), one's own MR,
  * or the account's pending drafts on GitLab, which bulk_publish would publish with the review. */
@@ -112,4 +113,107 @@ export async function postLineComment(api: Pick<GitlabApi, 'get' | 'post'>, path
   const refs = await stillAt(api, route, guard, head);
   const [position] = await positionsOf(api, route, refs, [anchor]);
   await reached(api.post(`${route}/discussions`, { body: text, position }));
+}
+
+/** What the review popover sends (#758). */
+export interface MrReviewAsk { head: string; event: PrReviewEventInput; body: string }
+
+/** What a send left on GitLab so far, for its rollback. */
+interface Sent { notes: number[]; approved: boolean }
+
+const wordsOf = (err: unknown): string => (err instanceof Error ? err.message : 'error');
+
+async function accountName(api: Pick<GitlabApi, 'get'>): Promise<string> {
+  const { body } = await reached(api.get('user'));
+  const name = isObject(body) ? body.username : undefined;
+  if (typeof name !== 'string' || name === '') throw new Error('gitlab api: the user answer has no username');
+  return name;
+}
+
+// bulk_publish publishes every pending draft of the account on the MR: one it did not write here would leave unseen
+async function hasPendingDrafts(api: Pick<GitlabApi, 'get'>, route: string): Promise<boolean> {
+  const { body } = await reached(api.get(`${route}/draft_notes`));
+  if (!Array.isArray(body)) throw new Error('gitlab api: the draft notes answer is no list');
+  return body.length > 0;
+}
+
+// One draft note; GitLab's refusal names the draft it refused, so the page can tell which
+async function createDraft(api: Pick<GitlabApi, 'post'>, route: string, draft: PrDraft, position: MrPosition): Promise<number> {
+  let body: unknown;
+  try {
+    ({ body } = await reached(api.post(`${route}/draft_notes`, { note: draft.text, position })));
+  } catch (err) {
+    throw err instanceof GitlabHttpError ? new Error(`${err.message} (rascunho em ${draft.anchor.path}:${draft.anchor.end})`) : err;
+  }
+  const id = isObject(body) ? body.id : undefined;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id)) throw new Error('gitlab api: a draft note answer with no id');
+  return id;
+}
+
+// The approval at the head the page showed: a push since is GitLab's 409, the page's stale head
+async function approve(api: Pick<GitlabApi, 'post'>, route: string, head: string): Promise<void> {
+  try {
+    await reached(api.post(`${route}/approve`, { sha: head }));
+  } catch (err) {
+    throw err instanceof GitlabHttpError && err.status === HTTP_CONFLICT ? new MrReviewRefused('stale') : err;
+  }
+}
+
+async function publish(api: Pick<GitlabApi, 'post'>, route: string, ask: MrReviewAsk): Promise<void> {
+  const state = ask.event === 'request_changes' ? { reviewer_state: 'requested_changes' } : {};
+  await reached(api.post(`${route}/draft_notes/bulk_publish`, { ...(ask.body === '' ? {} : { note: ask.body }), ...state }));
+}
+
+// Nothing half-published: the draft notes this send created go, and its approval is withdrawn. Best effort, each failure logged
+async function rollBack(api: Pick<GitlabApi, 'post' | 'delete'>, route: string, sent: Sent, warn: (line: string) => void): Promise<void> {
+  for (const id of sent.notes) {
+    await reached(api.delete(`${route}/draft_notes/${id}`)).catch((err: unknown) => warn(`could not delete draft note ${id}: ${wordsOf(err)}`));
+  }
+  if (sent.approved) await reached(api.post(`${route}/unapprove`, undefined)).catch((err: unknown) => warn(`could not withdraw the approval: ${wordsOf(err)}`));
+}
+
+// GitLab sets `reviewed` with no error when the account cannot request changes: said, not hidden. The review is published by now, so a list
+// that cannot be read is logged, not the answer
+async function changesRequested(api: Pick<GitlabApi, 'get'>, route: string, account: string, warn: (line: string) => void): Promise<boolean> {
+  try {
+    const { body } = await reached(api.get(`${route}/reviewers`));
+    if (!Array.isArray(body)) {
+      warn('the review was published but its reviewers answer is not a list');
+      return true;
+    }
+    return body.some((r) => isObject(r) && isObject(r.user) && r.user.username === account && r.state === 'requested_changes');
+  } catch (err) {
+    warn(`the review was published but its reviewers could not be read: ${wordsOf(err)}`);
+    return true;
+  }
+}
+
+// The writes, in the drafts' order: every draft note, the approval, then one bulk_publish (none for an approval alone); a failure rolls back
+async function writeReview(api: GitlabApi, route: string, ask: MrReviewAsk, notes: { draft: PrDraft; position: MrPosition }[], warn: (line: string) => void): Promise<void> {
+  const sent: Sent = { notes: [], approved: false };
+  try {
+    for (const { draft, position } of notes) sent.notes.push(await createDraft(api, route, draft, position));
+    if (ask.event === 'approve') {
+      await approve(api, route, ask.head);
+      sent.approved = true;
+    }
+    if (ask.event !== 'approve' || notes.length > 0 || ask.body !== '') await publish(api, route, ask);
+  } catch (err) {
+    await rollBack(api, route, sent, warn);
+    throw err;
+  }
+}
+
+/** POST …/review on a GitLab MR (#1060): the stale-head, own-MR and pending-drafts checks, then the drafts as draft notes, the approval and
+ * bulk_publish with the summary and the event; a change request then checks GitLab recorded it. The guard is the caller's (written). */
+export async function sendMrReview(api: GitlabApi, path: string, iid: number, guard: MrGuard, ask: MrReviewAsk, drafts: PrDraft[], warn: (line: string) => void): Promise<{ downgraded: boolean }> {
+  const route = mrRoute(path, iid);
+  const refs = await stillAt(api, route, guard, ask.head);
+  const account = ask.event === 'comment' ? undefined : await accountName(api);
+  if (account === guard.author) throw new MrReviewRefused('own');
+  if (await hasPendingDrafts(api, route)) throw new MrReviewRefused('pending');
+  const positions = await positionsOf(api, route, refs, drafts.map((draft) => draft.anchor));
+  await writeReview(api, route, ask, drafts.map((draft, i) => ({ draft, position: positions[i] })), warn);
+  if (ask.event !== 'request_changes' || account === undefined) return { downgraded: false };
+  return { downgraded: !(await changesRequested(api, route, account, warn)) };
 }
