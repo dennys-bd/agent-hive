@@ -997,6 +997,14 @@ export interface BenchRun {
   metrics?: BenchMetrics; evaluation?: BenchRunEvaluation; interventions: Intervention[]; inMedian?: boolean;
   unpriced?: string[]; // #473: models off the price table, costed 0
 }
+/** #1110: a finished run that still holds task activities, as GET …/leftovers answers it. */
+export interface ExperimentLeftover { token: string; activities: number }
+/** #1110: the step of one run's cleanup that failed: a daemon already up on its home, its config or marker, the boot, the read of its
+ *  state, a task's delete, or anything else. hive.log has the words. */
+export type CleanFailureCode = 'live' | 'config' | 'boot' | 'read' | 'delete' | 'unexpected';
+export interface CleanFailure { token: string; task?: string; code: CleanFailureCode }
+/** #1110: POST …/clean's answer: the runs cleaned whole, the runs in progress left alone, and what a step left. */
+export interface CleanExperimentAnswer { cleaned: string[]; skipped: string[]; failed: CleanFailure[] }
 export interface BenchTaskMetrics {
   key: string; title: string; tokens: number; ms: number; waitingMs: number; stages: { stage: string; ms: number }[]; restarts: number;
   stageTokens: { stage: string; tokens: number }[]; // #672: one per stage name of the task's usage parts, '' for a part with no stage
