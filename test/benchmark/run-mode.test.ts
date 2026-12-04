@@ -16,7 +16,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { INTERVENTIONS_FILE } from '../../src/benchmark/metrics.js';
 import { MARKER_FILE } from '../../src/benchmark/run-home.js';
-import { createRecorder, type InterventionRecorder, readMarker, registerRunMode, TERMINAL_INPUT, viewerInput, writeMarker } from '../../src/benchmark/run-mode.js';
+import { createRecorder, freezeMarker, type InterventionRecorder, readMarker, registerRunMode, TERMINAL_INPUT, viewerInput, writeMarker } from '../../src/benchmark/run-mode.js';
 import { tempDir } from '../temp-dir.js';
 import { runMarker } from './fixtures.js';
 
@@ -213,4 +213,12 @@ test('POST /report is no viewer write: a frozen run lets it through and an open 
   assert.equal(await post(open.base, '/report', VIEWER), 200);
   assert.equal(await post(open.base, '/tasks/RUN-AB12-3/approve', VIEWER), 200); // the one that counts, last
   assert.deepEqual(await settled(open.recorder, 1), [entry('POST /tasks/:id/approve', '/tasks/RUN-AB12-3/approve')]);
+});
+
+test("freezeMarker flips a run home's marker to frozen and keeps the rest; a home with no marker throws naming the file (#1110)", async (t) => {
+  const home = await tempDir(t, 'freeze-');
+  await assert.rejects(freezeMarker(home), { message: `${MARKER_FILE} is missing` });
+  await writeMarker(home, runMarker({ token: 'bbbb1' }));
+  await freezeMarker(home);
+  assert.deepEqual(await readMarker(home), runMarker({ token: 'bbbb1', frozen: true }));
 });

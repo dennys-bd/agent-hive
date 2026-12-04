@@ -57,6 +57,14 @@ export async function writeMarker(home: string, marker: RunMarker): Promise<void
   await rename(`${path}.tmp`, path);
 }
 
+/** The marker flipped to frozen before a daemon boots on an ended run (#475, #1110): the run branch must not change after its evaluation,
+ *  and a frozen daemon starts no worker. A home with no marker is not a run's: it throws. */
+export async function freezeMarker(home: string): Promise<void> {
+  const marker = await readMarker(home);
+  if (marker === undefined) throw new Error(`${MARKER_FILE} is missing`);
+  await writeMarker(home, { ...marker, frozen: true });
+}
+
 export const TERMINAL_INPUT = 'terminal input';
 const STORE_KEY = 'interventions'; // one file per home: the key only names the store's queue
 

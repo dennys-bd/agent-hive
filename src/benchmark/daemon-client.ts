@@ -34,6 +34,7 @@ export interface DaemonClient extends WatchClient {
   payload(): Promise<Record<string, unknown>>;
   sleepRuns(ptyIds: readonly string[]): Promise<void>; // #472: one activity's live runs, as POST /ptys/sleep wants them
   continueActivity(activityId: string): Promise<void>; // #472: POST /activities/:id/continue, resuming a stage's session a sleep stopped
+  deleteActivity(activityId: string): Promise<void>; // #1110: the forced delete activity, as the ⋯ menu's force popup posts it, for an experiment's cleanup
 }
 export interface ClientDeps { address?: (home: string) => DaemonAddress | undefined; fetch?: typeof fetch }
 
@@ -111,6 +112,8 @@ export function createDaemonClient(home: string, deps: ClientDeps = {}): DaemonC
     // #472: a run daemon's own sleep all and Continue (server-runs.ts), with the run's secret: the run-mode recorder counts only the viewer's cookie
     sleepRuns: (ptyIds) => post('/ptys/sleep', '/ptys/sleep', { ptyIds: [...ptyIds] }),
     continueActivity: (activityId) => post(`/activities/${encodeURIComponent(activityId)}/continue`, `/activities/${activityId}/continue`, {}),
+    // #1110: forced, so a worktree or a branch already gone is nothing; the teardown and git may take a while, as a decomposition's write
+    deleteActivity: (activityId) => post(`/activities/${encodeURIComponent(activityId)}/delete`, `/activities/${activityId}/delete`, { force: true }, WRITE_TIMEOUT_MS),
     // #1090: a gate's press, with the run's secret as every other write: the run-mode recorder counts only the viewer's cookie
     approve: (activityId) => post(`/activities/${encodeURIComponent(activityId)}/approve`, `/activities/${activityId}/approve`, {}),
     decompositionPreview: async (activityId) => {

@@ -214,6 +214,7 @@ export function stubClient(snapshot: Snapshot, o: { down?: () => boolean } = {})
     interventions: async () => { await reach(); return []; },
     sleepRuns: async (ptyIds) => { await reach(); posts.push(`sleep ${ptyIds.join(',')}`); },
     continueActivity: async (activityId) => { await reach(); posts.push(`continue ${activityId}`); },
+    deleteActivity: async (activityId) => { await reach(); posts.push(`delete ${activityId}`); },
     approve: async (activityId) => { await reach(); posts.push(`approve ${activityId}`); },
     decompositionPreview: async () => { await reach(); return undefined; },
     writeDecomposition: async (activityId, entry) => { await reach(); posts.push(`decomposition ${activityId} ${JSON.stringify(entry)}`); },
