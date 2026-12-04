@@ -1,13 +1,15 @@
 import { type ReactNode, useState } from 'react';
-import type { Experiment, PlanReadings } from '../../../types';
+import type { CleanExperimentAnswer, Experiment, ExperimentLeftover, PlanReadings } from '../../../types';
 import { BenchmarkSidebar } from '@/components/benchmark/BenchmarkSidebar';
 import { BenchmarkView } from '@/components/benchmark/BenchmarkView';
+import { toastCleaned } from '@/components/benchmark/confirms';
 import { downloadReport } from '@/components/benchmark/report/report-actions';
-import { send } from '@/components/benchmark/send';
+import { send, toastRefusal } from '@/components/benchmark/send';
 import type { DockPanel } from '@/components/DockGroup';
 import { groupExperiments, type SidebarGroups } from '@/components/benchmark/sidebar-groups';
 import type { TabId } from '@/components/benchmark/tabs';
 import { t } from '@/i18n';
+import { getJson } from '@/lib/api';
 import type { PanelId } from '@/lib/dock-layout';
 
 /** What later leaves plug into the shell (#461): pedir ao agente (filled by useBenchmarkDock, #478), exportar report.md (2.7), abrir em settings. Absent:
@@ -23,6 +25,7 @@ export interface Benchmark {
   createEmpty(workspace: string): Promise<void>; duplicate(of: string): Promise<void>; // each selects the answer's draft
   rename(id: string, name: string): Promise<void>; setArchived(id: string, archived: boolean): Promise<void>;
   remove(id: string): Promise<void>; // selects the next experiment in the sidebar, or none
+  leftovers(id: string): Promise<readonly ExperimentLeftover[]>; clean(id: string): Promise<boolean>; cleaning: readonly string[]; // #1110: what the finished runs left, the cleanup, and the experiments waiting for its answer
   run?: string; openResult(token: string): void; closeResult(): void; // #465: the execution tab's picked run, whose result shows in place of the rounds
   slots: BenchmarkSlots;
   isDiffOnly: boolean; toggleDiffOnly(): void; // só diferenças (#464): on by default, kept like the tab
@@ -37,6 +40,31 @@ const NO_SLOTS: BenchmarkSlots = {};
 // The live rows in the sidebar's order, unfiltered: what the first selection and "the next experiment" after a delete read
 const rowsOf = (experiments: readonly Experiment[]): Experiment[] => groupExperiments(experiments, '').groups.flatMap((g) => g.experiments);
 
+// #1110: an experiment's clean up. A refused leftovers read is toasted and offers nothing to clean; the cleanup stays pending until its answer
+function useCleanup(): Pick<Benchmark, 'leftovers' | 'clean' | 'cleaning'> {
+  const [cleaning, setCleaning] = useState<readonly string[]>([]);
+  const leftovers = async (id: string): Promise<readonly ExperimentLeftover[]> => {
+    try {
+      const { runs } = await getJson<{ runs?: ExperimentLeftover[] }>(`${pathOf(id)}/leftovers`);
+      return Array.isArray(runs) ? runs : [];
+    } catch (err) {
+      toastRefusal(err);
+      return [];
+    }
+  };
+  const clean = async (id: string): Promise<boolean> => {
+    setCleaning((ids) => [...ids, id]);
+    try {
+      const answer = await send<CleanExperimentAnswer>('POST', `${pathOf(id)}/clean`);
+      if (answer !== undefined) toastCleaned(answer);
+      return answer !== undefined;
+    } finally {
+      setCleaning((ids) => ids.filter((other) => other !== id));
+    }
+  };
+  return { leftovers, clean, cleaning };
+}
+
 /** The benchmark view's state (#461): the selection, the tab, the search, the archived toggle, só diferenças and the highlighted arm (#464), kept in the always-mounted dock so they survive a
  * switch of view, not a restart. The experiments are the state's; every write posts its route and the /events stream brings the result. */
 export function useBenchmark(experiments: readonly Experiment[], slots: BenchmarkSlots = NO_SLOTS): Benchmark {
@@ -47,6 +75,7 @@ export function useBenchmark(experiments: readonly Experiment[], slots: Benchmar
   const [isArchivedOpen, setArchivedOpen] = useState(false);
   const [isDiffOnly, setDiffOnly] = useState(true);
   const [highlightedArm, setHighlightedArm] = useState<string>();
+  const cleanup = useCleanup();
   const rows = rowsOf(experiments);
   // A fresh draft is selected by id before the stream delivers it, so the first row shows for that moment
   const selected = experiments.find((e) => e.id === selectedId) ?? rows[0];
@@ -79,7 +108,7 @@ export function useBenchmark(experiments: readonly Experiment[], slots: Benchmar
     run, openResult: (token) => { if (selected !== undefined) setPicked({ id: selected.id, token }); }, closeResult: () => setPicked(undefined),
     isArchivedOpen, toggleArchived: () => setArchivedOpen((open) => !open),
     createEmpty: (workspace) => create({ kind: 'empty', workspace }), duplicate: (of) => create({ kind: 'duplicate', of }),
-    rename: (id, name) => patch(pathOf(id), { name }), setArchived: (id, archived) => patch(pathOf(id), { archived }), remove, slots: { ...DEFAULT_SLOTS, ...slots },
+    rename: (id, name) => patch(pathOf(id), { name }), setArchived: (id, archived) => patch(pathOf(id), { archived }), remove, ...cleanup, slots: { ...DEFAULT_SLOTS, ...slots },
     isDiffOnly, toggleDiffOnly: () => setDiffOnly((on) => !on), highlightedArm,
     showInCompare: (armId) => { pickTab('compare'); setHighlightedArm(armId); },
   };

@@ -3084,6 +3084,18 @@ const en = {
   'benchmark.header.archive': 'archive',
   'benchmark.header.unarchive': 'unarchive',
   'benchmark.header.export': 'export report.md',
+  'benchmark.header.clean': 'clean up', // #1110
+  'benchmark.header.cleaning': 'cleaning up…',
+  'benchmark.header.cleanNone': 'nothing left to clean up',
+  'benchmark.header.archiveTitle': 'Archive experiment',
+  'benchmark.header.archiveText.one': '1 run still holds activities.',
+  'benchmark.header.archiveText.other': '{n} runs still hold activities.',
+  'benchmark.header.cleanArchive': 'clean up and archive',
+  'benchmark.header.archiveOnly': 'archive only',
+  'benchmark.clean.done.one': 'cleaned 1 run',
+  'benchmark.clean.done.other': 'cleaned {n} runs',
+  'benchmark.clean.skipped': 'skipped (in progress): {tokens}',
+  'benchmark.clean.left': 'left: {tokens} · see hive.log',
   'benchmark.header.delete': 'delete experiment',
   'benchmark.header.deleteTitle': 'Delete experiment',
   'benchmark.header.deleteText': 'the running runs stop, and the arms, the rounds, the results and the report are deleted. to keep the report, archive instead of deleting.',
@@ -6807,6 +6819,18 @@ const pt: Record<MessageKey, string> = {
   'benchmark.header.archive': 'arquivar',
   'benchmark.header.unarchive': 'desarquivar',
   'benchmark.header.export': 'exportar report.md',
+  'benchmark.header.clean': 'limpar', // #1110
+  'benchmark.header.cleaning': 'limpando…',
+  'benchmark.header.cleanNone': 'nada para limpar',
+  'benchmark.header.archiveTitle': 'Arquivar experimento',
+  'benchmark.header.archiveText.one': '1 execução ainda tem atividades.',
+  'benchmark.header.archiveText.other': '{n} execuções ainda têm atividades.',
+  'benchmark.header.cleanArchive': 'limpar e arquivar',
+  'benchmark.header.archiveOnly': 'só arquivar',
+  'benchmark.clean.done.one': '1 execução limpa',
+  'benchmark.clean.done.other': '{n} execuções limpas',
+  'benchmark.clean.skipped': 'ignoradas (em andamento): {tokens}',
+  'benchmark.clean.left': 'sobraram: {tokens} · veja o hive.log',
   'benchmark.header.delete': 'excluir experimento',
   'benchmark.header.deleteTitle': 'Excluir experimento',
   'benchmark.header.deleteText': 'os runs em execução param, e os braços, as rodadas, os resultados e o relatório são apagados. para guardar o relatório, arquive em vez de excluir.',
@@ -7510,7 +7534,7 @@ export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[statu
 
 /** A family with a `.one` / `.other` variant: the main process's stop confirmation, by how many workers a stop would kill (#242), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */
-export type PluralFamily = 'checkpoints.summary' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'main.confirm.quit' | 'review.comments' | 'review.openThreads' | 'main.confirm.restart' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept';
+export type PluralFamily = 'checkpoints.summary' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'main.confirm.quit' | 'review.comments' | 'review.openThreads' | 'main.confirm.restart' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done';
 
 /** Picks the `.one` / `.other` variant of `family` by `count`, then fills it like `t`. */
 export function tPlural(family: PluralFamily, count: number, vars?: Record<string, string | number>): string {

@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { AgentId, ArmSetup, BenchFlow, BenchMetrics, BenchRound, BenchRun, BenchStage, BenchTask, Experiment } from '../../src/types';
+import type { AgentId, ArmSetup, BenchFlow, BenchMetrics, BenchRound, BenchRun, BenchStage, BenchTask, CleanExperimentAnswer, Experiment, ExperimentLeftover } from '../../src/types';
 import { arm, experiment, run, SETUP } from '../benchmark/fixtures';
 import { json } from './plugins-fixtures';
 
@@ -30,14 +30,19 @@ export const EXPERIMENTS: Experiment[] = [DONE_OLD, ARCHIVED, DRAFT, RUNNING, MC
 export const WORKSPACES = ['agent-hive', 'hive-site'];
 
 export interface Call { method: string; path: string; body?: unknown }
-/** fetch for the experiments' routes: POST answers a new draft `new-1` (201), PATCH `{ id }`, DELETE 204, GET …/items answers `items`; with `status` every call is refused. */
-export function stubBenchmarkFetch(status?: number, items: unknown[] = []): Call[] {
+/** fetch for the experiments' routes: POST answers a new draft `new-1` (201), PATCH `{ id }`, DELETE 204, GET …/items answers `items`, GET …/leftovers `clean.leftovers` (unrecorded), POST …/clean `clean.answer`; with `status` every call is refused. */
+export interface CleanStub { leftovers?: ExperimentLeftover[]; answer?: CleanExperimentAnswer }
+
+export function stubBenchmarkFetch(status?: number, items: unknown[] = [], clean: CleanStub = {}): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit): Promise<Response> => {
     const method = init?.method ?? 'GET';
+    // #1110: the ⋯ menu reads the leftovers on every open; the read is answered and left out of calls, so each test's calls stay its writes
+    if (method === 'GET' && path.endsWith('/leftovers')) return json({ runs: clean.leftovers ?? [] });
     calls.push({ method, path, ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) as unknown }) });
     if (status !== undefined) return json({ error: 'refused', message: 'the raw words' }, status);
     if (method === 'GET' && path.endsWith('/items')) return json({ items });
+    if (method === 'POST' && path.endsWith('/clean')) return json(clean.answer ?? { cleaned: [], skipped: [], failed: [] });
     if (method === 'POST') return json(experiment({ id: 'new-1', name: 'novo' }), 201);
     if (method === 'DELETE') return new Response(null, { status: 204 });
     return json({ id: path.split('/').at(-1) });
