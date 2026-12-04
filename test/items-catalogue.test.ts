@@ -31,7 +31,7 @@ test("the catalogue lists the shipped items under hive, then each workspace's .c
 test('the real shipped plugin lists its five SKILL.md.liquid skills, each with its description, its template file and no error (#317)', async (t) => {
   const f = await fixture(t);
   const skills = (await readCatalogue({ ...f, pluginSource: pluginSource() })).filter((i) => i.kind === 'skill' && i.id.startsWith('hive:'));
-  assert.deepEqual(skills.map((i) => i.id.slice('hive:'.length)), ['decomposition', 'new-build', 'new-plan', 'new-pr', 'new-spec']);
+  assert.deepEqual(skills.map((i) => i.id.slice('hive:'.length)), ['decomposition', 'new-benchmark', 'new-build', 'new-plan', 'new-pr', 'new-spec']);
   for (const skill of skills) {
     assert.deepEqual(skill.files.filter((file) => file.startsWith('SKILL')), ['SKILL.md.liquid'], skill.id);
     assert.ok(skill.description.length > 40, skill.id);

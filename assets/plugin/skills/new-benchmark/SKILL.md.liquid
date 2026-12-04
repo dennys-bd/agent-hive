@@ -1,0 +1,146 @@
+---
+# original: written for the Hive, no external source
+name: new-benchmark
+description: 'Drafts a benchmark experiment from a question and what its arms change, through the Hive''s benchmark tools: walks a checklist of the mistakes that spend a round for nothing, has hive:benchmark-reviewer read the draft, then drafts a one-pair smoke round and reads its transcripts before the full run. Interactive; never runs, sleeps or evaluates an experiment.'
+variables:
+  chatLanguage: { default: null }
+---
+
+# /hive:new-benchmark
+
+Turns a question ("does the code graph make the build cheaper?") and what
+the arms change into a benchmark experiment the Hive can run unattended.
+A round spent on a badly built experiment measures nothing: an arm that
+never reached its variable, a stage that waited forever on a question. This
+skill checks the draft against those mistakes before any round runs. It runs
+in the session directly, never in a subagent.{% if chatLanguage %} Talk to the user in {{ chatLanguage }}.{% endif %}
+
+Nothing in this skill runs, sleeps or evaluates an experiment. It reads with
+`benchmark_list` and `benchmark_get` and saves with `benchmark_draft`, the
+Hive's benchmark tools; the user starts every run in the Hive.
+
+## 1. Input
+
+- The task, as `hive_task` answers it, when the session has one: its title,
+  body and comments. With `task: null`, the input is the session's argument
+  or its first message.
+- The question the experiment answers, and the arms' difference: the one
+  thing an arm changes (a tool, a plugin, a model, a prompt, a flow).
+- An experiment to start from, when the input names one: read it with
+  `benchmark_get` first and pass it as `from` to `benchmark_draft`.
+
+Ask the user, in one round, only what the input leaves open: the workspace,
+the seed's tasks, the judge's rubric, how many pairs. Never ask what a
+default answers.
+
+## 2. Draft
+
+Save the full experiment with `benchmark_draft`, giving only the sections
+that change. Read the tool's description before the first call: it says
+which sections exist, what a run refuses in a flow and how an arm's
+`overrides` work. Keep its id: every later call passes it as `id`, which
+replaces the draft as long as it has no round.
+
+## 3. The checklist
+
+Walk every check on the draft and fix it with `benchmark_draft` before the
+review. Each check names what an experiment looked like when it failed it.
+
+### 1. The arm exercises its variable
+
+For every stage of the flow, name the agent that does the work: the
+session, or the subagents it dispatches. Then ask whether that agent can
+reach the thing under test. A subagent with a fixed `tools` list reaches no
+tool outside it, MCP tools included, and a session that prefers its own
+search tools may never call the one under test. An arm whose work is done
+by agents that cannot reach the variable measures nothing. The smoke round
+(step 5) confirms this check in numbers.
+
+### 2. No stage asks a question
+
+A run has nobody to answer: it presses approvals and nothing else, and a
+question to the user holds the worker forever. Give every stage that runs
+an agent an unattended prompt, a stage that runs a skill included, since a
+skill such as `/hive:decomposition` asks by design. For example: "Nobody
+answers questions in this run: go on with your own
+recommendation, write each open point down as an assumption, never ask."
+
+### 3. An arm's MCP server comes through a plugin
+
+A run carries none of the user's MCP servers. An arm that needs one gets a
+plugin folder holding `.claude-plugin/plugin.json` and `.mcp.json` in its
+`plugins` overrides, and that server's tools in its `rules.allow`.
+
+### 4. The overrides cover every agent that does the work
+
+When the variable is a tool, every subagent a stage dispatches is mapped
+to a variant that lists it: an agent of the arm's plugin, a custom version
+in `items` of the skill that dispatches it, or a stage `prompt` or `skill`
+in the arm's `stages` overrides. A subagent left unmapped runs its share of
+the work without the variable.
+
+### 5. The flow is the experiment's own
+
+The draft adds, removes and rewires stages and transitions freely; the
+workspace's flow is only where it starts. Never ask the user to change
+their real flow in Settings for an experiment. A stage carries
+`manualApproval` only on purpose: the run presses every other gate itself.
+
+### 6. The arms differ only in the variable
+
+Same model, same prompts, same seed and tasks, same flow, but for the
+variable. The judge sees the work, never the arm: with `blindness` on, list
+in its forbidden words every plugin, subagent and tool name that gives an
+arm away.
+
+### 7. No cleanup stage
+
+The run adds its own final `Delivered` stage. The flow needs no Done stage
+whose action removes the activities, and none named `Delivered`.
+
+## 4. Review
+
+Once every check holds, read the draft back with `benchmark_get` and
+dispatch the reviewer with it:
+`Use the hive:benchmark-reviewer agent on experiment <id>`, with the JSON
+`benchmark_get` answered, the question, the arms' difference and the paths
+of the plugin folders and agent files the arms name. It returns blocking and
+advisory findings, then a verdict. Fix each blocking finding with
+`benchmark_draft` and dispatch it again on the new draft, at most two rounds.
+Show the user what is still blocking after the second, with the advisory
+findings and the verdict.
+
+## 5. Smoke round
+
+Before the full run, draft a second draft: `from` the full one, `pairs: 1`
+and one small task of the seed, named as the smoke of the full one. Ask the
+user to run it in the Hive and to say when it ended. A draft that ran
+cannot change, which is why the smoke is its own draft and the full one
+stays untouched.
+
+When it ended, read what each arm did:
+
+1. The Hive's home is two folders above this plugin's:
+   `${HIVE_PLUGIN_ROOT}/../..`. Its `state.json` lists the experiment's
+   rounds under `benchmark.experiments`, each run with its `token` and
+   `armId`; `benchmark_get` names the arm of each id.
+2. Each run's home is
+   `${HIVE_PLUGIN_ROOT}/../../benchmark/<smoke id>/runs/<token>/`, and its
+   workers ran in worktrees under it.
+3. Read the transcripts of those worktrees where the agent keeps them. For
+   Claude Code, the `projects/` folder of its config directory
+   (`CLAUDE_CONFIG_DIR`, or `.claude` in the user's home), one folder per
+   worktree, named after its path with every character that is not a letter
+   or a digit turned to `-`; a subagent's transcript sits in its session's
+   folder.
+4. Count, per arm and per stage, the calls to the variable's tool.
+
+An arm that should use the tool and made zero calls failed check 1: name
+the stages and the agents that did their work, fix the draft and propose
+another smoke round. Only when every arm reaches its variable, tell the
+user the full draft is ready to run.
+
+## 6. End
+
+Report the full draft's id, the smoke draft's id, the reviewer's verdict
+and, per arm, the smoke round's counts.

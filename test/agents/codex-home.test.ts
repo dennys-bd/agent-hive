@@ -38,7 +38,7 @@ test('renderRole writes the instructions as one TOML string, and sandbox_mode on
   assert.equal(renderRole({ ...role, readOnly: false }), `${INSTRUCTIONS_KEY}${tomlString(role.instructions)}\n`, 'a writing agent: no sandbox key');
 });
 
-const AGENT_NAMES = ['architect', 'code-reviewer', 'decomposition-reviewer', 'design-reviewer', 'designer', 'plan-reviewer', 'planner', 'security-reviewer', 'spec-reviewer', 'system-design-reviewer', 'system-designer', 'tdd', 'template-reviewer'];
+const AGENT_NAMES = ['architect', 'benchmark-reviewer', 'code-reviewer', 'decomposition-reviewer', 'design-reviewer', 'designer', 'plan-reviewer', 'planner', 'security-reviewer', 'spec-reviewer', 'system-design-reviewer', 'system-designer', 'tdd', 'template-reviewer'];
 const RENDERED = await renderedPlugin({ after }); // #416: assets/plugin holds designer.md.liquid; a run reads the delivered designer.md
 
 test('readAgent keeps name, description, tools, model and the body verbatim, a --- line in the body included; it stops at the second --- (#934, #758)', () => {
@@ -86,10 +86,10 @@ test('readAgent refuses a name that would escape the roles folder or split a -c 
   assert.equal(readAgent('x.md', '---\r\nname: x\r\ndescription: d.\r\n---\r\nbody').name, 'x');
 });
 
-test('agentRoles reads the thirteen agents of the delivered plugin in name order: five read-only, no frontmatter line in a body (#934, #416)', () => {
+test('agentRoles reads the fourteen agents of the delivered plugin in name order: six read-only, no frontmatter line in a body (#934, #416)', () => {
   const roles = agentRoles(RENDERED);
   assert.deepEqual(roles.map((r) => r.name), AGENT_NAMES);
-  assert.deepEqual(roles.filter((r) => r.readOnly).map((r) => r.name), ['architect', 'decomposition-reviewer', 'plan-reviewer', 'spec-reviewer', 'template-reviewer']);
+  assert.deepEqual(roles.filter((r) => r.readOnly).map((r) => r.name), ['architect', 'benchmark-reviewer', 'decomposition-reviewer', 'plan-reviewer', 'spec-reviewer', 'template-reviewer']);
   assert.equal(roles.some((r) => /^(model|tools|name): /m.test(r.instructions.split('\n---\n')[0] ?? '')), false, 'no frontmatter line leaks into a body');
 });
 
@@ -111,7 +111,7 @@ test('renderRole: architect gets sandbox_mode, tdd none (#934)', () => {
   assert.equal(renderRole(role('tdd')).includes('sandbox_mode'), false);
 });
 
-const SKILLS = ['decomposition', 'new-build', 'new-plan', 'new-pr', 'new-spec'];
+const SKILLS = ['decomposition', 'new-benchmark', 'new-build', 'new-plan', 'new-pr', 'new-spec'];
 const USER_CONFIG = 'model = "theirs"\n';
 const USER_SKILL = 'their own skill\n';
 

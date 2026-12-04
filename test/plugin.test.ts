@@ -10,9 +10,9 @@ import { LAYOUT_PRESETS } from '../src/ui/lib/drawio-file.js';
 import { renderedPlugin } from './rendered-plugin.js';
 
 const PLUGIN = pluginSource(); // the very directory the Hive copies into the home: one resolution, no drift
-const SKILLS = ['decomposition', 'new-build', 'new-plan', 'new-pr', 'new-spec'];
+const SKILLS = ['decomposition', 'new-benchmark', 'new-build', 'new-plan', 'new-pr', 'new-spec'];
 // #430 to #434: every skill declares its own variables and reads no reference
-const AGENTS = ['architect', 'code-reviewer', 'decomposition-reviewer', 'design-reviewer', 'designer', 'plan-reviewer', 'planner', 'security-reviewer', 'spec-reviewer', 'system-design-reviewer', 'system-designer', 'tdd', 'template-reviewer'];
+const AGENTS = ['architect', 'benchmark-reviewer', 'code-reviewer', 'decomposition-reviewer', 'design-reviewer', 'designer', 'plan-reviewer', 'planner', 'security-reviewer', 'spec-reviewer', 'system-design-reviewer', 'system-designer', 'tdd', 'template-reviewer'];
 
 const skillText = (skill: string): Promise<string> => readFile(join(PLUGIN, 'skills', skill, 'SKILL.md.liquid'), 'utf8');
 // #416: an agent that reads a Hive convention is a template; the rest stay plain Markdown
@@ -27,6 +27,7 @@ const VARIABLES: Record<string, string[]> = {
   'new-build': ['specsDir', 'plansDir', 'walkthroughsDir', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'new-pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
   decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel'],
+  'new-benchmark': ['chatLanguage'],
 };
 // A template rendered for `workspace`, with its values (#621) and built-ins (#742); a failure names its first error
 function renderedFor(text: string, workspace = 'a', variables: Record<string, VariableValue> = {}, builtIns: BuiltIns = NO_BUILT_INS): string {
@@ -68,6 +69,7 @@ const deliveredTools = async (dir: string, agent: string): Promise<string[]> =>
 // the planner's gains Bash to commit and Agent to dispatch its reviewer (#666)
 const TOOLS_BEFORE: Record<string, string[]> = {
   architect: ['Read', 'Grep', 'Glob'],
+  'benchmark-reviewer': ['Read', 'Grep', 'Glob'],
   'code-reviewer': ['Read', 'Grep', 'Glob', 'Bash'],
   'decomposition-reviewer': ['Read', 'Grep', 'Glob'],
   'design-reviewer': ['Read', 'Grep', 'Glob', 'Bash'],
@@ -91,6 +93,7 @@ const SOURCES: Record<string, { ref: string; license: string }> = {
 };
 const CREDITED: Record<string, string[]> = {
   'agents/architect.md': ['ecc:architect'],
+  'agents/benchmark-reviewer.md': [],
   'agents/code-reviewer.md': ['ecc:code-reviewer'],
   'agents/decomposition-reviewer.md': [],
   'agents/design-reviewer.md': ['impeccable', 'ecc:frontend-design-direction'],
@@ -104,13 +107,14 @@ const CREDITED: Record<string, string[]> = {
   'agents/tdd.md': ['ecc:tdd-guide'],
   'agents/template-reviewer.md': [],
   'skills/decomposition/SKILL.md.liquid': [],
+  'skills/new-benchmark/SKILL.md.liquid': [],
   'skills/new-build/SKILL.md.liquid': ['ecc:build-error-resolver'],
   'skills/new-plan/SKILL.md.liquid': ['ecc:planner', 'superpowers:writing-plans'],
   'skills/new-pr/SKILL.md.liquid': ['ecc:pr'],
   'skills/new-spec/SKILL.md.liquid': ['superpowers:brainstorming'],
 };
 
-test('the plugin ships the manifest, the five skills, the thirteen agents and the three references, the skeleton, the scripts and the changelog, and nothing else', async () => {
+test('the plugin ships the manifest, the six skills, the fourteen agents and the three references, the skeleton, the scripts and the changelog, and nothing else', async () => {
   const manifest = JSON.parse(await readFile(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')) as { name: string; description: string };
   assert.equal(manifest.name, 'hive', 'the namespace: /hive:new-spec and hive:tdd are built from it');
   assert.ok(manifest.description.length > 0);

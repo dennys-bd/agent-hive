@@ -7,7 +7,7 @@ import { pluginSource } from '../src/hooks-settings.js';
 const PLUGIN = pluginSource();
 const read = (...parts: string[]): Promise<string> => readFile(join(PLUGIN, ...parts), 'utf8');
 const skill = (name: string): Promise<string> => read('skills', name, 'SKILL.md.liquid');
-const NEW_SKILLS = ['new-build', 'new-plan', 'new-pr', 'new-spec'];
+const NEW_SKILLS = ['new-benchmark', 'new-build', 'new-plan', 'new-pr', 'new-spec'];
 
 test('every new-* skill and decomposition read the task through hive_task alone, whatever its source (#7, #431, #432, #433, #434, #622)', async () => {
   for (const name of [...NEW_SKILLS, 'decomposition']) {
