@@ -309,3 +309,12 @@ test('PATCH an arm refuses an override for a stage the flow lacks or a field tha
   assert.deepEqual(bench.state().benchmark.experiments[0].arms[0].overrides, {});
   assert.equal((await patch({ Spec: { model: 'opus' } }))[0], 204);
 });
+
+test('the clean up routes are mounted: a draft has no leftovers and its cleanup cleans nothing; an unknown experiment is a 404 (#1110)', async (t) => {
+  const bench = await serve(t);
+  const [, made] = await call(bench, 'POST', E, { kind: 'empty', workspace: 'bench' });
+  const { id } = made as Experiment;
+  assert.deepEqual(await call(bench, 'GET', `${E}/${id}/leftovers`), [200, { runs: [] }]);
+  assert.deepEqual(await call(bench, 'POST', `${E}/${id}/clean`), [200, { cleaned: [], skipped: [], failed: [] }]);
+  assert.deepEqual(errorOf(await call(bench, 'GET', `${E}/nope1/leftovers`)), [404, 'unknown_experiment']);
+});

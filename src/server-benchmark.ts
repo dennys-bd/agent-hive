@@ -26,6 +26,8 @@ import { registerBenchmarkControlRoutes } from './server-benchmark-control.js';
 import { registerBenchmarkEvaluateRoutes } from './server-benchmark-evaluate.js';
 import { writeReport } from './benchmark/report-md.js';
 import { registerBenchmarkReportRoutes } from './server-benchmark-report.js';
+import { type CleanDeps, cleanExperiment, leftovers } from './benchmark/clean.js';
+import { registerBenchmarkCleanRoutes } from './server-benchmark-clean.js';
 
 const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
@@ -225,5 +227,8 @@ export function registerBenchmarkRoutes(app: Express, deps: BenchmarkRouteDeps):
   registerBenchmarkReportRoutes(app, { getState: () => deps.getLive()?.state, dispatch: deps.dispatch, hiveDir: deps.home, writeReport, log: deps.log }); // #476, mounted by #1088
   registerBenchmarkAgentRoutes(app, { requireLive: deps.requireLive, log: deps.log, session: deps.session }); // #478: POST /benchmark/agent
   registerBenchmarkControlRoutes(app, { requireLive: deps.requireLive, runner: deps.runner, dispatch: deps.dispatch, log: deps.log }); // #472
-  return registerBenchmarkRunRoutes(app, { getState: () => deps.getLive()?.state, log: deps.log }); // #475: …/runs/:token/open, and its shutdown hook
+  const runs = registerBenchmarkRunRoutes(app, { getState: () => deps.getLive()?.state, log: deps.log }); // #475: …/runs/:token/open, and its shutdown hook
+  const cleanDeps: CleanDeps = { released: runs.released, log: deps.log }; // #1110: a run open in the window is released before its cleanup
+  registerBenchmarkCleanRoutes(app, { requireLive: deps.requireLive, queue, log: deps.log, leftovers: (e) => leftovers(e, cleanDeps), clean: (e, scope) => cleanExperiment(e, scope, cleanDeps) });
+  return runs;
 }
