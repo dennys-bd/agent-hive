@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { prHostName } from '../../repo-host';
 import type { PrData } from '../../types';
 import { Editable, fieldSaver, useEditable } from '@/components/Editable';
 import { IssueMarkdown } from '@/components/IssueMarkdown';
@@ -16,14 +17,17 @@ const SESSION_SHOWN = 8; // the session id's first characters, as the handoff's 
 /** Whether the page may edit the PR's title and description (#758): an open PR GitHub says the login can update. */
 export const canEditPr = (pr: PrData): boolean => pr.state === 'open' && pr.canEdit;
 
+// What a 409 says (#758): the PR changed on its host (#1062)
+const changedText = (pr: PrData): string => t('pr.changed', { host: prHostName(pr.url) });
+
 // A save of the PR's title or description (#758), as the issue page's: with the updatedAt the edit started on; a 409 says the PR changed
-const saverOf = (pr: PrData, onChanged: () => Promise<void>): ReturnType<typeof fieldSaver> => fieldSaver(prPath(pr.url), t('pr.changed'), onChanged);
+const saverOf = (pr: PrData, onChanged: () => Promise<void>): ReturnType<typeof fieldSaver> => fieldSaver(prPath(pr.url), changedText(pr), onChanged);
 
 /** The PR's title (#758, handoff 03 "Topo"): 20px/600 with edit, as the issue page's; plain on a PR the page may not edit. */
 export function PrTitle({ pr, onChanged }: { pr: PrData; onChanged(): Promise<void> }) {
   const heading = <h1 className="font-semibold text-[20px] leading-[26px] [text-wrap:pretty]">{pr.title}</h1>;
   if (!canEditPr(pr)) return heading;
-  return <Editable label={t('issue.title')} value={pr.title} updatedAt={pr.updatedAt} isMultiline={false} changed={t('pr.changed')} onSave={saverOf(pr, onChanged)('title')}>{heading}</Editable>;
+  return <Editable label={t('issue.title')} value={pr.title} updatedAt={pr.updatedAt} isMultiline={false} changed={changedText(pr)} onSave={saverOf(pr, onChanged)('title')}>{heading}</Editable>;
 }
 
 // The lines the clip hides (#62): the hidden height in body lines, 0 when the body fits
@@ -88,7 +92,7 @@ export interface PrDescriptionProps { pr: PrData; sessionId?: string; onChanged(
  * may edit, edit; the body below is clipped while long and swaps for the edit form while editing. An empty body says so. */
 export function PrDescription({ pr, sessionId, onChanged }: PrDescriptionProps) {
   const [isOpen, setIsOpen] = useState(false); // here, not in the body: a save remounts the body and must not collapse it again
-  const editing = useEditable({ label: t('pr.description'), value: pr.body, updatedAt: pr.updatedAt, isMultiline: true, changed: t('pr.changed'), onSave: saverOf(pr, onChanged)('body') });
+  const editing = useEditable({ label: t('pr.description'), value: pr.body, updatedAt: pr.updatedAt, isMultiline: true, changed: changedText(pr), onSave: saverOf(pr, onChanged)('body') });
   const isEditing = editing.isEditing && canEditPr(pr); // a merge or a lost permission read by a poll closes the form a draft left open
   const body = pr.body.trim() === ''
     ? <p className={`px-4 py-3 text-[13px] ${MUTED}`}>{t('pr.description.empty')}</p>

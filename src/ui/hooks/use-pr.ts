@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { prNumber, prRepo } from '../../pull-requests';
-import { GITHUB_HOST, parsePrLink } from '../../repo-host';
+import { GITHUB_HOST, parsePrLink, prHostName } from '../../repo-host';
 import type { PrChanges, PrChecksRead, PrData, PrReviewFile } from '../../types';
 import { useReadModelReload } from '@/hooks/use-repo-issues';
 import { repoPath } from '@/hooks/use-repositories';
@@ -26,14 +26,15 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const isPrData = (value: unknown): value is PrData =>
   isObject(value) && typeof value.url === 'string' && typeof value.head === 'string' && typeof value.body === 'string' && typeof value.approvals === 'number'
   && Array.isArray(value.methods) && Array.isArray(value.reviews) && Array.isArray(value.comments);
-// The status tells a read's failures apart (#849); the server's text, GitHub's own, never reaches the page
-const READ_ERRORS: Record<number, MessageKey> = { 404: 'pr.error.notFound', 409: 'pr.error.moved', 413: 'pr.error.tooLarge', 502: 'pr.error.github', 503: 'pr.error.github' };
+// The status tells a read's failures apart (#849); the server's text, the host's own, never reaches the page
+const READ_ERRORS: Record<number, MessageKey> = { 404: 'pr.error.notFound', 409: 'pr.error.moved', 413: 'pr.error.tooLarge', 502: 'pr.error.host', 503: 'pr.error.host' };
 
 /** A failed read's copy (#849), by the status src/ui/lib/api.ts puts on the error: anything unforeseen, a network failure included, is
- * unexpected, so the user always learns an error happened. */
-export function prReadError(err: unknown): string {
+ * unexpected, so the user always learns an error happened. The host it names is the PR link's (#1062). */
+export function prReadError(err: unknown, url: string): string {
   const status = isObject(err) ? err.status : undefined;
-  return t(typeof status === 'number' && Object.hasOwn(READ_ERRORS, status) ? READ_ERRORS[status] : 'pr.error.unexpected');
+  const key = typeof status === 'number' && Object.hasOwn(READ_ERRORS, status) ? READ_ERRORS[status] : 'pr.error.unexpected';
+  return t(key, { host: prHostName(url) });
 }
 
 const isPrReviewFile = (value: unknown): value is PrReviewFile => isObject(value) && Array.isArray(value.reviewed) && Array.isArray(value.drafts);
@@ -78,7 +79,7 @@ function usePrChanges(url: string, active: boolean, head: string | undefined): {
       (read) => { if (latest.current === mine) setChanges(isPrChanges(read) ? { status: 'ready', changes: read } : { status: 'error', message: t('pr.badAnswer') }); },
       (err: unknown) => {
         if (latest.current !== mine) return;
-        const message = prReadError(err);
+        const message = prReadError(err, url);
         if (shown.current.status === 'ready') toast.error(message); // a diff on screen outlives a failed re-read, as the fields do
         else setChanges({ status: 'error', message });
       },
@@ -117,7 +118,7 @@ export function usePrData(url: string, active: boolean): { load: PrLoad; changes
       },
       (err: unknown) => {
         if (latest.current !== mine) return;
-        const message = prReadError(err);
+        const message = prReadError(err, url);
         if (shown.current.status === 'ready') toast.error(message);
         else setLoad({ status: 'error', message });
       },
@@ -155,7 +156,7 @@ export function usePrReviewFile(url: string): { review?: PrReviewFile; reread():
     const mine = latest.current;
     getJson<unknown>(prPath(url, '/review')).then(
       (file) => { if (latest.current === mine && isPrReviewFile(file)) setReview(file); },
-      (err: unknown) => toast.error(prReadError(err)),
+      (err: unknown) => toast.error(prReadError(err, url)),
     );
   }, [url]);
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { ExternalLinkIcon, SearchIcon } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { repoName } from '../../pull-requests';
+import { hostName } from '../../repo-host';
 import { ariaKeyShortcut, displayBinding } from '../../shortcuts';
 import type { HIVE_SOURCE } from '../../tasks';
 import type { RepoSummary, SourceConfig, SourceSync, State } from '../../types';
@@ -153,12 +154,14 @@ function TasksTitle({ legend }: { legend?: string }) {
   );
 }
 
-// GitHub ↗ (#352): what the center shows, on GitHub. window.open is what the main window hands to the default browser, as every other
-// "open on github" does. The xs outline is atualizar's; its base keeps it from shrinking, so the search gives way first
-function GithubButton({ url }: { url: string }) {
+// {host} ↗ (#352): what the center shows, on its host, named by the host of the URL it opens, GitHub or GitLab (#1062), so no caller says
+// which. window.open is what the main window hands to the default browser, as every other "open on" does. The xs outline is atualizar's;
+// its base keeps it from shrinking, so the search gives way first
+function ExternalButton({ url }: { url: string }) {
+  const host = hostName(new URL(url).host);
   return (
-    <Button type="button" variant="outline" size="xs" title={t('header.github.title')} onClick={() => window.open(url, '_blank', 'noreferrer')}>
-      {t('header.github')}<ExternalLinkIcon aria-hidden="true" className="text-muted-foreground" />
+    <Button type="button" variant="outline" size="xs" title={t('header.host.title', { host })} onClick={() => window.open(url, '_blank', 'noreferrer')}>
+      {t('header.host', { host })}<ExternalLinkIcon aria-hidden="true" className="text-muted-foreground" />
     </Button>
   );
 }
@@ -218,7 +221,7 @@ export function FlowHeader({ state, search, onSearch, isShown = true, onRefresh,
       {isTasks && display}
       {onSearch && <SearchField label={t(mode.kind === 'repo' ? 'repos.search' : 'flow.search')} value={search ?? ''} isShown={isShown} isNarrow={!isTasks} onChange={onSearch} />}
       {polled !== undefined && <span>{t('flow.updated', { time: polled })}</span>}
-      {github !== undefined && !isTasks && <GithubButton url={github} />}
+      {github !== undefined && !isTasks && <ExternalButton url={github} />}
       <Button type="button" variant="outline" size="xs" disabled={isRefreshing} onClick={refresh}>
         {t('flow.refresh')}<ButtonKeyHint id="refreshFlow" />
       </Button>

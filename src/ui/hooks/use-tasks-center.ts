@@ -4,7 +4,7 @@ import type { Flow, ProjectItem, RepoSummary, SourceConfig, State, Task } from '
 import { taskOfPr } from '../../activities';
 import { flowOf } from '../../flows';
 import { issueOfLink, issueUrl, taskOfIssue } from '../../repos/issue-task';
-import { buildPrLink, GITHUB_HOST, parsePrLink, repoKey } from '../../repo-host';
+import { buildPrLink, GITHUB_HOST, parsePrLink, prHostName, repoKey } from '../../repo-host';
 import { HIVE_SOURCE } from '../../tasks';
 import type { DetailPage, Selection } from '@/components/DetailPanel';
 import type { BackLink, RepoTab } from '@/components/FlowHeader';
@@ -108,7 +108,7 @@ function prOpener(isListed: IsListed, openPr: (ref: PrRef) => void): (url: strin
     // listed refs hold the host lowercased; an MR link keeps it as written
     const link = parsed === undefined ? undefined : { ...parsed, host: parsed.host.toLowerCase() };
     if (link !== undefined && isListed(link)) return openPr(link);
-    toast(t('pr.notListed'));
+    toast(t('pr.notListed', { host: prHostName(url) })); // #1062: on the link's own host
     window.open(url, '_blank', 'noreferrer');
   };
 }

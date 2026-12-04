@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react';
 import { toast } from '@/lib/toast';
+import { prHostName } from '../../repo-host';
 import type { PrData, State } from '../../types';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -32,7 +33,7 @@ export function PrTaskPopover({ pr, state }: PrTaskPopoverProps) {
       </PopoverTrigger>
       <PopoverContent align="start" className="flex w-[320px] flex-col gap-2.5 rounded-lg p-3 shadow-lg">
         <p className="font-semibold text-sm">{t('project.create.title')}</p>
-        <p className="text-muted-foreground text-xs leading-[18px]">{t('pr.other.createBody', { n: pr.number })}</p>
+        <p className="text-muted-foreground text-xs leading-[18px]">{t('pr.other.createBody', { n: pr.number, host: prHostName(pr.url) })}</p>
         <div className="flex justify-end gap-2">
           <Button type="button" size="xs" variant="outline" onClick={() => setIsOpen(false)}>{t('project.create.cancel')}</Button>
           <Button type="button" size="xs" disabled={isCreating || stage === undefined} onClick={create}>{t('project.create.confirm')}</Button>
