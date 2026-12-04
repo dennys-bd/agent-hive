@@ -17,9 +17,9 @@ test('the agents card hint ends in a link that opens the Flow tab (#527)', () =>
   expect(onOpenFlow).toHaveBeenCalledTimes(1);
 });
 
-test('execução stacks its five cards full width, in order: agents, accounts, sessions and waiting, branches, delete activity (#778, #964)', () => {
+test('execução stacks its six cards full width, in order: agents, accounts, sessions and waiting, branches, delete activity, clean up experiment (#778, #964, #1110)', () => {
   render(<ExecutionSection draft={draftFrom(undefined)} agents={FOUND} onChange={vi.fn()} onOpenFlow={vi.fn()} />);
-  const titles = [t('settings.agents'), t('settings.accounts'), t('settings.group.waiting'), t('settings.group.branches'), t('settings.deleteActivity')];
+  const titles = [t('settings.agents'), t('settings.accounts'), t('settings.group.waiting'), t('settings.group.branches'), t('settings.deleteActivity'), t('settings.cleanExperiment')];
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(titles);
   const [agent, accounts, sessions, branches] = titles.slice(0, 4).map((name) => screen.getByRole('region', { name }));
   expect(agent.parentElement).toBe(branches.parentElement);
@@ -53,8 +53,9 @@ test('the delete activity card carries its hint and three switches, sessions, tr
 test('with sessions off the transcripts switch shows the tip instead of its hint (#527)', () => {
   const base = draftFrom(undefined);
   render(<ExecutionSection draft={{ ...base, deleteActivity: { ...base.deleteActivity, session: false, transcripts: false } }} agents={FOUND} onChange={vi.fn()} onOpenFlow={vi.fn()} />);
-  expect(screen.getByText(t('settings.deleteActivity.transcripts.off'))).toBeInTheDocument();
-  expect(screen.queryByText(t('settings.deleteActivity.transcripts.hint'))).not.toBeInTheDocument();
+  const card = screen.getByRole('region', { name: t('settings.deleteActivity') });
+  expect(within(card).getByText(t('settings.deleteActivity.transcripts.off'))).toBeInTheDocument();
+  expect(within(card).queryByText(t('settings.deleteActivity.transcripts.hint'))).not.toBeInTheDocument();
 });
 
 test('the delete activity card ends with tasks without auto, off in a new form, with its hint in both languages; turning it on keeps the other two (#496)', () => {
@@ -104,4 +105,39 @@ test('the search lists the agents card and, per agent, its model, its arguments 
   const labels = searchEntries().map((e) => (typeof e.label === 'string' ? e.label : 'key' in e.label ? e.label.key : e.label.raw));
   expect(labels).toEqual(expect.arrayContaining(['settings.agents', 'settings.agents.model.of', 'settings.agentArgs', 'settings.agents.enabled.of', 'settings.accounts.github']));
   expect(labels).not.toContain('settings.defaultAgent');
+});
+
+test('the clean up experiment card carries its hint and the two session switches, both on in a new form; turning sessions off turns the transcripts off (#1110)', () => {
+  const onChange = vi.fn();
+  render(<ExecutionSection draft={draftFrom(undefined)} agents={FOUND} onChange={onChange} onOpenFlow={vi.fn()} />);
+  const card = screen.getByRole('region', { name: t('settings.cleanExperiment') });
+  expect(within(card).getByText(t('settings.cleanExperiment.hint'))).toBeInTheDocument();
+  expect(within(card).getAllByRole('switch')).toHaveLength(2);
+  const session = within(card).getByRole('switch', { name: t('settings.deleteActivity.session') });
+  const transcripts = within(card).getByRole('switch', { name: t('settings.deleteActivity.transcripts') });
+  expect(session).toBeChecked();
+  expect(transcripts).toBeChecked();
+  fireEvent.click(session);
+  expect(onChange).toHaveBeenCalledWith({ cleanExperiment: { session: false, transcripts: false } });
+});
+
+test('with the clean up sessions off its transcripts switch is greyed with the tip, and the delete activity card is left as it was (#1110)', () => {
+  const onChange = vi.fn();
+  const base = draftFrom(undefined);
+  render(<ExecutionSection draft={{ ...base, cleanExperiment: { session: false, transcripts: false } }} agents={FOUND} onChange={onChange} onOpenFlow={vi.fn()} />);
+  const card = screen.getByRole('region', { name: t('settings.cleanExperiment') });
+  expect(within(card).getByRole('switch', { name: t('settings.deleteActivity.transcripts') })).toBeDisabled();
+  expect(within(card).getByText(t('settings.deleteActivity.transcripts.off'))).toBeInTheDocument();
+  fireEvent.click(within(card).getByRole('switch', { name: t('settings.deleteActivity.session') }));
+  expect(onChange).toHaveBeenCalledWith({ cleanExperiment: { session: true, transcripts: false } });
+});
+
+test("the clean up experiment card is in the search, with both languages' title and hint (#1110)", () => {
+  expect(searchEntries().some((entry) => entry.label === 'settings.cleanExperiment')).toBe(true);
+  const copy = { en: 'clean up experiment', pt: 'limpar experimento' } as const;
+  for (const language of ['en', 'pt'] as const) {
+    setLanguage(language);
+    expect(t('settings.cleanExperiment')).toBe(copy[language]);
+    expect(t('settings.cleanExperiment.hint')).not.toBe('');
+  }
 });

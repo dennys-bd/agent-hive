@@ -8,11 +8,11 @@ import { WorkspaceBases } from '@/components/settings/WorkspaceBases';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { t } from '@/i18n';
+import { type MessageKey, t } from '@/i18n';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { cardEntries, type SettingEntry, settingAnchor, settingEntry } from '@/lib/settings-search';
 import { agentName } from '../../../agents';
-import { AGENT_IDS, type AccountsConfig, type AgentAvailability, type DeleteActivityScope } from '../../../types';
+import { AGENT_IDS, type AccountsConfig, type AgentAvailability, type CleanExperimentScope, type DeleteActivityScope } from '../../../types';
 
 // savedAccounts (#964): the saved config's selection, which the accounts card's stale row reads; absent before a first save. savedGitlabHosts
 // (#1048): the saved config's GitLab hosts, the card's GitLab connect choices
@@ -23,24 +23,37 @@ const BRANCH_TOKENS = ['{id}', '{title}', '{slug}'] as const;
 
 // A child switch hangs under its parent, indented behind a rule, as in the design.
 
+interface SessionSwitchesProps { id: string; context?: string; scope: CleanExperimentScope; onChange(scope: CleanExperimentScope): void }
+
+// The two session rows the delete activity and clean up experiment cards share (#236, #573, #1110). The transcripts need the sessions:
+// greyed while the sessions are off, and turned off with them. context gives the second card's rows search anchors of their own.
+function SessionSwitches({ id, context, scope, onChange }: SessionSwitchesProps) {
+  const anchor = (label: MessageKey): string | undefined => (context === undefined ? undefined : settingAnchor(label, context));
+  return (
+    <>
+      <SettingSwitch
+        id={`settings-${id}-session`} label="settings.deleteActivity.session" hint="settings.deleteActivity.session.hint" anchor={anchor('settings.deleteActivity.session')}
+        checked={scope.session} onCheckedChange={(session) => onChange({ session, transcripts: session && scope.transcripts })}
+      />
+      <div className={CHILD}>
+        <SettingSwitch
+          id={`settings-${id}-transcripts`} label="settings.deleteActivity.transcripts" hint={scope.session ? 'settings.deleteActivity.transcripts.hint' : 'settings.deleteActivity.transcripts.off'}
+          anchor={anchor('settings.deleteActivity.transcripts')} checked={scope.transcripts} disabled={!scope.session} onCheckedChange={(transcripts) => onChange({ session: scope.session, transcripts })}
+        />
+      </div>
+    </>
+  );
+}
+
 interface DeleteActivitySwitchesProps { scope: DeleteActivityScope; onChange(scope: DeleteActivityScope): void }
 
-// What deleting an activity forgets besides its worktree, branch and terminals, which always go (#236, #573). The transcripts need the
-// sessions: greyed while the sessions are off, and turned off with them. The last one says which tasks a delete-activity stage takes (#496).
+// What deleting an activity forgets besides its worktree, branch and terminals, which always go (#236, #573). The last one says which tasks
+// a delete-activity stage takes (#496).
 function DeleteActivitySwitches({ scope, onChange }: DeleteActivitySwitchesProps) {
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 font-medium text-sm sr-only">{t('settings.deleteActivity')}</legend>
-      <SettingSwitch
-        id="settings-delete-activity-session" label="settings.deleteActivity.session" hint="settings.deleteActivity.session.hint"
-        checked={scope.session} onCheckedChange={(session) => onChange({ ...scope, session, transcripts: session && scope.transcripts })}
-      />
-      <div className={CHILD}>
-        <SettingSwitch
-          id="settings-delete-activity-transcripts" label="settings.deleteActivity.transcripts" hint={scope.session ? 'settings.deleteActivity.transcripts.hint' : 'settings.deleteActivity.transcripts.off'}
-          checked={scope.transcripts} disabled={!scope.session} onCheckedChange={(transcripts) => onChange({ ...scope, transcripts })}
-        />
-      </div>
+      <SessionSwitches id="delete-activity" scope={scope} onChange={(next) => onChange({ ...scope, ...next })} />
       <SettingSwitch
         id="settings-delete-activity-non-auto" label="settings.deleteActivity.nonAutoTasks" hint="settings.deleteActivity.nonAutoTasks.hint"
         checked={scope.nonAutoTasks} onCheckedChange={(nonAutoTasks) => onChange({ ...scope, nonAutoTasks })}
@@ -87,6 +100,12 @@ export function ExecutionSection({ draft, agents, launchWorkspace, savedAccounts
       <SettingsGroup title="settings.deleteActivity" hint="settings.deleteActivity.hint">
         <DeleteActivitySwitches scope={draft.deleteActivity} onChange={(deleteActivity) => onChange({ deleteActivity })} />
       </SettingsGroup>
+      <SettingsGroup title="settings.cleanExperiment" hint="settings.cleanExperiment.hint">
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 font-medium text-sm sr-only">{t('settings.cleanExperiment')}</legend>
+          <SessionSwitches id="clean-experiment" context="cleanExperiment" scope={draft.cleanExperiment} onChange={(cleanExperiment) => onChange({ cleanExperiment })} />
+        </fieldset>
+      </SettingsGroup>
     </>
   );
 }
@@ -104,5 +123,6 @@ export function searchEntries(): SettingEntry[] {
     ...SESSION_SYNONYMS.map(([row, keys]) => settingEntry(`settings.sessions.${row}`, 'execution', 'settings.group.waiting', keys)),
     ...cardEntries('execution', 'settings.group.branches', ['settings.branch', 'settings.baseBranch', 'settings.baseBranch.perWorkspace']),
     ...cardEntries('execution', 'settings.deleteActivity', ['settings.deleteActivity.session', 'settings.deleteActivity.transcripts', 'settings.deleteActivity.nonAutoTasks']),
+    ...cardEntries('execution', 'settings.cleanExperiment', []), // #1110: its rows share the delete activity card's labels, which that card's entries already find
   ];
 }

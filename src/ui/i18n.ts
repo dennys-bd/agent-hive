@@ -1076,6 +1076,7 @@ const en = {
   'settings.deleteActivity.transcripts.hint': 'what the agent keeps on disk for each session',
   'settings.deleteActivity.nonAutoTasks': 'tasks without auto too', // #496
   'settings.deleteActivity.nonAutoTasks.hint': 'stages that delete activities also delete those of the tasks no worker picks up, ones already in such a stage included · git still refuses uncommitted or unmerged work',
+  'settings.cleanExperiment': 'clean up experiment', // #1110
   'settings.shutdownIdle': 'shut down idle worker after (min)',
   'settings.shutdownIdle.hint': 'only for tasks with "shut down" armed: closes the worker left idle, waiting for an answer.',
   'settings.approvalMinutes': 'approval window (min)',
@@ -1116,6 +1117,7 @@ const en = {
   'settings.branch.insert': 'insert',
   'settings.deleteActivity.hint': "always the worktree (its nested repos' worktrees first, only when nothing in them is uncommitted), its local branch and its terminals · the remote branch and the agent's memory are never touched",
   'settings.deleteActivity.transcripts.off': 'turn on "agent sessions" to use it',
+  'settings.cleanExperiment.hint': "the experiment's ⋯ menu removes what its finished runs left: always the worktrees, the task branches and the terminals · the report, the metrics and the run branches stay",
   'settings.language': 'language',
   'settings.theme': 'theme',
   'settings.theme.system': 'System',
@@ -4803,6 +4805,7 @@ const pt: Record<MessageKey, string> = {
   'settings.deleteActivity.transcripts.hint': 'o que o agente guarda no disco de cada sessão',
   'settings.deleteActivity.nonAutoTasks': 'tarefas sem auto também', // #496
   'settings.deleteActivity.nonAutoTasks.hint': 'as etapas que excluem atividades também excluem as das tarefas que nenhum worker pega, inclusive as que já estão nelas · o git continua recusando trabalho sem commit ou sem merge',
+  'settings.cleanExperiment': 'limpar experimento', // #1110
   'settings.shutdownIdle': 'desligar worker parado após (min)',
   'settings.shutdownIdle.hint': 'só para tarefas com "desligar" armado: fecha o worker que ficou parado, esperando resposta.',
   'settings.approvalMinutes': 'janela de aprovação (min)',
@@ -4843,6 +4846,7 @@ const pt: Record<MessageKey, string> = {
   'settings.branch.insert': 'inserir',
   'settings.deleteActivity.hint': 'sempre a worktree (e antes as dos repos aninhados dela, só quando nada nelas ficou sem commit), o branch local e os terminais · o branch remoto e a memória do agente nunca são tocados',
   'settings.deleteActivity.transcripts.off': 'ligue "sessões do agente" para usar',
+  'settings.cleanExperiment.hint': 'o menu ⋯ do experimento remove o que as execuções terminadas deixaram: sempre as worktrees, os branches das tarefas e os terminais · o relatório, as métricas e os branches das execuções ficam',
   'settings.language': 'idioma',
   'settings.theme': 'tema',
   'settings.theme.system': 'Sistema',

@@ -85,7 +85,7 @@ test('every setting reachable before is in its section, and only there (#510)', 
   expect(screen.getByLabelText(t('settings.approvalMinutes'))).toBeInTheDocument();
   expect(screen.getByLabelText(t('settings.shutdownIdle'))).toBeInTheDocument();
   for (const key of ['session', 'transcripts', 'nonAutoTasks'] as const) {
-    expect(screen.getByRole('switch', { name: t(`settings.deleteActivity.${key}`) })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: t('settings.deleteActivity') })).getByRole('switch', { name: t(`settings.deleteActivity.${key}`) })).toBeInTheDocument();
   }
 
   await open(user, 'rules');

@@ -594,7 +594,7 @@ test('the general tab: what deleting an activity forgets besides its worktree, b
   render(<Settings info={info} onSaved={onSaved} />);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/settings/source-columns?type=github&owner=acme&number=1&auth=cli'));
   await open(user, 'execution');
-  const sw = (key: 'session' | 'transcripts') => screen.getByRole('switch', { name: t(`settings.deleteActivity.${key}`) });
+  const sw = (key: 'session' | 'transcripts') => within(screen.getByRole('region', { name: t('settings.deleteActivity') })).getByRole('switch', { name: t(`settings.deleteActivity.${key}`) });
   expect(sw('session')).not.toBeChecked();
   expect(sw('transcripts')).toBeDisabled();
   await user.click(sw('session'));
