@@ -1,0 +1,89 @@
+// The PR page's conversation writes on a GitLab MR (#1059): a general note, the title and description, a thread's reply and its resolve, each
+// under the host's account after the open guard. server-pr-github.ts's routes branch here on the host; a GitHub PR never reaches this file.
+import type { Response } from 'express';
+import type { GitlabApi } from './gitlab/api.js';
+import { GitlabUnreachable } from './gitlab/changes.js';
+import { discussionThread, editMr, type MrGuard, mrGuard, postNote, replyToThread, resolveThread, UnknownThread } from './gitlab/pr-writes.js';
+import type { IssueEdit } from './repos/github-repos.js';
+import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, type PrRouteDeps, type PrTarget, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
+import { refuse } from './server-review.js';
+
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+const OPENED = 'opened'; // `locked` is a merge in flight: no longer written to
+
+/** One write on the guarded MR: true once GitLab took it, false once its own refusal is out. */
+type Write = (api: Pick<GitlabApi, 'get' | 'post' | 'put'>, guard: MrGuard) => Promise<boolean>;
+
+// The page reads updatedAt from GraphQL, the guard from REST: one instant may come in another precision. Either unparsable is a change
+function sameInstant(a: string, b: string): boolean {
+  const at = Date.parse(a);
+  return Number.isFinite(at) && at === Date.parse(b);
+}
+
+// The account, the open guard, then the write. A failure is the answer githubFailure maps it to, logged under GitLab; an unknown thread the
+// 404. False once a refusal is out
+async function written(deps: PrRouteDeps, res: Response, found: PrTarget, write: Write): Promise<boolean> {
+  const { host, repository } = found.ref;
+  try {
+    const api = await deps.gitlab(host).catch(() => undefined); // none, or a store that could not be read, reaches no GitLab (#1058)
+    if (api === undefined) throw new GitlabUnreachable();
+    const guard = await mrGuard(api, repository, found.number);
+    if (guard.state === OPENED) return await write(api, guard);
+    refuse(res, { status: HTTP_CONFLICT, message: NOT_OPEN_MESSAGE });
+  } catch (err) {
+    if (err instanceof UnknownThread) refuse(res, { status: HTTP_NOT_FOUND, message: UNKNOWN_THREAD_MESSAGE });
+    else githubRefusal(deps, res, err, `pr #${found.number}`, 'write', host);
+  }
+  return false;
+}
+
+// Every write broadcasts prReview (#592), as GitHub's. A note or an edit first refetches the MR's page past the cooldown, so the next GET shows
+// it; refetchGitlab never rejects (the loop logs a failure), so a write GitLab took is never answered as a refusal. No read model: the event alone
+async function done(deps: PrRouteDeps, res: Response, found: PrTarget, { refetch }: { refetch: boolean }): Promise<void> {
+  if (refetch) await deps.readModel?.refetchGitlab(found.ref.host, found.ref.repository, found.number, { again: true });
+  deps.notifyPrReview(found.url);
+  res.json({ ok: true });
+}
+
+/** POST …/comments on a GitLab MR (#1059): a general note. */
+export async function gitlabComment(deps: PrRouteDeps, res: Response, found: PrTarget, body: string): Promise<void> {
+  const sent = await written(deps, res, found, async (api) => {
+    await postNote(api, found.ref.repository, found.number, body);
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: true });
+}
+
+/** POST PR_ROUTE on a GitLab MR (#1059): the title and description, refused when GitLab's updated_at is not the instant the page read. */
+export async function gitlabEdit(deps: PrRouteDeps, res: Response, found: PrTarget, asked: { edit: IssueEdit; updatedAt: string }): Promise<void> {
+  const sent = await written(deps, res, found, async (api, guard) => {
+    if (!sameInstant(guard.updatedAt, asked.updatedAt)) {
+      refuse(res, { status: HTTP_CONFLICT, message: CHANGED_MESSAGE });
+      return false;
+    }
+    await editMr(api, found.ref.repository, found.number, asked.edit);
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: true });
+}
+
+/** POST …/threads/:thread/reply on a GitLab MR (#1059): a note in the thread's discussion. The page reads …/changes?fresh=1 for it. */
+export async function gitlabReply(deps: PrRouteDeps, res: Response, found: PrTarget, thread: string, text: string): Promise<void> {
+  const { repository } = found.ref;
+  const sent = await written(deps, res, found, async (api) => {
+    await replyToThread(api, repository, found.number, await discussionThread(api, repository, found.number, thread), text);
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: false });
+}
+
+/** POST …/threads/:thread/resolve on a GitLab MR (#1059): resolve or reopen. The page reads …/changes?fresh=1 for it. */
+export async function gitlabResolve(deps: PrRouteDeps, res: Response, found: PrTarget, thread: string, resolved: boolean): Promise<void> {
+  const { repository } = found.ref;
+  const sent = await written(deps, res, found, async (api) => {
+    await resolveThread(api, repository, found.number, await discussionThread(api, repository, found.number, thread), resolved);
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: false });
+}

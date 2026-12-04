@@ -12,7 +12,9 @@ import type { WriteAnswer } from './read-model/write-answer.js';
 import { clearSubmitted } from './pr-review-store.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
-import { githubRefusal, PR_ROUTE, type PrRouteDeps, type PrTarget, prTarget, readPrFile } from './server-pr.js';
+import { CHANGED_MESSAGE, githubRefusal, NOT_OPEN_MESSAGE, PR_ROUTE, type PrRouteDeps, type PrTarget, prTarget, readPrFile, UNKNOWN_THREAD_MESSAGE } from './server-pr.js';
+import { gitlabComment, gitlabEdit, gitlabReply, gitlabResolve } from './server-pr-gitlab.js';
+import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
 import { PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX, type Task } from './types.js';
@@ -22,7 +24,7 @@ const HTTP_CONFLICT = 409;
 const HTTP_FORBIDDEN = 403;
 const MERGE_NO_PERMISSION = 'sem permissão de escrita neste repositório';
 const RERUN_NO_PERMISSION = 'sem permissão para re-executar neste repositório';
-const NOT_OPEN_MESSAGE = 'PR não está aberto';
+const CHECKS_NOT_READ_MESSAGE = 'GitLab PR checks are not read yet'; // #790 reads them
 const STALE_MESSAGE = 'o PR mudou desde a última leitura, atualize';
 const COMMENT_MESSAGE = `head (o sha que a página mostrou), anchor e text (1 a ${REVIEW_TEXT_MAX} caracteres) são obrigatórios`;
 const TEXT_MESSAGE = `text precisa ter de 1 a ${REVIEW_TEXT_MAX} caracteres`;
@@ -33,10 +35,8 @@ const NOTHING_MESSAGE = 'nothing to send: a comment review needs a summary or a 
 const REVIEW_MESSAGE = `head (o sha que a página mostrou), event (comment, approve ou request_changes) e body (até ${PR_BODY_MAX} caracteres) são obrigatórios`;
 const OWN_MESSAGE = 'o GitHub não deixa aprovar o próprio PR, nem pedir mudanças nele';
 const EDIT_MESSAGE = `title (1 a ${TITLE_MAX} caracteres) ou body (até ${BODY_MAX}) e o updatedAt que a página leu são obrigatórios`;
-const CHANGED_MESSAGE = 'o PR mudou no GitHub desde a leitura da página, atualize';
 const PR_COMMENT_MESSAGE = `body must be 1 to ${PR_BODY_MAX} characters`;
 const SUBMITTING_MESSAGE = 'a revisão já está sendo enviada';
-const UNKNOWN_THREAD_MESSAGE = 'conversa desconhecida';
 
 const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
 
@@ -174,21 +174,24 @@ async function threadOn(deps: PrRouteDeps, req: Request, res: Response, url: str
   return undefined;
 }
 
-// A reply and resolver / reabrir (#592): straight to GitHub, one call each; a reply belongs to a public conversation, never a draft
+// A reply and resolver / reabrir (#592): straight to GitHub, one call each; a reply belongs to a public conversation, never a draft. A GitLab
+// MR's go to GitLab (#1059)
 function registerThreadRoutes(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/threads/:thread/reply`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const text = prTextOf(bodyOf(req).text);
     if (text === undefined) return badRequest(res, TEXT_MESSAGE);
+    if (found.ref.host !== GITHUB_HOST) return gitlabReply(deps, res, found, String(req.params.thread), text);
     const thread = await threadOn(deps, req, res, found.url);
     if (thread !== undefined && (await mutate(deps, res, found.url, REPLY_MUTATION, { thread, body: text }))) done(deps, res, found.url);
   });
   app.post(`${PR_ROUTE}/threads/:thread/resolve`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const { resolved } = bodyOf(req);
     if (typeof resolved !== 'boolean') return badRequest(res, RESOLVE_MESSAGE);
+    if (found.ref.host !== GITHUB_HOST) return gitlabResolve(deps, res, found, String(req.params.thread), resolved);
     const thread = await threadOn(deps, req, res, found.url);
     if (thread !== undefined && (await mutate(deps, res, found.url, resolved ? RESOLVE_MUTATION : UNRESOLVE_MUTATION, { thread }))) done(deps, res, found.url);
   });
@@ -233,13 +236,14 @@ function registerMergeRoute(app: Express, deps: PrRouteDeps): void {
 }
 
 // The page's title and description, and a general comment (#758): straight to GitHub on an open PR. An edit checks the updatedAt the page read,
-// so a newer PR on GitHub is a 409, as the issue page's (#757). ponytail: read then write, as #757's
+// so a newer PR on GitHub is a 409, as the issue page's (#757). ponytail: read then write, as #757's. A GitLab MR's go to GitLab (#1059)
 function registerPageWrites(app: Express, deps: PrRouteDeps): void {
   app.post(PR_ROUTE, async (req: Request, res: Response) => {
     const asked = editOf(req.body);
     if (asked === undefined) return badRequest(res, EDIT_MESSAGE);
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
+    if (found.ref.host !== GITHUB_HOST) return gitlabEdit(deps, res, found, asked);
     const view = await openPr(deps, res, found.url);
     if (!view) return;
     if (view.updatedAt !== asked.updatedAt) return refuse(res, { status: HTTP_CONFLICT, message: CHANGED_MESSAGE });
@@ -249,8 +253,9 @@ function registerPageWrites(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/comments`, async (req: Request, res: Response) => {
     const body = prBodyOf(bodyOf(req).body);
     if (body === undefined || body === '') return badRequest(res, PR_COMMENT_MESSAGE);
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
+    if (found.ref.host !== GITHUB_HOST) return gitlabComment(deps, res, found, body);
     const view = await openPr(deps, res, found.url);
     const sent = view && (await mutate(deps, res, found.url, COMMENT_MUTATION, { pr: view.id, body }));
     if (sent) await doneWith(deps, res, found.url, commentAnswer(found.url, sent.data));
@@ -260,8 +265,10 @@ function registerPageWrites(app: Express, deps: PrRouteDeps): void {
 // re-executar falhas (#854): the head's failed Actions runs, each once, through gh with an argv; refused without push rights on the PR's repository
 function registerRerunRoute(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/checks/rerun`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
-    if (!found || await openPr(deps, res, found.url) === undefined) return;
+    const found = await prTarget(deps, req, res, { gitlab: true });
+    if (!found) return;
+    if (found.ref.host !== GITHUB_HOST) return refuse(res, { status: HTTP_CONFLICT, message: CHECKS_NOT_READ_MESSAGE });
+    if (await openPr(deps, res, found.url) === undefined) return;
     const subject = `pr #${prNumber(found.url)}`;
     let read: ReturnType<typeof parseCi>[number] | undefined;
     try {

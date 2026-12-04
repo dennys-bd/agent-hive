@@ -37,6 +37,10 @@ const NUMBER_MESSAGE = 'number must be a PR number';
 const UNKNOWN_REPOSITORY_MESSAGE = 'repository is not one the Hive lists';
 const UNREACHABLE_MESSAGE = 'could not reach GitHub'; // the issue page's words (#181)
 const GITLAB_UNREACHABLE_MESSAGE = 'could not reach GitLab';
+/** The PR write routes' words (#592, #758), GitHub's and GitLab's alike (#1059). */
+export const NOT_OPEN_MESSAGE = 'PR não está aberto';
+export const CHANGED_MESSAGE = 'o PR mudou no GitHub desde a leitura da página, atualize';
+export const UNKNOWN_THREAD_MESSAGE = 'conversa desconhecida';
 const HEAD_MOVED_MESSAGE = 'o PR mudou durante a leitura, atualize';
 const TOO_LARGE_MESSAGE = 'diff grande demais para o visualizador'; // #270's words
 const MARK_MESSAGE = 'path um texto não vazio, hash um sha256 e reviewed true ou false';
@@ -72,11 +76,12 @@ export function githubFailure(err: unknown): Refusal {
   return { status: HTTP_BAD_GATEWAY, message: errorMessage(err) };
 }
 
-/** githubFailure's answer (#849): a 502 first leaves GitHub's message in hive.log under `subject` (`pr #<n>`, or `pulls <owner>/<name>`), since
- * http.error carries no body (#742). gh prints no token, so the line carries none. */
-export function githubRefusal(deps: Pick<PrRouteDeps, 'log'>, res: Response, err: unknown, subject: string, what: 'read' | 'write' = 'read'): void {
+/** githubFailure's answer (#849): a 502 first leaves the host's message in hive.log under `subject` (`pr #<n>`, or `pulls <owner>/<name>`), since
+ * http.error carries no body (#742). gh prints no token, and GitLab's words come with theirs cut out (#1059), so the line carries none. */
+export function githubRefusal(deps: Pick<PrRouteDeps, 'log'>, res: Response, err: unknown, subject: string, what: 'read' | 'write' = 'read', host = GITHUB_HOST): void {
   const refusal = githubFailure(err);
-  if (refusal.status === HTTP_BAD_GATEWAY) deps.log.warn(`${subject}: GitHub refused the ${what}: ${refusal.message.replace(/\s+/g, ' ')}`); // one line: GitHub echoes names (a ref) that may hold a newline
+  const name = host === GITHUB_HOST ? 'GitHub' : 'GitLab';
+  if (refusal.status === HTTP_BAD_GATEWAY) deps.log.warn(`${subject}: ${name} refused the ${what}: ${refusal.message.replace(/\s+/g, ' ')}`); // one line: a host echoes names (a ref) that may hold a newline
   refuse(res, refusal);
 }
 

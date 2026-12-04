@@ -153,15 +153,41 @@ test('a 429 is a SourceRateLimitError at now plus Retry-After seconds, or its HT
   assert.deepEqual(retryAts, [at(30_000), at(90_000), at(60_000), at(60_000)]);
 });
 
-test('any other non-2xx throws a GitlabHttpError carrying the status, a redirect included, without the body', async () => {
-  const { doFetch } = fakeFetch(respond(404, {}, `{"message":"${TOKEN}"}`), respond(302, { Location: 'https://elsewhere.example.test/' }), respond(500));
+test('any other non-2xx throws a GitlabHttpError carrying the status, a redirect included; an empty or non-JSON body leaves GitLab\'s words out (#1059)', async () => {
+  const { doFetch } = fakeFetch(respond(404), respond(302, { Location: 'https://elsewhere.example.test/' }), respond(500, {}, '<html>oops</html>'));
   const api = apiOver(doFetch);
   const notFound = await refusing(api.get('projects/0'));
   assert.ok(notFound instanceof GitlabHttpError);
   assert.equal(notFound.status, 404);
   assert.equal(notFound.message, 'gitlab api: HTTP 404');
   assert.equal(((await refusing(api.get('x'))) as GitlabHttpError).status, 302, 'a redirect is never followed');
-  assert.equal(((await refusing(api.get('x'))) as GitlabHttpError).status, 500);
+  const html = await refusing(api.get('x'));
+  assert.deepEqual([(html as GitlabHttpError).status, html.message], [500, 'gitlab api: HTTP 500']);
+});
+
+test('a refusal carries GitLab\'s words: message as text, as a validation\'s field lists, or error; the token cut out and the words capped at 500 (#1059)', async () => {
+  const { doFetch } = fakeFetch(
+    respond(403, {}, '{"message":"403 Forbidden"}'),
+    respond(400, {}, '{"message":{"title":["is too long","is invalid"],"description":["is bad"]}}'),
+    respond(404, {}, '{"error":"404 Not Found"}'),
+    respond(422, {}, JSON.stringify({ message: `token ${TOKEN} refused` })),
+    respond(400, {}, JSON.stringify({ message: 'x'.repeat(600) })),
+    respond(409, {}, '{"message":""}'),
+  );
+  const api = apiOver(doFetch);
+  const refused: [number, string][] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const err = (await refusing(api.post('projects/7/merge_requests/1/notes', { body: 'x' }))) as GitlabHttpError;
+    refused.push([err.status, err.message]);
+  }
+  assert.deepEqual(refused, [
+    [403, 'gitlab api: HTTP 403: 403 Forbidden'],
+    [400, 'gitlab api: HTTP 400: title: is too long, is invalid; description: is bad'],
+    [404, 'gitlab api: HTTP 404: 404 Not Found'],
+    [422, 'gitlab api: HTTP 422: token [token] refused'],
+    [400, `gitlab api: HTTP 400: ${'x'.repeat(500)}`],
+    [409, 'gitlab api: HTTP 409'],
+  ]);
 });
 
 test('a body that is not JSON throws without quoting it', async () => {
