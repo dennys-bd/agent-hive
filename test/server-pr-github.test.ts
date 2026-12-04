@@ -59,7 +59,7 @@ test('an approval needs no summary; approve and request changes on one\'s own PR
   gh.pr = { ...gh.pr, author: { login: 'ana' } }; // the viewer's own PR
   for (const event of ['approve', 'request_changes']) {
     const own = await send(base, 'POST', `${PATH}/review`, { head: HEAD, event, body: 'x' });
-    assert.deepEqual([own.status, await own.json()], [400, { error: 'o GitHub não deixa aprovar o próprio PR, nem pedir mudanças nele' }], event);
+    assert.deepEqual([own.status, await own.json()], [400, { error: 'não dá para aprovar o próprio PR, nem pedir mudanças nele' }], event);
   }
   for (const body of [{ head: HEAD, event: 'APPROVE' }, { head: 'x', event: 'approve' }, { head: HEAD, event: 'comment', body: 'x'.repeat(PR_BODY_MAX + 1) }]) {
     assert.equal((await send(base, 'POST', `${PATH}/review`, body)).status, 400, JSON.stringify(body));

@@ -8,14 +8,13 @@ import {
 import { isObject } from './pr-checks.js';
 import { commentFromGql, pullFromGql, reviewFromGql } from './read-model/normalize.js';
 import type { WriteAnswer } from './read-model/write-answer.js';
-import { clearSubmitted } from './pr-review-store.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
 import {
-  CHANGED_MESSAGE, countMerged, githubRefusal, markMerged, MERGE_NO_PERMISSION, METHOD_MESSAGE, NOT_OPEN_MESSAGE, PR_ROUTE, type PrRouteDeps, prTarget,
-  readPrFile, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
+  CHANGED_MESSAGE, clearSentDrafts, countMerged, githubRefusal, markMerged, MERGE_NO_PERMISSION, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE, PR_ROUTE,
+  type PrRouteDeps, type PrTarget, prTarget, readPrFile, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
 } from './server-pr.js';
-import { gitlabComment, gitlabEdit, gitlabMerge, gitlabReply, gitlabResolve } from './server-pr-gitlab.js';
+import { gitlabComment, gitlabEdit, gitlabLineComment, gitlabMerge, gitlabReply, gitlabResolve, gitlabReview } from './server-pr-gitlab.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
@@ -32,7 +31,6 @@ const RESOLVE_MESSAGE = 'resolved precisa ser true ou false';
 const MERGE_MESSAGE = 'method (merge, squash ou rebase) e head são obrigatórios';
 const NOTHING_MESSAGE = 'nothing to send: a comment review needs a summary or a draft';
 const REVIEW_MESSAGE = `head (o sha que a página mostrou), event (comment, approve ou request_changes) e body (até ${PR_BODY_MAX} caracteres) são obrigatórios`;
-const OWN_MESSAGE = 'o GitHub não deixa aprovar o próprio PR, nem pedir mudanças nele';
 const EDIT_MESSAGE = `title (1 a ${TITLE_MAX} caracteres) ou body (até ${BODY_MAX}) e o updatedAt que a página leu são obrigatórios`;
 const PR_COMMENT_MESSAGE = `body must be 1 to ${PR_BODY_MAX} characters`;
 const SUBMITTING_MESSAGE = 'a revisão já está sendo enviada';
@@ -97,15 +95,16 @@ async function doneWith(deps: PrRouteDeps, res: Response, url: string, answerOf:
   done(deps, res, url);
 }
 
-// enviar (#592): a review with that comment alone, published at once
+// enviar (#592): a review with that comment alone, published at once. A GitLab MR's is a diff discussion (#1060)
 function registerCommentRoute(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/comment`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const { head } = bodyOf(req);
     const anchor = parseLineAnchor(bodyOf(req).anchor);
     const text = prTextOf(bodyOf(req).text);
     if (!isOid(head) || !anchor || text === undefined) return badRequest(res, COMMENT_MESSAGE);
+    if (found.ref.host !== GITHUB_HOST) return gitlabLineComment(deps, res, found, head, anchor, text);
     const view = await openPr(deps, res, found.url, head);
     const sent = view && (await mutate(deps, res, found.url, REVIEW_MUTATION, reviewVariables(view.id, head, 'comment', '', [{ anchor, text }])));
     if (sent) await doneWith(deps, res, found.url, reviewAnswer(found.url, sent.data));
@@ -116,33 +115,31 @@ function registerCommentRoute(app: Express, deps: PrRouteDeps): void {
 interface ReviewAsk { head: string; event: PrReviewEventInput; body: string }
 
 // The stored drafts as the threads of one review, with its event and summary; GitHub takes all of it or none, so they are cleared only once it
-// did. An approval or a change request on the viewer's own PR is refused here: GitHub would refuse it after the read anyway
-async function submitReview(deps: PrRouteDeps, res: Response, url: string, ask: ReviewAsk): Promise<void> {
+// did. An approval or a change request on the viewer's own PR is refused here: GitHub would refuse it after the read anyway. A GitLab MR's go
+// to GitLab (#1060)
+async function submitReview(deps: PrRouteDeps, res: Response, found: PrTarget, ask: ReviewAsk): Promise<void> {
+  const { url } = found;
   const file = await readPrFile(deps, res, url);
   if (!file) return;
   if (ask.event === 'comment' && file.drafts.length === 0 && ask.body === '') return refuse(res, { status: HTTP_CONFLICT, message: NOTHING_MESSAGE });
+  if (found.ref.host !== GITHUB_HOST) return gitlabReview(deps, res, found, ask, file.drafts);
   const view = await openPr(deps, res, url, ask.head);
   if (!view) return;
   if (ask.event !== 'comment' && view.author === view.viewer) return badRequest(res, OWN_MESSAGE);
   const sent = await mutate(deps, res, url, REVIEW_MUTATION, reviewVariables(view.id, ask.head, ask.event, ask.body, file.drafts));
   if (!sent) return;
   await storeWriteAnswer(deps, prRepo(url), reviewAnswer(url, sent.data));
-  // GitHub has the review by now: a failed clear must not answer 500, or the UI's retry posts it twice. The drafts stay and show again.
-  try {
-    await deps.prReviews.update(url, (current) => clearSubmitted(current, file.drafts.map((d) => d.id)));
-  } catch (err) {
-    deps.log.error(`pr review #${prNumber(url)}: the review was sent but its file could not be cleared (${err instanceof Error ? err.name : 'error'})`);
-  }
+  await clearSentDrafts(deps, url, file.drafts);
   deps.notifyPrReview(url);
   res.json({ ok: true });
 }
 
-// send review (#592, #758): the popover's event and summary with every draft
+// send review (#592, #758): the popover's event and summary with every draft; on a GitLab MR too (#1060)
 function registerReviewRoute(app: Express, deps: PrRouteDeps): void {
   // One review per PR at a time (#592): GitHub takes a second as a second review. Per server, so two never share it
   const submitting = new Set<string>();
   app.post(`${PR_ROUTE}/review`, async (req: Request, res: Response) => {
-    const found = await prTarget(deps, req, res);
+    const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     const { head, event } = bodyOf(req);
     const body = prBodyOf(bodyOf(req).body ?? '');
@@ -150,7 +147,7 @@ function registerReviewRoute(app: Express, deps: PrRouteDeps): void {
     if (submitting.has(found.url)) return refuse(res, { status: HTTP_CONFLICT, message: SUBMITTING_MESSAGE });
     submitting.add(found.url);
     try {
-      await submitReview(deps, res, found.url, { head, event, body });
+      await submitReview(deps, res, found, { head, event, body });
     } finally {
       submitting.delete(found.url);
     }

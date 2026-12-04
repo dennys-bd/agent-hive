@@ -11,8 +11,9 @@ const HTTP_NOT_FOUND = 404;
 // A discussion's id is 40 lowercase hex: anything else names no thread and never reaches a GitLab path
 const DISCUSSION_ID = /^[0-9a-f]{40}$/;
 
-/** The MR as the guard reads it: GitLab's state (`opened`, `merged`, `closed`, `locked`) and its updated_at as REST writes it. */
-export interface MrGuard { state: string; updatedAt: string }
+/** The MR as the guard reads it: GitLab's state (`opened`, `merged`, `closed`, `locked`), its updated_at as REST writes it, its head sha and its
+ * author's username, which a review checks its head and one's own MR against (#1060). */
+export interface MrGuard { state: string; updatedAt: string; sha: string; author: string }
 
 /** A :thread that is no thread of the MR (#1059): malformed, unknown to GitLab, or a discussion that is no resolvable diff thread (#1058's rule). */
 export class UnknownThread extends Error {
@@ -31,12 +32,15 @@ export async function found<T>(call: Promise<T>, missing: () => Error): Promise<
   }
 }
 
-/** The MR's state and updated_at (#1059), read before every write as openPr reads a GitHub PR; a 404 is PrNotFound. */
+/** The MR's state, updated_at, head and author (#1059, #1060), read before every write as openPr reads a GitHub PR; a 404 is PrNotFound. */
 export async function mrGuard(api: Pick<GitlabApi, 'get'>, path: string, iid: number): Promise<MrGuard> {
   const { body } = await found(api.get(mrRoute(path, iid)), () => new PrNotFound());
   const mr = isObject(body) ? body : {};
-  if (typeof mr.state !== 'string' || typeof mr.updated_at !== 'string') throw new Error('gitlab api: the merge request answer has no state or updated_at');
-  return { state: mr.state, updatedAt: mr.updated_at };
+  const author = isObject(mr.author) ? mr.author.username : undefined;
+  if (typeof mr.state !== 'string' || typeof mr.updated_at !== 'string' || typeof mr.sha !== 'string' || typeof author !== 'string') {
+    throw new Error('gitlab api: the merge request answer has no state, updated_at, sha or author');
+  }
+  return { state: mr.state, updatedAt: mr.updated_at, sha: mr.sha, author };
 }
 
 /** A general note: GitLab's PR comment. */
