@@ -41,6 +41,11 @@ export function durationMs({ hours, minutes }: DurationFields): number | undefin
   return ms > 0 ? ms : Number.NaN;
 }
 
+/** #1100: the seed's test timeout in whole minutes, the unit the form edits. */
+export const minutesText = (ms: number): string => String(Math.round(ms / MINUTE));
+/** The minutes as ms: undefined unless the text is a whole number of 1 or more. */
+export const minutesMs = (text: string): number | undefined => (isWhole(text) && Number(text) >= 1 ? Number(text) * MINUTE : undefined);
+
 export function tokenText(n: number): string {
   const short = (value: number, unit: string): string => `${Number(value.toFixed(1))}${unit}`;
   if (n >= MILLION) return short(n / MILLION, 'M');
