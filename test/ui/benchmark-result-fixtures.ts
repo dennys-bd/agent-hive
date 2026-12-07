@@ -22,12 +22,13 @@ const scenario = (id: string, passed: number, screenshots = shots(id)): Scenario
 
 export const METRICS: BenchMetrics = {
   tokens: 2_600_000, costUsd: 31, ms: 295 * MINUTE, waitingMs: 18 * MINUTE, restarts: { count: 1, where: ['build · HIV-415'] },
-  diff: { files: 33, insertions: 3480, deletions: 540 }, tests: { green: 3, total: 3 }, tasks: TASKS.map(taskMetrics),
+  diff: { files: 33, insertions: 3480, deletions: 540 }, tasks: TASKS.map(taskMetrics),
 };
 const finding = (text: string) => ({ file: 'src/tasks.ts', finding: text });
 export const EVALUATION: BenchRunEvaluation = {
   at: '2026-10-21T03:30:00',
   scenarios: [scenario('S1', 3), scenario('S2', 3), scenario('S3', 3), scenario('S4', 2), scenario('S5', 3), scenario('S6', 3, [])],
+  tests: { passed: true, exitCode: 0, tail: '3 passed' },
   collectors: [
     { name: 'code-reviewer', status: 'warn', summary: '1 alto: query sem índice em listTasks. 2 baixos: nomes.', findings: [finding('a'), finding('b'), finding('c')] },
     { name: 'tdd', status: 'ok', summary: 'todas as tarefas com teste antes do código.', findings: [] },

@@ -4,13 +4,14 @@ import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { blindTells, hasTell } from '../../src/benchmark/blind.js';
-import { type Click, TESTER_SCHEMA } from '../../src/benchmark/browser.js';
+import { type Click, type SampleChild, TESTER_SCHEMA } from '../../src/benchmark/browser.js';
 import { type EvaluateDeps, evaluateRun } from '../../src/benchmark/evaluate.js';
 import type { Run } from '../../src/benchmark/exec.js';
 import { JUDGE_SCHEMA } from '../../src/evaluate-prompt.js';
 import type { HeadlessInput, HeadlessResult } from '../../src/headless-run.js';
-import type { BenchEvaluation, BenchScenario } from '../../src/types.js';
+import type { BenchEvaluation, BenchScenario, BenchSeed } from '../../src/types.js';
 import { tempDir } from '../temp-dir.js';
 import { experiment, run } from './fixtures.js';
 
@@ -18,6 +19,18 @@ const TOKEN = 'tok1a';
 const BRANCH = `neutral/${TOKEN}`;
 const AT = Date.parse('2026-10-21T12:00:00.000Z');
 const SCENARIOS: BenchScenario[] = [{ id: 'S1', title: 'Sign in', text: 'Expected: the list shows.' }, { id: 'S2', title: 'Add', text: 'Expected: a row.' }];
+const TESTS: BenchSeed['tests'] = { command: 'pnpm test', timeoutMs: 1_800_000 };
+
+const TESTS_PID = 5151;
+// The seed's test command: one line of output, then its exit code once the output is read
+function testsChild(code: number): SampleChild {
+  const events = new EventEmitter();
+  const stdout = new PassThrough();
+  setImmediate(() => events.emit('exit'));
+  stdout.once('end', () => events.emit('close'));
+  stdout.end('12 passed\n');
+  return { pid: TESTS_PID, exitCode: code, stdout, once: (event, listener) => events.once(event, listener) };
+}
 
 function fakeGit(o: { branch?: boolean; diff?: string } = {}) {
   const calls: { line: string; cwd?: string }[] = [];
@@ -48,7 +61,7 @@ function fakeAgents(o: { judge?: HeadlessResult; collectorFails?: boolean } = {}
   return { headless, inputs };
 }
 
-async function setup(t: TestContext, evaluation: Partial<BenchEvaluation> = {}) {
+async function setup(t: TestContext, evaluation: Partial<BenchEvaluation> = {}, tests: BenchSeed['tests'] = experiment().seed.tests) {
   const folder = await tempDir(t, 'bench-');
   await mkdir(join(folder, 'tmp'));
   await mkdir(join(folder, 'plugin', 'source', 'agents'), { recursive: true });
@@ -57,13 +70,13 @@ async function setup(t: TestContext, evaluation: Partial<BenchEvaluation> = {}) 
   await writeFile(join(home, 'eval', 'screens', 'stale.png'), 'old');
   const base = experiment();
   const exp = experiment({
-    seed: { ...base.seed, sample: { command: 'pnpm start', url: 'http://127.0.0.1:5173/', files: [] }, scenarios: SCENARIOS },
+    seed: { ...base.seed, sample: { command: 'pnpm start', url: 'http://127.0.0.1:5173/', files: [] }, scenarios: SCENARIOS, tests },
     evaluation: { collectors: [{ agent: 'claude', focus: 'security' }, { agent: 'claude', focus: 'tests' }], dynamic: true, tester: { agent: 'claude', model: 'sonnet' }, scenarioWalks: 2, judge: { agent: 'claude', model: 'opus' }, rubric: 'Correct?\nTested?', ...evaluation },
   });
   return { folder, home, ctx: { experiment: exp, run: run(TOKEN, { status: 'done', home, branch: BRANCH }), folder } };
 }
 
-function depsOf(folder: string, exec: Run, headless: EvaluateDeps['headless'], o: { chromium?: { path: string } | { reason: string } } = {}) {
+function depsOf(folder: string, exec: Run, headless: EvaluateDeps['headless'], o: { chromium?: { path: string } | { reason: string }; testsExit?: number } = {}) {
   const kills: [number, string][] = [];
   const spawned: string[][] = [];
   const lines: string[] = [];
@@ -72,9 +85,13 @@ function depsOf(folder: string, exec: Run, headless: EvaluateDeps['headless'], o
   const deps: EvaluateDeps = {
     exec, headless, log: (line) => lines.push(line), signal: new AbortController().signal, tmpRoot: join(folder, 'tmp'), now: () => AT, sleep: async () => undefined,
     browser: { ensureChromium: async () => { chromiumAsked += 1; return o.chromium ?? { path: '/pw/chrome' }; }, mcpBinary: async () => '/pkg/mcp/cli.js' },
-    spawnSample: (file, args) => { spawned.push([file, ...args]); return { pid: 4242, exitCode: null, once: (event, listener) => events.once(event, listener) }; },
+    spawnSample: (file, args) => {
+      spawned.push([file, ...args]);
+      if (args[1] === TESTS.command) return testsChild(o.testsExit ?? 0);
+      return { pid: 4242, exitCode: null, once: (event, listener) => events.once(event, listener) };
+    },
     kill: (pid, signal) => {
-      if (signal === 0) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); // the group is empty once the shell exited
+      if (signal === 0 || pid === -TESTS_PID) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); // the group is empty once the shell exited
       kills.push([pid, signal]);
       events.emit('exit');
     },
@@ -203,6 +220,52 @@ test('with dynamic off there is no scenario, no tester and no sample (#474)', as
   const evaluation = await evaluateRun(ctx, d.deps);
   assert.deepEqual(evaluation?.scenarios, []);
   assert.deepEqual([d.spawned.length, d.chromiumAsked(), agents.inputs.filter((i) => i.schema === TESTER_SCHEMA).length], [0, 0, 0]);
+});
+
+test("with a test command the suite runs first, alone, in the eval worktree; its outcome is the evaluation's tests, tests.log and the bundle's tests.json (#1100)", async (t) => {
+  const { folder, home, ctx } = await setup(t, {}, TESTS);
+  const agents = fakeAgents();
+  const d = depsOf(folder, fakeGit().exec, agents.headless);
+  const spawn = d.deps.spawnSample;
+  let agentsBefore = -1;
+  let cwd: string | undefined;
+  d.deps.spawnSample = (file, args, options) => {
+    if (args[1] === TESTS.command) { agentsBefore = agents.inputs.length; cwd = options.cwd?.toString(); }
+    return spawn(file, args, options);
+  };
+  const evaluation = await evaluateRun(ctx, d.deps);
+  assert.deepEqual(evaluation?.tests, { passed: true, exitCode: 0, tail: '12 passed' });
+  assert.deepEqual([agentsBefore, cwd], [0, join(home, 'eval', 'worktree')], 'before the first collector, in the worktree');
+  assert.deepEqual(d.spawned.map((s) => s[2]), ['pnpm test', 'pnpm start'], 'never beside the sample');
+  assert.equal(await readFile(join(home, 'eval', 'tests.log'), 'utf8'), '12 passed');
+  assert.deepEqual(JSON.parse(await readFile(join(home, 'eval', 'bundle', 'tests.json'), 'utf8')), { passed: true, tail: '12 passed' });
+  assert.ok(d.lines.includes('tests: passed'));
+  assert.equal(d.lines.some((l) => l.includes('pnpm test')), false, 'no command line in the log');
+});
+
+test('a failing suite is red with its exit code; a seed with no test command runs none and a re-evaluation leaves no tests.log (#1100)', async (t) => {
+  const failing = await setup(t, {}, TESTS);
+  const red = await evaluateRun(failing.ctx, depsOf(failing.folder, fakeGit().exec, fakeAgents().headless, { testsExit: 1 }).deps);
+  assert.deepEqual(red?.tests, { passed: false, exitCode: 1, tail: '12 passed' });
+  const { folder, home, ctx } = await setup(t);
+  await writeFile(join(home, 'eval', 'tests.log'), 'stale');
+  const d = depsOf(folder, fakeGit().exec, fakeAgents().headless);
+  const evaluation = await evaluateRun(ctx, d.deps);
+  assert.ok(evaluation);
+  assert.equal('tests' in evaluation, false);
+  assert.deepEqual(d.spawned.map((s) => s[2]), ['pnpm start']);
+  assert.equal(existsSync(join(home, 'eval', 'tests.log')), false);
+  assert.equal(await readFile(join(home, 'eval', 'bundle', 'tests.json'), 'utf8'), 'null\n');
+});
+
+test('a run with no run branch has a red suite when the seed has a test command, and none without (#1100)', async (t) => {
+  const withCommand = await setup(t, {}, TESTS);
+  const red = await evaluateRun(withCommand.ctx, depsOf(withCommand.folder, fakeGit({ branch: false }).exec, fakeAgents().headless).deps);
+  assert.deepEqual(red?.tests, { passed: false, exitCode: null, reason: 'no-branch', tail: '' });
+  const without = await setup(t);
+  const none = await evaluateRun(without.ctx, depsOf(without.folder, fakeGit({ branch: false }).exec, fakeAgents().headless).deps);
+  assert.ok(none);
+  assert.equal('tests' in none, false);
 });
 
 test('a run diff past PATCH_MAX reaches the judge whole in diff.patch, the collectors and the prompt cut, the judge\'s cut pointing at diff.patch (#1117)', async (t) => {

@@ -22,7 +22,8 @@ function spreadText(cell: SpreadCell, format: Format): string {
   const range = cell.timeouts === undefined ? `${format(min)}–${format(max)}` : `timeout ×${cell.timeouts}`;
   return `${bold(format(median), cell.best)} (${range})`;
 }
-const ratioText = (cell: RatioCell): string => bold(`${cell.passed}/${cell.total}`, cell.best);
+// 0/0 is no ratio: an arm whose runs ran no suite, or walked no scenario
+const ratioText = (cell: RatioCell): string => (cell.total === 0 ? NO_VALUE : bold(`${cell.passed}/${cell.total}`, cell.best));
 const diffText = (cell: DiffCell | undefined): string =>
   (cell === undefined ? NO_VALUE : `+${plain(cell.insertions)} −${plain(cell.deletions)}, ${plain(cell.files)} files`);
 

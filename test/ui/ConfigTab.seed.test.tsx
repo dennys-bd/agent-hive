@@ -131,3 +131,44 @@ test('the seed form turns repos aninhados off with its switch and saves the seed
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls).toEqual([{ method: 'PATCH', path: '/benchmark/experiments/draft-1', body: { seed: { ...DRAFT_CONFIG.seed, withNestedRepos: false } } }]);
 });
+
+test('seed reads testes: the command and its timeout, desligado without a command (#1100)', () => {
+  const { rerender } = renderConfig(CONFIG);
+  expect(pills(rowIn('seed', 'testes'))).toEqual(['pnpm test', '30min']);
+  rerender({ ...CONFIG, seed: { ...CONFIG.seed, tests: { command: '', timeoutMs: 1_800_000 } } });
+  expect(pills(rowIn('seed', 'testes'))).toEqual(['desligado']);
+});
+
+test('the seed form edits the test command and its minutes and saves them; fewer than 1 minute keeps salvar off (#1100)', async () => {
+  const user = userEvent.setup();
+  const calls = stubConfigFetch();
+  renderConfig(DRAFT_CONFIG);
+  await user.click(editIn('seed'));
+  const command = screen.getByRole('textbox', { name: 'comando de testes' });
+  const minutes = screen.getByRole('textbox', { name: 'tempo limite dos testes' });
+  expect(command).toHaveValue('pnpm test');
+  expect(minutes).toHaveValue('30');
+  await user.clear(minutes);
+  await user.type(minutes, '0');
+  expect(within(rowIn('seed', 'testes')).getByRole('alert')).toHaveTextContent('um número inteiro, 1 ou mais');
+  expect(within(region('seed')).getByRole('button', { name: 'salvar' })).toBeDisabled();
+  await user.clear(minutes);
+  await user.type(minutes, '45');
+  await user.clear(command);
+  await user.type(command, ' pnpm test:ci ');
+  await user.click(within(region('seed')).getByRole('button', { name: 'salvar' }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls).toEqual([{ method: 'PATCH', path: '/benchmark/experiments/draft-1', body: { seed: { ...DRAFT_CONFIG.seed, tests: { command: 'pnpm test:ci', timeoutMs: 2_700_000 } } } }]);
+});
+
+test('an untouched minutes field keeps a timeout off the minute as it was stored (#1100)', async () => {
+  const user = userEvent.setup();
+  const calls = stubConfigFetch();
+  const offMinute = { ...DRAFT_CONFIG, seed: { ...DRAFT_CONFIG.seed, tests: { command: 'pnpm test', timeoutMs: 90_000 } } };
+  renderConfig(offMinute);
+  await user.click(editIn('seed'));
+  expect(screen.getByRole('textbox', { name: 'tempo limite dos testes' })).toHaveValue('2');
+  await user.click(within(region('seed')).getByRole('button', { name: 'salvar' }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls).toEqual([{ method: 'PATCH', path: '/benchmark/experiments/draft-1', body: { seed: offMinute.seed } }]);
+});

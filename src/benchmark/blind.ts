@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { DIFF_MAX_BYTES } from '../diff.js';
 import { deliveredName } from '../template.js';
-import type { BenchMetrics, BenchScenario, CollectorResult, Experiment, ScenarioResult } from '../types.js';
+import type { BenchMetrics, BenchScenario, BenchTestsResult, CollectorResult, Experiment, ScenarioResult } from '../types.js';
 import { mergeArm, stageCall } from './arms.js';
 import type { Click } from './browser.js';
 
@@ -40,7 +40,7 @@ export async function pluginSubagents(pluginDir: string): Promise<string[]> {
   return files.map(deliveredName).filter((n) => n.endsWith('.md')).map((n) => n.slice(0, -3)).sort();
 }
 
-export interface BundleInput { patch: string; metrics?: BenchMetrics; collectors: readonly CollectorResult[]; scenarios: readonly BenchScenario[]; results: readonly ScenarioResult[]; walks: readonly Click[][]; screens: string }
+export interface BundleInput { patch: string; metrics?: BenchMetrics; collectors: readonly CollectorResult[]; scenarios: readonly BenchScenario[]; results: readonly ScenarioResult[]; walks: readonly Click[][]; screens: string; tests?: BenchTestsResult }
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -48,16 +48,23 @@ const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const cutBundlePatch = (patch: string): string =>
   (patch.length <= DIFF_MAX_BYTES ? patch : `${patch.slice(0, DIFF_MAX_BYTES)}\n[diff cut at ${DIFF_MAX_BYTES} characters]`);
 
-// The task keys carry the run's token: each becomes task-N, longest key first so one key never eats part of another
-const blindMetrics = (m: BenchMetrics): string =>
-  m.tasks.map((t, i) => [t.key, `task-${i + 1}`] as const).sort(([a], [b]) => b.length - a.length)
-    .reduce((text, [key, alias]) => text.replaceAll(key, alias), json(m));
+// The task keys carry the run's token: each becomes task-N, longest key first so one key never eats part of another. A run stored before
+// #1100 still holds tests, the tasks' own report: the judge reads the suite from tests.json only
+const blindMetrics = (m: BenchMetrics): string => {
+  const { tests: _reported, ...kept } = m as BenchMetrics & { tests?: unknown };
+  return m.tasks.map((t, i) => [t.key, `task-${i + 1}`] as const).sort(([a], [b]) => b.length - a.length)
+    .reduce((text, [key, alias]) => text.replaceAll(key, alias), json(kept));
+};
 
 const scenarioFile = (input: BundleInput): unknown[] =>
   input.scenarios.map((s) => {
     const result = input.results.find((r) => r.id === s.id);
     return { id: s.id, title: s.title, passed: result?.passed ?? 0, total: result?.total ?? input.walks.length, notes: input.walks.flatMap((walk) => walk.filter((c) => c.scenario === s.id).map((c) => c.notes)) };
   });
+
+// #1100: whether the suite passed and why not, with its last lines; the exit code alone tells the judge nothing the tail does not
+const testsFile = (tests: BenchTestsResult | undefined): unknown =>
+  (tests === undefined ? null : { passed: tests.passed, ...(tests.reason === undefined ? {} : { reason: tests.reason }), tail: tests.tail });
 
 const shotFiles = (input: BundleInput): BundleFile[] =>
   input.walks.flatMap((walk, w) => walk.flatMap((click) => click.screenshots.map((shot, i) => ({
@@ -73,6 +80,7 @@ export function bundleFiles(input: BundleInput, tells: readonly RegExp[]): Bundl
     { name: 'metrics.json', text: clean(input.metrics === undefined ? json(null) : blindMetrics(input.metrics)) },
     { name: 'findings.json', text: clean(json(findings)) },
     { name: 'scenarios.json', text: clean(json(scenarioFile(input))) },
+    { name: 'tests.json', text: clean(json(testsFile(input.tests))) },
     ...shotFiles(input),
   ];
 }

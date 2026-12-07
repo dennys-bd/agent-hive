@@ -63,6 +63,7 @@ export function runChip(run: BenchRun): { tone: Tone; text: string } {
   return { tone, text: `${t(key)} · ${clockOf(new Date(startedAt))} → ${clockOf(new Date(endedAt))}` };
 }
 
+const MINUTE_MS = 60_000;
 const cell = (key: MessageKey, value: string, context: (string | undefined)[] = []): MetricCell =>
   ({ label: t(key), value, context: context.filter((line): line is string => line !== undefined && line !== '') });
 const medianLine = (letter: string, value: number | undefined, format: (n: number) => string): string | undefined =>
@@ -75,6 +76,14 @@ function scenariosCell(run: BenchRun): MetricCell {
   return cell('benchmark.result.metric.scenarios', `${passed}/${total}`, [line]);
 }
 
+// #1100: the evaluation's own run of the seed's suite; a seed with no test command, or a run not evaluated, has none
+function testsCell(run: BenchRun, experiment: Experiment): MetricCell {
+  const tests = run.evaluation?.tests;
+  if (tests === undefined) return cell('benchmark.result.metric.tests', NO_VALUE);
+  if (tests.passed) return cell('benchmark.result.metric.tests', t('benchmark.result.tests.green'));
+  return cell('benchmark.result.metric.tests', t('benchmark.result.tests.red'), [tests.reason === undefined ? t('benchmark.result.tests.exit', { code: tests.exitCode ?? NO_VALUE }) : t(`benchmark.result.tests.reason.${tests.reason}`, { min: Math.round(experiment.seed.tests.timeoutMs / MINUTE_MS) })]);
+}
+
 /** The strip's eight cells (#466), or none for a run with no metrics. The UI never prices: `unpriced` is the run's own list (#473). */
 export function metricCells(experiment: Experiment, run: BenchRun, now: number): MetricCell[] | undefined {
   const { metrics } = run;
@@ -83,7 +92,7 @@ export function metricCells(experiment: Experiment, run: BenchRun, now: number):
   const medians = armMedians(experiment, run.armId, now);
   const unpriced = run.unpriced !== undefined && run.unpriced.length > 0 ? t('benchmark.result.unpriced', { models: run.unpriced.join(', ') }) : undefined;
   const waiting = waitingTasks(metrics);
-  const { diff, tests, restarts } = metrics;
+  const { diff, restarts } = metrics;
   return [
     cell('benchmark.result.metric.tokens', millions(metrics.tokens), [medianLine(letter, medians.tokens, millions)]),
     cell('benchmark.result.metric.cost', usd(metrics.costUsd), [medianLine(letter, medians.costUsd, usd), unpriced]),
@@ -91,7 +100,7 @@ export function metricCells(experiment: Experiment, run: BenchRun, now: number):
     cell('benchmark.result.metric.waiting', duration(metrics.waitingMs), [waiting === 0 ? undefined : tPlural('benchmark.result.waitingTasks', waiting, { n: waiting })]),
     cell('benchmark.result.metric.restarts', String(restarts.count), [restarts.where.join(' · ')]),
     cell('benchmark.result.metric.diff', `+${formatCount(diff.insertions)} −${formatCount(diff.deletions)}`, [tPlural('diff.files', diff.files, { n: diff.files })]),
-    cell('benchmark.result.metric.tests', `${tests.green}/${tests.total}`, [t('benchmark.result.passing')]),
+    testsCell(run, experiment),
     scenariosCell(run),
   ];
 }

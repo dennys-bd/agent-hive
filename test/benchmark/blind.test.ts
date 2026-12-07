@@ -15,7 +15,7 @@ const EXP = experiment({
 });
 const TELLS = blindTells(EXP, ['code-reviewer']);
 const METRICS: BenchMetrics = {
-  tokens: 5, costUsd: 0, ms: 6, waitingMs: 0, restarts: { count: 1, where: ['RUNTOK-1 build'] }, diff: { files: 1, insertions: 1, deletions: 0 }, tests: { green: 1, total: 1 },
+  tokens: 5, costUsd: 0, ms: 6, waitingMs: 0, restarts: { count: 1, where: ['RUNTOK-1 build'] }, diff: { files: 1, insertions: 1, deletions: 0 },
   tasks: [{ key: 'RUNTOK-1', title: 'One', tokens: 5, ms: 6, waitingMs: 0, stages: [], restarts: 1, stageTokens: [] }],
 };
 
@@ -37,7 +37,7 @@ test('the bundle holds the scrubbed patch, metrics with task-N keys, findings by
     scenarios: [{ id: 'S1', title: 'Sign in', text: 't' }], results: [{ id: 'S1', passed: 1, total: 1, screenshots: ['1-S1-1.png'] }],
     walks: [[{ scenario: 'S1', passed: true, notes: 'the Turbo header showed', screenshots: ['1-S1-1.png'] }]], screens: dir,
   }, TELLS);
-  assert.deepEqual(files.map((f) => f.name), ['diff.patch', 'metrics.json', 'findings.json', 'scenarios.json', 'screens/S1-1-1.png']);
+  assert.deepEqual(files.map((f) => f.name), ['diff.patch', 'metrics.json', 'findings.json', 'scenarios.json', 'tests.json', 'screens/S1-1-1.png']);
   assert.doesNotThrow(() => assertBlind(files, TELLS, ['A', 'B']));
   const text = (name: string): string => files.find((f) => f.name === name)?.text ?? '';
   assert.match(text('findings.json'), /"collector": "collector-1"/);
@@ -46,7 +46,7 @@ test('the bundle holds the scrubbed patch, metrics with task-N keys, findings by
   assert.equal(text('metrics.json').includes('RUNTOK'), false);
   assert.match(text('scenarios.json'), /"notes": \[\n\s+"the \[redacted\] header showed"/);
   await writeBundle(join(dir, 'bundle'), files);
-  assert.deepEqual((await readdir(join(dir, 'bundle'), { recursive: true })).sort(), ['diff.patch', 'findings.json', 'metrics.json', 'scenarios.json', 'screens', join('screens', 'S1-1-1.png')]);
+  assert.deepEqual((await readdir(join(dir, 'bundle'), { recursive: true })).sort(), ['diff.patch', 'findings.json', 'metrics.json', 'scenarios.json', 'screens', join('screens', 'S1-1-1.png'), 'tests.json']);
   assert.equal(await readFile(join(dir, 'bundle', 'diff.patch'), 'utf8'), `+ ${REDACTED} was here\n`);
 });
 
@@ -70,6 +70,23 @@ test('writeBundle writes a fresh folder (#105)', async (t) => {
   await mkdir(join(dir, 'bundle', 'stale'), { recursive: true });
   await writeBundle(join(dir, 'bundle'), [{ name: 'screens/S1-1-1.png', copyFrom: join(dir, 'shot.png') }, { name: 'diff.patch', text: '+x' }]);
   assert.deepEqual((await readdir(join(dir, 'bundle'), { recursive: true })).sort(), ['diff.patch', 'screens', join('screens', 'S1-1-1.png')]);
+});
+
+const BARE = { patch: '', collectors: [], scenarios: [], results: [], walks: [], screens: '/none' };
+const fileText = (files: readonly { name: string; text?: string }[], name: string): string | undefined => files.find((f) => f.name === name)?.text;
+
+test("tests.json holds the suite's outcome without its exit code, the tail scrubbed; null when the seed has no test command (#1100)", () => {
+  assert.equal(fileText(bundleFiles(BARE, TELLS), 'tests.json'), 'null\n');
+  const failed = bundleFiles({ ...BARE, tests: { passed: false, exitCode: null, reason: 'timeout', tail: 'FAIL Turbo spec\n1 failed' } }, TELLS);
+  assert.deepEqual(JSON.parse(fileText(failed, 'tests.json') ?? ''), { passed: false, reason: 'timeout', tail: `FAIL ${REDACTED} spec\n1 failed` });
+  assert.deepEqual(JSON.parse(fileText(bundleFiles({ ...BARE, tests: { passed: true, exitCode: 0, tail: 'ok' } }, TELLS), 'tests.json') ?? ''), { passed: true, tail: 'ok' });
+  assert.doesNotThrow(() => assertBlind(failed, TELLS, ['A', 'B']));
+});
+
+test('metrics.json leaves out the tests a run stored before #1100 still holds (#1100)', () => {
+  const stored = { ...METRICS, tests: { green: 1, total: 1 } } as BenchMetrics;
+  const files = bundleFiles({ patch: '', metrics: stored, collectors: [], scenarios: [], results: [], walks: [], screens: '/none' }, TELLS);
+  assert.equal(files.find((f) => f.name === 'metrics.json')?.text?.includes('"tests"'), false);
 });
 
 const INPUT = { collectors: [], scenarios: [], results: [], walks: [], screens: '' };

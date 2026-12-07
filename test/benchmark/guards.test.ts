@@ -163,3 +163,16 @@ test('a stored seed without withNestedRepos loads with true and its stored seedH
   const [off] = load(saved({ experiments: [experiment({ id: 'off1', seed: { ...experiment().seed, withNestedRepos: false } })] })).experiments;
   assert.equal(off.seed.withNestedRepos, false);
 });
+
+test('a stored seed without tests loads with no command and 30 min and keeps its stored seedHash; one saved with tests keeps them (#1100)', () => {
+  const { tests: _tests, ...old } = experiment().seed;
+  const [loaded] = load(saved({ experiments: [{ ...experiment({ id: 'old1' }), seed: old, seedHash: 'h'.repeat(64) }] })).experiments;
+  assert.deepEqual([loaded.seed.tests, loaded.seedHash], [{ command: '', timeoutMs: 1_800_000 }, 'h'.repeat(64)]);
+  const tests = { command: 'pnpm test', timeoutMs: 600_000 };
+  const [kept] = load(saved({ experiments: [experiment({ id: 'kept1', seed: { ...experiment().seed, tests } })] })).experiments;
+  assert.deepEqual(kept.seed.tests, tests);
+  for (const bad of [{ command: 5, timeoutMs: 1 }, { command: 'x', timeoutMs: 'soon' }, { command: 'x', timeoutMs: 0 }, { command: 'x' }, { command: 'x', timeoutMs: 1.5 }, { command: 'x', timeoutMs: 1e12 }, { command: 'a\0b', timeoutMs: 1 }]) {
+    const [fixed] = load(saved({ experiments: [experiment({ id: 'bad1', seed: { ...experiment().seed, tests: bad } as never })] })).experiments;
+    assert.deepEqual(fixed.seed.tests, { command: '', timeoutMs: 1_800_000 }, JSON.stringify(bad));
+  }
+});

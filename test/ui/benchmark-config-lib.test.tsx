@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
 import {
   collectorText, durationFields, durationMs, durationText, envChips, judgeableRuns, mapRow, nextScenarioId, parseEnv, resolve, riskyArms, rowDraft, rowFrom,
-  rowText, scenarioIdsValid, scenariosText, toggleScope, tokenText,
+  minutesMs, rowText, scenarioIdsValid, scenariosText, toggleScope, tokenText,
 } from '@/components/benchmark/config/config-lib';
 import { setLanguage } from '@/i18n';
 import { arm, experiment, run } from '../benchmark/fixtures';
@@ -56,4 +56,9 @@ test('a collector reads its specialized agent, else agent · model; the rows rou
   expect(rowFrom({ ...rowDraft(row), model: ' ', focus: '' })).toEqual({ agent: 'claude' });
   const runs = [run('t1', { status: 'done' }), run('t2', { status: 'interrupted' }), run('t3', { status: 'timeout' }), run('t4')];
   expect(judgeableRuns(experiment({ rounds: [{ n: 1, runs }] }))).toBe(2);
+});
+
+test('minutesMs takes whole minutes from 1 up to 24 h and refuses the rest (#1100)', () => {
+  expect([minutesMs('1'), minutesMs('1440')]).toEqual([60_000, 86_400_000]);
+  expect([minutesMs('0'), minutesMs('1441'), minutesMs('1.5'), minutesMs('')]).toEqual([undefined, undefined, undefined, undefined]);
 });

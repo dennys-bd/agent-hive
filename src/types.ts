@@ -966,8 +966,20 @@ export interface Arm { id: string; letter: string; name: string; overrides: ArmO
 export interface BenchScenario { id: string; title: string; text: string }
 /** The seed: the problem, the same for every arm. Its hash covers every field; a change forks the experiment (1.2). */
 /** withNestedRepos (#1087): every run of the experiment gets every path of the workspace's nestedRepos, or none; all or nothing, the same
- *  for every arm, and part of the seed's hash. */
-export interface BenchSeed { workspace: string; commit: string; reference: string[]; sample: { command: string; url: string; files: string[] }; scenarios: BenchScenario[]; withNestedRepos: boolean }
+ *  for every arm, and part of the seed's hash. tests (#1100): the suite the evaluation runs on each run's branch, `command` '' runs none;
+ *  timeoutMs is a positive integer. */
+export interface BenchSeed {
+  workspace: string; commit: string; reference: string[]; sample: { command: string; url: string; files: string[] }; scenarios: BenchScenario[];
+  withNestedRepos: boolean; tests: { command: string; timeoutMs: number };
+}
+
+/** #1100: a new seed, and a seed stored before the field, run no suite; 30 min is the default the seed form starts from. */
+export const SEED_TESTS_MAX_MS = 24 * 3_600_000; // a suite that needs more than a day is stuck
+export const SEED_TESTS_DEFAULTS: Readonly<BenchSeed['tests']> = { command: '', timeoutMs: 1_800_000 };
+/** #1100: one run of the seed's test suite by the evaluation. Only the exit status counts; exitCode null is a timeout, a spawn that failed,
+ *  a stop by a signal or a missing run branch, each with its reason. tail: the output's last lines, for the reason a suite failed. */
+export type BenchTestsReason = 'timeout' | 'not-started' | 'stopped' | 'no-branch';
+export interface BenchTestsResult { passed: boolean; exitCode: number | null; reason?: BenchTestsReason; tail: string }
 export interface BenchPace { pairs: number; until?: string; runTimeoutMs: number; workersPerArm: number; cap: { tokens?: number; planPercent?: number } }
 /** One isolation row: the value every arm gets, or a value per arm id when the row varies. */
 export interface IsolationRow<T> { all: T; perArm?: Record<string, T> }
@@ -1009,10 +1021,11 @@ export interface BenchTaskMetrics {
   key: string; title: string; tokens: number; ms: number; waitingMs: number; stages: { stage: string; ms: number }[]; restarts: number;
   stageTokens: { stage: string; tokens: number }[]; // #672: one per stage name of the task's usage parts, '' for a part with no stage
 }
-export interface BenchMetrics { tokens: number; costUsd: number; ms: number; waitingMs: number; restarts: { count: number; where: string[] }; diff: { files: number; insertions: number; deletions: number }; tests: { green: number; total: number }; tasks: BenchTaskMetrics[] }
+export interface BenchMetrics { tokens: number; costUsd: number; ms: number; waitingMs: number; restarts: { count: number; where: string[] }; diff: { files: number; insertions: number; deletions: number }; tasks: BenchTaskMetrics[] }
 export interface CollectorResult { name: string; status: 'ok' | 'warn' | 'error'; summary: string; findings: ReviewFinding[] }
 export interface ScenarioResult { id: string; passed: number; total: number; screenshots: string[] }
-export interface BenchRunEvaluation { at: string; collectors: CollectorResult[]; scenarios: ScenarioResult[]; judge: { agent: AgentId; model?: string; rubricHash: string; scores: JudgeScore[] } }
+/** tests (#1100): the seed's suite on the run's branch, absent when the seed has no test command; a re-evaluation replaces it with the rest. */
+export interface BenchRunEvaluation { at: string; collectors: CollectorResult[]; scenarios: ScenarioResult[]; judge: { agent: AgentId; model?: string; rubricHash: string; scores: JudgeScore[] }; tests?: BenchTestsResult }
 export interface Intervention { at: string; action: string; detail: string; by: 'user' | 'run' } // #1090: run = the run's own press of a gate
 /** The interventions a person made (#1090): the run's own approvals are the flow running unattended, never a touch. */
 export const userInterventions = (list: readonly Intervention[]): Intervention[] => list.filter((i) => i.by === 'user');

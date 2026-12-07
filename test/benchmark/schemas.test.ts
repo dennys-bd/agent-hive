@@ -29,3 +29,13 @@ test("a seed without withNestedRepos is refused; true and false are taken; bench
   for (const value of [true, false]) assert.equal(SEED.safeParse({ ...without, withNestedRepos: value }).success, true, String(value));
   assert.match(DRAFT_DESCRIPTION, /withNestedRepos/);
 });
+
+test("SEED takes tests { command, timeoutMs }: no tests, a timeoutMs of 0 or a fraction, or an extra key is refused; benchmark_draft names seed.tests (#1100)", () => {
+  const { tests: _tests, ...without } = experiment().seed;
+  assert.equal(SEED.safeParse(without).success, false);
+  for (const tests of [{ command: '', timeoutMs: 1 }, { command: 'pnpm test', timeoutMs: 1_800_000 }, { command: 'x', timeoutMs: 24 * 3_600_000 }]) assert.equal(SEED.safeParse({ ...without, tests }).success, true, JSON.stringify(tests));
+  for (const tests of [{ command: 'pnpm test', timeoutMs: 0 }, { command: 'pnpm test', timeoutMs: 1.5 }, { command: 'pnpm test', timeoutMs: 24 * 3_600_000 + 1 }, { command: 'pnpm\0test', timeoutMs: 60_000 }, { command: 1, timeoutMs: 60_000 }, { command: '', timeoutMs: 60_000, cwd: 'x' }]) {
+    assert.equal(SEED.safeParse({ ...without, tests }).success, false, JSON.stringify(tests));
+  }
+  assert.match(DRAFT_DESCRIPTION, /seed\.tests \(\{ command, timeoutMs \}\)/);
+});

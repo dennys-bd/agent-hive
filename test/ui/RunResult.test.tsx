@@ -36,8 +36,8 @@ test('every block of #s-resultado renders the run B · par 1 with the screen\'s 
   const page = within(screen.getByRole('region', { name: 'resultado do run' }));
   for (const text of ['skills do plugin · par 1', '7d03b2', 'concluída · 22:01 → 02:56', 'com intervenção · 1']) expect(page.getByText(text)).toBeInTheDocument();
   const strip = within(screen.getByLabelText('métricas'));
-  expect(strip.getAllByRole('definition').map((d) => d.textContent)).toEqual(['2.6M', '$31', '4h55', '18m', '1', '+3.480 −540', '3/3', '17/18']);
-  for (const text of ['mediana B 2.5M', 'mediana B $33', 'sem tempo dormindo', 'em 1 tarefa', 'build · HIV-415', '33 arquivos', 'verdes', 'S4 falhou 1×']) expect(strip.getByText(text)).toBeInTheDocument();
+  expect(strip.getAllByRole('definition').map((d) => d.textContent)).toEqual(['2.6M', '$31', '4h55', '18m', '1', '+3.480 −540', 'green', '17/18']);
+  for (const text of ['mediana B 2.5M', 'mediana B $33', 'sem tempo dormindo', 'em 1 tarefa', 'build · HIV-415', '33 arquivos', 'S4 falhou 1×']) expect(strip.getByText(text)).toBeInTheDocument();
   const judge = within(screen.getByRole('region', { name: 'juiz' }));
   expect(judge.getByText('claude · fable · rubrica f00baa')).toBeInTheDocument();
   expect([judge.getAllByText('4/5').length, judge.getAllByText('5/5').length]).toEqual([2, 1]);

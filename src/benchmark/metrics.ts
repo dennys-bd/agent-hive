@@ -1,10 +1,10 @@
 // A benchmark run's metrics (#473, from #105's harness): per task its tokens, time, waiting, stage spans and restarts; per run the sums, the
-// clock less its sleep, the restarts with where, the diff, the tests the tasks reported, and the cost. Pure, except readInterventions.
+// clock less its sleep, the restarts with where, the diff and the cost (the suite is the evaluation's since #1100). Pure, except readInterventions.
 // #1102: every token count and the cost come from the stage.ended rows of usage.sqlite, subagents included, as the live count does; the
 // activity records' usage, the main transcript's turn deltas only, gives the time and the waiting.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { resultOf, usageOf } from '../activities.js';
+import { usageOf } from '../activities.js';
 import { isJsonObject } from '../state-guards.js';
 import type { BenchMetrics, BenchTaskMetrics, Intervention, State, TaskUsage } from '../types.js';
 import { costOf, modelTokensOf, type StageUsage, totalTokens } from './prices.js';
@@ -17,7 +17,7 @@ const sum = (values: number[]): number => values.reduce((a, b) => a + b, 0);
 
 /** A run that failed before anything ran (#473): every count 0, in new objects each call, since every failed run spreads it. */
 export const noMetrics = (): BenchMetrics =>
-  ({ tokens: 0, costUsd: 0, ms: 0, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { ...NO_DIFF }, tests: { green: 0, total: 0 }, tasks: [] });
+  ({ tokens: 0, costUsd: 0, ms: 0, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { ...NO_DIFF }, tasks: [] });
 
 export function stageSpans(entries: readonly StageEntry[], endedAt: string): { stage: string; ms: number }[] {
   return entries.flatMap((entry, i) => (entry.stage === DONE_STAGE ? [] : [{ stage: entry.stage, ms: between(entry.at, entries[i + 1]?.at ?? endedAt) }]));
@@ -51,15 +51,6 @@ function taskMetrics(task: WatchTask, usage: TaskUsage | undefined, rows: readon
 const restartsWhere = (watch: WatchState): string[] =>
   watch.tasks.flatMap((t) => restartsIn(watch.stageRuns[t.itemId]).map(([stage]) => `${stage.toLowerCase()} · ${t.key}`));
 
-// The tasks whose merged hive_done result says whether their tests passed; one that reported nothing counts in neither
-function testsOf(watch: WatchState, state: Pick<State, 'activityRecords'>): BenchMetrics['tests'] {
-  const reported = watch.tasks.flatMap(({ itemId }) => {
-    const green = resultOf(state, itemId)?.testsGreen;
-    return typeof green === 'boolean' ? [green] : [];
-  });
-  return { green: reported.filter(Boolean).length, total: reported.length };
-}
-
 export interface RunFacts {
   startedAt: string; endedAt: string; sleptMs: number;
   watch: WatchState; state: Pick<State, 'tasks' | 'activityRecords'>;
@@ -78,7 +69,7 @@ export function runMetrics(f: RunFacts): { metrics: BenchMetrics; unpriced: stri
     ms: Math.max(0, between(f.startedAt, f.endedAt) - f.sleptMs),
     waitingMs: sum(tasks.map((t) => t.waitingMs)),
     restarts: { count: sum(tasks.map((t) => t.restarts)), where: restartsWhere(f.watch) },
-    diff: f.diff, tests: testsOf(f.watch, f.state), tasks,
+    diff: f.diff, tasks,
   };
   return { metrics, unpriced };
 }

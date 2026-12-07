@@ -1,7 +1,7 @@
 import { LockIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { BenchScenario, BenchSeed, Experiment } from '../../../../types.js';
-import { COMMIT_SHA, nextScenarioId, scenarioIdsValid, scenariosText } from '@/components/benchmark/config/config-lib';
+import { COMMIT_SHA, durationText, minutesMs, minutesText, nextScenarioId, scenarioIdsValid, scenariosText } from '@/components/benchmark/config/config-lib';
 import { refusalOf } from '@/components/benchmark/config/save-section';
 import { EntryPill, SeedEntries } from '@/components/benchmark/config/SeedEntries';
 import { EditFoot, Field, FieldError, Note, Pill, Row, Section, type SectionEdit, useDraft, useSave, Values } from '@/components/benchmark/config/Section';
@@ -21,7 +21,7 @@ const COMMIT_CHARS = 7;
 const L = {
   workspace: (): string => t('benchmark.config.seed.workspace'), commit: (): string => t('benchmark.config.seed.commit'),
   reference: (): string => t('benchmark.config.seed.reference'), sample: (): string => t('benchmark.config.seed.sample'), scenarios: (): string => t('benchmark.config.seed.scenarios'),
-  nested: (): string => t('benchmark.config.seed.nested'),
+  nested: (): string => t('benchmark.config.seed.nested'), tests: (): string => t('benchmark.config.seed.tests'),
 };
 
 // The base branch is not in the UI's state (the plan's QUESTIONS): the commit reads alone, as the header's baseline does
@@ -58,6 +58,17 @@ function NestedRow({ seed }: { seed: BenchSeed }) {
   );
 }
 
+// #1100: the suite the evaluation runs on each run's branch; no command, no suite
+function TestsRow({ tests }: { tests: BenchSeed['tests'] }) {
+  return (
+    <Row label={L.tests()} hint={t('benchmark.config.seed.tests.hint')}>
+      {tests.command === ''
+        ? <Pill>{t('benchmark.config.off')}</Pill>
+        : <><Pill isMono>{tests.command}</Pill><Pill>{durationText(tests.timeoutMs)}</Pill></>}
+    </Row>
+  );
+}
+
 function SeedRows({ experiment }: { experiment: Experiment }) {
   const { seed } = experiment;
   const { command, url, files } = seed.sample;
@@ -75,6 +86,7 @@ function SeedRows({ experiment }: { experiment: Experiment }) {
       <Row label={L.sample()} hint={t('benchmark.config.seed.sample.hint')}>
         <Values texts={[...files, command, url].filter((text) => text !== '')} pillOf={entryPill} />
       </Row>
+      <TestsRow tests={seed.tests} />
       <Row label={L.scenarios()} hint={t('benchmark.config.seed.scenarios.hint')}><Pill>{scenariosText(seed.scenarios)}</Pill></Row>
     </>
   );
@@ -113,12 +125,35 @@ function missingOf(err: unknown, seed: BenchSeed): { path: string; list: EntryLi
   return { path, list: seed.reference.includes(path) ? 'reference' : 'files' };
 }
 
-const seedOf = (draft: BenchSeed): BenchSeed => ({ ...draft, commit: draft.commit.trim(), scenarios: draft.scenarios.map((s) => ({ ...s, id: s.id.trim() })) });
+const seedOf = (draft: BenchSeed, timeoutMs: number): BenchSeed => ({
+  ...draft, commit: draft.commit.trim(), scenarios: draft.scenarios.map((s) => ({ ...s, id: s.id.trim() })),
+  tests: { command: draft.tests.command.trim(), timeoutMs },
+});
+
+interface TimeoutMinutes { text: string; setText(text: string): void; ms: number | undefined }
+// #1100: the minutes as typed; an untouched field keeps the stored ms, which benchmark_draft may have set off the minute
+function useTimeoutMinutes(stored: number, edit: SectionEdit): TimeoutMinutes {
+  const [text, setText] = useDraft(() => minutesText(stored), edit);
+  return { text, setText, ms: text === minutesText(stored) ? stored : minutesMs(text) };
+}
+
+function TestsFields({ command, minutes, onCommand }: { command: string; minutes: TimeoutMinutes; onCommand(command: string): void }) {
+  return (
+    <Row label={L.tests()} hint={t('benchmark.config.seed.tests.hint')}>
+      <Field label={t('benchmark.config.seed.testsCommand')} value={command} onChange={onCommand} className="w-56 font-mono" />
+      <span className="flex items-center gap-1 text-muted-foreground text-xs">
+        <Field label={t('benchmark.config.seed.testsTimeout')} value={minutes.text} onChange={minutes.setText} className="w-14" error={minutes.ms === undefined ? t('benchmark.config.error.positive') : undefined} />
+        {t('benchmark.config.unit.min')}
+      </span>
+    </Row>
+  );
+}
 
 function SeedForm({ experiment, edit }: SeedProps) {
   const [draft, setDraft] = useDraft(() => experiment.seed, edit);
   const [missing, setMissing] = useState<{ path: string; list: EntryList }>();
   const { isSaving, save } = useSave(experiment.id, edit);
+  const minutes = useTimeoutMinutes(experiment.seed.tests.timeoutMs, edit);
   const set = (patch: Partial<BenchSeed>): void => setDraft({ ...draft, ...patch });
   const setSample = (patch: Partial<BenchSeed['sample']>): void => set({ sample: { ...draft.sample, ...patch } });
   const isCommitValid = COMMIT_SHA.test(draft.commit.trim());
@@ -128,7 +163,7 @@ function SeedForm({ experiment, edit }: SeedProps) {
   const fork = experiment.rounds.length > 0 ? { notice: t('benchmark.config.seed.forkNotice'), saveLabel: t('benchmark.config.seed.saveAsNew') } : {};
   const entries = { experimentId: experiment.id };
   return (
-    <Section {...seedHead(experiment, edit)} foot={<EditFoot edit={edit} isValid={isCommitValid && areScenariosValid} isSaving={isSaving} onSave={() => void save('seed', seedOf(draft), onRefusal)} {...fork} />}>
+    <Section {...seedHead(experiment, edit)} foot={<EditFoot edit={edit} isValid={isCommitValid && areScenariosValid && minutes.ms !== undefined} isSaving={isSaving} onSave={() => void save('seed', seedOf(draft, minutes.ms ?? draft.tests.timeoutMs), onRefusal)} {...fork} />}>
       <WorkspaceRow workspace={draft.workspace} />
       <Row label={L.commit()} hint={t('benchmark.config.seed.commit.hint')}>
         <Field label={L.commit()} value={draft.commit} onChange={(commit) => set({ commit })} className="w-80 font-mono" error={isCommitValid ? undefined : t('benchmark.config.error.commit')} />
@@ -142,6 +177,7 @@ function SeedForm({ experiment, edit }: SeedProps) {
         <Field label={t('benchmark.config.seed.command')} value={draft.sample.command} onChange={(command) => setSample({ command })} className="w-56 font-mono" />
         <Field label={t('benchmark.config.seed.url')} value={draft.sample.url} onChange={(url) => setSample({ url })} className="w-56 font-mono" />
       </Row>
+      <TestsFields command={draft.tests.command} minutes={minutes} onCommand={(command) => set({ tests: { ...draft.tests, command } })} />
       <Row label={L.scenarios()} hint={t('benchmark.config.seed.scenarios.hint')}>
         <ScenarioRows scenarios={draft.scenarios} onChange={(scenarios) => set({ scenarios })} />
         {!areScenariosValid && <FieldError>{t('benchmark.config.error.scenarioIds')}</FieldError>}
