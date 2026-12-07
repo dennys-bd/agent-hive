@@ -6,20 +6,24 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { SampleChild } from '../../src/benchmark/browser.js';
-import { appendTail, LOG_LINES, NOT_STARTED, runTests, STOPPED, STORED_LINES, type TestsDeps } from '../../src/benchmark/tests.js';
+import { appendTail, LINE_MAX, LOG_LINES, runTests, STORED_LINES, type TestsDeps } from '../../src/benchmark/tests.js';
 import { assertMode } from '../posix-only.js';
 import { tempDir } from '../temp-dir.js';
 
 const HALF_HOUR = 30 * 60_000;
 
-type FakeChild = SampleChild & { exitCode: number | null; stdout: PassThrough; stderr: PassThrough; finish(code: number | null): void; fail(): void };
+type FakeChild = SampleChild & { exitCode: number | null; stdout: PassThrough; stderr: PassThrough; isGone: boolean; finish(code: number | null, leavesHolder?: boolean): void; fail(): void };
 function fakeChild(): FakeChild {
   const events = new EventEmitter();
   const child: FakeChild = {
-    pid: 4242, exitCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
+    pid: 4242, exitCode: null, stdout: new PassThrough(), stderr: new PassThrough(), isGone: false,
     once: (event, listener) => events.once(event, listener),
-    finish: (code) => {
+    finish: (code, leavesHolder = false) => {
+      if (child.exitCode !== null || child.isGone) return;
       child.exitCode = code;
+      events.emit('exit');
+      if (leavesHolder) return; // a process that left the group holds the pipes: close never comes
+      child.isGone = true;
       // close comes once both streams ended, as a ChildProcess's does
       void Promise.all([once(child.stdout, 'end'), once(child.stderr, 'end')]).then(() => events.emit('close'));
       child.stdout.end();
@@ -40,7 +44,7 @@ async function runWith(t: TestContext, script: (child: FakeChild) => void, patch
     logFile: join(dir, 'tests.log'), env: { SHELL: '/bin/zsh', PATH: '/bin', HIVE_SECRET: 's' }, schedule: () => () => undefined,
     spawnSample: (file, args, options) => { calls.push({ file, args, options }); setImmediate(() => script(child)); return child; },
     kill: (pid, signal) => {
-      if (signal === 0) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); // the group is empty once the shell exited
+      if (signal === 0 || child.isGone) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); // the group is empty once the shell exited
       kills.push([pid, signal]);
       if (signal === 'SIGTERM') child.finish(null);
     },
@@ -71,12 +75,26 @@ test('a timeout stops the process group and fails with the minutes it had (#1100
   const r = await runWith(t, (c) => { c.stdout.write('still running\n'); }, { schedule: (ms, fire) => { asked.push(ms); setImmediate(fire); return () => undefined; } });
   assert.deepEqual(asked, [HALF_HOUR]);
   assert.deepEqual(r.kills, [[-4242, 'SIGTERM']]);
-  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: 'timed out after 30 min', tail: 'still running' });
+  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: 'timeout', tail: 'still running' });
+});
+
+test('a suite whose pipes a leftover process holds still passes on its exit code, and the leftover group is stopped (#1100)', async (t) => {
+  let child: FakeChild | undefined;
+  const r = await runWith(t, (c) => { child = c; c.stdout.write('ok\n'); c.finish(0, true); }, { drainMs: 10, schedule: () => () => undefined });
+  assert.deepEqual(r.result, { passed: true, exitCode: 0, tail: 'ok' });
+  assert.deepEqual(r.kills, [[-4242, 'SIGTERM']]);
+  assert.equal(child?.stdout.destroyed, true);
+});
+
+test('a timer that fires after the exit does not turn a finished suite into a timeout (#1100)', async (t) => {
+  let fire = (): void => undefined;
+  const r = await runWith(t, (c) => { c.finish(0, true); fire(); }, { drainMs: 10, schedule: (_ms, f) => { fire = f; return () => undefined; } });
+  assert.deepEqual(r.result, { passed: true, exitCode: 0, tail: '' });
 });
 
 test('a spawn that fails is a failed suite with its reason and an empty log (#1100)', async (t) => {
   const r = await runWith(t, (c) => c.fail());
-  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: NOT_STARTED, tail: '' });
+  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: 'not-started', tail: '' });
   assert.equal(r.log, '');
 });
 
@@ -84,7 +102,7 @@ test('an aborted evaluation stops the group: a detached suite must not outlive t
   const controller = new AbortController();
   const r = await runWith(t, () => controller.abort(), { signal: controller.signal });
   assert.deepEqual(r.kills, [[-4242, 'SIGTERM']]);
-  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: STOPPED, tail: '' });
+  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: 'stopped', tail: '' });
 });
 
 test('the log keeps the last 200 lines and the result the last 40, a line split across chunks read whole (#1100)', async (t) => {
@@ -99,4 +117,11 @@ test('appendTail continues the open line and keeps max + 1 entries, the last one
   assert.deepEqual(appendTail([], 'a\nb', 5), ['a', 'b']);
   assert.deepEqual(appendTail(['a', 'b'], 'c\nd\n', 5), ['a', 'bc', 'd', '']);
   assert.deepEqual(appendTail(['1', '2', '3'], '\n4\n5', 2), ['3', '4', '5']);
+});
+
+test('appendTail caps every line, the open one too, and strips ANSI escapes (#1100)', () => {
+  const long = 'x'.repeat(LINE_MAX * 3);
+  assert.deepEqual(appendTail([], long, 5), ['x'.repeat(LINE_MAX)]);
+  assert.deepEqual(appendTail(['x'.repeat(LINE_MAX - 1)], 'yyy\nz', 5), ['x'.repeat(LINE_MAX - 1) + 'y', 'z']);
+  assert.deepEqual(appendTail([], '\u001b[31mred\u001b[0m ok\n', 5), ['red ok', '']);
 });

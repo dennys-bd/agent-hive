@@ -6,7 +6,7 @@ import { parseItemId } from '../item-sources.js';
 import { COMMIT } from '../state-guards.js';
 import { SCORE_MAX, SKILL_NAME } from '../stage-agent.js';
 import { isFlow } from '../benchmark-guards.js';
-import { AGENT_IDS, type ArmOverrides, type ArmSetup, type BenchBlindness, type BenchFlow, type BenchEvaluation, type BenchIsolation, type BenchPace, type BenchSeed, ENV_NAME, type EvaluateRow, type StageOverride } from '../types.js';
+import { AGENT_IDS, type ArmOverrides, type ArmSetup, type BenchBlindness, type BenchFlow, type BenchEvaluation, type BenchIsolation, type BenchPace, type BenchSeed, ENV_NAME, type EvaluateRow, SEED_TESTS_MAX_MS, type StageOverride } from '../types.js';
 import { UPLOAD_NAME, UPLOAD_PREFIX } from './store.js';
 
 const NAME_MAX = 120;
@@ -32,7 +32,7 @@ export const SEED: z.ZodType<BenchSeed> = z.strictObject({
   sample: z.strictObject({ command: z.string(), url: z.string(), files: z.array(ENTRY) }),
   scenarios: z.array(z.strictObject({ id: z.string().min(1), title: z.string(), text: z.string() })),
   withNestedRepos: z.boolean(),
-  tests: z.strictObject({ command: z.string(), timeoutMs: positive }),
+  tests: z.strictObject({ command: z.string().refine((c) => !c.includes('\0'), 'no NUL character'), timeoutMs: positive.max(SEED_TESTS_MAX_MS) }),
 });
 
 const row = <T extends z.ZodType>(value: T) => z.strictObject({ all: value, perArm: z.record(z.string(), value).optional() });

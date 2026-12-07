@@ -121,8 +121,10 @@ const withNestedDefault = (seed: unknown): unknown =>
   (isJsonObject(seed) && typeof seed.withNestedRepos !== 'boolean' ? { ...seed, withNestedRepos: true } : seed);
 
 // #1100: a seed saved before tests named no suite, so it runs none; its stored seedHash is kept as withNestedDefault keeps it
+const isTests = (tests: unknown): boolean =>
+  isJsonObject(tests) && typeof tests.command === 'string' && typeof tests.timeoutMs === 'number' && tests.timeoutMs > 0;
 const withTestsDefault = (seed: unknown): unknown =>
-  (isJsonObject(seed) && !isJsonObject(seed.tests) ? { ...seed, tests: { ...SEED_TESTS_DEFAULTS } } : seed);
+  (isJsonObject(seed) && !isTests(seed.tests) ? { ...seed, tests: { ...SEED_TESTS_DEFAULTS } } : seed);
 
 function loadExperiment(value: unknown, hiveDir: string): Experiment[] {
   if (!isExperimentHead(value)) return [];

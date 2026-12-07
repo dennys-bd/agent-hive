@@ -21,13 +21,15 @@ const AT = Date.parse('2026-10-21T12:00:00.000Z');
 const SCENARIOS: BenchScenario[] = [{ id: 'S1', title: 'Sign in', text: 'Expected: the list shows.' }, { id: 'S2', title: 'Add', text: 'Expected: a row.' }];
 const TESTS: BenchSeed['tests'] = { command: 'pnpm test', timeoutMs: 1_800_000 };
 
+const TESTS_PID = 5151;
 // The seed's test command: one line of output, then its exit code once the output is read
 function testsChild(code: number): SampleChild {
   const events = new EventEmitter();
   const stdout = new PassThrough();
+  setImmediate(() => events.emit('exit'));
   stdout.once('end', () => events.emit('close'));
   stdout.end('12 passed\n');
-  return { pid: 5151, exitCode: code, stdout, once: (event, listener) => events.once(event, listener) };
+  return { pid: TESTS_PID, exitCode: code, stdout, once: (event, listener) => events.once(event, listener) };
 }
 
 function fakeGit(o: { branch?: boolean } = {}) {
@@ -89,7 +91,7 @@ function depsOf(folder: string, exec: Run, headless: EvaluateDeps['headless'], o
       return { pid: 4242, exitCode: null, once: (event, listener) => events.once(event, listener) };
     },
     kill: (pid, signal) => {
-      if (signal === 0) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); // the group is empty once the shell exited
+      if (signal === 0 || pid === -TESTS_PID) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); // the group is empty once the shell exited
       kills.push([pid, signal]);
       events.emit('exit');
     },
@@ -259,7 +261,7 @@ test('a failing suite is red with its exit code; a seed with no test command run
 test('a run with no run branch has a red suite when the seed has a test command, and none without (#1100)', async (t) => {
   const withCommand = await setup(t, {}, TESTS);
   const red = await evaluateRun(withCommand.ctx, depsOf(withCommand.folder, fakeGit({ branch: false }).exec, fakeAgents().headless).deps);
-  assert.deepEqual(red?.tests, { passed: false, exitCode: null, reason: 'the run branch does not exist', tail: '' });
+  assert.deepEqual(red?.tests, { passed: false, exitCode: null, reason: 'no-branch', tail: '' });
   const without = await setup(t);
   const none = await evaluateRun(without.ctx, depsOf(without.folder, fakeGit({ branch: false }).exec, fakeAgents().headless).deps);
   assert.ok(none);

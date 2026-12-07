@@ -63,7 +63,7 @@ async function noBranch(ctx: EvaluateContext, paths: EvalPaths, at: string): Pro
     collectors: evaluation.collectors.map((row) => ({ name: collectorName(row), status: 'error', summary: NO_BRANCH, findings: [] })),
     scenarios: scenariosOf(ctx).map((s) => ({ id: s.id, passed: 0, total: walksOf(ctx), screenshots: [] })),
     judge: judgeRecord(evaluation.judge, evaluation.rubric, rubricLines(evaluation.rubric).map((dimension) => ({ dimension, score: 1, evidence: NO_BRANCH }))),
-    ...(hasTests(ctx) ? { tests: { passed: false, exitCode: null, reason: NO_BRANCH, tail: '' } } : {}),
+    ...(hasTests(ctx) ? { tests: { passed: false, exitCode: null, reason: 'no-branch', tail: '' } } : {}),
   };
   await writeFile(paths.judge, json(evaluated.judge), { mode: FILE_MODE });
   return evaluated;

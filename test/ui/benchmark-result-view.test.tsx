@@ -76,7 +76,8 @@ test('waiting tasks, the round\'s sleeps and the run chip (#466)', () => {
 test('the tests cell reads the evaluation: green, red with the reason or the exit code, — for a run that ran no suite (#1100)', () => {
   const testsCell = (tests: BenchTestsResult | undefined) => metricCells(RESULT_EXP, { ...RUN_B1, evaluation: { ...EVALUATION, tests } }, NOW)?.[6];
   expect(testsCell({ passed: true, exitCode: 0, tail: '' })).toEqual({ label: 'testes', value: 'green', context: [] });
-  expect(testsCell({ passed: false, exitCode: null, reason: 'timed out after 30 min', tail: '' })).toEqual({ label: 'testes', value: 'red', context: ['timed out after 30 min'] });
+  expect(testsCell({ passed: false, exitCode: null, reason: 'timeout', tail: '' })).toEqual({ label: 'testes', value: 'red', context: [`excedeu o tempo limite de ${RESULT_EXP.seed.tests.timeoutMs / 60_000} min`] });
+  expect(testsCell({ passed: false, exitCode: null, reason: 'no-branch', tail: '' })).toEqual({ label: 'testes', value: 'red', context: ['o branch do run não existe'] });
   expect(testsCell({ passed: false, exitCode: 2, tail: '' })).toEqual({ label: 'testes', value: 'red', context: ['código de saída 2'] });
   expect(testsCell(undefined)).toEqual({ label: 'testes', value: '—', context: [] });
   expect(metricCells(RESULT_EXP, { ...RUN_B1, evaluation: undefined }, NOW)?.[6]).toEqual({ label: 'testes', value: '—', context: [] });

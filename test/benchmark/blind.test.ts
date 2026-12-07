@@ -75,8 +75,8 @@ const fileText = (files: readonly { name: string; text?: string }[], name: strin
 
 test("tests.json holds the suite's outcome without its exit code, the tail scrubbed; null when the seed has no test command (#1100)", () => {
   assert.equal(fileText(bundleFiles(BARE, TELLS), 'tests.json'), 'null\n');
-  const failed = bundleFiles({ ...BARE, tests: { passed: false, exitCode: null, reason: 'timed out after 30 min', tail: 'FAIL Turbo spec\n1 failed' } }, TELLS);
-  assert.deepEqual(JSON.parse(fileText(failed, 'tests.json') ?? ''), { passed: false, reason: 'timed out after 30 min', tail: `FAIL ${REDACTED} spec\n1 failed` });
+  const failed = bundleFiles({ ...BARE, tests: { passed: false, exitCode: null, reason: 'timeout', tail: 'FAIL Turbo spec\n1 failed' } }, TELLS);
+  assert.deepEqual(JSON.parse(fileText(failed, 'tests.json') ?? ''), { passed: false, reason: 'timeout', tail: `FAIL ${REDACTED} spec\n1 failed` });
   assert.deepEqual(JSON.parse(fileText(bundleFiles({ ...BARE, tests: { passed: true, exitCode: 0, tail: 'ok' } }, TELLS), 'tests.json') ?? ''), { passed: true, tail: 'ok' });
   assert.doesNotThrow(() => assertBlind(failed, TELLS, ['A', 'B']));
 });

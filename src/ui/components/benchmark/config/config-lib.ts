@@ -1,6 +1,6 @@
 // The config tab's pure parts (#463): the read rows' texts, the isolation scope and its risk, the env and scenario helpers, the evaluate rows.
 import type { Arm, BenchIsolation, BenchRunStatus, BenchScenario, EvaluateRow, Experiment, IsolationRow } from '../../../../types.js';
-import { ENV_NAME } from '../../../../types.js';
+import { ENV_NAME, SEED_TESTS_MAX_MS } from '../../../../types.js';
 import { t, tPlural } from '@/i18n';
 import { emptyRow, type EvaluateRowDraft, optional } from '@/lib/settings-stages';
 
@@ -43,8 +43,11 @@ export function durationMs({ hours, minutes }: DurationFields): number | undefin
 
 /** #1100: the seed's test timeout in whole minutes, the unit the form edits. */
 export const minutesText = (ms: number): string => String(Math.round(ms / MINUTE));
-/** The minutes as ms: undefined unless the text is a whole number of 1 or more. */
-export const minutesMs = (text: string): number | undefined => (isWhole(text) && Number(text) >= 1 ? Number(text) * MINUTE : undefined);
+/** The minutes as ms: undefined unless the text is a whole number of 1 or more, at most the schema's 24 h. */
+export const minutesMs = (text: string): number | undefined => {
+  const ms = isWhole(text) ? Number(text) * MINUTE : 0;
+  return ms >= MINUTE && ms <= SEED_TESTS_MAX_MS ? ms : undefined;
+};
 
 export function tokenText(n: number): string {
   const short = (value: number, unit: string): string => `${Number(value.toFixed(1))}${unit}`;
