@@ -8,7 +8,7 @@ import { parseItemId } from './item-sources.js';
 import { MACHINE_REMOTE } from './machine-fs.js';
 import type { Refusal } from './server-tasks.js';
 import { COMMIT, isJsonObject } from './state-guards.js';
-import { AGENT_IDS, BENCH_RUN_STATUSES, BENCH_TOKEN, EXPERIMENT_ID, EXPERIMENT_STATUSES, isBranchName, LOCAL_MACHINE, SEED_TESTS_DEFAULTS, type AgentId, type MachineId, type Arm, type BenchmarkState, type BenchRound, type BenchRun, type BenchFlow, type BenchRunStatus, type Experiment, type StageOverride, type ExperimentStatus } from './types.js';
+import { AGENT_IDS, BENCH_RUN_STATUSES, BENCH_TOKEN, EXPERIMENT_ID, EXPERIMENT_STATUSES, isBranchName, LOCAL_MACHINE, SEED_TESTS_DEFAULTS, SEED_TESTS_MAX_MS, type AgentId, type MachineId, type Arm, type BenchmarkState, type BenchRound, type BenchRun, type BenchFlow, type BenchRunStatus, type Experiment, type StageOverride, type ExperimentStatus } from './types.js';
 
 const STRINGS = ['name', 'createdAt', 'workspace', 'seedHash', 'tasksHash'] as const;
 const OBJECTS = ['base', 'seed', 'pace', 'isolation', 'blindness', 'evaluation', 'createdBy', 'plugin'] as const;
@@ -121,8 +121,10 @@ const withNestedDefault = (seed: unknown): unknown =>
   (isJsonObject(seed) && typeof seed.withNestedRepos !== 'boolean' ? { ...seed, withNestedRepos: true } : seed);
 
 // #1100: a seed saved before tests named no suite, so it runs none; its stored seedHash is kept as withNestedDefault keeps it
+// The schema's bounds too: a NUL makes the spawn throw, and setTimeout fires a delay past 2^31-1 ms at once
 const isTests = (tests: unknown): boolean =>
-  isJsonObject(tests) && typeof tests.command === 'string' && typeof tests.timeoutMs === 'number' && tests.timeoutMs > 0;
+  isJsonObject(tests) && typeof tests.command === 'string' && !tests.command.includes('\0')
+  && Number.isInteger(tests.timeoutMs) && Number(tests.timeoutMs) > 0 && Number(tests.timeoutMs) <= SEED_TESTS_MAX_MS;
 const withTestsDefault = (seed: unknown): unknown =>
   (isJsonObject(seed) && !isTests(seed.tests) ? { ...seed, tests: { ...SEED_TESTS_DEFAULTS } } : seed);
 

@@ -60,7 +60,13 @@ const drained = (closed: Promise<void>, ms: number): Promise<void> =>
 
 /** One run of the seed's test command (#1100): passed on exit 0. A timeout or an abort stops the process group as stopSample stops the sample. */
 export async function runTests(command: string, cwd: string, timeoutMs: number, deps: TestsDeps): Promise<BenchTestsResult> {
-  const child = spawnShell(command, cwd, 'pipe', deps.spawnSample, deps.env);
+  let child: SampleChild;
+  try {
+    child = spawnShell(command, cwd, 'pipe', deps.spawnSample, deps.env);
+  } catch { // spawn throws on an argument it refuses (a NUL) instead of emitting error
+    await writeFile(deps.logFile, '', { mode: FILE_MODE });
+    return outcome('error', null, undefined, '');
+  }
   let lines: string[] = [];
   for (const stream of [child.stdout, child.stderr]) {
     stream?.setEncoding('utf8');

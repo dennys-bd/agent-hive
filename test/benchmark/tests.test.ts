@@ -98,6 +98,13 @@ test('a spawn that fails is a failed suite with its reason and an empty log (#11
   assert.equal(r.log, '');
 });
 
+test('a spawn that throws is a failed suite that did not start, never a rejection (#1100)', async (t) => {
+  const thrower = () => { throw new TypeError('ERR_INVALID_ARG_VALUE'); };
+  const r = await runWith(t, () => undefined, { spawnSample: thrower });
+  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: 'not-started', tail: '' });
+  assert.equal(r.log, '');
+});
+
 test('an aborted evaluation stops the group: a detached suite must not outlive the Hive (#1100)', async (t) => {
   const controller = new AbortController();
   const r = await runWith(t, () => controller.abort(), { signal: controller.signal });

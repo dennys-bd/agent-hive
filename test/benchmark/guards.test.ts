@@ -171,7 +171,7 @@ test('a stored seed without tests loads with no command and 30 min and keeps its
   const tests = { command: 'pnpm test', timeoutMs: 600_000 };
   const [kept] = load(saved({ experiments: [experiment({ id: 'kept1', seed: { ...experiment().seed, tests } })] })).experiments;
   assert.deepEqual(kept.seed.tests, tests);
-  for (const bad of [{ command: 5, timeoutMs: 1 }, { command: 'x', timeoutMs: 'soon' }, { command: 'x', timeoutMs: 0 }, { command: 'x' }]) {
+  for (const bad of [{ command: 5, timeoutMs: 1 }, { command: 'x', timeoutMs: 'soon' }, { command: 'x', timeoutMs: 0 }, { command: 'x' }, { command: 'x', timeoutMs: 1.5 }, { command: 'x', timeoutMs: 1e12 }, { command: 'a\0b', timeoutMs: 1 }]) {
     const [fixed] = load(saved({ experiments: [experiment({ id: 'bad1', seed: { ...experiment().seed, tests: bad } as never })] })).experiments;
     assert.deepEqual(fixed.seed.tests, { command: '', timeoutMs: 1_800_000 }, JSON.stringify(bad));
   }
