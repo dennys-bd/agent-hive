@@ -114,10 +114,10 @@ async function judgeStep(ctx: EvaluateContext, paths: EvalPaths, parts: Parts, d
   const pluginDir = pluginTrees(ctx.folder).source;
   const tells = blindTells(ctx.experiment, await pluginSubagents(pluginDir));
   const files = bundleFiles({ patch: parts.fullPatch, ...(ctx.run.metrics === undefined ? {} : { metrics: ctx.run.metrics }), collectors: parts.collectors, scenarios: scenariosOf(ctx), results: parts.scenarios, walks: parts.walks, screens: paths.screens }, tells);
-  const work: Work = { ...parts.work, id: 'run', body: scrub(parts.work.body, tells), stat: scrub(parts.work.stat, tells), patch: scrub(cutPatch(parts.fullPatch, 'diff.patch'), tells) };
+  const work: Work = { ...parts.work, id: 'run', body: scrub(parts.work.body, tells), stat: scrub(parts.work.stat, tells), patch: cutPatch(scrub(parts.fullPatch, tells), 'diff.patch') };
   const findings = parts.collectors.map((c, i) => ({ who: `collector-${i + 1}`, findings: c.findings.map((f) => ({ ...f, file: scrub(f.file, tells), finding: scrub(f.finding, tells) })) }));
   // a refusal is a bug in scrub, not a run to judge: it throws and the service logs the evaluation as failed
-  assertBlind([...files, { name: 'task', text: work.body }, { name: 'stat', text: work.stat }, { name: 'findings', text: JSON.stringify(findings) }], tells, ctx.experiment.arms.map((a) => a.letter));
+  assertBlind([...files, { name: 'task', text: work.body }, { name: 'stat', text: work.stat }, { name: 'patch', text: work.patch }, { name: 'findings', text: JSON.stringify(findings) }], tells, ctx.experiment.arms.map((a) => a.letter));
   const judged = await judgeBundle({ row: evaluation.judge, pluginDir, rubric: evaluation.rubric, files, work, findings }, paths.bundle, { headless: deps.headless, signal: deps.signal, tmpRoot: deps.tmpRoot });
   if ('reason' in judged) {
     deps.log('judge: error');
