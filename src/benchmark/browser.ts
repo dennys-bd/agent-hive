@@ -3,6 +3,7 @@ import { execFile, spawn, type SpawnOptions } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -79,16 +80,25 @@ export const SAMPLE_READY_MS = 5 * 60_000;
 export const SAMPLE_POLL_MS = 1_000;
 export const SAMPLE_STOP_GRACE_MS = 5_000;
 export const SAMPLE_STOP_POLL_MS = 100;
-export interface SampleChild { readonly pid?: number; readonly exitCode: number | null; once(event: 'exit' | 'error', listener: () => void): unknown }
+export interface SampleChild {
+  readonly pid?: number; readonly exitCode: number | null; readonly stdout?: Readable | null; readonly stderr?: Readable | null;
+  once(event: 'exit' | 'close' | 'error', listener: () => void): unknown;
+}
 export type SpawnSample = (file: string, args: readonly string[], options: SpawnOptions) => SampleChild;
 export interface StopDeps { kill(pid: number, signal: NodeJS.Signals | 0): void; graceMs: number }
 export interface ReadyDeps { fetch(url: string, init: { signal: AbortSignal }): Promise<{ status: number }>; now(): number; sleep(ms: number): Promise<void>; exited(): boolean; deadlineMs?: number }
 
-/** The seed's sample app (#474), the fourth deliberate shell string (CLAUDE.md): `command` is the user's own line from the seed, run whole
- *  through their shell in the eval worktree and never interpolated. Its own process group, so stopSample takes its children too. */
-export function startSample(command: string, cwd: string, spawnSample: SpawnSample = spawn, env: NodeJS.ProcessEnv = process.env): SampleChild {
-  return spawnSample(env.SHELL ?? '/bin/sh', ['-c', command], { cwd, detached: true, stdio: 'ignore', env: { ...withoutHiveEnv(env), CI: '1' } });
+/** The fourth deliberate shell string (CLAUDE.md): a seed's sample command (#474) or test command (#1100), the user's own line from the seed,
+ *  run whole through their shell in the eval worktree and never interpolated. Its own process group, so stopSample takes its children too.
+ *  `pipe` gives the output to the caller, stdin always closed. */
+export function spawnShell(command: string, cwd: string, output: 'ignore' | 'pipe', spawnSample: SpawnSample = spawn, env: NodeJS.ProcessEnv = process.env): SampleChild {
+  const stdio: SpawnOptions['stdio'] = output === 'pipe' ? ['ignore', 'pipe', 'pipe'] : 'ignore';
+  return spawnSample(env.SHELL ?? '/bin/sh', ['-c', command], { cwd, detached: true, stdio, env: { ...withoutHiveEnv(env), CI: '1' } });
 }
+
+/** The seed's sample app (#474): nobody reads its output. */
+export const startSample = (command: string, cwd: string, spawnSample: SpawnSample = spawn, env: NodeJS.ProcessEnv = process.env): SampleChild =>
+  spawnShell(command, cwd, 'ignore', spawnSample, env);
 
 // A stubborn child can outlive the shell in the group: signal 0 asks whether the group still has a member. The stop polls it until the group is
 // gone or the grace runs out, and only a group still alive then gets SIGKILL. Never throws: it runs in a finally and must not replace the walk's results.

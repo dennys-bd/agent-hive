@@ -975,6 +975,9 @@ export interface BenchSeed {
 
 /** #1100: a new seed, and a seed stored before the field, run no suite; 30 min is the default the seed form starts from. */
 export const SEED_TESTS_DEFAULTS: Readonly<BenchSeed['tests']> = { command: '', timeoutMs: 1_800_000 };
+/** #1100: one run of the seed's test suite by the evaluation. Only the exit status counts; exitCode null is a timeout, a spawn that failed,
+ *  a stop by a signal or a missing run branch, each with its reason. tail: the output's last lines, for the reason a suite failed. */
+export interface BenchTestsResult { passed: boolean; exitCode: number | null; reason?: string; tail: string }
 export interface BenchPace { pairs: number; until?: string; runTimeoutMs: number; workersPerArm: number; cap: { tokens?: number; planPercent?: number } }
 /** One isolation row: the value every arm gets, or a value per arm id when the row varies. */
 export interface IsolationRow<T> { all: T; perArm?: Record<string, T> }

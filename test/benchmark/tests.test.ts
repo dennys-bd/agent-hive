@@ -1,0 +1,102 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import type { SpawnOptions } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import type { SampleChild } from '../../src/benchmark/browser.js';
+import { appendTail, LOG_LINES, NOT_STARTED, runTests, STOPPED, STORED_LINES, type TestsDeps } from '../../src/benchmark/tests.js';
+import { assertMode } from '../posix-only.js';
+import { tempDir } from '../temp-dir.js';
+
+const HALF_HOUR = 30 * 60_000;
+
+type FakeChild = SampleChild & { exitCode: number | null; stdout: PassThrough; stderr: PassThrough; finish(code: number | null): void; fail(): void };
+function fakeChild(): FakeChild {
+  const events = new EventEmitter();
+  const child: FakeChild = {
+    pid: 4242, exitCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
+    once: (event, listener) => events.once(event, listener),
+    finish: (code) => {
+      child.exitCode = code;
+      // close comes once both streams ended, as a ChildProcess's does
+      void Promise.all([once(child.stdout, 'end'), once(child.stderr, 'end')]).then(() => events.emit('close'));
+      child.stdout.end();
+      child.stderr.end();
+    },
+    fail: () => { events.emit('error', new Error('spawn ENOENT')); },
+  };
+  return child;
+}
+
+// One runTests over a fake child; `script` drives it once runTests is listening. The schedule never fires unless the patch says so
+async function runWith(t: TestContext, script: (child: FakeChild) => void, patch: Partial<TestsDeps> = {}) {
+  const dir = await tempDir(t, 'tests-');
+  const child = fakeChild();
+  const calls: { file: string; args: readonly string[]; options: SpawnOptions }[] = [];
+  const kills: [number, NodeJS.Signals | 0][] = [];
+  const deps: TestsDeps = {
+    logFile: join(dir, 'tests.log'), env: { SHELL: '/bin/zsh', PATH: '/bin', HIVE_SECRET: 's' }, schedule: () => () => undefined,
+    spawnSample: (file, args, options) => { calls.push({ file, args, options }); setImmediate(() => script(child)); return child; },
+    kill: (pid, signal) => {
+      if (signal === 0) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); // the group is empty once the shell exited
+      kills.push([pid, signal]);
+      if (signal === 'SIGTERM') child.finish(null);
+    },
+    ...patch,
+  };
+  const result = await runTests('pnpm test', '/eval/worktree', HALF_HOUR, deps);
+  return { result, calls, kills, logFile: deps.logFile, log: await readFile(deps.logFile, 'utf8') };
+}
+
+test("runTests runs the seed's test command through $SHELL -c in the worktree, detached, output piped, without the Hive's env and with CI=1; exit 0 passes (#1100)", async (t) => {
+  const r = await runWith(t, (c) => { c.stdout.write('12 passed\n'); c.finish(0); });
+  assert.deepEqual(r.calls.map((c) => [c.file, c.args]), [['/bin/zsh', ['-c', 'pnpm test']]]);
+  const options = r.calls[0]?.options;
+  assert.deepEqual([options?.cwd, options?.detached, options?.stdio], ['/eval/worktree', true, ['ignore', 'pipe', 'pipe']]);
+  assert.deepEqual([options?.env?.CI, options?.env?.PATH, options?.env?.HIVE_SECRET], ['1', '/bin', undefined]);
+  assert.deepEqual(r.result, { passed: true, exitCode: 0, tail: '12 passed' });
+  assert.equal(r.log, '12 passed');
+  await assertMode(t, r.logFile, 0o600);
+});
+
+test('a non-zero exit fails with its code and no reason; stdout and stderr are kept together (#1100)', async (t) => {
+  const r = await runWith(t, (c) => { c.stdout.write('1 failed\n'); c.stderr.write('Error: expected 2\n'); c.finish(2); });
+  assert.deepEqual({ ...r.result, tail: r.result.tail.split('\n').sort() }, { passed: false, exitCode: 2, tail: ['1 failed', 'Error: expected 2'] });
+});
+
+test('a timeout stops the process group and fails with the minutes it had (#1100)', async (t) => {
+  const asked: number[] = [];
+  const r = await runWith(t, (c) => { c.stdout.write('still running\n'); }, { schedule: (ms, fire) => { asked.push(ms); setImmediate(fire); return () => undefined; } });
+  assert.deepEqual(asked, [HALF_HOUR]);
+  assert.deepEqual(r.kills, [[-4242, 'SIGTERM']]);
+  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: 'timed out after 30 min', tail: 'still running' });
+});
+
+test('a spawn that fails is a failed suite with its reason and an empty log (#1100)', async (t) => {
+  const r = await runWith(t, (c) => c.fail());
+  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: NOT_STARTED, tail: '' });
+  assert.equal(r.log, '');
+});
+
+test('an aborted evaluation stops the group: a detached suite must not outlive the Hive (#1100)', async (t) => {
+  const controller = new AbortController();
+  const r = await runWith(t, () => controller.abort(), { signal: controller.signal });
+  assert.deepEqual(r.kills, [[-4242, 'SIGTERM']]);
+  assert.deepEqual(r.result, { passed: false, exitCode: null, reason: STOPPED, tail: '' });
+});
+
+test('the log keeps the last 200 lines and the result the last 40, a line split across chunks read whole (#1100)', async (t) => {
+  const lines = Array.from({ length: 250 }, (_, i) => `line ${i + 1}`);
+  const text = `${lines.join('\n')}\n`;
+  const r = await runWith(t, (c) => { c.stdout.write(text.slice(0, 1001)); c.stdout.write(text.slice(1001)); c.finish(1); });
+  assert.deepEqual(r.log.split('\n'), lines.slice(-LOG_LINES));
+  assert.deepEqual(r.result.tail.split('\n'), lines.slice(-STORED_LINES));
+});
+
+test('appendTail continues the open line and keeps max + 1 entries, the last one open (#1100)', () => {
+  assert.deepEqual(appendTail([], 'a\nb', 5), ['a', 'b']);
+  assert.deepEqual(appendTail(['a', 'b'], 'c\nd\n', 5), ['a', 'bc', 'd', '']);
+  assert.deepEqual(appendTail(['1', '2', '3'], '\n4\n5', 2), ['3', '4', '5']);
+});

@@ -1,0 +1,72 @@
+// The seed's test suite (#1100): run by the evaluation in the eval worktree of the run's branch, through spawnShell (CLAUDE.md's fourth
+// deliberate shell string). Only the exit status counts; the output's last lines say why a suite failed.
+import { writeFile } from 'node:fs/promises';
+import type { BenchTestsResult } from '../types.js';
+import { SAMPLE_STOP_GRACE_MS, type SampleChild, type SpawnSample, spawnShell, type StopDeps, stopSample } from './browser.js';
+
+export const LOG_LINES = 200; // eval/tests.log
+export const STORED_LINES = 40; // the result in state.json
+export const NOT_STARTED = 'the test command did not start';
+export const STOPPED = 'the test command was stopped';
+const MINUTE_MS = 60_000;
+const FILE_MODE = 0o600;
+
+export interface TestsDeps {
+  spawnSample: SpawnSample;
+  kill: StopDeps['kill'];
+  logFile: string; // runs/<token>/eval/tests.log
+  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal; // a Quit stops the group: a detached suite would outlive the Hive
+  graceMs?: number;
+  schedule?(ms: number, fire: () => void): () => void; // tests' seam: the timeout's timer, answering its cancel
+}
+
+const timer = (ms: number, fire: () => void): (() => void) => {
+  const handle = setTimeout(fire, ms);
+  return () => clearTimeout(handle);
+};
+
+/** The output's lines, the last entry the open one, so a chunk that ends mid-line continues it; at most max + 1 entries are kept. */
+export function appendTail(lines: readonly string[], chunk: string, max: number): string[] {
+  const [first = '', ...rest] = chunk.split('\n');
+  return [...lines.slice(0, -1), `${lines.at(-1) ?? ''}${first}`, ...rest].slice(-(max + 1));
+}
+
+// A trailing newline leaves an empty open line, which is no line of the output
+const closedLines = (lines: readonly string[]): string[] => (lines.at(-1) === '' ? lines.slice(0, -1) : [...lines]).slice(-LOG_LINES);
+
+// ponytail: close waits for every holder of the pipes; a process that left the group keeps it open until the timeout stops the rest
+const ended = (child: SampleChild): Promise<'close' | 'error'> =>
+  new Promise((resolve) => {
+    child.once('close', () => resolve('close'));
+    child.once('error', () => resolve('error')); // a failed spawn emits error, and maybe never close
+  });
+
+function outcome(end: 'close' | 'error', exitCode: number | null, timedOutAfterMs: number | undefined, tail: string): BenchTestsResult {
+  if (end === 'error') return { passed: false, exitCode: null, reason: NOT_STARTED, tail };
+  if (timedOutAfterMs !== undefined) return { passed: false, exitCode: null, reason: `timed out after ${Math.round(timedOutAfterMs / MINUTE_MS)} min`, tail };
+  if (exitCode === null) return { passed: false, exitCode: null, reason: STOPPED, tail };
+  return exitCode === 0 ? { passed: true, exitCode, tail } : { passed: false, exitCode, tail };
+}
+
+/** One run of the seed's test command (#1100): passed on exit 0. A timeout or an abort stops the process group as stopSample stops the sample. */
+export async function runTests(command: string, cwd: string, timeoutMs: number, deps: TestsDeps): Promise<BenchTestsResult> {
+  const child = spawnShell(command, cwd, 'pipe', deps.spawnSample, deps.env);
+  let lines: string[] = [];
+  for (const stream of [child.stdout, child.stderr]) {
+    stream?.setEncoding('utf8');
+    stream?.on('data', (chunk: string) => { lines = appendTail(lines, chunk, LOG_LINES); });
+  }
+  const end = ended(child);
+  let timedOut = false;
+  const stop = (): void => { void stopSample(child, { kill: deps.kill, graceMs: deps.graceMs ?? SAMPLE_STOP_GRACE_MS }); };
+  const cancel = (deps.schedule ?? timer)(timeoutMs, () => { timedOut = true; stop(); });
+  deps.signal?.addEventListener('abort', stop, { once: true });
+  if (deps.signal?.aborted === true) stop(); // an abort before the listener never fires it
+  const how = await end;
+  cancel();
+  deps.signal?.removeEventListener('abort', stop);
+  const kept = closedLines(lines);
+  await writeFile(deps.logFile, kept.join('\n'), { mode: FILE_MODE });
+  return outcome(how, child.exitCode, timedOut ? timeoutMs : undefined, kept.slice(-STORED_LINES).join('\n'));
+}
