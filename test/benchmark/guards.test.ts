@@ -163,3 +163,12 @@ test('a stored seed without withNestedRepos loads with true and its stored seedH
   const [off] = load(saved({ experiments: [experiment({ id: 'off1', seed: { ...experiment().seed, withNestedRepos: false } })] })).experiments;
   assert.equal(off.seed.withNestedRepos, false);
 });
+
+test('a stored seed without tests loads with no command and 30 min and keeps its stored seedHash; one saved with tests keeps them (#1100)', () => {
+  const { tests: _tests, ...old } = experiment().seed;
+  const [loaded] = load(saved({ experiments: [{ ...experiment({ id: 'old1' }), seed: old, seedHash: 'h'.repeat(64) }] })).experiments;
+  assert.deepEqual([loaded.seed.tests, loaded.seedHash], [{ command: '', timeoutMs: 1_800_000 }, 'h'.repeat(64)]);
+  const tests = { command: 'pnpm test', timeoutMs: 600_000 };
+  const [kept] = load(saved({ experiments: [experiment({ id: 'kept1', seed: { ...experiment().seed, tests } })] })).experiments;
+  assert.deepEqual(kept.seed.tests, tests);
+});

@@ -34,10 +34,11 @@ test('canonicalJson sorts keys at every depth; tasksHash follows it (#459)', () 
 test('seedHash covers the seed fields, the repo files and the listed uploads, byte for byte (#459)', async (t) => {
   const dir = await tempDir(t, 'hash-');
   await put(dir, { 'seed/repo/docs/a.md': 'a', 'seed/upload/n.txt': 'n', 'seed/upload/unlisted.txt': 'u' });
-  const seed: BenchSeed = { workspace: 'bench', commit: 'c'.repeat(40), reference: ['docs/a.md', 'upload:n.txt'], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true };
+  const seed: BenchSeed = { workspace: 'bench', commit: 'c'.repeat(40), reference: ['docs/a.md', 'upload:n.txt'], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true, tests: { command: '', timeoutMs: 1_800_000 } };
   const first = await seedHash(seed, dir);
   assert.notEqual(await seedHash({ ...seed, sample: { ...seed.sample, command: 'pnpm dev' } }, dir), first);
   assert.notEqual(await seedHash({ ...seed, withNestedRepos: false }, dir), first, 'which repos a worker sees is part of the problem');
+  assert.notEqual(await seedHash({ ...seed, tests: { command: 'pnpm test', timeoutMs: 1_800_000 } }, dir), first, 'the suite is part of the problem');
   await writeFile(join(dir, 'seed', 'upload', 'unlisted.txt'), 'U');
   assert.equal(await seedHash(seed, dir), first, 'an unlisted upload is not the seed');
   await writeFile(join(dir, 'seed', 'repo', 'docs', 'a.md'), 'A');

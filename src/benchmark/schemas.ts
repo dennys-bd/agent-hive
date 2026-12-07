@@ -32,6 +32,7 @@ export const SEED: z.ZodType<BenchSeed> = z.strictObject({
   sample: z.strictObject({ command: z.string(), url: z.string(), files: z.array(ENTRY) }),
   scenarios: z.array(z.strictObject({ id: z.string().min(1), title: z.string(), text: z.string() })),
   withNestedRepos: z.boolean(),
+  tests: z.strictObject({ command: z.string(), timeoutMs: positive }),
 });
 
 const row = <T extends z.ZodType>(value: T) => z.strictObject({ all: value, perArm: z.record(z.string(), value).optional() });

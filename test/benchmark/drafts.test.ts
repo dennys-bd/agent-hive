@@ -123,7 +123,7 @@ test('draftExperiment refuses, writing no folder and dispatching nothing: zod is
 test("drafter answers { id } or { refused }, one write at a time; a seed path not at the commit is refused and leaves no folder (#478)", async (t) => {
   const bench = await benchDeps(t);
   const tool = drafter({ ...bench.deps, queue: serial(), log: bench.log, live: () => ({ config: bench.config, experiments: bench.state().benchmark.experiments }) });
-  const seed = { workspace: 'bench', commit: SHA, reference: ['docs/missing.md'], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true };
+  const seed = { workspace: 'bench', commit: SHA, reference: ['docs/missing.md'], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true, tests: { command: '', timeoutMs: 1_800_000 } };
   const [made, missing] = await Promise.all([tool.draft({ workspace: 'bench' }, MCP), tool.draft({ workspace: 'bench', seed }, MCP)]);
   assert.ok('id' in made);
   assert.deepEqual(missing, { refused: "docs/missing.md is not in the seed's commit or uploads" });

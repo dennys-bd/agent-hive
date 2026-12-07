@@ -65,3 +65,9 @@ test("emptySeed takes the workspace's nested repos; a duplicate keeps the source
   const source = benchExperiment({ seed: { ...benchExperiment().seed, withNestedRepos: false } });
   assert.equal(duplicateOf(source, { id: 'xcopy0001', name: 'copy', createdAt: 'T' }).seed.withNestedRepos, false);
 });
+
+test('emptySeed runs no test suite and gives it 30 min; each call is a new object (#1100)', () => {
+  const seed = emptySeed('bench', 'c'.repeat(40));
+  assert.deepEqual(seed.tests, { command: '', timeoutMs: 1_800_000 });
+  assert.notEqual(seed.tests, emptySeed('bench', 'c'.repeat(40)).tests);
+});

@@ -22,7 +22,7 @@ const fakeGit = (files: Record<string, string>) => async (...args: string[]): Pr
   if (args[0] === 'show' && Object.hasOwn(files, path)) return files[path];
   throw new Error('fatal: not there');
 };
-const seed = (patch: Partial<BenchSeed> = {}): BenchSeed => ({ workspace: 'bench', commit: SHA, reference: [], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true, ...patch });
+const seed = (patch: Partial<BenchSeed> = {}): BenchSeed => ({ workspace: 'bench', commit: SHA, reference: [], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true, tests: { command: '', timeoutMs: 1_800_000 }, ...patch });
 
 test('experimentFolder refuses a non-id; createFolder makes the folder 0700 (#459)', async (t) => {
   const home = await tempDir(t, 'store-');

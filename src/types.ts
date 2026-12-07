@@ -966,8 +966,15 @@ export interface Arm { id: string; letter: string; name: string; overrides: ArmO
 export interface BenchScenario { id: string; title: string; text: string }
 /** The seed: the problem, the same for every arm. Its hash covers every field; a change forks the experiment (1.2). */
 /** withNestedRepos (#1087): every run of the experiment gets every path of the workspace's nestedRepos, or none; all or nothing, the same
- *  for every arm, and part of the seed's hash. */
-export interface BenchSeed { workspace: string; commit: string; reference: string[]; sample: { command: string; url: string; files: string[] }; scenarios: BenchScenario[]; withNestedRepos: boolean }
+ *  for every arm, and part of the seed's hash. tests (#1100): the suite the evaluation runs on each run's branch, `command` '' runs none;
+ *  timeoutMs is a positive integer. */
+export interface BenchSeed {
+  workspace: string; commit: string; reference: string[]; sample: { command: string; url: string; files: string[] }; scenarios: BenchScenario[];
+  withNestedRepos: boolean; tests: { command: string; timeoutMs: number };
+}
+
+/** #1100: a new seed, and a seed stored before the field, run no suite; 30 min is the default the seed form starts from. */
+export const SEED_TESTS_DEFAULTS: Readonly<BenchSeed['tests']> = { command: '', timeoutMs: 1_800_000 };
 export interface BenchPace { pairs: number; until?: string; runTimeoutMs: number; workersPerArm: number; cap: { tokens?: number; planPercent?: number } }
 /** One isolation row: the value every arm gets, or a value per arm id when the row varies. */
 export interface IsolationRow<T> { all: T; perArm?: Record<string, T> }

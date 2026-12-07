@@ -1,6 +1,6 @@
 // What a new experiment starts from (#459): the base the workspace's current settings give (decomposition node 1), the screens' defaults,
 // and the copies duplicate and fork make. Pure: ids, the clock, the commit, the hashes and the catalogue come from the route.
-import { type AgentId, type ArmSetup, type BenchBlindness, type BenchEvaluation, type BenchIsolation, type BenchPace, type BenchSeed, type CatalogueItem, type Config, EXPERIMENT_ID, type Experiment, type Workspace } from '../types.js';
+import { type AgentId, type ArmSetup, type BenchBlindness, type BenchEvaluation, type BenchIsolation, type BenchPace, type BenchSeed, type CatalogueItem, type Config, EXPERIMENT_ID, type Experiment, SEED_TESTS_DEFAULTS, type Workspace } from '../types.js';
 import { armName } from './arms.js';
 import { copyFlow } from './flow-copy.js';
 import { SANDBOX_DOMAINS } from './sandbox.js';
@@ -25,8 +25,9 @@ export const defaultIsolation = (): BenchIsolation => ({
 });
 export const defaultBlindness = (): BenchBlindness => ({ on: true, forbiddenWords: [...BLIND_WORDS] });
 export const defaultEvaluation = (judge: AgentId): BenchEvaluation => ({ collectors: [], dynamic: true, tester: { agent: 'claude', model: 'sonnet' }, scenarioWalks: 1, judge: { agent: judge }, rubric: '' });
-// #1087: today's behaviour stays the default; turning nested repos off is a choice in the draft
-export const emptySeed = (workspace: string, commit: string): BenchSeed => ({ workspace, commit, reference: [], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true });
+// #1087: today's behaviour stays the default; turning nested repos off is a choice in the draft. #1100: no test suite until one is named
+export const emptySeed = (workspace: string, commit: string): BenchSeed =>
+  ({ workspace, commit, reference: [], sample: { command: '', url: '', files: [] }, scenarios: [], withNestedRepos: true, tests: { ...SEED_TESTS_DEFAULTS } });
 
 // The args after `flag` up to the next flag: Claude's tool lists are variadic
 function flagRules(args: readonly string[], flag: string): string[] {

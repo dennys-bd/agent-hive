@@ -8,7 +8,7 @@ import { parseItemId } from './item-sources.js';
 import { MACHINE_REMOTE } from './machine-fs.js';
 import type { Refusal } from './server-tasks.js';
 import { COMMIT, isJsonObject } from './state-guards.js';
-import { AGENT_IDS, BENCH_RUN_STATUSES, BENCH_TOKEN, EXPERIMENT_ID, EXPERIMENT_STATUSES, isBranchName, LOCAL_MACHINE, type AgentId, type MachineId, type Arm, type BenchmarkState, type BenchRound, type BenchRun, type BenchFlow, type BenchRunStatus, type Experiment, type StageOverride, type ExperimentStatus } from './types.js';
+import { AGENT_IDS, BENCH_RUN_STATUSES, BENCH_TOKEN, EXPERIMENT_ID, EXPERIMENT_STATUSES, isBranchName, LOCAL_MACHINE, SEED_TESTS_DEFAULTS, type AgentId, type MachineId, type Arm, type BenchmarkState, type BenchRound, type BenchRun, type BenchFlow, type BenchRunStatus, type Experiment, type StageOverride, type ExperimentStatus } from './types.js';
 
 const STRINGS = ['name', 'createdAt', 'workspace', 'seedHash', 'tasksHash'] as const;
 const OBJECTS = ['base', 'seed', 'pace', 'isolation', 'blindness', 'evaluation', 'createdBy', 'plugin'] as const;
@@ -120,10 +120,14 @@ function booted(experiment: Experiment): Experiment {
 const withNestedDefault = (seed: unknown): unknown =>
   (isJsonObject(seed) && typeof seed.withNestedRepos !== 'boolean' ? { ...seed, withNestedRepos: true } : seed);
 
+// #1100: a seed saved before tests named no suite, so it runs none; its stored seedHash is kept as withNestedDefault keeps it
+const withTestsDefault = (seed: unknown): unknown =>
+  (isJsonObject(seed) && !isJsonObject(seed.tests) ? { ...seed, tests: { ...SEED_TESTS_DEFAULTS } } : seed);
+
 function loadExperiment(value: unknown, hiveDir: string): Experiment[] {
   if (!isExperimentHead(value)) return [];
   const rounds = uniqueTokens(value.rounds.flatMap((round) => loadRound(round, value.id, hiveDir)));
-  return [booted({ ...value, seed: withNestedDefault(value.seed), arms: firstBy(value.arms.filter(isArm), (a) => a.id), rounds } as unknown as Experiment)];
+  return [booted({ ...value, seed: withTestsDefault(withNestedDefault(value.seed)), arms: firstBy(value.arms.filter(isArm), (a) => a.id), rounds } as unknown as Experiment)];
 }
 
 /** state.benchmark as state.json under hiveDir held it (#458); a missing or malformed key reads as no experiment. Duplicate ids keep the first. */
