@@ -2,7 +2,7 @@
 import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { deliveredName } from '../template.js';
-import type { BenchMetrics, BenchScenario, CollectorResult, Experiment, ScenarioResult } from '../types.js';
+import type { BenchMetrics, BenchScenario, BenchTestsResult, CollectorResult, Experiment, ScenarioResult } from '../types.js';
 import { mergeArm, stageCall } from './arms.js';
 import type { Click } from './browser.js';
 
@@ -39,7 +39,7 @@ export async function pluginSubagents(pluginDir: string): Promise<string[]> {
   return files.map(deliveredName).filter((n) => n.endsWith('.md')).map((n) => n.slice(0, -3)).sort();
 }
 
-export interface BundleInput { patch: string; metrics?: BenchMetrics; collectors: readonly CollectorResult[]; scenarios: readonly BenchScenario[]; results: readonly ScenarioResult[]; walks: readonly Click[][]; screens: string }
+export interface BundleInput { patch: string; metrics?: BenchMetrics; collectors: readonly CollectorResult[]; scenarios: readonly BenchScenario[]; results: readonly ScenarioResult[]; walks: readonly Click[][]; screens: string; tests?: BenchTestsResult }
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -53,6 +53,10 @@ const scenarioFile = (input: BundleInput): unknown[] =>
     const result = input.results.find((r) => r.id === s.id);
     return { id: s.id, title: s.title, passed: result?.passed ?? 0, total: result?.total ?? input.walks.length, notes: input.walks.flatMap((walk) => walk.filter((c) => c.scenario === s.id).map((c) => c.notes)) };
   });
+
+// #1100: whether the suite passed and why not, with its last lines; the exit code alone tells the judge nothing the tail does not
+const testsFile = (tests: BenchTestsResult | undefined): unknown =>
+  (tests === undefined ? null : { passed: tests.passed, ...(tests.reason === undefined ? {} : { reason: tests.reason }), tail: tests.tail });
 
 const shotFiles = (input: BundleInput): BundleFile[] =>
   input.walks.flatMap((walk, w) => walk.flatMap((click) => click.screenshots.map((shot, i) => ({
@@ -68,6 +72,7 @@ export function bundleFiles(input: BundleInput, tells: readonly RegExp[]): Bundl
     { name: 'metrics.json', text: clean(input.metrics === undefined ? json(null) : blindMetrics(input.metrics)) },
     { name: 'findings.json', text: clean(json(findings)) },
     { name: 'scenarios.json', text: clean(json(scenarioFile(input))) },
+    { name: 'tests.json', text: clean(json(testsFile(input.tests))) },
     ...shotFiles(input),
   ];
 }

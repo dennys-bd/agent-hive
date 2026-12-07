@@ -32,6 +32,7 @@ test('the judge reads only the bundle in a temp folder, read-only, against the r
   assert.match(seen?.prompt ?? '', /1\. Correct\?\n2\. Tested\?/);
   assert.match(seen?.prompt ?? '', /an integer from 1 to 5/);
   assert.match(seen?.prompt ?? '', /blind bundle, not a repository/);
+  assert.match(seen?.prompt ?? '', /tests\.json/);
   assert.deepEqual((await readdir(keepAt)).sort(), ['diff.patch', 'metrics.json']);
   assert.deepEqual(await readdir(tmpRoot), []);
 });

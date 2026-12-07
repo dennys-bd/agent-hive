@@ -1022,7 +1022,8 @@ export interface BenchTaskMetrics {
 export interface BenchMetrics { tokens: number; costUsd: number; ms: number; waitingMs: number; restarts: { count: number; where: string[] }; diff: { files: number; insertions: number; deletions: number }; tests: { green: number; total: number }; tasks: BenchTaskMetrics[] }
 export interface CollectorResult { name: string; status: 'ok' | 'warn' | 'error'; summary: string; findings: ReviewFinding[] }
 export interface ScenarioResult { id: string; passed: number; total: number; screenshots: string[] }
-export interface BenchRunEvaluation { at: string; collectors: CollectorResult[]; scenarios: ScenarioResult[]; judge: { agent: AgentId; model?: string; rubricHash: string; scores: JudgeScore[] } }
+/** tests (#1100): the seed's suite on the run's branch, absent when the seed has no test command; a re-evaluation replaces it with the rest. */
+export interface BenchRunEvaluation { at: string; collectors: CollectorResult[]; scenarios: ScenarioResult[]; judge: { agent: AgentId; model?: string; rubricHash: string; scores: JudgeScore[] }; tests?: BenchTestsResult }
 export interface Intervention { at: string; action: string; detail: string; by: 'user' | 'run' } // #1090: run = the run's own press of a gate
 /** The interventions a person made (#1090): the run's own approvals are the flow running unattended, never a touch. */
 export const userInterventions = (list: readonly Intervention[]): Intervention[] => list.filter((i) => i.by === 'user');
