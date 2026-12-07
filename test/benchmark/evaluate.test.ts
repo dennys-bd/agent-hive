@@ -19,7 +19,7 @@ const BRANCH = `neutral/${TOKEN}`;
 const AT = Date.parse('2026-10-21T12:00:00.000Z');
 const SCENARIOS: BenchScenario[] = [{ id: 'S1', title: 'Sign in', text: 'Expected: the list shows.' }, { id: 'S2', title: 'Add', text: 'Expected: a row.' }];
 
-function fakeGit(o: { branch?: boolean } = {}) {
+function fakeGit(o: { branch?: boolean; diff?: string } = {}) {
   const calls: { line: string; cwd?: string }[] = [];
   const exec: Run = async (file, args, opts = {}) => {
     const line = [file, ...args].join(' ');
@@ -27,7 +27,7 @@ function fakeGit(o: { branch?: boolean } = {}) {
     if (line.startsWith('git ls-remote')) return { stdout: o.branch === false ? '' : `abc\trefs/heads/${BRANCH}\n` };
     if (line.startsWith('git worktree add')) { await mkdir(args[3] ?? '', { recursive: true }); return { stdout: '' }; }
     if (line.startsWith('git diff --shortstat')) return { stdout: ' 1 file changed, 1 insertion(+)\n' };
-    if (line.startsWith('git diff')) return { stdout: '+ /hive:new-build wrote this\n' };
+    if (line.startsWith('git diff')) return { stdout: o.diff ?? '+ /hive:new-build wrote this\n' };
     return { stdout: '' };
   };
   return { exec, calls };
@@ -203,4 +203,16 @@ test('with dynamic off there is no scenario, no tester and no sample (#474)', as
   const evaluation = await evaluateRun(ctx, d.deps);
   assert.deepEqual(evaluation?.scenarios, []);
   assert.deepEqual([d.spawned.length, d.chromiumAsked(), agents.inputs.filter((i) => i.schema === TESTER_SCHEMA).length], [0, 0, 0]);
+});
+
+test('a run diff past PATCH_MAX reaches the judge whole in diff.patch, the collectors and the prompt cut, the judge\'s cut pointing at diff.patch (#1117)', async (t) => {
+  const { folder, home, ctx } = await setup(t);
+  const diff = Array.from({ length: 30 }, (_, i) => `diff --git a/f${i}.ts b/f${i}.ts\n+${'x'.repeat(4_000)}\n`).join('');
+  const agents = fakeAgents();
+  await evaluateRun(ctx, depsOf(folder, fakeGit({ diff }).exec, agents.headless).deps);
+  const bundled = await readFile(join(home, 'eval', 'bundle', 'diff.patch'), 'utf8');
+  for (let i = 0; i < 30; i += 1) assert.ok(bundled.includes(`diff --git a/f${i}.ts b/f${i}.ts`), `f${i}.ts`);
+  const judge = agents.inputs.find((i) => i.schema === JUDGE_SCHEMA);
+  assert.match(judge?.prompt ?? '', /\[patch cut at 60000 characters: read diff\.patch for the rest\]/);
+  for (const input of agents.inputs.filter((i) => i.schema !== JUDGE_SCHEMA && i.schema !== TESTER_SCHEMA)) assert.match(input.prompt, /read the files for the rest/);
 });

@@ -39,7 +39,7 @@ export const evalPaths = (home: string): EvalPaths => {
   return { dir, worktree: join(dir, 'worktree'), screens: join(dir, 'screens'), clicks: join(dir, 'clicks.json'), bundle: join(dir, 'bundle'), judge: join(dir, 'judge.json') };
 };
 
-interface Parts { work: Work; collectors: CollectorResult[]; scenarios: ScenarioResult[]; walks: Click[][] }
+interface Parts { work: Work; fullPatch: string; collectors: CollectorResult[]; scenarios: ScenarioResult[]; walks: Click[][] }
 
 function tasksText(ctx: EvaluateContext): string {
   const arm = ctx.experiment.arms.find((a) => a.id === ctx.run.armId);
@@ -113,8 +113,8 @@ async function judgeStep(ctx: EvaluateContext, paths: EvalPaths, parts: Parts, d
   const { evaluation } = ctx.experiment;
   const pluginDir = pluginTrees(ctx.folder).source;
   const tells = blindTells(ctx.experiment, await pluginSubagents(pluginDir));
-  const files = bundleFiles({ patch: parts.work.patch, ...(ctx.run.metrics === undefined ? {} : { metrics: ctx.run.metrics }), collectors: parts.collectors, scenarios: scenariosOf(ctx), results: parts.scenarios, walks: parts.walks, screens: paths.screens }, tells);
-  const work: Work = { ...parts.work, id: 'run', body: scrub(parts.work.body, tells), stat: scrub(parts.work.stat, tells), patch: scrub(parts.work.patch, tells) };
+  const files = bundleFiles({ patch: parts.fullPatch, ...(ctx.run.metrics === undefined ? {} : { metrics: ctx.run.metrics }), collectors: parts.collectors, scenarios: scenariosOf(ctx), results: parts.scenarios, walks: parts.walks, screens: paths.screens }, tells);
+  const work: Work = { ...parts.work, id: 'run', body: scrub(parts.work.body, tells), stat: scrub(parts.work.stat, tells), patch: scrub(cutPatch(parts.fullPatch, 'diff.patch'), tells) };
   const findings = parts.collectors.map((c, i) => ({ who: `collector-${i + 1}`, findings: c.findings.map((f) => ({ ...f, file: scrub(f.file, tells), finding: scrub(f.finding, tells) })) }));
   // a refusal is a bug in scrub, not a run to judge: it throws and the service logs the evaluation as failed
   assertBlind([...files, { name: 'task', text: work.body }, { name: 'stat', text: work.stat }, { name: 'findings', text: JSON.stringify(findings) }], tells, ctx.experiment.arms.map((a) => a.letter));
@@ -131,7 +131,9 @@ async function evaluateWorktree(ctx: EvaluateContext, paths: EvalPaths, git: Run
   const { branch } = ctx.run;
   // The run branch was cut from the clone's origin/main (createRunBranches): that is the baseline the diff is against
   const baseline = await resolveBaseline(git, `origin/${BASELINE_BRANCH}`);
-  const work: Work = { id: ctx.run.token, title: 'The tasks of the run', body: tasksText(ctx), base: 'the baseline', stat: await diffShortstat(git, baseline, branch), patch: cutPatch(await fullDiff(git, baseline, branch)) };
+  const fullPatch = await fullDiff(git, baseline, branch);
+  // The collectors read the files in the worktree; only the judge's bundle needs the whole diff (#1117)
+  const work: Work = { id: ctx.run.token, title: 'The tasks of the run', body: tasksText(ctx), base: 'the baseline', stat: await diffShortstat(git, baseline, branch), patch: cutPatch(fullPatch) };
   deps.signal.throwIfAborted();
   const collectors = await runCollectors(evaluation.collectors, work, paths.worktree, pluginTrees(ctx.folder).source, { headless: deps.headless, signal: deps.signal, log: deps.log });
   deps.signal.throwIfAborted();
@@ -139,7 +141,7 @@ async function evaluateWorktree(ctx: EvaluateContext, paths: EvalPaths, git: Run
   await writeFile(paths.clicks, json(walks), { mode: FILE_MODE });
   deps.signal.throwIfAborted();
   const scenarios = scenarioResults(scenariosOf(ctx), walks);
-  const judge = await judgeStep(ctx, paths, { work, collectors, scenarios, walks }, deps);
+  const judge = await judgeStep(ctx, paths, { work, fullPatch, collectors, scenarios, walks }, deps);
   if (judge === undefined) return undefined;
   await writeFile(paths.judge, json(judge), { mode: FILE_MODE });
   return { at, collectors, scenarios, judge };
