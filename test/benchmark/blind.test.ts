@@ -13,7 +13,7 @@ const EXP = experiment({
 });
 const TELLS = blindTells(EXP, ['code-reviewer']);
 const METRICS: BenchMetrics = {
-  tokens: 5, costUsd: 0, ms: 6, waitingMs: 0, restarts: { count: 1, where: ['RUNTOK-1 build'] }, diff: { files: 1, insertions: 1, deletions: 0 }, tests: { green: 1, total: 1 },
+  tokens: 5, costUsd: 0, ms: 6, waitingMs: 0, restarts: { count: 1, where: ['RUNTOK-1 build'] }, diff: { files: 1, insertions: 1, deletions: 0 },
   tasks: [{ key: 'RUNTOK-1', title: 'One', tokens: 5, ms: 6, waitingMs: 0, stages: [], restarts: 1, stageTokens: [] }],
 };
 
@@ -79,4 +79,10 @@ test("tests.json holds the suite's outcome without its exit code, the tail scrub
   assert.deepEqual(JSON.parse(fileText(failed, 'tests.json') ?? ''), { passed: false, reason: 'timed out after 30 min', tail: `FAIL ${REDACTED} spec\n1 failed` });
   assert.deepEqual(JSON.parse(fileText(bundleFiles({ ...BARE, tests: { passed: true, exitCode: 0, tail: 'ok' } }, TELLS), 'tests.json') ?? ''), { passed: true, tail: 'ok' });
   assert.doesNotThrow(() => assertBlind(failed, TELLS, ['A', 'B']));
+});
+
+test('metrics.json leaves out the tests a run stored before #1100 still holds (#1100)', () => {
+  const stored = { ...METRICS, tests: { green: 1, total: 1 } } as BenchMetrics;
+  const files = bundleFiles({ patch: '', metrics: stored, collectors: [], scenarios: [], results: [], walks: [], screens: '/none' }, TELLS);
+  assert.equal(files.find((f) => f.name === 'metrics.json')?.text?.includes('"tests"'), false);
 });

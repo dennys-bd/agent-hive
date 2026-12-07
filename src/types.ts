@@ -1019,7 +1019,7 @@ export interface BenchTaskMetrics {
   key: string; title: string; tokens: number; ms: number; waitingMs: number; stages: { stage: string; ms: number }[]; restarts: number;
   stageTokens: { stage: string; tokens: number }[]; // #672: one per stage name of the task's usage parts, '' for a part with no stage
 }
-export interface BenchMetrics { tokens: number; costUsd: number; ms: number; waitingMs: number; restarts: { count: number; where: string[] }; diff: { files: number; insertions: number; deletions: number }; tests: { green: number; total: number }; tasks: BenchTaskMetrics[] }
+export interface BenchMetrics { tokens: number; costUsd: number; ms: number; waitingMs: number; restarts: { count: number; where: string[] }; diff: { files: number; insertions: number; deletions: number }; tasks: BenchTaskMetrics[] }
 export interface CollectorResult { name: string; status: 'ok' | 'warn' | 'error'; summary: string; findings: ReviewFinding[] }
 export interface ScenarioResult { id: string; passed: number; total: number; screenshots: string[] }
 /** tests (#1100): the seed's suite on the run's branch, absent when the seed has no test command; a re-evaluation replaces it with the rest. */

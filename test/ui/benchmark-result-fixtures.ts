@@ -22,7 +22,7 @@ const scenario = (id: string, passed: number, screenshots = shots(id)): Scenario
 
 export const METRICS: BenchMetrics = {
   tokens: 2_600_000, costUsd: 31, ms: 295 * MINUTE, waitingMs: 18 * MINUTE, restarts: { count: 1, where: ['build · HIV-415'] },
-  diff: { files: 33, insertions: 3480, deletions: 540 }, tests: { green: 3, total: 3 }, tasks: TASKS.map(taskMetrics),
+  diff: { files: 33, insertions: 3480, deletions: 540 }, tasks: TASKS.map(taskMetrics),
 };
 const finding = (text: string) => ({ file: 'src/tasks.ts', finding: text });
 export const EVALUATION: BenchRunEvaluation = {

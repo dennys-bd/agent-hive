@@ -19,7 +19,7 @@ const judged = (token: string, scores: number[], patch: Partial<BenchRun> = {}):
 });
 const withRuns = (...rounds: BenchRun[][]): Experiment => experiment({ rounds: rounds.map((runs, i) => ({ n: i + 1, runs })) });
 const tokensOf = (tokens: number): Pick<BenchRun, 'metrics'> => ({
-  metrics: { tokens, costUsd: 0, ms: 0, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 0, insertions: 0, deletions: 0 }, tests: { green: 0, total: 0 }, tasks: [] },
+  metrics: { tokens, costUsd: 0, ms: 0, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 0, insertions: 0, deletions: 0 }, tasks: [] },
 });
 
 test('bestRun: the highest mean judge score; a tie goes to done, then to fewer tokens, then to the earlier round (#477)', () => {
@@ -51,7 +51,7 @@ const MIN = 60_000;
 const NOW = Date.parse('2026-10-22T09:00:00.000Z');
 const measured = (tests: BenchTestsResult | null = { passed: true, exitCode: 0, tail: '' }): BenchRun => run('aaaa1', {
   status: 'done', delivered: 1, endedAt: AT,
-  metrics: { tokens: 2_500_000, costUsd: 33, ms: 288 * MIN, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 1, insertions: 1, deletions: 0 }, tests: { green: 10, total: 10 }, tasks: [] },
+  metrics: { tokens: 2_500_000, costUsd: 33, ms: 288 * MIN, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 1, insertions: 1, deletions: 0 }, tasks: [] },
   evaluation: { at: AT, collectors: [], scenarios: [], judge: { agent: 'claude', rubricHash: 'r'.repeat(64), scores: [{ dimension: 'fidelity', score: 4, evidence: '' }, { dimension: 'behavior', score: 5, evidence: '' }] }, ...(tests === null ? {} : { tests }) },
 });
 

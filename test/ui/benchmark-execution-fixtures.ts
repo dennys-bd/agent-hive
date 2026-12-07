@@ -13,7 +13,7 @@ const tasks = (n: number): BenchTask[] => Array.from({ length: n }, (_, i) => ({
 export const bar = (done: number, waiting: number, open: number): TaskProgressState[] =>
   [...Array<TaskProgressState>(done).fill('done'), ...Array<TaskProgressState>(waiting).fill('waiting'), ...Array<TaskProgressState>(open).fill('open')];
 const metrics = (tokens: number, ms = 0): BenchMetrics => ({
-  tokens, costUsd: 0, ms, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 0, insertions: 0, deletions: 0 }, tests: { green: 0, total: 0 }, tasks: [],
+  tokens, costUsd: 0, ms, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 0, insertions: 0, deletions: 0 }, tasks: [],
 });
 const live = (token: string, armId: string, status: BenchRunStatus, progress: TaskProgressState[], tokens: number): BenchRun => run(token, {
   armId, round: 2, status, startedAt: R2_START, progress, delivered: progress.filter((s) => s === 'done').length, total: progress.length, metrics: metrics(tokens),

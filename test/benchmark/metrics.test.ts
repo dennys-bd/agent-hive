@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { interventionsOf, parseShortstat, readInterventions, runMetrics, stageSpans } from '../../src/benchmark/metrics.js';
+import { interventionsOf, noMetrics, parseShortstat, readInterventions, runMetrics, stageSpans } from '../../src/benchmark/metrics.js';
 import { costOf, readStageUsage, type StageUsage } from '../../src/benchmark/prices.js';
 import { type FactRecord, SCHEMA_VERSION, type Tokens, ZERO_TOKENS } from '../../src/facts.js';
 import { openUsageStore } from '../../src/usage-store.js';
@@ -50,7 +50,7 @@ test('parseShortstat reads git diff --shortstat, with either count missing and w
   assert.deepEqual(parseShortstat(''), { files: 0, insertions: 0, deletions: 0 });
 });
 
-test("runMetrics gives the result screen's run B · par 1: tokens, time without sleep, waiting, restarts with where, diff, tests and cost (#473)", () => {
+test("runMetrics gives the result screen's run B · par 1: tokens, time without sleep, waiting, restarts with where, diff and cost (#473)", () => {
   // the activity records' tokens are the main transcript's only: the run's come from usage.sqlite (#1102)
   const usages = [usage(1, 22), usage(1, 38), usage(1, 72, 18)];
   const state = usages.reduce((s, u, i) => withRecord(s, i + 1, { usage: u, result: { merged: true, testsGreen: true } }), snap([task(1, DONE_STAGE), task(2, DONE_STAGE), task(3, DONE_STAGE)]));
@@ -58,8 +58,8 @@ test("runMetrics gives the result screen's run B · par 1: tokens, time without 
   const diff = { files: 33, insertions: 3480, deletions: 540 };
   const { metrics, unpriced } = runMetrics({ startedAt: T0, endedAt: plus(325), sleptMs: 30 * 60_000, watch, state, diff, usage: SCREEN_USAGE });
   assert.deepEqual(
-    [metrics.tokens, metrics.ms, metrics.waitingMs, metrics.restarts, metrics.diff, metrics.tests],
-    [2_600_000, 17_700_000, 1_080_000, { count: 1, where: ['build · HIV-415'] }, diff, { green: 3, total: 3 }],
+    [metrics.tokens, metrics.ms, metrics.waitingMs, metrics.restarts, metrics.diff],
+    [2_600_000, 17_700_000, 1_080_000, { count: 1, where: ['build · HIV-415'] }, diff],
   );
   assert.deepEqual(metrics.tasks.map((t) => [t.key, t.title, t.tokens, t.ms, t.restarts]), [
     ['HIV-413', 'cor do workspace no card', 800_000, 1_320_000, 0], ['HIV-414', 'menu da source', 700_000, 2_280_000, 0],
@@ -70,13 +70,15 @@ test("runMetrics gives the result screen's run B · par 1: tokens, time without 
   assert.ok(metrics.costUsd > 0);
 });
 
-test('runMetrics counts restarts in every stage, one where entry per stage and task in seed order; tests count only a boolean testsGreen; sleep past the span is 0 ms (#473)', () => {
+test("runMetrics counts restarts in every stage, one where entry per stage and task in seed order; a task's testsGreen is no metric; sleep past the span is 0 ms (#473, #1100)", () => {
   const watch = watchOf([watchTask(1), watchTask(2)], { 'local:1': { Spec: ['r1', 'r2'], Build: ['r3', 'r4'] }, 'local:2': { Plan: ['r5'], Build: ['r6', 'r7', 'r8'] } });
-  const state = withRecord(withRecord(snap([task(1, DONE_STAGE), task(2, DONE_STAGE)]), 1, { result: { testsGreen: false } }), 2, { result: { testsGreen: 'yes' } });
+  const state = withRecord(withRecord(snap([task(1, DONE_STAGE), task(2, DONE_STAGE)]), 1, { result: { testsGreen: false } }), 2, { result: { testsGreen: true } });
   const { metrics } = runMetrics({ ...FACTS, sleptMs: 2 * 3_600_000, watch, state });
   assert.deepEqual(metrics.restarts, { count: 4, where: ['spec · T1', 'build · T1', 'build · T2'] });
   assert.deepEqual(metrics.tasks.map((t) => t.restarts), [2, 2]);
-  assert.deepEqual([metrics.tests, metrics.ms, metrics.costUsd], [{ green: 0, total: 1 }, 0, 0]);
+  assert.deepEqual([metrics.ms, metrics.costUsd], [0, 0]);
+  assert.equal('tests' in metrics, false);
+  assert.equal('tests' in noMetrics(), false);
 });
 
 const DONE: Intervention = { at: '2026-10-21T00:42:00.000Z', action: 'approve', detail: 'git push --force · denied by the arm rule', by: 'user' };

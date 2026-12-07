@@ -36,7 +36,7 @@ const ROWS: Row[] = [
 function benchRun([token, armId, round, status, tokens, costUsd, minutes, waitingMinutes, restarts, [insertions, deletions, files], green, clicks, scores]: Row): BenchRun {
   const metrics: BenchMetrics = {
     tokens, costUsd, ms: minutes * MIN, waitingMs: waitingMinutes * MIN, restarts: { count: restarts, where: [] },
-    diff: { files, insertions, deletions }, tests: { green: green ? 10 : 7, total: 10 }, tasks: [],
+    diff: { files, insertions, deletions }, tasks: [],
   };
   const evaluation: BenchRunEvaluation = {
     at: AT, collectors: [], scenarios: SCENARIOS.map(({ id }, i) => ({ id, passed: i < clicks ? 1 : 0, total: 1, screenshots: [] })),

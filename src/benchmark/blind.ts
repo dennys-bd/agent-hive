@@ -43,10 +43,13 @@ export interface BundleInput { patch: string; metrics?: BenchMetrics; collectors
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
-// The task keys carry the run's token: each becomes task-N, longest key first so one key never eats part of another
-const blindMetrics = (m: BenchMetrics): string =>
-  m.tasks.map((t, i) => [t.key, `task-${i + 1}`] as const).sort(([a], [b]) => b.length - a.length)
-    .reduce((text, [key, alias]) => text.replaceAll(key, alias), json(m));
+// The task keys carry the run's token: each becomes task-N, longest key first so one key never eats part of another. A run stored before
+// #1100 still holds tests, the tasks' own report: the judge reads the suite from tests.json only
+const blindMetrics = (m: BenchMetrics): string => {
+  const { tests: _reported, ...kept } = m as BenchMetrics & { tests?: unknown };
+  return m.tasks.map((t, i) => [t.key, `task-${i + 1}`] as const).sort(([a], [b]) => b.length - a.length)
+    .reduce((text, [key, alias]) => text.replaceAll(key, alias), json(kept));
+};
 
 const scenarioFile = (input: BundleInput): unknown[] =>
   input.scenarios.map((s) => {

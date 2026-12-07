@@ -10,7 +10,7 @@ import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { json } from './plugins-fixtures';
 
 const metrics = (tokens: number): BenchMetrics => ({
-  tokens, costUsd: 0, ms: 0, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 0, insertions: 0, deletions: 0 }, tests: { green: 0, total: 0 }, tasks: [],
+  tokens, costUsd: 0, ms: 0, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 0, insertions: 0, deletions: 0 }, tasks: [],
 });
 const SCENARIOS: BenchScenario[] = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `S${n}`, title: `cenário ${n}`, text: `passo ${n}` }));
 
