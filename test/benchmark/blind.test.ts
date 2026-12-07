@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DIFF_MAX_BYTES } from '../../src/diff.js';
+import { PATCH_MAX } from '../../src/evaluate-prompt.js';
 import { assertBlind, blindTells, bundleFiles, hasTell, pluginSubagents, REDACTED, scrub, writeBundle } from '../../src/benchmark/blind.js';
 import type { BenchMetrics } from '../../src/types.js';
 import { tempDir } from '../temp-dir.js';
@@ -68,4 +70,22 @@ test('writeBundle writes a fresh folder (#105)', async (t) => {
   await mkdir(join(dir, 'bundle', 'stale'), { recursive: true });
   await writeBundle(join(dir, 'bundle'), [{ name: 'screens/S1-1-1.png', copyFrom: join(dir, 'shot.png') }, { name: 'diff.patch', text: '+x' }]);
   assert.deepEqual((await readdir(join(dir, 'bundle'), { recursive: true })).sort(), ['diff.patch', 'screens', join('screens', 'S1-1-1.png')]);
+});
+
+const INPUT = { collectors: [], scenarios: [], results: [], walks: [], screens: '' };
+const patchOf = (files: number, lineSize: number): string =>
+  Array.from({ length: files }, (_, i) => `diff --git a/f${i}.ts b/f${i}.ts\n+${'x'.repeat(lineSize)}\n`).join('');
+
+test('the bundle\'s diff.patch carries the whole diff past PATCH_MAX, every changed file in it (#1117)', () => {
+  const patch = patchOf(40, 4_000);
+  assert.ok(patch.length > PATCH_MAX);
+  const text = bundleFiles({ ...INPUT, patch }, TELLS).find((f) => f.name === 'diff.patch')?.text ?? '';
+  for (let i = 0; i < 40; i += 1) assert.ok(text.includes(`diff --git a/f${i}.ts b/f${i}.ts`), `f${i}.ts`);
+  assert.equal(text, patch);
+});
+
+test('the bundle\'s diff.patch is cut only past DIFF_MAX_BYTES, with a line saying so (#1117)', () => {
+  const text = bundleFiles({ ...INPUT, patch: 'y'.repeat(DIFF_MAX_BYTES + 5) }, TELLS).find((f) => f.name === 'diff.patch')?.text ?? '';
+  assert.ok(text.startsWith('y'.repeat(DIFF_MAX_BYTES)));
+  assert.match(text, new RegExp(`\\n\\[diff cut at ${DIFF_MAX_BYTES} characters\\]$`));
 });

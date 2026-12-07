@@ -9,6 +9,7 @@ test('the patch is cut at 60 000 characters, and the stat at STAT_MAX in the pro
   const cut = cutPatch('x'.repeat(PATCH_MAX + 5));
   assert.ok(cut.startsWith('x'.repeat(PATCH_MAX)));
   assert.match(cut, /\n\[patch cut at 60000 characters: read the files for the rest\]$/);
+  assert.match(cutPatch('x'.repeat(PATCH_MAX + 5), 'diff.patch'), /\n\[patch cut at 60000 characters: read diff\.patch for the rest\]$/, 'the benchmark judge reads its bundle, not files (#1117)');
   const stat = reviewerPrompt({ ...WORK, stat: 's'.repeat(STAT_MAX + 5) }, 'f');
   assert.match(stat, new RegExp(`<stat>\\ns{${STAT_MAX}}\\n\\[stat cut at ${STAT_MAX} characters: read the files for the rest\\]\\n</stat>`));
 });

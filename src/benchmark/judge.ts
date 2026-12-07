@@ -13,7 +13,7 @@ import { type BundleFile, writeBundle } from './blind.js';
 
 export const BENCH_SCORE_RANGE: ScoreRange = { min: 1, max: 5 };
 
-const BUNDLE_GUIDE = 'Your current folder is the run\'s blind bundle, not a repository: diff.patch (the changes against the baseline), metrics.json, findings.json (each collector\'s findings), scenarios.json (each click scenario\'s passes over its walks, with the tester\'s notes) and screens/ (a screenshot per scenario step, named <scenario>-<walk>-<n>.png). There is no CLAUDE.md or AGENTS.md to read. Read the bundle with the Read and Glob tools.';
+const BUNDLE_GUIDE = 'Your current folder is the run\'s blind bundle, not a repository: diff.patch (the whole diff against the baseline: the patch in this prompt may be only its start, so read diff.patch in parts, with an offset and a limit, for the rest), metrics.json, findings.json (each collector\'s findings), scenarios.json (each click scenario\'s passes over its walks, with the tester\'s notes) and screens/ (a screenshot per scenario step, named <scenario>-<walk>-<n>.png). There is no CLAUDE.md or AGENTS.md to read. Read the bundle with the Read and Glob tools.';
 
 export interface JudgeInput { row: EvaluateRow; pluginDir: string; rubric: string; files: readonly BundleFile[]; work: Work; findings: readonly { who: string; findings: ReviewFinding[] }[] }
 export interface JudgeDeps { headless(input: HeadlessInput): Promise<HeadlessResult>; signal: AbortSignal; tmpRoot: string }
