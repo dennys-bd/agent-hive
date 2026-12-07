@@ -1,6 +1,7 @@
 // What the blind judge may read (#105, #474), moved from the harness: the tells come from the experiment, not from a fixed list.
 import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { DIFF_MAX_BYTES } from '../diff.js';
 import { deliveredName } from '../template.js';
 import type { BenchMetrics, BenchScenario, BenchTestsResult, CollectorResult, Experiment, ScenarioResult } from '../types.js';
 import { mergeArm, stageCall } from './arms.js';
@@ -43,6 +44,10 @@ export interface BundleInput { patch: string; metrics?: BenchMetrics; collectors
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
+// The judge reads the whole diff (#1117), bounded as the diff viewer is: the bundle is a file, never a prompt, so only that bound applies
+const cutBundlePatch = (patch: string): string =>
+  (patch.length <= DIFF_MAX_BYTES ? patch : `${patch.slice(0, DIFF_MAX_BYTES)}\n[diff cut at ${DIFF_MAX_BYTES} characters]`);
+
 // The task keys carry the run's token: each becomes task-N, longest key first so one key never eats part of another. A run stored before
 // #1100 still holds tests, the tasks' own report: the judge reads the suite from tests.json only
 const blindMetrics = (m: BenchMetrics): string => {
@@ -71,7 +76,7 @@ export function bundleFiles(input: BundleInput, tells: readonly RegExp[]): Bundl
   const clean = (text: string): string => scrub(text, tells);
   const findings = input.collectors.map((c, i) => ({ collector: `collector-${i + 1}`, status: c.status, findings: c.findings }));
   return [
-    { name: 'diff.patch', text: clean(input.patch) },
+    { name: 'diff.patch', text: cutBundlePatch(clean(input.patch)) },
     { name: 'metrics.json', text: clean(input.metrics === undefined ? json(null) : blindMetrics(input.metrics)) },
     { name: 'findings.json', text: clean(json(findings)) },
     { name: 'scenarios.json', text: clean(json(scenarioFile(input))) },

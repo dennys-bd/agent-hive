@@ -36,9 +36,10 @@ const scoresOf = ({ min, max }: ScoreRange) =>
   z.object({ scores: z.array(z.object({ dimension: z.string(), score: z.number().int().min(min).max(max), evidence: z.string().min(1) })) });
 
 const cut = (text: string, max: number, marker: string): string => (text.length <= max ? text : `${text.slice(0, max)}\n[${marker}]`);
-const cutForFiles = (text: string, max: number, what: string): string => cut(text, max, `${what} cut at ${max} characters: read the files for the rest`);
+const cutForFiles = (text: string, max: number, what: string, readAt = 'the files'): string => cut(text, max, `${what} cut at ${max} characters: read ${readAt} for the rest`);
 
-export const cutPatch = (patch: string): string => cutForFiles(patch, PATCH_MAX, 'patch');
+/** `readAt`: where the agent finds the rest; the benchmark judge has no files, only its bundle's diff.patch (#1117). */
+export const cutPatch = (patch: string, readAt?: string): string => cutForFiles(patch, PATCH_MAX, 'patch', readAt);
 
 /** The task and its changes as every run reads them (#877): the item's title and body, the base, the stat and the patch, already cut. */
 export interface Work { id: string; title: string; body: string; base: string; stat: string; patch: string }
