@@ -8,7 +8,7 @@ import { fakeLog } from '../fakes.js';
 import { fakeGitlabApi } from '../fake-gitlab.js';
 import { aggregate } from '../../src/benchmark/report.js';
 import { bestRun, endedRuns, prTitle, suggestBranch } from '../../src/benchmark/pr-pick.js';
-import type { BenchRun, Experiment } from '../../src/types.js';
+import type { BenchRun, BenchTestsResult, Experiment } from '../../src/types.js';
 import { type Call, experiment, fakeRun, line, PR_ROOT, PR_URL, prAnswers, run } from './fixtures.js';
 
 const AT = '2026-10-22T08:00:00.000Z';
@@ -49,10 +49,10 @@ test('suggestBranch kebabs the experiment\'s name under feat/, without accents a
 
 const MIN = 60_000;
 const NOW = Date.parse('2026-10-22T09:00:00.000Z');
-const measured = (): BenchRun => run('aaaa1', {
+const measured = (tests: BenchTestsResult | null = { passed: true, exitCode: 0, tail: '' }): BenchRun => run('aaaa1', {
   status: 'done', delivered: 1, endedAt: AT,
   metrics: { tokens: 2_500_000, costUsd: 33, ms: 288 * MIN, waitingMs: 0, restarts: { count: 0, where: [] }, diff: { files: 1, insertions: 1, deletions: 0 }, tests: { green: 10, total: 10 }, tasks: [] },
-  evaluation: { at: AT, collectors: [], scenarios: [], judge: { agent: 'claude', rubricHash: 'r'.repeat(64), scores: [{ dimension: 'fidelity', score: 4, evidence: '' }, { dimension: 'behavior', score: 5, evidence: '' }] } },
+  evaluation: { at: AT, collectors: [], scenarios: [], judge: { agent: 'claude', rubricHash: 'r'.repeat(64), scores: [{ dimension: 'fidelity', score: 4, evidence: '' }, { dimension: 'behavior', score: 5, evidence: '' }] }, ...(tests === null ? {} : { tests }) },
 });
 
 test('prBody without the summary: the line and the run\'s task titles, nothing of the report (#477)', () => {
@@ -236,4 +236,9 @@ test('a merge request link off the origin\'s project fails the pr step, and the 
   const gitlab = fakeGitlabApi({ [MR_ROUTE]: { iid: 7, web_url: 'https://gitlab.com/someone/else/-/merge_requests/7' } });
   await assert.rejects(openPr(s.deps, { ...INPUT, gitlab: { host: 'gitlab.com', project: 'acme/app', api: gitlab.api } }), (err: unknown) => err instanceof PrStepError && err.step === 'pr');
   assert.ok(shown(s.calls).includes(`${H} push --no-verify origin --delete feat/skills`), shown(s.calls).join('\n'));
+});
+
+test('prBody reads - for tests green when no run of the arm ran a test suite (#1100)', () => {
+  const e = withRuns([measured(null)]);
+  assert.ok(prBody(e, measured(null), aggregate(e, 'in', NOW)).split('\n').includes('- tests green: -'));
 });

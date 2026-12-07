@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'vitest';
 import {
   armMedians, collectorView, lastShot, metricCells, runChip, runOf, scenarioTone, scenarioTotals, screenUrl, sleepsInRound, waitingTasks,
 } from '@/components/benchmark/result/result-view';
+import type { BenchTestsResult } from '../../src/types';
 import { setLanguage } from '@/i18n';
 import { EVALUATION, METRICS, NOW, RESULT_EXP, RUN_B1, RUN_B2 } from './benchmark-result-fixtures';
 
@@ -26,7 +27,7 @@ test('the strip\'s eight cells read the run B · par 1 as the screen does (#466)
     { label: 'aguardando', value: '18m', context: ['em 1 tarefa'] },
     { label: 'restarts', value: '1', context: ['build · HIV-415'] },
     { label: 'diff', value: '+3.480 −540', context: ['33 arquivos'] },
-    { label: 'testes', value: '3/3', context: ['verdes'] },
+    { label: 'testes', value: 'green', context: [] },
     { label: 'cenários', value: '17/18', context: ['S4 falhou 1×'] },
   ]);
 });
@@ -70,4 +71,13 @@ test('waiting tasks, the round\'s sleeps and the run chip (#466)', () => {
   expect(runChip({ ...RUN_B1, status: 'error' })).toEqual({ tone: 'red', text: 'erro' });
   expect(runChip({ ...RUN_B1, status: 'interrupted' })).toEqual({ tone: 'muted', text: 'interrompida' });
   expect(runChip({ ...RUN_B1, endedAt: undefined }).text).toBe('concluída');
+});
+
+test('the tests cell reads the evaluation: green, red with the reason or the exit code, — for a run that ran no suite (#1100)', () => {
+  const testsCell = (tests: BenchTestsResult | undefined) => metricCells(RESULT_EXP, { ...RUN_B1, evaluation: { ...EVALUATION, tests } }, NOW)?.[6];
+  expect(testsCell({ passed: true, exitCode: 0, tail: '' })).toEqual({ label: 'testes', value: 'green', context: [] });
+  expect(testsCell({ passed: false, exitCode: null, reason: 'timed out after 30 min', tail: '' })).toEqual({ label: 'testes', value: 'red', context: ['timed out after 30 min'] });
+  expect(testsCell({ passed: false, exitCode: 2, tail: '' })).toEqual({ label: 'testes', value: 'red', context: ['código de saída 2'] });
+  expect(testsCell(undefined)).toEqual({ label: 'testes', value: '—', context: [] });
+  expect(metricCells(RESULT_EXP, { ...RUN_B1, evaluation: undefined }, NOW)?.[6]).toEqual({ label: 'testes', value: '—', context: [] });
 });

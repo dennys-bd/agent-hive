@@ -75,6 +75,14 @@ function scenariosCell(run: BenchRun): MetricCell {
   return cell('benchmark.result.metric.scenarios', `${passed}/${total}`, [line]);
 }
 
+// #1100: the evaluation's own run of the seed's suite; a seed with no test command, or a run not evaluated, has none
+function testsCell(run: BenchRun): MetricCell {
+  const tests = run.evaluation?.tests;
+  if (tests === undefined) return cell('benchmark.result.metric.tests', NO_VALUE);
+  if (tests.passed) return cell('benchmark.result.metric.tests', t('benchmark.result.tests.green'));
+  return cell('benchmark.result.metric.tests', t('benchmark.result.tests.red'), [tests.reason ?? t('benchmark.result.tests.exit', { code: tests.exitCode ?? NO_VALUE })]);
+}
+
 /** The strip's eight cells (#466), or none for a run with no metrics. The UI never prices: `unpriced` is the run's own list (#473). */
 export function metricCells(experiment: Experiment, run: BenchRun, now: number): MetricCell[] | undefined {
   const { metrics } = run;
@@ -83,7 +91,7 @@ export function metricCells(experiment: Experiment, run: BenchRun, now: number):
   const medians = armMedians(experiment, run.armId, now);
   const unpriced = run.unpriced !== undefined && run.unpriced.length > 0 ? t('benchmark.result.unpriced', { models: run.unpriced.join(', ') }) : undefined;
   const waiting = waitingTasks(metrics);
-  const { diff, tests, restarts } = metrics;
+  const { diff, restarts } = metrics;
   return [
     cell('benchmark.result.metric.tokens', millions(metrics.tokens), [medianLine(letter, medians.tokens, millions)]),
     cell('benchmark.result.metric.cost', usd(metrics.costUsd), [medianLine(letter, medians.costUsd, usd), unpriced]),
@@ -91,7 +99,7 @@ export function metricCells(experiment: Experiment, run: BenchRun, now: number):
     cell('benchmark.result.metric.waiting', duration(metrics.waitingMs), [waiting === 0 ? undefined : tPlural('benchmark.result.waitingTasks', waiting, { n: waiting })]),
     cell('benchmark.result.metric.restarts', String(restarts.count), [restarts.where.join(' · ')]),
     cell('benchmark.result.metric.diff', `+${formatCount(diff.insertions)} −${formatCount(diff.deletions)}`, [tPlural('diff.files', diff.files, { n: diff.files })]),
-    cell('benchmark.result.metric.tests', `${tests.green}/${tests.total}`, [t('benchmark.result.passing')]),
+    testsCell(run),
     scenariosCell(run),
   ];
 }

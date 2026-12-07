@@ -99,9 +99,10 @@ function ratioRow(key: string, counts: Record<string, Count>): ReportRow<RatioCe
   return { key, cells: mapValues(counts, (count, armId) => marked(count, armId === best)) };
 }
 
+// #1100: the evaluation's own run of the seed's suite; a run without one (no test command, not evaluated) takes no part
 function testsCount(runs: BenchRun[]): Count {
-  const measured = runs.flatMap((r) => (r.metrics === undefined ? [] : [r.metrics.tests]));
-  return { passed: measured.filter((t) => t.total > 0 && t.green === t.total).length, total: measured.length };
+  const measured = runs.flatMap((r) => (r.evaluation?.tests === undefined ? [] : [r.evaluation.tests]));
+  return { passed: measured.filter((t) => t.passed).length, total: measured.length };
 }
 
 function clicksCount(runs: BenchRun[]): Count {

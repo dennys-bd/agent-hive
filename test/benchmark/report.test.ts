@@ -41,6 +41,7 @@ function benchRun([token, armId, round, status, tokens, costUsd, minutes, waitin
   const evaluation: BenchRunEvaluation = {
     at: AT, collectors: [], scenarios: SCENARIOS.map(({ id }, i) => ({ id, passed: i < clicks ? 1 : 0, total: 1, screenshots: [] })),
     judge: { agent: 'claude', model: 'fable', rubricHash: RUBRIC_HASH, scores: DIMENSIONS.map((dimension, i) => ({ dimension, score: scores[i], evidence: '' })) },
+    tests: { passed: green, exitCode: green ? 0 : 1, tail: '' },
   };
   return run(token, {
     armId, round, status, endedAt: AT, sleptMs: round === 2 ? SLEPT_MS : 0, delivered: 1, total: 1, metrics, evaluation,
@@ -273,4 +274,17 @@ test('report.md writes a tokens · <stage> row per stage right under tokens, and
   assert.ok(lines[at + 1].includes('**'), "B's Spec median is the row's best");
   const unstaged = withRun(e, 'aaaa01', { metrics: withStageTokens(benchRun(ROWS[0]), [{ stage: '', tokens: 5 }]).metrics });
   assert.ok(renderReport(unstaged, aggregate(unstaged, 'in', NOW)).split('\n').some((l) => l.startsWith('| tokens · (no stage) | ')));
+});
+
+test("the tests row counts the runs whose evaluated suite passed out of the runs that ran one, whatever the tasks reported; an arm with none is 0/0, which report.md shows as - (#1100)", () => {
+  const e = fixture();
+  const untested = (r: BenchRun): BenchRun => {
+    if (r.armId !== 'arm-a' || r.evaluation === undefined) return r;
+    const { tests: _tests, ...evaluation } = r.evaluation;
+    return { ...r, evaluation };
+  };
+  const without = { ...e, rounds: e.rounds.map((round) => ({ ...round, runs: round.runs.map(untested) })) };
+  const report = aggregate(without, 'in', NOW);
+  assert.deepEqual(report.execution.tests.cells['arm-a'], { passed: 0, total: 0 });
+  assert.ok(renderReport(without, report).split('\n').includes('| tests green | - | **3/3** | 1/3 | 2/3 |'));
 });

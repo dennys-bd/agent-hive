@@ -28,6 +28,7 @@ const finding = (text: string) => ({ file: 'src/tasks.ts', finding: text });
 export const EVALUATION: BenchRunEvaluation = {
   at: '2026-10-21T03:30:00',
   scenarios: [scenario('S1', 3), scenario('S2', 3), scenario('S3', 3), scenario('S4', 2), scenario('S5', 3), scenario('S6', 3, [])],
+  tests: { passed: true, exitCode: 0, tail: '3 passed' },
   collectors: [
     { name: 'code-reviewer', status: 'warn', summary: '1 alto: query sem índice em listTasks. 2 baixos: nomes.', findings: [finding('a'), finding('b'), finding('c')] },
     { name: 'tdd', status: 'ok', summary: 'todas as tarefas com teste antes do código.', findings: [] },

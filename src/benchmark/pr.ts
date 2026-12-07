@@ -36,7 +36,7 @@ function summaryLines(experiment: Experiment, run: BenchRun, report: BenchReport
   return [
     `Experiment ${experiment.name}, arm ${arm?.letter ?? NO_VALUE} · ${arm?.name ?? NO_VALUE}, run ${run.token}, round ${run.round}.`, '',
     `- tokens: ${median(x.tokens.cells[run.armId], millions)}`, `- cost: ${median(x.cost.cells[run.armId], usd)}`,
-    `- time: ${median(x.time.cells[run.armId], duration)}`, `- tests green: ${tests === undefined ? NO_VALUE : `${tests.passed}/${tests.total}`}`,
+    `- time: ${median(x.time.cells[run.armId], duration)}`, `- tests green: ${tests === undefined || tests.total === 0 ? NO_VALUE : `${tests.passed}/${tests.total}`}`,
     ...report.judgeRows.map((row) => `- ${row.key}: ${median(row.cells[run.armId], plain)}`), '', hashes(experiment),
   ];
 }
