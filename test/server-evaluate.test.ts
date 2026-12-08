@@ -61,7 +61,7 @@ async function fakeClis(t: TestContext, extra: Record<string, string>): Promise<
 async function worldOf(t: TestContext, added = 'export const b = 2;\n'): Promise<{ repo: string; worktree: string }> {
   const repo = await tempDir(t, 'evaluate-repo-');
   const worktree = join(await tempDir(t, 'evaluate-wt-'), 'wt');
-  const commit = (cwd: string, message: string) => git('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', message]);
+  const commit = (cwd: string, message: string) => git('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qam', message]);
   await git('git', ['init', '-q', '-b', 'main', repo]);
   await writeFile(join(repo, 'a.ts'), 'export const a = 1;\n');
   await git('git', ['-C', repo, 'add', 'a.ts']);
