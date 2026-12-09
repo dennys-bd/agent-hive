@@ -11,6 +11,7 @@ import { SECRET_HEADER } from '../secret.js';
 import { installShim } from '../shim.js';
 import { HEADLESS_MCP, headless, headlessAnswer, headlessEnv, headlessPrompt } from './copilot-headless.js';
 import { copilotHooksPlugin, hookPayload, writeCopilotHooksPlugin } from './copilot-hooks.js';
+import { copilotPluginDir } from './copilot-plugin.js';
 import { readCopilotPlanLimits } from './copilot-limits.js';
 import { copilotAccountEnv } from './copilot-account.js';
 import { countMessages, ownsTranscript, readTurn, sessionFiles, transcriptDir } from './copilot-transcript.js';
@@ -51,7 +52,7 @@ const hooksPlugin = (run: AgentRun): string => copilotHooksPlugin(dirname(run.ho
 
 // The Hive's flags first, as Claude's: both plugins, the MCP file as one @<path> value, the Hive's tools allowed
 const hiveFlags = (run: AgentRun): LaunchArg[] => [
-  ...flag('--plugin-dir', run.pluginDir), ...flag('--plugin-dir', hooksPlugin(run)),
+  ...flag('--plugin-dir', copilotPluginDir(run.pluginDir)), ...flag('--plugin-dir', hooksPlugin(run)), // #1130: its own copy, never Claude's folder
   ...flag('--additional-mcp-config', run.mcpPath === undefined ? undefined : `@${run.mcpPath}`),
   ...(run.withHive ? [ALLOW_HIVE] : []),
 ];

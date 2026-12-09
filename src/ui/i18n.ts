@@ -1854,7 +1854,6 @@ const en = {
   'flow.verdict.rejected': 'rejected',
   'flow.end': 'end',
   'flow.tries': '{label} · {n}x',
-  'flow.node.waiting': '{n} awaiting you',
   'flow.node.exhausted': '{n} out of tries', // #913
   'flow.node.overflow': 'scroll to see {n}',
   'flow.node.list': 'list ›',
@@ -3743,6 +3742,9 @@ const en = {
   'tasks.list.col.action': 'action',
   'tasks.list.outsideHint': 'no stages · no worker drives',
   'tasks.list.more': '+{n} tasks',
+  'tasks.needsYou.waiting': '{n} awaiting you', // #1128: a needs-you dot's tooltip, one per status
+  'tasks.needsYou.approval': '{n} awaiting approval',
+  'tasks.needsYou.review': '{n} in review, awaiting approval',
   'tasks.outside.started': 'started', // #578: the outside-the-flow grid's groups and their hints (handoff §7)
   'tasks.outside.startedHint': 'started · stay until you remove them or take them to a flow',
   'tasks.outside.new': 'new',
@@ -5613,7 +5615,6 @@ const pt: Record<MessageKey, string> = {
   'flow.verdict.rejected': 'reprovou',
   'flow.end': 'fim',
   'flow.tries': '{label} · {n}x',
-  'flow.node.waiting': '{n} aguardando você',
   'flow.node.exhausted': '{n} com tentativas esgotadas',
   'flow.node.overflow': 'rola para ver {n}',
   'flow.node.list': 'lista ›',
@@ -7498,6 +7499,9 @@ const pt: Record<MessageKey, string> = {
   'tasks.list.col.action': 'ação',
   'tasks.list.outsideHint': 'sem etapas · nenhum worker conduz',
   'tasks.list.more': '+{n} tarefas',
+  'tasks.needsYou.waiting': '{n} aguardando você',
+  'tasks.needsYou.approval': '{n} aguardando aprovação',
+  'tasks.needsYou.review': '{n} em review, aguardando aprovação',
   'tasks.outside.started': 'com atividade',
   'tasks.outside.startedHint': 'iniciadas · ficam até você remover ou levar ao fluxo',
   'tasks.outside.new': 'novas',

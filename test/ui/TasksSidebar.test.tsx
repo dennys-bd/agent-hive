@@ -15,10 +15,13 @@ import { NOTES, ROADMAP, SIDEBAR_STATE } from './sidebar-fixtures.js';
 const row = (name: RegExp): HTMLElement => screen.getByRole('button', { name });
 const pressed = (): string[] => screen.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent ?? '');
 
-test('the tasks rows: todas em lista, one per flow in the state\'s order, sem fluxo, each with ● N in yellow when some wait for you, then its total (#572)', () => {
+test('the tasks rows: todas em lista, one per flow in the state\'s order, sem fluxo, each with one ● N per status awaiting you in its colour, then its total (#572, #1128)', () => {
   render(<TasksEntries state={SIDEBAR_STATE} center={FIRST_CENTER} show={vi.fn()} />);
-  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['todas em lista● 35Alt+1', 'build● 11Alt+2', 'ship● 12Alt+3', 'sem fluxo● 12Alt+4']);
-  expect(within(row(/^build/)).getByText('● 1')).toHaveClass('text-signal-yellow');
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['todas em lista● 1● 25Alt+1', 'build● 11Alt+2', 'ship● 12Alt+3', 'sem fluxo● 12Alt+4']);
+  expect(within(row(/^build/)).getByText('● 1')).toHaveClass('text-approval');
+  expect(within(row(/^build/)).getByText('● 1')).toHaveAttribute('title', '1 aguardando aprovação');
+  expect(within(row(/^ship/)).getByText('● 1')).toHaveClass('text-waiting');
+  expect(within(row(/^ship/)).getByText('● 1')).toHaveAttribute('title', '1 aguardando você');
 });
 
 test('● N is hidden when none of the row\'s tasks waits for you (#572)', () => {

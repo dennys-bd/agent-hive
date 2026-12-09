@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
-import { SECTION_MAX, SECTION_MIN, SIDEBAR_DEFAULTS, clampHeight, entryCounts, lastOpen, readTasksSidebar, withResize, withToggle, writeTasksSidebar } from '@/lib/tasks-sidebar';
+import { SECTION_MAX, SECTION_MIN, SIDEBAR_DEFAULTS, clampHeight, entryCounts, lastOpen, needsYou, needsYouCounts, needsYouState, readTasksSidebar, withResize, withToggle, writeTasksSidebar } from '@/lib/tasks-sidebar';
+import type { Activity, State, Task, TaskPr, Worker } from '../../src/types';
+import { activityIdOf, withWork } from '../fixtures/work';
 import { readView, resetViewState } from '@/lib/view-state';
 import { SIDEBAR_STATE } from './sidebar-fixtures.js';
 
@@ -49,10 +51,39 @@ test('withResize clamps and withToggle flips, each returning a new view and leav
   expect(SIDEBAR_DEFAULTS).toEqual(before);
 });
 
-test('entryCounts: every task, each flow\'s, the ones in no flow; ● N counts waiting and approval only; sourcesOff is not read (#572)', () => {
-  const expected = { all: { total: 5, needsYou: 3 }, flows: { build: { total: 1, needsYou: 1 }, ship: { total: 2, needsYou: 1 } }, outside: { total: 2, needsYou: 1 } };
+test('entryCounts: every task, each flow\'s, the ones in no flow; needsYou counts waiting, approval and review apart; sourcesOff is not read (#572, #1128)', () => {
+  const n = (waiting: number, approval: number, review: number) => ({ waiting, approval, review });
+  const expected = {
+    all: { total: 5, needsYou: n(1, 2, 0) },
+    flows: { build: { total: 1, needsYou: n(0, 1, 0) }, ship: { total: 2, needsYou: n(1, 0, 0) } },
+    outside: { total: 2, needsYou: n(0, 1, 0) },
+  };
   resetViewState();
   expect(entryCounts(SIDEBAR_STATE)).toEqual(expected);
   resetViewState({ flowView: { sourcesOff: ['roadmap', 'notes', 'hive'] } });
   expect(entryCounts(SIDEBAR_STATE)).toEqual(expected); // decision 10: the display options filter only the center
+});
+
+// One task in build's dev stage (#1128); withWork writes its live activity and record: the approval is the activity's, the PRs the record's
+const ONE: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true };
+const OPEN: TaskPr[] = [{ url: 'https://github.com/acme/docs/pull/1', state: 'open' }];
+const APPROVAL: Partial<Activity> = { approval: { since: '2026-12-09T10:00:00.000Z' } };
+const one = (work: Partial<Activity>, prs: TaskPr[] = [], status?: Worker['status']): State => withWork(
+  { ...SIDEBAR_STATE, tasks: [ONE], workers: status === undefined ? [] : [{ id: 'w1', status, activityId: activityIdOf('I1'), runId: 'R1' }], activities: [], activityRecords: [] },
+  'I1', work, { prs },
+);
+
+test('needsYouState: a session asking is waiting, an approval with no open PR approval, an approval under an open PR review; an open PR alone or a working session asks nothing (#1128)', () => {
+  expect(needsYouState(ONE, one({}, [], 'waiting'))).toBe('waiting');
+  expect(needsYouState(ONE, one(APPROVAL))).toBe('approval');
+  expect(needsYouState(ONE, one(APPROVAL, OPEN))).toBe('review'); // #1125: review wins over approval in taskState, the approval is still the user's
+  expect(needsYouState(ONE, one({ stopped: true }, OPEN))).toBeUndefined(); // review waiting only for CI or the merge
+  expect(needsYouState(ONE, one(APPROVAL, [], 'working'))).toBeUndefined(); // the session is where the user answers
+  expect([needsYou(ONE, one(APPROVAL, OPEN)), needsYou(ONE, one({ stopped: true }, OPEN))]).toEqual([true, false]);
+});
+
+test('needsYouCounts counts each status apart; none on no task (#1128)', () => {
+  expect(needsYouCounts(SIDEBAR_STATE.tasks, SIDEBAR_STATE)).toEqual({ waiting: 1, approval: 2, review: 0 });
+  expect(needsYouCounts([ONE], one(APPROVAL, OPEN))).toEqual({ waiting: 0, approval: 0, review: 1 });
+  expect(needsYouCounts([], SIDEBAR_STATE)).toEqual({ waiting: 0, approval: 0, review: 0 });
 });

@@ -954,3 +954,10 @@ test('the tier fields keep cheap and strong as is in Portuguese (#1129)', () => 
   assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'strong' }), 'codex strong model');
   assert.equal(t('settings.agents.tier.session'), "session's model");
 });
+
+test('the needs-you dots\' tooltips (#1128): one per status, in both languages', () => {
+  const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval', 'tasks.needsYou.review'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} awaiting approval', '{n} in review, awaiting approval']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} aguardando aprovação', '{n} em review, aguardando aprovação']);
+  assert.equal(Object.hasOwn(MESSAGES.en, 'flow.node.waiting') || Object.hasOwn(MESSAGES.pt, 'flow.node.waiting'), false, 'the node reads tasks.needsYou now');
+});

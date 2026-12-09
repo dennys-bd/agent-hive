@@ -6,6 +6,7 @@ import { readdirSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepareCodexWorkspace, removeCodexWorkspace } from './agents/codex-home.js';
+import { prepareCopilotWorkspace, removeCopilotWorkspace } from './agents/copilot-plugin.js';
 import { mainFiles } from './custom-versions.js';
 import { renderWorkspaceOf } from './fork.js';
 import { HIVE_ORIGIN, listFiles, versionFiles } from './item-sources.js';
@@ -199,16 +200,23 @@ async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: Rende
     const failed = await renderTemplates(tmp, dir, target, log);
     if (failed.size > 0 && present.has(workspace)) {
       await rm(tmp, GONE);
+      await copilotCopy(ctx, workspace, dir); // the kept folder too: a copy an earlier Hive never wrote must not stay missing
       return;
     }
     for (const path of failed) await rm(join(tmp, path), GONE);
     await swap(dir, tmp, old);
     present.add(workspace);
+    await copilotCopy(ctx, workspace, dir); // before Codex's, which may throw: never skipped by it
     await prepareCodexWorkspace(dir, ctx.env());
   } catch (err) {
     if (tmp !== undefined) await rm(tmp, GONE).catch(() => undefined);
     log.error(`plugin render ${workspace}: not written (${errorName(err)})`);
   }
+}
+
+// #1130: Copilot's copy of the folder in place. Its own failure is its own log line: Claude's folder was written, so "not written" would lie
+async function copilotCopy(ctx: Ctx, workspace: string, dir: string): Promise<void> {
+  await prepareCopilotWorkspace(dir).catch((err: unknown) => ctx.log.error(`plugin render ${workspace}: Copilot copy not written (${errorName(err)})`));
 }
 
 // Every folder no workspace of the config owns, an earlier boot's included, with its Codex copy and roles. Dot entries stay: .codex holds the
@@ -222,6 +230,7 @@ async function sweep(ctx: Ctx, config: RenderConfig): Promise<void> {
     if (workspace !== undefined) ctx.present.delete(workspace); // before the folder goes: a launch in between must not name it
     const dir = join(ctx.root, entry);
     await removeCodexWorkspace(dir, ctx.env()); // first: once the folder is gone, nothing names its Codex copy
+    await removeCopilotWorkspace(dir);
     await rm(dir, GONE);
   }
 }

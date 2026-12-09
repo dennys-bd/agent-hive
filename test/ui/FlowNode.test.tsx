@@ -38,14 +38,17 @@ const overflow = (scrollHeight: number, clientHeight: number) => {
 beforeEach(() => setLanguage('pt'));
 afterEach(() => vi.restoreAllMocks());
 
-test('the header shows the name, the count and ● N in waiting for the tasks awaiting the user; the executor line names the agent and the model (#134)', () => {
+test('the header shows the name, the count and one ● N per status awaiting the user; the executor line names the agent and the model (#134, #1128)', () => {
   const since = '2026-10-09T10:00:00.000Z';
   const tasks = [task('1', { approval: { since } }), task('2'), task('3', { workerId: 'w' })];
   const s = state(tasks, [{ id: 'w', status: 'waiting', activityId: activityIdOf('I3'), runId: 'W' }]);
   render(<Node s={s} tasks={s.tasks} />);
   const header = screen.getByRole('heading', { level: 3, name: 'Build' }).parentElement as HTMLElement;
   expect(within(header).getByText('3')).toBeInTheDocument();
-  expect(within(header).getByText('● 2')).toHaveClass('text-waiting');
+  expect(within(header).getByTitle('1 aguardando você')).toHaveTextContent('● 1');
+  expect(within(header).getByTitle('1 aguardando você')).toHaveClass('text-waiting');
+  expect(within(header).getByTitle('1 aguardando aprovação')).toHaveTextContent('● 1');
+  expect(within(header).getByTitle('1 aguardando aprovação')).toHaveClass('text-approval');
   expect(screen.getByText('claude · opus')).toHaveClass('truncate');
   expect(within(header).queryByText('auto')).not.toBeInTheDocument();
 });
@@ -77,11 +80,23 @@ test('the header counts the tasks out of tries in a destructive ● N beside the
   const header = screen.getByRole('heading', { level: 3, name: 'Build' }).parentElement as HTMLElement;
   expect(within(header).getByText('● 1')).toHaveClass('text-destructive');
   expect(within(header).getByText('● 1')).toHaveAttribute('title', '1 com tentativas esgotadas');
-  expect(within(header).getByText('● 2')).toHaveClass('text-waiting');
+  expect(within(header).getByText('● 2')).toHaveClass('text-approval'); // #1128: the two approvals' own dot
   unmount();
   const calm = state([task('2', { approval: { since } })]);
   render(<Node s={calm} tasks={calm.tasks} />);
   expect(document.querySelector('.text-destructive')).toBeNull();
+});
+
+test('a review task whose approval is still the user\'s counts in its own ● N in the review colour; a review task with no approval does not (#1128)', () => {
+  const since = '2026-10-09T10:00:00.000Z';
+  const s = state([task('1', { approval: { since } }), task('2', { stopped: true })]);
+  // #1125's shape: each task's record holds an open PR, so both read review
+  const withPrs: State = { ...s, activityRecords: s.activityRecords.map((r) => ({ ...r, prs: [{ url: `https://github.com/acme/docs/pull/${r.taskIds[0].slice(1)}`, state: 'open' as const }] })) };
+  render(<Node s={withPrs} tasks={withPrs.tasks} />);
+  const header = screen.getByRole('heading', { level: 3, name: 'Build' }).parentElement as HTMLElement;
+  expect(within(header).getByTitle('1 em review, aguardando aprovação')).toHaveTextContent('● 1');
+  expect(within(header).getByTitle('1 em review, aguardando aprovação')).toHaveClass('text-review');
+  expect(within(header).queryByText('● 2')).toBeNull();
 });
 
 // #34: I1 lists I2 and I3, I3 lists I4; I5 and I6 are in no tree. The Hive's order mixes them
