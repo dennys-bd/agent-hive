@@ -68,7 +68,14 @@ export async function startRun(ctx: RunContext, experiment: Experiment, arm: Arm
   const handle = await started(ctx, prepared, controller);
   try {
     const daemon = await ctx.io.boot(handle.home, AbortSignal.any([ctx.signal, controller.signal]));
-    const live: LiveRun = { ...handle, running: { daemon, token: handle.token }, client: ctx.io.client(handle.home) };
+    const running: RunningRun = { daemon, token: handle.token };
+    // #1122: the boot's abort listener comes after the boot, so a cancel or a Quit that landed during it stopped nothing here: this run is
+    // stopped now, out of ctx.handles so no one stops it twice, and its round records nothing more (oneRun reads the aborted signal)
+    if (ctx.signal.aborted) {
+      await ctx.io.stop(running, ctx.nested).catch(() => runLog(ctx, handle.token)('stop failed'));
+      return { ...handle, failed: 'aborted' };
+    }
+    const live: LiveRun = { ...handle, running, client: ctx.io.client(handle.home) };
     ctx.handles.set(live.token, live);
     return live;
   } catch (err) {

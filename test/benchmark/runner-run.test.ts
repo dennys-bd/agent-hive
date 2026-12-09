@@ -77,6 +77,21 @@ test('startRun: a prepare that throws still records a running run under a drawn 
   assert.deepEqual([booted.token, booted.failed, booted.client !== undefined, c.ctx.handles.has('tok2')], ['tok2', undefined, true, true]);
 });
 
+test('startRun: a boot that resolves after the loop aborted stops that run, keeps it out of the live handles and records nothing more (#1122)', async () => {
+  const c = context(experiment({ status: 'running' }));
+  const exp = c.latest() ?? experiment();
+  const loop = new AbortController();
+  const booting: RunContext = {
+    ...c.ctx, signal: loop.signal,
+    io: { ...c.rig.io, boot: async (home) => { loop.abort(); return { home, address: { port: 1, secret: 's' }, child: fakeChild().child }; } },
+  };
+  const handle = await startRun(booting, exp, exp.arms[0], 1);
+  assert.deepEqual([handle.failed, handle.running, handle.client], ['aborted', undefined, undefined]);
+  assert.deepEqual(c.rig.calls.filter((call) => call.startsWith('stop')), ['stop tok1']);
+  assert.equal(booting.handles.size, 0);
+  assert.deepEqual(c.events.map((e) => e.type), ['benchmarkRunStarted']);
+});
+
 test("watchOne watches the arm's tasks with the pace's timeout and the slept time so far, the open sleep included, and keeps the watch state (#472)", async () => {
   const exp = experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1', { sleptMs: 5_000 })] }] });
   const c = context(exp);
