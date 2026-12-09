@@ -51,8 +51,13 @@ test('withResize clamps and withToggle flips, each returning a new view and leav
   expect(SIDEBAR_DEFAULTS).toEqual(before);
 });
 
-test('entryCounts: every task, each flow\'s, the ones in no flow; ● N counts waiting and approval only; sourcesOff is not read (#572)', () => {
-  const expected = { all: { total: 5, needsYou: 3 }, flows: { build: { total: 1, needsYou: 1 }, ship: { total: 2, needsYou: 1 } }, outside: { total: 2, needsYou: 1 } };
+test('entryCounts: every task, each flow\'s, the ones in no flow; needsYou counts waiting, approval and review apart; sourcesOff is not read (#572, #1128)', () => {
+  const n = (waiting: number, approval: number, review: number) => ({ waiting, approval, review });
+  const expected = {
+    all: { total: 5, needsYou: n(1, 2, 0) },
+    flows: { build: { total: 1, needsYou: n(0, 1, 0) }, ship: { total: 2, needsYou: n(1, 0, 0) } },
+    outside: { total: 2, needsYou: n(0, 1, 0) },
+  };
   resetViewState();
   expect(entryCounts(SIDEBAR_STATE)).toEqual(expected);
   resetViewState({ flowView: { sourcesOff: ['roadmap', 'notes', 'hive'] } });

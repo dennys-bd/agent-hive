@@ -4,6 +4,7 @@ import { FLOW_ENTRY_IDS } from '../../../shortcut-registry.js';
 import { ariaKeyShortcut, displayBinding } from '../../../shortcuts.js';
 import type { Flow, OperationId, State } from '../../../types.js';
 import { useIsFlowShown } from '@/components/MainDock';
+import { NeedsYouDots } from '@/components/tasks/NeedsYouDots';
 import type { TasksCenter, TasksView } from '@/hooks/use-tasks-center';
 import { t } from '@/i18n';
 import { isSettingsClosed, onShortcutKey } from '@/lib/dock-layout';
@@ -16,7 +17,7 @@ const ROW = 'flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-
 const ICON = 'size-4 shrink-0 text-muted-foreground';
 // Decision 10 (#921): a keycap 16px high, at least 22px wide, a 1px border, radius 4, 11px system sans, muted, tabular numerals
 const CHIP = 'inline-flex h-4 min-w-[22px] shrink-0 items-center justify-center rounded-[4px] border px-1 font-sans text-[11px] text-muted-foreground tabular-nums tracking-widest';
-const NONE: EntryCount = { total: 0, needsYou: 0 };
+const NONE: EntryCount = { total: 0, needsYou: { waiting: 0, approval: 0, review: 0 } };
 
 interface EntryRow { id: string; icon: ReactNode; label: string; count: EntryCount; isSelected: boolean; onClick(): void }
 
@@ -26,7 +27,7 @@ const keysOf = (index: number): string | null => {
   return id === undefined ? null : binding(id);
 };
 
-// A row (handoff §4b, #921): icon, name, ● N in the waiting colour when some of its tasks wait for the user, its total, then its key's chip
+// A row (handoff §4b, #921): icon, name, one ● N per status its tasks wait for the user under (#1128), its total, then its key's chip
 function Entry({ icon, label, count, isSelected, keys, onClick }: Omit<EntryRow, 'id'> & { keys: string | null }) {
   const mac = isMac();
   const shown = keys === null ? undefined : displayBinding(keys, mac);
@@ -38,7 +39,7 @@ function Entry({ icon, label, count, isSelected, keys, onClick }: Omit<EntryRow,
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {count.needsYou > 0 && <span className="text-signal-yellow text-xs tabular-nums">{`● ${count.needsYou}`}</span>}
+      <NeedsYouDots counts={count.needsYou} className="text-xs" />
       <span className="w-[18px] text-right text-muted-foreground text-xs tabular-nums">{count.total}</span>
       {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: the kbd sits inside the button but is not itself focusable; the button announces the key through aria-keyshortcuts */}
       {shown !== undefined && <kbd aria-hidden="true" className={CHIP}>{shown}</kbd>}

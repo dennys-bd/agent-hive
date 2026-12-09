@@ -59,7 +59,7 @@ export type NeedsYouState = 'waiting' | 'approval' | 'review';
 /** The dots' order (#1128): RANK's in status.ts, most urgent first. */
 export const NEEDS_YOU_ORDER: readonly NeedsYouState[] = ['waiting', 'approval', 'review'];
 export type NeedsYouCounts = Record<NeedsYouState, number>;
-export interface EntryCount { total: number; needsYou: number }
+export interface EntryCount { total: number; needsYou: NeedsYouCounts }
 
 /** The status under which the task waits for the user (decision 9), or undefined: a session asking, an approval, or a review whose live
  * activity still holds an approval the user can answer. taskState lets review win over approval (#15), so a task like #1125 (an approval
@@ -78,8 +78,7 @@ export function needsYouCounts(tasks: readonly Task[], state: State): NeedsYouCo
   const of = (status: NeedsYouState): number => states.filter((s) => s === status).length;
   return { waiting: of('waiting'), approval: of('approval'), review: of('review') };
 }
-const countOf = (tasks: readonly Task[], state: State): EntryCount =>
-  ({ total: tasks.length, needsYou: tasks.filter((c) => needsYou(c, state)).length });
+const countOf = (tasks: readonly Task[], state: State): EntryCount => ({ total: tasks.length, needsYou: needsYouCounts(tasks, state) });
 
 /** The tasks section's counts (decisions 9, 10): every task, each flow's by its stage, and the ones in no flow: no stage, or a stage of no
  * flow, as centerOfTask reads it, so a count agrees with where goTo sends the task. sourcesOff is not read: it filters only the center. */
