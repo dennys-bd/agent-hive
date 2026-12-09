@@ -176,11 +176,12 @@ test('needsLiquid looks at the body only; deliveredName strips one .liquid (#310
   assert.equal(deliveredName('x.liquid.liquid'), 'x.liquid');
 });
 
-test('src/template.ts imports nothing from node, so the UI can bundle it as is (#310); types.ts only type-only (#621), and repo-host.ts, Node-free itself (#1044)', () => {
+test('src/template.ts imports nothing from node, so the UI can bundle it as is (#310); types.ts only type-only (#621), and repo-host.ts, Node-free itself (#1044), and template-tier.ts (#1131)', () => {
   // Runs from dist/test: the TypeScript source is read as text.
   const imports = (file: string): string[] => [...readFileSync(fileURLToPath(new URL(`../../src/${file}`, import.meta.url)), 'utf8').matchAll(/from '([^']+)'/g)].map((match) => match[1] ?? '');
   const source = readFileSync(fileURLToPath(new URL('../../src/template.ts', import.meta.url)), 'utf8');
-  assert.deepEqual(imports('template.ts'), ['liquidjs', 'yaml', './types.js', './repo-host.js']);
+  assert.deepEqual(imports('template.ts'), ['liquidjs', 'yaml', './types.js', './repo-host.js', './template-tier.js']);
+  assert.deepEqual(imports('template-tier.ts'), ['./types.js'], 'types.ts imports only types, so its TIERS bundles node-free (#1131)');
   assert.deepEqual(imports('repo-host.ts'), ['./trusted-hosts.js']);
   assert.deepEqual(imports('trusted-hosts.ts'), []);
   assert.match(source, /^import type \{[^}]*\} from '\.\/types\.js';$/m, 'erased: the bundle gets no types.ts');

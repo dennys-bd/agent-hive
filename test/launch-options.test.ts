@@ -10,7 +10,7 @@ import { askedLaunch, hasSkill, launchRun, pluginSkills, registerLaunchOptionsRo
 import { createPluginRender, pluginRenderPath, type PluginRender } from '../src/plugin-render.js';
 import type { TaskRouteDeps } from '../src/server-tasks.js';
 import { MESSAGES } from '../src/ui/i18n.js';
-import type { Exec, LaunchOptions } from '../src/types.js';
+import { AGENT_TIERS_DEFAULT, type Exec, type LaunchOptions } from '../src/types.js';
 import { put } from './custom-fixture.js';
 import { send, settingsBody, startReviews } from './review-server.js';
 import { renderedPlugin } from './rendered-plugin.js';
@@ -105,7 +105,7 @@ async function renderedHome(t: TestContext): Promise<{ render: PluginRender; wor
   });
   const workspaces = [{ name: 'a', path: repo, variables: {}, fork: null, nestedRepos: [] }, { name: 'b', path: repo, variables: {}, fork: null, nestedRepos: [] }];
   const render = createPluginRender({ home, pluginSource: pluginSource(), log: { error: () => undefined }, env: { CODEX_HOME: codex } });
-  await render.write({ gitlabHosts: [], comb: { workspaces } });
+  await render.write({ gitlabHosts: [], agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces } });
   return { render, workspaces };
 }
 

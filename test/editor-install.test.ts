@@ -142,14 +142,14 @@ test('on win32 a step runs what the resolver answers: npm is C:\\node\\npm.cmd, 
   assert.equal(calls[0].env.NoDefaultCurrentDirectoryInExePath, '1', 'npm.cmd\'s bare node never resolves in the cwd (#633)');
 });
 
-test('on win32 a Git without unzip.exe fails the step with "unzip not found" and starts nothing (#635)', async (t) => {
+test('on win32 a .zip is unpacked by Windows\' own tar.exe, from inside the temp folder with a bare name, never by Git\'s unzip (#635)', async (t) => {
   const { calls, execFile } = recorder();
-  const r = await rig(t, [], onWin32({ execFile, isFile: () => false }));
+  const tar = 'C:\\Windows\\System32\\tar.exe';
+  const r = await rig(t, [], { platform: 'win32', env: () => ({ PATH: 'C:\\node', SystemRoot: 'C:\\Windows' }), exec: { execFile, isFile: onDisk(tar) } });
   r.routes.set('/gh/repos/terraform-linters/tflint/releases/latest', json({ tag_name: 'v0.59.1', assets: [{ name: 'tflint_windows_amd64.zip', browser_download_url: `${r.base}/dl/tflint` }] }));
   r.routes.set('/dl/tflint', (res) => { res.writeHead(200); res.end('zip'); });
   await r.installer.act({ kind: 'server', id: 'tflint' }, 'install');
   const { state } = await settled(r, 'tflint');
-  assert.ok(state.state === 'failed' && state.step === 'unzip -q', JSON.stringify(state));
-  assert.equal(state.log.split('\n').at(-1), 'unzip not found');
-  assert.deepEqual(calls, []);
+  assert.ok(state.state === 'failed' && state.step === `${tar} -xf`, JSON.stringify(state));
+  assert.deepEqual(calls.map((call) => [call.file, call.args]), [[tar, ['-xf', 'tflint_windows_amd64.zip', '-C', '.']]]);
 });

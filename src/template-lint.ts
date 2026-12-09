@@ -3,6 +3,7 @@
 import { Liquid, type StaticAnalysis } from 'liquidjs';
 import { BUILT_INS, liquidError, type ParsedTemplate, type RenderWorkspace, renderTemplate, type TemplateVariable, valueFor, workspaceValueProblem } from './template.js';
 import { type TemplateRef, templateRefs } from './template-refs.js';
+import { TIER_ONLY_FOR_SUBAGENTS } from './template-tier.js';
 import type { ItemKind } from './types.js';
 
 export type Severity = 'yellow' | 'red';
@@ -36,6 +37,7 @@ const RENDER_BUDGET_MS = 1000; // the render limit of src/template.ts: one runaw
 // item-sources.ts names the plugin's origin too, but it reads the disk, so the lint cannot import it
 const HIVE_ORIGIN = 'hive';
 const HEADER_BODY = 'The header must parse before anything else is checked.';
+const TIER_BODY = 'A tier picks a subagent\'s model; a skill runs on its stage\'s, and the render refuses a skill that names one.';
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
@@ -229,9 +231,16 @@ const compareText = (a: string, b: string): number => Number(a > b) - Number(a <
 const byPosition = (a: LintAnnotation, b: LintAnnotation): number =>
   a.line - b.line || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || compareText(a.title, b.title);
 
+// #1131: red as the render's refusal is, under the parse check whose card copy the UI already has in both languages
+const tierFindings = (parsed: ParsedTemplate, input: LintInput): LintAnnotation[] =>
+  (input.self.kind === 'skill' && parsed.tier !== undefined ? [finding(parsed.tier.line, 'red', 'parse', TIER_ONLY_FOR_SUBAGENTS, TIER_BODY)] : []);
+
 export function lintTemplate(parsed: ParsedTemplate, input: LintInput): LintAnnotation[] {
   // Every other check reads the header's variables, so a header that does not parse is answered alone
   if (parsed.errors.length > 0) return parsed.errors.map((error) => finding(error.line, 'red', 'parse', error.message, HEADER_BODY)).sort(byPosition);
-  const statics = [...variableFindings(parsed), ...requiredFindings(parsed, input.workspaces), ...valueFindings(parsed, input.workspaces), ...referenceFindings(parsed, input)];
+  const statics = [
+    ...variableFindings(parsed), ...requiredFindings(parsed, input.workspaces), ...valueFindings(parsed, input.workspaces), ...referenceFindings(parsed, input),
+    ...tierFindings(parsed, input),
+  ];
   return [...statics, ...renderFindings(parsed, input.workspaces, statics), ...headingFindings(parsed)].sort(byPosition);
 }

@@ -3,10 +3,10 @@
 // run loads anything else (#317): a shipped skill is a template, loadable only once rendered. Shaped like worker-lsp.ts: one queued writer,
 // dir() with no I/O, and ready() for the launches to wait on.
 import { readdirSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepareCodexWorkspace, removeCodexWorkspace } from './agents/codex-home.js';
-import { prepareCopilotWorkspace, removeCopilotWorkspace } from './agents/copilot-plugin.js';
+import { copilotPluginDir, prepareCopilotWorkspace, removeCopilotWorkspace } from './agents/copilot-plugin.js';
 import { mainFiles } from './custom-versions.js';
 import { renderWorkspaceOf } from './fork.js';
 import { HIVE_ORIGIN, listFiles, versionFiles } from './item-sources.js';
@@ -14,7 +14,8 @@ import { readCatalogue } from './items-catalogue.js';
 import type { Logger } from './log.js';
 import { deliveredHeader, deliveredName, hasCapabilities, hasDeclarations, type ParsedTemplate, parseTemplate, type RenderResult, renderTemplate, type RenderWorkspace } from './template.js';
 import { PLUGIN_ROOT } from './template-refs.js';
-import type { CatalogueItem, Workspace } from './types.js';
+import { hasTier, TIER_ONLY_FOR_SUBAGENTS } from './template-tier.js';
+import type { AgentId, CatalogueItem, Tier, TierCells, Workspace } from './types.js';
 
 export const PLUGINS_DIR = 'plugins'; // <home>/plugins/<workspace>
 const DIR_MODE = 0o700; // under the home, this user's only
@@ -23,12 +24,15 @@ const OLD_PREFIX = '.old-';
 const LIQUID_SUFFIX = '.liquid';
 const MD_SUFFIX = '.md';
 const GONE = { recursive: true, force: true } as const;
+const SKILLS_PREFIX = 'skills/';
 
 /** What a write reads of the config: each workspace's name, its values (#621), its checkout for the catalogue, and what its built-ins are read
- * from (#742): its fork, base branch and nested repos, the config's base branch and the GitLab hosts (#1044). Config satisfies it. */
+ * from (#742): its fork, base branch and nested repos, the config's base branch and the GitLab hosts (#1044); and each agent's tier cells
+ * (#1131), which every Settings save hands in. Config satisfies it. */
 export interface RenderConfig {
   baseBranch?: string;
   gitlabHosts: string[];
+  agentTiers: Record<AgentId, TierCells>;
   comb: { workspaces: readonly Pick<Workspace, 'name' | 'path' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>[] };
 }
 
@@ -115,36 +119,51 @@ function itemPath(path: string): string {
 
 // A plain .md is not Liquid: only its header changes (variables and basedOn out, an agent's tools line in), so a body that shows `{{ x }}` is
 // delivered as written
-const stripHeader = (parsed: ParsedTemplate): RenderResult =>
-  parsed.errors.length > 0 ? { ok: false, errors: parsed.errors } : { ok: true, text: `${deliveredHeader(parsed)}${parsed.body}` };
+const stripHeader = (parsed: ParsedTemplate, model: string | undefined): RenderResult =>
+  parsed.errors.length > 0 ? { ok: false, errors: parsed.errors } : { ok: true, text: `${deliveredHeader(parsed, model)}${parsed.body}` };
 
 // The placeholder for the folder the text is delivered in (#446): split/join, since a replace string would read a `$` in the path as a pattern
 const rooted = (text: string, dir: string): string => text.split(PLUGIN_ROOT).join(dir);
 
 const AGENTS_PREFIX = 'agents/';
-// #338: declarations must not reach Claude Code; #665: an agent's can: must reach it as a tools line, or Claude gives it every tool. can: means
-// nothing in a skill, so only an agents/ file counts
+// #338: declarations must not reach Claude Code; #665: an agent's can: must reach it as a tools line, or Claude gives it every tool; #1131: an
+// agent's tier must reach no CLI. can: and tier: mean nothing in a skill, so only an agents/ file counts
 const needsDelivery = (path: string, parsed: ParsedTemplate): boolean =>
-  hasDeclarations(parsed.header) || (path.startsWith(AGENTS_PREFIX) && hasCapabilities(parsed.header));
+  hasDeclarations(parsed.header) || (path.startsWith(AGENTS_PREFIX) && (hasCapabilities(parsed.header) || hasTier(parsed.header)));
 
-// A .liquid file through Liquid, a .md that needs delivery through its header, any other .md as it is
-function deliver(path: string, raw: string, parsed: ParsedTemplate, workspace: RenderWorkspace): RenderResult {
-  if (path.endsWith(LIQUID_SUFFIX)) return renderTemplate(parsed, workspace);
-  return needsDelivery(path, parsed) ? stripHeader(parsed) : { ok: true, text: raw };
+// #1131: cheap and strong read the agent's cell; default, no tier and a null cell name no model, so the subagent runs on the session's
+const tierModel = (cells: TierCells, tier: Tier | undefined): string | undefined =>
+  (tier === 'cheap' || tier === 'strong' ? cells[tier] ?? undefined : undefined);
+
+// #1131: a skill stage starts as a slash command, where a model would override the stage's: its tier refuses the file at the key's line, as the
+// lint marks it red. A bad value is the parse's own error at that line
+function tierRefusal(path: string, parsed: ParsedTemplate): RenderResult | undefined {
+  if (!path.startsWith(SKILLS_PREFIX) || !hasTier(parsed.header)) return undefined;
+  if (parsed.tier === undefined || parsed.errors.length > 0) return { ok: false, errors: parsed.errors };
+  return { ok: false, errors: [{ line: parsed.tier.line, message: TIER_ONLY_FOR_SUBAGENTS }] };
+}
+
+// A .liquid file through Liquid, a .md that needs delivery through its header, any other .md as it is; `model` is Claude's for the file's tier
+function deliver(path: string, raw: string, parsed: ParsedTemplate, workspace: RenderWorkspace, model: string | undefined): RenderResult {
+  if (path.endsWith(LIQUID_SUFFIX)) return renderTemplate(parsed, workspace, model);
+  return needsDelivery(path, parsed) ? stripHeader(parsed, model) : { ok: true, text: raw };
 }
 
 // Every .liquid file, and every .md whose header has declarations (#338, decision 10: its basedOn must not reach Claude Code) or is an agent's
-// with can: (#665), rendered for
+// with can: (#665) or tier: (#1131), rendered for
 // `target` with its values (#621) under its delivered name; any other .md is copied untouched but for ${HIVE_PLUGIN_ROOT}, which every delivered
-// .md gets as `dir` (#446), so Claude and Codex's copy alike read a real path. Answers the items whose template failed, each error logged once.
-// The template module's messages hold no path, and the path logged is relative to the folder
-async function renderTemplates(tmp: string, dir: string, target: RenderWorkspace, log: Pick<Logger, 'error'>): Promise<Set<string>> {
+// .md gets as `dir` (#446), so Claude and Codex's copy alike read a real path. Answers the items whose template failed, each error logged once,
+// and each delivered agent's tier by file name, for Codex's and Copilot's models (#1131). The template module's messages hold no path, and the
+// path logged is relative to the folder
+async function renderTemplates(tmp: string, dir: string, target: RenderWorkspace, claude: TierCells, log: Pick<Logger, 'error'>): Promise<{ failed: Set<string>; tiers: Map<string, Tier> }> {
   const failed = new Set<string>();
+  const tiers = new Map<string, Tier>();
   for (const path of (await listFiles(tmp)).filter((p) => p.endsWith(LIQUID_SUFFIX) || p.endsWith(MD_SUFFIX))) {
     const raw = await readFile(join(tmp, path), 'utf8');
     const parsed = parseTemplate(raw);
-    if (!path.endsWith(LIQUID_SUFFIX) && !needsDelivery(path, parsed) && !raw.includes(PLUGIN_ROOT)) continue; // left byte for byte
-    const result = deliver(path, raw, parsed, target);
+    const refused = tierRefusal(path, parsed);
+    if (refused === undefined && !path.endsWith(LIQUID_SUFFIX) && !needsDelivery(path, parsed) && !raw.includes(PLUGIN_ROOT)) continue; // left byte for byte
+    const result = refused ?? deliver(path, raw, parsed, target, tierModel(claude, parsed.tier?.value));
     if (!result.ok) {
       for (const error of result.errors) log.error(`plugin render ${target.name}: ${path}:${error.line} ${error.message}`);
       failed.add(itemPath(path));
@@ -154,9 +173,19 @@ async function renderTemplates(tmp: string, dir: string, target: RenderWorkspace
     await rm(join(tmp, delivered), GONE); // a symlink left there by hand is replaced, never written through
     await writeFile(join(tmp, delivered), rooted(result.text, dir));
     if (delivered !== path) await rm(join(tmp, path)); // a .md is delivered under its own name: removing the source would remove the delivery
+    if (parsed.tier !== undefined && delivered.startsWith(AGENTS_PREFIX)) tiers.set(delivered.slice(AGENTS_PREFIX.length), parsed.tier.value);
   }
-  return failed;
+  return { failed, tiers };
 }
+
+// #1131: file name -> the model a tier names for one agent; a tier that names none is no entry, so that agent's file gets no model line
+const modelsFor = (tiers: ReadonlyMap<string, Tier>, cells: TierCells): Map<string, string> =>
+  new Map([...tiers].flatMap(([file, tier]): [string, string][] => {
+    const model = tierModel(cells, tier);
+    return model === undefined ? [] : [[file, model]];
+  }));
+
+const exists = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
 
 // The current folder aside, the new one in, the old one gone. Launches wait on ready(), so none reads in between; a failed second rename puts
 // the current folder back
@@ -185,7 +214,7 @@ interface Ctx {
 
 // One workspace, built in .tmp-<name> and swapped in. A failing template keeps the previous folder whole; with none, the folder goes without
 // that item. Any I/O error removes the temporary folder and logs its class
-async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: RenderWorkspace): Promise<void> {
+async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: RenderWorkspace, agentTiers: RenderConfig['agentTiers']): Promise<void> {
   const workspace = target.name;
   const { home, root, log, present } = ctx;
   let tmp: string | undefined;
@@ -197,17 +226,19 @@ async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: Rende
     await Promise.all([rm(tmp, GONE), rm(old, GONE)]); // what a crash left
     await cp(ctx.pluginSource, tmp, { recursive: true });
     await overlay(home, tmp, items, workspace);
-    const failed = await renderTemplates(tmp, dir, target, log);
+    const { failed, tiers } = await renderTemplates(tmp, dir, target, agentTiers.claude, log);
     if (failed.size > 0 && present.has(workspace)) {
       await rm(tmp, GONE);
-      await copilotCopy(ctx, workspace, dir); // the kept folder too: a copy an earlier Hive never wrote must not stay missing
+      // #1131: the kept folder keeps the copy it had, and its models: this write delivered no folder to map tiers from. A copy an earlier Hive
+      // never wrote must not stay missing (#1130), so only then is one made, with no model
+      if (!(await exists(copilotPluginDir(dir)))) await copilotCopy(ctx, workspace, dir, new Map());
       return;
     }
     for (const path of failed) await rm(join(tmp, path), GONE);
     await swap(dir, tmp, old);
     present.add(workspace);
-    await copilotCopy(ctx, workspace, dir); // before Codex's, which may throw: never skipped by it
-    await prepareCodexWorkspace(dir, ctx.env());
+    await copilotCopy(ctx, workspace, dir, modelsFor(tiers, agentTiers.copilot)); // before Codex's, which may throw: never skipped by it
+    await prepareCodexWorkspace(dir, ctx.env(), modelsFor(tiers, agentTiers.codex));
   } catch (err) {
     if (tmp !== undefined) await rm(tmp, GONE).catch(() => undefined);
     log.error(`plugin render ${workspace}: not written (${errorName(err)})`);
@@ -215,8 +246,8 @@ async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: Rende
 }
 
 // #1130: Copilot's copy of the folder in place. Its own failure is its own log line: Claude's folder was written, so "not written" would lie
-async function copilotCopy(ctx: Ctx, workspace: string, dir: string): Promise<void> {
-  await prepareCopilotWorkspace(dir).catch((err: unknown) => ctx.log.error(`plugin render ${workspace}: Copilot copy not written (${errorName(err)})`));
+async function copilotCopy(ctx: Ctx, workspace: string, dir: string, models: ReadonlyMap<string, string>): Promise<void> {
+  await prepareCopilotWorkspace(dir, models).catch((err: unknown) => ctx.log.error(`plugin render ${workspace}: Copilot copy not written (${errorName(err)})`));
 }
 
 // Every folder no workspace of the config owns, an earlier boot's included, with its Codex copy and roles. Dot entries stay: .codex holds the
@@ -238,7 +269,7 @@ async function sweep(ctx: Ctx, config: RenderConfig): Promise<void> {
 async function writeAll(ctx: Ctx, config: RenderConfig, only?: readonly string[]): Promise<void> {
   await mkdir(ctx.root, { recursive: true, mode: DIR_MODE });
   const items = await readCatalogue({ home: ctx.home, pluginSource: ctx.pluginSource, workspaces: config.comb.workspaces });
-  for (const workspace of config.comb.workspaces) if (only === undefined || only.includes(workspace.name)) await writeOne(ctx, items, renderWorkspaceOf(config, workspace));
+  for (const workspace of config.comb.workspaces) if (only === undefined || only.includes(workspace.name)) await writeOne(ctx, items, renderWorkspaceOf(config, workspace), config.agentTiers);
   if (only === undefined) await sweep(ctx, config);
 }
 

@@ -90,7 +90,7 @@ test('neither template-refs.ts nor template-lint.ts imports from node, so the UI
     return [...source.matchAll(/from '([^']+)'/g)].map((match) => match[1]);
   };
   assert.deepEqual(imports('template-refs.ts'), ['./template.js']);
-  assert.deepEqual(imports('template-lint.ts'), ['liquidjs', './template.js', './template-refs.js', './types.js']);
+  assert.deepEqual(imports('template-lint.ts'), ['liquidjs', './template.js', './template-refs.js', './template-tier.js', './types.js']);
   assert.deepEqual(imports('template-map.ts'), ['./template-condition.js', './template.js']);
 });
 
@@ -271,4 +271,11 @@ test('a template reading fork.pr, baseBranch or nestedRepos without declaring th
 
 test('a template reading gitlabHosts without declaring it has no undeclared finding (#1044, decision 11)', () => {
   assert.deepEqual(lint([], ['{% if gitlabHosts contains "git.example.com" %}listed{% endif %}']), []);
+});
+
+test('a tier in a skill is red at its line; in a specialist it is no finding; a value outside the three is a parse error (#1131)', () => {
+  assert.deepEqual(lint(['tier: cheap'], ['Body.']), ['3 red parse tier is only for subagents']);
+  const specialist: LintInput = { ...INPUT, self: { origin: 'hive', kind: 'specialist', name: 'x' } };
+  assert.deepEqual(brief(lintTemplate(template(['tier: cheap'], ['Body.']), specialist)), []);
+  assert.deepEqual(brief(lintTemplate(template(['tier: fast'], ['Body.']), specialist)), ['3 red parse tier must be one of cheap, default, strong']);
 });
