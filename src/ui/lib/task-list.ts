@@ -7,14 +7,15 @@ import { sourceOf } from '../../tasks.js';
 import type { Flow, State, Task } from '../../types.js';
 import { matchesSearch } from './flow-search.js';
 import type { DisplayOptions } from './flow-view.js';
-import { needsYou } from './tasks-sidebar.js';
+import { type NeedsYouCounts, needsYouCounts } from './tasks-sidebar.js';
 import { groupTasks, hasTree, hiddenEpics } from './tree-groups.js';
 
 /** A row (#577 decision 6): the task, its depth in its tree, its tree's root id while the tree toggle is on (so a page never splits a tree), and
  * an epic's direct children done over all of them. */
 export interface ListRow { task: Task; depth: number; tree?: string; children?: TreeCount }
-/** A group (decisions 2, 3): a flow's, keyed by its name, or sem fluxo's, keyed ''; needsYou counts its rows that wait for the user. */
-export interface ListGroup { key: string; flow?: Flow; rows: ListRow[]; needsYou: number }
+/** A group (decisions 2, 3): a flow's, keyed by its name, or sem fluxo's, keyed ''; needsYou counts its rows that wait for the user, per
+ * status (#1128). */
+export interface ListGroup { key: string; flow?: Flow; rows: ListRow[]; needsYou: NeedsYouCounts }
 
 export const LIST_PAGE = 25; // decision 7: rows a page shows
 export const OUTSIDE_GROUP = ''; // no flow is named '' (isFlowName)
@@ -55,7 +56,7 @@ export function listGroups(state: State, display: DisplayOptions, search: string
     key,
     ...(flow === undefined ? {} : { flow }),
     rows: isTree ? treeRows(state, tasks) : tasks.map((task) => ({ task, depth: 0 })),
-    needsYou: tasks.filter((c) => needsYou(c, state)).length,
+    needsYou: needsYouCounts(tasks, state),
   });
   const flows = state.flows.map((flow) => group(flow.name, byStage(flow, shown.filter((c) => keyOf(c) === flow.name)), flow));
   return [...flows, group(OUTSIDE_GROUP, shown.filter((c) => keyOf(c) === OUTSIDE_GROUP))].filter((g) => g.rows.length > 0);

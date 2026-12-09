@@ -50,13 +50,24 @@ test('with the tree on, a tree comes first where its root sat, children by depth
   expect(listGroups(s, FLAT, '')[0].rows.every((r) => r.tree === undefined && r.children === undefined)).toBe(true);
 });
 
-test('needsYou counts the group\'s tasks waiting for you or for an approval, never one at work or new (#577 decision 3)', () => {
+const NO_ONE = { waiting: 0, approval: 0, review: 0 };
+// The record withPointedWork wrote for each task, now with an open PR (#1128)
+const withOpenPrs = (s: State): State => ({
+  ...s, activityRecords: s.activityRecords.map((r) => ({ ...r, prs: [{ url: `https://github.com/acme/docs/pull/${r.taskIds[0].slice(1)}`, state: 'open' as const }] })),
+});
+
+test('needsYou counts the group\'s tasks per status, waiting for you or for an approval, never one at work or new (#577 decision 3, #1128)', () => {
   const workers: Worker[] = [
     { id: 's1', status: 'waiting', activityId: activityIdOf('I1'), runId: 'W1' },
     { id: 's3', status: 'working', activityId: activityIdOf('I3'), runId: 'W3' },
   ];
   const s = state([task('1', 'spec'), task('2', 'build', {}, { approval: { since: '2026-11-05T10:00:00.000Z' } }), task('3', 'spec'), task('4')], workers);
-  expect(listGroups(s, FLAT, '').map((g) => [g.key, g.needsYou])).toEqual([['feature', 2], ['', 0]]);
+  expect(listGroups(s, FLAT, '').map((g) => [g.key, g.needsYou])).toEqual([['feature', { waiting: 1, approval: 1, review: 0 }], ['', NO_ONE]]);
+});
+
+test('the #1125 shape, an approval awaiting in its stage while its docs PR is open, counts as one review; an open PR with no approval counts nothing (#1128)', () => {
+  const s = withOpenPrs(state([task('1', 'spec', {}, { approval: { since: '2026-12-09T10:00:00.000Z' } }), task('2', 'spec', {}, { stopped: true })]));
+  expect(listGroups(s, FLAT, '').map((g) => [g.key, g.needsYou])).toEqual([['feature', { waiting: 0, approval: 0, review: 1 }]]);
 });
 
 const rowsOf = (trees: Array<string | undefined>): ListRow[] =>

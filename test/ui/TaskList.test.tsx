@@ -43,10 +43,11 @@ test('one table: the five column headers, a group per flow in config order and s
   expect(rowIds()).toEqual(['I3', 'I1', 'I2']);
 });
 
-test('a group header counts its tasks and shows ● N of those waiting for you or for an approval in the waiting colour; none at 0 (#577 decision 3)', () => {
+test('a group header counts its tasks and shows one ● N per status awaiting you, each in its colour with its tooltip; none at 0 (#577 decision 3, #1128)', () => {
   render(<Harness state={state([task('1', 'spec'), task('2', 'spec', {}, { approval: { since: '2026-11-05T10:00:00.000Z' } }), task('3', 'triage')], [waitingOn('I1')])} />);
-  expect(header(/^feature/)).toHaveTextContent(/^feature2● 2$/);
-  expect(within(header(/^feature/)).getByText('● 2')).toHaveClass('text-signal-yellow');
+  expect(header(/^feature/)).toHaveTextContent(/^feature2● 1● 1$/);
+  expect(within(header(/^feature/)).getByTitle('1 aguardando você')).toHaveClass('text-waiting');
+  expect(within(header(/^feature/)).getByTitle('1 aguardando aprovação')).toHaveClass('text-approval');
   expect(header(/^bug/)).toHaveTextContent(/^bug1$/);
 });
 
