@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import type { CleanExperimentAnswer, Experiment } from '../../../types';
 import { roundsText } from '@/components/benchmark/sidebar-groups';
 import { Confirm } from '@/components/Confirm';
 import { t, tPlural } from '@/i18n';
+import { cancelExperiment, refusalText } from '@/lib/benchmark-run-api';
 import { toast } from '@/lib/toast';
 
 interface ConfirmArgs { experiment?: Experiment; open: boolean; onOpenChange(open: boolean): void; onConfirm(): Promise<void> }
@@ -24,6 +26,33 @@ export function DeleteConfirm({ experiment, open, onOpenChange, onConfirm }: Con
     <Confirm
       danger title={t('benchmark.header.deleteTitle')} context={<span className="font-mono">{`${experiment.name} · ${roundsText(experiment.rounds.length)}`}</span>}
       message={t('benchmark.header.deleteText')} confirmLabel={t('benchmark.header.deleteConfirm')} onConfirm={onConfirm} open={open} onOpenChange={onOpenChange}
+    />
+  );
+}
+
+interface CancelConfirmArgs { experiment: Experiment; open: boolean; onOpenChange(open: boolean): void }
+
+/** #1122: the red primary; the post answers once the live runs stopped, so the primary stays pending until then. A refusal shows under the
+ *  body with the dialog open, as the sleep dialogs show theirs. */
+export function CancelConfirm({ experiment, open, onOpenChange }: CancelConfirmArgs) {
+  const [error, setError] = useState<string>();
+  const cancel = async (): Promise<void> => {
+    setError(undefined);
+    try {
+      await cancelExperiment(experiment.id);
+    } catch (err) {
+      setError(refusalText(err));
+      throw err; // a rejected action keeps DialogBase open
+    }
+  };
+  const change = (next: boolean): void => {
+    if (!next) setError(undefined); // a reopened dialog starts without the last refusal
+    onOpenChange(next);
+  };
+  return (
+    <Confirm
+      danger title={t('benchmark.header.cancelTitle')} context={<span className="font-mono">{experiment.name}</span>}
+      message={t('benchmark.header.cancelText')} confirmLabel={t('benchmark.header.cancel')} onConfirm={cancel} error={error} open={open} onOpenChange={change}
     />
   );
 }
