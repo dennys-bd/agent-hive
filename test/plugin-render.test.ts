@@ -184,6 +184,7 @@ test('a folder an earlier boot left counts as the previous one: dir() answers it
   assert.equal(render.dir('a'), dir);
   await render.write(config(r.repo, 'a'));
   assert.equal(await readFile(join(dir, 'marker.md'), 'utf8'), 'from an earlier boot');
+  assert.equal(await readFile(join(copilotPluginDir(dir), 'marker.md'), 'utf8'), 'from an earlier boot', 'Copilot gets a copy of the kept folder (#1130)');
 });
 
 test('a crash\'s .tmp-a and .old-a are removed by the next write of a (#316)', async (t) => {

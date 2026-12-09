@@ -22,6 +22,9 @@ test('withoutModel drops the frontmatter\'s model: line only, LF or CRLF; a file
   assert.equal(withoutModel(STRIPPED), STRIPPED);
   assert.equal(withoutModel('model: sonnet\nno fence\n'), 'model: sonnet\nno fence\n');
   assert.equal(withoutModel('---\nname: x\n  model: nested\n---\n'), '---\nname: x\n  model: nested\n---\n', 'an indented line is no top-level key');
+  assert.equal(withoutModel('---\r\nname: x\nmodel: a\r\n---\nmodel: b\n'), '---\r\nname: x\n---\nmodel: b\n', 'mixed line ends keep their own');
+  assert.equal(withoutModel('﻿---\nmodel: a\n--- \nx\n'), '﻿---\n--- \nx\n', 'a BOM and a fence with trailing blanks');
+  assert.equal(withoutModel('---\nmodel: a\nno closing fence\n'), '---\nmodel: a\nno closing fence\n');
 });
 
 test('prepare copies every file of the folder, strips model: from its agents only, and leaves the shared folder untouched (#1130)', async (t) => {
