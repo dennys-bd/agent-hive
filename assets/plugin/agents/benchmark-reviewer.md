@@ -20,8 +20,8 @@ The section "The checklist" of `${HIVE_PLUGIN_ROOT}/skills/new-benchmark/SKILL.m
 Hold the draft to every check of the checklist, by its heading:
 
 - "The arm exercises its variable": per stage, the agent that does the work and whether it can reach the variable.
-- "No stage asks a question": each stage that runs an agent, and its prompt, which also forbids asking and ending the run; and the tool that ends the run, as the checklist names it, in `isolation.deniedTools`.
-- "Permission paths are anchored at the root": every path rule in `isolation.allowedTools` and in each arm's `rules`; a `./**` stops covering the worktree once the worker changes folder.
+- "No stage asks a question": each stage that runs an agent, and whether its prompt forbids asking and ending the run; and that `isolation.deniedTools`, as every arm resolves it (`all` and each `perArm` entry), holds the tool that ends the run, as the checklist names it.
+- "Permission paths are anchored at the root": every path rule in `isolation.allowedTools` (`all` and each `perArm` entry) and in each arm's `rules`; a `./**` stops covering the worktree once the worker changes folder.
 - "An arm's MCP server comes through a plugin": each arm's `plugins`, `rules.allow` and the agent of its stages.
 - "The overrides cover every agent that does the work": each dispatched subagent, and the override that maps it.
 - "The flow is the experiment's own": the flow, and every `manualApproval`.
