@@ -24,7 +24,7 @@ const WAKE = z.object({ deadline: z.union([z.literal('finish-round'), z.literal(
 
 export interface BenchControlRouteDeps {
   requireLive(res: Response): { state: State } | undefined;
-  runner: Pick<BenchRunner, 'run' | 'sleep' | 'wake' | 'isLive' | 'blindness'>;
+  runner: Pick<BenchRunner, 'run' | 'sleep' | 'wake' | 'cancel' | 'isLive' | 'blindness'>;
   dispatch(event: BenchmarkEvent): Promise<unknown>;
   log: Pick<Logger, 'warn'>;
 }
@@ -85,7 +85,8 @@ function registerStartRoutes(app: Express, deps: BenchControlRouteDeps): void {
     const hit = found(deps, req, res);
     if (hit === undefined) return;
     const { experiment } = hit;
-    if (isRunning(experiment)) return refuse(deps, req, res, experiment, 'run');
+    // #1122: a cancelled experiment never runs again, whatever it still owes
+    if (isRunning(experiment) || experiment.status === 'cancelled') return refuse(deps, req, res, experiment, 'run');
     if (missingRuns(experiment).length === 0) return fail(deps, req, res, HTTP_CONFLICT, 'nothing_missing', 'every run of every round has run');
     await start(deps, req, res, experiment, hit.machine);
   });
@@ -94,7 +95,7 @@ function registerStartRoutes(app: Express, deps: BenchControlRouteDeps): void {
     const body = hit === undefined ? undefined : parsed(deps, MORE, req, res);
     if (hit === undefined || body === undefined) return;
     const { experiment } = hit;
-    if (experiment.status === 'draft') return refuse(deps, req, res, experiment, 'more-rounds');
+    if (experiment.status === 'draft' || experiment.status === 'cancelled') return refuse(deps, req, res, experiment, 'more-rounds');
     // the pace is read again where it is edited, undo included: the request's own read can be older than a concurrent edit, which an undo
     // must not clobber, so it takes back its pairs only
     const pairsBy = async (delta: number): Promise<unknown> => {
@@ -116,6 +117,14 @@ function registerPaceRoutes(app: Express, deps: BenchControlRouteDeps): void {
     if (experiment === undefined) return;
     if (!isRunning(experiment)) return refuse(deps, req, res, experiment, 'stop-after-round');
     await deps.dispatch({ type: 'benchmarkStopAfterRound', id: experiment.id, on: true });
+    ok(res, HTTP_OK);
+  });
+  // #1122: the answer waits for the runner, so a 200 means the live runs stopped (or the bounded wait for the loop ran out, which hive.log says)
+  app.post(`${E}/cancel`, async (req, res) => {
+    const experiment = found(deps, req, res)?.experiment;
+    if (experiment === undefined) return;
+    if (!isRunning(experiment)) return refuse(deps, req, res, experiment, 'cancel');
+    await deps.runner.cancel(experiment.id);
     ok(res, HTTP_OK);
   });
   app.post(`${E}/sleep`, async (req, res) => {
