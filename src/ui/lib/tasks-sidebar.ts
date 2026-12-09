@@ -3,8 +3,7 @@
 // tasks section counts: every task, each flow's, the ones in no flow, and of them how many wait for the user.
 import { flowOf } from '../../flows.js';
 import type { State, Task } from '../../types.js';
-import type { TaskState } from './status.js';
-import { taskState } from './task-state.js';
+import { answerableActivity, taskState } from './task-state.js';
 import { readView, writeView } from './view-state.js';
 
 export type SidebarSection = 'automation' | 'tasks' | 'sources' | 'repos';
@@ -55,12 +54,30 @@ export const withResize = (view: TasksSidebarView, section: SidebarSection, heig
 export const withToggle = (view: TasksSidebarView, section: SidebarSection): TasksSidebarView =>
   ({ ...view, closed: { ...view.closed, [section]: !view.closed[section] } });
 
+/** A status under which a task waits for the user (decision 9, #1128): each has its own ● N, in its own colour. */
+export type NeedsYouState = 'waiting' | 'approval' | 'review';
+/** The dots' order (#1128): RANK's in status.ts, most urgent first. */
+export const NEEDS_YOU_ORDER: readonly NeedsYouState[] = ['waiting', 'approval', 'review'];
+export type NeedsYouCounts = Record<NeedsYouState, number>;
 export interface EntryCount { total: number; needsYou: number }
 
-// Decision 9: "needs you" is a session waiting for the user or an approval to answer
-const NEEDS_YOU: ReadonlySet<TaskState> = new Set<TaskState>(['waiting', 'approval']);
-/** Whether the task waits for the user (decision 9): the sidebar's counts and the list's group headers (#577) read this one rule. */
-export const needsYou = (task: Task, state: State): boolean => NEEDS_YOU.has(taskState(task, state));
+/** The status under which the task waits for the user (decision 9), or undefined: a session asking, an approval, or a review whose live
+ * activity still holds an approval the user can answer. taskState lets review win over approval (#15), so a task like #1125 (an approval
+ * under its open docs PR) is read here; a review waiting only for CI or the merge asks nothing. The sidebar's counts, the list's group headers
+ * and its row's button (#577) and the stage column's header (#134) read this one rule. */
+export function needsYouState(task: Task, state: State): NeedsYouState | undefined {
+  const status = taskState(task, state);
+  if (status === 'waiting' || status === 'approval') return status;
+  return status === 'review' && answerableActivity(task, state) !== undefined ? 'review' : undefined;
+}
+export const needsYou = (task: Task, state: State): boolean => needsYouState(task, state) !== undefined;
+
+/** How many of `tasks` wait for the user, per status (#1128). */
+export function needsYouCounts(tasks: readonly Task[], state: State): NeedsYouCounts {
+  const states = tasks.map((task) => needsYouState(task, state));
+  const of = (status: NeedsYouState): number => states.filter((s) => s === status).length;
+  return { waiting: of('waiting'), approval: of('approval'), review: of('review') };
+}
 const countOf = (tasks: readonly Task[], state: State): EntryCount =>
   ({ total: tasks.length, needsYou: tasks.filter((c) => needsYou(c, state)).length });
 
