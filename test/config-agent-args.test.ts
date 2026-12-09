@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLAUDE_ALIAS, checkStageModels, foreignModel, parseAgentModels } from '../src/config-agent-args.js';
-import { AGENT_IDS, type Stage } from '../src/types.js';
+import { CLAUDE_ALIAS, checkStageModels, foreignModel, parseAgentModels, parseAgentTiers } from '../src/config-agent-args.js';
+import { AGENT_IDS, AGENT_TIERS_DEFAULT, type Stage } from '../src/types.js';
 
 const stage = (extra: Partial<Stage>): Stage => ({ name: 'dev', from: {}, prompt: 'p', ...extra });
 const noModels = () => Object.fromEntries(AGENT_IDS.map((id) => [id, null]));
@@ -34,4 +34,25 @@ test('copilot refuses a bare Claude alias by field, as its default model and on 
     assert.equal(foreignModel('copilot', model), false);
   }
   assert.equal(foreignModel('codex', 'claude-sonnet-5.5'), true, 'codex\'s rule unchanged');
+});
+
+const TIERS = { claude: { cheap: 'haiku', strong: 'opus' }, codex: { cheap: 'gpt-5.6-terra', strong: null }, copilot: { cheap: null, strong: 'claude-sonnet-5.5' } };
+
+test('parseAgentTiers takes cheap and strong per agent, each null or a model that agent takes (#1129)', () => {
+  assert.deepEqual(parseAgentTiers(TIERS), TIERS);
+  assert.deepEqual(parseAgentTiers(AGENT_TIERS_DEFAULT), { claude: { cheap: null, strong: null }, codex: { cheap: null, strong: null }, copilot: { cheap: null, strong: null } });
+});
+
+test('parseAgentTiers refuses a missing agent, a missing or extra cell, a non-string and another agent\'s model, naming the cell (#1129)', () => {
+  const { codex: _codex, ...noCodex } = TIERS;
+  const cases: [unknown, string][] = [
+    [noCodex, '"agentTiers.codex" must be an object with cheap and strong'],
+    [{ ...TIERS, gemini: { cheap: null, strong: null } }, '"agentTiers" has an unknown agent "gemini"'],
+    [{ ...TIERS, codex: { cheap: null } }, '"agentTiers.codex.strong" must be null or a model name'],
+    [{ ...TIERS, codex: { cheap: null, strong: null, default: null } }, '"agentTiers.codex" has an unknown tier "default"'],
+    [{ ...TIERS, claude: { cheap: 3, strong: null } }, '"agentTiers.claude.cheap" must be null or a model name'],
+    [{ ...TIERS, codex: { cheap: 'opus', strong: null } }, '"agentTiers.codex.cheap" "opus" is a Claude model; codex needs a Codex model name'],
+    [{ ...TIERS, copilot: { cheap: null, strong: 'sonnet' } }, '"agentTiers.copilot.strong" "sonnet" is another agent\'s model alias; copilot needs a Copilot model id'],
+  ];
+  for (const [value, message] of cases) assert.throws(() => parseAgentTiers(value), { message: `hive.config.json: ${message}` }, message);
 });

@@ -930,6 +930,15 @@ export const HIVE_EPIC: NonNullable<Item['epic']> = { follows: NEW_SOURCE_EPICS.
 /** The coding agents a stage can run (#516): ids only, their per-agent facts live in agents.ts. #101 adds codex here and there. */
 export const AGENT_IDS = ['claude', 'codex', 'copilot'] as const; // #927: codex runs flow stages; its free sessions are #931. #873: copilot runs flow stages; its hooks, copy, headless, usage and limits are #608's nodes 2 to 8
 export type AgentId = (typeof AGENT_IDS)[number];
+/** #1129: the model tiers that name a model in Config.agentTiers; `default`, the third tier, has no cell: it never names one. */
+export const TIER_CELLS = ['cheap', 'strong'] as const;
+export type TierCell = (typeof TIER_CELLS)[number];
+/** #1129: the model `cheap` and `strong` map to for one agent; null = no model written, so the subagent runs on the session's model. */
+export type TierCells = Record<TierCell, string | null>;
+/** #1129: every cell null: what a first save writes, as nothing changed before the table. */
+export const AGENT_TIERS_DEFAULT: Record<AgentId, TierCells> = {
+  claude: { cheap: null, strong: null }, codex: { cheap: null, strong: null }, copilot: { cheap: null, strong: null },
+};
 /** One headless run of an evaluate stage (#877): its agent and launch picks; focus on a reviewer only. */
 export interface EvaluateRow { agent: AgentId; model?: string; specializedAgent?: string; focus?: string }
 /** What a new form offers as the default agent and what a file from before #516 reads as. */
