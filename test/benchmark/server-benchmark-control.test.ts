@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { benchmarkReduce } from '../../src/benchmark-reducer.js';
@@ -42,10 +43,13 @@ function routes(t: TestContext, exp: Experiment, stub: { live?: boolean; answer?
       blindness: async (e) => { calls.push(['blindness', e.pace.pairs]); return stub.leak; },
     },
   });
-  const server = app.listen(0);
+  // A wildcard bind can share its port number with another test's 127.0.0.1 server under the parallel run
+  const server = app.listen(0, '127.0.0.1');
   t.after(() => server.close());
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/benchmark/experiments`;
+  const ready = once(server, 'listening');
   const post = async (path: string, body: unknown = {}): Promise<[number, unknown]> => {
+    await ready;
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/benchmark/experiments`;
     const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return [res.status, await res.json()];
   };
