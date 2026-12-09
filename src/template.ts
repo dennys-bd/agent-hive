@@ -5,6 +5,7 @@ import { Liquid, LiquidError } from 'liquidjs';
 import { type Document, isMap, isNode, isScalar, LineCounter, type Pair, parseDocument, type YAMLError } from 'yaml';
 import type { BuiltIns, VariableValue, Workspace } from './types.js';
 import { GITLAB_HOST } from './repo-host.js';
+import { hasTier, readTier, type TemplateTier } from './template-tier.js';
 
 // #621: the config holds it now; template-edit.ts and the editor still import it from here
 export type { BuiltIns, VariableValue };
@@ -44,6 +45,7 @@ export interface ParsedTemplate {
   bodyLine: number;
   variables: TemplateVariable[];
   basedOn?: BasedOn[]; // #338: one origin or a list in the header, always a list here
+  tier?: TemplateTier; // #1131: a valid tier: key only; a bad value is an error instead
   errors: TemplateError[];
   /** The text as given and its header's Document: a render answers the text untouched, or drops keys without parsing again. */
   readonly [SOURCE]: { text: string; doc: Document.Parsed };
@@ -248,11 +250,12 @@ export function parseTemplate(text: string): ParsedTemplate {
   if (typeof data === 'string') return { ...blank, errors: [{ line: HEADER_FIRST_LINE, message: data }] };
   const read = readVariables(doc, data.variables, lineCounter);
   const canProblem = hasCapabilities(data) ? capabilityProblem(data.can) : undefined;
-  const errors = canProblem === undefined
-    ? read.errors
-    : [...read.errors, { line: headerLine(lineCounter, topPair(doc, 'can')?.key), message: canProblem }];
+  const canErrors = canProblem === undefined ? [] : [{ line: headerLine(lineCounter, topPair(doc, 'can')?.key), message: canProblem }];
+  // #1131: a value outside the three refuses the file at the key's line, red in the lint as any parse error
+  const tier = readTier(data, headerLine(lineCounter, topPair(doc, 'tier')?.key));
+  const errors = tier !== undefined && 'message' in tier ? [...read.errors, ...canErrors, tier] : [...read.errors, ...canErrors];
   const { variables } = read;
-  const parsed: ParsedTemplate = { ...blank, header: data, variables, errors };
+  const parsed: ParsedTemplate = { ...blank, header: data, variables, errors, ...(tier === undefined || 'message' in tier ? {} : { tier }) };
   if (!Object.hasOwn(data, 'basedOn')) return parsed;
   const basedOn = readBasedOn(data.basedOn, headerLine(lineCounter, topPair(doc, 'basedOn')?.key));
   return Array.isArray(basedOn) ? { ...parsed, basedOn } : { ...parsed, errors: [...errors, basedOn] };
@@ -262,6 +265,8 @@ const hasLiquid = (body: string): boolean => LIQUID_MARK.test(body);
 /** Whether the header holds what the delivery drops: variables or basedOn. Exported for the plugin render (#338, decision 10). */
 export const hasDeclarations = (header: Record<string, unknown>): boolean =>
   Object.hasOwn(header, 'variables') || Object.hasOwn(header, 'basedOn');
+// What makes a header delivered rather than kept byte for byte: declarations (#338), an agent's can: (#665), a tier (#1131)
+const rewritesHeader = (header: Record<string, unknown>): boolean => hasDeclarations(header) || hasCapabilities(header) || hasTier(header);
 
 /** The workspace a render is for (#621): its name, which is the `workspace` built-in, its values from the config, and the other built-ins read
  * from its Settings (#742). src/fork.ts's renderWorkspaceOf builds it from the config; a render for no workspace passes NO_BUILT_INS. */
@@ -316,11 +321,11 @@ export function liquidError(err: unknown, bodyLine: number): TemplateError {
   return { line: bodyLine + line - 1, message: message.replace(LIQUID_POSITION, '') };
 }
 
-export function deliveredHeader(parsed: ParsedTemplate): string {
+export function deliveredHeader(parsed: ParsedTemplate, model?: string): string {
   const { text, doc } = parsed[SOURCE];
   const addsTools = needsTools(parsed.header);
   const can = parsed.header.can;
-  if (!hasDeclarations(parsed.header) && !hasCapabilities(parsed.header)) return text.slice(0, text.length - parsed.body.length);
+  if (!rewritesHeader(parsed.header)) return text.slice(0, text.length - parsed.body.length);
   // the clone, never the parse: the same parse renders every workspace
   const delivered = doc.clone();
   delivered.delete('variables');
@@ -330,6 +335,9 @@ export function deliveredHeader(parsed: ParsedTemplate): string {
   // would read as no writing capability while Claude got the write tools
   if (Array.isArray(can)) delivered.set('can', delivered.createNode(can, { flow: true }));
   if (addsTools) delivered.set('tools', toolsLine(Array.isArray(can) ? can : []));
+  // #1131: a tier replaces any written model with its own for this agent, or with none; the key itself never reaches a CLI
+  if (hasTier(parsed.header)) for (const key of ['tier', 'model']) delivered.delete(key);
+  if (hasTier(parsed.header) && model !== undefined) delivered.set('model', model);
   if (!isMap(delivered.contents) || delivered.contents.items.length === 0) return '';
   // lineWidth 0: yaml would otherwise refold long values at 80 columns; no flow padding: can: [read] stays on the one line Codex's reader
   // parses, as written; the line ending follows the source's
@@ -337,14 +345,14 @@ export function deliveredHeader(parsed: ParsedTemplate): string {
   return `${FENCE}\n${delivered.toString({ lineWidth: 0, flowCollectionPadding: false })}${FENCE}\n`.replace(/\n/g, eol);
 }
 
-export function renderTemplate(parsed: ParsedTemplate, workspace: RenderWorkspace): RenderResult {
+export function renderTemplate(parsed: ParsedTemplate, workspace: RenderWorkspace, model?: string): RenderResult {
   if (parsed.errors.length > 0) return { ok: false, errors: parsed.errors };
-  if (!hasDeclarations(parsed.header) && !hasCapabilities(parsed.header) && !hasLiquid(parsed.body)) return { ok: true, text: parsed[SOURCE].text };
+  if (!rewritesHeader(parsed.header) && !hasLiquid(parsed.body)) return { ok: true, text: parsed[SOURCE].text };
   const refused = valueErrors(parsed, workspace);
   if (refused.length > 0) return { ok: false, errors: refused };
   try {
     const body: string = hasLiquid(parsed.body) ? engine.parseAndRenderSync(parsed.body, contextFor(parsed.variables, workspace)) : parsed.body;
-    return { ok: true, text: `${deliveredHeader(parsed)}${body}` };
+    return { ok: true, text: `${deliveredHeader(parsed, model)}${body}` };
   } catch (err) {
     return { ok: false, errors: [liquidError(err, parsed.bodyLine)] };
   }

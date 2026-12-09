@@ -933,6 +933,9 @@ export type AgentId = (typeof AGENT_IDS)[number];
 /** #1129: the model tiers that name a model in Config.agentTiers; `default`, the third tier, has no cell: it never names one. */
 export const TIER_CELLS = ['cheap', 'strong'] as const;
 export type TierCell = (typeof TIER_CELLS)[number];
+/** #1131: the tiers a subagent's frontmatter may name; `default` names no model (the session's). */
+export const TIERS = ['cheap', 'default', 'strong'] as const;
+export type Tier = (typeof TIERS)[number];
 /** #1129: the model `cheap` and `strong` map to for one agent; null = no model written, so the subagent runs on the session's model. */
 export type TierCells = Record<TierCell, string | null>;
 /** #1129: every cell null: what a first save writes, as nothing changed before the table. */
