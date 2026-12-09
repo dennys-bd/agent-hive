@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { benchmarkReduce } from '../../src/benchmark-reducer.js';
@@ -37,14 +38,18 @@ function routes(t: TestContext, exp: Experiment, stub: { live?: boolean; answer?
       },
       sleep: async (id, reason, wakeAt) => { calls.push(['sleep', id, reason, wakeAt]); },
       wake: async (id, deadline) => { calls.push(['wake', id, deadline]); },
+      cancel: async (id) => { calls.push(['cancel', id]); },
       isLive: () => stub.live ?? false,
       blindness: async (e) => { calls.push(['blindness', e.pace.pairs]); return stub.leak; },
     },
   });
-  const server = app.listen(0);
+  // A wildcard bind can share its port number with another test's 127.0.0.1 server under the parallel run
+  const server = app.listen(0, '127.0.0.1');
   t.after(() => server.close());
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/benchmark/experiments`;
+  const ready = once(server, 'listening');
   const post = async (path: string, body: unknown = {}): Promise<[number, unknown]> => {
+    await ready;
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/benchmark/experiments`;
     const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return [res.status, await res.json()];
   };
@@ -71,6 +76,9 @@ test("each route answers 409 when the experiment's status refuses it, and nothin
     ['running', '/run', {}], ['sleeping', '/run', {}], ['draft', '/sleep', { reason: 'night' }], ['sleeping', '/sleep', { reason: 'night' }],
     ['running', '/wake', {}], ['draft', '/wake', {}], ['done', '/wake', {}], ['draft', '/more-rounds', { pairs: 1 }],
     ['draft', '/stop-after-round', {}], ['done', '/stop-after-round', {}],
+    // #1122: a cancelled experiment never runs, sleeps, wakes or gets more rounds again; only a live one is cancelled
+    ['cancelled', '/run', {}], ['cancelled', '/more-rounds', { pairs: 1 }], ['cancelled', '/sleep', { reason: 'night' }], ['cancelled', '/wake', {}],
+    ['cancelled', '/stop-after-round', {}], ['draft', '/cancel', {}], ['done', '/cancel', {}], ['cancelled', '/cancel', {}],
   ];
   for (const [status, path, body] of cases) {
     const h = routes(t, experiment({ status }));
@@ -177,4 +185,15 @@ test('run and more-rounds of an experiment whose workspace is on wsl:X answer 40
   assert.deepEqual(await h.post('/exp-1/run'), remote);
   assert.deepEqual(await h.post('/exp-1/more-rounds', { pairs: 1 }), remote);
   assert.deepEqual([h.calls, h.events], [[], []]);
+});
+
+test('cancel hands a running or a sleeping experiment to the runner and answers 200 once it returned; an unknown experiment is 404 (#1122)', async (t) => {
+  for (const status of ['running', 'sleeping'] as ExperimentStatus[]) {
+    const h = routes(t, experiment({ status }));
+    assert.deepEqual(await h.post('/exp-1/cancel'), [200, { ok: true }], status);
+    assert.deepEqual(h.calls, [['cancel', 'exp-1']], status);
+  }
+  const h = routes(t, experiment({ status: 'running' }));
+  assert.deepEqual(codeOf(await h.post('/nope/cancel')), [404, 'unknown_experiment']);
+  assert.deepEqual(h.calls, []);
 });

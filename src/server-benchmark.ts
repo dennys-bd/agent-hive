@@ -44,7 +44,7 @@ export interface BenchmarkRouteDeps extends DraftDeps {
   ghEnv: GhEnv; // #961: the benchmark PR's gh runs as accounts.github's login
   gitlabAccess: GitlabAccess; // #1053: the benchmark PR of a workspace on GitLab opens its MR with the host's account
   evaluator: BenchEvaluator; // #474
-  runner: Pick<BenchRunner, 'run' | 'sleep' | 'wake' | 'isLive' | 'blindness'>; // #472
+  runner: Pick<BenchRunner, 'run' | 'sleep' | 'wake' | 'cancel' | 'isLive' | 'blindness'>; // #472, #1122
   session: AskSessionDeps; // #478: ask the agent's local session
   queue?: Queue; // #478: the one queue benchmark_draft shares, so a tool write and a route write never interleave; none: the routes' own
 }

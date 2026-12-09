@@ -1,6 +1,6 @@
 // The benchmark's runner (#472), one per Hive, created in server.ts beside the evaluator. Per live experiment: an AbortController, the sleep
-// gate and the live runs (its RunContext), and the deadline; the wakeAt timers apart. Nothing survives the Hive: a Quit aborts every loop,
-// and the boot guard (#458) leaves what ran interrupted for `run` to resume.
+// gate and the live runs (its RunContext), and the deadline; the wakeAt timers apart. A cancel (#1122) aborts one loop and stops its runs;
+// nothing survives the Hive: a Quit aborts every loop, and the boot guard (#458) leaves what ran interrupted for `run` to resume.
 import { setTimeout as delay } from 'node:timers/promises';
 import { experimentDir } from '../benchmark-guards.js';
 import type { Logger } from '../log.js';
@@ -21,6 +21,7 @@ export interface BenchRunner {
   run(id: string): Promise<StartAnswer>; // takes the lock and starts the loop in the background
   sleep(id: string, reason: string, wakeAt?: string): Promise<void>;
   wake(id: string, deadline?: WakeDeadline): Promise<void>;
+  cancel(id: string): Promise<void>; // #1122: a running or sleeping experiment ended for good, its live runs stopped; anything else is left as it is
   isLive(id: string): boolean;
   blindness(experiment: Experiment): Promise<string | undefined>; // blindnessMessage of the first leak across the arms missingRuns names
   abortAll(): Promise<void>; // a Quit: every loop aborted (its daemons stop through bootRun's signal), bounded wait
@@ -36,7 +37,10 @@ export interface BenchRunnerDeps {
 }
 
 interface LiveExperiment { ctx: RunContext; controller: AbortController; deadline: Date | undefined; done: Promise<void> }
-interface Runtime { deps: BenchRunnerDeps; io: RunIo; live: Map<string, LiveExperiment>; timers: Map<string, () => void>; waking: Map<string, Promise<void>>; closing: boolean }
+interface Runtime {
+  deps: BenchRunnerDeps; io: RunIo; live: Map<string, LiveExperiment>; timers: Map<string, () => void>; waking: Map<string, Promise<void>>;
+  cancelling: Map<string, Promise<void>>; closing: boolean;
+}
 
 const experimentOf = (rt: Runtime, id: string): Experiment | undefined => rt.deps.latest()?.benchmark.experiments.find((e) => e.id === id);
 const deadlineOf = (experiment: Experiment, now: Date): Date | undefined => (experiment.pace.until === undefined ? undefined : untilDeadline(now, experiment.pace.until));
@@ -101,7 +105,8 @@ async function loop(rt: Runtime, entry: LiveExperiment): Promise<void> {
 async function start(rt: Runtime, id: string): Promise<StartAnswer> {
   if (rt.live.has(id)) return 'live';
   const experiment = experimentOf(rt, id);
-  if (rt.closing || experiment === undefined) return 'locked';
+  // #1122: a cancelled experiment never runs again, nor one being cancelled (a wake in flight resumes nothing the cancel then has to end)
+  if (rt.closing || experiment === undefined || experiment.status === 'cancelled' || rt.cancelling.has(id)) return 'locked';
   const controller = new AbortController();
   const pending: LiveExperiment = { ctx: contextOf(rt, experiment, controller), controller, deadline: undefined, done: Promise.resolve() };
   rt.live.set(id, pending); // before the lock's await: a second click already reads live
@@ -182,7 +187,8 @@ async function resume(rt: Runtime, id: string): Promise<void> {
   const answer = await start(rt, id);
   if (answer === 'started') return;
   rt.deps.log.warn(`benchmark ${id}: woken but not resumed (${answer})`);
-  if (answer === 'live') return; // its loop is running: it is not finished
+  // live: its loop is running, it is not finished; cancelling: the cancel ends it, and a finish now would make it done instead
+  if (answer === 'live' || rt.cancelling.has(id)) return;
   await rt.deps.dispatch({ type: 'benchmarkFinished', id });
 }
 
@@ -232,28 +238,72 @@ async function blindness(rt: Runtime, experiment: Experiment): Promise<string | 
   return undefined;
 }
 
+// A stop that fails must not keep the others from running nor the cancel from answering; the line is fixed, an error can carry a path
+async function stopLive(rt: Runtime, id: string, run: LiveRun, nested: readonly string[]): Promise<void> {
+  if (run.running === undefined) return;
+  try {
+    await rt.io.stop(run.running, nested);
+  } catch {
+    rt.deps.log.warn(`benchmark ${id} ${run.token}: the stop failed`);
+  }
+}
+
+// true when the wait ran out: a Quit and a cancel bound their wait for the loops the same way
+async function outlasted(rt: Runtime, loops: readonly Promise<void>[]): Promise<boolean> {
+  const timer = new AbortController();
+  const timedOut = delay(rt.deps.abortWaitMs ?? ABORT_WAIT_MS, true, { signal: timer.signal }).catch(() => false);
+  const settled = Promise.allSettled(loops).then(() => false);
+  const isLate = await Promise.race([settled, timedOut]);
+  timer.abort();
+  return isLate;
+}
+
+// One cancel at a time per experiment, as wake: a second click gets the first one's promise; start and resume read the map too
+function cancel(rt: Runtime, id: string): Promise<void> {
+  const inflight = rt.cancelling.get(id);
+  if (inflight !== undefined) return inflight;
+  const ended = cancelOnce(rt, id).finally(() => rt.cancelling.delete(id));
+  rt.cancelling.set(id, ended);
+  return ended;
+}
+
+async function cancelOnce(rt: Runtime, id: string): Promise<void> {
+  rt.timers.get(id)?.();
+  rt.timers.delete(id);
+  // a wake that passed its sleeping check finishes first; its resume reads rt.cancelling and starts no loop
+  await rt.waking.get(id)?.catch(() => undefined);
+  const experiment = experimentOf(rt, id);
+  if (experiment?.status !== 'running' && experiment?.status !== 'sleeping') return;
+  // before any stop: from here the reducer drops every late event of the loop that would set it running or done again
+  await rt.deps.dispatch({ type: 'benchmarkCancelled', id });
+  const entry = rt.live.get(id);
+  if (entry === undefined) return; // a sleep a restart left: its daemons died with the Hive, nothing to stop
+  entry.controller.abort(); // the watches end aborted, so no run ends twice; a boot in flight stops itself (startRun)
+  entry.ctx.gate.open(); // a sleeping loop and its watches return
+  // the abort alone takes the daemon down but leaves the worktrees: the stop a run's end does removes both. A watch that ended just before
+  // the abort can still be in endRun, its handle not yet deleted, so that run is stopped twice; both stops swallow a failure, so it is harmless
+  await Promise.all([...entry.ctx.handles.values()].map((run) => stopLive(rt, id, run, entry.ctx.nested)));
+  if (await outlasted(rt, [entry.done])) rt.deps.log.warn(`benchmark ${id}: the loop did not stop in time`);
+}
+
 async function abortAll(rt: Runtime): Promise<void> {
   rt.closing = true;
-  for (const cancel of rt.timers.values()) cancel();
+  for (const cancelTimer of rt.timers.values()) cancelTimer();
   rt.timers.clear();
   const entries = [...rt.live.values()];
   for (const entry of entries) {
     entry.controller.abort(); // bootRun's listener stops each run's daemon
     entry.ctx.gate.open();
   }
-  const timer = new AbortController();
-  const timedOut = delay(rt.deps.abortWaitMs ?? ABORT_WAIT_MS, true, { signal: timer.signal }).catch(() => false);
-  const settled = Promise.allSettled(entries.map((e) => e.done)).then(() => false);
-  if (await Promise.race([settled, timedOut])) rt.deps.log.warn('benchmark runs did not stop in time'); // fixed line: no free text
-  timer.abort();
+  if (await outlasted(rt, entries.map((e) => e.done))) rt.deps.log.warn('benchmark runs did not stop in time'); // fixed line: no free text
 }
 
 export function createBenchRunner(deps: BenchRunnerDeps): BenchRunner {
   const exec = serialGit(deps.exec ?? execRun); // the runs of a round prepare on one clone at once
   const io: RunIo = { ...realIo({ hiveDir: deps.hiveDir, config: deps.config, exec, log: (line) => deps.log.info(line), now: deps.now }), ...deps.io };
-  const rt: Runtime = { deps, io, live: new Map(), timers: new Map(), waking: new Map(), closing: false };
+  const rt: Runtime = { deps, io, live: new Map(), timers: new Map(), waking: new Map(), cancelling: new Map(), closing: false };
   return {
     run: (id) => start(rt, id), sleep: (id, reason, wakeAt) => sleep(rt, id, reason, wakeAt), wake: (id, deadline) => wake(rt, id, deadline),
-    isLive: (id) => rt.live.has(id), blindness: (experiment) => blindness(rt, experiment), abortAll: () => abortAll(rt),
+    cancel: (id) => cancel(rt, id), isLive: (id) => rt.live.has(id), blindness: (experiment) => blindness(rt, experiment), abortAll: () => abortAll(rt),
   };
 }

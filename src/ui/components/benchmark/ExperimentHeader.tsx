@@ -2,7 +2,7 @@ import { EllipsisIcon, MoonIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { Experiment, ExperimentLeftover, ExperimentStatus } from '../../../types';
 import type { Benchmark } from '@/components/benchmark/benchmark-dock';
-import { ArchiveConfirm, DeleteConfirm, DuplicateConfirm } from '@/components/benchmark/confirms';
+import { ArchiveConfirm, CancelConfirm, DeleteConfirm, DuplicateConfirm } from '@/components/benchmark/confirms';
 import { headerActions } from '@/components/benchmark/execution/RunControls';
 import { roundOf } from '@/components/benchmark/sidebar-groups';
 import { SleepDialog } from '@/components/benchmark/sleep/SleepDialog';
@@ -20,6 +20,7 @@ const CHIP: Record<ExperimentStatus, { key: MessageKey; className: string }> = {
   sleeping: { key: 'benchmark.header.chip.sleeping', className: 'text-muted-foreground border-empty' },
   draft: { key: 'benchmark.header.chip.draft', className: 'text-empty' },
   done: { key: 'benchmark.header.chip.done', className: 'text-muted-foreground border-empty' },
+  cancelled: { key: 'benchmark.header.chip.cancelled', className: 'text-muted-foreground border-empty' }, // #1122: the round it stopped at
 };
 const COMMIT_CHARS = 7;
 // The head sits in the window header, which drags the window (#583): its controls opt out to keep their clicks, its text drags (#535)
@@ -62,7 +63,7 @@ function NameField({ name, onDone }: { name: string; onDone(next?: string): void
   );
 }
 
-interface MoreMenuProps { benchmark: Benchmark; experiment: Experiment; left?: readonly ExperimentLeftover[]; onOpen(): void; onRename(): void; onArchive(): void; onDelete(): void }
+interface MoreMenuProps { benchmark: Benchmark; experiment: Experiment; left?: readonly ExperimentLeftover[]; onOpen(): void; onRename(): void; onArchive(): void; onCancel(): void; onDelete(): void }
 
 // #1110: enabled once the read says some finished run holds an activity; pending while its cleanup waits for the answer
 function CleanItem({ benchmark, experiment, left }: Pick<MoreMenuProps, 'benchmark' | 'experiment' | 'left'>) {
@@ -76,8 +77,10 @@ function CleanItem({ benchmark, experiment, left }: Pick<MoreMenuProps, 'benchma
   );
 }
 
-function MoreMenu({ benchmark, experiment, left, onOpen, onRename, onArchive, onDelete }: MoreMenuProps) {
+function MoreMenu({ benchmark, experiment, left, onOpen, onRename, onArchive, onCancel, onDelete }: MoreMenuProps) {
   const isArchived = experiment.archived === true;
+  // #1122: only a live experiment has something to end; a done one may still be resumed, a cancelled one never runs again
+  const isCancellable = experiment.status === 'running' || experiment.status === 'sleeping';
   const { exportReport } = benchmark.slots;
   const isRenamePending = useRef(false);
   return (
@@ -102,6 +105,7 @@ function MoreMenu({ benchmark, experiment, left, onOpen, onRename, onArchive, on
         </DropdownMenuItem>
         <CleanItem benchmark={benchmark} experiment={experiment} left={left} />
         {exportReport && <DropdownMenuItem onSelect={() => exportReport(experiment)}>{t('benchmark.header.export')}</DropdownMenuItem>}
+        {isCancellable && <DropdownMenuItem className="text-destructive" onSelect={onCancel}>{t('benchmark.header.cancel')}</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="text-destructive" onSelect={onDelete}>{t('benchmark.header.delete')}</DropdownMenuItem>
       </DropdownMenuContent>
@@ -109,7 +113,7 @@ function MoreMenu({ benchmark, experiment, left, onOpen, onRename, onArchive, on
   );
 }
 
-type HeaderDialog = 'duplicate' | 'delete' | 'sleep' | 'wake' | 'archive';
+type HeaderDialog = 'duplicate' | 'delete' | 'cancel' | 'sleep' | 'wake' | 'archive';
 
 // #1110: the leftovers, read when the ⋯ menu opens and again when archive is picked. Archive asks first while a finished run still holds an
 // activity; unarchive never asks
@@ -167,10 +171,11 @@ export function ExperimentHeader({ benchmark, experiment }: ExperimentHeaderProp
       {action}
       <MoreMenu
         benchmark={benchmark} experiment={experiment} left={leftovers.left} onOpen={() => void leftovers.read()}
-        onRename={() => setRenaming(true)} onArchive={() => void leftovers.archive()} onDelete={() => setDialog('delete')}
+        onRename={() => setRenaming(true)} onArchive={() => void leftovers.archive()} onCancel={() => setDialog('cancel')} onDelete={() => setDialog('delete')}
       />
       <DuplicateConfirm experiment={experiment} open={dialog === 'duplicate'} onOpenChange={close} onConfirm={() => benchmark.duplicate(experiment.id)} />
       <DeleteConfirm experiment={experiment} open={dialog === 'delete'} onOpenChange={close} onConfirm={() => benchmark.remove(experiment.id)} />
+      <CancelConfirm experiment={experiment} open={dialog === 'cancel'} onOpenChange={close} />
       <ArchiveConfirm
         experiment={experiment} runs={leftovers.left?.length ?? 0} open={dialog === 'archive'} onOpenChange={close}
         onClean={leftovers.cleanAndArchive} onArchive={() => benchmark.setArchived(experiment.id, true)}

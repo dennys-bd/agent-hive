@@ -31,6 +31,22 @@ test('the four sub lines, as the screen writes them, in both languages (#461)', 
   expect([RUNNING, DRAFT, DONE].map(subLine)).toEqual(['round 2/3 · via mcp', 'created 10:12', '30 Sep · 3 rounds']);
 });
 
-test("each status's dot is the screen's: ok running and sleeping, queued the drafts, done the finished (#461)", () => {
-  expect(DOT_CLASS).toEqual({ running: 'text-working', sleeping: 'text-working', draft: 'text-empty', done: 'text-muted-foreground' });
+test("each status's dot is the screen's: ok running and sleeping, queued the drafts, done the finished and the cancelled (#461, #1122)", () => {
+  expect(DOT_CLASS).toEqual({ running: 'text-working', sleeping: 'text-working', draft: 'text-empty', done: 'text-muted-foreground', cancelled: 'text-muted-foreground' });
+});
+
+test('a cancelled experiment whose only round was cut reads the day that round started, not its creation (#1122)', () => {
+  const cut = experiment({ id: 'cc', status: 'cancelled', createdAt: '2026-10-20T09:00:00', rounds: [{ n: 1, startedAt: '2026-10-23T10:00:00', runs: [] }] });
+  setLanguage('en');
+  expect(subLine(cut)).toBe('cancelled · 23 Oct · 1 round');
+});
+
+test('a cancelled experiment sits with the finished ones, its line says cancelled, and its dot is the done one (#1122)', () => {
+  const cancelled = experiment({ id: 'cc', status: 'cancelled', createdAt: '2026-10-23T09:00:00', rounds: [{ n: 1, startedAt: '2026-10-23T10:00:00', runs: [] }] });
+  expect(groupExperiments([cancelled, DRAFT], '').groups.map((g) => [g.id, g.experiments.map((e) => e.id)])).toEqual([['draft', [DRAFT.id]], ['done', ['cc']]]);
+  // its cut round has no end: the line reads the creation day, as a done line does
+  expect(subLine(cancelled)).toBe('cancelado · 23 out · 1 rodada');
+  setLanguage('en');
+  expect(subLine(cancelled)).toBe('cancelled · 23 Oct · 1 round');
+  expect(DOT_CLASS.cancelled).toBe('text-muted-foreground');
 });

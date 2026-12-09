@@ -39,6 +39,13 @@ test('a sleeping experiment loads as saved: its sleeping runs, its sleeps and it
   assert.deepEqual(load(saved({ experiments: [sleeping] })).experiments, [sleeping]);
 });
 
+test('a cancelled experiment loads and boots as saved: its interrupted and ended runs, its status (#1122)', () => {
+  const cancelled = experiment({ status: 'cancelled', rounds: [{ n: 1, startedAt: AT, runs: [
+    run('bbbb1', { status: 'interrupted' }), run('cccc1', { armId: 'a2', status: 'done', endedAt: AT }),
+  ] }] });
+  assert.deepEqual(load(saved({ experiments: [cancelled] })).experiments, [cancelled]);
+});
+
 test('an experiment is dropped whole on a bad id, status, text field, seed commit, config object or list; duplicate ids keep the first (#458)', () => {
   const good = experiment({ id: 'keep' });
   const bad: Record<string, unknown>[] = [

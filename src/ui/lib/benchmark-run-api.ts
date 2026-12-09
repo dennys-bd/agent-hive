@@ -32,6 +32,8 @@ export async function goToRunHive(port: number): Promise<void> {
 export const runExperiment = (id: string): Promise<unknown> => postJson(pathOf(id, 'run'));
 export const stopAfterRound = (id: string): Promise<unknown> => postJson(pathOf(id, 'stop-after-round'));
 export const moreRounds = (id: string, pairs: number): Promise<unknown> => postJson(pathOf(id, 'more-rounds'), { pairs });
+/** #1122: answers once the live runs stopped, so the confirm stays pending until then. */
+export const cancelExperiment = (id: string): Promise<unknown> => postJson(pathOf(id, 'cancel'));
 
 // The control routes' refusal codes (server-benchmark-control.ts, runner.ts's StartAnswer); a Map, so no code reaches a prototype key
 const REFUSAL = new Map<string, MessageKey>([

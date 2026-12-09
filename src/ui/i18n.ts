@@ -3038,6 +3038,7 @@ const en = {
   'benchmark.sidebar.mcpAt': 'via mcp · {time}',
   'benchmark.sidebar.rounds.one': '1 round',
   'benchmark.sidebar.rounds.other': '{n} rounds',
+  'benchmark.sidebar.cancelled': 'cancelled',
   // #461: the benchmark header, tabs and toasts
   'benchmark.header.tabs': 'experiment',
   'benchmark.header.tab.arms': 'arms',
@@ -3073,6 +3074,7 @@ const en = {
   'benchmark.header.chip.sleeping': 'sleeping · round {n}/{m}',
   'benchmark.header.chip.draft': 'draft',
   'benchmark.header.chip.done': 'done',
+  'benchmark.header.chip.cancelled': 'cancelled · round {n}/{m}',
   'benchmark.header.baseline': 'baseline {commit}',
   'benchmark.header.byMcp': 'created by {agent} via mcp',
   'benchmark.header.byUser': 'created by you',
@@ -3100,6 +3102,9 @@ const en = {
   'benchmark.header.deleteTitle': 'Delete experiment',
   'benchmark.header.deleteText': 'the running runs stop, and the arms, the rounds, the results and the report are deleted. to keep the report, archive instead of deleting.',
   'benchmark.header.deleteConfirm': 'delete',
+  'benchmark.header.cancel': 'cancel experiment',
+  'benchmark.header.cancelTitle': 'Cancel experiment',
+  'benchmark.header.cancelText': 'its live runs stop and it never runs again. The rounds that ended keep their results and stay in the report.',
   'benchmark.header.empty': 'no experiment yet',
   // #468: the sleep and wake dialogs, benchmark.hv.html's dlg-sleep and dlg-wake
   'benchmark.sleep.title': 'Sleep experiment',
@@ -6783,6 +6788,7 @@ const pt: Record<MessageKey, string> = {
   'benchmark.sidebar.mcpAt': 'via mcp · {time}',
   'benchmark.sidebar.rounds.one': '1 rodada',
   'benchmark.sidebar.rounds.other': '{n} rodadas',
+  'benchmark.sidebar.cancelled': 'cancelado',
   // #461: the benchmark header, tabs and toasts
   'benchmark.header.tabs': 'experimento',
   'benchmark.header.tab.arms': 'braços',
@@ -6818,6 +6824,7 @@ const pt: Record<MessageKey, string> = {
   'benchmark.header.chip.sleeping': 'dormindo · rodada {n}/{m}',
   'benchmark.header.chip.draft': 'rascunho',
   'benchmark.header.chip.done': 'concluído',
+  'benchmark.header.chip.cancelled': 'cancelado · rodada {n}/{m}',
   'benchmark.header.baseline': 'baseline {commit}',
   'benchmark.header.byMcp': 'criado por {agent} via mcp',
   'benchmark.header.byUser': 'criado por você',
@@ -6845,6 +6852,9 @@ const pt: Record<MessageKey, string> = {
   'benchmark.header.deleteTitle': 'Excluir experimento',
   'benchmark.header.deleteText': 'os runs em execução param, e os braços, as rodadas, os resultados e o relatório são apagados. para guardar o relatório, arquive em vez de excluir.',
   'benchmark.header.deleteConfirm': 'excluir',
+  'benchmark.header.cancel': 'cancelar experimento',
+  'benchmark.header.cancelTitle': 'Cancelar experimento',
+  'benchmark.header.cancelText': 'as runs vivas param e ele nunca mais roda. As rodadas que terminaram mantêm seus resultados e continuam no relatório.',
   'benchmark.header.empty': 'nenhum experimento ainda',
   // #468: the sleep and wake dialogs, benchmark.hv.html's dlg-sleep and dlg-wake
   'benchmark.sleep.title': 'Dormir experimento',

@@ -937,7 +937,7 @@ export const DEFAULT_AGENT: AgentId = 'claude';
 
 // ── Benchmark (#458): the contract types.benchmark of docs/agent/hive/specs/2026-10-21-benchmark-view-decomposition.md, "Data model".
 // Experiments live in State so the UI reads them from the one /events stream; the heavy artifacts stay files under the experiment folder.
-export type ExperimentStatus = 'draft' | 'running' | 'sleeping' | 'done';
+export type ExperimentStatus = 'draft' | 'running' | 'sleeping' | 'done' | 'cancelled';
 /** A stage of an experiment's copied flow (#536): the Hive's Stage without what talks to a source. manualApproval (#1090): only next to
  *  approval, the gate waits for a person instead of the run's own press; the run's config never carries it. */
 export type BenchStage = Omit<Stage, 'from' | 'onStart'> & { manualApproval?: true };
@@ -1032,7 +1032,7 @@ export const userInterventions = (list: readonly Intervention[]): Intervention[]
 export interface BenchSleep { round: number; at: string; wokeAt?: string; reason: string }
 
 export interface BenchmarkState { experiments: Experiment[] }
-export const EXPERIMENT_STATUSES: readonly ExperimentStatus[] = ['draft', 'running', 'sleeping', 'done'];
+export const EXPERIMENT_STATUSES: readonly ExperimentStatus[] = ['draft', 'running', 'sleeping', 'done', 'cancelled'];
 export const BENCH_RUN_STATUSES: readonly BenchRunStatus[] = ['queued', 'running', 'waiting', 'sleeping', 'done', 'timeout', 'error', 'interrupted'];
 /** An experiment id and a run token as 1.2 and 3.1 must generate them: they name folders and, upper-cased, a task prefix. */
 export const EXPERIMENT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -1059,7 +1059,8 @@ export type BenchmarkEvent =
   | { type: 'benchmarkSlept'; id: string; sleep: Omit<BenchSleep, 'wokeAt'> }
   | { type: 'benchmarkWoken'; id: string; at: string }
   | { type: 'benchmarkStopAfterRound'; id: string; on: boolean }
-  | { type: 'benchmarkFinished'; id: string };
+  | { type: 'benchmarkFinished'; id: string }
+  | { type: 'benchmarkCancelled'; id: string }; // #1122: ended for good; the runner dispatches it before any stop
 
 /** Whether an agent's CLI is on this machine, checked once on boot (#516). */
 export interface AgentAvailability {

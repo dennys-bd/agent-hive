@@ -927,3 +927,21 @@ test('the PR screens\' copy names the host (#1062): each changed key holds {host
   assert.equal(t('pr.review.own', { host: 'GitLab' }), 'o GitLab não deixa aprovar o próprio PR');
   setLanguage('en');
 });
+
+test('the benchmark cancel copy (#1122): the ⋯ item, its confirm, the chip and the sidebar word, in both languages', () => {
+  const keys = ['benchmark.header.cancel', 'benchmark.header.cancelTitle', 'benchmark.header.cancelText', 'benchmark.header.chip.cancelled', 'benchmark.sidebar.cancelled'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), [
+    'cancel experiment',
+    'Cancel experiment',
+    'its live runs stop and it never runs again. The rounds that ended keep their results and stay in the report.',
+    'cancelled · round {n}/{m}',
+    'cancelled',
+  ]);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), [
+    'cancelar experimento',
+    'Cancelar experimento',
+    'as runs vivas param e ele nunca mais roda. As rodadas que terminaram mantêm seus resultados e continuam no relatório.',
+    'cancelado · rodada {n}/{m}',
+    'cancelado',
+  ]);
+});
