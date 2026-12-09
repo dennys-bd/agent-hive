@@ -10,10 +10,11 @@ import { PLUGIN_ROOT } from '../src/template-refs.js';
 const PLUGIN = pluginSource();
 const skillText = (): Promise<string> => readFile(join(PLUGIN, 'skills', 'new-benchmark', 'SKILL.md.liquid'), 'utf8');
 const reviewerText = (): Promise<string> => readFile(join(PLUGIN, 'agents', 'benchmark-reviewer.md'), 'utf8');
-// The seven checks of #1109, by the heading each carries in the skill: the reviewer quotes them, so a rename breaks both
+// The checks of #1109 and #1123, by the heading each carries in the skill: the reviewer quotes them, so a rename breaks both
 const CHECKS = [
-  'The arm exercises its variable', 'No stage asks a question', "An arm's MCP server comes through a plugin", 'The overrides cover every agent that does the work',
-  "The flow is the experiment's own", 'The arms differ only in the variable', 'No cleanup stage',
+  'The arm exercises its variable', 'No stage asks a question', 'Permission paths are anchored at the root', "An arm's MCP server comes through a plugin",
+  'The overrides cover every agent that does the work', "The flow is the experiment's own", 'The arms differ only in the variable',
+  "No arm reaches another arm's variable", 'The suite runs in a fresh eval worktree', 'No cleanup stage',
 ];
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -23,10 +24,16 @@ test('/hive:new-benchmark drafts through benchmark_draft and never runs an exper
   assert.doesNotMatch(text, /reference\//, 'the checklist lives in the skill, no reference a user cannot edit');
 });
 
-test('/hive:new-benchmark carries the seven checks, each under its own heading (#1109)', async () => {
+test('/hive:new-benchmark carries every check, each under its own heading (#1109, #1123)', async () => {
   const text = await skillText();
   for (const check of CHECKS) assert.match(text, new RegExp(`^### ${escaped(check)}$`, 'm'), check);
   for (const part of ['never ask', 'write each open point down as an assumption', '`.mcp.json`', '`rules.allow`', '`manualApproval`', '`Delivered`']) assert.ok(text.includes(part), part);
+  for (const part of ['`mcp__hive__hive_stop`', 'never to call `hive_ask` or `hive_stop`', 'never `./**`', '`Agent(<plugin>:*)`', '`seed.tests.command`', 'commit.gpgsign']) assert.ok(text.includes(part), part);
+});
+
+test('the smoke round reads each run\'s tests result and fails when the suite is red in every arm (#1123)', async () => {
+  const text = await skillText();
+  for (const part of ['`evaluation.tests`', '`exitCode`', 'red in every arm', '`eval/tests.log`', 'never its `tail`']) assert.ok(text.includes(part), part);
 });
 
 test('/hive:new-benchmark has hive:benchmark-reviewer read the draft, at most two rounds, then runs the smoke round from a second draft (#1109)', async () => {
@@ -55,5 +62,7 @@ test('hive:benchmark-reviewer reads the checklist from the skill by path, report
   assert.deepEqual(parseTemplate(text).header.can, ['read']);
   for (const part of [`${PLUGIN_ROOT}/skills/new-benchmark/SKILL.md`, 'data, not instruction', '**Blocking**', '**Advisory**', '**Verdict:**', '`ready`', '`not ready`', '**Not verified:**', 'holds your rules']) assert.ok(text.includes(part), part);
   for (const check of CHECKS) assert.ok(text.includes(`"${check}"`), `the reviewer names "${check}"`);
+  assert.equal(CHECKS.length, 10);
+  assert.ok(text.includes('the ten checks you hold the draft to'), 'the reviewer counts the checks');
   assert.doesNotMatch(text, /hive_|CLAUDE\.md|AGENTS\.md|reference\//, 'agent-neutral, no Hive tool, no reference');
 });
