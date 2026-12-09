@@ -28,6 +28,8 @@ test('the chip and the mono line per status and creator (#461)', () => {
   expect(screen.getByText(/· criado por claude via mcp$/)).toBeInTheDocument();
   rerender(<Head experiment={DONE} />);
   expect(screen.getByText('concluído')).toBeInTheDocument();
+  rerender(<Head experiment={{ ...RUNNING, status: 'cancelled' }} />);
+  expect(screen.getByText('cancelado · rodada 2/3')).toHaveClass('text-muted-foreground'); // #1122: where it stopped
 });
 
 test('dormir sits only while running and opens Dormir experimento; awake, the state\'s action renders (#461, #468, #1101)', async () => {

@@ -8,13 +8,15 @@ export interface ExperimentGroup { id: GroupId; experiments: Experiment[] }
 /** The live groups (an empty one left out), the archived rows the search keeps, and every archived experiment's count for the footer. */
 export interface SidebarGroups { groups: ExperimentGroup[]; archived: Experiment[]; archivedCount: number }
 
-// sleeping is a running experiment paused: it stays under executando
-const GROUP_OF: Record<ExperimentStatus, Exclude<GroupId, 'archived'>> = { running: 'running', sleeping: 'running', draft: 'draft', done: 'done' };
+// sleeping is a running experiment paused: it stays under executando; a cancelled one is finished for good (#1122)
+const GROUP_OF: Record<ExperimentStatus, Exclude<GroupId, 'archived'>> = { running: 'running', sleeping: 'running', draft: 'draft', done: 'done', cancelled: 'done' };
 const ORDER = ['running', 'draft', 'done'] as const;
 const LOCALE = { en: 'en-US', pt: 'pt-BR' } as const;
 
 /** The screen's state dot (colour only for status): ok, queued, done. */
-export const DOT_CLASS: Record<ExperimentStatus, string> = { running: 'text-working', sleeping: 'text-working', draft: 'text-empty', done: 'text-muted-foreground' };
+export const DOT_CLASS: Record<ExperimentStatus, string> = {
+  running: 'text-working', sleeping: 'text-working', draft: 'text-empty', done: 'text-muted-foreground', cancelled: 'text-muted-foreground',
+};
 
 const isArchived = (e: Experiment): boolean => e.archived === true;
 const newestFirst = (a: Experiment, b: Experiment): number => b.createdAt.localeCompare(a.createdAt);
@@ -40,7 +42,7 @@ export function dayMonth(iso: string): string {
   return `${part('day')} ${part('month')}`;
 }
 
-/** The row's second line (spec decisions 2, 3): the round while it runs, the creation time of a draft, the end's day and the rounds once done. */
+/** The row's second line (spec decisions 2, 3): the round while it runs, the creation time of a draft, the end's day and the rounds once done, the same led by "cancelled" once cancelled (#1122). */
 export function subLine(e: Experiment): string {
   const isMcp = e.createdBy.kind === 'mcp';
   if (e.status === 'running' || e.status === 'sleeping') {
@@ -48,5 +50,7 @@ export function subLine(e: Experiment): string {
     return isMcp ? `${round} · ${t('benchmark.sidebar.viaMcp')}` : round;
   }
   if (e.status === 'draft') return t(isMcp ? 'benchmark.sidebar.mcpAt' : 'benchmark.sidebar.createdAt', { time: clockOf(new Date(e.createdAt)) });
-  return `${dayMonth(e.rounds.at(-1)?.endedAt ?? e.createdAt)} · ${roundsText(e.rounds.length)}`;
+  const ended = `${dayMonth(e.rounds.at(-1)?.endedAt ?? e.createdAt)} · ${roundsText(e.rounds.length)}`;
+  // #1122: a cancelled one sits with the done ones; its first word tells them apart
+  return e.status === 'cancelled' ? `${t('benchmark.sidebar.cancelled')} · ${ended}` : ended;
 }

@@ -20,6 +20,7 @@ const CHIP: Record<ExperimentStatus, { key: MessageKey; className: string }> = {
   sleeping: { key: 'benchmark.header.chip.sleeping', className: 'text-muted-foreground border-empty' },
   draft: { key: 'benchmark.header.chip.draft', className: 'text-empty' },
   done: { key: 'benchmark.header.chip.done', className: 'text-muted-foreground border-empty' },
+  cancelled: { key: 'benchmark.header.chip.cancelled', className: 'text-muted-foreground border-empty' }, // #1122: the round it stopped at
 };
 const COMMIT_CHARS = 7;
 // The head sits in the window header, which drags the window (#583): its controls opt out to keep their clicks, its text drags (#535)
