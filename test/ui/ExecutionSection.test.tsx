@@ -101,9 +101,10 @@ test('the agents card holds one arguments field per agent, named after it, each 
   expect(onChange).toHaveBeenCalledWith({ agentArgs: { claude: '--verbose', codex: '', copilot: '' } });
 });
 
-test('the search lists the agents card and, per agent, its model, its arguments and its switch (#482), and the accounts groups (#964)', () => {
+test('the search lists the agents card and, per agent, its model, its cheap and strong models (#1129), its arguments and its switch (#482), and the accounts groups (#964)', () => {
   const labels = searchEntries().map((e) => (typeof e.label === 'string' ? e.label : 'key' in e.label ? e.label.key : e.label.raw));
-  expect(labels).toEqual(expect.arrayContaining(['settings.agents', 'settings.agents.model.of', 'settings.agentArgs', 'settings.agents.enabled.of', 'settings.accounts.github']));
+  expect(labels).toEqual(expect.arrayContaining(['settings.agents', 'settings.agents.model.of', 'settings.agents.tier.of', 'settings.agentArgs', 'settings.agents.enabled.of', 'settings.accounts.github']));
+  expect(labels.filter((label) => label === 'settings.agents.tier.of')).toHaveLength(AGENT_IDS.length * 2);
   expect(labels).not.toContain('settings.defaultAgent');
 });
 

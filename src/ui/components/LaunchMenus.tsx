@@ -48,9 +48,9 @@ function Row({ id, hint, isPicked }: { id: string; hint?: string; isPicked: bool
   );
 }
 
-// What an empty model runs (#290, #482): the stage's (defaultLabel), else the agent's default model, else the CLI's own
-function emptyModel(name: string, defaultLabel: string | undefined, model: string | undefined): { shown: ReactNode; text: string; hint: string } {
-  if (defaultLabel !== undefined) return { shown: defaultLabel, text: defaultLabel, hint: t('newSession.model.defaultHint', { agent: name }) };
+// What an empty model runs (#290, #482): the stage's (defaultLabel, with the caller's defaultHint, #1129), else the agent's default model, else the CLI's own
+function emptyModel(name: string, defaultLabel: string | undefined, model: string | undefined, defaultHint?: string): { shown: ReactNode; text: string; hint: string } {
+  if (defaultLabel !== undefined) return { shown: defaultLabel, text: defaultLabel, hint: defaultHint ?? t('newSession.model.defaultHint', { agent: name }) };
   if (model === undefined) {
     const text = t('newSession.model.default', { agent: name });
     return { shown: text, text, hint: t('newSession.model.defaultHint', { agent: name }) };
@@ -66,17 +66,17 @@ const hintOf = ({ id, hint }: LaunchOption): string | undefined => (id.endsWith(
 export interface InheritRow { label: string; isPicked: boolean; onPick(): void }
 
 // #877: a grid row names its control with `label`, having no <Label>
-interface ModelMenuProps { id?: string; label?: string; agent: AgentId; options?: AgentLaunchOptions; value: string; disabled?: boolean; defaultLabel?: string; inherit?: InheritRow; open: boolean; onOpenChange(open: boolean): void; onPick(model: string): void }
+interface ModelMenuProps { id?: string; label?: string; agent: AgentId; options?: AgentLaunchOptions; value: string; disabled?: boolean; defaultLabel?: string; defaultHint?: string; inherit?: InheritRow; open: boolean; onOpenChange(open: boolean): void; onPick(model: string): void }
 
 /** modelo (#257): the agent's default (the Hive passes no flag, or the default model of Settings › execução, #482), its aliases and its versions, most recent first, and a typed name the lists
  * lack, offered when it has a model's shape. '' is the default; defaultLabel names what '' runs when a stage gives it a model (#290): '' never
  * unsets it. */
-export function ModelMenu({ id, label, agent, options, value, disabled = false, defaultLabel, inherit, open, onOpenChange, onPick }: ModelMenuProps) {
+export function ModelMenu({ id, label, agent, options, value, disabled = false, defaultLabel, defaultHint, inherit, open, onOpenChange, onPick }: ModelMenuProps) {
   const [search, setSearch] = useState('');
   const toggle = (isOpen: boolean): void => { onOpenChange(isOpen); if (!isOpen) setSearch(''); };
   const pick = (model: string): void => { onPick(model); toggle(false); };
   const name = agentName(agent);
-  const empty = emptyModel(name, defaultLabel, useContext(AgentModelsContext)[agent] ?? undefined);
+  const empty = emptyModel(name, defaultLabel, useContext(AgentModelsContext)[agent] ?? undefined, defaultHint);
   const typed = search.trim();
   // #694: Claude's lists are the page's own while the answer is on its way (the server sends the same ones); Codex's come only from the server
   const isClaude = agent === 'claude';

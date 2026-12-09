@@ -945,3 +945,12 @@ test('the benchmark cancel copy (#1122): the ⋯ item, its confirm, the chip and
     'cancelado',
   ]);
 });
+
+test('the tier fields keep cheap and strong as is in Portuguese (#1129)', () => {
+  setLanguage('pt');
+  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'cheap' }), 'modelo cheap do codex');
+  assert.equal(t('settings.agents.tier.session'), 'modelo da sessão');
+  setLanguage('en');
+  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'strong' }), 'codex strong model');
+  assert.equal(t('settings.agents.tier.session'), "session's model");
+});

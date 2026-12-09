@@ -12,7 +12,7 @@ import { type MessageKey, t } from '@/i18n';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { cardEntries, type SettingEntry, settingAnchor, settingEntry } from '@/lib/settings-search';
 import { agentName } from '../../../agents';
-import { AGENT_IDS, type AccountsConfig, type AgentAvailability, type CleanExperimentScope, type DeleteActivityScope } from '../../../types';
+import { AGENT_IDS, type AccountsConfig, type AgentAvailability, type CleanExperimentScope, type DeleteActivityScope, TIER_CELLS } from '../../../types';
 
 // savedAccounts (#964): the saved config's selection, which the accounts card's stale row reads; absent before a first save. savedGitlabHosts
 // (#1048): the saved config's GitLab hosts, the card's GitLab connect choices
@@ -117,6 +117,10 @@ export function searchEntries(): SettingEntry[] {
     ...AGENT_IDS.flatMap((agent) => (['settings.agents.model.of', 'settings.agentArgs', 'settings.agents.enabled.of'] as const).map((key): SettingEntry => ({
       label: { key, vars: { agent: agentName(agent) } }, path: ['settings.section.execution', 'settings.agents'],
       view: { section: 'execution' }, anchor: settingAnchor(key, agent),
+    }))),
+    ...AGENT_IDS.flatMap((agent) => TIER_CELLS.map((tier): SettingEntry => ({ // #1129: AgentsCard's TierFields carries the anchor
+      label: { key: 'settings.agents.tier.of', vars: { agent: agentName(agent), tier } }, path: ['settings.section.execution', 'settings.agents'],
+      view: { section: 'execution' }, anchor: settingAnchor('settings.agents.tier.of', `${agent}-${tier}`),
     }))),
     ...accountsEntries(), // #964
     settingEntry('settings.group.waiting', 'execution'),
