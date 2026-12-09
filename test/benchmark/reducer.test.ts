@@ -139,6 +139,39 @@ test('benchmarkStopAfterRound sets or removes the flag; benchmarkFinished sets d
   assert.deepEqual([finished.status, 'stopAfterRound' in finished], ['done', false]);
 });
 
+test('benchmarkCancelled: the ended runs stay, every unfinished one is interrupted with no endedAt, stopAfterRound goes, the round stays open (#1122)', () => {
+  const runs = [run('aaaa1', { status: 'done', endedAt: AT }), run('bbbb1', { armId: 'a2' }), run('cccc1', { status: 'queued' }), run('dddd1', { status: 'waiting' })];
+  const live = experiment({ status: 'running', stopAfterRound: true, rounds: [{ n: 1, startedAt: AT, runs }] });
+  const cancelled = first(apply(stateWith(live), { type: 'benchmarkCancelled', id: 'exp-1' }));
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal('stopAfterRound' in cancelled, false);
+  assert.deepEqual(cancelled.rounds[0].runs[0], runs[0]);
+  assert.deepEqual(cancelled.rounds[0].runs.map((r) => [r.status, 'endedAt' in r]), [['done', true], ['interrupted', false], ['interrupted', false], ['interrupted', false]]);
+  assert.equal('endedAt' in cancelled.rounds[0], false);
+  const asleep = experiment({ status: 'sleeping', sleeps: [{ round: 1, at: AT, reason: 'night' }], rounds: [{ n: 1, startedAt: AT, runs: [
+    run('aaaa1', { status: 'sleeping' }), run('bbbb1', { armId: 'a2', status: 'timeout', endedAt: AT }),
+  ] }] });
+  const slept = first(apply(stateWith(asleep), { type: 'benchmarkCancelled', id: 'exp-1' }));
+  assert.deepEqual([slept.status, ...slept.rounds[0].runs.map((r) => r.status)], ['cancelled', 'interrupted', 'timeout']);
+});
+
+test("on a cancelled experiment the aborted loop's late events change nothing; the others apply as on done (#1122)", () => {
+  const cancelled = deepFreeze(stateWith(experiment({ status: 'cancelled', rounds: [{ n: 1, startedAt: AT, runs: [run('aaaa1', { status: 'interrupted' })] }] })));
+  const late: BenchmarkEvent[] = [
+    { type: 'benchmarkRunStarted', id: 'exp-1', run: run('bbbb1', { startedAt: AT }) },
+    { type: 'benchmarkSlept', id: 'exp-1', sleep: { round: 1, at: AT, reason: 'night' } },
+    { type: 'benchmarkWoken', id: 'exp-1', at: LATER },
+    { type: 'benchmarkStopAfterRound', id: 'exp-1', on: true },
+    { type: 'benchmarkRoundEnded', id: 'exp-1', round: 1, at: LATER },
+    { type: 'benchmarkFinished', id: 'exp-1' },
+  ];
+  for (const event of late) assert.equal(benchmarkReduce(cancelled, event), cancelled, event.type);
+  assert.equal(first(apply(cancelled, { type: 'benchmarkEdited', id: 'exp-1', patch: { name: 'Renamed' } })).name, 'Renamed');
+  assert.equal(first(apply(cancelled, { type: 'benchmarkArchived', id: 'exp-1', archived: true })).archived, true);
+  assert.equal(describeEvent({ type: 'benchmarkCancelled', id: 'exp-1' }), 'benchmarkCancelled experiment=exp-1');
+  assert.equal(isBenchmarkEvent({ type: 'benchmarkCancelled', id: 'exp-1' }), true);
+});
+
 test('an event naming an unknown experiment, arm, token or round returns the state itself (#458)', () => {
   const start = deepFreeze(stateWith(experiment({ rounds: [{ n: 1, runs: [run('aaaa1')] }] })));
   const unknown: BenchmarkEvent[] = [

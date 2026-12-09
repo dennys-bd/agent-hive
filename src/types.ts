@@ -1059,7 +1059,8 @@ export type BenchmarkEvent =
   | { type: 'benchmarkSlept'; id: string; sleep: Omit<BenchSleep, 'wokeAt'> }
   | { type: 'benchmarkWoken'; id: string; at: string }
   | { type: 'benchmarkStopAfterRound'; id: string; on: boolean }
-  | { type: 'benchmarkFinished'; id: string };
+  | { type: 'benchmarkFinished'; id: string }
+  | { type: 'benchmarkCancelled'; id: string }; // #1122: ended for good; the runner dispatches it before any stop
 
 /** Whether an agent's CLI is on this machine, checked once on boot (#516). */
 export interface AgentAvailability {

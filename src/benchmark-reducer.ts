@@ -8,7 +8,7 @@ const BENCHMARK_EVENTS: Record<BenchmarkEvent['type'], true> = {
   benchmarkCreated: true, benchmarkEdited: true, benchmarkForked: true, benchmarkArchived: true, benchmarkDeleted: true,
   benchmarkArmAdded: true, benchmarkArmEdited: true, benchmarkArmRemoved: true, benchmarkArmsCopied: true,
   benchmarkRunStarted: true, benchmarkRunChanged: true, benchmarkRunEnded: true, benchmarkRoundEnded: true, benchmarkRoundEvaluated: true,
-  benchmarkSlept: true, benchmarkWoken: true, benchmarkStopAfterRound: true, benchmarkFinished: true,
+  benchmarkSlept: true, benchmarkWoken: true, benchmarkStopAfterRound: true, benchmarkFinished: true, benchmarkCancelled: true,
 };
 
 export const isBenchmarkEvent = (event: HiveEvent): event is BenchmarkEvent => Object.hasOwn(BENCHMARK_EVENTS, event.type);
@@ -120,6 +120,17 @@ function withoutStop(experiment: Experiment): Experiment {
   return rest;
 }
 
+// #1122: the runs a cancel cuts; an ended one keeps its metrics, evaluation and place in the report. No endedAt, as the boot guard writes none
+const CUT: readonly BenchRunStatus[] = ['queued', 'running', 'waiting', 'sleeping'];
+const cancelled = (experiment: Experiment): Experiment =>
+  ({ ...withoutStop(experiment), status: 'cancelled', rounds: withRuns(experiment, moved(CUT, 'interrupted')) });
+
+// The aborted loop checks its signal between steps, so a dispatch already on its way still lands: none may set the status back or end the
+// cut round
+const LATE_ON_CANCELLED: ReadonlySet<BenchmarkEvent['type']> = new Set([
+  'benchmarkRunStarted', 'benchmarkSlept', 'benchmarkWoken', 'benchmarkStopAfterRound', 'benchmarkRoundEnded', 'benchmarkFinished',
+]);
+
 function withArchived(experiment: Experiment, on: boolean): Experiment {
   if (on) return { ...experiment, archived: true };
   const { archived: _archived, ...rest } = experiment;
@@ -134,6 +145,7 @@ function edited(experiment: Experiment, patch: ExperimentPatch): Experiment {
 }
 
 function applied(experiment: Experiment, event: ExperimentEvent): Experiment {
+  if (experiment.status === 'cancelled' && LATE_ON_CANCELLED.has(event.type)) return experiment;
   switch (event.type) {
     case 'benchmarkEdited': return edited(experiment, event.patch);
     case 'benchmarkArchived': return withArchived(experiment, event.archived);
@@ -150,6 +162,7 @@ function applied(experiment: Experiment, event: ExperimentEvent): Experiment {
     case 'benchmarkWoken': return woken(experiment, event.at);
     case 'benchmarkStopAfterRound': return event.on ? { ...experiment, stopAfterRound: true } : withoutStop(experiment);
     case 'benchmarkFinished': return { ...withoutStop(experiment), status: 'done' };
+    case 'benchmarkCancelled': return cancelled(experiment);
   }
 }
 
