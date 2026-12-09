@@ -55,9 +55,10 @@ export const rolesDir = (pluginDir: string): string => join(dirname(pluginDir), 
 
 export const roleFile = (pluginDir: string, name: string): string => join(rolesDir(pluginDir), `${name}.toml`);
 
-/** A role's config file: the agent's body as developer_instructions, read-only when it never writes. */
-export const renderRole = (role: AgentRole): string =>
-  `developer_instructions = ${tomlString(role.instructions)}\n${role.readOnly ? READ_ONLY_ROLE : ''}`;
+/** A role's config file: the agent's body as developer_instructions, read-only when it never writes, and the model the agent's tier names for
+ * Codex (#1131) when there is one. AgentRole.model is Claude's line (#758) and is never written here. */
+export const renderRole = (role: AgentRole, model?: string): string =>
+  `developer_instructions = ${tomlString(role.instructions)}\n${role.readOnly ? READ_ONLY_ROLE : ''}${model === undefined ? '' : `model = ${tomlString(model)}\n`}`;
 
 // Single-line `key: value` pairs, as every agent file writes its frontmatter: no YAML dependency for ten files the Hive ships
 function frontmatter(lines: readonly string[]): Map<string, string> {
@@ -98,25 +99,29 @@ export function readAgent(file: string, text: string): AgentRole {
   };
 }
 
-/** Every agent of the plugin at `source`, sorted by file name: readdir's order differs between macOS and Linux. Synchronous, since launch is. */
+// The agent files of the plugin at `source`, sorted: readdir's order differs between macOS and Linux
+const agentFileNames = (source: string): string[] => readdirSync(join(source, AGENTS_DIR)).filter((file) => file.endsWith(AGENT_SUFFIX)).sort();
+const readRole = (source: string, file: string): AgentRole => readAgent(file, readFileSync(join(source, AGENTS_DIR, file), 'utf8'));
+
+/** Every agent of the plugin at `source`, sorted by file name. Synchronous, since launch is. */
 export function agentRoles(source: string): AgentRole[] {
-  const dir = join(source, AGENTS_DIR);
-  return readdirSync(dir)
-    .filter((file) => file.endsWith(AGENT_SUFFIX))
-    .sort()
-    .map((file) => readAgent(file, readFileSync(join(dir, file), 'utf8')));
+  return agentFileNames(source).map((file) => readRole(source, file));
 }
 
 /** Codex's copy of one plugin folder and its roles' files (#934, #316): wiped and rewritten on every render of the folder, so a skill or an agent
- * it no longer has stops existing. Nothing else under CODEX_HOME is touched. */
-export async function prepareCodexWorkspace(dir: string, env: NodeJS.ProcessEnv): Promise<void> {
+ * it no longer has stops existing. Nothing else under CODEX_HOME is touched. `models` maps an agent's file name to the model its tier names for
+ * Codex (#1131), resolved by the render from the source: the folder's own model: lines are Claude's. */
+export async function prepareCodexWorkspace(dir: string, env: NodeJS.ProcessEnv, models: ReadonlyMap<string, string>): Promise<void> {
   const cache = pluginCacheDir(codexHome(env), dir);
   await rm(cache, { recursive: true, force: true });
   await cp(dir, cache, { recursive: true }); // creates plugins/cache/<marketplace>/hive on the way
   const roles = rolesDir(dir);
   await rm(roles, { recursive: true, force: true });
   await mkdir(roles, { recursive: true });
-  await Promise.all(agentRoles(dir).map((role) => writeFile(roleFile(dir, role.name), renderRole(role))));
+  await Promise.all(agentFileNames(dir).map((file) => {
+    const role = readRole(dir, file);
+    return writeFile(roleFile(dir, role.name), renderRole(role, models.get(file)));
+  }));
 }
 
 /** A removed workspace's Codex copy and roles (#316): its whole marketplace, found by hashing the folder it had. Never by the agent-hive- prefix:

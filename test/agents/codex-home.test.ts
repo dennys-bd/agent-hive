@@ -134,7 +134,7 @@ async function workspaceFolder(home: string, name: string): Promise<string> {
 test('prepareCodexWorkspace copies the folder into its marketplace\'s cache and writes one role per agent under rolesDir; config.toml and skills/ stay (#934, #316)', async (t) => {
   const codex = await userCodexHome(t);
   const dir = await workspaceFolder(await tempDir(t, 'home-'), 'a');
-  await prepareCodexWorkspace(dir, { CODEX_HOME: codex });
+  await prepareCodexWorkspace(dir, { CODEX_HOME: codex }, new Map());
   const cache = pluginCacheDir(codex, dir);
   assert.deepEqual((await readdir(join(cache, 'skills'))).sort(), SKILLS);
   for (const skill of SKILLS) {
@@ -151,11 +151,11 @@ test('prepareCodexWorkspace copies the folder into its marketplace\'s cache and 
 test('a second prepare replaces what the first left in the cache and in the roles: a file the folder no longer has goes (#934, #316)', async (t) => {
   const codex = await userCodexHome(t);
   const dir = await workspaceFolder(await tempDir(t, 'home-'), 'a');
-  await prepareCodexWorkspace(dir, { CODEX_HOME: codex });
+  await prepareCodexWorkspace(dir, { CODEX_HOME: codex }, new Map());
   const cache = pluginCacheDir(codex, dir);
   await writeFile(join(cache, 'stale.md'), 'old');
   await writeFile(roleFile(dir, 'gone'), 'old');
-  await prepareCodexWorkspace(dir, { CODEX_HOME: codex });
+  await prepareCodexWorkspace(dir, { CODEX_HOME: codex }, new Map());
   assert.equal((await readdir(cache)).includes('stale.md'), false);
   assert.equal((await readdir(rolesDir(dir))).includes('gone.toml'), false);
   assert.deepEqual((await readdir(join(cache, 'skills'))).sort(), SKILLS);
@@ -165,13 +165,28 @@ test('two workspaces get two marketplaces; one\'s prepare leaves the other\'s co
   const codex = await userCodexHome(t);
   const home = await tempDir(t, 'home-');
   const [a, b] = [await workspaceFolder(home, 'a'), await workspaceFolder(home, 'b')];
-  await prepareCodexWorkspace(a, { CODEX_HOME: codex });
-  await prepareCodexWorkspace(b, { CODEX_HOME: codex });
-  await prepareCodexWorkspace(a, { CODEX_HOME: codex });
+  await prepareCodexWorkspace(a, { CODEX_HOME: codex }, new Map());
+  await prepareCodexWorkspace(b, { CODEX_HOME: codex }, new Map());
+  await prepareCodexWorkspace(a, { CODEX_HOME: codex }, new Map());
   assert.notEqual(marketplaceName(a), marketplaceName(b));
   assert.deepEqual((await readdir(join(codex, 'plugins', 'cache'))).sort(), [marketplaceName(a), marketplaceName(b)].sort());
   assert.deepEqual((await readdir(join(pluginCacheDir(codex, b), 'skills'))).sort(), SKILLS);
   await removeCodexWorkspace(a, { CODEX_HOME: codex });
   assert.deepEqual(await readdir(join(codex, 'plugins', 'cache')), [marketplaceName(b)]);
   assert.deepEqual(await readdir(join(home, 'plugins', '.codex')), ['b'], 'a\'s roles went with it');
+});
+
+test('renderRole writes the tier\'s Codex model as a TOML string when given, and no model line without one (#1131)', () => {
+  const role: AgentRole = { name: 'reader', description: 'Reads.', readOnly: true, instructions: 'Read.\n', model: 'opus' };
+  const base = `${INSTRUCTIONS_KEY}${tomlString(role.instructions)}\nsandbox_mode = "read-only"\n`;
+  assert.equal(renderRole(role, 'gpt-5-codex'), `${base}model = "gpt-5-codex"\n`);
+  assert.equal(renderRole(role), base, 'Claude\'s model line is never Codex\'s');
+});
+
+test('prepareCodexWorkspace writes each role with the model its file maps to, and none for a file the map lacks (#1131)', async (t) => {
+  const codex = await userCodexHome(t);
+  const dir = await workspaceFolder(await tempDir(t, 'home-'), 'a');
+  await prepareCodexWorkspace(dir, { CODEX_HOME: codex }, new Map([['architect.md', 'gpt-5-codex']]));
+  assert.match(await readFile(roleFile(dir, 'architect'), 'utf8'), /^model = "gpt-5-codex"$/m);
+  assert.doesNotMatch(await readFile(roleFile(dir, 'tdd'), 'utf8'), /^model = /m);
 });

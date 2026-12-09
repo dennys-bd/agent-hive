@@ -207,7 +207,7 @@ async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: Rende
     await swap(dir, tmp, old);
     present.add(workspace);
     await copilotCopy(ctx, workspace, dir); // before Codex's, which may throw: never skipped by it
-    await prepareCodexWorkspace(dir, ctx.env());
+    await prepareCodexWorkspace(dir, ctx.env(), new Map()); // temporary (#1131): Task 4 passes the tier map
   } catch (err) {
     if (tmp !== undefined) await rm(tmp, GONE).catch(() => undefined);
     log.error(`plugin render ${workspace}: not written (${errorName(err)})`);
@@ -216,7 +216,8 @@ async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: Rende
 
 // #1130: Copilot's copy of the folder in place. Its own failure is its own log line: Claude's folder was written, so "not written" would lie
 async function copilotCopy(ctx: Ctx, workspace: string, dir: string): Promise<void> {
-  await prepareCopilotWorkspace(dir).catch((err: unknown) => ctx.log.error(`plugin render ${workspace}: Copilot copy not written (${errorName(err)})`));
+  // temporary (#1131): Task 4 passes the tier map
+  await prepareCopilotWorkspace(dir, new Map()).catch((err: unknown) => ctx.log.error(`plugin render ${workspace}: Copilot copy not written (${errorName(err)})`));
 }
 
 // Every folder no workspace of the config owns, an earlier boot's included, with its Codex copy and roles. Dot entries stay: .codex holds the
