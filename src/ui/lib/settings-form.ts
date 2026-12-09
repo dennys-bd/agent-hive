@@ -18,7 +18,7 @@ import { isMac } from './shortcut-bindings.js';
 import { type FlowScope, type SourceTaskPropsDraft, emptyTaskProps, sourceTaskPropsProblem, taskPropsDraft, taskPropsFrom } from './setup-source-task-props.js';
 import { type CommandDraft, commandDraft, commandFrom, commandsProblem, type EnvRowDraft, envFrom, envRows } from './settings-commands.js';
 import { agentArgsDraft, agentArgsFrom } from './settings-agent-args.js';
-import { agentEnabledDraft, agentModelsDraft, agentModelsFrom, agentsProblem } from './settings-agents.js';
+import { agentEnabledDraft, agentModelsDraft, agentModelsFrom, agentsProblem, agentTiersDraft, agentTiersFrom, type TierDraft } from './settings-agents.js';
 import { type AccountsDraft, accountsDraft, accountsFrom } from './settings-accounts.js';
 import { type RuleDraft, renamedRuleDrafts, ruleDrafts, rulesFrom, rulesProblem } from './settings-rules.js';
 import { type SemaphoreDraft, semaphoreDrafts, semaphoresFrom, semaphoresProblem } from './settings-semaphores.js';
@@ -66,7 +66,7 @@ export interface SettingsDraft {
   approvalMinutes: string;
   rateLimitWaitMinutes: string; // #805
   defaultAgent: AgentId; // #516
-  agentArgs: Record<AgentId, string>; agentModels: Record<AgentId, string>; agentEnabled: Record<AgentId, boolean>; // #482: arguments as typed on one line, split on whitespace; each default model as typed ('' = none) and switch
+  agentArgs: Record<AgentId, string>; agentModels: Record<AgentId, string>; agentTiers: Record<AgentId, TierDraft>; agentEnabled: Record<AgentId, boolean>; // #482: arguments as typed on one line, split on whitespace; each default model as typed ('' = none) and switch; each tier cell as typed ('' = the session's model, #1129)
   theme: Theme;
   fileIcons: FileIcons; // #754: the files tree's icons, edited on app › appearance
   sidebarsPerView: SidebarsPerView; // #821: which sidebar state each view keeps, edited on app
@@ -165,7 +165,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
     sleepIdleNotice: config?.sleepIdleNotice ?? SLEEP_NOTICE_DEFAULTS.sleepIdleNotice,
     sleepAllNotice: config?.sleepAllNotice ?? SLEEP_NOTICE_DEFAULTS.sleepAllNotice,
     defaultAgent: config?.defaultAgent ?? DEFAULT_AGENT, // #516: the parser still requires the key
-    agentArgs: agentArgsDraft(config?.agentArgs), agentModels: agentModelsDraft(config?.agentModels), agentEnabled: agentEnabledDraft(config?.agentEnabled), // #924, #482: the parser requires every agent
+    agentArgs: agentArgsDraft(config?.agentArgs), agentModels: agentModelsDraft(config?.agentModels), agentTiers: agentTiersDraft(config?.agentTiers), agentEnabled: agentEnabledDraft(config?.agentEnabled), // #924, #482: the parser requires every agent
     theme: config?.theme ?? 'system', // a new form follows macOS (#296); the parser still requires the key
     fileIcons: config?.fileIcons ?? FILE_ICONS_DEFAULTS, // Material on a new form (#754); the parser still requires the key
     terminalFont: config?.terminalFont ?? '', // a new form uses the system monospace (#376); the parser still requires the key
@@ -354,7 +354,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     sleepIdleNotice: draft.sleepIdleNotice,
     sleepAllNotice: draft.sleepAllNotice,
     defaultAgent: draft.defaultAgent, // always sent (#516)
-    agentArgs: agentArgsFrom(draft.agentArgs), agentModels: agentModelsFrom(draft.agentModels), agentEnabled: draft.agentEnabled, // always sent (#924, #482)
+    agentArgs: agentArgsFrom(draft.agentArgs), agentModels: agentModelsFrom(draft.agentModels), agentTiers: agentTiersFrom(draft.agentTiers), agentEnabled: draft.agentEnabled, // always sent (#924, #482, #1129)
     theme: draft.theme, // always sent (#296)
     fileIcons: draft.fileIcons, // always sent (#754)
     sidebarsPerView: draft.sidebarsPerView, // always sent (#821)
