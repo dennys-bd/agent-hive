@@ -1,10 +1,10 @@
 // Every load-time migration a hive.config.json may need: #511 (each workspace's run commands and its setup timeout in minutes), #513 (the
-// menuBar / stopOnClose pair), #515 (a stage's single onStart / onFinish action per source), #516 (the default agent), #924 (claudeArgs into agentArgs), #927 (agentArgs.codex), #873 (each agent record's copilot), #482 (each agent's default model and switch), #754 (the files tree's icons), #846 (where new tasks are created), #134 (comb.transitions from the stage list), #727 (retired keys) and #564 (a flat comb as one main flow). readConfig reads a file through here, in memory only: the next save writes today's shape. Pure and
+// menuBar / stopOnClose pair), #515 (a stage's single onStart / onFinish action per source), #516 (the default agent), #924 (claudeArgs into agentArgs), #927 (agentArgs.codex), #873 (each agent record's copilot), #482 (each agent's default model and switch), #1129 (the tier table), #754 (the files tree's icons), #846 (where new tasks are created), #134 (comb.transitions from the stage list), #727 (retired keys) and #564 (a flat comb as one main flow). readConfig reads a file through here, in memory only: the next save writes today's shape. Pure and
 // idempotent; malformed entries pass through untouched, so parseConfig still names their fault.
 
 import { MAIN_FLOW } from './flows.js';
 import { hasFixedVerdicts } from './stage-agent.js';
-import { END, FILE_ICONS_DEFAULTS, type SourceAction, type Stage, type Transition } from './types.js';
+import { AGENT_IDS, END, FILE_ICONS_DEFAULTS, type SourceAction, type Stage, type Transition } from './types.js';
 
 type Entry = Record<string, unknown>;
 
@@ -129,6 +129,11 @@ export function migrateCopilot(raw: unknown): unknown {
   return added.length === 0 ? raw : { ...raw, ...Object.fromEntries(added) };
 }
 
+/** A pre-#1129 file gains agentTiers with every agent of AGENT_IDS and both cells null: no model written, the session's model, which is what
+ * ran before. A present key, a wrong one included, comes back as the same reference for the parser. Runs after migrateCopilot. */
+export const migrateAgentTiers = (raw: unknown): unknown =>
+  (isRecord(raw) && raw.agentTiers === undefined ? { ...raw, agentTiers: Object.fromEntries(AGENT_IDS.map((id) => [id, { cheap: null, strong: null }])) } : raw);
+
 /** A pre-#754 file gains fileIcons with the form's defaults; a present key, a wrong one included, comes back as the same reference for the parser. */
 export const migrateFileIcons = (raw: unknown): unknown => (isRecord(raw) && raw.fileIcons === undefined ? { ...raw, fileIcons: FILE_ICONS_DEFAULTS } : raw);
 
@@ -207,4 +212,4 @@ export function migrateFlows(raw: unknown): unknown {
 }
 
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateFlows(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))));

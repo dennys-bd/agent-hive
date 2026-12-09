@@ -1623,6 +1623,7 @@ export interface Config {
   /** Branch a new worker's worktree starts from (as origin/<branch>); absent = the remote's default (origin/HEAD), else main. */
   baseBranch?: string;
   agentArgs: Record<AgentId, string[]>; // #924: each agent's own arguments, after the Hive's flags and before the model and the session; required, every agent
+  agentTiers: Record<AgentId, TierCells>; // #1129: the model `cheap` and `strong` map to, per agent; null = no model written (the session's model); required, every agent
   agentModels: Record<AgentId, string | null>; // #482: each agent's default model, passed by every run that names none; null = the CLI's own default, no model flag; required, every agent
   agentEnabled: Record<AgentId, boolean>; // #482: false = no menu offers the agent and a run that names it is refused; the default agent is always true; required, every agent
   budget: Budget; // copied to State.budget by setBudget on configure / reconfigure
@@ -2112,8 +2113,10 @@ export interface SettingsBody {
   defaultAgent?: AgentId;
   /** #924: the form always sends it; an API caller that omits it keeps the saved lists; a first setup without it starts with none. */
   agentArgs?: Record<AgentId, string[]>;
-  /** #482: the form always sends both; an API caller that omits one keeps the saved value; a first setup without them gets null / true for every agent. */
+  /** #482, #1129: the form always sends them; an API caller that omits one keeps the saved value; a first setup without them gets null / true
+   * for every agent and every tier cell null. */
   agentModels?: Record<AgentId, string | null>;
+  agentTiers?: Record<AgentId, TierCells>;
   agentEnabled?: Record<AgentId, boolean>;
   /** Same rules as onClose (#754). */
   fileIcons?: FileIcons;

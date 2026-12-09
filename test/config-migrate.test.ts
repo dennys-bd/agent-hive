@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig, parseConfig } from '../src/config.js';
-import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentDefaults, migrateFileIcons, migrateFlows, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
+import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateFlows, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
 import { combConfig, FILTER, LOCAL_STAGES } from './fakes.js';
 import { tempDir } from './temp-dir.js';
+import { AGENT_TIERS_DEFAULT } from '../src/types.js';
 
 const DEV = { name: 'dev', command: 'pnpm dev', env: { PORT: '3000' } };
 const TEST = { name: 'test', command: 'pnpm test', env: {} };
@@ -329,4 +330,17 @@ test('migrateCopilot gives each agent record without copilot no args, no model a
   assert.equal(migrateCopilot('x'), 'x');
   const { agentModels: _models, agentEnabled: _enabled, ...preDefaults } = old;
   assert.deepEqual(parseConfig(migrateConfig(preDefaults)).agentEnabled, { claude: true, codex: true, copilot: false }, 'a pre-#482 file: no migration turns copilot on');
+});
+
+test('migrateAgentTiers gives a file from before #1129 every agent with both cells null; a present key, a wrong one included, is kept; migrateConfig runs it (#1129)', () => {
+  const file = combConfig({ stages: LOCAL_STAGES });
+  const { agentTiers: _tiers, ...bare } = file;
+  assert.deepEqual(migrateAgentTiers(bare), { ...bare, agentTiers: AGENT_TIERS_DEFAULT });
+  assert.equal(migrateAgentTiers(file), file, "today's shape comes back as the same reference");
+  const wrong = { ...bare, agentTiers: 'x' };
+  assert.equal(migrateAgentTiers(wrong), wrong, "a wrong key is the parser's to name");
+  assert.equal(migrateAgentTiers('x'), 'x');
+  assert.deepEqual(parseConfig(migrateConfig(bare)).agentTiers, AGENT_TIERS_DEFAULT);
+  const { agentModels: _m, agentEnabled: _e, ...preDefaults } = bare;
+  assert.deepEqual(parseConfig(migrateConfig(preDefaults)).agentTiers, AGENT_TIERS_DEFAULT, 'a pre-#482 file: copilot gets its cells too');
 });
