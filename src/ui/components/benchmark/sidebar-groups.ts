@@ -50,7 +50,9 @@ export function subLine(e: Experiment): string {
     return isMcp ? `${round} · ${t('benchmark.sidebar.viaMcp')}` : round;
   }
   if (e.status === 'draft') return t(isMcp ? 'benchmark.sidebar.mcpAt' : 'benchmark.sidebar.createdAt', { time: clockOf(new Date(e.createdAt)) });
-  const ended = `${dayMonth(e.rounds.at(-1)?.endedAt ?? e.createdAt)} · ${roundsText(e.rounds.length)}`;
+  const last = e.rounds.at(-1);
+  // #1122: a cancel leaves its cut round with no endedAt; the day it started is the nearest to the stop
+  const ended = `${dayMonth(last?.endedAt ?? last?.startedAt ?? e.createdAt)} · ${roundsText(e.rounds.length)}`;
   // #1122: a cancelled one sits with the done ones; its first word tells them apart
   return e.status === 'cancelled' ? `${t('benchmark.sidebar.cancelled')} · ${ended}` : ended;
 }

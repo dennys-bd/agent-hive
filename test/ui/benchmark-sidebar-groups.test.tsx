@@ -35,6 +35,12 @@ test("each status's dot is the screen's: ok running and sleeping, queued the dra
   expect(DOT_CLASS).toEqual({ running: 'text-working', sleeping: 'text-working', draft: 'text-empty', done: 'text-muted-foreground', cancelled: 'text-muted-foreground' });
 });
 
+test('a cancelled experiment whose only round was cut reads the day that round started, not its creation (#1122)', () => {
+  const cut = experiment({ id: 'cc', status: 'cancelled', createdAt: '2026-10-20T09:00:00', rounds: [{ n: 1, startedAt: '2026-10-23T10:00:00', runs: [] }] });
+  setLanguage('en');
+  expect(subLine(cut)).toBe('cancelled · 23 Oct · 1 round');
+});
+
 test('a cancelled experiment sits with the finished ones, its line says cancelled, and its dot is the done one (#1122)', () => {
   const cancelled = experiment({ id: 'cc', status: 'cancelled', createdAt: '2026-10-23T09:00:00', rounds: [{ n: 1, startedAt: '2026-10-23T10:00:00', runs: [] }] });
   expect(groupExperiments([cancelled, DRAFT], '').groups.map((g) => [g.id, g.experiments.map((e) => e.id)])).toEqual([['draft', [DRAFT.id]], ['done', ['cc']]]);

@@ -1,7 +1,7 @@
 // The reducer of state.benchmark (#458): an experiment's life, pure and immutable as orchestrator.ts's. The routes build what needs I/O
 // (ids, hashes, the plugin pin) and refuse a wrong transition (3.2 answers 409), so an event here only applies. One that names an unknown
 // experiment, arm, token or round returns the state itself, so none() in step leaves everything as it was.
-import type { Arm, ArmOverrides, BenchIsolation, BenchmarkEvent, BenchRound, BenchRun, BenchRunStatus, BenchSleep, Experiment, ExperimentPatch, HiveEvent, IsolationRow, State } from './types.js';
+import type { Arm, ArmOverrides, BenchIsolation, BenchmarkEvent, BenchRound, BenchRun, BenchRunPatch, BenchRunStatus, BenchSleep, Experiment, ExperimentPatch, HiveEvent, IsolationRow, State } from './types.js';
 
 // A Record, so tsc refuses a BenchmarkEvent the delegation would miss
 const BENCHMARK_EVENTS: Record<BenchmarkEvent['type'], true> = {
@@ -122,8 +122,14 @@ function withoutStop(experiment: Experiment): Experiment {
 
 // #1122: the runs a cancel cuts; an ended one keeps its metrics, evaluation and place in the report. No endedAt, as the boot guard writes none
 const CUT: readonly BenchRunStatus[] = ['queued', 'running', 'waiting', 'sleeping'];
+// Only a live one: a finish already queued ahead of the cancel leaves it done, which may still take more rounds
 const cancelled = (experiment: Experiment): Experiment =>
-  ({ ...withoutStop(experiment), status: 'cancelled', rounds: withRuns(experiment, moved(CUT, 'interrupted')) });
+  (experiment.status === 'running' || experiment.status === 'sleeping'
+    ? { ...withoutStop(experiment), status: 'cancelled', rounds: withRuns(experiment, moved(CUT, 'interrupted')) }
+    : experiment);
+// A late progress patch of a cut run lands after the cancel: it keeps its other fields, never a status that sets it running again
+const runPatched = (experiment: Experiment, run: BenchRun, patch: BenchRunPatch): BenchRun =>
+  ({ ...run, ...patch, ...(experiment.status === 'cancelled' ? { status: run.status } : {}) });
 
 // The aborted loop checks its signal between steps, so a dispatch already on its way still lands: none may set the status back or end the
 // cut round
@@ -154,7 +160,7 @@ function applied(experiment: Experiment, event: ExperimentEvent): Experiment {
     case 'benchmarkArmRemoved': return armRemoved(experiment, event.armId);
     case 'benchmarkArmsCopied': return armsCopied(experiment, event.from, event.what, event.to);
     case 'benchmarkRunStarted': return runStarted(experiment, event.run);
-    case 'benchmarkRunChanged': return withRun(experiment, event.token, (r) => ({ ...r, ...event.patch }));
+    case 'benchmarkRunChanged': return withRun(experiment, event.token, (r) => runPatched(experiment, r, event.patch));
     case 'benchmarkRunEnded': return withRun(experiment, event.token, (r) => ended(r, event));
     case 'benchmarkRoundEnded': return withRound(experiment, event.round, (r) => ({ ...r, endedAt: event.at }));
     case 'benchmarkRoundEvaluated': return withRound(experiment, event.round, (r) => ({ ...r, evaluatedAt: event.at }));

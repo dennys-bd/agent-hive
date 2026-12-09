@@ -222,3 +222,16 @@ test('benchmarkEdited applies arms as it applies the other sections; status and 
   const [edited] = benchmarkReduce(state, { type: 'benchmarkEdited', id: 'exp-1', patch: { arms, name: 'N' } }).benchmark.experiments;
   assert.deepEqual([edited.arms, edited.name, edited.status, edited.rounds], [arms, 'N', 'draft', []]);
 });
+
+test('benchmarkCancelled changes nothing unless the experiment is running or sleeping: a finish queued ahead of it keeps it done (#1122)', () => {
+  for (const status of ['draft', 'done', 'cancelled'] as const) {
+    const state = deepFreeze(stateWith(experiment({ status, rounds: [{ n: 1, startedAt: AT, runs: [run('aaaa1', { status: 'queued' })] }] })));
+    assert.equal(benchmarkReduce(state, { type: 'benchmarkCancelled', id: 'exp-1' }), state, status);
+  }
+});
+
+test("on a cancelled experiment a late benchmarkRunChanged keeps the run's status: a progress patch cannot set an interrupted run running again (#1122)", () => {
+  const cancelled = deepFreeze(stateWith(experiment({ status: 'cancelled', rounds: [{ n: 1, startedAt: AT, runs: [run('aaaa1', { status: 'interrupted' })] }] })));
+  const changed = first(apply(cancelled, { type: 'benchmarkRunChanged', id: 'exp-1', token: 'aaaa1', patch: { status: 'running', delivered: 2 } }));
+  assert.deepEqual([changed.rounds[0].runs[0].status, changed.rounds[0].runs[0].delivered], ['interrupted', 2]);
+});
