@@ -945,3 +945,9 @@ test('the benchmark cancel copy (#1122): the ⋯ item, its confirm, the chip and
     'cancelado',
   ]);
 });
+
+test('the needs-you dots\' tooltips (#1128): one per status, in both languages', () => {
+  const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval', 'tasks.needsYou.review'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} awaiting approval', '{n} in review, awaiting approval']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} aguardando aprovação', '{n} em review, aguardando aprovação']);
+});
