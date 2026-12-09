@@ -4,7 +4,9 @@
 import { Document, isMap, isNode, isScalar, type Pair, parseDocument, type YAMLMap } from 'yaml';
 import { type ChainSpec, chainMarkers, conditionProblem } from './template-condition.js';
 import { buildMap, type MapBlock, type TemplateMap } from './template-map.js';
+import { hasTier } from './template-tier.js';
 import { type ParsedTemplate, parseTemplate, splitHeader, type TemplateError, type VariableValue } from './template.js';
+import type { Tier } from './types.js';
 
 export type EditResult = { ok: true; text: string; parsed: ParsedTemplate; map: TemplateMap } | { ok: false; error: TemplateError };
 
@@ -349,6 +351,15 @@ export function removeVariable(text: string, name: string): EditResult {
       const variables = doc.get('variables');
       if (isMap(variables) && variables.items.length === 0) doc.delete('variables');
     });
+  });
+}
+
+/** #1132: a specialist's tier: in the header's yaml Document, every other line kept. undefined drops the key; a text with none comes back
+ * as it was, so a file that never had a tier stays byte for byte. */
+export function setTier(text: string, tier: Tier | undefined): EditResult {
+  return edit(text, (source) => {
+    if (tier !== undefined) return writeHeader(source, (doc) => doc.set('tier', tier));
+    return hasTier(source.parsed.header) ? writeHeader(source, (doc) => doc.delete('tier')) : source.text;
   });
 }
 

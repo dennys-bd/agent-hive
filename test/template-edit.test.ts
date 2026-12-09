@@ -211,7 +211,7 @@ test('the three modules import nothing from node, so the editor can bundle them 
   };
   assert.deepEqual(imports('template-condition.ts'), []);
   assert.deepEqual(imports('template-map.ts'), ['./template-condition.js', './template.js']);
-  assert.deepEqual(imports('template-edit.ts'), ['./template-condition.js', './template-map.js', './template.js', 'yaml']);
+  assert.deepEqual(imports('template-edit.ts'), ['./template-condition.js', './template-map.js', './template-tier.js', './template.js', './types.js', 'yaml']);
 });
 
 test('removing a workspace value that is not there is a no-op success (#311)', () => {
