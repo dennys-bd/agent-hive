@@ -1,8 +1,8 @@
 import { agentOf } from './agents.js';
 import { isLaunchModel } from './launch-pick.js';
-import { AGENT_IDS, type AgentId, type Stage } from './types.js';
+import { AGENT_IDS, type AgentId, type Stage, TIER_CELLS, type TierCells } from './types.js';
 
-// agentArgs, agentModels and agentEnabled in hive.config.json (#924, #482), out of config.ts, which is over 400 lines. The prefix is config.ts's CONFIG_FILE, repeated here as
+// agentArgs, agentModels, agentTiers and agentEnabled in hive.config.json (#924, #482, #1129), out of config.ts, which is over 400 lines. The prefix is config.ts's CONFIG_FILE, repeated here as
 // config-epics.ts does, since config.ts imports this file.
 const FILE = 'hive.config.json';
 
@@ -48,13 +48,25 @@ const brokenRule = (agent: AgentId, model: string): ForeignRule | undefined => {
  * so the four places never disagree. */
 export const foreignModel = (agent: AgentId, model: string): boolean => brokenRule(agent, model) !== undefined;
 
-/** #482: required, every agent: null (the CLI's own default) or a name the open routes would take (#257); never another agent's model (#927,
- * #873): the Hive has no list of the agent's own to check against otherwise. */
-export const parseAgentModels = (value: unknown): Record<AgentId, string | null> => perAgent(value, 'agentModels', (model, field, id) => {
+// #482, #1129: null or a name the open routes would take (#257); never another agent's model (#927, #873): the Hive has no list of the
+// agent's own to check against otherwise. `field` names the value down to its cell, so a refusal points at it
+function checkModel(model: unknown, field: string, id: AgentId): string | null {
   if (model !== null && !isLaunchModel(model)) throw new Error(`${FILE}: "${field}" must be null or a model name`);
   const rule = model === null ? undefined : brokenRule(id, model);
   if (rule !== undefined) throw new Error(`${FILE}: "${field}" "${model}" is ${rule.is}; ${id} needs ${rule.needs}`);
   return model;
+}
+
+/** #482: required, every agent: null (the CLI's own default) or a model name of that agent (checkModel). */
+export const parseAgentModels = (value: unknown): Record<AgentId, string | null> => perAgent(value, 'agentModels', checkModel);
+
+/** #1129: required, every agent, exactly cheap and strong; each cell is null (no model written: the session's model) or a model name of that
+ * agent, checked as a default model is (checkModel). */
+export const parseAgentTiers = (value: unknown): Record<AgentId, TierCells> => perAgent(value, 'agentTiers', (cells, field, id) => {
+  if (!isRecord(cells)) throw new Error(`${FILE}: "${field}" must be an object with cheap and strong`);
+  const stray = Object.keys(cells).find((k) => !(TIER_CELLS as readonly string[]).includes(k));
+  if (stray !== undefined) throw new Error(`${FILE}: "${field}" has an unknown tier "${stray}"`);
+  return { cheap: checkModel(cells.cheap, `${field}.cheap`, id), strong: checkModel(cells.strong, `${field}.strong`, id) };
 });
 
 /** #482: required, every agent, true or false. */

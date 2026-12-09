@@ -11,7 +11,7 @@ import { createInProblem, type CreateInProblem } from './create-in.js';
 import { REPOSITORY } from './task-refs.js';
 import { checkEntries, parseSourceTaskProps } from './task-props.js';
 import { migrateConfig } from './config-migrate.js';
-import { checkEnabledAgents, checkStageModels, parseAgentArgs, parseAgentEnabled, parseAgentModels } from './config-agent-args.js';
+import { checkEnabledAgents, checkStageModels, parseAgentArgs, parseAgentEnabled, parseAgentModels, parseAgentTiers } from './config-agent-args.js';
 import { checkClearedResumes, checkResumedAgents, parseVerdicts } from './config-transitions.js';
 import { hiveActionRaw, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
 import { parseFork } from './fork.js';
@@ -29,7 +29,7 @@ import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
 import { parseAccounts } from './accounts-config.js';
-import { MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
+import { AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
 
 export const CONFIG_FILE = 'hive.config.json';
 
@@ -40,6 +40,7 @@ export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' 
   agentArgs: { claude: [], codex: [], copilot: [] },
   // #482: a first save without them; #873: copilot off until its hooks land (#608 node 2): a worker of it never leaves working before
   agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false },
+  agentTiers: AGENT_TIERS_DEFAULT, // #1129: every cell null, so a first save writes no model for any tier
   budget: {},
   usageRules: [],
   reviewer: REVIEWER_DEFAULTS, // #328: the one key with a default a first save writes
@@ -671,6 +672,7 @@ function parseFields(raw: unknown): Config {
     agentArgs: parseAgentArgs(raw.agentArgs), // #924: a file from before the key is migrated from claudeArgs
     agentModels: parseAgentModels(raw.agentModels), // #482: a file from before the key is migrated to null for every agent
     agentEnabled: parseAgentEnabled(raw.agentEnabled), // #482: … and to true
+    agentTiers: parseAgentTiers(raw.agentTiers), // #1129: a file from before the key is migrated to every cell null
     theme: requireTheme(raw.theme),
     terminalFont: requireTerminalFont(raw.terminalFont),
     trustedDomains: requireTrustedDomains(raw.trustedDomains),

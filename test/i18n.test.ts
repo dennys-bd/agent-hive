@@ -946,6 +946,15 @@ test('the benchmark cancel copy (#1122): the ⋯ item, its confirm, the chip and
   ]);
 });
 
+test('the tier fields keep cheap and strong as is in Portuguese (#1129)', () => {
+  setLanguage('pt');
+  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'cheap' }), 'modelo cheap do codex');
+  assert.equal(t('settings.agents.tier.session'), 'modelo da sessão');
+  setLanguage('en');
+  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'strong' }), 'codex strong model');
+  assert.equal(t('settings.agents.tier.session'), "session's model");
+});
+
 test('the needs-you dots\' tooltips (#1128): one per status, in both languages', () => {
   const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval', 'tasks.needsYou.review'] as const;
   assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} awaiting approval', '{n} in review, awaiting approval']);

@@ -8,7 +8,7 @@ import { flatten } from '../src/flows.js';
 import { spawnFailureCode } from '../src/spawn-failure.js';
 import { SHORTCUTS } from '../src/shortcut-registry.js';
 import type { SourceTaskProps, Config } from '../src/types.js';
-import { MCP_DEFAULTS, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, SIGNALS_DEFAULTS, APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, RESERVED_ENV_NAMES, SHUTDOWN_IDLE_DEFAULT, WORKSPACE_PRESET_COLORS } from '../src/types.js';
+import { AGENT_TIERS_DEFAULT, MCP_DEFAULTS, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, SIGNALS_DEFAULTS, APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, RESERVED_ENV_NAMES, SHUTDOWN_IDLE_DEFAULT, WORKSPACE_PRESET_COLORS } from '../src/types.js';
 import { sourceEntry, FIXED, STAGES, FILTER, LOCAL_STAGES, chained, combConfig, move, EPICS } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 
@@ -1523,4 +1523,16 @@ test('parseConfig requires accounts: an object of provider → non-empty name, k
     assert.throws(() => with_({ claude: bad }), { message: 'hive.config.json: "accounts.claude" must be a non-empty name' }, String(bad));
   }
   assert.throws(() => with_({ codex: 'x' }), { message: 'hive.config.json: "accounts.codex" is not an account provider; one of: claude, copilot, github' });
+});
+
+test('parseConfig requires agentTiers and refuses another agent\'s model in a cell; a written table round-trips through the file (#1129)', async (t) => {
+  assert.deepEqual(parseConfig(GITHUB).agentTiers, AGENT_TIERS_DEFAULT, 'what combConfig writes: every cell null');
+  const table = { claude: { cheap: 'haiku', strong: 'opus' }, codex: { cheap: 'gpt-5.6-terra', strong: null }, copilot: { cheap: null, strong: 'claude-sonnet-5.5' } };
+  const saved = parseConfig({ ...GITHUB, agentTiers: table });
+  assert.deepEqual(saved.agentTiers, table);
+  const home = await tempDir(t, 'cfg-');
+  await writeFile(join(home, 'hive.config.json'), JSON.stringify(saved));
+  assert.deepEqual((await loadConfig(home)).agentTiers, table);
+  assert.throws(() => parseConfig({ ...GITHUB, agentTiers: { ...table, codex: { cheap: 'opus', strong: null } } }),
+    { message: 'hive.config.json: "agentTiers.codex.cheap" "opus" is a Claude model; codex needs a Codex model name' });
 });

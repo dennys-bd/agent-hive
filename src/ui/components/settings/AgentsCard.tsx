@@ -15,11 +15,12 @@ import { trustHintFolders } from '@/lib/settings-agents';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { settingAnchor } from '@/lib/settings-search';
 import { agentName, isAvailable } from '../../../agents';
-import { AGENT_IDS, type AgentAvailability, type AgentId, type AgentLaunchOptions } from '../../../types';
+import { AGENT_IDS, type AgentAvailability, type AgentId, type AgentLaunchOptions, TIER_CELLS, type TierCell } from '../../../types';
 
 // Settings › execução's agentes (#482, the handoff): one section per agent, its mark in its own colour (design system "Agent colour"), the
-// default's badge or tornar padrão, the habilitado switch (the default's is locked on), then its default model and its arguments (#924). An
-// agent boot did not find shows why and no fields: availability is boot's finding (#516), never written to agentEnabled. Under Copilot, the workspace folders it does not trust yet (#880).
+// default's badge or tornar padrão, the habilitado switch (the default's is locked on), then its default model and its arguments (#924), and
+// under the model its cheap and strong models (#1129). An agent boot did not find shows why and no fields: availability is boot's finding
+// (#516), never written to agentEnabled. Under Copilot, the workspace folders it does not trust yet (#880).
 
 type Patch = (patch: Partial<SettingsDraft>) => void;
 interface AgentsCardProps { draft: SettingsDraft; agents: readonly AgentAvailability[]; launchWorkspace?: string; onChange: Patch; onOpenFlow(): void }
@@ -56,7 +57,31 @@ function AgentHeader({ agent, draft, isInstalled, onChange }: SectionProps & { i
   );
 }
 
-// modelo and argumentos; at half opacity and inert while the agent is off, so nothing in them takes a click or the focus
+// #1129: the model `cheap` and `strong` map to, side by side under the default model; '' shows the session's model, since no model is written
+function TierFields({ agent, draft, options, onChange }: SectionProps & { options?: AgentLaunchOptions }) {
+  const [openTier, setOpenTier] = useState<TierCell | undefined>(undefined);
+  const name = agentName(agent);
+  const pick = (tier: TierCell, model: string): void => onChange({ agentTiers: { ...draft.agentTiers, [agent]: { ...draft.agentTiers[agent], [tier]: model } } });
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="grid grid-cols-2 gap-3">
+        {TIER_CELLS.map((tier) => (
+          <div key={tier} id={settingAnchor('settings.agents.tier.of', `${agent}-${tier}`)} className={FIELD}>
+            <span className={FIELD_LABEL}>{tier}</span>
+            <ModelMenu
+              label={t('settings.agents.tier.of', { agent: name, tier })} agent={agent} options={options} value={draft.agentTiers[agent][tier]}
+              defaultLabel={t('settings.agents.tier.session')} defaultHint={t('settings.agents.tier.session.hint')} open={openTier === tier} onOpenChange={(isOpen) => setOpenTier(isOpen ? tier : undefined)}
+              onPick={(model) => pick(tier, model)}
+            />
+          </div>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs">{t('settings.agents.tier.hint')}</p>
+    </div>
+  );
+}
+
+// modelo and argumentos, then cheap and strong under modelo (#1129); at half opacity and inert while the agent is off, so nothing in them takes a click or the focus
 function AgentFields({ agent, draft, options, onChange }: SectionProps & { options?: AgentLaunchOptions }) {
   const [isOpen, setOpen] = useState(false);
   const isOn = draft.agentEnabled[agent];
@@ -78,6 +103,7 @@ function AgentFields({ agent, draft, options, onChange }: SectionProps & { optio
         />
         <p className="text-muted-foreground text-xs">{t('settings.agentArgs.hint')}</p>
       </div>
+      <TierFields agent={agent} draft={draft} options={options} onChange={onChange} />
     </div>
   );
 }

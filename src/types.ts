@@ -930,6 +930,15 @@ export const HIVE_EPIC: NonNullable<Item['epic']> = { follows: NEW_SOURCE_EPICS.
 /** The coding agents a stage can run (#516): ids only, their per-agent facts live in agents.ts. #101 adds codex here and there. */
 export const AGENT_IDS = ['claude', 'codex', 'copilot'] as const; // #927: codex runs flow stages; its free sessions are #931. #873: copilot runs flow stages; its hooks, copy, headless, usage and limits are #608's nodes 2 to 8
 export type AgentId = (typeof AGENT_IDS)[number];
+/** #1129: the model tiers that name a model in Config.agentTiers; `default`, the third tier, has no cell: it never names one. */
+export const TIER_CELLS = ['cheap', 'strong'] as const;
+export type TierCell = (typeof TIER_CELLS)[number];
+/** #1129: the model `cheap` and `strong` map to for one agent; null = no model written, so the subagent runs on the session's model. */
+export type TierCells = Record<TierCell, string | null>;
+/** #1129: every cell null: what a first save writes, as nothing changed before the table. */
+export const AGENT_TIERS_DEFAULT: Record<AgentId, TierCells> = {
+  claude: { cheap: null, strong: null }, codex: { cheap: null, strong: null }, copilot: { cheap: null, strong: null },
+};
 /** One headless run of an evaluate stage (#877): its agent and launch picks; focus on a reviewer only. */
 export interface EvaluateRow { agent: AgentId; model?: string; specializedAgent?: string; focus?: string }
 /** What a new form offers as the default agent and what a file from before #516 reads as. */
@@ -1614,6 +1623,7 @@ export interface Config {
   /** Branch a new worker's worktree starts from (as origin/<branch>); absent = the remote's default (origin/HEAD), else main. */
   baseBranch?: string;
   agentArgs: Record<AgentId, string[]>; // #924: each agent's own arguments, after the Hive's flags and before the model and the session; required, every agent
+  agentTiers: Record<AgentId, TierCells>; // #1129: the model `cheap` and `strong` map to, per agent; null = no model written (the session's model); required, every agent
   agentModels: Record<AgentId, string | null>; // #482: each agent's default model, passed by every run that names none; null = the CLI's own default, no model flag; required, every agent
   agentEnabled: Record<AgentId, boolean>; // #482: false = no menu offers the agent and a run that names it is refused; the default agent is always true; required, every agent
   budget: Budget; // copied to State.budget by setBudget on configure / reconfigure
@@ -2103,8 +2113,10 @@ export interface SettingsBody {
   defaultAgent?: AgentId;
   /** #924: the form always sends it; an API caller that omits it keeps the saved lists; a first setup without it starts with none. */
   agentArgs?: Record<AgentId, string[]>;
-  /** #482: the form always sends both; an API caller that omits one keeps the saved value; a first setup without them gets null / true for every agent. */
+  /** #482, #1129: the form always sends them; an API caller that omits one keeps the saved value; a first setup without them gets null / true
+   * for every agent and every tier cell null. */
   agentModels?: Record<AgentId, string | null>;
+  agentTiers?: Record<AgentId, TierCells>;
   agentEnabled?: Record<AgentId, boolean>;
   /** Same rules as onClose (#754). */
   fileIcons?: FileIcons;

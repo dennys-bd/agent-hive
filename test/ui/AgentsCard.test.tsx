@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AgentsCard } from '@/components/settings/AgentsCard';
 import { setLanguage, t } from '@/i18n';
@@ -113,4 +114,33 @@ test('no trust hint when every folder is trusted, when Copilot is disabled in th
   renderCard(COPILOT_ON, [{ agent: 'claude', available: true }, { agent: 'codex', available: true }]);
   await settled();
   noHint();
+});
+
+test('each installed agent has a cheap and a strong menu, empty as the session\'s model; picking a model patches agentTiers (#1129)', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  renderCard({}, ALL_AGENTS, onChange);
+  for (const agent of ['claude', 'codex']) {
+    for (const tier of ['cheap', 'strong']) {
+      expect(screen.getByRole('combobox', { name: t('settings.agents.tier.of', { agent, tier }) })).toHaveTextContent(t('settings.agents.tier.session'));
+    }
+  }
+  expect(within(section('claude')).getByText(t('settings.agents.tier.hint'))).toBeInTheDocument();
+  await user.click(screen.getByRole('combobox', { name: t('settings.agents.tier.of', { agent: 'claude', tier: 'cheap' }) }));
+  expect(screen.getByText(t('settings.agents.tier.session.hint'))).toBeInTheDocument(); // the empty row's hint, not newSession.model.defaultHint
+  expect(screen.queryByText(t('newSession.model.defaultHint', { agent: 'claude' }))).not.toBeInTheDocument();
+  await user.type(screen.getByRole('combobox', { name: t('newSession.model.search') }), 'claude-sonnet-9-9-20990101');
+  await user.click(await screen.findByRole('option', { name: new RegExp(t('newSession.model.typed', { model: 'claude-sonnet-9-9-20990101' })) }));
+  expect(onChange).toHaveBeenCalledWith({ agentTiers: { ...draftFrom(undefined).agentTiers, claude: { cheap: 'claude-sonnet-9-9-20990101', strong: '' } } });
+});
+
+test('a disabled agent keeps its cheap and strong menus, inert; an agent off PATH shows none (#1129)', () => {
+  const off = renderCard({ agentEnabled: { claude: true, codex: false, copilot: false } });
+  for (const tier of ['cheap', 'strong']) {
+    const menu = within(section('codex')).getByRole('combobox', { name: t('settings.agents.tier.of', { agent: 'codex', tier }), hidden: true });
+    expect(menu.closest('[inert]')).not.toBeNull();
+  }
+  off.unmount();
+  renderCard({}, [{ agent: 'claude', available: true }, { agent: 'codex', available: false }]);
+  expect(within(section('codex')).queryByRole('combobox', { name: t('settings.agents.tier.of', { agent: 'codex', tier: 'cheap' }), hidden: true })).not.toBeInTheDocument();
 });
