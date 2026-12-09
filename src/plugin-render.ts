@@ -6,6 +6,7 @@ import { readdirSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepareCodexWorkspace, removeCodexWorkspace } from './agents/codex-home.js';
+import { prepareCopilotWorkspace, removeCopilotWorkspace } from './agents/copilot-plugin.js';
 import { mainFiles } from './custom-versions.js';
 import { renderWorkspaceOf } from './fork.js';
 import { HIVE_ORIGIN, listFiles, versionFiles } from './item-sources.js';
@@ -205,6 +206,7 @@ async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: Rende
     await swap(dir, tmp, old);
     present.add(workspace);
     await prepareCodexWorkspace(dir, ctx.env());
+    await prepareCopilotWorkspace(dir); // #1130
   } catch (err) {
     if (tmp !== undefined) await rm(tmp, GONE).catch(() => undefined);
     log.error(`plugin render ${workspace}: not written (${errorName(err)})`);
@@ -222,6 +224,7 @@ async function sweep(ctx: Ctx, config: RenderConfig): Promise<void> {
     if (workspace !== undefined) ctx.present.delete(workspace); // before the folder goes: a launch in between must not name it
     const dir = join(ctx.root, entry);
     await removeCodexWorkspace(dir, ctx.env()); // first: once the folder is gone, nothing names its Codex copy
+    await removeCopilotWorkspace(dir);
     await rm(dir, GONE);
   }
 }

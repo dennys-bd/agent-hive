@@ -7,6 +7,7 @@ import { AGENTS } from '../../src/agents.js';
 import { copilotRunner, instructionsDir } from '../../src/agents/copilot.js';
 import { headless, headlessAnswer, headlessEnv, headlessPrompt } from '../../src/agents/copilot-headless.js';
 import { copilotHooksPlugin } from '../../src/agents/copilot-hooks.js';
+import { copilotPluginDir } from '../../src/agents/copilot-plugin.js';
 import type { AgentRun, McpServer, RunMcpServer } from '../../src/agents/runner.js';
 import { hookCommand, STOP_HOOK_TIMEOUT_S } from '../../src/hooks-settings.js';
 import { runTmpDir } from '../../src/run-tmp.js';
@@ -27,6 +28,7 @@ const PROMPT = '/h/prompts/hive-1-task.md';
 const PROTOCOL = 'Call hive_done when "done".\nA second line.';
 const TOKEN = 'not-a-real-token-0123456789abcdef'; // an external server's header value, as credentials.json would resolve it
 const HOOKS_PLUGIN = copilotHooksPlugin('/h'); // the home of hooksPath '/h/hooks.json'
+const COPY = copilotPluginDir(PLUGIN); // #1130: Copilot's own copy of the workspace's folder, never the folder Claude loads
 const EXTERNAL: RunMcpServer[] = [
   { name: 'docs', url: 'https://mcp.example.com/mcp', header: { name: 'Authorization', value: `Bearer ${TOKEN}` } },
   { name: 'plain', url: 'https://plain.example.com/mcp' },
@@ -34,7 +36,7 @@ const EXTERNAL: RunMcpServer[] = [
 ];
 const RUN: AgentRun = { ptyId: PTY, cwd: '/repo/.hive/worktrees/hive-1-task', port: 4242, withHive: true, external: EXTERNAL, hooksPath: '/h/hooks.json', pluginDir: PLUGIN, mcpPath: MCP, extraArgs: [] };
 const SERVER: McpServer = { port: 4242, ptyId: PTY, secret: SECRET, withHive: true, external: EXTERNAL };
-const HIVE: LaunchArg[] = [['--plugin-dir', PLUGIN], ['--plugin-dir', HOOKS_PLUGIN], ['--additional-mcp-config', `@${MCP}`], '--allow-tool=hive'];
+const HIVE: LaunchArg[] = [['--plugin-dir', COPY], ['--plugin-dir', HOOKS_PLUGIN], ['--additional-mcp-config', `@${MCP}`], '--allow-tool=hive'];
 const NEW = { id: ID, resume: false };
 const SOURCE = '01a12d45-1dff-7000-8000-000000000002';
 const NOTICE = 'Hive: this conversation was copied from task HIVE-1 (one).';
@@ -72,7 +74,7 @@ test('a specialized agent is --agent hive:<name> as is, before the model, even w
 
 test('a run without the Hive\'s server allows no hive tool; no session, no session words (#873)', () => {
   const argv = copilotRunner.launch({ ...RUN, withHive: false });
-  assert.deepEqual(argv, [['--plugin-dir', PLUGIN], ['--plugin-dir', HOOKS_PLUGIN], ['--additional-mcp-config', `@${MCP}`]]);
+  assert.deepEqual(argv, [['--plugin-dir', COPY], ['--plugin-dir', HOOKS_PLUGIN], ['--additional-mcp-config', `@${MCP}`]]);
   assertNoSecret(argv);
 });
 
@@ -128,7 +130,7 @@ test('the stray pattern matches the argv\'s MCP path; the command line runs copi
   assert.match(`@${MCP}`, new RegExp(copilotRunner.strayPattern(PTY)));
   assert.equal(copilotRunner.promptFlag, '-i');
   const line = ptyCommand({ ptyId: PTY, slug: 'hive-1-task', cwd: RUN.cwd, port: 4242, promptPath: PROMPT, agent: { command: 'copilot', argv, promptFlag: copilotRunner.promptFlag } });
-  assert.ok(line.includes(`'copilot' --plugin-dir '${PLUGIN}' --plugin-dir '${HOOKS_PLUGIN}' --additional-mcp-config '@${MCP}' '--allow-tool=hive' '--session-id' '${ID}' '-i' "$(cat '${PROMPT}')"; curl `), line);
+  assert.ok(line.includes(`'copilot' --plugin-dir '${COPY}' --plugin-dir '${HOOKS_PLUGIN}' --additional-mcp-config '@${MCP}' '--allow-tool=hive' '--session-id' '${ID}' '-i' "$(cat '${PROMPT}')"; curl `), line);
   assert.equal(line.includes(SECRET), false);
 });
 

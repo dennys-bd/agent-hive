@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { marketplaceName, pluginCacheDir, rolesDir } from '../src/agents/codex-home.js';
+import { copilotPluginDir } from '../src/agents/copilot-plugin.js';
 import { listFiles } from '../src/item-sources.js';
 import { pluginSource } from '../src/hooks-settings.js';
 import { deliveredName, hasCapabilities, hasDeclarations, NO_BUILT_INS, parseTemplate, renderTemplate, toolsLine } from '../src/template.js';
@@ -205,6 +206,19 @@ test('a full write sweeps a workspace no longer in the config, with its Codex ca
   assert.equal(await isThere(rolesDir(b)), false);
   assert.throws(() => render.dir('b'), NoPluginFolderError);
   assert.deepEqual([await isThere(a), await isThere(pluginCacheDir(r.codex, a)), await isThere(rolesDir(a))], [true, true, true]);
+});
+
+test('a write gives Copilot its own copy, every skill and agent, with model: only in the folder Claude loads; a sweep removes it (#1130)', async (t) => {
+  const r = await rig(t, { ...SHIPPED, 'agents/designer.md': '---\nname: designer\ndescription: Designs.\nmodel: sonnet\n---\nYou design.\n' });
+  const render = r.create();
+  await render.write(config(r.repo, 'a', 'b'));
+  const [a, b] = [pluginRenderPath(r.home, 'a'), pluginRenderPath(r.home, 'b')];
+  const paths = async (dir: string): Promise<string[]> => Object.keys(await snapshot(dir)).sort();
+  assert.deepEqual(await paths(copilotPluginDir(a)), await paths(a), 'the copy holds every file of the shared folder');
+  assert.match(await text(r, 'a', join('agents', 'designer.md')), /^model: sonnet$/m, 'Claude\'s folder keeps the model');
+  assert.doesNotMatch(await readFile(join(copilotPluginDir(a), 'agents', 'designer.md'), 'utf8'), /^model:/m, 'Copilot\'s copy has none');
+  await render.write(config(r.repo, 'a'));
+  assert.deepEqual([await isThere(copilotPluginDir(a)), await isThere(copilotPluginDir(b))], [true, false]);
 });
 
 test('a write the catalogue cannot read logs the class only and never rejects (#316)', async (t) => {
