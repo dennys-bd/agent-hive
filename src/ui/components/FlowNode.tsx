@@ -4,17 +4,16 @@ import { stageWorkerCount } from '../../worker-count';
 import { NODE_WIDTH } from '@/components/FlowChart';
 import { FlowTask } from '@/components/FlowTask';
 import { FilterIndicator } from '@/components/StageFilter';
+import { NeedsYouDots } from '@/components/tasks/NeedsYouDots';
 import { StageMenu } from '@/components/StageMenu';
 import { type DragRef, useStageDrag } from '@/components/task-drag';
 import { TreeGroupHeader } from '@/components/TreeGroupHeader';
 import { t } from '@/i18n';
 import { executorLine } from '@/lib/flow-labels';
 import { hiddenBelow } from '@/lib/flow-layout';
-import { isExhausted, taskState } from '@/lib/task-state';
+import { isExhausted } from '@/lib/task-state';
+import { needsYouCounts } from '@/lib/tasks-sidebar';
 import { flatRows, nodeRows } from '@/lib/tree-groups';
-
-// A task that waits for the user (#134): a session asking, or an approval
-const awaitsYou = (task: Task, state: State): boolean => ['waiting', 'approval'].includes(taskState(task, state));
 
 // The list's fold, read on every scroll and resize: whether it overflows, and how many tasks sit below it
 function useFold(count: number) {
@@ -49,7 +48,7 @@ interface FlowNodeProps {
   focus?: ReadonlySet<string>; onFocusTree?(itemId: string): void; // #35: the focus Flow holds, and focus › on a parent's card
 }
 
-/** A stage as a node of the flowchart (#134, 1b): NODE_WIDTH wide (#54), its header (name, count, ● N out of tries (#913), ● N awaiting you, ⋯), who runs it, the view filter's indicator
+/** A stage as a node of the flowchart (#134, 1b): NODE_WIDTH wide (#54), its header (name, count, ● N out of tries (#913), one ● N per status awaiting you (#1128), ⋯), who runs it, the view filter's indicator
  * (#374) and its tasks, scrolling inside up to `maxHeight`; the footer only when they overflow. `tasks` are what the
  * source pick, the view filter and the search let through; `order` is the stage's whole order, which a drop is read in (#366). */
 export function FlowNode(props: FlowNodeProps) {
@@ -59,7 +58,7 @@ export function FlowNode(props: FlowNodeProps) {
   const fold = useFold(rows.filter((row) => row.kind === 'task').length);
   // #35: outside the focus when none of these tasks is in it; with no focus nothing fades. The counts above stay the totals
   const isOut = (itemIds: readonly string[]): boolean => focus !== undefined && !itemIds.some((id) => focus.has(id));
-  const waiting = order.filter((c) => awaitsYou(c, state)).length;
+  const needs = needsYouCounts(order, state); // the sidebar's and the list's rule (#1128), over the stage's whole order
   const exhausted = order.filter((c) => isExhausted(c, state)).length;
   const { draggedId, dropBefore, taskDragProps, dropAtEnd, dragOverEnd, onListDragLeave } = useStageDrag(drag, stage, order, state);
   const tailDrop = dropBefore !== undefined && (dropBefore === 'end' || !tasks.some((c) => c.item.itemId === dropBefore));
@@ -71,7 +70,7 @@ export function FlowNode(props: FlowNodeProps) {
         <StageLoad stage={stage.name} cap={cap} state={state} />
         <span className="ml-auto flex items-center gap-1">
           {exhausted > 0 && <span className="text-destructive" title={t('flow.node.exhausted', { n: exhausted })}>{`● ${exhausted}`}</span>}
-          {waiting > 0 && <span className="text-waiting" title={t('flow.node.waiting', { n: waiting })}>{`● ${waiting}`}</span>}
+          <NeedsYouDots counts={needs} />
           <StageMenu stage={stage.name} state={state} filtered={rules.length > 0} onFilter={onFilter} onClearFilter={onClearFilter} />
         </span>
       </div>

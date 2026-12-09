@@ -2,13 +2,14 @@ import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { State } from '../../../types.js';
 import { TaskListRow } from '@/components/tasks/TaskListRow';
+import { NeedsYouDots } from '@/components/tasks/NeedsYouDots';
 import { t } from '@/i18n';
 import { LIST_PAGE, type ListGroup, pageCut } from '@/lib/task-list';
 
 export interface TaskListGroupProps { group: ListGroup; state: State; isCollapsed: boolean; onToggle(): void; onOpen?(taskId: string): void }
 
-// The group's header (decision 3, handoff §6): the chevron, the flow's name (sem fluxo with its hint), the count and ● N in the waiting colour
-// when some task needs you. Sticky under the column headers, as the source table's group row
+// The group's header (decision 3, handoff §6): the chevron, the flow's name (sem fluxo with its hint), the count and one ● N per status its
+// tasks need you under (#1128). Sticky under the column headers, as the source table's group row
 function GroupHeader({ group, isCollapsed, onToggle }: Omit<TaskListGroupProps, 'state' | 'onOpen'>) {
   const Chevron = isCollapsed ? ChevronRightIcon : ChevronDownIcon;
   return (
@@ -19,7 +20,7 @@ function GroupHeader({ group, isCollapsed, onToggle }: Omit<TaskListGroupProps, 
           <span className="truncate font-semibold text-[13px] text-foreground">{group.flow?.name ?? t('tasks.sidebar.outside')}</span>
           {group.flow === undefined && <span className="truncate">{t('tasks.list.outsideHint')}</span>}
           <span className="shrink-0 rounded-[9px] bg-muted px-1.5 tabular-nums">{group.rows.length}</span>
-          {group.needsYou > 0 && <span className="shrink-0 text-signal-yellow tabular-nums">{`● ${group.needsYou}`}</span>}
+          <NeedsYouDots counts={group.needsYou} className="shrink-0" />
         </button>
       </td>
     </tr>
