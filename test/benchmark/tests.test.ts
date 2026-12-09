@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { SampleChild } from '../../src/benchmark/browser.js';
-import { appendTail, LINE_MAX, LOG_LINES, runTests, STORED_LINES, type TestsDeps } from '../../src/benchmark/tests.js';
+import { appendLog, appendTail, LINE_MAX, LOG_MAX_CHARS, logText, runTests, STORED_LINES, type TestsDeps } from '../../src/benchmark/tests.js';
 import { assertMode } from '../posix-only.js';
 import { tempDir } from '../temp-dir.js';
 
@@ -112,12 +112,39 @@ test('an aborted evaluation stops the group: a detached suite must not outlive t
   assert.deepEqual(r.result, { passed: false, exitCode: null, reason: 'stopped', tail: '' });
 });
 
-test('the log keeps the last 200 lines and the result the last 40, a line split across chunks read whole (#1100)', async (t) => {
+test('the log keeps the whole output and the result the last 40 lines, a line split across chunks read whole (#1100, #1120)', async (t) => {
   const lines = Array.from({ length: 250 }, (_, i) => `line ${i + 1}`);
   const text = `${lines.join('\n')}\n`;
   const r = await runWith(t, (c) => { c.stdout.write(text.slice(0, 1001)); c.stdout.write(text.slice(1001)); c.finish(1); });
-  assert.deepEqual(r.log.split('\n'), lines.slice(-LOG_LINES));
+  assert.deepEqual(r.log.split('\n'), lines);
   assert.deepEqual(r.result.tail.split('\n'), lines.slice(-STORED_LINES));
+});
+
+test('a failure printed before 300 passing lines stays in tests.log (#1120)', async (t) => {
+  const passing = Array.from({ length: 300 }, (_, i) => `✓ file ${i + 1}`).join('\n');
+  const r = await runWith(t, (c) => { c.stdout.write('not ok 1 - node test\n[node] exited with code 1\n'); c.stdout.write(`${passing}\n`); c.finish(1); });
+  assert.ok(r.log.startsWith('not ok 1 - node test\n[node] exited with code 1\n'));
+  assert.equal(r.result.tail.includes('not ok'), false);
+});
+
+test('an output over the cap keeps its first half, a cut marker and its last half (#1120)', async (t) => {
+  const big = `${'h'.repeat(LOG_MAX_CHARS)}${'t'.repeat(LOG_MAX_CHARS)}`;
+  const r = await runWith(t, (c) => { c.stdout.write('FAIL head\n'); c.stdout.write(big); c.stdout.write('\nlast line\n'); c.finish(1); });
+  const [head = '', rest = ''] = r.log.split('\n[');
+  assert.equal(head.length, LOG_MAX_CHARS / 2);
+  assert.ok(head.startsWith('FAIL head\n'));
+  assert.match(rest, /^\d+ characters cut\]\nt+\nlast line$/);
+});
+
+test('appendLog fills the head, then rolls the tail and counts the cut; logText joins them (#1120)', () => {
+  const empty = { head: '', tail: '', cut: 0 };
+  const fill = (chunks: string[]) => chunks.reduce((log, chunk) => appendLog(log, chunk, 8), empty);
+  assert.equal(logText(fill(['abc\n']), 8), 'abc');
+  assert.equal(logText(fill(['abcd', 'efgh', 'ijkl']), 8), 'abcd\n[4 characters cut]\nijkl');
+  const rolled = fill(['abcd', 'efgh', 'ijkl', 'mnop', 'q']);
+  assert.deepEqual([rolled.tail, rolled.cut], ['mnopq', 8]); // cut back to max / 2 only once the tail passed max
+  assert.equal(logText(rolled, 8), 'abcd\n[9 characters cut]\nnopq');
+  assert.equal(logText(fill(['\u001b[31mred\u001b[0m']), 8), 'red');
 });
 
 test('appendTail continues the open line and keeps max + 1 entries, the last one open (#1100)', () => {
