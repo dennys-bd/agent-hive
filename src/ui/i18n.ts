@@ -1854,7 +1854,6 @@ const en = {
   'flow.verdict.rejected': 'rejected',
   'flow.end': 'end',
   'flow.tries': '{label} · {n}x',
-  'flow.node.waiting': '{n} awaiting you',
   'flow.node.exhausted': '{n} out of tries', // #913
   'flow.node.overflow': 'scroll to see {n}',
   'flow.node.list': 'list ›',
@@ -5611,7 +5610,6 @@ const pt: Record<MessageKey, string> = {
   'flow.verdict.rejected': 'reprovou',
   'flow.end': 'fim',
   'flow.tries': '{label} · {n}x',
-  'flow.node.waiting': '{n} aguardando você',
   'flow.node.exhausted': '{n} com tentativas esgotadas',
   'flow.node.overflow': 'rola para ver {n}',
   'flow.node.list': 'lista ›',
