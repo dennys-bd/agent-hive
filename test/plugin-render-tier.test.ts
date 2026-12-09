@@ -4,6 +4,8 @@ import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { roleFile } from '../src/agents/codex-home.js';
 import { copilotPluginDir } from '../src/agents/copilot-plugin.js';
+import { createCustomStore } from '../src/custom-store.js';
+import { isRefusal } from '../src/custom-versions.js';
 import { createPluginRender, pluginRenderPath, type RenderConfig } from '../src/plugin-render.js';
 import type { AgentId, TierCells } from '../src/types.js';
 import { put, snapshot } from './custom-fixture.js';
@@ -26,7 +28,7 @@ const TIERS: Record<AgentId, TierCells> = {
 };
 const COPILOT_CHEAP: Record<AgentId, TierCells> = { ...TIERS, copilot: { cheap: 'gpt-5-mini', strong: null } };
 
-interface Rig { dir: string; source: string; logs: string[]; write(tiers?: Record<AgentId, TierCells>): Promise<void> }
+interface Rig { home: string; repo: string; dir: string; source: string; logs: string[]; write(tiers?: Record<AgentId, TierCells>): Promise<void> }
 
 async function rig(t: TestContext, extra: Record<string, string> = {}): Promise<Rig> {
   const [home, source, codex, repo] = await Promise.all(['home-', 'plugin-', 'codex-', 'repo-'].map((prefix) => tempDir(t, prefix)));
@@ -35,7 +37,7 @@ async function rig(t: TestContext, extra: Record<string, string> = {}): Promise<
   const render = createPluginRender({ home, pluginSource: source, log: { error: (line) => logs.push(line) }, env: { CODEX_HOME: codex } });
   const config = (agentTiers: Record<AgentId, TierCells>): RenderConfig =>
     ({ gitlabHosts: [], agentTiers, comb: { workspaces: [{ name: 'a', path: repo, variables: {}, fork: null, nestedRepos: [] }] } });
-  return { dir: pluginRenderPath(home, 'a'), source, logs, write: (tiers = TIERS) => render.write(config(tiers)) };
+  return { home, repo, dir: pluginRenderPath(home, 'a'), source, logs, write: (tiers = TIERS) => render.write(config(tiers)) };
 }
 
 // One agent's three files: the shared folder Claude loads, its Codex role, its Copilot copy
@@ -110,4 +112,16 @@ test('a second write with other cells rewrites the three files with the new mode
   assert.match(cheap.claude, /^model: haiku$/m);
   assert.match(cheap.codex, /^model = "gpt-5-codex"$/m);
   assert.match(cheap.copilot, /^model: "gpt-5-mini"$/m);
+});
+
+test('a version saved with tier: cheap through the custom store re-renders the workspace\'s .md with Claude\'s cheap model (#1132)', async (t) => {
+  const r = await rig(t);
+  await r.write();
+  let rendered: Promise<void> = Promise.resolve();
+  // The server's wiring (src/server.ts, customStore's onChange): every item save re-renders the workspaces that use it
+  const store = createCustomStore({ home: r.home, pluginSource: r.source, workspaces: () => [{ name: 'a', path: r.repo }], onChange: () => { rendered = r.write(); }, log: { error: (line) => r.logs.push(line) } });
+  const saved = await store.saveFile('hive:plain', null, 'plain.md', agent('plain', 'tier: cheap'));
+  assert.ok(!isRefusal(saved), JSON.stringify(saved));
+  await rendered;
+  assert.equal((await files(r, 'plain')).claude, '---\nname: plain\ndescription: plain.\nmodel: sonnet\n---\nplain body.\n');
 });

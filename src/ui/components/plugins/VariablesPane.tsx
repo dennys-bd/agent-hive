@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { deliveredName, parseTemplate } from '../../../template';
 import type { LintAnnotation } from '../../../template-lint';
 import { BuiltInList } from '@/components/plugins/BuiltInList';
+import { TierPicker } from '@/components/plugins/TierPicker';
 import { type Origin, VariableList } from '@/components/plugins/VariableList';
 import { type Annotations, type EditorAnnotation, isAgent } from '@/hooks/use-annotations';
 import type { ItemEditor } from '@/hooks/use-item-editor';
@@ -33,16 +34,20 @@ function useOriginOf(editor: ItemEditor, path: string): (name: string) => Origin
   };
 }
 
-// The open file's buffer and the item editor's write (decision 5): a value lands in the buffer, saved at once when it was clean
+// The open file's buffer and the item editor's write (decision 5): a value lands in the buffer, saved at once when it was clean. #1132: a
+// specialist's tier sits above its variables, written the same way; a skill has none
 function PaneBody({ editor, annotations, workspaces, path }: BodyProps) {
   const originOf = useOriginOf(editor, path);
   return (
-    <VariableList
-      text={editor.textOf(path)} workspaces={workspaces} onApply={editor.applyEdit} originOf={originOf} viewAs={editor.viewAs}
-      findings={(name) => findingsOf(annotations.list, name)} onFinding={annotations.openAt}
-      values={annotations.values} onWorkspaceValue={annotations.writeValue}
-      footer={<BuiltInList workspaces={workspaces} values={annotations.values} viewAs={editor.viewAs} />}
-    />
+    <>
+      {editor.item?.kind === 'specialist' && <TierPicker editor={editor} path={path} />}
+      <VariableList
+        text={editor.textOf(path)} workspaces={workspaces} onApply={editor.applyEdit} originOf={originOf} viewAs={editor.viewAs}
+        findings={(name) => findingsOf(annotations.list, name)} onFinding={annotations.openAt}
+        values={annotations.values} onWorkspaceValue={annotations.writeValue}
+        footer={<BuiltInList workspaces={workspaces} values={annotations.values} viewAs={editor.viewAs} />}
+      />
+    </>
   );
 }
 
