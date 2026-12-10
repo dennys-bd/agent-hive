@@ -237,9 +237,9 @@ test('the map of the shipped new-build skill: its ## blocks in order with their 
       [2, "Stage 4 — Check against the spec's Done", 203, 0],
       [2, 'Stage 5 — UI check', 211, 1],
       [2, 'Stage 6 — Walkthrough', 225, 0],
-      [2, 'Stage 7 — PR', 249, 0],
-      [2, 'End', 257, 0],
-      [2, 'Stops', 264, 0],
+      [2, 'Stage 7 — PR', 262, 0],
+      [2, 'End', 270, 0],
+      [2, 'Stops', 277, 0],
     ],
   );
   const agentsOf = (block: HeadingBlock) => block.references.filter((reference) => reference.kind === 'agent');
