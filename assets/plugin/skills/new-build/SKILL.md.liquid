@@ -246,6 +246,19 @@ switched. The message is the repository's too; `docs: walkthrough for
 `{{ walkthroughsDir }}` that no checkout tracks (git ignores it) leaves
 the file written and uncommitted: say so.
 
+Then bring the spec and the plan up to what was built, now that the
+walkthrough lists each deviation against them as they were. Wherever the
+build departed from them (a file, a name, an interface, a step, a test,
+a fix from the reviews), edit those lines so they describe the code as
+it is. Never edit the spec's `## Closed decisions`, `## Done` or
+`## Out of scope`: a criterion not met stays as written, and the
+walkthrough records it. Commit each file where it lives, as for the
+walkthrough; when the repository says nothing, the message is
+`docs: update spec for #<n>`, `docs: update plan for #<n>` or
+`docs: update spec and plan for #<n>`, whichever the commit holds
+(`<slug>` without an issue). The bounded path has no spec or plan file
+and skips this.
+
 ## Stage 7 — PR
 
 Run `/hive:new-pr` with the walkthrough's path and no base: it opens the

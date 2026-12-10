@@ -4,6 +4,7 @@ description: Implements one task of a plan, test first. Dispatched by /hive:new-
 can: [read, write, shell]
 basedOn:
   - { name: "ecc:tdd-guide", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/agents/tdd-guide.md }
+tier: cheap
 ---
 
 You implement one task of a plan, test first, and leave it green and committed.

@@ -69,15 +69,16 @@ test('with no version and no user item, a workspace\'s folder is the shipped plu
   const delivered = await snapshot(pluginRenderPath(r.home, 'a'));
   assert.deepEqual(delivered, expected);
   for (const [path, bytes] of Object.entries(delivered)) assert.doesNotMatch(decode(bytes), /^basedOn:/m, `${path} is delivered with its basedOn`);
-  // Codex's role reader parses an agent's header line by line: the delivery only takes the basedOn lines out and writes Claude's tools line from
-  // can: (#665) last, can: itself as written
+  // Codex's role reader parses an agent's header line by line: the delivery only takes the basedOn lines and the tier line (#1131) out and
+  // writes Claude's tools line from can: (#665) last, can: itself as written; with every tier cell null, no model: line is written
   const BASED_ON_LINES = /^basedOn:\n(?: {2}- .*\n)+/m;
+  const TIER_LINE = /^tier: .*\n/m;
   const withTools = (raw: string): string => {
     const { can } = parseTemplate(raw).header;
     return Array.isArray(can) ? raw.replace(/\n---\n/, `\ntools: ${toolsLine(can)}\n---\n`) : raw; // the first \n---\n closes the header
   };
   for (const path of Object.keys(shipped).filter((p) => p.startsWith('agents/') && p.endsWith('.md'))) {
-    assert.equal(decode(delivered[path]), rooted(path, withTools(decode(shipped[path]).replace(BASED_ON_LINES, ''))), path);
+    assert.equal(decode(delivered[path]), rooted(path, withTools(decode(shipped[path]).replace(BASED_ON_LINES, '').replace(TIER_LINE, ''))), path);
   }
 });
 
