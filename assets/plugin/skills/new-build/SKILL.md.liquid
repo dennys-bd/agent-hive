@@ -1,6 +1,6 @@
 ---
 name: new-build
-description: 'Build stage for one task: TDD from the plan task by task, build-fix (at most 3 tries per failure), then a code review and a security review of the whole diff, the check against the spec''s Done, the UI check, the walkthrough and the PR. Autonomous, no questions; never moves the task in its source.'
+description: 'Build stage for one task: TDD from the plan in one dispatch, build-fix (at most 3 tries per failure), then a code review and a security review of the whole diff, the check against the spec''s Done, the UI check, the walkthrough and the PR. Autonomous, no questions; never moves the task in its source.'
 variables:
   specsDir: { default: docs/hive/specs }
   plansDir: { default: docs/hive/plans }
@@ -16,7 +16,7 @@ basedOn:
 
 # /hive:new-build
 
-Implements an approved plan on the task's branch, task by task, writes
+Implements an approved plan on the task's branch, in plan order, writes
 the walkthrough and opens the PR. It is the last stage of the Hive's flow
 and also works on its own. GitHub is touched only through `/hive:new-pr`,
 which opens the PR; moving the task in its source is not this skill's
@@ -130,29 +130,31 @@ a plan with no index, or a `Design:` paragraph, is built top to bottom.
    `## Index`, the plan's `## Global Constraints` copied whole, the test
    command, and the paths of the plan and the spec, which it opens only
    when a task is not enough. One context removes the reads each
-   per-task dispatch repeats, at the cost of a larger context (about
-   150k tokens for a plan of 3 to 6 tasks); there is no threshold and no
-   split into groups. With no plan file, one dispatch gets the `Design:`
-   paragraph and the test command. The agent builds the tasks one by one
-   and commits each task once the test command is green. It stops at the
-   first task it cannot get green or cannot build as written, and names
-   that task.
-   When the dispatch answers, read its commits (`git log` since the
-   commit before the dispatch). For each green task, run the test
-   command to confirm it, then call `hive_update` with `done` the tasks
-   green so far, `total` the plan's tasks and the task's title as `text`;
-   call it once as each later stage starts (code review, security
-   review, PR), with one sentence and no `done` or `total`. A task
-   with no commit is where the dispatch stopped: when its tests are red,
-   go to step 2; when it answers that the task cannot be built as
-   written, stop with its reason and name the uncommitted changes it
-   leaves in place.
+   per-task dispatch repeats, at the cost of a larger context; there is
+   no threshold and no split into groups. With no plan file, one
+   dispatch gets the `Design:` paragraph and the test command. The agent
+   builds the tasks one by one and commits each task once the test
+   command is green. It stops at the first task it cannot get green or
+   cannot build as written, and its answer names, per task, the commit
+   it made or why it stopped there.
+   When the dispatch answers, take the green tasks and the task it
+   stopped at from that answer, and check each named commit in
+   `git log` since the commit before the dispatch. Run the test command
+   once to confirm the tree. Then, for each green task in order, call
+   `hive_update` with `done` the tasks green so far, `total` the plan's
+   tasks and the task's title as `text`; the updates come after the
+   dispatch, not while it runs. Call it once as each later stage starts
+   (code review, security review, PR), with one sentence and no `done`
+   or `total`. At the task it stopped at: when its tests are red, go to
+   step 2; when it answers that the task cannot be built as written,
+   stop with its reason and name the uncommitted changes it leaves.
 2. **Build-fix.** When the build or the tests break and the fix is not
    obvious from the plan, fix it in this session as "Build-fix" says,
    from the failing output, the command that produced it, the failing
-   task's section and the plan's `## Global Constraints`. When the fix is
-   green, dispatch a new `hive:tdd` with the remaining tasks only, the
-   same way, and read its commits as above.
+   task's section and the plan's `## Global Constraints`. The fix's
+   commit completes that task. Then dispatch a new `hive:tdd`, the same
+   way, with the tasks after it only, and read its answer as above;
+   with none left, or with a `Design:` paragraph, go on to stage 2.
 
 Behaviour the test suite cannot cover is verified by hand and becomes a
 manual check in the walkthrough; the logic behind it still gets tests.

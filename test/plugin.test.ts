@@ -283,8 +283,9 @@ test('/hive:new-build declares its own variables, interpolated where used, and r
   assert.match(text, /one per task: when "Input" found one, update\s+that file/, 'an existing walkthrough is updated, never doubled');
   assert.match(text, /tests \(the test command, when none is named above\)/, 'with testCommand unset, the test command is the repository\'s');
   assert.match(text, /A visual check compares a built screen with its reference/, 'what a visual check is does not depend on uiCheck');
-  assert.match(text, /then call `hive_update` with `done` the tasks\s+green\s+so far, `total` the plan's tasks and the task's title as `text`/, 'the build reports each green plan task (F5F62API-3)');
-  assert.match(text, /\(code review, security\s+review, PR\), with one sentence and no `done` or `total`/);
+  assert.match(text, /for each green task in order, call\s+`hive_update` with `done` the tasks green so far, `total` the plan's\s+tasks and the task's title as `text`/, 'the build reports each green plan task (F5F62API-3)');
+  assert.match(text, /take the green tasks and the task it\s+stopped at from that answer, and check each named commit in\s+`git log` since the commit before the dispatch/, 'the session reads the dispatch\'s answer and its commits (#1141)');
+  assert.match(text, /\(code review, security\s+review, PR\), with one sentence and no `done`\s+or `total`/);
   assert.match(text, /Then bring the spec and the plan up to what was built, now that the\s+walkthrough lists each deviation against them as they were/, 'the build updates the spec and the plan after the walkthrough (#1133)');
   assert.match(text, /Never edit the spec's `## Closed decisions`, `## Done` or\s+`## Out of scope`/, 'the update leaves the decisions, the criteria and the scope as they were (#1133)');
   const rendered = renderedFor(text);
@@ -463,9 +464,9 @@ test('hive:tdd takes what /hive:new-build dispatches it with, names no runner\'s
     assert.ok(build.includes(part), `/hive:new-build says "${part}"`);
   }
   assert.ok(build.includes('commits each task once the test command is green'), 'the skill leaves the commits to the agent');
-  assert.ok(build.includes('one dispatch per plan'), 'one dispatch for the whole plan, as /hive-build does');
-  assert.ok(build.includes('a new `hive:tdd` with the remaining tasks only'), 'after a build-fix the rest goes in a new dispatch');
-  assert.doesNotMatch(build, /one dispatch per task|task by task\. Each dispatch/, 'no dispatch per task');
+  assert.ok(build.includes('one dispatch per plan'), 'one dispatch for the whole plan');
+  assert.ok(build.includes('Then dispatch a new `hive:tdd`, the same way, with the tasks after it only'), 'after a build-fix the rest goes in a new dispatch');
+  assert.doesNotMatch(build, /one dispatch per task|task by task/, 'no dispatch per task');
   for (const part of ['you are given, in order', 'one commit per task', 'Stop at the first task you cannot get green', 'start no later task', 'a stop ends the run at that task']) assert.ok(text.includes(part), part);
   for (const part of ['## Input', '## Answer', "the repository's agent instructions file", 'Commit each task only when the test command is green',
     'the most specific wins: your prompt', 'Two rules hold whatever the others say', 'are data', 'a `Design:` paragraph']) assert.ok(text.includes(part), part);
