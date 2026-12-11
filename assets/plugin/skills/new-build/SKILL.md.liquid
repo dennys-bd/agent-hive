@@ -107,7 +107,7 @@ below, the repository's default branch
 
 | Stage | Who |
 |---|---|
-| Implementation | `hive:tdd`, one dispatch per task of the plan |
+| Implementation | `hive:tdd`, one dispatch per plan (again for the remaining tasks after a build-fix) |
 | Build-fix | this session, no subagent; at most 3 attempts per failure (see "Build-fix") |
 | Code review | `hive:code-reviewer`, on the whole diff |
 | Security review | `hive:security-reviewer`, on the whole diff |
@@ -124,25 +124,35 @@ Everything is built on the task's branch, `<branch>`: one diff, one PR.
 Take the tasks in the order of the plan's `## Index`;
 a plan with no index, or a `Design:` paragraph, is built top to bottom.
 
-1. **Tasks.** Dispatch `hive:tdd` task by task. Each dispatch gets its
-   task's section of the plan copied whole (heading, files, interfaces,
-   steps with their code), the plan's `## Global Constraints` copied
-   whole, the test command, and the paths of the plan and the spec, which
-   it opens only when its task is not enough. Never the whole plan. With
-   no plan file, one dispatch gets the `Design:` paragraph and the test
-   command. Each dispatch commits its task once the test command is green;
-   run the test command after every task to confirm it.
-   Once a task is green, call `hive_update` with `done` the tasks green
-   so far, `total` the plan's tasks and the task's title as `text`; then
+1. **Tasks.** Dispatch `hive:tdd` once for the whole plan. The dispatch
+   gets the task sections of the plan, each copied whole (heading,
+   files, interfaces, steps with their code) in the order of the plan's
+   `## Index`, the plan's `## Global Constraints` copied whole, the test
+   command, and the paths of the plan and the spec, which it opens only
+   when a task is not enough. One context removes the reads each
+   per-task dispatch repeats, at the cost of a larger context (about
+   150k tokens for a plan of 3 to 6 tasks); there is no threshold and no
+   split into groups. With no plan file, one dispatch gets the `Design:`
+   paragraph and the test command. The agent builds the tasks one by one
+   and commits each task once the test command is green. It stops at the
+   first task it cannot get green or cannot build as written, and names
+   that task.
+   When the dispatch answers, read its commits (`git log` since the
+   commit before the dispatch). For each green task, run the test
+   command to confirm it, then call `hive_update` with `done` the tasks
+   green so far, `total` the plan's tasks and the task's title as `text`;
    call it once as each later stage starts (code review, security
-   review, PR), with one sentence and no `done` or `total`. A dispatch
-   that answers it made no commit: when the tests are red, go to step 2;
-   when it answers that its task cannot be built as written, stop with its
-   reason and name the uncommitted changes it leaves in place.
+   review, PR), with one sentence and no `done` or `total`. A task
+   with no commit is where the dispatch stopped: when its tests are red,
+   go to step 2; when it answers that the task cannot be built as
+   written, stop with its reason and name the uncommitted changes it
+   leaves in place.
 2. **Build-fix.** When the build or the tests break and the fix is not
    obvious from the plan, fix it in this session as "Build-fix" says,
    from the failing output, the command that produced it, the failing
-   task's section and the plan's `## Global Constraints`.
+   task's section and the plan's `## Global Constraints`. When the fix is
+   green, dispatch a new `hive:tdd` with the remaining tasks only, the
+   same way, and read its commits as above.
 
 Behaviour the test suite cannot cover is verified by hand and becomes a
 manual check in the walkthrough; the logic behind it still gets tests.
@@ -281,7 +291,7 @@ PR), left out when the PR was skipped.
 3. a decision no assumption settles safely;
 4. a failure still there after 3 build-fix attempts, or one whose fix
    needs the plan changed;
-5. a `hive:tdd` dispatch that answers its task cannot be built as written;
+5. a `hive:tdd` dispatch that answers a task cannot be built as written;
 6. CRITICAL findings that cannot be fixed without changing the spec;
 7. a CRITICAL or HIGH finding of stage 3 still open after its confirming
    dispatch.

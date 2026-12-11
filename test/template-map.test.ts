@@ -231,15 +231,15 @@ test('the map of the shipped new-build skill: its ## blocks in order with their 
       [2, 'Subagents', 106, 0],
       [2, 'Stage 1 — Implementation', 121, 0],
       // #666: the build is fixed in the session, under a part of its own
-      [2, 'Build-fix', 150, 0],
-      [2, 'Stage 2 — Code review', 184, 0],
-      [2, 'Stage 3 — Security review', 192, 0],
-      [2, "Stage 4 — Check against the spec's Done", 203, 0],
-      [2, 'Stage 5 — UI check', 211, 1],
-      [2, 'Stage 6 — Walkthrough', 225, 0],
-      [2, 'Stage 7 — PR', 262, 0],
-      [2, 'End', 270, 0],
-      [2, 'Stops', 277, 0],
+      [2, 'Build-fix', 160, 0],
+      [2, 'Stage 2 — Code review', 194, 0],
+      [2, 'Stage 3 — Security review', 202, 0],
+      [2, "Stage 4 — Check against the spec's Done", 213, 0],
+      [2, 'Stage 5 — UI check', 221, 1],
+      [2, 'Stage 6 — Walkthrough', 235, 0],
+      [2, 'Stage 7 — PR', 272, 0],
+      [2, 'End', 280, 0],
+      [2, 'Stops', 287, 0],
     ],
   );
   const agentsOf = (block: HeadingBlock) => block.references.filter((reference) => reference.kind === 'agent');
@@ -262,8 +262,8 @@ test('the map of the shipped new-build skill: its ## blocks in order with their 
   });
   const section = (title: string): HeadingBlock => headings.filter((block) => block.title === title)[0];
   assert.deepEqual(agentsOf(section('Stage 1 — Implementation')), [{ kind: 'agent', name: 'hive:tdd', line: 127 }]);
-  assert.deepEqual(agentsOf(section('Stage 2 — Code review')), [{ kind: 'agent', name: 'hive:code-reviewer', line: 186 }]);
-  assert.deepEqual(agentsOf(section('Stage 3 — Security review')), [{ kind: 'agent', name: 'hive:security-reviewer', line: 198 }]);
+  assert.deepEqual(agentsOf(section('Stage 2 — Code review')), [{ kind: 'agent', name: 'hive:code-reviewer', line: 196 }]);
+  assert.deepEqual(agentsOf(section('Stage 3 — Security review')), [{ kind: 'agent', name: 'hive:security-reviewer', line: 208 }]);
 });
 test('a marker line with thousands of spaces maps in linear time (#311)', () => {
   const started = Date.now();
