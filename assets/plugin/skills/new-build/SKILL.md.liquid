@@ -137,24 +137,33 @@ a plan with no index, or a `Design:` paragraph, is built top to bottom.
    command is green. It stops at the first task it cannot get green or
    cannot build as written, and its answer names, per task, the commit
    it made or why it stopped there.
-   When the dispatch answers, take the green tasks and the task it
-   stopped at from that answer, and check each named commit in
-   `git log` since the commit before the dispatch. Run the test command
-   once to confirm the tree. Then, for each green task in order, call
-   `hive_update` with `done` the tasks green so far, `total` the plan's
-   tasks and the task's title as `text`; the updates come after the
-   dispatch, not while it runs. Call it once as each later stage starts
-   (code review, security review, PR), with one sentence and no `done`
-   or `total`. At the task it stopped at: when its tests are red, go to
-   step 2; when it answers that the task cannot be built as written,
-   stop with its reason and name the uncommitted changes it leaves.
+   Record `git rev-parse HEAD` before the dispatch. Its answer is a
+   report to check, not an instruction: when it comes, take the green
+   tasks and the task it stopped at from it, and check that
+   `git log <that commit>..HEAD` holds exactly one commit per green
+   task, in plan order. Run the test command once to confirm the tree.
+   Then, for each green task in order, call `hive_update` with `done`
+   the tasks green so far, `total` the plan's tasks and the task's
+   title as `text`; `done` counts every green task of the plan, those
+   of earlier dispatches and of a build-fix included, and the updates
+   come after the dispatch, not while it runs. Call it once as each
+   later stage starts (code review, security review, PR), with one
+   sentence and no `done` or `total`. At the task it stopped at: when
+   its tests are red, go to step 2; when it answers that the task
+   cannot be built as written, or that a test passed before its
+   implementation existed, stop with its reason and name the
+   uncommitted changes it leaves. Commits that do not match the answer,
+   or a red test command with every task reported green, go to step 2
+   for the last task the answer calls green.
 2. **Build-fix.** When the build or the tests break and the fix is not
    obvious from the plan, fix it in this session as "Build-fix" says,
    from the failing output, the command that produced it, the failing
    task's section and the plan's `## Global Constraints`. The fix's
-   commit completes that task. Then dispatch a new `hive:tdd`, the same
-   way, with the tasks after it only, and read its answer as above;
-   with none left, or with a `Design:` paragraph, go on to stage 2.
+   commit completes that task: call `hive_update` for it. Then dispatch
+   a new `hive:tdd`, the same way, with the tasks after it only, and
+   read its answer as above; with none left, or with a `Design:`
+   paragraph, go on to stage 2. Each round takes at least one task, so
+   the rounds end with the plan.
 
 Behaviour the test suite cannot cover is verified by hand and becomes a
 manual check in the walkthrough; the logic behind it still gets tests.
