@@ -4,7 +4,7 @@ import { mergeArm, resolveRow, runConfig, runStages, runState, watchTasks } from
 import { copyFlow } from '../../src/benchmark/flow-copy.js';
 import { DONE_STAGE } from '../../src/benchmark/watcher.js';
 import { parseConfig } from '../../src/config.js';
-import type { ArmOverrides, BenchFlow } from '../../src/types.js';
+import type { ArmOverrides, BenchFlow, UsageRule } from '../../src/types.js';
 import { arm, benchComb, experiment, ISOLATION, mainConfig, NOW, SETUP } from './fixtures.js';
 import { flatten } from '../../src/flows.js';
 
@@ -99,4 +99,13 @@ test("runConfig's workspace has the run's nested repos, never the source workspa
   const [on] = parseConfig(runConfig(mainConfig(), exp, arm('a1', 'A'), 'abcd1234', PATHS)).comb.workspaces;
   const [off] = parseConfig(runConfig(mainConfig(), exp, arm('a1', 'A'), 'abcd1234', { ...PATHS, nested: [] })).comb.workspaces;
   assert.deepEqual([on.nestedRepos, off.nestedRepos], [['docs'], []]);
+});
+
+test('runConfig keeps every usage rule without a stage, in order, and drops every stage-bound one, so the run config parses (#1151)', () => {
+  const cap: UsageRule = { source: 'week', percent: 90, maxWorkers: 1 };
+  const red: UsageRule = { source: 'session', percent: 95, signal: 'red' };
+  const staged: UsageRule = { source: 'session', percent: 50, maxWorkers: 1, stage: 'Todo' }; // the main comb's stage, not the run's
+  const config = runConfig({ ...mainConfig(), usageRules: [cap, staged, red] }, experiment(), arm('a1', 'A'), 'abcd1234', PATHS);
+  assert.deepEqual(config.usageRules, [cap, red]);
+  assert.doesNotThrow(() => parseConfig(config));
 });
