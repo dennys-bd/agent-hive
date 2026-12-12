@@ -1,13 +1,15 @@
-import type { BenchRunStatus, TaskProgressState } from '../../../../types';
-import { type CardAction, hoursMinutes, type RunCardRow } from '@/components/benchmark/execution/execution-rows';
+import type { TaskProgressState } from '../../../../types';
+import { type CardAction, type CardState, hoursMinutes, type RunCardRow } from '@/components/benchmark/execution/execution-rows';
 import { tokensText } from '@/components/benchmark/execution/run-text';
 import { type MessageKey, t } from '@/i18n';
 
 // The screen's run states; colour only for status: ok, wait, bad, queued, done (sleeping as the header's sleeping chip)
-const STATE: Record<BenchRunStatus, { key: MessageKey; className: string }> = {
+const STATE: Record<CardState, { key: MessageKey; className: string }> = {
   running: { key: 'benchmark.execution.state.running', className: 'text-working' },
   waiting: { key: 'benchmark.execution.state.waiting', className: 'text-waiting' },
   sleeping: { key: 'benchmark.execution.state.sleeping', className: 'text-muted-foreground' },
+  awaiting: { key: 'benchmark.execution.state.awaiting', className: 'text-muted-foreground' },
+  evaluating: { key: 'benchmark.execution.state.evaluating', className: 'text-working' },
   done: { key: 'benchmark.execution.state.done', className: 'text-muted-foreground' },
   timeout: { key: 'benchmark.execution.state.timeout', className: 'text-destructive' },
   error: { key: 'benchmark.execution.state.error', className: 'text-destructive' },

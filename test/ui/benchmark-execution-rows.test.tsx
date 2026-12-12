@@ -59,3 +59,17 @@ test("a live card's clock leaves out the experiment's open sleep, as the top lin
   const asleep: Experiment = { ...SCREEN, status: 'sleeping', sleeps: [...SCREEN.sleeps, { round: 2, at: new Date(NOW - HOUR).toISOString(), reason: 'quota' }] };
   expect(live(SCREEN) - live(asleep)).toBe(HOUR);
 });
+
+test('an ended run with no evaluation reads awaiting while its round runs, evaluating once it ended, its own status once evaluated (#1147)', () => {
+  const states = (e: Experiment) => roundRows(e, NOW)[0].cards.map((c) => [c.status, c.action]);
+  const runs = [run('d1d1', { status: 'done' }), run('t1t1', { status: 'timeout' }), run('r1r1', { startedAt: '2026-10-22T06:00:00' })];
+  const live = experiment({ status: 'running', rounds: [{ n: 1, startedAt: '2026-10-22T06:00:00', runs }] });
+  expect(states(live)).toEqual([['awaiting', 'result'], ['awaiting', 'result'], ['running', 'open']]);
+  const ended = experiment({ status: 'running', rounds: [{ n: 1, startedAt: '2026-10-22T06:00:00', endedAt: '2026-10-22T07:00:00', runs: runs.slice(0, 2) }] });
+  expect(states(ended)).toEqual([['evaluating', 'result'], ['evaluating', 'result']]);
+  const evaluated: Experiment = { ...ended, rounds: [{ ...ended.rounds[0], evaluatedAt: '2026-10-22T08:00:00' }] };
+  expect(states(evaluated)).toEqual([['done', 'result'], ['timeout', 'result']]);
+  const evaluation = { at: '2026-10-22T07:30:00', collectors: [], scenarios: [], judge: { agent: 'claude' as const, rubricHash: 'h', scores: [] } };
+  const judged = experiment({ status: 'running', rounds: [{ ...ended.rounds[0], runs: [run('d1d1', { status: 'done', evaluation })] }] });
+  expect(states(judged)).toEqual([['done', 'result']]);
+});
