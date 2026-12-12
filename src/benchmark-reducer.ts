@@ -128,8 +128,11 @@ const cancelled = (experiment: Experiment): Experiment =>
     ? { ...withoutStop(experiment), status: 'cancelled', rounds: withRuns(experiment, moved(CUT, 'interrupted')) }
     : experiment);
 // A late progress patch of a cut run lands after the cancel: it keeps its other fields, never a status that sets it running again
-const runPatched = (experiment: Experiment, run: BenchRun, patch: BenchRunPatch): BenchRun =>
-  ({ ...run, ...patch, ...(experiment.status === 'cancelled' ? { status: run.status } : {}) });
+// #1151: a patch that ends a hold sets heldBy undefined; the run then carries no heldBy key, as a run that was never held
+function runPatched(experiment: Experiment, run: BenchRun, patch: BenchRunPatch): BenchRun {
+  const { heldBy, ...merged } = { ...run, ...patch, ...(experiment.status === 'cancelled' ? { status: run.status } : {}) };
+  return heldBy === undefined ? merged : { ...merged, heldBy };
+}
 
 // The aborted loop checks its signal between steps, so a dispatch already on its way still lands: none may set the status back or end the
 // cut round

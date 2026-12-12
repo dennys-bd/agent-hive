@@ -20,7 +20,7 @@ const withRecord = (state: ReturnType<typeof snap>, n: number, extra: Partial<Ac
 const plus = (min: number): string => new Date(Date.parse(T0) + min * 60_000).toISOString();
 const usage = (tokens: number, minutes: number, waitingMinutes = 0): TaskUsage => ({ tokens, ms: minutes * 60_000, waitingMs: waitingMinutes * 60_000, parts: [] });
 const watchOf = (tasks: WatchTask[], stageRuns: WatchState['stageRuns']): WatchState => ({ tasks, released: [], entries: {}, stageRuns, sleptRuns: [], pressed: [] });
-const FACTS = { startedAt: T0, endedAt: plus(60), sleptMs: 0, diff: { files: 0, insertions: 0, deletions: 0 }, usage: [] };
+const FACTS = { startedAt: T0, endedAt: plus(60), sleptMs: 0, heldMs: 0, diff: { files: 0, insertions: 0, deletions: 0 }, usage: [] };
 // Run B · par 1 of benchmark.hv.html's result screen: three of its tasks, HIV-415 restarted in Build, 30 minutes asleep, two models
 const SCREEN_TASKS = [watchTask(1, [], 'HIV-413', 'cor do workspace no card'), watchTask(2, [], 'HIV-414', 'menu da source'), watchTask(3, [], 'HIV-415', 'paginação na coluna de concluídas')];
 const MODEL_TOKENS = {
@@ -56,7 +56,7 @@ test("runMetrics gives the result screen's run B · par 1: tokens, time without 
   const state = usages.reduce((s, u, i) => withRecord(s, i + 1, { usage: u, result: { merged: true, testsGreen: true } }), snap([task(1, DONE_STAGE), task(2, DONE_STAGE), task(3, DONE_STAGE)]));
   const watch = watchOf(SCREEN_TASKS, { 'local:1': { Build: ['r1'] }, 'local:2': { Build: ['r2'] }, 'local:3': { Spec: ['r3'], Build: ['r4', 'r5'] } });
   const diff = { files: 33, insertions: 3480, deletions: 540 };
-  const { metrics, unpriced } = runMetrics({ startedAt: T0, endedAt: plus(325), sleptMs: 30 * 60_000, watch, state, diff, usage: SCREEN_USAGE });
+  const { metrics, unpriced } = runMetrics({ startedAt: T0, endedAt: plus(325), sleptMs: 30 * 60_000, heldMs: 0, watch, state, diff, usage: SCREEN_USAGE });
   assert.deepEqual(
     [metrics.tokens, metrics.ms, metrics.waitingMs, metrics.restarts, metrics.diff],
     [2_600_000, 17_700_000, 1_080_000, { count: 1, where: ['build · HIV-415'] }, diff],
@@ -164,4 +164,10 @@ test("a stage that ran a subagent counts its tokens in the run's total, the task
   const [build] = metrics.tasks;
   assert.deepEqual([metrics.tokens, build.tokens, build.stageTokens], [2_000, 2_000, [{ stage: 'Build', tokens: 2_000 }]]);
   assert.equal(metrics.costUsd, costOf({ 'claude-sonnet-5-5': BUILD_TOKENS }).usd);
+});
+
+test('runMetrics leaves the slept and the held time out of ms together, floored at 0 (#1151)', () => {
+  const facts = { ...FACTS, watch: watchOf([watchTask(1)], {}), state: snap([task(1, DONE_STAGE)]) };
+  assert.equal(runMetrics({ ...facts, sleptMs: 10 * 60_000, heldMs: 20 * 60_000 }).metrics.ms, 30 * 60_000);
+  assert.equal(runMetrics({ ...facts, sleptMs: 40 * 60_000, heldMs: 40 * 60_000 }).metrics.ms, 0);
 });

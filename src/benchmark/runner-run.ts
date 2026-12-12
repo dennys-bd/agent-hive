@@ -133,7 +133,8 @@ async function measured(ctx: RunContext, handle: LiveRun, at: string): Promise<B
     const state = await (handle.client === undefined ? ctx.io.savedState(handle.home) : handle.client.state().catch(() => ctx.io.savedState(handle.home)));
     const diff = await ctx.io.diff(handle.home, run?.branch ?? runBranch(handle.token)).catch(() => { log('diff unread, counted as none'); return NO_DIFF; });
     const { metrics, unpriced } = runMetrics({
-      startedAt: handle.startedAt, endedAt: at, sleptMs: run?.sleptMs ?? 0, watch: ctx.watched.get(handle.token) ?? startWatch([]),
+      // TEMPORARY (#1151, Task 2): the held time last recorded on the run; Task 5 replaces it with the watch's final total (ctx.heldMs)
+      startedAt: handle.startedAt, endedAt: at, sleptMs: run?.sleptMs ?? 0, heldMs: run?.heldMs ?? 0, watch: ctx.watched.get(handle.token) ?? startWatch([]),
       state, diff, usage: await ctx.io.stageUsage(handle.home),
     });
     if (unpriced.length > 0) log(`no price for ${unpriced.join(', ')}`);

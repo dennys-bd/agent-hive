@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { benchmarkReduce, isBenchmarkEvent } from '../../src/benchmark-reducer.js';
 import { describeEvent } from '../../src/log.js';
 import { initialState, reduce } from '../../src/orchestrator.js';
-import type { BenchmarkEvent, Experiment, ExperimentPatch, State } from '../../src/types.js';
+import type { BenchmarkEvent, Experiment, ExperimentPatch, State, UsageRule } from '../../src/types.js';
 import { arm, deepFreeze, experiment, ISOLATION, run, stateWith } from './fixtures.js';
 
 const AT = '2026-10-21T12:00:00.000Z';
@@ -234,4 +234,14 @@ test("on a cancelled experiment a late benchmarkRunChanged keeps the run's statu
   const cancelled = deepFreeze(stateWith(experiment({ status: 'cancelled', rounds: [{ n: 1, startedAt: AT, runs: [run('aaaa1', { status: 'interrupted' })] }] })));
   const changed = first(apply(cancelled, { type: 'benchmarkRunChanged', id: 'exp-1', token: 'aaaa1', patch: { status: 'running', delivered: 2 } }));
   assert.deepEqual([changed.rounds[0].runs[0].status, changed.rounds[0].runs[0].delivered], ['interrupted', 2]);
+});
+
+test('benchmarkRunChanged records the rule holding a run and its held time; heldBy undefined leaves the run without the key (#1151)', () => {
+  const rule: UsageRule = { source: 'week', percent: 90, maxWorkers: 0 };
+  const before = deepFreeze(stateWith(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('aaaa')] }] })));
+  const held = benchmarkReduce(before, { type: 'benchmarkRunChanged', id: 'exp-1', token: 'aaaa', patch: { heldBy: rule, heldMs: 0 } });
+  assert.deepEqual(held.benchmark.experiments[0].rounds[0].runs[0].heldBy, rule);
+  const freed = benchmarkReduce(deepFreeze(held), { type: 'benchmarkRunChanged', id: 'exp-1', token: 'aaaa', patch: { heldBy: undefined, heldMs: 30_000 } });
+  const after = freed.benchmark.experiments[0].rounds[0].runs[0];
+  assert.deepEqual(['heldBy' in after, after.heldMs], [false, 30_000]);
 });
