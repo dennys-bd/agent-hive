@@ -18,7 +18,6 @@ afterEach(() => vi.unstubAllGlobals());
 test('the chip and the mono line per status and creator (#461)', () => {
   const { rerender } = render(<Head experiment={RUNNING} />);
   expect(screen.getByText('executando · rodada 2/3')).toHaveClass('text-working');
-  expect(screen.getByText(RUNNING.id).parentElement).toHaveTextContent(`${RUNNING.id} · baseline a42b2fc · criado por claude · opus via mcp`);
   expect(screen.getByText(RUNNING.id).parentElement).toHaveClass('font-mono');
   rerender(<Head experiment={{ ...RUNNING, status: 'sleeping' }} />);
   expect(screen.getByText('dormindo · rodada 2/3')).toBeInTheDocument();
@@ -84,6 +83,6 @@ test("the header's controls opt out of the window header's drag region, so their
 test('the id is its own span out of the drag region, selected whole by one click; baseline and creator stay in the line (#1150)', () => {
   render(<Head experiment={RUNNING} />);
   const id = screen.getByText(RUNNING.id);
-  expect(id).toHaveClass('[-webkit-app-region:no-drag]', 'select-all');
+  expect(id).toHaveClass('inline-block', '[-webkit-app-region:no-drag]', 'select-all');
   expect(id.parentElement).toHaveTextContent(`${RUNNING.id} · baseline a42b2fc · criado por claude · opus via mcp`);
 });

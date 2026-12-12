@@ -33,7 +33,7 @@ function creatorOf({ createdBy }: Experiment): string {
 // The base branch is not in the UI's state, so the baseline names the commit alone
 const monoTail = (e: Experiment): string => ` · ${t('benchmark.header.baseline', { commit: e.seed.commit.slice(0, COMMIT_CHARS) })} · ${creatorOf(e)}`;
 // #1150: the drag region blocks text selection, so the id alone opts out; one click selects it whole for ⌘C, the rest still drags (#535)
-const ID_SELECTABLE = '[-webkit-app-region:no-drag] select-all';
+const ID_SELECTABLE = 'inline-block [-webkit-app-region:no-drag] select-all'; // inline-block: Chromium collects app regions from boxes only
 
 function Chip({ experiment }: { experiment: Experiment }) {
   const look = CHIP[experiment.status];
