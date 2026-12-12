@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { Terminal } from '@xterm/xterm';
 import { toast } from '@/lib/toast';
 import { setShortcuts } from '@/lib/shortcut-bindings';
-import { clearTerminal, escapePath, findOptions, FONT_FAMILY, linkTaskRefs, openRefUrl, paintTerminal, pastedPath, shownSize, terminalFontStack, terminalKeys, terminalPaste, trackTerminal } from '@/lib/xterm-setup';
+import { clearTerminal, escapePath, findOptions, FONT_FAMILY, linkFiles, linkTaskRefs, openRefUrl, paintTerminal, pastedPath, shownSize, terminalFontStack, terminalKeys, terminalPaste, trackTerminal } from '@/lib/xterm-setup';
 import type { Shortcuts } from '../../src/types';
 import { FakeTerminal } from './xterm-fakes';
 
@@ -21,6 +21,22 @@ test('openRefUrl: the activity\'s open-ref, a task\'s or a workspace\'s local on
   expect(openRefUrl('local:my site')).toBe('/activities/local%3Amy%20site/open-ref');
   expect(openRefUrl(undefined)).toBeUndefined();
   expect(openRefUrl('')).toBeUndefined();
+});
+
+test('linkFiles: a path the TUI broke over two rows links whole, with one range across both, from either row (#1143)', () => {
+  const term = new FakeTerminal();
+  term.cols = 20;
+  term.lines = ['⏺ /Users/x/.hive/wor', '  ktrees/a/S.md:4', 'next'];
+  const open = vi.fn();
+  linkFiles(term as unknown as Terminal, open);
+  for (const y of [1, 2]) {
+    let links: { text: string; range: unknown; activate(): void }[] = [];
+    term.providers[0].provideLinks(y, (found) => { links = (found ?? []) as typeof links; });
+    expect(links.map((l) => [l.text, l.range])).toEqual([['/Users/x/.hive/worktrees/a/S.md:4', { start: { x: 3, y: 1 }, end: { x: 17, y: 2 } }]]);
+    links[0].activate();
+  }
+  expect(open).toHaveBeenCalledWith('/Users/x/.hive/worktrees/a/S.md', 4, undefined);
+  expect(open).toHaveBeenCalledTimes(2);
 });
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
