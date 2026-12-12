@@ -1,6 +1,6 @@
 // The execution tab's pure parts (#465): the round bands in the screen's order, the queued rounds derived from the pace (a BenchRound exists
 // only once started, #472), and each card's fields. Tested without rendering.
-import type { Arm, BenchRound, BenchRun, BenchRunStatus, Experiment, TaskProgressState } from '../../../../types';
+import type { Arm, BenchRound, BenchRun, BenchRunStatus, Experiment, TaskProgressState, UsageRule } from '../../../../types';
 import { t } from '@/i18n';
 import { clockOf } from '@/lib/design-comments';
 
@@ -11,6 +11,7 @@ export type CardState = BenchRunStatus | 'awaiting' | 'evaluating';
 export interface RunCardRow {
   key: string; letter: string; token?: string; shortToken: string; status: CardState; segments: TaskProgressState[];
   delivered: number; total: number; tokens?: number; ms?: number; action?: CardAction;
+  heldBy?: UsageRule; // #1151: the inherited usage rule holding a live run
 }
 export interface RoundRow { n: number; kind: RoundKind; sub: string; cards: RunCardRow[] }
 
@@ -20,6 +21,7 @@ const MINUTE_MS = 60_000;
 const MINUTES_PER_HOUR = 60;
 const ENDED: readonly BenchRunStatus[] = ['done', 'timeout', 'error', 'interrupted'];
 // abrir while the run's Hive lives, resultado once it ended (an interrupted run was rerun under a new token: its card stays as history)
+const LIVE: readonly BenchRunStatus[] = ['running', 'waiting']; // #1151: only a run that could start work can be held
 const ACTION: Partial<Record<BenchRunStatus, CardAction>> = {
   running: 'open', waiting: 'open', sleeping: 'open', done: 'result', timeout: 'result', error: 'result', interrupted: 'result',
 };
@@ -48,10 +50,11 @@ export const segmentsOf = (run: BenchRun): TaskProgressState[] =>
 // The experiment's sleep still open: sleptMs is only added at the wake (#472), so until then the card leaves it out here
 const openSleepMs = (e: Experiment, now: number): number => e.sleeps.reduce((sum, s) => sum + (s.wokeAt === undefined ? now - at(s.at) : 0), 0);
 
-// An ended run's measured time; a live run's metrics carry its tokens only (ms 0 until its end), so its clock runs here
+// An ended run's measured time; a live run's metrics carry its tokens only (ms 0 until its end), so its clock runs here. The held time
+// recorded so far is left out (#1151); an open hold keeps the clock running until it ends, and the measured time at the end is exact
 function msOf(e: Experiment, run: BenchRun, now: number): number | undefined {
   if (ENDED.includes(run.status)) return run.metrics?.ms;
-  return run.startedAt === undefined ? undefined : now - at(run.startedAt) - run.sleptMs - openSleepMs(e, now);
+  return run.startedAt === undefined ? undefined : now - at(run.startedAt) - run.sleptMs - (run.heldMs ?? 0) - openSleepMs(e, now);
 }
 
 // The scheduler evaluates every ended run, failed ones too, only after its round ends; a failed evaluation never marks the round, so the
@@ -65,7 +68,7 @@ function cardOf(e: Experiment, round: BenchRound, run: BenchRun, now: number): R
   return {
     key: run.token, letter: e.arms.find((a) => a.id === run.armId)?.letter ?? '', token: run.token, shortToken: run.token.slice(0, TOKEN_CHARS),
     status: stateOf(round, run), segments: segmentsOf(run), delivered: run.delivered, total: run.total, tokens: run.metrics?.tokens, ms: msOf(e, run, now),
-    action: ACTION[run.status],
+    action: ACTION[run.status], ...(LIVE.includes(run.status) && run.heldBy !== undefined ? { heldBy: run.heldBy } : {}),
   };
 }
 

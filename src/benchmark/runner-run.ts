@@ -30,6 +30,7 @@ export interface RunContext {
   ready(): Promise<void>; // prepareExperiment once per loop, shared by a round's arms
   handles: Map<string, LiveRun>; watched: Map<string, WatchState>; tokensAt: Map<string, number>;
   progress: Map<string, Promise<void>>; // each run's last progress dispatch, in flight: endRun waits for it so none lands after the end
+  heldMs: Map<string, number>; // #1151: each run's held time as its watch ended, for the run's measured time
 }
 
 // A first line only: an error from git or a boot names paths, never a prompt (spec "A run that fails to prepare or boot")
@@ -120,8 +121,11 @@ export async function watchOne(ctx: RunContext, handle: LiveRun): Promise<WatchE
     onProgress: (progress) => chained(ctx, handle.token, () => reportProgress(ctx, handle, progress), () => log('progress not recorded')),
     // #475: the live count; the run's end reads interventions.json again (measured)
     onInterventions: (interventions) => chained(ctx, handle.token, () => ctx.dispatch({ type: 'benchmarkRunChanged', id: ctx.id, token: handle.token, patch: { interventions } }), () => log('interventions not recorded')),
+    // #1151: one patch per change of the holding rule; heldBy undefined ends the hold, and the reducer drops the key
+    onHeld: (held) => chained(ctx, handle.token, () => ctx.dispatch({ type: 'benchmarkRunChanged', id: ctx.id, token: handle.token, patch: { heldMs: held.heldMs, heldBy: held.heldBy } }), () => log('hold not recorded')),
   });
   ctx.watched.set(handle.token, result.watch);
+  ctx.heldMs.set(handle.token, result.heldMs);
   return result.end;
 }
 
@@ -132,18 +136,20 @@ async function measured(ctx: RunContext, handle: LiveRun, at: string): Promise<B
     // the live State while the daemon answers; its saved state.json once it does not
     const state = await (handle.client === undefined ? ctx.io.savedState(handle.home) : handle.client.state().catch(() => ctx.io.savedState(handle.home)));
     const diff = await ctx.io.diff(handle.home, run?.branch ?? runBranch(handle.token)).catch(() => { log('diff unread, counted as none'); return NO_DIFF; });
+    const heldMs = ctx.heldMs.get(handle.token) ?? 0;
     const { metrics, unpriced } = runMetrics({
-      startedAt: handle.startedAt, endedAt: at, sleptMs: run?.sleptMs ?? 0, watch: ctx.watched.get(handle.token) ?? startWatch([]),
+      startedAt: handle.startedAt, endedAt: at, sleptMs: run?.sleptMs ?? 0, heldMs, watch: ctx.watched.get(handle.token) ?? startWatch([]),
       state, diff, usage: await ctx.io.stageUsage(handle.home),
     });
     if (unpriced.length > 0) log(`no price for ${unpriced.join(', ')}`);
     // #1090: interventions.json holds only a person's; the run's own presses live in the watch
     const interventions = mergedInterventions(await ctx.io.interventions(handle.home, log), ctx.watched.get(handle.token)?.pressed ?? []);
-    return { metrics, interventions, ...(unpriced.length > 0 ? { unpriced } : {}) };
+    // #1151: the end closes any hold, so an ended run names no rule
+    return { metrics, interventions, heldMs, heldBy: undefined, ...(unpriced.length > 0 ? { unpriced } : {}) };
   } catch {
     // a read that fails must not keep the run from ending: the log line is fixed, an error can carry a path
     log('metrics unread, counted as none');
-    return { metrics: noMetrics(), interventions: [] };
+    return { metrics: noMetrics(), interventions: [], heldBy: undefined };
   }
 }
 
@@ -156,7 +162,7 @@ export async function endRun(ctx: RunContext, handle: LiveRun, end: WatchEnd): P
     // a wake interrupted this run while its watch ended: an end now would overwrite that (the stop below still runs)
     if (runOf(ctx.latest(), handle.token)?.status === 'interrupted') return;
     const at = ctx.now().toISOString();
-    const patch: BenchRunPatch = handle.failed === undefined ? await measured(ctx, handle, at) : { metrics: noMetrics() };
+    const patch: BenchRunPatch = handle.failed === undefined ? await measured(ctx, handle, at) : { metrics: noMetrics(), heldBy: undefined };
     await ctx.dispatch({ type: 'benchmarkRunChanged', id: ctx.id, token: handle.token, patch });
     await ctx.dispatch({ type: 'benchmarkRunEnded', id: ctx.id, token: handle.token, status: end.outcome, at, ...(end.outcome === 'error' ? { reason: end.reason } : {}) });
   } finally {

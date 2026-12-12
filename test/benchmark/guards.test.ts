@@ -183,3 +183,14 @@ test('a stored seed without tests loads with no command and 30 min and keeps its
     assert.deepEqual(fixed.seed.tests, { command: '', timeoutMs: 1_800_000 }, JSON.stringify(bad));
   }
 });
+
+test('a run keeps a well-formed heldMs and heldBy and drops a malformed one, never the run (#1151)', () => {
+  const rule = { source: 'week', percent: 85, maxWorkers: 0 };
+  const first = (patch: Record<string, unknown>) => load(withRun(patch)).experiments[0].rounds[0].runs[0];
+  const kept = first({ heldMs: 1200, heldBy: rule });
+  assert.deepEqual([kept.token, kept.heldMs, kept.heldBy], ['cccc1', 1200, rule]);
+  for (const patch of [{ heldMs: 'x', heldBy: 'x' }, { heldMs: -1, heldBy: null }, { heldBy: { source: 'week' } }]) {
+    const run = first(patch);
+    assert.deepEqual([run.token, run.heldMs, run.heldBy], ['cccc1', undefined, undefined], JSON.stringify(patch));
+  }
+});

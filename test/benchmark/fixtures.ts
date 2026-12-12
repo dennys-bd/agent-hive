@@ -238,7 +238,7 @@ export async function until(check: () => boolean, tries = 1_000): Promise<void> 
 
 export interface IoRig {
   io: RunIo; calls: string[]; clients: Map<string, StubClient>;
-  watching: Map<string, (end: WatchEnd) => void>; watchDeps: Map<string, WatchDeps>; tasksOf: Map<string, WatchTask[]>;
+  watching: Map<string, (end: WatchEnd, heldMs?: number) => void>; watchDeps: Map<string, WatchDeps>; tasksOf: Map<string, WatchTask[]>;
 }
 
 /** RunIo with no process, no git and no file (#472): runs are tok1, tok2, … in prepare order, every watch waits for the test's end() or its
@@ -246,7 +246,7 @@ export interface IoRig {
 export function stubIo(hiveDir: string, o: { snapshot?: Snapshot; down?: (home: string) => boolean; stageUsage?: StageUsage[] } = {}): IoRig {
   const calls: string[] = [];
   const clients = new Map<string, StubClient>();
-  const watching = new Map<string, (end: WatchEnd) => void>();
+  const watching = new Map<string, (end: WatchEnd, heldMs?: number) => void>();
   const watchDeps = new Map<string, WatchDeps>();
   const tasksOf = new Map<string, WatchTask[]>();
   let drawn = 0;
@@ -268,7 +268,7 @@ export function stubIo(hiveDir: string, o: { snapshot?: Snapshot; down?: (home: 
     watch: (token, tasks, deps) => new Promise((resolve) => {
       watchDeps.set(token, deps);
       tasksOf.set(token, tasks);
-      const end = (e: WatchEnd): void => { watching.delete(token); resolve({ end: e, watch: startWatch(tasks) }); };
+      const end = (e: WatchEnd, heldMs = 0): void => { watching.delete(token); resolve({ end: e, watch: startWatch(tasks), heldMs }); };
       watching.set(token, end);
       deps.signal?.addEventListener('abort', () => end({ outcome: 'aborted' }), { once: true });
     }),

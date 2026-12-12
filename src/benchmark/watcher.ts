@@ -1,14 +1,16 @@
 import { activityOf, resultOf, taskOfWorker } from '../activities.js';
 import { inFlow } from '../tasks.js';
 import { type Gate, gatesOf, mergedInterventions, pressGates } from './auto-approve.js';
-import type { DecompositionHive, Intervention, State, Status, Task, TaskEntry, TaskProgressState } from '../types.js';
+import type { DecompositionHive, EffectiveLimits, Intervention, State, Status, Task, TaskEntry, TaskProgressState, UsageRule } from '../types.js';
 
 export const DONE_STAGE = 'Delivered'; // #536: a real flow has a Done stage of its own
 export const POLL_MS = 15_000;
 const UNREACHABLE_MAX = 4; // failed reads in a row before the run is an error: a daemon busy for a minute is not dead
 
+/** #1151: the run's own rule floor, which the /events first frame carries beside the State (server.ts, effectiveLimits) */
+export type HeldLimits = Pick<EffectiveLimits, 'floor' | 'signalRules' | 'capRules'>;
 // #629: a task's error and stopped, and a worker's task, are read through its activity
-export type Snapshot = Pick<State, 'tasks' | 'workers' | 'activities' | 'activityRecords' | 'slept'>; // slept is optional in State
+export type Snapshot = Pick<State, 'tasks' | 'workers' | 'activities' | 'activityRecords' | 'slept'> & { effective?: HeldLimits }; // slept is optional in State
 /** A task of the run (#473): its item id in the run's Hive, and the seed's key and title, which name it outside the run (no token in them). */
 export interface WatchTask { itemId: string; key: string; title: string; blockedBy: string[] }
 export interface StageEntry { stage: string; at: string }
@@ -24,7 +26,7 @@ export interface WatchState {
 export interface TaskProgress { key: string; state: TaskProgressState }
 export interface Progress { delivered: number; total: number; waiting: boolean; tasks: TaskProgress[] }
 export type WatchEnd = { outcome: 'done' } | { outcome: 'timeout' } | { outcome: 'aborted' } | { outcome: 'error'; reason: string };
-export interface Step { watch: WatchState; release: string[]; progress: Progress; gates: Gate[]; end?: WatchEnd }
+export interface Step { watch: WatchState; release: string[]; progress: Progress; gates: Gate[]; end?: WatchEnd; heldBy?: UsageRule } // heldBy: #1151
 export interface WatchClient {
   state(): Promise<Snapshot>; setAuto(itemId: string): Promise<void>; setGreen(): Promise<void>; interventions(): Promise<Intervention[]>;
   // #1090: a gate's press, through the routes a person uses: the plain approve, or a pending decomposition's preview and hive write
@@ -39,9 +41,10 @@ export interface WatchDeps {
   onProgress?(progress: Progress): void; // 3.2 turns it into benchmarkRunChanged
   onInterventions?(interventions: Intervention[]): void; // 3.2 turns it into benchmarkRunChanged { interventions }
   sleptMs?(): number; // the run's time asleep so far (3.2): the user's time, not the run's
+  onHeld?(held: { heldBy?: UsageRule; heldMs: number }): void; // #1151: 3.2 turns each change of the holding rule into benchmarkRunChanged
   signal?: AbortSignal; // 3.2's stop
 }
-export interface WatchResult { end: WatchEnd; watch: WatchState }
+export interface WatchResult { end: WatchEnd; watch: WatchState; heldMs: number } // heldMs (#1151): the time a usage rule held the run
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const taskOf = (snapshot: Snapshot, itemId: string): Task | undefined => snapshot.tasks.find((t) => t.item.itemId === itemId);
@@ -97,6 +100,17 @@ export function progressOf(watch: WatchState, snapshot: Snapshot, manualStages: 
     return { key, state: isWaiting(snapshot, itemId, manualStages) ? 'waiting' : 'open' };
   });
   return { delivered: tasks.filter((t) => t.state === 'done').length, total: tasks.length, waiting: tasks.some((t) => t.state === 'waiting'), tasks };
+}
+
+/** #1151: the inherited usage rule that holds the run on this read, if any. A fired rule holds when it stops every new start (a zero cap, or a
+ *  yellow or red signal, yellow starting no task either) and no worker of the run works: a run whose workers work is progressing. The manual
+ *  signal is not read: the watch turns the run green at boot, and a hold is the rule's. A zero cap is named first: it stops everything
+ *  whatever the signal says. */
+export function heldRule(snapshot: Pick<Snapshot, 'workers' | 'effective'>): UsageRule | undefined {
+  const { effective } = snapshot;
+  if (effective === undefined || snapshot.workers.some((w) => w.status === 'working')) return undefined;
+  if (effective.floor.maxWorkers === 0 && effective.capRules.length > 0) return effective.capRules[0];
+  return effective.floor.signal === 'green' ? undefined : effective.signalRules[0];
 }
 
 // Unattended, nothing restarts a failed task
@@ -159,7 +173,9 @@ export function observe(seen: WatchState, snapshot: Snapshot, now: Date, manualS
 
 async function readStep(watch: WatchState, deps: WatchDeps): Promise<Step | undefined> {
   try {
-    return observe(watch, await deps.client.state(), deps.now(), deps.manualStages);
+    const snapshot = await deps.client.state();
+    const heldBy = heldRule(snapshot);
+    return { ...observe(watch, snapshot, deps.now(), deps.manualStages), ...(heldBy === undefined ? {} : { heldBy }) };
   } catch (err) {
     deps.log(`state read failed: ${message(err)}`);
     return undefined;
@@ -236,21 +252,40 @@ function interventionReporter(deps: WatchDeps): Report {
 
 type Report = (pressed: readonly Intervention[]) => Promise<void>;
 
+interface HeldClock { heldMs: number; heldBy?: UsageRule; last?: { at: number; sleptMs: number; held: boolean } }
+const NO_HOLD: HeldClock = { heldMs: 0 };
+
+// #1151: the span since the previous read is held time when both reads were held and the run's slept time did not move between them (a span
+// that straddles the experiment's sleep is already in sleptMs, and must not be subtracted twice); a failed read closes the span and keeps the
+// rule last told. onHeld hears each change of rule, never each poll: a patch per poll would write state.json every 15 s for nothing
+function heldAfter(clock: HeldClock, step: Pick<Step, 'heldBy'> | undefined, deps: WatchDeps): HeldClock {
+  if (step === undefined) return { heldMs: clock.heldMs, ...(clock.heldBy === undefined ? {} : { heldBy: clock.heldBy }) };
+  const read = { at: deps.now().getTime(), sleptMs: deps.sleptMs?.() ?? 0, held: step.heldBy !== undefined };
+  const span = read.held && clock.last?.held === true && clock.last.sleptMs === read.sleptMs ? read.at - clock.last.at : 0;
+  const next: HeldClock = { heldMs: clock.heldMs + span, last: read, ...(step.heldBy === undefined ? {} : { heldBy: step.heldBy }) };
+  if (JSON.stringify(next.heldBy) !== JSON.stringify(clock.heldBy)) deps.onHeld?.({ heldMs: next.heldMs, ...(next.heldBy === undefined ? {} : { heldBy: next.heldBy }) });
+  return next;
+}
+
 async function watchLoop(tasks: WatchTask[], deps: WatchDeps, report: Report): Promise<WatchResult> {
   const startedAt = deps.now().getTime();
-  const awakeMs = (): number => deps.now().getTime() - startedAt - (deps.sleptMs?.() ?? 0);
+  let held = NO_HOLD;
+  // #1151: the time a usage rule held the run is off the clock, as the sleep is
+  const awakeMs = (): number => deps.now().getTime() - startedAt - (deps.sleptMs?.() ?? 0) - held.heldMs;
+  const ended = (end: WatchEnd, watch: WatchState): WatchResult => ({ end, watch, heldMs: held.heldMs });
   let watch = startWatch(tasks);
   // A booted daemon opens yellow (runs.ts boot), and yellow starts no task: without green the released tasks would wait out the timeout
   const refused = await turnGreen(deps);
-  if (refused !== undefined) return { end: { outcome: 'error', reason: `could not turn the daemon green: ${refused}` }, watch };
+  if (refused !== undefined) return ended({ outcome: 'error', reason: `could not turn the daemon green: ${refused}` }, watch);
   let misses = 0;
   let pressMisses = 0;
   let reported: Progress | undefined;
   const nap = napOf(deps);
   while (awakeMs() < deps.timeoutMs && !deps.signal?.aborted) {
     const step = await readStep(watch, deps);
+    held = heldAfter(held, step, deps);
     misses = step ? 0 : misses + 1;
-    if (misses >= UNREACHABLE_MAX) return { end: { outcome: 'error', reason: 'the daemon stopped answering' }, watch };
+    if (misses >= UNREACHABLE_MAX) return ended({ outcome: 'error', reason: 'the daemon stopped answering' }, watch);
     if (step) {
       const pressing = await pressStep(step, deps, pressMisses);
       watch = pressing.watch;
@@ -261,14 +296,14 @@ async function watchLoop(tasks: WatchTask[], deps: WatchDeps, report: Report): P
       }
       await report(watch.pressed);
       const end = step.end ?? pressing.end ?? (await releaseAll(step.release, deps));
-      if (end) return { end, watch };
+      if (end) return ended(end, watch);
     }
     await nap(deps.pollMs ?? POLL_MS);
   }
-  return { end: deps.signal?.aborted ? { outcome: 'aborted' } : { outcome: 'timeout' }, watch };
+  return ended(deps.signal?.aborted ? { outcome: 'aborted' } : { outcome: 'timeout' }, watch);
 }
 
-/** Polls one run's daemon until every task is in Done, the timeout passes (slept time off the clock), a task fails, a gate's press is refused
+/** Polls one run's daemon until every task is in Done, the timeout passes (slept and held time off the clock, #1151), a task fails, a gate's press is refused
  *  (#1090) or the signal aborts. Never writes state.json. An abort ends the poll's sleep; a release being retried finishes its tries first.
  *  The interventions are read once more after the end, so the count reported is the run's last. */
 export async function watchRun(tasks: WatchTask[], deps: WatchDeps): Promise<WatchResult> {

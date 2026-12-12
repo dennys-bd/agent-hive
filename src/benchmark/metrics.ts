@@ -52,7 +52,7 @@ const restartsWhere = (watch: WatchState): string[] =>
   watch.tasks.flatMap((t) => restartsIn(watch.stageRuns[t.itemId]).map(([stage]) => `${stage.toLowerCase()} · ${t.key}`));
 
 export interface RunFacts {
-  startedAt: string; endedAt: string; sleptMs: number;
+  startedAt: string; endedAt: string; sleptMs: number; heldMs: number; // heldMs (#1151): the time an inherited usage rule held the run
   watch: WatchState; state: Pick<State, 'tasks' | 'activityRecords'>;
   diff: BenchMetrics['diff']; // parseShortstat of 3.1's git diff
   usage: StageUsage[]; // readStageUsage(home)
@@ -65,8 +65,8 @@ export function runMetrics(f: RunFacts): { metrics: BenchMetrics; unpriced: stri
   const metrics: BenchMetrics = {
     // every row, a task outside the watch's included: the live count and the cost read the same
     tokens: totalTokens(f.usage), costUsd: usd,
-    // The clock less the sleep: with several workers per arm the tasks' own times overlap, and their sum would pass the wall clock
-    ms: Math.max(0, between(f.startedAt, f.endedAt) - f.sleptMs),
+    // The clock less the sleep and the hold (#1151): with several workers per arm the tasks' own times overlap, and their sum would pass the wall clock
+    ms: Math.max(0, between(f.startedAt, f.endedAt) - f.sleptMs - f.heldMs),
     waitingMs: sum(tasks.map((t) => t.waitingMs)),
     restarts: { count: sum(tasks.map((t) => t.restarts)), where: restartsWhere(f.watch) },
     diff: f.diff, tasks,

@@ -1020,6 +1020,8 @@ export interface BenchRun {
   progress?: TaskProgressState[]; // #465: one per task in seed order, written with delivered / total; absent before the first progress
   metrics?: BenchMetrics; evaluation?: BenchRunEvaluation; interventions: Intervention[]; inMedian?: boolean;
   unpriced?: string[]; // #473: models off the price table, costed 0
+  heldMs?: number; // #1151: the run's time held by an inherited usage rule; absent = 0. Left out of metrics.ms and the timeout, as sleptMs
+  heldBy?: UsageRule; // #1151: the rule holding the run now; absent when nothing holds it
 }
 /** #1110: a finished run that still holds task activities, as GET …/leftovers answers it. */
 export interface ExperimentLeftover { token: string; activities: number }
@@ -1051,7 +1053,7 @@ export const EXPERIMENT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const BENCH_TOKEN = /^[a-z0-9]{4,16}$/;
 
 export type ExperimentPatch = Partial<Pick<Experiment, 'name' | 'arms' | 'base' | 'seed' | 'seedHash' | 'tasksHash' | 'pace' | 'isolation' | 'blindness' | 'evaluation'>>;
-export type BenchRunPatch = Partial<Pick<BenchRun, 'status' | 'reason' | 'delivered' | 'total' | 'progress' | 'sleptMs' | 'metrics' | 'evaluation' | 'interventions' | 'inMedian' | 'unpriced'>>;
+export type BenchRunPatch = Partial<Pick<BenchRun, 'status' | 'reason' | 'delivered' | 'total' | 'progress' | 'sleptMs' | 'metrics' | 'evaluation' | 'interventions' | 'inMedian' | 'unpriced' | 'heldMs' | 'heldBy'>>;
 /** An experiment's life (#458): the routes build what needs I/O and check the transitions; benchmark-reducer.ts only applies. */
 export type BenchmarkEvent =
   | { type: 'benchmarkCreated'; experiment: Experiment } // empty and duplicate alike

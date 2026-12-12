@@ -7,7 +7,7 @@ import { isVersionName } from './custom-versions.js';
 import { parseItemId } from './item-sources.js';
 import { MACHINE_REMOTE } from './machine-fs.js';
 import type { Refusal } from './server-tasks.js';
-import { COMMIT, isJsonObject } from './state-guards.js';
+import { COMMIT, isJsonObject, isRule } from './state-guards.js';
 import { AGENT_IDS, BENCH_RUN_STATUSES, BENCH_TOKEN, EXPERIMENT_ID, EXPERIMENT_STATUSES, isBranchName, LOCAL_MACHINE, SEED_TESTS_DEFAULTS, SEED_TESTS_MAX_MS, type AgentId, type MachineId, type Arm, type BenchmarkState, type BenchRound, type BenchRun, type BenchFlow, type BenchRunStatus, type Experiment, type StageOverride, type ExperimentStatus } from './types.js';
 
 const STRINGS = ['name', 'createdAt', 'workspace', 'seedHash', 'tasksHash'] as const;
@@ -31,7 +31,10 @@ function loadRun(value: unknown, id: string, hiveDir: string): BenchRun[] {
   if (!isText(token) || !BENCH_TOKEN.test(token) || !BENCH_RUN_STATUSES.includes(status as BenchRunStatus)) return [];
   if (!isRunBranch(branch, token) || home !== runHome(hiveDir, id, token)) return [];
   const shaped = isText(value.armId) && isNumber(value.round) && isNumber(value.sleptMs) && isNumber(value.delivered) && isNumber(value.total) && Array.isArray(value.interventions);
-  return shaped ? [value as unknown as BenchRun] : [];
+  if (!shaped) return [];
+  // #1151: a hold field the reducer would not write is dropped, never the run: the card reads heldBy as a rule and heldMs as a number
+  const { heldMs, heldBy, ...rest } = value;
+  return [{ ...(rest as unknown as BenchRun), ...(isNumber(heldMs) && heldMs >= 0 ? { heldMs } : {}), ...(isRule(heldBy) ? { heldBy } : {}) }];
 }
 
 function loadRound(value: unknown, id: string, hiveDir: string): BenchRound[] {

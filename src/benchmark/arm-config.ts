@@ -83,7 +83,10 @@ export function runConfig(main: Config, experiment: Experiment, arm: Arm, token:
   const { comb: _comb, baseBranch: _base, branch: _template, agentArgs, ...rest } = main;
   const comb = { prefix: runPrefix(token), workspaces: [runWorkspace(main, experiment, arm, setup, paths)], sources: [], flows: [{ name: MAIN_FLOW, ...runStages(setup.flow, main.defaultAgent) }], commands: runCommands(setup.flow), hiveSource: true, createIn: HIVE_SOURCE };
   // mcp: the user's own servers (and their tokens) are not the run's to hand to a worker
-  return { ...rest, comb, mcp: MCP_DEFAULTS, baseBranch: runBranch(token), agentArgs: { ...agentArgs, claude: claudeArgs(experiment, arm, setup, token, paths.rules) } };
+  // #1151: a stage rule held every task of both arms in one stage (v6 of #105) and can name a stage the arm's flow lacks; the global
+  // rules still guard the plan and hold every arm alike, and the pace sizes the run
+  const usageRules = main.usageRules.filter((rule) => rule.stage === undefined);
+  return { ...rest, comb, mcp: MCP_DEFAULTS, usageRules, baseBranch: runBranch(token), agentArgs: { ...agentArgs, claude: claudeArgs(experiment, arm, setup, token, paths.rules) } };
 }
 
 /** The arm's tasks as local tasks in the flow's first stage; only the unblocked ones auto, since the watcher (3.3) releases the others. */

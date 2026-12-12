@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
 import { elapsedMs, hoursMinutes, roundRows, segmentsOf } from '@/components/benchmark/execution/execution-rows';
 import { setLanguage } from '@/i18n';
-import type { Experiment } from '../../src/types';
+import type { BenchRun, Experiment, UsageRule } from '../../src/types';
 import { experiment, run } from '../benchmark/fixtures';
 import { bar, HOUR, MINUTE, NOW, SCREEN } from './benchmark-execution-fixtures';
 
@@ -58,6 +58,16 @@ test("a live card's clock leaves out the experiment's open sleep, as the top lin
   const live = (e: Experiment) => roundRows(e, NOW).find((r) => r.kind === 'running')?.cards[0]?.ms ?? 0;
   const asleep: Experiment = { ...SCREEN, status: 'sleeping', sleeps: [...SCREEN.sleeps, { round: 2, at: new Date(NOW - HOUR).toISOString(), reason: 'quota' }] };
   expect(live(SCREEN) - live(asleep)).toBe(HOUR);
+});
+
+test("a live card carries the rule holding its run and its clock leaves out the recorded held time; an ended card carries no rule (#1151)", () => {
+  const rule: UsageRule = { source: 'week', percent: 90, maxWorkers: 0 };
+  const everyRun = (e: Experiment, patch: Partial<BenchRun>): Experiment => ({ ...e, rounds: e.rounds.map((r) => ({ ...r, runs: r.runs.map((x) => ({ ...x, ...patch })) })) });
+  const [running, ended] = roundRows(everyRun(SCREEN, { heldBy: rule, heldMs: HOUR }), NOW);
+  expect([running.cards[0].heldBy, running.cards[0].ms]).toEqual([rule, LIVE_MS - HOUR]);
+  expect(ended.cards.map((c) => c.heldBy)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(ended.cards[0].ms).toBe(5 * HOUR + 40 * MINUTE);
+  expect(roundRows(SCREEN, NOW)[0].cards[0].heldBy).toBeUndefined();
 });
 
 test('an ended run with no evaluation reads awaiting while its round runs, evaluating once it ended, its own status once evaluated (#1147)', () => {
