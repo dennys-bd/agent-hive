@@ -31,7 +31,9 @@ function creatorOf({ createdBy }: Experiment): string {
   return t('benchmark.header.byMcp', { agent: createdBy.model === undefined ? createdBy.agent : `${createdBy.agent} · ${createdBy.model}` });
 }
 // The base branch is not in the UI's state, so the baseline names the commit alone
-const monoLine = (e: Experiment): string => `${e.id} · ${t('benchmark.header.baseline', { commit: e.seed.commit.slice(0, COMMIT_CHARS) })} · ${creatorOf(e)}`;
+const monoTail = (e: Experiment): string => ` · ${t('benchmark.header.baseline', { commit: e.seed.commit.slice(0, COMMIT_CHARS) })} · ${creatorOf(e)}`;
+// #1150: the drag region blocks text selection, so the id alone opts out; one click selects it whole for ⌘C, the rest still drags (#535)
+const ID_SELECTABLE = '[-webkit-app-region:no-drag] select-all';
 
 function Chip({ experiment }: { experiment: Experiment }) {
   const look = CHIP[experiment.status];
@@ -160,7 +162,7 @@ export function ExperimentHeader({ benchmark, experiment }: ExperimentHeaderProp
           {isRenaming ? <NameField name={experiment.name} onDone={finish} /> : <span className="truncate">{experiment.name}</span>}
           <Chip experiment={experiment} />
         </span>
-        <span className="truncate font-mono text-[11px] text-muted-foreground">{monoLine(experiment)}</span>
+        <span className="truncate font-mono text-[11px] text-muted-foreground"><span className={ID_SELECTABLE}>{experiment.id}</span>{monoTail(experiment)}</span>
       </div>
       {experiment.status === 'running' && (
         <Button type="button" size="sm" variant="outline" title={t('benchmark.header.sleepTitle')} onClick={() => setDialog('sleep')}>
