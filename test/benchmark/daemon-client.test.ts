@@ -158,3 +158,14 @@ test("deleteActivity POSTs force true to the activity's delete route with the se
   assert.deepEqual([headers['x-hive-secret'], headers['x-hive-ui']], [SECRET, '1']);
   await assert.rejects(client.deleteActivity('act:2'), /^Error: POST \/activities\/act:2\/delete: HTTP 500: unexpected$/);
 });
+
+test('state() keeps the rule floor the first frame carries beside the State, and leaves it out when absent or malformed (#1151)', async () => {
+  const base = { tasks: [], workers: [], activities: [], activityRecords: [] };
+  const cap = { source: 'week', percent: 90, maxWorkers: 0 };
+  const effective = { signal: 'green', maxWorkers: 0, floor: { signal: 'green', maxWorkers: 0 }, signalRules: [], capRules: [cap], disabledRules: [], stageCaps: {}, stageCapRules: {} };
+  const read = (payload: object) => createDaemonClient('/home', { address: () => ADDRESS, fetch: fakeFetch(() => new Response(stream(`data: ${JSON.stringify(payload)}\n\n`))).fn }).state();
+  assert.deepEqual(await read({ ...base, effective }), { ...base, effective: { floor: { signal: 'green', maxWorkers: 0 }, signalRules: [], capRules: [cap] } });
+  assert.deepEqual(await read(base), base);
+  assert.deepEqual(await read({ ...base, effective: { floor: 'red', signalRules: [], capRules: [] } }), base);
+  assert.deepEqual(await read({ ...base, effective: { floor: { signal: 'red' }, signalRules: 'none', capRules: [] } }), base);
+});

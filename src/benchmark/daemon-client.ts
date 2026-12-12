@@ -3,10 +3,10 @@ import { SECRET_HEADER } from '../secret.js';
 import { isJsonObject } from '../state-guards.js';
 import { HIVE_SOURCE } from '../tasks.js';
 import { sseFrames } from '../tray-signal.js';
-import type { DecompositionHive } from '../types.js';
+import type { DecompositionHive, UsageLimits, UsageRule } from '../types.js';
 import { RefusedError } from './auto-approve.js';
 import { interventionsOf, RUN_ROUTE } from './metrics.js';
-import type { Snapshot, WatchClient } from './watcher.js';
+import type { HeldLimits, Snapshot, WatchClient } from './watcher.js';
 
 const UI_HEADER = 'x-hive-ui'; // mirrors server.ts's UI_HEADER, which pulls Express in
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -69,11 +69,18 @@ async function firstFrame(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
+// #1151: server.ts adds the rule floor to the first frame; a payload without it, or a malformed one, only means no hold is ever seen
+function limitsOf(value: unknown): HeldLimits | undefined {
+  if (!isJsonObject(value) || !isJsonObject(value.floor) || !Array.isArray(value.signalRules) || !Array.isArray(value.capRules)) return undefined;
+  return { floor: value.floor as unknown as UsageLimits, signalRules: value.signalRules as UsageRule[], capRules: value.capRules as UsageRule[] };
+}
+
 // #629: a task's work (slug, error, stopped, usage, result) lives on the activities and their records, so the snapshot carries all four lists
 function snapshotOf(payload: Record<string, unknown>): Snapshot {
   const { tasks, workers, activities, activityRecords, slept } = payload as Partial<Snapshot>;
   if (!Array.isArray(tasks) || !Array.isArray(workers) || !Array.isArray(activities) || !Array.isArray(activityRecords)) throw new Error('GET /events: the daemon is not configured');
-  return { tasks, workers, activities, activityRecords, ...(Array.isArray(slept) ? { slept } : {}) };
+  const effective = limitsOf(payload.effective);
+  return { tasks, workers, activities, activityRecords, ...(Array.isArray(slept) ? { slept } : {}), ...(effective === undefined ? {} : { effective }) };
 }
 
 /** One home's daemon over HTTP, at that home's port and secret: the two daemons of a pair never mix. No message carries the secret. */

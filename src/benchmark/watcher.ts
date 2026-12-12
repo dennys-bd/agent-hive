@@ -1,14 +1,16 @@
 import { activityOf, resultOf, taskOfWorker } from '../activities.js';
 import { inFlow } from '../tasks.js';
 import { type Gate, gatesOf, mergedInterventions, pressGates } from './auto-approve.js';
-import type { DecompositionHive, Intervention, State, Status, Task, TaskEntry, TaskProgressState } from '../types.js';
+import type { DecompositionHive, EffectiveLimits, Intervention, State, Status, Task, TaskEntry, TaskProgressState, UsageRule } from '../types.js';
 
 export const DONE_STAGE = 'Delivered'; // #536: a real flow has a Done stage of its own
 export const POLL_MS = 15_000;
 const UNREACHABLE_MAX = 4; // failed reads in a row before the run is an error: a daemon busy for a minute is not dead
 
+/** #1151: the run's own rule floor, which the /events first frame carries beside the State (server.ts, effectiveLimits) */
+export type HeldLimits = Pick<EffectiveLimits, 'floor' | 'signalRules' | 'capRules'>;
 // #629: a task's error and stopped, and a worker's task, are read through its activity
-export type Snapshot = Pick<State, 'tasks' | 'workers' | 'activities' | 'activityRecords' | 'slept'>; // slept is optional in State
+export type Snapshot = Pick<State, 'tasks' | 'workers' | 'activities' | 'activityRecords' | 'slept'> & { effective?: HeldLimits }; // slept is optional in State
 /** A task of the run (#473): its item id in the run's Hive, and the seed's key and title, which name it outside the run (no token in them). */
 export interface WatchTask { itemId: string; key: string; title: string; blockedBy: string[] }
 export interface StageEntry { stage: string; at: string }
@@ -97,6 +99,17 @@ export function progressOf(watch: WatchState, snapshot: Snapshot, manualStages: 
     return { key, state: isWaiting(snapshot, itemId, manualStages) ? 'waiting' : 'open' };
   });
   return { delivered: tasks.filter((t) => t.state === 'done').length, total: tasks.length, waiting: tasks.some((t) => t.state === 'waiting'), tasks };
+}
+
+/** #1151: the inherited usage rule that holds the run on this read, if any. A fired rule holds when it stops every new start (a zero cap, or a
+ *  yellow or red signal, yellow starting no task either) and no worker of the run works: a run whose workers work is progressing. The manual
+ *  signal is not read: the watch turns the run green at boot, and a hold is the rule's. A zero cap is named first: it stops everything
+ *  whatever the signal says. */
+export function heldRule(snapshot: Pick<Snapshot, 'workers' | 'effective'>): UsageRule | undefined {
+  const { effective } = snapshot;
+  if (effective === undefined || snapshot.workers.some((w) => w.status === 'working')) return undefined;
+  if (effective.floor.maxWorkers === 0 && effective.capRules.length > 0) return effective.capRules[0];
+  return effective.floor.signal === 'green' ? undefined : effective.signalRules[0];
 }
 
 // Unattended, nothing restarts a failed task
