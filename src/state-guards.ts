@@ -4,7 +4,7 @@ import { cleanTitle } from './usage.js';
 import { addUsage, localActivityId } from './activities.js';
 import { knownAgent, savedAgent } from './agents.js';
 import { savedLaunch } from './launch-pick.js';
-import { FEEDBACK_MAX, isBranchName, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type Checkpoint, type CheckpointEnd } from './types.js';
+import { AGENT_IDS, FEEDBACK_MAX, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd } from './types.js';
 
 // The validators of what state.json holds, shared by the loader and the pre-#629 migration: each keeps a value only in the shape the
 // reducer writes, so a hand-edited file cannot feed it garbage.
@@ -23,6 +23,16 @@ export const isTaskBase = (value: unknown): value is TaskBase =>
   && isBranchName((value as TaskBase).ref) && typeof (value as TaskBase).tellWorker === 'boolean';
 
 export const isJsonObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// Config validates the rules; here only the shape is checked, so a hand-edited state.json cannot feed the reducer garbage.
+export const isRule = (value: unknown): value is UsageRule => {
+  if (typeof value !== 'object' || value === null) return false;
+  const { source, percent, maxWorkers, signal, stage, agent } = value as UsageRule;
+  return RULE_SOURCES.includes(source) && Number.isFinite(percent) && (maxWorkers === undefined || Number.isFinite(maxWorkers))
+    && (signal === undefined || RULE_SIGNALS.includes(signal)) && (maxWorkers !== undefined || signal !== undefined)
+    && (stage === undefined || typeof stage === 'string') // #475
+    && (agent === undefined || AGENT_IDS.includes(agent)); // #929
+};
 
 // A task's totals (#248): kept only with all three counts; anything else reads as nothing recorded. Its parts are read apart (#617)
 export const isTaskUsage = (value: unknown): value is Record<string, unknown> & Omit<TaskUsage, 'parts'> =>

@@ -56,7 +56,7 @@ test('a run that failed to prepare or boot ends error with its reason and empty 
   const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1')] }] }));
   const { running: _running, client: _client, ...unbooted } = liveRun('tok1');
   await endRun(c.ctx, { ...unbooted, failed: 'the daemon exited with 1' }, { outcome: 'error', reason: 'the daemon exited with 1' });
-  assert.deepEqual(c.events[0], { type: 'benchmarkRunChanged', id: 'exp-1', token: 'tok1', patch: { metrics: noMetrics() } });
+  assert.deepEqual(c.events[0], { type: 'benchmarkRunChanged', id: 'exp-1', token: 'tok1', patch: { metrics: noMetrics(), heldBy: undefined } });
   assert.deepEqual([c.latest()?.rounds[0].runs[0].status, c.latest()?.rounds[0].runs[0].reason], ['error', 'the daemon exited with 1']);
   assert.deepEqual(c.rig.calls, []);
 });

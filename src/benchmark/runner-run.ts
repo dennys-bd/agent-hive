@@ -162,7 +162,7 @@ export async function endRun(ctx: RunContext, handle: LiveRun, end: WatchEnd): P
     // a wake interrupted this run while its watch ended: an end now would overwrite that (the stop below still runs)
     if (runOf(ctx.latest(), handle.token)?.status === 'interrupted') return;
     const at = ctx.now().toISOString();
-    const patch: BenchRunPatch = handle.failed === undefined ? await measured(ctx, handle, at) : { metrics: noMetrics() };
+    const patch: BenchRunPatch = handle.failed === undefined ? await measured(ctx, handle, at) : { metrics: noMetrics(), heldBy: undefined };
     await ctx.dispatch({ type: 'benchmarkRunChanged', id: ctx.id, token: handle.token, patch });
     await ctx.dispatch({ type: 'benchmarkRunEnded', id: ctx.id, token: handle.token, status: end.outcome, at, ...(end.outcome === 'error' ? { reason: end.reason } : {}) });
   } finally {

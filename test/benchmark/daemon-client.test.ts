@@ -168,4 +168,8 @@ test('state() keeps the rule floor the first frame carries beside the State, and
   assert.deepEqual(await read(base), base);
   assert.deepEqual(await read({ ...base, effective: { floor: 'red', signalRules: [], capRules: [] } }), base);
   assert.deepEqual(await read({ ...base, effective: { floor: { signal: 'red' }, signalRules: 'none', capRules: [] } }), base);
+  assert.deepEqual(await read({ ...base, effective: { floor: { signal: 'blue' }, signalRules: [], capRules: [] } }), base);
+  assert.deepEqual(await read({ ...base, effective: { floor: { signal: 'green', maxWorkers: 'x' }, signalRules: [], capRules: [] } }), base);
+  const items = { floor: { signal: 'green', maxWorkers: 0 }, signalRules: [null], capRules: [null, { source: 'week' }, cap] };
+  assert.deepEqual(await read({ ...base, effective: items }), { ...base, effective: { floor: { signal: 'green', maxWorkers: 0 }, signalRules: [], capRules: [cap] } });
 });

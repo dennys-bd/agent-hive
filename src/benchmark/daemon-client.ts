@@ -1,9 +1,10 @@
 import { type DaemonAddress, recordedDaemon } from '../daemon.js';
 import { SECRET_HEADER } from '../secret.js';
-import { isJsonObject } from '../state-guards.js';
+import { SIGNALS } from '../orchestrator.js';
+import { isJsonObject, isRule } from '../state-guards.js';
 import { HIVE_SOURCE } from '../tasks.js';
 import { sseFrames } from '../tray-signal.js';
-import type { DecompositionHive, UsageLimits, UsageRule } from '../types.js';
+import type { DecompositionHive, Signal, UsageLimits } from '../types.js';
 import { RefusedError } from './auto-approve.js';
 import { interventionsOf, RUN_ROUTE } from './metrics.js';
 import type { HeldLimits, Snapshot, WatchClient } from './watcher.js';
@@ -72,7 +73,10 @@ async function firstFrame(res: Response): Promise<Record<string, unknown>> {
 // #1151: server.ts adds the rule floor to the first frame; a payload without it, or a malformed one, only means no hold is ever seen
 function limitsOf(value: unknown): HeldLimits | undefined {
   if (!isJsonObject(value) || !isJsonObject(value.floor) || !Array.isArray(value.signalRules) || !Array.isArray(value.capRules)) return undefined;
-  return { floor: value.floor as unknown as UsageLimits, signalRules: value.signalRules as UsageRule[], capRules: value.capRules as UsageRule[] };
+  const { signal, maxWorkers } = value.floor;
+  if (!SIGNALS.includes(signal as Signal) || (maxWorkers !== undefined && !Number.isFinite(maxWorkers))) return undefined;
+  // only well-formed rules: heldBy is stored and the card reads it as a rule
+  return { floor: value.floor as unknown as UsageLimits, signalRules: value.signalRules.filter(isRule), capRules: value.capRules.filter(isRule) };
 }
 
 // #629: a task's work (slug, error, stopped, usage, result) lives on the activities and their records, so the snapshot carries all four lists
