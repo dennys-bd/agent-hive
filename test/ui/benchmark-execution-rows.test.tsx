@@ -69,3 +69,17 @@ test("a live card carries the rule holding its run and its clock leaves out the 
   expect(ended.cards[0].ms).toBe(5 * HOUR + 40 * MINUTE);
   expect(roundRows(SCREEN, NOW)[0].cards[0].heldBy).toBeUndefined();
 });
+
+test('an ended run with no evaluation reads awaiting while its round runs, evaluating once it ended, its own status once evaluated (#1147)', () => {
+  const states = (e: Experiment) => roundRows(e, NOW)[0].cards.map((c) => [c.status, c.action]);
+  const runs = [run('d1d1', { status: 'done' }), run('t1t1', { status: 'timeout' }), run('r1r1', { startedAt: '2026-10-22T06:00:00' })];
+  const live = experiment({ status: 'running', rounds: [{ n: 1, startedAt: '2026-10-22T06:00:00', runs }] });
+  expect(states(live)).toEqual([['awaiting', 'result'], ['awaiting', 'result'], ['running', 'open']]);
+  const ended = experiment({ status: 'running', rounds: [{ n: 1, startedAt: '2026-10-22T06:00:00', endedAt: '2026-10-22T07:00:00', runs: runs.slice(0, 2) }] });
+  expect(states(ended)).toEqual([['evaluating', 'result'], ['evaluating', 'result']]);
+  const evaluated: Experiment = { ...ended, rounds: [{ ...ended.rounds[0], evaluatedAt: '2026-10-22T08:00:00' }] };
+  expect(states(evaluated)).toEqual([['done', 'result'], ['timeout', 'result']]);
+  const evaluation = { at: '2026-10-22T07:30:00', collectors: [], scenarios: [], judge: { agent: 'claude' as const, rubricHash: 'h', scores: [] } };
+  const judged = experiment({ status: 'running', rounds: [{ ...ended.rounds[0], runs: [run('d1d1', { status: 'done', evaluation })] }] });
+  expect(states(judged)).toEqual([['done', 'result']]);
+});

@@ -6,8 +6,10 @@ import { clockOf } from '@/lib/design-comments';
 
 export type RoundKind = 'running' | 'ended' | 'queued';
 export type CardAction = 'open' | 'result';
+/** #1147: an ended run whose evaluation has not landed reads awaiting while its round runs, evaluating once the round ended. */
+export type CardState = BenchRunStatus | 'awaiting' | 'evaluating';
 export interface RunCardRow {
-  key: string; letter: string; token?: string; shortToken: string; status: BenchRunStatus; segments: TaskProgressState[];
+  key: string; letter: string; token?: string; shortToken: string; status: CardState; segments: TaskProgressState[];
   delivered: number; total: number; tokens?: number; ms?: number; action?: CardAction;
   heldBy?: UsageRule; // #1151: the inherited usage rule holding a live run
 }
@@ -55,10 +57,17 @@ function msOf(e: Experiment, run: BenchRun, now: number): number | undefined {
   return run.startedAt === undefined ? undefined : now - at(run.startedAt) - run.sleptMs - (run.heldMs ?? 0) - openSleepMs(e, now);
 }
 
-function cardOf(e: Experiment, run: BenchRun, now: number): RunCardRow {
+// The scheduler evaluates every ended run, failed ones too, only after its round ends; a failed evaluation never marks the round, so the
+// card stays evaluating as the round line does
+function stateOf(round: BenchRound, run: BenchRun): CardState {
+  if (!ENDED.includes(run.status) || run.evaluation !== undefined || round.evaluatedAt !== undefined) return run.status;
+  return round.endedAt === undefined ? 'awaiting' : 'evaluating';
+}
+
+function cardOf(e: Experiment, round: BenchRound, run: BenchRun, now: number): RunCardRow {
   return {
     key: run.token, letter: e.arms.find((a) => a.id === run.armId)?.letter ?? '', token: run.token, shortToken: run.token.slice(0, TOKEN_CHARS),
-    status: run.status, segments: segmentsOf(run), delivered: run.delivered, total: run.total, tokens: run.metrics?.tokens, ms: msOf(e, run, now),
+    status: stateOf(round, run), segments: segmentsOf(run), delivered: run.delivered, total: run.total, tokens: run.metrics?.tokens, ms: msOf(e, run, now),
     action: ACTION[run.status], ...(LIVE.includes(run.status) && run.heldBy !== undefined ? { heldBy: run.heldBy } : {}),
   };
 }
@@ -70,7 +79,7 @@ function queuedCard(e: Experiment, arm: Arm): RunCardRow {
 
 function startedRow(e: Experiment, round: BenchRound, now: number): RoundRow {
   const armIndex = (run: BenchRun): number => e.arms.findIndex((a) => a.id === run.armId);
-  const cards = [...round.runs].sort((a, b) => armIndex(a) - armIndex(b)).map((run) => cardOf(e, run, now)); // a copy: the state's array is never sorted
+  const cards = [...round.runs].sort((a, b) => armIndex(a) - armIndex(b)).map((run) => cardOf(e, round, run, now)); // a copy: the state's array is never sorted
   if (round.endedAt === undefined) return { n: round.n, kind: 'running', sub: t('benchmark.execution.sub.started', { time: clock(round.startedAt) }), cards };
   const evaluation = t(round.evaluatedAt === undefined ? 'benchmark.execution.sub.evaluating' : 'benchmark.execution.sub.evaluated');
   return { n: round.n, kind: 'ended', sub: `${clock(round.startedAt)} → ${clock(round.endedAt)} · ${evaluation}`, cards };
