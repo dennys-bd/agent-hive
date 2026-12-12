@@ -6,7 +6,7 @@ import { endRun, type LiveRun, type RunContext, startRun, TOKENS_EVERY_MS, watch
 import { createGate } from '../../src/benchmark/runner-sleep.js';
 import type { StageUsage } from '../../src/benchmark/prices.js';
 import { startWatch } from '../../src/benchmark/watcher.js';
-import type { BenchmarkEvent, Experiment, Intervention } from '../../src/types.js';
+import type { BenchmarkEvent, Experiment, Intervention, UsageRule } from '../../src/types.js';
 import { experiment, fakeChild, run, SETUP, SETUP_FLOW, snap, stateWith, stubClient, stubIo, until } from './fixtures.js';
 
 const AT = '2026-10-22T22:00:00.000Z';
@@ -24,7 +24,7 @@ function context(exp: Experiment, o: { stageUsage?: StageUsage[]; failReads?: bo
     id: 'exp-1', nested: [], hiveDir: '/hive', signal: new AbortController().signal, io: rig.io, gate: createGate(), latest,
     dispatch: async (event) => { events.push(event); state = benchmarkReduce(state, event); },
     now: () => new Date(now), log: (line) => lines.push(line), ready: async () => undefined,
-    handles: new Map(), watched: new Map(), tokensAt: new Map(), progress: new Map(),
+    handles: new Map(), watched: new Map(), tokensAt: new Map(), progress: new Map(), heldMs: new Map(),
   };
   return { ctx, rig, events, lines, latest, advance: (ms: number) => { now += ms; } };
 }
@@ -231,4 +231,27 @@ test("endRun keeps the run's own approvals next to the daemon's interventions, i
   const changed = c.events[0];
   assert.ok(changed?.type === 'benchmarkRunChanged');
   assert.deepEqual(changed.patch.interventions, [pressed]);
+});
+
+test("a hold's start and end each dispatch one benchmarkRunChanged; the end patch carries the watch's final heldMs and no heldBy (#1151)", async () => {
+  const rule: UsageRule = { source: 'week', percent: 90, maxWorkers: 0 };
+  const c = context(experiment({ status: 'running', rounds: [{ n: 1, runs: [run('tok1')] }] }));
+  const live = liveRun('tok1');
+  const watching = watchOne(c.ctx, live);
+  await until(() => c.rig.watchDeps.has('tok1'));
+  const deps = c.rig.watchDeps.get('tok1');
+  assert.ok(deps?.onHeld);
+  deps.onHeld({ heldBy: rule, heldMs: 0 });
+  deps.onHeld({ heldMs: 90_000 });
+  await until(() => c.events.length === 2);
+  assert.deepEqual(c.events.map((e) => (e.type === 'benchmarkRunChanged' ? e.patch : undefined)), [{ heldMs: 0, heldBy: rule }, { heldMs: 90_000, heldBy: undefined }]);
+  assert.equal('heldBy' in (c.latest()?.rounds[0].runs[0] ?? {}), false);
+  c.rig.watching.get('tok1')?.({ outcome: 'done' }, 120_000);
+  assert.deepEqual(await watching, { outcome: 'done' });
+  c.advance(600_000);
+  await endRun(c.ctx, live, { outcome: 'done' });
+  const patch = c.events.find((e, i) => i >= 2 && e.type === 'benchmarkRunChanged');
+  assert.ok(patch?.type === 'benchmarkRunChanged');
+  assert.deepEqual([patch.patch.heldMs, 'heldBy' in patch.patch, patch.patch.heldBy, patch.patch.metrics?.ms], [120_000, true, undefined, 480_000]);
+  assert.equal(c.latest()?.rounds[0].runs[0].heldMs, 120_000);
 });
