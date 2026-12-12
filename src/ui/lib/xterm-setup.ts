@@ -9,7 +9,7 @@ import { pwshQuote } from '../../pwsh-quote.js';
 import type { RefTarget } from '../../task-refs.js';
 import type { TerminalSize } from '../../terminal-wire.js';
 import { postJson } from './api.js';
-import { findFileLinks } from './file-links.js';
+import { findFileLinks, logicalLine, type BufferRow } from './file-links.js';
 import { isMac, isWindows, pressed, pressedFixed } from './shortcut-bindings.js';
 import { findTaskRefs } from './task-refs.js';
 
@@ -91,21 +91,29 @@ const activityRoute = (activityId: string | undefined, action: 'open-ref'): stri
 export const openRefUrl = (activityId: string | undefined): string | undefined => activityRoute(activityId, 'open-ref');
 
 // A row of the buffer as text, `y` 1-based as a link provider gets it, and a span of it as xterm's range (1-based, end inclusive).
-// ponytail: string index = cell column, so a wide character earlier in the row shifts the underline, and a link wrapped onto the next row
-// is not found; map through the buffer's cells if either ever matters (#258, #588)
+// ponytail: string index = cell column, so a wide character earlier in the row shifts the underline; map through the buffer's cells if it
+// ever matters (#258, #588)
 const rowText = (term: Terminal, y: number): string => term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
 const rangeOf = (start: number, end: number, y: number): IBufferRange => ({ start: { x: start + 1, y }, end: { x: end, y } });
 
+// A row padded to the grid's width, as logicalLine joins it: a soft wrap's trailing blanks are spaces of the line (#1143)
+const bufferRow = (term: Terminal, y: number): BufferRow | undefined => {
+  const line = term.buffer.active.getLine(y - 1);
+  return line && { text: line.translateToString(false), isWrapped: line.isWrapped };
+};
+
 /** A file path in the output is a link (#258, #717): a click hands its path, line and column to `open`, which opens it in the editor pane (a
  * main window tab) or asks main to (a detached window). Links are not checked against the disk: a path that points nowhere shows the pane's
- * arquivo não encontrado. The http links xterm already handles are untouched. */
+ * arquivo não encontrado. The http links xterm already handles are untouched. A path wrapped over several rows, by xterm or by the TUI's
+ * own indented breaks, links whole from every row it spans (#1143). */
 export function linkFiles(term: Terminal, open: (path: string, line?: number, col?: number) => void): void {
   term.registerLinkProvider({
     provideLinks(y, callback) {
-      const text = rowText(term, y);
-      callback(findFileLinks(text).map(({ path, line, col, start, end }) => ({
+      const { text, cells } = logicalLine((row) => bufferRow(term, row), y, term.cols);
+      const touches = (start: number, end: number): boolean => cells[start].y <= y && y <= cells[end - 1].y;
+      callback(findFileLinks(text).filter(({ start, end }) => touches(start, end)).map(({ path, line, col, start, end }) => ({
         text: text.slice(start, end),
-        range: rangeOf(start, end, y),
+        range: { start: cells[start], end: cells[end - 1] },
         activate: () => open(path, line, col),
       })));
     },
