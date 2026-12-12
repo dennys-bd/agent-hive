@@ -1,7 +1,10 @@
+import { useContext } from 'react';
 import type { BenchRunStatus, TaskProgressState } from '../../../../types';
 import { type CardAction, hoursMinutes, type RunCardRow } from '@/components/benchmark/execution/execution-rows';
 import { tokensText } from '@/components/benchmark/execution/run-text';
+import { DefaultAgentContext } from '@/components/NewRunButton';
 import { type MessageKey, t } from '@/i18n';
+import { ruleLabel } from '@/lib/rule-effects';
 
 // The screen's run states; colour only for status: ok, wait, bad, queued, done (sleeping as the header's sleeping chip)
 const STATE: Record<BenchRunStatus, { key: MessageKey; className: string }> = {
@@ -17,9 +20,10 @@ const STATE: Record<BenchRunStatus, { key: MessageKey; className: string }> = {
 const SEGMENT: Record<TaskProgressState, string> = { done: 'bg-working', waiting: 'bg-waiting', open: 'bg-border' };
 const ACTION: Record<CardAction, MessageKey> = { open: 'benchmark.execution.card.open', result: 'benchmark.execution.card.result' };
 
-/** One run of a round (#465, the screen's .run): arm badge, short token, state, the task bar, delivered, tokens, time, and abrir / resultado. */
+/** One run of a round (#465, the screen's .run): arm badge, short token, state, the task bar, the rule holding it (#1151), delivered, tokens, time, and abrir / resultado. */
 export function RunCard({ card, onAction }: { card: RunCardRow; onAction(card: RunCardRow): void }) {
   const state = STATE[card.status];
+  const defaultAgent = useContext(DefaultAgentContext); // ruleLabel names a rule's agent only when it is not the default one (#929)
   return (
     <article aria-label={t('benchmark.execution.card.label', { letter: card.letter })} className="flex flex-col gap-2.5 rounded-lg border px-3.5 py-3">
       <div className="flex items-center gap-2 text-[13px]">
@@ -33,6 +37,7 @@ export function RunCard({ card, onAction }: { card: RunCardRow; onAction(card: R
           <span key={i} data-segment={segment} className={`h-1 flex-1 rounded-sm ${SEGMENT[segment]}`} />
         ))}
       </div>
+      {card.heldBy !== undefined && <p className="text-waiting text-xs">{t('benchmark.execution.card.held', { rule: ruleLabel(card.heldBy, defaultAgent) })}</p>}
       <div className="flex min-h-[18px] items-start gap-4 text-muted-foreground text-xs">
         <span>{t('benchmark.execution.card.delivered', { delivered: card.delivered, total: card.total })}</span>
         {card.tokens !== undefined && <span>{t('benchmark.execution.run.tokens', { n: tokensText(card.tokens) })}</span>}

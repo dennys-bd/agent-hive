@@ -961,3 +961,8 @@ test('the needs-you dots\' tooltips (#1128): one per status, in both languages',
   assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} aguardando aprovação', '{n} em review, aguardando aprovação']);
   assert.equal(Object.hasOwn(MESSAGES.en, 'flow.node.waiting') || Object.hasOwn(MESSAGES.pt, 'flow.node.waiting'), false, 'the node reads tasks.needsYou now');
 });
+
+test('the benchmark run card names the usage rule holding its run (#1151), in both languages', () => {
+  assert.equal(MESSAGES.en['benchmark.execution.card.held'], 'held by a usage rule: {rule}');
+  assert.equal(MESSAGES.pt['benchmark.execution.card.held'], 'retida por uma regra de uso: {rule}');
+});
