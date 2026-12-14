@@ -215,6 +215,7 @@ function runIssues(stage: BenchStage, i: number): string[] {
     stage.name === DONE_STAGE ? `${at}.name: ${DONE_STAGE} is the stage a run holds its finished tasks in` : '',
     STAGE_NAME.safeParse(stage.name).success ? '' : `${at}.name: ${stage.name} is a name an arm cannot override`,
     stage.action === 'waitForCi' ? `${at}.action: a run has no CI to wait for` : '',
+    stage.action === 'wait' ? `${at}.action: a run cannot hold a wait stage yet` : '', // #1181: node 4 decides what a run does with one
     stage.manualApproval !== undefined && stage.approval !== true ? `${at}.manualApproval: only a stage with approval waits for a person` : '',
     stage.after === undefined ? '' : `${at}.after: would hold the run until its timeout`,
     stage.maxWorkers === undefined ? '' : `${at}.maxWorkers: a run caps no stage`,
