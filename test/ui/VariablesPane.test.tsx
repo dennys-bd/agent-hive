@@ -299,3 +299,44 @@ test('the pane ends with the read-only built-ins of each workspace, after the va
   await waitFor(() => expect(within(region).getByTitle('baseBranch · agent-hive')).toHaveTextContent('develop'));
   expect(within(region).getByTitle('nestedRepos · agent-hive')).toHaveTextContent('docs');
 });
+
+test('switching required on and off in the global form keeps the template default, so saving the global value writes no header (#1173)', async () => {
+  const user = userEvent.setup();
+  const saves: SaveBody[] = [];
+  const puts: [string, unknown][] = [];
+  stubItems(serverOf({ save: saving(saves), putGlobal: (name, body) => { puts.push([name, body]); return json({ variables: { [name]: body?.value } }); } }));
+  render(<PluginsWindow />);
+  await open('new-build');
+  await user.click(within(row('reviewDepth')).getByRole('button', { name: 'editar reviewDepth' }));
+  const form = screen.getByRole('form', { name: 'editar reviewDepth' });
+  const required = within(form).getByRole('switch', { name: 'obrigatória' });
+  await user.click(required);
+  await user.click(required);
+  expect(within(form).getByText('default do template: full')).toBeInTheDocument();
+  await user.type(within(form).getByRole('textbox', { name: 'valor global' }), 'deep');
+  await user.click(within(form).getByRole('button', { name: 'salvar' }));
+  await waitFor(() => expect(puts).toEqual([['reviewDepth', { value: 'deep' }]]));
+  expect(saves).toEqual([]);
+});
+
+test('a retry after a refused workspace write sends the global value again when it was set back to its first value (#1173)', async () => {
+  const user = userEvent.setup();
+  const puts: [string, unknown][] = [];
+  let isRefusing = true;
+  stubItems(serverOf({
+    putGlobal: (name, body) => { puts.push([name, body]); return json({ variables: body === undefined ? {} : { [name]: body.value } }); },
+    putVariable: (_workspace, name, body) => (isRefusing ? json({ error: 'refused' }, 400) : json({ variables: body === undefined ? {} : { [name]: body.value } })),
+  }));
+  render(<PluginsWindow />);
+  await open('new-build');
+  await user.click(within(row('reviewDepth')).getByRole('button', { name: 'editar reviewDepth' }));
+  const form = screen.getByRole('form', { name: 'editar reviewDepth' });
+  await user.type(within(form).getByRole('textbox', { name: 'valor global' }), 'deep');
+  await user.type(within(form).getByRole('textbox', { name: 'agent-hive' }), 'quick');
+  await user.click(within(form).getByRole('button', { name: 'salvar' }));
+  expect(await within(form).findByRole('alert')).toHaveTextContent('O valor do workspace não foi salvo.');
+  isRefusing = false;
+  await user.clear(within(form).getByRole('textbox', { name: 'valor global' }));
+  await user.click(within(form).getByRole('button', { name: 'salvar' }));
+  await waitFor(() => expect(puts).toEqual([['reviewDepth', { value: 'deep' }], ['reviewDepth', undefined]]));
+});

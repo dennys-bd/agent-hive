@@ -2,7 +2,6 @@ import { type FormEvent, useRef, useState } from 'react';
 import type { TemplateVariable, VariableKind, VariableValue } from '../../../template';
 import type { EditResult } from '../../../template-edit';
 import type { WorkspaceVariables } from '../../../types';
-import { rawOf } from '@/components/plugins/ChoiceSelect';
 import { type Draft, draftOf, globalWrite, headerEdit, shownOf, valuesOf, workspaceWrites } from '@/components/plugins/variable-draft';
 import { AddOverride, DraftValue, Field, OverrideSection, SharedSection } from '@/components/plugins/WorkspaceValueFields';
 import { Button } from '@/components/ui/button';
@@ -11,7 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { type MessageKey, t } from '@/i18n';
 
-interface DeclarationProps { draft: Draft; update(patch: Partial<Draft>): void; isGlobal: boolean; templateDefault: string }
+interface DeclarationProps { draft: Draft; saved: Draft; update(patch: Partial<Draft>): void; isGlobal: boolean; templateDefault: string }
 export interface VariableFormProps {
   text: string; workspaces: readonly string[]; variable?: TemplateVariable;
   values: WorkspaceVariables; // #621: each workspace's values, what the workspace section starts from
@@ -38,7 +37,7 @@ function Segmented<T>({ label, options, value, onPick }: { label: MessageKey; op
 }
 
 // An existing declaration with a workspace section edits the global value here and never the header's default (#1173)
-function DefaultColumn({ draft, update, isGlobal, templateDefault }: DeclarationProps) {
+function DefaultColumn({ draft, update, isGlobal, templateDefault }: Omit<DeclarationProps, 'saved'>) {
   if (!isGlobal) {
     return (
       <Field label={t('plugins.variables.default')}>
@@ -55,8 +54,10 @@ function DefaultColumn({ draft, update, isGlobal, templateDefault }: Declaration
 }
 
 // Type, a list's values, default and required; required clears and disables the default (decision 14). A new type clears the default and the
-// overrides typed for the old one, never the workspace values: those are every skill's, so one this type cannot take shows red instead
-function DeclarationFields({ draft, update, isGlobal, templateDefault }: DeclarationProps) {
+// overrides typed for the old one, never the workspace values: those are every skill's, so one this type cannot take shows red instead. #1173:
+// with the default's field hidden, required switched back off restores the saved default of the same type rather than leaving it null
+function DeclarationFields({ draft, saved, update, isGlobal, templateDefault }: DeclarationProps) {
+  const fallbackOff = (required: boolean): string => (isGlobal && !required && draft.kind === saved.kind ? saved.fallback : '');
   return (
     <>
       <Segmented label="plugins.variables.form.type" options={KINDS} value={draft.kind} onPick={(kind) => update({ kind, fallback: '', overrides: {} })} />
@@ -69,15 +70,16 @@ function DeclarationFields({ draft, update, isGlobal, templateDefault }: Declara
         <div className="min-w-0 flex-1"><DefaultColumn draft={draft} update={update} isGlobal={isGlobal} templateDefault={templateDefault} /></div>
         <span className="flex items-center gap-1.5 pb-1.5">
           {t('plugins.variables.form.required')}
-          <Switch aria-label={t('plugins.variables.form.required')} checked={draft.required} onCheckedChange={(required) => update({ required, fallback: '' })} />
+          <Switch aria-label={t('plugins.variables.form.required')} checked={draft.required} onCheckedChange={(required) => update({ required, fallback: fallbackOff(required) })} />
         </span>
       </div>
     </>
   );
 }
 
-// Decision 2 (#621): the header edit first, when the declaration or an override changed, then each changed workspace value through its route.
-// A header the edit already wrote is the baseline of a retry, so a refused route write never writes the header twice
+// Decision 2 (#621): the header edit first, when the declaration or an override changed, then the global value (#1173), then each changed
+// workspace value through its route. A header or a global value already written is the baseline of a retry, so a refused route write never
+// writes it twice, and a value set back to the first one after it was written is sent again
 function useSave({ text, workspaces, variable, onApply, onWorkspaceValue, onGlobalValue }: VariableFormProps, draft: Draft, initial: Draft) {
   const written = useRef(initial);
   return async (): Promise<MessageKey | undefined> => {
@@ -86,13 +88,14 @@ function useSave({ text, workspaces, variable, onApply, onWorkspaceValue, onGlob
     if (edit !== undefined) {
       const refused = onApply(edit);
       if (refused !== undefined) return refused;
-      written.current = { ...draft, shared: written.current.shared };
+      written.current = { ...draft, shared: written.current.shared, global: written.current.global };
     }
     if (onGlobalValue !== undefined && variable !== undefined) {
-      const write = globalWrite(draft, initial);
+      const write = globalWrite(draft, written.current);
       if (write !== undefined) {
         const refused = await onGlobalValue(variable.name, write.value);
         if (refused !== undefined) return refused;
+        written.current = { ...written.current, global: draft.global };
       }
     }
     if (onWorkspaceValue === undefined) return undefined;
@@ -114,7 +117,7 @@ export function VariableForm(props: VariableFormProps) {
   const update = (patch: Partial<Draft>): void => setDraft((prev) => ({ ...prev, ...patch }));
   const canShare = onWorkspaceValue !== undefined;
   const isGlobal = variable !== undefined && props.onGlobalValue !== undefined; // #1173: an existing declaration with a workspace section; a passage keeps the header default
-  const templateDefault = variable === undefined || variable.required ? 'null' : shownOf(variable.kind, rawOf(variable.default));
+  const templateDefault = draft.required ? 'null' : shownOf(draft.kind, draft.fallback); // the header's default as the save will write it
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     void save().then((refused) => (refused === undefined ? onClose() : setError(refused)));
@@ -127,7 +130,7 @@ export function VariableForm(props: VariableFormProps) {
       <Field label={t('plugins.variables.form.name')}>
         <Input aria-label={t('plugins.variables.form.name')} value={draft.name} readOnly={variable !== undefined} onChange={(event) => update({ name: event.target.value })} className={MONO_INPUT} />
       </Field>
-      <DeclarationFields draft={draft} update={update} isGlobal={isGlobal} templateDefault={templateDefault} />
+      <DeclarationFields draft={draft} saved={initial} update={update} isGlobal={isGlobal} templateDefault={templateDefault} />
       {canShare && <SharedSection draft={draft} workspaces={workspaces} update={update} />}
       {canShare && !draft.hasOverrides && <AddOverride onAdd={addOverride} />}
       {(draft.hasOverrides || !canShare) && (
