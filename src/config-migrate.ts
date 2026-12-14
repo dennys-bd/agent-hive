@@ -1,5 +1,5 @@
 // Every load-time migration a hive.config.json may need: #511 (each workspace's run commands and its setup timeout in minutes), #513 (the
-// menuBar / stopOnClose pair), #515 (a stage's single onStart / onFinish action per source), #516 (the default agent), #924 (claudeArgs into agentArgs), #927 (agentArgs.codex), #873 (each agent record's copilot), #482 (each agent's default model and switch), #1129 (the tier table), #754 (the files tree's icons), #846 (where new tasks are created), #134 (comb.transitions from the stage list), #727 (retired keys) and #564 (a flat comb as one main flow). readConfig reads a file through here, in memory only: the next save writes today's shape. Pure and
+// menuBar / stopOnClose pair), #515 (a stage's single onStart / onFinish action per source), #516 (the default agent), #924 (claudeArgs into agentArgs), #927 (agentArgs.codex), #873 (each agent record's copilot), #482 (each agent's default model and switch), #1129 (the tier table), #754 (the files tree's icons), #846 (where new tasks are created), #134 (comb.transitions from the stage list), #727 (retired keys) #564 (a flat comb as one main flow) and #1173 (the global variables). readConfig reads a file through here, in memory only: the next save writes today's shape. Pure and
 // idempotent; malformed entries pass through untouched, so parseConfig still names their fault.
 
 import { MAIN_FLOW } from './flows.js';
@@ -137,6 +137,9 @@ export const migrateAgentTiers = (raw: unknown): unknown =>
 /** A pre-#754 file gains fileIcons with the form's defaults; a present key, a wrong one included, comes back as the same reference for the parser. */
 export const migrateFileIcons = (raw: unknown): unknown => (isRecord(raw) && raw.fileIcons === undefined ? { ...raw, fileIcons: FILE_ICONS_DEFAULTS } : raw);
 
+/** #1173: the global template variables; a file from before the key has none. */
+export const migrateGlobalVariables = (raw: unknown): unknown => (isRecord(raw) && raw.variables === undefined ? { ...raw, variables: {} } : raw);
+
 /** A stage as a file from before #134 writes it (#134): today's keys and the two the migration drops. */
 export type LegacyStage = Stage & { onFinish?: Record<string, SourceAction[]>; visible?: number };
 
@@ -212,4 +215,4 @@ export function migrateFlows(raw: unknown): unknown {
 }
 
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))))));
