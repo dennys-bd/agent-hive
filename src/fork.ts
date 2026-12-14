@@ -68,13 +68,14 @@ const RENDERABLE_PATH = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
 
 /** A workspace as a template renders it (#742, decision 2): its name and values, and the built-ins read from its Settings and the general
  * ones (#1044: gitlab.com, then the config's GitLab hosts). One helper, so the plugin render, the protocol passages and the lint input fill
- * them the same way; nothing here reads git, so a render never goes stale. */
-export function renderWorkspaceOf(config: Pick<Config, 'baseBranch' | 'gitlabHosts'>, workspace: Pick<Workspace, 'name' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>): RenderWorkspace {
+ * them the same way; the global values come from the config (#1173); nothing here reads git, so a render never goes stale. */
+export function renderWorkspaceOf(config: Pick<Config, 'baseBranch' | 'gitlabHosts' | 'variables'>, workspace: Pick<Workspace, 'name' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>): RenderWorkspace {
   const { fork } = workspace;
   const { branch } = workspaceBase(config, workspace);
   return {
     name: workspace.name,
     variables: workspace.variables,
+    globals: config.variables,
     builtIns: {
       fork: fork ? { remote: fork.remote, pr: fork.pr, baseRemote: baseRemote(workspace) } : null,
       baseBranch: branch ?? null,

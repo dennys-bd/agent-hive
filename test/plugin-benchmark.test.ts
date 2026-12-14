@@ -51,9 +51,9 @@ test('two folders above the rendered plugin is the Hive home the smoke round rea
 test('the skill renders with chatLanguage as its only variable (#1109)', async () => {
   const parsed = parseTemplate(await skillText());
   assert.deepEqual(parsed.variables.map((v) => v.name), ['chatLanguage']);
-  const rendered = renderTemplate(parsed, { name: 'a', variables: { chatLanguage: 'Portuguese' }, builtIns: NO_BUILT_INS });
+  const rendered = renderTemplate(parsed, { name: 'a', variables: { chatLanguage: 'Portuguese' }, globals: {}, builtIns: NO_BUILT_INS });
   assert.ok(rendered.ok && rendered.text.includes('Talk to the user in Portuguese.'));
-  const unset = renderTemplate(parsed, { name: 'a', variables: {}, builtIns: NO_BUILT_INS });
+  const unset = renderTemplate(parsed, { name: 'a', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
   assert.ok(unset.ok && !unset.text.includes('Talk to the user'), 'with chatLanguage unset, no language is imposed');
 });
 

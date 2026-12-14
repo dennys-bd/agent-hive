@@ -10,7 +10,7 @@ const BUILT_INS: WorkspaceBuiltIns = {
   'hive-site': NO_BUILT_INS,
 };
 const WORKSPACES = ['agent-hive', 'hive-site'];
-const show = (viewAs?: string) => render(<BuiltInList workspaces={WORKSPACES} values={{ variables: {}, builtIns: BUILT_INS }} viewAs={viewAs} />);
+const show = (viewAs?: string) => render(<BuiltInList workspaces={WORKSPACES} values={{ variables: {}, globals: {}, builtIns: BUILT_INS }} viewAs={viewAs} />);
 const card = (name: string, list = 'built-in'): HTMLElement => within(screen.getByRole('list', { name: list })).getByRole('listitem', { name });
 
 beforeEach(() => setLanguage('en'));
@@ -42,9 +42,9 @@ test('each workspace line shows its value, and absence reads as words in the san
 
 test('the fork line says where the PRs go for each target (#742)', () => {
   const pr = (target: 'fork' | 'ask') => ({ ...BUILT_INS['agent-hive'], fork: { remote: 'upstream', pr: target, baseRemote: 'upstream' } });
-  const { rerender } = render(<BuiltInList workspaces={['a']} values={{ variables: {}, builtIns: { a: pr('fork') } }} />);
+  const { rerender } = render(<BuiltInList workspaces={['a']} values={{ variables: {}, globals: {}, builtIns: { a: pr('fork') } }} />);
   expect(screen.getByTitle('fork · a')).toHaveTextContent('upstream · PRs to the fork');
-  rerender(<BuiltInList workspaces={['a']} values={{ variables: {}, builtIns: { a: pr('ask') } }} />);
+  rerender(<BuiltInList workspaces={['a']} values={{ variables: {}, globals: {}, builtIns: { a: pr('ask') } }} />);
   expect(screen.getByTitle('fork · a')).toHaveTextContent('upstream · asks where each PR goes');
 });
 

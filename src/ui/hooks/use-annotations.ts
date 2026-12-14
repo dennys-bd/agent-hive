@@ -44,7 +44,7 @@ interface Failure { item: string; dismissal: string } // the dismissal a write d
 interface Ledger { latest: RefObject<Lists>; put(key: string, list: Dismissed): void; setFailed(update: (last: Failure | undefined) => Failure | undefined): void }
 
 const NONE: readonly LintAnnotation[] = [];
-const EMPTY_INPUT: LintInputRead = { catalogue: [], scripts: [], variables: {}, builtIns: {} };
+const EMPTY_INPUT: LintInputRead = { catalogue: [], scripts: [], variables: {}, globals: {}, builtIns: {} };
 const FIX_STALE: MessageKey = 'plugins.annotations.fixStale';
 const VALUE_FAILED: MessageKey = 'plugins.variables.workspaceValueFailed';
 type SetVariables = (workspace: string, variables: Record<string, VariableValue>) => void;
@@ -60,7 +60,7 @@ const idOf = (a: EditorAnnotation): string => `${a.line}\0${checkOf(a)}\0${a.tit
 const isKeys = (value: unknown): value is string[] => Array.isArray(value) && value.every((key) => typeof key === 'string');
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isLintInput = (value: unknown): value is LintInputRead =>
-  isRecord(value) && Array.isArray(value.catalogue) && Array.isArray(value.scripts) && isRecord(value.variables) && isRecord(value.builtIns);
+  isRecord(value) && Array.isArray(value.catalogue) && Array.isArray(value.scripts) && isRecord(value.variables) && isRecord(value.globals) && isRecord(value.builtIns);
 function dismissedUrl(id: string, version?: string | null): string {
   const base = `/api/items/${encodeURIComponent(id)}/dismissed`;
   return version === undefined || version === null ? base : `${base}?${new URLSearchParams({ version })}`;

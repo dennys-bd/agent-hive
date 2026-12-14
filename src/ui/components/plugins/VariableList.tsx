@@ -31,9 +31,9 @@ interface RowProps {
 
 const ORIGIN: Record<Origin, MessageKey> = { hive: 'plugins.variables.fromHive', yours: 'plugins.variables.yours' };
 // #621, decision 1: where a workspace's value comes from
-const SOURCE: Record<ValueSource, MessageKey> = { override: 'plugins.variables.source.override', workspace: 'plugins.variables.source.workspace', default: 'plugins.variables.default' };
+const SOURCE: Record<ValueSource, MessageKey> = { override: 'plugins.variables.source.override', workspace: 'plugins.variables.source.workspace', global: 'plugins.variables.source.global', default: 'plugins.variables.default' };
 const NO_FINDINGS: readonly LintAnnotation[] = [];
-const NO_VALUES: WorkspaceRenders = { variables: {}, builtIns: {} };
+const NO_VALUES: WorkspaceRenders = { variables: {}, globals: {}, builtIns: {} };
 const ICON_BUTTON = 'size-5 text-faint hover:text-foreground';
 const MISSING = '—';
 const MUTED = 'text-muted-foreground';

@@ -1,7 +1,7 @@
 // The structural lint of a skill or agent template (#312, node 1.3 of #309): the annotations the editor shows on every change (4.1).
 // Pure and node-free like src/template.ts: it reads the parse and what the caller gives, never the disk, so the UI runs the same code.
 import { Liquid, type StaticAnalysis } from 'liquidjs';
-import { BUILT_INS, liquidError, type ParsedTemplate, type RenderWorkspace, renderTemplate, type TemplateVariable, valueFor, workspaceValueProblem } from './template.js';
+import { BUILT_INS, liquidError, type ParsedTemplate, type RenderWorkspace, renderTemplate, type TemplateVariable, valueFor, valueSource, workspaceValueProblem } from './template.js';
 import { type TemplateRef, templateRefs } from './template-refs.js';
 import { TIER_ONLY_FOR_SUBAGENTS } from './template-tier.js';
 import type { ItemKind } from './types.js';
@@ -107,15 +107,17 @@ function requiredFindings(parsed: ParsedTemplate, workspaces: readonly RenderWor
   });
 }
 
-// #621, decision 6: a workspace value this declaration cannot take. The render refuses that workspace, so it is red as a missing value is;
-// two declarations of one name that disagree are no finding while the value holds for this one
+// #621 decision 6, #1173: a workspace's or the global value this declaration cannot take. The render refuses each workspace that reads it, so it
+// is red as a missing value is; the body names the workspaces whose own value is wrong, and the global value once
 function valueFindings(parsed: ParsedTemplate, workspaces: readonly RenderWorkspace[]): LintAnnotation[] {
   return parsed.variables.flatMap((variable) => {
     const wrong = workspaces.filter((workspace) => workspaceValueProblem(variable, workspace) !== undefined);
     const [first] = wrong;
     if (first === undefined) return [];
     const names = wrong.map((workspace) => workspace.name).join(', ');
-    const body = `"${variable.name}": the workspace value of ${names} ${workspaceValueProblem(variable, first) ?? ''}.`; // a declaration's problem is the same for every value
+    const own = wrong.filter((workspace) => valueSource(variable, workspace) === 'workspace').map((workspace) => workspace.name);
+    const whose = [...(own.length > 0 ? [`the workspace value of ${own.join(', ')}`] : []), ...(own.length < wrong.length ? ['the global value'] : [])].join(' and ');
+    const body = `"${variable.name}": ${whose} ${workspaceValueProblem(variable, first) ?? ''}.`; // a declaration's problem is the same for every value
     return [finding(variable.line, 'red', 'value', `invalid ${variable.name} · ${names}`, body, { workspaces: wrong.map((workspace) => workspace.name), variable: variable.name })];
   });
 }

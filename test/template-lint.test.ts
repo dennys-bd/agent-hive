@@ -8,7 +8,7 @@ import { type LintAnnotation, type LintInput, type LintItem, lintTemplate, varia
 // The structural lint (#312): each check alone, the grouping of workspaces, the render's dedup, the shipped plugin linting clean.
 // Escaped, so the linter does not read a plain string's ${...} as a template mistake.
 const PLUGIN_ROOT = `\${HIVE_PLUGIN_ROOT}`;
-const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace => ({ name, variables, builtIns: NO_BUILT_INS });
+const at = (name: string, variables: RenderWorkspace['variables'] = {}, globals: RenderWorkspace['globals'] = {}): RenderWorkspace => ({ name, variables, globals, builtIns: NO_BUILT_INS });
 
 const STACKED: LintItem = {
   origin: 'hive',
@@ -278,4 +278,15 @@ test('a tier in a skill is red at its line; in a specialist it is no finding; a 
   const specialist: LintInput = { ...INPUT, self: { origin: 'hive', kind: 'specialist', name: 'x' } };
   assert.deepEqual(brief(lintTemplate(template(['tier: cheap'], ['Body.']), specialist)), []);
   assert.deepEqual(brief(lintTemplate(template(['tier: fast'], ['Body.']), specialist)), ['3 red parse tier must be one of cheap, default, strong']);
+});
+
+test('the value check names a global value a declaration cannot take, once, and the workspaces that read it; a workspace value shadows it (#1173)', () => {
+  const header = ['variables:', '  flags: { values: [none, always], default: none }'];
+  const globals = { flags: 'sometimes' };
+  const input = { ...INPUT, workspaces: [at('hive', {}, globals), at('hive-site', { flags: 'always' }, globals), at('old', {}, globals)] };
+  assert.deepEqual(lintTemplate(template(header, ['{{ flags }}']), input), [{
+    line: 4, severity: 'red', check: 'value', title: 'invalid flags · hive, old', body: '"flags": the global value must be one of none, always.', workspaces: ['hive', 'old'], variable: 'flags',
+  }]);
+  const mixed = { ...INPUT, workspaces: [at('hive', { flags: 'x' }, globals), at('old', {}, globals)] };
+  assert.equal(lintTemplate(template(header, ['{{ flags }}']), mixed)[0]?.body, '"flags": the workspace value of hive and the global value must be one of none, always.');
 });

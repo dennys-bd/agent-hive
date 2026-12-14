@@ -105,7 +105,7 @@ async function renderedHome(t: TestContext): Promise<{ render: PluginRender; wor
   });
   const workspaces = [{ name: 'a', path: repo, variables: {}, fork: null, nestedRepos: [] }, { name: 'b', path: repo, variables: {}, fork: null, nestedRepos: [] }];
   const render = createPluginRender({ home, pluginSource: pluginSource(), log: { error: () => undefined }, env: { CODEX_HOME: codex } });
-  await render.write({ gitlabHosts: [], agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces } });
+  await render.write({ gitlabHosts: [], variables: {}, agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces } });
   return { render, workspaces };
 }
 

@@ -338,7 +338,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const renderOf = (name: string): RenderWorkspace => {
     const config = activating ?? live?.runtime.config;
     const workspace = config && workspaceByName(config, name);
-    return config && workspace ? renderWorkspaceOf(config, workspace) : { name, variables: {}, builtIns: NO_BUILT_INS };
+    return config && workspace ? renderWorkspaceOf(config, workspace) : { name, variables: {}, globals: {}, builtIns: NO_BUILT_INS };
   };
   const protocolFor = protocolRenderer(passages, log, renderOf);
   const memory = createMemoryStore(home, (name) => live !== undefined && workspaceByName(live.runtime.config, name) !== undefined, log, protocolFor);

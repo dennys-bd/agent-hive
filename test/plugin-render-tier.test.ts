@@ -36,7 +36,7 @@ async function rig(t: TestContext, extra: Record<string, string> = {}): Promise<
   const logs: string[] = [];
   const render = createPluginRender({ home, pluginSource: source, log: { error: (line) => logs.push(line) }, env: { CODEX_HOME: codex } });
   const config = (agentTiers: Record<AgentId, TierCells>): RenderConfig =>
-    ({ gitlabHosts: [], agentTiers, comb: { workspaces: [{ name: 'a', path: repo, variables: {}, fork: null, nestedRepos: [] }] } });
+    ({ gitlabHosts: [], variables: {}, agentTiers, comb: { workspaces: [{ name: 'a', path: repo, variables: {}, fork: null, nestedRepos: [] }] } });
   return { home, repo, dir: pluginRenderPath(home, 'a'), source, logs, write: (tiers = TIERS) => render.write(config(tiers)) };
 }
 

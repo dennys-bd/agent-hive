@@ -74,7 +74,7 @@ test('protocolRenderer renders the passages for the workspace into every kind, l
 test('protocolRenderer renders each passage with the workspace its renderOf answers, built-ins included (#742)', async (t) => {
   const store = createPassageStore(await tempDir(t, 'home-'));
   await store.create('---\nafter: done\n---\nBase {{ baseBranch }}.\n');
-  const renderOf = (name: string): RenderWorkspace => ({ name, variables: {}, builtIns: { ...NO_BUILT_INS, baseBranch: name === 'a' ? 'devtest' : null } });
+  const renderOf = (name: string): RenderWorkspace => ({ name, variables: {}, globals: {}, builtIns: { ...NO_BUILT_INS, baseBranch: name === 'a' ? 'devtest' : null } });
   const protocolFor = protocolRenderer(store, { error: () => undefined }, renderOf);
   const passage = (text: string) => ({ id: 'p1', after: 'done', orphan: false, text, errors: [] });
   assert.equal((await protocolFor('a', [])).stage, renderProtocol('stage', [], [passage('Base devtest.')]));

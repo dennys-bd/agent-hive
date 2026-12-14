@@ -15,7 +15,7 @@ import type { Logger } from './log.js';
 import { deliveredHeader, deliveredName, hasCapabilities, hasDeclarations, type ParsedTemplate, parseTemplate, type RenderResult, renderTemplate, type RenderWorkspace } from './template.js';
 import { PLUGIN_ROOT } from './template-refs.js';
 import { hasTier, TIER_ONLY_FOR_SUBAGENTS } from './template-tier.js';
-import type { AgentId, CatalogueItem, Tier, TierCells, Workspace } from './types.js';
+import type { AgentId, CatalogueItem, Tier, TierCells, VariableValue, Workspace } from './types.js';
 
 export const PLUGINS_DIR = 'plugins'; // <home>/plugins/<workspace>
 const DIR_MODE = 0o700; // under the home, this user's only
@@ -32,6 +32,7 @@ const SKILLS_PREFIX = 'skills/';
 export interface RenderConfig {
   baseBranch?: string;
   gitlabHosts: string[];
+  variables: Record<string, VariableValue>;
   agentTiers: Record<AgentId, TierCells>;
   comb: { workspaces: readonly Pick<Workspace, 'name' | 'path' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>[] };
 }
