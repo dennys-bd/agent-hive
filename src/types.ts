@@ -1706,8 +1706,13 @@ export interface Config {
   accounts: AccountsConfig;
 }
 
-/** #1165: what the viewer knows about a newer published release; #1166 adds downloading and ready. */
-export type UpdateState = { kind: 'none' } | { kind: 'available'; version: string; url: string };
+/** #1165, #1166: what the viewer knows about a newer published release. downloading and ready only come from electron-updater
+ * (Windows and the Linux AppImage); downloadFailed is true when its download failed and only the Release link is left. */
+export type UpdateState =
+  | { kind: 'none' }
+  | { kind: 'available'; version: string; url: string; downloadFailed: boolean }
+  | { kind: 'downloading'; version: string; url: string; percent?: number } // an integer 0–100, absent before the first progress event
+  | { kind: 'ready'; version: string; url: string };
 
 /** The viewer's settings (#513, #199), was #198's two) and its effective language (#242): the config's, else the system's, never absent. The
  * default is today's behaviour: what a new form shows, what a file from before the key is prefilled with, and what the viewer does while

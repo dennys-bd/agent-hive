@@ -9,7 +9,7 @@ import { createViewerUpdates, registerUpdateIpc, sendUpdate, UPDATE_CHANNEL, upd
 // The update check in the viewer (#1165) over fakes: a packaged app on a fake fetch that always answers a newer release, under mocked intervals
 
 const RELEASE = 'https://github.com/acme/hive/releases/tag/v0.2.0';
-const AVAILABLE: UpdateState = { kind: 'available', version: '0.2.0', url: RELEASE };
+const AVAILABLE: UpdateState = { kind: 'available', version: '0.2.0', url: RELEASE, downloadFailed: false };
 const NONE: UpdateState = { kind: 'none' };
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 const newer = (): Promise<FetchAnswer> => Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ tag_name: 'v0.2.0', html_url: RELEASE }) });

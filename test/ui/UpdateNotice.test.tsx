@@ -9,7 +9,7 @@ vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // The update notice (#1165): the footer's `available` state and its dismissal, over a fake bridge
 
-const AVAILABLE = { kind: 'available', version: '0.2.0', url: 'https://github.com/acme/hive/releases/tag/v0.2.0' };
+const AVAILABLE = { kind: 'available', version: '0.2.0', url: 'https://github.com/acme/hive/releases/tag/v0.2.0', downloadFailed: false };
 const DISMISSED_KEY = 'hive.update.dismissed';
 
 function fakeBridge(atLoad: unknown) {

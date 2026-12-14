@@ -3,12 +3,19 @@ import type { UpdateState } from '../../types.js';
 
 const NONE: UpdateState = { kind: 'none' };
 
-/** An IPC payload as an UpdateState (#1165), or undefined: main is trusted, the channel is not, as with onSelect's payload. */
+const isPercent = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 100;
+
+/** An IPC payload as an UpdateState (#1165, #1166), or undefined: main is trusted, the channel is not, as with onSelect's payload. */
 export function parseUpdateState(value: unknown): UpdateState | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { kind, version, url } = value as Record<string, unknown>;
+  const { kind, version, url, downloadFailed, percent } = value as Record<string, unknown>;
   if (kind === 'none') return NONE;
-  return kind === 'available' && typeof version === 'string' && typeof url === 'string' ? { kind, version, url } : undefined;
+  if (typeof version !== 'string' || typeof url !== 'string') return undefined;
+  if (kind === 'available') return typeof downloadFailed === 'boolean' ? { kind, version, url, downloadFailed } : undefined;
+  if (kind === 'ready') return { kind, version, url };
+  if (kind !== 'downloading') return undefined;
+  if (percent === undefined) return { kind, version, url };
+  return isPercent(percent) ? { kind, version, url, percent } : undefined;
 }
 
 /** The viewer's update state (#1165): none in a plain browser, else the state at load, then each change. The preload holds one
