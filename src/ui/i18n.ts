@@ -1049,7 +1049,7 @@ const en = {
   'settings.onClose.menuBar': 'the Hive stays in the menu bar, workers running',
   'settings.onClose.menuBar.windows': 'the Hive stays in the notification area, workers running', 'settings.onClose.menuBar.linux': 'the Hive stays in the system tray, workers running', // #649
   'settings.onClose.quit': 'the Hive quits, with its workers',
-  'update.available': 'version {version} available', 'update.available.title': 'opens version {version}\'s page on GitHub', 'update.dismiss': 'dismiss until the next version', // #1165
+  'update.available': 'version {version} available', 'update.available.title': 'opens version {version}\'s page on GitHub', 'update.dismiss': 'dismiss until the next version', 'update.openFailed': 'Unexpected error', // #1165
   'settings.checkUpdates': 'check for updates',
   'settings.checkUpdates.hint': 'asks GitHub at start and once a day; a new version shows in the footer and the menu bar',
   'settings.checkUpdates.hint.windows': 'asks GitHub at start and once a day; a new version shows in the footer and the notification area',
@@ -4828,7 +4828,7 @@ const pt: Record<MessageKey, string> = {
   'settings.onClose.menuBar': 'o Hive fica na barra de menu, workers executando',
   'settings.onClose.menuBar.windows': 'o Hive fica na área de notificação, workers executando', 'settings.onClose.menuBar.linux': 'o Hive fica na bandeja do sistema, workers executando',
   'settings.onClose.quit': 'o Hive para, junto com os workers',
-  'update.available': 'versão {version} disponível', 'update.available.title': 'abre a página da versão {version} no GitHub', 'update.dismiss': 'dispensar até a próxima versão', // #1165
+  'update.available': 'versão {version} disponível', 'update.available.title': 'abre a página da versão {version} no GitHub', 'update.dismiss': 'dispensar até a próxima versão', 'update.openFailed': 'Erro inesperado', // #1165
   'settings.checkUpdates': 'procurar atualizações',
   'settings.checkUpdates.hint': 'pergunta ao GitHub ao abrir e uma vez por dia; uma versão nova aparece no rodapé e na barra de menu',
   'settings.checkUpdates.hint.windows': 'pergunta ao GitHub ao abrir e uma vez por dia; uma versão nova aparece no rodapé e na área de notificação',

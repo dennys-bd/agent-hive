@@ -7,7 +7,7 @@ import { PowerButtons } from '@/components/footer/PowerButtons';
 import { RunFooter } from '@/components/benchmark/run-mode/RunChrome';
 import { useRunHive } from '@/components/benchmark/run-mode/run-hive';
 import { RulesButton } from '@/components/footer/RulesButton';
-import { UpdateNotice } from '@/components/UpdateNotice';
+import { UpdateNotice, useUpdateNotice } from '@/components/UpdateNotice';
 import { useFooterStep } from '@/lib/footer-steps';
 import { effectsInForce, rulesLabel } from '@/lib/rule-effects';
 
@@ -27,7 +27,8 @@ export function Footer({ state, effective, locale, onEditRules, checkers, proble
   const row = useRef<HTMLDivElement>(null);
   // What the content's width hangs on besides the window. Content that grows overflows and steps down by itself; an agent or a rule that
   // goes away frees room no resize reports, so a new key starts the descent over
-  const step = useFooterStep(row, `${agents.length}|${rulesLabel(effectsInForce(effective), 'full').text}`);
+  const notice = useUpdateNotice(); // #1165: it comes and goes over IPC, with no resize to report it
+  const step = useFooterStep(row, `${agents.length}|${rulesLabel(effectsInForce(effective), 'full').text}|${notice.version ?? ''}`);
   const run = useRunHive();
   // #469: a run's Hive fills the footer's slot with its own line (parts/footer.html); the hooks above run either way
   if (run) return <footer className={FOOTER}><RunFooter run={run} /></footer>;
@@ -42,7 +43,7 @@ export function Footer({ state, effective, locale, onEditRules, checkers, proble
         {checkers}
         {problems}
         {problems !== undefined && <span aria-hidden="true" className="h-3.5 w-px bg-border" />}
-        <UpdateNotice />{/* #1165: the right slot's first item, the main window only */}
+        {notice.version !== undefined && <UpdateNotice version={notice.version} onDismiss={notice.dismiss} />}{/* #1165: the right slot's first item */}
         {consoleChip}
         <span aria-hidden="true" className="h-3.5 w-px bg-border" />
         <PowerButtons keepAwake={state.keepAwake === true} armed={state.shutdown !== undefined} signal={effective.signal} workers={workersLine(state, effective)} />
