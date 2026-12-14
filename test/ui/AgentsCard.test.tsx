@@ -123,9 +123,9 @@ test('each installed agent has a cheap and a strong menu, empty as the session\'
   for (const agent of ['claude', 'codex']) {
     for (const tier of ['cheap', 'strong']) {
       expect(screen.getByRole('combobox', { name: t('settings.agents.tier.of', { agent, tier }) })).toHaveTextContent(t('settings.agents.tier.session'));
+      expect(within(section(agent)).getByText(t('settings.agents.tier.label', { tier }))).toBeInTheDocument();
     }
   }
-  expect(within(section('claude')).getByText(t('settings.agents.tier.hint'))).toBeInTheDocument();
   await user.click(screen.getByRole('combobox', { name: t('settings.agents.tier.of', { agent: 'claude', tier: 'cheap' }) }));
   expect(screen.getByText(t('settings.agents.tier.session.hint'))).toBeInTheDocument(); // the empty row's hint, not newSession.model.defaultHint
   expect(screen.queryByText(t('newSession.model.defaultHint', { agent: 'claude' }))).not.toBeInTheDocument();
