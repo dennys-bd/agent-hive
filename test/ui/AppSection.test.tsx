@@ -1,9 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { AppSection } from '@/components/settings/AppSection';
+import { AppSection, searchEntries } from '@/components/settings/AppSection';
 import { setLanguage, t } from '@/i18n';
 import { draftFrom } from '@/lib/settings-form';
+import { settingAnchor } from '@/lib/settings-search';
 
 beforeEach(() => setLanguage('pt'));
 
@@ -65,7 +66,8 @@ test('the window card: the close select, then the notifications group, a switch 
   expect(within(card).getByRole('combobox', { name: t('settings.onClose') })).toBeInTheDocument();
   const group = within(card).getByRole('group', { name: t('settings.notifications') });
   expect(within(group).getByText(t('settings.notifications.hint'))).toBeInTheDocument();
-  expect(within(card).getAllByRole('switch')).toEqual(within(group).getAllByRole('switch')); // #614: the close-tab switches live in execution
+  // #614: the close-tab switches live in execution; #1165: the update check is the card's one switch outside the group
+  expect(within(card).getAllByRole('switch').filter((s) => !group.contains(s)).map((s) => s.id)).toEqual(['settings-check-updates']);
   expect(within(group).getAllByRole('switch').map((s) => s.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'true']);
   await user.click(within(group).getByRole('switch', { name: t('settings.notifications.pr') }));
   expect(onChange).toHaveBeenLastCalledWith({ notifications: { waiting: true, approval: true, pr: false, failed: true } });
@@ -73,6 +75,31 @@ test('the window card: the close select, then the notifications group, a switch 
   expect(within(group).getByRole('switch', { name: t('settings.notifications.waiting') })).toHaveAttribute('aria-checked', 'false');
   await user.click(within(group).getByRole('switch', { name: t('settings.notifications.failed') }));
   expect(onChange).toHaveBeenLastCalledWith({ notifications: { waiting: false, approval: true, pr: true, failed: false } });
+});
+
+test('the window card holds the check for updates switch with its hint, on in a new form, saving checkUpdates (#1165)', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const { rerender } = render(<AppSection draft={draftFrom(undefined)} onChange={onChange} />);
+  const card = screen.getByRole('region', { name: t('settings.group.window') });
+  const toggle = within(card).getByRole('switch', { name: t('settings.checkUpdates') });
+  expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect(within(card).getByText(t('settings.checkUpdates.hint'))).toBeInTheDocument();
+  await user.click(toggle);
+  expect(onChange).toHaveBeenLastCalledWith({ checkUpdates: false });
+  rerender(<AppSection draft={{ ...draftFrom(undefined), checkUpdates: false }} onChange={onChange} />);
+  expect(within(card).getByRole('switch', { name: t('settings.checkUpdates') })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('the Settings search lands on the window card for "check for updates" and "when the window closes" (#1165)', () => {
+  render(<AppSection draft={draftFrom(undefined)} onChange={vi.fn()} />);
+  const entries = searchEntries();
+  for (const key of ['settings.checkUpdates', 'settings.onClose'] as const) {
+    const entry = entries.find((e) => e.anchor === settingAnchor(key));
+    expect(entry?.path).toEqual(['settings.section.app', 'settings.group.window']);
+    expect(document.getElementById(settingAnchor(key))).not.toBeNull();
+  }
+  expect(document.getElementById(settingAnchor('settings.checkUpdates'))).toContainElement(screen.getByRole('switch', { name: t('settings.checkUpdates') }));
 });
 
 test('the appearance card sets the files tree icons: the set, where they show and muted; with none the other two are disabled (#754)', async () => {

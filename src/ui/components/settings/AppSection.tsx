@@ -157,6 +157,8 @@ export function AppSection({ draft, onChange }: AppSectionProps) {
       <SettingsGroup title="settings.group.window">
         <OnCloseSelect value={draft.onClose} onChange={(onClose) => onChange({ onClose })} />
         <NotificationsFields value={draft.notifications} onChange={(notifications) => onChange({ notifications })} />
+        {/* #1165: the viewer reads it at the save, as onClose: off stops the checks and hides the notice, on checks at once */}
+        <SettingSwitch id="settings-check-updates" label="settings.checkUpdates" hint="settings.checkUpdates.hint" checked={draft.checkUpdates} onCheckedChange={(checkUpdates) => onChange({ checkUpdates })} />
       </SettingsGroup>
       <SettingsGroup title="settings.group.terminal">
         <div className={FIELD_ROW}>
@@ -179,7 +181,7 @@ export function AppSection({ draft, onChange }: AppSectionProps) {
 export function searchEntries(): SettingEntry[] {
   return [
     ...cardEntries('app', 'settings.group.appearance', ['settings.language', 'settings.theme', 'settings.fileIcons', 'settings.fileIcons.scope', 'settings.fileIcons.muted']),
-    ...cardEntries('app', 'settings.group.window', ['settings.onClose', 'settings.notifications', ...NOTIFICATION_KINDS.map((k) => NOTIFICATION_KEY[k])]),
+    ...cardEntries('app', 'settings.group.window', ['settings.onClose', 'settings.notifications', ...NOTIFICATION_KINDS.map((k) => NOTIFICATION_KEY[k]), 'settings.checkUpdates']),
     ...cardEntries('app', 'settings.group.terminal', ['settings.terminalFont', 'settings.consoleLines']),
     settingEntry('settings.trustedDomains', 'app'),
     ...cardEntries('app', 'settings.sidebarsPerView', ['settings.sidebarsPerView.left', 'settings.sidebarsPerView.right', 'settings.sidebarsPerView.rightTab']),
