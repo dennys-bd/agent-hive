@@ -112,6 +112,7 @@ Architecture: `src/orchestrator.ts` is a pure reducer (state + event → new sta
 
 ## Known limitations
 
+- A Hive restart does not keep the workers' live runs: it ends them, and each task stays in its stage and runs again when a worker is free. Terminals are kept asleep and wake as the same terminal.
 - The Hive cannot focus an open session terminal again; close it and open it again.
 - A reopened session runs with the same `agentArgs` as the workers (permission mode included) and without the Hive's hooks: what it does is not counted against the budget or the usage rules, and a PR it opens is not detected. Closing the terminal tab without leaving the agent skips the exit trailer; the next poll notices the process is gone and frees the task.
 - The daemon listens on `127.0.0.1`, rejects other `Host` values, and refuses every request without the per-boot secret of `<home>/hive.secret` (#467). A process running as your own user can read that file, the workers' environment and the daemon's memory: the secret keeps other accounts and other programs out, not your own.
