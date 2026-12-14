@@ -38,6 +38,25 @@ source (GitHub Project, issues, the Hive's own tasks)
 3. Tasks follow the hooks: green (working), yellow (waiting for you: permission, question, idle), blue (`gh pr create` detected). The source's item gets its source's `onStart` actions when the run starts.
 4. A `Stop` ends the run: the source's item gets its source's `onFinish` actions and the task advances to the next stage of the flow (or leaves the flow after the last one).
 
+## Install
+
+Download the file for your platform from the repository's [Releases](../../releases) page:
+
+| Platform | File |
+|---|---|
+| Windows (x64) | `agent-hive-setup-<version>-x64.exe` |
+| macOS, Apple silicon | `agent-hive-<version>-arm64.dmg` |
+| macOS, Intel | `agent-hive-<version>-x64.dmg` |
+| Linux (x64) | `agent-hive-<version>-x64.AppImage` |
+
+The builds are not code-signed yet, so each system asks once before the first launch:
+
+- **macOS**: open the `.dmg`, drag Agent Hive to Applications and open it. macOS refuses it the first time; go to System Settings › Privacy & Security, click **Open Anyway** next to the message about Agent Hive and confirm.
+- **Windows**: run the installer. When SmartScreen says it protected your PC, click **More info**, then **Run anyway**. It installs for your user only, with no admin rights.
+- **Linux**: make the AppImage executable and run it: `chmod +x agent-hive-<version>-x64.AppImage && ./agent-hive-<version>-x64.AppImage`. It needs FUSE 2: `sudo apt install libfuse2` (`libfuse2t64` on Ubuntu 24.04 and later).
+
+`git` is required. An agent (`claude`, `codex`…) and the `gh` or `glab` CLI are yours to install; the Hive does not install them.
+
 ## Usage
 
 ```sh
