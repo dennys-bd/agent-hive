@@ -90,7 +90,7 @@ async function harness(t: TestContext, { env = {}, agents = ALL, added, onPrepar
   let isDropped = false;
   const h: Pick<Harness, 'events' | 'prepared' | 'logs' | 'origins'> = { events: [], prepared: [], logs: [], origins: [] };
   const runner = createEvaluateRunner({
-    exec: git, agents, accountDeps: () => ({ ...NO_ACCOUNTS, credentials: async () => ({ gitlab: { 'gitlab.com': { token: GITLAB_TOKEN_OF_TEST, username: 'ana' } } }), gitlabOrigin: async (workspace) => { h.origins.push(workspace.name); return undefined; } }), // #1049
+    exec: git, agents: () => agents, accountDeps: () => ({ ...NO_ACCOUNTS, credentials: async () => ({ gitlab: { 'gitlab.com': { token: GITLAB_TOKEN_OF_TEST, username: 'ana' } } }), gitlabOrigin: async (workspace) => { h.origins.push(workspace.name); return undefined; } }), // #1049
     log: { info: (line) => h.logs.push(line), warn: (line) => h.logs.push(line) },
     dispatch: async (event) => { h.events.push(event); return []; },
     prepare: async (_r, _a, _t, key) => { h.prepared.push(key); onPrepare?.(); return worktree; },

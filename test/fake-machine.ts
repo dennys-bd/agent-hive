@@ -6,7 +6,7 @@ import { type Machine, MachineError, type MachineFs, type MachineInfo, type Mach
 import { createLocalMachine, type LocalMachineDeps } from '../src/machine-local.js';
 import { createMachines, NOT_SUPPORTED, NOT_WINDOWS, unavailableMachine } from '../src/machines.js';
 import { createPtyHost, NO_PTY } from '../src/pty-host.js';
-import type { Exec, LaunchPty, MachineId } from '../src/types.js';
+import type { AgentAvailability, Exec, LaunchPty, MachineId } from '../src/types.js';
 
 /** What a test overrides on the built machine, over the local one's. */
 export interface FakeMachineOverrides { id?: MachineId; run?: Machine['run']; fs?: Partial<MachineFs>; info?: Partial<MachineInfo> }
@@ -26,15 +26,15 @@ export const withToplevel = (exec: Exec): Exec => async (file, args, opts) => {
 // names none runs what it ran before
 export const localDeps = (over: Partial<LocalMachineDeps> = {}): LocalMachineDeps => ({
   exec: withToplevel(async () => ({ stdout: '' })), launch: NO_LAUNCH, ptys: createPtyHost(NO_PTY), home: '/hive-home', secret: 'fake-secret-158',
-  secretFile: '/hive-home/hive.secret', commandShims: '/hive-home/command-shims', port: () => 4242, agents: ALL_AGENTS,
+  secretFile: '/hive-home/hive.secret', commandShims: '/hive-home/command-shims', port: () => 4242, agents: () => ALL_AGENTS,
   pluginDir: (workspace) => `/hive-home/plugins/${workspace}`, lspDir: () => undefined, ...over, // #947: the pty launches nothing, so no folder need exist
 });
 
 /** The local machine over the given deps, with its id, fs, run and info overridden where given. Its env (process.env unless given) is what
  *  info() reads CLAUDE_CONFIG_DIR, CODEX_HOME and PATH from, at its first call. */
-export function fakeMachine({ id, run, fs, info, ...deps }: Partial<LocalMachineDeps> & FakeMachineOverrides = {}): Machine {
+export function fakeMachine({ id, run, fs, info, agents, ...deps }: Partial<Omit<LocalMachineDeps, 'agents'>> & { agents?: readonly AgentAvailability[] } & FakeMachineOverrides = {}): Machine {
   // its exec rebuilds a test exec's rejection as a MachineError; #932: and answers git's top level as the folder asked
-  const base = createLocalMachine(localDeps({ ...deps, ...(deps.exec === undefined ? {} : { exec: withToplevel(deps.exec) }) }));
+  const base = createLocalMachine(localDeps({ ...deps, ...(agents === undefined ? {} : { agents: () => agents }), ...(deps.exec === undefined ? {} : { exec: withToplevel(deps.exec) }) }));
   const facts: MachineInfo | undefined = info === undefined ? undefined : { ...base.info(), ...info };
   return { ...base, id: id ?? base.id, fs: { ...base.fs, ...fs }, run: run ?? base.run,
     info: facts === undefined ? base.info : () => facts, paths: info?.platform === undefined ? base.paths : pathsOf(info.platform) };
@@ -73,7 +73,7 @@ export const HOST_PATHS = pathsOf(process.platform);
 /** A distro's machine for a route test (#932): the local machine over the given deps, under the id wsl:<distro> with Linux paths, its realpath
  *  answering the path as given (a /home/u/<name> folder exists on no lane). isDown: from then on its exec and fs probes refuse as an
  *  unavailable machine does, a distro that stopped after the save. */
-export function fakeWsl(distro: string, { isDown = () => false, fs, ...over }: Partial<LocalMachineDeps> & FakeMachineOverrides & { isDown?: () => boolean } = {}): Machine {
+export function fakeWsl(distro: string, { isDown = () => false, fs, ...over }: Partial<Omit<LocalMachineDeps, 'agents'>> & { agents?: readonly AgentAvailability[] } & FakeMachineOverrides & { isDown?: () => boolean } = {}): Machine {
   const id = `wsl:${distro}`;
   const base = fakeMachine({ id, info: { platform: 'linux' }, ...over, fs: { realpath: async (path: string) => path, ...fs } });
   const down = (): MachineError => new MachineError(`machine ${id} is unavailable: ${NOT_WINDOWS}`, { code: MachineError.UNAVAILABLE, reason: NOT_WINDOWS });

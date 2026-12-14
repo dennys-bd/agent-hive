@@ -379,6 +379,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // A terminal woken in the same id (#696) has a new entry by the time the old pty's late exit runs: that exit frees nothing of the new one's
   const pool: PtyPool = { ...ptyPool, start: (o) => ptyPool.start({ ...o, onExit: () => { if (!ptyPool.has(o.ptyId)) semaphores?.ended(o.ptyId); o.onExit(); } }) };
   const agents = deps.agents ?? ALL_AGENTS;
+  const readAgents = (): readonly AgentAvailability[] => agents; // temporary: Task 8 of #657's plan reads the holder instead
   // #961: every gh call of the daemon that passes no env of its own runs as accounts.github's login, through the exec, the machines and the
   // PR routes' gh alike; with the member absent each call is today's. The local machine is built on the bare exec: ghMachines wraps it once
   const ghEnv: GhEnv = () => ghEnvOf(account);
@@ -390,7 +391,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     return boundPort;
   };
   const localMachine = createLocalMachine({
-    exec: baseExec, launch, ...spawnOptions, home, secret: deps.secret, agents, pluginDir: pluginRender.dir, lspDir: workerLsp.dir, // #947: what a RunSpec's workspace resolves to
+    exec: baseExec, launch, ...spawnOptions, home, secret: deps.secret, agents: readAgents, pluginDir: pluginRender.dir, lspDir: workerLsp.dir, // #947: what a RunSpec's workspace resolves to
     port: hivePort,
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
@@ -431,7 +432,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const stageCommands = createStageCommandRunner({ pool, ptys, consoleStore, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.commands, machineFor });
   // #877: an evaluate stage's reviewers and judge, headless in the task's worktree; a Stop or a Quit aborts them
   const evaluator = createEvaluateRunner({
-    exec, agents, accountDeps, log, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.evaluate,
+    exec, agents: readAgents, accountDeps, log, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.evaluate,
     pluginDir: async (workspace) => { await pluginRender.ready(); return pluginRender.dir(workspace); }, ...(deps.headless === undefined ? {} : { headless: deps.headless }),
   });
   // #474: the benchmark's evaluations, in the background; a Quit aborts them beside the evaluate stage's. folderOf only sees ids the
@@ -1452,9 +1453,9 @@ export function createServer(deps: ServerDeps): HiveServer {
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
   // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. `agents` is boot's detection
-  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents, accountDeps });
+  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: readAgents, accountDeps });
   // The template reviewer (#328): a headless run of hive:template-reviewer over an item's open file, answering its annotations; nothing is written
-  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents, accountDeps });
+  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: readAgents, accountDeps });
   // The memory dialog's routes (#797): GET/POST /workspaces/:name/memory, GET …/stats, PUT/DELETE …/:id, saved at once; PUT …/cap (#115) on
   // the same chain and saveSettings as POST /settings
   registerMemoryRoutes(app, { requireLive, memory, facts: wiring.facts, log, home, queueSave, saveSettings });

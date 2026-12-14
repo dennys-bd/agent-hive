@@ -30,7 +30,7 @@ type EvaluateEffect = Extract<Effect, { type: 'evaluate' }>;
 
 export interface EvaluateDeps {
   exec: Exec;
-  agents: readonly AgentAvailability[];
+  agents: () => readonly AgentAvailability[]; // #657: read at each request
   log: Pick<Logger, 'info' | 'warn'>;
   dispatch(event: HiveEvent): Promise<Effect[]>;
   prepare(runtime: Runtime, activity: Activity, task: Task, key: string): Promise<string>; // the spawner's: the worktree and its setup
@@ -61,7 +61,7 @@ async function resolveRows(deps: EvaluateDeps, stage: Stage, workspace: string, 
   let roles: SpecializedAgent[] | undefined;
   const rows: Row[] = [];
   for (const [who, row] of named) {
-    const refusal = agentRefusal(row.agent, deps.agents, config.agentEnabled);
+    const refusal = agentRefusal(row.agent, deps.agents(), config.agentEnabled);
     if (refusal !== undefined) return { broken: `${who}: ${refusal}` };
     const pick = { ...(row.model === undefined ? {} : { model: row.model }), ...(row.specializedAgent === undefined ? {} : { specializedAgent: row.specializedAgent }) };
     const picked = launchRun(pick, [], () => (roles ??= specializedAgents(dir)));

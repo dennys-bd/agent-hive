@@ -31,14 +31,14 @@ async function until(check: () => boolean): Promise<void> {
 
 const AGENT_CONFIG: Pick<Config, 'agentModels' | 'agentEnabled'> = { agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false } };
 
-async function serve(t: TestContext, f: Fixture, run: Answer, agents = BOTH, agentConfig = AGENT_CONFIG): Promise<{ base: string; lines: string[]; calls: HeadlessInput[] }> {
+async function serve(t: TestContext, f: Fixture, run: Answer, agents: readonly AgentAvailability[] | (() => readonly AgentAvailability[]) = BOTH, agentConfig = AGENT_CONFIG): Promise<{ base: string; lines: string[]; calls: HeadlessInput[] }> {
   const app = express();
   app.use(express.json());
   const { log, lines } = fakeLog();
   const calls: HeadlessInput[] = [];
   registerAssistRoutes(app, {
     requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, comb: { workspaces: f.workspaces } } } }),
-    home: f.home, pluginSource: f.pluginSource, agents, log, accountDeps: () => NO_ACCOUNTS,
+    home: f.home, pluginSource: f.pluginSource, agents: typeof agents === 'function' ? agents : () => agents, log, accountDeps: () => NO_ACCOUNTS,
     runHeadless: (input) => { calls.push(input); return run(input); },
   });
   const server = app.listen(0, '127.0.0.1');
@@ -146,6 +146,15 @@ test('the daemon registers the route behind its gates, waiting for a config like
   t.after(() => server.close());
   const res = await hiveFetch(`http://127.0.0.1:${port}${at(BUILD)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: '{}' });
   assert.equal(res.status, 409, 'registered: requireLive answers, not a 404');
+});
+
+test('the refusal reads the agents at each request: an agent a check again found runs with no restart (#657)', async (t) => {
+  const f = await fixture(t);
+  let agents: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: false }];
+  const { base } = await serve(t, f, async () => answer(5, 5, 'x'), () => agents);
+  assert.equal((await ask(base, BUILD, { ...BODY, agent: 'codex' }))[0], 409);
+  agents = BOTH;
+  assert.equal((await ask(base, BUILD, { ...BODY, agent: 'codex' }))[0], 200);
 });
 
 test('a request with no model runs the agent\'s default model; its own model wins (#482)', async (t) => {
