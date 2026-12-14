@@ -34,6 +34,8 @@ mac:
   identity: "-"
   # the hardened runtime rejects Electron's pre-signed frameworks under an ad-hoc signature; it only matters for notarization
   hardenedRuntime: false
+  # Squirrel.Mac needs a signed app: no latest-mac.yml and no .zip until macOS is signed (#1162, decision 4 of #1148)
+  publish: null
 dmg:
   artifactName: agent-hive-${version}-${arch}.${ext}
   # a blockmap only serves a feed, and macOS ships none until the app is signed
@@ -44,4 +46,7 @@ linux:
 appImage:
   # x64 written out: for an AppImage electron-builder's ${arch} reads x86_64, and the name must match the .dmg's and the installer's
   artifactName: agent-hive-${version}-x64.${ext}
-publish: null
+# The update feed (#1162): with --publish never nothing is uploaded, but the Windows and Linux builds write latest.yml, latest-linux.yml
+# and resources/app-update.yml. The owner and the repository come from package.json's repository field, never written here
+publish:
+  provider: github
