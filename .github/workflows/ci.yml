@@ -424,10 +424,13 @@ jobs:
             sleep 0.2
           done
           kill -0 "$pid" 2>/dev/null || fail "the daemon $pid is gone after the unmount"
-          copy="$(readlink -f "$XDG_CACHE_HOME")/agent-hive/app/$version/"
-          exe=$(readlink "/proc/$pid/exe")
-          case "$exe" in "$copy"*) ;; *) fail "the daemon runs $exe, not a file under $copy" ;; esac
-          port=$(tr -d '[:space:]' < "$home_dir/hive.port")
+          # the copy is named <version>-<size>-<mtime> of the AppImage file, so a rebuild at one version never reuses an older copy
+          copy="$(readlink -f "$XDG_CACHE_HOME")/agent-hive/app/$version-"
+          exe=$(readlink "/proc/$pid/exe") || fail "cannot read the daemon's executable"
+          case "$exe" in "$copy"*) ;; *) fail "the daemon runs $exe, not a file under $copy*" ;; esac
+          # nothing in the daemon's env may still name the mount (APPDIR, or a PATH or LD_LIBRARY_PATH the AppRun set): its workers inherit it
+          if tr '\0' '\n' < "/proc/$pid/environ" | grep -F "$mount_dir"; then fail "the daemon's env still names the mount $mount_dir"; fi
+          port=$(tr -d '[:space:]' < "$home_dir/hive.port") || fail "no hive.port in $home_dir"
           # GET / sendFiles dist/src/ui/index.html from disk on every request: a 200 now proves the daemon reads files the mount no longer holds.
           # hive.secret is one line, `x-hive-secret: <secret>`, so -H @ keeps the value out of any argv; `|| true` lets fail print the logs
           status=$(curl -s -o /dev/null -w '%{http_code}' -H @"$home_dir/hive.secret" -H 'x-hive-ui: 1' "http://127.0.0.1:$port/" || true)

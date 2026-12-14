@@ -2,9 +2,9 @@
 // from it then loses dist/, assets/ and vendor/. The daemon outlives the window, so it runs from a copy of the AppDir that outlives the mount.
 // Plain Node: daemon.ts (bin/hive.js and the viewer) and main.ts import it.
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { dirname, join, posix, relative } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative } from 'node:path';
 
-const COPY_ROOT = ['agent-hive', 'app'] as const; // under the cache: one folder per app version
+const COPY_ROOT = ['agent-hive', 'app'] as const; // under the cache: one folder per AppImage build
 
 /** The executable and the run.js a daemon is spawned with. */
 export interface Launch {
@@ -26,13 +26,14 @@ export function appCacheDir(env: NodeJS.ProcessEnv, home: string): string {
   return isPosixAbsolute(xdg) ? xdg : posix.join(home, '.cache');
 }
 
-// The rename is the commit point: a folder named <version> is always a complete copy, and of two viewers starting at once the loser drops its
+// The rename is the commit point: a folder named after the build is a complete copy when made, and of two viewers starting at once the loser drops its
 // own temp folder and uses the winner's. verbatimSymlinks keeps a relative link relative; Node otherwise rewrites it to an absolute path into
 // the mount, which dies with it.
 function copyOnce(appDir: string, target: string): void {
   const temp = `${target}.tmp-${process.pid}`;
   try {
     mkdirSync(dirname(target), { recursive: true });
+    rmSync(temp, { recursive: true, force: true }); // a crashed run with a reused pid left it: cpSync would merge into its stale files
     cpSync(appDir, temp, { recursive: true, verbatimSymlinks: true });
     renameSync(temp, target);
   } catch (err) {
@@ -42,12 +43,31 @@ function copyOnce(appDir: string, target: string): void {
   }
 }
 
-/** The daemon's executable and run.js in <cacheDir>/agent-hive/app/<version>/, copied from appDir on this version's first call and reused
- *  after. Both paths are rebased from appDir, never rebuilt, so no layout of electron-builder's AppDir is written here.
- *  ponytail: one copy per installed version accumulates (~300 MB each); prune on a version change once the daemon restarts on upgrade. */
-export function extractedLaunch(appDir: string, cacheDir: string, version: string, execPath: string, runJs: string): Launch {
-  const target = join(cacheDir, ...COPY_ROOT, version);
-  if (!existsSync(target)) copyOnce(appDir, target);
-  const rebase = (file: string): string => join(target, relative(appDir, file));
-  return { execPath: rebase(execPath), runJs: rebase(runJs) };
+// One plain segment: the name becomes a folder under the cache, and the catch of copyOnce removes `<target>.tmp-<pid>` recursively
+const COPY_NAME = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
+
+/** The AppImage build's copy name: its version plus the file's size and mtime, so a rebuild at the same version gets a copy of its own. */
+export function copyName(version: string, appImage: { size: number; mtimeMs: number }): string {
+  return `${version}-${appImage.size}-${Math.trunc(appImage.mtimeMs)}`;
+}
+
+/** The daemon's executable and run.js in <cacheDir>/agent-hive/app/<name>/, copied from appDir on this build's first call and reused
+ *  after while both files are there. Both paths are rebased from appDir, never rebuilt, so no layout of electron-builder's AppDir is written
+ *  here; a path outside appDir (an APPDIR inherited from another AppImage) answers the plain launch.
+ *  ponytail: one copy per build run accumulates (~300 MB each); prune on a build change once the daemon restarts on upgrade. */
+export function extractedLaunch(appDir: string, cacheDir: string, name: string, execPath: string, runJs: string): Launch {
+  if (!COPY_NAME.test(name)) throw new Error(`the AppImage copy name ${JSON.stringify(name)} is not one plain path segment`);
+  const inside = (file: string): string | undefined => {
+    const rel = relative(appDir, file);
+    return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? undefined : rel;
+  };
+  const execRel = inside(execPath);
+  const runRel = inside(runJs);
+  if (execRel === undefined || runRel === undefined) return { execPath, runJs };
+  const target = join(cacheDir, ...COPY_ROOT, name);
+  const launch = { execPath: join(target, execRel), runJs: join(target, runRel) };
+  if (existsSync(launch.execPath) && existsSync(launch.runJs)) return launch;
+  rmSync(target, { recursive: true, force: true }); // absent, or damaged by a cache cleaner: never spawn from a partial copy
+  copyOnce(appDir, target);
+  return launch;
 }

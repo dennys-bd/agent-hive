@@ -1,13 +1,13 @@
 // The daemon launcher shared by bin/hive.js and the viewer (main.ts). Plain Node: no electron, no server.ts (Express) import.
 // `home` is always hiveHome() of the environment the daemon inherits (XDG_CONFIG_HOME or HIVE_HOME, #310): run.js boots that same home, so the probe finds it there.
 import { type ChildProcess, spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE } from './config.js';
-import { appCacheDir, extractedLaunch, isAppImage, type Launch } from './daemon-appimage.js';
+import { appCacheDir, copyName, extractedLaunch, isAppImage, type Launch } from './daemon-appimage.js';
 import { lockAgeMs, pidExists, readDaemonPort, readDaemonSecret, readLockPid, WAIT_MS } from './daemon-files.js';
 import { LOG_FILE } from './log.js';
 import { pathsOf } from './machine.js';
@@ -184,8 +184,11 @@ function daemonLaunch(): Launch {
   const runJs = fileURLToPath(RUN_JS);
   const appDir = process.env.APPDIR;
   if (!isAppImage(process.platform, process.env) || appDir === undefined) return { execPath: process.execPath, runJs };
-  const { version } = JSON.parse(readFileSync(PACKAGE_JSON, 'utf8')) as { version: string };
-  return extractedLaunch(appDir, appCacheDir(process.env, homedir()), version, process.execPath, runJs);
+  const { version } = JSON.parse(readFileSync(PACKAGE_JSON, 'utf8')) as { version: unknown };
+  if (typeof version !== 'string') throw new Error(`no version in ${fileURLToPath(PACKAGE_JSON)}`);
+  // the file's size and mtime too: a rebuild at the same version must not reuse the older build's copy
+  const name = copyName(version, statSync(process.env.APPIMAGE ?? appDir));
+  return extractedLaunch(appDir, appCacheDir(process.env, homedir()), name, process.execPath, runJs);
 }
 
 // run.js detached, stdout/stderr appended to hive.log, like the Electron process was. process.execPath is Node from the CLI and

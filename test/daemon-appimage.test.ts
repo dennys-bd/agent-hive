@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, readlink, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { appCacheDir, extractedLaunch, isAppImage, type Launch } from '../src/daemon-appimage.js';
+import { appCacheDir, copyName, extractedLaunch, isAppImage, type Launch } from '../src/daemon-appimage.js';
 import { assertMode, NO_POSIX_FAULTS } from './posix-only.js';
 import { type AfterHost, tempDir } from './temp-dir.js';
 
@@ -95,4 +95,41 @@ test('a copy into an unwritable cache throws with the target path (#1161)', { sk
   t.after(() => chmod(f.cacheDir, 0o700)); // before tempDir's removal, which it queues behind every later hook
   assert.throws(() => launchOf(f), (err: Error) => err.message.includes(f.copy));
   assert.equal(existsSync(f.copy), false);
+});
+
+test('a copy missing its executable or run.js is made again, never spawned from (#1161)', async (t) => {
+  const f = await fixture(t);
+  const first = launchOf(f);
+  await rm(first.runJs); // a cache cleaner took part of it
+  const again = launchOf(f);
+  assert.equal(await readFile(again.runJs, 'utf8'), RUN_TEXT);
+  assert.equal(await readFile(again.execPath, 'utf8'), EXEC_TEXT);
+});
+
+test('a temp folder left by this same pid is emptied before the copy, so nothing stale is merged in (#1161)', async (t) => {
+  const f = await fixture(t);
+  const mine = `${f.copy}.tmp-${process.pid}`;
+  await mkdir(mine, { recursive: true });
+  await writeFile(join(mine, 'stale'), 'x');
+  launchOf(f);
+  assert.equal(existsSync(join(f.copy, 'stale')), false);
+});
+
+test('an executable or run.js outside appDir answers the plain launch and copies nothing (#1161)', async (t) => {
+  const f = await fixture(t);
+  const outside = join(f.cacheDir, '..', 'elsewhere', 'node');
+  assert.deepEqual(extractedLaunch(f.appDir, f.cacheDir, VERSION, outside, f.runJs), { execPath: outside, runJs: f.runJs });
+  assert.equal(existsSync(f.copy), false);
+});
+
+test('a copy name that is not one plain path segment is refused (#1161)', async (t) => {
+  const f = await fixture(t);
+  for (const name of ['', '..', '../x', 'a/b', '.hidden']) {
+    assert.throws(() => extractedLaunch(f.appDir, f.cacheDir, name, f.execPath, f.runJs), /copy name/, name);
+  }
+});
+
+test('copyName is the version plus the AppImage file size and whole-ms mtime, so a rebuild at one version gets its own copy (#1161)', () => {
+  assert.equal(copyName('1.2.3', { size: 1000, mtimeMs: 1700000000123.75 }), '1.2.3-1000-1700000000123');
+  assert.notEqual(copyName('1.2.3', { size: 1000, mtimeMs: 1 }), copyName('1.2.3', { size: 1001, mtimeMs: 1 }));
 });
