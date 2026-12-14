@@ -230,7 +230,7 @@ function parseOrFallback(raw: unknown, log: Logger): ParsedConfig {
   }
 }
 
-// The file as the form would save it once the settings from #513, #236, #258, #233, #268, #296, #300, #348, #376, #404, #1044, #353, #449, #496, #614, #573, #805, #821, #727, #796, #199 and #1110 are filled in: only the form
+// The file as the form would save it once the settings from #513, #236, #258, #233, #268, #296, #300, #348, #376, #404, #1044, #353, #449, #496, #614, #573, #805, #821, #727, #796, #199, #1110 and #1165 are filled in: only the form
 // sees it; nothing is written until a save. A key that is there but wrong still fails here, and so does any other problem.
 function prefillWithoutSettings(raw: unknown): Config | undefined {
   try {

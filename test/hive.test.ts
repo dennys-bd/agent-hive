@@ -372,6 +372,18 @@ test('a hive.config.json without notifications opens setup mode with the parse e
   await assert.rejects(bootHive(wrong.home), { message: 'hive.config.json: "notifications.approval" must be true or false' }, 'a key that is there but wrong is no file from before the key');
 });
 
+test('a hive.config.json without checkUpdates opens setup mode with the parse error, prefilled with the check on; a value that is not a boolean still fails the boot (#1165)', async (t) => {
+  const { home } = await hiveWithConfig(t, { prefix: 'OLD', checkUpdates: undefined });
+  const { server, port } = await bootHive(home);
+  t.after(() => server.close());
+  const info = await settingsInfo(home, port);
+  assert.equal(info.configured, false);
+  assert.equal(info.error, 'hive.config.json: "checkUpdates" must be true or false');
+  assert.deepEqual([info.config?.comb.prefix, info.config?.checkUpdates], ['OLD', VIEWER_DEFAULTS.checkUpdates], 'the rest of the file, the form default');
+  const wrong = await hiveWithConfig(t, { checkUpdates: 'yes' });
+  await assert.rejects(bootHive(wrong.home), { message: 'hive.config.json: "checkUpdates" must be true or false' }, 'a key that is there but wrong is no file from before the key');
+});
+
 test('a hive.config.json without signals opens setup mode with the parse error, prefilled with the defaults; a field that is wrong still fails the boot (#727)', async (t) => {
   const { home } = await hiveWithConfig(t, { prefix: 'OLD', signals: undefined });
   const { server, port } = await bootHive(home);

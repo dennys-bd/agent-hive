@@ -1090,6 +1090,14 @@ test('parseConfig requires notifications: waiting, approval, pr and failed, each
   }
 });
 
+test('parseConfig requires checkUpdates, a boolean, with no default (#1165)', () => {
+  assert.equal(parseConfig(GITHUB).checkUpdates, true, 'what combConfig writes: the form default');
+  assert.equal(parseConfig({ ...GITHUB, checkUpdates: false }).checkUpdates, false);
+  for (const bad of [undefined, null, 'yes', 1]) {
+    assert.throws(() => parseConfig({ ...GITHUB, checkUpdates: bad }), { message: 'hive.config.json: "checkUpdates" must be true or false' }, String(bad));
+  }
+});
+
 test('parseConfig requires signals: green, yellow, red and onOpen, each field named when wrong, a boolean newTasks refused, green ≥ yellow ≥ red, no default (#727, #32)', () => {
   assert.deepEqual(parseConfig(GITHUB).signals, SIGNALS_DEFAULTS, 'what combConfig writes: the form default');
   const with_ = (signals: unknown) => parseConfig({ ...GITHUB, signals });

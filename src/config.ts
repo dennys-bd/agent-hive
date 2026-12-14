@@ -35,7 +35,7 @@ export const CONFIG_FILE = 'hive.config.json';
 
 export const SOURCE_TYPES: readonly SourceConfig['type'][] = ['github', 'jira'];
 export const SESSION_POLICIES: readonly SessionPolicy[] = ['new', 'continue'];
-export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
+export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'checkUpdates' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
   logLevel: 'info',
   agentArgs: { claude: [], codex: [], copilot: [] },
   // #482: a first save without them; #873: copilot off until its hooks land (#608 node 2): a worker of it never leaves working before
@@ -648,10 +648,11 @@ function parseFields(raw: unknown): Config {
     ...(raw.baseBranch === undefined || raw.baseBranch === '' ? {} : { baseBranch: requireBranch(raw.baseBranch, 'baseBranch') }),
     budget: optional(raw.budget, DEFAULT_CONFIG.budget, parseBudget),
     usageRules: requireRuleStages(optional(raw.usageRules, DEFAULT_CONFIG.usageRules, parseUsageRules), flatten(comb.flows).stages),
-    // Required, no default (#513, #236, #258, #233, #268, #296, #376, #404, #353, #449, #516, #614, #573, #696, #805, #821, #727, #199): last, so any other problem in a file is named first. A file from before the keys boots
+    // Required, no default (#513, #236, #258, #233, #268, #296, #376, #404, #353, #449, #516, #614, #573, #696, #805, #821, #727, #199, #1165): last, so any other problem in a file is named first. A file from before the keys boots
     // the settings form prefilled (hive.ts), and one save writes them.
     onClose: requireOnClose(raw.onClose),
     notifications: requireNotifications(raw.notifications),
+    checkUpdates: requireBoolean(raw.checkUpdates, 'checkUpdates'), // #1165: a file from before the key boots the settings form prefilled (hive.ts)
     deleteActivity: parseDeleteActivity(raw.deleteActivity),
     cleanExperiment: parseCleanExperiment(raw.cleanExperiment), // #1110: a file from before the key boots the settings form prefilled (hive.ts)
     shutdownIdleMinutes: requireIntFrom(raw.shutdownIdleMinutes, 'shutdownIdleMinutes', 1, SHUTDOWN_IDLE_MAX),

@@ -59,7 +59,7 @@ export interface SettingsDraft {
   flows: FlowDraft[]; // #565: in order; each stage draft names its flow's id
   stages: StageDraft[]; transitions: TransitionDraft[]; // #134: by stage draft id; #565: flat in flow order, each stage tagged with its flow
   language: Language; branch: string; baseBranch: string;
-  budgetHour: string; budgetDay: string; rules: RuleDraft[]; onClose: OnClose; notifications: NotificationSettings; /* #199: one switch per kind, edited on app beside onClose */ showGithubQuota: boolean; deleteActivity: DeleteActivityScope; cleanExperiment: CleanExperimentScope;
+  budgetHour: string; budgetDay: string; rules: RuleDraft[]; onClose: OnClose; notifications: NotificationSettings; /* #199: one switch per kind, edited on app beside onClose */ checkUpdates: boolean; /* #1165: the update check's switch, edited on app */ showGithubQuota: boolean; deleteActivity: DeleteActivityScope; cleanExperiment: CleanExperimentScope;
   closeSessionTab: CloseTabAction; closeStageTab: CloseTabAction; closeTerminalTab: CloseTabAction; closeSessionTabNotice: boolean; closeStageTabNotice: boolean; closeTerminalTabNotice: boolean; // #614, #696: what closing a tab does, and whether it warns
   sleepNotice: boolean; sleepAutoNotice: boolean; sleepIdleNotice: boolean; sleepAllNotice: boolean; // #672: one notice per cause of a sleep
   shutdownIdleMinutes: string;
@@ -132,6 +132,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
     editor: editorDraft(config?.editor),
     commands: (config?.comb.commands ?? []).map((c) => commandDraft(c, workspaces, semaphores)), // #511: workspaces as row ids; #803: semaphores too
     commandSemaphores: semaphores, // #796: the parser still requires the key
+    checkUpdates: config?.checkUpdates ?? VIEWER_DEFAULTS.checkUpdates, // on in a new form (#1165); the parser still requires the key
     sources,
     auth: config?.auth?.github ?? 'cli', // a form opened with no config starts on cli, the transport that needs nothing
     flows,
@@ -337,6 +338,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     baseBranch: draft.baseBranch.trim(),
     onClose: draft.onClose, // always sent (#513)
     notifications: draft.notifications, // always sent (#199)
+    checkUpdates: draft.checkUpdates, // always sent (#1165)
     cleanExperiment: draft.cleanExperiment, // always sent (#1110)
     deleteActivity: draft.deleteActivity, // always sent (#236, #573)
     shutdownIdleMinutes: Number(draft.shutdownIdleMinutes.trim()), // always sent (#233); validateSettings ran first

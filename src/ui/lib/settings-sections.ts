@@ -21,7 +21,7 @@ export const SECTION_OF: Record<keyof SettingsDraft, FormSection> = {
   sleepNotice: 'execution', sleepAutoNotice: 'execution', sleepIdleNotice: 'execution', sleepAllNotice: 'execution', // #672
   accounts: 'execution', // #964: the card follows the agents card
   budgetHour: 'rules', budgetDay: 'rules', rules: 'rules', showGithubQuota: 'rules', signals: 'rules',
-  language: 'app', theme: 'app', fileIcons: 'app', sidebarsPerView: 'app', terminalFont: 'app', trustedDomains: 'app', consoleLines: 'app', onClose: 'app', notifications: 'app',
+  language: 'app', theme: 'app', fileIcons: 'app', sidebarsPerView: 'app', terminalFont: 'app', trustedDomains: 'app', consoleLines: 'app', onClose: 'app', notifications: 'app', checkUpdates: 'app',
   editor: 'editor', // #780
   shortcuts: 'shortcuts',
 };

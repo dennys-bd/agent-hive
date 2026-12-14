@@ -278,13 +278,13 @@ async function loadSettings(): Promise<void> {
   try {
     const config = await loadConfigIfPresent(hiveHome());
     settings = config
-      ? { onClose: config.onClose, notifications: config.notifications, language: config.language ?? system }
+      ? { onClose: config.onClose, notifications: config.notifications, checkUpdates: config.checkUpdates, language: config.language ?? system }
       : { ...VIEWER_DEFAULTS, language: system };
     shortcuts = config?.shortcuts ?? {};
   } catch (err) {
     log.error(`settings: ${(err as Error).message}`);
     // a read that fails mid-save must not turn back on the kinds the user switched off (#199): the last read's stand, the defaults before one
-    settings = { ...VIEWER_DEFAULTS, notifications: settings.notifications, language: system };
+    settings = { ...VIEWER_DEFAULTS, notifications: settings.notifications, checkUpdates: settings.checkUpdates, language: system };
     shortcuts = {};
   }
   setLanguage(settings.language);

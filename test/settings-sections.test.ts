@@ -19,6 +19,7 @@ test('unsavedSections names each section with a change once, in the nav order (#
   assert.deepEqual(unsavedSections(['shortcuts', 'rules', 'stages', 'prefix']), ['flow', 'rules', 'shortcuts']);
   assert.deepEqual(unsavedSections(['onClose']), ['app']);
   assert.deepEqual(unsavedSections(['notifications']), ['app'], '#199');
+  assert.deepEqual(unsavedSections(['checkUpdates']), ['app'], '#1165');
   assert.deepEqual(unsavedSections(['defaultAgent']), ['execution'], '#516');
   assert.deepEqual(unsavedSections(['fileIcons']), ['app'], '#754');
   assert.deepEqual(unsavedSections(['sidebarsPerView']), ['app'], '#821');
