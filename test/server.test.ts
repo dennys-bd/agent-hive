@@ -970,7 +970,7 @@ test('POST /tasks/:id/start is 409 for a show epic: it never runs (#31)', async 
   assert.equal(workers.length, 1, 'nothing spawned');
 });
 
-test('POST /tasks/:id/close takes a source task out of the listing or an orphan: it kills and removes it; 404 unknown, 409 while it is still listed (#568)', async (t) => {
+test('POST /tasks/:id/close takes a source task out of the listing, gone included: it kills and removes it; 404 unknown, 409 while it is still listed (#568)', async (t) => {
   const { base, server, workers } = await start(t); // I1 running
   assert.equal((await postJson(`${base}/tasks/nope/close`)).status, 404);
   const early = await postJson(`${base}/tasks/board:I1/close`);

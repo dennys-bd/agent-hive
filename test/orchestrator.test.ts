@@ -342,7 +342,7 @@ test('a closed read on a task a worker holds changes nothing; the next closed re
   assert.deepEqual(reading(free, [], [{ itemId: 'board:item1', read: closed }]).state.tasks, []);
 });
 
-test('a gone read turns a started task orphan: it runs to the end with no source writes and later polls leave it as it is (#568)', () => {
+test('a gone read marks a started task gone: it runs to the end with no source writes and later polls leave it as it is (#568)', () => {
   const first = signaled(polled(base(2), [listed(1), listed(2)]).state, 'red').state; // both running; red: the Stop frees the worker
   const gone = reading(first, [], [{ itemId: 'board:item2', read: { reason: 'gone' } }]).state;
   assert.deepEqual([task(gone, 2)?.outOfListing, task(gone, 1)?.outOfListing], ['gone', 'listing']);
@@ -351,12 +351,12 @@ test('a gone read turns a started task orphan: it runs to the end with no source
   assert.deepEqual(finished.effects.map((e) => e.type), ['kill', 'forgetScrollback'], 'no onFinish write');
   assert.equal(task(finished.state, 2)?.stage, 'dev');
   const green = signaled(finished.state, 'green');
-  assert.deepEqual(green.effects.map((e) => e.type), ['spawn'], 'orphan in dev: no onStart write');
-  assert.equal(polled(green.state, [listed(2, 'In review')]).state.tasks.find((c) => c.item.id === '2')?.stage, 'dev', 'the poll ignores an orphan');
+  assert.deepEqual(green.effects.map((e) => e.type), ['spawn'], 'gone in dev: no onStart write');
+  assert.equal(polled(green.state, [listed(2, 'In review')]).state.tasks.find((c) => c.item.id === '2')?.stage, 'dev', 'the poll ignores a gone task');
   assert.equal(reading(green.state, [], [{ itemId: 'board:item2', read: { reason: 'closed', item: item(2) } }]).state.tasks.length, 1, 'no read reaches it either');
 });
 
-test('a source removed from syncs: at the next poll its started task turns orphan and one that never started leaves (#568)', () => {
+test('a source removed from syncs: at the next poll its started task turns gone and one that never started leaves (#568)', () => {
   const first = signaled(polled(base(1), [listed(1), listed(2)]).state, 'red').state; // 1 runs, 2 never started
   const removed = reduce({ ...first, syncs: {} }, { type: 'poll', items: [] }).state;
   assert.deepEqual(removed.tasks.map((c) => [c.item.id, c.outOfListing]), [['1', 'gone']]);
@@ -369,13 +369,13 @@ test('an out-of-listing task is a fill candidate with its own auto (#568)', () =
   assert.deepEqual(cands(kept).map((c) => c.item.id), ['1']);
 });
 
-test('closeTask removes a source task out of the listing or an orphan with every run on it; it still refuses a listed one, and one being deleted (#568)', () => {
+test('closeTask removes a source task out of the listing, gone included, with every run on it; it still refuses a listed one, and one being deleted (#568)', () => {
   const first = signaled(polled(base(2), [listed(1), listed(2)]).state, 'red').state; // both running
   const marked: State = { ...first, tasks: first.tasks.map((c) => (c.item.id === '1' ? { ...c, outOfListing: 'project' as const } : { ...c, outOfListing: 'gone' as const })) };
   const closed = reduce(marked, { type: 'closeTask', taskId: 'board:item1' });
   assert.deepEqual(closed.effects, [{ type: 'kill', slug: 'hive-1-task-1', ptyId: first.workers[0].runId }, { type: 'forgetScrollback', ptyId: first.workers[0].runId }]);
   assert.deepEqual(closed.state.tasks.map((c) => c.item.id), ['2']);
-  assert.deepEqual(reduce(closed.state, { type: 'closeTask', taskId: 'board:item2' }).state.tasks, [], 'an orphan closes too');
+  assert.deepEqual(reduce(closed.state, { type: 'closeTask', taskId: 'board:item2' }).state.tasks, [], 'a gone one closes too');
   assert.equal(reduce(first, { type: 'closeTask', taskId: 'board:item1' }).state, first, 'listed: refused');
   const deleting = withLive(marked, 1, { deleting: true });
   assert.equal(reduce(deleting, { type: 'closeTask', taskId: 'board:item1' }).state, deleting, 'git is removing its worktree (#182)');
@@ -2658,7 +2658,7 @@ test('sourceBackoff keeps the later of the stored wait and its own, with no effe
   assert.deepEqual([cleared.backoffUntil, cleared.error], [undefined, undefined]);
 });
 
-test('renameSources carries a source to its new name (#278): every task of it, out-of-listing and orphan ones too, the running one\'s worker, the source order and its status; another source\'s task stays; a poll of the new name then matches every task', () => {
+test('renameSources carries a source to its new name (#278): every task of it, out-of-listing and gone ones too, the running one\'s worker, the source order and its status; another source\'s task stays; a poll of the new name then matches every task', () => {
   const first = filled(1, 3).state; // item1 runs in spec, item2 and item3 wait
   const notes: Task = { item: { ...item(9), itemId: 'notes:item9', source: 'notes' }, stage: 'review', boardColumn: 'In review', auto: true };
   const marked: State = {

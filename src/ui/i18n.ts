@@ -7601,7 +7601,7 @@ const pt: Record<MessageKey, string> = {
   'tasks.listing.project.tip': 'o item saiu do Project · segue sincronizando pelo issue',
   'tasks.listing.listing': 'fora da listagem',
   'tasks.listing.listing.tip': 'a última leitura não trouxe este item · segue sincronizando pelo item',
-  'tasks.listing.gone': 'fonte ou item sumiu',
+  'tasks.listing.gone': 'source ou item sumiu',
   'tasks.listing.gone.tip': 'a source foi removida ou o item apagado · não sincroniza mais',
   'tasks.menu.leaveFlow': 'tirar do fluxo',
   'tasks.menu.leaveFlow.epic': 'um epic segue as etapas das filhas',

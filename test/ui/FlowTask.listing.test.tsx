@@ -26,7 +26,7 @@ const HINTS: Array<[string, string, string]> = [
   ['1', '◌ fora do filtro', 'não passa mais no filtro da source · segue sincronizando pelo item'],
   ['2', '◌ fora do Project', 'o item saiu do Project · segue sincronizando pelo issue'],
   ['3', '◌ fora da listagem', 'a última leitura não trouxe este item · segue sincronizando pelo item'],
-  ['5', '◌ fonte ou item sumiu', 'a source foi removida ou o item apagado · não sincroniza mais'],
+  ['5', '◌ source ou item sumiu', 'a source foi removida ou o item apagado · não sincroniza mais'],
 ];
 function Panel({ state: s }: { state: State }) {
   const drag = useRef<Dragging | undefined>(undefined);
