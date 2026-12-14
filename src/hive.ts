@@ -1,6 +1,8 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { detectAgents } from './agents.js';
+import { createDetected, type Detected } from './detected.js';
+import { detectTools } from './tools.js';
 import { agentDirs } from './agents/command.js';
 import { writeConfigFile } from './config-write.js';
 import { startingConfig } from './starting-config.js';
@@ -41,7 +43,7 @@ export interface BootedHive {
 
 /** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251); `launchPty` and `sourceFactory` only the
  * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh). */
-export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'agents' | 'sourceFactory'> {
+export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory'> {
   posixShell?: () => PosixShell; // tests only: a resolver that throws, as on Windows without Git for Windows (#631)
   locale?: string; // Electron's app.getLocale(); absent (run.js) → the Node process locale
 }
@@ -88,15 +90,16 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
   const migrated = await migrateWorkspaceVariables(present, { home, pluginSource: renderSource(home, pluginSource()), log });
   // a config that cannot parse is refused before a store opens: win32 cannot remove an open usage.sqlite from the home (#655)
   const parsed = parseOrFallback(migrated, log);
-  // Process state, read once: which agent CLIs this machine has (#516). Installing one later means restarting the Hive, which the hint says.
-  const agents = given.agents ?? (await detectAgents({ exec: execFileAsync })); // #161: the local machine is built after boot; its info().agents stays this answer
+  // Which agent CLIs and tools this machine has (#516, #657): detected here, again on the tour's check again, read by everything at the time
+  // of use. A test hands its own holder
+  const detected = given.detected ?? (await detectOnBoot());
   // #271: one store for both modes, since a setup saved in place runs workers too. It never rejects: one that cannot open keeps nothing and says
   // so in hive.log.
   // #93: the fact log was events.jsonl. Its generations move first, so the usage store's first import below reads them and the server's
   // writer appends to the moved file; under hive.lock, so no other daemon writes them meanwhile
   moveEventsFiles(home, log);
   const usage = await openUsageStore(home, log);
-  const deps: BootDeps = { ...given, agents, secret, usage, githubAccount: createGithubAccount({ machine: createGhToken() }) };
+  const deps: BootDeps = { ...given, detected, secret, usage, githubAccount: createGithubAccount({ machine: createGhToken() }) };
   // #190: the model opens before the boot adapters, so each one stores its items there, a reused one included. #401: setup mode gets it too,
   // since the server wires it once: the first Settings save leaves setup mode in place, and its adapters and the read routes need it
   const readModel = await openModel(home, log);
@@ -112,6 +115,16 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
     }
     throw err;
   }
+}
+
+// The boot's detection (#657): the daemon's own exec for both, so the agents and the tools resolve as a worker's pty would
+async function detectOnBoot(): Promise<Detected> {
+  const detected = createDetected(async () => {
+    const [agents, tools] = await Promise.all([detectAgents({ exec: execFileAsync }), detectTools(execFileAsync)]);
+    return { agents, tools };
+  });
+  await detected.recheck();
+  return detected;
 }
 
 // #657: what an empty home boots on. A failed write ends the boot with its message, as any other boot failure does

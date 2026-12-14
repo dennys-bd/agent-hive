@@ -8,7 +8,7 @@ import type { SettingsInfo } from '../../src/types';
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
 
 // What App and a detached window share (#553): the window opens no Settings, so its notices and its editor have no link there
-const INFO: SettingsInfo = { configured: true, home: '/home', language: 'pt', agents: [] };
+const INFO: SettingsInfo = { configured: true, home: '/home', language: 'pt', tools: [], agents: [] };
 
 afterEach(() => vi.unstubAllGlobals());
 

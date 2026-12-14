@@ -10,7 +10,7 @@ import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DE
 // Settings › workspaces › machine (#933): the field GET /machines gates, its saved lock and the chosen distro's problem lines.
 const ws = (name: string, machine: string) => ({ name, path: `/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree' as const, machine, color: '#a1b2c3' });
 const infoWith = (workspaces: ReturnType<typeof ws>[]): SettingsInfo => ({
-  configured: true, home: '/home', language: 'en', agents: [{ agent: 'claude', available: true }],
+  configured: true, home: '/home', language: 'en', tools: [], agents: [{ agent: 'claude', available: true }],
   config: {
     auth: { github: 'cli' },
     comb: { prefix: 'HIVE', hiveSource: true, createIn: 'hive', sources: [], flows: [{ name: 'main', stages: [{ name: 'queue', from: {} }], transitions: [] }], commands: [], workspaces },

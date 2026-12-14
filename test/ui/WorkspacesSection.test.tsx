@@ -16,7 +16,7 @@ const open = (user: UserEvent, s: SettingsSection) => user.click(screen.getByRol
 // validation and the body POST /settings gets. No board, so nothing but the save reaches fetch.
 const DEV = { name: 'dev', impls: [{ workspace: 'hive', command: 'pnpm dev' }], menu: true, env: {} };
 const info: SettingsInfo = {
-  configured: true, home: '/home', language: 'pt', agents: [{ agent: 'claude', available: true }],
+  configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }],
   config: {
     auth: { github: 'cli' },
     comb: {

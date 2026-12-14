@@ -42,6 +42,7 @@ import { registerProtocolRoutes } from './server-protocol.js';
 import { pluginVersion } from './item-sources.js';
 import { excludeFromGit, pluginSource, type ProtocolPaths } from './hooks-settings.js';
 import { prepareHome } from './home-hooks.js';
+import { createDetected, type Detected, type DetectedLists } from './detected.js';
 import { AGENTS, ALL_AGENTS, knownAgent, planLimitAgents, ranAgent } from './agents.js';
 import { agentCommand, agentDirs } from './agents/command.js';
 import { runners } from './agents/registry.js';
@@ -173,6 +174,7 @@ import { flatten } from './flows.js';
 // #633: every name the server runs resolves per platform; on darwin and linux resolveExec hands it back unchanged
 const execFileAsync: Exec = createExec({ platform: process.platform, env: process.env, dirsFor: (name) => agentDirs(name, process.platform, process.env) });
 const execFileBuffer = promisify(execFile); // #945: wsl.exe's runner, which reads its output as Buffers (its own messages are UTF-16LE)
+const EVERY_AGENT: DetectedLists = { agents: ALL_AGENTS, tools: [] };
 const SSE_HEARTBEAT_MS = 25_000;
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), 'ui');
 const HTTP_BAD_REQUEST = 400;
@@ -224,8 +226,8 @@ export interface ServerDeps {
   spawnPty?: SpawnPty; // node-pty from run.ts (#251); tests a fake. Absent: NO_PTY, and an internal worker fails to start
   log?: Logger; // tests inject a fake; default writes <home>/hive.log
   facts?: FactLog; // #742: tests inject a fake; default writes <home>/facts.jsonl beside hive.log
-  /** The agent CLIs this machine has, detected on boot (#516). Absent (tests) means every agent is available. */
-  agents?: AgentAvailability[];
+  /** What this machine has (#516, #657): detected on boot, again on POST /tools/check. Absent (tests): every agent available, no tool. */
+  detected?: Detected;
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
   keepAwakeSpawn?: KeepAwakeSpawn; // #226: the keep-awake child's spawn; tests inject a fake, the default starts caffeinate / systemd-inhibit
@@ -378,8 +380,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #798: every pty's end frees what it holds on the Command Semaphores, whatever started it: a run, a terminal, a commands stage's command
   // A terminal woken in the same id (#696) has a new entry by the time the old pty's late exit runs: that exit frees nothing of the new one's
   const pool: PtyPool = { ...ptyPool, start: (o) => ptyPool.start({ ...o, onExit: () => { if (!ptyPool.has(o.ptyId)) semaphores?.ended(o.ptyId); o.onExit(); } }) };
-  const agents = deps.agents ?? ALL_AGENTS;
-  const readAgents = (): readonly AgentAvailability[] => agents; // temporary: Task 8 of #657's plan reads the holder instead
+  const detected = deps.detected ?? createDetected(async () => EVERY_AGENT, EVERY_AGENT);
   // #961: every gh call of the daemon that passes no env of its own runs as accounts.github's login, through the exec, the machines and the
   // PR routes' gh alike; with the member absent each call is today's. The local machine is built on the bare exec: ghMachines wraps it once
   const ghEnv: GhEnv = () => ghEnvOf(account);
@@ -391,7 +392,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     return boundPort;
   };
   const localMachine = createLocalMachine({
-    exec: baseExec, launch, ...spawnOptions, home, secret: deps.secret, agents: readAgents, pluginDir: pluginRender.dir, lspDir: workerLsp.dir, // #947: what a RunSpec's workspace resolves to
+    exec: baseExec, launch, ...spawnOptions, home, secret: deps.secret, agents: detected.agents, pluginDir: pluginRender.dir, lspDir: workerLsp.dir, // #947: what a RunSpec's workspace resolves to
     port: hivePort,
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
@@ -432,7 +433,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const stageCommands = createStageCommandRunner({ pool, ptys, consoleStore, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.commands, machineFor });
   // #877: an evaluate stage's reviewers and judge, headless in the task's worktree; a Stop or a Quit aborts them
   const evaluator = createEvaluateRunner({
-    exec, agents: readAgents, accountDeps, log, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.evaluate,
+    exec, agents: detected.agents, accountDeps, log, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.evaluate,
     pluginDir: async (workspace) => { await pluginRender.ready(); return pluginRender.dir(workspace); }, ...(deps.headless === undefined ? {} : { headless: deps.headless }),
   });
   // #474: the benchmark's evaluations, in the background; a Quit aborts them beside the evaluate stage's. folderOf only sees ids the
@@ -1223,9 +1224,14 @@ export function createServer(deps: ServerDeps): HiveServer {
     const language = effectiveLanguage();
     const proposal = deps.proposedWorkspace === undefined ? {} : { proposedWorkspace: deps.proposedWorkspace };
     const info: SettingsInfo = live
-      ? { configured: true, home, config: live.runtime.config, language, agents }
-      : { configured: false, home, ...deps.setupFallback, ...proposal, language, agents };
+      ? { configured: true, home, config: live.runtime.config, language, agents: detected.agents(), tools: detected.tools() }
+      : { configured: false, home, ...deps.setupFallback, ...proposal, language, agents: detected.agents(), tools: detected.tools() };
     res.json(info);
+  });
+
+  // #657: the tour's check again. Every reader takes the holder's lists at the time of use, so a CLI installed since shows at once
+  app.post('/tools/check', async (_req: Request, res: Response) => {
+    res.json(await detected.recheck());
   });
 
   app.get('/settings/projects', async (req: Request, res: Response) => {
@@ -1452,10 +1458,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
-  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. `agents` is boot's detection
-  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: readAgents, accountDeps });
+  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. the agents are the holder's, read at each request (#657)
+  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The template reviewer (#328): a headless run of hive:template-reviewer over an item's open file, answering its annotations; nothing is written
-  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: readAgents, accountDeps });
+  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The memory dialog's routes (#797): GET/POST /workspaces/:name/memory, GET …/stats, PUT/DELETE …/:id, saved at once; PUT …/cap (#115) on
   // the same chain and saveSettings as POST /settings
   registerMemoryRoutes(app, { requireLive, memory, facts: wiring.facts, log, home, queueSave, saveSettings });

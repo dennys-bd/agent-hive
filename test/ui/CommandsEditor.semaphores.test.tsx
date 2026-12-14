@@ -9,7 +9,7 @@ import { WORKSPACE_PRESET_COLORS as PRESETS } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 
 const BASE: SettingsInfo = {
-  configured: true, home: '/home', language: 'pt', agents: [{ agent: 'claude', available: true }],
+  configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }],
   config: {
     auth: { github: 'cli' },
     comb: {

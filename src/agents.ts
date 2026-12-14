@@ -47,7 +47,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
   },
 };
 
-/** Every agent, available: what the server assumes when nothing was detected (tests only: boot always detects). */
+/** Every agent, available: what the server assumes when no holder is handed (tests only: boot always detects). */
 export const ALL_AGENTS: AgentAvailability[] = AGENT_IDS.map((agent) => ({ agent, available: true }));
 
 /** Checks every agent's CLI, in parallel, on the machine (#161): the boot's is the daemon's own exec, the PATH a worker's pty resolves the

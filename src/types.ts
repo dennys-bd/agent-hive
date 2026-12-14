@@ -2040,8 +2040,10 @@ export interface SettingsInfo {
   proposedWorkspace?: string;
   /** Effective UI language: the config's when set, else the system's. Read by app.ts before any render. */
   language: Language;
-  /** The agents this machine has, in AGENT_IDS order (#516): the form disables a missing one. */
+  /** The agents this machine has, in AGENT_IDS order (#516), as last detected (#657): the form disables a missing one. */
   agents: AgentAvailability[];
+  /** git, gh and glab on this machine (#657), for the tour's tools step; the agents stay in `agents`. */
+  tools: ToolAvailability[];
 }
 
 export interface SettingsBody {

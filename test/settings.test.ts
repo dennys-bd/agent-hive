@@ -94,6 +94,7 @@ test('GET /settings reports configured: false and the home in setup mode', async
   assert.deepEqual(await json<SettingsInfo>(hiveFetch(`${base}/settings`)), {
     configured: false, home, language: 'en',
     agents: [{ agent: 'claude', available: true }, { agent: 'codex', available: true }, { agent: 'copilot', available: true }],
+    tools: [],
   }); // no systemLanguage injected: en. No proposal injected: no key.
 });
 

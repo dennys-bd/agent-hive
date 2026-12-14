@@ -31,7 +31,7 @@ vi.mock('@/hooks/use-settings-info', () => ({
 vi.mock('@/hooks/use-comments', () => ({ useComments: () => ({ kind: 'unsupported' }) }));
 vi.mock('@/hooks/use-task-files', () => ({ useTaskFiles: () => [] })); // #258: this file's fetch mocks are not shaped like TaskFile[]
 
-const defaultSetupInfo: SettingsInfo = { configured: true, home: '/home', language: 'pt', agents: [{ agent: 'claude', available: true }] };
+const defaultSetupInfo: SettingsInfo = { configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }] };
 // A config complete enough for validateSettings to pass with no edits (#294): no source, one stage, one workspace.
 const savableSetupInfo: SettingsInfo = {
   ...defaultSetupInfo,

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { readDaemonSecret } from '../src/daemon-files.js';
+import { fixedDetected } from './fixtures/detected.js';
 import { parseConfig } from '../src/config.js';
 import { bootHive } from '../src/hive.js';
 import { FACTS_FILE } from '../src/facts.js';
@@ -546,7 +547,7 @@ test('a hive.config.json whose workspace keeps format, or without editor, fails 
 test('a hive.config.json from before #516 boots with defaultAgent claude; the agents found on boot reach GET /settings (#516)', async (t) => {
   const agents: AgentAvailability[] = [{ agent: 'claude', available: false }];
   const { home } = await hiveWithConfig(t, { defaultAgent: undefined });
-  const { server, port } = await bootHive(home, { agents });
+  const { server, port } = await bootHive(home, { detected: fixedDetected(agents) });
   t.after(() => server.close());
   const info = await settingsInfo(home, port);
   assert.deepEqual([info.configured, info.config?.defaultAgent, info.agents], [true, 'claude', agents]);
@@ -554,7 +555,7 @@ test('a hive.config.json from before #516 boots with defaultAgent claude; the ag
 
 test('a hive.config.json that still holds ide boots in hive mode, the key ignored; GET /settings names no IDE (#818)', async (t) => {
   const { home } = await hiveWithConfig(t, { ide: 'zed' });
-  const { server, port } = await bootHive(home, { agents: [{ agent: 'claude', available: true }] });
+  const { server, port } = await bootHive(home, { detected: fixedDetected([{ agent: 'claude', available: true }]) });
   t.after(() => server.close());
   const info = await settingsInfo(home, port);
   assert.equal(info.configured, true);

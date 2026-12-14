@@ -49,7 +49,7 @@ test('the text the boot writes parses back to the same config on darwin, linux a
 
 test('a Settings form opened on startingConfig saves it back unchanged, the language it always sends aside, so the two cannot drift (#657)', async (t) => {
   const home = await tempDir(t, 'starting-'); // no hive.config.json in it: configFrom reads the body alone, as a first save does
-  const info: SettingsInfo = { configured: true, home, config: startingConfig(), language: 'en', agents: [] };
+  const info: SettingsInfo = { configured: true, home, config: startingConfig(), language: 'en', tools: [], agents: [] };
   const { language, ...saved } = await configFrom(home, toSettingsBody(draftFrom(info)));
   assert.equal(language, 'en');
   assert.deepEqual(saved, startingConfig());
