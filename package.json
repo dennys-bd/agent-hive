@@ -27,6 +27,7 @@
     "run:headless": "pnpm build && node dist/src/run.js",
     "package:win": "pnpm build && electron-builder --win nsis --x64 --publish never",
     "package:mac": "pnpm build && electron-builder --mac dmg --arm64 --x64 --publish never",
+    "package:linux": "pnpm build && electron-builder --linux AppImage --x64 --publish never",
     "run:test-hive": "pnpm build && node dist/scripts/test-hive.js",
     "seed:test-board": "pnpm build && node dist/scripts/seed-test-board.js",
     "postinstall": "node scripts/postinstall.mjs"
