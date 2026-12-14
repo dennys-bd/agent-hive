@@ -1,4 +1,4 @@
-# Windows x64 only (#651); macOS and Linux packaging belong to the packaged-app issue.
+# Windows x64 (#651) and macOS arm64 + x64 (#1160); Linux belongs to #1161.
 appId: com.agenthive.app
 productName: Agent Hive
 # The daemon is run.js under ELECTRON_RUN_AS_NODE and external processes read assets/ from disk, so nothing goes into an asar.
@@ -25,5 +25,16 @@ nsis:
   perMachine: false
   # a finished install must not boot the window on the CI runner
   runAfterFinish: false
-artifactName: agent-hive-setup-${version}-x64.${ext}
+  artifactName: agent-hive-setup-${version}-x64.${ext}
+mac:
+  target: [{ target: dmg, arch: [arm64, x64] }]
+  category: public.app-category.developer-tools
+  # ad-hoc: with no identity electron-builder 26 skips signing on every arch, and an unsigned arm64 app is killed at launch
+  identity: "-"
+  # the hardened runtime rejects Electron's pre-signed frameworks under an ad-hoc signature; it only matters for notarization
+  hardenedRuntime: false
+dmg:
+  artifactName: agent-hive-${version}-${arch}.${ext}
+  # a blockmap only serves a feed, and macOS ships none until the app is signed
+  writeUpdateInfo: false
 publish: null
