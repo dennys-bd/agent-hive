@@ -53,7 +53,7 @@ The builds are not code-signed yet, so each system asks once before the first la
 
 - **macOS**: open the `.dmg`, drag Agent Hive to Applications and open it. macOS refuses it the first time; go to System Settings › Privacy & Security, click **Open Anyway** next to the message about Agent Hive and confirm.
 - **Windows**: run the installer. When SmartScreen says it protected your PC, click **More info**, then **Run anyway**. It installs for your user only, with no admin rights.
-- **Linux**: make the AppImage executable and run it: `chmod +x agent-hive-<version>-x64.AppImage && ./agent-hive-<version>-x64.AppImage`. It needs FUSE 2: `sudo apt install libfuse2` (`libfuse2t64` on Ubuntu 24.04 and later).
+- **Linux**: make the AppImage executable and run it: `chmod +x agent-hive-<version>-x64.AppImage && ./agent-hive-<version>-x64.AppImage`. It needs FUSE 2: `sudo apt install libfuse2` (`libfuse2t64` on Ubuntu 24.04 and later). Each update replaces the AppImage with one named for the new version, so a shortcut to the old file name needs updating.
 
 `git` is required. An agent (`claude`, `codex`…) and the `gh` or `glab` CLI are yours to install; the Hive does not install them.
 
