@@ -42,6 +42,7 @@ export interface DetachedWindows {
   closeWithMain(): Promise<boolean>; // true once every window closed, false as soon as one was kept
   closeAll(): void; // a quit or a port change: destroyed at once (#467)
   size(): number;
+  send(channel: string, value: unknown): void; // to every window held, loaded or not (#1165: window:update); a page still loading asks at load
 }
 
 // One window's bookkeeping, the registry's alone: the window once created, the tabs it holds as main last heard, whether it is gone, and
@@ -188,6 +189,9 @@ export function createDetachedWindows({ build, onDock, onOpenTask }: DockTarget 
     closeWithMain: () => closeWithMain(reg),
     closeAll: () => closeAll(reg),
     size: () => reg.entries.size,
+    send: (channel, value) => {
+      for (const { held } of reg.entries.values()) if (!held.isGone) held.win?.webContents.send(channel, value);
+    },
   };
 }
 

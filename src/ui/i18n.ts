@@ -2194,6 +2194,7 @@ const en = {
   'main.status.blocked': "Hive can't start",
   'main.showHive': 'Show Hive',
   'main.settings': 'Settings…',
+  'main.updateAvailable': 'Agent Hive {version} available', // #1165, temporary: Task 6 of the plan sets the designer handoff's copy
   'main.noWorkers': 'No workers running',
   'main.signal': 'Signal',
   'main.signalHeld': 'Signal: {signal} (usage rule)',
@@ -5962,6 +5963,7 @@ const pt: Record<MessageKey, string> = {
   'main.status.blocked': 'Hive não consegue iniciar',
   'main.showHive': 'Mostrar Hive',
   'main.settings': 'Configurações…',
+  'main.updateAvailable': 'Agent Hive {version} disponível', // #1165, temporary: Task 6 of the plan sets the designer handoff's copy
   'main.noWorkers': 'Nenhum worker executando',
   'main.signal': 'Sinal',
   'main.signalHeld': 'Sinal: {signal} (regra de uso)',
