@@ -108,19 +108,26 @@ const hoveredLink = new WeakMap<Terminal, { on: boolean }>();
 /** The hover and leave of a Hive link (#1144). A press on a hovered link stops at the screen element: xterm's Linkifier listens there and
  * still opens the link, while xterm's mouse report listens on the parent element and never sees the press, nor registers its release. A
  * mouse-tracking TUI (Claude Code's fullscreen renderer, whose file viewer would open too) gets no report of the click. Presses off a link,
- * drags and the wheel reach the TUI as before. Called after open(), which gives the terminal its element. */
+ * drags and the wheel reach the TUI as before. Only while the program tracks the mouse: with tracking off, or with Shift or Alt held (xterm's
+ * forced selection), the press goes on to xterm, which focuses and selects from it. A stopped press skips xterm's own focus, so the guard
+ * focuses instead. Called after open(), which gives the terminal its element; before it nothing is guarded, and a later call retries. */
 function guardLinkPress(term: Terminal): { hover(): void; leave(): void } {
   let state = hoveredLink.get(term);
-  if (state === undefined) {
-    const created = { on: false };
-    state = created;
-    hoveredLink.set(term, created);
-    term.element?.querySelector('.xterm-screen')?.addEventListener('mousedown', (event) => {
-      if (created.on && (event as MouseEvent).button === 0) event.stopPropagation();
+  const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
+  if (state === undefined && screen) {
+    const hovered = { on: false };
+    state = hovered;
+    hoveredLink.set(term, hovered);
+    screen.addEventListener('mousedown', (event) => {
+      const tracked = term.modes.mouseTrackingMode !== 'none' && !event.shiftKey && !event.altKey;
+      if (!hovered.on || event.button !== 0 || !tracked) return;
+      event.stopPropagation();
+      event.preventDefault();
+      term.focus();
     });
   }
-  const hovered = state;
-  return { hover: () => { hovered.on = true; }, leave: () => { hovered.on = false; } };
+  const flag = state ?? { on: false };
+  return { hover: () => { flag.on = true; }, leave: () => { flag.on = false; } };
 }
 
 /** A file path in the output is a link (#258, #717): a click hands its path, line and column to `open`, which opens it in the editor pane (a

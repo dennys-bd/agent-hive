@@ -36,7 +36,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'key stop src/ui/hooks/use-flow-view.ts': { count: 1, reason: 'the flow\'s ⇧1 on window\'s capture phase, after acting; a bare Shift key, no global shortcut' },
   'key stop src/ui/lib/dock-layout.ts': { count: 2, reason: 'onShortcutKey and onFixedKey themselves, after acting' },
   'key stop src/ui/lib/monaco-keys.ts': { count: 1, reason: 'passHiveKeys on the editor host, below window, after its capture listeners took their keys' },
-  'key stop src/ui/lib/xterm-setup.ts': { count: 1, reason: 'terminalPaste\'s paste listener; no key' },
+  'key stop src/ui/lib/xterm-setup.ts': { count: 2, reason: 'terminalPaste\'s paste listener and guardLinkPress\'s mousedown on a link (#1144); no key' },
 };
 
 // Every source under src/ (.ts, .tsx, .cts), so a window or a frame opened in any folder, the preload included, is found
