@@ -3,11 +3,11 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE } from './config.js';
-import { appCacheDir, copyName, extractedLaunch, isAppImage, type Launch } from './daemon-appimage.js';
+import { appCacheDir, copyName, extractedLaunch, isAppImage, type Launch, withoutMount } from './daemon-appimage.js';
 import { lockAgeMs, pidExists, readDaemonPort, readDaemonSecret, readLockPid, WAIT_MS } from './daemon-files.js';
 import { LOG_FILE } from './log.js';
 import { pathsOf } from './machine.js';
@@ -171,9 +171,10 @@ function logTail(log: string): string {
 
 /** The env of the daemon it starts: the parent's, ELECTRON_RUN_AS_NODE (an Electron execPath runs run.js as plain Node) and, from the
  *  viewer, HIVE_LOCALE (#242): its app.getLocale(), which run.js hands to bootHive so the main window and the menus pick the same language.
- *  Minus APPIMAGE and APPDIR (#1161), which name the launcher's FUSE mount. */
+ *  Minus APPIMAGE, APPDIR and every path-list entry under APPDIR (#1161): they name the launcher's FUSE mount, which the daemon outlives. */
 export function daemonEnv(env: NodeJS.ProcessEnv, locale?: string): NodeJS.ProcessEnv {
-  const { APPIMAGE: _appImage, APPDIR: _appDir, ...rest } = env; // #1161: the daemon runs from the copy, never from the launcher's mount
+  const { APPIMAGE: _appImage, APPDIR: appDir, ...plain } = env;
+  const rest = appDir !== undefined && posix.isAbsolute(appDir) ? withoutMount(env, appDir) : plain;
   return { ...rest, ELECTRON_RUN_AS_NODE: '1', ...(locale === undefined ? {} : { HIVE_LOCALE: locale }) };
 }
 

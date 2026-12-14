@@ -431,7 +431,8 @@ jobs:
           # nothing in the daemon's env may still name the mount (APPDIR, or a PATH or LD_LIBRARY_PATH the AppRun set): its workers inherit it
           env_text=$(tr '\0' '\n' < "/proc/$pid/environ") || fail "cannot read the daemon's env"
           [ -n "$env_text" ] || fail "the daemon's env reads empty"
-          if printf '%s\n' "$env_text" | grep -qF "$mount_dir"; then fail "the daemon's env still names the mount $mount_dir"; fi
+          leaked=$(printf '%s\n' "$env_text" | grep -F "$mount_dir" | cut -d= -f1 | tr '\n' ' ' || true)
+          [ -z "$leaked" ] || fail "the daemon's env still names the mount $mount_dir in: $leaked"
           port=$(tr -d '[:space:]' < "$home_dir/hive.port") || fail "no hive.port in $home_dir"
           # GET / sendFiles dist/src/ui/index.html from disk on every request: a 200 now proves the daemon reads files the mount no longer holds.
           # hive.secret is one line, `x-hive-secret: <secret>`, so -H @ keeps the value out of any argv; `|| true` lets fail print the logs

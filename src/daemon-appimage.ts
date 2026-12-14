@@ -20,6 +20,20 @@ export function isAppImage(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): b
   return platform === 'linux' && isPosixAbsolute(env.APPIMAGE) && isPosixAbsolute(env.APPDIR);
 }
 
+/** env minus the AppImage's own variables and every ':'-list entry under appDir, dropping a variable left empty: the launcher puts the
+ *  mount into PATH-like lists, and the daemon and its workers outlive the mount. Linux only, so ':' and '/' are the separators. */
+export function withoutMount(env: NodeJS.ProcessEnv, appDir: string): NodeJS.ProcessEnv {
+  const underMount = (entry: string): boolean => entry === appDir || entry.startsWith(`${appDir}/`);
+  const kept: [string, string][] = [];
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || name === 'APPIMAGE' || name === 'APPDIR') continue;
+    if (!value.includes(appDir)) { kept.push([name, value]); continue; }
+    const entries = value.split(':').filter((entry) => !underMount(entry));
+    if (entries.length > 0) kept.push([name, entries.join(':')]);
+  }
+  return Object.fromEntries(kept);
+}
+
 /** XDG_CACHE_HOME, or ~/.cache when it is unset or not absolute: the copy is derived data, so it stays out of the Hive home. */
 export function appCacheDir(env: NodeJS.ProcessEnv, home: string): string {
   const xdg = env.XDG_CACHE_HOME;

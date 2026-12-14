@@ -207,6 +207,25 @@ test('daemonEnv drops APPIMAGE and APPDIR, which name the launcher\'s mount, and
   assert.equal(parent.APPDIR, '/tmp/.mount_agent-abc');
 });
 
+test('daemonEnv drops every entry under APPDIR that the AppImage launcher put in a path list, and a variable left with nothing (#1161)', () => {
+  const mount = '/tmp/.mount_agent-abc';
+  const parent = {
+    APPDIR: mount,
+    PATH: `${mount}:${mount}/usr/sbin:/usr/bin`,
+    LD_LIBRARY_PATH: `${mount}/usr/lib`,
+    XDG_DATA_DIRS: `${mount}/usr/share:/usr/share`,
+    HOME: '/home/u',
+    OTHER: '/tmp/.mount_agent-abcdef/x', // another mount whose name merely starts with this one's: kept
+  };
+  assert.deepEqual(daemonEnv(parent), {
+    PATH: '/usr/bin',
+    XDG_DATA_DIRS: '/usr/share',
+    HOME: '/home/u',
+    OTHER: '/tmp/.mount_agent-abcdef/x',
+    ELECTRON_RUN_AS_NODE: '1',
+  });
+});
+
 test('ensureDaemon with a locale boots a daemon whose system language is that locale\'s, whatever LC_ALL says; without one LC_ALL decides (#242)', async (t) => {
   const saved = process.env.LC_ALL;
   process.env.LC_ALL = 'en_US.UTF-8'; // the Node locale the daemon inherits: English, so only HIVE_LOCALE can make it Portuguese
