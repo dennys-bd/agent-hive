@@ -4,7 +4,7 @@ import { cleanTitle } from './usage.js';
 import { addUsage, localActivityId } from './activities.js';
 import { knownAgent, savedAgent } from './agents.js';
 import { savedLaunch } from './launch-pick.js';
-import { AGENT_IDS, FEEDBACK_MAX, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd } from './types.js';
+import { AGENT_IDS, FEEDBACK_MAX, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd } from './types.js';
 
 // The validators of what state.json holds, shared by the loader and the pre-#629 migration: each keeps a value only in the shape the
 // reducer writes, so a hand-edited file cannot feed it garbage.
@@ -170,6 +170,14 @@ function savedCi(value: unknown): { ci?: StageCi } {
   };
 }
 
+// #1181: a wait as the reducer wrote it, read so the wait goes on after a boot; its approval is savedApproval's. Anything else reads as none
+function savedWait(value: unknown): { wait?: StageWait } {
+  if (!isJsonObject(value)) return {};
+  const { stage, since, passed } = value;
+  if (typeof stage !== 'string' || !isDate(since) || !isStringArray(passed)) return {};
+  return { wait: { stage, since, passed: WAIT_CONDITIONS.filter((c) => passed.includes(c)) } };
+}
+
 // #877: an evaluation in flight as the reducer wrote it, read so the boot can stop it; anything else reads as none
 const PHASES: readonly StageEvaluate['phase'][] = ['reviewing', 'judging'];
 const isPhase = (value: unknown): value is StageEvaluate['phase'] => PHASES.some((p) => p === value);
@@ -268,6 +276,7 @@ export function savedWork(value: Record<string, unknown>): Partial<Activity> {
     ...savedRouting(tries, via, tryLog), // #134, #915
     ...savedCommands(value.commands), // #755: the boot stops it
     ...savedCi(value.ci), // #834: the boot keeps it
+    ...savedWait(value.wait), // #1181: the boot keeps it
     ...savedEvaluate(value.evaluate), // #877: the boot stops it
     ...savedSync(value.sync), // #854: shown while the activity lives
     ...savedCheckpoints(value.checkpoints), // #619: listed until the activity's delete

@@ -83,7 +83,7 @@ export function pruneRecords<S extends WorkState & Pick<State, 'tasks'>>(state: 
 // finds it through recordsOf, and Settings › worktrees lists it until its removal marks it worktreeGone
 const isKept = (a: Activity): boolean =>
   a.worktree !== undefined && a.worktreeGone === undefined && a.workerId === undefined && a.deleting === undefined && a.local === undefined
-  && a.setup === undefined && a.ci === undefined;
+  && a.setup === undefined && a.ci === undefined && a.wait === undefined; // #1181: a wait is a stage in flight, as a wait for CI is
 
 /** A task's activity outlives none of its tasks (#629): once every task its record lists has left the Hive (dropTask, closeTask,
  * the last stage, a stage that vanished), it goes, and then pruneRecords, unless isKept holds it (#861). Local activities stay. The same object when nothing goes. */
