@@ -34,7 +34,7 @@ import { freedLostRuns, stageCommandEnded, stageCommandOutput, stageCommandStart
 import { evaluateBroken, evaluateEnded, evaluateJudging, haltEvaluate } from './stage-evaluate.js';
 import { holdsWorker } from './stage-agent.js';
 import { ciClock, ciFailed, ciRead, haltCi, startCi } from './stage-ci.js';
-import { answerWait, haltWait, startWait } from './stage-wait.js';
+import { answerWait, haltWait, reconcileWaits, startWait } from './stage-wait.js';
 import { renameStages } from './stage-rename.js';
 import { placeVanished } from './vanished-stages.js';
 import { flatten } from './flows.js';
@@ -466,18 +466,19 @@ function itemRead(state: State, { source, itemId, entry }: Extract<HiveEvent, { 
 // for it when it has none (#629). A show epic never awaits one: its children move it (#843).
 function awaitGate(state: State, task: Task): State {
   const live = activityOf(state, taskId(task));
-  if (task.item.epic !== undefined || live?.workerId !== undefined || live?.approval || !isGate(stageOf(state.stages, task.stage))) return state;
+  if (task.item.epic !== undefined || live?.workerId !== undefined || live?.approval || inAction(live) || !isGate(stageOf(state.stages, task.stage))) return state; // #1181: a stage action in flight never gets a gate's approval on top
   const born = ensureActivity(state, task);
   return born ? withActivity(born.state, { ...born.activity, approval: { since: new Date().toISOString() } }) : state;
 }
 // The tasks of a stage the save removed go where destinationOf says (#861, vanished-stages.ts): a stopped one enters its destination through
 // settleEntries and the gates, keeping its activity; one a run holds is placed with no entry and halts at its run's end. A stage turned into
-// deleteActivity acts now.
+// deleteActivity acts now. A wait follows what its stage became before the gates are read (#1181).
 function setStages(state: State, flows: Flow[]): Reduced {
   const { stages, transitions } = flatten(flows);
   const placed = placeVanished(state, flows);
   const staged = settleEntries(placed.before, { ...placed.state, flows, stages, transitions });
-  return runActions(staged.tasks.reduce(awaitGate, staged), placed.effects);
+  const reconciled = reconcileWaits(staged);
+  return runActions(reconciled.state.tasks.reduce(awaitGate, reconciled.state), [...placed.effects, ...reconciled.effects]);
 }
 
 // The Comb's workspaces, each source's default and each workspace's command names and colours, from the config on every save (#179, #180, #300, #78).

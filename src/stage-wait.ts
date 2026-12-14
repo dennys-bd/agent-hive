@@ -96,3 +96,39 @@ export function haltWait(state: State, activityId: string): State {
   const activity = state.activities.find((a) => a.id === activityId);
   return activity?.wait === undefined ? state : withActivity(state, stoppedWork(ended(activity)));
 }
+
+// One waiting activity under the new stages: a stage turned into another action halts the wait; a removed condition leaves passed, approval's
+// pending approval with it, and passed fires once every remaining condition passed. A removed stage is placeHeld's (vanished-stages.ts).
+function reconcileWait(state: State, { activity, task }: Wait): Reduced {
+  const stage = stageOf(state.stages, activity.wait.stage);
+  if (stage === undefined) return none(state);
+  if (stage.action !== 'wait') return none(haltWait(state, activity.id));
+  const kept = conditionsOf(stage);
+  const passed = activity.wait.passed.filter((c) => kept.includes(c));
+  // checked first: a removed condition that never passed leaves passed as it was, yet may leave every remaining one passed
+  if (kept.every((c) => passed.includes(c))) return fire(withActivity(state, ended(activity)), task, { trigger: 'passed' });
+  const dropsApproval = activity.approval !== undefined && !kept.includes('approval');
+  if (passed.length === activity.wait.passed.length && !dropsApproval) return none(state);
+  const trimmed = dropsApproval ? withoutApproval(activity) : activity;
+  return none(withActivity(state, { ...trimmed, wait: { ...activity.wait, passed } }));
+}
+
+// A task a save turned from a gate into a wait: the gate's approval goes and the wait starts now, with its own approval when it checks it
+function adoptGate(state: State, activity: Activity): Reduced {
+  const task = taskOfActivity(state, activity.id);
+  const stage = task && stageOf(state.stages, task.stage);
+  if (task === undefined || stage?.action !== 'wait' || activity.approval === undefined || activity.workerId !== undefined) return none(state);
+  return startWait(withActivity(state, withoutApproval(activity)), task);
+}
+
+/** A save under the waits (#1181), run by setStages before the action stages act: each wait follows what its stage became, and a gate turned
+ * into a wait starts its wait. The same state when nothing changes. */
+export function reconcileWaits(state: State): Reduced {
+  return state.activities.reduce<Reduced>((acc, { id }) => {
+    const live = acc.state.activities.find((a) => a.id === id);
+    if (live === undefined) return acc;
+    const found = waitOf(acc.state, id);
+    const next = found === undefined ? (live.wait === undefined ? adoptGate(acc.state, live) : none(acc.state)) : reconcileWait(acc.state, found);
+    return { state: next.state, effects: [...acc.effects, ...next.effects] };
+  }, none(state));
+}
