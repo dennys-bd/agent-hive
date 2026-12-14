@@ -48,6 +48,7 @@ async function buildCheck(deps: ViewerUpdatesDeps): Promise<Built | undefined> {
 
 export function createViewerUpdates(deps: ViewerUpdatesDeps): ViewerUpdates {
   let built: Built | undefined;
+  let building: Promise<Built | undefined> | undefined; // one read of the package: an off and an on during it must not build a second check
   let isOn = false;
   const state = (): UpdateState => built?.check.state() ?? NONE;
   return {
@@ -59,7 +60,8 @@ export function createViewerUpdates(deps: ViewerUpdatesDeps): ViewerUpdates {
         built?.check.stop(); // off: no request and nothing shown
         return;
       }
-      built ??= await buildCheck(deps);
+      building ??= buildCheck(deps);
+      built = await building;
       if (isOn) await built?.check.start(); // turned off again while the package was read: nothing starts
     },
     // Checked again here, though the check only keeps such URLs: main is the one place that hands a URL to the OS
@@ -73,13 +75,13 @@ export function createViewerUpdates(deps: ViewerUpdatesDeps): ViewerUpdates {
 
 /** A main window and its detached windows, as main.ts's mainWindows holds them. */
 export interface UpdateTarget {
-  win: { webContents: { send(channel: string, ...args: unknown[]): void } };
+  win: { isDestroyed(): boolean; webContents: { send(channel: string, ...args: unknown[]): void } };
   detached: { send(channel: string, value: unknown): void };
 }
 
 export function sendUpdate(windows: Iterable<UpdateTarget>, state: UpdateState): void {
   for (const { win, detached } of windows) {
-    win.webContents.send(UPDATE_CHANNEL, state);
+    if (!win.isDestroyed()) win.webContents.send(UPDATE_CHANNEL, state); // a window closing meanwhile must not cut the others off
     detached.send(UPDATE_CHANNEL, state);
   }
 }

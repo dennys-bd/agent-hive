@@ -103,11 +103,11 @@ test('openRelease opens the available release\'s URL, and rejects with nothing t
 test('sendUpdate sends window:update to every main window and through each one\'s detached windows (#1165)', () => {
   const got: unknown[][] = [];
   const target = (name: string) => ({
-    win: { webContents: { send: (...args: unknown[]) => { got.push([name, ...args]); } } },
+    win: { isDestroyed: () => name === 'gone', webContents: { send: (...args: unknown[]) => { got.push([name, ...args]); } } },
     detached: { send: (channel: string, value: unknown) => { got.push([`${name} detached`, channel, value]); } },
   });
-  sendUpdate([target('a'), target('b')], AVAILABLE);
-  assert.deepEqual(got, [['a', UPDATE_CHANNEL, AVAILABLE], ['a detached', UPDATE_CHANNEL, AVAILABLE], ['b', UPDATE_CHANNEL, AVAILABLE], ['b detached', UPDATE_CHANNEL, AVAILABLE]]);
+  sendUpdate([target('a'), target('gone'), target('b')], AVAILABLE);
+  assert.deepEqual(got, [['a', UPDATE_CHANNEL, AVAILABLE], ['a detached', UPDATE_CHANNEL, AVAILABLE], ['gone detached', UPDATE_CHANNEL, AVAILABLE], ['b', UPDATE_CHANNEL, AVAILABLE], ['b detached', UPDATE_CHANNEL, AVAILABLE]]);
 });
 
 test('window:updateState answers the state and window:openRelease opens the release, each only for a page of ours (#1165)', async (t) => {

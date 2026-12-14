@@ -69,7 +69,10 @@ test('parseRepository reads the github:<owner>/<name> shorthand, and refuses any
 
 test('isReleaseUrl takes only an https github.com URL under the repository\'s releases, written as the URL parser writes it (#1165)', () => {
   assert.equal(isReleaseUrl(RELEASE, REPO), true);
+  assert.equal(isReleaseUrl('https://github.com/Acme/Hive/releases/tag/v0.2.0', REPO), true, 'GitHub paths ignore case');
   const refused = [
+    'https://user:pw@github.com/acme/hive/releases/tag/v0.2.0',
+    'https://github.com/acme/hive-evil/releases/tag/v0.2.0',
     42, undefined, '',
     'https://github.com/other/hive/releases/tag/v0.2.0',
     'http://github.com/acme/hive/releases/tag/v0.2.0',

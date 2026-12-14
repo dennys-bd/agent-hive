@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { UpdateState } from '../../types';
+import type { UpdateState } from '../../types.js';
 
 const NONE: UpdateState = { kind: 'none' };
 
