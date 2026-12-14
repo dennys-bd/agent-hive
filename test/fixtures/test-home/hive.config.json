@@ -63,6 +63,7 @@
   },
   "auth": { "github": "cli" },
   "onClose": "quit",
+  "checkUpdates": true,
   "deleteActivity": { "session": true, "transcripts": false, "nonAutoTasks": false },
   "cleanExperiment": { "session": true, "transcripts": true },
   "shutdownIdleMinutes": 30,
