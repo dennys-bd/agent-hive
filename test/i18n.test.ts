@@ -946,12 +946,15 @@ test('the benchmark cancel copy (#1122): the ⋯ item, its confirm, the chip and
   ]);
 });
 
-test('the tier fields keep cheap and strong as is in Portuguese (#1129)', () => {
+test('the tier fields keep cheap and strong as is; the accessible name starts with the visible label (#1129, #1139)', () => {
   setLanguage('pt');
-  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'cheap' }), 'modelo cheap do codex');
+  assert.equal(t('settings.agents.tier.label', { tier: 'cheap' }), 'subagente cheap');
+  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'cheap' }), 'subagente cheap do codex');
   assert.equal(t('settings.agents.tier.session'), 'modelo da sessão');
   setLanguage('en');
-  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'strong' }), 'codex strong model');
+  assert.equal(t('settings.agents.tier.label', { tier: 'strong' }), 'strong subagent');
+  assert.equal(t('settings.agents.tier.of', { agent: 'codex', tier: 'strong' }), 'strong subagent of codex');
+  assert.equal('settings.agents.tier.hint' in MESSAGES.en || 'settings.agents.tier.hint' in MESSAGES.pt, false);
   assert.equal(t('settings.agents.tier.session'), "session's model");
 });
 

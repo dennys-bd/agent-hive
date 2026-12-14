@@ -57,53 +57,51 @@ function AgentHeader({ agent, draft, isInstalled, onChange }: SectionProps & { i
   );
 }
 
-// #1129: the model `cheap` and `strong` map to, side by side under the default model; '' shows the session's model, since no model is written
+// the model row's cells have no hint, so they span two rows: a third, empty one would add a gap when the row stacks under 36rem (#1139)
+const MODEL_ROW_FIELD = 'row-span-2 grid grid-rows-subgrid';
+
+// #1129: the model `cheap` and `strong` map to, two cells of the model row (#1139); '' shows the session's model, since no model is written
 function TierFields({ agent, draft, options, onChange }: SectionProps & { options?: AgentLaunchOptions }) {
   const [openTier, setOpenTier] = useState<TierCell | undefined>(undefined);
   const name = agentName(agent);
   const pick = (tier: TierCell, model: string): void => onChange({ agentTiers: { ...draft.agentTiers, [agent]: { ...draft.agentTiers[agent], [tier]: model } } });
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="grid grid-cols-2 gap-3">
-        {TIER_CELLS.map((tier) => (
-          <div key={tier} id={settingAnchor('settings.agents.tier.of', `${agent}-${tier}`)} className={FIELD}>
-            <span className={FIELD_LABEL}>{tier}</span>
-            <ModelMenu
-              label={t('settings.agents.tier.of', { agent: name, tier })} agent={agent} options={options} value={draft.agentTiers[agent][tier]}
-              defaultLabel={t('settings.agents.tier.session')} defaultHint={t('settings.agents.tier.session.hint')} open={openTier === tier} onOpenChange={(isOpen) => setOpenTier(isOpen ? tier : undefined)}
-              onPick={(model) => pick(tier, model)}
-            />
-          </div>
-        ))}
-      </div>
-      <p className="text-muted-foreground text-xs">{t('settings.agents.tier.hint')}</p>
+  return TIER_CELLS.map((tier) => (
+    <div key={tier} id={settingAnchor('settings.agents.tier.of', `${agent}-${tier}`)} className={MODEL_ROW_FIELD}>
+      <span className={FIELD_LABEL}>{t('settings.agents.tier.label', { tier })}</span>
+      <ModelMenu
+        label={t('settings.agents.tier.of', { agent: name, tier })} agent={agent} options={options} value={draft.agentTiers[agent][tier]}
+        defaultLabel={t('settings.agents.tier.session')} defaultHint={t('settings.agents.tier.session.hint')} open={openTier === tier} onOpenChange={(isOpen) => setOpenTier(isOpen ? tier : undefined)}
+        onPick={(model) => pick(tier, model)}
+      />
     </div>
-  );
+  ));
 }
 
-// modelo and argumentos, then cheap and strong under modelo (#1129); at half opacity and inert while the agent is off, so nothing in them takes a click or the focus
+// modelo · cheap · strong in one row, stacked under a 36rem card, then argumentos full width (#1129, #1139); at half opacity and inert while the agent is off, so nothing in them takes a click or the focus
 function AgentFields({ agent, draft, options, onChange }: SectionProps & { options?: AgentLaunchOptions }) {
   const [isOpen, setOpen] = useState(false);
   const isOn = draft.agentEnabled[agent];
   const name = agentName(agent);
   return (
-    <div className={`grid grid-cols-[20rem_minmax(0,1fr)] gap-3 ${isOn ? '' : 'opacity-50'}`} inert={!isOn}>
-      <div id={settingAnchor('settings.agents.model.of', agent)} className={FIELD}>
-        <span className={FIELD_LABEL}>{t('newSession.model')}</span>
-        <ModelMenu
-          label={t('settings.agents.model.of', { agent: name })} agent={agent} options={options} value={draft.agentModels[agent]} open={isOpen} onOpenChange={setOpen}
-          onPick={(model) => onChange({ agentModels: { ...draft.agentModels, [agent]: model } })}
-        />
+    <div className={`@container ${isOn ? '' : 'opacity-50'}`} inert={!isOn}>
+      <div className="grid grid-cols-3 gap-3 @max-[36rem]:grid-cols-1">
+        <div id={settingAnchor('settings.agents.model.of', agent)} className={MODEL_ROW_FIELD}>
+          <span className={FIELD_LABEL}>{t('newSession.model')}</span>
+          <ModelMenu
+            label={t('settings.agents.model.of', { agent: name })} agent={agent} options={options} value={draft.agentModels[agent]} open={isOpen} onOpenChange={setOpen}
+            onPick={(model) => onChange({ agentModels: { ...draft.agentModels, [agent]: model } })}
+          />
+        </div>
+        <TierFields agent={agent} draft={draft} options={options} onChange={onChange} />
+        <div id={settingAnchor('settings.agentArgs', agent)} className={`${FIELD} col-span-full`}>
+          <Label htmlFor={`settings-agent-args-${agent}`} className={FIELD_LABEL}>{t('newSession.args')}</Label>
+          <Input
+            id={`settings-agent-args-${agent}`} aria-label={t('settings.agentArgs', { agent: name })} className="font-mono" placeholder={t('settings.agents.args.none')}
+            value={draft.agentArgs[agent]} onChange={(e) => onChange({ agentArgs: { ...draft.agentArgs, [agent]: e.target.value } })}
+          />
+          <p className="text-muted-foreground text-xs">{t('settings.agentArgs.hint')}</p>
+        </div>
       </div>
-      <div id={settingAnchor('settings.agentArgs', agent)} className={FIELD}>
-        <Label htmlFor={`settings-agent-args-${agent}`} className={FIELD_LABEL}>{t('newSession.args')}</Label>
-        <Input
-          id={`settings-agent-args-${agent}`} aria-label={t('settings.agentArgs', { agent: name })} className="font-mono" placeholder={t('settings.agents.args.none')}
-          value={draft.agentArgs[agent]} onChange={(e) => onChange({ agentArgs: { ...draft.agentArgs, [agent]: e.target.value } })}
-        />
-        <p className="text-muted-foreground text-xs">{t('settings.agentArgs.hint')}</p>
-      </div>
-      <TierFields agent={agent} draft={draft} options={options} onChange={onChange} />
     </div>
   );
 }
