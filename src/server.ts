@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, rm } from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -15,7 +15,7 @@ import { startupGuard } from './benchmark/startup-guard.js';
 import { experimentFolder } from './benchmark/store.js';
 import { renderSource } from './benchmark/run-home.js';
 import { createBenchRunner } from './benchmark/runner.js';
-import { replaceFile } from './replace-file.js';
+import { writeConfigFile } from './config-write.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { awaitDeviceLogin, requestDeviceCode, store as storeGithubLogin, type DeviceCode, type GithubLoginDeps } from './sources/github-auth.js';
 import { createExec } from './exec-path.js';
@@ -26,7 +26,7 @@ import { listFilterOptions, listProjects } from './sources/github.js';
 import { branchFor, sessionsOf, taskId, taskLabel, itemSource } from './tasks.js';
 import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker } from './activities.js';
 import { createLeftItems } from './left-items.js';
-import { CONFIG_FILE, taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace } from './config.js';
+import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace } from './config.js';
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
 import { createInstaller } from './editor-install.js';
@@ -235,7 +235,7 @@ export interface ServerDeps {
   onStop?: () => void;
   /** Setup mode with a config that failed to boot: prefills the form (when it parsed) and explains why. */
   setupFallback?: { config?: Config; error: string };
-  proposedWorkspace?: string; // setup mode with nothing saved: the folder the Hive started in, when it is a repo's top level
+  proposedWorkspace?: string; // setup mode on a file from before #179: its unnamed workspace's folder (#657: never the cwd)
   deliverReview?: Deliver; // a review message's delivery (#591); tests inject a fake, the default pastes into the session's pty
   deliverLocalReview?: Deliver; // a local review message's delivery (#344), keyed by workspace; tests inject a fake, the default pastes into the local session's pty
   systemLanguage?: Language; // from the locale the boot saw; default en. The config's language wins when set
@@ -1090,13 +1090,6 @@ export function createServer(deps: ServerDeps): HiveServer {
     pollInBackground();
   }
 
-  async function writeConfigFile(config: Config): Promise<void> {
-    const path = join(home, CONFIG_FILE);
-    const tmp = `${path}.tmp`;
-    await writeFile(tmp, `${JSON.stringify(config, null, 2)}\n`);
-    await replaceFile(tmp, path);
-  }
-
   function requireLive(res: Response): Live | undefined {
     if (!live) res.status(HTTP_CONFLICT).json({ error: NOT_CONFIGURED_MESSAGE });
     return live;
@@ -1365,7 +1358,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       return;
     }
     try {
-      await writeConfigFile(config);
+      await writeConfigFile(home, config);
       log.info('settings saved');
       await (live ? reconfigure(config, sources, body.renames ?? {}, movedStages(body.stageRenames)) : configure(config, sources)); // a first setup has no tasks to carry (#278)
     } catch (err) {
@@ -1450,7 +1443,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerVariableRoutes(app, {
     requireLive, queueSave, log, plugin: pluginRender, memory,
     saveConfig: async (config) => {
-      await writeConfigFile(config);
+      await writeConfigFile(home, config);
       if (!live) return;
       live = { ...live, runtime: { ...live.runtime, config } };
       pollInBackground(); // the swap makes a poll in flight stale, which drops its work: this one does it again, as POST /settings does

@@ -2029,7 +2029,7 @@ export interface SettingsInfo {
   config?: Config;
   /** Why the saved config could not boot (source missing, unreadable…); shown in the settings form. */
   error?: string;
-  /** Setup mode with nothing saved to prefill from: the folder the Hive was started in, when it is a git repo's top level (#202). */
+  /** Setup mode on a file from before #179: its unnamed workspace's folder, proposed in the form (#202). An empty home boots configured (#657). */
   proposedWorkspace?: string;
   /** Effective UI language: the config's when set, else the system's. Read by app.ts before any render. */
   language: Language;
