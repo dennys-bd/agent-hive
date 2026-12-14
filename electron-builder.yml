@@ -42,5 +42,6 @@ linux:
   target: [{ target: AppImage, arch: [x64] }]
   category: Development
 appImage:
-  artifactName: agent-hive-${version}-${arch}.${ext}
+  # x64 written out: for an AppImage electron-builder's ${arch} reads x86_64, and the name must match the .dmg's and the installer's
+  artifactName: agent-hive-${version}-x64.${ext}
 publish: null
