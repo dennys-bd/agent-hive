@@ -196,3 +196,12 @@ test('the wait\'s four triggers are automatic and count tries; approved and feed
   for (const when of ['passed', 'ciFailed', 'changesRequested', 'merged'] as const) assert.equal(isAutomatic(when), true, when);
   for (const when of ['approved', 'feedback'] as const) assert.equal(isAutomatic(when), false, when);
 });
+
+test('a wait stage checking approval is approvable and answerable with no approved or feedback transition (#1181)', () => {
+  const graph = { stages: [{ name: 'PR', from: {}, action: 'wait', conditions: ['approval'] } as Stage], transitions: [] };
+  assert.equal(approvable(graph, { stage: 'PR' }, {}), true);
+  assert.equal(answerable(graph, { stage: 'PR' }, 'feedback'), true);
+  assert.equal(exitOf(graph, 'PR', 'feedback'), undefined, 'a wait keeps no implicit feedback exit');
+  const merge = { stages: [{ name: 'PR', from: {}, action: 'wait', conditions: ['merge'] } as Stage], transitions: [] };
+  assert.equal(approvable(merge, { stage: 'PR' }, {}), false, 'a wait without approval is not approvable');
+});

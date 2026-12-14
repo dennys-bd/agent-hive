@@ -175,10 +175,10 @@ export const enter = ({ pinned: _pinned, ...task }: Task, stage: Stage): Task =>
 /** The reducer's half of leaveFlow (#566): what only means something inside a stage goes with it; the activity's own fields are leaveFlow's. */
 export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, ...task }: Task): Task => task;
 
-/** A stage action in flight on the activity (#755, #834, #877): a commands stage running, a wait for CI or an evaluation. It holds the task as a
- * worker does: not due again, not moved, no workspace change, no start. One rule, so they never drift. */
-export const inAction = (activity: Pick<Activity, 'commands' | 'ci' | 'evaluate'> | undefined): boolean =>
-  activity?.commands !== undefined || activity?.ci !== undefined || activity?.evaluate !== undefined;
+/** A stage action in flight on the activity (#755, #834, #877, #1181): a commands stage running, a wait for CI, an evaluation or a wait. It holds
+ * the task as a worker does: not due again, not moved, no workspace change, no start. One rule, so they never drift. */
+export const inAction = (activity: Pick<Activity, 'commands' | 'ci' | 'evaluate' | 'wait'> | undefined): boolean =>
+  activity?.commands !== undefined || activity?.ci !== undefined || activity?.evaluate !== undefined || activity?.wait !== undefined;
 
 /** A task a stage may act on: stopped, no delete activity in flight, still on the source, not carrying a failure that waits for a manual start, with
  * auto on (#164, #573) unless `nonAutoToo` (a wait-for-CI stage, #304: it holds no worker and runs nothing; a delete-activity stage under
@@ -533,7 +533,7 @@ export function dueActions(state: Pick<State, 'tasks' | 'stages' | 'deleteActivi
     const action = hiveAction(stage); // #710: a skill stage runs an agent, the fill's like a prompt stage
     if (stage === undefined || action === undefined || holdsWorker(stage) || !workerless) return false; // #727, #877: a commands or evaluate stage is the fill's; the others follow the workerless row
     const live = activityOf(state, taskId(c));
-    const nonAuto = action === 'waitForCi' || (action === 'deleteActivity' && state.deleteActivity.nonAutoTasks); // #304; #755: the scope widens its own stage only
+    const nonAuto = action === 'waitForCi' || action === 'wait' || (action === 'deleteActivity' && state.deleteActivity.nonAutoTasks); // #304, #1181: a wait holds no worker; #755: the scope widens its own stage only
     const allowed = isIdle(c, live, nonAuto);
     const placed = action === 'deleteActivity' || resolveWorkspace(c, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
     return allowed && placed && !hasSessionRun(c, state) && isDue(c, stage, now);

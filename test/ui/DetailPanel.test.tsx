@@ -382,6 +382,22 @@ test('a task in a manual gate with no session at all gets aprovar and the feedba
   expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/feedback', posted({ text: 'tighten the scope', start: true }));
 });
 
+test('a task in a wait stage awaiting approval gets aprovar and the feedback box, not the running block (#1181)', async () => {
+  const user = userEvent.setup();
+  const since = new Date().toISOString();
+  const waiting: State = withTasks(
+    { ...IDLE, stages: [{ name: 'dev', from: { board: ['Ready'] }, action: 'wait', conditions: ['approval'] }], activityRecords: rec() },
+    [{ ...STOPPED, approval: { since }, wait: { stage: 'dev', since, passed: [] } }],
+  );
+  render(<Panel state={waiting} initial={TASK} />);
+  const band = screen.getByRole('region', { name: 'aguardando aprovação' });
+  await user.click(within(band).getByRole('button', { name: 'aprovar' }));
+  expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/approve', posted());
+  await user.type(within(band).getByLabelText('Feedback'), 'rename it');
+  await user.click(within(band).getByRole('button', { name: 'na ordem' }));
+  expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/feedback', posted({ text: 'rename it', start: false }));
+});
+
 test('a task in a manual gate whose previous stage ran gets the status box of a task with no held session: aprovar and the feedback box with começar agora and na ordem (HIVE-2, #685)', async () => {
   const user = userEvent.setup();
   const used = '2026-09-26T10:00:00.000Z';

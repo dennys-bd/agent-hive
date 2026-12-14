@@ -80,7 +80,7 @@ function Comments({ comments, locale }: { comments: CommentsState; locale: strin
 function StatusBlock({ task, state, locale, isActivity }: { task: Task; state: State; locale: string; isActivity: boolean }) {
   const live = activityOf(state, task.item.itemId);
   if (isExhausted(task, state)) return <ExhaustedBlock task={task} state={state} locale={locale} />;
-  if (inAction(live)) return <RunningBlock task={task} state={state} />; // #914, #877: any stage run with no agent
+  if (inAction(live) && live?.wait === undefined) return <RunningBlock task={task} state={state} />; // #914, #877: any stage run with no agent; #1181: a wait answers in the status box
   return <StatusBox task={task} state={state} isActivity={isActivity} />;
 }
 
