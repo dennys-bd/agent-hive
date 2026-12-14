@@ -218,28 +218,29 @@ test('the map of the shipped new-build skill: its ## blocks in order with their 
   assert.deepEqual(map.errors, []);
   const [introduction, ...sections] = map.blocks;
   // #312 dropped the intro's `/hive:flow` (no such skill); since #431 it names `/hive:new-pr`, the one way it touches GitHub
-  assert.deepEqual(introduction, { kind: 'introduction', line: 19, endLine: 25, references: [{ kind: 'skill', name: 'hive:new-pr', line: 21 }] });
+  assert.deepEqual(introduction, { kind: 'introduction', line: 20, endLine: 26, references: [{ kind: 'skill', name: 'hive:new-pr', line: 22 }] });
   const headings = sections.filter((block): block is HeadingBlock => block.kind === 'heading');
   assert.equal(headings.length, sections.length, 'no chain outside a section');
   assert.deepEqual(
     headings.map((block) => [block.level, block.title, block.line, block.count]),
     [
-      // #431: count is the chains a section holds, one per value interpolated by condition (testCommand, uiCheck)
-      [2, 'Input', 26, 0],
-      [2, 'Rules', 70, 1],
-      [2, 'Working tree', 100, 0],
-      [2, 'Subagents', 106, 0],
-      [2, 'Stage 1 — Implementation', 121, 0],
+      // #431: count is the chains a section holds, one per value interpolated by condition (testCommand, uiCheck, and #1156's walkthrough)
+      [2, 'Input', 27, 1],
+      [2, 'Rules', 73, 2],
+      [2, 'Working tree', 110, 0],
+      [2, 'Subagents', 116, 0],
+      [2, 'Stage 1 — Implementation', 131, 0],
       // #666: the build is fixed in the session, under a part of its own
-      [2, 'Build-fix', 150, 0],
-      [2, 'Stage 2 — Code review', 184, 0],
-      [2, 'Stage 3 — Security review', 192, 0],
-      [2, "Stage 4 — Check against the spec's Done", 203, 0],
-      [2, 'Stage 5 — UI check', 211, 1],
-      [2, 'Stage 6 — Walkthrough', 225, 0],
-      [2, 'Stage 7 — PR', 262, 0],
-      [2, 'End', 270, 0],
-      [2, 'Stops', 277, 0],
+      [2, 'Build-fix', 160, 0],
+      [2, 'Stage 2 — Code review', 194, 0],
+      [2, 'Stage 3 — Security review', 202, 0],
+      [2, "Stage 4 — Check against the spec's Done", 213, 0],
+      [2, 'Stage 5 — UI check', 221, 1],
+      // #1156: the title's inline chain names the stage for both values of walkthrough, so the heading stays out of any chain
+      [2, 'Stage 6 — {% if walkthrough %}Walkthrough{% else %}Build notes{% endif %}', 235, 1],
+      [2, 'Stage 7 — PR', 301, 1],
+      [2, 'End', 318, 1],
+      [2, 'Stops', 332, 0],
     ],
   );
   const agentsOf = (block: HeadingBlock) => block.references.filter((reference) => reference.kind === 'agent');
@@ -255,15 +256,15 @@ test('the map of the shipped new-build skill: its ## blocks in order with their 
     'Stage 3 — Security review': ['hive:security-reviewer'],
     "Stage 4 — Check against the spec's Done": [],
     'Stage 5 — UI check': [],
-    'Stage 6 — Walkthrough': [],
+    'Stage 6 — {% if walkthrough %}Walkthrough{% else %}Build notes{% endif %}': [],
     'Stage 7 — PR': [],
     End: [],
     Stops: ['hive:tdd'],
   });
   const section = (title: string): HeadingBlock => headings.filter((block) => block.title === title)[0];
-  assert.deepEqual(agentsOf(section('Stage 1 — Implementation')), [{ kind: 'agent', name: 'hive:tdd', line: 127 }]);
-  assert.deepEqual(agentsOf(section('Stage 2 — Code review')), [{ kind: 'agent', name: 'hive:code-reviewer', line: 186 }]);
-  assert.deepEqual(agentsOf(section('Stage 3 — Security review')), [{ kind: 'agent', name: 'hive:security-reviewer', line: 198 }]);
+  assert.deepEqual(agentsOf(section('Stage 1 — Implementation')), [{ kind: 'agent', name: 'hive:tdd', line: 137 }]);
+  assert.deepEqual(agentsOf(section('Stage 2 — Code review')), [{ kind: 'agent', name: 'hive:code-reviewer', line: 196 }]);
+  assert.deepEqual(agentsOf(section('Stage 3 — Security review')), [{ kind: 'agent', name: 'hive:security-reviewer', line: 208 }]);
 });
 test('a marker line with thousands of spaces maps in linear time (#311)', () => {
   const started = Date.now();

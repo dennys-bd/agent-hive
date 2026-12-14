@@ -232,9 +232,9 @@ difference left for the {% if walkthrough %}walkthrough{% else %}PR body{% endif
 {% endif -%}
 Every visual check not run here is a manual step of the {% if walkthrough %}walkthrough{% else %}PR body{% endif %}.
 
-{% if walkthrough -%}
-## Stage 6 — Walkthrough
+## Stage 6 — {% if walkthrough %}Walkthrough{% else %}Build notes{% endif %}
 
+{% if walkthrough -%}
 Write `{{ walkthroughsDir }}/<YYYY-MM-DD>-<slug>.md`, in {{ docsLanguage }},
 `<slug>` being the plan's; one per task: when "Input" found one, update
 that file. It holds:
@@ -270,24 +270,7 @@ walkthrough; when the repository says nothing, the message is
 (`<slug>` without an issue). The bounded path has no spec or plan file
 and skips this.
 
-## Stage 7 — PR
-
-Run `/hive:new-pr` with the walkthrough's path and no base: it opens the
-PR. Its `<original> or <fork>?` question, asked when the workspace is a
-fork that lets the user choose, is the only one this run can ask. Do not
-merge. When the invoking prompt says to skip the PR, open none; the
-walkthrough is still written and committed.
-
-## End
-
-State the walkthrough's path and the PR's URL. The run's result is
-`walkthrough`, the file's path relative to the worktree, and `pr`, the
-URL of the code PR that targets the base (never a docs or a nested repo
-PR), left out when the PR was skipped.
-
 {% else -%}
-## Stage 6 — Build notes
-
 Work out, in {{ docsLanguage }}, the notes of this build; no file is written
 and nothing is committed for them. They hold:
 
@@ -314,16 +297,33 @@ message is `docs: update spec for #<n>`, `docs: update plan for #<n>` or
 (`<slug>` without an issue). The bounded path has no spec or plan file
 and skips this.
 
+{% endif -%}
 ## Stage 7 — PR
 
+{% if walkthrough -%}
+Run `/hive:new-pr` with the walkthrough's path and no base: it opens the
+PR. Its `<original> or <fork>?` question, asked when the workspace is a
+fork that lets the user choose, is the only one this run can ask. Do not
+merge. When the invoking prompt says to skip the PR, open none; the
+walkthrough is still written and committed.
+
+{% else -%}
 Run `/hive:new-pr` with no base, passing the build notes in the prompt
 that invokes it: it opens the PR. Its `<original> or <fork>?` question, asked when the workspace is a
 fork that lets the user choose, is the only one this run can ask. Do not
 merge. When the invoking prompt says to skip the PR, open none; the
 notes are stated in the End message.
 
+{% endif -%}
 ## End
 
+{% if walkthrough -%}
+State the walkthrough's path and the PR's URL. The run's result is
+`walkthrough`, the file's path relative to the worktree, and `pr`, the
+URL of the code PR that targets the base (never a docs or a nested repo
+PR), left out when the PR was skipped.
+
+{% else -%}
 State the PR's URL, and the build notes when the PR was skipped. The
 run's result is `pr`, the URL of the code PR that targets the base (never a docs or a
 nested repo PR), left out when the PR was skipped.
