@@ -239,8 +239,8 @@ test('the map of the shipped new-build skill: its ## blocks in order with their 
       // #1156: the title's inline chain names the stage for both values of walkthrough, so the heading stays out of any chain
       [2, 'Stage 6 — {% if walkthrough %}Walkthrough{% else %}Build notes{% endif %}', 235, 1],
       [2, 'Stage 7 — PR', 301, 1],
-      [2, 'End', 318, 1],
-      [2, 'Stops', 332, 0],
+      [2, 'End', 319, 1],
+      [2, 'Stops', 333, 0],
     ],
   );
   const agentsOf = (block: HeadingBlock) => block.references.filter((reference) => reference.kind === 'agent');

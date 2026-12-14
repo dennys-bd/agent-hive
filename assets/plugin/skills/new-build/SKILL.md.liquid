@@ -286,9 +286,9 @@ and nothing is committed for them. They hold:
 Then bring the spec and the plan up to what was built, measured against
 the deviations the build notes list. Wherever the build departed from them
 (a file, a name, an interface, a step, a test, a fix from the reviews),
-edit those lines so they describe the code as it is. Never edit the spec's `## Closed decisions`, `## Done` or
-`## Out of scope`: a criterion not met stays as written, and the build
-notes record it. Commit each file
+edit those lines so they describe the code as it is. Never edit the
+spec's `## Closed decisions`, `## Done` or `## Out of scope`: a criterion
+not met stays as written, and the build notes record it. Commit each file
 where the repository's rules say, in its agent instructions file: this
 repository, or the nested one that holds the file, on the branch that
 checkout is on, never switched; when the repository says nothing, the
@@ -308,11 +308,12 @@ merge. When the invoking prompt says to skip the PR, open none; the
 walkthrough is still written and committed.
 
 {% else -%}
-Run `/hive:new-pr` with no base, passing the build notes in the prompt
-that invokes it: it opens the PR. Its `<original> or <fork>?` question, asked when the workspace is a
-fork that lets the user choose, is the only one this run can ask. Do not
-merge. When the invoking prompt says to skip the PR, open none; the
-notes are stated in the End message.
+Run `/hive:new-pr` with no base, handing it the build notes in the prompt
+that invokes it, after the skill's name: it opens the PR. Its
+`<original> or <fork>?` question, asked when the workspace is a fork that
+lets the user choose, is the only one this run can ask. Do not merge.
+When the invoking prompt says to skip the PR, open none; the notes are
+stated in the End message.
 
 {% endif -%}
 ## End
@@ -325,8 +326,8 @@ PR), left out when the PR was skipped.
 
 {% else -%}
 State the PR's URL, and the build notes when the PR was skipped. The
-run's result is `pr`, the URL of the code PR that targets the base (never a docs or a
-nested repo PR), left out when the PR was skipped.
+run's result is `pr`, the URL of the code PR that targets the base
+(never a docs or a nested repo PR), left out when the PR was skipped.
 
 {% endif -%}
 ## Stops

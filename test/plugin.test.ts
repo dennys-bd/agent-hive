@@ -312,8 +312,8 @@ test('/hive:new-build with walkthrough off renders build notes in place of the w
   assert.match(rendered, /no file is written\s+and nothing is committed for them/);
   for (const heading of ['## What was built', '## Open findings', '## Done criteria not met', '## Tests', '## Manual checks']) assert.ok(rendered.includes(heading), heading);
   assert.match(rendered, /Then bring the spec and the plan up to what was built/, 'the spec and the plan are still brought up to date');
-  assert.match(rendered, /Never edit the spec's `## Closed decisions`, `## Done` or\s+`## Out of scope`/);
-  assert.match(rendered, /Run `\/hive:new-pr` with no base, passing the build notes in the prompt\s+that invokes it/);
+  assert.match(rendered, /Never edit the\s+spec's `## Closed decisions`, `## Done` or `## Out of scope`/);
+  assert.match(rendered, /Run `\/hive:new-pr` with no base, handing it the build notes in the prompt\s+that invokes it, after the skill's name/);
   assert.match(rendered, /run's result is\s+`pr`, the URL/);
   assert.doesNotMatch(rendered, /result is\s+`walkthrough`/);
 });
@@ -321,7 +321,10 @@ test('/hive:new-build with walkthrough off renders build notes in place of the w
 test('/hive:new-pr takes build notes from the invoking prompt into the body when there is no walkthrough (#1156)', async () => {
   const rendered = renderedFor(await skillText('new-pr'));
   assert.match(rendered, /Build notes handed in by the prompt that invoked this skill/);
-  assert.match(rendered, /their own sections \(`## What was built`, `## Open findings`,\s+`## Done criteria not met`, `## Manual checks`\)/);
+  assert.match(rendered, /their own sections\s+\(`## What was built`, `## Open findings`, `## Done criteria not met`,\s+`## Manual checks`\)/);
+  assert.match(rendered, /with build notes, there is no walkthrough\s+and none is looked for below/, 'handed-in notes win over a walkthrough found on the branch');
+  assert.match(rendered, /build notes have no file to link, so `## What was\s+built` is cut short instead/, 'notes over GitHub\'s limit are cut, never linked');
+  assert.match(rendered, /build notes replace\s+the body's notes sections the same way, or are appended/, 'an open PR gets the new notes');
 });
 
 // #432: new-plan interpolates each value where it is used, reads no reference and plans no slices: the build makes one diff and one PR
