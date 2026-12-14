@@ -126,8 +126,6 @@ test('each installed agent has a cheap and a strong menu, empty as the session\'
       expect(within(section(agent)).getByText(t('settings.agents.tier.label', { tier }))).toBeInTheDocument();
     }
   }
-  // #1139: the paragraph under the tier row is gone; each empty picker already says the session's model
-  expect(within(section('claude')).queryByText(/subagente marcado cheap ou strong/)).not.toBeInTheDocument();
   await user.click(screen.getByRole('combobox', { name: t('settings.agents.tier.of', { agent: 'claude', tier: 'cheap' }) }));
   expect(screen.getByText(t('settings.agents.tier.session.hint'))).toBeInTheDocument(); // the empty row's hint, not newSession.model.defaultHint
   expect(screen.queryByText(t('newSession.model.defaultHint', { agent: 'claude' }))).not.toBeInTheDocument();

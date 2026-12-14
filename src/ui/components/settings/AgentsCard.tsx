@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ModelMenu } from '@/components/LaunchMenus';
 import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
-import { FIELD, FIELD_LABEL } from '@/components/settings/field-row';
+import { FIELD, FIELD_LABEL, MODEL_ROW_FIELD } from '@/components/settings/field-row';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -56,9 +56,6 @@ function AgentHeader({ agent, draft, isInstalled, onChange }: SectionProps & { i
     </div>
   );
 }
-
-// the model row's cells have no hint, so they span two rows: a third, empty one would add a gap when the row stacks under 36rem (#1139)
-const MODEL_ROW_FIELD = 'row-span-2 grid grid-rows-subgrid';
 
 // #1129: the model `cheap` and `strong` map to, two cells of the model row (#1139); '' shows the session's model, since no model is written
 function TierFields({ agent, draft, options, onChange }: SectionProps & { options?: AgentLaunchOptions }) {
