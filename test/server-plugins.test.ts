@@ -22,7 +22,7 @@ async function serve(t: TestContext, f: Fixture, stages: Stage[] = [], variables
   const store = createCustomStore({ home: f.home, pluginSource: f.pluginSource, workspaces: () => f.workspaces, onChange: () => undefined, log });
   const workspaces = f.workspaces.map((w) => ({ ...w, variables: variables[w.name] ?? {}, fork: null, nestedRepos: [], ...settings[w.name] }));
   registerPluginRoutes(app, {
-    requireLive: () => ({ runtime: { config: { baseBranch: 'main', gitlabHosts: ['git.example.com'], comb: { workspaces, flows: [{ stages }] } } } }),
+    requireLive: () => ({ runtime: { config: { baseBranch: 'main', gitlabHosts: ['git.example.com'], variables: {}, comb: { workspaces, flows: [{ stages }] } } } }),
     store,
     home: f.home,
     pluginSource: f.pluginSource,

@@ -268,29 +268,35 @@ export const hasDeclarations = (header: Record<string, unknown>): boolean =>
 // What makes a header delivered rather than kept byte for byte: declarations (#338), an agent's can: (#665), a tier (#1131)
 const rewritesHeader = (header: Record<string, unknown>): boolean => hasDeclarations(header) || hasCapabilities(header) || hasTier(header);
 
-/** The workspace a render is for (#621): its name, which is the `workspace` built-in, its values from the config, and the other built-ins read
- * from its Settings (#742). src/fork.ts's renderWorkspaceOf builds it from the config; a render for no workspace passes NO_BUILT_INS. */
-export type RenderWorkspace = Pick<Workspace, 'name' | 'variables'> & { builtIns: BuiltIns };
-/** Where a variable's value comes from for a workspace (#621, decision 3). */
-export type ValueSource = 'override' | 'workspace' | 'default';
+/** The workspace a render is for (#621): its name, which is the `workspace` built-in, its values and the config's global values (#1173), and
+ * the other built-ins read from its Settings (#742). src/fork.ts's renderWorkspaceOf builds it from the config; a render for no workspace
+ * passes NO_BUILT_INS and `globals: {}`. */
+export type RenderWorkspace = Pick<Workspace, 'name' | 'variables'> & { globals: Record<string, VariableValue>; builtIns: BuiltIns };
+/** Where a variable's value comes from for a workspace (#621, decision 3; #1173 adds the global value). */
+export type ValueSource = 'override' | 'workspace' | 'global' | 'default';
 
-// #621, decision 3: first match wins, the template's own workspaces: entry, the workspace's value, the default; an explicit null is a value
-// at each step
+// #621 decision 3, #1173: first match wins, the template's own workspaces: entry, the workspace's value, the global value, the default; an
+// explicit null is a value at each step
 export function valueSource(variable: TemplateVariable, workspace: RenderWorkspace): ValueSource {
   if (Object.hasOwn(variable.workspaces, workspace.name)) return 'override';
-  return Object.hasOwn(workspace.variables, variable.name) ? 'workspace' : 'default';
+  if (Object.hasOwn(workspace.variables, variable.name)) return 'workspace';
+  return Object.hasOwn(workspace.globals, variable.name) ? 'global' : 'default';
 }
 
 export function valueFor(variable: TemplateVariable, workspace: RenderWorkspace): VariableValue {
   const source = valueSource(variable, workspace);
   if (source === 'override') return variable.workspaces[workspace.name];
-  return source === 'workspace' ? workspace.variables[variable.name] : variable.default;
+  if (source === 'workspace') return workspace.variables[variable.name];
+  return source === 'global' ? workspace.globals[variable.name] : variable.default;
 }
 
-/** Why the workspace's value does not hold for this declaration (#621, decision 6), or undefined. The parse already checked the default and
- * the template's own entries, so only a value read from the workspace can be one the declaration cannot take. */
-export const workspaceValueProblem = (variable: TemplateVariable, workspace: RenderWorkspace): string | undefined =>
-  (valueSource(variable, workspace) === 'workspace' ? valueProblem(variable.kind, variable.values ?? [], workspace.variables[variable.name]) : undefined);
+/** Why a value read from the config (the workspace's, #621 decision 6, or the global one, #1173) does not hold for this declaration, or
+ * undefined. The parse already checked the default and the template's own entries. */
+export function workspaceValueProblem(variable: TemplateVariable, workspace: RenderWorkspace): string | undefined {
+  const source = valueSource(variable, workspace);
+  if (source !== 'workspace' && source !== 'global') return undefined;
+  return valueProblem(variable.kind, variable.values ?? [], valueFor(variable, workspace));
+}
 
 const contextFor = (variables: TemplateVariable[], workspace: RenderWorkspace): Record<string, unknown> => ({
   ...Object.fromEntries(variables.map((variable) => [variable.name, valueFor(variable, workspace)])),
@@ -306,7 +312,9 @@ function valueErrors(parsed: ParsedTemplate, workspace: RenderWorkspace): Templa
     .map(({ name, line }) => ({ line, variable: name, message: `variable "${name}" is required and has no value for workspace "${workspace.name}"` }));
   const invalid = parsed.variables.flatMap((variable) => {
     const problem = workspaceValueProblem(variable, workspace);
-    return problem === undefined ? [] : [{ line: variable.line, variable: variable.name, message: `variable "${variable.name}": the value of workspace "${workspace.name}" ${problem}` }];
+    if (problem === undefined) return [];
+    const whose = valueSource(variable, workspace) === 'global' ? `the global value, read by workspace "${workspace.name}",` : `the value of workspace "${workspace.name}"`;
+    return [{ line: variable.line, variable: variable.name, message: `variable "${variable.name}": ${whose} ${problem}` }];
   });
   return [...missing, ...invalid];
 }

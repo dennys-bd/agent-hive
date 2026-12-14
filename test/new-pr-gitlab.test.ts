@@ -10,7 +10,7 @@ import type { BuiltIns } from '../src/template.js';
 const skillText = (): Promise<string> => readFile(join(pluginSource(), 'skills', 'new-pr', 'SKILL.md.liquid'), 'utf8');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 function rendered(text: string, builtIns: BuiltIns = NO_BUILT_INS): string {
-  const result = renderTemplate(parseTemplate(text), { name: 'a', variables: {}, builtIns });
+  const result = renderTemplate(parseTemplate(text), { name: 'a', variables: {}, globals: {}, builtIns });
   if (!result.ok) return assert.fail(`${result.errors[0]?.line}: ${result.errors[0]?.message}`);
   return flat(result.text);
 }

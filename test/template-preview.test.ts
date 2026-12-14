@@ -45,7 +45,7 @@ const CHAINS = [
 ].join('\n');
 const parsed = parseTemplate(CHAINS);
 const map = buildMap(parsed);
-const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace => ({ name, variables, builtIns: NO_BUILT_INS });
+const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace => ({ name, variables, globals: {}, builtIns: NO_BUILT_INS });
 
 function kept(preview: Preview): string {
   assert.ok(preview.ok);

@@ -20,6 +20,8 @@ test('VariableList works on any text: no origin and no lint line when none is gi
   expect(within(row).queryByText(/falta|nunca usada/)).not.toBeInTheDocument();
   await user.click(within(row).getByRole('button', { name: 'editar docsRepo' }));
   const form = screen.getByRole('form', { name: 'editar docsRepo' });
+  expect(within(form).queryByRole('textbox', { name: 'valor global' })).toBeNull();
+  expect(within(form).getByRole('textbox', { name: 'default' })).toBeInTheDocument();
   expect(within(form).queryByRole('group', { name: 'valor por workspace' })).not.toBeInTheDocument();
   await user.type(within(form).getByRole('textbox', { name: 'hive-site · só neste template' }), 'site-docs');
   await user.click(within(form).getByRole('button', { name: 'salvar' }));

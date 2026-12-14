@@ -20,6 +20,7 @@ export interface VariableListProps {
   viewAs?: string; // a workspace's preview: the other workspaces' values are dimmed
   values?: WorkspaceRenders; // #621, #742: each workspace's values and built-ins; omitted (a passage), a line reads only the text's own entries
   footer?: ReactNode; // #742: last in the scroll column, the pane's built-ins; a protocol passage passes none
+  onGlobalValue?(name: string, value: VariableValue | undefined): Promise<MessageKey | undefined>; // #1173: the form's default field for an existing declaration
   onWorkspaceValue?(workspace: string, name: string, value: VariableValue | undefined): Promise<MessageKey | undefined>; // #621: omitted, every write is the text's own entry
 }
 interface Removal { name: string; lines: number[] }
@@ -31,9 +32,9 @@ interface RowProps {
 
 const ORIGIN: Record<Origin, MessageKey> = { hive: 'plugins.variables.fromHive', yours: 'plugins.variables.yours' };
 // #621, decision 1: where a workspace's value comes from
-const SOURCE: Record<ValueSource, MessageKey> = { override: 'plugins.variables.source.override', workspace: 'plugins.variables.source.workspace', default: 'plugins.variables.default' };
+const SOURCE: Record<ValueSource, MessageKey> = { override: 'plugins.variables.source.override', workspace: 'plugins.variables.source.workspace', global: 'plugins.variables.source.global', default: 'plugins.variables.default' };
 const NO_FINDINGS: readonly LintAnnotation[] = [];
-const NO_VALUES: WorkspaceRenders = { variables: {}, builtIns: {} };
+const NO_VALUES: WorkspaceRenders = { variables: {}, globals: {}, builtIns: {} };
 const ICON_BUTTON = 'size-5 text-faint hover:text-foreground';
 const MISSING = '—';
 const MUTED = 'text-muted-foreground';
@@ -153,7 +154,7 @@ function PaneHead({ isDisabled, onAdd }: { isDisabled: boolean; onAdd(): void })
  * or a protocol passage's draft) and the workspace route (#621). The parse is memoised on the text: the list re-renders on every keystroke
  * (decision 23). A header that does not parse replaces the list with its line and hides the form (decision 22). "+ variable" opens the form
  * at the top; the pencil opens it in its card's place, so a card and its form never show together. */
-export function VariableList({ text, workspaces, onApply, originOf, findings, onFinding, viewAs, values = NO_VALUES, onWorkspaceValue, footer }: VariableListProps) {
+export function VariableList({ text, workspaces, onApply, originOf, findings, onFinding, viewAs, values = NO_VALUES, onWorkspaceValue, onGlobalValue, footer }: VariableListProps) {
   const parsed = useMemo(() => parseTemplate(text), [text]);
   const [error, setError] = useState<MessageKey>();
   const [removal, setRemoval] = useState<Removal>();
@@ -168,7 +169,7 @@ export function VariableList({ text, workspaces, onApply, originOf, findings, on
   const formOf = (variable?: TemplateVariable) => (
     <VariableForm
       key={variable?.name ?? ''} text={text} workspaces={workspaces} variable={variable} values={values.variables}
-      onApply={onApply} onWorkspaceValue={onWorkspaceValue} onClose={() => setForm(undefined)}
+      onApply={onApply} onWorkspaceValue={onWorkspaceValue} globals={values.globals} onGlobalValue={onGlobalValue} onClose={() => setForm(undefined)}
     />
   );
   return (

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig, parseConfig } from '../src/config.js';
-import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateFlows, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
+import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateFlows, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
 import { combConfig, FILTER, LOCAL_STAGES } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
@@ -343,4 +343,12 @@ test('migrateAgentTiers gives a file from before #1129 every agent with both cel
   assert.deepEqual(parseConfig(migrateConfig(bare)).agentTiers, AGENT_TIERS_DEFAULT);
   const { agentModels: _m, agentEnabled: _e, ...preDefaults } = bare;
   assert.deepEqual(parseConfig(migrateConfig(preDefaults)).agentTiers, AGENT_TIERS_DEFAULT, 'a pre-#482 file: copilot gets its cells too');
+});
+
+test('a file from before #1173 gets an empty top-level variables; a file with one keeps it; idempotent', () => {
+  assert.deepEqual(migrateGlobalVariables({ theme: 'system' }), { theme: 'system', variables: {} });
+  assert.deepEqual(migrateGlobalVariables({ variables: { chatLanguage: 'pt-BR' } }), { variables: { chatLanguage: 'pt-BR' } });
+  const once = migrateGlobalVariables({ theme: 'system' });
+  assert.deepEqual(migrateGlobalVariables(once), once);
+  assert.deepEqual((migrateConfig({ theme: 'system' }) as { variables: unknown }).variables, {}, 'migrateConfig runs it');
 });

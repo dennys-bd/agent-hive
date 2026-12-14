@@ -1546,3 +1546,11 @@ test('parseConfig requires agentTiers and refuses another agent\'s model in a ce
   assert.throws(() => parseConfig({ ...GITHUB, agentTiers: { ...table, codex: { cheap: 'opus', strong: null } } }),
     { message: 'hive.config.json: "agentTiers.codex.cheap" "opus" is a Claude model; codex needs a Codex model name' });
 });
+
+test('the top-level variables (#1173): parsed like a workspace\'s, each fault named', () => {
+  assert.deepEqual(parseConfig(github({ variables: { chatLanguage: 'pt-BR', quick: false, dir: null } })).variables, { chatLanguage: 'pt-BR', quick: false, dir: null });
+  assert.throws(() => parseConfig(github({ variables: [] })), { message: 'hive.config.json: "variables" must be an object of variable values, {} for none (#621)' });
+  assert.throws(() => parseConfig(github({ variables: { '1x': 'a' } })), /"variables\.1x" is not a variable name/);
+  assert.throws(() => parseConfig(github({ variables: { workspace: 'a' } })), /"variables\.workspace" is not a variable name/);
+  assert.throws(() => parseConfig(github({ variables: { dir: 3 } })), { message: 'hive.config.json: "variables.dir" must be a string, true, false or null' });
+});

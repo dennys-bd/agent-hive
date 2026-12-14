@@ -1632,6 +1632,7 @@ export interface Config {
   theme: Theme; // required, no default (#296); main.ts reads it raw for the windows' first paint (configuredTheme)
   terminalFont: string; // required, no default (#376): one font family name, trimmed; "" = the system monospace. The UI quotes it (terminalFontStack)
   trustedDomains: string[]; // required, no default (#404): hosts whose terminal links open without asking; a host covers its subdomains. Trimmed, lowercased, no duplicates
+  variables: Record<string, VariableValue>; // #1173: required; the global template variables, every workspace's fallback after its own value and before a declaration's default; {} = none
   gitlabHosts: string[]; // required, no default (#1044): the self-hosted GitLab hosts beside gitlab.com, matched exactly by repo-host.ts. Trimmed, lowercased, no duplicates, never gitlab.com or github.com
   shortcuts: Shortcuts; // required, no default (#449): only the user's changes to the keyboard shortcuts; {} = every default
   consoleLines: number; // required, no default (#353): the most lines a console channel keeps, summed over its runs; integer CONSOLE_LINES_MIN..CONSOLE_LINES_MAX
@@ -2472,7 +2473,7 @@ export interface ForkBuiltIn { remote: string; pr: PrTarget; baseRemote: string 
 export interface BuiltIns { fork: ForkBuiltIn | null; baseBranch: string | null; nestedRepos: readonly string[]; gitlabHosts: readonly string[] }
 /** Each workspace's built-ins by its name (#742): what GET /api/lint-input answers beside `variables`. */
 export type WorkspaceBuiltIns = Record<string, BuiltIns>;
-export interface LintInputRead { catalogue: LintItem[]; scripts: string[]; variables: WorkspaceVariables; builtIns: WorkspaceBuiltIns } // #621: each workspace's values, #742: its built-ins, by name
+export interface LintInputRead { catalogue: LintItem[]; scripts: string[]; variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns } // #1173: the config's global values, #621: each workspace's values, #742: its built-ins, by name
 
 /** A conflict's two answers in a version's update (#324): keep the version's text, or take the shipped one. */
 export const UPDATE_CHOICES = ['mine', 'hive'] as const;

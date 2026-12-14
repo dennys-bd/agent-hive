@@ -146,6 +146,17 @@ test('POST /settings gives a new workspace no variables and keeps a saved worksp
   assert.deepEqual(after.comb.workspaces.map((w) => w.variables), [{ specsDir: 'design/specs' }]);
 });
 
+test('POST /settings writes {} as the global variables first, then keeps the saved ones whatever the body sends: only the plugins view writes them (#1173)', async (t) => {
+  const { home, base } = await start(t);
+  assert.equal((await postSettings(base, BODY)).status, 200);
+  const first = JSON.parse(await readFile(configFile(home), 'utf8')) as Config;
+  assert.deepEqual(first.variables, {}, 'a first save has none');
+  await writeFile(configFile(home), JSON.stringify({ ...first, variables: { chatLanguage: 'pt-BR' } })); // what PUT /variables/chatLanguage leaves on disk
+  assert.equal((await postSettings(base, { ...BODY, variables: { chatLanguage: 'en' } } as typeof BODY)).status, 200);
+  const after = JSON.parse(await readFile(configFile(home), 'utf8')) as Config;
+  assert.deepEqual(after.variables, { chatLanguage: 'pt-BR' });
+});
+
 test('POST /settings refuses, writing nothing, two workspaces whose paths resolve to the same folder', async (t) => {
   const { base, home, repo } = await start(t);
   const same: Workspace[] = [{ name: 'a', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, { name: 'b', path: `${repo}/`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }];
@@ -186,7 +197,7 @@ test('POST /settings writes the config with defaults and boots the runtime on th
   assert.equal(res.status, 200);
   assert.deepEqual(await json(res), { ok: true });
   const { prefix, sources, flows, commands, hiveSource, createIn, ...rest } = BODY;
-  assert.deepEqual(JSON.parse(await readFile(configFile(home), 'utf8')), { ...DEFAULT_CONFIG, ...rest, accounts: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, comb: { prefix, workspaces: workspacesAt(repo), sources, flows: [{ name: 'main', stages: chained(flatten(flows ?? []).stages).stages, transitions: chained(flatten(flows ?? []).stages).transitions }], commands, hiveSource, createIn } }, 'setup writes the one workspace: the folder the body named');
+  assert.deepEqual(JSON.parse(await readFile(configFile(home), 'utf8')), { ...DEFAULT_CONFIG, ...rest, accounts: {}, variables: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, comb: { prefix, workspaces: workspacesAt(repo), sources, flows: [{ name: 'main', stages: chained(flatten(flows ?? []).stages).stages, transitions: chained(flatten(flows ?? []).stages).transitions }], commands, hiveSource, createIn } }, 'setup writes the one workspace: the folder the body named');
   await server.poll(); // the first poll runs in the background (#59); wait for it before reading tasks
   const state = server.getState();
   assert.equal(state?.workers.length, 0);

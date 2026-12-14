@@ -64,6 +64,7 @@ const CONFIG: Config = {
   theme: 'dark', // not the form default, so draftFrom visibly reads it (#296)
   terminalFont: 'MesloLGS NF', // not the form default, so draftFrom visibly reads it (#376)
   trustedDomains: ['github.com', 'docs.example.com'], // not the form default, so draftFrom visibly reads it (#404)
+  variables: {},
   gitlabHosts: ['git.example.com'], // not the form default, so draftFrom visibly reads it (#1044)
   shortcuts: { toggleRight: 'CmdOrCtrl+Shift+Y', clear: null }, // not the form default, so draftFrom visibly reads it (#449)
   consoleLines: 20000, // not the form default, so draftFrom visibly reads it (#353)

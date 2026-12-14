@@ -31,7 +31,7 @@ const VARIABLES: Record<string, string[]> = {
 };
 // A template rendered for `workspace`, with its values (#621) and built-ins (#742); a failure names its first error
 function renderedFor(text: string, workspace = 'a', variables: Record<string, VariableValue> = {}, builtIns: BuiltIns = NO_BUILT_INS): string {
-  const result = renderTemplate(parseTemplate(text), { name: workspace, variables, builtIns });
+  const result = renderTemplate(parseTemplate(text), { name: workspace, variables, globals: {}, builtIns });
   if (!result.ok) return assert.fail(`${result.errors[0]?.line}: ${result.errors[0]?.message}`);
   return result.text;
 }

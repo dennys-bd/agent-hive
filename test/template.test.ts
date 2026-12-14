@@ -112,7 +112,7 @@ function failure(result: RenderResult): TemplateError[] {
   return result.ok ? [] : result.errors;
 }
 
-const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace => ({ name, variables, builtIns: NO_BUILT_INS });
+const at = (name: string, variables: RenderWorkspace['variables'] = {}, globals: RenderWorkspace['globals'] = {}): RenderWorkspace => ({ name, variables, globals, builtIns: NO_BUILT_INS });
 
 test('rendering takes the workspace\'s value, else the default; a null default takes the else; workspace is built in (#310)', () => {
   const parsed = parseTemplate(TEMPLATE);
@@ -254,7 +254,7 @@ test('a workspace value a declaration cannot take fails that workspace\'s render
 });
 
 // #742: the Hive's own values from the workspace's Settings, beside workspace
-const BUILT = (builtIns: Partial<BuiltIns>): RenderWorkspace => ({ name: 'app', variables: {}, builtIns: { ...NO_BUILT_INS, ...builtIns } });
+const BUILT = (builtIns: Partial<BuiltIns>): RenderWorkspace => ({ name: 'app', variables: {}, globals: {}, builtIns: { ...NO_BUILT_INS, ...builtIns } });
 const BUILT_IN_BODY = [
   '---', 'name: x', '---',
   '{% if fork %}fork {{ fork.remote }} pr {{ fork.pr }} base remote {{ fork.baseRemote }}{% else %}no fork{% endif %}',
@@ -350,4 +350,21 @@ test('a can: that is not a non-empty list of known capabilities is one error at 
   assert.deepEqual(headerErrors('can: []'), [{ line: 2, message: `can must be a non-empty list out of ${KNOWN_CAPABILITIES}` }]);
   assert.deepEqual(headerErrors('can: [read, write, shell, dispatch]'), []);
   assert.deepEqual(failure(renderTemplate(parseTemplate(agentHeader('can: [fly]')), at('hive'))).map((error) => error.line), [4], 'a typo never silently drops a tool');
+});
+
+test('the global value sits between the workspace value and the default, an explicit null a value at each step (#1173)', () => {
+  const [dir] = parseTemplate('---\nvariables:\n  dir: { default: d, workspaces: { a: o } }\n---\n{{ dir }}\n').variables;
+  assert.deepEqual(
+    [valueSource(dir, at('a', { dir: 'w' }, { dir: 'g' })), valueSource(dir, at('b', { dir: 'w' }, { dir: 'g' })), valueSource(dir, at('b', {}, { dir: 'g' })), valueSource(dir, at('b'))],
+    ['override', 'workspace', 'global', 'default'],
+  );
+  assert.deepEqual([valueFor(dir, at('b', {}, { dir: 'g' })), valueFor(dir, at('b', { dir: null }, { dir: 'g' })), valueFor(dir, at('b', {}, { dir: null }))], ['g', null, null]);
+  const required = parseTemplate('---\nvariables:\n  team: { required: true }\n---\n{{ team }}\n');
+  assert.deepEqual(renderTemplate(required, at('a', {}, { team: 'core' })), { ok: true, text: 'core\n' }, 'a global value satisfies required');
+});
+
+test('a global value a declaration cannot take fails the render naming the global value; a workspace value shadows it (#1173)', () => {
+  const parsed = parseTemplate('---\nvariables:\n  flags: { values: [none, always], default: none }\n---\n{{ flags }}\n');
+  assert.deepEqual(failure(renderTemplate(parsed, at('a', {}, { flags: 'sometimes' }))), [{ line: 3, variable: 'flags', message: 'variable "flags": the global value, read by workspace "a", must be one of none, always' }]);
+  assert.deepEqual(renderTemplate(parsed, at('a', { flags: 'always' }, { flags: 'sometimes' })), { ok: true, text: 'always\n' });
 });

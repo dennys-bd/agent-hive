@@ -10,7 +10,7 @@ import { agentFixOf, fixOf } from '@/lib/annotation-fix';
 import { getJson, sendJson } from '@/lib/api';
 import { HIVE_ORIGIN } from '@/lib/plugins';
 import { renderFor, type WorkspaceRenders } from '@/lib/workspace-values';
-import { writeWorkspaceValue } from '@/lib/workspace-variables-api';
+import { writeGlobalValue, writeWorkspaceValue } from '@/lib/workspace-variables-api';
 import { isMarkdown } from '@/lib/template-view';
 
 /** An annotation the editor shows (#329): the lint's, or the template reviewer's, which carries source: 'agent' (#328). */
@@ -25,6 +25,7 @@ export interface Annotations {
   list: readonly EditorAnnotation[]; // the open file's, not dismissed: the lint's, then the agent's
   values: WorkspaceRenders; // #621, #742: each workspace's variables and built-ins from the lint input, which the preview, a chain's reach and the pane read
   writeValue(workspace: string, name: string, value: VariableValue | undefined): Promise<MessageKey | undefined>; // #621: through its route; the pane shows the answer's error
+  writeGlobal(name: string, value: VariableValue | undefined): Promise<MessageKey | undefined>; // #1173: through its route; the form shows the answer's error
   review: Review; // the reviewer's setting, run and failure (#329)
   open?: EditorAnnotation; // the card shown
   revealed?: { line: number; n: number }; // the source line openAt last revealed; n changes on every reveal, so one line twice reveals twice
@@ -44,9 +45,11 @@ interface Failure { item: string; dismissal: string } // the dismissal a write d
 interface Ledger { latest: RefObject<Lists>; put(key: string, list: Dismissed): void; setFailed(update: (last: Failure | undefined) => Failure | undefined): void }
 
 const NONE: readonly LintAnnotation[] = [];
-const EMPTY_INPUT: LintInputRead = { catalogue: [], scripts: [], variables: {}, builtIns: {} };
+const EMPTY_INPUT: LintInputRead = { catalogue: [], scripts: [], variables: {}, globals: {}, builtIns: {} };
 const FIX_STALE: MessageKey = 'plugins.annotations.fixStale';
 const VALUE_FAILED: MessageKey = 'plugins.variables.workspaceValueFailed';
+const GLOBAL_FAILED: MessageKey = 'plugins.variables.globalValueFailed';
+type SetGlobals = (globals: Record<string, VariableValue>) => void;
 type SetVariables = (workspace: string, variables: Record<string, VariableValue>) => void;
 const MAX_KEYS = 1000; // server-plugins.ts's MAX_DISMISSED: that module is the server's
 // What apply writes: the lint's edit, an agent fix's new text, 'stale' once that fix's span left its line (#981), nothing for an advice
@@ -60,7 +63,7 @@ const idOf = (a: EditorAnnotation): string => `${a.line}\0${checkOf(a)}\0${a.tit
 const isKeys = (value: unknown): value is string[] => Array.isArray(value) && value.every((key) => typeof key === 'string');
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isLintInput = (value: unknown): value is LintInputRead =>
-  isRecord(value) && Array.isArray(value.catalogue) && Array.isArray(value.scripts) && isRecord(value.variables) && isRecord(value.builtIns);
+  isRecord(value) && Array.isArray(value.catalogue) && Array.isArray(value.scripts) && isRecord(value.variables) && isRecord(value.globals) && isRecord(value.builtIns);
 function dismissedUrl(id: string, version?: string | null): string {
   const base = `/api/items/${encodeURIComponent(id)}/dismissed`;
   return version === undefined || version === null ? base : `${base}?${new URLSearchParams({ version })}`;
@@ -79,7 +82,7 @@ function scopeOf({ item, read, path, viewAs }: ItemEditor): Scope | undefined {
 
 // The catalogue's variables, the plugin's scripts and each workspace's values (#621), read once and again when the catalogue changes; a
 // failed read lints against nothing. A workspace value the pane saved replaces that workspace's values here, so nothing waits on a read
-function useLintInput(items: readonly CatalogueItem[] | undefined): { input: LintInputRead; setVariables: SetVariables } {
+function useLintInput(items: readonly CatalogueItem[] | undefined): { input: LintInputRead; setVariables: SetVariables; setGlobals: SetGlobals } {
   const [input, setInput] = useState<LintInputRead>(EMPTY_INPUT);
   useEffect(() => {
     if (items === undefined) return undefined;
@@ -95,7 +98,8 @@ function useLintInput(items: readonly CatalogueItem[] | undefined): { input: Lin
   const setVariables = useCallback<SetVariables>((workspace, variables) => {
     setInput((last) => ({ ...last, variables: { ...last.variables, [workspace]: variables } }));
   }, []);
-  return { input, setVariables };
+  const setGlobals = useCallback<SetGlobals>((globals) => setInput((last) => ({ ...last, globals })), []);
+  return { input, setVariables, setGlobals };
 }
 
 // #621: a workspace's value through its route. The answer replaces that workspace's values, so the lint, the preview and the pane read it at
@@ -109,6 +113,19 @@ async function sendValue(workspace: string, name: string, value: VariableValue |
   } catch (err) {
     console.error(`annotations: ${name} of ${workspace} was not saved`, err);
     return VALUE_FAILED;
+  }
+}
+
+// #1173: a global value through its route; the answer replaces the global values, so the lint, the preview and the pane read it at once
+async function sendGlobal(name: string, value: VariableValue | undefined, setGlobals: SetGlobals): Promise<MessageKey | undefined> {
+  try {
+    const answer: unknown = await writeGlobalValue(name, value);
+    if (!isRecord(answer) || !isRecord(answer.variables)) throw new Error('the answer holds no variables');
+    setGlobals(answer.variables as Record<string, VariableValue>);
+    return undefined;
+  } catch (err) {
+    console.error(`annotations: the global ${name} was not saved`, err);
+    return GLOBAL_FAILED;
   }
 }
 
@@ -193,7 +210,7 @@ export function useAnnotations(editor: ItemEditor, items: readonly CatalogueItem
   const scope = scopeOf(editor);
   const path = scope?.path;
   const text = path === undefined ? '' : editor.textOf(path);
-  const { input, setVariables } = useLintInput(items);
+  const { input, setVariables, setGlobals } = useLintInput(items);
   const linted = useLint(scope === undefined ? undefined : editor.item, text, input, workspaces);
   const saved = path === undefined ? undefined : editor.read?.files.find((file) => file.path === path)?.text;
   const { config, save } = useContext(ReviewerContext);
@@ -211,7 +228,8 @@ export function useAnnotations(editor: ItemEditor, items: readonly CatalogueItem
   const [refused, setRefused] = useState<FileNote<MessageKey>>();
   const fixError = refused !== undefined && refused.file === file ? refused.value : undefined;
   return {
-    list, values: input, writeValue: (workspace, name, value) => sendValue(workspace, name, value, setVariables), review: reviewer.review, open: card.open, revealed: card.revealed, canDismiss: shown !== undefined,
+    list, values: input, writeValue: (workspace, name, value) => sendValue(workspace, name, value, setVariables),
+    writeGlobal: (name, value) => sendGlobal(name, value, setGlobals), review: reviewer.review, open: card.open, revealed: card.revealed, canDismiss: shown !== undefined,
     error: hasFailed ? 'plugins.annotations.dismissFailed' : fixError,
     openAt: card.openAt, close: card.close,
     next: () => {

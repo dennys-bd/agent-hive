@@ -11,6 +11,7 @@ export type Raws = Readonly<Record<string, string>>;
 export interface Draft {
   name: string; kind: VariableKind; values: string; fallback: string; required: boolean;
   shared: Raws; overrides: Raws; hasOverrides: boolean;
+  global: string; // #1173: the global value's raw, '' for none; an existing declaration's default field edits it
 }
 export interface WorkspaceWrite { workspace: string; value: VariableValue | undefined }
 
@@ -28,15 +29,16 @@ const ownOf = <T>(record: Readonly<Record<string, T>>, key: string): T | undefin
 const rawsOf = (workspaces: readonly string[], read: (workspace: string) => VariableValue | undefined): Raws =>
   Object.fromEntries(workspaces.map((w) => [w, rawOf(read(w))]));
 
-export function draftOf(variable: TemplateVariable | undefined, workspaces: readonly string[], values: WorkspaceVariables): Draft {
+export function draftOf(variable: TemplateVariable | undefined, workspaces: readonly string[], values: WorkspaceVariables, globals: Readonly<Record<string, VariableValue>> = {}): Draft {
   if (variable === undefined) {
-    return { name: '', kind: 'text', values: '', fallback: '', required: false, shared: {}, overrides: {}, hasOverrides: false };
+    return { name: '', kind: 'text', values: '', fallback: '', required: false, shared: {}, overrides: {}, hasOverrides: false, global: '' };
   }
   return {
     name: variable.name, kind: variable.kind, values: (variable.values ?? []).join('\n'), fallback: rawOf(variable.default), required: variable.required,
     shared: rawsOf(workspaces, (w) => ownOf(ownOf(values, w) ?? {}, variable.name)),
     overrides: rawsOf(workspaces, (w) => ownOf(variable.workspaces, w)),
     hasOverrides: workspaces.some((w) => Object.hasOwn(variable.workspaces, w)),
+    global: rawOf(ownOf(globals, variable.name)),
   };
 }
 
@@ -46,8 +48,16 @@ export function shownOf(kind: VariableKind, raw: string): string {
   if (kind === 'boolean') return t(raw === 'true' ? 'plugins.variables.yes' : 'plugins.variables.no');
   return raw;
 }
-/** What an empty workspace value falls back to: the default (null for a required variable, which has none). */
-export const defaultShown = (draft: Draft): string => shownOf(draft.kind, draft.required ? '' : draft.fallback);
+/** What an empty workspace value falls back to (#1173): the global value, else the default (null for a required variable, which has none). */
+export const defaultShown = (draft: Draft): string => {
+  if (draft.global !== '') return shownOf(draft.kind, draft.global);
+  return shownOf(draft.kind, draft.required ? '' : draft.fallback);
+};
+
+/** The global value a save sends through its route (#1173): the changed field, an emptied one as a removal; undefined when unchanged. An
+ * explicit null is not set from the form, as with a workspace value. */
+export const globalWrite = (draft: Draft, before: Draft): { value: VariableValue | undefined } | undefined =>
+  (draft.global === before.global ? undefined : { value: valueOfRaw(draft.kind, draft.global) });
 /** What an empty override falls back to: the workspace value, else the default. */
 export const effectiveShown = (draft: Draft, workspace: string): string =>
   ((draft.shared[workspace] ?? '') === '' ? defaultShown(draft) : shownOf(draft.kind, draft.shared[workspace] ?? ''));

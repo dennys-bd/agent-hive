@@ -137,11 +137,11 @@ test('syncFork through a machine of ghMachines runs its gh calls as the selected
   assert.deepEqual(await syncTokens(async () => ({})), [undefined, undefined]);
 });
 
-const NO_HOSTS: Pick<Config, 'gitlabHosts'> = { gitlabHosts: [] };
+const NO_HOSTS: Pick<Config, 'gitlabHosts' | 'variables'> = { gitlabHosts: [], variables: {} };
 
 test('renderWorkspaceOf renders a fork as its remote, its PR target and its base remote, the base branch over the config\'s, and the nested repos; a plain workspace has no fork (#742, decision 2)', () => {
   const plain: Pick<Workspace, 'name' | 'variables' | 'fork' | 'nestedRepos'> = { name: 'app', variables: { a: 'x' }, fork: null, nestedRepos: [] };
-  assert.deepEqual(renderWorkspaceOf(NO_HOSTS, plain), { name: 'app', variables: { a: 'x' }, builtIns: { fork: null, baseBranch: null, nestedRepos: [], gitlabHosts: ['gitlab.com'] } });
+  assert.deepEqual(renderWorkspaceOf({ ...NO_HOSTS, variables: { g: 'y' } }, plain), { name: 'app', variables: { a: 'x' }, globals: { g: 'y' }, builtIns: { fork: null, baseBranch: null, nestedRepos: [], gitlabHosts: ['gitlab.com'] } });
   assert.equal(renderWorkspaceOf(NO_HOSTS, { ...plain, fork: false }).builtIns.fork, null, 'not a fork');
   assert.equal(renderWorkspaceOf({ ...NO_HOSTS, baseBranch: 'main' }, plain).builtIns.baseBranch, 'main');
   assert.equal(renderWorkspaceOf({ ...NO_HOSTS, baseBranch: 'main' }, { ...plain, baseBranch: 'devtest' }).builtIns.baseBranch, 'devtest');
@@ -157,7 +157,7 @@ test('renderWorkspaceOf leaves out a nested path the skill could never open a PR
 });
 
 test("renderWorkspaceOf renders gitlabHosts as gitlab.com, then the config's list in its order, the same for every workspace (#1044, decision 11)", () => {
-  const config: Pick<Config, 'gitlabHosts'> = { gitlabHosts: ['git.example.com', 'code.example.org'] };
+  const config: Pick<Config, 'gitlabHosts' | 'variables'> = { gitlabHosts: ['git.example.com', 'code.example.org'], variables: {} };
   const plain: Pick<Workspace, 'name' | 'variables' | 'fork' | 'nestedRepos'> = { name: 'app', variables: {}, fork: null, nestedRepos: [] };
   assert.deepEqual(renderWorkspaceOf(config, plain).builtIns.gitlabHosts, ['gitlab.com', 'git.example.com', 'code.example.org']);
   assert.deepEqual(renderWorkspaceOf(config, { ...plain, name: 'site', fork: { remote: 'upstream', pr: 'original' } }).builtIns.gitlabHosts, ['gitlab.com', 'git.example.com', 'code.example.org']);

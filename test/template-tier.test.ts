@@ -7,7 +7,7 @@ import { hasTier, tierChoice } from '../src/template-tier.js';
 // #1131: a subagent's tier: key, read with its line and dropped from every delivered header. The first given line is file line 3.
 const tiered = (...lines: string[]): string => ['---', 'name: x', ...lines, '---', 'Body.', ''].join('\n');
 const TIER_VALUES = 'tier must be one of cheap, default, strong';
-const AT: RenderWorkspace = { name: 'a', variables: {}, builtIns: NO_BUILT_INS };
+const AT: RenderWorkspace = { name: 'a', variables: {}, globals: {}, builtIns: NO_BUILT_INS };
 
 test('tier: cheap, default and strong parse with the key\'s line; no key is no tier (#1131)', () => {
   for (const value of ['cheap', 'default', 'strong'] as const) {

@@ -11,7 +11,7 @@ const SITE_ONLY = [
 ].join('\n');
 const REQUIRED = '---\nafter: done\nvariables:\n  team: { required: true, workspaces: { a: core } }\n---\nAsk {{ team }}.\n';
 
-const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace => ({ name, variables, builtIns: NO_BUILT_INS });
+const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace => ({ name, variables, globals: {}, builtIns: NO_BUILT_INS });
 
 test('renderPassages answers the body alone, its blank edges trimmed, for a passage with only after and for one with variables; one whose if does not hold renders empty (#336)', () => {
   assert.deepEqual(renderPassages([{ id: 'p1', text: PLAIN }], at('hive')), [{ id: 'p1', after: 'ask', orphan: false, text: 'Check the docs first.', errors: [] }]);
