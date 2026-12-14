@@ -127,7 +127,7 @@ test('the registry is the map: the nine scopes in order, every row in its scope,
   assert.deepEqual(rows('activities'), ['newTerminal', 'newSession', 'newSessionDialog', 'openDiff', 'newFile', 'close', 'nextTab', 'prevTab', 'fixed:goToTab', 'fixed:copy', 'fixed:paste', 'fixed:selectAll', 'splitSame', 'splitTerminalVertical', 'splitTerminalHorizontal', 'clear', 'findInTerminal', 'searchInFiles', 'replaceInFiles', 'nextPane', 'prevPane', 'nextActivity', 'prevActivity', 'toggleSideTab', 'sleepSession', 'sleepAll']);
   assert.deepEqual(rows('files'), ['treeNewFile', 'treeNewFolder', 'treeRename', 'treeDelete', 'treeReveal', 'treeOpenTerminal', 'treeCopyPath', 'treeCopyRelativePath', 'treeCopyCheckoutPath', 'fixed:treeCut', 'fixed:treeCopy', 'fixed:treePaste']);
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
-  assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
+  assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
   assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
   assert.deepEqual(rows('dialogs'), ['confirm', 'feedbackQueue', 'switchStartMode', 'fixed:cancel']);
@@ -355,10 +355,10 @@ test('ariaKeyShortcut writes a binding as aria-keyshortcuts names keys: Meta on 
   );
 });
 
-test('the tarefas entries (#921): flowEntry1–9 are flow rows, ⌃n on macOS and Alt+n elsewhere, never in a terminal; no default collides, and they rebind and collide like any row', () => {
-  assert.deepEqual(FLOW_ENTRY_IDS.map(pair), FLOW_ENTRY_IDS.map((_, i) => [`Ctrl+${i + 1}`, `Alt+${i + 1}`]));
+test('the tarefas entries (#921): flowEntry0–9 are flow rows, ⌃n on macOS and Alt+n elsewhere, never in a terminal; no default collides, and they rebind and collide like any row', () => {
+  assert.deepEqual(FLOW_ENTRY_IDS.map(pair), FLOW_ENTRY_IDS.map((_, i) => [`Ctrl+${i}`, `Alt+${i}`]));
   for (const id of FLOW_ENTRY_IDS) assert.deepEqual([shortcutDef(id).scope, shortcutDef(id).inTerminal], ['flow', false], id);
-  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []], "macOS ⌃1–9 and goToTab's meet only across scopes");
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []], "macOS ⌃0–9 and goToTab's meet only across scopes");
   assert.deepEqual(collisions({ refreshFlow: 'Alt+3' }, OTHER), [['refreshFlow', 'flowEntry3']]);
   assert.deepEqual(collisions({ flowEntry1: 'Alt+5' }, MAC), [['flowEntry1', fixedShortcut('pickSource')]]);
   assert.deepEqual(parseShortcuts({ flowEntry2: 'Ctrl+Alt+2', flowEntry9: null }, MAC), { flowEntry2: 'Ctrl+Alt+2', flowEntry9: null });
