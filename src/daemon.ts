@@ -188,7 +188,8 @@ function daemonLaunch(): Launch {
   if (typeof version !== 'string') throw new Error(`no version in ${fileURLToPath(PACKAGE_JSON)}`);
   // the file's size and mtime too: a rebuild at the same version must not reuse the older build's copy
   const name = copyName(version, statSync(process.env.APPIMAGE ?? appDir));
-  return extractedLaunch(appDir, appCacheDir(process.env, homedir()), name, process.execPath, runJs);
+  // real path: execPath and import.meta.url are, and an APPDIR exported through a symlink would otherwise look like neither is inside it
+  return extractedLaunch(realpathSync(appDir), appCacheDir(process.env, homedir()), name, process.execPath, runJs);
 }
 
 // run.js detached, stdout/stderr appended to hive.log, like the Electron process was. process.execPath is Node from the CLI and

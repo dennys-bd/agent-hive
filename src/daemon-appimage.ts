@@ -2,7 +2,7 @@
 // from it then loses dist/, assets/ and vendor/. The daemon outlives the window, so it runs from a copy of the AppDir that outlives the mount.
 // Plain Node: daemon.ts (bin/hive.js and the viewer) and main.ts import it.
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { dirname, isAbsolute, join, posix, relative } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 
 const COPY_ROOT = ['agent-hive', 'app'] as const; // under the cache: one folder per AppImage build
 
@@ -43,6 +43,19 @@ function copyOnce(appDir: string, target: string): void {
   }
 }
 
+// A copy that exists but lacks its executable or run.js was damaged after its rename (a cache cleaner): renames are atomic, so another
+// viewer's fresh copy is never seen half made, and only a truly damaged copy is moved aside here. Moved before removal, so the name is free
+// at once and a viewer that loses this rename to another (ENOENT) has nothing left to do.
+function dropDamaged(target: string): void {
+  const stale = `${target}.stale-${process.pid}`;
+  try {
+    renameSync(target, stale);
+  } catch {
+    return; // another viewer moved it first
+  }
+  rmSync(stale, { recursive: true, force: true });
+}
+
 // One plain segment: the name becomes a folder under the cache, and the catch of copyOnce removes `<target>.tmp-<pid>` recursively
 const COPY_NAME = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
 
@@ -59,7 +72,7 @@ export function extractedLaunch(appDir: string, cacheDir: string, name: string, 
   if (!COPY_NAME.test(name)) throw new Error(`the AppImage copy name ${JSON.stringify(name)} is not one plain path segment`);
   const inside = (file: string): string | undefined => {
     const rel = relative(appDir, file);
-    return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? undefined : rel;
+    return rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? undefined : rel;
   };
   const execRel = inside(execPath);
   const runRel = inside(runJs);
@@ -67,7 +80,7 @@ export function extractedLaunch(appDir: string, cacheDir: string, name: string, 
   const target = join(cacheDir, ...COPY_ROOT, name);
   const launch = { execPath: join(target, execRel), runJs: join(target, runRel) };
   if (existsSync(launch.execPath) && existsSync(launch.runJs)) return launch;
-  rmSync(target, { recursive: true, force: true }); // absent, or damaged by a cache cleaner: never spawn from a partial copy
+  if (existsSync(target)) dropDamaged(target);
   copyOnce(appDir, target);
   return launch;
 }

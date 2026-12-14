@@ -133,3 +133,14 @@ test('copyName is the version plus the AppImage file size and whole-ms mtime, so
   assert.equal(copyName('1.2.3', { size: 1000, mtimeMs: 1700000000123.75 }), '1.2.3-1000-1700000000123');
   assert.notEqual(copyName('1.2.3', { size: 1000, mtimeMs: 1 }), copyName('1.2.3', { size: 1001, mtimeMs: 1 }));
 });
+
+test('a copy missing its executable is moved aside and made again; a child whose name starts with .. still counts as inside (#1161)', async (t) => {
+  const f = await fixture(t);
+  await rm(launchOf(f).execPath);
+  assert.equal(await readFile(launchOf(f).execPath, 'utf8'), EXEC_TEXT);
+  assert.equal(existsSync(`${f.copy}.stale-${process.pid}`), false);
+  const odd = join(f.appDir, '..odd', 'run.js');
+  await mkdir(join(f.appDir, '..odd'));
+  await writeFile(odd, RUN_TEXT);
+  assert.equal(extractedLaunch(f.appDir, f.cacheDir, VERSION, f.execPath, odd).runJs, join(f.copy, '..odd', 'run.js'));
+});
