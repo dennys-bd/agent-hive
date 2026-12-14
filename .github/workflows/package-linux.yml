@@ -1,0 +1,148 @@
+# The Linux AppImage (#1161), called by ci.yml with the smoke and by release.yml without it (#1162). node-pty has no Linux prebuild, so
+# pnpm install compiles pty.node here and this runner's glibc (2.35) is the oldest the package runs on. FUSE is real (libfuse2): only a
+# real mount proves the daemon outlives it
+name: package-linux
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: the version to package; empty packages package.json's
+        type: string
+        default: ''
+      smoke:
+        description: run the pty and daemon checks on the package
+        type: boolean
+        default: false
+
+jobs:
+  package-linux:
+    name: ci (package-linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20 # packaging an asar-less app plus its AppImage; a hung step must not hold the runner
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0, version comes from packageManager in package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: sudo apt-get update && sudo apt-get install -y libfuse2
+      - run: pnpm install --frozen-lockfile
+      - name: Resolve the version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: echo "VERSION=${INPUT_VERSION:-$(node -p 'require("./package.json").version')}" >> "$GITHUB_ENV"
+      # pnpm appends the argument to the script's last command, electron-builder, and ${version} in artifactName follows it
+      - run: pnpm package:linux -c.extraMetadata.version="$VERSION"
+      - name: Only the AppImage and its feed are uploadable
+        run: |
+          # builder-debug.yml stays in release/ but is never uploaded; linux-unpacked/ is a folder, dropped by grep -v /
+          found=$(cd release && ls -p | { grep -v / || true; } | { grep -v '^builder-debug.yml$' || true; } | LC_ALL=C sort | tr '\n' ' ')
+          expected="agent-hive-$VERSION-x64.AppImage latest-linux.yml "
+          [ "$found" = "$expected" ] || { echo "release/ holds '$found', expected '$expected'"; exit 1; }
+      - name: The package carries the version and its update feed
+        run: |
+          node -e 'const v = require(process.argv[1]).version; if (v !== process.env.VERSION) { console.log(`packaged version ${v}, expected ${process.env.VERSION}`); process.exit(1); }' "$PWD/release/linux-unpacked/resources/app/package.json"
+          update="release/linux-unpacked/resources/app-update.yml"
+          grep -q '^provider: github$' "$update" || { echo "no github provider in $update"; cat "$update" 2>/dev/null; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux
+          path: |
+            release/*.AppImage
+            release/latest-linux.yml
+          if-no-files-found: error
+          retention-days: 7 # an unsigned build: the release job attaches it, nothing serves it from here
+      - name: Spawn a pty from the package
+        if: inputs.smoke
+        run: |
+          cat > "$RUNNER_TEMP/pty-check.cjs" <<'EOF'
+          // node-pty is required from inside the mounted AppImage, so the packaged copy is what is proven, not the checkout's
+          const path = require('node:path');
+          const pty = require(path.join(path.dirname(process.execPath), 'resources', 'app', 'node_modules', 'node-pty'));
+          // the shell computes 42, so the marker is in the child's output only, never in an echo of the command line
+          const MARKER = 'hive-pty-42';
+          const TIMEOUT_MS = 30000;
+          let output = '';
+          let exitCode;
+          const finish = (code, message) => { console.log(message); process.exit(code); };
+          const timer = setTimeout(() => finish(1, `no marker and exit within ${TIMEOUT_MS} ms; exit ${exitCode}; output ${JSON.stringify(output)}`), TIMEOUT_MS);
+          const settle = () => {
+            if (exitCode === undefined || !output.includes(MARKER)) return;
+            clearTimeout(timer);
+            finish(exitCode === 0 ? 0 : 1, `pty (${process.arch}): marker back, sh exited ${exitCode}`);
+          };
+          const child = pty.spawn('/bin/sh', ['-c', 'echo hive-pty-$((40+2))'], { name: 'xterm-256color', cols: 80, rows: 24, cwd: process.env.RUNNER_TEMP, env: process.env });
+          child.onData((data) => { output += data; settle(); });
+          child.onExit((event) => { exitCode = event.exitCode; settle(); });
+          EOF
+          version="$VERSION"
+          ELECTRON_RUN_AS_NODE=1 "./release/agent-hive-$version-x64.AppImage" "$RUNNER_TEMP/pty-check.cjs"
+      - name: The daemon outlives its launcher and the mount
+        if: inputs.smoke
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/cache # the copy is this job's own
+        run: |
+          cat > "$RUNNER_TEMP/launch-daemon.cjs" <<'EOF'
+          // the mounted app's own daemon.js starts the daemon, so the copy-and-spawn under test is the packaged code, not the checkout's
+          const path = require('node:path');
+          const { pathToFileURL } = require('node:url');
+          const appDir = process.env.APPDIR;
+          if (!appDir) { console.error('APPDIR is not set: not running inside the AppImage'); process.exit(1); }
+          import(pathToFileURL(path.join(appDir, 'resources', 'app', 'dist', 'src', 'daemon.js')).href)
+            .then(({ ensureDaemon }) => ensureDaemon(process.env.HIVE_HOME))
+            .then((daemon) => {
+              if (daemon.pid === undefined) throw new Error('ensureDaemon found a running daemon instead of starting one');
+              // line 1 the mount, line 2 the daemon's pid; exiting now is what lets the runtime unmount
+              console.log(`${appDir}\n${daemon.pid}`);
+              process.exit(0);
+            })
+            .catch((err) => { console.error(err); process.exit(1); });
+          EOF
+          version="$VERSION"
+          # an empty home has no hive.config.json: the daemon boots in setup mode, with no token and no agent
+          home_dir=$(mktemp -d "$RUNNER_TEMP/smoke-home.XXXXXX")
+          chmod 700 "$home_dir"
+          out="$RUNNER_TEMP/launch-out.txt"
+          err="$RUNNER_TEMP/launch-err.txt"
+          pid=
+          fail() {
+            echo "smoke failed: $1"
+            for file in "$home_dir/hive.log" "$out" "$err"; do echo "--- $file"; [ -f "$file" ] && cat "$file"; done
+            [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
+            exit 1
+          }
+          HIVE_HOME="$home_dir" ELECTRON_RUN_AS_NODE=1 "./release/agent-hive-$version-x64.AppImage" "$RUNNER_TEMP/launch-daemon.cjs" >"$out" 2>"$err" \
+            || fail "the launcher exited $?"
+          mount_dir=$(sed -n 1p "$out")
+          pid=$(sed -n 2p "$out")
+          [ -n "$mount_dir" ] && [ -n "$pid" ] || fail "the launcher printed no mount path and pid"
+          deadline=$((SECONDS + 30))
+          while [ -e "$mount_dir" ]; do
+            [ "$SECONDS" -lt "$deadline" ] || fail "the AppImage stayed mounted at $mount_dir for 30 s after its launcher exited"
+            sleep 0.2
+          done
+          kill -0 "$pid" 2>/dev/null || fail "the daemon $pid is gone after the unmount"
+          # the copy is named <version>-<size>-<mtime> of the AppImage file, so a rebuild at one version never reuses an older copy
+          copy="$(readlink -f "$XDG_CACHE_HOME")/agent-hive/app/$version-"
+          exe=$(readlink "/proc/$pid/exe") || fail "cannot read the daemon's executable"
+          case "$exe" in "$copy"*) ;; *) fail "the daemon runs $exe, not a file under $copy*" ;; esac
+          # nothing in the daemon's env may still name the mount (APPDIR, or a PATH or LD_LIBRARY_PATH the AppRun set): its workers inherit it
+          env_text=$(tr '\0' '\n' < "/proc/$pid/environ") || fail "cannot read the daemon's env"
+          [ -n "$env_text" ] || fail "the daemon's env reads empty"
+          leaked=$(printf '%s\n' "$env_text" | grep -F "$mount_dir" | cut -d= -f1 | tr '\n' ' ' || true)
+          [ -z "$leaked" ] || fail "the daemon's env still names the mount $mount_dir in: $leaked"
+          port=$(tr -d '[:space:]' < "$home_dir/hive.port") || fail "no hive.port in $home_dir"
+          # GET / sendFiles dist/src/ui/index.html from disk on every request: a 200 now proves the daemon reads files the mount no longer holds.
+          # hive.secret is one line, `x-hive-secret: <secret>`, so -H @ keeps the value out of any argv; `|| true` lets fail print the logs
+          status=$(curl -s -o /dev/null -w '%{http_code}' -H @"$home_dir/hive.secret" -H 'x-hive-ui: 1' "http://127.0.0.1:$port/" || true)
+          [ "$status" = 200 ] || fail "GET / answered $status"
+          # the daemon closes every connection right after its answer: its exit below is the verdict, not this call
+          curl -s -o /dev/null -X POST -H @"$home_dir/hive.secret" -H 'x-hive-ui: 1' -H 'content-type: application/json' -d '{}' "http://127.0.0.1:$port/stop" || true
+          for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+          kill -0 "$pid" 2>/dev/null && fail "the daemon did not exit within 30 s of /stop"
+          # the daemon is no child of this shell (its launcher exited), so its exit code cannot be waited for: its log must show the stop it took
+          grep -q 'stop requested' "$home_dir/hive.log" || fail "the daemon exited without logging the stop"
