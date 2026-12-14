@@ -20,7 +20,7 @@ type Work = Pick<Activity, 'worktree' | 'branch' | 'worktreeGone' | 'local' | 'b
 type Fixture = Task & { sessions?: Session[] } & Partial<Work>;
 const task = (stage: string, extra: Partial<Fixture> = {}): Fixture =>
   ({ item: { itemId: 'board:1', id: '1', title: 'T', body: '', url: '' }, stage, boardColumn: '', auto: true, ...extra });
-const liveOf = ({ item: _item, stage: _stage, boardColumn: _column, auto: _auto, sessions: _sessions, orphan: _o, enteredAt: _e, leaving: _l, pinned: _p, created: _c, workspace: _w, ...work }: Fixture): Activity => {
+const liveOf = ({ item: _item, stage: _stage, boardColumn: _column, auto: _auto, sessions: _sessions, enteredAt: _e, leaving: _l, pinned: _p, created: _c, workspace: _w, ...work }: Fixture): Activity => {
   return { id: 'a-1', kind: 'task', workspace: 'hive', slug: 'hive-1-t', ...work };
 };
 const canRunCommand = (c: Fixture) => runs.canRunCommand(c, liveOf(c));

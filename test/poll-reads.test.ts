@@ -10,8 +10,8 @@ const item = (source: string, n: number): Item => ({ itemId: `${source}:I${n}`, 
 const task = (source: string, n: number, extra: Partial<Task> = {}): Task => ({ item: item(source, n), stage: 'dev', boardColumn: 'Ready', auto: true, ...extra });
 const listed = (n: number): SourceItem => ({ item: item('board', n), column: 'Ready' });
 
-test('unlistedStarted picks the polled source\'s started tasks its listing lacks: no orphan, created, leaving, listed, never-started or other source\'s task (#568)', () => {
-  const tasks = [task('board', 1), task('board', 2, { outOfListing: 'filter' }), task('board', 3, { orphan: true }), task('board', 4, { leaving: true }),
+test('unlistedStarted picks the polled source\'s started tasks its listing lacks: no gone, created, leaving, listed, never-started or other source\'s task (#568, #879)', () => {
+  const tasks = [task('board', 1), task('board', 2, { outOfListing: 'filter' }), task('board', 3, { outOfListing: 'gone' }), task('board', 4, { leaving: true }),
     task('board', 5), task('notes', 6), task('board', 7), task('board', 8, { created: true })];
   const started = ['board:I1', 'board:I2', 'board:I3', 'board:I4', 'notes:I6', 'board:I7', 'board:I8'].reduce((s, id) => withWork(s, id), { ...initialState(0), tasks }); // 5 never started
   assert.deepEqual(unlistedStarted(started, 'board', [listed(7)]).map((c) => c.item.itemId), ['board:I1', 'board:I2']);

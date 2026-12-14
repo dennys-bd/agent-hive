@@ -982,7 +982,7 @@ test('POST /tasks/:id/close takes a source task out of the listing or an orphan:
   assert.deepEqual([workers[0].killed, server.getState()?.tasks, worker0(server).status], [1, [], 'empty']);
   const again = await start(t);
   await again.server.dispatch({ type: 'poll', source: 'board', items: [], reads: [{ itemId: 'board:I1', read: { reason: 'gone' } }] });
-  assert.equal(task0(again.server).orphan, true);
+  assert.equal(task0(again.server).outOfListing, 'gone');
   assert.deepEqual(await json(postJson(`${again.base}/tasks/board:I1/close`)), { ok: true });
   assert.deepEqual(again.server.getState()?.tasks, []);
 });

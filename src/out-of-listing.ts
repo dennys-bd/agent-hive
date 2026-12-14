@@ -15,7 +15,7 @@ const issueFields = (item: Item, read: Item): Item =>
   ({ ...item, title: read.title, body: read.body, url: read.url, ...(read.createdAt === undefined ? {} : { createdAt: read.createdAt }) });
 
 /** A started task the listing lacks against item()'s answer (#568): listing and filter merge as seenAgain does, project refreshes the issue
- * alone, closed lets it go (undefined) unless a worker holds it, gone turns it orphan. No answer (a rejected read, or a task that started after
+ * alone, closed lets it go (undefined) unless a worker holds it, gone marks it gone for good. No answer (a rejected read, or a task that started after
  * the listing): marked listing once, else as it is. */
 export function outOfRead(task: Task, read: SourceItemRead | undefined, flows: readonly Flow[], runs: Runs, now: string): Task | undefined {
   if (read === undefined) return task.outOfListing === undefined ? { ...task, outOfListing: 'listing' } : task;
@@ -27,9 +27,7 @@ export function outOfRead(task: Task, read: SourceItemRead | undefined, flows: r
       return { ...task, item: issueFields(task.item, read.item), outOfListing: 'project' };
     case 'closed':
       return isHeld(task, runs) ? task : undefined;
-    case 'gone': {
-      const { outOfListing: _outOfListing, ...rest } = task;
-      return { ...rest, orphan: true };
-    }
+    case 'gone':
+      return { ...task, outOfListing: 'gone' };
   }
 }

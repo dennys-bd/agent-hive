@@ -345,7 +345,7 @@ test('a closed read on a task a worker holds changes nothing; the next closed re
 test('a gone read turns a started task orphan: it runs to the end with no source writes and later polls leave it as it is (#568)', () => {
   const first = signaled(polled(base(2), [listed(1), listed(2)]).state, 'red').state; // both running; red: the Stop frees the worker
   const gone = reading(first, [], [{ itemId: 'board:item2', read: { reason: 'gone' } }]).state;
-  assert.deepEqual([task(gone, 2)?.orphan, task(gone, 2)?.outOfListing, task(gone, 1)?.outOfListing], [true, undefined, 'listing']);
+  assert.deepEqual([task(gone, 2)?.outOfListing, task(gone, 1)?.outOfListing], ['gone', 'listing']);
   const kept = reduce(gone, { type: 'closeTask', taskId: 'board:item1' }).state;
   const finished = stopped(kept, kept.workers[1].runId!);
   assert.deepEqual(finished.effects.map((e) => e.type), ['kill', 'forgetScrollback'], 'no onFinish write');
@@ -359,7 +359,7 @@ test('a gone read turns a started task orphan: it runs to the end with no source
 test('a source removed from syncs: at the next poll its started task turns orphan and one that never started leaves (#568)', () => {
   const first = signaled(polled(base(1), [listed(1), listed(2)]).state, 'red').state; // 1 runs, 2 never started
   const removed = reduce({ ...first, syncs: {} }, { type: 'poll', items: [] }).state;
-  assert.deepEqual(removed.tasks.map((c) => [c.item.id, c.orphan, c.outOfListing]), [['1', true, undefined]]);
+  assert.deepEqual(removed.tasks.map((c) => [c.item.id, c.outOfListing]), [['1', 'gone']]);
 });
 
 test('an out-of-listing task is a fill candidate with its own auto (#568)', () => {
@@ -371,7 +371,7 @@ test('an out-of-listing task is a fill candidate with its own auto (#568)', () =
 
 test('closeTask removes a source task out of the listing or an orphan with every run on it; it still refuses a listed one, and one being deleted (#568)', () => {
   const first = signaled(polled(base(2), [listed(1), listed(2)]).state, 'red').state; // both running
-  const marked: State = { ...first, tasks: first.tasks.map((c) => (c.item.id === '1' ? { ...c, outOfListing: 'project' as const } : { ...c, orphan: true as const })) };
+  const marked: State = { ...first, tasks: first.tasks.map((c) => (c.item.id === '1' ? { ...c, outOfListing: 'project' as const } : { ...c, outOfListing: 'gone' as const })) };
   const closed = reduce(marked, { type: 'closeTask', taskId: 'board:item1' });
   assert.deepEqual(closed.effects, [{ type: 'kill', slug: 'hive-1-task-1', ptyId: first.workers[0].runId }, { type: 'forgetScrollback', ptyId: first.workers[0].runId }]);
   assert.deepEqual(closed.state.tasks.map((c) => c.item.id), ['2']);
@@ -2665,14 +2665,14 @@ test('renameSources carries a source to its new name (#278): every task of it, o
     ...first,
     syncs: { ...first.syncs, notes: {}, work: { error: 'a removed board of that name' } },
     tasks: [
-      ...first.tasks.map((c) => (c.item.itemId === 'board:item2' ? { ...c, outOfListing: 'filter' as const } : c.item.itemId === 'board:item3' ? { ...c, orphan: true as const } : c)),
+      ...first.tasks.map((c) => (c.item.itemId === 'board:item2' ? { ...c, outOfListing: 'filter' as const } : c.item.itemId === 'board:item3' ? { ...c, outOfListing: 'gone' as const } : c)),
       notes,
     ],
   };
   const { state, effects } = reduce(marked, { type: 'renameSources', renames: { board: 'work' } });
   assert.deepEqual(effects, []);
-  assert.deepEqual(state.tasks.map((c) => [c.item.itemId, c.item.source, c.outOfListing, c.orphan]), [
-    ['work:item1', 'work', undefined, undefined], ['work:item2', 'work', 'filter', undefined], ['work:item3', 'work', undefined, true], ['notes:item9', 'notes', undefined, undefined],
+  assert.deepEqual(state.tasks.map((c) => [c.item.itemId, c.item.source, c.outOfListing]), [
+    ['work:item1', 'work', undefined], ['work:item2', 'work', 'filter'], ['work:item3', 'work', 'gone'], ['notes:item9', 'notes', undefined],
   ]);
   assert.deepEqual(state.tasks.map((c) => [c.stage, c.item.id]), marked.tasks.map((c) => [c.stage, c.item.id]), 'stage and the shown id stay');
   assert.equal(activityOf(state, 'work:item1')?.slug, work(marked, 1)?.slug, 'the slug stays: its activity\'s, whose record follows the rename (#629)');
@@ -2685,7 +2685,7 @@ test('renameSources carries a source to its new name (#278): every task of it, o
   const onWork = (n: number): SourceItem => ({ item: { ...item(n), itemId: `work:item${n}`, source: 'work' }, column: 'Backlog' });
   const next = reduce(state, { type: 'poll', source: 'work', items: [onWork(1), onWork(2), onWork(3)] }).state;
   assert.deepEqual(next.tasks.map((c) => [c.item.itemId, c.outOfListing]), [
-    ['work:item1', undefined], ['work:item2', undefined], ['work:item3', undefined], ['notes:item9', undefined],
+    ['work:item1', undefined], ['work:item2', undefined], ['work:item3', 'gone'], ['notes:item9', undefined],
   ], 'seen again under the new name: no task lost, none added');
 });
 

@@ -195,7 +195,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'sourceQuota': return none(withSync(state, event.source, (s) => ({ ...s, quota: event.quota }))); // display and that source's backoff only: no fill, no effects
     case 'sourceBackoff': return none(withSync(state, event.source, (s) => withRetryWait(s, event.until))); // #812: no fill, no effects, like sourceQuota
     case 'pollFailed': return none(withSync(state, event.source, (s) => ({ ...s, error: event.message }))); // its tasks stay as they are
-    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources) }); // a removed source's tasks turn orphan (started) or leave at the next poll (#568)
+    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
     case 'renameSources': return none(renameSources(state, event.renames)); // a save that renamed sources (#278): no fill; setSources and the poll follow
     case 'renameStages': return none(renameStages(state, event.renames)); // #861: no fill; setStages follows, and a running task reads its renamed stage at once
     case 'start': return start(state, event.itemId, event.base, event.workspace, event.local, event.runPick); // no fill: nothing loosened, so nothing else could open
@@ -706,7 +706,7 @@ function drainForShutdown(reduced: Reduced, now: number): Reduced {
   return { state: off, effects: [...closed.effects, { type: 'shutdown' }] };
 }
 
-// The remove of a source task out of the listing or an orphan (#568), or of a stopped local task (#132), or a leaving task whose source action
+// The remove of a source task out of the listing (#568), or of a stopped local task (#132), or a leaving task whose source action
 // succeeded (#286), or a local goal whose decomposition is on GitHub (#865), or any task whose leaving action the source confirmed (#856): the
 // task goes, every session on it with it (the stage run, every session and its terminals, #164, #283); the worktree stays on disk (#182).
 function closeTask(state: State, id: string, confirmed: boolean): Reduced {
@@ -714,7 +714,7 @@ function closeTask(state: State, id: string, confirmed: boolean): Reduced {
   // deleting: the removal's answer must still find the task (#182), confirmed or not; canRemoveCreated already refuses a deleting local task
   if (!task || activityOf(state, id)?.deleting) return none(state);
   // #856: the source confirmed a leaving action, so the item is gone there whatever mark the task lost meanwhile (#802 lost its leaving one)
-  if (!confirmed && !(task.outOfListing !== undefined || task.orphan || task.leaving || canRemoveCreated(task, state) || isWrittenGoal(state, task))) return none(state);
+  if (!confirmed && !(task.outOfListing !== undefined || task.leaving || canRemoveCreated(task, state) || isWrittenGoal(state, task))) return none(state);
   return dropTask(state, task);
 }
 

@@ -955,7 +955,7 @@ test('saveState writes a listed task\'s item as itemId, id and source alone, and
   };
   const listed: Task = { item: full, stage: 'dev', boardColumn: 'Ready', auto: true, pinned: true, enteredAt: at, columnWrite: { column: 'Ready', stale: ['Todo'], at } };
   const created: Task = { ...listed, item: { ...full, itemId: 'board:I2' }, created: true };
-  const orphan: Task = { ...listed, item: { ...full, itemId: 'board:I4' }, orphan: true };
+  const orphan: Task = { ...listed, item: { ...full, itemId: 'board:I4' }, outOfListing: 'gone' };
   const out: Task = { ...listed, item: { ...full, itemId: 'board:I5' }, outOfListing: 'project' };
   await saveState(dir, { ...initialState(1), tasks: [listed, created, orphan, out] });
   const written = (JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')) as { tasks: Task[] }).tasks;

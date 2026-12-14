@@ -34,8 +34,8 @@ test('a closed read lets a free task go; one a worker holds stays as it was (#56
   assert.equal(outOfRead(TASK, closed, mainFlows(STAGES), HELD, AT), TASK);
 });
 
-test('a gone read turns the task orphan and drops its mark (#568)', () => {
-  assert.deepEqual(outOfRead({ ...TASK, outOfListing: 'filter' }, { reason: 'gone' }, mainFlows(STAGES), STOPPED, AT), { ...TASK, orphan: true });
+test('a gone read marks the task gone, in place of any earlier reason (#568, #879)', () => {
+  assert.deepEqual(outOfRead({ ...TASK, outOfListing: 'filter' }, { reason: 'gone' }, mainFlows(STAGES), STOPPED, AT), { ...TASK, outOfListing: 'gone' });
 });
 
 test('no read marks an unmarked task listing and leaves a marked one as it is (#568)', () => {

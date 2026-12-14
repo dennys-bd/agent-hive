@@ -20,12 +20,13 @@ const state = (tasks: WithWork[]): State => withPointedWork({
   signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers: [], terminals: [], ...flowed([STAGE], []), tasks, sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [],
   workspaces: ['hive'], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
 });
-const ALL = state([task('1', 'filter'), task('2', 'project'), task('3', 'listing'), task('4')]);
+const ALL = state([task('1', 'filter'), task('2', 'project'), task('3', 'listing'), task('5', 'gone'), task('4')]);
 const card = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-task-id="I${id}"]`)!;
 const HINTS: Array<[string, string, string]> = [
   ['1', '◌ fora do filtro', 'não passa mais no filtro da source · segue sincronizando pelo item'],
   ['2', '◌ fora do Project', 'o item saiu do Project · segue sincronizando pelo issue'],
   ['3', '◌ fora da listagem', 'a última leitura não trouxe este item · segue sincronizando pelo item'],
+  ['5', '◌ fonte ou item sumiu', 'a source foi removida ou o item apagado · não sincroniza mais'],
 ];
 function Panel({ state: s }: { state: State }) {
   const drag = useRef<Dragging | undefined>(undefined);
@@ -49,7 +50,7 @@ test('the stage\'s list panel shows the same hint: it renders the same card (#57
   render(<Panel state={ALL} />);
   const panel = screen.getByRole('region', { name: 'dev' });
   for (const [id, text] of HINTS) expect(within(card(id)).getByText(text)).toBeInTheDocument();
-  expect(within(panel).getAllByText(/^◌ /)).toHaveLength(3);
+  expect(within(panel).getAllByText(/^◌ /)).toHaveLength(4);
 });
 
 test('in English: out of the filter, out of the Project, out of the listing (#576)', () => {

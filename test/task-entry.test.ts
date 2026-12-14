@@ -31,11 +31,11 @@ test('entryFor falls back to the column\'s door: a stage or a flow\'s first stag
   assert.equal(nameOf(entryFor(FLOWS, seen(undefined))), 'Router', 'no entry: the door, as before #670');
 });
 
-test('placesAgain holds only for a new task: not started, not placed by hand, not created in the Hive, not orphan, leaving or an epic (#670)', () => {
+test('placesAgain holds only for a new task: not started, not placed by hand, not created in the Hive, not gone, leaving or an epic (#670)', () => {
   const empty = initialState(0);
   assert.equal(placesAgain(TASK, empty), true);
   assert.equal(placesAgain(TASK, withWork(empty, 'board:I1')), false, 'started: it has an activity');
-  for (const extra of [{ placedByHand: true }, { created: true }, { orphan: true }, { leaving: true }] as const) {
+  for (const extra of [{ placedByHand: true }, { created: true }, { outOfListing: 'gone' }, { leaving: true }] as const) {
     assert.equal(placesAgain({ ...TASK, ...extra }, empty), false, Object.keys(extra)[0]);
   }
   assert.equal(placesAgain({ ...TASK, item: { ...TASK.item, epic: { follows: 'behind', switchAt: 'Build', deleteActivity: false } } }, empty), false, 'an epic follows its children');

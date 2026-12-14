@@ -61,9 +61,9 @@ test('seenOne is the poll\'s step for one known task: listed, it is seen again; 
   assert.equal(seenOne(task, undefined, mainFlows(STAGES), runs, AT)?.outOfListing, 'listing');
   assert.equal(seenOne(task, undefined, mainFlows(STAGES), initialState(0), AT), undefined, 'never started: it leaves');
   assert.equal(seenOne({ ...task, outOfListing: 'filter' }, listed(1), mainFlows(STAGES), runs, AT)?.outOfListing, undefined);
-  const orphan: Task = { ...task, orphan: true };
-  assert.equal(seenOne(orphan, undefined, mainFlows(STAGES), runs, AT), orphan);
-  assert.equal(seenOne(orphan, listed(1), mainFlows(STAGES), runs, AT), orphan);
+  const gone: Task = { ...task, outOfListing: 'gone' };
+  assert.equal(seenOne(gone, undefined, mainFlows(STAGES), runs, AT), gone);
+  assert.equal(seenOne(gone, listed(1), mainFlows(STAGES), runs, AT), gone);
 });
 
 test('the itemRead log line names the source, the item and the column, never a title (#686)', () => {

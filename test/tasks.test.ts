@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inFlow, leave, stageOf, branchProblem, candidates, canRunIn, taskId, canDismissError, canMoveToStage, citedColumns, closeWait, entryStage, canRemoveCreated, canSetWorkspace, DEFAULT_BRANCH_TEMPLATE, defaultSession, differsFromSource, DURATION, dueActions, durationMs, enter, hasWorktree, isDue, isGate, isLive, isPastFirstStage, isStarted, createdRemovalBlocker, markRemoved, mergeTasks, moveTask, LOCAL_SLUG, type WorkspaceNames, renameSource, renamedId, renderBranch, replaceSegment, resetOrder, resolveWorkspace, continuable, runTime, runningFirst, type Runs, sessionIdentity, sessionsOf, slugFor, slugOwner, slugTakenMessage, spawnedRun, titleSlug, worktreeRows, worktreeSessions, HIVE_SOURCE, isReservedSource, sourceOf, taskLabel, workspaceNameFor } from '../src/tasks.js';
+import { inFlow, leave, stageOf, branchProblem, candidates, canRunIn, taskId, canDismissError, canMoveToStage, citedColumns, closeWait, entryStage, canRemoveCreated, canSetWorkspace, DEFAULT_BRANCH_TEMPLATE, defaultSession, differsFromSource, DURATION, dueActions, durationMs, enter, hasWorktree, isDue, isGate, isLive, isPastFirstStage, isStarted, createdRemovalBlocker, markRemoved, mergeTasks, seenOne, seenAgain, moveTask, LOCAL_SLUG, type WorkspaceNames, renameSource, renamedId, renderBranch, replaceSegment, resetOrder, resolveWorkspace, continuable, runTime, runningFirst, type Runs, sessionIdentity, sessionsOf, slugFor, slugOwner, slugTakenMessage, spawnedRun, titleSlug, worktreeRows, worktreeSessions, HIVE_SOURCE, isReservedSource, sourceOf, taskLabel, workspaceNameFor } from '../src/tasks.js';
 import { COLUMN_WRITE_TIMEOUT_MS } from '../src/column-write.js';
 import { taskTotals, touchSession } from '../src/record-kit.js';
 import { initialState } from '../src/orchestrator.js';
@@ -107,8 +107,8 @@ test('dueDeletions: stopped, present, error-free tasks in a due delete activity 
   const failed = task(6, DONE, { enteredAt: ago(6 * DAY), error: "error: The branch 'x' is not fully merged." });
   const prompt = task(7, DEV, { enteredAt: ago(6 * DAY) });
   const atOnce = task(8, AT_ONCE);
-  const orphan = task(9, DONE, { enteredAt: ago(6 * DAY), orphan: true });
-  assert.deepEqual(dues([prompt, atOnce, due, blocked, early, running, failed, orphan], STAGES, NOW, NO_RUNS, DELETE_ACTIVITY_DEFAULTS).map((c) => c.item.id), ['8', '1', '2', '9']);
+  const gone = task(9, DONE, { enteredAt: ago(6 * DAY), outOfListing: 'gone' as const });
+  assert.deepEqual(dues([prompt, atOnce, due, blocked, early, running, failed, gone], STAGES, NOW, NO_RUNS, DELETE_ACTIVITY_DEFAULTS).map((c) => c.item.id), ['8', '1', '2', '9']);
   assert.deepEqual(dues([], STAGES, NOW, NO_RUNS, DELETE_ACTIVITY_DEFAULTS), []);
 });
 
@@ -660,16 +660,29 @@ test('mergeTasks for one source touches only that source\'s tasks: another sourc
   assert.deepEqual(merged.filter((c) => c.item.source === 'work').map(taskId), ['work:4'], '"todo" is a notes column: work:5 enters nowhere');
 });
 
-test('a task whose source is gone, or saved before sources had names, turns orphan at any poll when it started and leaves when it never did; markRemoved spares local tasks and orphans (#180, #568)', () => {
+test('a task whose source is gone, or saved before sources had names, turns gone at any poll when it started and leaves when it never did; markRemoved spares local tasks and gone ones (#180, #568, #879)', () => {
   const gone: Task = { item: { ...item(1), itemId: 'old:1', source: 'old' }, stage: 'dev', boardColumn: 'Ready', auto: true, outOfListing: 'filter' };
   const legacy: Task = { ...gone, item: { itemId: 'PVTI_2', id: '2', title: 'Task 2', body: '', url: '' } };
-  const orphan: Task = { ...gone, item: { ...gone.item, itemId: 'old:3' }, orphan: true };
+  const already: Task = { ...gone, item: { ...gone.item, itemId: 'old:3' }, outOfListing: 'gone' };
   const local: Task = { ...gone, item: { itemId: 'local:4', id: 'HIVE-4', title: 'Task 4', body: '', url: '' }, created: true };
   const idle: Task = { ...gone, item: { ...gone.item, itemId: 'old:5' } };
   const runs = withWork(withWork(initialState(0), 'old:1'), 'PVTI_2');
-  assert.deepEqual(markRemoved([gone, legacy, orphan, local, idle], ['work'], runs).map((c) => [taskId(c), c.orphan === true, c.outOfListing]),
-    [['old:1', true, undefined], ['PVTI_2', true, undefined], ['old:3', true, 'filter'], ['local:4', false, 'filter']]);
-  assert.equal(mergeTasks([gone], mainFlows(STAGES), { source: 'board', items: [] }, ['board'], [], runs, AT_NOW)[0].orphan, true, 'another board\'s poll turns it too');
+  assert.deepEqual(markRemoved([gone, legacy, already, local, idle], ['work'], runs).map((c) => [taskId(c), c.outOfListing]),
+    [['old:1', 'gone'], ['PVTI_2', 'gone'], ['old:3', 'gone'], ['local:4', 'filter']]);
+  assert.equal(mergeTasks([gone], mainFlows(STAGES), { source: 'board', items: [] }, ['board'], [], runs, AT_NOW)[0].outOfListing, 'gone', 'another board\'s poll turns it too');
+});
+
+test('a started task saved with the old orphan key and a removed source is marked gone by the next poll (#879: no migration)', () => {
+  const saved = { item: { ...item(1), itemId: 'old:1', source: 'old' }, stage: 'dev', boardColumn: 'Ready', auto: true, orphan: true } as Task; // the key a state.json written before #879 still holds: keep it
+  const runs = withWork(initialState(0), 'old:1');
+  assert.equal(markRemoved([saved], ['work'], runs)[0].outOfListing, 'gone');
+});
+
+test('seenOne and seenAgain return a gone task unchanged even when the listing brings its item (#879)', () => {
+  const gone: Task = { ...task(1, DONE), outOfListing: 'gone' };
+  const seen: SourceItem = { item: { ...gone.item, title: 'renamed' }, column: 'Ready' };
+  assert.equal(seenOne(gone, seen, mainFlows(STAGES), NO_RUNS, AT_NOW), gone);
+  assert.equal(seenAgain(gone, seen, mainFlows(STAGES), NO_RUNS, AT_NOW), gone);
 });
 
 test('replaceSegment swaps one source\'s ids in place and appends a source seen for the first time (#180)', () => {
