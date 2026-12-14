@@ -140,7 +140,7 @@ function activitiesPanel({ activities, selection, layouts, nav, openRun, ...rest
     <section aria-label={t('dock.activities')} className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between px-3 text-muted-foreground text-xs">
         {t('header.activities')}
-        <PlusMenu nav={nav} label={t('activities.new')} />
+        <PlusMenu nav={nav} label={t('activities.new')} hasWorkspace={rest.workspaces.length > 0} />
       </div>
       <ActivitiesPanel activities={activities} selected={current && activityKey(current)} shown={shown} onSelect={selection.pick} onOpenRun={openRun} nav={nav} {...rest} />
     </section>

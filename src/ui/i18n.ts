@@ -756,6 +756,7 @@ const en = {
   'home.noWorkspace.title': 'No workspace yet',
   'home.noWorkspace.text': 'add a repository folder to get started.',
   'home.noWorkspace.add': 'add workspace…',
+  'workspace.addFirst': 'add a workspace first', // #657: an action that needs a workspace while there is none
   'search.placeholder': 'search activities, tasks, commands and files',
   'picker.title': 'local terminal',
   'picker.placeholder': 'pick a workspace…',
@@ -2665,6 +2666,7 @@ const en = {
   'plugins.head.saved': 'saved {time}',
   'plugins.preview.label': 'preview · {workspace} · read only',
   'plugins.head.test': 'test on workspace {workspace}',
+  'plugins.head.testNone': 'test on a workspace', // #657: no workspace yet
   'plugins.head.soon': 'coming soon',
   'plugins.head.revert': "revert to the hive's original",
   'plugins.head.reviewer.one': 'reviewer · {count} annotation',
@@ -4535,6 +4537,7 @@ const pt: Record<MessageKey, string> = {
   'home.noWorkspace.title': 'Nenhum workspace ainda',
   'home.noWorkspace.text': 'adicione a pasta de um repositório para começar.',
   'home.noWorkspace.add': 'adicionar workspace…',
+  'workspace.addFirst': 'adicione um workspace primeiro', // #657
   'search.placeholder': 'buscar atividades, tarefas, comandos e arquivos',
   'picker.title': 'terminal no local',
   'picker.placeholder': 'escolha o workspace…',
@@ -6432,6 +6435,7 @@ const pt: Record<MessageKey, string> = {
   'plugins.head.saved': 'salvo {time}',
   'plugins.preview.label': 'preview · {workspace} · só leitura',
   'plugins.head.test': 'testar no workspace {workspace}',
+  'plugins.head.testNone': 'testar num workspace',
   'plugins.head.soon': 'em breve',
   'plugins.head.revert': 'voltar para a original da hive',
   'plugins.head.reviewer.one': 'revisor · {count} anotação',

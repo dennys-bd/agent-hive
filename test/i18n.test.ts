@@ -969,3 +969,11 @@ test('the benchmark run card names the usage rule holding its run (#1151), in bo
   assert.equal(MESSAGES.en['benchmark.execution.card.held'], 'held by a usage rule: {rule}');
   assert.equal(MESSAGES.pt['benchmark.execution.card.held'], 'retida por uma regra de uso: {rule}');
 });
+
+test('add a workspace first reads in both languages (#657)', () => {
+  setLanguage('en');
+  assert.equal(t('workspace.addFirst'), 'add a workspace first');
+  setLanguage('pt');
+  assert.equal(t('workspace.addFirst'), 'adicione um workspace primeiro');
+  setLanguage('en');
+});

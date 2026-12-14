@@ -1,5 +1,7 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { commandsOf } from '../../task-runs';
+import { t } from '@/i18n';
+import { toast } from '@/lib/toast';
 import { runCommand } from '@/components/actions';
 import { openLocalRun } from '@/components/local-runs';
 import { AgentsContext, openNew } from '@/components/NewRunButton';
@@ -86,8 +88,14 @@ function toggleMap(prev: Open | undefined, isHeld: boolean): Open | undefined {
 const editShortcuts = (close: () => void, openShortcuts?: () => void): (() => void) | undefined =>
   openShortcuts && (() => { close(); openShortcuts(); });
 
+// #657: with no workspace nothing can open there: the key and the button say why instead of doing nothing
+const withWorkspace = (workspaces: readonly string[], run: () => void) => (): void => {
+  if (workspaces.length === 0) toast(t('workspace.addFirst'));
+  else run();
+};
+
 /** nova atividade opens the Start dialog; buscar opens the search (#584); a new terminal opens in the picked activity, else in a workspace's
- * local activity (#590): at once with one workspace, through the picker with several, and not at all with none. ⌘/ toggles the map (#639). */
+ * local activity (#590): at once with one workspace, through the picker with several, and with none, the toast "add a workspace first" (#657). ⌘/ toggles the map (#639). */
 export function useQuickActions({ workspaces, current, openRun, newActivity, hasKeys, search }: QuickArgs): QuickActions {
   const [open, setOpen] = useState<Open>();
   const operation = useOperationDialog(search);
@@ -98,10 +106,11 @@ export function useQuickActions({ workspaces, current, openRun, newActivity, has
     setOpen(undefined);
     openLocalRun(workspace, 'terminal', openRun);
   }, [openRun]);
-  const localTerminal = (): void => {
+  const localTerminal = withWorkspace(workspaces, () => {
     if (workspaces.length === 1) onPick(workspaces[0]);
-    else if (workspaces.length > 1) setOpen({ kind: 'picker' });
-  };
+    else setOpen({ kind: 'picker' });
+  });
+  const startNew = withWorkspace(workspaces, newActivity);
   const openSearch = (scope: Scope): void => {
     // The focus is read before the dialog takes it: the key's listener runs in the window's capture phase, ahead of any focus move (#584)
     // Pressed while it is open, the focus is the search's own input: the first focus target and return point stay, and only the scope changes
@@ -109,7 +118,7 @@ export function useQuickActions({ workspaces, current, openRun, newActivity, has
     setOpen((prev) => (prev?.kind === 'search' ? { ...prev, scope } : { kind: 'search', scope, focus: readFocusTarget(search.state), returnTo: document.activeElement }));
   };
   const handlers: Record<QuickAction, () => void> = {
-    newActivity,
+    newActivity: startNew,
     search: () => openSearch('all'),
     searchOperations: () => openSearch('commands'),
     newTerminal: () => (current === undefined ? localTerminal() : openNew(current, 'terminal', openRun)),
@@ -134,5 +143,5 @@ export function useQuickActions({ workspaces, current, openRun, newActivity, has
       {operation.element}
     </>
   );
-  return { newActivity, localTerminal, dialogs };
+  return { newActivity: startNew, localTerminal, dialogs };
 }

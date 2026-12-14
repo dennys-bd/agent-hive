@@ -50,17 +50,18 @@ function NewKey() {
 }
 
 /** The + of the sidebar's header and of each workspace (redesign 03): nova atividade… opens the Start dialog, a task created there running
- * in the + 's workspace, and adicionar workspace… opens Settings on workspaces. */
-export function PlusMenu({ nav, label, workspace }: { nav: ActivitiesNav; label: string; workspace?: string }) {
+ * in the + 's workspace, and adicionar workspace… opens Settings on workspaces. With no workspace yet (#657), nova atividade… is disabled with
+ * the reason. */
+export function PlusMenu({ nav, label, workspace, hasWorkspace = true }: { nav: ActivitiesNav; label: string; workspace?: string; hasWorkspace?: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" size="icon-xs" variant="ghost" aria-label={label}><PlusIcon /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[260px]">
-        <DropdownMenuItem onSelect={() => nav.newActivity(workspace)} className="flex-col items-stretch gap-0.5">
+        <DropdownMenuItem disabled={!hasWorkspace} onSelect={() => nav.newActivity(workspace)} className="flex-col items-stretch gap-0.5">
           <span className="flex items-center">{t('activities.new')}<NewKey /></span>
-          <span className="text-muted-foreground text-xs">{t('activities.newHint')}</span>
+          <span className="text-muted-foreground text-xs">{t(hasWorkspace ? 'activities.newHint' : 'workspace.addFirst')}</span>
         </DropdownMenuItem>
         {nav.addWorkspace && (
           <>
