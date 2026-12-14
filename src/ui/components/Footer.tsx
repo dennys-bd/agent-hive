@@ -7,6 +7,7 @@ import { PowerButtons } from '@/components/footer/PowerButtons';
 import { RunFooter } from '@/components/benchmark/run-mode/RunChrome';
 import { useRunHive } from '@/components/benchmark/run-mode/run-hive';
 import { RulesButton } from '@/components/footer/RulesButton';
+import { UpdateNotice } from '@/components/UpdateNotice';
 import { useFooterStep } from '@/lib/footer-steps';
 import { effectsInForce, rulesLabel } from '@/lib/rule-effects';
 
@@ -41,6 +42,7 @@ export function Footer({ state, effective, locale, onEditRules, checkers, proble
         {checkers}
         {problems}
         {problems !== undefined && <span aria-hidden="true" className="h-3.5 w-px bg-border" />}
+        <UpdateNotice />{/* #1165: the right slot's first item, the main window only */}
         {consoleChip}
         <span aria-hidden="true" className="h-3.5 w-px bg-border" />
         <PowerButtons keepAwake={state.keepAwake === true} armed={state.shutdown !== undefined} signal={effective.signal} workers={workersLine(state, effective)} />

@@ -1049,6 +1049,7 @@ const en = {
   'settings.onClose.menuBar': 'the Hive stays in the menu bar, workers running',
   'settings.onClose.menuBar.windows': 'the Hive stays in the notification area, workers running', 'settings.onClose.menuBar.linux': 'the Hive stays in the system tray, workers running', // #649
   'settings.onClose.quit': 'the Hive quits, with its workers',
+  'update.available': 'version {version} available', 'update.available.title': 'opens the page of version {version} on GitHub', 'update.dismiss': 'dismiss until the next version', // #1165
   'settings.notifications': 'notifications',
   'settings.notifications.hint': 'shown while the Hive window is not in focus',
   'settings.notifications.waiting': 'a session waits for your answer',
@@ -2194,7 +2195,7 @@ const en = {
   'main.status.blocked': "Hive can't start",
   'main.showHive': 'Show Hive',
   'main.settings': 'Settings…',
-  'main.updateAvailable': 'Agent Hive {version} available', // #1165, temporary: Task 6 of the plan sets the designer handoff's copy
+  'main.updateAvailable': 'version {version} available', // #1165
   'main.noWorkers': 'No workers running',
   'main.signal': 'Signal',
   'main.signalHeld': 'Signal: {signal} (usage rule)',
@@ -4823,6 +4824,7 @@ const pt: Record<MessageKey, string> = {
   'settings.onClose.menuBar': 'o Hive fica na barra de menu, workers executando',
   'settings.onClose.menuBar.windows': 'o Hive fica na área de notificação, workers executando', 'settings.onClose.menuBar.linux': 'o Hive fica na bandeja do sistema, workers executando',
   'settings.onClose.quit': 'o Hive para, junto com os workers',
+  'update.available': 'versão {version} disponível', 'update.available.title': 'abre a página da versão {version} no GitHub', 'update.dismiss': 'dispensar até a próxima versão', // #1165
   'settings.notifications': 'notificações',
   'settings.notifications.hint': 'aparecem enquanto a janela do Hive não está em foco',
   'settings.notifications.waiting': 'uma sessão espera sua resposta',
@@ -5963,7 +5965,7 @@ const pt: Record<MessageKey, string> = {
   'main.status.blocked': 'Hive não consegue iniciar',
   'main.showHive': 'Mostrar Hive',
   'main.settings': 'Configurações…',
-  'main.updateAvailable': 'Agent Hive {version} disponível', // #1165, temporary: Task 6 of the plan sets the designer handoff's copy
+  'main.updateAvailable': 'versão {version} disponível', // #1165
   'main.noWorkers': 'Nenhum worker executando',
   'main.signal': 'Sinal',
   'main.signalHeld': 'Sinal: {signal} (regra de uso)',
