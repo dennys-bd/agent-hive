@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "FSL-1.1-ALv2",
+  "repository": "github:dennys-bd/agent-hive",
   "type": "module",
   "packageManager": "pnpm@10.22.0",
   "main": "dist/src/main.js",
@@ -25,6 +26,7 @@
     "start": "pnpm build && node bin/hive.js",
     "run:headless": "pnpm build && node dist/src/run.js",
     "package:win": "pnpm build && electron-builder --win nsis --x64 --publish never",
+    "package:mac": "pnpm build && electron-builder --mac dmg --arm64 --x64 --publish never",
     "run:test-hive": "pnpm build && node dist/scripts/test-hive.js",
     "seed:test-board": "pnpm build && node dist/scripts/seed-test-board.js",
     "postinstall": "node scripts/postinstall.mjs"
