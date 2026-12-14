@@ -16,6 +16,7 @@ import { initialState } from '../src/orchestrator.js';
 import { READ_MODEL_FILE } from '../src/read-model/db.js';
 import type { ItemStore } from '../src/read-model/items.js';
 import { SECRET_HEADER } from '../src/secret.js';
+import { readViewState } from '../src/view-store.js';
 import { startingConfig } from '../src/starting-config.js';
 import { saveState } from '../src/state-store.js';
 import { USAGE_FILE } from '../src/usage-store.js';
@@ -195,6 +196,17 @@ test('an empty home writes the starting config to hive.config.json and boots con
   const lines = await logLines(home);
   assert.ok(lines.includes(`INFO  boot home=${home} mode=starting-config`), lines.join('\n'));
   assert.ok(lines.includes(`INFO  boot home=${home} workspaces= mode=hive`), lines.join('\n'));
+});
+
+test('only the boot that writes the starting config starts the tour: an empty home has it on its first step, a home with a file has no tour key (#657)', async (t) => {
+  const empty = await tempDir(t, 'boot-');
+  const fresh = await bootHive(empty);
+  t.after(() => fresh.server.close());
+  assert.deepEqual(readViewState(empty).tour, { step: 'tools' });
+  const { home } = await hiveWithConfig(t, {});
+  const existing = await bootHive(home);
+  t.after(() => existing.server.close());
+  assert.equal(readViewState(home).tour, undefined);
 });
 
 test('bootHive logs a hive.config.json that cannot be parsed before rethrowing, so a broken boot leaves a trace', async (t) => {
