@@ -24,7 +24,7 @@ const agentText = (agent: string): Promise<string> => readFile(join(PLUGIN, agen
 const VARIABLES: Record<string, string[]> = {
   'new-spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'chatApproval'],
   'new-plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand'],
-  'new-build': ['specsDir', 'plansDir', 'walkthroughsDir', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
+  'new-build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'new-pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
   decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel'],
   'new-benchmark': ['chatLanguage'],
@@ -301,6 +301,27 @@ test('/hive:new-build rendered with a value for each variable carries each where
     'The test command, wherever this skill says so, is `pnpm test`.', 'Run the app and capture its screens as this says: run pnpm start and capture each screen as docs/ui-check.md says.']) assert.ok(mine.includes(part), part);
   const other = renderedFor(text, 'b');
   assert.ok(!other.includes('Talk in') && other.includes('Write `docs/hive/walkthroughs/') && !other.includes('The test command, wherever'), 'b keeps the defaults');
+});
+
+test('/hive:new-build with walkthrough off renders build notes in place of the walkthrough file and hands them to /hive:new-pr (#1156)', async () => {
+  // the front matter's description is not conditional: only the body is checked for the word
+  const rendered = renderedFor(await skillText('new-build'), 'a', { walkthrough: false }).replace(/^---\n[\s\S]*?\n---\n/, '');
+  assert.doesNotMatch(rendered, /\{\{|\{%/, 'no Liquid is left');
+  assert.doesNotMatch(rendered, /walkthrough/i, 'the walkthrough is not mentioned anywhere, its folder included');
+  assert.match(rendered, /^## Stage 6 — Build notes$/m);
+  assert.match(rendered, /no file is written\s+and nothing is committed for them/);
+  for (const heading of ['## What was built', '## Open findings', '## Done criteria not met', '## Tests', '## Manual checks']) assert.ok(rendered.includes(heading), heading);
+  assert.match(rendered, /Then bring the spec and the plan up to what was built/, 'the spec and the plan are still brought up to date');
+  assert.match(rendered, /Never edit the spec's `## Closed decisions`, `## Done` or\s+`## Out of scope`/);
+  assert.match(rendered, /Run `\/hive:new-pr` with no base, passing the build notes in the prompt\s+that invokes it/);
+  assert.match(rendered, /run's result is\s+`pr`, the URL/);
+  assert.doesNotMatch(rendered, /result is\s+`walkthrough`/);
+});
+
+test('/hive:new-pr takes build notes from the invoking prompt into the body when there is no walkthrough (#1156)', async () => {
+  const rendered = renderedFor(await skillText('new-pr'));
+  assert.match(rendered, /Build notes handed in by the prompt that invoked this skill/);
+  assert.match(rendered, /their own sections \(`## What was built`, `## Open findings`,\s+`## Done criteria not met`, `## Manual checks`\)/);
 });
 
 // #432: new-plan interpolates each value where it is used, reads no reference and plans no slices: the build makes one diff and one PR

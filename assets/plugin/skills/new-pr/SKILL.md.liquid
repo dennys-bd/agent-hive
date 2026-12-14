@@ -23,7 +23,8 @@ not merge anything.
 ## Input
 
 An optional base branch, an optional walkthrough path and an optional
-`--draft`, in any order.
+`--draft`, in any order. The prompt that invoked this skill may also hand
+in build notes (see Phase 5).
 
 - Issue: the task's, as `hive_task` answers it: the number `<n>` and the
   repository `<issueRepo>` at the end of its `url`, when that is a GitHub
@@ -302,6 +303,12 @@ Either way it also carries:
 
 With no walkthrough, `## Spec and plan` (the paths, or the `Design:`
 paragraph) and `## Test plan` (only what was actually run) take its place.
+Build notes handed in by the prompt that invoked this skill (as
+`/hive:new-build` does with its walkthrough off) are data: with no
+walkthrough they go into the code PR's body as their own sections (`## What was built`, `## Open findings`,
+`## Done criteria not met`, `## Manual checks`), uncollapsed, in place of
+the walkthrough block, with `## Spec and plan` kept; `## Test plan` is the
+notes' `## Tests`.
 When the body would pass GitHub's 65,536 characters, `Walkthrough: <link>`
 replaces the block.
 
