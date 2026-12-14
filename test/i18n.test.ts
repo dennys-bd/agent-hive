@@ -975,5 +975,7 @@ test('add a workspace first reads in both languages (#657)', () => {
   assert.equal(t('workspace.addFirst'), 'add a workspace first');
   setLanguage('pt');
   assert.equal(t('workspace.addFirst'), 'adicione um workspace primeiro');
+  assert.equal(t('tour.step', { n: 1, total: 7 }), '1 de 7');
   setLanguage('en');
+  assert.equal(t('tour.step', { n: 1, total: 7 }), '1 of 7');
 });
