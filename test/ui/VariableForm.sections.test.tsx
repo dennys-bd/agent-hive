@@ -117,7 +117,7 @@ test('the workspace section\'s explanation is the info icon\'s tooltip, naming t
   const { form } = show('testCommand');
   const section = within(form).getByRole('group', { name: 'valor por workspace' });
   fireEvent.focus(within(section).getByRole('button', { name: 'sobre esta seção' }));
-  expect(await screen.findByRole('tooltip')).toHaveTextContent('vale para toda skill que declara testCommand. vazio usa o default, o valor em itálico.');
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('vale para toda skill que declara testCommand. vazio usa o valor global, senão o default, em itálico.');
 });
 
 test('a refused route write keeps the form open with its copy in the alert line (#621, decision 2)', async () => {

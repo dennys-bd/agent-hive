@@ -2,7 +2,8 @@ import { type FormEvent, useRef, useState } from 'react';
 import type { TemplateVariable, VariableKind, VariableValue } from '../../../template';
 import type { EditResult } from '../../../template-edit';
 import type { WorkspaceVariables } from '../../../types';
-import { type Draft, draftOf, headerEdit, valuesOf, workspaceWrites } from '@/components/plugins/variable-draft';
+import { rawOf } from '@/components/plugins/ChoiceSelect';
+import { type Draft, draftOf, globalWrite, headerEdit, shownOf, valuesOf, workspaceWrites } from '@/components/plugins/variable-draft';
 import { AddOverride, DraftValue, Field, OverrideSection, SharedSection } from '@/components/plugins/WorkspaceValueFields';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,7 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { type MessageKey, t } from '@/i18n';
 
-interface DeclarationProps { draft: Draft; update(patch: Partial<Draft>): void }
+interface DeclarationProps { draft: Draft; update(patch: Partial<Draft>): void; isGlobal: boolean; templateDefault: string }
 export interface VariableFormProps {
   text: string; workspaces: readonly string[]; variable?: TemplateVariable;
   values: WorkspaceVariables; // #621: each workspace's values, what the workspace section starts from
@@ -36,9 +37,26 @@ function Segmented<T>({ label, options, value, onPick }: { label: MessageKey; op
   );
 }
 
+// An existing declaration with a workspace section edits the global value here and never the header's default (#1173)
+function DefaultColumn({ draft, update, isGlobal, templateDefault }: DeclarationProps) {
+  if (!isGlobal) {
+    return (
+      <Field label={t('plugins.variables.default')}>
+        <DraftValue kind={draft.kind} values={valuesOf(draft)} raw={draft.fallback} label={t('plugins.variables.default')} emptyLabel="null" isDisabled={draft.required} onChange={(fallback) => update({ fallback })} />
+      </Field>
+    );
+  }
+  return (
+    <Field label={t('plugins.variables.form.global')}>
+      <DraftValue kind={draft.kind} values={valuesOf(draft)} raw={draft.global} label={t('plugins.variables.form.global')} emptyLabel={templateDefault} onChange={(global) => update({ global })} />
+      <span className="text-muted-foreground">{t('plugins.variables.form.templateDefault', { value: templateDefault })}</span>
+    </Field>
+  );
+}
+
 // Type, a list's values, default and required; required clears and disables the default (decision 14). A new type clears the default and the
 // overrides typed for the old one, never the workspace values: those are every skill's, so one this type cannot take shows red instead
-function DeclarationFields({ draft, update }: DeclarationProps) {
+function DeclarationFields({ draft, update, isGlobal, templateDefault }: DeclarationProps) {
   return (
     <>
       <Segmented label="plugins.variables.form.type" options={KINDS} value={draft.kind} onPick={(kind) => update({ kind, fallback: '', overrides: {} })} />
@@ -48,11 +66,7 @@ function DeclarationFields({ draft, update }: DeclarationProps) {
         </Field>
       )}
       <div className="flex items-end gap-2">
-        <div className="min-w-0 flex-1">
-          <Field label={t('plugins.variables.default')}>
-            <DraftValue kind={draft.kind} values={valuesOf(draft)} raw={draft.fallback} label={t('plugins.variables.default')} emptyLabel="null" isDisabled={draft.required} onChange={(fallback) => update({ fallback })} />
-          </Field>
-        </div>
+        <div className="min-w-0 flex-1"><DefaultColumn draft={draft} update={update} isGlobal={isGlobal} templateDefault={templateDefault} /></div>
         <span className="flex items-center gap-1.5 pb-1.5">
           {t('plugins.variables.form.required')}
           <Switch aria-label={t('plugins.variables.form.required')} checked={draft.required} onCheckedChange={(required) => update({ required, fallback: '' })} />
@@ -64,7 +78,7 @@ function DeclarationFields({ draft, update }: DeclarationProps) {
 
 // Decision 2 (#621): the header edit first, when the declaration or an override changed, then each changed workspace value through its route.
 // A header the edit already wrote is the baseline of a retry, so a refused route write never writes the header twice
-function useSave({ text, workspaces, variable, onApply, onWorkspaceValue }: VariableFormProps, draft: Draft, initial: Draft) {
+function useSave({ text, workspaces, variable, onApply, onWorkspaceValue, onGlobalValue }: VariableFormProps, draft: Draft, initial: Draft) {
   const written = useRef(initial);
   return async (): Promise<MessageKey | undefined> => {
     const edit = headerEdit(text, draft, written.current, workspaces, variable);
@@ -73,6 +87,13 @@ function useSave({ text, workspaces, variable, onApply, onWorkspaceValue }: Vari
       const refused = onApply(edit);
       if (refused !== undefined) return refused;
       written.current = { ...draft, shared: written.current.shared };
+    }
+    if (onGlobalValue !== undefined && variable !== undefined) {
+      const write = globalWrite(draft, initial);
+      if (write !== undefined) {
+        const refused = await onGlobalValue(variable.name, write.value);
+        if (refused !== undefined) return refused;
+      }
     }
     if (onWorkspaceValue === undefined) return undefined;
     const name = variable?.name ?? draft.name.trim();
@@ -85,13 +106,15 @@ function useSave({ text, workspaces, variable, onApply, onWorkspaceValue }: Vari
  * open with its copy, never the parser's text (decision 15). */
 export function VariableForm(props: VariableFormProps) {
   const { workspaces, variable, values, onClose, onWorkspaceValue } = props;
-  const [initial] = useState(() => draftOf(variable, workspaces, values));
+  const [initial] = useState(() => draftOf(variable, workspaces, values, props.globals));
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState<MessageKey>();
   const [isFocusingOverrides, setFocusingOverrides] = useState(false);
   const save = useSave(props, draft, initial);
   const update = (patch: Partial<Draft>): void => setDraft((prev) => ({ ...prev, ...patch }));
   const canShare = onWorkspaceValue !== undefined;
+  const isGlobal = variable !== undefined && props.onGlobalValue !== undefined; // #1173: an existing declaration with a workspace section; a passage keeps the header default
+  const templateDefault = variable === undefined || variable.required ? 'null' : shownOf(variable.kind, rawOf(variable.default));
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     void save().then((refused) => (refused === undefined ? onClose() : setError(refused)));
@@ -104,7 +127,7 @@ export function VariableForm(props: VariableFormProps) {
       <Field label={t('plugins.variables.form.name')}>
         <Input aria-label={t('plugins.variables.form.name')} value={draft.name} readOnly={variable !== undefined} onChange={(event) => update({ name: event.target.value })} className={MONO_INPUT} />
       </Field>
-      <DeclarationFields draft={draft} update={update} />
+      <DeclarationFields draft={draft} update={update} isGlobal={isGlobal} templateDefault={templateDefault} />
       {canShare && <SharedSection draft={draft} workspaces={workspaces} update={update} />}
       {canShare && !draft.hasOverrides && <AddOverride onAdd={addOverride} />}
       {(draft.hasOverrides || !canShare) && (

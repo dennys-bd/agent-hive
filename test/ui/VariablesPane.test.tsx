@@ -227,6 +227,29 @@ test('the form\'s workspace value goes through its route and never the template,
   expect(within(row('testCommand')).getByText('valor do workspace')).toBeInTheDocument();
   expect(saves).toEqual([]);
 });
+test('the edit form\'s default field sets the global value through its route, never the template, and every workspace line then reads it (#1173)', async () => {
+  const user = userEvent.setup();
+  const saves: SaveBody[] = [];
+  const puts: [string, unknown][] = [];
+  const putGlobal = (name: string, body: { value: unknown } | undefined): Response => {
+    puts.push([name, body]);
+    return json({ variables: body === undefined ? {} : { [name]: body.value } });
+  };
+  stubItems(serverOf({ save: saving(saves), putGlobal }));
+  render(<PluginsWindow />);
+  await open('new-build');
+  await user.click(within(row('testCommand')).getByRole('button', { name: 'editar testCommand' }));
+  const form = screen.getByRole('form', { name: 'editar testCommand' });
+  expect(within(form).getByText('default do template: null')).toBeInTheDocument();
+  await user.type(within(form).getByRole('textbox', { name: 'valor global' }), 'pnpm test');
+  await user.click(within(form).getByRole('button', { name: 'salvar' }));
+  await waitFor(() => expect(puts).toEqual([['testCommand', { value: 'pnpm test' }]]));
+  await waitFor(() => expect(value('testCommand', 'agent-hive')).toHaveTextContent('pnpm test'));
+  expect(value('testCommand', 'hive-site')).toHaveTextContent('pnpm test');
+  expect(value('testCommand', 'agent-hive').nextElementSibling).toHaveTextContent('valor global');
+  expect(saves).toEqual([]);
+});
+
 test('"remover" in the form takes the overrides out through the editor and the line falls back to the workspace value (#621, decision 2)', async () => {
   const user = userEvent.setup();
   const saves: SaveBody[] = [];
