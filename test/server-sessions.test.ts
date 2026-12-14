@@ -95,7 +95,7 @@ test('a wsl:X workspace\'s shell starts its pty on the distro\'s machine, in the
 test('a workspace the config no longer holds ends the shell in spawnFailed with the reason in the bar: a first open that never ran goes, and nothing runs (#292, #696)', async (t) => {
   const { server, workers } = await start(t);
   await server.dispatch({ type: 'setWorkspaces', workspaces: [WORKSPACE, 'gone'], sourceWorkspaces: {}, commands: {}, workspaceColors: {}, workspaceMachines: {} }); // a save raced the click
-  await server.dispatch({ type: 'openProjectShell', project: 'gone', cwd: '/gone' });
+  await server.dispatch({ type: 'openLocalTerminal', workspace: 'gone', cwd: '/gone' });
   await waitFor(() => server.getState()?.error !== undefined);
   assert.deepEqual([server.getState()?.error, server.getState()?.terminals.map((t) => t.asleep), workers.length], ['workspace "gone" não existe mais', [], 0]);
 });

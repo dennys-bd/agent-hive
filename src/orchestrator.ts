@@ -16,7 +16,7 @@ import type { AccountsConfig, Activity, ActivityRecord, SourceSync, Task, TaskBa
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, SPAWN_FAILED } from './types.js';
 import { pruneUsage } from './usage.js';
 import { disableRule, dropExpiredDisables, enableRule, namedDisables } from './usage-rules.js';
-import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit, checkpointCaptured, capturedFirst, freeSessionDone, openProjectShell, openSession, openTerminal, quit, restart, restarting, restored, restoreFailed, restoring, continueStage, stageStarted, stop } from './runs.js';
+import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit, checkpointCaptured, capturedFirst, freeSessionDone, openLocalTerminal, openSession, openTerminal, quit, restart, restarting, restored, restoreFailed, restoring, continueStage, stageStarted, stop } from './runs.js';
 import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, typeFeedback } from './approval.js';
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
@@ -225,7 +225,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'openLocalSession': return openLocalSession(state, event); // idem (#587)
     case 'newLocalSession': return newLocalSession(state, event); // idem (#590)
     case 'clearLocalSession': return clearLocalSession(state, event); // no fill: the fill never reads sessions (#587)
-    case 'openProjectShell': return openProjectShell(state, event); // no fill: a shell takes no worker (#292)
+    case 'openLocalTerminal': return openLocalTerminal(state, event); // no fill: a terminal takes no worker (#292)
     case 'sleepTerminal': return sleepTerminal(state, event); // no fill: a terminal takes no worker (#696)
     case 'wakeTerminal': return wakeTerminal(state, event); // idem
     case 'forgetTerminal': return forgetTerminal(state, event); // idem

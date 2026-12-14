@@ -60,9 +60,9 @@ test('openTerminal opens a Terminal on a task whose worktree is there, past red 
   assert.equal(reduce(start, { type: 'openTerminal', activityId: workId(start, 'nope') }).state, start, 'unknown task');
 });
 
-test('openProjectShell keeps the checkout it was given as the terminal\'s cwd, where it starts and wakes (#696)', () => {
+test('openLocalTerminal keeps the checkout it was given as the terminal\'s cwd, where it starts and wakes (#696)', () => {
   const start = withLocal({ ...initialState(1), workspaces: ['hive'] }, 'hive', []);
-  const [terminal] = reduce(start, { type: 'openProjectShell', project: 'hive', cwd: '/repo' }).state.terminals;
+  const [terminal] = reduce(start, { type: 'openLocalTerminal', workspace: 'hive', cwd: '/repo' }).state.terminals;
   assert.equal(terminal.cwd, '/repo');
 });
 

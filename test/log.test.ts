@@ -273,7 +273,7 @@ test('describeEffect: spawn, setColumn, kill, continue and deleteActivity', () =
 });
 
 test('describeEvent, describeEffect and describeChanges name a local activity\'s runs by their workspace, since they have no task (#292, #590)', () => {
-  assert.equal(describeEvent({ type: 'openProjectShell', project: 'hive', cwd: '/repo' }), 'openProjectShell project=hive');
+  assert.equal(describeEvent({ type: 'openLocalTerminal', workspace: 'hive', cwd: '/repo' }), 'openLocalTerminal workspace=hive');
   assert.equal(describeEvent({ type: 'newLocalSession', activityId: localActivityId('hive') }), 'newLocalSession activity=local:hive');
   const terminal = { terminalId: PTY, activityId: localActivityId('hive'), startedAt: '2026-09-26T10:00:00.000Z', cwd: '/repo' };
   assert.equal(describeEffect({ type: 'spawnTerminal', terminal, activity: LOCAL_HIVE }), 'spawnTerminal workspace=hive pty=1a2b3c4d');

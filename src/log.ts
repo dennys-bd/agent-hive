@@ -255,7 +255,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'openLocalSession': return `openLocalSession ${act(event.activityId)} ${shortId(event.sessionId)}`;
     case 'clearLocalSession': return `clearLocalSession ${act(event.activityId)} ${shortId(event.sessionId)}`;
     case 'newLocalSession': return `newLocalSession ${act(event.activityId)}`; // #590
-    case 'openProjectShell': return `openProjectShell project=${event.project}`; // #292
+    case 'openLocalTerminal': return `openLocalTerminal workspace=${event.workspace}`; // #292
     case 'sleepTerminal': return `sleepTerminal pty=${shortId(event.terminalId)}${event.cwd === undefined ? '' : ' cwd'}`; // never the path: it holds the home (#696)
     case 'wakeTerminal': return `wakeTerminal pty=${shortId(event.terminalId)}`;
     case 'forgetTerminal': return `forgetTerminal pty=${shortId(event.terminalId)}`;

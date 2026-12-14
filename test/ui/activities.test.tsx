@@ -20,9 +20,9 @@ test('a task with no live run is left out, a worker with no worker yet included;
   expect(ids(of([worker('s3', 'I3'), worker('s1', 'I1'), worker('s2', 'I2', { runId: undefined })]))).toEqual(['I1', 'I3']);
 });
 
-test('a run command alone makes no activity and a project shell never does; a plain terminal does, its runs the workers first then the terminals (#457)', () => {
-  const projectShell: Terminal = { terminalId: 'P1', activityId: localActivityId('hive'), startedAt: T0, cwd: '/repo' };
-  expect(of([], [terminal('C1', 'I1', 'test'), projectShell])).toEqual([]);
+test('a run command alone makes no activity and a local activity\'s terminal never does; a plain terminal does, its runs the workers first then the terminals (#457)', () => {
+  const localTerminal: Terminal = { terminalId: 'P1', activityId: localActivityId('hive'), startedAt: T0, cwd: '/repo' };
+  expect(of([], [terminal('C1', 'I1', 'test'), localTerminal])).toEqual([]);
   const [only] = of([worker('s2', 'I2', { sessionId: 'abcdef123456' })], [terminal('C1', 'I1', 'test'), terminal('S2', 'I2')]);
   expect(only.task.item.itemId).toBe('I2');
   expect(only.runs).toEqual([{ ptyId: 'W-s2', label: 'Claude · abcdef12', kind: 'stage', agent: 'claude', session: 'abcdef12' }, { ptyId: 'S2', label: 'Terminal', kind: 'terminal' }]);
