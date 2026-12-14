@@ -17,8 +17,9 @@ export const transitionKey = ({ from, when, verdict }: Pick<Transition, 'from' |
 export const transitionByKey = (transitions: readonly Transition[], key: string | undefined): Transition | undefined =>
   (key === undefined ? undefined : transitions.find((t) => transitionKey(t) === key));
 
-/** A transition the stage fires itself (#134): it may loop, so it counts tries. approved and feedback are the user's, with no limit. */
-export const isAutomatic = (when: Trigger): boolean => when === 'done' || when === 'verdict';
+/** A transition the stage fires itself (#134): it may loop, so it counts tries. approved and feedback are the user's, with no limit; a wait's
+ * outcomes are automatic (#1181). */
+export const isAutomatic = (when: Trigger): boolean => when !== 'approved' && when !== 'feedback';
 
 /** The transitions leaving `stage`, in the config's order. */
 export const outgoing = (transitions: readonly Transition[], stage: string | undefined): Transition[] => transitions.filter((t) => t.from === stage);

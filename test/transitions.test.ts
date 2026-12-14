@@ -191,3 +191,8 @@ test('an evaluate stage gives the fixed verdicts and {verdict} renders its outpu
   assert.equal(verdictText(evaluate, { evaluate: { verdict: 'failed', scores: [], output: 'a (3/7): missing' } }), 'a (3/7): missing');
   assert.equal(verdictText({ action: 'commands' }, { evaluate: { output: 'x' } }), '', 'a commands origin reads result.commands only');
 });
+
+test('the wait\'s four triggers are automatic and count tries; approved and feedback stay the user\'s (#1181)', () => {
+  for (const when of ['passed', 'ciFailed', 'changesRequested', 'merged'] as const) assert.equal(isAutomatic(when), true, when);
+  for (const when of ['approved', 'feedback'] as const) assert.equal(isAutomatic(when), false, when);
+});

@@ -3827,6 +3827,23 @@ const en = {
   'approval.goesTo': 'approve moves to', // #693: read before the destination stage, hidden, and the destination's title
   'approval.evidenceMore': 'show all',
   'approval.evidenceLess': 'show less',
+  'flow.trigger.passed': 'passed', // #1181: a wait's triggers as the pill and the card read them, the design's words
+  'flow.trigger.ciFailed': 'CI failed',
+  'flow.trigger.changesRequested': 'changes requested',
+  'flow.trigger.merged': 'merged',
+  'settings.transitions.when.passed': 'when every condition passed',
+  'settings.transitions.when.ciFailed': 'when CI fails',
+  'settings.transitions.when.changesRequested': 'when changes are requested',
+  'settings.transitions.when.merged': 'when the PR is merged',
+  'settings.transitions.when.passed.hint': 'automatic: every checked condition has passed',
+  'settings.transitions.when.ciFailed.hint': 'a failed check or a timeout · the logs go into {result.ci.output}',
+  'settings.transitions.when.changesRequested.hint': 'a review on one of the task\'s PRs asks for changes',
+  'settings.transitions.when.merged.hint': 'fires at once, ahead of the other conditions',
+  'settings.transitions.prompt.hint.passed': 'use the stage\'s placeholders',
+  'settings.transitions.prompt.hint.ciFailed': 'use {result.ci.output} (the failed logs) and the stage\'s placeholders',
+  'settings.transitions.prompt.hint.changesRequested': 'use the stage\'s placeholders',
+  'settings.transitions.prompt.hint.merged': 'use the stage\'s placeholders',
+  'settings.stages.action.wait': 'wait', // #1181: the wait action's name; its menu entry is node 2.1's
 };
 
 export type MessageKey = keyof typeof en;
@@ -7642,6 +7659,23 @@ const pt: Record<MessageKey, string> = {
   'approval.goesTo': 'aprovar leva a',
   'approval.evidenceMore': 'mostrar tudo',
   'approval.evidenceLess': 'mostrar menos',
+  'flow.trigger.passed': 'passou',
+  'flow.trigger.ciFailed': 'CI falhou',
+  'flow.trigger.changesRequested': 'mudanças pedidas',
+  'flow.trigger.merged': 'mergeado',
+  'settings.transitions.when.passed': 'quando todas as condições passam',
+  'settings.transitions.when.ciFailed': 'quando o CI falha',
+  'settings.transitions.when.changesRequested': 'quando pedem mudanças',
+  'settings.transitions.when.merged': 'quando o PR é mergeado',
+  'settings.transitions.when.passed.hint': 'automática: toda condição marcada passou',
+  'settings.transitions.when.ciFailed.hint': 'um check falhou ou o tempo esgotou · os logs entram em {result.ci.output}',
+  'settings.transitions.when.changesRequested.hint': 'uma revisão num PR da tarefa pede mudanças',
+  'settings.transitions.when.merged.hint': 'dispara na hora, antes das outras condições',
+  'settings.transitions.prompt.hint.passed': 'use as variáveis da etapa',
+  'settings.transitions.prompt.hint.ciFailed': 'use {result.ci.output} (os logs das falhas) e as variáveis da etapa',
+  'settings.transitions.prompt.hint.changesRequested': 'use as variáveis da etapa',
+  'settings.transitions.prompt.hint.merged': 'use as variáveis da etapa',
+  'settings.stages.action.wait': 'aguardar',
 };
 
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
