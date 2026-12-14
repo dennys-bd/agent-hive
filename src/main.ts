@@ -23,6 +23,7 @@ import type { MeterBand } from './ui/lib/usage.js';
 import { readPackage } from './update-package.js';
 import { createViewerUpdates, registerUpdateIpc, sendUpdate, updateItems } from './update-viewer.js';
 import { createViewerAuth } from './viewer-auth.js';
+import { createViewerStop } from './viewer-stop.js';
 import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
@@ -270,13 +271,20 @@ function destroyTray(): void {
   tray = undefined;
 }
 
-// Quitting stops the Hive first (#193). `quitting` lets the second pass of before-quit through once the daemon is down;
-// `stopping` covers the count, the dialog and the stop of a Quit or a Restart (#194), so a second one meanwhile is ignored.
+// Quitting stops the Hive first (#193). `quitting` lets the second pass of before-quit through once the daemon is down.
 let quitting = false;
-let stopping = false;
 
 // The last error the viewer saw from a start, a stop or a Restart (#194): the menu's reason line until a start succeeds.
 let lastError: string | undefined;
+
+// Quit, Restart and "restart to update" (#193, #194, #1166): one order and one guard, in viewer-stop.ts; a second one meanwhile is ignored
+const viewerStop = createViewerStop({
+  confirm: confirmStop,
+  closeDetached: closeDetachedWindows,
+  stopDaemon: async () => {
+    await stopDaemon(hiveHome());
+  },
+});
 
 // The viewer's settings (#513), cached: the main window's close handler decides synchronously, so it cannot read the file. With no file, or one
 // that does not parse (the daemon's settings form shows why), the viewer behaves as with the menu bar on: the icon stays a way back. English
@@ -336,7 +344,7 @@ function whenNoMainWindow(): void {
     app.dock?.hide();
     return;
   }
-  if (stopping) return; // a Quit in flight finishes the job through quitHive
+  if (viewerStop.isStopping()) return; // a Quit in flight finishes the job through quitHive
   quitting = true;
   app.quit();
 }
@@ -407,33 +415,25 @@ async function closeDetachedWindows(): Promise<boolean> {
 // nothing to stop (#466). A failed count or stop rejects to reportError and the viewer stays: quitting anyway would leave a daemon the user
 // believes is stopped.
 async function quitHive(): Promise<void> {
-  if (stopping) return;
-  stopping = true;
-  try {
-    if (!(await confirmStop('quit')) || !(await closeDetachedWindows())) return;
-    await stopDaemon(hiveHome());
+  await viewerStop.run('quit', () => {
     quitting = true;
     app.quit();
-  } finally {
-    stopping = false;
-  }
+  });
 }
 
-// The menu's Restart (#194): Quit's confirm and stop, then a start; the viewer stays. A main window open on a port the daemon left moves to the
-// new one (#466). A failure rejects to reportError, which keeps it as the menu's reason.
+// A start after a stop: Restart's second half (#194), and what a failed install falls back to (#1166). A main window open on a port the
+// daemon left moves to the new one (#466).
+async function restartDaemon(): Promise<void> {
+  await applyLoginPath();
+  const daemon = await ensureDaemon(hiveHome(), app.getLocale());
+  lastError = undefined;
+  await followMainWindow(daemon); // none open, none opened
+}
+
+// The menu's Restart (#194): Quit's confirm and stop, then a start; the viewer stays. A failure rejects to reportError, which keeps it as the
+// menu's reason.
 async function restartHive(): Promise<void> {
-  if (stopping) return;
-  stopping = true;
-  try {
-    if (!(await confirmStop('restart')) || !(await closeDetachedWindows())) return;
-    await stopDaemon(hiveHome());
-    await applyLoginPath();
-    const daemon = await ensureDaemon(hiveHome(), app.getLocale());
-    lastError = undefined;
-    await followMainWindow(daemon); // none open, none opened
-  } finally {
-    stopping = false;
-  }
+  await viewerStop.run('restart', restartDaemon);
 }
 
 // The menu (#197 over #196, #194, #192 and #193): the Hive's status, its reason when it is not running; while it runs, the signal radios
