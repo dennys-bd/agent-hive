@@ -24,7 +24,7 @@ import { createViewerAuth } from './viewer-auth.js';
 import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
-import { loginPath } from './login-path.js';
+import { startLoginPath } from './login-path.js';
 
 const APP_NAME = 'Agent Hive';
 const DETACHED_BOUNDS_FILE = 'detached-window-bounds.json'; // under userData: where the last detached window closed (#552; not terminal-bounds.json, not migrated)
@@ -53,15 +53,7 @@ const STOP_TEXT: Record<'quit' | 'restart', { message: PluralFamily; verb: Messa
 };
 const REASON_MAX = 80;
 const log = homeLog(); // #742: the main process's errors reach hive.log, not only a terminal it was started from
-const loginPathRead = loginPath().catch((err: unknown) => ({ path: process.env.PATH ?? '', fallback: err instanceof Error ? err.message : 'failed' })); // starts at module load to overlap whenReady; never rejects (#1163)
-let loginPathApplied = false;
-async function applyLoginPath(): Promise<void> {
-  const read = await loginPathRead;
-  if (loginPathApplied || read === undefined) return;
-  loginPathApplied = true;
-  process.env.PATH = read.path; // daemonEnv passes process.env on to a daemon started from here
-  if (read.fallback !== undefined) log.error(`login shell PATH: ${read.fallback}; using the fallback`);
-}
+const applyLoginPath = startLoginPath((line) => log.error(line)); // #1163: read at module load, applied before ensureDaemon
 
 const mainWindows = new Map<number, MainWindow>();
 

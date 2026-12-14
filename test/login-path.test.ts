@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { type LoginPathDeps, resolveLoginPath } from '../src/login-path.js';
 
-const HOME = '/home/someone';
+const HOME = '/fake-home';
 const mark = (path: string): string => `__HIVE_PATH_BEGIN__\n${path}\n__HIVE_PATH_END__\n`;
 const deps = (over: Partial<LoginPathDeps> = {}): LoginPathDeps => ({
   env: { SHELL: '/bin/zsh', PATH: '/usr/bin:/bin' },
@@ -43,8 +43,9 @@ test('a non-zero exit falls back and names the code', async () => {
 });
 
 test('a runner that throws falls back', async () => {
-  const result = await resolveLoginPath('darwin', deps({ run: async () => { throw new Error('spawn failed'); } }));
-  assert.match(result?.fallback ?? '', /spawn failed/);
+  const err = Object.assign(new Error(`spawn ${HOME}/bin/zsh ENOENT`), { code: 'ENOENT' });
+  const result = await resolveLoginPath('darwin', deps({ run: async () => { throw err; } }));
+  assert.equal(result?.fallback, 'login shell failed ENOENT'); // never the path, which may sit under the home
 });
 
 test('missing markers, or nothing between them, fall back', async () => {
@@ -74,4 +75,11 @@ test('the fallback adds only the folders that exist, in order, without repeating
     exists: (path) => present.includes(path),
   }));
   assert.equal(result?.path, `/usr/local/bin:/usr/bin:/opt/homebrew/bin:${HOME}/.local/bin:${HOME}/.cargo/bin`);
+});
+
+test('relative entries and stray lines are dropped, from the login PATH and the inherited one', async () => {
+  const run = async () => ({ code: 0, stdout: mark('.:/a:node_modules/.bin') });
+  assert.deepEqual(await resolveLoginPath('darwin', deps({ run, env: { SHELL: '/bin/zsh', PATH: '.:/usr/bin' } })), { path: '/a:/usr/bin' });
+  const banner = async () => ({ code: 0, stdout: mark('[1] 1234') });
+  assert.equal((await resolveLoginPath('darwin', deps({ run: banner })))?.fallback, 'missing markers');
 });
