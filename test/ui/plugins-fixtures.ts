@@ -106,6 +106,7 @@ export interface ItemsServer {
   reviewer?: ReviewerConfig; // #329: the saved `reviewer` key, which an ok POST /settings writes; set, the harness provides the setting
   postSettings?(body: SettingsPost): Response;
   launchOptions?: LaunchOptions;
+  putGlobal?(name: string, body: { value: unknown } | undefined): Response; // #1173: PUT (a body) or DELETE (none) /variables/:name
   putVariable?(workspace: string, name: string, body: { value: unknown } | undefined): Response; // #621: PUT (a body) or DELETE (none) …/variables/:name
 }
 
@@ -153,6 +154,11 @@ export function stubItems(server: ItemsServer) {
     if (variable !== null) {
       const body = init?.method === 'DELETE' ? undefined : (JSON.parse(String(init?.body)) as { value: unknown });
       return server.putVariable?.(decodeURIComponent(variable[1] ?? ''), decodeURIComponent(variable[2] ?? ''), body) ?? notServed('variable');
+    }
+    const global = /^\/variables\/([^/]+)$/.exec(url.pathname); // #1173
+    if (global !== null) {
+      const body = init?.method === 'DELETE' ? undefined : (JSON.parse(String(init?.body)) as { value: unknown });
+      return server.putGlobal?.(decodeURIComponent(global[1] ?? ''), body) ?? notServed('global');
     }
     const [, , , rawId, sub, version] = url.pathname.split('/'); // '', 'api', 'items', id, 'files' | 'versions' | 'assign' | 'dismissed', version
     if (rawId === undefined) return json({ items: server.catalogue });

@@ -14,6 +14,8 @@ interface DeclarationProps { draft: Draft; update(patch: Partial<Draft>): void }
 export interface VariableFormProps {
   text: string; workspaces: readonly string[]; variable?: TemplateVariable;
   values: WorkspaceVariables; // #621: each workspace's values, what the workspace section starts from
+  globals?: Record<string, VariableValue>; // #1173: the global values, what the default field starts from
+  onGlobalValue?(name: string, value: VariableValue | undefined): Promise<MessageKey | undefined>; // #1173: omitted (a passage): the default field edits the header
   onApply(result: EditResult): MessageKey | undefined; onClose(): void;
   onWorkspaceValue?(workspace: string, name: string, value: VariableValue | undefined): Promise<MessageKey | undefined>; // omitted (a passage): no workspace section
 }

@@ -44,7 +44,7 @@ function PaneBody({ editor, annotations, workspaces, path }: BodyProps) {
       <VariableList
         text={editor.textOf(path)} workspaces={workspaces} onApply={editor.applyEdit} originOf={originOf} viewAs={editor.viewAs}
         findings={(name) => findingsOf(annotations.list, name)} onFinding={annotations.openAt}
-        values={annotations.values} onWorkspaceValue={annotations.writeValue}
+        values={annotations.values} onWorkspaceValue={annotations.writeValue} onGlobalValue={annotations.writeGlobal}
         footer={<BuiltInList workspaces={workspaces} values={annotations.values} viewAs={editor.viewAs} />}
       />
     </>

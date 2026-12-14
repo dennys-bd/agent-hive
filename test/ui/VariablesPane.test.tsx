@@ -66,6 +66,16 @@ test('a card line names where its value comes from, override, workspace value or
   }
 });
 
+test('a card line whose value comes from the global value names it, and a workspace value still wins (#1173)', async () => {
+  stubItems(serverOf({ lintInput: { catalogue: [], scripts: [], variables: { 'agent-hive': { reviewDepth: 'quick' } }, globals: { reviewDepth: 'deep' }, builtIns: {} } }));
+  render(<PluginsWindow />);
+  await open('new-build');
+  await waitFor(() => expect(value('reviewDepth', 'hive-site')).toHaveTextContent('deep'));
+  const sourceOf = (name: string, workspace: string): string | null | undefined => value(name, workspace).nextElementSibling?.textContent;
+  expect([sourceOf('reviewDepth', 'hive-site'), sourceOf('reviewDepth', 'agent-hive')]).toEqual(['valor global', 'valor do workspace']);
+  expect(value('reviewDepth', 'hive-site')).toHaveClass('text-foreground');
+});
+
 test('editing a variable replaces its card with the open form, and cancel brings the card back (#621)', async () => {
   const user = userEvent.setup();
   stubItems(serverOf());

@@ -176,7 +176,7 @@ function marginOf(extra: Partial<Stub> = {}, canFix = true): Stub {
   const annotations: Stub = {
     list: [LINT_FIX, LINT_ADVICE, AGENT_FIX, AGENT_ADVICE],
     values: { variables: {}, globals: {}, builtIns: {} },
-    writeValue: vi.fn(),
+    writeValue: vi.fn(), writeGlobal: vi.fn(async () => undefined),
     review: { config: { ...REVIEWER_DEFAULTS, when: 'demand' }, running: false, canReview: true, now: vi.fn(), set: vi.fn() },
     canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn(), passage: vi.fn(), ...extra,
   };
