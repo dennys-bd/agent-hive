@@ -1083,6 +1083,11 @@ const en = {
   'settings.onClose.menuBar': 'the Hive stays in the menu bar, workers running',
   'settings.onClose.menuBar.windows': 'the Hive stays in the notification area, workers running', 'settings.onClose.menuBar.linux': 'the Hive stays in the system tray, workers running', // #649
   'settings.onClose.quit': 'the Hive quits, with its workers',
+  'update.available': 'version {version} available', 'update.available.title': 'opens version {version}\'s page on GitHub', 'update.dismiss': 'dismiss until the next version', 'update.openFailed': 'Unexpected error', // #1165
+  'settings.checkUpdates': 'check for updates',
+  'settings.checkUpdates.hint': 'asks GitHub at start and once a day; a new version shows in the footer and the menu bar',
+  'settings.checkUpdates.hint.windows': 'asks GitHub at start and once a day; a new version shows in the footer and the notification area',
+  'settings.checkUpdates.hint.linux': 'asks GitHub at start and once a day; a new version shows in the footer and the system tray', // #1165
   'settings.notifications': 'notifications',
   'settings.notifications.hint': 'shown while the Hive window is not in focus',
   'settings.notifications.waiting': 'a session waits for your answer',
@@ -2228,6 +2233,7 @@ const en = {
   'main.status.blocked': "Hive can't start",
   'main.showHive': 'Show Hive',
   'main.settings': 'Settings…',
+  'main.updateAvailable': 'Version {version} available', // #1165
   'main.noWorkers': 'No workers running',
   'main.signal': 'Signal',
   'main.signalHeld': 'Signal: {signal} (usage rule)',
@@ -4894,6 +4900,11 @@ const pt: Record<MessageKey, string> = {
   'settings.onClose.menuBar': 'o Hive fica na barra de menu, workers executando',
   'settings.onClose.menuBar.windows': 'o Hive fica na área de notificação, workers executando', 'settings.onClose.menuBar.linux': 'o Hive fica na bandeja do sistema, workers executando',
   'settings.onClose.quit': 'o Hive para, junto com os workers',
+  'update.available': 'versão {version} disponível', 'update.available.title': 'abre a página da versão {version} no GitHub', 'update.dismiss': 'dispensar até a próxima versão', 'update.openFailed': 'Erro inesperado', // #1165
+  'settings.checkUpdates': 'procurar atualizações',
+  'settings.checkUpdates.hint': 'pergunta ao GitHub ao abrir e uma vez por dia; uma versão nova aparece no rodapé e na barra de menu',
+  'settings.checkUpdates.hint.windows': 'pergunta ao GitHub ao abrir e uma vez por dia; uma versão nova aparece no rodapé e na área de notificação',
+  'settings.checkUpdates.hint.linux': 'pergunta ao GitHub ao abrir e uma vez por dia; uma versão nova aparece no rodapé e na bandeja do sistema', // #1165
   'settings.notifications': 'notificações',
   'settings.notifications.hint': 'aparecem enquanto a janela do Hive não está em foco',
   'settings.notifications.waiting': 'uma sessão espera sua resposta',
@@ -6034,6 +6045,7 @@ const pt: Record<MessageKey, string> = {
   'main.status.blocked': 'Hive não consegue iniciar',
   'main.showHive': 'Mostrar Hive',
   'main.settings': 'Configurações…',
+  'main.updateAvailable': 'Versão {version} disponível', // #1165
   'main.noWorkers': 'Nenhum worker executando',
   'main.signal': 'Sinal',
   'main.signalHeld': 'Sinal: {signal} (regra de uso)',
@@ -7651,6 +7663,7 @@ export const PLATFORM_KEYS: Partial<Record<MessageKey, { windows: MessageKey; li
   'files.reveal': { windows: 'files.reveal.windows', linux: 'files.reveal.linux' },
   'shortcuts.treeReveal': { windows: 'shortcuts.treeReveal.windows', linux: 'shortcuts.treeReveal.linux' },
   'design.fit': { windows: 'design.fit.other', linux: 'design.fit.other' },
+  'settings.checkUpdates.hint': { windows: 'settings.checkUpdates.hint.windows', linux: 'settings.checkUpdates.hint.linux' },
   'settings.onClose.menuBar': { windows: 'settings.onClose.menuBar.windows', linux: 'settings.onClose.menuBar.linux' },
   'settings.group.window': { windows: 'settings.group.window.windows', linux: 'settings.group.window.linux' },
 };

@@ -50,6 +50,7 @@ const CONFIG: Config = {
   agentArgs: { claude: [], codex: [], copilot: [] }, agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: AGENT_TIERS_DEFAULT, budget: { maxTokensPerHour: 50_000 }, usageRules: [{ source: 'hour', percent: 80, signal: 'yellow' }, { source: 'session', percent: 90, maxWorkers: 1, signal: 'red' }],
   onClose: 'quit', // not the form default, so draftFrom visibly reads it (#513)
   notifications: { waiting: true, approval: false, pr: true, failed: false }, // not the form default, so draftFrom visibly reads it (#199)
+  checkUpdates: false, // not the form default, so draftFrom visibly reads it (#1165)
   deleteActivity: { session: true, transcripts: true, nonAutoTasks: true }, // not the form defaults, so draftFrom visibly reads it (#236, #496)
   shutdownIdleMinutes: 45, // not the form default, so draftFrom visibly reads it (#233)
   approvalMinutes: 30, // not the form default, so draftFrom visibly reads it (#268)
@@ -122,7 +123,7 @@ test('draftFrom fills every field as strings from a github config, and defaults 
     defaultAgent: 'claude', // DEFAULT_AGENT on a first run (#516)
     agentArgs: { claude: '', codex: '', copilot: '' }, agentModels: { claude: '', codex: '', copilot: '' }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: { claude: { cheap: '', strong: '' }, codex: { cheap: '', strong: '' }, copilot: { cheap: '', strong: '' } }, // no saved list (#924)
     fileIcons: { set: 'material', scope: 'all', muted: true }, // FILE_ICONS_DEFAULTS on a new form (#754)
-    sidebarsPerView: { left: false, right: false, rightTab: true }, notifications: { waiting: true, approval: true, pr: true, failed: true }, // SIDEBARS_PER_VIEW_DEFAULTS on a new form (#821)
+    sidebarsPerView: { left: false, right: false, rightTab: true }, notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true, // SIDEBARS_PER_VIEW_DEFAULTS on a new form (#821)
     signals: SIGNALS_DEFAULTS, // today's table on a new form (#727)
     accounts: { claude: '', copilot: '', github: '' }, // every group on the machine's login (#964)
   });
@@ -208,7 +209,7 @@ test('toSettingsBody emits only filled keys, keeps stage and rule order, and rea
     agentArgs: { claude: [], codex: [], copilot: [] }, agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: AGENT_TIERS_DEFAULT,
     theme: 'dark',
     fileIcons: { set: 'vscode', scope: 'folders', muted: true },
-    sidebarsPerView: { left: false, right: true, rightTab: false }, notifications: { waiting: true, approval: false, pr: true, failed: false },
+    sidebarsPerView: { left: false, right: true, rightTab: false }, notifications: { waiting: true, approval: false, pr: true, failed: false }, checkUpdates: false,
     signals: CONFIG.signals,
     editor: EDITOR_DEFAULTS,
     terminalFont: 'MesloLGS NF',
@@ -438,6 +439,12 @@ test('the draft carries notifications and toSettingsBody always sends it (#199)'
   assert.deepEqual(draftFrom(info(CONFIG)).notifications, { waiting: true, approval: false, pr: true, failed: false });
   const off = { waiting: false, approval: false, pr: false, failed: false };
   assert.deepEqual(toSettingsBody({ ...draftFrom(info(CONFIG)), notifications: off }).notifications, off);
+});
+
+test('the draft carries checkUpdates and toSettingsBody always sends it (#1165)', () => {
+  assert.equal(draftFrom(undefined).checkUpdates, true, 'a new form: the check on');
+  assert.equal(draftFrom(info(CONFIG)).checkUpdates, false, 'CONFIG saves it off');
+  assert.equal(toSettingsBody({ ...draftFrom(info(CONFIG)), checkUpdates: true }).checkUpdates, true);
 });
 
 test('the draft carries onClose and toSettingsBody always sends it (#513)', () => {
