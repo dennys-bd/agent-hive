@@ -102,11 +102,40 @@ const bufferRow = (term: Terminal, y: number): BufferRow | undefined => {
   return line && { text: line.translateToString(false), isWrapped: line.isWrapped };
 };
 
+// #1144: per xterm, whether one of the Hive's links is under the pointer
+const hoveredLink = new WeakMap<Terminal, { on: boolean }>();
+
+/** The hover and leave of a Hive link (#1144). A press on a hovered link stops at the screen element: xterm's Linkifier listens there and
+ * still opens the link, while xterm's mouse report listens on the parent element and never sees the press, nor registers its release. A
+ * mouse-tracking TUI (Claude Code's fullscreen renderer, whose file viewer would open too) gets no report of the click. Presses off a link,
+ * drags and the wheel reach the TUI as before. Only while the program tracks the mouse: with tracking off, or with Shift or Alt held (xterm's
+ * forced selection), the press goes on to xterm, which focuses and selects from it. A stopped press skips xterm's own focus, so the guard
+ * focuses instead. Called after open(), which gives the terminal its element; before it nothing is guarded, and a later call retries. */
+function guardLinkPress(term: Terminal): { hover(): void; leave(): void } {
+  let state = hoveredLink.get(term);
+  const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
+  if (state === undefined && screen) {
+    const hovered = { on: false };
+    state = hovered;
+    hoveredLink.set(term, hovered);
+    screen.addEventListener('mousedown', (event) => {
+      const tracked = term.modes.mouseTrackingMode !== 'none' && !event.shiftKey && !event.altKey;
+      if (!hovered.on || event.button !== 0 || !tracked) return;
+      event.stopPropagation();
+      event.preventDefault();
+      term.focus();
+    });
+  }
+  const flag = state ?? { on: false };
+  return { hover: () => { flag.on = true; }, leave: () => { flag.on = false; } };
+}
+
 /** A file path in the output is a link (#258, #717): a click hands its path, line and column to `open`, which opens it in the editor pane (a
  * main window tab) or asks main to (a detached window). Links are not checked against the disk: a path that points nowhere shows the pane's
  * arquivo não encontrado. The http links xterm already handles are untouched. A path wrapped over several rows, by xterm or by the TUI's
  * own indented breaks, links whole from every row it spans (#1143). */
 export function linkFiles(term: Terminal, open: (path: string, line?: number, col?: number) => void): void {
+  const guard = guardLinkPress(term);
   term.registerLinkProvider({
     provideLinks(y, callback) {
       const { text, cells } = logicalLine((row) => bufferRow(term, row), y, term.cols);
@@ -115,6 +144,7 @@ export function linkFiles(term: Terminal, open: (path: string, line?: number, co
         text: text.slice(start, end),
         range: { start: cells[start], end: cells[end - 1] },
         activate: () => open(path, line, col),
+        ...guard,
       })));
     },
   });
@@ -129,12 +159,14 @@ const openTarget = (target: RefTarget, open: RefOpeners): void => ('taskId' in t
  * opens the task or the issue it answers. Nothing is checked on hover: a reference that resolves to nothing answers 404, and the refusal is
  * dropped. `prefixes` is read at each row, so a main window's tab follows a Settings save without a new xterm. */
 export function linkTaskRefs(term: Terminal, url: string, prefixes: () => readonly string[], open: RefOpeners): void {
+  const guard = guardLinkPress(term);
   term.registerLinkProvider({
     provideLinks(y, callback) {
       callback(findTaskRefs(rowText(term, y), prefixes()).map(({ ref, start, end }) => ({
         text: ref,
         range: rangeOf(start, end, y),
         activate: () => void postJson<RefTarget>(url, { ref }).then((target) => openTarget(target, open)).catch(() => {}),
+        ...guard,
       })));
     },
   });
