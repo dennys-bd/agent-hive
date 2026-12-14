@@ -14,7 +14,7 @@ interface Rig { base: string; saved: Config[]; renders: [RenderConfig, readonly 
 async function serve(t: TestContext, failSave = false): Promise<Rig> {
   const parsed = parseConfig(combConfig({ sources: [GITHUB_ENTRY] }));
   const [hive] = parsed.comb.workspaces;
-  let config: Config = { ...parsed, comb: { ...parsed.comb, workspaces: [{ ...hive, variables: { keep: 'x' } }, { ...hive, name: 'site', path: '/site', variables: {} }] } };
+  let config: Config = { ...parsed, variables: { lang: 'en' }, comb: { ...parsed.comb, workspaces: [{ ...hive, variables: { keep: 'x' } }, { ...hive, name: 'site', path: '/site', variables: {} }] } };
   const saved: Config[] = [];
   const renders: [RenderConfig, readonly string[] | undefined][] = [];
   const protocols: [string, readonly string[]][] = [];
@@ -86,4 +86,31 @@ test('a name like __proto__ is an own entry of the workspace\'s values, never it
   const variables = r.current().comb.workspaces[1]?.variables ?? {};
   assert.equal(Object.getPrototypeOf(variables), Object.prototype);
   assert.deepEqual(Object.entries(variables), [['__proto__', 'x']]);
+});
+
+test('PUT sets a global value and DELETE removes it: each saves the config and re-renders every workspace (#1173)', async (t) => {
+  const r = await serve(t);
+  assert.deepEqual(await call(r.base, 'PUT', '/variables/chatLanguage', { value: 'pt-BR' }), [200, { variables: { lang: 'en', chatLanguage: 'pt-BR' } }]);
+  assert.deepEqual(await call(r.base, 'PUT', '/variables/quick', { value: null }), [200, { variables: { lang: 'en', chatLanguage: 'pt-BR', quick: null } }]);
+  assert.deepEqual(await call(r.base, 'DELETE', '/variables/lang'), [200, { variables: { chatLanguage: 'pt-BR', quick: null } }]);
+  assert.equal(r.saved.length, 3);
+  assert.deepEqual(r.renders.map(([, only]) => only), [undefined, undefined, undefined], 'every workspace');
+  assert.equal(r.renders[2]?.[0], r.saved[2], 'the render reads the config just saved');
+  assert.deepEqual(r.protocols.map(([name]) => name), ['hive', 'site', 'hive', 'site', 'hive', 'site'], 'every workspace\'s protocol files');
+  assert.deepEqual(r.current().variables, { chatLanguage: 'pt-BR', quick: null });
+  assert.deepEqual(r.current().comb.workspaces.map((w) => w.variables), [{ keep: 'x' }, {}], 'no workspace value moves');
+});
+
+test('a global write is refused with 400 for a bad name or value, and 500 when the config is not written (#1173)', async (t) => {
+  const r = await serve(t);
+  assert.deepEqual(await call(r.base, 'PUT', '/variables/1x', { value: 'a' }), [400, { error: NAME_MESSAGE }]);
+  assert.deepEqual(await call(r.base, 'PUT', '/variables/workspace', { value: 'a' }), [400, { error: NAME_MESSAGE }]);
+  assert.deepEqual(await call(r.base, 'DELETE', '/variables/1x'), [400, { error: NAME_MESSAGE }]);
+  const [status] = await call(r.base, 'PUT', '/variables/lang', { value: 3 });
+  assert.equal(status, 400);
+  assert.equal(r.saved.length, 0);
+  const failing = await serve(t, true);
+  assert.deepEqual(await call(failing.base, 'PUT', '/variables/lang', { value: 'pt' }), [500, { error: SAVE_MESSAGE }]);
+  assert.ok(failing.lines.some((line) => line.endsWith('variables (global): hive.config.json not written (Error)')));
+  assert.equal(failing.renders.length, 0);
 });
