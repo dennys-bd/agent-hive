@@ -1,6 +1,6 @@
 import { CircleAlertIcon, CircleArrowUpIcon, LoaderCircleIcon, RefreshCwIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
-import type { UpdateState } from '../../types';
+import type { UpdateState } from '../../types.js';
 import { Button } from '@/components/ui/button';
 import { useUpdateState } from '@/hooks/use-app-update';
 import { t } from '@/i18n';
