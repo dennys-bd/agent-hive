@@ -24,6 +24,7 @@ import { createViewerAuth } from './viewer-auth.js';
 import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
+import { loginPath } from './login-path.js';
 
 const APP_NAME = 'Agent Hive';
 const DETACHED_BOUNDS_FILE = 'detached-window-bounds.json'; // under userData: where the last detached window closed (#552; not terminal-bounds.json, not migrated)
@@ -52,6 +53,15 @@ const STOP_TEXT: Record<'quit' | 'restart', { message: PluralFamily; verb: Messa
 };
 const REASON_MAX = 80;
 const log = homeLog(); // #742: the main process's errors reach hive.log, not only a terminal it was started from
+const loginPathRead = loginPath().catch((err: unknown) => ({ path: process.env.PATH ?? '', fallback: err instanceof Error ? err.message : 'failed' })); // starts at module load to overlap whenReady; never rejects (#1163)
+let loginPathApplied = false;
+async function applyLoginPath(): Promise<void> {
+  const read = await loginPathRead;
+  if (loginPathApplied || read === undefined) return;
+  loginPathApplied = true;
+  process.env.PATH = read.path; // daemonEnv passes process.env on to a daemon started from here
+  if (read.fallback !== undefined) log.error(`login shell PATH: ${read.fallback}; using the fallback`);
+}
 
 const mainWindows = new Map<number, MainWindow>();
 
@@ -344,6 +354,7 @@ async function showMainWindow(daemon: DaemonAddress): Promise<BrowserWindow> {
 // main window of its port is focused or opened. The viewer names no repo (#202): the settings form's folder field does. The main window is
 // returned for a worker line (#192) to ask for its panel.
 async function open(): Promise<BrowserWindow> {
+  await applyLoginPath();
   const daemon = await ensureDaemon(hiveHome(), app.getLocale()); // a daemon started here resolves the system language as the viewer does (#242)
   lastError = undefined;
   return showMainWindow(daemon);
@@ -404,6 +415,7 @@ async function restartHive(): Promise<void> {
   try {
     if (!(await confirmStop('restart')) || !(await closeDetachedWindows())) return;
     await stopDaemon(hiveHome());
+    await applyLoginPath();
     const daemon = await ensureDaemon(hiveHome(), app.getLocale());
     lastError = undefined;
     await followMainWindow(daemon); // none open, none opened
