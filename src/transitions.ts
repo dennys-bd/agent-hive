@@ -47,15 +47,16 @@ export function exitOf(graph: Graph, stage: string | undefined, trigger: Trigger
 
 /** A wait stage whose conditions hold the user's approval (#1181): approve and feedback always have somewhere to go there, since settle stops the
  * task in its stage when no transition takes the outcome. Here, free of node modules, so the routes and the page read the reducer's rule. */
-export function waitsForApproval(graph: Graph, task: Pick<Task, 'stage'>): boolean {
+export function waitsForApproval(graph: Graph, task: Pick<Task, 'stage'>, isWaiting: boolean): boolean {
+  if (!isWaiting) return false; // a held run's approval left in a stage a save turned into a wait is not the wait's (#1181)
   const stage = graph.stages.find((s) => s.name === task.stage);
   return stage?.action === 'wait' && (stage.conditions ?? []).includes('approval');
 }
 
-/** Whether the user's answer has somewhere to go (#134): a transition for it, or a stage gone from the flow, which lets the task leave. A wait checking approval always is (#1181). Here,
+/** Whether the user's answer has somewhere to go (#134): a transition for it, or a stage gone from the flow, which lets the task leave. A wait checking approval always is, while the activity holds it (#1181). Here,
  * free of node modules, so the page reads the rule the approval routes check (#379). */
-export const answerable = (graph: Graph, task: Pick<Task, 'stage'>, trigger: Trigger): boolean =>
-  (trigger === 'feedback' && waitsForApproval(graph, task)) || exitOf(graph, task.stage, trigger) !== undefined || !graph.stages.some((s) => s.name === task.stage);
+export const answerable = (graph: Graph, task: Pick<Task, 'stage'>, trigger: Trigger, isWaiting = false): boolean =>
+  (trigger === 'feedback' && waitsForApproval(graph, task, isWaiting)) || exitOf(graph, task.stage, trigger) !== undefined || !graph.stages.some((s) => s.name === task.stage);
 
 /** What approving fires (#693): the stored verdict's own transition, else approved. An approval stage has no done fallback (exitOf), so an
  * unrouted verdict is approved as a verdict-less end is. Here, free of node modules, so the reducer, the route and the page read one rule. */
@@ -71,9 +72,9 @@ export function approvalExit(graph: Graph, task: Pick<Task, 'stage'>, approval: 
 }
 
 /** Whether approving has somewhere to go (#693): the approval's exit, or a stage gone from the flow, as answerable reads it for feedback. A wait
- * checking approval always is (#1181). */
-export const approvable = (graph: Graph, task: Pick<Task, 'stage'>, approval: Pick<TaskApproval, 'verdict'>): boolean =>
-  waitsForApproval(graph, task) || approvalExit(graph, task, approval) !== undefined || !graph.stages.some((s) => s.name === task.stage);
+ * checking approval always is, while the activity holds it (#1181). */
+export const approvable = (graph: Graph, task: Pick<Task, 'stage'>, approval: Pick<TaskApproval, 'verdict'>, isWaiting = false): boolean =>
+  waitsForApproval(graph, task, isWaiting) || approvalExit(graph, task, approval) !== undefined || !graph.stages.some((s) => s.name === task.stage);
 
 /** A stage end as NO_TRANSITION and TRIES_OUT write it (#134): the trigger, or verdict:<name>. */
 export const exitName = (trigger: Trigger, verdict?: string): string => (trigger === 'verdict' ? `verdict:${verdict ?? ''}` : trigger);

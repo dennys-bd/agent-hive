@@ -197,11 +197,14 @@ test('the wait\'s four triggers are automatic and count tries; approved and feed
   for (const when of ['approved', 'feedback'] as const) assert.equal(isAutomatic(when), false, when);
 });
 
-test('a wait stage checking approval is approvable and answerable with no approved or feedback transition (#1181)', () => {
+test('a wait stage checking approval is approvable and answerable with no approved or feedback transition, while the activity holds the wait (#1181)', () => {
   const graph = { stages: [{ name: 'PR', from: {}, action: 'wait', conditions: ['approval'] } as Stage], transitions: [] };
-  assert.equal(approvable(graph, { stage: 'PR' }, {}), true);
-  assert.equal(answerable(graph, { stage: 'PR' }, 'feedback'), true);
+  assert.equal(approvable(graph, { stage: 'PR' }, {}, true), true);
+  assert.equal(answerable(graph, { stage: 'PR' }, 'feedback', true), true);
   assert.equal(exitOf(graph, 'PR', 'feedback'), undefined, 'a wait keeps no implicit feedback exit');
+  // a held run's approval left behind when a save turned its stage into a wait: no exit, so the routes refuse it instead of stopping the task
+  assert.equal(approvable(graph, { stage: 'PR' }, {}), false, 'an approval without the wait is not the wait\'s');
+  assert.equal(answerable(graph, { stage: 'PR' }, 'feedback'), false);
   const merge = { stages: [{ name: 'PR', from: {}, action: 'wait', conditions: ['merge'] } as Stage], transitions: [] };
-  assert.equal(approvable(merge, { stage: 'PR' }, {}), false, 'a wait without approval is not approvable');
+  assert.equal(approvable(merge, { stage: 'PR' }, {}, true), false, 'a wait without approval is not approvable');
 });

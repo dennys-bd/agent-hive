@@ -41,7 +41,7 @@ function ResolveButton({ task, base, state }: { task: Task; base: string; state:
   const [isPicking, setPicking] = useState(false);
   const resolve = (): void => {
     const activity = activityOf(state, task.item.itemId);
-    if (activity?.approval === undefined || !answerable(state, task, 'feedback')) {
+    if (activity?.approval === undefined || !answerable(state, task, 'feedback', activity.wait !== undefined)) {
       setPicking(true);
       return;
     }
