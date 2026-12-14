@@ -5,11 +5,12 @@ import type { UpdateState } from '../src/types.js';
 import { setLanguage, t as message } from '../src/ui/i18n.js';
 import { type Fetch, type FetchAnswer, UPDATE_INTERVAL_MS } from '../src/update.js';
 import { createViewerUpdates, registerUpdateIpc, sendUpdate, UPDATE_CHANNEL, updateItems, type ViewerUpdatesDeps } from '../src/update-viewer.js';
+import { FakeUpdater, fakeToken } from './fake-updater.js';
 
 // The update check in the viewer (#1165) over fakes: a packaged app on a fake fetch that always answers a newer release, under mocked intervals
 
 const RELEASE = 'https://github.com/acme/hive/releases/tag/v0.2.0';
-const AVAILABLE: UpdateState = { kind: 'available', version: '0.2.0', url: RELEASE };
+const AVAILABLE: UpdateState = { kind: 'available', version: '0.2.0', url: RELEASE, downloadFailed: false };
 const NONE: UpdateState = { kind: 'none' };
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 const newer = (): Promise<FetchAnswer> => Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ tag_name: 'v0.2.0', html_url: RELEASE }) });
@@ -21,6 +22,7 @@ function rig(t: TestContext, over: Partial<ViewerUpdatesDeps> = {}) {
   const sent: UpdateState[] = [];
   const opened: string[] = [];
   const reads = { count: 0 };
+  const loads = { count: 0 };
   const fetch: Fetch = (url) => {
     fetched.push(url);
     return newer();
@@ -36,13 +38,34 @@ function rig(t: TestContext, over: Partial<ViewerUpdatesDeps> = {}) {
     log: (line) => { logs.push(line); },
     broadcast: (state) => { sent.push(state); },
     openExternal: async (url) => { opened.push(url); },
+    platform: 'darwin',
+    env: {},
+    loadUpdater: async () => {
+      loads.count += 1;
+      throw new Error('not loaded on this platform');
+    },
     ...over,
   });
   const nextDay = async (): Promise<void> => {
     t.mock.timers.tick(UPDATE_INTERVAL_MS);
     await flush();
   };
-  return { updates, fetched, logs, sent, opened, reads, nextDay };
+  return { updates, fetched, logs, sent, opened, reads, loads, nextDay };
+}
+
+const READY: UpdateState = { kind: 'ready', version: '0.2.0', url: RELEASE };
+const APPIMAGE_ENV = { APPIMAGE: '/opt/apps/agent-hive-0.1.0-x64.AppImage', APPDIR: '/tmp/.mount_agent' };
+
+// A packaged viewer on a platform electron-updater serves, its autoUpdater the fake
+function electronRig(t: TestContext, over: Partial<ViewerUpdatesDeps> = {}) {
+  const updater = new FakeUpdater();
+  const h = rig(t, { platform: 'win32', loadUpdater: async () => ({ updater, newToken: fakeToken }), ...over });
+  const toReady = async (): Promise<void> => {
+    await h.updates.apply(true);
+    updater.emit('update-available', { version: '0.2.0' });
+    updater.emit('update-downloaded', { version: '0.2.0' });
+  };
+  return { ...h, updater, toReady };
 }
 
 test('an unpackaged viewer never checks: no package read, no request, the state none (#1165)', async (t) => {
@@ -121,6 +144,7 @@ test('window:updateState answers the state and window:openRelease opens the rele
       return undefined;
     },
     updates: h.updates,
+    installUpdate: async () => undefined,
   });
   const invoke = async (channel: string, sender: unknown): Promise<unknown> => handlers.get(channel)?.({ sender } as unknown as IpcMainInvokeEvent);
   await h.updates.apply(true);
@@ -132,14 +156,94 @@ test('window:updateState answers the state and window:openRelease opens the rele
   assert.deepEqual(h.opened, [RELEASE], 'nothing opened for a page that is not ours');
 });
 
-test('the menu bar line: none with no newer release; with one, an enabled line naming the version whose click opens it (#1165)', () => {
+test('the menu bar line: none with no newer release; available opens it; downloading is disabled; ready installs (#1165, #1166)', () => {
   setLanguage('en');
-  assert.deepEqual(updateItems(NONE, () => undefined), []);
-  let clicks = 0;
-  const [line, ...rest] = updateItems(AVAILABLE, () => { clicks += 1; });
+  assert.deepEqual(updateItems(NONE, () => undefined, () => undefined), []);
+  const clicks: string[] = [];
+  const open = (): void => { clicks.push('open'); };
+  const install = (): void => { clicks.push('install'); };
+  const [available, ...rest] = updateItems(AVAILABLE, open, install);
   assert.deepEqual(rest, []);
-  assert.equal(line.label, message('main.updateAvailable', { version: '0.2.0' }));
-  assert.notEqual(line.enabled, false);
-  (line.click as () => void)();
-  assert.equal(clicks, 1);
+  assert.equal(available.label, message('main.updateAvailable', { version: '0.2.0' }));
+  assert.notEqual(available.enabled, false);
+  (available.click as () => void)();
+  const [failed] = updateItems({ kind: 'available', version: '0.2.0', url: RELEASE, downloadFailed: true }, open, install);
+  assert.equal(failed.label, message('main.updateAvailable', { version: '0.2.0' }));
+  const [busy] = updateItems({ kind: 'downloading', version: '0.2.0', url: RELEASE }, open, install);
+  assert.deepEqual([busy.label, busy.enabled], [message('main.updateDownloading', { version: '0.2.0' }), false]);
+  const [busyPercent] = updateItems({ kind: 'downloading', version: '0.2.0', url: RELEASE, percent: 42 }, open, install);
+  assert.equal(busyPercent.label, message('main.updateDownloadingPercent', { version: '0.2.0', percent: 42 }));
+  const [ready] = updateItems(READY, open, install);
+  assert.equal(ready.label, message('main.updateReady', { version: '0.2.0' }));
+  assert.notEqual(ready.enabled, false);
+  (ready.click as () => void)();
+  assert.deepEqual(clicks, ['open', 'install']);
+});
+
+test('on win32 and on a Linux AppImage electron-updater is the source and GitHub\'s API is never asked (#1166)', async (t) => {
+  for (const over of [{ platform: 'win32' as const }, { platform: 'linux' as const, env: APPIMAGE_ENV }]) {
+    const h = electronRig(t, over);
+    await h.updates.apply(true);
+    h.updater.emit('update-available', { version: '0.2.0' });
+    assert.deepEqual([h.fetched, h.updater.checks, h.updates.state().kind], [[], 1, 'downloading']);
+    t.mock.timers.reset();
+  }
+});
+
+test('on darwin and on Linux without an AppImage the #1165 check runs and electron-updater is never loaded (#1166)', async (t) => {
+  for (const over of [{ platform: 'darwin' as const }, { platform: 'linux' as const, env: {} }]) {
+    const h = rig(t, over);
+    await h.updates.apply(true);
+    assert.deepEqual([h.loads.count, h.fetched.length, h.updates.state()], [0, 1, AVAILABLE]);
+    t.mock.timers.reset();
+  }
+});
+
+test('an unpackaged viewer on win32 never loads electron-updater (#1166)', async (t) => {
+  const h = rig(t, { isPackaged: false, platform: 'win32' });
+  await h.updates.apply(true);
+  assert.deepEqual([h.loads.count, h.fetched, h.updates.state()], [0, [], NONE]);
+});
+
+test('an electron-updater that fails to load logs one line and falls back to the #1165 check (#1166)', async (t) => {
+  const h = rig(t, { platform: 'win32', loadUpdater: () => Promise.reject(new Error('Cannot find module')) });
+  await h.updates.apply(true);
+  assert.deepEqual([h.logs, h.fetched.length, h.updates.state()], [['update: electron-updater: Cannot find module'], 1, AVAILABLE]);
+});
+
+test('install: refused on the #1165 check and before ready; on ready electron-updater quits and installs (#1166)', async (t) => {
+  const plain = rig(t);
+  await plain.updates.apply(true);
+  assert.throws(() => plain.updates.install(), { message: 'no update to install' });
+  t.mock.timers.reset();
+  const h = electronRig(t);
+  await h.updates.apply(true);
+  assert.throws(() => h.updates.install(), { message: 'no update ready to install' });
+  h.updater.emit('update-available', { version: '0.2.0' });
+  h.updater.emit('update-downloaded', { version: '0.2.0' });
+  h.updates.install();
+  assert.deepEqual(h.updater.installs, [[true, true]]);
+});
+
+test('window:installUpdate runs main\'s install only on ready and only for a page of ours (#1166)', async (t) => {
+  const h = electronRig(t);
+  const OURS = { page: 'ours' };
+  const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
+  let installs = 0;
+  registerUpdateIpc({
+    handle: (channel, listener) => { handlers.set(channel, listener); },
+    senderWindow: (event: { sender: unknown }) => {
+      if (event.sender !== OURS) throw new Error('janela não encontrada');
+      return undefined;
+    },
+    updates: h.updates,
+    installUpdate: async () => { installs += 1; },
+  });
+  const invoke = async (sender: unknown): Promise<unknown> => handlers.get('window:installUpdate')?.({ sender } as unknown as IpcMainInvokeEvent);
+  await assert.rejects(invoke(OURS), { message: 'no update ready to install' });
+  await h.toReady();
+  await assert.rejects(invoke({ page: 'other' }), { message: 'janela não encontrada' });
+  assert.equal(installs, 0);
+  await invoke(OURS);
+  assert.equal(installs, 1);
 });

@@ -69,7 +69,7 @@ function availableFrom(body: unknown, current: Version, repository: Repository):
   const latest = typeof tag === 'string' ? parseVersion(tag) : undefined;
   if (latest === undefined) throw new Error('the latest release\'s tag does not parse');
   if (!isReleaseUrl(url, repository)) throw new Error('the latest release\'s URL is not under the repository\'s releases');
-  return isNewer(latest, current) ? { kind: 'available', version: latest.join('.'), url } : undefined;
+  return isNewer(latest, current) ? { kind: 'available', version: latest.join('.'), url, downloadFailed: false } : undefined;
 }
 
 async function fetchLatest({ fetch, current, repository }: UpdateCheckDeps): Promise<UpdateState | undefined> {

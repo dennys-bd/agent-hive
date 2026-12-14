@@ -59,6 +59,9 @@ interface HiveWindow {
   onUpdate(callback: (state: unknown) => void): () => void;
   // the notice's action (#1165): main opens the available release's page in the browser, its URL checked there; rejects when there is none
   openRelease(): Promise<void>;
+  // "restart to update" (#1166): main asks Quit's confirm when workers are live, closes the detached windows, stops the daemon, then installs;
+  // rejects when no update is ready, or when the stop failed
+  installUpdate(): Promise<void>;
   // abrir on a benchmark run (#1084): main opens, or focuses, the run's own window on that port; rejects on a port with no cookie, a main
   // window's port or a page that is not a main Hive's. Only in the app: absent in a browser, where the page navigates instead
   openRunHive?(port: number): Promise<void>;

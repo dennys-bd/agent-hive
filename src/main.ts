@@ -23,6 +23,7 @@ import type { MeterBand } from './ui/lib/usage.js';
 import { readPackage } from './update-package.js';
 import { createViewerUpdates, registerUpdateIpc, sendUpdate, updateItems } from './update-viewer.js';
 import { createViewerAuth } from './viewer-auth.js';
+import { createViewerStop } from './viewer-stop.js';
 import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
@@ -74,6 +75,14 @@ const updates = createViewerUpdates({
   log: (line) => log.error(line),
   broadcast: (state) => sendUpdate(mainWindows.values(), state),
   openExternal: (url) => shell.openExternal(url),
+  platform: process.platform,
+  env: process.env,
+  // #1166: imported only when the viewer picks electron-updater (packaged, on Windows or an AppImage), never on macOS or in a checkout.
+  // CommonJS whose autoUpdater is a getter export: ESM reaches it through default, which is module.exports
+  loadUpdater: async () => {
+    const { default: electronUpdater } = await import('electron-updater');
+    return { updater: electronUpdater.autoUpdater, newToken: () => new electronUpdater.CancellationToken() };
+  },
 });
 
 // A benchmark run's own Hive (#1084): windows apart from mainWindows, so closeOtherPorts never closes them, each on a session of its own
@@ -270,13 +279,20 @@ function destroyTray(): void {
   tray = undefined;
 }
 
-// Quitting stops the Hive first (#193). `quitting` lets the second pass of before-quit through once the daemon is down;
-// `stopping` covers the count, the dialog and the stop of a Quit or a Restart (#194), so a second one meanwhile is ignored.
+// Quitting stops the Hive first (#193). `quitting` lets the second pass of before-quit through once the daemon is down.
 let quitting = false;
-let stopping = false;
 
 // The last error the viewer saw from a start, a stop or a Restart (#194): the menu's reason line until a start succeeds.
 let lastError: string | undefined;
+
+// Quit, Restart and "restart to update" (#193, #194, #1166): one order and one guard, in viewer-stop.ts; a second one meanwhile is ignored
+const viewerStop = createViewerStop({
+  confirm: confirmStop,
+  closeDetached: closeDetachedWindows,
+  stopDaemon: async () => {
+    await stopDaemon(hiveHome());
+  },
+});
 
 // The viewer's settings (#513), cached: the main window's close handler decides synchronously, so it cannot read the file. With no file, or one
 // that does not parse (the daemon's settings form shows why), the viewer behaves as with the menu bar on: the icon stays a way back. English
@@ -336,7 +352,7 @@ function whenNoMainWindow(): void {
     app.dock?.hide();
     return;
   }
-  if (stopping) return; // a Quit in flight finishes the job through quitHive
+  if (viewerStop.isStopping()) return; // a Quit in flight finishes the job through quitHive
   quitting = true;
   app.quit();
 }
@@ -407,33 +423,41 @@ async function closeDetachedWindows(): Promise<boolean> {
 // nothing to stop (#466). A failed count or stop rejects to reportError and the viewer stays: quitting anyway would leave a daemon the user
 // believes is stopped.
 async function quitHive(): Promise<void> {
-  if (stopping) return;
-  stopping = true;
-  try {
-    if (!(await confirmStop('quit')) || !(await closeDetachedWindows())) return;
-    await stopDaemon(hiveHome());
+  await viewerStop.run('quit', () => {
     quitting = true;
     app.quit();
-  } finally {
-    stopping = false;
-  }
+  });
 }
 
-// The menu's Restart (#194): Quit's confirm and stop, then a start; the viewer stays. A main window open on a port the daemon left moves to the
-// new one (#466). A failure rejects to reportError, which keeps it as the menu's reason.
+// A start after a stop: Restart's second half (#194), and what a failed install falls back to (#1166). A main window open on a port the
+// daemon left moves to the new one (#466).
+async function restartDaemon(): Promise<void> {
+  await applyLoginPath();
+  const daemon = await ensureDaemon(hiveHome(), app.getLocale());
+  lastError = undefined;
+  await followMainWindow(daemon); // none open, none opened
+}
+
+// The menu's Restart (#194): Quit's confirm and stop, then a start; the viewer stays. A failure rejects to reportError, which keeps it as the
+// menu's reason.
 async function restartHive(): Promise<void> {
-  if (stopping) return;
-  stopping = true;
-  try {
-    if (!(await confirmStop('restart')) || !(await closeDetachedWindows())) return;
-    await stopDaemon(hiveHome());
-    await applyLoginPath();
-    const daemon = await ensureDaemon(hiveHome(), app.getLocale());
-    lastError = undefined;
-    await followMainWindow(daemon); // none open, none opened
-  } finally {
-    stopping = false;
-  }
+  await viewerStop.run('restart', restartDaemon);
+}
+
+// "restart to update" (#1166): Quit's confirm and stop, then the install; never while the daemon runs, since on Windows it holds the very
+// .exe the installer replaces. quitting is set first: electron-updater's own app.quit() must pass before-quit. An install that throws
+// brings the daemon back, as Restart does, and the notice stays ready.
+async function installUpdate(): Promise<void> {
+  await viewerStop.run('quit', async () => {
+    quitting = true;
+    try {
+      updates.install();
+    } catch (err) {
+      quitting = false;
+      log.error(`update: install: ${(err as Error).message}`);
+      await restartDaemon();
+    }
+  });
 }
 
 // The menu (#197 over #196, #194, #192 and #193): the Hive's status, its reason when it is not running; while it runs, the signal radios
@@ -453,7 +477,7 @@ async function showMenu(): Promise<void> {
     ...signal,
     ...usage,
     ...workers,
-    ...updateItems(updates.state(), () => void updates.openRelease().catch(reportError)), // #1165
+    ...updateItems(updates.state(), () => void updates.openRelease().catch(reportError), () => void installUpdate().catch(reportError)), // #1165, #1166
     { label: t('main.showHive'), click: showHive },
     { label: t('main.settings'), click: () => void showSettings().catch(reportError) },
     { label: t('main.restart'), click: () => void restartHive().catch(reportError) },
@@ -558,7 +582,7 @@ const detach = registerDetachIpc({ handle: (channel, listener) => ipcMain.handle
 registerRunHiveIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, mainPorts: () => mainWindows.keys(), open: (port) => runWindows.open(port) });
 
 // The update notice's getter and action (#1165): the checks live in update-viewer.ts
-registerUpdateIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, updates });
+registerUpdateIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, updates, installUpdate });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the running viewer gets second-instance and opens or focuses its main window

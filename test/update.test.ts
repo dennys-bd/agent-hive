@@ -9,7 +9,7 @@ const REPO = { owner: 'acme', name: 'hive' };
 const RELEASE = 'https://github.com/acme/hive/releases/tag/v0.2.0';
 const RELEASE_3 = 'https://github.com/acme/hive/releases/tag/v0.3.0';
 const LATEST = 'https://api.github.com/repos/acme/hive/releases/latest';
-const AVAILABLE: UpdateState = { kind: 'available', version: '0.2.0', url: RELEASE };
+const AVAILABLE: UpdateState = { kind: 'available', version: '0.2.0', url: RELEASE, downloadFailed: false };
 const NONE: UpdateState = { kind: 'none' };
 
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -134,7 +134,7 @@ test('onChange fires only when the state changes: the same newer release twice i
   await h.check.start();
   await h.nextDay();
   await h.nextDay();
-  assert.deepEqual(h.changes, [AVAILABLE, { kind: 'available', version: '0.3.0', url: RELEASE_3 }]);
+  assert.deepEqual(h.changes, [AVAILABLE, { kind: 'available', version: '0.3.0', url: RELEASE_3, downloadFailed: false }]);
 });
 
 test('stop clears the interval and sets none, telling onChange; a check in flight when it stops sets nothing (#1165)', async (t) => {

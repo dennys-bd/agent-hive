@@ -1084,6 +1084,9 @@ const en = {
   'settings.onClose.menuBar.windows': 'the Hive stays in the notification area, workers running', 'settings.onClose.menuBar.linux': 'the Hive stays in the system tray, workers running', // #649
   'settings.onClose.quit': 'the Hive quits, with its workers',
   'update.available': 'version {version} available', 'update.available.title': 'opens version {version}\'s page on GitHub', 'update.dismiss': 'dismiss until the next version', 'update.openFailed': 'Unexpected error', // #1165
+  'update.downloading': 'downloading {version}', 'update.downloadingPercent': 'downloading {version} · {percent}%', 'update.downloading.title': 'when the download ends, restart to update', // #1166
+  'update.ready': 'restart to update · {version}', 'update.ready.title': 'installs {version} and opens the Hive again · with workers running, asks first', 'update.installFailed': 'Unexpected error', // #1166
+  'update.failed': 'download failed', 'update.failed.open': 'open {version}', 'update.failed.title': 'the download of {version} failed · opens the version\'s page on GitHub', // #1166: the reason stays in hive.log
   'settings.checkUpdates': 'check for updates',
   'settings.checkUpdates.hint': 'asks GitHub at start and once a day; a new version shows in the footer and the menu bar',
   'settings.checkUpdates.hint.windows': 'asks GitHub at start and once a day; a new version shows in the footer and the notification area',
@@ -2234,6 +2237,7 @@ const en = {
   'main.showHive': 'Show Hive',
   'main.settings': 'Settings…',
   'main.updateAvailable': 'Version {version} available', // #1165
+  'main.updateDownloading': 'Downloading {version}', 'main.updateDownloadingPercent': 'Downloading {version} · {percent}%', 'main.updateReady': 'Restart to update to {version}', // #1166
   'main.noWorkers': 'No workers running',
   'main.signal': 'Signal',
   'main.signalHeld': 'Signal: {signal} (usage rule)',
@@ -4901,6 +4905,9 @@ const pt: Record<MessageKey, string> = {
   'settings.onClose.menuBar.windows': 'o Hive fica na área de notificação, workers executando', 'settings.onClose.menuBar.linux': 'o Hive fica na bandeja do sistema, workers executando',
   'settings.onClose.quit': 'o Hive para, junto com os workers',
   'update.available': 'versão {version} disponível', 'update.available.title': 'abre a página da versão {version} no GitHub', 'update.dismiss': 'dispensar até a próxima versão', 'update.openFailed': 'Erro inesperado', // #1165
+  'update.downloading': 'baixando {version}', 'update.downloadingPercent': 'baixando {version} · {percent}%', 'update.downloading.title': 'quando o download terminar, reinicie para atualizar', // #1166
+  'update.ready': 'reiniciar para atualizar · {version}', 'update.ready.title': 'instala a {version} e abre o Hive de novo · com workers executando, pergunta antes', 'update.installFailed': 'Erro inesperado', // #1166
+  'update.failed': 'download falhou', 'update.failed.open': 'abrir {version}', 'update.failed.title': 'o download da {version} falhou · abre a página da versão no GitHub', // #1166: the reason stays in hive.log
   'settings.checkUpdates': 'procurar atualizações',
   'settings.checkUpdates.hint': 'pergunta ao GitHub ao abrir e uma vez por dia; uma versão nova aparece no rodapé e na barra de menu',
   'settings.checkUpdates.hint.windows': 'pergunta ao GitHub ao abrir e uma vez por dia; uma versão nova aparece no rodapé e na área de notificação',
@@ -6046,6 +6053,7 @@ const pt: Record<MessageKey, string> = {
   'main.showHive': 'Mostrar Hive',
   'main.settings': 'Configurações…',
   'main.updateAvailable': 'Versão {version} disponível', // #1165
+  'main.updateDownloading': 'Baixando {version}', 'main.updateDownloadingPercent': 'Baixando {version} · {percent}%', 'main.updateReady': 'Reiniciar para atualizar para {version}', // #1166
   'main.noWorkers': 'Nenhum worker executando',
   'main.signal': 'Sinal',
   'main.signalHeld': 'Sinal: {signal} (regra de uso)',
