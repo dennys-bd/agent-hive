@@ -1079,11 +1079,18 @@ export type BenchmarkEvent =
   | { type: 'benchmarkFinished'; id: string }
   | { type: 'benchmarkCancelled'; id: string }; // #1122: ended for good; the runner dispatches it before any stop
 
-/** Whether an agent's CLI is on this machine, checked once on boot (#516). */
+/** Whether an agent's CLI is on this machine (#516), checked on boot and on the tour's check again (#657), with its `--version` first line. */
 export interface AgentAvailability {
   agent: AgentId;
   available: boolean;
+  version?: string;
 }
+
+/** The tools the Hive runs besides the agents (#657): git for every worktree, gh and glab for PRs on GitHub and GitLab. */
+export const TOOL_NAMES = ['git', 'gh', 'glab'] as const;
+export type ToolName = (typeof TOOL_NAMES)[number];
+/** One tool as the tour's tools step reports it (#657): found or not, nothing required. */
+export interface ToolAvailability { tool: ToolName; available: boolean; version?: string }
 
 /** An agent on one machine as GET /machines reports it (#946): loggedIn is checked on a distro only, and is absent on local and when a
  *  Claude account is selected (its token rides in the run's env). */

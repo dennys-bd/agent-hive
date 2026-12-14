@@ -1,6 +1,7 @@
 // The coding agents a stage can run (#516): each one's facts, which of them this machine has, and which one a stage runs.
 // Page-safe facts only (#924): the page imports this file. Each agent's runner, which reads files and runs processes, is in agents/registry.ts.
 import { AGENT_IDS, DEFAULT_AGENT, type AgentAvailability, type AgentId, type Config, type Exec, type Stage, type State } from './types.js';
+import { probe } from './tools.js';
 
 export interface AgentSpec {
   label: string; // how a run tab names it
@@ -49,11 +50,11 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
 /** Every agent, available: what the server assumes when nothing was detected (tests only: boot always detects). */
 export const ALL_AGENTS: AgentAvailability[] = AGENT_IDS.map((agent) => ({ agent, available: true }));
 
-/** Checks every agent's CLI once, in parallel, on the machine (#161): the boot's is the daemon's own exec, the PATH a worker's pty resolves the
- * command with. Typed by its exec alone: the page imports this file, and machine.ts is the server's. */
+/** Checks every agent's CLI, in parallel, on the machine (#161): the boot's is the daemon's own exec, the PATH a worker's pty resolves the
+ * command with; found with its version line (#657). Typed by its exec alone: the page imports this file, and machine.ts is the server's. */
 export async function detectAgents(machine: { exec: Exec }): Promise<AgentAvailability[]> {
-  const found = await Promise.all(AGENT_IDS.map((id) => machine.exec(AGENTS[id].command, ['--version']).then(() => true, () => false)));
-  return AGENT_IDS.map((agent, i) => ({ agent, available: found[i] }));
+  const probed = await Promise.all(AGENT_IDS.map((id) => probe(machine.exec, AGENTS[id].command)));
+  return AGENT_IDS.map((agent, i) => ({ agent, ...probed[i] }));
 }
 
 export interface PathLookup { path: string; home: string; isExecutable(file: string): boolean }
