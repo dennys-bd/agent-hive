@@ -34,7 +34,7 @@ import { freedLostRuns, stageCommandEnded, stageCommandOutput, stageCommandStart
 import { evaluateBroken, evaluateEnded, evaluateJudging, haltEvaluate } from './stage-evaluate.js';
 import { holdsWorker } from './stage-agent.js';
 import { ciClock, ciFailed, ciRead, haltCi, startCi } from './stage-ci.js';
-import { answerWait, startWait } from './stage-wait.js';
+import { answerWait, haltWait, startWait } from './stage-wait.js';
 import { renameStages } from './stage-rename.js';
 import { placeVanished } from './vanished-stages.js';
 import { flatten } from './flows.js';
@@ -176,6 +176,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'ciRead': return afterCommands(state, ciRead(state, event)); // #834: a passed wait moves the task on, as a commands stage's end does
     case 'ciClock': return afterCommands(state, ciClock(state, event)); // #834: only a timeout; #134: a routed failure moves the task, as a pass does
     case 'ciFailed': return afterCommands(state, ciFailed(state, event)); // #834; #134: a routed failure moves the task, as a pass does
+    case 'stopWait': return none(haltWait(state, event.activityId)); // #1181: no fill: the task stops in its stage, nothing freed
     case 'stopCi': return none(haltCi(state, event.activityId)); // #834: no fill: the task stops in its stage, nothing freed
     case 'evaluateJudging': return none(evaluateJudging(state, event)); // #877: no fill: a phase for the card
     case 'evaluateEnded': return afterCommands(state, evaluateEnded(state, event)); // #877: the worker frees and the verdict routes, as a commands stage's end

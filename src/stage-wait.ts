@@ -1,6 +1,6 @@
 import { taskOfActivity, withActivity } from './activities.js';
 import { withResult } from './record-kit.js';
-import { ensureActivity, none, type Reduced, sourceWrites, withTask } from './reducer-kit.js';
+import { ensureActivity, none, type Reduced, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
 import { onSource, sourceOf, stageOf } from './tasks.js';
 import { advance, type EndOf } from './transit.js';
 import { WAIT_CONDITIONS, type Activity, type Stage, type StageWait, type State, type Task, type Trigger, type WaitCondition } from './types.js';
@@ -88,4 +88,11 @@ export function answerWait(state: State, activityId: string, answer: WaitAnswer)
   if (activity.approval === undefined) return none(state);
   if (answer.kind === 'approve') return settle(state, activityId, 'approval', 'passed');
   return settle(state, activityId, 'approval', { trigger: 'feedback', cause: 'feedback', feedback: answer.text });
+}
+
+/** The activity's wait stopped (#1181): the user's Stop or a sleep (stopWait), its activity deleted, its task closed or deleted, its stage removed
+ * or turned into another action. The wait and its approval go and the activity is stopped, with no transition; the same state when nothing waits. */
+export function haltWait(state: State, activityId: string): State {
+  const activity = state.activities.find((a) => a.id === activityId);
+  return activity?.wait === undefined ? state : withActivity(state, stoppedWork(ended(activity)));
 }

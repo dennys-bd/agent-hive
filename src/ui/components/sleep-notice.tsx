@@ -77,8 +77,9 @@ export function useSleptNotices(activities: Activity[], openRun?: OpenRun): void
   }, [activities, openRun, settings]);
 }
 
-/** A wait for CI or an evaluation on the activity (#834, #877): an automatic run of a stage with no pty, which the Stop and the sleeps end through its own route. */
-export const stopsByRoute = (activity: Activity | undefined): boolean => activity?.kind === 'task' && (activity.activity.ci !== undefined || activity.activity.evaluate !== undefined);
+/** A wait for CI, an evaluation or a wait on the activity (#834, #877, #1181): an automatic run of a stage with no pty, which the Stop and the sleeps end through its own route. */
+export const stopsByRoute = (activity: Activity | undefined): boolean =>
+  activity?.kind === 'task' && (activity.activity.ci !== undefined || activity.activity.evaluate !== undefined || activity.activity.wait !== undefined);
 const stopByRoute = (activity: Activity): void => {
   const path = stageStopPath(activity.activity);
   if (path !== undefined) void act<{ ok: true }>(path);

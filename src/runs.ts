@@ -13,6 +13,7 @@ import { haltCommands } from './stage-commands.js';
 import { advance, type EndOf, take } from './transit.js';
 import { exitName, exitOf, transitionByKey } from './transitions.js';
 import { haltCi, uncollected } from './stage-ci.js';
+import { haltWait } from './stage-wait.js';
 import { haltEvaluate } from './stage-evaluate.js';
 import type { Activity, Task, CloseAction, Effect, HiveEvent, SleepCause, Terminal, Trigger, Worker, State } from './types.js';
 import { openingSignal } from './signals.js';
@@ -366,14 +367,14 @@ function freeSessionEnd(state: State, worker: Worker, task: Task, result?: Recor
 
 /** Deleting an activity or dropping its task forgets its terminals (#573, #696): every terminal its activity keeps leaves the state at once,
  * a live one killed (git never runs under one), and every plain one's files go. The exit that follows finds no terminal. A commands stage in
- * flight is stopped with them (#755), its pty killed, with no verdict. A wait for CI ends with them, with no verdict (#834), and an evaluation, its runs
+ * flight is stopped with them (#755), its pty killed, with no verdict. A wait for CI ends with them, with no verdict (#834), and a wait (#1181), and an evaluation, its runs
  * aborted (#877). */
 export function closeTerminals(state: State, task: Task): Reduced {
   const activity = activityOf(state, taskId(task));
   const slug = slugOf(state, taskId(task));
   const closed = forgetTerminals(state, activity === undefined ? [] : state.terminals.filter((t) => t.activityId === activity.id), () => slug);
   const halted = activity === undefined ? none(closed.state) : haltCommands(closed.state, activity.id);
-  const unwaited = activity === undefined ? halted.state : haltCi(halted.state, activity.id); // #834
+  const unwaited = activity === undefined ? halted.state : haltWait(haltCi(halted.state, activity.id), activity.id); // #834, #1181
   const unjudged = activity === undefined ? none(unwaited) : haltEvaluate(unwaited, activity.id); // #877
   return { state: unjudged.state, effects: [...closed.effects, ...halted.effects, ...unjudged.effects] };
 }

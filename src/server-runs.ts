@@ -22,6 +22,7 @@ const HTTP_BAD_REQUEST = 400;
 const SLEEP_BODY_MESSAGE = 'informe ptyIds: os ids das execuções a dormir'; // #672
 const SLEEP_SPLIT_MESSAGE = 'as execuções são de atividades diferentes'; // #672: a sleep all is one activity's
 const NO_RUN_MESSAGE = 'nenhuma execução viva com esse id';
+const NO_STAGE_WAIT_MESSAGE = 'nenhuma espera nessa atividade'; // #1181
 const NO_WAIT_MESSAGE = 'nenhuma espera de CI nessa atividade'; // #834
 const NO_EVALUATION_MESSAGE = 'nenhuma avaliação nessa atividade'; // #877
 const HTTP_CONFLICT = 409;
@@ -58,6 +59,7 @@ const isLive = (state: State, id: string): boolean =>
 export function registerRunRoutes(app: Express, deps: TaskRouteDeps): void {
   registerPtyRoutes(app, deps);
   registerStageStopRoute(app, deps, '/activities/:id/ci/stop', (a) => a.ci !== undefined, (activityId) => ({ type: 'stopCi', activityId }), NO_WAIT_MESSAGE);
+  registerStageStopRoute(app, deps, '/activities/:id/wait/stop', (a) => a.wait !== undefined, (activityId) => ({ type: 'stopWait', activityId }), NO_STAGE_WAIT_MESSAGE); // #1181
   registerStageStopRoute(app, deps, '/activities/:id/evaluate/stop', (a) => a.evaluate !== undefined, (activityId) => ({ type: 'stopEvaluate', activityId }), NO_EVALUATION_MESSAGE);
   registerSleepRoutes(app, deps);
   registerContinueRoute(app, deps);

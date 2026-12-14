@@ -1921,6 +1921,7 @@ export type HiveEvent =
   | { type: 'ciClock'; activityId: string; at: string } // #834: a tick at `at` (ISO) with no read (the query failed or left a PR out): only the timeout is checked
   | { type: 'ciRead'; activityId: string; at: string; prs: CiPrRead[] } // #834: one read of the activity's open PRs' checks at `at` (ISO): the wait goes on, passes, re-runs or fetches the failed logs
   | { type: 'ciFailed'; activityId: string; names: string[]; output: string } // #834: the failed logs are in: the wait ends failed; names: the failed checks', what the error lists
+  | { type: 'stopWait'; activityId: string } // #1181: the task's Stop or a sleep reached a wait, which holds no pty: the wait ends, stopped, with no transition
   | { type: 'stopCi'; activityId: string } // #834: the task's Stop or a sleep reached a wait for CI, which holds no pty: the wait ends, stopped, with no verdict
   | { type: 'evaluateJudging'; activityId: string; runId: string } // #877: every reviewer answered; the judge runs
   | { type: 'evaluateEnded'; activityId: string; runId: string; scores: JudgeScore[]; findings: ReviewFinding[] } // #877: the judge answered, one score per dimension

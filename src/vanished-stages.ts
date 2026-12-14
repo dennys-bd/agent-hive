@@ -2,6 +2,7 @@ import { activityOf, withActivity } from './activities.js';
 import { releaseRun, releaseWorker, withTask } from './reducer-kit.js';
 import { flatten } from './flows.js';
 import { haltCi } from './stage-ci.js';
+import { haltWait } from './stage-wait.js';
 import { destinationOf } from './stage-delete.js';
 import { haltEvaluate } from './stage-evaluate.js';
 import { enter, inAction, inFlow, stageOf, taskId } from './tasks.js';
@@ -32,6 +33,7 @@ function placeHeld(acc: Placed, task: Task & { stage: string }, to: Stage): Plac
   const live = activityOf(state, taskId(task));
   if (live === undefined) return { ...acc, state, before };
   if (live.ci !== undefined) return { ...acc, before, state: haltGone(haltCi(state, live.id), moved, task.stage).state };
+  if (live.wait !== undefined) return { ...acc, before, state: haltGone(haltWait(state, live.id), moved, task.stage).state }; // #1181: a held wait never outlives its stage
   if (live.evaluate !== undefined) {
     const halted = haltEvaluate(state, live.id);
     return { before, state: haltGone(halted.state, moved, task.stage).state, effects: [...acc.effects, ...halted.effects] };
