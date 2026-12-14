@@ -29,7 +29,7 @@ import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
 import { parseAccounts } from './accounts-config.js';
-import { AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
+import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
 
 export const CONFIG_FILE = 'hive.config.json';
 
@@ -39,7 +39,7 @@ export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' 
   logLevel: 'info',
   agentArgs: { claude: [], codex: [], copilot: [] },
   // #482: a first save without them; #873: copilot off until its hooks land (#608 node 2): a worker of it never leaves working before
-  agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false },
+  agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: AGENT_ENABLED_FIRST_SETUP,
   agentTiers: AGENT_TIERS_DEFAULT, // #1129: every cell null, so a first save writes no model for any tier
   budget: {},
   usageRules: [],
@@ -381,10 +381,10 @@ function parseWorkspaceSetup(raw: Record<string, unknown>, field: string): Pick<
   };
 }
 
-// One or more (#179), names and paths unique: a task, the source's default and a worktree route name a workspace, and two entries on one repo
-// would share one .hive/. POST /settings checks each path is a repo's top level (#202).
+// Zero or more (#179, #657: the starting config has none until the tour's workspace step), names and paths unique: a task, the source's default
+// and a worktree route name a workspace, and two entries on one repo would share one .hive/. POST /settings checks each path is a repo's top level (#202).
 function parseWorkspaces(raw: unknown): Workspace[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${CONFIG_FILE}: "comb.workspaces" must be a non-empty array`);
+  if (!Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: "comb.workspaces" must be an array`);
   const workspaces = raw.map((workspace, i) => parseWorkspace(workspace, `comb.workspaces[${i}]`));
   workspaces.forEach(({ name, path }, i) => {
     if (workspaces.findIndex((p) => p.name === name) !== i) throw new Error(`${CONFIG_FILE}: "comb.workspaces[${i}].name" must be unique`);
@@ -622,7 +622,7 @@ function requireGitlabHosts(value: unknown): string[] {
   return [...new Set(hosts.filter((host) => hostKind(host, []) !== 'gitlab'))];
 }
 
-function parseFields(raw: unknown): Config {
+function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
   if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: root must be an object`);
   const moved = MOVED_INTO_COMB.find((key) => raw[key] !== undefined);
   if (moved) throw new Error(`${CONFIG_FILE}: "${moved}" moved to "comb.${moved}"`);
@@ -678,10 +678,10 @@ function parseFields(raw: unknown): Config {
     trustedDomains: requireTrustedDomains(raw.trustedDomains),
     gitlabHosts: requireGitlabHosts(raw.gitlabHosts), // #1044
     consoleLines: requireIntFrom(raw.consoleLines, 'consoleLines', CONSOLE_LINES_MIN, CONSOLE_LINES_MAX),
-    shortcuts: parseShortcuts(raw.shortcuts, process.platform === 'darwin'), // the rules live in shortcuts.ts, shared with the settings form (#449); this platform's defaults (#585)
+    shortcuts: parseShortcuts(raw.shortcuts, platform === 'darwin'), // the rules live in shortcuts.ts, shared with the settings form (#449); this platform's defaults (#585)
     editor: requireEditor(raw.editor, comb.workspaces.map((w) => w.name)), // #780
     reviewer: requireReviewer(raw.reviewer), // #328
-    mcp: requireMcp(raw.mcp, comb.workspaces.map((w) => w.name), process.platform), // #333; this platform's command paths (#642)
+    mcp: requireMcp(raw.mcp, comb.workspaces.map((w) => w.name), platform), // #333; this platform's command paths (#642)
     fileIcons: requireFileIcons(raw.fileIcons), // #754: a file from before the key is migrated to FILE_ICONS_DEFAULTS
     sidebarsPerView: requireSidebarsPerView(raw.sidebarsPerView), // #821: a file from before the key boots the settings form prefilled (hive.ts)
     signals: requireSignals(raw.signals), // #727: a file from before the key boots the settings form prefilled (hive.ts)
@@ -689,8 +689,8 @@ function parseFields(raw: unknown): Config {
   };
 }
 
-export function parseConfig(raw: unknown): Config {
-  const config = parseFields(raw);
+export function parseConfig(raw: unknown, platform: NodeJS.Platform = process.platform): Config {
+  const config = parseFields(raw, platform);
   const everyStage = flatten(config.comb.flows).stages; // #691: a transition's to may be another flow's stage, and the resume checks must find it
   config.comb.flows.forEach(({ stages, transitions }, f) => { // #564: transitions stay inside their flow, so each check runs per flow
     const at = `comb.flows[${f}]`;

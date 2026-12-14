@@ -66,7 +66,7 @@ async function prepare(res: Response, deps: TemplateReviewRouteDeps, sources: It
   if (!read) return undefined;
   const { reviewer } = config;
   const agent = reviewer.agent ?? config.defaultAgent;
-  const refused = agentRefusal(agent, deps.agents, config.agentEnabled);
+  const refused = agentRefusal(agent, deps.agents(), config.agentEnabled);
   if (refused !== undefined) return void fail(res, HTTP_CONFLICT, refused, 'agent_unavailable');
   const instructions = await reviewerInstructions(sources, reviewer.version);
   if ('reason' in instructions) {

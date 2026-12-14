@@ -63,7 +63,7 @@ test('editorProblem names a scope still naming a workspace no longer in the form
 
 test('the settings draft keeps the editor config and sends it with the body (#780)', () => {
   const config = parseConfig(combConfig({ stages: LOCAL_STAGES, editor: SAVED }));
-  const draft = draftFrom({ configured: true, home: '/home', language: 'pt', agents: [], config });
+  const draft = draftFrom({ configured: true, home: '/home', language: 'pt', tools: [], agents: [], config });
   assert.deepEqual(toSettingsBody(draft).editor, SAVED);
   assert.equal('format' in toSettingsBody(draft).workspaces[0], false);
 });

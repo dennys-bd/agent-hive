@@ -72,7 +72,7 @@ const CONFIG: Config = {
 };
 const withSources = (sources: SourceConfig[]): Config => ({ ...CONFIG, comb: { ...CONFIG.comb, sources } });
 const GH_ROW = { name: 'work', savedName: 'work', qualifyId: false, prefix: '', type: 'github', owner: 'acme', number: '6', repository: '', filter: [], taskProps: { defaults: { workspace: 'hive', auto: true }, rules: [] }, epics: 'hide', epicFollows: 'ahead', epicDeleteActivity: false, switchAt: '', jira: EMPTY_JIRA };
-const info = (config?: Config, configured = true): SettingsInfo => ({ configured, home: '/home', config, language: config?.language ?? 'en', agents: [{ agent: 'claude', available: true }] });
+const info = (config?: Config, configured = true): SettingsInfo => ({ configured, home: '/home', config, language: config?.language ?? 'en', tools: [], agents: [{ agent: 'claude', available: true }] });
 // id is generated per row (React key material, never sent to the server): every literal comparison strips it out.
 // #877: a stage draft's judge row carries a React id of its own
 const stageWithoutId = (d: StageDraft) => ({ ...withoutId(d), judge: withoutId(d.judge) });

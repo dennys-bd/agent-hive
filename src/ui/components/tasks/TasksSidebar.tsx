@@ -30,7 +30,7 @@ function sectionsOf({ state, effective, sources, nav, display, onNewFlow }: Task
     automation: { title: t('tasks.sidebar.automation'), body: <AutomationSection state={state} effective={effective} /> },
     tasks: { title: t('tasks.sidebar.tasks'), action: onNewFlow && <SectionAdd label={t('tasks.sidebar.newFlow')} onClick={onNewFlow} />, body: <TasksEntries state={state} center={center} show={show} /> },
     sources: {
-      title: t('tasks.sidebar.sources'), action: sources.onAdd && <SectionAdd label={t('flow.sources.add')} onClick={sources.onAdd} />,
+      title: t('tasks.sidebar.sources'), action: sources.onAdd && <span data-tour="source"><SectionAdd label={t('flow.sources.add')} onClick={sources.onAdd} /></span>,
       body: <FlowSources nav={sources} tasks={state.tasks} selected={center.kind === 'source' ? center.source : undefined} onPick={(source) => show({ kind: 'source', source })} onList={() => show({ kind: 'tasks', view: 'list' })} onOnly={onOnly} />,
     },
     repos: { title: t('repos.title'), action: <span className="text-muted-foreground">{t('repos.prs')}</span>, body: <FlowRepositories selected={center.kind === 'repo' ? repoKey(center) : undefined} onPick={(repo) => show(centerOfRepo(repo.host, repo.repository))} /> },

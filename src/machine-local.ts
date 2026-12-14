@@ -13,7 +13,7 @@ export { LOCAL_DISK, localDisk } from './machine-local-disk.js';
 
 export interface LocalMachineDeps extends Omit<LocalPtyDeps, 'env' | 'platform'> {
   exec: Exec; // the server's own: tests see every call, as today
-  agents: readonly AgentAvailability[]; // what boot detected (#516); 7.4 detects per machine
+  agents: () => readonly AgentAvailability[]; // what was detected (#516), read at each info(): a check again reaches every start (#657)
   env?: NodeJS.ProcessEnv; // process.env unless a test injects one
   platform?: NodeJS.Platform; // process.platform unless a test injects one
 }
@@ -25,13 +25,13 @@ const localProcess = (command: string, args: string[], { cwd, env, windowsVerbat
 export function createLocalMachine(deps: LocalMachineDeps): Machine {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
-  let read: MachineInfo | undefined; // nothing it holds changes while the Hive runs
+  let read: MachineInfo | undefined; // the env, the shell and the paths never change while the Hive runs; the agents do (#657)
   return {
     id: LOCAL_MACHINE, ...localDisk(deps.exec), run: runDetached, process: localProcess, paths: pathsOf(platform), watch: localWatch,
     pty: createLocalPty({ ...deps, env, platform }),
     info: () => {
-      read ??= infoOf(env, platform, deps.agents);
-      return read;
+      read ??= infoOf(env, platform, []);
+      return { ...read, agents: [...deps.agents()] };
     },
   };
 }

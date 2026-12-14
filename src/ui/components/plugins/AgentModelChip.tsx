@@ -21,7 +21,7 @@ export interface AgentModelChipProps {
 export const AgentMark = ({ agent }: { agent: AgentId }) => <AgentIcon agent={agent} className={`size-3.5 shrink-0 ${AGENT_COLOR[agent] ?? ''}`} />;
 
 /** The agent and model chip (handoff 11k, #492): `<mark> agent · model` on accent, opening the available agents and the picked one's models.
- * GET /launch-options needs a workspace: its lists are read while the chip is open; another agent goes back to its CLI's default model. */
+ * GET /launch-options needs a workspace: its lists are read while the chip is open; another agent goes back to its CLI's default model. With none yet (#657) the model menu is disabled with the reason; the agents stay. */
 export function AgentModelChip({ pick, onPick, workspace, isDisabled = false, defaultLabel, onDefault, label }: AgentModelChipProps) {
   const agents = useContext(AgentsContext);
   const [isOpen, setOpen] = useState(false);
@@ -48,7 +48,8 @@ export function AgentModelChip({ pick, onPick, workspace, isDisabled = false, de
             </Button>
           ))}
         </div>
-        <ModelMenu agent={pick.agent} options={options?.[pick.agent]} value={pick.model} open={isModelOpen} onOpenChange={setModelOpen} onPick={(model) => onPick({ ...pick, model })} />
+        <ModelMenu agent={pick.agent} options={options?.[pick.agent]} value={pick.model} disabled={workspace === undefined} open={isModelOpen} onOpenChange={setModelOpen} onPick={(model) => onPick({ ...pick, model })} />
+        {workspace === undefined && <p className="text-muted-foreground text-xs">{t('workspace.addFirst')}</p>}
       </PopoverContent>
     </Popover>
   );

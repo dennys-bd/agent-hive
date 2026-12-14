@@ -13,11 +13,13 @@ import { tempDir, type AfterHost } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
 
 // The daemon's port and lock in its home (#466), through the real boot: a Comb with no source on a temp git repo, zero workers, no gh, no claude.
-async function hiveWithConfig(t: AfterHost): Promise<{ home: string; repo: string }> {
+async function hiveWithConfig(t: AfterHost, extra: Record<string, unknown> = {}): Promise<{ home: string; repo: string }> {
   const { home, repo } = await tempHive(t);
-  await writeFile(join(home, 'hive.config.json'), JSON.stringify(combConfig({ stages: LOCAL_STAGES, path: repo, maxConcurrent: 0 })));
+  await writeFile(join(home, 'hive.config.json'), JSON.stringify(combConfig({ stages: LOCAL_STAGES, path: repo, maxConcurrent: 0, ...extra })));
   return { home, repo };
 }
+// #657: an empty home boots on the starting config; a file without sleepNotice is setup mode
+const SETUP_MODE = { sleepNotice: undefined };
 
 test('in hive mode hooks.json names the port listen() bound, written after the bind (#466)', async (t) => {
   const { home } = await hiveWithConfig(t);
@@ -34,7 +36,7 @@ test('bootHive records the bound port in <home>/hive.port (0600), in hive mode a
   assert.equal(await readFile(join(home, 'hive.port'), 'utf8'), `${hive.port}\n`);
   await assertMode(t, join(home, 'hive.port'), 0o600); // win32: no POSIX mode bits
 
-  const empty = await tempDir(t, 'boot-'); // nothing saved: setup mode, on a free port instead of a default one
+  const { home: empty } = await hiveWithConfig(t, SETUP_MODE); // a file that fails to parse: setup mode, on a free port of its own
   const setup = await bootHive(empty);
   t.after(() => setup.server.close());
   assert.equal(readDaemonPort(empty), setup.port);
@@ -100,7 +102,7 @@ test('bootHive writes a new secret to <home>/hive.secret (0600) on every boot, i
   t.after(() => second.server.close());
   assert.notEqual(readDaemonSecret(home), secret, 'a new boot voids every old copy');
 
-  const empty = await tempDir(t, 'boot-'); // nothing saved: setup mode
+  const { home: empty } = await hiveWithConfig(t, SETUP_MODE); // a file that fails to parse: setup mode, on a free port of its own
   const setup = await bootHive(empty);
   t.after(() => setup.server.close());
   assert.notEqual(readDaemonSecret(empty), undefined);

@@ -84,6 +84,7 @@ function HiveFields({ draft, workspaces, current, flows, onWorkspace, onStage }:
     <>
       <Field id="create-workspace" label={t('create.workspace')}>
         <WorkspaceMenu workspaces={workspaces} current={current} value={draft.workspace} onPick={onWorkspace} />
+        {workspaces.length === 0 && <span className="text-muted-foreground text-xs">{t('workspace.addFirst')}</span>}
       </Field>
       <Field id="create-stage" label={t('create.stage')} note={t('create.optional')} hint={t('create.stageHint')}>
         <StageMenu flows={flows} value={draft.stage} onPick={onStage} />
@@ -154,7 +155,7 @@ export function CreateTaskDialog({ state, title, workspace: opened, source, onOp
   // an edit after a refusal answers it: the old message would describe a draft that is no longer there
   const edited = <T,>(set: (value: T) => void) => (value: T): void => { setError(undefined); issue.clear(); set(value); };
   // status is set once the source's options arrived (decision 6); a repository a config push took away would make the create a silent no-op
-  const isIssueReady = draft.title.trim() !== '' && draft.status !== undefined && repository !== undefined;
+  const isIssueReady = draft.title.trim() !== '' && draft.status !== undefined && repository !== undefined && state.workspaces.length > 0; // #657: the server refuses a create with no workspace
   const { status } = draft;
   // no box without the source's config: routeOf would answer a confident "no source takes it" for an issue the poll takes
   const hasConfig = targets.configs?.some((s) => s.name === draft.source) === true;

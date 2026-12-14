@@ -942,6 +942,9 @@ export type TierCells = Record<TierCell, string | null>;
 export const AGENT_TIERS_DEFAULT: Record<AgentId, TierCells> = {
   claude: { cheap: null, strong: null }, codex: { cheap: null, strong: null }, copilot: { cheap: null, strong: null },
 };
+/** A first setup's agent switches (#482): every agent on but copilot (#873), off until its hooks (#874) land, since a worker of it would never
+ *  leave working. The one value: DEFAULT_CONFIG, the Settings form's draft and the starting config (#657) read it. */
+export const AGENT_ENABLED_FIRST_SETUP: Record<AgentId, boolean> = { claude: true, codex: true, copilot: false };
 /** One headless run of an evaluate stage (#877): its agent and launch picks; focus on a reviewer only. */
 export interface EvaluateRow { agent: AgentId; model?: string; specializedAgent?: string; focus?: string }
 /** What a new form offers as the default agent and what a file from before #516 reads as. */
@@ -1076,11 +1079,18 @@ export type BenchmarkEvent =
   | { type: 'benchmarkFinished'; id: string }
   | { type: 'benchmarkCancelled'; id: string }; // #1122: ended for good; the runner dispatches it before any stop
 
-/** Whether an agent's CLI is on this machine, checked once on boot (#516). */
+/** Whether an agent's CLI is on this machine (#516), checked on boot and on the tour's check again (#657), with its `--version` first line. */
 export interface AgentAvailability {
   agent: AgentId;
   available: boolean;
+  version?: string;
 }
+
+/** The tools the Hive runs besides the agents (#657): git for every worktree, gh and glab for PRs on GitHub and GitLab. */
+export const TOOL_NAMES = ['git', 'gh', 'glab'] as const;
+export type ToolName = (typeof TOOL_NAMES)[number];
+/** One tool as the tour's tools step reports it (#657): found or not, nothing required. */
+export interface ToolAvailability { tool: ToolName; available: boolean; version?: string }
 
 /** An agent on one machine as GET /machines reports it (#946): loggedIn is checked on a distro only, and is absent on local and when a
  *  Claude account is selected (its token rides in the run's env). */
@@ -1582,7 +1592,7 @@ export interface Workspace {
 /** The Comb (#132): its stages (the cells), the workspaces the code lives in and its external sources (#180). */
 export interface CombConfig {
   prefix: string; // local task ids are <prefix>-<n>
-  workspaces: Workspace[]; // one or more, names and paths unique (#179)
+  workspaces: Workspace[]; // zero or more (#657), names and paths unique (#179)
   sources: SourceConfig[]; // [] = no external source: nothing is polled from or written to one
   flows: Flow[]; // #564: required, non-empty; stage names are unique across flows; #670: stages of several flows may cite the same source column (each flow's stages in order, #286; its transitions, #134)
   commands: Command[]; // #511: the Comb's run commands, each enabled in some workspaces; [] = none
@@ -2026,12 +2036,14 @@ export interface SettingsInfo {
   config?: Config;
   /** Why the saved config could not boot (source missing, unreadable…); shown in the settings form. */
   error?: string;
-  /** Setup mode with nothing saved to prefill from: the folder the Hive was started in, when it is a git repo's top level (#202). */
+  /** Setup mode on a file from before #179: its unnamed workspace's folder, proposed in the form (#202). An empty home boots configured (#657). */
   proposedWorkspace?: string;
   /** Effective UI language: the config's when set, else the system's. Read by app.ts before any render. */
   language: Language;
-  /** The agents this machine has, in AGENT_IDS order (#516): the form disables a missing one. */
+  /** The agents this machine has, in AGENT_IDS order (#516), as last detected (#657): the form disables a missing one. */
   agents: AgentAvailability[];
+  /** git, gh and glab on this machine (#657), for the tour's tools step; the agents stay in `agents`. */
+  tools: ToolAvailability[];
 }
 
 export interface SettingsBody {

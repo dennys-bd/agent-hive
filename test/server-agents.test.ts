@@ -15,6 +15,8 @@ import { bodyFlows, AUTH, GITHUB_ENTRY, STAGES, fakeLog, fakeSourceFactory, fake
 import { fakeMachine, fakeMachines, HOST_PATHS } from './fake-machine.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { CODEX_TURN, codexHook } from './fixtures/codex-hooks.js';
+import { createDetected } from '../src/detected.js';
+import { fixedDetected } from './fixtures/detected.js';
 import { tempDir } from './temp-dir.js';
 import { copilotOnMachine } from './fixtures/accounts.js';
 
@@ -63,7 +65,7 @@ async function start(t: TestContext, body: Omit<SettingsBody, 'workspaces'> = BO
 }
 
 test('an agent boot did not find is refused before any worktree: the task keeps the reason, no worker starts and the worker frees (#516)', async (t) => {
-  const { server, workers, calls } = await start(t, BODY, { agents: [{ agent: 'claude', available: false }] });
+  const { server, workers, calls } = await start(t, BODY, { detected: fixedDetected([{ agent: 'claude', available: false }]) });
   await waitFor(() => work0(server)?.error !== undefined);
   assert.equal(work0(server)?.error, SPAWN_FAILED + REFUSAL);
   assert.equal(workers.length, 0, 'nothing was launched');
@@ -76,20 +78,20 @@ const NO_CLAUDE: AgentAvailability[] = [{ agent: 'claude', available: false }];
 const SESSIONS = `/activities/${encodeURIComponent(localActivityId(WORKSPACE))}/sessions`;
 
 test('a stage run and a session read their machine\'s agents, not boot\'s list: claude runs on a machine that has it though boot did not find it (#946)', async (t) => {
-  const staged = await start(t, BODY, { agents: NO_CLAUDE }, 1, CLAUDE_ONLY);
+  const staged = await start(t, BODY, { detected: fixedDetected(NO_CLAUDE) }, 1, CLAUDE_ONLY);
   await waitFor(() => staged.workers.length === 1);
-  const free = await start(t, BODY, { agents: NO_CLAUDE }, 0, CLAUDE_ONLY);
+  const free = await start(t, BODY, { detected: fixedDetected(NO_CLAUDE) }, 0, CLAUDE_ONLY);
   assert.equal((await postJson(`${free.base}${SESSIONS}`, { kind: 'claude' })).status, 200);
   assert.equal(free.workers.length, 1);
 });
 
 test('a machine without the agent refuses the stage run and the session with the local words, before any worktree, though boot found it (#946)', async (t) => {
-  const staged = await start(t, BODY, { agents: CLAUDE_ONLY }, 1, NO_CLAUDE);
+  const staged = await start(t, BODY, { detected: fixedDetected(CLAUDE_ONLY) }, 1, NO_CLAUDE);
   await waitFor(() => work0(staged.server)?.error !== undefined);
   assert.deepEqual([work0(staged.server)?.error, staged.workers.length], [SPAWN_FAILED + REFUSAL, 0]);
   assert.equal(staged.calls.some((c) => c.includes('worktree')), false, 'no worktree step ran');
   const { log, lines } = fakeLog();
-  const free = await start(t, BODY, { agents: CLAUDE_ONLY, log }, 0, NO_CLAUDE);
+  const free = await start(t, BODY, { detected: fixedDetected(CLAUDE_ONLY), log }, 0, NO_CLAUDE);
   await postJson(`${free.base}${SESSIONS}`, { kind: 'claude' });
   await waitFor(() => lines.some((line) => line.includes('spawnFailed') && line.includes(REFUSAL)));
   assert.equal(free.workers.length, 0, 'refused before a pty');
@@ -107,7 +109,7 @@ test("a stage's agent and modelo reach the launch as typed; claude's command lin
 
 test('GET /settings lists the agents found on boot; without detection every agent is available (#516)', async (t) => {
   const agents: AgentAvailability[] = [{ agent: 'claude', available: false }];
-  const detected = await start(t, BODY, { agents }, 0);
+  const detected = await start(t, BODY, { detected: fixedDetected(agents) }, 0);
   assert.deepEqual(((await (await hiveFetch(`${detected.base}/settings`)).json()) as SettingsInfo).agents, agents);
   const plain = await start(t, BODY, {}, 0);
   assert.deepEqual(((await (await hiveFetch(`${plain.base}/settings`)).json()) as SettingsInfo).agents, [{ agent: 'claude', available: true }, { agent: 'codex', available: true }, { agent: 'copilot', available: true }]);
@@ -276,4 +278,20 @@ test('a SessionStart reads the worktree\'s branch on the worker\'s machine, not 
   await waitFor(() => work0(server)?.worktree === cwd);
   assert.equal(work0(server)?.branch, 'hive-1-on-the-machine');
   assert.ok(asked.some((call) => call.join(' ') === `git -C ${cwd} branch --show-current`), asked.map((c) => c.join(' ')).join('\n'));
+});
+
+test('POST /tools/check runs the detection again: GET /settings and a session on the local machine read the new agents, with no restart (#657)', async (t) => {
+  const before = { agents: NO_CLAUDE, tools: [] };
+  const after = { agents: CLAUDE_ONLY, tools: [{ tool: 'git' as const, available: true, version: 'git version 2.47.0' }] };
+  const { log, lines } = fakeLog();
+  const free = await start(t, BODY, { detected: createDetected(async () => after, before), log }, 0);
+  const settings = async (): Promise<SettingsInfo> => (await (await hiveFetch(`${free.base}/settings`)).json()) as SettingsInfo;
+  assert.deepEqual([(await settings()).agents, (await settings()).tools], [NO_CLAUDE, []]);
+  await postJson(`${free.base}${SESSIONS}`, { kind: 'claude' });
+  await waitFor(() => lines.some((line) => line.includes('spawnFailed') && line.includes(REFUSAL)));
+  const checked = await postJson(`${free.base}/tools/check`, {});
+  assert.deepEqual([checked.status, await checked.json()], [200, after]);
+  assert.deepEqual([(await settings()).agents, (await settings()).tools], [after.agents, after.tools]);
+  assert.equal((await postJson(`${free.base}${SESSIONS}`, { kind: 'claude' })).status, 200);
+  assert.equal(free.workers.length, 1, "the local machine's info().agents read the new list");
 });

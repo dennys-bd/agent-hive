@@ -24,6 +24,7 @@ const ORIGIN_MESSAGE = 'origin precisa ser o item de uma source configurada';
 export const ORIGIN_TAKEN_MESSAGE = 'já existe uma tarefa criada desse item';
 export const UNKNOWN_STAGE_MESSAGE = 'etapa desconhecida';
 export const UNKNOWN_WORKSPACE_MESSAGE = 'unknown workspace';
+export const NO_WORKSPACE_YET_MESSAGE = 'add a workspace first'; // #657: the Comb has none, so no task could ever run; the UI disables the create too
 export const HIVE_OFF_MESSAGE = 'hive is turned off: create the task in a source';
 export const UNKNOWN_SOURCE_MESSAGE = 'source must be "hive" or a configured source';
 export const NO_STAGE_ON_SOURCE_MESSAGE = 'a task outside the flow is created only in hive'; // #566: the column a source task is born in is its stage's
@@ -105,6 +106,7 @@ type CreatePr = Extract<HiveEvent, { type: 'createTask' }>['pr'];
  * its item through Source.create, then polls that source, the only way a source task enters the state. A body with pr is a hive task made
  * from that PR (#67). */
 export async function createTask(deps: CreateDeps, body: unknown): Promise<Created | Refusal> {
+  if (deps.state.workspaces.length === 0) return { status: HTTP_CONFLICT, message: NO_WORKSPACE_YET_MESSAGE };
   const { comb } = deps.config;
   const { source, pr } = (body ?? {}) as { source?: unknown; pr?: unknown };
   if (pr !== undefined) return createFromPr(deps, body as Record<string, unknown>, source, pr);

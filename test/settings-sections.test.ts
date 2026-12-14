@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { draftFrom } from '../src/ui/lib/settings-form.js';
 import { SETTINGS_SECTIONS, unsavedKeys, unsavedSections } from '../src/ui/lib/settings-sections.js';
 
-const saved = draftFrom({ configured: false, home: '/home', language: 'pt', agents: [{ agent: 'claude', available: true }] });
+const saved = draftFrom({ configured: false, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }] });
 
 test('unsavedKeys lists the draft keys that differ from the saved draft; a value typed back is no change (#510)', () => {
   assert.deepEqual(unsavedKeys(saved, saved), []);

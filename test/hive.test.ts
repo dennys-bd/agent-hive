@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { readDaemonSecret } from '../src/daemon-files.js';
+import { fixedDetected } from './fixtures/detected.js';
+import { parseConfig } from '../src/config.js';
 import { bootHive } from '../src/hive.js';
 import { FACTS_FILE } from '../src/facts.js';
 import { initialState } from '../src/orchestrator.js';
 import { READ_MODEL_FILE } from '../src/read-model/db.js';
 import type { ItemStore } from '../src/read-model/items.js';
 import { SECRET_HEADER } from '../src/secret.js';
+import { readViewState } from '../src/view-store.js';
+import { startingConfig } from '../src/starting-config.js';
 import { saveState } from '../src/state-store.js';
 import { USAGE_FILE } from '../src/usage-store.js';
 import type { AgentAvailability, RateLimits, SettingsInfo, Source, SourceItem, SourceSpec, Task } from '../src/types.js';
@@ -29,6 +33,9 @@ async function hiveWithConfig(t: AfterHost, extra: Record<string, unknown>): Pro
   await writeFile(join(home, 'hive.config.json'), JSON.stringify(combConfig({ stages: LOCAL_STAGES, path: repo, ...extra })));
   return { home, repo };
 }
+
+// #657: an empty home boots on the starting config; a file without sleepNotice is setup mode, its prefill in the form
+const SETUP_MODE = { sleepNotice: undefined };
 
 // A saved source that cannot be read, like a GitHub Project that is gone (#180): what sends a saved Comb back to the setup form. bootHive
 // builds it through the injected factory, so no gh runs.
@@ -123,14 +130,17 @@ test('bootHive opens the read model before the boot adapters and hands it to eac
 
 test('bootHive in setup mode hands the read model to the first Settings save, so leaving setup mode needs no restart (#401)', async (t) => {
   const stores: (ItemStore | undefined)[] = [];
-  const { home, repo } = await tempHive(t); // no hive.config.json: setup mode
+  const { home, repo } = await hiveWithConfig(t, WITH_SOURCE); // #657: an empty home boots configured; a source that cannot be read at boot is setup mode
+  let builds = 0;
   const setup = await bootHive(home, {
     sourceFactory: (spec, items) => {
       stores.push(items);
-      return fakeSourceFactory().factory(spec);
+      builds += 1;
+      return builds === 1 ? unreadable(spec) : fakeSourceFactory().factory(spec);
     },
   });
   t.after(() => setup.server.close());
+  assert.equal((await settingsInfo(home, setup.port)).configured, false);
   const body = { ...settingsBody(repo, STAGES), auth: AUTH, sources: [GITHUB_ENTRY] };
   const saved = await fetch(`http://127.0.0.1:${setup.port}/settings`, { method: 'POST', headers: { ...asClient(home), 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify(body) });
   assert.equal(saved.status, 200, await saved.text());
@@ -173,6 +183,30 @@ test('bootHive writes the boot to <home>/hive.log: mode=hive with a usable Comb,
   const setupLines = await logLines(broken.home);
   assert.ok(setupLines.some((l) => l.startsWith('ERROR source: ') && l.includes(UNREADABLE)), setupLines.join('\n'));
   assert.ok(setupLines.some((l) => l.startsWith(`INFO  boot home=${broken.home} mode=setup reason=`) && l.includes(UNREADABLE)));
+});
+
+test('an empty home writes the starting config to hive.config.json and boots configured on it, never in setup mode (#657)', async (t) => {
+  const home = await tempDir(t, 'boot-');
+  const { server, port } = await bootHive(home);
+  t.after(() => server.close());
+  const written: unknown = JSON.parse(await readFile(join(home, 'hive.config.json'), 'utf8'));
+  assert.deepEqual(parseConfig(written), startingConfig());
+  const info = await settingsInfo(home, port);
+  assert.deepEqual([info.configured, info.config?.comb.workspaces, info.config?.comb.flows.map((f) => f.name)], [true, [], ['delivery']]);
+  const lines = await logLines(home);
+  assert.ok(lines.includes(`INFO  boot home=${home} mode=starting-config`), lines.join('\n'));
+  assert.ok(lines.includes(`INFO  boot home=${home} workspaces= mode=hive`), lines.join('\n'));
+});
+
+test('only the boot that writes the starting config starts the tour: an empty home has it on its first step, a home with a file has no tour key (#657)', async (t) => {
+  const empty = await tempDir(t, 'boot-');
+  const fresh = await bootHive(empty);
+  t.after(() => fresh.server.close());
+  assert.deepEqual(readViewState(empty).tour, { step: 'tools' });
+  const { home } = await hiveWithConfig(t, {});
+  const existing = await bootHive(home);
+  t.after(() => existing.server.close());
+  assert.equal(readViewState(home).tour, undefined);
 });
 
 test('bootHive logs a hive.config.json that cannot be parsed before rethrowing, so a broken boot leaves a trace', async (t) => {
@@ -525,7 +559,7 @@ test('a hive.config.json whose workspace keeps format, or without editor, fails 
 test('a hive.config.json from before #516 boots with defaultAgent claude; the agents found on boot reach GET /settings (#516)', async (t) => {
   const agents: AgentAvailability[] = [{ agent: 'claude', available: false }];
   const { home } = await hiveWithConfig(t, { defaultAgent: undefined });
-  const { server, port } = await bootHive(home, { agents });
+  const { server, port } = await bootHive(home, { detected: fixedDetected(agents) });
   t.after(() => server.close());
   const info = await settingsInfo(home, port);
   assert.deepEqual([info.configured, info.config?.defaultAgent, info.agents], [true, 'claude', agents]);
@@ -533,7 +567,7 @@ test('a hive.config.json from before #516 boots with defaultAgent claude; the ag
 
 test('a hive.config.json that still holds ide boots in hive mode, the key ignored; GET /settings names no IDE (#818)', async (t) => {
   const { home } = await hiveWithConfig(t, { ide: 'zed' });
-  const { server, port } = await bootHive(home, { agents: [{ agent: 'claude', available: true }] });
+  const { server, port } = await bootHive(home, { detected: fixedDetected([{ agent: 'claude', available: true }]) });
   t.after(() => server.close());
   const info = await settingsInfo(home, port);
   assert.equal(info.configured, true);
@@ -584,29 +618,6 @@ test('bootHive keeps its own files in the home: the repo gets only the exclude l
   assert.deepEqual(await readdir(join(repo, '.hive')), ['state.json'], 'nothing new under the repo\'s .hive/: no log, no hooks, no prompts');
   assert.equal(await readFile(join(repo, 'hive.config.json'), 'utf8'), leftover, 'never rewritten, never deleted');
   assert.match(await readFile(join(repo, '.git', 'info', 'exclude'), 'utf8'), /^\.hive\/$/m, 'the worktrees still live in <repo>/.hive/');
-});
-
-test('with nothing saved, setup mode proposes the folder the Hive started in when it is a git repo\'s top level, and nothing from a subfolder or a plain folder', async (t) => {
-  const launchedIn = process.cwd();
-  t.after(() => process.chdir(launchedIn));
-  // An empty home: nothing to prefill, and a free port of its own (#466)
-  const unconfigured = async (): Promise<SettingsInfo> => {
-    const home = await tempDir(t, 'home-');
-    const { server, port } = await bootHive(home);
-    t.after(() => server.close());
-    return settingsInfo(home, port);
-  };
-  const { repo } = await tempHive(t);
-  process.chdir(repo);
-  const proposed = (await unconfigured()).proposedWorkspace;
-  // win32's cwd can be the 8.3 short name, so only there both sides go through realpath; elsewhere the proposal is already the real path
-  const spelled = process.platform === 'win32' && proposed !== undefined ? await realpath(proposed) : proposed;
-  assert.equal(spelled, await realpath(repo), 'process.cwd() is already the real path');
-  await mkdir(join(repo, 'src'));
-  process.chdir(join(repo, 'src'));
-  assert.equal((await unconfigured()).proposedWorkspace, undefined, 'inside a repo is not its top level');
-  process.chdir(await tempDir(t, 'plain-'));
-  assert.equal((await unconfigured()).proposedWorkspace, undefined, 'a Dock launch (cwd /) lands here too');
 });
 
 test('bootHive reads the plan limits through the injected reader on boot, so the header has them before any worker; no reader, no reading', async (t) => {
@@ -667,9 +678,10 @@ test('both modes open the read model in the home: setup mode keeps it for the sa
   const hive = await bootHive(home);
   t.after(() => hive.server.close());
   assert.equal(existsSync(join(home, READ_MODEL_FILE)), true);
-  const empty = await tempDir(t, 'home-');
+  const { home: empty } = await hiveWithConfig(t, SETUP_MODE);
   const setup = await bootHive(empty);
   t.after(() => setup.server.close());
+  assert.equal((await settingsInfo(empty, setup.port)).configured, false);
   assert.equal(existsSync(join(empty, READ_MODEL_FILE)), true);
 });
 
@@ -677,9 +689,10 @@ test('bootHive opens usage.sqlite in the home in hive mode and in setup mode, si
   const { home } = await hiveWithConfig(t, {});
   const hive = await bootHive(home);
   t.after(() => hive.server.close());
-  const empty = await tempDir(t, 'home-');
+  const { home: empty } = await hiveWithConfig(t, SETUP_MODE);
   const setup = await bootHive(empty);
   t.after(() => setup.server.close());
+  assert.equal((await settingsInfo(empty, setup.port)).configured, false);
   assert.deepEqual([existsSync(join(home, USAGE_FILE)), existsSync(join(empty, USAGE_FILE))], [true, true]);
 });
 

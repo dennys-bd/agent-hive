@@ -1,14 +1,20 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { detectAgents } from './agents.js';
+import { createDetected, type Detected } from './detected.js';
+import { detectTools } from './tools.js';
 import { agentDirs } from './agents/command.js';
+import { writeConfigFile } from './config-write.js';
+import { startingConfig } from './starting-config.js';
 import { createExec } from './exec-path.js';
 import { createGithubAccount, selectionOf, type GithubAccount, type SelectedGithub } from './github-account.js';
 import { createGhToken } from './github-token.js';
 import { moveEventsFiles } from './facts.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { parseConfig, predatesComb, readConfig, unnamedWorkspacePath, workspaceScope } from './config.js';
-import { acquireLock, readDaemonPort, releaseLock, removeDaemonSecret, writeDaemonPort, writeDaemonSecret } from './daemon-files.js';
+import { acquireLock, readDaemonPort, releaseLock, removeDaemonSecret, writeAtomically, writeDaemonPort, writeDaemonSecret } from './daemon-files.js';
+import { TOUR_STEPS } from './view-state.js';
+import { readViewState, VIEW_STATE_FILE } from './view-store.js';
 import { pluginSource, PROMPTS_DIR } from './hooks-settings.js';
 import { renderSource } from './benchmark/run-home.js';
 import { migrateWorkspaceVariables } from './plugin-variables-migrate.js';
@@ -26,8 +32,6 @@ import { createServer, type HiveServer, type ServerDeps, type SourceFactory } fr
 import { loadState } from './state-store.js';
 import { hydrate } from './hydrate.js';
 import { openUsageStore } from './usage-store.js';
-import { LOCAL_DISK } from './machine-local.js';
-import { workspacePathProblem } from './worktree.js';
 import { BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, MCP_DEFAULTS, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type Source, type SourceItem, type Config, type Exec, type Language } from './types.js';
 import { flatten } from './flows.js';
 
@@ -41,7 +45,7 @@ export interface BootedHive {
 
 /** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251); `launchPty` and `sourceFactory` only the
  * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh). */
-export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'agents' | 'sourceFactory'> {
+export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory'> {
   posixShell?: () => PosixShell; // tests only: a resolver that throws, as on Windows without Git for Windows (#631)
   locale?: string; // Electron's app.getLocale(); absent (run.js) → the Node process locale
 }
@@ -81,20 +85,23 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
     log.error(`config: ${err.message}`);
     throw err;
   });
+  // #657: an empty home gets the starting config on disk, then boots as any configured home; hive.lock keeps a second boot off the write
+  const present = raw === undefined ? await writeStartingConfig(home, log) : raw; // only a missing file: a file holding `null` is a broken file, for setup mode
   // #621, decision 7: a workspace from before `variables` gets its values out of the custom store's templates, written to the file before the
   // parse reads it; the plugin is the one this home's daemon renders from (#459)
-  const migrated = raw === undefined ? undefined : await migrateWorkspaceVariables(raw, { home, pluginSource: renderSource(home, pluginSource()), log });
+  const migrated = await migrateWorkspaceVariables(present, { home, pluginSource: renderSource(home, pluginSource()), log });
   // a config that cannot parse is refused before a store opens: win32 cannot remove an open usage.sqlite from the home (#655)
-  const parsed = migrated === undefined ? undefined : parseOrFallback(migrated, log);
-  // Process state, read once: which agent CLIs this machine has (#516). Installing one later means restarting the Hive, which the hint says.
-  const agents = given.agents ?? (await detectAgents({ exec: execFileAsync })); // #161: the local machine is built after boot; its info().agents stays this answer
+  const parsed = parseOrFallback(migrated, log);
+  // Which agent CLIs and tools this machine has (#516, #657): detected here, again on the tour's check again, read by everything at the time
+  // of use. A test hands its own holder
+  const detected = given.detected ?? (await detectOnBoot());
   // #271: one store for both modes, since a setup saved in place runs workers too. It never rejects: one that cannot open keeps nothing and says
   // so in hive.log.
   // #93: the fact log was events.jsonl. Its generations move first, so the usage store's first import below reads them and the server's
   // writer appends to the moved file; under hive.lock, so no other daemon writes them meanwhile
   moveEventsFiles(home, log);
   const usage = await openUsageStore(home, log);
-  const deps: BootDeps = { ...given, agents, secret, usage, githubAccount: createGithubAccount({ machine: createGhToken() }) };
+  const deps: BootDeps = { ...given, detected, secret, usage, githubAccount: createGithubAccount({ machine: createGhToken() }) };
   // #190: the model opens before the boot adapters, so each one stores its items there, a reused one included. #401: setup mode gets it too,
   // since the server wires it once: the first Settings save leaves setup mode in place, and its adapters and the read routes need it
   const readModel = await openModel(home, log);
@@ -112,11 +119,42 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
   }
 }
 
+// The boot's detection (#657): the daemon's own exec for both, so the agents and the tools resolve as a worker's pty would
+async function detectOnBoot(): Promise<Detected> {
+  const detected = createDetected(async () => {
+    const [agents, tools] = await Promise.all([detectAgents({ exec: execFileAsync }), detectTools(execFileAsync)]);
+    return { agents, tools };
+  });
+  await detected.recheck();
+  return detected;
+}
+
+// #657: what an empty home boots on. A failed write ends the boot with its message, as any other boot failure does
+async function writeStartingConfig(home: string, log: Logger): Promise<Config> {
+  const config = startingConfig();
+  await writeConfigFile(home, config).catch((err: Error) => {
+    log.error(`config: the starting config was not written: ${err.message}`);
+    throw err;
+  });
+  startTour(home, log);
+  log.info(`boot home=${home} mode=starting-config`);
+  return config;
+}
+
+// #657: only the boot that wrote the starting config starts the tour; a home with a file of its own never gets the key, which the UI reads
+// as done. Keys already in the file stay. A layout never fails a boot (#484), so a failed write only warns: that home sees no tour
+function startTour(home: string, log: Logger): void {
+  try {
+    writeAtomically(join(home, VIEW_STATE_FILE), `${JSON.stringify({ ...readViewState(home), tour: { step: TOUR_STEPS[0] } })}\n`);
+  } catch (err) {
+    log.warn(`view-state: the tour was not started: ${(err as Error).message}`);
+  }
+}
+
 // #282, #567: a boot adapter's write answer and its refetch reach the server, which exists only after the boot adapters
 type Relay = Pick<ItemStore, 'notify' | 'refetch'>;
 
-async function bootMode(home: string, log: Logger, language: Language, deps: BootDeps, parsed: ParsedConfig | undefined, readModel: ReadModel | undefined): Promise<BootedHive> {
-  if (parsed === undefined) return bootSetupMode(home, log, language, deps, readModel);
+async function bootMode(home: string, log: Logger, language: Language, deps: BootDeps, parsed: ParsedConfig, readModel: ReadModel | undefined): Promise<BootedHive> {
   if ('fallback' in parsed) return bootSetupMode(home, log, language, deps, readModel, parsed.fallback, parsed.proposed);
   const { config } = parsed;
   log.setLevel(config.logLevel);
@@ -251,20 +289,17 @@ function withCommands(raw: unknown): unknown {
   return { ...(raw as object), comb: { commands: [], ...(comb as object), workspaces: filled } };
 }
 
-// No hive.config.json (or one whose source cannot be read): serve only the settings form; POST /settings finishes the boot in place.
+// A file that cannot boot (one parseOrFallback sends to the form, or a saved source that cannot be read): serve only the settings form with
+// the reason; POST /settings finishes the boot in place. #657: an empty home never lands here, it boots on the starting config, so nothing is
+// proposed from the folder the Hive started in; only a file from before #179 proposes its unnamed workspace's folder.
 async function bootSetupMode(
   home: string, log: Logger, language: Language, deps: BootDeps, readModel: ReadModel | undefined,
-  setupFallback?: ServerDeps['setupFallback'], proposed?: string,
+  setupFallback: NonNullable<ServerDeps['setupFallback']>, proposed?: string,
 ): Promise<BootedHive> {
-  log.info(`boot home=${home} mode=setup reason=${setupFallback?.error ?? 'no hive.config.json'}`);
-  // Nothing saved to prefill the form from (an empty home, a file from before the Comb): the folder `hive` ran in, when it is a repo's top
-  // level. A viewer launched from the Dock has cwd `/`, so it proposes nothing (#202).
-  const cwd = process.cwd();
-  // #932: the one LOCAL_DISK left in src/: at boot no workspace exists yet to name a machine, so the cwd is checked on the host's own disk
-  const proposedWorkspace = proposed ?? (setupFallback?.config === undefined && (await workspacePathProblem(LOCAL_DISK, cwd)) === undefined ? cwd : undefined);
+  log.info(`boot home=${home} mode=setup reason=${setupFallback.error}`);
   // The read loop idles until the save sets a config: a round with no repositories reads no login and sends no request
-  const server = createServer({ home, setupFallback, proposedWorkspace, log, systemLanguage: language, ...deps, ...(readModel === undefined ? {} : { readModel }) });
+  const server = createServer({ home, setupFallback, proposedWorkspace: proposed, log, systemLanguage: language, ...deps, ...(readModel === undefined ? {} : { readModel }) });
   const bound = await listenAndRecord(server, home, deps.secret);
-  console.log(`Agent Hive em modo setup em http://127.0.0.1:${bound} (home: ${home}, pid ${process.pid}, ${setupFallback?.error ?? 'sem hive.config.json'})`);
+  console.log(`Agent Hive em modo setup em http://127.0.0.1:${bound} (home: ${home}, pid ${process.pid}, ${setupFallback.error})`);
   return { port: bound, server };
 }

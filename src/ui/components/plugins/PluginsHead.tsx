@@ -61,6 +61,13 @@ function McpHead({ plugins }: { plugins: Plugins }) {
   );
 }
 
+/** The test, HIVE-25's, drawn disabled (decision 11): on the view-as workspace or the first; with none yet (#657), unnamed and saying why.
+ *  A disabled button gets no pointer events: its wrapper carries the tooltip. */
+export function TestButton({ target }: { target?: string }) {
+  const label = target === undefined ? t('plugins.head.testNone') : t('plugins.head.test', { workspace: target });
+  return <span title={t(target === undefined ? 'workspace.addFirst' : 'plugins.head.soon')} className={NO_DRAG}><Button type="button" size="xs" variant="outline" disabled>{label}</Button></span>;
+}
+
 // The head's actions (decisions 11, 12): the reviewer's counter and menu (#327, #329), the test is HIVE-25's, drawn disabled; revert only for a Hive item with a
 // version open. The preview draws neither the counter nor revert
 function ItemActions({ item, editor, annotations, workspaces }: ItemProps) {
@@ -71,10 +78,7 @@ function ItemActions({ item, editor, annotations, workspaces }: ItemProps) {
   return (
     <>
       {viewAs === undefined && <ReviewerMenu annotations={annotations} workspaces={workspaces} className={NO_DRAG} />}
-      {target !== undefined && (
-        // a disabled button gets no pointer events: its wrapper carries the tooltip
-        <span title={t('plugins.head.soon')} className={NO_DRAG}><Button type="button" size="xs" variant="outline" disabled>{t('plugins.head.test', { workspace: target })}</Button></span>
-      )}
+      <TestButton target={target} />
       {canRevert && (
         <Confirm
           title={t('plugins.revert.title')} message={t('plugins.revert.message', { version })} confirmLabel={t('plugins.revert.confirm')} onConfirm={editor.revert}

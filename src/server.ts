@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, rm } from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -15,7 +15,7 @@ import { startupGuard } from './benchmark/startup-guard.js';
 import { experimentFolder } from './benchmark/store.js';
 import { renderSource } from './benchmark/run-home.js';
 import { createBenchRunner } from './benchmark/runner.js';
-import { replaceFile } from './replace-file.js';
+import { writeConfigFile } from './config-write.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { awaitDeviceLogin, requestDeviceCode, store as storeGithubLogin, type DeviceCode, type GithubLoginDeps } from './sources/github-auth.js';
 import { createExec } from './exec-path.js';
@@ -26,7 +26,7 @@ import { listFilterOptions, listProjects } from './sources/github.js';
 import { branchFor, sessionsOf, taskId, taskLabel, itemSource } from './tasks.js';
 import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker } from './activities.js';
 import { createLeftItems } from './left-items.js';
-import { CONFIG_FILE, taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace } from './config.js';
+import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace } from './config.js';
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
 import { createInstaller } from './editor-install.js';
@@ -42,6 +42,7 @@ import { registerProtocolRoutes } from './server-protocol.js';
 import { pluginVersion } from './item-sources.js';
 import { excludeFromGit, pluginSource, type ProtocolPaths } from './hooks-settings.js';
 import { prepareHome } from './home-hooks.js';
+import { createDetected, type Detected, type DetectedLists } from './detected.js';
 import { AGENTS, ALL_AGENTS, knownAgent, planLimitAgents, ranAgent } from './agents.js';
 import { agentCommand, agentDirs } from './agents/command.js';
 import { runners } from './agents/registry.js';
@@ -165,7 +166,7 @@ import { createViewStore, readViewState } from './view-store.js';
 import {
   CONSOLE_LINES_DEFAULT, GITHUB_AUTHS, isLeaving, LOCAL_MACHINE, MAX_CONCURRENT_MAX, NEW_SOURCE_EPICS, SWITCH_AT_DEFAULT,
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type GithubAuth, type Gql,
-  type AgentAvailability, type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
+  type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
 } from './types.js';
 import { flatten } from './flows.js';
@@ -173,6 +174,7 @@ import { flatten } from './flows.js';
 // #633: every name the server runs resolves per platform; on darwin and linux resolveExec hands it back unchanged
 const execFileAsync: Exec = createExec({ platform: process.platform, env: process.env, dirsFor: (name) => agentDirs(name, process.platform, process.env) });
 const execFileBuffer = promisify(execFile); // #945: wsl.exe's runner, which reads its output as Buffers (its own messages are UTF-16LE)
+const EVERY_AGENT: DetectedLists = { agents: ALL_AGENTS, tools: [] };
 const SSE_HEARTBEAT_MS = 25_000;
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), 'ui');
 const HTTP_BAD_REQUEST = 400;
@@ -224,8 +226,8 @@ export interface ServerDeps {
   spawnPty?: SpawnPty; // node-pty from run.ts (#251); tests a fake. Absent: NO_PTY, and an internal worker fails to start
   log?: Logger; // tests inject a fake; default writes <home>/hive.log
   facts?: FactLog; // #742: tests inject a fake; default writes <home>/facts.jsonl beside hive.log
-  /** The agent CLIs this machine has, detected on boot (#516). Absent (tests) means every agent is available. */
-  agents?: AgentAvailability[];
+  /** What this machine has (#516, #657): detected on boot, again on POST /tools/check. Absent (tests): every agent available, no tool. */
+  detected?: Detected;
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
   keepAwakeSpawn?: KeepAwakeSpawn; // #226: the keep-awake child's spawn; tests inject a fake, the default starts caffeinate / systemd-inhibit
@@ -235,7 +237,7 @@ export interface ServerDeps {
   onStop?: () => void;
   /** Setup mode with a config that failed to boot: prefills the form (when it parsed) and explains why. */
   setupFallback?: { config?: Config; error: string };
-  proposedWorkspace?: string; // setup mode with nothing saved: the folder the Hive started in, when it is a repo's top level
+  proposedWorkspace?: string; // setup mode on a file from before #179: its unnamed workspace's folder (#657: never the cwd)
   deliverReview?: Deliver; // a review message's delivery (#591); tests inject a fake, the default pastes into the session's pty
   deliverLocalReview?: Deliver; // a local review message's delivery (#344), keyed by workspace; tests inject a fake, the default pastes into the local session's pty
   systemLanguage?: Language; // from the locale the boot saw; default en. The config's language wins when set
@@ -378,7 +380,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #798: every pty's end frees what it holds on the Command Semaphores, whatever started it: a run, a terminal, a commands stage's command
   // A terminal woken in the same id (#696) has a new entry by the time the old pty's late exit runs: that exit frees nothing of the new one's
   const pool: PtyPool = { ...ptyPool, start: (o) => ptyPool.start({ ...o, onExit: () => { if (!ptyPool.has(o.ptyId)) semaphores?.ended(o.ptyId); o.onExit(); } }) };
-  const agents = deps.agents ?? ALL_AGENTS;
+  const detected = deps.detected ?? createDetected(async () => EVERY_AGENT, EVERY_AGENT);
   // #961: every gh call of the daemon that passes no env of its own runs as accounts.github's login, through the exec, the machines and the
   // PR routes' gh alike; with the member absent each call is today's. The local machine is built on the bare exec: ghMachines wraps it once
   const ghEnv: GhEnv = () => ghEnvOf(account);
@@ -390,7 +392,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     return boundPort;
   };
   const localMachine = createLocalMachine({
-    exec: baseExec, launch, ...spawnOptions, home, secret: deps.secret, agents, pluginDir: pluginRender.dir, lspDir: workerLsp.dir, // #947: what a RunSpec's workspace resolves to
+    exec: baseExec, launch, ...spawnOptions, home, secret: deps.secret, agents: detected.agents, pluginDir: pluginRender.dir, lspDir: workerLsp.dir, // #947: what a RunSpec's workspace resolves to
     port: hivePort,
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
@@ -431,7 +433,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const stageCommands = createStageCommandRunner({ pool, ptys, consoleStore, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.commands, machineFor });
   // #877: an evaluate stage's reviewers and judge, headless in the task's worktree; a Stop or a Quit aborts them
   const evaluator = createEvaluateRunner({
-    exec, agents, accountDeps, log, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.evaluate,
+    exec, agents: detected.agents, accountDeps, log, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.evaluate,
     pluginDir: async (workspace) => { await pluginRender.ready(); return pluginRender.dir(workspace); }, ...(deps.headless === undefined ? {} : { headless: deps.headless }),
   });
   // #474: the benchmark's evaluations, in the background; a Quit aborts them beside the evaluate stage's. folderOf only sees ids the
@@ -1090,13 +1092,6 @@ export function createServer(deps: ServerDeps): HiveServer {
     pollInBackground();
   }
 
-  async function writeConfigFile(config: Config): Promise<void> {
-    const path = join(home, CONFIG_FILE);
-    const tmp = `${path}.tmp`;
-    await writeFile(tmp, `${JSON.stringify(config, null, 2)}\n`);
-    await replaceFile(tmp, path);
-  }
-
   function requireLive(res: Response): Live | undefined {
     if (!live) res.status(HTTP_CONFLICT).json({ error: NOT_CONFIGURED_MESSAGE });
     return live;
@@ -1229,9 +1224,14 @@ export function createServer(deps: ServerDeps): HiveServer {
     const language = effectiveLanguage();
     const proposal = deps.proposedWorkspace === undefined ? {} : { proposedWorkspace: deps.proposedWorkspace };
     const info: SettingsInfo = live
-      ? { configured: true, home, config: live.runtime.config, language, agents }
-      : { configured: false, home, ...deps.setupFallback, ...proposal, language, agents };
+      ? { configured: true, home, config: live.runtime.config, language, agents: detected.agents(), tools: detected.tools() }
+      : { configured: false, home, ...deps.setupFallback, ...proposal, language, agents: detected.agents(), tools: detected.tools() };
     res.json(info);
+  });
+
+  // #657: the tour's check again. Every reader takes the holder's lists at the time of use, so a CLI installed since shows at once
+  app.post('/tools/check', async (_req: Request, res: Response) => {
+    res.json(await detected.recheck());
   });
 
   app.get('/settings/projects', async (req: Request, res: Response) => {
@@ -1365,7 +1365,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       return;
     }
     try {
-      await writeConfigFile(config);
+      await writeConfigFile(home, config);
       log.info('settings saved');
       await (live ? reconfigure(config, sources, body.renames ?? {}, movedStages(body.stageRenames)) : configure(config, sources)); // a first setup has no tasks to carry (#278)
     } catch (err) {
@@ -1450,7 +1450,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerVariableRoutes(app, {
     requireLive, queueSave, log, plugin: pluginRender, memory,
     saveConfig: async (config) => {
-      await writeConfigFile(config);
+      await writeConfigFile(home, config);
       if (!live) return;
       live = { ...live, runtime: { ...live.runtime, config } };
       pollInBackground(); // the swap makes a poll in flight stale, which drops its work: this one does it again, as POST /settings does
@@ -1458,10 +1458,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
-  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. `agents` is boot's detection
-  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents, accountDeps });
+  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. the agents are the holder's, read at each request (#657)
+  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The template reviewer (#328): a headless run of hive:template-reviewer over an item's open file, answering its annotations; nothing is written
-  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents, accountDeps });
+  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The memory dialog's routes (#797): GET/POST /workspaces/:name/memory, GET …/stats, PUT/DELETE …/:id, saved at once; PUT …/cap (#115) on
   // the same chain and saveSettings as POST /settings
   registerMemoryRoutes(app, { requireLive, memory, facts: wiring.facts, log, home, queueSave, saveSettings });

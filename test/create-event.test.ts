@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, isUuid, reduce } from '../src/orchestrator.js';
-import { createEvent, createTask, ISSUE_TYPE_MESSAGE, NO_ISSUE_TYPES_MESSAGE, parentMessage, HIVE_ISSUE_FIELDS_MESSAGE, LABELS_MESSAGE, STATUS_MESSAGE, STATUS_OR_STAGE_MESSAGE, HIVE_OFF_MESSAGE, NO_STAGE_ON_SOURCE_MESSAGE, notInFlowNotice, offProjectNotice, noColumnMessage, noCreateMessage, PR_HIVE_ONLY_MESSAGE, PR_TAKEN_MESSAGE, PR_URL_MESSAGE, UNKNOWN_SOURCE_MESSAGE, UNKNOWN_STAGE_MESSAGE, WORKSPACE_ON_SOURCE_MESSAGE, type CreateDeps } from '../src/create-task.js';
+import { createEvent, createTask, ISSUE_TYPE_MESSAGE, NO_ISSUE_TYPES_MESSAGE, parentMessage, HIVE_ISSUE_FIELDS_MESSAGE, LABELS_MESSAGE, STATUS_MESSAGE, STATUS_OR_STAGE_MESSAGE, HIVE_OFF_MESSAGE, NO_WORKSPACE_YET_MESSAGE, NO_STAGE_ON_SOURCE_MESSAGE, notInFlowNotice, offProjectNotice, noColumnMessage, noCreateMessage, PR_HIVE_ONLY_MESSAGE, PR_TAKEN_MESSAGE, PR_URL_MESSAGE, UNKNOWN_SOURCE_MESSAGE, UNKNOWN_STAGE_MESSAGE, WORKSPACE_ON_SOURCE_MESSAGE, type CreateDeps } from '../src/create-task.js';
 import { CreateRefusedError, IssuePlacementError } from '../src/source-create.js';
 import { taskOfPr } from '../src/activities.js';
 import { GITHUB_ENTRY, JIRA_ENTRY } from './fakes.js';
@@ -80,6 +80,15 @@ test('createTask refuses hive when off, an unknown source, one without a reposit
   assert.deepEqual(await createTask(fakeDeps().deps, { title: 'x', stage: 'fila', source: 'roadmap', workspace: 'hive' }), { status: 400, message: WORKSPACE_ON_SOURCE_MESSAGE });
   assert.deepEqual(await createTask(fakeDeps().deps, { title: 'x', stage: 'later', source: 'roadmap' }), { status: 400, message: noColumnMessage('later', 'roadmap') });
   assert.deepEqual(await createTask(fakeDeps().deps, { title: ' ', stage: 'fila', source: 'roadmap' }), { status: 400, message: 'título obrigatório' });
+});
+
+test('createTask refuses every create while the Comb has no workspace: 409 add a workspace first, nothing dispatched or created (#657)', async () => {
+  const run = fakeDeps();
+  const none: CreateDeps = { ...run.deps, state: { ...run.deps.state, workspaces: [] } };
+  for (const body of [{ title: 'x', stage: 'fila' }, { title: 'x', stage: 'fila', source: 'roadmap' }, { title: 'x', pr: 'https://github.com/acme/app/pull/3' }]) {
+    assert.deepEqual(await createTask(none, body), { status: 409, message: NO_WORKSPACE_YET_MESSAGE }, JSON.stringify(body));
+  }
+  assert.deepEqual([run.events, run.made], [[], []]);
 });
 
 // #811: a type SourceFields does not have yet, with no repository: only an injected predicate lets it create

@@ -142,7 +142,8 @@ export function NewSourceDialog({ open, auth, workspaces, takenNames, flowId, on
           : <NewJiraSourceFields id={id} source={jira} onPickProject={pickJira} onOpenConnections={onOpenConnections} />}
         <NameFields id={id} type={type} name={name} workspace={workspace} workspaces={workspaces} onName={(v) => { setName(v); setNameTouched(true); }} onWorkspace={setWorkspace} />
         {github.error && <p role="alert" className="text-destructive text-sm">{github.error}</p>}
-        <NewSourceFooter canAdd={type === 'github' || jira.isReady} onCancel={() => onOpenChange(false)} onAdd={add} />
+        {workspaces.length === 0 && <p className="text-muted-foreground text-xs">{t('workspace.addFirst')}</p>}
+        <NewSourceFooter canAdd={workspaces.length > 0 && (type === 'github' || jira.isReady)} onCancel={() => onOpenChange(false)} onAdd={add} />
       </DialogContent>
     </Dialog>
   );

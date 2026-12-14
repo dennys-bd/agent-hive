@@ -121,6 +121,7 @@ export function AskAgentDialog({ experiments, workspaces, selected, onClose }: A
           onWorkspace={(next) => { setWorkspace(next); setFrom(startFrom(selected, next)); }}
         />
         <p className="text-muted-foreground text-xs">{t('benchmark.ask.footer')}</p>
+        {workspaces.length === 0 && <p className="text-muted-foreground text-xs">{t('workspace.addFirst')}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>{t('benchmark.ask.cancel')}</Button>
           <Button type="button" disabled={!canSubmit} onClick={go}>{t('benchmark.ask.submit')}<ButtonKeyHint id="confirm" /></Button>

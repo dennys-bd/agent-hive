@@ -48,7 +48,7 @@ export interface AssistRouteDeps {
   requireLive(res: Response): { runtime: { config: AssistConfig } } | undefined;
   home: string;
   pluginSource: string;
-  agents: readonly AgentAvailability[];
+  agents: () => readonly AgentAvailability[]; // #657: read at each request
   log: Pick<Logger, 'error' | 'warn' | 'info'>;
   accountDeps(): AccountEnvDeps; // #953: the live selection and the credential store, read at each run
   runHeadless?: (input: HeadlessInput) => Promise<HeadlessResult>; // tests inject a fake
@@ -85,7 +85,7 @@ async function prepare(res: Response, deps: AssistRouteDeps, sources: ItemSource
   const target = targetOf(body.text, body.selection);
   if (!target) return void fail(res, HTTP_BAD_REQUEST, 'selection: outside the text');
   const agent = body.agent ?? config.defaultAgent;
-  const refused = agentRefusal(agent, deps.agents, config.agentEnabled);
+  const refused = agentRefusal(agent, deps.agents(), config.agentEnabled);
   if (refused !== undefined) return void fail(res, HTTP_CONFLICT, refused, 'agent_unavailable');
   const catalogue = await readCatalogue(sources);
   const prompt = assistPrompt({ request: body.request, path: body.path, kind: read.item.kind, text: body.text, target, variables: variablesOf(read, body), catalogue });

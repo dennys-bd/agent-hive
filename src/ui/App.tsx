@@ -8,6 +8,8 @@ import { closeTabSettings, SetupProviders, taskRefsOf, useAppSetup } from '@/app
 import { Dashboard } from '@/components/Dashboard';
 import type { Selection } from '@/components/DetailPanel';
 import { Settings } from '@/components/settings/Settings';
+import { Tour } from '@/components/tour/Tour';
+import { factsOf } from '@/components/tour/tour-steps';
 import { ReviewerContext, type ReviewerSettings, reviewerSaver } from '@/hooks/use-reviewer';
 import { SignalsContext, type SignalsSettings, signalsSaver } from '@/hooks/use-signals';
 import { useHiveState } from '@/hooks/use-hive-state';
@@ -119,6 +121,8 @@ export function App() {
       </div>
       </FullScreenContext.Provider>
       {settingsOpen && <Settings info={info} state={state} view={settingsView} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
+      {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
+      {!settingsOpen && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} />}
       <Toaster theme={setup.theme} />
       <DecompositionHost />
       <ReportHost />

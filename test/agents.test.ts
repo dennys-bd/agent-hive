@@ -16,7 +16,7 @@ test('detectAgents asks the machine it is given: an exec that fails for codex an
       return { stdout: '1.0.0' };
     },
   });
-  assert.deepEqual(await detectAgents(machine), [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: true }]);
+  assert.deepEqual(await detectAgents(machine), [{ agent: 'claude', available: true, version: '1.0.0' }, { agent: 'codex', available: false }, { agent: 'copilot', available: true, version: '1.0.0' }]);
 });
 
 test('detectAgents runs `<command> --version` once per agent, in AGENT_IDS order: a resolved exec is available, a rejected one is not (#516)', async () => {
@@ -25,7 +25,7 @@ test('detectAgents runs `<command> --version` once per agent, in AGENT_IDS order
     calls.push([file, ...args]);
     return { stdout: '1.0.0' };
   };
-  assert.deepEqual(await detectAgents({ exec: found }), AGENT_IDS.map((agent) => ({ agent, available: true })));
+  assert.deepEqual(await detectAgents({ exec: found }), AGENT_IDS.map((agent) => ({ agent, available: true, version: '1.0.0' })));
   assert.deepEqual(calls, AGENT_IDS.map((id) => [AGENTS[id].command, '--version']));
 
   const missing: Exec = async () => {
@@ -185,5 +185,5 @@ test('boot reports copilot unavailable when `copilot --version` fails, the other
     if (file === 'copilot') throw Object.assign(new Error('spawn copilot ENOENT'), { code: 'ENOENT' });
     return { stdout: '1.0.0' };
   };
-  assert.deepEqual(await detectAgents({ exec }), [{ agent: 'claude', available: true }, { agent: 'codex', available: true }, { agent: 'copilot', available: false }]);
+  assert.deepEqual(await detectAgents({ exec }), [{ agent: 'claude', available: true, version: '1.0.0' }, { agent: 'codex', available: true, version: '1.0.0' }, { agent: 'copilot', available: false }]);
 });

@@ -51,7 +51,7 @@ async function serve(t: TestContext, f: Fixture, run: Answer, agents = BOTH, age
   let reviewer = REVIEWER_DEFAULTS;
   registerTemplateReviewRoutes(app, {
     requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, reviewer, comb: { workspaces: f.workspaces } } } }),
-    home: f.home, pluginSource: f.pluginSource, agents, log, accountDeps: () => NO_ACCOUNTS,
+    home: f.home, pluginSource: f.pluginSource, agents: () => agents, log, accountDeps: () => NO_ACCOUNTS,
     runHeadless: (input) => { calls.push(input); return run(input); },
   });
   const server = app.listen(0, '127.0.0.1');

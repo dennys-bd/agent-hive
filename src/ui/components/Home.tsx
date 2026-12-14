@@ -150,7 +150,7 @@ export function Home({ tasks, stages, workers, liveActivities, activityRecords, 
         {isFirstRun
           ? (
             <Header title={t('home.noWorkspace.title')} text={t('home.noWorkspace.text')}>
-              <Button type="button" size="sm" onClick={nav.addWorkspace}>{t('home.noWorkspace.add')}</Button>
+              <Button type="button" size="sm" data-tour="workspace" onClick={nav.addWorkspace}>{t('home.noWorkspace.add')}</Button>
             </Header>
           )
           : <Header title={t('home.title')} text={t('home.subtitle')}><Actions nav={nav} /></Header>}

@@ -13,7 +13,7 @@ const FLOWS: Flow[] = [
   { name: 'feature', stages: [{ name: 'spec', from: {} }, { name: 'build', from: {} }], transitions: [{ from: 'spec', to: 'build', when: 'done' }, { from: 'build', to: 'end', when: 'done' }] },
   { name: 'bug', stages: [{ name: 'triage', from: {} }], transitions: [{ from: 'triage', to: 'end', when: 'done' }] },
 ];
-const info = (flows: Flow[]): SettingsInfo => ({ configured: true, home: '/home', language: 'pt', agents: [{ agent: 'claude', available: true }], config: parseConfig(combConfig({ flows })) });
+const info = (flows: Flow[]): SettingsInfo => ({ configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config: parseConfig(combConfig({ flows })) });
 
 test('draftFrom drafts one flow per saved flow and tags each stage with its flow; an empty config gets one main flow (#565)', () => {
   const draft = draftFrom(info(FLOWS));
