@@ -2332,6 +2332,7 @@ const en = {
   'shortcuts.sleepSession': 'sleep the focused session',
   'shortcuts.refreshFlow': 'refresh the flow',
   'shortcuts.goBack': 'go back', // #911
+  'shortcuts.flowEntry0': 'tasks: all as a list', // #1179, named after the entry; the rest are positional
   'shortcuts.flowEntry1': 'tasks entry 1', // #921
   'shortcuts.flowEntry2': 'tasks entry 2',
   'shortcuts.flowEntry3': 'tasks entry 3',
@@ -6148,6 +6149,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.sleepSession': 'dormir a sessão em foco',
   'shortcuts.refreshFlow': 'atualizar o fluxo',
   'shortcuts.goBack': 'voltar',
+  'shortcuts.flowEntry0': 'tarefas: todas em lista',
   'shortcuts.flowEntry1': 'entrada de tarefas 1',
   'shortcuts.flowEntry2': 'entrada de tarefas 2',
   'shortcuts.flowEntry3': 'entrada de tarefas 3',

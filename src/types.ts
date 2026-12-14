@@ -1608,7 +1608,7 @@ export type OperationId =
   | 'newTerminal' | 'newSession' | 'newSessionDialog' | 'openDiff' | 'newFile' | 'close' | 'nextTab' | 'prevTab' | 'splitSame' | 'splitTerminalVertical'
   | 'splitTerminalHorizontal' | 'clear' | 'findInTerminal' | 'nextPane' | 'prevPane' | 'nextActivity' | 'prevActivity' | 'toggleSideTab' | 'sleepSession' | 'sleepAll'
   | 'searchTasks' | 'refreshFlow' | 'goBack' | 'zoomOut' | 'zoomIn' | 'zoomReset'
-  | 'flowEntry1' | 'flowEntry2' | 'flowEntry3' | 'flowEntry4' | 'flowEntry5' | 'flowEntry6' | 'flowEntry7' | 'flowEntry8' | 'flowEntry9'
+  | 'flowEntry0' | 'flowEntry1' | 'flowEntry2' | 'flowEntry3' | 'flowEntry4' | 'flowEntry5' | 'flowEntry6' | 'flowEntry7' | 'flowEntry8' | 'flowEntry9'
   // #911: back from a page; #910: the flow canvas's zoom; #921: the tarefas entries by position
   | 'treeNewFile' | 'treeNewFolder' | 'treeRename' | 'treeDelete' | 'treeReveal' | 'treeOpenTerminal' | 'treeCopyPath' | 'treeCopyRelativePath' | 'treeCopyCheckoutPath' // #818, #131
   | 'searchInFiles' | 'replaceInFiles' | 'searchMatchCase' | 'searchWholeWord' | 'searchRegex' | 'searchReplaceAll' // #868

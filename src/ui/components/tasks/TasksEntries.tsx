@@ -21,7 +21,7 @@ const NONE: EntryCount = { total: 0, needsYou: { waiting: 0, approval: 0, review
 
 interface EntryRow { id: string; icon: ReactNode; label: string; count: EntryCount; isSelected: boolean; onClick(): void }
 
-// The nth entry's binding (#921): none past the ninth, none while it is off
+// The nth entry's binding (#921): none past the tenth, none while it is off
 const keysOf = (index: number): string | null => {
   const id = FLOW_ENTRY_IDS[index];
   return id === undefined ? null : binding(id);
