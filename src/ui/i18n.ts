@@ -2234,6 +2234,7 @@ const en = {
   'main.showHive': 'Show Hive',
   'main.settings': 'Settings…',
   'main.updateAvailable': 'Version {version} available', // #1165
+  'main.updateDownloading': 'Downloading {version}', 'main.updateDownloadingPercent': 'Downloading {version} · {percent}%', 'main.updateReady': 'Restart to update to {version}', // #1166
   'main.noWorkers': 'No workers running',
   'main.signal': 'Signal',
   'main.signalHeld': 'Signal: {signal} (usage rule)',
@@ -6046,6 +6047,7 @@ const pt: Record<MessageKey, string> = {
   'main.showHive': 'Mostrar Hive',
   'main.settings': 'Configurações…',
   'main.updateAvailable': 'Versão {version} disponível', // #1165
+  'main.updateDownloading': 'Baixando {version}', 'main.updateDownloadingPercent': 'Baixando {version} · {percent}%', 'main.updateReady': 'Reiniciar para atualizar para {version}', // #1166
   'main.noWorkers': 'Nenhum worker executando',
   'main.signal': 'Sinal',
   'main.signalHeld': 'Sinal: {signal} (regra de uso)',

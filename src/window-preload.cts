@@ -142,6 +142,7 @@ const bridge: HiveWindow = {
     };
   },
   openRelease: () => invoke('window:openRelease'), // #1165: no URL crosses; main opens the one it checked
+  installUpdate: () => invoke('window:installUpdate'), // #1166: main checks ready, stops the Hive, then installs
 };
 
 contextBridge.exposeInMainWorld('hive', bridge);

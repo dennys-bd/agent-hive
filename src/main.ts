@@ -75,6 +75,14 @@ const updates = createViewerUpdates({
   log: (line) => log.error(line),
   broadcast: (state) => sendUpdate(mainWindows.values(), state),
   openExternal: (url) => shell.openExternal(url),
+  platform: process.platform,
+  env: process.env,
+  // #1166: imported only when the viewer picks electron-updater (packaged, on Windows or an AppImage), never on macOS or in a checkout.
+  // CommonJS whose autoUpdater is a getter export: ESM reaches it through default, which is module.exports
+  loadUpdater: async () => {
+    const { default: electronUpdater } = await import('electron-updater');
+    return { updater: electronUpdater.autoUpdater, newToken: () => new electronUpdater.CancellationToken() };
+  },
 });
 
 // A benchmark run's own Hive (#1084): windows apart from mainWindows, so closeOtherPorts never closes them, each on a session of its own
@@ -436,6 +444,22 @@ async function restartHive(): Promise<void> {
   await viewerStop.run('restart', restartDaemon);
 }
 
+// "restart to update" (#1166): Quit's confirm and stop, then the install; never while the daemon runs, since on Windows it holds the very
+// .exe the installer replaces. quitting is set first: electron-updater's own app.quit() must pass before-quit. An install that throws
+// brings the daemon back, as Restart does, and the notice stays ready.
+async function installUpdate(): Promise<void> {
+  await viewerStop.run('quit', async () => {
+    quitting = true;
+    try {
+      updates.install();
+    } catch (err) {
+      quitting = false;
+      log.error(`update: install: ${(err as Error).message}`);
+      await restartDaemon();
+    }
+  });
+}
+
 // The menu (#197 over #196, #194, #192 and #193): the Hive's status, its reason when it is not running; while it runs, the signal radios
 // (once the stream has one), the plan lines (once a reading has arrived) and the worker lines; the update line while a newer release is
 // available (#1165); then Show Hive, Settings…, Restart and Quit.
@@ -453,7 +477,7 @@ async function showMenu(): Promise<void> {
     ...signal,
     ...usage,
     ...workers,
-    ...updateItems(updates.state(), () => void updates.openRelease().catch(reportError)), // #1165
+    ...updateItems(updates.state(), () => void updates.openRelease().catch(reportError), () => void installUpdate().catch(reportError)), // #1165, #1166
     { label: t('main.showHive'), click: showHive },
     { label: t('main.settings'), click: () => void showSettings().catch(reportError) },
     { label: t('main.restart'), click: () => void restartHive().catch(reportError) },
@@ -558,7 +582,7 @@ const detach = registerDetachIpc({ handle: (channel, listener) => ipcMain.handle
 registerRunHiveIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, mainPorts: () => mainWindows.keys(), open: (port) => runWindows.open(port) });
 
 // The update notice's getter and action (#1165): the checks live in update-viewer.ts
-registerUpdateIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, updates });
+registerUpdateIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, updates, installUpdate });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the running viewer gets second-instance and opens or focuses its main window

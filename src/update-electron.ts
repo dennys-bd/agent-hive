@@ -18,7 +18,7 @@ export interface Updater {
   on(event: 'update-downloaded', listener: (info: { version: string }) => void): void;
   on(event: 'error', listener: (err: Error) => void): void;
   checkForUpdates(): Promise<unknown>;
-  downloadUpdate(token: CancelToken): Promise<unknown>;
+  downloadUpdate(token?: CancelToken): Promise<unknown>;
   quitAndInstall(isSilent: boolean, isForceRunAfter: boolean): void;
 }
 
