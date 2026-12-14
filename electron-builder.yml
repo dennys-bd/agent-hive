@@ -1,9 +1,10 @@
-# Windows x64 (#651) and macOS arm64 + x64 (#1160); Linux belongs to #1161.
+# Windows x64 (#651), macOS arm64 + x64 (#1160) and Linux x64 as an AppImage (#1161).
 appId: com.agenthive.app
 productName: Agent Hive
 # The daemon is run.js under ELECTRON_RUN_AS_NODE and external processes read assets/ from disk, so nothing goes into an asar.
 asar: false
-# node-pty's N-API prebuilds (win32-x64, with conpty.dll) load under Electron unchanged; no node-gyp toolchain on the runner.
+# node-pty is N-API: its prebuilds (win32 with conpty.dll, darwin) and the pty.node `pnpm install` compiles on the Linux runner load under
+# Electron unchanged; no electron-rebuild.
 npmRebuild: false
 icon: assets/icon.png
 directories:
@@ -37,4 +38,10 @@ dmg:
   artifactName: agent-hive-${version}-${arch}.${ext}
   # a blockmap only serves a feed, and macOS ships none until the app is signed
   writeUpdateInfo: false
+linux:
+  target: [{ target: AppImage, arch: [x64] }]
+  category: Development
+appImage:
+  # x64 written out: for an AppImage electron-builder's ${arch} reads x86_64, and the name must match the .dmg's and the installer's
+  artifactName: agent-hive-${version}-x64.${ext}
 publish: null

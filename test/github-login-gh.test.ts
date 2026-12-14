@@ -67,9 +67,12 @@ async function harness(t: TestContext, options: HarnessOptions = {}): Promise<Ha
   return { add, dir, spawned, execs, stored, lines };
 }
 
-// Turns the event loop until `check` holds; fails instead of hanging when it never does
+// Turns the event loop until `check` holds; fails instead of hanging when it never does. Bounded by the clock, not a count of turns: on a
+// loaded Windows runner the scratch dir's mkdir outlasted 10,000 turns before gh was spawned (#1161). Date.now is never mocked here, only setTimeout
+const UNTIL_MS = 10_000;
 async function until(check: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 10_000 && !check(); i += 1) await turn();
+  const deadline = Date.now() + UNTIL_MS;
+  while (!check() && Date.now() < deadline) await turn();
   assert.ok(check(), what);
 }
 const started = (h: Harness, count = 1): Promise<void> => until(() => h.spawned.length === count, 'gh was never spawned');
