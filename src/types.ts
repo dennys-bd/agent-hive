@@ -942,6 +942,9 @@ export type TierCells = Record<TierCell, string | null>;
 export const AGENT_TIERS_DEFAULT: Record<AgentId, TierCells> = {
   claude: { cheap: null, strong: null }, codex: { cheap: null, strong: null }, copilot: { cheap: null, strong: null },
 };
+/** A first setup's agent switches (#482): every agent on but copilot (#873), off until its hooks (#874) land, since a worker of it would never
+ *  leave working. The one value: DEFAULT_CONFIG, the Settings form's draft and the starting config (#657) read it. */
+export const AGENT_ENABLED_FIRST_SETUP: Record<AgentId, boolean> = { claude: true, codex: true, copilot: false };
 /** One headless run of an evaluate stage (#877): its agent and launch picks; focus on a reviewer only. */
 export interface EvaluateRow { agent: AgentId; model?: string; specializedAgent?: string; focus?: string }
 /** What a new form offers as the default agent and what a file from before #516 reads as. */

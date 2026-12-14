@@ -3,7 +3,7 @@
 import { agentName, isAvailable } from '../../agents.js';
 import { foreignModel } from '../../config-agent-args.js';
 import { isLaunchModel } from '../../launch-pick.js';
-import { AGENT_IDS, type AgentAvailability, type AgentId, TIER_CELLS, type TierCell, type TierCells } from '../../types.js';
+import { AGENT_ENABLED_FIRST_SETUP, AGENT_IDS, type AgentAvailability, type AgentId, TIER_CELLS, type TierCell, type TierCells } from '../../types.js';
 import { t } from '../i18n.js';
 import type { SettingsDraft, SettingsProblem } from './settings-form.js';
 import { isAgentDraft, type StageDraft } from './settings-stages.js';
@@ -18,10 +18,9 @@ export const agentTiersDraft = (saved?: Partial<Record<AgentId, TierCells>>): Re
   perAgent((id) => ({ cheap: saved?.[id]?.cheap ?? '', strong: saved?.[id]?.strong ?? '' }));
 export const agentTiersFrom = (draft: Record<AgentId, TierDraft>): Record<AgentId, TierCells> =>
   perAgent((id) => ({ cheap: draft[id].cheap.trim() || null, strong: draft[id].strong.trim() || null }));
-/** A first setup has every agent on (#482) but copilot (#873): off until its hooks (#874) land, since a worker of it would never leave working. */
-const OFF_AT_FIRST_SETUP: readonly AgentId[] = ['copilot'];
+/** A first setup's switches (#482, #873): AGENT_ENABLED_FIRST_SETUP, shared with the starting config (#657). */
 export const agentEnabledDraft = (saved?: Partial<Record<AgentId, boolean>>): Record<AgentId, boolean> =>
-  perAgent((id) => saved?.[id] ?? !OFF_AT_FIRST_SETUP.includes(id));
+  perAgent((id) => saved?.[id] ?? AGENT_ENABLED_FIRST_SETUP[id]);
 
 // The agents a stage sends (#482): its own when it runs an agent, its rows when it evaluates; a gate's leftover agent is never sent
 const namedAgents = (stage: StageDraft): AgentId[] => [
