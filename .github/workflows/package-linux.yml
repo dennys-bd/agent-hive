@@ -30,7 +30,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: sudo apt-get update && sudo apt-get install -y libfuse2
-      - run: pnpm install --frozen-lockfile
+      # A restored pnpm store can carry node-pty's side-effects cache from another Linux job, which skips the compile and packages no
+      # pty.node (#1193's run); off, the install script runs here, on this runner's glibc, every time
+      - run: pnpm install --frozen-lockfile --config.side-effects-cache=false
       - name: Resolve the version
         env:
           INPUT_VERSION: ${{ inputs.version }}
