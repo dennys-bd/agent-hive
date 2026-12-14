@@ -1049,11 +1049,11 @@ const en = {
   'settings.onClose.menuBar': 'the Hive stays in the menu bar, workers running',
   'settings.onClose.menuBar.windows': 'the Hive stays in the notification area, workers running', 'settings.onClose.menuBar.linux': 'the Hive stays in the system tray, workers running', // #649
   'settings.onClose.quit': 'the Hive quits, with its workers',
-  'update.available': 'version {version} available', 'update.available.title': 'opens the page of version {version} on GitHub', 'update.dismiss': 'dismiss until the next version', // #1165
+  'update.available': 'version {version} available', 'update.available.title': 'opens version {version}\'s page on GitHub', 'update.dismiss': 'dismiss until the next version', // #1165
   'settings.checkUpdates': 'check for updates',
-  'settings.checkUpdates.hint': 'asks GitHub when it opens and once a day; a new version shows in the footer and the menu bar',
-  'settings.checkUpdates.hint.windows': 'asks GitHub when it opens and once a day; a new version shows in the footer and the notification area',
-  'settings.checkUpdates.hint.linux': 'asks GitHub when it opens and once a day; a new version shows in the footer and the system tray', // #1165
+  'settings.checkUpdates.hint': 'asks GitHub at start and once a day; a new version shows in the footer and the menu bar',
+  'settings.checkUpdates.hint.windows': 'asks GitHub at start and once a day; a new version shows in the footer and the notification area',
+  'settings.checkUpdates.hint.linux': 'asks GitHub at start and once a day; a new version shows in the footer and the system tray', // #1165
   'settings.notifications': 'notifications',
   'settings.notifications.hint': 'shown while the Hive window is not in focus',
   'settings.notifications.waiting': 'a session waits for your answer',
@@ -2199,7 +2199,7 @@ const en = {
   'main.status.blocked': "Hive can't start",
   'main.showHive': 'Show Hive',
   'main.settings': 'Settings…',
-  'main.updateAvailable': 'version {version} available', // #1165
+  'main.updateAvailable': 'Version {version} available', // #1165
   'main.noWorkers': 'No workers running',
   'main.signal': 'Signal',
   'main.signalHeld': 'Signal: {signal} (usage rule)',
@@ -5973,7 +5973,7 @@ const pt: Record<MessageKey, string> = {
   'main.status.blocked': 'Hive não consegue iniciar',
   'main.showHive': 'Mostrar Hive',
   'main.settings': 'Configurações…',
-  'main.updateAvailable': 'versão {version} disponível', // #1165
+  'main.updateAvailable': 'Versão {version} disponível', // #1165
   'main.noWorkers': 'Nenhum worker executando',
   'main.signal': 'Sinal',
   'main.signalHeld': 'Sinal: {signal} (regra de uso)',
