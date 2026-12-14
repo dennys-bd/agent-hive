@@ -78,7 +78,7 @@ function SignalRows({ signals, signal }: { signals: SignalSettings; signal: Sign
  * hive.config.json from here, and the workers line with the editable cap at the foot. */
 export function AutomationSection({ state, effective }: AutomationSectionProps) {
   return (
-    <div className="flex flex-col gap-[18px] py-1">
+    <div data-tour="automation" className="flex flex-col gap-[18px] py-1">
       <div className="flex flex-col gap-2">
         <SignalToggle signal={state.signal} effective={effective} />
         <SignalRows signals={state.signals} signal={state.signal} />

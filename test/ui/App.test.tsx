@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '@/App';
 import { setLanguage, t } from '@/i18n';
+import { resetViewState } from '@/lib/view-state';
 import type { Stage, SettingsInfo, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
@@ -290,4 +291,17 @@ test('an unconfigured info renders the full-page setup, with no dashboard mounte
   // no Dashboard mounted behind the first-run form (#294): Settings' own `<main>` is not the Dashboard's
   expect(screen.queryByRole('navigation', { name: t('rail.label') })).not.toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a new home\'s tour shows over the dashboard; a home without the tour key shows none (#657)', async () => {
+  resetViewState({ tour: { step: 'tools' } });
+  currentState = state([], worker());
+  const { unmount } = render(<App />);
+  expect(await screen.findByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toBeInTheDocument();
+  unmount();
+  resetViewState();
+  currentState = state([], worker());
+  render(<App />);
+  await screen.findByRole('contentinfo'); // the dashboard rendered
+  expect(screen.queryByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toBeNull();
 });

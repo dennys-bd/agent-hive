@@ -137,7 +137,7 @@ function activitiesPanel({ activities, selection, layouts, nav, openRun, ...rest
   const { current, center } = selection;
   const shown = center === 'activities' ? shownRun(layouts.layout) : undefined;
   const body = (
-    <section aria-label={t('dock.activities')} className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={t('dock.activities')} data-tour="activity" className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between px-3 text-muted-foreground text-xs">
         {t('header.activities')}
         <PlusMenu nav={nav} label={t('activities.new')} hasWorkspace={rest.workspaces.length > 0} />

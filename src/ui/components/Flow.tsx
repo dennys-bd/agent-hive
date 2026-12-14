@@ -101,7 +101,7 @@ export function Flow({ state, flow: drawn, selectedId, onOpen, stageCaps, displa
   const listedStage = drawn.stages.find((s) => s.name === listed);
   const listedTasks = listedStage && of(listedStage.name);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div data-tour="flow" className="flex min-h-0 flex-1 flex-col">
       <FlowHeader state={state} search={search} onSearch={setSearch} isShown={isShown} {...(display ? displayProps({ display, sources, tasks: counted, isTree, hasLoops: true }) : {})} />
       <MenuBoundaryContext.Provider value={canvas}>
         <section ref={setCanvas} aria-label={t('flow.chart')} className="relative min-h-0 flex-1 overflow-hidden bg-background">
