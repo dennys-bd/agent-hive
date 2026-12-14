@@ -56,6 +56,14 @@ const configOf = (workspaces: Workspace[]) => parseConfig(combConfig({ workspace
 const slashless = async (path: string): Promise<string> => path.replace(/\/$/, '');
 const host = fakeMachine({ fs: { realpath: slashless } });
 
+test('a save with no workspace is taken: configFrom parses it over the saved file and workspacesRefusal refuses nothing (#657)', async (t) => {
+  const home = await tempDir(t, 'save-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ stages: [{ name: 'dev', from: {} }] })));
+  const next = await configFrom(home, { prefix: 'HIVE', workspaces: [] });
+  assert.deepEqual(next.comb.workspaces, []);
+  assert.equal(await workspacesRefusal(next, () => host), undefined);
+});
+
 test('workspacesRefusal checks each folder on its own machine: one folder on two machines is no pair, and the distro\'s git names its problem (#932)', async () => {
   const distro = fakeWsl('X', { fs: { realpath: slashless } });
   const machineFor: MachineFor = (w) => (w.machine === 'wsl:X' ? distro : host);

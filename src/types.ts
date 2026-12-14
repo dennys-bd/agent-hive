@@ -1582,7 +1582,7 @@ export interface Workspace {
 /** The Comb (#132): its stages (the cells), the workspaces the code lives in and its external sources (#180). */
 export interface CombConfig {
   prefix: string; // local task ids are <prefix>-<n>
-  workspaces: Workspace[]; // one or more, names and paths unique (#179)
+  workspaces: Workspace[]; // zero or more (#657), names and paths unique (#179)
   sources: SourceConfig[]; // [] = no external source: nothing is polled from or written to one
   flows: Flow[]; // #564: required, non-empty; stage names are unique across flows; #670: stages of several flows may cite the same source column (each flow's stages in order, #286; its transitions, #134)
   commands: Command[]; // #511: the Comb's run commands, each enabled in some workspaces; [] = none

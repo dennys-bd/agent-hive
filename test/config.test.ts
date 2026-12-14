@@ -783,7 +783,7 @@ test('a source entry naming a flow the comb lacks is refused once the flows are 
   assert.throws(() => parseConfig(github({ source: { ...GITHUB_SOURCE, taskProps: bad } })), { message: 'hive.config.json: "comb.sources[0].taskProps.defaults.entry" must name a flow of "comb.flows"' });
 });
 
-test('comb.prefix is a letter then up to 9 letters or digits, and comb.workspaces holds one or more named absolute paths, names and paths unique (#179)', () => {
+test('comb.prefix is a letter then up to 9 letters or digits, and comb.workspaces holds zero or more named absolute paths, names and paths unique (#179, #657)', () => {
   for (const prefix of ['HIVE', 'h', 'T2', 'Abcdefghij']) assert.equal(parseConfig(github({ prefix })).comb.prefix, prefix, prefix);
   const prefixMessage = 'hive.config.json: "comb.prefix" must be a letter followed by up to 9 letters or digits';
   for (const prefix of ['', '1HIVE', 'HI-VE', 'HIVE_1', 'Abcdefghijk', 7, null]) {
@@ -791,8 +791,10 @@ test('comb.prefix is a letter then up to 9 letters or digits, and comb.workspace
   }
   const two = [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, { name: 'site.v2_x-1', path: '/site', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }];
   assert.deepEqual(parseConfig(github({ workspaces: two })).comb.workspaces, two);
-  for (const workspaces of [[], 'x']) {
-    assert.throws(() => parseConfig(github({ workspaces })), { message: 'hive.config.json: "comb.workspaces" must be a non-empty array' }, JSON.stringify(workspaces));
+  // #657: the starting config has none. No source here: github()'s names the workspace hive in its taskProps (FIXED), which [] lacks
+  assert.deepEqual(parseConfig(combConfig({ workspaces: [], stages: [{ name: 'dev', from: {} }] })).comb.workspaces, []);
+  for (const workspaces of ['x', {}, null]) {
+    assert.throws(() => parseConfig(github({ workspaces })), { message: 'hive.config.json: "comb.workspaces" must be an array' }, JSON.stringify(workspaces));
   }
   const nameMessage = 'hive.config.json: "comb.workspaces[1].name" must be a letter or digit followed by up to 39 letters, digits, ".", "_" or "-"';
   for (const name of [undefined, '', '-x', '.x', 'a b', 'a/b', 'x'.repeat(41), 7]) {

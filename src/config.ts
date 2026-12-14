@@ -381,10 +381,10 @@ function parseWorkspaceSetup(raw: Record<string, unknown>, field: string): Pick<
   };
 }
 
-// One or more (#179), names and paths unique: a task, the source's default and a worktree route name a workspace, and two entries on one repo
-// would share one .hive/. POST /settings checks each path is a repo's top level (#202).
+// Zero or more (#179, #657: the starting config has none until the tour's workspace step), names and paths unique: a task, the source's default
+// and a worktree route name a workspace, and two entries on one repo would share one .hive/. POST /settings checks each path is a repo's top level (#202).
 function parseWorkspaces(raw: unknown): Workspace[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${CONFIG_FILE}: "comb.workspaces" must be a non-empty array`);
+  if (!Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: "comb.workspaces" must be an array`);
   const workspaces = raw.map((workspace, i) => parseWorkspace(workspace, `comb.workspaces[${i}]`));
   workspaces.forEach(({ name, path }, i) => {
     if (workspaces.findIndex((p) => p.name === name) !== i) throw new Error(`${CONFIG_FILE}: "comb.workspaces[${i}].name" must be unique`);
