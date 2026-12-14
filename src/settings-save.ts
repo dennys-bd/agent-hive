@@ -77,6 +77,7 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
     baseBranch: body.baseBranch ?? current?.baseBranch, // the form always sends it ('' = automatic); an omitted key keeps the saved one
     onClose: body.onClose ?? current?.onClose, // the form always sends it (#513); an API caller that omits it keeps the saved value
     notifications: body.notifications ?? current?.notifications, // the form always sends it (#199); an API caller that omits it keeps the saved value
+    checkUpdates: body.checkUpdates ?? current?.checkUpdates, // the form always sends it (#1165); an API caller that omits it keeps the saved value
     cleanExperiment: body.cleanExperiment ?? current?.cleanExperiment ?? CLEAN_EXPERIMENT_DEFAULTS, // #1110: the form always sends it; an API caller that omits it keeps the saved scope, and a first save writes the defaults
     deleteActivity: body.deleteActivity ?? current?.deleteActivity, // the form always sends it (#236, #573); an API caller that omits it keeps the saved scope
     shutdownIdleMinutes: body.shutdownIdleMinutes ?? current?.shutdownIdleMinutes, // the form always sends it (#233); an API caller that omits it keeps the saved value

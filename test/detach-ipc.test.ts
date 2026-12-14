@@ -277,3 +277,16 @@ test('window:openTask from a detached window passes a non-empty task id to its m
   assert.deepEqual(h.opened, ['board:I7']);
   assert.deepEqual(h.built[0].counts, { focus: 1, close: 0, destroy: 0 }, 'the window neither docks nor closes');
 });
+
+test('send reaches every window the registry holds, and none once it closed (#1165)', async () => {
+  const h = rig();
+  await h.moveLoaded(FILE); // activity A
+  await h.moveLoaded(SPLIT); // activity B: a second window
+  const updates = (win: FakeWindow): unknown[][] => win.sent.filter(([channel]) => channel === 'window:update');
+  h.detached.send('window:update', { kind: 'none' });
+  assert.deepEqual(h.built.map(updates), [[['window:update', { kind: 'none' }]], [['window:update', { kind: 'none' }]]]);
+  h.built[0].win.destroy();
+  h.detached.send('window:update', { kind: 'none' });
+  assert.equal(updates(h.built[0]).length, 1, 'a closed window gets nothing');
+  assert.equal(updates(h.built[1]).length, 2);
+});

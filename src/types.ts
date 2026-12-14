@@ -1649,6 +1649,9 @@ export interface Config {
   /** Which transitions show a macOS notification while no main window is focused (#199). Required, no default: a file from before the key
    * boots the settings form prefilled (VIEWER_DEFAULTS). */
   notifications: NotificationSettings;
+  /** Whether a packaged viewer checks GitHub for a newer published release (#1165). Required; a file from before the key boots the settings
+   * form prefilled (VIEWER_DEFAULTS). */
+  checkUpdates: boolean;
   /** What closing the tab of a free or a local session does to its run (#614). */
   closeSessionTab: CloseTabAction;
   /** What closing the tab of a stage's session does to its run (#614). */
@@ -1702,11 +1705,14 @@ export interface Config {
   accounts: AccountsConfig;
 }
 
+/** #1165: what the viewer knows about a newer published release; #1166 adds downloading and ready. */
+export type UpdateState = { kind: 'none' } | { kind: 'available'; version: string; url: string };
+
 /** The viewer's settings (#513, #199), was #198's two) and its effective language (#242): the config's, else the system's, never absent. The
  * default is today's behaviour: what a new form shows, what a file from before the key is prefilled with, and what the viewer does while
  * no config parses. The parser itself has no default. */
-export type ViewerSettings = Pick<Config, 'onClose' | 'notifications'> & { language: Language };
-export const VIEWER_DEFAULTS: Omit<ViewerSettings, 'language'> = { onClose: 'menuBar', notifications: { waiting: true, approval: true, pr: true, failed: true } };
+export type ViewerSettings = Pick<Config, 'onClose' | 'notifications' | 'checkUpdates'> & { language: Language };
+export const VIEWER_DEFAULTS: Omit<ViewerSettings, 'language'> = { onClose: 'menuBar', notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true };
 
 /** What deleting an activity forgets besides its worktree, its local branch and its terminals, which always go (#236, #573). transcripts needs
  * session (a transcript the task still lists is a session the popup could still offer): parseConfig refuses the rest. nonAutoTasks (#496)
@@ -2097,6 +2103,8 @@ export interface SettingsBody {
   onClose?: OnClose;
   /** Same rules as onClose (#199). */
   notifications?: NotificationSettings;
+  /** Same rules as onClose (#1165). */
+  checkUpdates?: boolean;
   /** The form always sends it; an API caller that omits it keeps the saved one. A first setup without it is a parse error naming deleteActivity (#236, #573). */
   deleteActivity?: DeleteActivityScope;
   /** The form always sends it; an API caller that omits it keeps the saved one, and a first save without it writes CLEAN_EXPERIMENT_DEFAULTS (#1110). */

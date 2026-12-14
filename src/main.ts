@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, type BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, nativeTheme, screen, session, Tray } from 'electron';
+import { app, type BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { appMenuTemplate } from './app-menu.js';
 import { loadConfigIfPresent } from './config.js';
 import { activeWorkers, configuredTheme, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, menuLabel, ourDaemon, livePtys, setSignal, stopDaemon } from './daemon.js';
@@ -20,6 +20,8 @@ import { METER_HEIGHT, METER_WIDTH, meterBitmap, usageItems } from './tray-usage
 import { type LivePty, type Shortcuts, type Signal, VIEWER_DEFAULTS, type ViewerSettings } from './types.js'; // ViewerSettings, VIEWER_DEFAULTS: the onClose setting (#513)
 import { LOCALE, type MessageKey, type PluralFamily, setLanguage, t, tPlural } from './ui/i18n.js';
 import type { MeterBand } from './ui/lib/usage.js';
+import { readPackage } from './update-package.js';
+import { createViewerUpdates, registerUpdateIpc, sendUpdate, updateItems } from './update-viewer.js';
 import { createViewerAuth } from './viewer-auth.js';
 import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
@@ -56,6 +58,18 @@ const log = homeLog(); // #742: the main process's errors reach hive.log, not on
 const applyLoginPath = startLoginPath((line) => log.error(line)); // #1163: read at module load, applied before ensureDaemon
 
 const mainWindows = new Map<number, MainWindow>();
+
+// #1165: the update check, packaged only and while checkUpdates is on (applySettings turns it on and off); its state reaches every main
+// and detached window. The repository is the packaged package.json's, read at the first on
+const updates = createViewerUpdates({
+  isPackaged: app.isPackaged,
+  readPackage: () => readPackage(app.getAppPath()),
+  current: app.getVersion(),
+  fetch: (url, init) => fetch(url, init),
+  log: (line) => log.error(line),
+  broadcast: (state) => sendUpdate(mainWindows.values(), state),
+  openExternal: (url) => shell.openExternal(url),
+});
 
 // A benchmark run's own Hive (#1084): windows apart from mainWindows, so closeOtherPorts never closes them, each on a session of its own
 // holding only the cookie the open route set
@@ -278,13 +292,13 @@ async function loadSettings(): Promise<void> {
   try {
     const config = await loadConfigIfPresent(hiveHome());
     settings = config
-      ? { onClose: config.onClose, notifications: config.notifications, language: config.language ?? system }
+      ? { onClose: config.onClose, notifications: config.notifications, checkUpdates: config.checkUpdates, language: config.language ?? system }
       : { ...VIEWER_DEFAULTS, language: system };
     shortcuts = config?.shortcuts ?? {};
   } catch (err) {
     log.error(`settings: ${(err as Error).message}`);
     // a read that fails mid-save must not turn back on the kinds the user switched off (#199): the last read's stand, the defaults before one
-    settings = { ...VIEWER_DEFAULTS, notifications: settings.notifications, language: system };
+    settings = { ...VIEWER_DEFAULTS, notifications: settings.notifications, checkUpdates: settings.checkUpdates, language: system };
     shortcuts = {};
   }
   setLanguage(settings.language);
@@ -305,6 +319,7 @@ function applySettings(): void {
   const wantsTray = settings.onClose === 'menuBar';
   if (wantsTray && !tray) createTray();
   if (!wantsTray && tray) destroyTray();
+  void updates.apply(settings.checkUpdates); // #1165: on checks at once, off hides the notice and the tray line; never rejects
 }
 
 // No main window left: with the menu bar icon the viewer stays there without a Dock icon. Without it, the last main window's close already went through
@@ -417,7 +432,8 @@ async function restartHive(): Promise<void> {
 }
 
 // The menu (#197 over #196, #194, #192 and #193): the Hive's status, its reason when it is not running; while it runs, the signal radios
-// (once the stream has one), the plan lines (once a reading has arrived) and the worker lines; then Show Hive, Settings…, Restart and Quit.
+// (once the stream has one), the plan lines (once a reading has arrived) and the worker lines; the update line while a newer release is
+// available (#1165); then Show Hive, Settings…, Restart and Quit.
 // It always opens: whatever keeps the Hive from answering shows as the status, and Show Hive or Restart brings it back.
 async function showMenu(): Promise<void> {
   const status = await daemonStatus(hiveHome()); // never rejects
@@ -432,6 +448,7 @@ async function showMenu(): Promise<void> {
     ...signal,
     ...usage,
     ...workers,
+    ...updateItems(updates.state(), () => void updates.openRelease().catch(reportError)), // #1165
     { label: t('main.showHive'), click: showHive },
     { label: t('main.settings'), click: () => void showSettings().catch(reportError) },
     { label: t('main.restart'), click: () => void restartHive().catch(reportError) },
@@ -534,6 +551,9 @@ const detach = registerDetachIpc({ handle: (channel, listener) => ipcMain.handle
 
 // abrir on a run (#1084): a main window's page, or one of its detached windows', asks for the run's window; the checks live in run-hive-window.ts
 registerRunHiveIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, mainPorts: () => mainWindows.keys(), open: (port) => runWindows.open(port) });
+
+// The update notice's getter and action (#1165): the checks live in update-viewer.ts
+registerUpdateIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, updates });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the running viewer gets second-instance and opens or focuses its main window

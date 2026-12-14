@@ -80,6 +80,10 @@ ipcRenderer.on('window:frameKey', (_event, value: unknown) => {
   if (key !== undefined) frameKeyListener?.(key);
 });
 
+// A newer release's state (#1165): nothing is held, since the page asks updateState at load. Untrusted IPC: the page checks its shape
+let updateListener: ((state: unknown) => void) | undefined;
+ipcRenderer.on('window:update', (_event, state: unknown) => updateListener?.(state));
+
 const bridge: HiveWindow = {
   chooseFolder: () => invoke('window:chooseFolder'),
   onSelect: (callback) => {
@@ -130,6 +134,14 @@ const bridge: HiveWindow = {
   },
   themeResolved: (theme) => ipcRenderer.send('window:theme', theme), // #648: sent, nothing to answer
   openRunHive: (port) => invoke('run-hive:open', port), // #1084: a benchmark run's Hive in its own window
+  updateState: () => invoke('window:updateState'), // #1165
+  onUpdate: (callback) => {
+    updateListener = callback;
+    return () => {
+      if (updateListener === callback) updateListener = undefined;
+    };
+  },
+  openRelease: () => invoke('window:openRelease'), // #1165: no URL crosses; main opens the one it checked
 };
 
 contextBridge.exposeInMainWorld('hive', bridge);

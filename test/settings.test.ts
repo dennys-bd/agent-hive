@@ -30,7 +30,7 @@ const BODY: Omit<SettingsBody, 'workspaces'> = {
   terminalFont: '',
   consoleLines: 5000,
   trustedDomains: [], gitlabHosts: [],
-  shortcuts: {}, fileIcons: { set: 'material', scope: 'all', muted: false }, sidebarsPerView: { left: true, right: true, rightTab: true }, hiveSource: true, createIn: 'hive', notifications: { waiting: true, approval: true, pr: true, failed: true }, signals: SIGNALS_DEFAULTS, editor: { formatOnSave: { enabled: true, workspaces: 'all' }, languages: {} }, commands: [], commandSemaphores: [],
+  shortcuts: {}, fileIcons: { set: 'material', scope: 'all', muted: false }, sidebarsPerView: { left: true, right: true, rightTab: true }, hiveSource: true, createIn: 'hive', notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true, signals: SIGNALS_DEFAULTS, editor: { formatOnSave: { enabled: true, workspaces: 'all' }, languages: {} }, commands: [], commandSemaphores: [],
 };
 
 interface Started { home: string; repo: string; base: string; port: number; server: HiveServer; configs: SourceSpec[] }
@@ -954,6 +954,24 @@ test('POST /settings writes notifications, an omitted key keeps the saved one, a
   assert.equal(bad.status, 400);
   assert.deepEqual(await json(bad), { error: 'hive.config.json: "notifications.pr" must be true or false' });
   assert.deepEqual(await onDisk(), some, 'rejected before the write');
+});
+
+test('POST /settings writes checkUpdates, an omitted key keeps the saved one, and a first setup without it is a 400 (#1165)', async (t) => {
+  const { base, home } = await start(t);
+  const onDisk = async (): Promise<unknown> => (JSON.parse(await readFile(configFile(home), 'utf8')) as Config).checkUpdates;
+  const { checkUpdates: _checkUpdates, ...withoutCheck } = BODY;
+  const first = await postSettings(base, withoutCheck);
+  assert.equal(first.status, 400);
+  assert.deepEqual(await json(first), { error: 'hive.config.json: "checkUpdates" must be true or false' });
+  await assert.rejects(stat(configFile(home)), 'nothing written');
+  assert.equal((await postSettings(base, { ...BODY, checkUpdates: false })).status, 200);
+  assert.equal(await onDisk(), false);
+  assert.equal((await postSettings(base, withoutCheck)).status, 200);
+  assert.equal(await onDisk(), false, 'an API caller that omits it keeps the saved one');
+  const bad = await postSettings(base, { ...BODY, checkUpdates: 'no' });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await json(bad), { error: 'hive.config.json: "checkUpdates" must be true or false' });
+  assert.equal(await onDisk(), false, 'rejected before the write');
 });
 
 test('POST /settings saves signals: a first setup without it is a 400, an omitted key keeps the saved one, a change reaches the state (#727)', async (t) => {
