@@ -86,7 +86,7 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
     throw err;
   });
   // #657: an empty home gets the starting config on disk, then boots as any configured home; hive.lock keeps a second boot off the write
-  const present = raw ?? (await writeStartingConfig(home, log));
+  const present = raw === undefined ? await writeStartingConfig(home, log) : raw; // only a missing file: a file holding `null` is a broken file, for setup mode
   // #621, decision 7: a workspace from before `variables` gets its values out of the custom store's templates, written to the file before the
   // parse reads it; the plugin is the one this home's daemon renders from (#459)
   const migrated = await migrateWorkspaceVariables(present, { home, pluginSource: renderSource(home, pluginSource()), log });
