@@ -15,7 +15,7 @@ import { checkEnabledAgents, checkStageModels, parseAgentArgs, parseAgentEnabled
 import { checkClearedResumes, checkResumedAgents, parseVerdicts } from './config-transitions.js';
 import { hiveActionRaw, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
 import { parseFork } from './fork.js';
-import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageEvaluate, parseTimeout } from './run-commands.js';
+import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageWait, parseStageEvaluate, parseTimeout } from './run-commands.js';
 import { parseJiraSource } from './config-jira.js';
 import { parseEpicDeleteActivity, parseEpicKeys, refuseTopLevelEpics, requireSwitchAt } from './config-epics.js';
 import { parseShortcuts } from './shortcuts.js';
@@ -294,12 +294,13 @@ export function parseStage(raw: unknown, field: string, sources: SourceRef[]): S
   const stageAgent = parseStageAgent(raw, field); // #710: after the action and its combinations, so a bad action names itself first
   const commands = parseStageCommands(raw, field); // #755: after the action and the combinations every action refuses
   const ci = parseStageCi(raw, field); // #834: after the commands keys, so a commands key next to waitForCi names its own action
+  const wait = parseStageWait(raw, field); // #1181: after the CI keys, so a CI key next to wait names waitForCi's action
   const evaluate = parseStageEvaluate(raw, field); // #877: after the other actions' keys, so theirs name their own action
   const verdicts = parseVerdicts(raw, field); // #134: after the action keys, so an action stage's own refusal names its action first
   return {
     name: requireString(raw.name, `${field}.name`), from,
     ...optionalString(raw.prompt, `${field}.prompt`), ...session, ...maxWorkers, ...optionalString(raw.model, `${field}.model`), ...agent, ...stageAgent,
-    ...onStart, ...action, ...commands, ...ci, ...evaluate, ...verdicts, ...after, ...(raw.approval !== undefined && requireBoolean(raw.approval, `${field}.approval`) ? { approval: true as const } : {}),
+    ...onStart, ...action, ...commands, ...ci, ...wait, ...evaluate, ...verdicts, ...after, ...(raw.approval !== undefined && requireBoolean(raw.approval, `${field}.approval`) ? { approval: true as const } : {}),
     ...(raw.handoff !== undefined && requireBoolean(raw.handoff, `${field}.handoff`) ? { handoff: true as const } : {}),
     ...(raw.clearSession !== undefined && requireBoolean(raw.clearSession, `${field}.clearSession`) ? { clearSession: true as const } : {}), // #494
   };
@@ -310,11 +311,11 @@ function requireSessionPolicy(value: unknown, field: string): SessionPolicy {
   return value as SessionPolicy;
 }
 
-// #573, #755, #834, #710, #877: the stage actions; a file still saying cleanup is refused with the new names, no legacy path
-const STAGE_ACTIONS: readonly StageAction[] = ['deleteActivity', 'commands', 'waitForCi', 'skill', 'evaluate'];
+// #573, #755, #834, #710, #877, #1181: the stage actions; a file still saying cleanup is refused with the new names, no legacy path
+const STAGE_ACTIONS: readonly StageAction[] = ['deleteActivity', 'commands', 'waitForCi', 'skill', 'evaluate', 'wait'];
 
 function requireAction(value: unknown, field: string): StageAction {
-  if (!STAGE_ACTIONS.includes(value as StageAction)) throw new Error(`${CONFIG_FILE}: "${field}" must be "deleteActivity", "commands", "waitForCi", "skill" or "evaluate"`);
+  if (!STAGE_ACTIONS.includes(value as StageAction)) throw new Error(`${CONFIG_FILE}: "${field}" must be "deleteActivity", "commands", "waitForCi", "skill", "evaluate" or "wait"`);
   return value as StageAction;
 }
 

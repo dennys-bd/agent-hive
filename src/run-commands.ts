@@ -1,7 +1,7 @@
 import { TIMEOUT, timeoutMs } from './timeout.js';
 import { isLaunchModel, isSpecializedAgent } from './launch-pick.js';
 import { rubricLines, SCORE_MAX } from './stage-agent.js';
-import { AGENT_IDS, CI_CHECKS, type AgentId, type CiChecks, type EvaluateRow, ENV_NAME, ON_MISSING, RESERVED_ENV_NAMES, type Command, type CommandImpl, type CommandSemaphore, type OnMissing, type Stage } from './types.js';
+import { AGENT_IDS, CI_CHECKS, WAIT_CONDITIONS, type WaitCondition, type AgentId, type CiChecks, type EvaluateRow, ENV_NAME, ON_MISSING, RESERVED_ENV_NAMES, type Command, type CommandImpl, type CommandSemaphore, type OnMissing, type Stage } from './types.js';
 
 // The Comb's run commands in hive.config.json (#300, #511), out of config.ts, which is over 400 lines. The prefix is config.ts's CONFIG_FILE,
 // written out: importing it would make config.ts, which calls this parser, and this file import each other.
@@ -204,6 +204,37 @@ export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<
   if (ciChecks === 'list') return { ciChecks, checks: parseCheckList(raw.checks, `${field}.checks`), rerunOnce, ...limits };
   if (raw.checks !== undefined) fail(`${field}.checks`, 'needs "ciChecks": "list"');
   return { ciChecks, rerunOnce, ...limits };
+}
+
+// #1181: the conditions the reducer settles today; each later node opens its own, so no config parses that the reducer cannot run
+const ADMITTED_CONDITIONS: readonly WaitCondition[] = ['approval'];
+
+/** A wait stage's own keys (#1181): conditions, required with `action: "wait"` and refused without it, a non-empty list of known conditions in
+ * WAIT_CONDITIONS order, each once and each admitted. reviewsExcept needs reviews, which no wait checks yet. model and session mean nothing
+ * next to it (no agent runs); the CI keys are parseStageCi's to refuse. */
+export function parseStageWait(raw: Record<string, unknown>, field: string): Pick<Stage, 'conditions'> {
+  if (raw.action !== 'wait') {
+    if (raw.conditions !== undefined) fail(`${field}.conditions`, 'needs "action": "wait"');
+    if (raw.reviewsExcept !== undefined) fail(`${field}.reviewsExcept`, 'needs "reviews" in "conditions"');
+    return {};
+  }
+  for (const key of ['model', 'session'] as const) {
+    if (raw[key] !== undefined) fail(`${field}.${key}`, 'cannot be combined with "action": "wait"');
+  }
+  const list: unknown = raw.conditions;
+  if (list === undefined) return fail(`${field}.conditions`, 'is required with "action": "wait"');
+  if (!Array.isArray(list) || list.length === 0) return fail(`${field}.conditions`, 'must be a non-empty list');
+  list.forEach((name: unknown, i: number) => {
+    if (!WAIT_CONDITIONS.some((c) => c === name)) fail(`${field}.conditions[${i}]`, `must be one of ${WAIT_CONDITIONS.join(', ')}`);
+  });
+  const conditions = list as WaitCondition[];
+  const ordered = WAIT_CONDITIONS.filter((c) => conditions.includes(c));
+  if (ordered.length !== conditions.length || ordered.some((c, i) => c !== conditions[i])) fail(`${field}.conditions`, `must list conditions in the order ${WAIT_CONDITIONS.join(', ')}, each once`);
+  conditions.forEach((name, i) => {
+    if (!ADMITTED_CONDITIONS.includes(name)) fail(`${field}.conditions[${i}]`, `"${name}" is not supported yet`);
+  });
+  if (raw.reviewsExcept !== undefined) fail(`${field}.reviewsExcept`, 'needs "reviews" in "conditions"');
+  return { conditions };
 }
 
 const EVALUATE_KEYS = ['reviewers', 'judge', 'threshold', 'rubric'] as const;

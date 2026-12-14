@@ -44,7 +44,7 @@ test('parseConfig reads stages[].action and after, keeps them absent when unset 
   const plain = parsed({});
   assert.deepEqual(['action' in plain, 'after' in plain], [false, false], 'absent stays absent: the file stays clean');
   const bad = (extra: Record<string, unknown>) => () => parseConfig(github({ stages: [stage(extra)] }));
-  assert.throws(bad({ action: 'other' }), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "waitForCi", "skill" or "evaluate"' });
+  assert.throws(bad({ action: 'other' }), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "waitForCi", "skill", "evaluate" or "wait"' });
   assert.throws(bad({ action: 1 }), /comb\.flows\[0\]\.stages\[0\]\.action/);
   assert.throws(bad({ action: 'deleteActivity', prompt: '/x' }), { message: 'hive.config.json: "comb.flows[0].stages[0].action" cannot be combined with "prompt"' });
   for (const after of ['5', '0d', '5 d', '1w', '', '05d', '1.5h', '1H', 5, null]) {
@@ -54,7 +54,7 @@ test('parseConfig reads stages[].action and after, keeps them absent when unset 
 
 test('parseConfig refuses a stage whose action is still delete activity, naming deleteActivity, and reads deleteActivity (#573)', () => {
   const stage = (action: string) => ({ name: 'done', from: { board: ['Done'] }, action });
-  assert.throws(() => parseConfig(github({ stages: [stage('cleanup')] })), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "waitForCi", "skill" or "evaluate"' }); // #573: the old name, on purpose
+  assert.throws(() => parseConfig(github({ stages: [stage('cleanup')] })), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "waitForCi", "skill", "evaluate" or "wait"' }); // #573: the old name, on purpose
   assert.equal(parseConfig(github({ stages: [stage('deleteActivity')] })).comb.flows[0].stages[0].action, 'deleteActivity');
 });
 
@@ -1330,7 +1330,7 @@ test('parseConfig refuses a transition naming no stage, a bad trigger or verdict
   const refused: [Record<string, unknown>, string][] = [
     [{ from: 'Nope', to: 'Build', when: 'done' }, '.from" names no stage'],
     [{ from: 'Build', to: 'Nope', when: 'done' }, '.to" names no stage nor "end"'],
-    [{ from: 'Build', to: 'PR', when: 'finished' }, '.when" must be "done", "approved", "feedback" or "verdict"'],
+    [{ from: 'Build', to: 'PR', when: 'finished' }, '.when" must be one of done, approved, feedback, verdict, passed, ciFailed, changesRequested, merged'],
     [{ from: 'Build', to: 'PR', when: 'done', verdict: 'ok' }, '.verdict" needs "when": "verdict"'],
     [{ from: 'Checks', to: 'PR', when: 'verdict' }, '.verdict" is required with "when": "verdict"'],
     [{ from: 'Checks', to: 'PR', when: 'verdict', verdict: 'flaky' }, '.verdict" must be one of "Checks"\'s verdicts: passed, failed'],
@@ -1341,7 +1341,7 @@ test('parseConfig refuses a transition naming no stage, a bad trigger or verdict
     [{ from: 'Build', to: 'Spec', when: 'feedback' }, '.when" "feedback" needs "Build" to have "approval"'],
     [{ from: 'Spec', to: 'PR', when: 'done' }, '.when" "done" cannot leave "Spec", which has "approval": use "approved"'],
     [{ from: 'Checks', to: 'PR', when: 'done' }, '.when" "done" cannot leave "Checks", which ends with a verdict: use "verdict" with "passed" or "failed"'],
-    [{ from: 'Spec', to: 'Build', when: 'approved', maxTries: 2 }, '.maxTries" only goes with "when": "done" or "verdict": your transitions have no limit'],
+    [{ from: 'Spec', to: 'Build', when: 'approved', maxTries: 2 }, '.maxTries" only goes with an automatic "when" (done, verdict, passed, ciFailed, changesRequested, merged): your transitions have no limit'],
     [{ from: 'Checks', to: 'Build', when: 'verdict', verdict: 'failed', maxTries: 0 }, '.maxTries" must be an integer ≥ 1'],
     [{ from: 'Checks', to: 'Build', when: 'verdict', verdict: 'failed', maxTries: 1.5 }, '.maxTries" must be an integer ≥ 1'],
     [{ from: 'Build', to: 'PR', when: 'done', session: 'continue' }, '.session" must be "previous", "new" or { "continueOf": "<stage>" }'],
