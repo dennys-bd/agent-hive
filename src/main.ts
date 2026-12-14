@@ -25,6 +25,7 @@ import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
 import { startLoginPath } from './login-path.js';
+import { isAppImage } from './daemon-appimage.js';
 
 const APP_NAME = 'Agent Hive';
 const DETACHED_BOUNDS_FILE = 'detached-window-bounds.json'; // under userData: where the last detached window closed (#552; not terminal-bounds.json, not migrated)
@@ -54,6 +55,10 @@ const STOP_TEXT: Record<'quit' | 'restart', { message: PluralFamily; verb: Messa
 const REASON_MAX = 80;
 const log = homeLog(); // #742: the main process's errors reach hive.log, not only a terminal it was started from
 const applyLoginPath = startLoginPath((line) => log.error(line)); // #1163: read at module load, applied before ensureDaemon
+// #1161: Ubuntu 24.04 restricts unprivileged user namespaces and an AppImage cannot carry a SUID chrome-sandbox, so Chromium refuses to start.
+// The renderer only loads the Hive's own UI from 127.0.0.1 and sends external links to the browser; everywhere else keeps the sandbox.
+// A switch only counts when appended before ready.
+if (isAppImage(process.platform, process.env)) app.commandLine.appendSwitch('no-sandbox');
 
 const mainWindows = new Map<number, MainWindow>();
 

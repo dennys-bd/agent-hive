@@ -2,10 +2,12 @@
 // `home` is always hiveHome() of the environment the daemon inherits (XDG_CONFIG_HOME or HIVE_HOME, #310): run.js boots that same home, so the probe finds it there.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE } from './config.js';
+import { appCacheDir, extractedLaunch, isAppImage, type Launch } from './daemon-appimage.js';
 import { lockAgeMs, pidExists, readDaemonPort, readDaemonSecret, readLockPid, WAIT_MS } from './daemon-files.js';
 import { LOG_FILE } from './log.js';
 import { pathsOf } from './machine.js';
@@ -46,6 +48,7 @@ export type DaemonStatus =
   | { state: 'blocked'; reason: string };
 
 const RUN_JS = new URL('./run.js', import.meta.url); // the daemon is always the build next to this module
+const PACKAGE_JSON = new URL('../../package.json', import.meta.url); // from dist/src/: the packaged app's manifest, whose version names the copy
 const PROBE_TIMEOUT_MS = 1000;
 const STOP_TIMEOUT_MS = 5000; // the answer comes before close() runs, so a daemon that takes longer is not ours to wait for
 const POLL_MS = 200;
@@ -167,9 +170,22 @@ function logTail(log: string): string {
 }
 
 /** The env of the daemon it starts: the parent's, ELECTRON_RUN_AS_NODE (an Electron execPath runs run.js as plain Node) and, from the
- *  viewer, HIVE_LOCALE (#242): its app.getLocale(), which run.js hands to bootHive so the main window and the menus pick the same language. */
+ *  viewer, HIVE_LOCALE (#242): its app.getLocale(), which run.js hands to bootHive so the main window and the menus pick the same language.
+ *  Minus APPIMAGE and APPDIR (#1161), which name the launcher's FUSE mount. */
 export function daemonEnv(env: NodeJS.ProcessEnv, locale?: string): NodeJS.ProcessEnv {
-  return { ...env, ELECTRON_RUN_AS_NODE: '1', ...(locale === undefined ? {} : { HIVE_LOCALE: locale }) };
+  const { APPIMAGE: _appImage, APPDIR: _appDir, ...rest } = env; // #1161: the daemon runs from the copy, never from the launcher's mount
+  return { ...rest, ELECTRON_RUN_AS_NODE: '1', ...(locale === undefined ? {} : { HIVE_LOCALE: locale }) };
+}
+
+// What runs the daemon: this process's executable on the build next to this module, or, inside an AppImage (#1161), the same pair in a
+// copy outside the FUSE mount, which the runtime unmounts once the process that launched the AppImage exits. Processes the daemon starts
+// later from its own process.execPath (ptys, the LSP mux) inherit the copy.
+function daemonLaunch(): Launch {
+  const runJs = fileURLToPath(RUN_JS);
+  const appDir = process.env.APPDIR;
+  if (!isAppImage(process.platform, process.env) || appDir === undefined) return { execPath: process.execPath, runJs };
+  const { version } = JSON.parse(readFileSync(PACKAGE_JSON, 'utf8')) as { version: string };
+  return extractedLaunch(appDir, appCacheDir(process.env, homedir()), version, process.execPath, runJs);
 }
 
 // run.js detached, stdout/stderr appended to hive.log, like the Electron process was. process.execPath is Node from the CLI and
@@ -177,9 +193,10 @@ export function daemonEnv(env: NodeJS.ProcessEnv, locale?: string): NodeJS.Proce
 // it returns, so the parent's copy is closed right away, whether or not the child comes up.
 function spawnDaemon(home: string, locale?: string): ChildProcess {
   mkdirSync(home, { recursive: true, mode: HOME_MODE });
+  const launch = daemonLaunch(); // before the log is opened: a copy that fails leaves no fd behind
   const fd = openSync(logPath(home), 'a', 0o600); // the log is only for this user
   try {
-    return spawn(process.execPath, [fileURLToPath(RUN_JS)], { // no argument: run.js boots hiveHome() (#202)
+    return spawn(launch.execPath, [launch.runJs], { // no argument: run.js boots hiveHome() (#202)
       detached: true, // it outlives the CLI: on win32 that means breaking away from libuv's job
       windowsHide: true, // #637: no console window for the daemon on win32
       stdio: ['ignore', fd, fd],

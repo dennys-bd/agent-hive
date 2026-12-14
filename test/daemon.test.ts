@@ -201,6 +201,12 @@ test('daemonEnv: the parent env plus ELECTRON_RUN_AS_NODE, and HIVE_LOCALE only 
   assert.deepEqual(parent, { PATH: '/usr/bin', LANG: 'C' });
 });
 
+test('daemonEnv drops APPIMAGE and APPDIR, which name the launcher\'s mount, and leaves the parent env untouched (#1161)', () => {
+  const parent = { PATH: '/usr/bin', APPIMAGE: '/home/u/a.AppImage', APPDIR: '/tmp/.mount_agent-abc' };
+  assert.deepEqual(daemonEnv(parent), { PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1' });
+  assert.equal(parent.APPDIR, '/tmp/.mount_agent-abc');
+});
+
 test('ensureDaemon with a locale boots a daemon whose system language is that locale\'s, whatever LC_ALL says; without one LC_ALL decides (#242)', async (t) => {
   const saved = process.env.LC_ALL;
   process.env.LC_ALL = 'en_US.UTF-8'; // the Node locale the daemon inherits: English, so only HIVE_LOCALE can make it Portuguese
