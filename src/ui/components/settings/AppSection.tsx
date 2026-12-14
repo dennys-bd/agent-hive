@@ -156,9 +156,9 @@ export function AppSection({ draft, onChange }: AppSectionProps) {
       </SettingsGroup>
       <SettingsGroup title="settings.group.window">
         <OnCloseSelect value={draft.onClose} onChange={(onClose) => onChange({ onClose })} />
-        <NotificationsFields value={draft.notifications} onChange={(notifications) => onChange({ notifications })} />
         {/* #1165: the viewer reads it at the save, as onClose: off stops the checks and hides the notice, on checks at once */}
         <SettingSwitch id="settings-check-updates" label="settings.checkUpdates" hint="settings.checkUpdates.hint" checked={draft.checkUpdates} onCheckedChange={(checkUpdates) => onChange({ checkUpdates })} />
+        <NotificationsFields value={draft.notifications} onChange={(notifications) => onChange({ notifications })} />
       </SettingsGroup>
       <SettingsGroup title="settings.group.terminal">
         <div className={FIELD_ROW}>
