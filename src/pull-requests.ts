@@ -23,6 +23,13 @@ export const mergedOnly = (records: ActivityRecord[]): boolean => {
   return prs.length > 0 && prs.every((pr) => pr.state === 'merged');
 };
 
+/** The task's delivery is in (#1182): at least one PR merged and none open, across its records. A PR closed without a merge holds nothing back
+ * beside a merged one; alone it is no delivery. A wait's merge condition passes on it. */
+export const isDelivered = (records: ActivityRecord[]): boolean => {
+  const prs = records.flatMap((r) => r.prs ?? []);
+  return prs.some((pr) => pr.state === 'merged') && !hasOpenPr(prs);
+};
+
 /** What the PR activity query asks per link (#742), apart from the state query so a failure here never costs a merge: the PR's creation, its
  * commit count, the last commits' dates (what after_open counts against createdAt) and its head commit's check runs. checkType ALL reads every
  * attempt, not only the latest: a re-run that passed after a failure is how a flaky check shows; last, so many re-runs keep the newest. */
