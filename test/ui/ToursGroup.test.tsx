@@ -70,6 +70,13 @@ test('a failed check while the card is open changes the row alone: the card keep
   expect(within(screen.getByRole('dialog', { name: t('devTools.reopen.title', { app: 'Agent Hive' }) })).getByRole('button', { name: t('devTools.restart') })).toBeInTheDocument();
 });
 
+test('a check that fails after the permission was there still opens the card (#937)', async () => {
+  const user = userEvent.setup();
+  render(<ToursGroup devTools={{ info: { supported: true, status: 'unknown' }, known: info('allowed'), refresh }} onReplay={onReplay} />);
+  await user.click(screen.getByRole('button', { name: t('settings.devTools.howToAllow') }));
+  expect(screen.getByRole('dialog', { name: t('devTools.title') })).toHaveTextContent(t('devTools.app.unknown'));
+});
+
 test('the card does not restart the Hive over unsaved settings (#937)', async () => {
   const user = userEvent.setup();
   const restartApp = vi.fn(async () => true);

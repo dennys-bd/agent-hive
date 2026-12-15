@@ -20,7 +20,8 @@ const STATUS: Record<DevToolsStatus, { label: MessageKey; tone: string; hint: Me
   unknown: { label: 'settings.devTools.unknown', tone: 'text-muted-foreground', hint: 'settings.devTools.unknown.hint', terminalHint: 'settings.devTools.unknown.hint' },
 };
 
-// The row tells a failed check; the open card keeps the last answer (known), so it does not lose the app's name and its button
+// The row tells a failed check; the open card keeps the last answer (known), so it does not lose the app's name and its button,
+// unless that answer was allowed, which has no card
 interface DevToolsRowProps { info: SupportedDevTools; known: SupportedDevTools; hasUnsaved?: boolean; refresh(): Promise<void> }
 
 function DevToolsRow({ info, known, hasUnsaved, refresh }: DevToolsRowProps) {
@@ -35,7 +36,7 @@ function DevToolsRow({ info, known, hasUnsaved, refresh }: DevToolsRowProps) {
         <p className="text-muted-foreground text-xs">{t(app?.isHive === false ? terminalHint : hint, { app: app?.name ?? '' })}</p>
       </div>
       {!isAllowed && <Button type="button" variant="outline" size="sm" onClick={() => setIsOpen(true)}>{t(info.status === 'reopen' ? 'settings.devTools.howToReopen' : 'settings.devTools.howToAllow')}</Button>}
-      {isOpen && known.status !== 'allowed' && <DevToolsCard info={known} refresh={refresh} hasUnsaved={hasUnsaved} above="saveBar" close={{ label: 'settings.devTools.close', onClose: () => setIsOpen(false) }} />}
+      {isOpen && !isAllowed && <DevToolsCard info={known.status === 'allowed' ? info : known} refresh={refresh} hasUnsaved={hasUnsaved} above="saveBar" close={{ label: 'settings.devTools.close', onClose: () => setIsOpen(false) }} />}
     </div>
   );
 }
