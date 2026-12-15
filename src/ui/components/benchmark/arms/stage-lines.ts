@@ -1,3 +1,4 @@
+import { checksApproval } from '../../../../stage-agent.js';
 import { type BenchFlow, type BenchStage, type BenchTransition, END } from '../../../../types';
 import { plural } from '@/components/benchmark/arms/arm-rows';
 import { t } from '@/i18n';
@@ -8,7 +9,7 @@ import { listOf } from '@/lib/settings-languages';
 type FlowShape = Pick<BenchFlow, 'stages' | 'transitions'>;
 export interface ExitLine { trigger: string; to: string; isBack: boolean; tries?: number } // trigger: transitionLabel's text without tries
 
-const TRIGGERS_WITH_SUFFIX: readonly BenchTransition['when'][] = ['verdict', 'approved', 'feedback'];
+const TRIGGERS_WITH_SUFFIX: readonly BenchTransition['when'][] = ['verdict', 'approved', 'feedback', 'passed'];
 
 const triggerOf = (transition: BenchTransition, flow: FlowShape): string =>
   transition.label ?? triggerLabel(transition.when, transition.verdict, flow.stages.find((s) => s.name === transition.from)?.action);
@@ -16,8 +17,8 @@ const triggerOf = (transition: BenchTransition, flow: FlowShape): string =>
 export function verdictsText(stage: BenchStage): string {
   if (stage.action === 'commands') return t('benchmark.arms.settings.verdicts.commands');
   if (stage.action === 'evaluate') return t('benchmark.arms.settings.verdicts.evaluate');
-  // #1090 decision 13: the run presses every gate but a manual one, which waits for a person
-  if (stage.approval === true) return t(stage.manualApproval === true ? 'benchmark.arms.settings.verdicts.manualApproval' : 'benchmark.arms.settings.verdicts.runApproval');
+  // #1090 decision 13: the run presses every approval, a wait stage's included (#1190), but a manual one, which waits for a person
+  if (stage.approval === true || checksApproval(stage)) return t(stage.manualApproval === true ? 'benchmark.arms.settings.verdicts.manualApproval' : 'benchmark.arms.settings.verdicts.runApproval');
   const own = stage.verdicts ?? [];
   return own.length === 0 ? t('benchmark.arms.settings.verdicts.none') : own.map((v) => verdictLabel(v, stage.action)).join(', ');
 }

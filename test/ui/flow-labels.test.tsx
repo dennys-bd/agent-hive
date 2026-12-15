@@ -30,3 +30,10 @@ test('an evaluate stage\'s fixed verdicts read aprovou / reprovou; every other s
   expect(executorLine(stage)).toBe('1 revisor e um juiz');
   expect(executorLine({ ...stage, reviewers: [] })).toBe('só o juiz');
 });
+
+test("a wait stage's line is the wait action's name, in both languages (#1190)", () => {
+  const stage: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };
+  expect(executorLine(stage)).toBe('aguardar');
+  setLanguage('en');
+  expect(executorLine(stage)).toBe('wait');
+});
