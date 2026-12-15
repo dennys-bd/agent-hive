@@ -85,7 +85,8 @@ function WindowPage({ state, activityKey: key, fontFamily }: WindowPageProps) {
   return (
     <Openers {...openers}>
       <ConsoleChannelsContext.Provider value={channels}>
-        <div className="flex h-screen flex-col overflow-hidden">
+        {/* overflow-clip + relative: an overflow-hidden box still scrolls from code (scrollIntoView); relative keeps absolute children inside it (#1200) */}
+        <div className="relative flex h-screen flex-col overflow-clip">
           <DetachedStrip title={windowTitle(activity)} canGoBack={shown !== undefined && !sharesBuffer(layouts.layout, shown)} onBack={() => { if (shown) void layouts.dock(shown); }} />
           <div className="relative flex min-h-0 min-w-0 flex-1">
             <DesignLayerProvider>
