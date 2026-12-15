@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Response } from 'express';
 import { activityOf } from '../src/activities.js';
 import { initialState, reduce } from '../src/orchestrator.js';
-import { markMerged, type PrRouteDeps } from '../src/server-pr.js';
+import { countMerged, markMerged, type PrTarget } from '../src/server-pr.js';
 import type { HiveEvent, Stage, State, Task, Transition } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
@@ -24,14 +24,16 @@ function waiting(conditions: Stage['conditions'] & object, transitions: Transiti
   return withWork({ ...initialState(1), signal: 'red', workspaces: ['hive'], ...flow, tasks: [TASK] }, ID, work, { prs: [{ url: PR, state: 'open' }] });
 }
 
-async function merge(state: State, task: Task = TASK): Promise<{ state: State; events: HiveEvent['type'][] }> {
+type Deps = Parameters<typeof countMerged>[0];
+async function merge(state: State, task: Task = TASK, run = (deps: Deps): Promise<void> => markMerged(deps, {} as Response, PR, task)): Promise<{ state: State; events: HiveEvent['type'][] }> {
   let live = state;
   const events: HiveEvent['type'][] = [];
   const deps = {
     requireLive: () => ({ state: live }),
     dispatch: async (event: HiveEvent) => { events.push(event.type); live = reduce(live, event).state; return []; },
-  } as unknown as Pick<PrRouteDeps, 'dispatch' | 'requireLive'>;
-  await markMerged(deps, {} as Response, PR, task);
+    log: { info: () => {} }, notifyPrReview: () => {},
+  } as unknown as Deps;
+  await run(deps);
   return { state: live, events };
 }
 const at = (state: State): unknown[] => [state.tasks[0]?.stage, activityOf(state, ID)?.approval !== undefined];
@@ -53,4 +55,12 @@ test('a poll that read the merge first and moved the task to a gate leaves that 
   assert.deepEqual(at(moved), ['Release', true]);
   const { state, events } = await merge(moved); // the task as the merge route read it, still in PR
   assert.deepEqual([at(state), events], [['Release', true], ['prStates']]);
+});
+
+test('a merge click on a PR the Hive already holds merged approves nothing: the gate that merge moved the task to stays pending (#1182)', async () => {
+  const moved = reduce(waiting(['merge'], [{ from: 'PR', to: 'Release', when: 'passed' }]), { type: 'prStates', states: [{ url: PR, state: 'merged' }] }).state;
+  const answers: unknown[] = [];
+  const found = { url: PR, state: moved, task: moved.tasks[0] } as PrTarget;
+  const { state, events } = await merge(moved, TASK, (deps) => countMerged(deps, { json: (body: unknown) => answers.push(body) } as unknown as Response, found));
+  assert.deepEqual([at(state), events, answers], [['Release', true], [], [{ ok: true }]]);
 });

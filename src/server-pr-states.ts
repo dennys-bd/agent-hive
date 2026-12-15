@@ -51,11 +51,13 @@ async function readGitlab(deps: PrPollDeps, urls: string[], open: readonly strin
 const isGithub = (url: string): boolean => parsePrLink(url)?.host === GITHUB_HOST;
 
 /** Every open PR's state and times, GitHub's and GitLab's apart (#207, #742, #1052), and those of the closed PRs a wait's merge may still come
- * from (#1182); then the activity of the open ones of both hosts in one fact-log write. */
+ * from (#1182), in a query of their own, so one GitHub refuses costs the open ones nothing; then the activity of the open ones of both hosts
+ * in one fact-log write. */
 export async function pollPrStates(deps: PrPollDeps): Promise<void> {
   const state = deps.state();
   const open = openPrUrls(state?.activityRecords ?? []);
-  const asked = [...new Set([...open, ...(state === undefined ? [] : closedPrsAwaited(state))])];
-  const [, mrs] = await Promise.all([readGithub(deps, asked.filter(isGithub)), readGitlab(deps, asked.filter((url) => !isGithub(url)), open)]);
+  const closed = state === undefined ? [] : closedPrsAwaited(state).filter((url) => !open.includes(url));
+  const mrUrls = [...open, ...closed].filter((url) => !isGithub(url));
+  const [mrs] = await Promise.all([readGitlab(deps, mrUrls, open), readGithub(deps, open.filter(isGithub)), readGithub(deps, closed.filter(isGithub))]);
   await deps.pollPrActivity(deps.state(), open.filter(isGithub), deps.gql, mrs, open);
 }

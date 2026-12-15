@@ -41,11 +41,11 @@ const GH_MERGED = () => ({ p0: { state: 'MERGED', mergedAt: '2026-11-22T08:00:00
 
 interface Harness { state: State; events: HiveEvent[]; queries: string[]; lines: string[]; activity: { github: string[]; gitlab: PrActivity[]; open: readonly string[] }[] }
 
-function harness(gitlab: GitlabReadAccess, gql: () => unknown = GH_MERGED, state: State = opened()): { h: Harness; run: () => Promise<void> } {
+function harness(gitlab: GitlabReadAccess, gql: (query: string) => unknown = GH_MERGED, state: State = opened()): { h: Harness; run: () => Promise<void> } {
   const h: Harness = { state, events: [], queries: [], lines: [], activity: [] };
   const run = (): Promise<void> => pollPrStates({
     state: () => h.state,
-    gql: async (query) => { h.queries.push(query); return gql(); },
+    gql: async (query) => { h.queries.push(query); return gql(query); },
     gitlab,
     dispatch: async (event) => { h.events.push(event); h.state = reduce(h.state, event).state; return []; },
     log: { error: (line: string) => { h.lines.push(line); } },
@@ -134,6 +134,14 @@ test('a closed GitHub PR is asked about only while its task waits on a merge, an
   assert.deepEqual(h.activity, [{ github: [], gitlab: [], open: [] }], 'a PR read while closed brings nothing to the fact log');
   await run();
   assert.equal(stageOfOne(h.state), 'done');
+});
+
+test('a closed GitHub PR that fails to read costs the open ones nothing: each kind has its own query (#1182)', async () => {
+  const open = 'https://github.com/acme/app/pull/11';
+  const state = withWork(awaitingMerge(GH), 'local:2', {}, { prs: [{ url: open, state: 'open' }] });
+  const { h, run } = harness(answering(), (query) => { if (query.includes(GH)) throw new Error('gh api graphql: FORBIDDEN'); return GH_MERGED(); }, state);
+  await run();
+  assert.deepEqual([prsOf(h.state, 'local:2')[0]?.state, stageOfOne(h.state), h.lines], ['merged', 'review', ['pr states: gh api graphql: FORBIDDEN']]);
 });
 
 test('a closed MR of a task waiting on a merge is read for its state alone, no commits, and settles the wait once merged (#1182)', async () => {

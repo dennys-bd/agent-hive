@@ -145,11 +145,13 @@ export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLi
 }
 
 /** #849: a merge that finds the PR already merged (a second click, or a first merge whose follow-up failed) counts as this one: what the user
- * asked is true, so the task is approved as a merge from the Hive approves it, no merge goes out, and the answer is prReview and ok. Both
- * hosts' (#1061). */
+ * asked is true, so the task is approved as a merge from the Hive approves it, no merge goes out, and the answer is prReview and ok. One the
+ * Hive already held merged as the route read it is counted already, and may have moved the task to a gate nobody answered: it approves nothing
+ * (#1182). Both hosts' (#1061). */
 export async function countMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive' | 'log' | 'notifyPrReview'>, res: Response, found: PrTarget): Promise<void> {
   deps.log.info(`pr #${prNumber(found.url)} already merged, counted as merged`);
-  if (found.task !== undefined) await markMerged(deps, res, found.url, found.task);
+  const isCounted = found.task !== undefined && prsOf(found.state, found.task.item.itemId).some((pr) => pr.url === found.url && pr.state === 'merged');
+  if (found.task !== undefined && !isCounted) await markMerged(deps, res, found.url, found.task);
   deps.notifyPrReview(found.url);
   res.json({ ok: true });
 }
