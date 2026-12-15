@@ -24,6 +24,7 @@ import { recordStageStart } from './restart.js';
 import { commandIn } from './run-commands.js';
 import { runPrompt } from './run-prompt.js';
 import type { Runtime } from './server.js';
+import { launchable } from './server-unblocked.js';
 import { runSession } from './spawn.js';
 import { wakeDir } from './shell-procs.js';
 import { ensureTerminalsDir, readScrollback, scrollbackPath } from './terminal-files.js';
@@ -218,7 +219,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
   // The Hive owns the worktree: created (or adopted) before the worker exists, so the runner only needs a cwd (prepare). A git refusal or a
   // failed setup takes the same path a spawner failure takes: the worker frees and the task keeps the reason until a manual start.
   async function spawn(runtime: Runtime, effect: SpawnEffect, size?: TerminalSize): Promise<void> {
-    const { worker: { runId: ptyId }, activity, task, stage, session } = effect;
+    const { worker: { runId: ptyId }, activity, task, stage } = effect;
     if (!ptyId) return;
     const slug = workSlug(activity, task);
     const { config } = runtime;
@@ -247,15 +248,16 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
       await dispatch({ type: 'spawnFailed', ptyId, message: err instanceof AccountError ? refusalLine(err) : errorMessage(err) });
       return;
     }
+    const ready = await launchable(effect, machine, cwd, log); // #1196: once the worktree's path is there, before isLive so a Stop meanwhile is seen
     // A Stop during the setup aborted it (abortSetup) and its exit freed the worker; one that landed right after the setup freed it too: no worker then.
     if (!isLive(ptyId)) { runAccounts.drop(ptyId); return; } // a Stop before the seam set its entry left nothing else to drop it
-    if (effect.run === 'stage') await recordStart(runtime, activity, task, stage.name); // before the worker exists: nothing it commits can land first
+    if (ready.run === 'stage') await recordStart(runtime, activity, task, stage.name); // before the worker exists: nothing it commits can land first
     await plugin.ready(); // #316: again after the setup's awaits, so a render queued meanwhile is swapped in before the machine reads the folder
     // picked: runModel's model, the config's args (#924) then the picks' (#290)
-    const run: RunInputs = { withHive: true, external, ...launch.picked, session: runSession(activity.sessionId, session) };
+    const run: RunInputs = { withHive: true, external, ...launch.picked, session: runSession(activity.sessionId, ready.session) };
     // #159: the machine writes the prompt, the MCP config, the protocol and the run's own files, then renders the argv over its own paths and
     // the plugin folders it resolves from the workspace's name (#947)
-    pool.start({ ptyId, machine, spec: { ptyId, slug, workspace, cwd, env, ...sized(size), prompt: { text: runPrompt(effect), name: slug }, protocol, agent: { id: agent, run } }, ...handlers(ptyId, slug) });
+    pool.start({ ptyId, machine, spec: { ptyId, slug, workspace, cwd, env, ...sized(size), prompt: { text: runPrompt(ready), name: slug }, protocol, agent: { id: agent, run } }, ...handlers(ptyId, slug) });
     await launched(ptyId);
     deps.startup?.({ ptyId, agent, cwd, machine }); // #1083: once the pty exists, so the subscribe replays everything it printed
   }
