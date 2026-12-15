@@ -35,7 +35,7 @@ export function semaphoreWait(task: Task, state: TaskStateInput): SemaphoreWait 
 
 /** The task's status (#663): the most urgent of its sessions at work; else working while a stage action is in flight, a CI wait or a commands
  * stage (#15: the card's n/m says which); else review while any of its records has an open PR and the task is not queued to run (#15: review
- * wins over approval, as approving the PR can release it); else approval while its live activity awaits one (a wait's pending approval reads approval first, #1181); else empty; else new while the
+ * wins over approval, as approving the PR can release it); else approval while its live activity awaits one (a wait's pending approval reads approval first, #1181; a wait with none reads review with an open PR, else working, #1189); else empty; else new while the
  * task has no live activity (#727). */
 export function taskState(task: Task, state: TaskStateInput): TaskState {
   const lined = new Set(Object.values(state.semaphores ?? {}).flatMap(({ line }) => line.map((waiter) => waiter.ptyId)));
@@ -45,6 +45,7 @@ export function taskState(task: Task, state: TaskStateInput): TaskState {
   if (live !== 'empty') return live;
   const activity = activityOf(state, task.item.itemId);
   if (activity?.wait !== undefined && activity.approval) return 'approval'; // #1181: a wait holding the user's approval is the user's turn, not a run at work
+  if (activity?.wait !== undefined) return hasOpenPr(prsOf(state, task.item.itemId)) ? 'review' : 'working'; // #1189: a wait with no approval pending reads like the PR under it; the user has nothing to do
   if (inAction(activity)) return 'working';
   if (hasOpenPr(prsOf(state, task.item.itemId)) && !isQueued(task, state.stages ?? [], state)) return 'review';
   if (activity?.approval) return 'approval';
