@@ -277,19 +277,6 @@ export async function livePtys(home: string): Promise<LivePty[]> {
   return ptys.map((p) => ({ ...p, label: p.label.replace(FORMAT_CHARS, '') }));
 }
 
-const MENU_LABEL_MAX = 35;
-// \p{Cs}: a lone surrogate left when the cut splits an emoji
-const TRAILING_BREAK = /[\s\p{P}\p{Cs}]+$/u;
-
-/** A worker line's label in the menu (#243): past MENU_LABEL_MAX it is cut at the last space after the task number, else hard, plus "…". */
-export function menuLabel(label: string): string {
-  if (label.length <= MENU_LABEL_MAX) return label;
-  const head = label.slice(0, MENU_LABEL_MAX - 1);
-  const space = head.lastIndexOf(' ');
-  const cut = space > head.indexOf(' ') ? head.slice(0, space) : head;
-  return `${cut.replace(TRAILING_BREAK, '')}…`;
-}
-
 const LIVE_STATUSES: readonly unknown[] = ['working', 'waiting', 'review', 'approval', 'backoff', 'terminal'] satisfies LivePty['status'][];
 
 function isLivePty(value: unknown): value is LivePty {

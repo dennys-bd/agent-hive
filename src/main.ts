@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { app, type BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { appMenuTemplate } from './app-menu.js';
 import { loadConfigIfPresent } from './config.js';
-import { activeWorkers, configuredTheme, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, menuLabel, ourDaemon, livePtys, setSignal, stopDaemon } from './daemon.js';
+import { activeWorkers, configuredTheme, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, ourDaemon, livePtys, setSignal, stopDaemon } from './daemon.js';
 import { type DetachedWindows, registerDetachIpc } from './detach-ipc.js';
 import { type FrameKeySettings, forwardFrameKeys } from './frame-keys.js';
 import { createDetachedWindowsFor, externalLinksToBrowser, runWindowBuilder, WINDOW_PRELOAD } from './detached-window.js';
@@ -19,6 +19,7 @@ import { signalItems, trayIconFile, type TraySignal, watchSignal } from './tray-
 import { METER_HEIGHT, METER_WIDTH, meterBitmap, usageItems } from './tray-usage.js';
 import { type LivePty, type Shortcuts, type Signal, VIEWER_DEFAULTS, type ViewerSettings } from './types.js'; // ViewerSettings, VIEWER_DEFAULTS: the onClose setting (#513)
 import { LOCALE, type MessageKey, type PluralFamily, setLanguage, t, tPlural } from './ui/i18n.js';
+import { menuLabel } from './ui/lib/open-work-text.js';
 import type { MeterBand } from './ui/lib/usage.js';
 import { readPackage } from './update-package.js';
 import { createViewerUpdates, registerUpdateIpc, sendUpdate, updateItems } from './update-viewer.js';

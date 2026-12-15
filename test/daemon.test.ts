@@ -6,7 +6,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { activeWorkers, configuredTheme, daemonEnv, daemonPort, daemonStatus, DaemonBootError, ensureDaemon, lastLogError, menuLabel, probe, livePtys, setSignal, stopDaemon } from '../src/daemon.js';
+import { activeWorkers, configuredTheme, daemonEnv, daemonPort, daemonStatus, DaemonBootError, ensureDaemon, lastLogError, probe, livePtys, setSignal, stopDaemon } from '../src/daemon.js';
 import { acquireLock, pidExists, readDaemonSecret, readLockPid, releaseLock, writeDaemonPort, writeDaemonSecret } from '../src/daemon-files.js';
 import { hiveHome } from '../src/home.js';
 import { createLogger } from '../src/log.js';
@@ -385,15 +385,6 @@ test('daemonStatus on a free port: stopped, with the last ERROR hive.log has aft
   log.info(`boot home=${home} workspaces=hive mode=hive`);
   log.error('poll failed: gh: HTTP 502');
   assert.deepEqual(await daemonStatus(home), { state: 'stopped', reason: 'poll failed: gh: HTTP 502' });
-});
-
-test('menuLabel: a long task label is cut at the last space within 35 characters, with an ellipsis (#243)', () => {
-  assert.equal(menuLabel('#194 Menu bar shows whether the daemon is running, with a restart'), '#194 Menu bar shows whether the…');
-  assert.equal(menuLabel('#12 Fix the login'), '#12 Fix the login');
-  assert.equal(menuLabel(`#1 ${'x'.repeat(40)}`), `#1 ${'x'.repeat(31)}…`);
-  assert.equal(menuLabel(`#1 ${'a'.repeat(31)}, b`), `#1 ${'a'.repeat(31)}…`);
-  assert.equal(menuLabel(`#1 ${'a'.repeat(30)}😀 tail past the limit`), `#1 ${'a'.repeat(30)}…`);
-  assert.ok(menuLabel('#194 Menu bar shows whether the daemon is running').length <= 35);
 });
 
 test('setSignal: POSTs { signal } with the x-hive-ui header and the secret hive.secret holds to the port hive.port names once our Hive answers there; a refusal rejects with the daemon\'s error text, or with the status when it has none (#196, #466, #467)', async (t) => {
