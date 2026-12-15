@@ -1,8 +1,9 @@
 import { recordsOf, taskOfActivity, withActivity } from './activities.js';
 import { type CiVerdict, ciVerdict, cleanName } from './ci-checks.js';
-import { mergedOnly, prNumber, prRepo } from './pull-requests.js';
+import { isDelivered, mergedOnly, prNumber, prRepo } from './pull-requests.js';
 import { withResult } from './record-kit.js';
 import { ensureActivity, none, type Reduced, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
+import { freshCi, settle } from './stage-wait.js';
 import { onSource, sourceOf, stageOf, taskId } from './tasks.js';
 import { timeoutMs } from './timeout.js';
 import { advance } from './transit.js';
@@ -11,7 +12,8 @@ import { CI_FAILED, type Activity, type CiCheck, type CiPrRead, type CiRerun, ty
 
 // A stage that waits for the CI of the task's open PRs (#834), beside stage-commands.ts and out of orchestrator.ts, which is over 800 lines.
 // Pure: every function returns new objects. The server reads the checks (server-ci.ts) and answers ciRead; the failed logs come back with
-// ciFailed. Known ceiling: a save that removes the stage while a task waits there drops the stopped task with it, as for a commands stage.
+// ciFailed. A wait stage checking ci (#1183) runs on the same reads: its ends go to settle (stage-wait.ts), and it reads on after a pass, until
+// the wait ends. Known ceiling: a save that removes the stage while a task waits there drops the stopped task with it, as for a commands stage.
 
 const NAMES_SHOWN = 3; // the error names the first failures; the rest count as +n
 const RERUN_GRACE_MS = 5 * 60_000; // how long after a re-run's ask an old failure still reads as pending
@@ -24,7 +26,7 @@ export function startCi(given: State, task: Task): Reduced {
   if (!born || stage?.action !== 'waitForCi') return none(given); // dueActions and start only pass a task with a workspace
   const written = sourceWrites(task, onSource(stage.onStart, sourceOf(task)));
   const { stopped: _stopped, stoppedAt: _stoppedAt, error: _error, ...unstopped } = born.activity;
-  const waiting: Activity = { ...unstopped, ci: { stage: stage.name, since: new Date().toISOString(), reran: [] } };
+  const waiting: Activity = { ...unstopped, ci: freshCi(stage.name, new Date().toISOString()) };
   return { state: withActivity(withTask(born.state, written.task), waiting), effects: [...written.effects, { type: 'ciRead', activityId: waiting.id }] };
 }
 
@@ -43,9 +45,23 @@ const listed = (names: readonly string[]): string => {
   return `${names.slice(0, NAMES_SHOWN).join(', ')}${rest > 0 ? ` +${rest}` : ''}`;
 };
 
+// #1183: a wait's CI failed: ciFailed fires with the output on the record; with no transition the task stops naming the checks, as below
+const failWaitCi = (state: State, activityId: string, output: string, names: readonly string[]): Reduced =>
+  settle(state, activityId, 'ci', { trigger: 'ciFailed', cause: names.join(', '), error: `${CI_FAILED}${listed(names)}`, record: { ci: { verdict: 'failed', output } } });
+
+// #1183: a wait's CI passed: the verdict on the record, the last read's count and checks gone so no clock judges them, and the condition in.
+// The same state once it is in: a quiet wait reads a pass every 30 s
+function passWaitCi(state: State, { activity, ci, task }: Wait): Reduced {
+  if (activity.wait?.passed.includes('ci')) return none(state);
+  const { stage, since, reran, rerunAt, fellBack } = ci;
+  const quiet: StageCi = { stage, since, reran, ...(rerunAt === undefined ? {} : { rerunAt }), ...(fellBack === undefined ? {} : { fellBack }) };
+  return settle(withResult(withActivity(state, { ...activity, ci: quiet }), task, { ci: { verdict: 'passed' } }), activity.id, 'ci', 'passed');
+}
+
 // failed: the verdict and the output on the record, the wait gone, the task stopped in its stage with the failures named, out of the automation
 // until a manual start, as a commands stage leaves it; a failed transition takes the task on instead (#134)
 function failCi(state: State, { activity, task }: Wait, output: string, names: readonly string[]): Reduced {
+  if (activity.wait !== undefined) return failWaitCi(state, activity.id, output, names);
   const { ci: _ci, ...rest } = activity;
   if (exitOf(state, task.stage, 'verdict', 'failed') !== undefined) { // #134: a failed transition takes the task on with the logs on the record
     const failed = withResult(withActivity(state, rest), task, { ci: { verdict: 'failed', output } });
@@ -57,7 +73,9 @@ function failCi(state: State, { activity, task }: Wait, output: string, names: r
 }
 
 // passed: the verdict on the record, the wait gone, the task moved on as a commands stage's pass moves it
-function passCi(state: State, { activity, task }: Wait): Reduced {
+function passCi(state: State, wait: Wait): Reduced {
+  const { activity, task } = wait;
+  if (activity.wait !== undefined) return passWaitCi(state, wait);
   const { ci: _ci, ...rest } = activity;
   const passed = withResult(withActivity(state, rest), task, { ci: { verdict: 'passed' } });
   const { state: advanced, effects } = advance(passed, task, { trigger: 'verdict', verdict: 'passed' }); // #134: passed fires its transition
@@ -183,6 +201,11 @@ function blockOf(prs: readonly CiPrRead[]): { names: string[]; output: string } 
   return found.length === 0 ? undefined : { names: found.map((b) => b.name), output: found.map((b) => b.line).join('\n') };
 }
 
+// With no open PR, whether the delivery leaves CI nothing to decide: every PR merged (#304), or, in a wait, one merged and none open, as its merge
+// condition reads it (#1183)
+const isPastCi = (state: State, { activity, task }: Wait): boolean =>
+  (activity.wait === undefined ? mergedOnly : isDelivered)(recordsOf(state, taskId(task)));
+
 /** One read of the wait's PRs (#834): a merge block first (#264, #669), then a final verdict, then each check's clock for a wait still open (#515, #598). With no open PR, a task whose PRs are all merged passes (#304). A wait fetching its logs, an unknown
  * activity and a Quit ignore it. The first read whose required fell back marks it, so the fact log says so once. */
 export function ciRead(state: State, { activityId, at, prs }: Extract<HiveEvent, { type: 'ciRead' }>): Reduced {
@@ -193,8 +216,7 @@ export function ciRead(state: State, { activityId, at, prs }: Extract<HiveEvent,
   if (block) return failCi(state, wait, block.output, block.names);
   const verdict = ciVerdict(sinceRerun(wait.ci, prs, at), stage);
   const ci: StageCi = verdict.fellBack && !wait.ci.fellBack ? { ...wait.ci, fellBack: true } : wait.ci;
-  if (prs.length === 0 && mergedOnly(recordsOf(state, taskId(wait.task)))) return passCi(state, wait); // #304: every PR merged leaves CI nothing to decide
-  if (verdict.kind === 'passed') return passCi(state, wait);
+  if (verdict.kind === 'passed' || (prs.length === 0 && isPastCi(state, wait))) return passCi(state, { ...wait, ci });
   if (verdict.kind === 'failed') {
     const shown: StageCi = { ...ci, checks: verdict.checks }; // #914: the ✕ lines stay on the block while a re-run is awaited
     if (stage.rerunOnce === true && cannotRerun(verdict.failed, prs)) { // #598: a hold for a push or a maintainer ends on queueTimeout, logs fetched
@@ -227,10 +249,11 @@ export function ciFailed(state: State, { activityId, names, output }: Extract<Hi
 }
 
 /** The activity's wait stopped (#834): the user's Stop or a sleep (stopCi), its activity deleted, or its task closed or deleted. The wait goes
- * and the activity is stopped, with no verdict and nothing to kill; the same state when nothing waits there. */
+ * and the activity is stopped, with no verdict and nothing to kill; the same state when nothing waits there, or when the CI is a wait's (#1183):
+ * haltWait ends that whole. */
 export function haltCi(state: State, activityId: string): State {
   const activity = state.activities.find((a) => a.id === activityId);
-  if (activity?.ci === undefined) return state;
+  if (activity?.ci === undefined || activity.wait !== undefined) return state;
   const { ci: _ci, ...rest } = activity;
   return withActivity(state, stoppedWork(rest));
 }
