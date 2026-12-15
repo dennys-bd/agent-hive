@@ -34,7 +34,7 @@ import { freedLostRuns, stageCommandEnded, stageCommandOutput, stageCommandStart
 import { evaluateBroken, evaluateEnded, evaluateJudging, haltEvaluate } from './stage-evaluate.js';
 import { holdsWorker } from './stage-agent.js';
 import { ciClock, ciFailed, ciRead, haltCi, startCi } from './stage-ci.js';
-import { answerWait, haltWait, reconcileWaits, startWait } from './stage-wait.js';
+import { answerWait, haltWait, reconcileWaits, settleMerges, startWait } from './stage-wait.js';
 import { renameStages } from './stage-rename.js';
 import { placeVanished } from './vanished-stages.js';
 import { flatten } from './flows.js';
@@ -128,6 +128,13 @@ const ended = (reduced: Reduced): Reduced => fill(reduced.state.cleanStop ? redu
 // and the fill follow, as after activityDeleted; an answer that changed nothing (an older pty, a Quit) is left as it is
 const afterCommands = (state: State, reduced: Reduced): Reduced => (reduced.state === state ? reduced : fill(runActions(reduced.state, reduced.effects)));
 
+// #1182: what may have brought a wait's merge in (PR states, a PR unlinked, a wait started by hand), judged at once: the due actions and the
+// fill follow only when a wait moved, so a PR poll with nothing for a wait still starts nothing
+function afterMerge(reduced: Reduced): Reduced {
+  const judged = settleMerges(reduced.state);
+  return judged.state === reduced.state ? reduced : fill(runActions(judged.state, [...reduced.effects, ...judged.effects]));
+}
+
 function step(state: State, event: HiveEvent): Reduced {
   if (isBenchmarkEvent(event)) return none(benchmarkReduce(state, event)); // #458: an experiment's life frees no worker and starts no job
   switch (event.type) {
@@ -159,8 +166,8 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'exit': return releasedOnExit(state, event.ptyId, settleCopy(state, event.ptyId, undefined, forgetUnforked(state, event.ptyId, forgetUnopenedLocal(state, event.ptyId, ended(forgetUnwritten(state, event, exit(state, event.ptyId))))))); // #586: forgotten before the fill, which must never continue it; #799: a held Stop is let go; #875: a copy that never forked leaves no entry
     case 'done': return done(state, event.ptyId, event.result, event.verdict, event.evidence); // no fill: nothing freed, nothing loosened
     case 'pr': return markPr(state, event.ptyId, event.url, event.slice); // no fill: a PR frees nothing
-    case 'prUnlinked': return none(withoutPr(state, event.taskId, event.url)); // #1082: no fill: a PR frees no worker, as for pr
-    case 'prStates': return prStates(state, event.states); // no fill: a merged PR frees no worker (#207)
+    case 'prUnlinked': return afterMerge(none(withoutPr(state, event.taskId, event.url))); // #1082: no fill, a PR frees no worker, unless what is left delivers a wait's merge (#1182)
+    case 'prStates': return afterMerge(prStates(state, event.states)); // no fill: a merged PR frees no worker (#207), unless a wait moved on it (#1182)
     case 'ask': return ask(state, event.ptyId, event.question); // no fill: nothing freed
     case 'update': return liveWorker(state, event.ptyId) ? patch(state, event.ptyId, { progress: event.progress }) : none(state); // F5F62API-3: no fill, a line frees nothing
     case 'spawnFailed': return settleCopy(state, event.ptyId, undefined, ended(spawnFailed(state, event.ptyId, event.message))); // the worker frees; the failed task is out of the candidates, the next one may take it
@@ -293,7 +300,7 @@ function start(state: State, itemId: string, taskBase?: TaskBase | null, workspa
   // a manual start clears the last failure (spawn, delete activity or a commands stage's) and tries again
   if (stage.action === 'deleteActivity') return startDeleteActivity(clearedError(state, task), task);
   if (stage.action === 'waitForCi') return startCi(placed.state, task); // #834: no worker, no worktree; startCi clears the last failure itself
-  if (stage.action === 'wait') return startWait(placed.state, task); // #1181: no worker, no worktree; startWait clears the last stop and error itself
+  if (stage.action === 'wait') return afterMerge(startWait(placed.state, task)); // #1181: no worker, no worktree; startWait clears the last stop and error itself; #1182: its PRs may be merged already
   const isHeld = holdsWorker(stage); // #755, #877: a commands or evaluate stage runs in the worktree, holding a worker
   if (!isHeld && (!canRunIn(stage, activity) || isBlocked(task.item))) return none(state); // a prompt, or a gate's own feedback (#757)
   const retried = clearedError(placed.state, task);
@@ -477,8 +484,9 @@ function setStages(state: State, flows: Flow[]): Reduced {
   const { stages, transitions } = flatten(flows);
   const placed = placeVanished(state, flows);
   const staged = settleEntries(placed.before, { ...placed.state, flows, stages, transitions });
-  const reconciled = reconcileWaits(staged);
-  return runActions(reconciled.state.tasks.reduce(awaitGate, reconciled.state), [...placed.effects, ...reconciled.effects]);
+  const merged = settleMerges(staged); // #1182: before the waits are reconciled, whose passed would end one ahead of a merged transition this save adds
+  const reconciled = reconcileWaits(merged.state);
+  return runActions(reconciled.state.tasks.reduce(awaitGate, reconciled.state), [...placed.effects, ...merged.effects, ...reconciled.effects]);
 }
 
 // The Comb's workspaces, each source's default and each workspace's command names and colours, from the config on every save (#179, #180, #300, #78).
@@ -512,21 +520,27 @@ function startAction(state: State, task: Task): Reduced {
   return action === 'wait' ? startWait(state, task) : startDeleteActivity(state, task);
 }
 
+// A stage a task was started in, as runActions remembers it
+const startKey = (task: Task): string => JSON.stringify([taskId(task), task.stage]);
+
 // Every stopped task whose action stage is due (#755: was runDeletions), in source order, its effects after `effects`. poll and setStages run
 // it, and so do finish, activityDeleted, a commands stage's answer and a passed wait (#284, #834): a task that ends a stage into an action stage
-// is acted on in that same reduction, before a poll can find its item gone from the source and mark it missing (#212). Passes repeat until none
-// is due: a deleting task or one holding a stage action is never due again, a slug refusal leaves its error on the task, and a move only goes
-// forward through a finite list of stages, so it ends; a pass that changes nothing stops it too. Workerless stages act only while the signal's
-// row lets them (#727).
-function runActions(state: State, effects: Effect[] = []): Reduced {
+// is acted on in that same reduction, before a poll can find its item gone from the source and mark it missing (#212). Each pass first judges
+// the waits' merges (#1182), one just started included. Passes repeat until none is due: a deleting task or one holding a stage action is never
+// due again and a slug refusal leaves its error on the task. A wait whose PRs are merged ends as it starts, and transitions may loop, so a task
+// starts in a stage once per event (`started`); the next event takes the loop's next lap. Workerless stages act only while the signal's row
+// lets them (#727).
+function runActions(state: State, effects: Effect[] = [], started: ReadonlySet<string> = new Set()): Reduced {
+  const judged = settleMerges(state);
+  const so: Reduced = { state: judged.state, effects: [...effects, ...judged.effects] };
   const now = Date.now();
-  const due = dueActions(state, now, gateOf(state, now).behaviour.workerless); // #727: the signal's workerless row
-  if (due.length === 0) return { state, effects };
+  const due = dueActions(so.state, now, gateOf(so.state, now).behaviour.workerless).filter((task) => !started.has(startKey(task))); // #727: the signal's workerless row
+  if (due.length === 0) return so;
   const passed = due.reduce<Reduced>((r, task) => {
     const next = startAction(r.state, task);
     return { state: next.state, effects: [...r.effects, ...next.effects] };
-  }, { state, effects });
-  return passed.state === state ? passed : runActions(passed.state, passed.effects);
+  }, so);
+  return passed.state === so.state ? passed : runActions(passed.state, passed.effects, new Set([...started, ...due.map(startKey)]));
 }
 
 // Changing the cap is about the automation's workers (#459): a free session lives among the workers but outside the cap, so it is kept as

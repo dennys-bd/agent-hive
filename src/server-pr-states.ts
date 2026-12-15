@@ -6,6 +6,7 @@ import type { Logger } from './log.js';
 import { openPrUrls, type PrActivity, parsePrStates, prStatesQuery } from './pull-requests.js';
 import { GITHUB_HOST, parsePrLink } from './repo-host.js';
 import type { ServerFacts } from './server-facts.js';
+import { closedPrsAwaited } from './stage-wait.js';
 import type { Effect, Gql, HiveEvent, State } from './types.js';
 
 export interface PrPollDeps {
@@ -19,7 +20,7 @@ export interface PrPollDeps {
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-// One query for every open GitHub PR, one point at most; a failure is logged and every PR keeps its last known state
+// One query for every GitHub PR asked about, one point at most; a failure is logged and every PR keeps its last known state
 async function readGithub(deps: PrPollDeps, urls: string[]): Promise<void> {
   const query = prStatesQuery(urls);
   if (query === undefined) return;
@@ -31,14 +32,14 @@ async function readGithub(deps: PrPollDeps, urls: string[]): Promise<void> {
   }
 }
 
-// Each open MR's state, then its commits apart, so a failed commits read costs no state. Answers the commits for the fact log
-async function readGitlab(deps: PrPollDeps, urls: string[]): Promise<PrActivity[]> {
+// Each MR's state, then the commits of the ones in `open` apart, so a failed commits read costs no state. Answers the commits for the fact log
+async function readGitlab(deps: PrPollDeps, urls: string[], open: readonly string[]): Promise<PrActivity[]> {
   if (urls.length === 0) return [];
   try {
     const states = await readMrStates(urls, deps.gitlab);
     for (const line of states.failures) deps.log.error(`pr states gitlab ${line}`);
     if (states.reads.length > 0) await deps.dispatch({ type: 'prStates', states: states.reads });
-    const activity = await readMrActivity(states.reads, deps.gitlab);
+    const activity = await readMrActivity(states.reads.filter((read) => open.includes(read.url)), deps.gitlab);
     for (const line of activity.failures) deps.log.error(`pr activity gitlab ${line}`);
     return activity.reads;
   } catch (err) {
@@ -47,11 +48,16 @@ async function readGitlab(deps: PrPollDeps, urls: string[]): Promise<PrActivity[
   }
 }
 
-/** Every open PR's state and times, GitHub's and GitLab's apart (#207, #742, #1052), then the activity of both in one fact-log write. */
+const isGithub = (url: string): boolean => parsePrLink(url)?.host === GITHUB_HOST;
+
+/** Every open PR's state and times, GitHub's and GitLab's apart (#207, #742, #1052), and those of the closed PRs a wait's merge may still come
+ * from (#1182), in a query of their own, so one GitHub refuses costs the open ones nothing; then the activity of the open ones of both hosts
+ * in one fact-log write. */
 export async function pollPrStates(deps: PrPollDeps): Promise<void> {
-  const urls = openPrUrls(deps.state()?.activityRecords ?? []);
-  const github = urls.filter((url) => parsePrLink(url)?.host === GITHUB_HOST);
-  const gitlab = urls.filter((url) => !github.includes(url));
-  const [, mrs] = await Promise.all([readGithub(deps, github), readGitlab(deps, gitlab)]);
-  await deps.pollPrActivity(deps.state(), github, deps.gql, mrs, urls);
+  const state = deps.state();
+  const open = openPrUrls(state?.activityRecords ?? []);
+  const closed = state === undefined ? [] : closedPrsAwaited(state).filter((url) => !open.includes(url));
+  const mrUrls = [...open, ...closed].filter((url) => !isGithub(url));
+  const [mrs] = await Promise.all([readGitlab(deps, mrUrls, open), readGithub(deps, open.filter(isGithub)), readGithub(deps, closed.filter(isGithub))]);
+  await deps.pollPrActivity(deps.state(), open.filter(isGithub), deps.gql, mrs, open);
 }

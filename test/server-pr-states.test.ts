@@ -7,6 +7,7 @@ import { initialState, reduce } from '../src/orchestrator.js';
 import type { PrActivity } from '../src/pull-requests.js';
 import { pollPrStates } from '../src/server-pr-states.js';
 import type { HiveEvent, State, Task } from '../src/types.js';
+import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
 // The PR poll split by host (#1052), over the real reducer: what each task's record holds after it
@@ -40,11 +41,11 @@ const GH_MERGED = () => ({ p0: { state: 'MERGED', mergedAt: '2026-11-22T08:00:00
 
 interface Harness { state: State; events: HiveEvent[]; queries: string[]; lines: string[]; activity: { github: string[]; gitlab: PrActivity[]; open: readonly string[] }[] }
 
-function harness(gitlab: GitlabReadAccess, gql: () => unknown = GH_MERGED, state: State = opened()): { h: Harness; run: () => Promise<void> } {
+function harness(gitlab: GitlabReadAccess, gql: (query: string) => unknown = GH_MERGED, state: State = opened()): { h: Harness; run: () => Promise<void> } {
   const h: Harness = { state, events: [], queries: [], lines: [], activity: [] };
   const run = (): Promise<void> => pollPrStates({
     state: () => h.state,
-    gql: async (query) => { h.queries.push(query); return gql(); },
+    gql: async (query) => { h.queries.push(query); return gql(query); },
     gitlab,
     dispatch: async (event) => { h.events.push(event); h.state = reduce(h.state, event).state; return []; },
     log: { error: (line: string) => { h.lines.push(line); } },
@@ -113,4 +114,39 @@ test('the GitHub query failing costs no MR its state; with only MRs open no GitH
   await only.run();
   assert.deepEqual(only.h.queries, []);
   assert.equal(prsOf(only.h.state, 'local:2')[0]?.state, 'merged');
+});
+
+// Task 1 waits on merge in review, holding these PRs; task 2 has a closed one and waits on nothing
+function awaitingMerge(...urls: string[]): State {
+  const stages = flowed([{ name: 'review', from: {}, action: 'wait', conditions: ['merge'] }, { name: 'done', from: {} }], [{ from: 'review', to: 'done', when: 'passed' }]);
+  const wait = { stage: 'review', since: OPENED, passed: [] };
+  const one = withWork({ ...initialState(1), signal: 'red', ...stages, tasks: [task(1), task(2)] }, 'local:1', { wait }, { prs: urls.map((url) => ({ url, state: 'closed' as const })) });
+  return withWork(one, 'local:2', { stopped: true }, { prs: [{ url: 'https://github.com/acme/app/pull/10', state: 'closed' }] });
+}
+const stageOfOne = (state: State): string | undefined => state.tasks.find((t) => t.item.itemId === 'local:1')?.stage;
+
+test('a closed GitHub PR is asked about only while its task waits on a merge, and one reopened and merged there settles the wait (#1182)', async () => {
+  const answers = [{ p0: { state: 'OPEN' } }, { p0: { state: 'MERGED' } }];
+  const { h, run } = harness(answering(), () => answers.shift(), awaitingMerge(GH));
+  await run();
+  assert.ok(h.queries[0].includes(GH) && !h.queries[0].includes('/pull/10'), h.queries[0]);
+  assert.deepEqual([prsOf(h.state, 'local:1')[0]?.state, stageOfOne(h.state)], ['open', 'review']);
+  assert.deepEqual(h.activity, [{ github: [], gitlab: [], open: [] }], 'a PR read while closed brings nothing to the fact log');
+  await run();
+  assert.equal(stageOfOne(h.state), 'done');
+});
+
+test('a closed GitHub PR that fails to read costs the open ones nothing: each kind has its own query (#1182)', async () => {
+  const open = 'https://github.com/acme/app/pull/11';
+  const state = withWork(awaitingMerge(GH), 'local:2', {}, { prs: [{ url: open, state: 'open' }] });
+  const { h, run } = harness(answering(), (query) => { if (query.includes(GH)) throw new Error('gh api graphql: FORBIDDEN'); return GH_MERGED(); }, state);
+  await run();
+  assert.deepEqual([prsOf(h.state, 'local:2')[0]?.state, stageOfOne(h.state), h.lines], ['merged', 'review', ['pr states: gh api graphql: FORBIDDEN']]);
+});
+
+test('a closed MR of a task waiting on a merge is read for its state alone, no commits, and settles the wait once merged (#1182)', async () => {
+  const { h, run } = harness(answering(['projects/acme%2Fapp/merge_requests/3/commits']), GH_MERGED, awaitingMerge(MERGED));
+  await run();
+  assert.deepEqual([h.queries, h.lines, stageOfOne(h.state)], [[], [], 'done']);
+  assert.deepEqual(h.activity, [{ github: [], gitlab: [], open: [] }]);
 });

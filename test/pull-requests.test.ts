@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIVITY_FIELDS, hasOpenPr, mergeOrderBlocker, nextPr, NO_PR_SEEN, openPrUrls, parsePrActivity, parsePrStates, prActivityQuery, prActivityRecords, prGroups, prNumber, prRepo, prStatesQuery, repoName, withPrStates } from '../src/pull-requests.js';
+import { ACTIVITY_FIELDS, hasOpenPr, isDelivered, mergeOrderBlocker, nextPr, NO_PR_SEEN, openPrUrls, parsePrActivity, parsePrStates, prActivityQuery, prActivityRecords, prGroups, prNumber, prRepo, prStatesQuery, repoName, withPrStates } from '../src/pull-requests.js';
 import type { ActivityRecord, PrSlice, PrState, TaskPr } from '../src/types.js';
 
 const PR = 'https://github.com/o/r/pull/';
@@ -151,4 +151,18 @@ test('withPrStates stores the times the poll read; a read with nothing new keeps
 test('withPrStates keeps the session that opened the PR: the poll never reads one (#62)', () => {
   const [polled] = withPrStates([record(1, [{ ...open(7), sessionId: 'session-a' }])], [{ url: `${PR}7`, state: 'merged', mergedAt: '2026-10-02T10:00:00Z' }]);
   assert.deepEqual(polled.prs, [{ url: `${PR}7`, state: 'merged', mergedAt: '2026-10-02T10:00:00Z', sessionId: 'session-a' }]);
+});
+
+test('isDelivered: a merged PR and no open one across the records; a closed one beside it holds nothing back, alone it is no delivery (#1182)', () => {
+  const [merged, closed]: TaskPr[] = [{ url: `${PR}1`, state: 'merged' }, { url: `${PR}2`, state: 'closed' }];
+  assert.equal(isDelivered([record(1, [merged]), record(2, [closed])]), true);
+  assert.equal(isDelivered([record(1, [merged]), record(2, [open(3)])]), false);
+  assert.equal(isDelivered([record(1, [closed])]), false);
+  assert.equal(isDelivered([record(1)]), false);
+});
+
+test('withPrStates drops the closing time of a PR read open again, and keeps the rest (#1182)', () => {
+  const closed: TaskPr = { url: `${PR}7`, state: 'closed', openedAt: '2026-12-01T10:00:00Z', closedAt: '2026-12-02T10:00:00Z', sessionId: 'session-a' };
+  const [reopened] = withPrStates([record(1, [closed])], [{ url: `${PR}7`, state: 'open', openedAt: '2026-12-01T10:00:00Z' }]);
+  assert.deepEqual(reopened.prs, [{ url: `${PR}7`, state: 'open', openedAt: '2026-12-01T10:00:00Z', sessionId: 'session-a' }]);
 });

@@ -23,6 +23,13 @@ export const mergedOnly = (records: ActivityRecord[]): boolean => {
   return prs.length > 0 && prs.every((pr) => pr.state === 'merged');
 };
 
+/** The task's delivery is in (#1182): at least one PR merged and none open, across its records. A PR closed without a merge holds nothing back
+ * beside a merged one; alone it is no delivery. A wait's merge condition passes on it. */
+export const isDelivered = (records: ActivityRecord[]): boolean => {
+  const prs = records.flatMap((r) => r.prs ?? []);
+  return prs.some((pr) => pr.state === 'merged') && !hasOpenPr(prs);
+};
+
 /** What the PR activity query asks per link (#742), apart from the state query so a failure here never costs a merge: the PR's creation, its
  * commit count, the last commits' dates (what after_open counts against createdAt) and its head commit's check runs. checkType ALL reads every
  * attempt, not only the latest: a re-run that passed after a failure is how a flaky check shows; last, so many re-runs keep the newest. */
@@ -160,6 +167,9 @@ export function prActivityRecords(reads: PrActivity[], seen: PrSeen, correlate: 
 const TIMES = ['openedAt', 'mergedAt', 'closedAt'] as const;
 const unchanged = (pr: TaskPr, read: TaskPr): boolean => pr.state === read.state && TIMES.every((key) => read[key] === undefined || read[key] === pr[key]);
 
+// #1182: a PR read open again was reopened: the time it was closed is no longer its own
+const reopened = ({ closedAt: _closedAt, ...pr }: TaskPr): TaskPr => pr;
+
 /** The records after a PR query (#207, #629): each listed link takes the state and the times read (#742). A record, or a PR, with nothing new
  * is the same object. */
 export function withPrStates(records: ActivityRecord[], states: TaskPr[]): ActivityRecord[] {
@@ -167,7 +177,7 @@ export function withPrStates(records: ActivityRecord[], states: TaskPr[]): Activ
   return records.map((record) => {
     const prs = record.prs?.map((pr) => {
       const next = read.get(pr.url);
-      return next === undefined || unchanged(pr, next) ? pr : { ...pr, ...next };
+      return next === undefined || unchanged(pr, next) ? pr : { ...(next.state === 'open' ? reopened(pr) : pr), ...next };
     });
     return prs === undefined || prs.every((pr, i) => pr === record.prs?.[i]) ? record : { ...record, prs };
   });

@@ -207,7 +207,7 @@ export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<
 }
 
 // #1181: the conditions the reducer settles today; each later node opens its own, so no config parses that the reducer cannot run
-const ADMITTED_CONDITIONS: readonly WaitCondition[] = ['approval'];
+const ADMITTED_CONDITIONS: readonly WaitCondition[] = ['approval', 'merge'];
 
 /** A wait stage's own keys (#1181): conditions, required with `action: "wait"` and refused without it, a non-empty list of known conditions in
  * WAIT_CONDITIONS order, each once and each admitted. reviewsExcept needs reviews, which no wait checks yet. model and session mean nothing

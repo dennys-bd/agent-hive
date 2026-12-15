@@ -4,7 +4,7 @@ import { parseStage } from '../src/config.js';
 import { parseTransitions, type FlowScope } from '../src/config-transitions.js';
 import type { Stage } from '../src/types.js';
 
-// The wait action in hive.config.json (#1181): approval is the only condition admitted until its siblings land.
+// The wait action in hive.config.json (#1181): approval and merge (#1182) are admitted; ci and reviews open with their nodes.
 
 const SOURCES = [{ name: 'board', type: 'github' as const }];
 const FIELD = 'comb.flows[0].stages[1]';
@@ -23,10 +23,14 @@ test('conditions are required with the wait, refused without it, non-empty, know
   refused({ action: 'wait', conditions: ['soon'] }, `"${FIELD}.conditions[0]" must be one of approval, ci, reviews, merge`);
   refused({ action: 'wait', conditions: ['approval', 'approval'] }, `"${FIELD}.conditions" must list conditions in the order approval, ci, reviews, merge, each once`);
   refused({ action: 'wait', conditions: ['merge', 'approval'] }, `"${FIELD}.conditions" must list conditions in the order approval, ci, reviews, merge, each once`);
-  for (const [i, name] of [[1, 'ci'], [1, 'reviews'], [1, 'merge']] as const) {
+  for (const [i, name] of [[1, 'ci'], [1, 'reviews']] as const) {
     refused({ action: 'wait', conditions: ['approval', name] }, `"${FIELD}.conditions[${i}]" "${name}" is not supported yet`);
   }
   refused({ action: 'wait', conditions: ['approval'], reviewsExcept: ['o/r'] }, `"${FIELD}.reviewsExcept" needs "reviews" in "conditions"`);
+});
+
+test('merge is admitted, alone or after approval (#1182)', () => {
+  for (const conditions of [['merge'], ['approval', 'merge']]) assert.deepEqual(stage({ action: 'wait', conditions }).conditions, conditions);
 });
 
 test('a wait takes no prompt, approval, verdicts, agent, model or session, naming the key (#1181)', () => {
@@ -52,8 +56,8 @@ test('passed and feedback leave a wait checking approval; passed takes maxTries 
 });
 
 test('done, approved and verdict never leave a wait; the new triggers wait for their nodes; passed leaves a wait only (#1181)', () => {
-  for (const when of ['done', 'approved', 'verdict']) refusedT({ from: 'PR', to: 'end', when, ...(when === 'verdict' ? { verdict: 'passed' } : {}) }, `"${when}" cannot leave "PR", which waits: use "passed" or "feedback"`);
-  for (const when of ['ciFailed', 'changesRequested', 'merged']) refusedT({ from: 'PR', to: 'Build', when }, `"${when}" is not supported yet`);
+  for (const when of ['done', 'approved', 'verdict']) refusedT({ from: 'PR', to: 'end', when, ...(when === 'verdict' ? { verdict: 'passed' } : {}) }, `"${when}" cannot leave "PR", which waits: use "passed" or the trigger of a condition it checks`);
+  for (const when of ['ciFailed', 'changesRequested']) refusedT({ from: 'PR', to: 'Build', when }, `"${when}" is not supported yet`);
   refusedT({ from: 'Build', to: 'PR', when: 'passed' }, '"passed" only leaves a wait stage');
 });
 
@@ -61,4 +65,12 @@ test('feedback needs approval among the wait\'s conditions (#1181)', () => {
   const noApproval: Stage = { ...WAIT, conditions: ['merge'] };
   assert.throws(() => parseTransitions([{ from: 'PR', to: 'Build', when: 'feedback' }], { ...scope, stages: [BUILD, noApproval] }, () => ({})),
     { message: 'hive.config.json: "comb.flows[0].transitions[0].when" "feedback" needs "PR" to check "approval"' });
+});
+
+test('merged leaves a wait checking merge, with maxTries, and no other stage (#1182)', () => {
+  const waits: Stage = { ...WAIT, conditions: ['approval', 'merge'] };
+  const [merged] = parseTransitions([{ from: 'PR', to: 'Build', when: 'merged', maxTries: 2 }], { ...scope, stages: [BUILD, waits] }, () => ({}));
+  assert.deepEqual([merged.when, merged.maxTries], ['merged', 2]);
+  refusedT({ from: 'PR', to: 'Build', when: 'merged' }, '"merged" needs "PR" to check "merge"');
+  refusedT({ from: 'Build', to: 'PR', when: 'merged' }, '"merged" only leaves a wait stage');
 });

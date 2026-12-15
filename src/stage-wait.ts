@@ -1,8 +1,10 @@
-import { taskOfActivity, withActivity } from './activities.js';
+import { recordsOf, taskOfActivity, withActivity } from './activities.js';
+import { isDelivered } from './pull-requests.js';
 import { withResult } from './record-kit.js';
 import { ensureActivity, none, type Reduced, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
-import { onSource, sourceOf, stageOf } from './tasks.js';
+import { onSource, sourceOf, stageOf, taskId } from './tasks.js';
 import { advance, type EndOf } from './transit.js';
+import { exitOf } from './transitions.js';
 import { WAIT_CONDITIONS, type Activity, type Stage, type StageWait, type State, type Task, type Trigger, type WaitCondition } from './types.js';
 
 // A wait stage (#1181), beside stage-ci.ts and out of orchestrator.ts, which is over 800 lines. Pure: every function returns new objects. Every
@@ -90,6 +92,30 @@ export function answerWait(state: State, activityId: string, answer: WaitAnswer)
   return settle(state, activityId, 'approval', { trigger: 'feedback', cause: 'feedback', feedback: answer.text });
 }
 
+// The merge condition of one wait (#1182): merged when the stage has that transition, over a merge already latched too, so a save that adds it
+// fires it; else passed, once. Undefined when there is nothing to settle: no merge condition, no delivery yet, or a task its source is closing
+function mergeOutcome(state: State, { activity, task }: Wait): WaitOutcome | undefined {
+  const { stage, passed } = activity.wait;
+  if (task.leaving || !conditionsOf(stageOf(state.stages, stage)).includes('merge')) return undefined;
+  const isLatched = passed.includes('merge');
+  if (!isLatched && !isDelivered(recordsOf(state, taskId(task)))) return undefined;
+  if (exitOf(state, stage, 'merged') !== undefined) return { trigger: 'merged' };
+  return isLatched ? undefined : 'passed';
+}
+
+/** Every wait checking merge, judged from its task's records (#1182) and reported through settle. One pass, so no event has to carry the merge:
+ * the poll asks only about PRs not merged yet, and one merged before the wait started, or read during a Quit, never comes back. The same
+ * state when nothing moves. */
+export function settleMerges(state: State): Reduced {
+  return state.activities.reduce<Reduced>((acc, { id }) => {
+    const found = waitOf(acc.state, id);
+    const outcome = found && mergeOutcome(acc.state, found);
+    if (outcome === undefined) return acc;
+    const next = settle(acc.state, id, 'merge', outcome);
+    return { state: next.state, effects: [...acc.effects, ...next.effects] };
+  }, none(state));
+}
+
 /** The activity's wait stopped (#1181): the user's Stop or a sleep (stopWait), its activity deleted, its task closed or deleted, its stage removed
  * or turned into another action. The wait and its approval go and the activity is stopped, with no transition; the same state when nothing waits. */
 export function haltWait(state: State, activityId: string): State {
@@ -132,3 +158,13 @@ export function reconcileWaits(state: State): Reduced {
     return { state: next.state, effects: [...acc.effects, ...next.effects] };
   }, none(state));
 }
+
+/** The PRs closed without a merge of the tasks whose wait still has merge pending, each link once (#1182): the poll reads them again, since one
+ * reopened and merged on its host is what the wait is for. */
+export const closedPrsAwaited = (state: State): string[] => [...new Set(state.activities.flatMap(({ id }) => {
+  const found = waitOf(state, id);
+  if (found === undefined) return [];
+  const { stage, passed } = found.activity.wait;
+  if (passed.includes('merge') || !conditionsOf(stageOf(state.stages, stage)).includes('merge')) return [];
+  return recordsOf(state, taskId(found.task)).flatMap((r) => r.prs ?? []).filter((pr) => pr.state === 'closed').map((pr) => pr.url);
+}))];

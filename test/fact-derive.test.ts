@@ -48,6 +48,7 @@ test('task.moved names who moved it: by hand, an approval, a merge, a stage\'s a
   ]);
   assert.equal(by({ type: 'approve', activityId: ACTIVITY }), 'approval');
   assert.equal(by({ type: 'prStates', states: [] }), 'merge');
+  assert.equal(by({ type: 'prUnlinked', taskId: 'board:I1', url: 'https://github.com/acme/r/pull/9' }), 'merge', 'the last open PR gone (#1182)');
   assert.equal(by({ type: 'activityDeleted', activityId: ACTIVITY }), 'on_finish');
   assert.equal(by(POLL), 'source', 'the task\'s column changed in the source');
   assert.equal(by(STOP), 'auto', 'hive_done and its Stop advanced it');
@@ -161,6 +162,16 @@ test('pr.opened when a record gains a PR; pr.state when the poll reads it merged
   const merged = withWork(entered, 'board:I1', {}, { prs: [{ url, state: 'merged', openedAt: iso(NOW - 3_600_000), mergedAt: iso(NOW) }] });
   assert.deepEqual(deriveFacts(open, merged, { type: 'prStates', states: [] }, NOW),
     [{ event: 'pr.state', level: 'info', ...IDS, pr: 9, state: 'merged', since_opened_ms: 3_600_000, since_stage_started_ms: 7_200_000 }]);
+});
+
+test('a merge that moves the task, or takes it out, names the stage it was in (#1182)', () => {
+  const url = 'https://github.com/acme/r/pull/9';
+  const open = withWork(base([task(1, 'dev', { enteredAt: iso(NOW - 7_200_000) })]), 'board:I1', {}, { prs: [{ url, state: 'open' }] });
+  const expected = [{ event: 'pr.state', level: 'info', ...IDS, pr: 9, state: 'merged', since_stage_started_ms: 7_200_000 }];
+  for (const tasks of [[task(1, 'review', { enteredAt: iso(NOW) })], []]) {
+    const after = withWork(base(tasks), 'board:I1', {}, { prs: [{ url, state: 'merged' }] });
+    assert.deepEqual(only(deriveFacts(open, after, { type: 'prStates', states: [] }, NOW), 'pr.state'), expected);
+  }
 });
 
 test('a boot that sets the crash notice writes hive.crash_recovered with the runs it found dead, and no run.exited each; correlationOf leaves out what does not apply (#742)', () => {
