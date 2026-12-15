@@ -33,5 +33,5 @@ test('a right-click on a card opens the menu with levar ao fluxo… in place of 
   show(state([started('1')]));
   fireEvent.contextMenu(card('1'));
   expect(await screen.findByRole('menuitem', { name: 'levar ao fluxo…' })).toBeInTheDocument();
-  expect(screen.queryByRole('menuitem', { name: 'mover para etapa' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'mover para' })).not.toBeInTheDocument();
 });

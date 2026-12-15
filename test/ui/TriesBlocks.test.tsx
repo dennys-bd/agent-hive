@@ -88,6 +88,19 @@ test('tentar de novo posts retry; abrir sessão opens the newest try\'s session;
   await waitFor(() => lastPost('/tasks/I1/move-to', { stage: 'review' }));
 });
 
+test('with two flows, mover para… lists the task\'s own flow\'s stages loose and the other flow in a submenu named after it, with no tirar do fluxo (#1176)', async () => {
+  const user = userEvent.setup();
+  const base = at(HALTED);
+  const flows = [...base.flows, { name: 'bug', stages: [{ name: 'triage', from: { board: ['Bugs'] }, prompt: '/triage {url}' }], transitions: [] }];
+  render(exhausted({ ...base, flows, stages: flows.flatMap((f) => f.stages) }));
+  screen.getByRole('button', { name: 'mover para…' }).focus();
+  await user.keyboard('{Enter}');
+  const menu = (await screen.findByRole('menuitem', { name: 'build' })).closest<HTMLElement>('[role="menu"]')!;
+  expect([...menu.querySelectorAll('[role^="menuitem"], [role="separator"]')].map((el) => (el.getAttribute('role') === 'separator' ? '---' : el.textContent))).toEqual(['build', 'review', '---', 'bug']);
+  expect(screen.queryByRole('menuitem', { name: 'tirar do fluxo' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'triage' })).not.toBeInTheDocument();
+});
+
 test('an agent\'s own verdict out of tries reads its word in the same block: reprovou (#916)', () => {
   const redo: Transition = { from: 'review', to: 'build', when: 'verdict', verdict: 'reprovou', maxTries: 3 };
   render(exhausted(at({ stopped: true, error: 'tries out: verdict:reprovou · 3' }, { stage: 'review', transitions: [redo] })));

@@ -34,5 +34,5 @@ test('right-click opens the task menu around the row, the flow\'s variant for a 
   render(<Harness state={state([task('1', 'spec')])} />);
   fireEvent.contextMenu(row('I1'));
   expect(await screen.findByRole('menuitem', { name: 'executar etapas…' })).toBeInTheDocument();
-  expect(screen.getByRole('menuitem', { name: /^tirar do fluxo/ })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: /^mover para$/ })).toBeInTheDocument();
 });

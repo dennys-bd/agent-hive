@@ -27,14 +27,14 @@ beforeEach(() => {
 
 const items = (): string[] => [...screen.getByRole('menu').querySelectorAll('[role^="menuitem"]')].map((el) => el.textContent ?? '');
 
-test('outside the flow, levar ao fluxo… stands where começar sozinho, mover para etapa and tirar do fluxo stand in the flow, and opens the take-to-flow dialog on the task (#576 decisions 10, 13)', async () => {
+test('outside the flow, levar ao fluxo… stands where começar sozinho and mover para › stand in the flow, and opens the take-to-flow dialog on the task (#576 decisions 10, 13)', async () => {
   const user = userEvent.setup();
   openMenu();
   const take = await screen.findByRole('menuitem', { name: 'levar ao fluxo…' });
   const names = items();
-  for (const absent of ['começar sozinho', 'mover para etapa', 'tirar do fluxo']) expect(names).not.toContain(absent);
+  for (const absent of ['começar sozinho', 'mover para', 'tirar do fluxo']) expect(names).not.toContain(absent);
   expect(names.slice(0, 2)).toEqual(['executar etapas…', 'abrir sessão livre…']);
-  expect(names.indexOf('levar ao fluxo…')).toBe(names.findIndex((n) => n.startsWith('mover para workspace')) - 1);
+  expect(names.indexOf('levar ao fluxo…')).toBe(names.findIndex((n) => n.startsWith('trocar workspace')) - 1);
   await user.click(take);
   expect(await screen.findByRole('alertdialog', { name: 'Levar ao fluxo' })).toHaveTextContent('#1 Task 1');
 });

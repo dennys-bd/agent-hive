@@ -23,15 +23,15 @@ const two = (c: WithWork): State => movedWork({ // #629: the worktree on the tas
 const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }));
 beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
 
-test('right-click › mover para workspace lists the Comb\'s workspaces with the current one marked and posts the choice; disabled with exclua a atividade antes once the task has a worktree (#179, #542)', async () => {
+test('right-click › trocar workspace lists the Comb\'s workspaces with the current one marked and posts the choice; disabled with exclua a atividade antes once the task has a worktree (#179, #542)', async () => {
   const user = userEvent.setup();
   const { rerender } = render(<Flow state={two(task({ worktree: '/w' }))} flow={firstFlow(two(task({ worktree: '/w' })))} />);
   fireEvent.contextMenu(screen.getByText('#1 Task 1').closest('li')!);
-  const locked = screen.getByRole('menuitem', { name: /^mover para workspace/ });
+  const locked = screen.getByRole('menuitem', { name: /^trocar workspace/ });
   expect(locked).toHaveAttribute('data-disabled');
   expect(locked).toHaveTextContent('exclua a atividade antes');
   rerender(<Flow state={two(task())} flow={firstFlow(two(task()))} />);
-  await user.click(screen.getByRole('menuitem', { name: 'mover para workspace' }));
+  await user.click(screen.getByRole('menuitem', { name: 'trocar workspace' }));
   expect(await screen.findByRole('menuitem', { name: 'site' })).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('menuitem', { name: 'hive' })).not.toHaveAttribute('aria-current');
   expect(screen.getByRole('menuitem', { name: 'site' }).querySelector('svg')).toHaveClass('size-4'); // #231: not lucide's default 24px

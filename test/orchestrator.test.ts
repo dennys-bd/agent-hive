@@ -3972,6 +3972,16 @@ test('moveToStage takes a task outside the flow into a stage of a second flow: a
   assert.deepEqual([quiet.state.tasks[0].stage, quiet.effects], ['triage', []]);
 });
 
+test('moveToStage straight from a stage of one flow to a stage of another keeps the task\'s activity and writes the target\'s first from (#1176)', () => {
+  const given = withMade(withLive(withBugFlow(polled(base(0), [listed(1)]).state), 1, { worktree: '/w/1' }), 1, { sessions: [keptSession('S1')] });
+  const before = work(given, 1);
+  const { state, effects } = reduce(given, { type: 'moveToStage', taskId: 'board:item1', stage: 'triage' });
+  const after = work(state, 1);
+  assert.deepEqual([task(state, 1)?.stage, task(state, 1)?.boardColumn], ['triage', 'Bugs']);
+  assert.deepEqual([after?.id, after?.worktree, sessionsN(state, 1).map((x) => x.id)], [before?.id, '/w/1', ['S1']]);
+  assert.deepEqual(effects, [{ type: 'setColumn', itemId: 'board:item1', column: 'Bugs' }]);
+});
+
 test('setSemaphores replaces the mirror whole with no effect; a semaphoreTurn for a pty no worker runs changes nothing; the reducer stays pure (#798, #799)', () => {
   const memory = { runs: ['A'], line: [{ ptyId: 'B', place: 1 }] };
   const state: State = { ...initialState(1), semaphores: { memory: { runs: [], line: [] }, disk: { runs: [], line: [] } } };
