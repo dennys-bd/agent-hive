@@ -286,7 +286,7 @@ test('workToStop: nothing when nothing of ours answers, another home\'s Hive inc
   };
   const stops: OpenWork = { groups: [{ title: '#1 Task 1', items: [{ kind: 'stage', name: 'Dev' }, { kind: 'session' }] }], experiments: ['Skills'] };
   assert.deepEqual(await answering(stops), stops);
-  const disguised = { groups: [{ title: '#1 ‮Task\n 1', items: [{ kind: 'stage', name: 'D​ev' }, { kind: 'session' }] }], experiments: ['Ski\u0007lls'] };
+  const disguised = { groups: [{ title: '#1 \u202eTask\n\u2028\u2029\u0085 1', items: [{ kind: 'stage', name: 'D\u200bev' }, { kind: 'session' }] }], experiments: ['Ski\u0007lls'] };
   assert.deepEqual(await answering(disguised), stops);
   assert.equal(await answering(), 'unknown', 'an older build: Quit still asks');
   assert.equal(await answering({ groups: 'x', experiments: [] }), 'unknown');

@@ -60,7 +60,7 @@ const HTTP_FORBIDDEN = 403;
 const UI_HEADER = 'x-hive-ui'; // mirrors UI_HEADER in server-facts.ts, which cannot be imported here (it pulls Express into the CLI)
 const HOME_MODE = 0o700; // the home holds the log, the prompts and the credentials
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
-const CONTROL_CHARACTERS = /[\x00-\x1f\x7f]/g;
+const CONTROL_CHARACTERS = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/g; // the line separators too: a title could fake a line of the Quit box (#1201)
 const FORMAT_CHARS = /\p{Cf}/gu; // bidi overrides, zero-width: they could disguise a line of the OS menu
 // hive.log markers (#194): hive.ts's boot line (hive and setup mode), server.ts's POST /stop line, log.ts's ERROR tag
 const BOOT_MARK = ' boot home=';
