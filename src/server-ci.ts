@@ -96,25 +96,36 @@ export function createCiReader({ gql, exec, dispatch, log, state, now = Date.now
 
   // The CI's event of one activity: a query that failed, or a PR the parse left out, reads nothing (never a false pass) and gives ciClock instead,
   // so the timeout still counts
-  function ciEvent({ activityId, urls }: Waiting, reads: Reads, at: string): HiveEvent {
-    const prs = reads.ci?.filter((r) => urls.includes(r.url));
+  function ciEvent({ activityId, urls }: Waiting, answer: Reads, at: string): HiveEvent & { activityId: string } {
+    const prs = answer.ci?.filter((r) => urls.includes(r.url));
     return prs?.length === urls.length ? { type: 'ciRead', activityId, at, prs } : { type: 'ciClock', activityId, at };
+  }
+
+  // #1184: a dispatch may await the next stage's worktree setup for minutes while the timer reads on. Each read is numbered, and an event of one
+  // older than the last its activity got is dropped, so an approval dismissed meanwhile is never applied again
+  let reads = 0;
+  const latest = new Map<string, number>(); // by activity id
+  async function deliver(event: HiveEvent & { activityId: string }, turn: number): Promise<void> {
+    if (turn < (latest.get(event.activityId) ?? 0)) return;
+    latest.set(event.activityId, turn);
+    await dispatch(event);
   }
 
   // One query for the whole list, then each activity's events, one after the other. #1184: reviews that pass go after the CI and any other before
   // it, so passed never fires on a result the same read contradicts; a failed query says nothing of the reviews
   async function read(list: Waiting[]): Promise<void> {
     if (list.length === 0) return;
-    const reads = await ask([...new Set(list.flatMap((w) => w.urls))]);
+    const turn = ++reads;
+    const answer = await ask([...new Set(list.flatMap((w) => w.urls))]);
     const at = new Date(now()).toISOString();
     for (const waiting of list) {
-      const ci = waiting.hasCi ? [ciEvent(waiting, reads, at)] : [];
-      const prs = waiting.hasReviews ? reads.reviews?.filter((r) => waiting.urls.includes(r.url)) : undefined;
+      const ci = waiting.hasCi ? [ciEvent(waiting, answer, at)] : [];
+      const prs = waiting.hasReviews ? answer.reviews?.filter((r) => waiting.urls.includes(r.url)) : undefined;
       const reviews = prs === undefined ? undefined : { type: 'reviewsRead' as const, activityId: waiting.activityId, prs };
       const current = state();
       const isLast = reviews !== undefined && current !== undefined && reviewsReadPassed(current, reviews);
       const own = reviews === undefined ? [] : [reviews];
-      for (const event of isLast ? [...ci, ...own] : [...own, ...ci]) await dispatch(event);
+      for (const event of isLast ? [...ci, ...own] : [...own, ...ci]) await deliver(event, turn);
     }
   }
 

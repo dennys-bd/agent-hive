@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { recordsOf, withRecord } from '../src/activities.js';
 import { reduce } from '../src/orchestrator.js';
 import { createCiReader } from '../src/server-ci.js';
 import type { HiveEvent, Stage, State, Transition } from '../src/types.js';
-import { approve, live, PASSED, polled } from './fixtures/stage-wait.js';
+import { approve, listed, live, PASSED, polled } from './fixtures/stage-wait.js';
 import { APP, CHANGES, ONLY_REVIEWS, SITE, waiting } from './fixtures/stage-wait-reviews.js';
 
 // The wait's reader over reviews (#1184): one query for the CI and the reviews, and the order their events reach the reducer in.
@@ -23,13 +24,20 @@ const APPROVED = ['APPROVED', 'APPROVED'] as const;
 const ASKED = ['CHANGES_REQUESTED', 'CHANGES_REQUESTED'] as const;
 const DISMISSED = ['REVIEW_REQUIRED', 'DISMISSED'] as const;
 
-// The reader over a live state: every event it dispatches goes through reduce, as the server's dispatch does
-function harness(start: State, gql: () => unknown) {
+// The reader over a live state: every event it dispatches goes through reduce, as the server's dispatch does; `slow` runs while the first dispatch
+// is still awaited, as a next stage's worktree setup holds it
+function harness(start: State, gql: (query: string) => unknown, slow?: () => Promise<void>) {
   const h = { state: start, queries: [] as string[], events: [] as HiveEvent[] };
   const reader = createCiReader({
-    gql: async (query) => { h.queries.push(query); return gql(); },
+    gql: async (query) => { h.queries.push(query); return gql(query); },
     exec: async () => ({ stdout: '' }),
-    dispatch: async (event) => { h.events.push(event); const { state, effects } = reduce(h.state, event); h.state = state; return effects; },
+    dispatch: async (event) => {
+      h.events.push(event);
+      const { state, effects } = reduce(h.state, event);
+      h.state = state;
+      if (h.events.length === 1) await slow?.();
+      return effects;
+    },
     log: { error: () => undefined }, state: () => h.state,
   });
   return { h, reader };
@@ -101,4 +109,34 @@ test('a GitLab MR never reaches GitHub and reads unread, which holds the conditi
   const { h, reader } = harness(waiting(ONLY_REVIEWS, [PASSED], MR), () => ({}));
   await reader.readAll();
   assert.deepEqual([h.queries, h.events.map((e) => (e.type === 'reviewsRead' ? e.prs : e.type)), stageOf(h.state)], [[], [[{ url: MR, changes: [], approvals: 0, unread: true }]], 'PR']);
+});
+
+// Two tasks waiting in the same stage: the first with APP open, the second with SITE
+const SECOND = 'board:item2';
+function twoWaiting(wait: Partial<Stage>): State {
+  const s = reduce(waiting(wait), { type: 'poll', source: 'board', items: [listed('PR'), listed('PR', { itemId: SECOND, id: '2' })] }).state;
+  const record = recordsOf(s, SECOND).at(-1);
+  assert.ok(record, 'the second task waits too');
+  return withRecord(s, { ...record, prs: [{ url: SITE, state: 'open' }] });
+}
+const secondOf = (s: State): string | undefined => s.tasks.find((t) => t.item.itemId === SECOND)?.stage;
+
+test('one query reads two waits, each given its own PRs alone (#1184)', async () => {
+  const { h, reader } = harness(twoWaiting(CI_AND_REVIEWS), () => ({ p0: answer('SUCCESS', ...APPROVED), p1: answer(null, ...APPROVED) }));
+  await reader.readAll();
+  const read = h.events.map((e) => (e.type === 'ciRead' || e.type === 'reviewsRead' ? [e.type, e.prs.map((p) => p.url)] : e.type));
+  assert.deepEqual([h.queries.length, read], [1, [['ciRead', [APP]], ['reviewsRead', [APP]], ['ciRead', [SITE]], ['reviewsRead', [SITE]]]]);
+  assert.deepEqual([stageOf(h.state), secondOf(h.state)], ['Done', 'PR']);
+});
+
+test('a read held back behind another task\'s slow dispatch never lands over a newer one: an approval dismissed meanwhile stays gone (#1184)', async () => {
+  let isDismissed = false;
+  // SITE is p1 beside APP, and p0 once the first task left
+  const gql = (query: string): unknown => {
+    const site = isDismissed ? answer('SUCCESS', ...DISMISSED) : answer('SUCCESS', ...APPROVED);
+    return query.includes(APP) ? { p0: answer('SUCCESS', ...APPROVED), p1: site } : { p0: site };
+  };
+  const { h, reader } = harness(twoWaiting(ONLY_REVIEWS), gql, async () => { isDismissed = true; await reader.readAll(); });
+  await reader.readAll();
+  assert.deepEqual([h.queries.length, stageOf(h.state), secondOf(h.state)], [2, 'Done', 'PR']);
 });
