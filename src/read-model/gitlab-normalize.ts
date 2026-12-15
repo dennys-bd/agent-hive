@@ -61,9 +61,9 @@ const reviewStatesOf = (mr: Json): (string | null)[] => nodesOf(mr.reviewers, 'r
   return interaction === null || interaction === undefined ? null : nullableText(objectOf(interaction, 'mergeRequestInteraction'), 'reviewState');
 });
 
-// Changes from any reviewer first, then the approvals. GitLab's approved is true on a project with no approval rule, so only an MR someone
-// approved reads approved
-function decisionOf(mr: Json): PrReviewDecision | null {
+/** Changes from any reviewer first, then the approvals. GitLab's approved is true on a project with no approval rule, so only an MR someone
+ * approved reads approved. */
+export function decisionOf(mr: Json): PrReviewDecision | null {
   const states = reviewStatesOf(mr);
   if (states.includes('REQUESTED_CHANGES')) return 'changes';
   if (flagOf(mr, 'approved') && nodesOf(mr.approvedBy, 'approvedBy').length > 0) return 'approved';

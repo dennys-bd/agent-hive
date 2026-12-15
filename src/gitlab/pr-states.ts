@@ -17,15 +17,16 @@ export type GitlabReadAccess = (host: string) => Promise<Pick<GitlabApi, 'get'> 
 /** What a read answers: what it read, and one line per host or MR that failed. */
 export interface MrReads<T> { reads: T[]; failures: string[] }
 
-interface Entry { url: string; link: PrLink }
+/** One MR to read: its link as the task holds it, and that link parsed. */
+export interface MrEntry { url: string; link: PrLink }
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const mrPath = ({ repository, number }: PrLink): string => `projects/${projectPath(repository)}/merge_requests/${number}`;
 
 // The links parsePrLink reads, by host, in the order each host first appears
-function byHost(urls: readonly string[]): Map<string, Entry[]> {
-  const hosts = new Map<string, Entry[]>();
+function byHost(urls: readonly string[]): Map<string, MrEntry[]> {
+  const hosts = new Map<string, MrEntry[]>();
   for (const url of urls) {
     const link = parsePrLink(url);
     if (link !== undefined) hosts.set(link.host, [...(hosts.get(link.host) ?? []), { url, link }]);
@@ -38,9 +39,9 @@ function byHost(urls: readonly string[]): Map<string, Entry[]> {
 const isHostWide = (err: unknown): boolean => err instanceof SourceRateLimitError || err instanceof SourceNotConnectedError
   || (err instanceof Error && ['TypeError', 'TimeoutError', 'AbortError'].includes(err.name));
 
-// Every MR through `read`, one host after the other: a host with no account fails once for all its MRs, a failed MR fails alone, unless
-// its failure is the host's
-async function eachMr<T>(urls: readonly string[], access: GitlabReadAccess, read: (api: Pick<GitlabApi, 'get'>, entry: Entry) => Promise<T>): Promise<MrReads<T>> {
+/** Every MR through `read`, one host after the other: a host with no account fails once for all its MRs, a failed MR fails alone, unless
+ * its failure is the host's. A: what `read` needs of the host's client (#1185). */
+export async function eachMr<A, T>(urls: readonly string[], access: (host: string) => Promise<A | undefined>, read: (api: A, entry: MrEntry) => Promise<T>): Promise<MrReads<T>> {
   const reads: T[] = [];
   const failures: string[] = [];
   for (const [host, entries] of byHost(urls)) {
@@ -66,7 +67,7 @@ async function eachMr<T>(urls: readonly string[], access: GitlabReadAccess, read
 
 // The MR's state and times. An unknown state or an odd answer is no evidence of anything, so the MR keeps the state it had; GitLab's own text
 // is never quoted back, since it would reach hive.log
-async function stateOf(api: Pick<GitlabApi, 'get'>, { url, link }: Entry): Promise<TaskPr> {
+async function stateOf(api: Pick<GitlabApi, 'get'>, { url, link }: MrEntry): Promise<TaskPr> {
   const { body } = await api.get(mrPath(link));
   if (!isRecord(body) || typeof body.state !== 'string') throw new Error('unexpected answer');
   const state = mrState(body.state);
@@ -82,7 +83,7 @@ const commitOf = (item: unknown): CommitRead[] => {
 
 // The MR's commits as the GitHub read gives a PR's (#742): the count, the first RECENT_MAX listed and those of them dated after the MR opened.
 // No checks until #790
-async function activityOf(api: Pick<GitlabApi, 'get'>, { url, link }: Entry, openedAt: string | undefined): Promise<PrActivity> {
+async function activityOf(api: Pick<GitlabApi, 'get'>, { url, link }: MrEntry, openedAt: string | undefined): Promise<PrActivity> {
   const listed = await listAll(api, `${mrPath(link)}/commits?per_page=${RECENT_MAX}`);
   const recent = listed.slice(0, RECENT_MAX).flatMap(commitOf);
   const opened = openedAt === undefined ? Number.NaN : Date.parse(openedAt);
