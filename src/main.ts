@@ -24,6 +24,8 @@ import { readPackage } from './update-package.js';
 import { createViewerUpdates, registerUpdateIpc, sendUpdate, updateItems } from './update-viewer.js';
 import { createViewerAuth } from './viewer-auth.js';
 import { createViewerStop } from './viewer-stop.js';
+import { createAppRestart, registerRestartIpc } from './restart-app.js';
+import { createExec } from './exec-path.js';
 import { createRunHiveWindows, registerRunHiveIpc } from './run-hive-window.js';
 import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
@@ -460,6 +462,24 @@ async function installUpdate(): Promise<void> {
   });
 }
 
+// The Developer Tools card's restart (#937): the whole app, not only the daemon as the menu's Restart
+const execTool = createExec({ platform: process.platform, env: process.env, dirsFor: () => [] });
+const restartApp = createAppRestart({
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+  bundle: join(app.getPath('exe'), '..', '..', '..'), // <bundle>/Contents/MacOS/<exe>
+  stop: viewerStop,
+  releaseLock: () => app.releaseSingleInstanceLock(),
+  takeLock: () => void app.requestSingleInstanceLock(),
+  run: ([file, args]) => execTool(file, [...args]),
+  quit: () => {
+    quitting = true;
+    app.quit();
+  },
+  startDaemon: restartDaemon,
+  report: reportError,
+});
+
 // The menu (#197 over #196, #194, #192 and #193): the Hive's status, its reason when it is not running; while it runs, the signal radios
 // (once the stream has one), the plan lines (once a reading has arrived) and the worker lines; the update line while a newer release is
 // available (#1165); then Show Hive, Settings…, Restart and Quit.
@@ -583,6 +603,9 @@ registerRunHiveIpc({ handle: (channel, listener) => ipcMain.handle(channel, list
 
 // The update notice's getter and action (#1165): the checks live in update-viewer.ts
 registerUpdateIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, updates, installUpdate });
+
+// The Developer Tools card's restart (#937): its order lives in restart-app.ts
+registerRestartIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, restart: restartApp });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the running viewer gets second-instance and opens or focuses its main window

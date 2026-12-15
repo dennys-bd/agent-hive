@@ -130,3 +130,9 @@ export const devToolsResetCommand = (platform: NodeJS.Platform): PlatformCommand
 
 /** System Settings on its Developer Tools pane (#937). */
 export const devToolsPaneCommand = (platform: NodeJS.Platform): PlatformCommand => onMac(platform, ['/usr/bin/open', [DEV_TOOLS_PANE]]);
+
+/** Opens a macOS app's bundle as a new instance (#937): launched by macOS, so it is its own responsible app, which a relaunched one is not. */
+export function openAppCommand(platform: NodeJS.Platform, bundle: string): PlatformCommand {
+  if (platform !== 'darwin') throw new Error(`Opening an app is not supported on ${platform}`);
+  return ['/usr/bin/open', ['-n', bundle]];
+}
