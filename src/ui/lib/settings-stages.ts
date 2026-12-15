@@ -2,7 +2,7 @@ import { flatten } from '../../flows.js';
 import { destinationOf } from '../../stage-delete.js';
 import { type HiveAction, rubricLines, SCORE_MAX } from '../../stage-agent.js';
 import { DURATION, HIVE_SOURCE, inFlow, isGate, onSource } from '../../tasks.js';
-import { type ActionSourceType, type AgentId, type CiChecks, DEFAULT_AGENT, type EvaluateRow, SOURCE_ACTIONS, type SourceAction, type SourceFields, isLeaving, type ItemAction, LEAVING_ACTIONS, type Flow, type OnMissing, type Stage, type StageAction, type Task } from '../../types.js';
+import { type ActionSourceType, type AgentId, type CiChecks, DEFAULT_AGENT, type EvaluateRow, SOURCE_ACTIONS, type SourceAction, type SourceFields, isLeaving, type ItemAction, LEAVING_ACTIONS, type Flow, type OnMissing, type Stage, type StageAction, type Task, type WaitCondition } from '../../types.js';
 import { t, tPlural } from '../i18n.js';
 import type { FlowDraft } from './settings-flows.js';
 
@@ -20,7 +20,7 @@ import type { FlowDraft } from './settings-flows.js';
 // reviewers / judge / threshold / rubric (#877): an evaluate stage's rows, its threshold as typed and its rubric
 // flow (#565): its FlowDraft's id; the draft's lists stay flat
 // clearSession (#494): the stage forgets its run's session when a transition takes the task out; kept as typed, sent only on a stage that runs an agent
-export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; gate: boolean; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string }
+export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; gate: boolean; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; conditions: WaitCondition[]; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string }
 /** One reviewer or the judge as the form edits it (#877): '' = absent model / specialized agent; focus unused on the judge. id: a React key, never sent. */
 export interface EvaluateRowDraft { id: string; agent: AgentId; model: string; specializedAgent: string; focus: string }
 /** What a stage's maps are keyed against: a source row's id and its name as typed. */
@@ -46,7 +46,7 @@ const rowFrom = (r: EvaluateRowDraft): EvaluateRow => ({ agent: r.agent, ...opti
 // #475, #877: a stage holding a worker sends its cap: a prompt, a skill or an evaluate stage
 const capKey = (c: StageDraft): Partial<Stage> => (c.maxWorkers.trim() === '' ? {} : { maxWorkers: Number(c.maxWorkers.trim()) });
 
-export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', session: 'new', model: '', agent: '', from: {}, onStart: {}, gate: false, verdicts: [], prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '' });
+export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', session: 'new', model: '', agent: '', from: {}, onStart: {}, gate: false, verdicts: [], conditions: [], prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '' });
 
 /** A number field's text: 0 or absent = no limit = empty. */
 export const numberField = (n?: number): string => (n ? String(n) : '');
@@ -79,6 +79,7 @@ export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgen
   ciChecks: c.ciChecks ?? 'required', checks: c.checks ?? [], rerunOnce: c.rerunOnce ?? false, // #834: the form starts on required with the switch off
   timeout: c.action === 'waitForCi' ? c.timeout ?? '' : '60m', // #834: a saved wait with no key has no limit; a stage turned into one starts on 60m
   queueTimeout: c.action === 'waitForCi' ? c.queueTimeout ?? '' : '30m', // #598: a saved wait with no key has no queue limit; a stage turned into one starts on 30m
+  conditions: c.conditions ?? [], // #1181: kept as loaded until node 2.1's editor, so a save sends a wait stage back whole
   reviewers: (c.reviewers ?? []).map(rowDraft), judge: c.judge === undefined ? emptyRow(defaultAgent) : rowDraft(c.judge),
   threshold: c.threshold === undefined ? '7' : String(c.threshold), rubric: c.rubric ?? '', // #877: the form starts on 7, as the handoff draws it
 });
@@ -89,6 +90,7 @@ function actionKeys(c: StageDraft, action: HiveAction): Partial<Stage> {
     return { action, reviewers: c.reviewers.map((r) => ({ ...rowFrom(r), focus: r.focus.trim() })), judge: rowFrom(c.judge), threshold: Number(c.threshold.trim()), rubric: c.rubric, ...capKey(c) };
   }
   if (action === 'commands') return { action, commands: c.commands, stopOnFailure: c.stopOnFailure, onMissing: c.onMissing };
+  if (action === 'wait') return { action, conditions: c.conditions };
   if (action !== 'waitForCi') return { action };
   return { action, ciChecks: c.ciChecks, ...(c.ciChecks === 'list' ? { checks: c.checks } : {}), rerunOnce: c.rerunOnce, ...optional('timeout', c.timeout), ...optional('queueTimeout', c.queueTimeout) };
 }

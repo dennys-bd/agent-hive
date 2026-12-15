@@ -1,7 +1,7 @@
 // .tsx without JSX: vitest.config.ts only picks test/ui/**/*.test.tsx
 import { expect, test } from 'vitest';
 import { answerableActivity, semaphoreWait, taskState } from '@/lib/task-state';
-import type { Activity, PrState, SemaphoreState, Stage, Task, Worker } from '../../src/types';
+import type { Activity, PrState, SemaphoreState, Stage, StageWait, Task, Worker } from '../../src/types';
 import { activityIdOf, taskPairOf } from '../fixtures/work';
 
 const T0 = '2026-10-01T10:00:00.000Z';
@@ -103,4 +103,11 @@ test('a worker in a semaphore line reads backoff, but a question to the user sti
   expect(taskState(TASK, withSems([run('working')], line))).toBe('backoff');
   expect(taskState(TASK, withSems([run('working')], {}))).toBe('working');
   expect(taskState(TASK, withSems([run('working'), run('waiting', 2)], line))).toBe('waiting');
+});
+
+test('a wait holding the user\'s approval reads approval and is answerable; a wait with none reads working (#1181)', () => {
+  const wait: StageWait = { stage: 'PR', since: T0, passed: [] };
+  expect(taskState(TASK, stateOf([], { approval: true, live: { wait } }))).toBe('approval');
+  expect(answerableActivity(TASK, stateOf([], { approval: true, live: { wait } }))?.wait).toEqual(wait);
+  expect(taskState(TASK, stateOf([], { live: { wait: { ...wait, passed: ['approval'] } } }))).toBe('working');
 });

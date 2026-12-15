@@ -421,8 +421,14 @@ export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = 
 /** What a stage does with a stopped task instead of running a prompt (#573: was cleanup): deleteActivity deletes the task's activity; commands
  * runs a list of the workspace's commands in its worktree and ends with a verdict (#755); waitForCi waits for the checks of the task's open PRs
  * and ends with a verdict (#834); skill (#710) runs one of the Hive's skills as its agent's prompt, /hive:<skill>: an agent stage, unlike the others.
- * evaluate (#877) runs reviewers and a judge read-only in the task's worktree and ends with a verdict from the judge's scores against the stage's threshold. */
-export type StageAction = 'deleteActivity' | 'commands' | 'waitForCi' | 'skill' | 'evaluate';
+ * evaluate (#877) runs reviewers and a judge read-only in the task's worktree and ends with a verdict from the judge's scores against the stage's threshold.
+ * wait waits on its conditions with no worker and ends with passed or a condition's own trigger (#1181). */
+export type StageAction = 'deleteActivity' | 'commands' | 'waitForCi' | 'skill' | 'evaluate' | 'wait';
+
+/** What a wait stage checks before its task goes on (#1181): the user's approval, the PRs' CI, their reviews, their merge. Written in this
+ * order; the parser admits each only once the reducer settles it. */
+export const WAIT_CONDITIONS = ['approval', 'ci', 'reviews', 'merge'] as const;
+export type WaitCondition = (typeof WAIT_CONDITIONS)[number];
 
 /** What a commands stage does with a command that has no line in the task's workspace (#755): fail the stage before anything runs, or skip it.
  * A name the Comb no longer has fails it either way. */
@@ -455,6 +461,8 @@ export interface Stage {
   rerunOnce?: boolean; // #834: with action waitForCi only, required there: re-run the failed Actions jobs once per head commit before failing
   timeout?: string; // #834, #598: with action waitForCi only: how long one check may run, from its own start (TIMEOUT); absent = no limit
   queueTimeout?: string; // #598: with action waitForCi only: how long a check may wait for a runner, from its suite's creation (TIMEOUT); absent = no queue limit
+  conditions?: WaitCondition[]; // #1181: with action wait only, required there: what the wait checks, in WAIT_CONDITIONS order
+  reviewsExcept?: string[]; // #1181: with "reviews" in conditions only: repositories whose PRs never hold the reviews condition (node 1.4)
   reviewers?: EvaluateRow[]; // #877: with action evaluate only, required there (may be empty): each runs read-only in parallel with its focus
   judge?: EvaluateRow; // #877: with action evaluate only, required there; no focus
   threshold?: number; // #877: with action evaluate only, required there: 0..10, every dimension's score must reach it
@@ -642,8 +650,9 @@ export interface JudgeScore { dimension: string; score: number; evidence: string
 export const EVALUATION_FAILED = 'evaluation failed: ';
 /** How a failed evaluation with no failed transition starts on its activity's error (#877): the failing dimensions follow. */
 export const EVALUATION_REJECTED = 'evaluation rejected: ';
-/** What fires a transition (#134): the stage ended with no approval, the user approved, the user sent feedback, or the stage gave a verdict. */
-export const TRIGGERS = ['done', 'approved', 'feedback', 'verdict'] as const;
+/** What fires a transition (#134): the stage ended with no approval, the user approved, the user sent feedback, or the stage gave a verdict;
+ * out of a wait stage (#1181), every checked condition passed, CI failed, changes were requested, or the PR merged. */
+export const TRIGGERS = ['done', 'approved', 'feedback', 'verdict', 'passed', 'ciFailed', 'changesRequested', 'merged'] as const;
 export type Trigger = (typeof TRIGGERS)[number];
 /** A transition's `to` that takes the task out of the Hive (#134), as the end of the last stage did. No stage may take the name. */
 export const END = 'end';
@@ -725,6 +734,10 @@ export type MachineId = string;
 export const LOCAL_MACHINE: MachineId = 'local';
 export const WSL_MACHINE_PREFIX = 'wsl:'; // #931: followed by the distro's name
 
+/** A wait stage in flight on its activity (#1181): the stage it waits in, since when, and the conditions passed now, in WAIT_CONDITIONS order.
+ * Persisted, so the wait goes on after a boot. */
+export interface StageWait { stage: string; since: string; passed: WaitCondition[] }
+
 /** The work in progress inside a workspace (glossary: activity): a task's worktree and branch, or the checkout, and its run. Deleting the
  * activity removes it; its ActivityRecord (same id) stays. */
 export interface Activity {
@@ -741,6 +754,7 @@ export interface Activity {
   lastSetup?: SetupRows; // #390: the last setup that failed, its run and rows, for the Start dialog once the mark is gone; dropped by the next setupStarted and a manual start; persisted like error
   commands?: StageCommands; // #755: a commands stage in flight: the task is running; persisted so the boot stops it, never past the boot
   ci?: StageCi; // #834: a wait-for-CI stage in flight: no worker, no process; persisted, so the wait goes on after a boot
+  wait?: StageWait; // #1181: a wait stage in flight: no worker, no process; its approval, when checked, is `approval`; persisted
   evaluate?: StageEvaluate; // #877: an evaluate stage in flight: the task is running; persisted so the boot stops it
   sync?: ForkSyncResult; // #854: the last automatic fork sync before this activity's worktree, failed or not; persisted while the activity lives
   sessionId?: string; // what a continue resumes
@@ -1907,6 +1921,7 @@ export type HiveEvent =
   | { type: 'ciClock'; activityId: string; at: string } // #834: a tick at `at` (ISO) with no read (the query failed or left a PR out): only the timeout is checked
   | { type: 'ciRead'; activityId: string; at: string; prs: CiPrRead[] } // #834: one read of the activity's open PRs' checks at `at` (ISO): the wait goes on, passes, re-runs or fetches the failed logs
   | { type: 'ciFailed'; activityId: string; names: string[]; output: string } // #834: the failed logs are in: the wait ends failed; names: the failed checks', what the error lists
+  | { type: 'stopWait'; activityId: string } // #1181: the task's Stop or a sleep reached a wait, which holds no pty: the wait ends, stopped, with no transition
   | { type: 'stopCi'; activityId: string } // #834: the task's Stop or a sleep reached a wait for CI, which holds no pty: the wait ends, stopped, with no verdict
   | { type: 'evaluateJudging'; activityId: string; runId: string } // #877: every reviewer answered; the judge runs
   | { type: 'evaluateEnded'; activityId: string; runId: string; scores: JudgeScore[]; findings: ReviewFinding[] } // #877: the judge answered, one score per dimension

@@ -233,3 +233,9 @@ test('entry: a draft may set it to a stage of the copy; a stage the copy lacks o
   assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Nope' }, 'claude'), ['base.flow.entry: no such stage in the flow']);
   assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Delivered' }, 'claude'), ['base.flow.entry: Delivered is where a run holds its finished tasks']);
 });
+
+test('flowIssues refuses a wait stage until a run can hold one (#1181)', () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const wait: BenchStage = { name: 'Wait', action: 'wait', conditions: ['approval'] };
+  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, wait] }, 'claude'), [`base.flow.stages[${flow.stages.length}].action: a run cannot hold a wait stage yet`]);
+});

@@ -1,0 +1,20 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MESSAGES as messages } from '../src/ui/i18n.js';
+
+// #1181: the copy the UI builds from a trigger's name, for the wait's four triggers, in both languages with the design's words
+const KEYS = ['passed', 'ciFailed', 'changesRequested', 'merged'].flatMap((t) => [
+  `flow.trigger.${t}`, `settings.transitions.when.${t}`, `settings.transitions.when.${t}.hint`, `settings.transitions.prompt.hint.${t}`,
+]);
+
+test('every wait trigger has its pill, its "when" with a hint and its prompt hint in English and Portuguese (#1181)', () => {
+  for (const key of [...KEYS, 'settings.stages.action.wait']) {
+    for (const lang of ['en', 'pt'] as const) assert.ok((messages[lang] as Record<string, string>)[key]?.trim(), `${lang} ${key}`);
+  }
+});
+
+test('the pills read the design\'s words (#1181)', () => {
+  const pill = (lang: 'en' | 'pt', t: string) => (messages[lang] as Record<string, string>)[`flow.trigger.${t}`];
+  assert.deepEqual(['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => pill('en', t)), ['passed', 'CI failed', 'changes requested', 'merged']);
+  assert.deepEqual(['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => pill('pt', t)), ['passou', 'CI falhou', 'mudanças pedidas', 'mergeado']);
+});

@@ -30,7 +30,7 @@ const refuse = (res: Response, refusal: Refusal): void => {
 };
 
 /** A task awaiting approval and the approval it holds (#268, #693): what the routes check an answer against. */
-interface Awaiting { task: Task; approval: TaskApproval }
+interface Awaiting { task: Task; approval: TaskApproval; isWaiting: boolean }
 
 // The task a route acts on (#268): a live task activity's (#629), awaiting approval, and with a held session when `held` asks for one.
 function awaiting(state: State, activityId: string, held: boolean): Awaiting | Refusal {
@@ -38,12 +38,12 @@ function awaiting(state: State, activityId: string, held: boolean): Awaiting | R
   if ('status' in target) return target;
   const { approval } = target.activity;
   if (!approval) return { status: HTTP_CONFLICT, message: NOT_AWAITING_MESSAGE };
-  return held && approval.until === undefined ? { status: HTTP_CONFLICT, message: NOT_HELD_MESSAGE } : { task: target.task, approval };
+  return held && approval.until === undefined ? { status: HTTP_CONFLICT, message: NOT_HELD_MESSAGE } : { task: target.task, approval, isWaiting: target.activity.wait !== undefined };
 }
 
 // #134, #693: feedback goes where its transition does; an approve where the approval's verdict leads, the rule the reducer's answer reads
-const hasExit = (state: State, { task, approval }: Awaiting, trigger: UserTrigger): boolean =>
-  (trigger === 'approved' ? approvable(state, task, approval) : answerable(state, task, trigger));
+const hasExit = (state: State, { task, approval, isWaiting }: Awaiting, trigger: UserTrigger): boolean =>
+  (trigger === 'approved' ? approvable(state, task, approval, isWaiting) : answerable(state, task, trigger, isWaiting));
 
 // The feedback the body asks for, or why not: its text, or the prompt a key names (#379: mergeBase, rendered on the task's base remote as
 // the open route renders it), never both; without control characters, trimmed, 1 to FEEDBACK_MAX characters; start a boolean. Every task

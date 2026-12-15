@@ -147,6 +147,14 @@ test('a wait-for-CI stage keeps its checks, its switch and its wait through the 
   assert.equal(['ciChecks', 'checks', 'rerunOnce', 'timeout'].some((key) => key in prompt), false);
 });
 
+test('a wait stage keeps its conditions through the draft, so a Settings save sends it back whole; no other action sends conditions (#1181)', () => {
+  const stage: Stage = { name: 'PR', from: { work: ['Review'] }, action: 'wait', conditions: ['approval'] };
+  const draft = stageDraft(stage, ROWS, FLOW);
+  assert.deepEqual(stageFrom(draft, ROWS), stage);
+  assert.deepEqual(emptyStage(FLOW).conditions, []);
+  assert.equal('conditions' in stageFrom({ ...draft, action: '', prompt: '/x' }, ROWS), false);
+});
+
 test('a wait-for-CI stage keeps its queue limit through the draft; a new draft and a stage turned into a wait start on 30m; a saved wait without the key stays without one; an empty one sends no key (#598)', () => {
   const stage: Stage = { name: 'ci', from: { work: ['CI'] }, action: 'waitForCi', ciChecks: 'required', rerunOnce: false, timeout: '30m', queueTimeout: '2h' };
   const draft = stageDraft(stage, ROWS, FLOW);

@@ -49,7 +49,22 @@ const target = (value: unknown, field: string, scope: FlowScope): string => {
   return (typeof value === 'string' ? stages.find((s) => s.name === value)?.name : undefined) ?? fail(field, `names no stage nor "${END}"`);
 };
 
-const trigger = (value: unknown, field: string): Trigger => TRIGGERS.find((t) => t === value) ?? fail(field, 'must be "done", "approved", "feedback" or "verdict"');
+const trigger = (value: unknown, field: string): Trigger => TRIGGERS.find((t) => t === value) ?? fail(field, `must be one of ${TRIGGERS.join(', ')}`);
+
+// #1181: a wait's own triggers the reducer settles today; ciFailed, changesRequested and merged open with their conditions' nodes
+const NOT_YET: readonly Trigger[] = ['ciFailed', 'changesRequested', 'merged'];
+
+// A wait ends with passed or with one of its conditions' outcomes, never with done, an approval or a verdict (#1181); passed leaves a wait only.
+// Checked before the verdict, so a verdict out of a wait names the wait rather than a missing verdict
+function checkWaitTrigger(from: Stage, when: Trigger, field: string): void {
+  if (NOT_YET.includes(when)) fail(`${field}.when`, `"${when}" is not supported yet`);
+  if (from.action !== 'wait') {
+    if (when === 'passed') fail(`${field}.when`, '"passed" only leaves a wait stage');
+    return;
+  }
+  if (when === 'done' || when === 'approved' || when === 'verdict') fail(`${field}.when`, `"${when}" cannot leave "${from.name}", which waits: use "passed" or "feedback"`);
+  if (when === 'feedback' && !(from.conditions ?? []).includes('approval')) fail(`${field}.when`, `"feedback" needs "${from.name}" to check "approval"`);
+}
 
 // verdict goes with when verdict only and names one the origin can give: its own on a prompt stage, passed / failed on commands and wait for CI
 function parseVerdict(raw: Record<string, unknown>, field: string, from: Stage, when: Trigger): Pick<Transition, 'verdict'> {
@@ -67,6 +82,7 @@ function parseVerdict(raw: Record<string, unknown>, field: string, from: Stage, 
 // approved and feedback answer a stage with approval; done leaves a stage without it, except commands, wait for CI and evaluate (#877), which only end with
 // passed or failed. A gate may take its own feedback (#757): its run resumes the session the feedback box names
 function checkTrigger(from: Stage, when: Trigger, field: string): void {
+  if (from.action === 'wait') return; // #1181: checkWaitTrigger's
   if ((when === 'approved' || when === 'feedback') && from.approval !== true) fail(`${field}.when`, `"${when}" needs "${from.name}" to have "approval"`);
   if (when === 'done' && from.approval === true) fail(`${field}.when`, `"done" cannot leave "${from.name}", which has "approval": use "approved"`);
   if (when === 'done' && hasFixedVerdicts(from)) {
@@ -76,7 +92,7 @@ function checkTrigger(from: Stage, when: Trigger, field: string): void {
 
 function parseMaxTries(value: unknown, when: Trigger, field: string): Pick<Transition, 'maxTries'> {
   if (value === undefined) return {};
-  if (!isAutomatic(when)) fail(field, 'only goes with "when": "done" or "verdict": your transitions have no limit');
+  if (!isAutomatic(when)) fail(field, `only goes with an automatic "when" (${TRIGGERS.filter(isAutomatic).join(', ')}): your transitions have no limit`);
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) return fail(field, 'must be an integer ≥ 1');
   return { maxTries: value };
 }
@@ -103,6 +119,7 @@ function parseTransition(raw: unknown, field: string, scope: FlowScope, parseSou
   const from = stageNamed(raw.from, `${field}.from`, scope);
   const to = target(raw.to, `${field}.to`, scope);
   const when = trigger(raw.when, `${field}.when`);
+  checkWaitTrigger(from, when, field);
   const verdict = parseVerdict(raw, field, from, when);
   checkTrigger(from, when, field);
   const label = text(raw.label, `${field}.label`);

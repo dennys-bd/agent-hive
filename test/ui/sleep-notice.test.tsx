@@ -2,7 +2,7 @@ import { fireEvent, render } from '@testing-library/react';
 import { toast } from '@/lib/toast';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { CloseTabContext, type CloseTabSettings } from '@/components/close-tab-notice';
-import { showSleepNotice, sleepInput, useSleptNotices } from '@/components/sleep-notice';
+import { showSleepNotice, sleepInput, stopsByRoute, useSleptNotices } from '@/components/sleep-notice';
 import { setLanguage } from '@/i18n';
 import type { Activity, SleepingRun } from '@/lib/activities';
 import { resetViewState } from '@/lib/view-state';
@@ -64,4 +64,10 @@ test('an auto or an idle sleep the activities gain shows its notice once while i
   expect(shown()).toBe(1);
   rerender(<Watch activities={[activity([asleep('W8', 'idle'), asleep('W9', 'idle')])]} />);
   expect(shown()).toBe(2);
+});
+
+test('a wait is stopped through its own route, as a wait for CI is (#1181)', () => {
+  const wait = { stage: 'PR', since: '2026-12-14T00:00:00.000Z', passed: [] };
+  const base = activity();
+  expect(stopsByRoute({ ...base, activity: { ...base.activity, wait } } as Activity)).toBe(true);
 });

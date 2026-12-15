@@ -82,8 +82,9 @@ export type CanContinue = (freed: State, worker: Worker, moved: Task, next: Stag
  * carrying the feedback. With no transition for the answer, nothing changes: the task keeps awaiting (the route refuses it first). */
 export function answer(state: State, id: string, end: EndOf, canContinue: CanContinue): Reduced {
   const found = awaiting(state, id);
+  const isWaiting = found?.activity.wait !== undefined;
   // #693: an approve's end is approvalEnd's, so its guard is the approval's exit, the rule the approve route checks
-  const exits = found !== undefined && (end.trigger === 'feedback' ? answerable(state, found.task, 'feedback') : approvable(state, found.task, found.activity.approval));
+  const exits = found !== undefined && (end.trigger === 'feedback' ? answerable(state, found.task, 'feedback', isWaiting) : approvable(state, found.task, found.activity.approval, isWaiting));
   if (!found || !exits) return none(state);
   const { task } = found;
   const worker = heldWorker(state, found.activity);

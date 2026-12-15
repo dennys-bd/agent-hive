@@ -56,7 +56,7 @@ test('pruneWork keeps a task activity whose tasks all left while its worktree is
   const left = (work: Partial<Activity>): State => withWork(base([]), ID, work);
   const kept = left({ worktree: '/w/1' });
   assert.equal(pruneWork(kept), kept, 'kept: the same state');
-  const gone: [string, Partial<Activity>][] = [['no worktree', {}], ['worktreeGone', { worktree: '/w/1', worktreeGone: true }], ['a run', { worktree: '/w/1', workerId: 'w1' }], ['deleting', { worktree: '/w/1', deleting: true }], ['the checkout', { worktree: '/repo', local: true }]];
+  const gone: [string, Partial<Activity>][] = [['no worktree', {}], ['worktreeGone', { worktree: '/w/1', worktreeGone: true }], ['a run', { worktree: '/w/1', workerId: 'w1' }], ['deleting', { worktree: '/w/1', deleting: true }], ['the checkout', { worktree: '/repo', local: true }], ['a wait (#1181)', { worktree: '/w/1', wait: { stage: 'PR', since: '2026-12-14T10:00:00.000Z', passed: [] } }]];
   for (const [why, work] of gone) {
     const pruned = pruneWork(left(work));
     assert.deepEqual([pruned.activities, pruned.activityRecords], [[], []], why);

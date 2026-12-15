@@ -34,6 +34,7 @@ import { freedLostRuns, stageCommandEnded, stageCommandOutput, stageCommandStart
 import { evaluateBroken, evaluateEnded, evaluateJudging, haltEvaluate } from './stage-evaluate.js';
 import { holdsWorker } from './stage-agent.js';
 import { ciClock, ciFailed, ciRead, haltCi, startCi } from './stage-ci.js';
+import { answerWait, haltWait, reconcileWaits, startWait } from './stage-wait.js';
 import { renameStages } from './stage-rename.js';
 import { placeVanished } from './vanished-stages.js';
 import { flatten } from './flows.js';
@@ -175,6 +176,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'ciRead': return afterCommands(state, ciRead(state, event)); // #834: a passed wait moves the task on, as a commands stage's end does
     case 'ciClock': return afterCommands(state, ciClock(state, event)); // #834: only a timeout; #134: a routed failure moves the task, as a pass does
     case 'ciFailed': return afterCommands(state, ciFailed(state, event)); // #834; #134: a routed failure moves the task, as a pass does
+    case 'stopWait': return none(haltWait(state, event.activityId)); // #1181: no fill: the task stops in its stage, nothing freed
     case 'stopCi': return none(haltCi(state, event.activityId)); // #834: no fill: the task stops in its stage, nothing freed
     case 'evaluateJudging': return none(evaluateJudging(state, event)); // #877: no fill: a phase for the card
     case 'evaluateEnded': return afterCommands(state, evaluateEnded(state, event)); // #877: the worker frees and the verdict routes, as a commands stage's end
@@ -234,7 +236,10 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'worktreeReady': return worktreeReady(state, event); // no fill: a task with auto off is never a candidate
     case 'moveToStage': return fill(moveToStage(state, event)); // any task with auto that entered a prompt stage may take a free worker (#366, #708)
     case 'leaveFlow': return leaveFlow(state, event.taskId); // #566: frees no worker, so no fill
-    case 'approve': return fill(approve(state, liveTaskId(state, event.activityId), canContinue)); // a held worker goes on in place when canContinue allows (#321); else the fill decides
+    case 'approve': { // #1181: a wait's approval settles its condition, and a passed wait may enter an action stage, as a passed CI wait does
+      const waited = answerWait(state, event.activityId, { kind: 'approve' });
+      return waited === undefined ? fill(approve(state, liveTaskId(state, event.activityId), canContinue)) : afterCommands(state, waited); // a held worker goes on in place when canContinue allows (#321); else the fill decides
+    }
     case 'feedback': return feedback(state, event);
     case 'extendApproval': return extendApproval(state, liveTaskId(state, event.activityId)); // no fill: nothing freed (#268)
     case 'stopClosed': return holdClosed(state, event.ptyId); // #799: no fill, nothing freed
@@ -288,6 +293,7 @@ function start(state: State, itemId: string, taskBase?: TaskBase | null, workspa
   // a manual start clears the last failure (spawn, delete activity or a commands stage's) and tries again
   if (stage.action === 'deleteActivity') return startDeleteActivity(clearedError(state, task), task);
   if (stage.action === 'waitForCi') return startCi(placed.state, task); // #834: no worker, no worktree; startCi clears the last failure itself
+  if (stage.action === 'wait') return startWait(placed.state, task); // #1181: no worker, no worktree; startWait clears the last stop and error itself
   const isHeld = holdsWorker(stage); // #755, #877: a commands or evaluate stage runs in the worktree, holding a worker
   if (!isHeld && (!canRunIn(stage, activity) || isBlocked(task.item))) return none(state); // a prompt, or a gate's own feedback (#757)
   const retried = clearedError(placed.state, task);
@@ -375,12 +381,14 @@ function setupChanged(state: State, event: Extract<HiveEvent, { type: 'setupStar
 
 // The user's answer to a stage awaiting approval (#268, #134): to its own stage, a held worker goes on in place with the transition's prompt
 // and the user's own open session has it typed in (#483); otherwise the feedback transition is taken like a stage end, and the task, in its
-// destination with its handover, starts now like a manual start (past the signal, the cap and the budget, #116) or waits for the fill.
+// destination with its handover, starts now like a manual start (past the signal, the cap and the budget, #116) or waits for the fill. A wait's
+// feedback (#1181) only ever fires its transition: no session holds a wait, so nothing is typed in.
 function feedback(state: State, { activityId, text, start: now }: Extract<HiveEvent, { type: 'feedback' }>): Reduced {
   const id = liveTaskId(state, activityId);
-  const answered = answerFeedback(state, id, text) ?? typeFeedback(state, id, text);
+  const waited = answerWait(state, activityId, { kind: 'feedback', text });
+  const answered = waited === undefined ? answerFeedback(state, id, text) ?? typeFeedback(state, id, text) : undefined;
   if (answered) return answered;
-  const routed = answer(state, id, { trigger: 'feedback', feedback: text }, canContinue);
+  const routed = waited === undefined ? answer(state, id, { trigger: 'feedback', feedback: text }, canContinue) : runActions(waited.state, waited.effects);
   if (routed.state === state) return routed;
   if (!now) return fill(routed);
   const started = start(routed.state, id);
@@ -458,18 +466,19 @@ function itemRead(state: State, { source, itemId, entry }: Extract<HiveEvent, { 
 // for it when it has none (#629). A show epic never awaits one: its children move it (#843).
 function awaitGate(state: State, task: Task): State {
   const live = activityOf(state, taskId(task));
-  if (task.item.epic !== undefined || live?.workerId !== undefined || live?.approval || !isGate(stageOf(state.stages, task.stage))) return state;
+  if (task.item.epic !== undefined || live?.workerId !== undefined || live?.approval || inAction(live) || !isGate(stageOf(state.stages, task.stage))) return state; // #1181: a stage action in flight never gets a gate's approval on top
   const born = ensureActivity(state, task);
   return born ? withActivity(born.state, { ...born.activity, approval: { since: new Date().toISOString() } }) : state;
 }
 // The tasks of a stage the save removed go where destinationOf says (#861, vanished-stages.ts): a stopped one enters its destination through
 // settleEntries and the gates, keeping its activity; one a run holds is placed with no entry and halts at its run's end. A stage turned into
-// deleteActivity acts now.
+// deleteActivity acts now. A wait follows what its stage became before the gates are read (#1181).
 function setStages(state: State, flows: Flow[]): Reduced {
   const { stages, transitions } = flatten(flows);
   const placed = placeVanished(state, flows);
   const staged = settleEntries(placed.before, { ...placed.state, flows, stages, transitions });
-  return runActions(staged.tasks.reduce(awaitGate, staged), placed.effects);
+  const reconciled = reconcileWaits(staged);
+  return runActions(reconciled.state.tasks.reduce(awaitGate, reconciled.state), [...placed.effects, ...reconciled.effects]);
 }
 
 // The Comb's workspaces, each source's default and each workspace's command names and colours, from the config on every save (#179, #180, #300, #78).
@@ -498,7 +507,9 @@ function setWorkspace(state: State, id: string, name: string): State {
 
 // The first move of a due action stage (#755, #834): delete the activity or start waiting for CI; a commands stage is the fill's (#727)
 function startAction(state: State, task: Task): Reduced {
-  return stageOf(state.stages, task.stage)?.action === 'waitForCi' ? startCi(state, task) : startDeleteActivity(state, task);
+  const action = stageOf(state.stages, task.stage)?.action;
+  if (action === 'waitForCi') return startCi(state, task);
+  return action === 'wait' ? startWait(state, task) : startDeleteActivity(state, task);
 }
 
 // Every stopped task whose action stage is due (#755: was runDeletions), in source order, its effects after `effects`. poll and setStages run
