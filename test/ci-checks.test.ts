@@ -244,7 +244,14 @@ test('parseReviews reads the decision, the ids asking for changes and the approv
   assert.deepEqual(read(reviewed('APPROVED', ['R1', 'APPROVED'])), [{ url: A, decision: 'approved', changes: [], approvals: 1 }]);
   assert.deepEqual(read(reviewed('CHANGES_REQUESTED', ['R1', 'CHANGES_REQUESTED'], ['R2', 'APPROVED'])), [{ url: A, decision: 'changes', changes: ['R1'], approvals: 1 }]);
   assert.deepEqual(read(reviewed('REVIEW_REQUIRED', ['R1', 'DISMISSED'])), [{ url: A, decision: 'pending', changes: [], approvals: 0 }]);
-  for (const none of [null, 'SOMETHING_NEW']) assert.deepEqual(read(reviewed(none, ['R1', 'CHANGES_REQUESTED'])), [{ url: A, changes: ['R1'], approvals: 0 }]);
+  assert.deepEqual(read(reviewed(null, ['R1', 'CHANGES_REQUESTED'])), [{ url: A, changes: ['R1'], approvals: 0 }]);
+});
+
+test('a decision or a review parseReviews cannot read leaves the PR out: the approval beside it never passes alone (#1184)', () => {
+  const approval = { id: 'R1', state: 'APPROVED' };
+  const withNodes = (...nodes: unknown[]) => ({ reviewDecision: null, latestOpinionatedReviews: { nodes } });
+  const unread = [reviewed('SOMETHING_NEW', ['R1', 'APPROVED']), { latestOpinionatedReviews: { nodes: [approval] } }, withNodes(approval, null), withNodes(approval, { state: 'CHANGES_REQUESTED' }), withNodes(approval, { id: 'R2' })];
+  for (const pr of unread) assert.deepEqual(parseReviews([A], { p0: pr }), [], JSON.stringify(pr));
 });
 
 test('a PR parseCi leaves out still gives its reviews; a null alias or one with no review list has no entry (#1184)', () => {

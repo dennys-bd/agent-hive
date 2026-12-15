@@ -76,6 +76,13 @@ test('a PR left out of the read changes nothing, pending or passed; the same ans
   }
 });
 
+test('a dismissed approval takes the pass back even when the read left another PR out (#1184)', () => {
+  const read = readReviews(waiting(WITH_APPROVAL, [PASSED, CHANGES], APP, SITE), approved(), approved(SITE)).state;
+  const partial = readReviews(read, pending()).state;
+  assert.deepEqual(passedOf(partial), []);
+  assert.equal(stageOf(approve(partial).state), 'PR');
+});
+
 test('an approval dismissed after the pass takes it back, and the approve then fires nothing (#1184)', () => {
   const read = readReviews(waiting(), approved()).state;
   const dismissed = readReviews(read, pending()).state;

@@ -9,7 +9,7 @@ import type { Activity, ActivityRecord, HiveEvent, PrReviewDecision, PrReviewsRe
 // answers reviewsRead at every tick, a pass included, so an approval dismissed later takes the pass back; every outcome goes through settle.
 
 type ReviewsReadEvent = Extract<HiveEvent, { type: 'reviewsRead' }>;
-// asking: the PRs whose standing review asks for changes, what a firing marks; undefined: a read failed, so nothing can be said
+// asking: the PRs whose standing review asks for changes, what a firing marks; undefined: a read failed and the others are approved, so nothing can be said
 type Verdict = { kind: 'passed' | 'pending' } | { kind: 'changes'; asking: PrReviewsRead[] } | undefined;
 
 /** Whether the activity waits in a stage that checks reviews (#1184): what the reader reads them for. */
@@ -34,8 +34,9 @@ function judge(records: ActivityRecord[], stage: Stage, prs: readonly PrReviewsR
   const asking = reads.filter((pr) => standingOf(pr) === 'changes');
   // each review fires once: GitHub keeps the request standing after the fix is pushed, until the reviewer reviews again
   if (asking.some((pr) => pr.changes.some((id) => !firedOn(records, pr.url).includes(id)))) return { kind: 'changes', asking };
-  if (reads.length < counted.length) return undefined;
-  return { kind: reads.every((pr) => standingOf(pr) === 'approved') ? 'passed' : 'pending' };
+  // before the PRs left out: what was read already says no, and a pass must not outlive it
+  if (reads.some((pr) => standingOf(pr) !== 'approved')) return { kind: 'pending' };
+  return reads.length < counted.length ? undefined : { kind: 'passed' };
 }
 
 // The wait's verdict on one read; undefined for an activity that waits for no review, and for a task its source is closing

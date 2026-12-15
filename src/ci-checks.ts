@@ -119,15 +119,17 @@ export function parseCi(urls: string[], data: unknown): CiPrRead[] {
 }
 
 /** Each PR's reviews in the same answer (#1184), apart from parseCi: a PR with a check it cannot read still gives its reviews. A null or missing
- * alias, or one with no review list, has no entry, so a failed read never counts as an approval. A dismissed review is neither. */
+ * alias, or one with no review list, has no entry, so a failed read never counts as an approval; nor has one with a review or a decision it
+ * cannot read, as the skipped review could be the one asking for changes. A dismissed review is neither. */
 export function parseReviews(urls: string[], data: unknown): PrReviewsRead[] {
   return urls.flatMap((url, i): PrReviewsRead[] => {
     const alias = aliasOf(data, i);
     const list = alias?.latestOpinionatedReviews;
     if (alias === undefined || !isObject(list) || !Array.isArray(list.nodes)) return [];
-    const reviews = list.nodes.filter(isObject);
+    const reviews = list.nodes.flatMap((r: unknown) => (isObject(r) && typeof r.id === 'string' && typeof r.state === 'string' ? [{ id: r.id, state: r.state }] : []));
     const decision = decisionOf(alias.reviewDecision);
-    const changes = reviews.flatMap(({ id, state }) => (state === 'CHANGES_REQUESTED' && typeof id === 'string' ? [id] : []));
+    if (reviews.length < list.nodes.length || (decision === undefined && alias.reviewDecision !== null)) return [];
+    const changes = reviews.filter((r) => r.state === 'CHANGES_REQUESTED').map((r) => r.id);
     return [{ url, ...(decision === undefined ? {} : { decision }), changes, approvals: reviews.filter((r) => r.state === 'APPROVED').length }];
   });
 }
