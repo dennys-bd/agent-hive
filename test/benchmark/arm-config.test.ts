@@ -109,3 +109,8 @@ test('runConfig keeps every usage rule without a stage, in order, and drops ever
   assert.deepEqual(config.usageRules, [cap, red]);
   assert.doesNotThrow(() => parseConfig(config));
 });
+
+test('runStages keeps a wait stage and its conditions, without manualApproval (#1190)', () => {
+  const flow: BenchFlow = { ...SETUP.flow, stages: [...SETUP.flow.stages, { name: 'Hold', action: 'wait', conditions: ['approval'], manualApproval: true }] };
+  assert.deepEqual(runStages(flow, 'claude').stages.find((s) => s.name === 'Hold'), { name: 'Hold', action: 'wait', conditions: ['approval'], from: {} });
+});

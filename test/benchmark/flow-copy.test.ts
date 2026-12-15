@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFlow, entryIssues, flowIssues, overrideIssues, withAgents } from '../../src/benchmark/flow-copy.js';
+import { copyFlow, entryIssues, flowIssues, overrideIssues, runIssues, withAgents } from '../../src/benchmark/flow-copy.js';
 import type { BenchFlow, BenchStage, Stage, Transition } from '../../src/types.js';
 import { mainFlows } from '../fixtures/main-flow.js';
 import { BENCH_STAGES, benchComb, NOW } from './fixtures.js';
@@ -303,8 +303,18 @@ test('entry: a draft may set it to a stage of the copy; a stage the copy lacks o
   assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Delivered' }, 'claude'), ['base.flow.entry: Delivered is where a run holds its finished tasks']);
 });
 
-test('flowIssues refuses a wait stage until a run can hold one (#1181)', () => {
+test('flowIssues takes a wait that checks approval, manual or not, and the copy of one that checked more (#1190)', () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   const wait: BenchStage = { name: 'Wait', action: 'wait', conditions: ['approval'] };
-  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, wait] }, 'claude'), [`base.flow.stages[${flow.stages.length}].action: a run cannot hold a wait stage yet`]);
+  for (const stage of [wait, { ...wait, manualApproval: true as const }]) assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, stage] }, 'claude'), []);
+  const narrowed = flowOf(copyFlow(combOf(PR_STAGES, PR_TRANSITIONS), 'bench', NOW));
+  assert.deepEqual(flowIssues(narrowed, narrowed, 'claude'), []);
+});
+
+test('runIssues refuses a wait that checks anything but approval, and a manual approval on one that checks none (#1190)', () => {
+  const only = 'base.flow.stages[2].conditions: a run has no PR, so a wait checks approval only';
+  assert.deepEqual(runIssues({ name: 'Wait', action: 'wait', conditions: ['approval', 'merge'], manualApproval: true }, 2), [only]);
+  assert.deepEqual(runIssues({ name: 'Wait', action: 'wait', conditions: ['ci'], manualApproval: true }, 2), [
+    only, 'base.flow.stages[2].manualApproval: only a stage with approval waits for a person',
+  ]);
 });

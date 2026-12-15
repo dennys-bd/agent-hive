@@ -968,7 +968,8 @@ export const DEFAULT_AGENT: AgentId = 'claude';
 // Experiments live in State so the UI reads them from the one /events stream; the heavy artifacts stay files under the experiment folder.
 export type ExperimentStatus = 'draft' | 'running' | 'sleeping' | 'done' | 'cancelled';
 /** A stage of an experiment's copied flow (#536): the Hive's Stage without what talks to a source. manualApproval (#1090): only next to
- *  approval, the gate waits for a person instead of the run's own press; the run's config never carries it. */
+ *  approval, or on a wait stage that checks approval (#1190); that approval waits for a person instead of the run's own press, and the run's
+ *  config never carries it. */
 export type BenchStage = Omit<Stage, 'from' | 'onStart'> & { manualApproval?: true };
 export type BenchTransition = Omit<Transition, 'sources'>;
 /** The Hive's flow as the experiment copied it (#536); the run's comb is built from it. commands: each named command's line for the seed's

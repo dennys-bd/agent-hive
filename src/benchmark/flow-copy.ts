@@ -249,16 +249,18 @@ function structureIssue(flow: BenchFlow): string | undefined {
   }
 }
 
-// What copyFlow drops or refuses (#536, #672), as a refusal here: a run has no CI and no source, and an after or a maxWorkers would hold the
-// run until its timeout. A gate stays on any stage the parser allows it on; a manual one needs a gate to keep (#1090)
-function runIssues(stage: BenchStage, i: number): string[] {
+/** What copyFlow drops or refuses (#536, #672), as a refusal here: a run has no PR, no CI and no source, and an after or a maxWorkers would hold
+ *  the run until its timeout, as would a wait on anything but approval (#1190). A gate stays on any stage the parser allows it on; a manual one
+ *  needs an approval to keep (#1090). Exported for its test: the parser still refuses the other conditions before this reads them. */
+export function runIssues(stage: BenchStage, i: number): string[] {
   const at = `base.flow.stages[${i}]`;
+  const isApproved = stage.approval === true || checksApproval(stage);
   return present([
     stage.name === DONE_STAGE ? `${at}.name: ${DONE_STAGE} is the stage a run holds its finished tasks in` : '',
     STAGE_NAME.safeParse(stage.name).success ? '' : `${at}.name: ${stage.name} is a name an arm cannot override`,
     stage.action === 'waitForCi' ? `${at}.action: a run has no CI to wait for` : '',
-    stage.action === 'wait' ? `${at}.action: a run cannot hold a wait stage yet` : '', // #1181: node 4 decides what a run does with one
-    stage.manualApproval !== undefined && stage.approval !== true ? `${at}.manualApproval: only a stage with approval waits for a person` : '',
+    stage.action === 'wait' && (stage.conditions ?? []).some((c) => c !== 'approval') ? `${at}.conditions: a run has no PR, so a wait checks approval only` : '',
+    stage.manualApproval !== undefined && !isApproved ? `${at}.manualApproval: only a stage with approval waits for a person` : '',
     stage.after === undefined ? '' : `${at}.after: would hold the run until its timeout`,
     stage.maxWorkers === undefined ? '' : `${at}.maxWorkers: a run caps no stage`,
   ]);

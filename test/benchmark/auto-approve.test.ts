@@ -45,3 +45,10 @@ test("mergedInterventions: the daemon's and the run's in time order, one list (#
   const last: Intervention = { ...first, at: '2026-12-01T10:09:00.000Z', detail: 'T2 · Build' };
   assert.deepEqual(mergedInterventions([user], [first, last]), [first, user, last]);
 });
+
+test("gatesOf: a wait stage's pending approval is pressed by the run; on a manual stage it waits for a person (#1190)", () => {
+  const watch = startWatch([watchTask(1)]);
+  const state = snap([task(1, 'PR')], [], [{ ...approval, wait: { stage: 'PR', since: AT, passed: [] } }]);
+  assert.deepEqual(gatesOf(watch, state, []), [{ activityId: 'act-1', taskId: 'MON-1', key: 'T1', stage: 'PR', isDecomposition: false }]);
+  assert.deepEqual(gatesOf(watch, state, ['PR']), []);
+});

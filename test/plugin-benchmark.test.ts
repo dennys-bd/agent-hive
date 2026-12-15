@@ -66,3 +66,8 @@ test('hive:benchmark-reviewer reads the checklist from the skill by path, report
   assert.ok(text.includes('the ten checks you hold the draft to'), 'the reviewer counts the checks');
   assert.doesNotMatch(text, /hive_|CLAUDE\.md|AGENTS\.md|reference\//, 'agent-neutral, no Hive tool, no reference');
 });
+
+test('/hive:new-benchmark says what a run does with a wait stage (#1190)', async () => {
+  const text = (await skillText()).replace(/\s+/g, ' '); // the lines wrap
+  for (const part of ['the approval of every other `wait` stage that checks one', 'refuses a `wait` stage that checks anything but `approval`', 'any other `wait` is skipped']) assert.ok(text.includes(part), part);
+});

@@ -318,3 +318,9 @@ test('a manual gate is not pressed and shows waiting; a gate the run presses doe
   assert.deepEqual((await watchRun([watchTask(1)], { ...depsOf(c, clock(AT), 3000), manualStages: ['Build'] })).end, { outcome: 'timeout' });
   assert.deepEqual(c.released, ['green']);
 });
+
+test('a task in a wait stage reads as waiting only when its approval is manual (#1190)', () => {
+  const held = snap([task(1, 'PR')], [], [{ ...gated, wait: { stage: 'PR', since: AT.toISOString(), passed: [] } }]);
+  assert.equal(observe(startWatch([watchTask(1)]), held, AT, ['PR']).progress.waiting, true);
+  assert.equal(observe(startWatch([watchTask(1)]), held, AT).progress.waiting, false);
+});
