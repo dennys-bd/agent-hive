@@ -11,7 +11,7 @@ import type { Activity, AgentAvailability, McpSettings, Task, Exec, SettingsBody
 import { activityOf, localActivityId } from '../src/activities.js';
 import type { LegacyStage } from '../src/config-migrate.js';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SPAWN_FAILED } from '../src/types.js';
-import { bodyFlows, AUTH, GITHUB_ENTRY, STAGES, fakeLog, fakeSourceFactory, fakeSpawn, type FakeWorker, launchFlag, move, onOwnStages, plainArgs, WORKSPACE, workspacesAt, tempHive, withToplevel } from './fakes.js';
+import { bodyFlows, AUTH, GITHUB_ENTRY, STAGES, fakeLog, fakeSourceFactory, fakeSpawn, type FakeWorker, launchFlag, move, onOwnStages, plainArgs, WORKSPACE, workspacesAt, tempHive, withToplevel, writeTranscript } from './fakes.js';
 import { fakeMachine, fakeMachines, HOST_PATHS } from './fake-machine.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { CODEX_TURN, codexHook } from './fixtures/codex-hooks.js';
@@ -95,6 +95,22 @@ test('a machine without the agent refuses the stage run and the session with the
   await postJson(`${free.base}${SESSIONS}`, { kind: 'claude' });
   await waitFor(() => lines.some((line) => line.includes('spawnFailed') && line.includes(REFUSAL)));
   assert.equal(free.workers.length, 0, 'refused before a pty');
+});
+
+test('a start checks the machine for the blocked session\'s agent, not the stage\'s: the session resumes though the stage changed meanwhile to an agent the machine lacks (#1196)', async (t) => {
+  const { base, server, workers } = await start(t, BODY, { detected: fixedDetected(CLAUDE_ONLY) }, 1, CLAUDE_ONLY);
+  await waitFor(() => workers.length === 1);
+  const session = work0(server)!.sessionId!;
+  await server.dispatch({ type: 'setSignal', signal: 'red' }); // only the start below runs it
+  await server.dispatch({ type: 'stop', ptyId: workers[0].launch.ptyId, block: true });
+  await writeTranscript(workers[0].launch.cwd, session);
+  workers[0].handlers.onExit();
+  await waitFor(() => work0(server)?.workerId === undefined);
+  await server.dispatch({ type: 'setStages', flows: server.getState()!.flows.map((flow) => ({ ...flow, stages: flow.stages.map((stage) => ({ ...stage, agent: 'codex' as const })) })) });
+  const answer = await postJson(`${base}/tasks/${encodeURIComponent(task0(server).item.itemId)}/start`, {});
+  assert.deepEqual([answer.status, await answer.json()], [200, { ok: true }]);
+  await waitFor(() => workers.length === 2);
+  assert.deepEqual(plainArgs(workers[1].launch), ['--resume', session]);
 });
 
 test("a stage's agent and modelo reach the launch as typed; claude's command line is unchanged (#516)", async (t) => {
