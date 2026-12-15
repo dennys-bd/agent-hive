@@ -322,3 +322,26 @@ test('after a view state that did not load no tour shows, since its empty progre
   await screen.findByRole('contentinfo');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+const missing = (losses: number): DevToolsInfo => ({ supported: true, status: 'notAllowed', app: { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true }, losses });
+
+test('the Developer Tools tip shows after the tour, in another opening and never in the one that showed a step; its × holds under Settings too (#937)', async () => {
+  const user = userEvent.setup();
+  const select = stubBridge();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  devToolsBox.known = missing(0);
+  setupInfoBox.info = savableSetupInfo;
+  currentState = state([], worker());
+  resetViewState();
+  const first = render(<App />);
+  await user.click(await screen.findByRole('button', { name: t('tour.new.done') }));
+  expect(screen.queryByRole('dialog')).toBeNull(); // the step was shown: no tip on top of it
+  first.unmount();
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: t('devTools.close') }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  select({ view: 'settings' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

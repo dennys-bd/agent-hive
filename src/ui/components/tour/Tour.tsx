@@ -3,7 +3,7 @@
 // step. A step added after the tour was done shows alone, as "new in the tour". It blocks nothing: a step that advances by doing moves on as
 // soon as its action happened. Its progress is the view state's tour key, which only a new home's boot starts. The design handoff of
 // tour.hv.html is authoritative for this layout and placement.
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { AgentAvailability, ToolAvailability } from '../../../types';
 import type { TourProgress, TourStep } from '../../../view-state';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,8 @@ const CENTRED: CSSProperties = { left: '50%', top: '30%', transform: 'translateX
 interface TourProps {
   facts: TourFacts; agents: readonly AgentAvailability[]; tools: readonly ToolAvailability[]; onChecked(): Promise<unknown>;
   devTools: DevTools;
+  onShown?(): void; // a step is on screen: no tip in the same opening (#937)
+  children?: ReactNode; // what shows while no step does
 }
 
 // The box of the step's control while it is in the DOM; re-read on resize and every ANCHOR_POLL_MS, since a view switch moves it
@@ -79,10 +81,12 @@ function useTour(facts: TourFacts, devTools: DevTools) {
   return { step, steps, mode, skip: () => save(FINISHED), next: () => { if (step !== undefined) save(passed(progress, step)); } };
 }
 
-export function Tour({ facts, agents, tools, onChecked, devTools }: TourProps) {
+export function Tour({ facts, agents, tools, onChecked, devTools, onShown, children }: TourProps) {
   const { step, steps, mode, skip, next } = useTour(facts, devTools);
   const rect = useAnchor(step);
-  if (step === undefined) return null;
+  const isShown = step !== undefined;
+  useEffect(() => { if (isShown) onShown?.(); }, [isShown, onShown]);
+  if (step === undefined) return children;
   const copy = TOUR_COPY[step];
   const isNew = mode === 'new';
   const label = isNew ? t('tour.new') : t('tour.step', { n: steps.indexOf(step) + 1, total: steps.length });

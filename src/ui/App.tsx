@@ -8,6 +8,7 @@ import { closeTabSettings, SetupProviders, taskRefsOf, useAppSetup } from '@/app
 import { Dashboard } from '@/components/Dashboard';
 import type { Selection } from '@/components/DetailPanel';
 import { Settings } from '@/components/settings/Settings';
+import { DevToolsTip } from '@/components/tour/DevToolsTip';
 import { Tour } from '@/components/tour/Tour';
 import { factsOf } from '@/components/tour/tour-steps';
 import { ReviewerContext, type ReviewerSettings, reviewerSaver } from '@/hooks/use-reviewer';
@@ -43,6 +44,8 @@ export function App() {
   const [selected, setSelected] = useState<Selection>();
   const [pending, setPending] = useState<Selection>(); // a menu bar request (#192) waiting for `state` to hold its task
   const devTools = useDevTools(); // #937: the macOS permission the tour and its tip ask for
+  const [isTipOff, setIsTipOff] = useState(false); // #937: until the page opens again, by its × or by a tour step shown; here, since Tour unmounts under Settings
+  const turnTipOff = useCallback(() => setIsTipOff(true), []);
   const isFullScreen = useFullScreen(); // #295: before any early return, so the setup form's Settings gets its insets too
 
   const openLanguage = useCallback((language: LanguageId) => { setSettingsView({ section: 'editor', language }); setSettingsOpen(true); }, []);
@@ -125,7 +128,7 @@ export function App() {
       </FullScreenContext.Provider>
       {settingsOpen && <Settings info={info} state={state} view={settingsView} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
-      {!settingsOpen && isViewStateLoaded() && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} />}
+      {!settingsOpen && isViewStateLoaded() && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       <Toaster theme={setup.theme} />
       <DecompositionHost />
       <ReportHost />
