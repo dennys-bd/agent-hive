@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ciQuery, ciVerdict, considered, matches, parseCi, stageChecks } from '../src/ci-checks.js';
+import { ciQuery, ciVerdict, considered, matches, parseCi, parseReviews, stageChecks } from '../src/ci-checks.js';
 import { ROLLUP_FIELDS, rollupFields } from '../src/pr-checks.js';
 import type { CiCheck, CiPrRead } from '../src/types.js';
 
@@ -231,4 +231,25 @@ test('an unread read (a GitLab PR, #1052) counts no check and never passes: besi
   });
   assert.deepEqual(ciVerdict([unread], { ciChecks: 'required' }), { kind: 'pending', done: 0, total: 0, waitingPr: false, pending: [], unread: [mr], fellBack: false, checks: [] }, 'no fallback marked for a PR not read');
   assert.equal(ciVerdict([read([check('build', 'failure')]), unread], every).kind, 'failed');
+});
+
+const reviewed = (reviewDecision: string | null, ...nodes: [string, string][]) => ({ reviewDecision, latestOpinionatedReviews: { nodes: nodes.map(([id, state]) => ({ id, state })) } });
+
+test('the query asks GitHub\'s decision and the latest reviews of who can write (#1184)', () => {
+  assert.match(ciQuery([A]) ?? '', /reviewDecision latestOpinionatedReviews\(first: 100, writersOnly: true\) \{ nodes \{ id state \} \}/);
+});
+
+test('parseReviews reads the decision, the ids asking for changes and the approvals; a dismissed review is neither (#1184)', () => {
+  const read = (pr: unknown) => parseReviews([A], { p0: pr });
+  assert.deepEqual(read(reviewed('APPROVED', ['R1', 'APPROVED'])), [{ url: A, decision: 'approved', changes: [], approvals: 1 }]);
+  assert.deepEqual(read(reviewed('CHANGES_REQUESTED', ['R1', 'CHANGES_REQUESTED'], ['R2', 'APPROVED'])), [{ url: A, decision: 'changes', changes: ['R1'], approvals: 1 }]);
+  assert.deepEqual(read(reviewed('REVIEW_REQUIRED', ['R1', 'DISMISSED'])), [{ url: A, decision: 'pending', changes: [], approvals: 0 }]);
+  for (const none of [null, 'SOMETHING_NEW']) assert.deepEqual(read(reviewed(none, ['R1', 'CHANGES_REQUESTED'])), [{ url: A, changes: ['R1'], approvals: 0 }]);
+});
+
+test('a PR parseCi leaves out still gives its reviews; a null alias or one with no review list has no entry (#1184)', () => {
+  const data = { p0: { ...answer('h', [{ __typename: 'Mystery' }]), ...reviewed('APPROVED', ['R1', 'APPROVED']) }, p1: null };
+  assert.deepEqual([parseCi([A, B], data).length, parseReviews([A, B], data).map((r) => r.url)], [0, [A]]);
+  assert.deepEqual(parseReviews([A], { p0: answer('h', []) }), []);
+  assert.deepEqual(parseReviews([A], undefined), []);
 });

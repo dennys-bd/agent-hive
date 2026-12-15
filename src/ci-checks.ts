@@ -1,20 +1,21 @@
 import { stripVTControlCharacters } from 'node:util';
-import { awaitingOf, canPushOf, checkOf, headRollup, isObject, mergeState, nodesOf, readable, rollupFields, SUITE_FIELDS } from './pr-checks.js';
+import { awaitingOf, canPushOf, checkOf, decisionOf, headRollup, isObject, mergeState, nodesOf, readable, rollupFields, SUITE_FIELDS } from './pr-checks.js';
 import { type Alias, aliasedQuery, aliasOf } from './pull-requests.js';
-import type { CiCheck, CiChecks, CiPrRead, Stage, StageCiCheck } from './types.js';
+import type { CiCheck, CiChecks, CiPrRead, PrReviewsRead, Stage, StageCiCheck } from './types.js';
 
 // A PR's CI for a wait-for-CI stage (#834), on top of #758's checks (pr-checks.ts): the same rollup and the same states, plus what the stage
 // needs (the head commit, the Actions run behind each check run, the base branch's required checks) and the verdict. Pure.
 
 /** Per PR: its mergeability, merge state and base branch name (#264, #669), its base branch's required checks and signatures rule (#669), the
  * login's permission on its repository (#854), the default branch's workflows folder (#11), its last commits' signatures (#669) and #758's rollup,
- * with the head's oid, its check suites (#854) and each check run's workflow run and suite creation (#598). */
+ * with the head's oid, its check suites (#854) and each check run's workflow run and suite creation (#598); then its reviews (#1184): GitHub's
+ * decision and the latest opinion of each reviewer who can write, so a stranger on a public repository neither approves nor asks. */
 // ponytail: the last 100 commits only (#669): a PR with more is judged on its last 100; page `signatures` when one shows up
 export const CI_FIELDS = 'mergeable baseRefName mergeStateStatus baseRef { refUpdateRule { requiredStatusCheckContexts requiresSignatures } rules(first: 100) { nodes { type } } } '
   + 'repository { viewerPermission workflows: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name } } } } '
   + 'signatures: commits(last: 100) { nodes { commit { oid signature { isValid } } } } '
-  + rollupFields(`oid ${SUITE_FIELDS} `, ' checkSuite { createdAt workflowRun { databaseId } }');
-
+  + rollupFields(`oid ${SUITE_FIELDS} `, ' checkSuite { createdAt workflowRun { databaseId } }')
+  + ' reviewDecision latestOpinionatedReviews(first: 100, writersOnly: true) { nodes { id state } }';
 
 // GitHub's text reaches the output and the card: ANSI and every control character but the tab and the line break go, and a check's name
 // keeps no line break either, so it cannot forge a header line
@@ -114,6 +115,20 @@ export function parseCi(urls: string[], data: unknown): CiPrRead[] {
       ...noCiOf(alias.repository, required),
     };
     return skipped ? [] : [pr];
+  });
+}
+
+/** Each PR's reviews in the same answer (#1184), apart from parseCi: a PR with a check it cannot read still gives its reviews. A null or missing
+ * alias, or one with no review list, has no entry, so a failed read never counts as an approval. A dismissed review is neither. */
+export function parseReviews(urls: string[], data: unknown): PrReviewsRead[] {
+  return urls.flatMap((url, i): PrReviewsRead[] => {
+    const alias = aliasOf(data, i);
+    const list = alias?.latestOpinionatedReviews;
+    if (alias === undefined || !isObject(list) || !Array.isArray(list.nodes)) return [];
+    const reviews = list.nodes.filter(isObject);
+    const decision = decisionOf(alias.reviewDecision);
+    const changes = reviews.flatMap(({ id, state }) => (state === 'CHANGES_REQUESTED' && typeof id === 'string' ? [id] : []));
+    return [{ url, ...(decision === undefined ? {} : { decision }), changes, approvals: reviews.filter((r) => r.state === 'APPROVED').length }];
   });
 }
 
