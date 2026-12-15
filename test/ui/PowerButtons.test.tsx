@@ -69,12 +69,12 @@ test('before arming, the dialog shows the signal\'s pill, asks, and lists the wo
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 });
 
-test('with no open work the dialog says the computer shuts down now, and lists nothing (#1201)', async () => {
+test('with nothing holding it the dialog says the computer shuts down now, and lists nothing (#1201)', async () => {
   const user = userEvent.setup();
   render(<PowerButtons keepAwake={false} armed={false} signal="green" work={NO_OPEN_WORK} />);
   await user.click(screen.getByRole('button', { name: t('power.shutdown.off') }));
   const dialog = await screen.findByRole('alertdialog');
-  expect(dialog).toHaveTextContent('nada está executando: o computador desliga agora.');
+  expect(dialog).toHaveTextContent('nada segura o desligamento: o computador desliga agora.');
   expect(within(dialog).queryByRole('list')).not.toBeInTheDocument();
 });
 

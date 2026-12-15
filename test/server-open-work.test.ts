@@ -26,14 +26,16 @@ async function hive(t: TestContext, exp: Experiment): Promise<Hive> {
   const config = parseConfig(combConfig({ sources: [GITHUB_ENTRY], path: repo }));
   let release = (): void => undefined;
   const held = new Promise<undefined>((resolve) => { release = () => resolve(undefined); });
-  const benchmarkSeams: ServerDeps['benchmarkSeams'] = { evaluateRun: () => held, io: { prepareExperiment: () => held } };
+  // Released, the loop ends at its preparation: going on would reach the real prepareRun
+  const prepareExperiment = async (): Promise<never> => { await held; throw new Error('the test is over'); };
+  const benchmarkSeams: ServerDeps['benchmarkSeams'] = { evaluateRun: () => held, io: { prepareExperiment } };
   const server = createServer({
     secret: SECRET, home, log: fakeLog().log, sourceFactory: factory, launchPty: fakeSpawn().spawn, exec: withToplevel(async () => ({ stdout: '' })), benchmarkSeams,
     runtime: { config, sources: createSources(config, factory) }, state: { ...initialState(0), signal: 'red', workspaces: [WORKSPACE], benchmark: { experiments: [exp] } },
   });
   const base = `http://127.0.0.1:${await server.listen(0)}`;
   t.after(async () => {
-    const closing = server.close(); // aborts first, so what the release lets go ends as a Quit's
+    const closing = server.close(); // before the release: close() waits for both, up to a bound
     release();
     await closing;
   });

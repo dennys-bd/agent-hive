@@ -966,7 +966,7 @@ const en = {
   'sleepAll.title': 'Put {where} to sleep?', // #672, #696: dormir todas' dialog, its sessions and its terminals
   'sleepAll.subtitle': 'each session stops where it is and can be continued later; each terminal sleeps with its output and wakes where it was.',
   'confirm.shutdown': 'shut the computer down when this work ends?', // #1201: the list goes under it
-  'confirm.shutdown.idle': 'nothing is running: the computer shuts down now.',
+  'confirm.shutdown.idle': 'nothing holds the shutdown: the computer shuts down now.', // a terminal may be open: it holds nothing, so never "nothing is running"
   'confirm.shutdown.armed': 'the computer shuts down when this work ends.',
   'confirm.deleteActivity': "delete this task's activity? Its worktree, its local branch and its terminals are deleted; the task keeps its session, which the next run resumes in a new worktree.",
   'confirm.deleteActivity.lead': 'delete this activity? This deletes:',
@@ -4834,7 +4834,7 @@ const pt: Record<MessageKey, string> = {
   'sleepAll.title': 'Dormir {where}?', // #672, #696
   'sleepAll.subtitle': 'cada sessão para no ponto em que está e pode ser continuada depois; cada terminal dorme com a sua saída e acorda onde estava.',
   'confirm.shutdown': 'desligar o computador quando este trabalho terminar?', // #1201
-  'confirm.shutdown.idle': 'nada está executando: o computador desliga agora.',
+  'confirm.shutdown.idle': 'nada segura o desligamento: o computador desliga agora.',
   'confirm.shutdown.armed': 'o computador desliga quando este trabalho terminar.',
   'confirm.deleteActivity': 'excluir a atividade dessa tarefa? A worktree, o branch local e os terminais são apagados; a tarefa mantém a sessão, que a próxima execução retoma numa worktree nova.',
   'confirm.deleteActivity.lead': 'excluir esta atividade? Isto apaga:',
