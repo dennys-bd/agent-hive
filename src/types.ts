@@ -1349,12 +1349,9 @@ export interface PrReviewEvent { id: string; author: string; at: string; kind: '
 export interface PrIssueComment { id: string; author: string; at: string; text: string }
 /** GitHub's reviewDecision, shortened (#758); a repository that requires no review has none. */
 export type PrReviewDecision = 'approved' | 'changes' | 'pending';
-/** One open PR's reviews as a wait's read gives them (#1184). decision: absent when the repository requires no review. changes: the ids of the
- * latest reviews asking for changes; approvals: how many latest reviews approve. */
-export interface PrReviewsRead {
-  url: string; decision?: PrReviewDecision; changes: string[]; approvals: number;
-  unread?: true; // a GitLab MR, whose reviews are not read until #1185: it holds the condition
-}
+/** One open PR's reviews as a wait's read gives them (#1184), GitHub's or GitLab's (#1185). decision: absent on a GitHub repository that requires
+ * no review. changes: the ids of the latest reviews asking for changes, on GitLab their system notes'; approvals: how many approve. */
+export interface PrReviewsRead { url: string; decision?: PrReviewDecision; changes: string[]; approvals: number }
 /** A pending review request on a PR (#67): a user by login or a team by slug; viewer: the request names the viewer's own login; at: when
  * the latest request for that reviewer was made, as the timeline reads it. */
 export interface PrReviewRequest { reviewer: string; team: boolean; viewer: boolean; at?: string }

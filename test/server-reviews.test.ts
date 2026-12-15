@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { recordsOf, withRecord } from '../src/activities.js';
+import type { GitlabGraphqlAccess } from '../src/gitlab/pr-reviews.js';
 import { reduce } from '../src/orchestrator.js';
 import { createCiReader } from '../src/server-ci.js';
 import type { HiveEvent, Stage, State, Transition } from '../src/types.js';
 import { approve, listed, live, PASSED, polled } from './fixtures/stage-wait.js';
-import { APP, CHANGES, ONLY_REVIEWS, SITE, waiting } from './fixtures/stage-wait-reviews.js';
+import { APP, CHANGES, ONLY_REVIEWS, SITE, waiting, WITH_APPROVAL } from './fixtures/stage-wait-reviews.js';
 
-// The wait's reader over reviews (#1184): one query for the CI and the reviews, and the order their events reach the reducer in.
+// The wait's reader over reviews (#1184): one query for the CI and the reviews, the order their events reach the reducer in, and GitLab's MRs
+// beside GitHub's PRs (#1185).
 
 const CI_AND_REVIEWS: Partial<Stage> = { conditions: ['ci', 'reviews'], ciChecks: 'all', rerunOnce: false };
 const CI_FAILS: Transition = { from: 'PR', to: 'Build', when: 'ciFailed' };
@@ -26,10 +28,11 @@ const DISMISSED = ['REVIEW_REQUIRED', 'DISMISSED'] as const;
 
 // The reader over a live state: every event it dispatches goes through reduce, as the server's dispatch does; `slow` runs while the first dispatch
 // is still awaited, as a next stage's worktree setup holds it
-function harness(start: State, gql: (query: string) => unknown, slow?: () => Promise<void>) {
-  const h = { state: start, queries: [] as string[], events: [] as HiveEvent[] };
+function harness(start: State, gql: (query: string) => unknown, slow?: () => Promise<void>, gitlab: GitlabGraphqlAccess = async () => undefined) {
+  const h = { state: start, queries: [] as string[], events: [] as HiveEvent[], errors: [] as string[] };
   const reader = createCiReader({
     gql: async (query) => { h.queries.push(query); return gql(query); },
+    gitlab,
     exec: async () => ({ stdout: '' }),
     dispatch: async (event) => {
       h.events.push(event);
@@ -38,7 +41,7 @@ function harness(start: State, gql: (query: string) => unknown, slow?: () => Pro
       if (h.events.length === 1) await slow?.();
       return effects;
     },
-    log: { error: () => undefined }, state: () => h.state,
+    log: { error: (message) => { h.errors.push(message); } }, state: () => h.state,
   });
   return { h, reader };
 }
@@ -99,16 +102,94 @@ test('a CI failure and a request for changes in one read fire changesRequested a
 test('a query that fails leaves the reviews as they were, and a PR missing from the answer is left out of the read (#1184)', async () => {
   const failing = harness(latched(waiting(), ['reviews']), () => { throw new Error('HTTP 502'); });
   await failing.reader.readAll();
-  assert.deepEqual([failing.h.events, live(failing.h.state)?.wait?.passed], [[], ['reviews']]);
+  assert.deepEqual([failing.h.events.map((e) => (e.type === 'reviewsRead' ? e.prs : e.type)), live(failing.h.state)?.wait?.passed], [[[]], ['reviews']]);
   const partial = harness(waiting(ONLY_REVIEWS, [PASSED], APP, SITE), () => ({ p0: answer('SUCCESS', ...APPROVED), p1: null }));
   await partial.reader.readAll();
   assert.deepEqual([partial.h.events.map((e) => (e.type === 'reviewsRead' ? e.prs.map((p) => p.url) : e.type)), stageOf(partial.h.state)], [[[APP]], 'PR']);
 });
 
-test('a GitLab MR never reaches GitHub and reads unread, which holds the condition (#1184)', async () => {
-  const { h, reader } = harness(waiting(ONLY_REVIEWS, [PASSED], MR), () => ({}));
+// GitLab's answer for one MR: approved by someone, or one reviewer asking for changes in the note `id`
+const mrAnswer = (approved: boolean, id?: string): unknown => ({ data: { project: { mergeRequest: {
+  approved, approvedBy: { nodes: approved ? [{ username: 'ana' }] : [] },
+  reviewers: { nodes: id === undefined ? [] : [{ username: 'bia', mergeRequestInteraction: { reviewState: 'REQUESTED_CHANGES' } }] },
+  notes: { nodes: id === undefined ? [] : [{ id, system: true, body: 'requested changes', createdAt: '2026-12-01T10:00:00Z', author: { username: 'bia' } }] },
+} } } });
+// Every GitLab host with an account, each query answered by `body`; asked: the MRs queried
+function gitlabOf(body: () => unknown): { gitlab: GitlabGraphqlAccess; asked: string[] } {
+  const asked: string[] = [];
+  return { asked, gitlab: async () => ({ graphql: async (_query, { fullPath, iid }) => { asked.push(`${String(fullPath)}!${String(iid)}`); return { body: body() }; } }) };
+}
+const passedOf = (s: State): string[] | undefined => live(s)?.wait?.passed;
+const readsOf = (events: HiveEvent[]): unknown[] => events.map((e) => (e.type === 'reviewsRead' ? e.prs.map((p) => [p.url, p.decision]) : e.type));
+const unavailable = (): never => { throw new Error('HTTP 502'); };
+
+test('an approved GitLab MR passes the condition, and GitHub gets no query (#1185)', async () => {
+  const { gitlab, asked } = gitlabOf(() => mrAnswer(true));
+  const { h, reader } = harness(waiting(ONLY_REVIEWS, [PASSED], MR), () => ({}), undefined, gitlab);
   await reader.readAll();
-  assert.deepEqual([h.queries, h.events.map((e) => (e.type === 'reviewsRead' ? e.prs : e.type)), stageOf(h.state)], [[], [[{ url: MR, changes: [], approvals: 0, unread: true }]], 'PR']);
+  assert.deepEqual([h.queries, asked, readsOf(h.events), stageOf(h.state)], [[], ['acme/app!4'], [[[MR, 'approved']]], 'Done']);
+});
+
+test('a request on an MR fires changesRequested once; the same note never again, a new one does (#1185)', async () => {
+  let id = 'N1';
+  const { gitlab } = gitlabOf(() => mrAnswer(false, id));
+  const { h, reader } = harness(waiting(WITH_APPROVAL, [PASSED, { ...CHANGES, to: 'PR', maxTries: 3 }], MR), () => ({}), undefined, gitlab);
+  const tries = (): (string | undefined)[] | undefined => live(h.state)?.tryLog?.map((r) => r.cause);
+  await reader.readAll();
+  await reader.readAll();
+  assert.deepEqual([tries(), passedOf(h.state)], [['changesRequested'], []]);
+  id = 'N2';
+  await reader.readAll();
+  assert.deepEqual(tries(), ['changesRequested', 'changesRequested']);
+});
+
+test('a PR and an MR arrive in one read and pass only when both are approved (#1185)', async () => {
+  let isApproved = false;
+  const { gitlab } = gitlabOf(() => mrAnswer(isApproved));
+  const { h, reader } = harness(waiting(WITH_APPROVAL, [PASSED], APP, MR), () => ({ p0: answer('SUCCESS', ...APPROVED) }), undefined, gitlab);
+  await reader.readAll();
+  assert.deepEqual([readsOf(h.events), passedOf(h.state)], [[[[APP, 'approved'], [MR, 'pending']]], []]);
+  isApproved = true;
+  await reader.readAll();
+  assert.deepEqual(passedOf(h.state), ['reviews']);
+});
+
+test('GitLab failing beside an approved PR gives no pass and takes none back, and is logged (#1185)', async () => {
+  const cases: [GitlabGraphqlAccess, string][] = [
+    [gitlabOf(unavailable).gitlab, 'reviews read gitlab gitlab.com #4: HTTP 502'],
+    [async () => undefined, 'reviews read gitlab gitlab.com: no account'],
+    [async () => unavailable(), 'reviews read gitlab: HTTP 502'],
+  ];
+  for (const [gitlab, line] of cases) {
+    for (const before of [[], ['reviews' as const]]) {
+      const { h, reader } = harness(latched(waiting(WITH_APPROVAL, [PASSED], APP, MR), before), () => ({ p0: answer('SUCCESS', ...APPROVED) }), undefined, gitlab);
+      await reader.readAll();
+      assert.deepEqual([passedOf(h.state), h.errors], [before, [line]]);
+    }
+  }
+});
+
+test('GitHub failing beside an MR asking for changes still fires (#1185)', async () => {
+  const { h, reader } = harness(waiting(WITH_APPROVAL, [PASSED, CHANGES], APP, MR), unavailable, undefined, gitlabOf(() => mrAnswer(false, 'N1')).gitlab);
+  await reader.readAll();
+  assert.equal(stageOf(h.state), 'Build');
+});
+
+test('an MR in reviewsExcept is never asked for and passes with no account, even while GitHub fails (#1185)', async () => {
+  const { gitlab, asked } = gitlabOf(() => mrAnswer(false));
+  const excepted = harness(waiting({ ...WITH_APPROVAL, reviewsExcept: ['Acme/App'] }, [PASSED], MR), () => ({}), undefined, gitlab);
+  await excepted.reader.readAll();
+  assert.deepEqual([asked, passedOf(excepted.h.state)], [[], ['reviews']]);
+  const both = harness(waiting({ ...WITH_APPROVAL, reviewsExcept: ['acme/app'] }, [PASSED], APP, MR), unavailable);
+  await both.reader.readAll();
+  assert.deepEqual([passedOf(both.h.state), both.h.errors], [['reviews'], ['ci read: HTTP 502']], 'no account, and nothing said of it');
+});
+
+test('a wait checking only ci asks GitLab nothing, and its MR still reads unread (#1185)', async () => {
+  const { gitlab, asked } = gitlabOf(() => mrAnswer(true));
+  const { h, reader } = harness(waiting({ ...CI_AND_REVIEWS, conditions: ['ci'] }, [PASSED], MR), () => ({}), undefined, gitlab);
+  await reader.readAll();
+  assert.deepEqual([asked, h.events.map((e) => (e.type === 'ciRead' ? e.prs.map((p) => p.unread) : e.type))], [[], [[true]]]);
 });
 
 // Two tasks waiting in the same stage: the first with APP open, the second with SITE
@@ -120,6 +201,15 @@ function twoWaiting(wait: Partial<Stage>): State {
   return withRecord(s, { ...record, prs: [{ url: SITE, state: 'open' }] });
 }
 const secondOf = (s: State): string | undefined => s.tasks.find((t) => t.item.itemId === SECOND)?.stage;
+
+test('two tasks waiting on one MR ask for it once (#1185)', async () => {
+  const { gitlab, asked } = gitlabOf(() => mrAnswer(true));
+  const s = twoWaiting(ONLY_REVIEWS);
+  const onMr: State = { ...s, activityRecords: s.activityRecords.map((r) => (r.prs === undefined ? r : { ...r, prs: [{ url: MR, state: 'open' as const }] })) };
+  const { h, reader } = harness(onMr, () => ({}), undefined, gitlab);
+  await reader.readAll();
+  assert.deepEqual([asked, stageOf(h.state), secondOf(h.state)], [['acme/app!4'], 'Done', 'Done']);
+});
 
 test('one query reads two waits, each given its own PRs alone (#1184)', async () => {
   const { h, reader } = harness(twoWaiting(CI_AND_REVIEWS), () => ({ p0: answer('SUCCESS', ...APPROVED), p1: answer(null, ...APPROVED) }));

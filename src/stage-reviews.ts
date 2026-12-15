@@ -24,12 +24,17 @@ const standingOf = ({ decision, changes, approvals }: PrReviewsRead): PrReviewDe
 const firedOn = (records: readonly ActivityRecord[], url: string): string[] =>
   records.flatMap((r) => r.prs ?? []).filter((pr) => pr.url === url).flatMap((pr) => pr.changesFired ?? []);
 
+/** The links the reviews condition counts (#1184): all but those of a repository in `reviewsExcept`, whatever its case. */
+export function countedUrls({ reviewsExcept = [] }: Pick<Stage, 'reviewsExcept'>, urls: readonly string[]): string[] {
+  const except = reviewsExcept.map((repo) => repo.toLowerCase());
+  return urls.filter((url) => !except.includes(prRepo(url).toLowerCase()));
+}
+
 // The task's open PRs as its records hold them now, not as the read asked: one opened since is missing from `prs` and holds the verdict
 function judge(records: ActivityRecord[], stage: Stage, prs: readonly PrReviewsRead[]): Verdict {
   const open = openPrUrls(records);
   if (open.length === 0) return { kind: isDelivered(records) ? 'passed' : 'pending' };
-  const except = (stage.reviewsExcept ?? []).map((repo) => repo.toLowerCase());
-  const counted = open.filter((url) => !except.includes(prRepo(url).toLowerCase()));
+  const counted = countedUrls(stage, open);
   const reads = counted.flatMap((url) => prs.filter((pr) => pr.url === url).slice(0, 1));
   const asking = reads.filter((pr) => standingOf(pr) === 'changes');
   // each review fires once: GitHub keeps the request standing after the fix is pushed, until the reviewer reviews again

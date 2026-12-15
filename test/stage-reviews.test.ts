@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deriveFacts } from '../src/fact-derive.js';
 import { describeEvent } from '../src/log.js';
 import { reduce } from '../src/orchestrator.js';
+import { countedUrls } from '../src/stage-reviews.js';
 import { loadRecord } from '../src/state-guards.js';
 import { NO_TRANSITION, TRIES_OUT, type HiveEvent, type State } from '../src/types.js';
 import { approve, deepFreeze, ID, listed, live, PASSED } from './fixtures/stage-wait.js';
@@ -59,11 +60,18 @@ test('with no open PR, one merged passes; no PR, or a closed one alone, stays pe
   assert.deepEqual(passedOf(readReviews(withPrs(s, { url: APP, state: 'closed' })).state), []);
 });
 
-test('an unread GitLab MR holds the condition beside an approved PR; a request on the other PR still fires (#1184)', () => {
+test('an MR asking for changes with no id holds the condition, fires nothing and takes a pass back (#1185)', () => {
   const s = waiting(WITH_APPROVAL, [PASSED, CHANGES], APP, MR);
-  const mr = { url: MR, changes: [], approvals: 0, unread: true as const };
-  assert.deepEqual(passedOf(readReviews(s, approved(), mr).state), []);
-  assert.equal(stageOf(readReviews(s, asking(), mr).state), 'Build');
+  const passed = readReviews(s, approved(), approved(MR)).state;
+  assert.deepEqual(passedOf(passed), ['reviews']);
+  const held = readReviews(passed, approved(), asking([], MR)).state;
+  assert.deepEqual([stageOf(held), passedOf(held), firedOn(held, MR)], ['PR', [], undefined]);
+});
+
+test('countedUrls leaves out the repositories of reviewsExcept, a GitLab full path in another case included (#1185)', () => {
+  const nested = 'https://gitlab.com/acme/platform/app/-/merge_requests/7';
+  assert.deepEqual(countedUrls({ reviewsExcept: ['Acme/Platform/App'] }, [APP, nested, MR]), [APP, MR]);
+  assert.deepEqual(countedUrls({}, [APP, nested]), [APP, nested]);
 });
 
 test('a PR left out of the read changes nothing, pending or passed; the same answer again gives the same state (#1184)', () => {

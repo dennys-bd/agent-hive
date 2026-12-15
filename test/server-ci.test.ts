@@ -41,6 +41,7 @@ function harness(state: State, answer: (query: string) => unknown = () => ({}), 
   const h: Omit<Harness, 'reader'> = { queries: [], events: [], calls: [], errors: [] };
   const reader = createCiReader({
     gql: async (query) => { h.queries.push(query); return answer(query); },
+    gitlab: async () => { throw new Error('a wait for CI asks GitLab nothing'); },
     exec: async (_file, args, opts) => { h.calls.push({ args, timeout: opts?.timeout }); return { stdout: logOf(args) }; },
     dispatch: async (event) => { h.events.push(event); return []; },
     log: { error: (message: string) => { h.errors.push(message); } },
@@ -251,7 +252,7 @@ test('the CI stop route refuses a wait checking ci, which its own route ends who
 async function rerunTokens(ghEnv: GhEnv): Promise<(string | undefined)[]> {
   const tokens: (string | undefined)[] = [];
   const exec: Exec = async (_file, _args, opts) => { tokens.push(opts?.env?.GH_TOKEN); return { stdout: '' }; };
-  const reader = createCiReader({ gql: async () => ({}), exec: withGhEnv(exec, ghEnv), dispatch: async () => [], log: { error: () => undefined }, state: () => stateOf([]), now: () => NOW });
+  const reader = createCiReader({ gql: async () => ({}), gitlab: async () => undefined, exec: withGhEnv(exec, ghEnv), dispatch: async () => [], log: { error: () => undefined }, state: () => stateOf([]), now: () => NOW });
   await reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ repo: 'acme/app', runId: 11 }] });
   return tokens;
 }

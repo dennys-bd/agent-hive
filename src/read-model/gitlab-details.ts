@@ -111,9 +111,11 @@ export function commentsOf(key: PullKey, mrUrl: string, notes: readonly MrNote[]
   }));
 }
 
+/** The system note GitLab writes for each request for changes, never translated. */
+export const REQUESTED_CHANGES_NOTE = 'requested changes';
 // GitLab gives no time for an approval or a change request; the system note that says it does (spec, "Reviews")
 const SYSTEM_REVIEWS = new Map<string, ReviewRow['state']>([
-  ['approved this merge request', 'APPROVED'], ['unapproved this merge request', 'DISMISSED'], ['requested changes', 'CHANGES_REQUESTED'],
+  ['approved this merge request', 'APPROVED'], ['unapproved this merge request', 'DISMISSED'], [REQUESTED_CHANGES_NOTE, 'CHANGES_REQUESTED'],
 ]);
 
 /** The reviews the MR's system notes tell (#1056): each a review with the note's id, author and time, and an empty body. */

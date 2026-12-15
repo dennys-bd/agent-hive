@@ -1,13 +1,14 @@
 import { recordsOf, taskOfActivity } from './activities.js';
 import { ciQuery, cleanName, cleanText, parseCi, parseReviews } from './ci-checks.js';
+import { type GitlabGraphqlAccess, readMrReviews } from './gitlab/pr-reviews.js';
 import type { Logger } from './log.js';
 import { inBackoff } from './polling.js';
 import { openPrUrls, prNumber, prRepo } from './pull-requests.js';
 import { GITHUB_HOST, parsePrLink } from './repo-host.js';
 import { OUTPUT_MAX } from './server-stage-commands.js';
-import { checksReviews, reviewsReadPassed } from './stage-reviews.js';
-import { taskId } from './tasks.js';
-import type { CiCheck, CiPrRead, Effect, Exec, Gql, HiveEvent, PrReviewsRead, State } from './types.js';
+import { checksReviews, countedUrls, reviewsReadPassed } from './stage-reviews.js';
+import { stageOf, taskId } from './tasks.js';
+import type { Activity, CiCheck, CiPrRead, Effect, Exec, Gql, HiveEvent, PrReviewsRead, State } from './types.js';
 
 // The server side of a wait-for-CI stage (#834) and of a wait stage checking ci (#1183) or reviews (#1184), out of server.ts, which is over 1100 lines: the reads of every waiting task's open PRs, the re-run
 // of failed Actions jobs and the fetch of the failed logs. Every gh call is an argv array with a timeout, so nothing hangs a wait.
@@ -18,6 +19,7 @@ const GH_MAX_BUFFER = 20 * 1024 * 1024;
 
 export interface CiDeps {
   gql: Gql; // the PR poll's: gh api graphql
+  gitlab: GitlabGraphqlAccess; // #1185: each GitLab host's stored account
   exec: Exec;
   dispatch(event: HiveEvent): Promise<Effect[]>;
   log: Pick<Logger, 'error'>;
@@ -35,7 +37,16 @@ export interface CiReader {
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const firstLine = (err: unknown): string => errorMessage(err).split('\n')[0] ?? '';
 
-interface Waiting { activityId: string; urls: string[]; hasCi: boolean; hasReviews: boolean }
+// urls: the task's open PRs, on any host; mrs: the GitLab ones whose reviews the wait counts (#1185)
+interface Waiting { activityId: string; urls: string[]; mrs: string[]; hasCi: boolean; hasReviews: boolean }
+
+const isOnGithub = (url: string): boolean => parsePrLink(url)?.host === GITHUB_HOST;
+
+// #1185: none for a wait that checks no reviews, nor from an excepted repository, so a host that holds nothing is never asked and logs no failure
+function mrsOf(state: State, activity: Activity, urls: readonly string[]): string[] {
+  const stage = activity.wait === undefined || !checksReviews(state, activity) ? undefined : stageOf(state.stages, activity.wait.stage);
+  return stage === undefined ? [] : countedUrls(stage, urls).filter((url) => !isOnGithub(url));
+}
 
 // Each activity holding a CI read, a wait stage's past its pass too (#1183), or waiting on reviews (#1184), with its task's open PRs; a task
 // whose source is in its quota backoff waits for the next tick (its timeout counts)
@@ -46,12 +57,13 @@ function waitingIn(state: State, now: number): Waiting[] {
     if (task === undefined) return [];
     const source = task.item.source;
     if (source !== undefined && inBackoff(Object.hasOwn(state.syncs, source) ? state.syncs[source] : undefined, now)) return [];
-    return [{ activityId: a.id, urls: openPrUrls(recordsOf(state, taskId(task))), hasCi, hasReviews }];
+    const urls = openPrUrls(recordsOf(state, taskId(task)));
+    return [{ activityId: a.id, urls, mrs: mrsOf(state, a, urls), hasCi, hasReviews }];
   });
 }
 
-// What one query gave: undefined lists once it failed
-interface Reads { ci?: CiPrRead[]; reviews?: PrReviewsRead[] }
+// What one read gave: no ci once GitHub's query failed, and the reviews of every PR that could be read
+interface Reads { ci?: CiPrRead[]; reviews: PrReviewsRead[] }
 
 // gh prints each failed line as `<job>\t<step>\t<text>`: the job's own lines, else the run's, the last LOG_LINES
 function jobTail(log: string, name: string): string {
@@ -73,25 +85,43 @@ function capped(blocks: Block[]): string {
 const headerOf = (check: CiCheck): string =>
   cleanName(`${check.name} · #${prNumber(check.pr)}${check.url === undefined ? '' : ` · ${check.url}`}`);
 
-export function createCiReader({ gql, exec, dispatch, log, state, now = Date.now }: CiDeps): CiReader {
+export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = Date.now }: CiDeps): CiReader {
   const gh = async (args: string[]): Promise<string> => (await exec('gh', args, { timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER })).stdout;
 
-  // One query for every GitHub PR of `list`. #1052, #1184: a GitLab PR's CI is not read until #790 nor its reviews until #1185: it never reaches
-  // GitHub and reads unread, which holds the wait. No GitHub PR: no query
-  async function ask(urls: string[]): Promise<Reads> {
-    const github = urls.filter((url) => parsePrLink(url)?.host === GITHUB_HOST);
-    const others = urls.filter((url) => !github.includes(url));
+  // One query for every GitHub PR of `urls`. #1052: a GitLab PR's CI is not read until #790: it never reaches GitHub and its CI reads unread,
+  // which holds the wait. No GitHub PR: no query
+  async function askGithub(urls: string[]): Promise<Reads> {
+    const github = urls.filter(isOnGithub);
+    const others = urls.filter((url) => !isOnGithub(url));
     const query = ciQuery(github);
     try {
       const data = query === undefined ? {} : await gql(query);
       return {
         ci: [...parseCi(github, data), ...others.map((url): CiPrRead => ({ url, head: '', checks: [], unread: true }))],
-        reviews: [...parseReviews(github, data), ...others.map((url): PrReviewsRead => ({ url, changes: [], approvals: 0, unread: true }))],
+        reviews: parseReviews(github, data),
       };
     } catch (err) {
       log.error(`ci read: ${errorMessage(err)}`);
-      return {};
+      return { reviews: [] };
     }
+  }
+
+  // #1185: each MR's reviews through its host's account. One that fails is logged and left out, so its condition stays as it was
+  async function askGitlab(mrs: string[]): Promise<PrReviewsRead[]> {
+    try {
+      const { reads, failures } = await readMrReviews(mrs, gitlab);
+      for (const line of failures) log.error(`reviews read gitlab ${line}`);
+      return reads;
+    } catch (err) {
+      log.error(`reviews read gitlab: ${errorMessage(err)}`); // the store unreadable
+      return [];
+    }
+  }
+
+  // Both hosts side by side, in one answer: an event per host would miss the other's PRs, and a task with both would never pass
+  async function ask(list: Waiting[]): Promise<Reads> {
+    const [github, mrs] = await Promise.all([askGithub([...new Set(list.flatMap((w) => w.urls))]), askGitlab([...new Set(list.flatMap((w) => w.mrs))])]);
+    return { ...github, reviews: [...github.reviews, ...mrs] };
   }
 
   // The CI's event of one activity: a query that failed, or a PR the parse left out, reads nothing (never a false pass) and gives ciClock instead,
@@ -111,17 +141,18 @@ export function createCiReader({ gql, exec, dispatch, log, state, now = Date.now
     await dispatch(event);
   }
 
-  // One query for the whole list, then each activity's events, one after the other. #1184: reviews that pass go after the CI and any other before
-  // it, so passed never fires on a result the same read contradicts; a failed query says nothing of the reviews
+  // One read for the whole list, then each activity's events, one after the other. #1184: reviews that pass go after the CI and any other before
+  // it, so passed never fires on a result the same read contradicts. #1185: the reviews go even with no PR read, which changes nothing unless
+  // every open PR is excepted
   async function read(list: Waiting[]): Promise<void> {
     if (list.length === 0) return;
     const turn = ++reads;
-    const answer = await ask([...new Set(list.flatMap((w) => w.urls))]);
+    const answer = await ask(list);
     const at = new Date(now()).toISOString();
     for (const waiting of list) {
       const ci = waiting.hasCi ? [ciEvent(waiting, answer, at)] : [];
-      const prs = waiting.hasReviews ? answer.reviews?.filter((r) => waiting.urls.includes(r.url)) : undefined;
-      const reviews = prs === undefined ? undefined : { type: 'reviewsRead' as const, activityId: waiting.activityId, prs };
+      const prs = answer.reviews.filter((r) => waiting.urls.includes(r.url));
+      const reviews = waiting.hasReviews ? { type: 'reviewsRead' as const, activityId: waiting.activityId, prs } : undefined;
       const current = state();
       const isLast = reviews !== undefined && current !== undefined && reviewsReadPassed(current, reviews);
       const own = reviews === undefined ? [] : [reviews];
