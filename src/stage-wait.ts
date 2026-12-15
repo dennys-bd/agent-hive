@@ -31,7 +31,7 @@ const ended = (activity: Activity): Activity => {
 };
 
 /** A wait stage starts on the task (#1181): its onStart list written in order, the wait on the activity, born for it when it has none, its last
- * stop and error cleared, the approval pending from now when the stage checks it, and its CI read at once when it checks ci (#1183). No worker,
+ * stop and error cleared, the approval pending from now when the stage checks it, and its PRs read at once when it checks ci (#1183) or reviews (#1184). No worker,
  * no worktree: nothing runs here. */
 export function startWait(given: State, task: Task): Reduced {
   const stage = stageOf(given.stages, task.stage);
@@ -43,14 +43,15 @@ export function startWait(given: State, task: Task): Reduced {
   const approval = conditionsOf(stage).includes('approval') ? { approval: { since } } : {};
   const hasCi = conditionsOf(stage).includes('ci');
   const waiting: Activity = { ...unstopped, ...approval, ...(hasCi ? { ci: freshCi(stage.name, since) } : {}), wait: { stage: stage.name, since, passed: [] } };
-  const effects: Effect[] = [...written.effects, ...(hasCi ? [{ type: 'ciRead' as const, activityId: waiting.id }] : [])];
+  const isRead = hasCi || conditionsOf(stage).includes('reviews');
+  const effects: Effect[] = [...written.effects, ...(isRead ? [{ type: 'ciRead' as const, activityId: waiting.id }] : [])];
   return { state: withActivity(withTask(born.state, written.task), waiting), effects };
 }
 
-interface Wait { activity: Activity & { wait: StageWait }; task: Task }
+export interface Wait { activity: Activity & { wait: StageWait }; task: Task }
 
-// The wait `activityId` holds, with its task; undefined during a Quit, for an activity holding none, and once the task left
-function waitOf(state: State, activityId: string): Wait | undefined {
+/** The wait `activityId` holds, with its task; undefined during a Quit, for an activity holding none, and once the task left. */
+export function waitOf(state: State, activityId: string): Wait | undefined {
   if (state.cleanStop) return undefined;
   const activity = state.activities.find((a) => a.id === activityId);
   const task = activity && taskOfActivity(state, activity.id);
