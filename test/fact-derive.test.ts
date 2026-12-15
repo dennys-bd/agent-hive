@@ -104,6 +104,10 @@ test('stage.started carries the attempt the reduce just counted and how it start
   assert.deepEqual(started(idle, running(2), { type: 'restart', activityId: ACTIVITY }), expected(2, 'restart'));
   const queued = withWork(idle, 'board:I1', { sessionId: SESSION, handover: { prompt: 'SECRET-FEEDBACK' } }, { stageRuns: { dev: 1 } });
   assert.deepEqual(started(queued, running(2), POLL), expected(2, 'feedback'));
+  const unblocked = withWork(idle, 'board:I1', { sessionId: SESSION, blockedSession: SESSION }, { stageRuns: { dev: 1 } });
+  assert.deepEqual(started(unblocked, running(2), POLL), expected(2, 'continue'), 'a blocked session resumed (#1196)');
+  const replaced = withWork(idle, 'board:I1', { sessionId: 'other', blockedSession: 'other' }, { stageRuns: { dev: 1 } });
+  assert.deepEqual(started(replaced, running(2), POLL), expected(2, 'spawn'), 'a new session in its place (#1196)');
   assert.deepEqual(started(running(2), running(3), { type: 'feedback', activityId: ACTIVITY, text: 'x', start: true }), expected(3, 'feedback'));
   assert.deepEqual(started(running(2), running(3), STOP), expected(3, 'continue'));
 });

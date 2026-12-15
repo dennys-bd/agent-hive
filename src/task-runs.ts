@@ -2,7 +2,7 @@ import { AGENTS, ranAgent } from './agents.js';
 import { activityOf, keptTerminalsIn, localActivityId } from './activities.js';
 import { withLaunch } from './launch-pick.js';
 import { localSessionsOf } from './local-sessions.js';
-import { canOpenSession, inAction, taskId, stageOf, isBlocked, isGate, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf } from './tasks.js';
+import { canOpenSession, inAction, taskId, stageOf, isBlocked, isGate, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions } from './tasks.js';
 import { hiveAction, runsAgent } from './stage-agent.js';
 import type { Activity, AgentId, LaunchPick, RunPick, Task, TaskBase, Session, DiffScope, SessionPolicy, Terminal, Worker, SpawnRun, State } from './types.js';
 
@@ -76,6 +76,22 @@ export function pickedRun(activity: Activity): { activity: Activity; pick?: RunP
   return runPick.resume === null
     ? { activity: rest, pick: runPick, policy: 'new' }
     : { activity: { ...rest, sessionId: runPick.resume }, pick: runPick, policy: 'continue' };
+}
+
+/** The session hive_stop's block stopped in the task's stage (#1196), while it can be resumed: one that opens in the task's worktree and whose last
+ * stage run was this stage's, which a task moved with no stage entry (its stage was deleted) fails. The reducer, the start route and the Start
+ * dialog read this one rule. */
+export function blockedSession(task: Task, state: Pick<State, 'workers' | 'activities' | 'activityRecords'>): Session | undefined {
+  const id = activityOf(state, taskId(task))?.blockedSession;
+  return id === undefined ? undefined : worktreeSessions(task, state).find((s) => s.id === id && s.stages.at(-1) === task.stage);
+}
+
+/** The blocked session a run resumes (#1196), below a handover and a manual start's picks: none when they decide the session or name an agent
+ * that did not record it. A pick of only a launch keeps it. */
+export function resumedBlock(task: Task, state: Pick<State, 'workers' | 'activities' | 'activityRecords'>, { pick, policy }: ReturnType<typeof pickedRun>): Session | undefined {
+  if (policy !== undefined || activityOf(state, taskId(task))?.handover !== undefined) return undefined;
+  const session = blockedSession(task, state);
+  return pick?.agent === undefined || pick.agent === session?.agent ? session : undefined;
 }
 
 /** Whether executar etapas posts a start (#290): Start, or Start beside Restart after a free run (#812); a Continue resumes the stage's session

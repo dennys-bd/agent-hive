@@ -3,7 +3,7 @@ import { AGENTS, ranAgent, stageAgentIn } from './agents.js';
 import { activityOf, bornMachine, resultOf, taskOfWorker, withActivity } from './activities.js';
 import { sessionBaseline, touchSession, withRun, withStageRun } from './record-kit.js';
 import { stageRunLaunch, withLaunch } from './launch-pick.js';
-import { handoverRun, pickedRun } from './task-runs.js';
+import { handoverRun, pickedRun, resumedBlock } from './task-runs.js';
 import { resumableBy } from './transitions.js';
 import { withColumnWrite } from './column-write.js';
 import { taskId, closeWait, isGate, onSource, resolveWorkspace, sourceOf, runningFirst, runTime, sessionsOf, slugFor, slugOwner, slugTakenMessage, stageOf } from './tasks.js';
@@ -146,20 +146,22 @@ const gateAgent = (state: State, task: Task, stage: Stage, sessionId: string | u
 // Every start, by hand or through fill, then puts the stage's running tasks on top with this one last among them (#117): the source is not told.
 // Every stage run drops the stopped mark (#283): the fill never picks a stopped task, so only a start by hand gets here with one.
 // A resume passes its own policy (#283): continue, whatever the stage says. A transition's handover (#134) names the session and the prompt,
-// from the fill, a start or Continue alike. A manual start's picks (#290) name the agent, the session and the launch of this run; they are never
+// from the fill, a start or Continue alike. After them the session a block stopped (#1196) is resumed under its own agent, whatever the stage
+// and the caller say. A manual start's picks (#290) name the agent, the session and the launch of this run; they are never
 // stored for a later spawn.
 export function occupy(state: State, index: number, queued: Task, stage: Stage, kind: WorkerEventKind, run: SpawnRun = 'stage', policy?: SessionPolicy): Reduced {
   const born = ensureActivity(state, queued);
   if (!born) return none(state); // the fill and a start only pass a task that resolves to a workspace
   const picked = pickedRun(born.activity); // #290: a manual start's picks, never next to a handover (withRunPick); off the activity from here
   const answer = handoverRun(picked.activity); // #134: a transition's handover decides the session and the prompt, whoever started the run
-  const work = answer?.activity ?? picked.activity;
+  const blocked = resumedBlock(queued, born.state, picked);
+  const work = blocked ? { ...picked.activity, sessionId: blocked.id } : (answer?.activity ?? picked.activity);
   const task = queued;
   const startedAt = new Date().toISOString();
   const resumed = answer?.policy === 'continue' ? gateAgent(born.state, task, stage, answer.activity.sessionId) : undefined;
-  const agent = picked.pick?.agent ?? resumed ?? stageAgentIn(born.state, stage); // #925: what the worker runs and what a new session records
+  const agent = picked.pick?.agent ?? resumed ?? blocked?.agent ?? stageAgentIn(born.state, stage); // #925: what the worker runs and what a new session records
   const continues = stage.session === 'continue' && work.sessionId !== undefined && resumableBy(born.state, task, work.sessionId, agent); // #925: never another agent's session
-  const session = answer?.policy ?? policy ?? picked.policy ?? (continues ? 'continue' : 'new');
+  const session = blocked ? 'continue' : answer?.policy ?? policy ?? picked.policy ?? (continues ? 'continue' : 'new');
   // A new run is a new session under an id the Hive chose (#164), or none until its first SessionStart for an agent that picks its own (#927,
   // Codex); a continue is the activity's own. Either way the session records this stage and this use (#236)
   const sessionId = session === 'new' ? (AGENTS[agent].canChooseSessionId ? randomUUID() : undefined) : work.sessionId;
@@ -180,7 +182,7 @@ export function occupy(state: State, index: number, queued: Task, stage: Stage, 
   const touched = withStageRun(sessionId === undefined ? next : touchSession(next, started, sessionId, stage.name, startedAt, agent, stageRunLaunch(stage, picked.pick?.launch)), started, stage.name); // #742: the run's attempt
   const activity = activityOf(touched, taskId(started)) ?? born.activity; // as stored after the writes above (#629)
   const spawn: Effect = {
-    type: 'spawn', worker, activity, task: started, stage, session, run: answer?.run ?? run, ...resultField(touched, started), ...(answer ? { prompt: answer.prompt } : {}),
+    type: 'spawn', worker, activity, task: started, stage, session, run: blocked ? 'unblocked' : (answer?.run ?? run), ...resultField(touched, started), ...(answer ? { prompt: answer.prompt } : {}),
   };
   return {
     state: { ...touched, tasks: runningFirst(touched.tasks, taskId(started), touched) }, // `touched` already holds the new worker

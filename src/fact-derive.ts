@@ -202,14 +202,21 @@ function cutRecords(prev: State, event: HiveEvent, now: number): RecordInput[] {
   return task ? [{ event: 'run.restarted', level: 'info', ...correlationOf(prev, undefined, task), duration_ms: since(activity?.stoppedAt, now) }] : [];
 }
 
-// How a stage run started: feedback answering a held Stop or a handover queued on the activity (#134), a continue in the same pty, a Restart, a Continue,
-// else a plain spawn
-function runKind(prev: State, worker: Worker, event: HiveEvent, activityId: string): RunKind {
+// #1196: the run resumed the session a block stopped: its id is the activity's again, in the stage that held the mark
+function resumedBlocked(prev: State, next: State, activityId: string): boolean {
+  const session = prev.activities.find((a) => a.id === activityId)?.blockedSession;
+  return session !== undefined && next.activities.find((a) => a.id === activityId)?.sessionId === session
+    && taskOfActivity(prev, activityId)?.stage === taskOfActivity(next, activityId)?.stage;
+}
+
+// How a stage run started: feedback answering a held Stop or a handover queued on the activity (#134), a continue in the same pty, a Restart, a Continue
+// or a blocked session resumed (#1196), else a plain spawn
+function runKind(prev: State, next: State, worker: Worker, event: HiveEvent, activityId: string): RunKind {
   if (event.type === 'feedback') return 'feedback';
   if (prev.workers.some((w) => w.runId === worker.runId)) return 'continue';
   if (event.type === 'restart') return 'restart';
   if (prev.activities.some((a) => a.id === activityId && a.handover !== undefined)) return 'feedback'; // #134: a transition's handover
-  return event.type === 'continue' ? 'continue' : 'spawn';
+  return event.type === 'continue' || resumedBlocked(prev, next, activityId) ? 'continue' : 'spawn';
 }
 
 /** The stage runs this reduction started (#742): each record whose stageRuns grew, with the run that took its activity. attempt is the count
@@ -223,7 +230,7 @@ export function startedRuns(prev: State, next: State, event: HiveEvent, now: num
     if (worker === undefined || ptyId === undefined) return [];
     return Object.entries(record.stageRuns ?? {}).filter(([stage, count]) => count > (before[stage] ?? 0)).map(([stage, attempt]) => ({
       ptyId, waitedMs: runTime(worker, now).waitingMs, ...agentOf(worker),
-      correlation: compact({ ...correlationOf(next, worker), stage, attempt, run_kind: runKind(prev, worker, event, record.id) }),
+      correlation: compact({ ...correlationOf(next, worker), stage, attempt, run_kind: runKind(prev, next, worker, event, record.id) }),
     }));
   });
 }
