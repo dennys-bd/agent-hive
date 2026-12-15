@@ -871,6 +871,14 @@ export interface LivePty {
   label: string; // taskLabel(task), as the footer chips show it; a workspace's terminal or local session: the workspace's name (#292)
 }
 
+/** What one piece of open work is (#1201). A stage covers a stage run, a commands or evaluate stage, a wait for CI and a wait stage. */
+export const OPEN_WORK_KINDS = ['stage', 'session', 'terminal', 'command'] as const;
+export type OpenWorkKind = (typeof OPEN_WORK_KINDS)[number];
+export interface OpenWorkItem { kind: OpenWorkKind; name?: string } // name: the stage's or the command's; absent on a session and a terminal
+export interface OpenWorkGroup { title: string; items: OpenWorkItem[] } // title: taskLabel(task), or the workspace's name for a local activity
+/** What a Quit stops, or what holds shutdown when done (#1201): the work by activity, and the experiments' names. */
+export interface OpenWork { groups: OpenWorkGroup[]; experiments: string[] }
+
 /** A plain terminal the user opened (#283, #570) in an activity (#629): a task's, in its worktree, or a workspace's local one, in its checkout
  * (#292). No worker and no cap; the pool runs it in a pty like any run, so Stop, Quit and its tab reach it. A terminal is not a session: no run.
  * Kept until forgotten (#696): asleep, it holds no pty and wakes in the same id. */
