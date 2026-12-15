@@ -99,6 +99,14 @@ test('a save that adds merge settles a task whose PRs are merged; one that adds 
   assert.equal(stageOf(save(added, BOTH, [PASSED, MERGED])), 'Build');
 });
 
+test('a save that drops the pending approval and adds a merged transition over a merge already in takes merged, not passed (#1182)', () => {
+  const latched = read(waiting(BOTH, [PASSED], 'open'), 1, 'merged').state;
+  for (const transitions of [[MERGED], [PASSED, MERGED]]) {
+    const { state } = reduce(latched, { type: 'setStages', flows: flowed([BUILD, { ...WAIT, ...ONLY }, DONE], transitions).flows });
+    assert.deepEqual([stageOf(state), live(state)?.error], ['Build', undefined]);
+  }
+});
+
 test('unlinking the last open PR beside a merged one settles the wait (#1182)', () => {
   const { state } = reduce(waiting(ONLY, [PASSED], 'merged', 'open'), { type: 'prUnlinked', taskId: ID, url: PR(2) });
   assert.equal(stageOf(state), 'Done');

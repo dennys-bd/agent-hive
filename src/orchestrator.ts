@@ -484,8 +484,9 @@ function setStages(state: State, flows: Flow[]): Reduced {
   const { stages, transitions } = flatten(flows);
   const placed = placeVanished(state, flows);
   const staged = settleEntries(placed.before, { ...placed.state, flows, stages, transitions });
-  const reconciled = reconcileWaits(staged);
-  return runActions(reconciled.state.tasks.reduce(awaitGate, reconciled.state), [...placed.effects, ...reconciled.effects]);
+  const merged = settleMerges(staged); // #1182: before the waits are reconciled, whose passed would end one ahead of a merged transition this save adds
+  const reconciled = reconcileWaits(merged.state);
+  return runActions(reconciled.state.tasks.reduce(awaitGate, reconciled.state), [...placed.effects, ...merged.effects, ...reconciled.effects]);
 }
 
 // The Comb's workspaces, each source's default and each workspace's command names and colours, from the config on every save (#179, #180, #300, #78).
