@@ -102,12 +102,16 @@ test('a continued session posts the grid of the terminal shown with its open, an
   ]);
 });
 
-test('stageMoves lists every stage but the task\'s own, in order, each posting move-to with its name (#916)', async () => {
+test('stageMoves groups the moves by flow: the task\'s own flow\'s other stages, then one named group per other flow, each posting move-to; a task in no flow has every flow as an other one (#916, #1176)', async () => {
   const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
   vi.stubGlobal('fetch', fetchMock);
   const stage = (name: string): Stage => ({ name, from: {}, prompt: '/x' });
-  const moves = stageMoves(TASK, { stages: [stage('spec'), stage('dev'), stage('review')] });
-  expect(moves.map((m) => m.stage)).toEqual(['spec', 'review']);
-  moves[1].move();
+  const flows = [{ name: 'main', stages: [stage('spec'), stage('dev'), stage('review')], transitions: [] }, { name: 'bug', stages: [stage('triage')], transitions: [] }];
+  const { own, others } = stageMoves(TASK, { flows });
+  expect(own.map((m) => m.stage)).toEqual(['spec', 'review']);
+  expect(others.map((g) => [g.flow, g.moves.map((m) => m.stage)])).toEqual([['bug', ['triage']]]);
+  own[1].move();
   await vi.waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/tasks/board%3AI1/move-to', expect.objectContaining({ method: 'POST', body: JSON.stringify({ stage: 'review' }) })));
+  const outside = stageMoves({ ...TASK, stage: undefined }, { flows: [flows[0]] });
+  expect([outside.own, outside.others.map((g) => g.flow)]).toEqual([[], ['main']]);
 });

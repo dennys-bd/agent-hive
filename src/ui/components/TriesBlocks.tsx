@@ -2,10 +2,12 @@ import { activityOf, recordWithSession } from '../../activities';
 import { canDismissError, canMoveToStage, inFlow, SESSION_ID_CHARS } from '../../tasks';
 import { transitionKey } from '../../transitions';
 import type { State, Task, TryRecord } from '../../types';
-import { act, continueTaskSession, stageMoves } from '@/components/actions';
+import { act, continueTaskSession } from '@/components/actions';
+import { MoveItems } from '@/components/MoveItems';
+import { DROPDOWN_KIT } from '@/components/menu-kit';
 import { useOpenRun } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { t } from '@/i18n';
 import { isExhausted } from '@/lib/task-state';
 import { type Exhausted, exhaustedOf, recordsOf } from '@/lib/try-lines';
@@ -80,7 +82,7 @@ function ExhaustedActions({ task, state, canRetry, sessionId, open }: { task: Ta
           <Button type="button" size="xs" variant="outline">{t('tries.exhausted.move')}</Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          {stageMoves(task, state).map(({ stage, move }) => <DropdownMenuItem key={stage} onSelect={move}>{stage}</DropdownMenuItem>)}
+          <MoveItems task={task} state={state} kit={DROPDOWN_KIT} />
         </DropdownMenuContent>
       </DropdownMenu>
       {sessionId !== undefined && <Button type="button" size="xs" variant="outline" onClick={() => open(sessionId)}>{t('tries.exhausted.openSession')}</Button>}

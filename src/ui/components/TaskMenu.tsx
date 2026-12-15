@@ -5,11 +5,12 @@ import { canMoveToStage, canOpenSession, canSetWorkspace, createdRemovalBlocker,
 import { nextPr } from '../../pull-requests';
 import { activityOf, prsOf } from '../../activities';
 import type { Task, State } from '../../types';
-import { act, runCommand, stageMoves } from '@/components/actions';
+import { act, runCommand } from '@/components/actions';
 import { FeedbackDialog } from '@/components/ApprovalActions';
 import { Confirm } from '@/components/Confirm';
 import { AutoStartItem, deleteActivityMessage } from '@/components/DetailMenu';
 import { CONTEXT_KIT, type MenuKit } from '@/components/menu-kit';
+import { MoveItems } from '@/components/MoveItems';
 import { DeleteActivity, deletionBlocker, taskDeletionUrl } from '@/components/DeleteActivity';
 import { RestartDialog } from '@/components/RestartDialog';
 import { useCommandStop } from '@/components/RunCommands';
@@ -119,7 +120,7 @@ export function useDeleteActivity(task: Task, state: State, { Item }: MenuKit = 
   return { item, dialog };
 }
 
-// #576 decision 15: a disabled item's reason on a second line in 12px muted, the one shape mover para workspace › has had since #179
+// #576 decision 15: a disabled item's reason on a second line in 12px muted, the one shape trocar workspace › has had since #179
 function Reasoned({ label, reason }: { label: string; reason?: string }) {
   return (
     <span className="flex flex-col">
@@ -154,51 +155,44 @@ function useDeleteTask(task: Task, runs: Runs): { item: ReactNode; dialog: React
   return { item, dialog };
 }
 
-// tirar do fluxo (#576 decisions 11, 12): leave-flow, disabled while canMoveToStage refuses, as the route does (#566), with the reason on a
-// second line. A refusal the route still answers (a delete activity under way) is act's toast. The view stays; the next state moves the card.
+// mover para › (#164, #366, #708, #1176): on every task, auto on or off, disabled while canMoveToStage refuses, as the route and the drag do (#566),
+// with the reason on a second line. A refusal the route still answers (a delete activity under way) is act's toast. Inside, MoveItems' stages by
+// flow, then tirar do fluxo (leave-flow), which needs no reason of its own. The view stays; the next state moves the card.
 // The reason reads canMoveToStage's own causes in its order: an epic, a source action in flight (task.leaving), else a run holding the task
-function leaveReason(task: Task, state: State): string | undefined {
+function moveReason(task: Task, state: State): string | undefined {
   if (canMoveToStage(task, state)) return undefined;
   if (task.item.epic !== undefined) return t('tasks.menu.leaveFlow.epic');
   return t(task.leaving ? 'tasks.menu.leaveFlow.leaving' : 'detail.deleteActivityBlocked.running');
 }
 
-function LeaveFlowItem({ task, state }: { task: Task; state: State }) {
-  const reason = leaveReason(task, state);
+function MoveSub({ task, state }: { task: Task; state: State }) {
+  const reason = moveReason(task, state);
+  const leave = <ContextMenuItem onSelect={() => void act(`/tasks/${encodeURIComponent(task.item.itemId)}/leave-flow`)}>{t('tasks.menu.leaveFlow')}</ContextMenuItem>;
   return (
-    <ContextMenuItem disabled={reason !== undefined} onSelect={() => void act(`/tasks/${encodeURIComponent(task.item.itemId)}/leave-flow`)}>
-      <Reasoned label={t('tasks.menu.leaveFlow')} reason={reason} />
-    </ContextMenuItem>
+    <ContextMenuSub>
+      <ContextMenuSubTrigger disabled={reason !== undefined}>
+        <Reasoned label={t('task.moveTo')} reason={reason} />
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent>
+        <MoveItems task={task} state={state} kit={CONTEXT_KIT} leave={leave} />
+      </ContextMenuSubContent>
+    </ContextMenuSub>
   );
 }
 
-// The flow's items (#576 decision 10): in the flow (handoff menuFluxo) começar sozinho, mover para etapa › and tirar do fluxo; outside it
+// The flow's items (#576 decision 10): in the flow (handoff menuFluxo) começar sozinho and mover para › (tirar do fluxo inside it); outside it
 // (menuSem) levar ao fluxo… in their place, its dialog beside the menu as the others are (decision 13)
 function FlowItems({ task, state, onTakeToFlow }: { task: Task; state: State; onTakeToFlow(): void }) {
   if (!inFlow(task)) return <ContextMenuItem onSelect={onTakeToFlow}>{t('tasks.menu.takeToFlow')}</ContextMenuItem>;
   return (
     <>
       <AutoStartItem task={task} kit={CONTEXT_KIT} />
-      <StageSub task={task} state={state} />
-      <LeaveFlowItem task={task} state={state} />
+      <MoveSub task={task} state={state} />
     </>
   );
 }
 
-// mover para etapa › (#164, #366, #708): on every task, auto on or off, disabled while canMoveToStage refuses (a stage run holds it, or it
-// is leaving); the drag shares canMoveToStage; its items are stageMoves', which the exhausted block's mover para… lists too (#916)
-function StageSub({ task, state }: { task: Task; state: State }) {
-  return (
-    <ContextMenuSub>
-      <ContextMenuSubTrigger disabled={!canMoveToStage(task, state)}>{t('task.moveToStage')}</ContextMenuSubTrigger>
-      <ContextMenuSubContent>
-        {stageMoves(task, state).map(({ stage, move }) => <ContextMenuItem key={stage} onSelect={move}>{stage}</ContextMenuItem>)}
-      </ContextMenuSubContent>
-    </ContextMenuSub>
-  );
-}
-
-// mover para workspace › (#179, redesign 10): the Comb's workspaces, the one the task resolves to checked. While canSetWorkspace says no it is
+// trocar workspace › (#179, redesign 10): the Comb's workspaces, the one the task resolves to checked. While canSetWorkspace says no it is
 // disabled with the reason on a second line: the worktree, its branch and its sessions live in the current repo
 function WorkspaceSub({ task, state, id }: { task: Task; state: State; id: string }) {
   const current = resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks);
@@ -206,7 +200,7 @@ function WorkspaceSub({ task, state, id }: { task: Task; state: State; id: strin
   return (
     <ContextMenuSub>
       <ContextMenuSubTrigger disabled={!settable}>
-        <Reasoned label={t('task.moveToWorkspace')} reason={settable ? undefined : t('task.moveToWorkspace.locked')} />
+        <Reasoned label={t('task.changeWorkspace')} reason={settable ? undefined : t('task.changeWorkspace.locked')} />
       </ContextMenuSubTrigger>
       <ContextMenuSubContent>
         {state.workspaces.map((p) => (
@@ -223,8 +217,8 @@ function WorkspaceSub({ task, state, id }: { task: Task; state: State; id: strin
 /** Right-click on a task (redesign 10, #542), 236px, in the handoff's order: aprovar and enviar feedback… while the stage
  * awaits approval (#268, #315); executar etapas… and abrir sessão livre…, the Start dialog on the task in either mode (#543), disabled while
  * canOpenSession says no; reiniciar etapa…, today's restart dialog, only when startMode offers it (#283); executar › (#300) and dormir › (the
- * task's agent sessions, #343); the two diffs (#270); in the flow (#576) começar sozinho, mover para etapa › and tirar do fluxo, outside it (#566) levar ao fluxo… in their place, with
- * executar etapas… reaching #580's destination block; then mover para workspace ›; excluir atividade… and,
+ * task's agent sessions, #343); the two diffs (#270); in the flow (#576) começar sozinho and mover para › (its stages by flow, then tirar do fluxo), outside it (#566) levar ao fluxo… in their place, with
+ * executar etapas… reaching #580's destination block; then trocar workspace ›; excluir atividade… and,
  * on a Hive task, excluir task…. Every dialog and confirm lives beside the menu, which closes on the pick, so a click in them never reaches
  * the task. */
 export function TaskMenu({ task, state, children }: { task: Task; state: State; children: ReactNode }) {

@@ -31,34 +31,34 @@ beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', fetchMock); fetchMo
 // Radix opens a ContextMenu on the contextmenu event, which fireEvent delivers in jsdom.
 const openTaskMenu = (text: string): void => { fireEvent.contextMenu(screen.getByText(text).closest('li')!); };
 
-// fireEvent.click reaches a menu item nested in a submenu under jsdom, where userEvent.click does not; the mover para etapa → review click below closes the one usable menu, so it comes last.
-test('right-click on a task offers começar sozinho, checked unless manual; mover para etapa on any task lists the other stages, is disabled while a stage run holds the task but not while a session is open on it, and posts move-to (#164, #366, #542, #708)', async () => {
+// fireEvent.click reaches a menu item nested in a submenu under jsdom, where userEvent.click does not; the mover para › review click below closes the one usable menu, so it comes last.
+test('right-click on a task offers começar sozinho, checked unless manual; mover para › on any task lists the other stages, is disabled while a stage run holds the task but not while a session is open on it, and posts move-to (#164, #366, #542, #708)', async () => {
   const user = userEvent.setup();
   const stageRun: Worker = { id: 's1', status: 'working', activityId: activityIdOf('I1'), runId: 'bbbbbbbb-0000-4000-8000-000000000002' };
   const autoStart = (): HTMLElement => screen.getByRole('menuitemcheckbox', { name: 'começar sozinho' });
   const { rerender } = render(<Flow state={state([task('1', 'dev')], [worker('s1')])} flow={firstFlow(state([task('1', 'dev')], [worker('s1')]))} />);
   openTaskMenu('#1 Task 1');
-  expect(screen.getByRole('menuitem', { name: 'mover para etapa' })).not.toHaveAttribute('data-disabled'); // a source task with auto on moves too (#708)
+  expect(screen.getByRole('menuitem', { name: /^mover para/ })).not.toHaveAttribute('data-disabled'); // a source task with auto on moves too (#708)
   expect(autoStart()).toHaveAttribute('aria-checked', 'true');
 
   rerender(<Flow state={state([task('1', 'dev', { workerId: 's1' })], [stageRun])} flow={firstFlow(state([task('1', 'dev', { workerId: 's1' })], [stageRun]))} />);
-  expect(screen.getByRole('menuitem', { name: 'mover para etapa' })).toHaveAttribute('data-disabled'); // auto on: its stage run holds it (#708)
+  expect(screen.getByRole('menuitem', { name: /^mover para/ })).toHaveAttribute('data-disabled'); // auto on: its stage run holds it (#708)
 
   rerender(<Flow state={state([task('1', 'dev', { created: true })], [worker('s1')])} flow={firstFlow(state([task('1', 'dev', { created: true })], [worker('s1')]))} />);
-  expect(screen.getByRole('menuitem', { name: 'mover para etapa' })).not.toHaveAttribute('data-disabled'); // created in the Hive, not manual (#366)
+  expect(screen.getByRole('menuitem', { name: /^mover para/ })).not.toHaveAttribute('data-disabled'); // created in the Hive, not manual (#366)
 
   rerender(<Flow state={state([task('1', 'dev', { created: true, workerId: 's1' })], [stageRun])} flow={firstFlow(state([task('1', 'dev', { created: true, workerId: 's1' })], [stageRun]))} />);
-  expect(screen.getByRole('menuitem', { name: 'mover para etapa' })).toHaveAttribute('data-disabled'); // its stage run holds it
+  expect(screen.getByRole('menuitem', { name: /^mover para/ })).toHaveAttribute('data-disabled'); // its stage run holds it
 
   rerender(<Flow state={state([task('1', 'dev', { auto: false })], [worker('s1')])} flow={firstFlow(state([task('1', 'dev', { auto: false })], [worker('s1')]))} />);
   expect(autoStart()).toHaveAttribute('aria-checked', 'false');
-  expect(screen.getByRole('menuitem', { name: 'mover para etapa' })).not.toHaveAttribute('data-disabled');
+  expect(screen.getByRole('menuitem', { name: /^mover para/ })).not.toHaveAttribute('data-disabled');
 
   rerender(<Flow state={state([task('1', 'dev', { auto: false })], [manualWorker('m1', 'aaaaaaaa-0000-4000-8000-000000000001')])} flow={firstFlow(state([task('1', 'dev', { auto: false })], [manualWorker('m1', 'aaaaaaaa-0000-4000-8000-000000000001')]))} />);
-  expect(screen.getByRole('menuitem', { name: 'mover para etapa' })).not.toHaveAttribute('data-disabled'); // a session is the user's own (#366)
+  expect(screen.getByRole('menuitem', { name: /^mover para/ })).not.toHaveAttribute('data-disabled'); // a session is the user's own (#366)
 
   rerender(<Flow state={state([task('1', 'dev', { auto: false })], [worker('s1')])} flow={firstFlow(state([task('1', 'dev', { auto: false })], [worker('s1')]))} />);
-  await user.click(screen.getByRole('menuitem', { name: 'mover para etapa' })); // if jsdom does not open it on click: focus it and press {ArrowRight}
+  await user.click(screen.getByRole('menuitem', { name: /^mover para/ })); // if jsdom does not open it on click: focus it and press {ArrowRight}
   const review = await screen.findByRole('menuitem', { name: 'review' });
   expect(screen.queryByRole('menuitem', { name: 'dev' })).not.toBeInTheDocument(); // its own stage is not a target
   fireEvent.click(review);
