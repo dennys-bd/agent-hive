@@ -103,6 +103,13 @@ test('a stopped wait offers try again and no conditions line, its error in the f
   expect(within(tile()).queryByRole('list')).not.toBeInTheDocument();
 });
 
+test('a source action refused while the wait runs shows its error in the foot, not waiting; the conditions stay (#1189)', () => {
+  show(at({ wait: { stage: 'wait', since, passed: ['approval'] }, error: 'the board refused the move' }));
+  expect(within(tile()).getByText('the board refused the move')).toBeInTheDocument();
+  expect(within(tile()).queryByText('waiting')).not.toBeInTheDocument();
+  expect(items()).toHaveLength(3);
+});
+
 test('reads in Portuguese', () => {
   setLanguage('pt');
   show(at({ wait: { stage: 'wait', since, passed: ['approval'] }, ci: ci({ done: 4, total: 6 }) }));

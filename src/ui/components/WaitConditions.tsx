@@ -41,12 +41,13 @@ export function waitConditions(task: Task, state: Work): WaitItem[] | undefined 
 export const pendingList = (items: WaitItem[]): string =>
   new Intl.ListFormat(LOCALE[currentLanguage()], { type: 'conjunction' }).format(items.filter((i) => !i.isPassed).map((i) => i.name));
 
-/** The conditions line (#1189): a list, one item each, clipped on the card's one line rather than widening it. */
+/** The conditions line (#1189): a list, one item each. Four conditions do not fit the card's width: they wrap, so the last one, often the only
+ * one pending, is never cut. */
 export function WaitConditions({ task, state }: { task: Task; state: Work }) {
   const items = waitConditions(task, state);
   if (items === undefined || items.length === 0) return null;
   return (
-    <ul aria-label={t('wait.conditions')} className="flex min-w-0 gap-2.5 overflow-hidden whitespace-nowrap text-xs">
+    <ul aria-label={t('wait.conditions')} className="flex min-w-0 flex-wrap gap-x-2.5 gap-y-0.5 whitespace-nowrap text-xs">
       {items.map((item) => {
         const label = `${item.name}: ${item.state}`;
         return <li key={item.condition} aria-label={label} title={label} className={`shrink-0 ${item.className}`}>{item.text}</li>;

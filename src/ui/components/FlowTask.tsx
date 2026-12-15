@@ -136,6 +136,8 @@ function waitFoot(task: Task, state: State, current: TaskState): TaskStatus | un
   const items = waitConditions(task, state);
   if (items === undefined || workersOf(state, task).some((worker) => isLive(worker.status))) return undefined;
   if (current === 'approval') return { tone: 'approval', text: t('wait.foot.yourTurn'), title: t('wait.foot.approvalTitle') };
+  const error = activityOf(state, task.item.itemId)?.error; // a refused onStart action leaves the wait running: its reason must show over aguardando
+  if (error !== undefined) return { text: taskError(error) };
   const list = pendingList(items);
   return { tone: current === 'new' ? undefined : current, text: t('wait.foot.waiting'), title: list === '' ? undefined : t('wait.foot.title', { list }) };
 }
@@ -152,9 +154,9 @@ export function taskStatus(task: Task, state: State): TaskStatus {
   if (error !== undefined && isExhausted(task, state)) return { tone: 'destructive', text: taskError(error) }; // #913: halted, worse than a question
   if (isStartFailure(error) && workersOf(state, task).length === 0) return { tone: 'destructive', text: taskError(error) }; // #945: a failed start, red; a live worker's status wins
   const current = taskState(task, state);
-  const live = activityOf(state, task.item.itemId);
-  const held = waitFoot(task, state, current);
-  if (held !== undefined) return held; // the run fields are the live activity's (#629)
+  const held = waitFoot(task, state, current); // #1189: a wait's own words, before any progress of its CI
+  if (held !== undefined) return held;
+  const live = activityOf(state, task.item.itemId); // the run fields are the live activity's (#629)
   const byAction = current === 'working' && workersOf(state, task).length === 0 && inAction(live); // #15: working is the stage action's, its progress below says which
   const reported = current === 'working' && !byAction ? progressLine(workersOf(state, task), Date.now()) : undefined; // F5F62API-3: the worker's own line, only while it works
   if (reported) return { tone: 'working', ...reported };
