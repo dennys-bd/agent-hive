@@ -16,3 +16,11 @@ test('a live card held by a usage rule names the rule in the waiting colour; wit
   rerender(<RunCard card={CARD} onAction={() => undefined} />);
   expect(screen.queryByText(/held by a usage rule/)).toBeNull();
 });
+
+test.each(['open', 'result'] as const)("a card's bottom row wraps and keeps each item whole, the %s action at the right (#1206)", (action) => {
+  render(<RunCard card={{ ...CARD, delivered: 3, total: 3, tokens: 41_300_000, ms: 3_600_000, action }} onAction={() => undefined} />);
+  const row = screen.getByRole('button').parentElement as HTMLElement;
+  expect(row).toHaveClass('flex-wrap', 'whitespace-nowrap', 'gap-x-4', 'gap-y-1');
+  expect(row).not.toHaveClass('gap-4');
+  expect(screen.getByRole('button')).toHaveClass('ml-auto');
+});

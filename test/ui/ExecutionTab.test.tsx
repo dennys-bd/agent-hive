@@ -105,3 +105,9 @@ test("resultado opens the run's result (#466) under the back line; back returns 
   await user.click(within(card(1, 'B')).getByRole('button', { name: 'resultado' }));
   expect(screen.getByText('resultado de 7d03b201')).toBeInTheDocument();
 });
+
+test("a round's grid gives the cards the free width and wraps them below 240px each (#1206)", () => {
+  render(<Tab />);
+  expect(card(2, 'A').parentElement).toHaveClass('grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]');
+  expect(card(2, 'A').parentElement).not.toHaveClass('grid-cols-4');
+});

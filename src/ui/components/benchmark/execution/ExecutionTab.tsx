@@ -32,7 +32,7 @@ function Round({ row, onAction }: { row: RoundRow; onAction(card: RunCardRow): v
   return (
     <section aria-label={name} className="flex flex-col gap-2">
       <div className="flex items-center gap-2.5 text-muted-foreground text-xs"><b className="font-semibold text-[13px] text-foreground">{name}</b><span>{row.sub}</span></div>
-      <div className={`grid grid-cols-4 gap-3 ${row.kind === 'queued' ? 'opacity-55' : ''}`}>
+      <div className={`grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3 ${row.kind === 'queued' ? 'opacity-55' : ''}`}>
         {row.cards.map((card) => <RunCard key={card.key} card={card} onAction={onAction} />)}
       </div>
     </section>
