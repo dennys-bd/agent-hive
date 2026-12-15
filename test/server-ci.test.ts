@@ -62,6 +62,14 @@ test('a read covers every waiting activity in one query and dispatches one ciRea
   ]);
 });
 
+test('one query reads the PRs of a wait stage checking ci and of a wait-for-CI stage together (#1183)', async () => {
+  const wait = { stage: 'ci', since: WAIT.since, passed: ['ci' as const] };
+  const h = harness(stateOf([[task(1), { ci: WAIT, wait }, [APP]], [task(2), { ci: WAIT }, [SITE]]]), () => ({ p0: rollup('h1', []), p1: rollup('h2', []) }));
+  await h.reader.readAll();
+  assert.equal(h.queries.length, 1);
+  assert.deepEqual(readIds(h.events), [activityIdOf('local:1'), activityIdOf('local:2')]);
+});
+
 test('a task whose source is in its quota backoff is left out of the read; the others go on (#834)', async () => {
   const quota = { limit: 5000, remaining: 10, resetsAt: '2026-10-07T13:00:00.000Z', at: '2026-10-07T11:59:00.000Z' };
   const h = harness(stateOf([[task(1, 'board'), { ci: WAIT }, [APP]], [task(2), { ci: WAIT }, [SITE]]], { syncs: { board: { quota } } }), () => ({ p0: rollup('h2', []) }));
@@ -179,14 +187,15 @@ async function waitFor(done: () => boolean): Promise<void> {
   assert.ok(done(), 'timed out waiting');
 }
 
-/** A server over a saved local task waiting in a wait-for-CI stage with one open PR (#834); `checks` is what GitHub reports at each read. The
+const CI_STAGE: Stage = { name: 'ci', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+/** A server over a saved local task waiting in `stage`, a wait-for-CI one unless given, with one open PR (#834), its activity holding `work` too; `checks` is what GitHub reports at each read. The
  * timer is mocked before listen, so a test ticks it. */
-async function waitingServer(t: TestContext, checks: () => unknown[] = () => []): Promise<{ server: HiveServer; base: string; reads: string[] }> {
+async function waitingServer(t: TestContext, checks: () => unknown[] = () => [], { stage = CI_STAGE, work = {} }: { stage?: Stage; work?: Partial<Activity> } = {}): Promise<{ server: HiveServer; base: string; reads: string[] }> {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { home, repo } = await tempHive(t);
-  const stages: Stage[] = [{ name: 'ci', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: false }, { name: 'review', from: {} }];
+  const stages: Stage[] = [stage, { name: 'review', from: {} }];
   const local: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'Task 1', body: '', url: '' }, stage: 'ci', boardColumn: '', auto: true, created: true, workspace: 'hive' };
-  await saveState(home, withWork({ ...initialState(0), localCount: 1, tasks: [local] }, 'local:1', { id: savedActivityId(1), slug: 'hive-1-task-1', ci: WAIT }, { prs: [{ url: APP, state: 'open' }] }));
+  await saveState(home, withWork({ ...initialState(0), localCount: 1, tasks: [local] }, 'local:1', { id: savedActivityId(1), slug: 'hive-1-task-1', ci: WAIT, ...work }, { prs: [{ url: APP, state: 'open' }] }));
   const reads: string[] = [];
   const exec: Exec = async (file, args) => {
     const query = args.find((a) => a.startsWith('query='));
@@ -199,7 +208,9 @@ async function waitingServer(t: TestContext, checks: () => unknown[] = () => [])
   const port = await server.listen(0);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${port}`;
-  assert.equal((await send(base, 'POST', '/settings', settingsBody(repo, stages))).status, 200);
+  const flows = [{ name: 'main', stages, transitions: [{ from: 'ci', to: 'review', when: 'passed' as const }] }];
+  const body = settingsBody(repo, stages);
+  assert.equal((await send(base, 'POST', '/settings', stage.action === 'wait' ? { ...body, flows } : body)).status, 200);
   return { server, base, reads };
 }
 
@@ -222,6 +233,18 @@ test('POST /activities/:id/ci/stop ends the wait, stopped, with no verdict; an a
   const after = activityOf(server.getState()!, 'local:1');
   assert.deepEqual([after?.ci, after?.stopped, resultOf(server.getState()!, 'local:1')?.ci], [undefined, true, undefined]);
   assert.equal((await send(base, 'POST', path)).status, 404);
+});
+
+test('the CI stop route refuses a wait checking ci, which its own route ends whole (#1183)', async (t) => {
+  const { server, base } = await waitingServer(t, undefined, {
+    stage: { name: 'ci', from: {}, action: 'wait', conditions: ['approval', 'ci'], ciChecks: 'all', rerunOnce: false }, work: { wait: { stage: 'ci', since: WAIT.since, passed: [] } },
+  });
+  const path = `/activities/${encodeURIComponent(savedActivityId(1))}`;
+  assert.equal((await send(base, 'POST', `${path}/ci/stop`)).status, 404);
+  assert.ok(activityOf(server.getState()!, 'local:1')?.ci, 'still waiting on its CI');
+  assert.equal((await send(base, 'POST', `${path}/wait/stop`)).status, 200);
+  const after = activityOf(server.getState()!, 'local:1');
+  assert.deepEqual([after?.wait, after?.ci, after?.approval, after?.stopped], [undefined, undefined, undefined, true]);
 });
 
 // ciRerun's gh call through the gh-aware exec (#961): the GH_TOKEN each call received

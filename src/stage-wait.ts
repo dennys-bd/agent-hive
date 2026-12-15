@@ -1,17 +1,18 @@
-import { recordsOf, taskOfActivity, withActivity } from './activities.js';
+import { activityOf, recordsOf, taskOfActivity, withActivity } from './activities.js';
 import { isDelivered } from './pull-requests.js';
 import { withResult } from './record-kit.js';
 import { ensureActivity, none, type Reduced, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
 import { onSource, sourceOf, stageOf, taskId } from './tasks.js';
 import { advance, type EndOf } from './transit.js';
 import { exitOf } from './transitions.js';
-import { WAIT_CONDITIONS, type Activity, type Stage, type StageWait, type State, type Task, type Trigger, type WaitCondition } from './types.js';
+import { NO_TRANSITION, WAIT_CONDITIONS, type Activity, type Effect, type Stage, type StageCi, type StageWait, type State, type Task, type Trigger, type WaitCondition } from './types.js';
 
 // A wait stage (#1181), beside stage-ci.ts and out of orchestrator.ts, which is over 800 lines. Pure: every function returns new objects. Every
 // condition reports through settle and nothing else ends a wait, so the conditions later nodes add only need their own reader.
 
-/** A condition's negative outcome, or passed, as settle fires it: its trigger, the try's cause, the user's feedback, and what goes on the record. */
-export interface WaitFailure { trigger: Trigger; cause?: string; feedback?: string; record?: Record<string, unknown> }
+/** A condition's negative outcome, or passed, as settle fires it: its trigger, the try's cause, the user's feedback, what goes on the record, and
+ * (#1183) the error the task stops with when no transition takes it, in place of NO_TRANSITION's. */
+export interface WaitFailure { trigger: Trigger; cause?: string; feedback?: string; record?: Record<string, unknown>; error?: string }
 export type WaitOutcome = 'passed' | 'pending' | WaitFailure;
 /** The user's answer to a wait's pending approval. */
 export type WaitAnswer = { kind: 'approve' } | { kind: 'feedback'; text: string };
@@ -21,24 +22,29 @@ export const conditionsOf = (stage: Pick<Stage, 'conditions'> | undefined): read
 
 const inOrder = (passed: readonly WaitCondition[]): WaitCondition[] => WAIT_CONDITIONS.filter((c) => passed.includes(c));
 const withoutApproval = ({ approval: _approval, ...rest }: Activity): Activity => rest;
-// the activity with the wait gone: its approval, which only the wait held, goes with it
+/** A CI read just started (#834, #1183), for a wait-for-CI stage and a wait checking ci alike: its clock at `since`, no head re-run yet. */
+export const freshCi = (stage: string, since: string): StageCi => ({ stage, since, reran: [] });
+// the activity with the wait gone: its approval and its CI (#1183), which only the wait held, go with it
 const ended = (activity: Activity): Activity => {
-  const { wait: _wait, ...rest } = withoutApproval(activity);
+  const { wait: _wait, ci: _ci, ...rest } = withoutApproval(activity);
   return rest;
 };
 
 /** A wait stage starts on the task (#1181): its onStart list written in order, the wait on the activity, born for it when it has none, its last
- * stop and error cleared, and the approval pending from now when the stage checks it. No worker, no worktree: nothing runs here. */
+ * stop and error cleared, the approval pending from now when the stage checks it, and its CI read at once when it checks ci (#1183). No worker,
+ * no worktree: nothing runs here. */
 export function startWait(given: State, task: Task): Reduced {
   const stage = stageOf(given.stages, task.stage);
   const born = ensureActivity(given, task);
   if (!born || stage?.action !== 'wait') return none(given); // dueActions and start only pass a task with a workspace
   const written = sourceWrites(task, onSource(stage.onStart, sourceOf(task)));
-  const { stopped: _stopped, stoppedAt: _stoppedAt, error: _error, approval: _approval, ...unstopped } = born.activity;
+  const { stopped: _stopped, stoppedAt: _stoppedAt, error: _error, approval: _approval, ci: _ci, ...unstopped } = born.activity;
   const since = new Date().toISOString();
   const approval = conditionsOf(stage).includes('approval') ? { approval: { since } } : {};
-  const waiting: Activity = { ...unstopped, ...approval, wait: { stage: stage.name, since, passed: [] } };
-  return { state: withActivity(withTask(born.state, written.task), waiting), effects: written.effects };
+  const hasCi = conditionsOf(stage).includes('ci');
+  const waiting: Activity = { ...unstopped, ...approval, ...(hasCi ? { ci: freshCi(stage.name, since) } : {}), wait: { stage: stage.name, since, passed: [] } };
+  const effects: Effect[] = [...written.effects, ...(hasCi ? [{ type: 'ciRead' as const, activityId: waiting.id }] : [])];
+  return { state: withActivity(withTask(born.state, written.task), waiting), effects };
 }
 
 interface Wait { activity: Activity & { wait: StageWait }; task: Task }
@@ -52,16 +58,20 @@ function waitOf(state: State, activityId: string): Wait | undefined {
 }
 
 // The wait's end: the record written when the outcome carries one, then the trigger through advance, which stops the task in its stage with
-// NO_TRANSITION when no transition takes it
-function fire(state: State, task: Task, { trigger, cause, feedback, record }: WaitFailure): Reduced {
+// NO_TRANSITION when no transition takes it, or with the outcome's own error (#1183: the failed checks' names)
+function fire(state: State, task: Task, { trigger, cause, feedback, record, error }: WaitFailure): Reduced {
   const recorded = record === undefined ? state : withResult(state, task, record);
   const end: EndOf = { trigger, ...(cause === undefined ? {} : { cause }), ...(feedback === undefined ? {} : { feedback }) };
   const { state: advanced, effects } = advance(recorded, task, end);
-  return { state: advanced, effects };
+  const live = activityOf(advanced, taskId(task));
+  if (error === undefined || live?.error?.startsWith(NO_TRANSITION) !== true) return { state: advanced, effects };
+  return { state: withActivity(advanced, { ...live, error }), effects };
 }
 
-// A condition passed: latched in passed (approval's pending approval answered), and passed fires once every condition of the stage is in
+// A condition passed: latched in passed (approval's pending approval answered), and passed fires once every condition of the stage is in. The
+// same state when it was in already: CI passes again at every read (#1183)
 function passCondition(state: State, { activity, task }: Wait, condition: WaitCondition): Reduced {
+  if (activity.wait.passed.includes(condition)) return none(state);
   const passed = inOrder([...activity.wait.passed, condition]);
   const answered = condition === 'approval' ? withoutApproval(activity) : activity;
   const all = conditionsOf(stageOf(state.stages, activity.wait.stage)).every((c) => passed.includes(c));
@@ -123,8 +133,21 @@ export function haltWait(state: State, activityId: string): State {
   return activity?.wait === undefined ? state : withActivity(state, stoppedWork(ended(activity)));
 }
 
-// One waiting activity under the new stages: a stage turned into another action halts the wait; a removed condition leaves passed, approval's
-// pending approval with it, and passed fires once every remaining condition passed. A removed stage is placeHeld's (vanished-stages.ts).
+// What a wait going on under the conditions `stage` now checks (#1183): a removed one's pending state goes, approval's or the CI's, and an added
+// one's starts from now, or nothing would ever settle it. The same state when the save moved neither, so it writes nothing
+function refitted(state: State, activity: Wait['activity'], stage: Stage, passed: WaitCondition[]): Reduced {
+  const kept = conditionsOf(stage);
+  const { approval, ci, ...rest } = activity;
+  const since = new Date().toISOString();
+  const nextApproval = kept.includes('approval') ? approval ?? (passed.includes('approval') ? undefined : { since }) : undefined;
+  const nextCi = kept.includes('ci') ? ci ?? freshCi(stage.name, since) : undefined;
+  if (passed.length === activity.wait.passed.length && nextApproval === approval && nextCi === ci) return none(state);
+  const next: Activity = { ...rest, ...(nextApproval === undefined ? {} : { approval: nextApproval }), ...(nextCi === undefined ? {} : { ci: nextCi }), wait: { ...activity.wait, passed } };
+  return { state: withActivity(state, next), effects: ci === undefined && nextCi !== undefined ? [{ type: 'ciRead', activityId: activity.id }] : [] };
+}
+
+// One waiting activity under the new stages: a stage turned into another action halts the wait; a removed condition leaves passed, and passed
+// fires once every remaining condition passed; else the wait goes on, refitted. A removed stage is placeHeld's (vanished-stages.ts).
 function reconcileWait(state: State, { activity, task }: Wait): Reduced {
   const stage = stageOf(state.stages, activity.wait.stage);
   if (stage === undefined) return none(state);
@@ -133,28 +156,26 @@ function reconcileWait(state: State, { activity, task }: Wait): Reduced {
   const passed = activity.wait.passed.filter((c) => kept.includes(c));
   // checked first: a removed condition that never passed leaves passed as it was, yet may leave every remaining one passed
   if (kept.every((c) => passed.includes(c))) return fire(withActivity(state, ended(activity)), task, { trigger: 'passed' });
-  const dropsApproval = activity.approval !== undefined && !kept.includes('approval');
-  if (passed.length === activity.wait.passed.length && !dropsApproval) return none(state);
-  const trimmed = dropsApproval ? withoutApproval(activity) : activity;
-  return none(withActivity(state, { ...trimmed, wait: { ...activity.wait, passed } }));
+  return refitted(state, activity, stage, passed);
 }
 
-// A task a save turned from a gate into a wait: the gate's approval goes and the wait starts now, with its own approval when it checks it
-function adoptGate(state: State, activity: Activity): Reduced {
+// A task a save turned from a gate, or from a wait for CI (#1183), into a wait: what the old stage held goes and the wait starts now, with its own
+// approval and its own CI when it checks them
+function adoptHeld(state: State, activity: Activity): Reduced {
   const task = taskOfActivity(state, activity.id);
   const stage = task && stageOf(state.stages, task.stage);
-  if (task === undefined || stage?.action !== 'wait' || activity.approval === undefined || activity.workerId !== undefined) return none(state);
-  return startWait(withActivity(state, withoutApproval(activity)), task);
+  if (task === undefined || stage?.action !== 'wait' || (activity.approval === undefined && activity.ci === undefined) || activity.workerId !== undefined) return none(state);
+  return startWait(state, task);
 }
 
-/** A save under the waits (#1181), run by setStages before the action stages act: each wait follows what its stage became, and a gate turned
- * into a wait starts its wait. The same state when nothing changes. */
+/** A save under the waits (#1181), run by setStages before the action stages act: each wait follows what its stage became, and a gate or a
+ * wait for CI turned into a wait starts its wait. The same state when nothing changes. */
 export function reconcileWaits(state: State): Reduced {
   return state.activities.reduce<Reduced>((acc, { id }) => {
     const live = acc.state.activities.find((a) => a.id === id);
     if (live === undefined) return acc;
     const found = waitOf(acc.state, id);
-    const next = found === undefined ? (live.wait === undefined ? adoptGate(acc.state, live) : none(acc.state)) : reconcileWait(acc.state, found);
+    const next = found === undefined ? (live.wait === undefined ? adoptHeld(acc.state, live) : none(acc.state)) : reconcileWait(acc.state, found);
     return { state: next.state, effects: [...acc.effects, ...next.effects] };
   }, none(state));
 }

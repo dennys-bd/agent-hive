@@ -10,10 +10,11 @@ import { t } from '@/i18n';
 type Work = Pick<State, 'activities' | 'activityRecords'>;
 
 /** CI falhou when no re-run could be asked, CI aguarda mantenedor while workflows await approval (#854); else aguardando PR while the task has
- * no open PR, aguardando CI · done/total; undefined while it waits for nothing. */
+ * no open PR, aguardando CI · done/total; undefined while it waits for nothing, and once a wait stage's CI passed (#1183), which reads on. */
 export function ciProgress(task: Task, state: Work): string | undefined {
-  const ci = activityOf(state, task.item.itemId)?.ci;
-  if (ci === undefined) return undefined;
+  const live = activityOf(state, task.item.itemId);
+  const ci = live?.ci;
+  if (ci === undefined || live?.wait?.passed.includes('ci')) return undefined;
   if (ci.noRerun) return t('stageCi.noRerun');
   if (ci.awaiting !== undefined) return t('stageCi.awaiting');
   return ci.waitingPr ? t('stageCi.waitingPr') : t('stageCi.waiting', { n: ci.done ?? 0, total: ci.total ?? 0 });

@@ -8,7 +8,7 @@ import { OUTPUT_MAX } from './server-stage-commands.js';
 import { taskId } from './tasks.js';
 import type { CiCheck, CiPrRead, Effect, Exec, Gql, HiveEvent, State } from './types.js';
 
-// A wait-for-CI stage's server side (#834), out of server.ts, which is over 1100 lines: the reads of every waiting task's open PRs, the re-run
+// The server side of a wait-for-CI stage (#834) and of a wait stage checking ci (#1183), out of server.ts, which is over 1100 lines: the reads of every waiting task's open PRs, the re-run
 // of failed Actions jobs and the fetch of the failed logs. Every gh call is an argv array with a timeout, so nothing hangs a wait.
 
 export const GH_TIMEOUT_MS = 60_000;
@@ -36,7 +36,7 @@ const firstLine = (err: unknown): string => errorMessage(err).split('\n')[0] ?? 
 
 interface Waiting { activityId: string; urls: string[] }
 
-// Each activity holding a wait, with its task's open PRs; a task whose source is in its quota backoff waits for the next tick (its timeout counts)
+// Each activity holding a CI read, a wait stage's past its pass too (#1183), with its task's open PRs; a task whose source is in its quota backoff waits for the next tick (its timeout counts)
 function waitingIn(state: State, now: number): Waiting[] {
   return state.activities.flatMap((a) => {
     const task = a.ci === undefined ? undefined : taskOfActivity(state, a.id);

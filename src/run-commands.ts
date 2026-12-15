@@ -181,18 +181,21 @@ function parseCheckList(raw: unknown, field: string): string[] {
   return names;
 }
 
-/** A wait-for-CI stage's own keys (#834): which checks count, the list under list only, the re-run switch, all required with
- * `action: "waitForCi"`, and the optional wait (absent = no limit) and the optional queue limit (#598); each refused without the action. model and session mean nothing next to
- * it (no agent runs); a commands stage's keys are parseStageCommands' to refuse. */
+// A wait whose conditions hold ci (#1183) takes the CI keys too. Read raw: this runs before parseStageWait, which refuses a bad list
+const isCiWait = (raw: Record<string, unknown>): boolean => raw.action === 'wait' && Array.isArray(raw.conditions) && raw.conditions.includes('ci');
+
+/** The CI keys (#834) of a wait-for-CI stage, and of a wait stage checking ci (#1183): which checks count, the list under list only, the re-run switch, all required with
+ * either, and the optional wait (absent = no limit) and the optional queue limit (#598); each refused elsewhere. model and session mean nothing next to
+ * waitForCi (no agent runs), and parseStageWait refuses them next to wait; a commands stage's keys are parseStageCommands' to refuse. */
 export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<Stage, 'ciChecks' | 'checks' | 'rerunOnce' | 'timeout' | 'queueTimeout'> {
-  if (raw.action !== 'waitForCi') {
+  if (raw.action !== 'waitForCi' && !isCiWait(raw)) {
     for (const key of CI_KEYS) {
-      if (raw[key] !== undefined) fail(`${field}.${key}`, 'needs "action": "waitForCi"');
+      if (raw[key] !== undefined) fail(`${field}.${key}`, raw.action === 'wait' ? 'needs "ci" in "conditions"' : 'needs "action": "waitForCi"');
     }
     return {};
   }
   for (const key of ['model', 'session'] as const) {
-    if (raw[key] !== undefined) fail(`${field}.${key}`, 'cannot be combined with "action": "waitForCi"');
+    if (raw.action === 'waitForCi' && raw[key] !== undefined) fail(`${field}.${key}`, 'cannot be combined with "action": "waitForCi"');
   }
   const { ciChecks, rerunOnce } = raw;
   if (!isCiChecks(ciChecks)) return fail(`${field}.ciChecks`, 'must be "required", "all" or "list"');
@@ -207,11 +210,11 @@ export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<
 }
 
 // #1181: the conditions the reducer settles today; each later node opens its own, so no config parses that the reducer cannot run
-const ADMITTED_CONDITIONS: readonly WaitCondition[] = ['approval', 'merge'];
+const ADMITTED_CONDITIONS: readonly WaitCondition[] = ['approval', 'ci', 'merge'];
 
 /** A wait stage's own keys (#1181): conditions, required with `action: "wait"` and refused without it, a non-empty list of known conditions in
  * WAIT_CONDITIONS order, each once and each admitted. reviewsExcept needs reviews, which no wait checks yet. model and session mean nothing
- * next to it (no agent runs); the CI keys are parseStageCi's to refuse. */
+ * next to it (no agent runs); the CI keys are parseStageCi's. */
 export function parseStageWait(raw: Record<string, unknown>, field: string): Pick<Stage, 'conditions'> {
   if (raw.action !== 'wait') {
     if (raw.conditions !== undefined) fail(`${field}.conditions`, 'needs "action": "wait"');

@@ -5,6 +5,7 @@ import type { StageRunEnd } from './human-signals.js';
 import { effectiveLimits } from './orchestrator.js';
 import { prNumber } from './pull-requests.js';
 import { spawnFailureCode } from './spawn-failure.js';
+import { ciReadPassed } from './stage-ci.js';
 import { workerCount } from './reducer-kit.js';
 import { onSource, runTime, stageOf, taskId } from './tasks.js';
 import { outgoing } from './transitions.js';
@@ -338,6 +339,22 @@ function apiErrorRecords(prev: State, event: HiveEvent, now: number): RecordInpu
   return [{ event: 'run.api_error', level: 'warn', ...correlationOf(prev, worker), error: decision.error, action: decision.action, ...failure, ...wait }];
 }
 
+// A wait stage's CI (#1183): its activity keeps ci after a pass, and a loop gives it a fresh one, so the end is the verdict this event wrote on the
+// task's result, whether or not the wait ended or the task stopped with it. A task that left on end kept no result: the read is
+// judged again, and a tick or the failed logs only ever end in a failure
+function waitCiVerdict(prev: State, next: State, event: HiveEvent, task: Task): unknown {
+  const id = taskId(task);
+  if (!next.tasks.some((t) => taskId(t) === id)) return event.type === 'ciRead' && ciReadPassed(prev, event) ? 'passed' : 'failed';
+  const result = resultOf(next, id)?.ci;
+  return result !== resultOf(prev, id)?.ci && typeof result === 'object' && result !== null && 'verdict' in result ? result.verdict : undefined;
+}
+
+function waitCiEnd(verdict: unknown, { ids, ms }: { ids: Correlation; ms: number }): RecordInput[] {
+  if (verdict === undefined) return [];
+  const failed = verdict === 'failed';
+  return [{ event: 'ci.ended', level: failed ? 'warn' : 'info', ...ids, verdict: failed ? 'failed' : 'passed', duration_ms: ms }];
+}
+
 // A wait for CI (#834): its end with a verdict (a read or the failed logs; a Stop is no verdict and writes none), with how long it waited, and
 // the first read whose required fell back to all. Derived from the activity's ci before and after, as describeChanges derives hive.log's lines.
 // #264: a failure a transition routes leaves the activity unstopped, so the verdict failCi wrote on the task's result counts too
@@ -348,7 +365,9 @@ function ciRecords(prev: State, next: State, event: HiveEvent, now: number): Rec
   const after = next.activities.find((a) => a.id === event.activityId);
   const task = taskOfActivity(prev, event.activityId);
   const ids = correlationOf(prev, undefined, task);
-  if (after?.ci !== undefined) return after.ci.fellBack && !before.fellBack ? [{ event: 'ci.fallback', level: 'info', ...ids }] : [];
+  const fallback: RecordInput[] = after?.ci?.fellBack && !before.fellBack ? [{ event: 'ci.fallback', level: 'info', ...ids }] : [];
+  if (task !== undefined && prev.activities.find((a) => a.id === event.activityId)?.wait !== undefined) return [...fallback, ...waitCiEnd(waitCiVerdict(prev, next, event, task), { ids, ms: since(before.since, now) })];
+  if (after?.ci !== undefined) return fallback;
   const result = task === undefined ? undefined : resultOf(next, taskId(task))?.ci;
   const routed = typeof result === 'object' && result !== null && 'verdict' in result && result.verdict === 'failed';
   const failed = after?.stopped === true || routed;

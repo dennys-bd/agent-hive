@@ -43,4 +43,6 @@ test('a save that removes the wait stage places its task by destinationOf, the w
 test('the Stop of a task in a wait posts to the wait\'s own route (#1181)', () => {
   const activity = { id: 'a b', wait: { stage: 'PR', since: '2026-12-14T00:00:00.000Z', passed: [] } } as unknown as Activity;
   assert.equal(stageStopPath(activity), '/activities/a%20b/wait/stop');
+  const ci = { stage: 'PR', since: '2026-12-14T00:00:00.000Z', reran: [] };
+  assert.equal(stageStopPath({ ...activity, ci }), '/activities/a%20b/wait/stop', 'a wait checking ci stops whole (#1183)');
 });
