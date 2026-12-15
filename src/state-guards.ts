@@ -261,7 +261,7 @@ function savedLastSetup(value: unknown): Pick<Activity, 'lastSetup'> {
 }
 
 export function savedWork(value: Record<string, unknown>): Partial<Activity> {
-  const { worktree, branch, worktreeGone, local, base, sessionId, workerId, stopped, stoppedAt, stageStart, error, handover, handoffPending, handoffFeedback, tries, tryLog, via, freeSessionStage } = value;
+  const { worktree, branch, worktreeGone, local, base, sessionId, workerId, stopped, stoppedAt, stageStart, error, handover, handoffPending, handoffFeedback, tries, tryLog, via, freeSessionStage, blockedSession } = value;
   return {
     ...(typeof worktree === 'string' ? { worktree } : {}), ...(typeof branch === 'string' ? { branch } : {}),
     ...(worktreeGone === true ? { worktreeGone: true as const } : {}), ...(local === true ? { local: true as const } : {}),
@@ -273,6 +273,7 @@ export function savedWork(value: Record<string, unknown>): Partial<Activity> {
     ...(isCapped(handoffPending, FEEDBACK_MAX) ? { handoffPending } : {}), // #692, #134: the waiting transition's key
     ...(isCapped(handoffFeedback, FEEDBACK_MAX) ? { handoffFeedback } : {}), // #134: the feedback it fires with
     ...(typeof freeSessionStage === 'string' ? { freeSessionStage } : {}), // #812: a stage name, only compared with task.stage
+    ...(isUuid(blockedSession) ? { blockedSession } : {}), // #1196: reaches the agent's argv as --resume <id>
     ...savedRouting(tries, via, tryLog), // #134, #915
     ...savedCommands(value.commands), // #755: the boot stops it
     ...savedCi(value.ci), // #834: the boot keeps it

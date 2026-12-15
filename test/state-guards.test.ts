@@ -110,3 +110,9 @@ test('savedApproval keeps the verdict an approval holds only as a non-empty stri
   for (const verdict of ['', 7, null, { name: 'spike' }]) assert.deepEqual(savedApproval({ since, verdict }), { approval: { since } }, JSON.stringify(verdict));
   assert.deepEqual(savedApproval({ since }), { approval: { since } });
 });
+
+test('savedWork keeps a blocked session only as a uuid, since it reaches --resume (#1196)', () => {
+  const SESSION = 'aaaaaaaa-1111-4111-8111-111111111111';
+  assert.deepEqual(savedWork({ blockedSession: SESSION }), { blockedSession: SESSION });
+  for (const bad of ['--settings', 42, '']) assert.deepEqual(savedWork({ blockedSession: bad }), {}, String(bad));
+});

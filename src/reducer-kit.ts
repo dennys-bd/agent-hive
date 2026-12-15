@@ -173,7 +173,7 @@ export function occupy(state: State, index: number, queued: Task, stage: Stage, 
   const workspace = resolveWorkspace(task, born.state.workspaces, born.state.sourceWorkspaces, born.state.tasks); // frozen from the first spawn on (#179): a later hint no longer moves the task
   const started: Task = { ...written.task, ...(workspace === undefined ? {} : { workspace }) };
   // #812: a stage run starts: the stage's sessions are a stage run's again, so continue may be offered once it stops
-  const { stopped: _stopped, stoppedAt: _stoppedAt, sessionId: _was, freeSessionStage: _free, ...unstopped } = work;
+  const { stopped: _stopped, stoppedAt: _stoppedAt, sessionId: _was, freeSessionStage: _free, blockedSession: _blocked, ...unstopped } = work; // #1196: one run takes the blocked session, or none does
   const running: Activity = { ...unstopped, workerId: worker.id, ...(sessionId === undefined ? {} : { sessionId }) };
   // the activity holds its worker before the stage is reordered
   const next = withActivity(withTask({ ...born.state, workers: born.state.workers.map((s, i) => (i === index ? worker : s)) }, started), running);
@@ -226,7 +226,7 @@ export function dropActivity(state: State, task: Task): State {
  * Nothing kept, no activity. */
 export function keptMarks(state: State, task: Task, activity: Activity): State {
   const { id: _id, kind: _kind, workspace: _workspace, slug: _slug, worktree: _worktree, branch: _branch, worktreeGone: _gone, sessionId: _sessionId,
-    deleting: _deleting, setup: _setup, workerId: _workerId, freeSessionStage: _free, checkpoints: _checkpoints, stageGone: _stageGone, ...kept } = activity; // #812: a free run's mark is its worktree's visit; #619: the checkpoints go with the delete, as their refs do
+    deleting: _deleting, setup: _setup, workerId: _workerId, freeSessionStage: _free, checkpoints: _checkpoints, stageGone: _stageGone, blockedSession: _blocked, ...kept } = activity; // #1196: its worktree is gone; #812: a free run's mark is its worktree's visit; #619: the checkpoints go with the delete, as their refs do
   if (Object.keys(kept).length === 0) return state;
   const born = ensureActivity(state, task);
   return born ? withActivity(born.state, { ...born.activity, ...kept }) : state;
@@ -268,7 +268,7 @@ function enteredStage(state: State, task: Task): State {
   const born = live ? { state, activity: live } : gate ? ensureActivity(state, task) : undefined;
   if (!born) return state;
   const { stopped: _stopped, stoppedAt: _stoppedAt, approval: _approval, handover: _handover, handoffPending: _handoffPending, handoffFeedback: _handoffFeedback, freeSessionStage: _free,
-    stageStart: _start, stageGone: _gone, ...rest } = born.activity; // #812: each visit records its own start; #861: a mark of the stage left behind
+    stageStart: _start, stageGone: _gone, blockedSession: _blocked, ...rest } = born.activity; // #812: each visit records its own start; #861, #1196: marks of the stage left behind
   return withActivity(born.state, gate ? { ...rest, approval: { since: task.enteredAt ?? new Date().toISOString() } } : rest);
 }
 
