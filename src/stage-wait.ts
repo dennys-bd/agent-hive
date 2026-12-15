@@ -47,10 +47,10 @@ export function startWait(given: State, task: Task): Reduced {
   return { state: withActivity(withTask(born.state, written.task), waiting), effects };
 }
 
-interface Wait { activity: Activity & { wait: StageWait }; task: Task }
+export interface Wait { activity: Activity & { wait: StageWait }; task: Task }
 
-// The wait `activityId` holds, with its task; undefined during a Quit, for an activity holding none, and once the task left
-function waitOf(state: State, activityId: string): Wait | undefined {
+/** The wait `activityId` holds, with its task; undefined during a Quit, for an activity holding none, and once the task left. */
+export function waitOf(state: State, activityId: string): Wait | undefined {
   if (state.cleanStop) return undefined;
   const activity = state.activities.find((a) => a.id === activityId);
   const task = activity && taskOfActivity(state, activity.id);

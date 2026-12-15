@@ -63,7 +63,7 @@ export function prCorrelation(state: State, url: string): Correlation {
 // action ending or a leaving action's confirmation (closeTask, #723), the source poll (its column changed in the source); any other event is
 // the flow itself (hive_done and its Stop)
 const MOVED_BY: Partial<Record<HiveEvent['type'], MoveBy>> = {
-  moveToStage: 'hand', leaveFlow: 'hand', approve: 'approval', prStates: 'merge', prUnlinked: 'merge', activityDeleted: 'on_finish', activityRemoved: 'on_finish', closeTask: 'on_finish', stageCommandEnded: 'on_finish', ciRead: 'on_finish', poll: 'source', // #755: a passed commands stage; #834: a passed wait
+  moveToStage: 'hand', leaveFlow: 'hand', approve: 'approval', prStates: 'merge', prUnlinked: 'merge', activityDeleted: 'on_finish', activityRemoved: 'on_finish', closeTask: 'on_finish', stageCommandEnded: 'on_finish', ciRead: 'on_finish', reviewsRead: 'on_finish', poll: 'source', // #755: a passed commands stage; #834, #1184: a passed wait
   stageCommandsRefused: 'on_finish', ciFailed: 'on_finish', ciClock: 'on_finish', evaluateEnded: 'on_finish', // #877: a passed or routed evaluation; #134: a routed failure moves the task
 };
 const BY_HAND: readonly HiveEvent['type'][] = ['closeTask', 'taskDeleted'];

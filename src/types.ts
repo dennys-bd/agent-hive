@@ -542,6 +542,7 @@ export interface TaskPr {
   slice?: PrSlice; // #698: hive_pr's slice; absent on single, on the detection and on old data
   sessionId?: string; // #62: the Claude session of the worker that reported the PR first (hive_pr or the gh pr create detection); absent on old data
   openedAt?: string; mergedAt?: string; closedAt?: string; // #742: ISO, as the PR poll last read them; absent until it does
+  changesFired?: string[]; // #1184: the ids of the reviews asking for changes when changesRequested last fired on this PR: they hold the condition and never fire again
 }
 
 /** A stage ended in an approval stage (#268): waits for approve or feedback. `until` present = a worker holds the Stop until then. */
@@ -1348,6 +1349,12 @@ export interface PrReviewEvent { id: string; author: string; at: string; kind: '
 export interface PrIssueComment { id: string; author: string; at: string; text: string }
 /** GitHub's reviewDecision, shortened (#758); a repository that requires no review has none. */
 export type PrReviewDecision = 'approved' | 'changes' | 'pending';
+/** One open PR's reviews as a wait's read gives them (#1184). decision: absent when the repository requires no review. changes: the ids of the
+ * latest reviews asking for changes; approvals: how many latest reviews approve. */
+export interface PrReviewsRead {
+  url: string; decision?: PrReviewDecision; changes: string[]; approvals: number;
+  unread?: true; // a GitLab MR, whose reviews are not read until #1185: it holds the condition
+}
 /** A pending review request on a PR (#67): a user by login or a team by slug; viewer: the request names the viewer's own login; at: when
  * the latest request for that reviewer was made, as the timeline reads it. */
 export interface PrReviewRequest { reviewer: string; team: boolean; viewer: boolean; at?: string }
@@ -1932,6 +1939,7 @@ export type HiveEvent =
   | { type: 'ciClock'; activityId: string; at: string } // #834: a tick at `at` (ISO) with no read (the query failed or left a PR out): only the timeout is checked
   | { type: 'ciRead'; activityId: string; at: string; prs: CiPrRead[] } // #834: one read of the activity's open PRs' checks at `at` (ISO): the wait goes on, passes, re-runs or fetches the failed logs
   | { type: 'ciFailed'; activityId: string; names: string[]; output: string } // #834: the failed logs are in: the wait ends failed; names: the failed checks', what the error lists
+  | { type: 'reviewsRead'; activityId: string; prs: PrReviewsRead[] } // #1184: one read of the reviews of the activity's open PRs; a PR whose read failed is left out
   | { type: 'stopWait'; activityId: string } // #1181: the task's Stop or a sleep reached a wait, which holds no pty: the wait ends, stopped, with no transition
   | { type: 'stopCi'; activityId: string } // #834: the task's Stop or a sleep reached a wait for CI, which holds no pty: the wait ends, stopped, with no verdict
   | { type: 'evaluateJudging'; activityId: string; runId: string } // #877: every reviewer answered; the judge runs

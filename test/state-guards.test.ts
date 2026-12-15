@@ -51,6 +51,12 @@ test('savedPrs keeps the session that opened a PR across a load, only in the uui
   assert.deepEqual(savedPrs([{ url, state: 'open', sessionId: '--settings' }], undefined), [{ url, state: 'open' }]);
 });
 
+test('savedPrs keeps the reviews that fired changesRequested across a load; a list of anything else goes and the PR stays (#1184)', () => {
+  const url = 'https://github.com/o/r/pull/7';
+  assert.deepEqual(savedPrs([{ url, state: 'open', changesFired: ['R1', 'R2'] }], undefined), [{ url, state: 'open', changesFired: ['R1', 'R2'] }]);
+  for (const changesFired of ['R1', [1], ['']]) assert.deepEqual(savedPrs([{ url, state: 'open', changesFired }], undefined), [{ url, state: 'open' }]);
+});
+
 test('a persisted MR on gitlab.com and on a self-hosted GitLab host survives a load with its times: the shape check takes no list (#1052)', () => {
   for (const url of ['https://gitlab.com/acme/platform/app/-/merge_requests/7', 'https://git.example.com/acme/app/-/merge_requests/3']) {
     const pr = { url, state: 'merged' as const, openedAt: '2026-11-20T10:00:00.000Z', mergedAt: '2026-11-21T09:00:00.000Z' };

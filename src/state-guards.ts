@@ -96,11 +96,15 @@ const savedPrTimes = (pr: TaskPr): Pick<TaskPr, 'openedAt' | 'mergedAt' | 'close
   ...(isDate(pr.closedAt) ? { closedAt: pr.closedAt } : {}),
 });
 
+// #1184: the reviews that already fired changesRequested: forgotten at a boot, each would send its task back again
+const savedFired = (ids: unknown): Pick<TaskPr, 'changesFired'> =>
+  (Array.isArray(ids) && ids.every((id): id is string => typeof id === 'string' && id !== '') ? { changesFired: ids } : {});
+
 export function savedPrs(prs: unknown, legacy: unknown): TaskPr[] {
   if (prs === undefined) return typeof legacy === 'string' && isPrUrl(legacy) ? [{ url: legacy, state: 'open' }] : [];
   return Array.isArray(prs)
     ? prs.filter(isTaskPr).map((pr) => ({ url: pr.url, state: pr.state, ...(isPrSlice(pr.slice) ? { slice: { k: pr.slice.k, type: pr.slice.type } } : {}),
-      ...(isUuid(pr.sessionId) ? { sessionId: pr.sessionId } : {}), ...savedPrTimes(pr) })) // #62: only a session id's uuid shape is shown
+      ...(isUuid(pr.sessionId) ? { sessionId: pr.sessionId } : {}), ...savedPrTimes(pr), ...savedFired(pr.changesFired) })) // #62: only a session id's uuid shape is shown
     : [];
 }
 
