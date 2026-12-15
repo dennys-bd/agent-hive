@@ -426,7 +426,7 @@ export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = 
 export type StageAction = 'deleteActivity' | 'commands' | 'waitForCi' | 'skill' | 'evaluate' | 'wait';
 
 /** What a wait stage checks before its task goes on (#1181): the user's approval, the PRs' CI, their reviews, their merge. Written in this
- * order; the parser admits each only once the reducer settles it. */
+ * order. */
 export const WAIT_CONDITIONS = ['approval', 'ci', 'reviews', 'merge'] as const;
 export type WaitCondition = (typeof WAIT_CONDITIONS)[number];
 
@@ -462,7 +462,7 @@ export interface Stage {
   timeout?: string; // #834, #598: with action waitForCi, or a wait checking ci (#1183), only: how long one check may run, from its own start (TIMEOUT); absent = no limit
   queueTimeout?: string; // #598: with action waitForCi, or a wait checking ci (#1183), only: how long a check may wait for a runner, from its suite's creation (TIMEOUT); absent = no queue limit
   conditions?: WaitCondition[]; // #1181: with action wait only, required there: what the wait checks, in WAIT_CONDITIONS order
-  reviewsExcept?: string[]; // #1181: with "reviews" in conditions only: repositories whose PRs never hold the reviews condition (node 1.4)
+  reviewsExcept?: string[]; // #1181: with "reviews" in conditions only: repositories whose PRs never hold the reviews condition nor fire changesRequested (#1184), as prRepo reads them, in any case
   reviewers?: EvaluateRow[]; // #877: with action evaluate only, required there (may be empty): each runs read-only in parallel with its focus
   judge?: EvaluateRow; // #877: with action evaluate only, required there; no focus
   threshold?: number; // #877: with action evaluate only, required there: 0..10, every dimension's score must reach it

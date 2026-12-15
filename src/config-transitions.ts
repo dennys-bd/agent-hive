@@ -51,21 +51,21 @@ const target = (value: unknown, field: string, scope: FlowScope): string => {
 
 const trigger = (value: unknown, field: string): Trigger => TRIGGERS.find((t) => t === value) ?? fail(field, `must be one of ${TRIGGERS.join(', ')}`);
 
-// #1181: a wait's own triggers the reducer settles today; changesRequested opens with its condition's node
-const NOT_YET: readonly Trigger[] = ['changesRequested'];
+// #1181: the triggers only a wait fires
+const WAIT_ONLY: readonly Trigger[] = ['passed', 'ciFailed', 'changesRequested', 'merged'];
 
-// A wait ends with passed or with one of its conditions' outcomes, never with done, an approval or a verdict (#1181); passed, merged and ciFailed leave a wait only.
+// A wait ends with passed or with one of its conditions' outcomes, never with done, an approval or a verdict (#1181).
 // Checked before the verdict, so a verdict out of a wait names the wait rather than a missing verdict
 function checkWaitTrigger(from: Stage, when: Trigger, field: string): void {
-  if (NOT_YET.includes(when)) fail(`${field}.when`, `"${when}" is not supported yet`);
   if (from.action !== 'wait') {
-    if (when === 'passed' || when === 'merged' || when === 'ciFailed') fail(`${field}.when`, `"${when}" only leaves a wait stage`);
+    if (WAIT_ONLY.includes(when)) fail(`${field}.when`, `"${when}" only leaves a wait stage`);
     return;
   }
   if (when === 'done' || when === 'approved' || when === 'verdict') fail(`${field}.when`, `"${when}" cannot leave "${from.name}", which waits: use "passed" or the trigger of a condition it checks`);
   if (when === 'feedback' && !(from.conditions ?? []).includes('approval')) fail(`${field}.when`, `"feedback" needs "${from.name}" to check "approval"`);
   if (when === 'merged' && !(from.conditions ?? []).includes('merge')) fail(`${field}.when`, `"merged" needs "${from.name}" to check "merge"`); // #1182
   if (when === 'ciFailed' && !(from.conditions ?? []).includes('ci')) fail(`${field}.when`, `"ciFailed" needs "${from.name}" to check "ci"`); // #1183
+  if (when === 'changesRequested' && !(from.conditions ?? []).includes('reviews')) fail(`${field}.when`, `"changesRequested" needs "${from.name}" to check "reviews"`); // #1184
 }
 
 // verdict goes with when verdict only and names one the origin can give: its own on a prompt stage, passed / failed on commands and wait for CI

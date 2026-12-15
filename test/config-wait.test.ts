@@ -4,7 +4,7 @@ import { parseStage } from '../src/config.js';
 import { parseTransitions, type FlowScope } from '../src/config-transitions.js';
 import type { Stage } from '../src/types.js';
 
-// The wait action in hive.config.json (#1181): approval, ci (#1183) and merge (#1182) are admitted; reviews opens with its node.
+// The wait action in hive.config.json (#1181): approval, ci (#1183), reviews (#1184) and merge (#1182).
 
 const SOURCES = [{ name: 'board', type: 'github' as const }];
 const FIELD = 'comb.flows[0].stages[1]';
@@ -16,15 +16,13 @@ test('a wait stage checking approval parses, keeping after and onStart (#1181)',
   assert.deepEqual(stage({ action: 'wait', conditions: ['approval'], after: '1h' }), { name: 'PR', from: { board: ['PR'] }, action: 'wait', conditions: ['approval'], after: '1h' });
 });
 
-test('conditions are required with the wait, refused without it, non-empty, known, in order, once, and admitted (#1181)', () => {
+test('conditions are required with the wait, refused without it, non-empty, known, in order and once (#1181)', () => {
   refused({ action: 'wait' }, `"${FIELD}.conditions" is required with "action": "wait"`);
   refused({ prompt: '/p', conditions: ['approval'] }, `"${FIELD}.conditions" needs "action": "wait"`);
   refused({ action: 'wait', conditions: [] }, `"${FIELD}.conditions" must be a non-empty list`);
   refused({ action: 'wait', conditions: ['soon'] }, `"${FIELD}.conditions[0]" must be one of approval, ci, reviews, merge`);
   refused({ action: 'wait', conditions: ['approval', 'approval'] }, `"${FIELD}.conditions" must list conditions in the order approval, ci, reviews, merge, each once`);
   refused({ action: 'wait', conditions: ['merge', 'approval'] }, `"${FIELD}.conditions" must list conditions in the order approval, ci, reviews, merge, each once`);
-  refused({ action: 'wait', conditions: ['approval', 'reviews'] }, `"${FIELD}.conditions[1]" "reviews" is not supported yet`);
-  refused({ action: 'wait', conditions: ['approval'], reviewsExcept: ['o/r'] }, `"${FIELD}.reviewsExcept" needs "reviews" in "conditions"`);
 });
 
 test('merge is admitted, alone or after approval (#1182)', () => {
@@ -82,9 +80,8 @@ test('passed and feedback leave a wait checking approval; passed takes maxTries 
   assert.deepEqual(parse([{ from: 'PR', to: 'end', when: 'passed', maxTries: 2 }, { from: 'PR', to: 'Build', when: 'feedback' }]).map((t) => t.when), ['passed', 'feedback']);
 });
 
-test('done, approved and verdict never leave a wait; the new triggers wait for their nodes; passed leaves a wait only (#1181)', () => {
+test('done, approved and verdict never leave a wait; passed leaves a wait only (#1181)', () => {
   for (const when of ['done', 'approved', 'verdict']) refusedT({ from: 'PR', to: 'end', when, ...(when === 'verdict' ? { verdict: 'passed' } : {}) }, `"${when}" cannot leave "PR", which waits: use "passed" or the trigger of a condition it checks`);
-  refusedT({ from: 'PR', to: 'Build', when: 'changesRequested' }, '"changesRequested" is not supported yet');
   refusedT({ from: 'Build', to: 'PR', when: 'passed' }, '"passed" only leaves a wait stage');
 });
 
@@ -108,4 +105,28 @@ test('ciFailed leaves a wait checking ci, with maxTries, and no other stage (#11
   assert.deepEqual([failed.when, failed.maxTries], ['ciFailed', 3]);
   refusedT({ from: 'PR', to: 'Build', when: 'ciFailed' }, '"ciFailed" needs "PR" to check "ci"');
   refusedT({ from: 'Build', to: 'PR', when: 'ciFailed' }, '"ciFailed" only leaves a wait stage');
+});
+
+test('reviews is admitted, alone and among all four conditions, with the repositories it leaves out (#1184)', () => {
+  assert.deepEqual(stage({ action: 'wait', conditions: ['reviews'] }), { name: 'PR', from: { board: ['PR'] }, action: 'wait', conditions: ['reviews'] });
+  const all = { ...CI, conditions: ['approval', 'ci', 'reviews', 'merge'], reviewsExcept: ['acme/site', 'group/subgroup/app'] };
+  assert.deepEqual(stage(all), { name: 'PR', from: { board: ['PR'] }, ...all });
+  assert.deepEqual(stage({ ...all, reviewsExcept: [' Acme/Site '] }).reviewsExcept, ['Acme/Site'], 'trimmed, kept as written');
+});
+
+test('reviewsExcept is refused without reviews, empty, repeated in any case, or with an entry that is no repository path (#1184)', () => {
+  const reviews = { action: 'wait', conditions: ['reviews'] };
+  const at = `${FIELD}.reviewsExcept`;
+  for (const other of [{ action: 'wait', conditions: ['approval'] }, { prompt: '/p' }]) refused({ ...other, reviewsExcept: ['o/r'] }, `"${at}" needs "reviews" in "conditions"`);
+  for (const list of [[], 'o/r', ['o/r', 'O/R']]) refused({ ...reviews, reviewsExcept: list }, `"${at}" must be a non-empty list of distinct repositories`);
+  for (const entry of ['site', '', '/site', 'acme/', 'a//b', 'a/ /b', 7]) refused({ ...reviews, reviewsExcept: ['o/r', entry] }, `"${at}[1]" must be a repository path, as "owner/name"`);
+  assert.throws(() => stage({ ...reviews, reviewsExcept: ['o/r\u0007x'] }), { message: /reviewsExcept\[0\]/ });
+});
+
+test('changesRequested leaves a wait checking reviews, with maxTries, and no other stage (#1184)', () => {
+  const waits: Stage = { ...WAIT, conditions: ['approval', 'reviews'] };
+  const [asked] = parseTransitions([{ from: 'PR', to: 'Build', when: 'changesRequested', maxTries: 3 }], { ...scope, stages: [BUILD, waits] }, () => ({}));
+  assert.deepEqual([asked.when, asked.maxTries], ['changesRequested', 3]);
+  refusedT({ from: 'PR', to: 'Build', when: 'changesRequested' }, '"changesRequested" needs "PR" to check "reviews"');
+  refusedT({ from: 'Build', to: 'PR', when: 'changesRequested' }, '"changesRequested" only leaves a wait stage');
 });

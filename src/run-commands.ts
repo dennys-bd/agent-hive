@@ -209,13 +209,23 @@ export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<
   return { ciChecks, rerunOnce, ...limits };
 }
 
-// #1181: the conditions the reducer settles today; each later node opens its own, so no config parses that the reducer cannot run
-const ADMITTED_CONDITIONS: readonly WaitCondition[] = ['approval', 'ci', 'merge'];
+// #1184: two or more segments, none empty: owner/name on GitHub, the full path on GitLab, as prRepo reads it off a PR's link. Only the shape:
+// a repository the Hive does not know holds nothing. Distinct but for case, as the match ignores it
+function parseReviewsExcept(raw: unknown, field: string): string[] {
+  const repos = Array.isArray(raw) ? raw.map((repo: unknown) => (typeof repo === 'string' ? repo.trim() : '')) : [];
+  repos.forEach((repo, i) => {
+    const segments = repo.split('/');
+    if (segments.length < 2 || segments.some((s) => s.trim() === '')) fail(`${field}[${i}]`, 'must be a repository path, as "owner/name"');
+    noControlChars(repo, `${field}[${i}]`);
+  });
+  if (repos.length === 0 || new Set(repos.map((r) => r.toLowerCase())).size !== repos.length) fail(field, 'must be a non-empty list of distinct repositories');
+  return repos;
+}
 
 /** A wait stage's own keys (#1181): conditions, required with `action: "wait"` and refused without it, a non-empty list of known conditions in
- * WAIT_CONDITIONS order, each once and each admitted. reviewsExcept needs reviews, which no wait checks yet. model and session mean nothing
+ * WAIT_CONDITIONS order, each once. reviewsExcept (#1184) is optional, with reviews among them only. model and session mean nothing
  * next to it (no agent runs); the CI keys are parseStageCi's. */
-export function parseStageWait(raw: Record<string, unknown>, field: string): Pick<Stage, 'conditions'> {
+export function parseStageWait(raw: Record<string, unknown>, field: string): Pick<Stage, 'conditions' | 'reviewsExcept'> {
   if (raw.action !== 'wait') {
     if (raw.conditions !== undefined) fail(`${field}.conditions`, 'needs "action": "wait"');
     if (raw.reviewsExcept !== undefined) fail(`${field}.reviewsExcept`, 'needs "reviews" in "conditions"');
@@ -233,11 +243,9 @@ export function parseStageWait(raw: Record<string, unknown>, field: string): Pic
   const conditions = list as WaitCondition[];
   const ordered = WAIT_CONDITIONS.filter((c) => conditions.includes(c));
   if (ordered.length !== conditions.length || ordered.some((c, i) => c !== conditions[i])) fail(`${field}.conditions`, `must list conditions in the order ${WAIT_CONDITIONS.join(', ')}, each once`);
-  conditions.forEach((name, i) => {
-    if (!ADMITTED_CONDITIONS.includes(name)) fail(`${field}.conditions[${i}]`, `"${name}" is not supported yet`);
-  });
-  if (raw.reviewsExcept !== undefined) fail(`${field}.reviewsExcept`, 'needs "reviews" in "conditions"');
-  return { conditions };
+  if (raw.reviewsExcept === undefined) return { conditions };
+  if (!conditions.includes('reviews')) fail(`${field}.reviewsExcept`, 'needs "reviews" in "conditions"');
+  return { conditions, reviewsExcept: parseReviewsExcept(raw.reviewsExcept, `${field}.reviewsExcept`) };
 }
 
 const EVALUATE_KEYS = ['reviewers', 'judge', 'threshold', 'rubric'] as const;
