@@ -85,3 +85,14 @@ test('a task awaiting approval offers aprovar and the feedback box only while no
     unmount();
   }
 });
+
+test('a wait checking ci reads its CI progress while the checks run, and none once CI passed, though it reads on (#1183)', () => {
+  const since = '2026-12-15T10:00:00.000Z';
+  const ci = { stage: 'dev', since, reran: [], done: 1, total: 2 };
+  const waiting = (passed: 'ci'[]): WithWork => ({ ...stopped, stopped: undefined, stoppedAt: undefined, approval: { since }, ci, wait: { stage: 'dev', since, passed } });
+  const { unmount } = box(waiting([]));
+  expect(screen.getByText('aguardando CI · 1/2')).toBeInTheDocument();
+  unmount();
+  box(waiting(['ci']));
+  expect(screen.queryByText(/aguardando CI/)).not.toBeInTheDocument();
+});
