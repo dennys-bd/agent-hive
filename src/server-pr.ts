@@ -126,15 +126,22 @@ export async function prTarget(deps: Pick<PrRouteDeps, 'requireLive' | 'machineF
   return { url, ref: listed.ref, number, state: listed.state, config: listed.config, ...(task === undefined ? {} : { task }) };
 }
 
-/** #207's event with no wait for the poll, then, read again since the approval may have gone while the merge was out, #268's approve on a task
- * still awaiting it: the Hive's own merge is the user's gesture of approval, once it merges the task's last open PR (#261). No new reducer
- * rule. Both hosts' merges run it (#1061). */
+/** #207's event with no wait for the poll, then #268's approve on a task still awaiting the approval it awaited as the merge came in: the
+ * Hive's own merge is the user's gesture of approval, once it merges the task's last open PR (#261). Read again after the event, since the
+ * merge may have moved the task (#1182), as may the poll or the user while it was out: an approval of the stage it entered is not this one.
+ * Both hosts' merges run it (#1061). */
 export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive'>, res: Response, url: string, task: Task): Promise<void> {
+  const id = task.item.itemId;
+  const before = deps.requireLive(res);
+  if (!before) return;
+  const asked = activityOf(before.state, id)?.approval?.since;
   await deps.dispatch({ type: 'prStates', states: [{ url, state: 'merged' }] });
   const live = deps.requireLive(res);
-  const awaiting = live && activityOf(live.state, task.item.itemId);
-  const settled = live && prsOf(live.state, task.item.itemId).every((pr) => pr.state !== 'open');
-  if (awaiting?.approval && settled) await deps.dispatch({ type: 'approve', activityId: awaiting.id });
+  if (!live || asked === undefined) return;
+  const awaiting = activityOf(live.state, id);
+  const isSameStage = live.state.tasks.find((t) => t.item.itemId === id)?.stage === task.stage;
+  const settled = prsOf(live.state, id).every((pr) => pr.state !== 'open');
+  if (awaiting?.approval?.since === asked && isSameStage && settled) await deps.dispatch({ type: 'approve', activityId: awaiting.id });
 }
 
 /** #849: a merge that finds the PR already merged (a second click, or a first merge whose follow-up failed) counts as this one: what the user

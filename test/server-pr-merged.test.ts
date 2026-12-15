@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Response } from 'express';
+import { activityOf } from '../src/activities.js';
+import { initialState, reduce } from '../src/orchestrator.js';
+import { markMerged, type PrRouteDeps } from '../src/server-pr.js';
+import type { HiveEvent, Stage, State, Task, Transition } from '../src/types.js';
+import { flowed } from './fixtures/main-flow.js';
+import { withWork } from './fixtures/work.js';
+
+// markMerged over the real reducer (#1182): which approval the Hive's own merge answers once the merge itself can move the task.
+
+const ID = 'local:1';
+const PR = 'https://github.com/acme/app/pull/7';
+const SINCE = '2026-12-15T09:00:00.000Z';
+const TASK: Task = { item: { itemId: ID, id: 'HIVE-1', title: 'Task 1', body: '', url: '' }, stage: 'PR', boardColumn: '', auto: true, created: true, workspace: 'hive' };
+const GATE: Stage = { name: 'Release', from: {}, approval: true };
+const DONE: Stage = { name: 'Done', from: {} };
+
+// Task 1 waiting in PR on `conditions`, its one PR open
+function waiting(conditions: Stage['conditions'] & object, transitions: Transition[]): State {
+  const flow = flowed([{ name: 'PR', from: {}, action: 'wait', conditions }, GATE, DONE], [...transitions, { from: 'Release', to: 'Done', when: 'approved' }]);
+  const work = { wait: { stage: 'PR', since: SINCE, passed: [] }, ...(conditions.includes('approval') ? { approval: { since: SINCE } } : {}) };
+  return withWork({ ...initialState(1), signal: 'red', workspaces: ['hive'], ...flow, tasks: [TASK] }, ID, work, { prs: [{ url: PR, state: 'open' }] });
+}
+
+async function merge(state: State, task: Task = TASK): Promise<{ state: State; events: HiveEvent['type'][] }> {
+  let live = state;
+  const events: HiveEvent['type'][] = [];
+  const deps = {
+    requireLive: () => ({ state: live }),
+    dispatch: async (event: HiveEvent) => { events.push(event.type); live = reduce(live, event).state; return []; },
+  } as unknown as Pick<PrRouteDeps, 'dispatch' | 'requireLive'>;
+  await markMerged(deps, {} as Response, PR, task);
+  return { state: live, events };
+}
+const at = (state: State): unknown[] => [state.tasks[0]?.stage, activityOf(state, ID)?.approval !== undefined];
+
+test('the Hive\'s merge on a wait checking approval and merge answers both and fires passed (#1182)', async () => {
+  const { state, events } = await merge(waiting(['approval', 'merge'], [{ from: 'PR', to: 'Done', when: 'passed' }]));
+  assert.deepEqual([state.tasks[0]?.stage, events], ['Done', ['prStates', 'approve']]);
+});
+
+test('a merge that moves the task leaves the next gate\'s approval pending, by merged or by the passed of a merge-only wait (#1182)', async () => {
+  const merged = await merge(waiting(['approval', 'merge'], [{ from: 'PR', to: 'Release', when: 'merged' }]));
+  assert.deepEqual([at(merged.state), merged.events], [['Release', true], ['prStates']]);
+  const passed = await merge(waiting(['merge'], [{ from: 'PR', to: 'Release', when: 'passed' }]));
+  assert.deepEqual([at(passed.state), passed.events], [['Release', true], ['prStates']]);
+});
+
+test('a poll that read the merge first and moved the task to a gate leaves that gate pending too (#1182)', async () => {
+  const moved = reduce(waiting(['approval', 'merge'], [{ from: 'PR', to: 'Release', when: 'merged' }]), { type: 'prStates', states: [{ url: PR, state: 'merged' }] }).state;
+  assert.deepEqual(at(moved), ['Release', true]);
+  const { state, events } = await merge(moved); // the task as the merge route read it, still in PR
+  assert.deepEqual([at(state), events], [['Release', true], ['prStates']]);
+});
