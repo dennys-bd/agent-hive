@@ -138,6 +138,8 @@ import { registerBenchmarkRoutes } from './server-benchmark.js';
 import { registerPluginRoutes } from './server-plugins.js';
 import { registerVariableRoutes } from './server-variables.js';
 import { registerViewStateRoutes } from './server-view-state.js';
+import type { DevTools } from './dev-tools.js';
+import { registerDevToolsRoutes } from './server-dev-tools.js';
 import { registerHoldingsRoute } from './server-holdings.js';
 import { registerWorktreeRoutes } from './server-worktrees.js';
 import { createTreeWatch, type TreeWatch } from './tree-watch.js';
@@ -228,6 +230,7 @@ export interface ServerDeps {
   facts?: FactLog; // #742: tests inject a fake; default writes <home>/facts.jsonl beside hive.log
   /** What this machine has (#516, #657): detected on boot, again on POST /tools/check. Absent (tests): every agent available, no tool. */
   detected?: Detected;
+  devTools?: DevTools; // #937: macOS's Developer Tools permission, built by bootHive for its home. Absent (tests, an embedded server): not supported
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
   keepAwakeSpawn?: KeepAwakeSpawn; // #226: the keep-awake child's spawn; tests inject a fake, the default starts caffeinate / systemd-inhibit
@@ -1443,6 +1446,8 @@ export function createServer(deps: ServerDeps): HiveServer {
 
   // GET /view-state and POST /view-state/:key (#484): the dashboard's layout in the home, so a new port keeps it; loaded once, here
   registerViewStateRoutes(app, { store: createViewStore(home, readViewState(home)), log });
+  // GET /dev-tools and POST /dev-tools/open (#937): the permission the tour, its tip and Settings › app ask for
+  registerDevToolsRoutes(app, { devTools: deps.devTools, log });
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
   registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, log });
