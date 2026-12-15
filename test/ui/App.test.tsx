@@ -111,6 +111,15 @@ test('the dashboard wrapper fills the viewport height and main takes the remaini
   expect(main.closest('.h-screen')).not.toBeNull(); // main sits inside the terminal split (#251), itself inside the h-screen wrapper
 });
 
+test('the window frame clips instead of hiding, so scrollIntoView cannot scroll it (#1200)', () => {
+  currentState = state([], worker());
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'tarefas' }));
+  const root = screen.getByRole('main').closest('.h-screen');
+  expect(root).toHaveClass('relative', 'overflow-clip');
+  expect(root).not.toHaveClass('overflow-hidden');
+});
+
 test('the max workers control lives in the Automação tab, in neither the header nor the footer, which holds no signal (#146, #456, #227)', () => {
   currentState = state([], worker());
   render(<App />);

@@ -40,6 +40,13 @@ test('the window shows the activity\'s strip, takes its title, and has no side p
   expect(fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith('/view-state/') && init?.method === 'POST')).toEqual([]);
 });
 
+test('the window frame clips instead of hiding, so scrollIntoView cannot scroll it (#1200)', async () => {
+  mount();
+  const root = (await screen.findByRole('banner')).closest('.h-screen');
+  expect(root).toHaveClass('relative', 'overflow-clip');
+  expect(root).not.toHaveClass('overflow-hidden');
+});
+
 test('a file tab arriving with a dirty carry opens its editor on the carried text, its tab dirty (#553, #551)', async () => {
   mount();
   await arrive(bridge, { activity: 'I1', ref: FILE, carry: CARRY });

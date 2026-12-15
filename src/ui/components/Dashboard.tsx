@@ -152,9 +152,9 @@ function DashboardView({ state, effective, selected, locale, hasSource, fileLink
   if (!state) return null;
   const limits = effective ?? manualSignal(state); // the header's hexagon and the footer show the same signal (#533)
   return (
-    // relative + overflow-hidden: an absolute element with no positioned ancestor (a disabled remover's sr-only reason) escaped every
-    // clipping panel and grew the page, which then scrolled whole
-    <div className="relative flex h-screen flex-col overflow-hidden">
+    // relative + overflow-clip: an absolute element with no positioned ancestor (a disabled remover's sr-only reason) escaped every
+    // clipping panel and grew the page. Clip, not hidden: an overflow-hidden box still scrolls from code (scrollIntoView), a clipped one cannot
+    <div className="relative flex h-screen flex-col overflow-clip">
       {/* the dock frame between the header and the footer (#342): the flow, with the Automação tab (#456), the Activities list (#457) and
           the task's detail (#341) each docked as a tab on the left or the right (a run's terminal is a tab of its activity, redesign 07); the console (#353) a drawer over the center, opened by its chip in the footer (redesign 05). Detalhes is always a tab (#452): App drops a selection whose task went, a render late, and the detail
           shows its empty state meanwhile */}
