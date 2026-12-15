@@ -31,6 +31,16 @@ test('a required check not reported yet after a late push is timed from that rea
   assert.equal(stageOf(read(pushed, missing, after(pushed, 31)).state), 'Build');
 });
 
+test('a re-run asked on GitHub after a pass is queued from the read that saw it, not from its old suite, by a read and by the clock (#1183)', () => {
+  const s = green({ ...WITH_APPROVAL, queueTimeout: '30m' });
+  const requeued = [pr([check('build', 'pending', { queuedAt: after(s, 0) })])]; // GitHub keeps the suite, so its creation time is the first run's
+  const back = read(s, requeued, after(s, 180)).state;
+  assert.deepEqual([stageOf(back), live(back)?.wait?.passed], ['PR', []], 'three hours of waiting are not the re-run\'s queue');
+  assert.equal(stageOf(clock(back, after(back, 29)).state), 'PR');
+  assert.equal(stageOf(clock(back, after(back, 31)).state), 'Build');
+  assert.equal(stageOf(read(back, requeued, after(back, 31)).state), 'Build');
+});
+
 test('a failure after a pass is out of passed before its logs are in: an approve in between fires nothing, the logs fire ciFailed (#1183)', () => {
   const failing = read(green(), [pr([check('build', 'failure')], 'h2')]);
   assert.deepEqual([live(failing.state)?.wait?.passed, live(failing.state)?.ci?.collecting, typesOf(failing.effects)], [[], true, ['ciCollect']]);

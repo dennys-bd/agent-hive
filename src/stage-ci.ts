@@ -95,6 +95,11 @@ const over = (from: string, limit: number | undefined, at: string): boolean => l
 const latest = (a: string, b: string | undefined): string => (b !== undefined && Date.parse(b) > Date.parse(a) ? b : a);
 const queueOver = (stage: Stage, ci: StageCi, at: string): boolean => over(ci.since, limitOf(stage.queueTimeout), at);
 
+// #1183: a wait whose pass was taken back has a ci.since later than its own start. Its queue counts from there at the earliest: a re-run asked on
+// GitHub leaves no rerunAt, and its suite's creation is as old as the first run. Only for overdue; never stored
+const fromReopen = ({ wait }: Activity, ci: StageCi): StageCi =>
+  (wait === undefined || wait.since === ci.since ? ci : { ...ci, rerunAt: latest(ci.since, ci.rerunAt) });
+
 function overdue(stage: Stage, ci: StageCi, checks: readonly StageCiCheck[], waits: readonly string[], at: string): string[] {
   const [run, queue] = [limitOf(stage.timeout), limitOf(stage.queueTimeout)];
   const queued = `(queued over ${stage.queueTimeout ?? ''})`;
@@ -207,8 +212,8 @@ function blockOf(prs: readonly CiPrRead[]): { names: string[]; output: string } 
 
 // With no open PR, whether the delivery leaves CI nothing to decide: every PR merged (#304), or, in a wait, one merged and none open, as its merge
 // condition reads it (#1183)
-const isPastCi = (state: State, { activity, task }: Wait): boolean =>
-  (activity.wait === undefined ? mergedOnly : isDelivered)(recordsOf(state, taskId(task)));
+const isPastCi = (state: State, { activity, task }: Wait, prs: readonly CiPrRead[]): boolean =>
+  prs.length === 0 && (activity.wait === undefined ? mergedOnly : isDelivered)(recordsOf(state, taskId(task)));
 
 // #1183: a wait's CI passed and this read is no pass (a push, a re-run): pending again before anything else acts, so an approve while the logs are
 // in flight fires nothing. Its clock starts over at this read, or a push after a long approval would time out at once; the activity is looked up
@@ -233,8 +238,17 @@ export function ciRead(state: State, { activityId, at, prs }: Extract<HiveEvent,
   if (block) return failCi(state, wait, block.output, block.names);
   const verdict = ciVerdict(sinceRerun(wait.ci, prs, at), stage);
   const marked: StageCi = verdict.fellBack && !wait.ci.fellBack ? { ...wait.ci, fellBack: true } : wait.ci;
-  if (verdict.kind === 'passed' || (prs.length === 0 && isPastCi(state, wait))) return passCi(state, { ...wait, ci: marked });
+  if (verdict.kind === 'passed' || isPastCi(state, wait, prs)) return passCi(state, { ...wait, ci: marked });
   return unpassed(reopened(state, wait, marked, at), { stage, verdict, prs, at, task: wait.task });
+}
+
+/** Whether a read that ended the CI passed it (#1183): ciRead's decision, asked again of the state it decided on, for a task the read took out of
+ * the Hive, which keeps no result to tell. */
+export function ciReadPassed(state: State, { activityId, at, prs }: Extract<HiveEvent, { type: 'ciRead' }>): boolean {
+  const wait = waitOf(state, activityId);
+  const stage = wait && stageOf(state.stages, wait.ci.stage);
+  if (!wait || !stage || (!hasPassed(wait) && blockOf(prs) !== undefined)) return false;
+  return isPastCi(state, wait, prs) || ciVerdict(sinceRerun(wait.ci, prs, at), stage).kind === 'passed';
 }
 
 interface Unpassed { stage: Stage; verdict: Exclude<CiVerdict, { kind: 'passed' }>; prs: readonly CiPrRead[]; at: string; task: Task }
@@ -250,7 +264,7 @@ function unpassed({ state, activity, ci }: ReturnType<typeof reopened>, { stage,
     return failedRead(state, { activity, ci: shown, at }, stage, verdict.failed, prs);
   }
   // #515, #598: only a wait still open times out, after the verdict, so the first read after a boot judges the checks that finished while the Hive was off
-  const late = overdue(stage, ci, verdict.checks, waitsOf(verdict), at);
+  const late = overdue(stage, fromReopen(activity, ci), verdict.checks, waitsOf(verdict), at);
   if (late.length > 0) return failCi(state, { activity, ci, task }, timeoutOutput(late), late);
   if (verdict.kind === 'awaiting') return awaited(state, activity, ci, verdict.workflows, verdict.checks);
   return counted(state, activity, ci, verdict);
@@ -262,7 +276,7 @@ export function ciClock(state: State, { activityId, at }: Extract<HiveEvent, { t
   const wait = waitOf(state, activityId);
   const stage = wait && stageOf(state.stages, wait.ci.stage);
   if (!wait || !stage || wait.ci.collecting) return none(state);
-  const late = overdue(stage, wait.ci, wait.ci.checks ?? [], lastWaits(wait.ci), at);
+  const late = overdue(stage, fromReopen(wait.activity, wait.ci), wait.ci.checks ?? [], lastWaits(wait.ci), at);
   return late.length === 0 ? none(state) : failCi(state, wait, timeoutOutput(late), late);
 }
 

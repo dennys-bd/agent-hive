@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveFacts } from '../src/fact-derive.js';
 import { reduce } from '../src/orchestrator.js';
-import type { CiPrRead, HiveEvent, State } from '../src/types.js';
+import { END, type CiPrRead, type HiveEvent, type State } from '../src/types.js';
 import { check, pr } from './fixtures/stage-ci.js';
 import { approve, live, PASSED } from './fixtures/stage-wait.js';
 import { after, CI_FAILS, logsIn, ONLY_CI, read, stageOf, waiting, WITH_APPROVAL } from './fixtures/stage-wait-ci.js';
@@ -39,6 +39,17 @@ test('ci.ended is failed on ciFailed, also when the transition loops into the wa
   const s = read(waiting(), GREEN).state;
   const pushed = read(s, [pr([check('build', 'pending')], 'h2')], after(s, 60)).state;
   assert.deepEqual(records(pushed, readOf(pushed, GREEN, 3), 3), [['passed', 'info', 3]]);
+});
+
+test('ci.ended keeps its verdict when the transition takes the task out of the Hive (#1183)', () => {
+  const s = waiting({ ...ONLY_CI, timeout: '30m' }, [{ ...PASSED, to: END }, { from: 'PR', to: END, when: 'ciFailed' }]);
+  const running = [pr([check('build', 'pending', { startedAt: after(s, 0) })])];
+  assert.equal(reduce(s, readOf(s, GREEN, 5)).state.tasks.length, 0);
+  assert.deepEqual(records(s, readOf(s, GREEN, 5), 5), [['passed', 'info', 5]]);
+  assert.deepEqual(records(s, readOf(s, [{ ...GREEN[0], behind: true }], 5), 5), [['failed', 'warn', 5]]);
+  assert.deepEqual(records(s, readOf(s, running, 31), 31), [['failed', 'warn', 31]]);
+  const collecting = read(s, RED).state;
+  assert.deepEqual(records(collecting, logsOf(collecting), 2), [['failed', 'warn', 2]]);
 });
 
 test('a first read that falls back and passes writes both records; one that only falls back writes the fallback (#1183)', () => {
