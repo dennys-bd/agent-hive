@@ -57,11 +57,12 @@ export function prCorrelation(state: State, url: string): Correlation {
   return task ? correlationOf(state, undefined, task) : {};
 }
 
-// Who moved a task: by hand (a move-to, or a leave-flow out of the flow, #566), an approval, a merge (reserved), a delete-activity stage's
+// Who moved a task: by hand (a move-to, or a leave-flow out of the flow, #566), an approval, a merge (#1182: a wait's,
+// by a PR read merged or by the last open one unlinked), a delete-activity stage's
 // action ending or a leaving action's confirmation (closeTask, #723), the source poll (its column changed in the source); any other event is
 // the flow itself (hive_done and its Stop)
 const MOVED_BY: Partial<Record<HiveEvent['type'], MoveBy>> = {
-  moveToStage: 'hand', leaveFlow: 'hand', approve: 'approval', prStates: 'merge', activityDeleted: 'on_finish', activityRemoved: 'on_finish', closeTask: 'on_finish', stageCommandEnded: 'on_finish', ciRead: 'on_finish', poll: 'source', // #755: a passed commands stage; #834: a passed wait
+  moveToStage: 'hand', leaveFlow: 'hand', approve: 'approval', prStates: 'merge', prUnlinked: 'merge', activityDeleted: 'on_finish', activityRemoved: 'on_finish', closeTask: 'on_finish', stageCommandEnded: 'on_finish', ciRead: 'on_finish', poll: 'source', // #755: a passed commands stage; #834: a passed wait
   stageCommandsRefused: 'on_finish', ciFailed: 'on_finish', ciClock: 'on_finish', evaluateEnded: 'on_finish', // #877: a passed or routed evaluation; #134: a routed failure moves the task
 };
 const BY_HAND: readonly HiveEvent['type'][] = ['closeTask', 'taskDeleted'];
@@ -267,18 +268,17 @@ const prTimes = (pr: TaskPr, task: Task | undefined, now: number): { since_opene
   since_stage_started_ms: task?.enteredAt === undefined ? undefined : since(task.enteredAt, now),
 });
 
-// A PR a record gained, and one the poll read merged or closed
+// A PR a record gained, and one the poll read merged or closed: that one under the task as it was, since the same event may move it (#1182)
 function prRecords(prev: State, next: State, event: HiveEvent, now: number): RecordInput[] {
   return next.activityRecords.flatMap((record) => {
     const was = new Map((recordOf(prev, record.id)?.prs ?? []).map((pr) => [pr.url, pr]));
-    const task = taskOfActivity(next, record.id);
-    const fields = { level: 'info' as const, ...correlationOf(next, undefined, task) };
     return (record.prs ?? []).flatMap((pr): RecordInput[] => {
       const old = was.get(pr.url);
       const number = Number(prNumber(pr.url));
-      if (!old) return [{ event: 'pr.opened', ...fields, pr: number }];
+      if (!old) return [{ event: 'pr.opened', level: 'info', ...correlationOf(next, undefined, taskOfActivity(next, record.id)), pr: number }];
       if (event.type !== 'prStates' || old.state === pr.state || pr.state === 'open') return [];
-      return [{ event: 'pr.state', ...fields, pr: number, state: pr.state, ...prTimes(pr, task, now) }];
+      const task = taskOfActivity(prev, record.id);
+      return [{ event: 'pr.state', level: 'info', ...correlationOf(prev, undefined, task), pr: number, state: pr.state, ...prTimes(pr, task, now) }];
     });
   });
 }
