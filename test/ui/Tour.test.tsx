@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { FIRST_TOUR_STEPS, NEW_TOUR, TOUR_STEPS, type TourStep } from '../../src
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 const NONE = { workspaces: 0, sources: 0, startedTasks: 0, isActivityOpen: false };
+const ALL_DONE = { workspaces: 1, sources: 1, startedTasks: 1, isActivityOpen: true };
 const DONE = { seen: TOUR_STEPS, done: true };
 // The stored progress of a tour that is on `step`
 const at = (step: TourStep) => reached(NEW_TOUR, step);
@@ -126,4 +128,33 @@ test('a home whose tour was done sees only the step added later, as new in the t
   unmount();
   render(tour(NONE, MISSING));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+// App's side of a replay: it holds the step
+function Replay({ devTools = OFF }: { devTools?: DevTools }) {
+  const [step, setStep] = useState<TourStep | undefined>('tools');
+  return <Tour facts={ALL_DONE} devTools={devTools} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} replay={step} onReplay={setStep} />;
+}
+
+test('a replay walks every step by its own button, whatever already happened, centred when the control is not there, and ends done (#937)', async () => {
+  const user = userEvent.setup();
+  resetViewState({ tour: DONE });
+  render(<Replay />);
+  for (let n = 1; n <= 6; n += 1) {
+    expect(card(n)?.style.left).toBe('50%');
+    await user.click(screen.getByRole('button', { name: t('tour.next') }));
+  }
+  expect(card(7)).toHaveTextContent(t('tour.automation.title'));
+  expect(screen.getByRole('button', { name: t('tour.automation.keep') })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: t('tour.done') }));
+  expect([screen.queryByRole('dialog'), readView('tour')]).toEqual([null, DONE]);
+});
+
+test('a replay skipped in the middle of a first tour ends that tour too (#937)', async () => {
+  const user = userEvent.setup();
+  resetViewState({ tour: at('source') });
+  render(<Replay devTools={MISSING} />);
+  expect(card(1, 8)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: t('tour.skip') }));
+  expect([screen.queryByRole('dialog'), readView('tour')]).toEqual([null, DONE]);
 });

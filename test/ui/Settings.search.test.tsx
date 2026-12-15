@@ -3,11 +3,12 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { Settings } from '@/components/settings/Settings';
 import { SectionContent, settingsEntries } from '@/components/settings/SectionContent';
+import type { DevTools } from '@/hooks/use-dev-tools';
 import { setLanguage, t } from '@/i18n';
 import { draftFrom, type SettingsDraft } from '@/lib/settings-form';
 import { type SettingEntry, settingAnchor, textIn } from '@/lib/settings-search';
 import { SETTINGS_SECTIONS, type SettingsView } from '@/lib/settings-sections';
-import type { SettingsInfo } from '../../src/types';
+import type { DevToolsInfo, SettingsInfo } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 
 const info: SettingsInfo = {
@@ -35,6 +36,9 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
 beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
+const toursOf = (known: DevToolsInfo): { devTools: DevTools; onReplay(): void } => ({ devTools: { info: known, known, refresh: async () => undefined }, onReplay: vi.fn() });
+const TOURS = toursOf({ supported: true, status: 'notAllowed', app: { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true }, losses: 0 }); // #937
+
 function Page({ draft, view }: { draft: SettingsDraft; view: SettingsView }) {
   const flow = {
     options: {}, githubProjects: {}, filterOptions: {}, jiraOptions: {}, onLoadJira: vi.fn(), stage: view.stage === undefined ? undefined : { id: view.stage, n: 1 },
@@ -43,7 +47,7 @@ function Page({ draft, view }: { draft: SettingsDraft; view: SettingsView }) {
   return (
     <SectionContent
       section={view.section} draft={draft} info={info} language={view.language} source={draft.sources.find((s) => s.id === view.source)}
-      flow={flow} onLanguage={vi.fn()} onChange={vi.fn()} onCapSaved={vi.fn()} onOpenWorkspaces={vi.fn()} onOpenRules={vi.fn()}
+      flow={flow} tours={TOURS} onLanguage={vi.fn()} onChange={vi.fn()} onCapSaved={vi.fn()} onOpenWorkspaces={vi.fn()} onOpenRules={vi.fn()}
     />
   );
 }
@@ -53,7 +57,7 @@ const byView = (entries: readonly SettingEntry[]): Map<string, SettingEntry[]> =
 
 test('every entry lands on an element once its view is open: a workspace, a source, a stage and a language included (#689)', () => {
   const draft = draftFrom(info);
-  const entries = settingsEntries(draft, SETTINGS_SECTIONS);
+  const entries = settingsEntries(draft, SETTINGS_SECTIONS, TOURS);
   expect(new Set(entries.map((e) => e.view.section))).toEqual(new Set(SETTINGS_SECTIONS));
   for (const key of ['source', 'stage', 'language'] as const) expect(entries.some((e) => e.view[key] !== undefined), key).toBe(true);
   for (const [view, list] of byView(entries)) {
@@ -118,3 +122,16 @@ test('what the nav search found before is still found, now as settings (#510, #6
     expect(screen.queryAllByRole('option').length, query).toBeGreaterThan(0);
   }
 }, 30_000);
+
+test('the tour is found on every OS, the Developer Tools permission only where it applies (#937)', async () => {
+  const user = userEvent.setup();
+  for (const [tours, found] of [[TOURS, 1], [toursOf({ supported: false }), 0]] as const) {
+    const { unmount } = render(<Settings info={info} tours={tours} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    await user.type(search(), 'rever tour');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    await user.clear(search());
+    await user.type(search(), 'ferramentas para desenvolvedores');
+    expect(screen.queryAllByRole('option')).toHaveLength(found);
+    unmount();
+  }
+});

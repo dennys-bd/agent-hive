@@ -345,3 +345,20 @@ test('the Developer Tools tip shows after the tour, in another opening and never
   await waitFor(() => expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument());
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+test('replay tour closes Settings, opens the activities view and starts on the first step, with the tour long done (#937)', async () => {
+  const user = userEvent.setup();
+  const select = stubBridge();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  setupInfoBox.info = savableSetupInfo;
+  currentState = state([], worker());
+  resetViewState();
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: 'tarefas' }));
+  select({ view: 'settings' });
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  await user.click(screen.getByRole('button', { name: t('settings.tours.replay') }));
+  expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toHaveTextContent(t('tour.tools.title'));
+  expect(screen.getByRole('button', { name: 'atividades' })).toHaveAttribute('aria-current', 'page');
+});

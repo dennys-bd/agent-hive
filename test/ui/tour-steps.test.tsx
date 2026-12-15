@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { currentStep, factsOf, FINISHED, modeOf, passed, reached, stepsFor, TOUR_COPY } from '@/components/tour/tour-steps';
+import { currentStep, factsOf, FINISHED, modeOf, passed, reached, replayStep, stepsFor, TOUR_COPY } from '@/components/tour/tour-steps';
 import { INSTALL } from '@/components/tour/install-guide';
 import { MESSAGES } from '@/i18n';
 import type { DevToolsInfo, SettingsInfo, State } from '../../src/types';
@@ -36,6 +36,12 @@ test('workspace, source, start and activity move on once their action happened; 
   expect(currentStep(at('activity'), SEVEN, NONE)).toBe('activity');
   expect(currentStep(at('start'), SEVEN, { ...NONE, startedTasks: 1, isActivityOpen: true })).toBe('automation');
   for (const step of ['tools', 'flow', 'automation'] as const) expect(currentStep(at(step), SEVEN, ALL)).toBe(step);
+});
+
+test('a replay shows the Developer Tools step even after a loss, and passes it once the permission is there (#937)', () => {
+  expect(stepsFor(devTools('notAllowed', 1), 'replay')).toEqual(TOUR_STEPS);
+  expect(replayStep('devtools', TOUR_STEPS)).toBe('devtools');
+  expect(replayStep('devtools', stepsFor(devTools('allowed'), 'replay'))).toBe('workspace');
 });
 
 test('factsOf counts the workspaces and sources of the config and the task activities of the State, and passes whether an activity is open (#657)', () => {

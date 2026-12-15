@@ -1,6 +1,7 @@
 import { CHILD, FIELD, FIELD_LABEL, FIELD_ROW } from '@/components/settings/field-row';
 import { SettingSwitch } from '@/components/settings/SettingSwitch';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
+import { searchEntries as tourEntries, ToursGroup, type ToursProps } from '@/components/settings/ToursGroup';
 import { TrustedDomainsGroup } from '@/components/settings/TrustedDomainsGroup';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,6 +14,7 @@ import { CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS,
 interface AppSectionProps {
   draft: SettingsDraft;
   onChange(patch: Partial<SettingsDraft>): void;
+  tours?: ToursProps; // #937
 }
 
 const THEME_KEY: Record<Theme, MessageKey> = { system: 'settings.theme.system', light: 'settings.theme.light', dark: 'settings.theme.dark' };
@@ -135,7 +137,7 @@ function SidebarsPerViewGroup({ value, onChange }: SidebarsPerViewGroupProps) {
 }
 
 // Settings › app (#510): how the Hive looks and behaves on this computer.
-export function AppSection({ draft, onChange }: AppSectionProps) {
+export function AppSection({ draft, onChange, tours }: AppSectionProps) {
   return (
     <div className="grid grid-cols-2 gap-4">
       <SettingsGroup title="settings.group.appearance">
@@ -173,17 +175,19 @@ export function AppSection({ draft, onChange }: AppSectionProps) {
       </SettingsGroup>
       <TrustedDomainsGroup hosts={draft.trustedDomains} onChange={(trustedDomains) => onChange({ trustedDomains })} />
       <SidebarsPerViewGroup value={draft.sidebarsPerView} onChange={(sidebarsPerView) => onChange({ sidebarsPerView })} />
+      {tours && <ToursGroup {...tours} />}
     </div>
   );
 }
 
 /** Settings › app's entries of the Settings search (#689). */
-export function searchEntries(): SettingEntry[] {
+export function searchEntries(tours?: ToursProps): SettingEntry[] {
   return [
     ...cardEntries('app', 'settings.group.appearance', ['settings.language', 'settings.theme', 'settings.fileIcons', 'settings.fileIcons.scope', 'settings.fileIcons.muted']),
     ...cardEntries('app', 'settings.group.window', ['settings.onClose', 'settings.notifications', ...NOTIFICATION_KINDS.map((k) => NOTIFICATION_KEY[k]), 'settings.checkUpdates']),
     ...cardEntries('app', 'settings.group.terminal', ['settings.terminalFont', 'settings.consoleLines']),
     settingEntry('settings.trustedDomains', 'app'),
     ...cardEntries('app', 'settings.sidebarsPerView', ['settings.sidebarsPerView.left', 'settings.sidebarsPerView.right', 'settings.sidebarsPerView.rightTab']),
+    ...(tours === undefined ? [] : tourEntries(tours)),
   ];
 }

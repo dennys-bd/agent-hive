@@ -6,6 +6,7 @@ import { SectionContent, settingsEntries } from '@/components/settings/SectionCo
 import type { TransitionFocus } from '@/components/settings/StageEditor';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsNav } from '@/components/settings/SettingsNav';
+import type { ToursProps } from '@/components/settings/ToursGroup';
 import { Button } from '@/components/ui/button';
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
 import { t } from '@/i18n';
@@ -22,13 +23,13 @@ import { isRecording } from '@/lib/shortcut-bindings';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
 import type { FilterOptions, GithubAuthStatus, ProjectSummary, SettingsInfo, SettingsResult, State } from '../../../types';
 
-interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; onSaved(result: SettingsResult): Promise<void>; onCancel?(): void }
+interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; tours?: ToursProps; onSaved(result: SettingsResult): Promise<void>; onCancel?(): void }
 
 const without = <T,>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
 
 const AUTH_POLL_MS = 2000; // the login runs on the server; the page asks while a flow is pending (the settings screen has no SSE)
 
-export function Settings({ info, state, newSource, view: opening, onSaved, onCancel }: SettingsProps) {
+export function Settings({ info, state, newSource, view: opening, tours: givenTours, onSaved, onCancel }: SettingsProps) {
   // saved vs draft (#510): saved is what a Cancel reverts to and a Save compares against; a later `info` prop resyncs both.
   const [saved, setSaved] = useState(() => draftFrom(info));
   // newSource (#514): a source added from the header's dialog before Settings ever opened; the page starts on it, unsaved.
@@ -48,7 +49,7 @@ export function Settings({ info, state, newSource, view: opening, onSaved, onCan
   const [filterOptions, setFilterOptions] = useState<Record<string, FilterOptions>>({}); // per github row (#245), loaded with its columns
   const [saving, setSaving] = useState(false);
   const [github, setGithub] = useState<GithubAuthStatus>();
-  const [confirm, setConfirm] = useState<'revert' | 'leave' | undefined>();
+  const [confirm, setConfirm] = useState<'revert' | 'leave' | 'replay' | undefined>();
   const [moves, setMoves] = useState<StageMove[] | undefined>(); // #861: where a save's deleted stages send their tasks, asked before the save
   const hasGithub = draft.sources.some((b) => b.type === 'github');
   const source = view.section === 'flow' ? draft.sources.find((b) => b.id === view.source) : undefined; // a removed or reverted row reads as the list
@@ -81,7 +82,9 @@ export function Settings({ info, state, newSource, view: opening, onSaved, onCan
 
   const changed = unsavedKeys(saved, draft);
   const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter((s) => s !== 'maintenance'); // worktrees only once configured (#181)
-  const entries = settingsEntries(draft, offered);
+  // #937: the replay leaves Settings, so it asks before dropping edits, as leaving does
+  const tours = givenTours && { ...givenTours, onReplay: () => (changed.length > 0 ? setConfirm('replay') : givenTours.onReplay()) };
+  const entries = settingsEntries(draft, offered, tours);
 
   // Esc, ← back and Cancel all route here: no change leaves (or reverts) at once, a change asks first.
   function requestLeave(): void {
@@ -92,6 +95,7 @@ export function Settings({ info, state, newSource, view: opening, onSaved, onCan
 
   function discard(): void {
     if (confirm === 'leave') onCancel?.();
+    else if (confirm === 'replay') givenTours?.onReplay();
     else { setDraft(saved); setRevision((r) => r + 1); } // remounts the uncontrolled fields with the saved values
     setConfirm(undefined);
     setSaveError(undefined);
@@ -258,7 +262,7 @@ export function Settings({ info, state, newSource, view: opening, onSaved, onCan
         <main className="flex min-w-0 flex-1 flex-col">
           <div ref={scroller} className="flex-1 overflow-y-auto px-12 py-8">
             <SectionContent
-              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
+              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none

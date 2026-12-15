@@ -22,8 +22,8 @@ const DONE_WHEN: Partial<Record<TourStep, (facts: TourFacts) => boolean>> = {
   activity: (facts) => facts.isActivityOpen,
 };
 
-/** Which tour the window is in (#937): the first one; new, when only steps added after it was done are left. */
-export type TourMode = 'first' | 'new';
+/** Which tour the window is in (#937): the first one; new, when only steps added after it was done are left; replay, asked for in Settings. */
+export type TourMode = 'first' | 'new' | 'replay';
 
 export const modeOf = ({ done }: TourProgress): TourMode => (done ? 'new' : 'first');
 
@@ -53,6 +53,10 @@ export function passed(progress: TourProgress, step: TourStep): TourProgress {
   const next = TOUR_STEPS[TOUR_STEPS.indexOf(step) + 1];
   return next === undefined ? FINISHED : reached(progress, next);
 }
+
+/** A replay's step: the one asked for, or the next `steps` still has when it went, as the Developer Tools one does once allowed. */
+export const replayStep = (step: TourStep, steps: readonly TourStep[]): TourStep | undefined =>
+  steps.find((other) => TOUR_STEPS.indexOf(other) >= TOUR_STEPS.indexOf(step));
 
 /** A step's copy and its own buttons: `next` moves on by hand (the source step's skips the source); `skip`, when set, replaces "skip tour"
  *  (automation's "leave on yellow", which also ends the tour). A step without `next` moves on only by doing. */
