@@ -69,6 +69,9 @@ export const withEntry = <T>(map: Record<string, T>, key: string, value: T | und
   return value === undefined ? rest : { ...rest, [key]: value };
 };
 
+// #1183: a wait checking ci saves the CI keys a wait-for-CI stage does, so the draft loads, checks and sends them alike
+export const readsCi = (c: { action?: string; conditions?: readonly string[] }): boolean => c.action === 'waitForCi' || (c.action === 'wait' && (c.conditions ?? []).includes('ci'));
+
 export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({
   id: crypto.randomUUID(), flow, name: c.name, savedName: c.name, session: c.session ?? 'new', model: c.model ?? '', agent: c.agent ?? '', // '' = the default agent (#516)
   from: byRow(c.from, rows), onStart: byRow(c.onStart, rows), gate: isGate(c), verdicts: c.verdicts ?? [], prompt: c.prompt ?? '', skill: c.skill ?? '', specializedAgent: c.specializedAgent ?? '', // #710
@@ -77,12 +80,15 @@ export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgen
   maxWorkers: c.maxWorkers === undefined ? '' : String(c.maxWorkers), // #475: not numberField, which reads 0 as empty; 0 here is a cap
   commands: c.commands ?? [], stopOnFailure: c.stopOnFailure ?? true, onMissing: c.onMissing ?? 'fail', // #755: the form starts the switch on and onMissing on fail; the file has no default
   ciChecks: c.ciChecks ?? 'required', checks: c.checks ?? [], rerunOnce: c.rerunOnce ?? false, // #834: the form starts on required with the switch off
-  timeout: c.action === 'waitForCi' ? c.timeout ?? '' : '60m', // #834: a saved wait with no key has no limit; a stage turned into one starts on 60m
-  queueTimeout: c.action === 'waitForCi' ? c.queueTimeout ?? '' : '30m', // #598: a saved wait with no key has no queue limit; a stage turned into one starts on 30m
+  timeout: readsCi(c) ? c.timeout ?? '' : '60m', // #834: a saved wait with no key has no limit; a stage turned into one starts on 60m
+  queueTimeout: readsCi(c) ? c.queueTimeout ?? '' : '30m', // #598: a saved wait with no key has no queue limit; a stage turned into one starts on 30m
   conditions: c.conditions ?? [], // #1181: kept as loaded until node 2.1's editor, so a save sends a wait stage back whole
   reviewers: (c.reviewers ?? []).map(rowDraft), judge: c.judge === undefined ? emptyRow(defaultAgent) : rowDraft(c.judge),
   threshold: c.threshold === undefined ? '7' : String(c.threshold), rubric: c.rubric ?? '', // #877: the form starts on 7, as the handoff draws it
 });
+
+const ciKeys = (c: StageDraft): Partial<Stage> =>
+  ({ ciChecks: c.ciChecks, ...(c.ciChecks === 'list' ? { checks: c.checks } : {}), rerunOnce: c.rerunOnce, ...optional('timeout', c.timeout), ...optional('queueTimeout', c.queueTimeout) });
 
 // #755, #834: each action sends its own keys only; parseStage refuses the others
 function actionKeys(c: StageDraft, action: HiveAction): Partial<Stage> {
@@ -90,9 +96,7 @@ function actionKeys(c: StageDraft, action: HiveAction): Partial<Stage> {
     return { action, reviewers: c.reviewers.map((r) => ({ ...rowFrom(r), focus: r.focus.trim() })), judge: rowFrom(c.judge), threshold: Number(c.threshold.trim()), rubric: c.rubric, ...capKey(c) };
   }
   if (action === 'commands') return { action, commands: c.commands, stopOnFailure: c.stopOnFailure, onMissing: c.onMissing };
-  if (action === 'wait') return { action, conditions: c.conditions };
-  if (action !== 'waitForCi') return { action };
-  return { action, ciChecks: c.ciChecks, ...(c.ciChecks === 'list' ? { checks: c.checks } : {}), rerunOnce: c.rerunOnce, ...optional('timeout', c.timeout), ...optional('queueTimeout', c.queueTimeout) };
+  return { action, ...(action === 'wait' ? { conditions: c.conditions } : {}), ...(readsCi(c) ? ciKeys(c) : {}) };
 }
 
 /** A draft map keyed by row id as the config's, keyed by the rows' trimmed names in row order (#180), the hive source's last (#1086); a removed

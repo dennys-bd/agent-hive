@@ -638,6 +638,19 @@ test('validateSettings refuses a wait for CI under só estes with no check, and 
   assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, ciChecks: 'all', checks: [] }] }), undefined);
 });
 
+test('validateSettings checks the CI keys of a wait stage checking ci as a wait for CI\'s, and ignores them on one that does not (#1183)', () => {
+  setLanguage('pt');
+  const valid = { ...draftFrom(info(CONFIG)), transitions: [] };
+  const wait = { ...valid.stages[1], action: 'wait' as const, conditions: ['ci' as const], ciChecks: 'list' as const, checks: ['build'], timeout: '60m', queueTimeout: '2h' };
+  const of = (extra: Partial<typeof wait>) => validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, ...extra }] });
+  const problem = { section: 'flow', message: t('settings.stages.error.ci', { n: 2 }) };
+  assert.equal(of({}), undefined);
+  assert.deepEqual(of({ checks: [] }), problem);
+  assert.deepEqual(of({ timeout: '1d' }), problem);
+  assert.deepEqual(of({ queueTimeout: '1d' }), { section: 'flow', message: t('settings.error.queueTimeout', { stage: wait.name.trim() }) });
+  assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, conditions: ['approval' as const], checks: [], queueTimeout: '1d' }] }), undefined);
+});
+
 test('validateSettings refuses a wait whose queue limit the TIMEOUT grammar does not read, naming the stage; an empty one is no limit (#598)', () => {
   setLanguage('pt');
   const valid = { ...draftFrom(info(CONFIG)), transitions: [] };

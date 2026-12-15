@@ -3,7 +3,7 @@ import { timeoutMs } from '../../timeout.js';
 import type { AgentId, Flow } from '../../types.js';
 import { t } from '../i18n.js';
 import type { SettingsDraft, SettingsProblem } from './settings-form.js';
-import { badEvaluation, emptyStage, isEmptyOrDuration, isEmptyOrNonNegativeInt, orphanContinue, stageFrom, stageNameClash, type StageDraft } from './settings-stages.js';
+import { badEvaluation, emptyStage, isEmptyOrDuration, isEmptyOrNonNegativeInt, orphanContinue, readsCi, stageFrom, stageNameClash, type StageDraft } from './settings-stages.js';
 import { draftTitle, flowOfStage, type TransitionDraft, transitionFrom, transitionsKept, transitionsProblem, withoutStage } from './settings-transitions.js';
 
 // Settings › fluxo's flows (#565), out of settings-form.ts, which is at its limit: the draft keeps flat stage and transition lists in flow order,
@@ -92,10 +92,10 @@ export function transitionsDraftProblem(draft: SettingsDraft): SettingsProblem |
 
 // #834: a wait for CI needs a check under só estes, and its wait in the TIMEOUT grammar; an empty wait is no limit
 const badWait = (c: StageDraft): boolean =>
-  c.action === 'waitForCi' && ((c.ciChecks === 'list' && c.checks.length === 0) || (c.timeout.trim() !== '' && timeoutMs(c.timeout) === undefined));
+  readsCi(c) && ((c.ciChecks === 'list' && c.checks.length === 0) || (c.timeout.trim() !== '' && timeoutMs(c.timeout) === undefined));
 
 // #598: a wait's queue limit in the TIMEOUT grammar; an empty one is no limit
-const badQueue = (c: StageDraft): boolean => c.action === 'waitForCi' && c.queueTimeout.trim() !== '' && timeoutMs(c.queueTimeout) === undefined;
+const badQueue = (c: StageDraft): boolean => readsCi(c) && c.queueTimeout.trim() !== '' && timeoutMs(c.queueTimeout) === undefined;
 
 export function stagesProblem(stages: StageDraft[], defaultAgent: AgentId): SettingsProblem | undefined {
   if (stages.length === 0) return { section: 'flow', message: t('settings.stages.none') };
