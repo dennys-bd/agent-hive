@@ -254,6 +254,12 @@ test('a decision or a review parseReviews cannot read leaves the PR out: the app
   for (const pr of unread) assert.deepEqual(parseReviews([A], { p0: pr }), [], JSON.stringify(pr));
 });
 
+test('GitHub\'s decision holds beside a review parseReviews cannot read, so a pass never outlives it (#1184)', () => {
+  const read = (reviewDecision: string) => parseReviews([A], { p0: { reviewDecision, latestOpinionatedReviews: { nodes: [null] } } });
+  assert.deepEqual(read('REVIEW_REQUIRED'), [{ url: A, decision: 'pending', changes: [], approvals: 0 }]);
+  assert.deepEqual(read('CHANGES_REQUESTED'), [{ url: A, decision: 'changes', changes: [], approvals: 0 }]);
+});
+
 test('a PR parseCi leaves out still gives its reviews; a null alias or one with no review list has no entry (#1184)', () => {
   const data = { p0: { ...answer('h', [{ __typename: 'Mystery' }]), ...reviewed('APPROVED', ['R1', 'APPROVED']) }, p1: null };
   assert.deepEqual([parseCi([A, B], data).length, parseReviews([A, B], data).map((r) => r.url)], [0, [A]]);
