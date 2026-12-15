@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '@/App';
 import { setLanguage, t } from '@/i18n';
-import { resetViewState } from '@/lib/view-state';
-import type { Stage, SettingsInfo, Worker, State } from '../../src/types';
+import { loadViewState, resetViewState } from '@/lib/view-state';
+import type { DevToolsInfo, Stage, SettingsInfo, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
@@ -29,6 +29,8 @@ vi.mock('@/hooks/use-settings-info', () => ({
     reload: vi.fn(async () => setupInfoBox.info),
   }),
 }));
+const devToolsBox = vi.hoisted((): { known: DevToolsInfo } => ({ known: { supported: false } }));
+vi.mock('@/hooks/use-dev-tools', () => ({ useDevTools: () => ({ info: devToolsBox.known, known: devToolsBox.known, refresh: async () => undefined }) })); // #937
 vi.mock('@/hooks/use-comments', () => ({ useComments: () => ({ kind: 'unsupported' }) }));
 vi.mock('@/hooks/use-task-files', () => ({ useTaskFiles: () => [] })); // #258: this file's fetch mocks are not shaped like TaskFile[]
 
@@ -44,7 +46,7 @@ const savableSetupInfo: SettingsInfo = {
   },
 };
 
-beforeEach(() => { setLanguage('pt'); currentState = undefined; setupInfoBox.info = defaultSetupInfo; });
+beforeEach(() => { setLanguage('pt'); currentState = undefined; setupInfoBox.info = defaultSetupInfo; devToolsBox.known = { supported: false }; });
 afterEach(() => vi.unstubAllGlobals());
 
 const stages: Stage[] = [{ name: 'dev', from: { board: ['Ready'] }, prompt: '/hive-build {url}' }];
@@ -304,4 +306,19 @@ test('a new home\'s tour shows over the dashboard; a home without the tour key s
   render(<App />);
   await screen.findByRole('contentinfo'); // the dashboard rendered
   expect(screen.queryByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toBeNull();
+});
+
+test('after a view state that did not load no tour shows, since its empty progress is not the home\'s (#937)', async () => {
+  devToolsBox.known = { supported: true, status: 'notAllowed', app: { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true }, losses: 0 };
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))));
+  currentState = state([], worker());
+  resetViewState();
+  const { unmount } = render(<App />);
+  expect(await screen.findByRole('dialog', { name: t('devTools.title') })).toBeInTheDocument();
+  unmount();
+  await loadViewState();
+  render(<App />);
+  await screen.findByRole('contentinfo');
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

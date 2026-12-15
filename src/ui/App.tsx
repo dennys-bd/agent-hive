@@ -12,11 +12,13 @@ import { Tour } from '@/components/tour/Tour';
 import { factsOf } from '@/components/tour/tour-steps';
 import { ReviewerContext, type ReviewerSettings, reviewerSaver } from '@/hooks/use-reviewer';
 import { SignalsContext, type SignalsSettings, signalsSaver } from '@/hooks/use-signals';
+import { useDevTools } from '@/hooks/use-dev-tools';
 import { useHiveState } from '@/hooks/use-hive-state';
 import { useSettingsInfo } from '@/hooks/use-settings-info';
 import { LOCALE } from '@/i18n';
 import type { SettingsView } from '@/lib/settings-sections';
 import { listenFrameKeys } from '@/lib/dock-layout';
+import { isViewStateLoaded } from '@/lib/view-state';
 import { terminalFontStack } from '@/lib/xterm-setup';
 import { REVIEWER_DEFAULTS, type LanguageId } from '../types';
 import { HIVE_SOURCE } from '../tasks';
@@ -40,6 +42,7 @@ export function App() {
   const [settingsView, setSettingsView] = useState<SettingsView>(); // the footer's editar regras opens Settings on rules, a source's configurar on its detail page
   const [selected, setSelected] = useState<Selection>();
   const [pending, setPending] = useState<Selection>(); // a menu bar request (#192) waiting for `state` to hold its task
+  const devTools = useDevTools(); // #937: the macOS permission the tour and its tip ask for
   const isFullScreen = useFullScreen(); // #295: before any early return, so the setup form's Settings gets its insets too
 
   const openLanguage = useCallback((language: LanguageId) => { setSettingsView({ section: 'editor', language }); setSettingsOpen(true); }, []);
@@ -122,7 +125,7 @@ export function App() {
       </FullScreenContext.Provider>
       {settingsOpen && <Settings info={info} state={state} view={settingsView} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
-      {!settingsOpen && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} />}
+      {!settingsOpen && isViewStateLoaded() && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} />}
       <Toaster theme={setup.theme} />
       <DecompositionHost />
       <ReportHost />

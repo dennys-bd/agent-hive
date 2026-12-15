@@ -11,8 +11,8 @@ export const VIEW_VALUE_MAX_BYTES = 262_144;
 
 export const isViewKey = (value: unknown): value is ViewKey => VIEW_KEYS.some((key) => key === value);
 
-/** The first-use tour's steps (#657), in order. */
-export const TOUR_STEPS = ['tools', 'workspace', 'source', 'flow', 'start', 'activity', 'automation'] as const;
+/** The first-use tour's steps (#657), in order. devtools (#937) shows only on macOS, while the permission is missing. */
+export const TOUR_STEPS = ['tools', 'devtools', 'workspace', 'source', 'flow', 'start', 'activity', 'automation'] as const;
 export type TourStep = (typeof TOUR_STEPS)[number];
 /** The steps of #657: what a home from before per-step progress (#937) counts as seen. A step added later is never added here. */
 export const FIRST_TOUR_STEPS: readonly TourStep[] = ['tools', 'workspace', 'source', 'flow', 'start', 'activity', 'automation'];

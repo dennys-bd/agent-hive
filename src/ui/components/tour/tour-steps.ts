@@ -1,7 +1,7 @@
 // The first-use tour's steps (#657, docs/agent/design/tour.hv.html): their order, the ones that move on by themselves once their action
 // happened (the workspace saved, a source added, a task started, its activity open), and each one's copy. The copy is i18n keys kept here and nowhere else, so
 // the design handoff, authoritative for it, swaps it in one place.
-import type { SettingsInfo, State } from '../../../types';
+import type { DevToolsInfo, SettingsInfo, State } from '../../../types';
 import type { MessageKey } from '@/i18n';
 import { TOUR_STEPS, type TourProgress, type TourStep } from '../../../view-state';
 
@@ -22,9 +22,24 @@ const DONE_WHEN: Partial<Record<TourStep, (facts: TourFacts) => boolean>> = {
   activity: (facts) => facts.isActivityOpen,
 };
 
-/** The step the tour shows: the first not seen whose action has not happened. None once it is done. */
-export const currentStep = ({ seen, done }: TourProgress, facts: TourFacts): TourStep | undefined =>
-  (done ? undefined : TOUR_STEPS.find((step) => !seen.includes(step) && DONE_WHEN[step]?.(facts) !== true));
+/** Which tour the window is in (#937): the first one; new, when only steps added after it was done are left. */
+export type TourMode = 'first' | 'new';
+
+export const modeOf = ({ done }: TourProgress): TourMode => (done ? 'new' : 'first');
+
+// The Developer Tools step shows while the permission is missing or waits for a reopen. A home that had it and lost it gets the tip, which
+// says so, and not a step new in the tour
+function hasDevToolsStep(devTools: DevToolsInfo, mode: TourMode): boolean {
+  if (!devTools.supported || (devTools.status !== 'notAllowed' && devTools.status !== 'reopen')) return false;
+  return mode !== 'new' || devTools.losses === 0;
+}
+
+/** The steps this machine shows, which the "N of M" counts. */
+export const stepsFor = (devTools: DevToolsInfo, mode: TourMode): TourStep[] => TOUR_STEPS.filter((step) => step !== 'devtools' || hasDevToolsStep(devTools, mode));
+
+/** The step the tour shows: the first of `steps` not seen, and in a first tour whose action has not happened. */
+export const currentStep = (progress: TourProgress, steps: readonly TourStep[], facts: TourFacts): TourStep | undefined =>
+  steps.find((step) => !progress.seen.includes(step) && (progress.done || DONE_WHEN[step]?.(facts) !== true));
 
 /** Finished or skipped: every step seen, the ones this machine does not show included. */
 export const FINISHED: TourProgress = { seen: TOUR_STEPS, done: true };
@@ -45,6 +60,7 @@ export interface StepCopy { title: MessageKey; text: MessageKey[]; next?: Messag
 
 export const TOUR_COPY: Record<TourStep, StepCopy> = {
   tools: { title: 'tour.tools.title', text: ['tour.tools.text'], next: 'tour.next' },
+  devtools: { title: 'devTools.title', text: [], next: 'tour.next' }, // its body is DevToolsCard's
   workspace: { title: 'tour.workspace.title', text: ['tour.workspace.text'] },
   source: { title: 'tour.source.title', text: ['tour.source.text'], next: 'tour.source.skip' },
   flow: { title: 'tour.flow.title', text: ['tour.flow.text'], next: 'tour.next' },
