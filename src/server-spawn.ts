@@ -22,12 +22,12 @@ import type { PluginRender } from './plugin-render.js';
 import type { PtyHost } from './pty-host.js';
 import { recordStageStart } from './restart.js';
 import { commandIn } from './run-commands.js';
+import { runPrompt } from './run-prompt.js';
 import type { Runtime } from './server.js';
-import { agentPrompt } from './stage-agent.js';
-import { renderPrompt, runSession, stackedPrLine, verdictsLine, withHandoff } from './spawn.js';
+import { runSession } from './spawn.js';
 import { wakeDir } from './shell-procs.js';
 import { ensureTerminalsDir, readScrollback, scrollbackPath } from './terminal-files.js';
-import type { Activity, AgentId, Config, Task, TaskBase, Stage, Effect, HiveEvent, Language, Terminal, Workspace } from './types.js';
+import type { Activity, AgentId, Config, Task, Stage, Effect, HiveEvent, Language, Terminal, Workspace } from './types.js';
 import type { PtyPool } from './ptys.js';
 import type { TerminalSize } from './terminal-wire.js';
 import { prepareNested } from './worktree-nested.js';
@@ -93,27 +93,6 @@ export interface RunSpawner {
   abortSetup(ptyId: string): void; // a Stop's kill during the run's worktree setup (#351): its running step dies, the setup fails with stopped
   prepare(runtime: Runtime, activity: Activity, task: Task, ptyId: string): Promise<string>; // #755: a commands stage's worktree, as a spawn prepares it, its setup included
 }
-
-// The stacked-PR line when the popup asked for it (#131): every run of the task is told, its stage prompt or a handover's (#134)
-const stackedLine = (base?: TaskBase): string => (base?.tellWorker ? stackedPrLine(base.ref) : '');
-
-/** The rendered stage prompt with the task's result (#99), the verdicts line (#134) and the stacked-PR line when the popup asked for it (#131): what every stage run
- * (spawn or continuation) is told, so the line follows the task through every stage. How to end the stage is not here: it is the
- * protocol, handed to the agent at launch (#167). */
-export const stagePrompt = (stage: Stage, task: Task, result?: Record<string, unknown>, base?: TaskBase): string =>
-  renderPrompt(agentPrompt(stage) ?? '', task.item, result) + verdictsLine(stage) + stackedLine(base); // #710: a skill stage's /hive:<skill>
-
-/** Continue's prompt (#283): the session already holds the stage's prompt and its launch the protocol (#167), so a fixed English line is enough. */
-export const CONTINUE_PROMPT = 'You were stopped in the middle of this stage. Continue from where you left off.';
-
-// What a spawn is told (#283, #134): a handover's prompt, composed by the transition, with the stacked-PR line; else the stage's prompt for a
-// stage run and Continue's line for a resume.
-const ownPrompt = ({ run, stage, activity, task, prompt, result }: SpawnEffect): string => {
-  if (prompt !== undefined) return prompt + stackedLine(activity.base);
-  return run === 'continue' ? CONTINUE_PROMPT : stagePrompt(stage, task, result, activity.base);
-};
-// A handoff stage's new session reads the previous stage's handoff first (#692)
-const runPrompt = (effect: SpawnEffect): string => withHandoff(ownPrompt(effect), effect.stage, effect.result, effect.session);
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 

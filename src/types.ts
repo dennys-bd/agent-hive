@@ -389,7 +389,7 @@ export interface Item {
 }
 
 export type SessionPolicy = 'new' | 'continue';
-export type SpawnRun = 'stage' | 'continue'; // which prompt a spawn writes (#283): the stage's, or Continue's fixed one
+export type SpawnRun = 'stage' | 'continue' | 'unblocked'; // which prompt a spawn writes (#283): the stage's, Continue's fixed one, or the fixed one of a blocked session resumed (#1196)
 
 /** Why hive_stop closes an issue (#314): GitHub's NOT_PLANNED and DUPLICATE. There is no "completed": that is hive_done's job. */
 export type CloseReason = 'wontDo' | 'duplicate';

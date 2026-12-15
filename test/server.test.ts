@@ -26,7 +26,7 @@ import { sessionsOf, slugFor } from '../src/tasks.js';
 import { openTask } from '../src/server-tasks.js';
 import { blockedMessage } from '../src/server-start.js';
 import { saveState } from '../src/state-store.js';
-import { CONTINUE_PROMPT } from '../src/server-spawn.js';
+import { CONTINUE_PROMPT } from '../src/run-prompt.js';
 import { STAGE_PROTOCOL } from '../src/protocol.js';
 import { renderPrompt } from '../src/spawn.js';
 import { mergeBasePrompt } from '../src/merge-prompt.js';

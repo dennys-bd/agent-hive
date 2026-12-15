@@ -264,6 +264,7 @@ test('describeEffect: spawn, setColumn, kill, continue and deleteActivity', () =
   );
   assert.equal(describeEffect({ type: 'spawn', worker, activity: WORK30, task: taskFor('30'), stage, session: 'new', run: 'stage' }), 'spawn worker=9f8e7d6c #30 slug=hive-30-logs stage=dev session=new pty=1a2b3c4d');
   assert.equal(describeEffect({ type: 'spawn', worker, activity: WORK30, task: taskFor('30'), stage, session: 'continue', run: 'continue' }), 'spawn worker=9f8e7d6c #30 slug=hive-30-logs stage=dev session=continue pty=1a2b3c4d run=continue');
+  assert.equal(describeEffect({ type: 'spawn', worker, activity: WORK30, task: taskFor('30'), stage, session: 'continue', run: 'unblocked' }), 'spawn worker=9f8e7d6c #30 slug=hive-30-logs stage=dev session=continue pty=1a2b3c4d run=unblocked'); // #1196
   assert.equal(describeEffect({ type: 'setColumn', itemId: 'PVTI_1', column: 'In review' }), 'setColumn #PVTI_1 → In review');
   assert.equal(describeEffect({ type: 'kill', slug: 'hive-30-logs', ptyId: PTY }), 'kill slug=hive-30-logs pty=1a2b3c4d');
   assert.equal(describeEffect({ type: 'continue', ptyId: PTY, activity: WORK30, task: taskFor('30'), stage }), 'continue stage=dev pty=1a2b3c4d');

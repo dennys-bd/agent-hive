@@ -286,7 +286,7 @@ export function describeEffect(effect: Effect): string {
   switch (effect.type) {
     case 'spawn': {
       const { worker, activity, task, stage, session, run, prompt } = effect;
-      return `spawn worker=${shortId(worker.id)} #${task.item.id} slug=${activity.slug ?? '-'} stage=${stage.name} session=${session} pty=${shortId(worker.runId)}${run === 'continue' ? ' run=continue' : ''}${prompt === undefined ? '' : ' handover'}`;
+      return `spawn worker=${shortId(worker.id)} #${task.item.id} slug=${activity.slug ?? '-'} stage=${stage.name} session=${session} pty=${shortId(worker.runId)}${run === 'stage' ? '' : ` run=${run}`}${prompt === undefined ? '' : ' handover'}`;
     }
     case 'setColumn': return `setColumn #${effect.itemId} → ${effect.column}`;
     case 'sourceAction': return `sourceAction #${effect.itemId} ${effect.action.type}`;
