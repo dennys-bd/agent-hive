@@ -60,10 +60,11 @@ const en = {
   'report.copyAgain': 'copy again',
   'report.copyFailed': 'the clipboard refused the report',
   'shutdown.arm': 'shut down when done',
+  'shutdown.cancel': 'cancel shutdown', // #1201
   'power.keepAwake.off': 'keep awake: no sleep and the display stays on', // #226: the footer's power buttons, their titles and aria-labels
   'power.keepAwake.on': 'keeping awake: no sleep and the display stays on · click to turn off',
   'power.shutdown.off': 'shut the computer down when every session finishes',
-  'power.shutdown.on': 'shutting down when the workers finish · click to cancel',
+  'power.shutdown.on': 'shutting down when the work ends · click to see what it waits for',
   'signal.locked': 'locked by rule: {rules}',
   'signal.effect.noNewTasks': 'no new tasks', // #727: what a signal's row holds back, the footer and the flow sidebar
   'signal.effect.newTasksFromTree': 'new tasks only from a started tree', // #32: the tree mode of a row
@@ -964,7 +965,9 @@ const en = {
   'confirm.agentLost': 'an agent the Hive did not capture runs in a terminal: its conversation is lost when the terminal sleeps.', // #696
   'sleepAll.title': 'Put {where} to sleep?', // #672, #696: dormir todas' dialog, its sessions and its terminals
   'sleepAll.subtitle': 'each session stops where it is and can be continued later; each terminal sleeps with its output and wakes where it was.',
-  'confirm.shutdown': 'shut the computer down when the workers finish?',
+  'confirm.shutdown': 'shut the computer down when this work ends?', // #1201: the list goes under it
+  'confirm.shutdown.idle': 'nothing is running: the computer shuts down now.',
+  'confirm.shutdown.armed': 'the computer shuts down when this work ends.',
   'confirm.deleteActivity': "delete this task's activity? Its worktree, its local branch and its terminals are deleted; the task keeps its session, which the next run resumes in a new worktree.",
   'confirm.deleteActivity.lead': 'delete this activity? This deletes:',
   'confirm.deleteActivity.worktree': 'its worktree',
@@ -3932,10 +3935,11 @@ const pt: Record<MessageKey, string> = {
   'report.copyAgain': 'copiar de novo',
   'report.copyFailed': 'a área de transferência recusou o relatório',
   'shutdown.arm': 'desligar ao terminar',
+  'shutdown.cancel': 'cancelar desligamento', // #1201
   'power.keepAwake.off': 'manter ligado: sem hibernar e sem desligar a tela',
   'power.keepAwake.on': 'mantendo ligado: sem hibernar e sem desligar a tela · clique para desligar',
   'power.shutdown.off': 'desligar o computador quando todas as sessões terminarem',
-  'power.shutdown.on': 'desligando quando os workers terminarem · clique para cancelar',
+  'power.shutdown.on': 'desligando quando o trabalho terminar · clique para ver o que falta',
   'signal.locked': 'travado pela regra: {rules}',
   'signal.effect.noNewTasks': 'sem tarefas novas',
   'signal.effect.newTasksFromTree': 'tarefas novas só de árvore iniciada',
@@ -4829,7 +4833,9 @@ const pt: Record<MessageKey, string> = {
   'confirm.agentLost': 'um agente que o Hive não capturou executa num terminal: a conversa dele se perde quando o terminal dorme.', // #696
   'sleepAll.title': 'Dormir {where}?', // #672, #696
   'sleepAll.subtitle': 'cada sessão para no ponto em que está e pode ser continuada depois; cada terminal dorme com a sua saída e acorda onde estava.',
-  'confirm.shutdown': 'desligar o computador quando os workers terminarem?',
+  'confirm.shutdown': 'desligar o computador quando este trabalho terminar?', // #1201
+  'confirm.shutdown.idle': 'nada está executando: o computador desliga agora.',
+  'confirm.shutdown.armed': 'o computador desliga quando este trabalho terminar.',
   'confirm.deleteActivity': 'excluir a atividade dessa tarefa? A worktree, o branch local e os terminais são apagados; a tarefa mantém a sessão, que a próxima execução retoma numa worktree nova.',
   'confirm.deleteActivity.lead': 'excluir esta atividade? Isto apaga:',
   'confirm.deleteActivity.worktree': 'a worktree',

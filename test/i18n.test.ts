@@ -503,13 +503,13 @@ test('the power buttons\' titles read as the spec writes them, in both languages
     'keep awake: no sleep and the display stays on',
     'keeping awake: no sleep and the display stays on · click to turn off',
     'shut the computer down when every session finishes',
-    'shutting down when the workers finish · click to cancel',
+    'shutting down when the work ends · click to see what it waits for',
   ]);
   assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), [
     'manter ligado: sem hibernar e sem desligar a tela',
     'mantendo ligado: sem hibernar e sem desligar a tela · clique para desligar',
     'desligar o computador quando todas as sessões terminarem',
-    'desligando quando os workers terminarem · clique para cancelar',
+    'desligando quando o trabalho terminar · clique para ver o que falta',
   ]);
   for (const gone of ['footer.shuttingDown', 'footer.cancelShutdown', 'shutdown.toggle']) assert.equal(gone in MESSAGES.en, false, gone);
 });
@@ -539,11 +539,11 @@ test('the confirmations\' copy (#75): sentence-case titles with no question mark
   ] as const;
   const lowercase = [
     'confirm.close', 'confirm.removeLocal', 'confirm.deleteActivity', 'confirm.deleteActivity.lead',
-    'confirm.deleteActivity.nothing', 'confirm.removeOrphanWorktree', 'confirm.cleanOrphans', 'confirm.forceDeleteActivity', 'confirm.shutdown',
+    'confirm.deleteActivity.nothing', 'confirm.removeOrphanWorktree', 'confirm.cleanOrphans', 'confirm.forceDeleteActivity', 'confirm.shutdown', 'confirm.shutdown.idle', 'confirm.shutdown.armed',
     'confirm.agentLost', 'editor.discardConfirm', 'settings.discard.message', 'settings.stages.deleteMoves.message', 'files.trashOne', 'files.trashMany',
     'activities.deleteAll.text', 'settings.cancel', 'detail.closeWorker', 'task.delete.confirm', 'files.trash',
     'editor.discard', 'detail.deleteActivity', 'activities.deleteAll.confirm', 'worktrees.cleanOrphans', 'settings.discard.confirm',
-    'settings.stages.deleteMoves.confirm', 'task.force', 'session.sleep', 'shutdown.arm',
+    'settings.stages.deleteMoves.confirm', 'task.force', 'session.sleep', 'shutdown.arm', 'shutdown.cancel',
   ] as const;
   for (const language of ['en', 'pt'] as const) {
     for (const key of titles) assert.match(MESSAGES[language][key], /^\p{Lu}[^?]*$/u, `${language}.${key}`);
@@ -551,11 +551,11 @@ test('the confirmations\' copy (#75): sentence-case titles with no question mark
   }
   assert.deepEqual(
     [MESSAGES.en['confirm.title.shutdown'], MESSAGES.en['confirm.shutdown'], MESSAGES.en['shutdown.arm']],
-    ['Shut down when done', 'shut the computer down when the workers finish?', 'shut down when done'],
+    ['Shut down when done', 'shut the computer down when this work ends?', 'shut down when done'],
   );
   assert.deepEqual(
     [MESSAGES.pt['confirm.title.shutdown'], MESSAGES.pt['confirm.shutdown'], MESSAGES.pt['shutdown.arm']],
-    ['Desligar ao terminar', 'desligar o computador quando os workers terminarem?', 'desligar ao terminar'],
+    ['Desligar ao terminar', 'desligar o computador quando este trabalho terminar?', 'desligar ao terminar'],
   );
   assert.deepEqual([MESSAGES.en['confirm.title.forceDelete'], MESSAGES.pt['confirm.title.forceDelete']], ['Force the removal', 'Forçar remoção']);
   assert.deepEqual([MESSAGES.en['confirm.title.sleep'], MESSAGES.pt['confirm.title.sleep']], ['Sleep session', 'Dormir sessão']);

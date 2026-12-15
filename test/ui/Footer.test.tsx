@@ -4,9 +4,9 @@ import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Footer } from '@/components/Footer';
 import { AgentsContext } from '@/components/NewRunButton';
-import { workersLine } from '@/components/HeaderBrand';
 import { setLanguage, t } from '@/i18n';
 import type { AgentId } from '../../src/types';
+import { activityIdOf, withWork } from '../fixtures/work';
 import { FIRED, NONE, STATE } from './rules-fixtures';
 
 const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
@@ -41,7 +41,7 @@ test('the footer ends in the power buttons, armed or not: no shutting-down text 
   expect(within(footer()).getByRole('button', { name: t('power.keepAwake.off') })).toBeInTheDocument();
   expect(within(footer()).getByRole('button', { name: t('power.shutdown.off') })).toBeInTheDocument();
   rerender(<Footer state={{ ...STATE, shutdown: { armedAt: '2026-09-28T10:00:00Z' }, keepAwake: true }} effective={NONE} locale="pt-BR" />);
-  expect(footer()).not.toHaveTextContent('desligando quando os workers terminarem');
+  expect(footer()).not.toHaveTextContent('desligando quando o trabalho terminar');
   expect(within(footer()).queryByRole('button', { name: 'cancelar' })).not.toBeInTheDocument();
   expect(within(footer()).getByRole('button', { name: t('power.keepAwake.on') })).toBeInTheDocument();
   expect(within(footer()).getByRole('button', { name: t('power.shutdown.on') })).toBeInTheDocument();
@@ -164,13 +164,15 @@ describe('the steps (#227, handoff §6)', () => {
   });
 });
 
-test('the shutdown confirm\'s context is the effective signal\'s pill and the header\'s workers count (#75)', async () => {
+test('the shutdown dialog shows the effective signal\'s pill and the state\'s open work, with no workers count (#75, #1201)', async () => {
   const user = userEvent.setup();
-  render(<Footer state={STATE} effective={FIRED} locale="pt-BR" />);
+  const state = withWork({ ...STATE, tasks: [{ item: { itemId: 'I1', id: '1', title: 'Fix login', body: '', url: '', source: 'board' }, stage: 'dev', boardColumn: '', auto: true }], workers: [{ id: 'a', status: 'working', runId: 'r1', activityId: activityIdOf('I1') }] }, 'I1');
+  render(<Footer state={state} effective={FIRED} locale="pt-BR" />);
   await user.click(within(footer()).getByRole('button', { name: t('power.shutdown.off') }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Desligar ao terminar' });
   expect(within(dialog).getByText(FIRED.signal, { selector: '[data-signal]' })).toHaveAttribute('data-signal', FIRED.signal);
-  expect(dialog).toHaveTextContent(workersLine(STATE, FIRED));
+  expect(within(dialog).getByRole('listitem')).toHaveTextContent('#1 Fix loginetapa dev');
+  expect(dialog).not.toHaveTextContent('workers');
 });
 
 describe('the enabled agents only (#949)', () => {
