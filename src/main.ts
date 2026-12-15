@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { app, type BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { appMenuTemplate } from './app-menu.js';
 import { loadConfigIfPresent } from './config.js';
-import { activeWorkers, configuredTheme, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, menuLabel, ourDaemon, livePtys, setSignal, stopDaemon } from './daemon.js';
+import { configuredTheme, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, ourDaemon, livePtys, setSignal, stopDaemon, workToStop } from './daemon.js';
 import { type DetachedWindows, registerDetachIpc } from './detach-ipc.js';
 import { type FrameKeySettings, forwardFrameKeys } from './frame-keys.js';
 import { createDetachedWindowsFor, externalLinksToBrowser, runWindowBuilder, WINDOW_PRELOAD } from './detached-window.js';
@@ -14,11 +14,13 @@ import { languageFrom } from './language.js';
 import { guardUnsavedEdits } from './main-window-guards.js';
 import { type MainWindowBounds, readMainWindowBounds, writeMainWindowBounds } from './main-window-bounds.js';
 import { createNotifier } from './notify-viewer.js';
+import { hasOpenWork } from './open-work.js';
 import { effectiveBindings } from './shortcuts.js';
 import { signalItems, trayIconFile, type TraySignal, watchSignal } from './tray-signal.js';
 import { METER_HEIGHT, METER_WIDTH, meterBitmap, usageItems } from './tray-usage.js';
 import { type LivePty, type Shortcuts, type Signal, VIEWER_DEFAULTS, type ViewerSettings } from './types.js'; // ViewerSettings, VIEWER_DEFAULTS: the onClose setting (#513)
-import { LOCALE, type MessageKey, type PluralFamily, setLanguage, t, tPlural } from './ui/i18n.js';
+import { LOCALE, type MessageKey, setLanguage, t } from './ui/i18n.js';
+import { boxText, menuLabel } from './ui/lib/open-work-text.js';
 import type { MeterBand } from './ui/lib/usage.js';
 import { readPackage } from './update-package.js';
 import { createViewerUpdates, registerUpdateIpc, sendUpdate, updateItems } from './update-viewer.js';
@@ -50,11 +52,12 @@ const CANCEL_BUTTON = 1;
 const STATUS_KEYS: Record<DaemonStatus['state'], MessageKey> = {
   running: 'main.status.running', setup: 'main.status.setup', stopped: 'main.status.stopped', blocked: 'main.status.blocked',
 };
-// the Quit and Restart dialogs' text and verb (#193, #194), by how many workers the stop would kill (#242)
-const STOP_TEXT: Record<'quit' | 'restart', { message: PluralFamily; verb: MessageKey }> = {
+// the Quit and Restart dialogs' text and verb (#193, #194); the list of what the stop ends goes under the text (#1201)
+const STOP_TEXT: Record<'quit' | 'restart', { message: MessageKey; verb: MessageKey }> = {
   quit: { message: 'main.confirm.quit', verb: 'main.quit' },
   restart: { message: 'main.confirm.restart', verb: 'main.restart' },
 };
+const STOP_TEXT_WIDTH = 420; // macOS only: its box is narrow by default and would wrap most lines of the list
 const REASON_MAX = 80;
 const log = homeLog(); // #742: the main process's errors reach hive.log, not only a terminal it was started from
 const applyLoginPath = startLoginPath((line) => log.error(line)); // #1163: read at module load, applied before ensureDaemon
@@ -396,15 +399,17 @@ function reportError(err: Error): void {
   whenNoMainWindow();
 }
 
-// Quit and Restart ask only when a stop would kill something (#193, #194): workers that are not empty, manual sessions included.
-// Nothing running: no dialog. The text is in the Hive's language (#242).
+// Quit and Restart ask only when a stop would end something (#193, #194), and list it: the work by activity, then the experiments (#1201).
+// The system's own box: it must work with no main window open, or with one that hangs. The text is in the Hive's language (#242).
 async function confirmStop(action: 'quit' | 'restart'): Promise<boolean> {
-  const active = await activeWorkers(hiveHome());
-  if (active === 0) return true;
+  const work = await workToStop(hiveHome());
+  if (work !== 'unknown' && !hasOpenWork(work)) return true;
   const { message, verb } = STOP_TEXT[action];
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    message: tPlural(message, active, { n: active }),
+    message: t(message),
+    detail: work === 'unknown' ? t('main.confirm.unknown') : boxText(work),
+    textWidth: STOP_TEXT_WIDTH,
     buttons: [t(verb), t('main.cancel')],
     defaultId: CANCEL_BUTTON,
     cancelId: CANCEL_BUTTON,

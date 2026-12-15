@@ -34,8 +34,8 @@ function HiveMark({ signal }: { signal: Signal }) {
 const brandTitle = (signal: Signal, effect: string | undefined): string =>
   (effect === undefined ? t('header.signalTitlePlain', { signal }) : t('header.signalTitle', { signal, effect }));
 
-/** The header's workers count, and the shutdown confirm's context (#75). */
-export const workersLine = (state: State, effective: EffectiveLimits): string =>
+// The header's workers count
+const workersLine = (state: State, effective: EffectiveLimits): string =>
   t('header.workers', { active: workerCount(state.workers), max: effective.maxWorkers ?? state.maxConcurrent });
 
 // One popover in both states (header-estados.md): the mark, hive, the workers on the right; a separator; then the signal's label, the

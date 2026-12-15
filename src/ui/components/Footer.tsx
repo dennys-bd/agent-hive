@@ -1,7 +1,6 @@
 import { type ReactNode, useContext, useRef } from 'react';
 import type { AgentId, EffectiveLimits, State } from '../../types';
 import { AgentUsage, PLAN_AGENTS } from '@/components/footer/AgentUsage';
-import { workersLine } from '@/components/HeaderBrand';
 import { AgentsContext } from '@/components/NewRunButton';
 import { PowerButtons } from '@/components/footer/PowerButtons';
 import { RunFooter } from '@/components/benchmark/run-mode/RunChrome';
@@ -10,6 +9,7 @@ import { RulesButton } from '@/components/footer/RulesButton';
 import { noticeKey, UpdateNotice, useUpdateNotice } from '@/components/UpdateNotice';
 import { useFooterStep } from '@/lib/footer-steps';
 import { effectsInForce, rulesLabel } from '@/lib/rule-effects';
+import { holdsShutdown } from '../../open-work.js';
 
 const FOOTER = 'relative flex h-[30px] shrink-0 items-center border-t px-3 text-xs text-muted-foreground';
 
@@ -46,7 +46,7 @@ export function Footer({ state, effective, locale, onEditRules, checkers, proble
         {notice.shown !== undefined && <UpdateNotice shown={notice.shown} onDismiss={notice.dismiss} />}{/* #1165: the right slot's first item */}
         {consoleChip}
         <span aria-hidden="true" className="h-3.5 w-px bg-border" />
-        <PowerButtons keepAwake={state.keepAwake === true} armed={state.shutdown !== undefined} signal={effective.signal} workers={workersLine(state, effective)} />
+        <PowerButtons keepAwake={state.keepAwake === true} armed={state.shutdown !== undefined} signal={effective.signal} work={holdsShutdown(state)} />
       </div>
     </footer>
   );

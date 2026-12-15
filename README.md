@@ -67,7 +67,7 @@ Each workspace in Settings › workspaces has a name, a folder and a worktree se
 
 The **Tasks** tab shows the flow, one stage beside the next, with the workers count (`workers 2/4`), the green / yellow / red signal and a chip per running task. Click a task to see its question or PR link, worktree and branch. Use the terminal button to open the worker's session and answer it, **stop** to end the worker and keep its worktree, and **delete activity** in the task's menu to remove the worktree and branch (git's own refusals are shown, with `force` as the way through).
 
-**shut down when done** (it asks first) lets the tasks in flight finish while no new one starts, closes a worker that waits for you longer than Settings › execution's window, then shuts the computer down once no worker is left. Pressing it again, or restarting the Hive, disarms it. On macOS the first shutdown asks for the Automation permission.
+**shut down when done** (it asks first, listing what it will wait for) lets the tasks in flight finish while no new one starts, closes a worker that waits for you longer than Settings › execution's window, then shuts the computer down once no worker is left. Pressing it again lists what it still waits for and lets you cancel it; restarting the Hive disarms it. On macOS the first shutdown asks for the Automation permission.
 
 Any file you open from the files view, a terminal path (`src/a.ts:42`), a result file or a diff goes to the **editor pane**, a Monaco editor with syntax highlighting. `⌘S` saves, and a file an agent changed meanwhile shows `changed on disk` instead of being overwritten. It opens UTF-8 text files up to 1 MB.
 

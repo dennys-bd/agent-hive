@@ -60,10 +60,11 @@ const en = {
   'report.copyAgain': 'copy again',
   'report.copyFailed': 'the clipboard refused the report',
   'shutdown.arm': 'shut down when done',
+  'shutdown.cancel': 'cancel shutdown', // #1201
   'power.keepAwake.off': 'keep awake: no sleep and the display stays on', // #226: the footer's power buttons, their titles and aria-labels
   'power.keepAwake.on': 'keeping awake: no sleep and the display stays on · click to turn off',
   'power.shutdown.off': 'shut the computer down when every session finishes',
-  'power.shutdown.on': 'shutting down when the workers finish · click to cancel',
+  'power.shutdown.on': 'shutting down when the work ends · click to see what it waits for',
   'signal.locked': 'locked by rule: {rules}',
   'signal.effect.noNewTasks': 'no new tasks', // #727: what a signal's row holds back, the footer and the flow sidebar
   'signal.effect.newTasksFromTree': 'new tasks only from a started tree', // #32: the tree mode of a row
@@ -964,7 +965,9 @@ const en = {
   'confirm.agentLost': 'an agent the Hive did not capture runs in a terminal: its conversation is lost when the terminal sleeps.', // #696
   'sleepAll.title': 'Put {where} to sleep?', // #672, #696: dormir todas' dialog, its sessions and its terminals
   'sleepAll.subtitle': 'each session stops where it is and can be continued later; each terminal sleeps with its output and wakes where it was.',
-  'confirm.shutdown': 'shut the computer down when the workers finish?',
+  'confirm.shutdown': 'shut the computer down when this work ends?', // #1201: the list goes under it
+  'confirm.shutdown.idle': 'nothing holds the shutdown: the computer shuts down now.', // a terminal may be open: it holds nothing, so never "nothing is running"
+  'confirm.shutdown.armed': 'the computer shuts down when this work ends.',
   'confirm.deleteActivity': "delete this task's activity? Its worktree, its local branch and its terminals are deleted; the task keeps its session, which the next run resumes in a new worktree.",
   'confirm.deleteActivity.lead': 'delete this activity? This deletes:',
   'confirm.deleteActivity.worktree': 'its worktree',
@@ -2223,10 +2226,18 @@ const en = {
   'settings.stages.error.otherFlow': 'already a stage of flow {flow}', // #565
   'settings.stages.error.continue': 'stage {n}: no earlier stage runs {agent}, so there is no session to continue', // #710
   'settings.stages.loadHint': '"load" fills the selects below with the source columns.',
-  'main.confirm.quit.one': '1 worker is running and will be stopped. Quit anyway?',
-  'main.confirm.quit.other': '{n} workers are running and will be stopped. Quit anyway?',
-  'main.confirm.restart.one': '1 worker is running and will be stopped. Restart anyway?',
-  'main.confirm.restart.other': '{n} workers are running and will be stopped. Restart anyway?',
+  'main.confirm.quit': 'Quitting stops this work. Quit anyway?', // #1201: the list goes under it
+  'main.confirm.restart': 'Restarting stops this work. Restart anyway?',
+  'main.confirm.unknown': 'The Hive could not list what is running.',
+  'openWork.stage': '{name} stage', // #1201: what Quit, Restart and shutdown when done list
+  'openWork.stageUnnamed': 'stage',
+  'openWork.session.one': '1 free session',
+  'openWork.session.other': '{n} free sessions',
+  'openWork.terminal.one': '1 terminal',
+  'openWork.terminal.other': '{n} terminals',
+  'openWork.command': 'command {name}',
+  'openWork.experiment': 'Experiment: {name}',
+  'openWork.more': 'and {n} more',
   'main.quit': 'Quit',
   'main.restart': 'Restart',
   'main.cancel': 'Cancel',
@@ -3924,10 +3935,11 @@ const pt: Record<MessageKey, string> = {
   'report.copyAgain': 'copiar de novo',
   'report.copyFailed': 'a área de transferência recusou o relatório',
   'shutdown.arm': 'desligar ao terminar',
+  'shutdown.cancel': 'cancelar desligamento', // #1201
   'power.keepAwake.off': 'manter ligado: sem hibernar e sem desligar a tela',
   'power.keepAwake.on': 'mantendo ligado: sem hibernar e sem desligar a tela · clique para desligar',
   'power.shutdown.off': 'desligar o computador quando todas as sessões terminarem',
-  'power.shutdown.on': 'desligando quando os workers terminarem · clique para cancelar',
+  'power.shutdown.on': 'desligando quando o trabalho terminar · clique para ver o que falta',
   'signal.locked': 'travado pela regra: {rules}',
   'signal.effect.noNewTasks': 'sem tarefas novas',
   'signal.effect.newTasksFromTree': 'tarefas novas só de árvore iniciada',
@@ -4821,7 +4833,9 @@ const pt: Record<MessageKey, string> = {
   'confirm.agentLost': 'um agente que o Hive não capturou executa num terminal: a conversa dele se perde quando o terminal dorme.', // #696
   'sleepAll.title': 'Dormir {where}?', // #672, #696
   'sleepAll.subtitle': 'cada sessão para no ponto em que está e pode ser continuada depois; cada terminal dorme com a sua saída e acorda onde estava.',
-  'confirm.shutdown': 'desligar o computador quando os workers terminarem?',
+  'confirm.shutdown': 'desligar o computador quando este trabalho terminar?', // #1201
+  'confirm.shutdown.idle': 'nada segura o desligamento: o computador desliga agora.',
+  'confirm.shutdown.armed': 'o computador desliga quando este trabalho terminar.',
   'confirm.deleteActivity': 'excluir a atividade dessa tarefa? A worktree, o branch local e os terminais são apagados; a tarefa mantém a sessão, que a próxima execução retoma numa worktree nova.',
   'confirm.deleteActivity.lead': 'excluir esta atividade? Isto apaga:',
   'confirm.deleteActivity.worktree': 'a worktree',
@@ -6075,10 +6089,18 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.error.otherFlow': 'já é uma etapa do fluxo {flow}', // #565
   'settings.stages.error.continue': 'etapa {n}: nenhuma etapa anterior executa o {agent}, então não há sessão para continuar',
   'settings.stages.loadHint': '"carregar" preenche os selects abaixo com as colunas da source.',
-  'main.confirm.quit.one': '1 worker está executando e será parado. Sair mesmo assim?',
-  'main.confirm.quit.other': '{n} workers estão executando e serão parados. Sair mesmo assim?',
-  'main.confirm.restart.one': '1 worker está executando e será parado. Reiniciar mesmo assim?',
-  'main.confirm.restart.other': '{n} workers estão executando e serão parados. Reiniciar mesmo assim?',
+  'main.confirm.quit': 'Sair vai parar este trabalho. Sair mesmo assim?', // #1201
+  'main.confirm.restart': 'Reiniciar vai parar este trabalho. Reiniciar mesmo assim?',
+  'main.confirm.unknown': 'O Hive não conseguiu listar o que está executando.',
+  'openWork.stage': 'etapa {name}', // #1201
+  'openWork.stageUnnamed': 'etapa',
+  'openWork.session.one': '1 sessão livre',
+  'openWork.session.other': '{n} sessões livres',
+  'openWork.terminal.one': '1 terminal',
+  'openWork.terminal.other': '{n} terminais',
+  'openWork.command': 'comando {name}',
+  'openWork.experiment': 'Experimento: {name}',
+  'openWork.more': 'e mais {n}',
   'main.quit': 'Sair',
   'main.restart': 'Reiniciar',
   'main.cancel': 'Cancelar',
@@ -7766,9 +7788,9 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
 
 export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[status]);
 
-/** A family with a `.one` / `.other` variant: the main process's stop confirmation, by how many workers a stop would kill (#242), or a diff's file count (#270), or how many tasks a stage's
+/** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */
-export type PluralFamily = 'checkpoints.summary' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'main.confirm.quit' | 'review.comments' | 'review.openThreads' | 'main.confirm.restart' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done';
+export type PluralFamily = 'checkpoints.summary' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done';
 
 /** Picks the `.one` / `.other` variant of `family` by `count`, then fills it like `t`. */
 export function tPlural(family: PluralFamily, count: number, vars?: Record<string, string | number>): string {

@@ -145,18 +145,18 @@ test('the agents card reads as the handoff writes it (#482)', () => {
   assert.equal(MESSAGES.pt['settings.agents.hint'], 'o modelo e os argumentos de toda execução que não escolhe outros · cada etapa pode trocar em');
 });
 
-test('the main process texts follow the language: the Quit / Restart confirmation by count, its buttons, the menu lines (#242)', (ctx) => {
+test('the main process texts follow the language: the Quit / Restart confirmation, its buttons, the menu lines (#242)', (ctx) => {
   ctx.after(() => setLanguage('en'));
   setLanguage('pt');
-  assert.equal(tPlural('main.confirm.quit', 1, { n: 1 }), '1 worker está executando e será parado. Sair mesmo assim?');
-  assert.equal(tPlural('main.confirm.quit', 3, { n: 3 }), '3 workers estão executando e serão parados. Sair mesmo assim?');
-  assert.equal(tPlural('main.confirm.restart', 3, { n: 3 }), '3 workers estão executando e serão parados. Reiniciar mesmo assim?');
+  assert.equal(t('main.confirm.quit'), 'Sair vai parar este trabalho. Sair mesmo assim?');
+  assert.equal(t('main.confirm.restart'), 'Reiniciar vai parar este trabalho. Reiniciar mesmo assim?');
+  assert.equal(t('main.confirm.unknown'), 'O Hive não conseguiu listar o que está executando.');
   assert.deepEqual([t('main.quit'), t('main.restart'), t('main.cancel'), t('main.settings')], ['Sair', 'Reiniciar', 'Cancelar', 'Configurações…']);
   assert.equal(t('main.signalHeld', { signal: 'Red' }), 'Sinal: Red (regra de uso)', 'the signal name is never translated');
   setLanguage('en');
-  assert.equal(tPlural('main.confirm.quit', 1, { n: 1 }), '1 worker is running and will be stopped. Quit anyway?');
-  assert.equal(tPlural('main.confirm.quit', 3, { n: 3 }), '3 workers are running and will be stopped. Quit anyway?');
-  assert.equal(tPlural('main.confirm.restart', 1, { n: 1 }), '1 worker is running and will be stopped. Restart anyway?');
+  assert.equal(t('main.confirm.quit'), 'Quitting stops this work. Quit anyway?');
+  assert.equal(t('main.confirm.restart'), 'Restarting stops this work. Restart anyway?');
+  assert.equal(t('main.confirm.unknown'), 'The Hive could not list what is running.');
   assert.deepEqual([t('main.status.blocked'), t('main.noWorkers'), t('main.menu.front')], ['Hive can\'t start', 'No workers running', 'Bring All to Front']);
 });
 
@@ -503,13 +503,13 @@ test('the power buttons\' titles read as the spec writes them, in both languages
     'keep awake: no sleep and the display stays on',
     'keeping awake: no sleep and the display stays on · click to turn off',
     'shut the computer down when every session finishes',
-    'shutting down when the workers finish · click to cancel',
+    'shutting down when the work ends · click to see what it waits for',
   ]);
   assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), [
     'manter ligado: sem hibernar e sem desligar a tela',
     'mantendo ligado: sem hibernar e sem desligar a tela · clique para desligar',
     'desligar o computador quando todas as sessões terminarem',
-    'desligando quando os workers terminarem · clique para cancelar',
+    'desligando quando o trabalho terminar · clique para ver o que falta',
   ]);
   for (const gone of ['footer.shuttingDown', 'footer.cancelShutdown', 'shutdown.toggle']) assert.equal(gone in MESSAGES.en, false, gone);
 });
@@ -539,11 +539,11 @@ test('the confirmations\' copy (#75): sentence-case titles with no question mark
   ] as const;
   const lowercase = [
     'confirm.close', 'confirm.removeLocal', 'confirm.deleteActivity', 'confirm.deleteActivity.lead',
-    'confirm.deleteActivity.nothing', 'confirm.removeOrphanWorktree', 'confirm.cleanOrphans', 'confirm.forceDeleteActivity', 'confirm.shutdown',
+    'confirm.deleteActivity.nothing', 'confirm.removeOrphanWorktree', 'confirm.cleanOrphans', 'confirm.forceDeleteActivity', 'confirm.shutdown', 'confirm.shutdown.idle', 'confirm.shutdown.armed',
     'confirm.agentLost', 'editor.discardConfirm', 'settings.discard.message', 'settings.stages.deleteMoves.message', 'files.trashOne', 'files.trashMany',
     'activities.deleteAll.text', 'settings.cancel', 'detail.closeWorker', 'task.delete.confirm', 'files.trash',
     'editor.discard', 'detail.deleteActivity', 'activities.deleteAll.confirm', 'worktrees.cleanOrphans', 'settings.discard.confirm',
-    'settings.stages.deleteMoves.confirm', 'task.force', 'session.sleep', 'shutdown.arm',
+    'settings.stages.deleteMoves.confirm', 'task.force', 'session.sleep', 'shutdown.arm', 'shutdown.cancel',
   ] as const;
   for (const language of ['en', 'pt'] as const) {
     for (const key of titles) assert.match(MESSAGES[language][key], /^\p{Lu}[^?]*$/u, `${language}.${key}`);
@@ -551,11 +551,11 @@ test('the confirmations\' copy (#75): sentence-case titles with no question mark
   }
   assert.deepEqual(
     [MESSAGES.en['confirm.title.shutdown'], MESSAGES.en['confirm.shutdown'], MESSAGES.en['shutdown.arm']],
-    ['Shut down when done', 'shut the computer down when the workers finish?', 'shut down when done'],
+    ['Shut down when done', 'shut the computer down when this work ends?', 'shut down when done'],
   );
   assert.deepEqual(
     [MESSAGES.pt['confirm.title.shutdown'], MESSAGES.pt['confirm.shutdown'], MESSAGES.pt['shutdown.arm']],
-    ['Desligar ao terminar', 'desligar o computador quando os workers terminarem?', 'desligar ao terminar'],
+    ['Desligar ao terminar', 'desligar o computador quando este trabalho terminar?', 'desligar ao terminar'],
   );
   assert.deepEqual([MESSAGES.en['confirm.title.forceDelete'], MESSAGES.pt['confirm.title.forceDelete']], ['Force the removal', 'Forçar remoção']);
   assert.deepEqual([MESSAGES.en['confirm.title.sleep'], MESSAGES.pt['confirm.title.sleep']], ['Sleep session', 'Dormir sessão']);

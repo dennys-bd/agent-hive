@@ -5,7 +5,7 @@
 export type StopAction = 'quit' | 'restart';
 
 export interface ViewerStopDeps {
-  confirm(action: StopAction): Promise<boolean>; // main.ts's confirmStop: asks only when a stop would kill a worker
+  confirm(action: StopAction): Promise<boolean>; // main.ts's confirmStop: asks only when a stop would end open work
   closeDetached(): Promise<boolean>; // main.ts's closeDetachedWindows
   stopDaemon(): Promise<void>;
 }
