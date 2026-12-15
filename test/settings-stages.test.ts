@@ -163,6 +163,15 @@ test('a wait stage checking ci keeps its CI keys through the draft, with and wit
   assert.deepEqual(stageFrom({ ...stageDraft(stage, ROWS, FLOW), conditions: ['approval'] }, ROWS), { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] });
 });
 
+test('a wait stage checking reviews keeps its reviewsExcept through the draft; one with none, or that checks no reviews, sends no key (#1184)', () => {
+  const stage: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'reviews'], reviewsExcept: ['acme/site', 'group/sub/app'] };
+  const draft = stageDraft(stage, ROWS, FLOW);
+  assert.deepEqual(stageFrom(draft, ROWS), stage);
+  const bare: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['reviews'] };
+  assert.deepEqual(stageFrom(stageDraft(bare, ROWS, FLOW), ROWS), bare);
+  assert.equal('reviewsExcept' in stageFrom({ ...draft, conditions: ['approval'] }, ROWS), false);
+});
+
 test('a wait-for-CI stage keeps its queue limit through the draft; a new draft and a stage turned into a wait start on 30m; a saved wait without the key stays without one; an empty one sends no key (#598)', () => {
   const stage: Stage = { name: 'ci', from: { work: ['CI'] }, action: 'waitForCi', ciChecks: 'required', rerunOnce: false, timeout: '30m', queueTimeout: '2h' };
   const draft = stageDraft(stage, ROWS, FLOW);
