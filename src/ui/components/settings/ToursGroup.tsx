@@ -11,7 +11,7 @@ import { isViewStateLoaded } from '@/lib/view-state';
 import type { DevToolsStatus } from '../../../types';
 
 /** What the card needs from App; absent on the first-run form, which has no dashboard to replay the tour over. */
-export interface ToursProps { devTools: DevTools; onReplay(): void }
+export interface ToursProps { devTools: DevTools; hasUnsaved?: boolean; onReplay(): void } // hasUnsaved: Settings' own, over App's
 
 const STATUS: Record<DevToolsStatus, { label: MessageKey; tone: string; hint: MessageKey; terminalHint: MessageKey }> = {
   notAllowed: { label: 'settings.devTools.notAllowed', tone: 'text-waiting', hint: 'settings.devTools.notAllowed.hint', terminalHint: 'settings.devTools.notAllowed.terminal' },
@@ -20,7 +20,10 @@ const STATUS: Record<DevToolsStatus, { label: MessageKey; tone: string; hint: Me
   unknown: { label: 'settings.devTools.unknown', tone: 'text-muted-foreground', hint: 'settings.devTools.unknown.hint', terminalHint: 'settings.devTools.unknown.hint' },
 };
 
-function DevToolsRow({ info, refresh }: { info: SupportedDevTools; refresh(): Promise<void> }) {
+// The row tells a failed check; the open card keeps the last answer (known), so it does not lose the app's name and its button
+interface DevToolsRowProps { info: SupportedDevTools; known: SupportedDevTools; hasUnsaved?: boolean; refresh(): Promise<void> }
+
+function DevToolsRow({ info, known, hasUnsaved, refresh }: DevToolsRowProps) {
   const [isOpen, setIsOpen] = useState(false);
   const app = appOf(info);
   const { label, tone, hint, terminalHint } = STATUS[info.status];
@@ -32,12 +35,12 @@ function DevToolsRow({ info, refresh }: { info: SupportedDevTools; refresh(): Pr
         <p className="text-muted-foreground text-xs">{t(app?.isHive === false ? terminalHint : hint, { app: app?.name ?? '' })}</p>
       </div>
       {!isAllowed && <Button type="button" variant="outline" size="sm" onClick={() => setIsOpen(true)}>{t(info.status === 'reopen' ? 'settings.devTools.howToReopen' : 'settings.devTools.howToAllow')}</Button>}
-      {isOpen && !isAllowed && <DevToolsCard info={info} refresh={refresh} above="saveBar" close={{ label: 'settings.devTools.close', onClose: () => setIsOpen(false) }} />}
+      {isOpen && known.status !== 'allowed' && <DevToolsCard info={known} refresh={refresh} hasUnsaved={hasUnsaved} above="saveBar" close={{ label: 'settings.devTools.close', onClose: () => setIsOpen(false) }} />}
     </div>
   );
 }
 
-export function ToursGroup({ devTools: { info, refresh }, onReplay }: ToursProps) {
+export function ToursGroup({ devTools: { info, known, refresh }, hasUnsaved, onReplay }: ToursProps) {
   useEffect(() => void refresh(), [refresh]); // the switch may have changed since the page loaded
   return (
     <SettingsGroup title="settings.tours">
@@ -49,7 +52,7 @@ export function ToursGroup({ devTools: { info, refresh }, onReplay }: ToursProps
         {/* with the view state not loaded the tour stays off (App), so there is nothing to replay */}
         <Button type="button" variant="outline" size="sm" title={t('settings.tours.replay.title')} disabled={!isViewStateLoaded()} onClick={onReplay}>{t('settings.tours.replay')}</Button>
       </div>
-      {info?.supported && <DevToolsRow info={info} refresh={refresh} />}
+      {info?.supported && known?.supported && <DevToolsRow info={info} known={known} hasUnsaved={hasUnsaved} refresh={refresh} />}
     </SettingsGroup>
   );
 }

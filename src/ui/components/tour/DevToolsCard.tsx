@@ -8,6 +8,7 @@ import type { DevToolsApp, DevToolsInfo } from '../../../types';
 import { Button } from '@/components/ui/button';
 import { type MessageKey, t } from '@/i18n';
 import { postJson } from '@/lib/api';
+import { anyDirty } from '@/lib/editor-models';
 import { toast } from '@/lib/toast';
 
 export const DEV_TOOLS_POLL_MS = 2000;
@@ -22,6 +23,7 @@ interface DevToolsCardProps {
   refresh(): Promise<void>;
   foot?: ReactNode; // the tour's: the card's own button then sits in the body
   isLost?: boolean; // the tip of an app that had the permission
+  hasUnsaved?: boolean; // Settings': edits a restart would drop
   above?: keyof typeof BOTTOM; // what the card floats over
   close?: { label: MessageKey; onClose(): void }; // the ×
   onDismiss?(): void; // "don't show again"
@@ -68,7 +70,7 @@ function TerminalReopen({ name }: { name: string }) {
 }
 
 // The button of the moment, undefined when there is none; its failure is a toast and leaves the card as it is
-function useCardAction(isReopen: boolean, app: DevToolsApp | undefined, onOpened: () => void): { label: MessageKey; title?: MessageKey; isBusy: boolean; run(): void } | undefined {
+function useCardAction(isReopen: boolean, app: DevToolsApp | undefined, hasUnsaved: boolean, onOpened: () => void): { label: MessageKey; title?: MessageKey; isBusy: boolean; run(): void } | undefined {
   const [isBusy, setIsBusy] = useState(false);
   const during = (action: () => Promise<void>, failure: MessageKey) => (): void => {
     setIsBusy(true);
@@ -77,16 +79,20 @@ function useCardAction(isReopen: boolean, app: DevToolsApp | undefined, onOpened
   if (!isReopen) return { label: 'devTools.open', isBusy, run: during(async () => { await postJson('/dev-tools/open'); onOpened(); }, 'devTools.open.failed') };
   const restart = window.hive?.restartApp;
   if (app?.isHive !== true || restart === undefined) return undefined;
-  return { label: 'devTools.restart', title: 'devTools.restart.title', isBusy, run: during(async () => void (await restart()), 'devTools.restart.failed') };
+  return { label: 'devTools.restart', title: 'devTools.restart.title', isBusy, run: () => {
+    // the window's own discard dialog would come only on the quit, with the daemon stopped and the new app already open
+    if (hasUnsaved || anyDirty()) { toast.error(t('devTools.restart.unsaved')); return; }
+    during(async () => void (await restart()), 'devTools.restart.failed')();
+  } };
 }
 
-export function DevToolsCard({ info, refresh, foot, isLost = false, above = 'window', close, onDismiss }: DevToolsCardProps) {
+export function DevToolsCard({ info, refresh, foot, isLost = false, hasUnsaved = false, above = 'window', close, onDismiss }: DevToolsCardProps) {
   const [isWaiting, setIsWaiting] = useState(false);
   const titleId = useId();
   const app = appOf(info);
   const name = app?.name ?? t('devTools.app.unknown');
   const isReopen = info.status === 'reopen';
-  const action = useCardAction(isReopen, app, () => setIsWaiting(true));
+  const action = useCardAction(isReopen, app, hasUnsaved, () => setIsWaiting(true));
   useEffect(() => {
     const timer = setInterval(() => void refresh(), DEV_TOOLS_POLL_MS);
     return () => clearInterval(timer);

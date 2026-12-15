@@ -60,6 +60,28 @@ test('how to allow opens the card over the save bar; its × closes it, and so do
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+test('a failed check while the card is open changes the row alone: the card keeps the app and its restart (#937)', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('hive', { restartApp: vi.fn() });
+  const { rerender } = render(group(info('reopen')));
+  await user.click(screen.getByRole('button', { name: t('settings.devTools.howToReopen') }));
+  rerender(<ToursGroup devTools={{ info: { supported: true, status: 'unknown' }, known: info('reopen'), refresh }} onReplay={onReplay} />);
+  expect(screen.getByText(t('settings.devTools.unknown'))).toBeInTheDocument();
+  expect(within(screen.getByRole('dialog', { name: t('devTools.reopen.title', { app: 'Agent Hive' }) })).getByRole('button', { name: t('devTools.restart') })).toBeInTheDocument();
+});
+
+test('the card does not restart the Hive over unsaved settings (#937)', async () => {
+  const user = userEvent.setup();
+  const restartApp = vi.fn(async () => true);
+  vi.stubGlobal('hive', { restartApp });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  render(<Settings info={{ configured: true, home: '/home', language: 'en', tools: [], agents: [] }} view={{ section: 'app' }} tours={{ devTools: devTools(info('reopen')), onReplay }} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  await user.type(screen.getByLabelText(t('settings.terminalFont')), 'x');
+  await user.click(screen.getByRole('button', { name: t('settings.devTools.howToReopen') }));
+  await user.click(screen.getByRole('button', { name: t('devTools.restart') }));
+  expect(restartApp).not.toHaveBeenCalled();
+});
+
 test('replay leaves Settings at once with no edit, and asks before dropping edits (#937)', async () => {
   const user = userEvent.setup();
   vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));

@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DEV_TOOLS_POLL_MS, DevToolsCard, type SupportedDevTools } from '@/components/tour/DevToolsCard';
 import { setLanguage, t } from '@/i18n';
+import { anyDirty } from '@/lib/editor-models';
 import { toast } from '@/lib/toast';
 
+vi.mock('@/lib/editor-models', () => ({ anyDirty: vi.fn(() => false) }));
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 // The Developer Tools card (#937): its states, for the packaged app and for a terminal
@@ -72,6 +74,22 @@ test('reopen: the packaged app restarts itself, and a cancelled restart gives th
   restartApp.mockRejectedValueOnce(new Error('raw words'));
   await user.click(screen.getByRole('button', { name: t('devTools.restart') }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('devTools.restart.failed')));
+});
+
+test('reopen: unsaved edits, in the editor or where the card is shown, stop the restart before anything closes (#937)', async () => {
+  const user = userEvent.setup();
+  const restartApp = vi.fn(async () => true);
+  vi.stubGlobal('hive', { restartApp });
+  vi.mocked(anyDirty).mockReturnValueOnce(true);
+  const { rerender } = render(card({ info: info('reopen') }));
+  await user.click(screen.getByRole('button', { name: t('devTools.restart') }));
+  rerender(card({ info: info('reopen'), hasUnsaved: true }));
+  await user.click(screen.getByRole('button', { name: t('devTools.restart') }));
+  expect(vi.mocked(toast.error).mock.calls).toEqual([[t('devTools.restart.unsaved')], [t('devTools.restart.unsaved')]]);
+  expect(restartApp).not.toHaveBeenCalled();
+  rerender(card({ info: info('reopen') }));
+  await user.click(screen.getByRole('button', { name: t('devTools.restart') }));
+  expect(restartApp).toHaveBeenCalledTimes(1);
 });
 
 test('reopen: no restart button in a browser, and a terminal gets the steps with hive stop instead (#937)', () => {

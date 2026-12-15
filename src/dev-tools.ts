@@ -52,12 +52,25 @@ export interface DevTools {
   open(): Promise<void>; // puts the app in the list when it is not allowed, then opens the pane; rejects only when the pane did not open
 }
 
+type Run = (command: PlatformCommand, timeout?: number) => Promise<{ stdout: string }>;
+
+async function openPane(current: DevToolsInfo, { run, platform, log }: Pick<DevToolsDeps, 'platform' | 'log'> & { run: Run }): Promise<void> {
+  // A failed reset or request leaves the card's manual steps, which need only the pane
+  const attempt = (command: PlatformCommand): Promise<unknown> =>
+    run(command, CHECK_TIMEOUT_MS).catch((err: Error) => log.error(`dev tools: ${command[0]}: ${err.message}`));
+  if (current.supported && current.status === 'notAllowed') {
+    if (current.app.isHive) await attempt(devToolsResetCommand(platform));
+    await attempt(devToolsRequestCommand(platform));
+  }
+  await run(devToolsPaneCommand(platform));
+}
+
 export function createDevTools({ exec, platform, isRun, store, log }: DevToolsDeps): DevTools {
   const isSupported = platform === 'darwin' && !isRun;
   let checking: Promise<DevToolsInfo> | undefined;
   let isFailing = false; // logged when the status becomes unknown, not at each poll
 
-  const run = ([file, args]: PlatformCommand, timeout?: number): Promise<{ stdout: string }> => exec(file, [...args], timeout === undefined ? undefined : { timeout });
+  const run: Run = ([file, args], timeout) => exec(file, [...args], timeout === undefined ? undefined : { timeout });
 
   function failed(reason: string): DevToolsInfo {
     if (!isFailing) log.error(`dev tools: not checked: ${reason}`);
@@ -86,20 +99,5 @@ export function createDevTools({ exec, platform, isRun, store, log }: DevToolsDe
     return checking;
   }
 
-  // A failed reset or request leaves the card's manual steps, which need only the pane
-  const attempt = (command: PlatformCommand): Promise<unknown> =>
-    run(command, CHECK_TIMEOUT_MS).catch((err: Error) => log.error(`dev tools: ${command[0]}: ${err.message}`));
-
-  return {
-    isSupported,
-    info,
-    open: async () => {
-      const current = await info();
-      if (current.supported && current.status === 'notAllowed') {
-        if (current.app.isHive) await attempt(devToolsResetCommand(platform));
-        await attempt(devToolsRequestCommand(platform));
-      }
-      await run(devToolsPaneCommand(platform));
-    },
-  };
+  return { isSupported, info, open: async () => openPane(await info(), { run, platform, log }) };
 }
