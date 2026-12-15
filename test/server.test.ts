@@ -644,11 +644,11 @@ test('listen keeps a free port it is given, falls back to a free one when anothe
   assert.notEqual(moved, picked, 'a taken port is not an error: another one is bound');
 });
 
-test('GET /ptys counts the workers a stop would kill (#193) and lists them for the menu bar (#192): occupied workers in worker order, manual sessions included, labelled as the footer is; no empty worker, no worker whose task is gone; nothing in setup mode; a terminal counted too (#283)', async (t) => {
+test('GET /ptys answers what a stop would kill, by activity (#193, #1201), and the menu bar\'s lines (#192): occupied workers in worker order, manual sessions included, labelled as the footer is; no empty worker, no worker whose task is gone; nothing in setup mode; a terminal counted too (#283)', async (t) => {
   const setup = createServer({ secret: SECRET, home: await tempDir(t, 'home-'), log: fakeLog().log });
   const setupPort = await setup.listen(0);
   t.after(() => setup.close());
-  assert.deepEqual(await json(hiveFetch(`http://127.0.0.1:${setupPort}/ptys`)), { active: 0, ptys: [] }, 'no live state: nothing to stop, nothing to list');
+  assert.deepEqual(await json(hiveFetch(`http://127.0.0.1:${setupPort}/ptys`)), { stops: { groups: [], experiments: [] }, ptys: [] }, 'no live state: nothing to stop, nothing to list');
 
   const { home, repo } = await tempHive(t);
   const { factory } = fakeSourceFactory();
@@ -672,7 +672,7 @@ test('GET /ptys counts the workers a stop would kill (#193) and lists them for t
     workers: [
       { id: 'A', status: 'working', runId: 'W1', activityId: activityIdOf('I1') },
       { id: 'B', status: 'waiting', runId: 'W2', activityId: activityIdOf('local:2') },
-      { id: 'C', status: 'review', runId: 'W3', activityId: activityIdOf('I3') }, // its task is gone: counted for Quit, nothing to label or open
+      { id: 'C', status: 'review', runId: 'W3', activityId: activityIdOf('I3') }, // its task is gone: listed for Quit by its id, no menu line to open
       { id: 'D', status: 'working', runId: 'W4', activityId: activityIdOf('I1'), freeSession: true }, // /stop kills a free session too, and it gets its own line
       { id: 'E', status: 'empty' },
     ],
@@ -684,7 +684,14 @@ test('GET /ptys counts the workers a stop would kill (#193) and lists them for t
   const port = await server.listen(0);
   t.after(() => server.close());
   assert.deepEqual(await json(hiveFetch(`http://127.0.0.1:${port}/ptys`)), {
-    active: 5,
+    stops: {
+      groups: [
+        { title: '#1 Task 1', items: [{ kind: 'stage', name: stage }, { kind: 'session' }, { kind: 'terminal' }] },
+        { title: 'HIVE-2 Local 2', items: [{ kind: 'stage', name: stage }] },
+        { title: 'C', items: [{ kind: 'stage' }] },
+      ],
+      experiments: [],
+    },
     ptys: [
       { id: 'W1', taskId: 'I1', status: 'working', label: '#1 Task 1' },
       { id: 'W2', taskId: 'local:2', status: 'waiting', label: 'HIVE-2 Local 2' },

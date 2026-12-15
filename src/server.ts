@@ -7,14 +7,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createBenchEvaluator, benchRunDeps } from './benchmark/evaluate-service.js';
+import { type BenchEvaluatorDeps, createBenchEvaluator, benchRunDeps } from './benchmark/evaluate-service.js';
 import { drafter, serial } from './benchmark/drafts.js';
 import { execRun } from './benchmark/exec.js';
 import { registerRunMode, type RunMode, viewerInput } from './benchmark/run-mode.js';
 import { startupGuard } from './benchmark/startup-guard.js';
 import { experimentFolder } from './benchmark/store.js';
 import { renderSource } from './benchmark/run-home.js';
-import { createBenchRunner } from './benchmark/runner.js';
+import { type BenchRunnerDeps, createBenchRunner } from './benchmark/runner.js';
 import { writeConfigFile } from './config-write.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { awaitDeviceLogin, requestDeviceCode, store as storeGithubLogin, type DeviceCode, type GithubLoginDeps } from './sources/github-auth.js';
@@ -120,6 +120,7 @@ import { createDesignFrameTokens, registerDesignFrameMint, registerDesignFrameRo
 import { DRAWIO_ROOT, registerDrawioRoute } from './server-drawio.js';
 import { registerEditorInstallRoutes } from './server-editor-install.js';
 import { registerLaunchOptionsRoute } from './launch-options.js';
+import { NO_OPEN_WORK, stoppedByQuit } from './open-work.js';
 import { registerOpenRoute, registerResolveRoute } from './server-open.js';
 import { EDITOR_FILE_ROUTE, editorBodyTooLarge } from './server-editor.js';
 import { registerRuleRoutes } from './server-rules.js';
@@ -165,7 +166,7 @@ import { isTranscriptIn, isTranscriptPath, isWorkerTranscript, type TranscriptTu
 import { createViewStore, readViewState } from './view-store.js';
 import {
   CONSOLE_LINES_DEFAULT, GITHUB_AUTHS, isLeaving, LOCAL_MACHINE, MAX_CONCURRENT_MAX, NEW_SOURCE_EPICS, SWITCH_AT_DEFAULT,
-  type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type GithubAuth, type Gql,
+  type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
 } from './types.js';
@@ -229,6 +230,7 @@ export interface ServerDeps {
   /** What this machine has (#516, #657): detected on boot, again on POST /tools/check. Absent (tests): every agent available, no tool. */
   detected?: Detected;
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
+  benchmarkSeams?: { evaluateRun?: BenchEvaluatorDeps['evaluateRun']; io?: BenchRunnerDeps['io'] }; // #1201: tests hold a run's evaluation or an experiment's loop open
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
   keepAwakeSpawn?: KeepAwakeSpawn; // #226: the keep-awake child's spawn; tests inject a fake, the default starts caffeinate / systemd-inhibit
   /** The Hive's own reading of the plan limits; absent (every test) means it never reads. main.ts / run.ts inject the real one. */
@@ -442,10 +444,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   const benchVersion = async (): Promise<string> => (await pluginVersion(shippedPlugin)) ?? '';
   const benchEvaluator = createBenchEvaluator({
     latest: () => live?.state, dispatch, folderOf: (id) => experimentFolder(home, id), log, now: Date.now, config: () => live?.runtime.config,
-    runDeps: benchRunDeps({ exec: execRun, accountDeps, ...(deps.headless === undefined ? {} : { headless: deps.headless }) }),
+    runDeps: benchRunDeps({ exec: execRun, accountDeps, ...(deps.headless === undefined ? {} : { headless: deps.headless }) }), evaluateRun: deps.benchmarkSeams?.evaluateRun,
   });
   // #472: the benchmark's loops, one per running experiment; a Quit aborts them before the evaluations they would start
-  const benchRunner = createBenchRunner({ latest: () => live?.state, config: () => live?.runtime.config, dispatch, hiveDir: home, evaluator: benchEvaluator, log, now: () => new Date() });
+  const benchRunner = createBenchRunner({ latest: () => live?.state, config: () => live?.runtime.config, dispatch, hiveDir: home, evaluator: benchEvaluator, log, now: () => new Date(), io: deps.benchmarkSeams?.io });
+  // #1201: what a Quit cuts short of an experiment: its loop, asleep or not, or a run's evaluation
+  const isInterrupted = ({ id, rounds }: Experiment): boolean => benchRunner.isLive(id) || rounds.some((r) => r.runs.some((run) => benchEvaluator.isEvaluating(run.token)));
   // The PR's transport (#207, #592): gh, as the selected login (#961), source or no source. Through an injected exec, so no test runs gh: a
   // write's stdin reaches it as `input`, and the wrapped exec adds the login's env. The real runner pipes the input itself.
   const gh: GhExec = deps.exec ? async (args, input) => (await exec('gh', args, input === undefined ? undefined : { input })).stdout : selectedGhExec(ghEnv);
@@ -1599,7 +1603,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     setImmediate(onStop);
   });
 
-  // The viewer's menu: `active` counts what a stop would kill, sessions and terminals included (#193, #283); `ptys` lists them (#192, #570):
+  // The viewer's: `stops` is what a stop would kill or interrupt, for the Quit and Restart box (#1201); `ptys` the menu's lines (#192, #570):
   // every live worker whose task is still there, in worker order, then every terminal, labelled as the footer chips are, then every commands
   // stage's running command (#755). Nothing in setup mode.
   app.get('/ptys', (_req: Request, res: Response) => {
@@ -1625,7 +1629,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       const task = activity.commands && taskOfActivity(state, activity.id);
       return activity.commands && task ? [{ id: activity.commands.ptyId, taskId: taskId(task), status: 'terminal', label: taskLabel(task) }] : [];
     });
-    res.json({ active: occupied.length + terminals.length + stageLines.length, ptys: [...runLines, ...terminalLines, ...stageLines] });
+    res.json({ stops: state === undefined ? NO_OPEN_WORK : stoppedByQuit(state, isInterrupted), ptys: [...runLines, ...terminalLines, ...stageLines] });
   });
 
   // Vite emits assets/*-[hash].js|css: one static mount instead of a route per file. express.static never lists a

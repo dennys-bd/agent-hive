@@ -145,18 +145,18 @@ test('the agents card reads as the handoff writes it (#482)', () => {
   assert.equal(MESSAGES.pt['settings.agents.hint'], 'o modelo e os argumentos de toda execução que não escolhe outros · cada etapa pode trocar em');
 });
 
-test('the main process texts follow the language: the Quit / Restart confirmation by count, its buttons, the menu lines (#242)', (ctx) => {
+test('the main process texts follow the language: the Quit / Restart confirmation, its buttons, the menu lines (#242)', (ctx) => {
   ctx.after(() => setLanguage('en'));
   setLanguage('pt');
-  assert.equal(tPlural('main.confirm.quit', 1, { n: 1 }), '1 worker está executando e será parado. Sair mesmo assim?');
-  assert.equal(tPlural('main.confirm.quit', 3, { n: 3 }), '3 workers estão executando e serão parados. Sair mesmo assim?');
-  assert.equal(tPlural('main.confirm.restart', 3, { n: 3 }), '3 workers estão executando e serão parados. Reiniciar mesmo assim?');
+  assert.equal(t('main.confirm.quit'), 'Sair vai parar este trabalho. Sair mesmo assim?');
+  assert.equal(t('main.confirm.restart'), 'Reiniciar vai parar este trabalho. Reiniciar mesmo assim?');
+  assert.equal(t('main.confirm.unknown'), 'O Hive não conseguiu listar o que está executando.');
   assert.deepEqual([t('main.quit'), t('main.restart'), t('main.cancel'), t('main.settings')], ['Sair', 'Reiniciar', 'Cancelar', 'Configurações…']);
   assert.equal(t('main.signalHeld', { signal: 'Red' }), 'Sinal: Red (regra de uso)', 'the signal name is never translated');
   setLanguage('en');
-  assert.equal(tPlural('main.confirm.quit', 1, { n: 1 }), '1 worker is running and will be stopped. Quit anyway?');
-  assert.equal(tPlural('main.confirm.quit', 3, { n: 3 }), '3 workers are running and will be stopped. Quit anyway?');
-  assert.equal(tPlural('main.confirm.restart', 1, { n: 1 }), '1 worker is running and will be stopped. Restart anyway?');
+  assert.equal(t('main.confirm.quit'), 'Quitting stops this work. Quit anyway?');
+  assert.equal(t('main.confirm.restart'), 'Restarting stops this work. Restart anyway?');
+  assert.equal(t('main.confirm.unknown'), 'The Hive could not list what is running.');
   assert.deepEqual([t('main.status.blocked'), t('main.noWorkers'), t('main.menu.front')], ['Hive can\'t start', 'No workers running', 'Bring All to Front']);
 });
 

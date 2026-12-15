@@ -2223,10 +2223,9 @@ const en = {
   'settings.stages.error.otherFlow': 'already a stage of flow {flow}', // #565
   'settings.stages.error.continue': 'stage {n}: no earlier stage runs {agent}, so there is no session to continue', // #710
   'settings.stages.loadHint': '"load" fills the selects below with the source columns.',
-  'main.confirm.quit.one': '1 worker is running and will be stopped. Quit anyway?',
-  'main.confirm.quit.other': '{n} workers are running and will be stopped. Quit anyway?',
-  'main.confirm.restart.one': '1 worker is running and will be stopped. Restart anyway?',
-  'main.confirm.restart.other': '{n} workers are running and will be stopped. Restart anyway?',
+  'main.confirm.quit': 'Quitting stops this work. Quit anyway?', // #1201: the list goes under it
+  'main.confirm.restart': 'Restarting stops this work. Restart anyway?',
+  'main.confirm.unknown': 'The Hive could not list what is running.',
   'openWork.stage': '{name} stage', // #1201: what Quit, Restart and shutdown when done list
   'openWork.stageUnnamed': 'stage',
   'openWork.session.one': '1 free session',
@@ -6084,10 +6083,9 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.error.otherFlow': 'já é uma etapa do fluxo {flow}', // #565
   'settings.stages.error.continue': 'etapa {n}: nenhuma etapa anterior executa o {agent}, então não há sessão para continuar',
   'settings.stages.loadHint': '"carregar" preenche os selects abaixo com as colunas da source.',
-  'main.confirm.quit.one': '1 worker está executando e será parado. Sair mesmo assim?',
-  'main.confirm.quit.other': '{n} workers estão executando e serão parados. Sair mesmo assim?',
-  'main.confirm.restart.one': '1 worker está executando e será parado. Reiniciar mesmo assim?',
-  'main.confirm.restart.other': '{n} workers estão executando e serão parados. Reiniciar mesmo assim?',
+  'main.confirm.quit': 'Sair vai parar este trabalho. Sair mesmo assim?', // #1201
+  'main.confirm.restart': 'Reiniciar vai parar este trabalho. Reiniciar mesmo assim?',
+  'main.confirm.unknown': 'O Hive não conseguiu listar o que está executando.',
   'openWork.stage': 'etapa {name}', // #1201
   'openWork.stageUnnamed': 'etapa',
   'openWork.session.one': '1 sessão livre',
@@ -7784,9 +7782,9 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
 
 export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[status]);
 
-/** A family with a `.one` / `.other` variant: the main process's stop confirmation, by how many workers a stop would kill (#242), or a diff's file count (#270), or how many tasks a stage's
+/** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */
-export type PluralFamily = 'checkpoints.summary' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'main.confirm.quit' | 'review.comments' | 'review.openThreads' | 'main.confirm.restart' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done';
+export type PluralFamily = 'checkpoints.summary' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done';
 
 /** Picks the `.one` / `.other` variant of `family` by `count`, then fills it like `t`. */
 export function tPlural(family: PluralFamily, count: number, vars?: Record<string, string | number>): string {

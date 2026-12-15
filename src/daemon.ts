@@ -11,9 +11,10 @@ import { appCacheDir, copyName, extractedLaunch, isAppImage, type Launch, withou
 import { lockAgeMs, pidExists, readDaemonPort, readDaemonSecret, readLockPid, WAIT_MS } from './daemon-files.js';
 import { LOG_FILE } from './log.js';
 import { pathsOf } from './machine.js';
+import { isOpenWork, NO_OPEN_WORK } from './open-work.js';
 import { samePath } from './same-path.js';
 import { SECRET_HEADER } from './secret.js';
-import { type LivePty, type Signal, type Theme, THEMES } from './types.js';
+import { type LivePty, type OpenWork, type OpenWorkItem, type Signal, type Theme, THEMES } from './types.js';
 
 export { readDaemonPort as daemonPort } from './daemon-files.js';
 
@@ -54,6 +55,7 @@ const STOP_TIMEOUT_MS = 5000; // the answer comes before close() runs, so a daem
 const POLL_MS = 200;
 const LOG_TAIL_LINES = 20;
 const NOT_RUNNING = 'Agent Hive não está em execução';
+const HTTP_OK = 200;
 const HTTP_FORBIDDEN = 403;
 const UI_HEADER = 'x-hive-ui'; // mirrors UI_HEADER in server-facts.ts, which cannot be imported here (it pulls Express into the CLI)
 const HOME_MODE = 0o700; // the home holds the log, the prompts and the credentials
@@ -256,14 +258,16 @@ async function getPtys(home: string): Promise<{ status: number; body: Record<str
 
 const unanswered = (status: number): Error => new Error(`o Hive não informou as execuções e os terminais: HTTP ${status}`);
 
-/** How many sessions a stop would kill (#193). 0 when nothing is running. */
-export async function activeWorkers(home: string): Promise<number> {
+/** What a stop would kill or interrupt (#193, #1201): nothing when nothing of ours runs, 'unknown' when ours answers with no list, so the
+ * viewer still asks. Every text is an issue's, a stage's or an experiment's, bound for an OS dialog: cleaned as the menu's lines are. */
+export async function workToStop(home: string): Promise<OpenWork | 'unknown'> {
   const answer = await getPtys(home);
-  if (!answer) return 0;
-  const { active } = answer.body;
-  // no count, no stop: Quit shows this instead of stopping a daemon it could not ask
-  if (typeof active !== 'number') throw unanswered(answer.status);
-  return active;
+  if (!answer) return NO_OPEN_WORK;
+  if (answer.status !== HTTP_OK) throw unanswered(answer.status); // no answer, no stop: Quit shows this instead of stopping a daemon it could not ask
+  const { stops } = answer.body;
+  if (!isOpenWork(stops)) return 'unknown';
+  const itemOf = ({ kind, name }: OpenWorkItem): OpenWorkItem => (name === undefined ? { kind } : { kind, name: clean(name) });
+  return { groups: stops.groups.map(({ title, items }) => ({ title: clean(title), items: items.map(itemOf) })), experiments: stops.experiments.map(clean) };
 }
 
 /** The menu bar's lines (#192, #570), in worker order, terminals last. [] when nothing is running. */

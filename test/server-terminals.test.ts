@@ -95,7 +95,7 @@ test('a terminal stopped sleeps, wakes in its own id where it was, and is forgot
   await waitFor(asleep);
   workers[0].handlers.onExit(); // the pty's exit after the kill
   assert.equal((await postJson(`${base}/ptys/${id}/stop`)).status, 404, 'nothing live to stop');
-  assert.deepEqual(await (await hiveFetch(`${base}/ptys`)).json(), { active: 0, ptys: [] }, 'the menu bar lists no sleeping terminal');
+  assert.deepEqual(await (await hiveFetch(`${base}/ptys`)).json(), { stops: { groups: [], experiments: [] }, ptys: [] }, 'the menu bar lists no sleeping terminal');
   const woken = (await (await postJson(`${base}/terminals/${id}/wake`)).json()) as OpenResult;
   assert.deepEqual([woken, workers[1].launch.ptyId, workers[1].launch.cwd, asleep()], [{ ok: true, ptyId: id }, id, repo, false]);
   assert.equal((await postJson(`${base}/ptys/${id}/stop`)).status, 200);

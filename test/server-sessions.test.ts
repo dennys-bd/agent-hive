@@ -106,7 +106,7 @@ test('GET /ptys counts a workspace terminal and lists it with the workspace as i
   const state = server.getState();
   const terminal = state?.terminals[0];
   assert.ok(state && terminal);
-  assert.deepEqual(await (await hiveFetch(`${base}/ptys`)).json(), { active: 1, ptys: [{ id: terminal.terminalId, status: 'terminal', label: WORKSPACE }] });
+  assert.deepEqual(await (await hiveFetch(`${base}/ptys`)).json(), { stops: { groups: [{ title: WORKSPACE, items: [{ kind: 'terminal' }] }], experiments: [] }, ptys: [{ id: terminal.terminalId, status: 'terminal', label: WORKSPACE }] });
   const calls: string[][] = [];
   await killStrays(state, async (file, args) => {
     calls.push([file, ...args]);
@@ -168,7 +168,7 @@ test('GET /ptys lists a local claude session with its workspace as its label and
   const { base, server } = await start(t);
   await server.dispatch({ type: 'newLocalSession', activityId: localActivityId(WORKSPACE) });
   const { ptyId } = localWorker(server);
-  assert.deepEqual(await (await hiveFetch(`${base}/ptys`)).json(), { active: 1, ptys: [{ id: ptyId, status: 'working', label: WORKSPACE }] });
+  assert.deepEqual(await (await hiveFetch(`${base}/ptys`)).json(), { stops: { groups: [{ title: WORKSPACE, items: [{ kind: 'session' }] }], experiments: [] }, ptys: [{ id: ptyId, status: 'working', label: WORKSPACE }] });
 });
 
 test('GET /ptys lists a worker\'s run and a terminal by the id stop goes by, and POST /ptys/:id/stop stops each; an unknown id is 404 (#570)', async (t) => {
@@ -179,7 +179,7 @@ test('GET /ptys lists a worker\'s run and a terminal by the id stop goes by, and
   assert.ok(terminal);
   const { ptyId: runId } = localWorker(server);
   assert.deepEqual(await (await hiveFetch(`${base}/ptys`)).json(), {
-    active: 2,
+    stops: { groups: [{ title: WORKSPACE, items: [{ kind: 'session' }, { kind: 'terminal' }] }], experiments: [] },
     ptys: [{ id: runId, status: 'working', label: WORKSPACE }, { id: terminal.terminalId, status: 'terminal', label: WORKSPACE }],
   });
   await refused(postJson(`${base}/ptys/nope/stop`), 404, 'nenhuma execução viva com esse id', 'no live pty with that id');

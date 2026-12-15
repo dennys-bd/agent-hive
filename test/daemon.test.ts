@@ -6,15 +6,18 @@ import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { activeWorkers, configuredTheme, daemonEnv, daemonPort, daemonStatus, DaemonBootError, ensureDaemon, lastLogError, probe, livePtys, setSignal, stopDaemon } from '../src/daemon.js';
+import { configuredTheme, daemonEnv, daemonPort, daemonStatus, DaemonBootError, ensureDaemon, lastLogError, probe, livePtys, setSignal, stopDaemon, workToStop } from '../src/daemon.js';
 import { acquireLock, pidExists, readDaemonSecret, readLockPid, releaseLock, writeDaemonPort, writeDaemonSecret } from '../src/daemon-files.js';
 import { hiveHome } from '../src/home.js';
 import { createLogger } from '../src/log.js';
 import { newSecret, SECRET_HEADER } from '../src/secret.js';
+import type { OpenWork } from '../src/types.js';
 import { combConfig, getFreePort, LOCAL_STAGES } from './fakes.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 import { bootTracked, killQuietly } from './daemon-boot.js';
 import { assertMode } from './posix-only.js';
+
+const NOTHING: OpenWork = { groups: [], experiments: [] };
 
 // run.js boots hiveHome() of the environment it inherits: each home here is made by pointing this process's XDG_CONFIG_HOME at a fresh
 // temp dir first, so the home a test passes is the one the daemon it starts boots, and never the real ~/.config. One file per process.
@@ -175,7 +178,7 @@ test('ensureDaemon boots dist/src/run.js detached on a free port it records in h
   assert.deepEqual(await ensureDaemon(home), { port, secret: started.secret }, 'already up: nothing spawned, no pid');
   assert.deepEqual(await daemonStatus(home), { state: 'running' }, 'the real daemon, configured');
 
-  assert.equal(await activeWorkers(home), 0, 'zero workers: GET /ptys on the real daemon counts none');
+  assert.deepEqual(await workToStop(home), NOTHING, 'GET /ptys on the real daemon lists nothing');
   assert.deepEqual(await livePtys(home), [], 'zero workers: the menu shows no worker line');
   assert.equal(await stopDaemon(home), true);
   assert.deepEqual(await probe(port, newSecret()), { status: 'free' });
@@ -258,35 +261,40 @@ test('a foreign program on the recorded port reads as no daemon: stopDaemon stop
   assert.equal(await stopDaemon(await homeOnPort(t, await silentListener(t))), false, 'a listener that never answers is not a Hive');
 });
 
-test('with no hive.port, or one whose port refuses, nothing is running: stopDaemon false, activeWorkers 0, livePtys [], daemonStatus stopped; setSignal with no port is refused (#466)', async (t) => {
+test('with no hive.port, or one whose port refuses, nothing is running: stopDaemon false, workToStop empty, livePtys [], daemonStatus stopped; setSignal with no port is refused (#466)', async (t) => {
   const none = await tempHome(t);
   const refused = await homeOnPort(t, await getFreePort()); // a daemon that died without a clean stop: the file stays behind
   for (const home of [none, refused]) {
     assert.equal(await stopDaemon(home), false);
-    assert.equal(await activeWorkers(home), 0);
+    assert.deepEqual(await workToStop(home), NOTHING);
     assert.deepEqual(await livePtys(home), []);
     assert.deepEqual(await daemonStatus(home), { state: 'stopped', reason: undefined });
   }
   await assert.rejects(setSignal(none, 'red'), { message: 'Agent Hive não está em execução' });
 });
 
-test('activeWorkers: 0 when nothing of ours answers, another home\'s Hive included; our Hive\'s count from GET /ptys; a throw when ours gives no count (#193, #466)', async (t) => {
-  const idle = await homeOnPort(t, await getFreePort());
-  assert.equal(await activeWorkers(idle), 0, 'nothing running: nothing to stop, no dialog');
-
-  // listener() answers every path alike: /settings names this home (the probe), /ptys carries the count
-  const home = await tempHome(t);
-  const ours = await listener(t, { configured: true, home, active: 2 });
-  record(home, ours);
-  assert.equal(await activeWorkers(home), 2);
-
+test('workToStop: nothing when nothing of ours answers, another home\'s Hive included; our Hive\'s list, cleaned for an OS dialog; unknown when ours gives no list; a throw when it refuses (#193, #466, #1201)', async (t) => {
+  assert.deepEqual(await workToStop(await homeOnPort(t, await getFreePort())), NOTHING, 'nothing running: nothing to stop, no dialog');
   const other = await listener(t, { configured: true, home: '/other' });
-  assert.equal(await activeWorkers(await homeOnPort(t, other)), 0, 'another home\'s Hive is not ours to count');
+  assert.deepEqual(await workToStop(await homeOnPort(t, other)), NOTHING, 'another home\'s Hive is not ours to list');
 
-  const silentHome = await tempHome(t);
-  const mute = await listener(t, { configured: true, home: silentHome }); // ours, but an answer without a count (an older build)
-  record(silentHome, mute);
-  await assert.rejects(activeWorkers(silentHome), { message: 'o Hive não informou as execuções e os terminais: HTTP 200' });
+  // listener() answers every path alike: /settings names this home (the probe), /ptys carries the list
+  const answering = async (stops?: unknown): Promise<OpenWork | 'unknown'> => {
+    const home = await tempHome(t);
+    record(home, await listener(t, { configured: true, home, stops }));
+    return workToStop(home);
+  };
+  const stops: OpenWork = { groups: [{ title: '#1 Task 1', items: [{ kind: 'stage', name: 'Dev' }, { kind: 'session' }] }], experiments: ['Skills'] };
+  assert.deepEqual(await answering(stops), stops);
+  const disguised = { groups: [{ title: '#1 ‮Task\n 1', items: [{ kind: 'stage', name: 'D​ev' }, { kind: 'session' }] }], experiments: ['Ski\u0007lls'] };
+  assert.deepEqual(await answering(disguised), stops);
+  assert.equal(await answering(), 'unknown', 'an older build: Quit still asks');
+  assert.equal(await answering({ groups: 'x', experiments: [] }), 'unknown');
+
+  const home = await tempHome(t);
+  const { port } = await recorder(t, 500, 'nope', home);
+  record(home, port);
+  await assert.rejects(workToStop(home), { message: 'o Hive não informou as execuções e os terminais: HTTP 500' });
 });
 
 test('livePtys: [] when nothing listens; our Hive\'s list from GET /ptys; a throw when ours gives no list (#192)', async (t) => {
@@ -448,6 +456,6 @@ test('stopDaemon POSTs /stop with the ui header and the secret of hive.secret; a
   writeDaemonPort(bare, other.port); // no hive.secret: a daemon that removed it on its stop, or a boot that never got that far
   assert.equal(await stopDaemon(bare), false);
   await assert.rejects(setSignal(bare, 'red'), { message: 'Agent Hive não está em execução' });
-  assert.equal(await activeWorkers(bare), 0);
+  assert.deepEqual(await workToStop(bare), NOTHING);
   assert.deepEqual(other.requests, [], 'not even the probe: without the secret there is nobody to ask');
 });
