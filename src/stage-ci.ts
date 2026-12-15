@@ -95,8 +95,8 @@ const over = (from: string, limit: number | undefined, at: string): boolean => l
 const latest = (a: string, b: string | undefined): string => (b !== undefined && Date.parse(b) > Date.parse(a) ? b : a);
 const queueOver = (stage: Stage, ci: StageCi, at: string): boolean => over(ci.since, limitOf(stage.queueTimeout), at);
 
-// #1183: a wait whose pass was taken back has a ci.since later than its own start. Its queue counts from there at the earliest: a re-run asked on
-// GitHub leaves no rerunAt, and its suite's creation is as old as the first run. Only for overdue; never stored
+// #1183: a wait whose pass was taken back, or whose ci a save added, has a ci.since later than its own start. Its queue counts from there at the
+// earliest: a re-run asked on GitHub leaves no rerunAt, and its suite's creation is as old as the first run. Only for overdue; never stored
 const fromReopen = ({ wait }: Activity, ci: StageCi): StageCi =>
   (wait === undefined || wait.since === ci.since ? ci : { ...ci, rerunAt: latest(ci.since, ci.rerunAt) });
 
