@@ -142,7 +142,7 @@ export function chipTab(value: unknown): RunTab | undefined {
 }
 
 /** A worker chip's drop payload as a tab (#340), checked by chipTab; undefined for anything that is not a task run's JSON. A chip is
- * always a task's run (#400): a foreign drag carrying a project opens no project shell. */
+ * always a task's run (#400): a foreign drag carrying a workspace opens no local activity's terminal. */
 export function droppedTab(text: string): RunTab | undefined {
   try {
     const tab = chipTab(JSON.parse(text));
@@ -151,9 +151,6 @@ export function droppedTab(text: string): RunTab | undefined {
     return undefined; // not JSON: nothing the Hive wrote
   }
 }
-
-/** A project's live shell as the state lists it (#292): the panel gives each one a tab of its own. */
-export interface LiveProjectShell { ptyId: string; project: string }
 
 /** A task's diff as a tab of the panel (#270): drawn by DiffView, not a terminal, with no worker behind it. */
 export interface DiffTab { kind: 'diff'; task: string; scope: DiffScope; checkpoint?: number; title: string } // task: item.itemId; title: taskLabel(task)

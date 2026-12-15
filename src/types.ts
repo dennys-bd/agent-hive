@@ -707,8 +707,9 @@ export interface ColumnWrite {
   at: string; // ISO, when the write was emitted: the mark expires COLUMN_WRITE_TIMEOUT_MS after it
 }
 
-/** Why a started task is past its source's listing (#568): the reason Source.item last answered. closed and gone are ends, not marks. */
-export type OutOfListing = 'listing' | 'filter' | 'project';
+/** Why a started task is past its source's listing (#568): the reason Source.item last answered. closed is an end, not a mark; gone (#879) is
+ * the source removed or the item deleted: an end the poll never reads or clears, and the task runs to the end with no source writes. */
+export type OutOfListing = 'listing' | 'filter' | 'project' | 'gone';
 
 /** A source task inside the Hive: it exists while it sits in a stage, running or not. */
 
@@ -716,8 +717,7 @@ export interface Task {
   item: Item;
   stage?: string; // the Hive stage the task sits in (#286: the Hive's own columns are stages); absent = outside the flow (#566): no fill, no transitions, no caps
   boardColumn: string; // where the Hive last saw or left it on the source; the poll compares against it
-  orphan?: true; // #568: the source was removed or the item is gone: runs to the end, no source writes, ignored by the poll
-  outOfListing?: OutOfListing; // #568: started, and the source's last listing did not bring it; the reason item() last answered
+  outOfListing?: OutOfListing; // #568: started, and the source's last listing did not bring it; the reason item() last answered. 'gone' never clears (#879)
   enteredAt?: string; // ISO, when the task entered its current stage: what `after` counts from. Stamped by the next poll when absent (upgrade)
   leaving?: true; // an archive / remove / delete is in flight on the source (#286): out of the fill, left unmarked by the poll, answered by closeTask or sourceActionFailed; never survives a boot
   pinned?: true; // moved by hand: holds the position it occupies in its stage across polls. Dropped by resetOrder and by a stage change (#123)
@@ -1901,7 +1901,7 @@ export type HiveEvent =
   | { type: 'restoreFailed'; itemId: string } // #619: the restore's git failed: the mark goes
   | { type: 'clearSessions'; activityId: string; sessionId: string } // one session's limpar in the panel (#304); a record id (#629)
   | { type: 'createTask'; title: string; body: string; stage?: string; prefix: string; workspace?: string; auto: boolean; url?: string; origin?: string; pr?: { url: string; recordId: string }; parent?: string; epic?: NonNullable<Item['epic']> } // a task created in the Hive (#132); POST /tasks validated it. auto false: the new activity dialog's (redesign 03), which starts it itself. url and origin: the native view's flow… (#756). pr: a task made from a PR, with the record id the route drew so the reducer stays pure (#67) parent (#782): the itemId of the new task's parent; one that is no task in the state is ignored. epic (#783): the task is born an epic, so the fill never picks it, even in the reduction that creates it
-  | { type: 'closeTask'; taskId: string; confirmed?: true } // close on a task out of the listing or an orphan (#568), remove on a stopped local one (#132): the task and its session go; the worktree of a task off the source stays (#182), a local task's goes first, in the route (#542). confirmed: the source answered ok to a leaving action (#856): dropped whatever its marks, unless its activity is being deleted
+  | { type: 'closeTask'; taskId: string; confirmed?: true } // close on a task out of the listing (#568), remove on a stopped local one (#132): the task and its session go; the worktree of a task off the source stays (#182), a local task's goes first, in the route (#542). confirmed: the source answered ok to a leaving action (#856): dropped whatever its marks, unless its activity is being deleted
   | { type: 'done'; ptyId: string; result?: Record<string, unknown>; verdict?: string; evidence?: string } // hive_done: the command is finished; result is merged into the task (#99); verdict / evidence: how it ended and why (#134)
   | { type: 'pr'; ptyId: string; url: string; slice?: PrSlice } // hive_pr: the PR the worker opened, https only (#99), and its slice (#698)
   | { type: 'prStates'; states: TaskPr[] } // after the poll: the states the PR query read (#207)
@@ -1945,7 +1945,7 @@ export type HiveEvent =
   | { type: 'newLocalSession'; activityId: string; agent?: AgentId; launch?: LaunchPick; prompt?: string /* #478: its first message */ } // a new session in a workspace's local activity (#590): kept from its start, as a copy into the local is; agent: the local route's kind (#925), absent = the live default; launch: the new session dialog's picks (#257)
   | { type: 'openSession'; activityId: string; continueId?: string; prompt?: string; agent?: AgentId; launch?: LaunchPick } // agent: a new session's, the open route's kind (#925); absent = the live default; a resume runs its session's own. Abrir sessão on any task (#283), or the sidebar's session (#208); continueId = one of continuable(task); a record id (#629): a kept session opens in the task's live activity, born when none; prompt: its first message, rendered by the open route (#758); launch: a new session's picks (#257): the routes refuse it with continueId, and the reducer ignores it then: a resume runs with its record's
   | { type: 'openTerminal'; activityId: string; command?: string; cwd?: string } // a terminal on a task, in its worktree (#283, #570): not a session; command = a workspace's command (#300); cwd = a folder of the worktree the shell route checked (#818)
-  | { type: 'openProjectShell'; project: string; cwd: string } // the terminal panel's + (#292): a shell in that project's main checkout, `cwd` (#696)
+  | { type: 'openLocalTerminal'; workspace: string; cwd: string } // the terminal panel's + (#292): a terminal of that workspace's local activity, in its main checkout, `cwd` (#696)
   | { type: 'sleepTerminal'; terminalId: string; cwd?: string } // #696: the pty is gone or going; cwd as read, absent = keep the held one
   | { type: 'wakeTerminal'; terminalId: string } // #696: effect: spawnTerminal again, in the same id, with the held cwd and scrollback
   | { type: 'forgetTerminal'; terminalId: string } // #696: a sleeping terminal only; effect: remove its files

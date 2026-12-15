@@ -5,10 +5,10 @@ import type { HiveEvent, Source, SourceItem, State, Task } from './types.js';
 
 export type PollReads = NonNullable<Extract<HiveEvent, { type: 'poll' }>['reads']>;
 
-/** The tasks of `source` a read past the listing still answers for (#568): started, not in `items`, and not orphan, created or leaving. */
+/** The tasks of `source` a read past the listing still answers for (#568): started, not in `items`, and not gone, created or leaving. */
 export function unlistedStarted(state: State, source: string, items: readonly SourceItem[]): Task[] {
   const listed = new Set(items.map((c) => c.item.itemId));
-  return state.tasks.filter((c) => c.item.source === source && !listed.has(taskId(c)) && !c.orphan && !c.created && !c.leaving && isStarted(state, c));
+  return state.tasks.filter((c) => c.item.source === source && !listed.has(taskId(c)) && c.outOfListing !== 'gone' && !c.created && !c.leaving && isStarted(state, c));
 }
 
 /** item() of each task, one after another, so a burst of GraphQL calls stays off the rate limit (#568). A rejected read is logged with the task

@@ -342,24 +342,24 @@ test('a closed read on a task a worker holds changes nothing; the next closed re
   assert.deepEqual(reading(free, [], [{ itemId: 'board:item1', read: closed }]).state.tasks, []);
 });
 
-test('a gone read turns a started task orphan: it runs to the end with no source writes and later polls leave it as it is (#568)', () => {
+test('a gone read marks a started task gone: it runs to the end with no source writes and later polls leave it as it is (#568)', () => {
   const first = signaled(polled(base(2), [listed(1), listed(2)]).state, 'red').state; // both running; red: the Stop frees the worker
   const gone = reading(first, [], [{ itemId: 'board:item2', read: { reason: 'gone' } }]).state;
-  assert.deepEqual([task(gone, 2)?.orphan, task(gone, 2)?.outOfListing, task(gone, 1)?.outOfListing], [true, undefined, 'listing']);
+  assert.deepEqual([task(gone, 2)?.outOfListing, task(gone, 1)?.outOfListing], ['gone', 'listing']);
   const kept = reduce(gone, { type: 'closeTask', taskId: 'board:item1' }).state;
   const finished = stopped(kept, kept.workers[1].runId!);
   assert.deepEqual(finished.effects.map((e) => e.type), ['kill', 'forgetScrollback'], 'no onFinish write');
   assert.equal(task(finished.state, 2)?.stage, 'dev');
   const green = signaled(finished.state, 'green');
-  assert.deepEqual(green.effects.map((e) => e.type), ['spawn'], 'orphan in dev: no onStart write');
-  assert.equal(polled(green.state, [listed(2, 'In review')]).state.tasks.find((c) => c.item.id === '2')?.stage, 'dev', 'the poll ignores an orphan');
+  assert.deepEqual(green.effects.map((e) => e.type), ['spawn'], 'gone in dev: no onStart write');
+  assert.equal(polled(green.state, [listed(2, 'In review')]).state.tasks.find((c) => c.item.id === '2')?.stage, 'dev', 'the poll ignores a gone task');
   assert.equal(reading(green.state, [], [{ itemId: 'board:item2', read: { reason: 'closed', item: item(2) } }]).state.tasks.length, 1, 'no read reaches it either');
 });
 
-test('a source removed from syncs: at the next poll its started task turns orphan and one that never started leaves (#568)', () => {
+test('a source removed from syncs: at the next poll its started task turns gone and one that never started leaves (#568)', () => {
   const first = signaled(polled(base(1), [listed(1), listed(2)]).state, 'red').state; // 1 runs, 2 never started
   const removed = reduce({ ...first, syncs: {} }, { type: 'poll', items: [] }).state;
-  assert.deepEqual(removed.tasks.map((c) => [c.item.id, c.orphan, c.outOfListing]), [['1', true, undefined]]);
+  assert.deepEqual(removed.tasks.map((c) => [c.item.id, c.outOfListing]), [['1', 'gone']]);
 });
 
 test('an out-of-listing task is a fill candidate with its own auto (#568)', () => {
@@ -369,13 +369,13 @@ test('an out-of-listing task is a fill candidate with its own auto (#568)', () =
   assert.deepEqual(cands(kept).map((c) => c.item.id), ['1']);
 });
 
-test('closeTask removes a source task out of the listing or an orphan with every run on it; it still refuses a listed one, and one being deleted (#568)', () => {
+test('closeTask removes a source task out of the listing, gone included, with every run on it; it still refuses a listed one, and one being deleted (#568)', () => {
   const first = signaled(polled(base(2), [listed(1), listed(2)]).state, 'red').state; // both running
-  const marked: State = { ...first, tasks: first.tasks.map((c) => (c.item.id === '1' ? { ...c, outOfListing: 'project' as const } : { ...c, orphan: true as const })) };
+  const marked: State = { ...first, tasks: first.tasks.map((c) => (c.item.id === '1' ? { ...c, outOfListing: 'project' as const } : { ...c, outOfListing: 'gone' as const })) };
   const closed = reduce(marked, { type: 'closeTask', taskId: 'board:item1' });
   assert.deepEqual(closed.effects, [{ type: 'kill', slug: 'hive-1-task-1', ptyId: first.workers[0].runId }, { type: 'forgetScrollback', ptyId: first.workers[0].runId }]);
   assert.deepEqual(closed.state.tasks.map((c) => c.item.id), ['2']);
-  assert.deepEqual(reduce(closed.state, { type: 'closeTask', taskId: 'board:item2' }).state.tasks, [], 'an orphan closes too');
+  assert.deepEqual(reduce(closed.state, { type: 'closeTask', taskId: 'board:item2' }).state.tasks, [], 'a gone one closes too');
   assert.equal(reduce(first, { type: 'closeTask', taskId: 'board:item1' }).state, first, 'listed: refused');
   const deleting = withLive(marked, 1, { deleting: true });
   assert.equal(reduce(deleting, { type: 'closeTask', taskId: 'board:item1' }).state, deleting, 'git is removing its worktree (#182)');
@@ -2658,21 +2658,21 @@ test('sourceBackoff keeps the later of the stored wait and its own, with no effe
   assert.deepEqual([cleared.backoffUntil, cleared.error], [undefined, undefined]);
 });
 
-test('renameSources carries a source to its new name (#278): every task of it, out-of-listing and orphan ones too, the running one\'s worker, the source order and its status; another source\'s task stays; a poll of the new name then matches every task', () => {
+test('renameSources carries a source to its new name (#278): every task of it, out-of-listing and gone ones too, the running one\'s worker, the source order and its status; another source\'s task stays; a poll of the new name then matches every task', () => {
   const first = filled(1, 3).state; // item1 runs in spec, item2 and item3 wait
   const notes: Task = { item: { ...item(9), itemId: 'notes:item9', source: 'notes' }, stage: 'review', boardColumn: 'In review', auto: true };
   const marked: State = {
     ...first,
     syncs: { ...first.syncs, notes: {}, work: { error: 'a removed board of that name' } },
     tasks: [
-      ...first.tasks.map((c) => (c.item.itemId === 'board:item2' ? { ...c, outOfListing: 'filter' as const } : c.item.itemId === 'board:item3' ? { ...c, orphan: true as const } : c)),
+      ...first.tasks.map((c) => (c.item.itemId === 'board:item2' ? { ...c, outOfListing: 'filter' as const } : c.item.itemId === 'board:item3' ? { ...c, outOfListing: 'gone' as const } : c)),
       notes,
     ],
   };
   const { state, effects } = reduce(marked, { type: 'renameSources', renames: { board: 'work' } });
   assert.deepEqual(effects, []);
-  assert.deepEqual(state.tasks.map((c) => [c.item.itemId, c.item.source, c.outOfListing, c.orphan]), [
-    ['work:item1', 'work', undefined, undefined], ['work:item2', 'work', 'filter', undefined], ['work:item3', 'work', undefined, true], ['notes:item9', 'notes', undefined, undefined],
+  assert.deepEqual(state.tasks.map((c) => [c.item.itemId, c.item.source, c.outOfListing]), [
+    ['work:item1', 'work', undefined], ['work:item2', 'work', 'filter'], ['work:item3', 'work', 'gone'], ['notes:item9', 'notes', undefined],
   ]);
   assert.deepEqual(state.tasks.map((c) => [c.stage, c.item.id]), marked.tasks.map((c) => [c.stage, c.item.id]), 'stage and the shown id stay');
   assert.equal(activityOf(state, 'work:item1')?.slug, work(marked, 1)?.slug, 'the slug stays: its activity\'s, whose record follows the rename (#629)');
@@ -2685,7 +2685,7 @@ test('renameSources carries a source to its new name (#278): every task of it, o
   const onWork = (n: number): SourceItem => ({ item: { ...item(n), itemId: `work:item${n}`, source: 'work' }, column: 'Backlog' });
   const next = reduce(state, { type: 'poll', source: 'work', items: [onWork(1), onWork(2), onWork(3)] }).state;
   assert.deepEqual(next.tasks.map((c) => [c.item.itemId, c.outOfListing]), [
-    ['work:item1', undefined], ['work:item2', undefined], ['work:item3', undefined], ['notes:item9', undefined],
+    ['work:item1', undefined], ['work:item2', undefined], ['work:item3', 'gone'], ['notes:item9', undefined],
   ], 'seen again under the new name: no task lost, none added');
 });
 
@@ -3351,9 +3351,9 @@ test('openTerminal with a command keeps its name on the Terminal and in spawnTer
   assert.equal('command' in reduce(red, { type: 'openTerminal', activityId: workId(red, 'board:item1') }).state.terminals[0], false);
 });
 
-test('openProjectShell opens a shell on the project with no task and no worker, past red and a full cap, and emits spawnTerminal with no task; an unknown project opens nothing; stop reads its cwd and its exit sleeps it, a first open that fails to spawn goes (#696), closing a task leaves it alone and boot keeps it asleep (#292)', () => {
+test('openLocalTerminal opens a terminal of the workspace\'s local activity with no task and no worker, past red and a full cap, and emits spawnTerminal with no task; an unknown workspace opens nothing; stop reads its cwd and its exit sleeps it, a first open that fails to spawn goes (#696), closing a task leaves it alone and boot keeps it asleep (#292)', () => {
   const full = signaled(filled(1, 1).state, 'red').state; // the only worker runs task 1
-  const { state, effects } = reduce(full, { type: 'openProjectShell', project: 'hive', cwd: '/repo' });
+  const { state, effects } = reduce(full, { type: 'openLocalTerminal', workspace: 'hive', cwd: '/repo' });
   const [terminal] = state.terminals;
   assert.deepEqual(terminal, { terminalId: terminal.terminalId, activityId: localActivityId('hive'), startedAt: terminal.startedAt, cwd: '/repo' }); // #629: the workspace's local activity
   assert.deepEqual(effects, [{ type: 'spawnTerminal', terminal, activity: { id: localActivityId('hive'), kind: 'local', workspace: 'hive' } }], 'no task on the effect: the local activity (#629)');
@@ -3366,7 +3366,7 @@ test('openProjectShell opens a shell on the project with no task and no worker, 
   const closed = reduce(polled(state, []).state, { type: 'closeTask', taskId: 'board:item1' }); // off the source: close is allowed
   assert.deepEqual([closed.effects.map((e) => (e.type === 'kill' ? e.ptyId : e.type)), closed.state.terminals], [[state.workers[0].runId, 'forgetScrollback'], [terminal]], 'no task counts it');
   assert.deepEqual(reduce(state, { type: 'boot' }).state.terminals, [{ ...terminal, asleep: true }], 'a terminal sleeps through a boot (#696)');
-  assert.equal(reduce(full, { type: 'openProjectShell', project: 'nope', cwd: '/repo' }).state, full, 'unknown project');
+  assert.equal(reduce(full, { type: 'openLocalTerminal', workspace: 'nope', cwd: '/repo' }).state, full, 'unknown workspace');
 });
 
 test('opening a session or a terminal moves the task to the top of its stage, last among the live tasks; a terminal on a task already there leaves the same tasks; a poll keeps a live task in place and the reset keeps it on top; once its run ends the next poll puts it back in source order (#356)', () => {

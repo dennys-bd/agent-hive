@@ -94,12 +94,12 @@ export type LiveView = NonNullable<ReturnType<TaskRouteDeps['requireLive']>>;
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Why a close would be a no-op in the reducer: a source task closes once it is out of the listing or orphan (#568), a local one (#132) once it stopped. */
+/** Why a close would be a no-op in the reducer: a source task closes once it is out of the listing (#568), gone included, a local one (#132) once it stopped. */
 function closeRefusal(state: State, itemId: string): Refusal | undefined {
   const task = state.tasks.find((c) => c.item.itemId === itemId);
   if (!task) return { status: HTTP_NOT_FOUND, message: UNKNOWN_TASK_MESSAGE };
   if (activityOf(state, itemId)?.deleting) return { status: HTTP_CONFLICT, message: DELETING_MESSAGE }; // git is removing its worktree (#182)
-  if (task.outOfListing !== undefined || task.orphan || canRemoveCreated(task, state)) return undefined;
+  if (task.outOfListing !== undefined || canRemoveCreated(task, state)) return undefined;
   if (!task.created) return { status: HTTP_CONFLICT, message: TASK_ON_SOURCE_MESSAGE };
   return { status: HTTP_CONFLICT, message: RUNNING_MESSAGE }; // a run of any kind holds it (#164, #283); deleting was refused above
 }
@@ -163,7 +163,7 @@ function moveRefusal(state: State, itemId: string, before: string | undefined): 
   return before === undefined ? undefined : beforeRefusal(state, before, task.stage);
 }
 
-// The human override on a stopped task (start), the remove of a task out of the listing or an orphan (close), the removal of a stopped task's worktree (delete-activity) and the Hive's own order
+// The human override on a stopped task (start), the remove of a task out of the listing (close), the removal of a stopped task's worktree (delete-activity) and the Hive's own order
 // (move / reset-order). The checks answer what the reducer would ignore in silence, so the UI is never left without an answer; a race between the check and the dispatch is a no-op in the
 // reducer, never a spawn or a close it should not do.
 export function registerTaskRoutes(app: Express, deps: TaskRouteDeps): void {

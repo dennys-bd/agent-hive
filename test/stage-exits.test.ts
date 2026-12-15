@@ -90,7 +90,7 @@ test('a list runs in its order, and a move to the column the source already show
 test('a task the source does not have gets no write from either list; an out-of-listing one gets every action, and its column only on the Project (#515, #568)', () => {
   const list: SourceAction[] = [move('Done'), CLOSE, { type: 'archive' }];
   const task: Task = { item: item('hive', 1), stage: 'build', boardColumn: 'Ready', auto: true };
-  for (const mark of [{ orphan: true }, { created: true }] as const) {
+  for (const mark of [{ outOfListing: 'gone' }, { created: true }] as const) {
     const unwritable = { ...task, ...mark };
     assert.deepEqual(sourceWrites(unwritable, list), { task: unwritable, effects: [] }, JSON.stringify(mark));
   }

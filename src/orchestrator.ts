@@ -16,7 +16,7 @@ import type { AccountsConfig, Activity, ActivityRecord, SourceSync, Task, TaskBa
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, SPAWN_FAILED } from './types.js';
 import { pruneUsage } from './usage.js';
 import { disableRule, dropExpiredDisables, enableRule, namedDisables } from './usage-rules.js';
-import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit, checkpointCaptured, capturedFirst, freeSessionDone, openProjectShell, openSession, openTerminal, quit, restart, restarting, restored, restoreFailed, restoring, continueStage, stageStarted, stop } from './runs.js';
+import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit, checkpointCaptured, capturedFirst, freeSessionDone, openLocalTerminal, openSession, openTerminal, quit, restart, restarting, restored, restoreFailed, restoring, continueStage, stageStarted, stop } from './runs.js';
 import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, typeFeedback } from './approval.js';
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
@@ -197,7 +197,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'sourceQuota': return none(withSync(state, event.source, (s) => ({ ...s, quota: event.quota }))); // display and that source's backoff only: no fill, no effects
     case 'sourceBackoff': return none(withSync(state, event.source, (s) => withRetryWait(s, event.until))); // #812: no fill, no effects, like sourceQuota
     case 'pollFailed': return none(withSync(state, event.source, (s) => ({ ...s, error: event.message }))); // its tasks stay as they are
-    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources) }); // a removed source's tasks turn orphan (started) or leave at the next poll (#568)
+    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
     case 'renameSources': return none(renameSources(state, event.renames)); // a save that renamed sources (#278): no fill; setSources and the poll follow
     case 'renameStages': return none(renameStages(state, event.renames)); // #861: no fill; setStages follows, and a running task reads its renamed stage at once
     case 'start': return start(state, event.itemId, event.base, event.workspace, event.local, event.runPick); // no fill: nothing loosened, so nothing else could open
@@ -227,7 +227,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'openLocalSession': return openLocalSession(state, event); // idem (#587)
     case 'newLocalSession': return newLocalSession(state, event); // idem (#590)
     case 'clearLocalSession': return clearLocalSession(state, event); // no fill: the fill never reads sessions (#587)
-    case 'openProjectShell': return openProjectShell(state, event); // no fill: a shell takes no worker (#292)
+    case 'openLocalTerminal': return openLocalTerminal(state, event); // no fill: a terminal takes no worker (#292)
     case 'sleepTerminal': return sleepTerminal(state, event); // no fill: a terminal takes no worker (#696)
     case 'wakeTerminal': return wakeTerminal(state, event); // idem
     case 'forgetTerminal': return forgetTerminal(state, event); // idem
@@ -717,7 +717,7 @@ function drainForShutdown(reduced: Reduced, now: number): Reduced {
   return { state: off, effects: [...closed.effects, { type: 'shutdown' }] };
 }
 
-// The remove of a source task out of the listing or an orphan (#568), or of a stopped local task (#132), or a leaving task whose source action
+// The remove of a source task out of the listing (#568), or of a stopped local task (#132), or a leaving task whose source action
 // succeeded (#286), or a local goal whose decomposition is on GitHub (#865), or any task whose leaving action the source confirmed (#856): the
 // task goes, every session on it with it (the stage run, every session and its terminals, #164, #283); the worktree stays on disk (#182).
 function closeTask(state: State, id: string, confirmed: boolean): Reduced {
@@ -725,7 +725,7 @@ function closeTask(state: State, id: string, confirmed: boolean): Reduced {
   // deleting: the removal's answer must still find the task (#182), confirmed or not; canRemoveCreated already refuses a deleting local task
   if (!task || activityOf(state, id)?.deleting) return none(state);
   // #856: the source confirmed a leaving action, so the item is gone there whatever mark the task lost meanwhile (#802 lost its leaving one)
-  if (!confirmed && !(task.outOfListing !== undefined || task.orphan || task.leaving || canRemoveCreated(task, state) || isWrittenGoal(state, task))) return none(state);
+  if (!confirmed && !(task.outOfListing !== undefined || task.leaving || canRemoveCreated(task, state) || isWrittenGoal(state, task))) return none(state);
   return dropTask(state, task);
 }
 

@@ -345,7 +345,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
   // by name only now, and its output to the console (#353): a click the config changed since fails in the bar instead of running something
   // else. No task: a workspace's shell (#292). Its env is the workspace's (#348, #738); a command's own is exported over it. A plain one is kept (#696).
   async function spawnTerminal(runtime: Runtime, { terminal, activity, task }: Extract<Effect, { type: 'spawnTerminal' }>, size?: TerminalSize): Promise<void> {
-    if (activity.kind === 'local' || !task) return spawnProjectShell(runtime, terminal, size);
+    if (activity.kind === 'local' || !task) return spawnLocalTerminal(runtime, terminal, size);
     const { terminalId: ptyId } = terminal;
     const { config } = runtime;
     const workspace = taskWorkspace(config, task);
@@ -373,9 +373,9 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
     if (found) feedConsole({ ptys, consoleStore }, commandChannel(workspace.name, found.name), ptyId, { label: `#${task.item.id}`, timeout: found.timeout, onTimeout: () => void dispatch({ type: 'stop', ptyId }) });
   }
 
-  // A workspace's shell (#292): the user's shell in the main checkout, on whatever branch is checked out there, with no task, no worktree, no
-  // checkout and no setup. A name a save removed since the click fails in the bar, as a gone run command does.
-  async function spawnProjectShell(runtime: Runtime, terminal: Terminal, size?: TerminalSize): Promise<void> {
+  // A local activity's terminal (#292): the user's shell in the workspace's main checkout, on whatever branch is checked out there, with no
+  // task, no worktree, no checkout and no setup. A name a save removed since the click fails in the bar, as a gone run command does.
+  async function spawnLocalTerminal(runtime: Runtime, terminal: Terminal, size?: TerminalSize): Promise<void> {
     const { terminalId: ptyId } = terminal;
     const name = localWorkspaceOf(terminal.activityId) ?? '';
     const workspace = workspaceByName(runtime.config, name);

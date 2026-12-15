@@ -257,15 +257,15 @@ export function clearSessions(state: State, { activityId, sessionId }: Extract<H
 // there keeps the same tasks array.
 const onTop = ({ state, effects }: Reduced, id: string): Reduced => ({ state: { ...state, tasks: runningFirst(state.tasks, id, state) }, effects });
 
-/** The terminal panel's + (#292): a plain shell in a workspace's main checkout, with no task, no worker and no cap, like a task's terminal (#283).
- * An unknown workspace opens nothing. No task, so nothing moves to the top of a stage (#356). */
-export function openProjectShell(state: State, { project, cwd }: Extract<HiveEvent, { type: 'openProjectShell' }>): Reduced {
-  if (!state.workspaces.includes(project)) return none(state);
-  const shell: Terminal = { terminalId: randomUUID(), activityId: localActivityId(project), startedAt: new Date().toISOString(), cwd }; // #696: the checkout
-  const local = ensureLocal(state, project);
-  const activity = local.activities.find((a) => a.id === shell.activityId);
+/** The terminal panel's + (#292): a terminal of a workspace's local activity in its main checkout, with no task, no worker and no cap, like a
+ * task's terminal (#283). An unknown workspace opens nothing. No task, so nothing moves to the top of a stage (#356). */
+export function openLocalTerminal(state: State, { workspace, cwd }: Extract<HiveEvent, { type: 'openLocalTerminal' }>): Reduced {
+  if (!state.workspaces.includes(workspace)) return none(state);
+  const terminal: Terminal = { terminalId: randomUUID(), activityId: localActivityId(workspace), startedAt: new Date().toISOString(), cwd }; // #696: the checkout
+  const local = ensureLocal(state, workspace);
+  const activity = local.activities.find((a) => a.id === terminal.activityId);
   if (!activity) return none(state);
-  return { state: { ...local, terminals: [...local.terminals, shell] }, effects: [{ type: 'spawnTerminal', terminal: shell, activity }] };
+  return { state: { ...local, terminals: [...local.terminals, terminal] }, effects: [{ type: 'spawnTerminal', terminal, activity }] };
 }
 
 /** A terminal on a task (#283, #570): no worker and no cap; the pool runs it in a pty (#251), so Stop, Quit, shutdown and closing the task end

@@ -234,7 +234,7 @@ function parentWorkspace(task: Pick<Task, 'item'>, scope: WorkspaceScope, walked
 // before the Hive's own column write (#889) refreshes everything but the column, so it can neither move the task back nor make shouldWrite
 // compare against a value the source no longer holds; any other read confirms, overrides or outlives the write, and its mark goes.
 export function seenAgain(task: Task, seen: SourceItem, flows: readonly Flow[], runs: WorkState, now: string): Task {
-  if (task.orphan) return task;
+  if (task.outOfListing === 'gone') return task;
   const { outOfListing: _outOfListing, ...present } = task;
   if (staleRead(task, seen.column, now)) return { ...present, item: seen.item };
   const { columnWrite: _columnWrite, ...rest } = present;
@@ -257,13 +257,12 @@ export interface Listing { source: string; items: SourceItem[]; reads?: readonly
 // A task no current source can list (#180): a source task whose source was removed in Settings, or one saved before sources had names.
 const sourceless = (task: Task, sources: string[]): boolean => !task.created && (task.item.source === undefined || !sources.includes(task.item.source));
 
-/** What any poll does first (#180, #568): a task whose source is no longer in the Comb turns orphan when it started, since no adapter is left
- * to read its item, and leaves when it never did; local tasks, orphans, leaving tasks and every current source's tasks stay as they are. */
+/** What any poll does first (#180, #568): a task whose source is no longer in the Comb turns gone when it started, since no adapter is left
+ * to read its item, and leaves when it never did; local tasks, gone ones, leaving tasks and every current source's tasks stay as they are. */
 export const markRemoved = (tasks: Task[], sources: string[], runs: WorkState): Task[] => tasks.flatMap((c) => {
-  if (!sourceless(c, sources) || c.orphan || c.leaving) return [c];
+  if (!sourceless(c, sources) || c.outOfListing === 'gone' || c.leaving) return [c];
   if (!isStarted(runs, c)) return [];
-  const { outOfListing: _outOfListing, ...rest } = c;
-  return [{ ...rest, orphan: true as const }];
+  return [{ ...c, outOfListing: 'gone' as const }];
 });
 
 /** The flat source order with `source`'s ids swapped for `ids` in place, or appended when that source shows up for the first time (#180). A
@@ -300,7 +299,7 @@ export function renameSource(task: Task, renames: Record<string, string>): Task 
 }
 
 /** The state after a rename in Settings (#278), as one map (a swap rewrites each task once): every task of a renamed source (out-of-listing and
- * orphan ones too), the records' task ids (the workers point at activities, #629) and the source order under the new ids, and each status under its new key; a stale status already under a
+ * gone ones too), the records' task ids (the workers point at activities, #629) and the source order under the new ids, and each status under its new key; a stale status already under a
  * new name (a removed source's) gives way. One event, so a running worker never sees an old id. An empty map: the same state. */
 export function renameSources(state: State, renames: Record<string, string>): State {
   if (Object.keys(renames).length === 0) return state;
@@ -315,11 +314,11 @@ export function renameSources(state: State, renames: Record<string, string>): St
   };
 }
 
-/** One known task against its source's latest word (#180, #686, #568): listed, seen again; an orphan, a leaving or a created task as it is;
+/** One known task against its source's latest word (#180, #686, #568): listed, seen again; a gone, a leaving or a created task as it is;
  * unlisted and never started, gone (undefined); unlisted and started, what item() answered (outOfRead). What mergeTasks runs on each of the
  * polled source's tasks, and itemRead on the one item a field write re-read. */
 export function seenOne(task: Task, entry: SourceItem | undefined, flows: readonly Flow[], runs: Runs, now: string, read?: SourceItemRead): Task | undefined {
-  if (task.orphan) return task;
+  if (task.outOfListing === 'gone') return task;
   if (entry) return seenAgain(task, entry, flows, runs, now);
   if (task.leaving || task.created) return task; // closeTask or sourceActionFailed answers a leaving one (#286)
   return isStarted(runs, task) ? outOfRead(task, read, flows, runs, now) : undefined;
@@ -382,7 +381,7 @@ export function moveTask(tasks: Task[], id: string, before?: string): Task[] {
   return pin(moved);
 }
 
-// Source index of a task; one absent from the source's listing (out of it, orphan) sorts after every listed one
+// Source index of a task; one absent from the source's listing (out of it, gone) sorts after every listed one
 function sourceIndex(sourceOrder: string[], task: Task): number {
   const index = sourceOrder.indexOf(taskId(task));
   return index < 0 ? sourceOrder.length : index;
@@ -407,7 +406,7 @@ export const isLive = (task: Task, runs: Runs): boolean =>
   activityOf(runs, taskId(task))?.workerId !== undefined || workersOf(runs, task).length > 0 || terminalsOf(runs, task).length > 0;
 
 // A task that holds the position it occupies through a poll: moved by hand, live (a run's start put it there, #117, #356), or absent from
-// the source's listing (out of it, orphan), which leaves it no order to follow and no reason to sink to the bottom.
+// the source's listing (out of it, gone), which leaves it no order to follow and no reason to sink to the bottom.
 const isAnchored = (task: Task, sourceOrder: string[], runs: Runs): boolean =>
   task.pinned === true || isLive(task, runs) || !sourceOrder.includes(taskId(task));
 

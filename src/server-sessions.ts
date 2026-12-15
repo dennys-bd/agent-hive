@@ -103,7 +103,7 @@ function registerShellRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive
     if (activity.kind === 'local') {
       const local = workspaceByName(current.runtime.config, activity.workspace); // #696: its checkout is the terminal's start dir
       if (!local) return refuse(res, { status: HTTP_NOT_FOUND, message: UNKNOWN_WORKSPACE_MESSAGE });
-      return answerOpen(deps, await deps.dispatch({ type: 'openProjectShell', project: activity.workspace, cwd: cwd ?? local.path }, sizeIn(req.body)), res);
+      return answerOpen(deps, await deps.dispatch({ type: 'openLocalTerminal', workspace: activity.workspace, cwd: cwd ?? local.path }, sizeIn(req.body)), res);
     }
     const opened = openTask(current.state, target.task?.item.itemId ?? '');
     if ('status' in opened) return refuse(res, opened);

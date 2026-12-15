@@ -35,7 +35,7 @@ test('moveTab never mutates its input array', () => {
 const TASK_RUN = { ptyId: 'W1', session: 'hive-1-task-1', kind: 'stage', task: 'I1', title: '#1 Task 1', label: '#1 Task 1 · etapa' };
 const SHELL_RUN = { ptyId: 'P1', session: 'project-P1', kind: 'terminal', project: 'hive', title: 'hive', label: 'hive · shell' };
 
-test('chipTab rebuilds a chip\'s run: a project shell as its own tab, a task run with its task, and refuses a tab with both, neither, or an empty one (#400, #340)', () => {
+test('chipTab rebuilds a chip\'s run: a local activity\'s terminal as its own tab, a task run with its task, and refuses a tab with both, neither, or an empty one (#400, #340)', () => {
   expect(chipTab(SHELL_RUN)).toEqual(localRunTab('P1', 'hive'));
   expect(chipTab(SHELL_RUN)?.project).toBe('hive');
   expect(chipTab(TASK_RUN)).toEqual({ ptyId: 'W1', kind: 'stage', task: 'I1', title: '#1 Task 1' });
@@ -45,7 +45,7 @@ test('chipTab rebuilds a chip\'s run: a project shell as its own tab, a task run
   }
 });
 
-test('droppedTab takes a task run\'s chip only: a project shell\'s payload opens nothing (#400, #340)', () => {
+test('droppedTab takes a task run\'s chip only: a local activity\'s terminal\'s payload opens nothing (#400, #340)', () => {
   expect(droppedTab(JSON.stringify(TASK_RUN))?.task).toBe('I1');
   expect(droppedTab(JSON.stringify(SHELL_RUN))).toBeUndefined();
 });

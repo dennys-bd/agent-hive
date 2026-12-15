@@ -21,9 +21,9 @@ export function entryFor(flows: readonly Flow[], seen: SourceItem): Stage | null
 }
 
 /** A task the entry property still places (#670, decisions 8–9): new (no activity), not placed by hand, not created in the Hive (its stage was
- * explicit), not orphan or leaving, and not an epic (followEpics owns its stage). */
+ * explicit), not gone or leaving, and not an epic (followEpics owns its stage). */
 export const placesAgain = (task: Task, runs: WorkState): boolean =>
-  !isStarted(runs, task) && !task.placedByHand && !task.created && !task.orphan && !task.leaving && task.item.epic === undefined;
+  !isStarted(runs, task) && !task.placedByHand && !task.created && task.outOfListing !== 'gone' && !task.leaving && task.item.epic === undefined;
 
 /** A new task placed again (#670): another stage enters it, null takes it out of the flow, undefined (no door now) keeps it where it is. */
 export function placed(task: Task, entry: Stage | null | undefined): Task {

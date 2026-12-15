@@ -137,7 +137,7 @@ test('renamesRefusal (#278): 400 for a map the running Hive cannot apply, 409 wh
     }));
   const on = (board: string, n: number, extra: Partial<Task> = {}): Task =>
     ({ item: { itemId: `${board}:${n}`, id: String(n), title: `Task ${n}`, body: '', url: '', source: board }, stage: 'fila', boardColumn: 'Ready', auto: true, ...extra });
-  const live = { config: configOf('work', 'notes'), state: { ...initialState(0), tasks: [on('work', 1), on('old', 2, { orphan: true })] } }; // old: removed by an earlier save
+  const live = { config: configOf('work', 'notes'), state: { ...initialState(0), tasks: [on('work', 1), on('old', 2, { outOfListing: 'gone' })] } }; // old: removed by an earlier save
   const next = configOf('job', 'notes');
   const bad = (renames: unknown, config: Config, message: string): void =>
     assert.deepEqual(renamesRefusal(renames, config, live), { status: 400, message }, JSON.stringify(renames));
@@ -190,7 +190,7 @@ test('a rename onto the name of a removed source whose task is still in the Hive
   await sources.server.dispatch({ type: 'createActivity', taskId: 'notes:7' }); // started: it outlives its source as an orphan (#568)
   assert.equal((await postJson(`${sources.base}/settings`, { ...sources.body, sources: [work], flows: bodyFlows(workOnly) })).status, 200); // notes removed
   await sources.server.poll();
-  assert.equal(sources.server.getState()?.tasks.find((c) => c.item.itemId === 'notes:7')?.orphan, true, 'its board is gone');
+  assert.equal(sources.server.getState()?.tasks.find((c) => c.item.itemId === 'notes:7')?.outOfListing, 'gone', 'its board is gone');
   const saved = await readFile(join(sources.home, CONFIG_FILE), 'utf8');
   const res = await postJson(`${sources.base}/settings`, {
     ...sources.body, sources: [{ ...work, name: 'notes' }], renames: { work: 'notes' },
