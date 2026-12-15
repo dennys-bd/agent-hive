@@ -140,9 +140,12 @@ const firstLine = (text: string): string => text.split('\n').find((line) => line
 const shown = (text: string): string => withoutControls(text).slice(0, FEEDBACK_MAX);
 
 // The try take just counted (#915), as the try history reads it: the failed names a commands or wait-for-CI end gave, else the exit name; the
-// first line of what {verdict} reads, only on a verdict end (a done carries no evidence, and an older verdict may still sit on the record)
+// first line of what {verdict} reads, only on a verdict end (a done carries no evidence, and an older verdict may still sit on the record), or of
+// the CI output a wait's ciFailed left there (#1183)
 function tryRecord(state: State, task: Task, transition: Transition, end: EndOf, n: number): TryRecord {
-  const text = end.trigger === 'verdict' ? verdictText(stageOf(state.stages, transition.from), resultOf(state, taskId(task))) : '';
+  const result = resultOf(state, taskId(task));
+  const ciText = end.trigger === 'ciFailed' ? verdictText({ action: 'waitForCi' }, result) : ''; // where a wait-for-CI stage leaves its output too
+  const text = end.trigger === 'verdict' ? verdictText(stageOf(state.stages, transition.from), result) : ciText;
   return {
     transition: transitionKey(transition), n, max: transition.maxTries ?? 0, cause: shown(end.cause ?? exitName(end.trigger, end.verdict)),
     error: shown(firstLine(text)), at: new Date().toISOString(), stage: transition.to,
