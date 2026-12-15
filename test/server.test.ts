@@ -26,7 +26,7 @@ import { sessionsOf, slugFor } from '../src/tasks.js';
 import { openTask } from '../src/server-tasks.js';
 import { blockedMessage } from '../src/server-start.js';
 import { saveState } from '../src/state-store.js';
-import { CONTINUE_PROMPT } from '../src/server-spawn.js';
+import { CONTINUE_PROMPT, UNBLOCKED_PROMPT } from '../src/run-prompt.js';
 import { STAGE_PROTOCOL } from '../src/protocol.js';
 import { renderPrompt } from '../src/spawn.js';
 import { mergeBasePrompt } from '../src/merge-prompt.js';
@@ -2552,6 +2552,29 @@ test('POST /activities/:id/continue resumes the stopped stage\'s latest session 
   assert.equal(launchFlag(workers[1].launch, '--append-system-prompt-file'), stageProtocol);
   assert.equal(await readFile(stageProtocol, 'utf8'), await readFile(join(home, PROTOCOL_DIR, 'workspaces', WORKSPACE, 'stage.md'), 'utf8'), 'Continue is a stage run: the stage protocol (#167)');
   assert.equal(await readFile(workers[1].launch.promptPath!, 'utf8'), CONTINUE_PROMPT);
+});
+
+test('the run after a block resumes the blocked session, told nothing blocks it any more; with its transcript gone it is a new session under the same id, told the stage\'s prompt (#1196)', async (t) => {
+  const claude = await tempDir(t, 'claude-');
+  claudeConfigDir(t, claude);
+  const { base, server, workers } = await start(t, idle()); // nothing runs on its own
+  const halt = async (worker: FakeWorker): Promise<void> => {
+    await wrote(server, worker);
+    await server.dispatch({ type: 'stop', ptyId: worker.launch.ptyId, block: true });
+    worker.handlers.onExit();
+    await waitFor(() => work0(server)?.workerId === undefined);
+  };
+  const prompt = (worker: FakeWorker): Promise<string> => readFile(worker.launch.promptPath!, 'utf8');
+  assert.deepEqual(await json(postJson(`${base}/tasks/board:I1/start`)), { ok: true });
+  const session = work0(server)!.sessionId!;
+  const asked = await prompt(workers[0]);
+  await halt(workers[0]);
+  assert.deepEqual(await json(postJson(`${base}${workPath(server, 'board:I1')}/continue`)), { ok: true });
+  assert.deepEqual([plainArgs(workers[1].launch), await prompt(workers[1])], [['--resume', session], UNBLOCKED_PROMPT]);
+  await halt(workers[1]);
+  await rm(join(claude, 'projects'), { recursive: true });
+  assert.deepEqual(await json(postJson(`${base}${workPath(server, 'board:I1')}/continue`)), { ok: true });
+  assert.deepEqual([plainArgs(workers[2].launch), await prompt(workers[2])], [['--session-id', session], asked]);
 });
 
 test('POST /activities/:id/continue is 409 sessão já aberta while a free session holds the stage\'s session, and starts no second process: the UI focuses that run instead (#283)', async (t) => {

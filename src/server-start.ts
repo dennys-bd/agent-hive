@@ -11,6 +11,7 @@ import { startLocal } from './server-local.js';
 import { parseRunPick } from './run-pick.js';
 import type { Machine } from './machine.js';
 import { isRecord } from './rate-limits.js';
+import { blockedSession } from './task-runs.js';
 import { agentCheck, agentOnMachine, machineAgents } from './wsl/distro-status.js';
 import { checkBase } from './worktree.js';
 import { sizeIn } from './terminal-wire.js';
@@ -52,13 +53,13 @@ function startRefusal(state: State, itemId: string): Refusal | undefined {
   return undefined;
 }
 
-// #946: the agent the run will use (the body's pick, else the stage's) on the task's machine, before the picks, so a stage agent the machine
-// lacks is refused at Start too: a 409 naming both. None for a stage the Hive runs itself; an unknown pick is parseRunPick's 400
+// #946: the agent the run will use (the body's pick, else the one of the blocked session it resumes (#1196), else the stage's) on the task's
+// machine, before the picks, so a stage agent the machine lacks is refused at Start too: a 409 naming both. None for a stage the Hive runs itself; an unknown pick is parseRunPick's 400
 async function machineAgentRefusal(deps: TaskRouteDeps, current: LiveView, task: Task, body: unknown, machine: Machine): Promise<Refusal | undefined> {
   const stage = stageOf(current.state.stages, task.stage);
   if (stage === undefined || hiveAction(stage) !== undefined) return undefined;
   const asked = isRecord(body) ? body.agent : undefined;
-  const agent = asked === undefined ? stageAgentIn(current.state, stage) : knownAgent(asked);
+  const agent = asked === undefined ? (blockedSession(task, current.state)?.agent ?? stageAgentIn(current.state, stage)) : knownAgent(asked);
   if (agent === undefined) return undefined;
   const refused = await agentOnMachine(agent, machine, agentCheck(current.runtime.config, deps.language()));
   return refused === undefined ? undefined : { status: HTTP_CONFLICT, ...refused };

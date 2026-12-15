@@ -76,3 +76,12 @@ test('an agent the config disables is a 400 naming "agent", before any session o
   assert.equal(answer?.status, 400);
   assert.match(answer?.message ?? '', /"agent"/);
 });
+
+test('with a blocked session to resume, a pick with no agent is checked against and names the agent that recorded it (#1196)', () => {
+  const held = stateWith('Ready', [session(CODEX_SESSION, 'codex', ['Build'])]);
+  const free = withWork(held, ID, { worktree: '/wt/hive-1-task-1', blockedSession: CODEX_SESSION, freeSessionStage: 'Build' }, { sessions: [session(CODEX_SESSION, 'codex', ['Build'])] }); // a free run since: the task offers a start
+  assert.deepEqual(parse({}, free), {}, 'no pick: the reducer resumes it');
+  assert.deepEqual(parse({ model: 'gpt-5.6-terra' }, free), { runPick: { agent: 'codex', launch: { model: 'gpt-5.6-terra' } } });
+  assert.deepEqual(parse({ session: 'new' }, free), { runPick: { agent: 'codex', resume: null } });
+  assert.deepEqual(parse({ agent: 'claude', session: 'new' }, free), { runPick: { agent: 'claude', resume: null } });
+});

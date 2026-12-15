@@ -22,12 +22,13 @@ import type { PluginRender } from './plugin-render.js';
 import type { PtyHost } from './pty-host.js';
 import { recordStageStart } from './restart.js';
 import { commandIn } from './run-commands.js';
+import { runPrompt } from './run-prompt.js';
 import type { Runtime } from './server.js';
-import { agentPrompt } from './stage-agent.js';
-import { renderPrompt, runSession, stackedPrLine, verdictsLine, withHandoff } from './spawn.js';
+import { launchable } from './server-unblocked.js';
+import { runSession } from './spawn.js';
 import { wakeDir } from './shell-procs.js';
 import { ensureTerminalsDir, readScrollback, scrollbackPath } from './terminal-files.js';
-import type { Activity, AgentId, Config, Task, TaskBase, Stage, Effect, HiveEvent, Language, Terminal, Workspace } from './types.js';
+import type { Activity, AgentId, Config, Task, Stage, Effect, HiveEvent, Language, Terminal, Workspace } from './types.js';
 import type { PtyPool } from './ptys.js';
 import type { TerminalSize } from './terminal-wire.js';
 import { prepareNested } from './worktree-nested.js';
@@ -93,27 +94,6 @@ export interface RunSpawner {
   abortSetup(ptyId: string): void; // a Stop's kill during the run's worktree setup (#351): its running step dies, the setup fails with stopped
   prepare(runtime: Runtime, activity: Activity, task: Task, ptyId: string): Promise<string>; // #755: a commands stage's worktree, as a spawn prepares it, its setup included
 }
-
-// The stacked-PR line when the popup asked for it (#131): every run of the task is told, its stage prompt or a handover's (#134)
-const stackedLine = (base?: TaskBase): string => (base?.tellWorker ? stackedPrLine(base.ref) : '');
-
-/** The rendered stage prompt with the task's result (#99), the verdicts line (#134) and the stacked-PR line when the popup asked for it (#131): what every stage run
- * (spawn or continuation) is told, so the line follows the task through every stage. How to end the stage is not here: it is the
- * protocol, handed to the agent at launch (#167). */
-export const stagePrompt = (stage: Stage, task: Task, result?: Record<string, unknown>, base?: TaskBase): string =>
-  renderPrompt(agentPrompt(stage) ?? '', task.item, result) + verdictsLine(stage) + stackedLine(base); // #710: a skill stage's /hive:<skill>
-
-/** Continue's prompt (#283): the session already holds the stage's prompt and its launch the protocol (#167), so a fixed English line is enough. */
-export const CONTINUE_PROMPT = 'You were stopped in the middle of this stage. Continue from where you left off.';
-
-// What a spawn is told (#283, #134): a handover's prompt, composed by the transition, with the stacked-PR line; else the stage's prompt for a
-// stage run and Continue's line for a resume.
-const ownPrompt = ({ run, stage, activity, task, prompt, result }: SpawnEffect): string => {
-  if (prompt !== undefined) return prompt + stackedLine(activity.base);
-  return run === 'continue' ? CONTINUE_PROMPT : stagePrompt(stage, task, result, activity.base);
-};
-// A handoff stage's new session reads the previous stage's handoff first (#692)
-const runPrompt = (effect: SpawnEffect): string => withHandoff(ownPrompt(effect), effect.stage, effect.result, effect.session);
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -239,7 +219,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
   // The Hive owns the worktree: created (or adopted) before the worker exists, so the runner only needs a cwd (prepare). A git refusal or a
   // failed setup takes the same path a spawner failure takes: the worker frees and the task keeps the reason until a manual start.
   async function spawn(runtime: Runtime, effect: SpawnEffect, size?: TerminalSize): Promise<void> {
-    const { worker: { runId: ptyId }, activity, task, stage, session } = effect;
+    const { worker: { runId: ptyId }, activity, task, stage } = effect;
     if (!ptyId) return;
     const slug = workSlug(activity, task);
     const { config } = runtime;
@@ -268,15 +248,16 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
       await dispatch({ type: 'spawnFailed', ptyId, message: err instanceof AccountError ? refusalLine(err) : errorMessage(err) });
       return;
     }
+    const ready = await launchable(effect, machine, cwd, log); // #1196: once the worktree's path is there, before isLive so a Stop meanwhile is seen
     // A Stop during the setup aborted it (abortSetup) and its exit freed the worker; one that landed right after the setup freed it too: no worker then.
     if (!isLive(ptyId)) { runAccounts.drop(ptyId); return; } // a Stop before the seam set its entry left nothing else to drop it
-    if (effect.run === 'stage') await recordStart(runtime, activity, task, stage.name); // before the worker exists: nothing it commits can land first
+    if (ready.run === 'stage') await recordStart(runtime, activity, task, stage.name); // before the worker exists: nothing it commits can land first
     await plugin.ready(); // #316: again after the setup's awaits, so a render queued meanwhile is swapped in before the machine reads the folder
     // picked: runModel's model, the config's args (#924) then the picks' (#290)
-    const run: RunInputs = { withHive: true, external, ...launch.picked, session: runSession(activity.sessionId, session) };
+    const run: RunInputs = { withHive: true, external, ...launch.picked, session: runSession(activity.sessionId, ready.session) };
     // #159: the machine writes the prompt, the MCP config, the protocol and the run's own files, then renders the argv over its own paths and
     // the plugin folders it resolves from the workspace's name (#947)
-    pool.start({ ptyId, machine, spec: { ptyId, slug, workspace, cwd, env, ...sized(size), prompt: { text: runPrompt(effect), name: slug }, protocol, agent: { id: agent, run } }, ...handlers(ptyId, slug) });
+    pool.start({ ptyId, machine, spec: { ptyId, slug, workspace, cwd, env, ...sized(size), prompt: { text: runPrompt(ready), name: slug }, protocol, agent: { id: agent, run } }, ...handlers(ptyId, slug) });
     await launched(ptyId);
     deps.startup?.({ ptyId, agent, cwd, machine }); // #1083: once the pty exists, so the subscribe replays everything it printed
   }

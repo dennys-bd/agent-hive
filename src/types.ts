@@ -389,7 +389,7 @@ export interface Item {
 }
 
 export type SessionPolicy = 'new' | 'continue';
-export type SpawnRun = 'stage' | 'continue'; // which prompt a spawn writes (#283): the stage's, or Continue's fixed one
+export type SpawnRun = 'stage' | 'continue' | 'unblocked'; // which prompt a spawn writes (#283): the stage's, Continue's fixed one, or the fixed one of a blocked session resumed (#1196)
 
 /** Why hive_stop closes an issue (#314): GitHub's NOT_PLANNED and DUPLICATE. There is no "completed": that is hive_done's job. */
 export type CloseReason = 'wontDo' | 'duplicate';
@@ -760,6 +760,7 @@ export interface Activity {
   sessionId?: string; // what a continue resumes
   workerId?: string; stopped?: true; stageStart?: StageStart; error?: string;
   stoppedAt?: string; // ISO, when `stopped` was set (#580): the status box's time. Goes wherever `stopped` goes
+  blockedSession?: string; // #1196: the session hive_stop's block stopped in the task's stage, which the stage's next run resumes; taken off by that run, dropped on a stage entry, a Restart and the activity's delete
   approval?: TaskApproval; handover?: Handover; // #134 (was #268's feedback): what the next spawn tells and the session it resumes, composed at the transition
   handoffPending?: string; // #692, #134: the key of the transition whose destination asked for the handoff: the end after it takes that one
   handoffFeedback?: string; // #134: the user's feedback that transition fires with, so its {feedback} survives the handoff turn; goes with handoffPending

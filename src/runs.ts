@@ -4,7 +4,7 @@ import { withoutHold } from './approval.js';
 import { withLaunch } from './launch-pick.js';
 import { pendingEnd, withoutPending } from './handoff.js';
 import { activityOf, ensureLocal, localActivityId, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withLocalActivities } from './activities.js';
-import { markFreeRun, sessionBaseline, touchFreeSession, forgetSession, withResult } from './record-kit.js';
+import { markFreeRun, runSessionId, sessionBaseline, touchFreeSession, forgetSession, withResult } from './record-kit.js';
 import { canOpenSession, inAction, inFlow, isGate, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
 import { forgetTerminals, slept, terminalSlug } from './terminal-runs.js';
 import { capturable, liveRuns, stageSession, startMode } from './task-runs.js';
@@ -43,11 +43,19 @@ function closeRun(state: State, worker: Worker, end: number, stop: boolean): Sta
   return { ...(live ? withActivity(freed, closedWork(freed, task, live, stop)) : freed), workers };
 }
 
+// #1196: a blocked stop's activity names the session it stopped, for the stage's next run to resume; written here and not on the exit, which a
+// Quit ignores. A gate's own feedback run leaves none: the gate awaits approval again, and its next feedback names the session. Nor does a run
+// that never learned its id (Codex before its first SessionStart)
+function blockedWork(state: State, task: Task, worker: Worker, live: Activity): Activity {
+  const id = isGate(stageOf(state.stages, task.stage)) ? undefined : runSessionId(state, worker);
+  return id === undefined ? live : { ...live, blockedSession: id };
+}
+
 /** The only way a user ends a run (#283), and hive_stop (#314). The process is killed and the worker frees on the exit that follows, as today. A
  * stage run leaves its task stopped at once, so no fill picks it up between the kill and the exit; a free session only dies. With
  * `close` the task's item is closed after the kill, whatever the run; the source's own automation moves it. `cause` marks the worker so its
  * exit records why it slept (#672); a plain terminal sleeps instead (#696). With `block` (#294) the activity is not stopped: the relations
- * written before it gate the fill. Unknown worker: nothing. */
+ * written before it gate the fill, and the activity names the session the next run resumes (#1196). Unknown worker: nothing. */
 export function stop(state: State, ptyId: string, close?: CloseAction, cause?: SleepCause, block?: true): Reduced {
   const staged = state.activities.find((a) => a.commands?.ptyId === ptyId);
   if (staged) return haltCommands(state, staged.id); // #755: a commands stage's pty: killed, no verdict; a cause or a close means nothing to it
@@ -70,7 +78,7 @@ export function stop(state: State, ptyId: string, close?: CloseAction, cause?: S
   if (worker.status === 'approval') { // a held Stop (#268): answered with no decision first; the stage reached hive_done, so the task is not stopped
     return { state: withoutHold(marked, task), effects: [{ type: 'release', ptyId }, kill, ...closing] };
   }
-  return { state: block ? marked : withActivity(marked, stoppedWork(live)), effects: [kill, ...closing] };
+  return { state: withActivity(marked, block ? blockedWork(marked, task, worker, live) : stoppedWork(live)), effects: [kill, ...closing] };
 }
 
 /** A run ended without a Stop that finished its stage (a kill, a closed tab, a crash): the worker frees and the run's time joins the task up to
@@ -157,7 +165,7 @@ export function continueStage(state: State, itemId: string): Reduced {
 }
 
 const unmarked = ({ deleting: _deleting, ...activity }: Activity): Activity => activity;
-const unqueued = ({ handover: _handover, handoffPending: _handoffPending, handoffFeedback: _handoffFeedback, ...activity }: Activity): Activity => activity;
+const unqueued = ({ handover: _handover, handoffPending: _handoffPending, handoffFeedback: _handoffFeedback, blockedSession: _blocked, ...activity }: Activity): Activity => activity;
 
 /** Restart (#283): the stage's prompt in a new session, once the server brought the worktree back to the stage's starting commit; `branch` is
  * the new branch it checked out when the old one was published. Only while startMode offers it. */
@@ -169,7 +177,7 @@ export function restart(state: State, itemId: string, branch?: string): Reduced 
   const mode = task && startMode(task, base);
   if (!task || typeof mode !== 'object' || !mode.restart) return none(base);
   // A restart runs the stage afresh: queued feedback answered the run it throws away (#268), its stage end asks for the handoff again (#692);
-  // the new branch lives on the activity (#629)
+  // a blocked session is not resumed (#1196); the new branch lives on the activity (#629)
   const fresh = activity && { ...unqueued(activity), ...(branch === undefined ? {} : { branch }) };
   return runByHand(fresh ? withActivity(base, fresh) : base, task, 'stage');
 }

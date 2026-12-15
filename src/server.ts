@@ -70,7 +70,8 @@ import { appVersion, liveNames, machineNames, osFacts, osLabel, registerReportRo
 import { registerTaskRoutes } from './server-tasks.js';
 import { registerTimelineRoute } from './server-timeline.js';
 import { deleteActivityOnDisk } from './activity-delete.js';
-import { createRunSpawner, stagePrompt } from './server-spawn.js';
+import { stagePrompt } from './run-prompt.js';
+import { createRunSpawner } from './server-spawn.js';
 import { exitEvent } from './server-exit.js';
 import { readCredentials, saveClaudeCredential, writeCredentials } from './credentials.js';
 import { gitlabAccess } from './gitlab/account.js';
