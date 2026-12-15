@@ -87,3 +87,13 @@ test('needsYouCounts counts each status apart; none on no task (#1128)', () => {
   expect(needsYouCounts([ONE], one(APPROVAL, OPEN))).toEqual({ waiting: 0, approval: 0, review: 1 });
   expect(needsYouCounts([], SIDEBAR_STATE)).toEqual({ waiting: 0, approval: 0, review: 0 });
 });
+
+test('a wait stage: a pending approval counts under approval while CI runs, open PR included; waiting only on CI, reviews or the merge counts for none (#1189)', () => {
+  const since = '2026-12-09T10:00:00.000Z';
+  const holding = { wait: { stage: 'wait', since, passed: [] as never[] }, ...APPROVAL, ci: { stage: 'wait', since, reran: [], done: 1, total: 3 } };
+  const passed = { wait: { stage: 'wait', since, passed: ['approval' as const] }, ci: holding.ci };
+  expect(needsYouCounts([ONE], one(holding))).toEqual({ waiting: 0, approval: 1, review: 0 });
+  expect(needsYouCounts([ONE], one(holding, OPEN))).toEqual({ waiting: 0, approval: 1, review: 0 });
+  expect(needsYouCounts([ONE], one(passed))).toEqual({ waiting: 0, approval: 0, review: 0 });
+  expect(needsYouCounts([ONE], one(passed, OPEN))).toEqual({ waiting: 0, approval: 0, review: 0 });
+});

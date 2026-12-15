@@ -3847,6 +3847,22 @@ const en = {
   'settings.transitions.prompt.hint.changesRequested': 'use the stage\'s placeholders',
   'settings.transitions.prompt.hint.merged': 'use the stage\'s placeholders',
   'settings.stages.action.wait': 'wait', // #1181: the wait action's name; its menu entry is node 2.1's
+  'wait.conditions': 'wait conditions', // #1189: the card's conditions line, one item per condition of the wait stage
+  'wait.cond.approval': 'approval',
+  'wait.cond.ci': 'CI',
+  'wait.cond.reviews': 'reviews',
+  'wait.cond.merge': 'merge',
+  'wait.state.passed': 'passed',
+  'wait.state.approval': 'waiting for you',
+  'wait.state.pending': 'pending',
+  'wait.state.failed': 'failed',
+  'wait.state.awaiting': 'awaits a maintainer',
+  'wait.state.waitingPr': 'waiting for the PR',
+  'wait.state.ci': '{n} of {total} checks done, {running} still running', // done = no longer pending: some may have failed
+  'wait.foot.yourTurn': 'your turn',
+  'wait.foot.approvalTitle': 'awaiting your approval',
+  'wait.foot.waiting': 'waiting',
+  'wait.foot.title': 'waiting for {list}',
 };
 
 export type MessageKey = keyof typeof en;
@@ -7682,6 +7698,22 @@ const pt: Record<MessageKey, string> = {
   'settings.transitions.prompt.hint.changesRequested': 'use as variáveis da etapa',
   'settings.transitions.prompt.hint.merged': 'use as variáveis da etapa',
   'settings.stages.action.wait': 'aguardar',
+  'wait.conditions': 'condições da espera',
+  'wait.cond.approval': 'aprovação',
+  'wait.cond.ci': 'CI',
+  'wait.cond.reviews': 'revisões',
+  'wait.cond.merge': 'merge',
+  'wait.state.passed': 'passou',
+  'wait.state.approval': 'espera você',
+  'wait.state.pending': 'pendente',
+  'wait.state.failed': 'falhou',
+  'wait.state.awaiting': 'aguarda um mantenedor',
+  'wait.state.waitingPr': 'aguardando o PR',
+  'wait.state.ci': '{n} de {total} checks concluídos, {running} ainda executando',
+  'wait.foot.yourTurn': 'sua vez',
+  'wait.foot.approvalTitle': 'aguardando sua aprovação',
+  'wait.foot.waiting': 'aguardando',
+  'wait.foot.title': 'aguardando {list}',
 };
 
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };

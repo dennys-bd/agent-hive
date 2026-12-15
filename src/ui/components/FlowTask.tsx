@@ -13,6 +13,7 @@ import { taskAutoBadge } from '@/lib/auto-badge';
 import { type TaskDragHandlers, dragHint } from '@/components/task-drag';
 import { TaskMenu } from '@/components/TaskMenu';
 import { ciProgress, ciTone } from '@/components/CiProgress';
+import { WaitConditions, pendingList, waitConditions } from '@/components/WaitConditions';
 import { SyncLine } from '@/components/ForkSyncNotice';
 import { commandsProgress, evaluateProgress, isStartFailure, StageOutputButton, taskError } from '@/components/CommandsProgress';
 import { inheritedIds } from '@/components/BlockersSection';
@@ -24,8 +25,8 @@ import { Button } from '@/components/ui/button';
 import { useTaskNavKeys } from '@/hooks/use-task-keys';
 import { type MessageKey, statusText, t } from '@/i18n';
 import { viaTries } from '@/lib/tries';
-import { STATUS_BORDER, STATUS_TEXT } from '@/lib/status';
-import { answerableActivity, backoffUntil, isExhausted, semaphoreWait, taskState } from '@/lib/task-state';
+import { STATUS_BORDER, STATUS_TEXT, type TaskState } from '@/lib/status';
+import { answerableActivity, backoffUntil, isExhausted, isLive, semaphoreWait, taskState } from '@/lib/task-state';
 import { SemaphoreLine } from '@/components/SemaphoreLine';
 import { backoffLabel } from '@/lib/usage';
 import { progressLine } from '@/lib/progress-line';
@@ -49,9 +50,9 @@ export const WorkerlessContext = createContext(true);
 
 type ActionState = Pick<State, 'stages' | 'workers' | 'terminals' | 'deleteActivity' | 'activities' | 'activityRecords' | 'workspaces' | 'sourceWorkspaces' | 'tasks'>;
 
-// #304: a wait for CI starts on its own on the next tick, auto on or off, while the task is neither stopped nor failed, has a workspace
+// #304, #1189: a wait for CI or a wait stage starts on its own on the next tick, auto on or off, while the task is neither stopped nor failed, has a workspace
 // (dueActions skips one without) and the signal's row runs workerless stages; otherwise a start is a retry
-function ciAction(task: Task, state: ActionState, workerless: boolean): TaskAction | undefined {
+function workerlessAction(task: Task, state: ActionState, workerless: boolean): TaskAction | undefined {
   const live = activityOf(state, task.item.itemId);
   const placed = resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
   return workerless && placed && !live?.stopped && live?.error === undefined ? undefined : 'retry';
@@ -59,13 +60,14 @@ function ciAction(task: Task, state: ActionState, workerless: boolean): TaskActi
 
 /** Which button the task shows (#542), by priority: out of tries → abrir, to its details (#913); an approval no live session holds back → aprovar (#829); a live session (aguardando você
  * among them, an approval pending or not) → abrir; the stage already ran and stopped → continuar; a delete-activity stage → excluir, while
- * removalBlocker lets it run (#228); a wait-for-CI stage → none while the wait will start by itself, else tentar de novo (#304); it can start →
+ * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait-for-CI or a stopped wait stage → none while the wait will start by itself, else tentar de novo (#304); it can start →
  * iniciar. Outside the flow (#577, #578): none while canOpenSession refuses or on a show epic, abrir to the details with an activity (no stage to
  * continue), else iniciar. None for a blocked one and one with nothing to run. */
 export function taskAction(task: Task, state: ActionState, workerless = true): TaskAction | undefined {
   if (isExhausted(task, state)) return 'details';
   if (answerableActivity(task, state) !== undefined) return 'approve';
   if (workersOf(state, task).length > 0) return 'open';
+  if (activityOf(state, task.item.itemId)?.wait !== undefined) return 'details'; // #1189: a wait in flight has nothing to start; abrir shows its details
   // #577, #578: startMode has no stage to read outside the flow. /continue refuses a stageless task, so one with an activity opens its details;
   // iniciar opens the Start dialog, whose destination block (#580) asks where it goes. A show epic never runs
   if (!inFlow(task)) {
@@ -77,7 +79,7 @@ export function taskAction(task: Task, state: ActionState, workerless = true): T
   if (typeof mode === 'object' && mode.continue) return 'continue';
   if (mode !== 'start' && typeof mode !== 'object') return undefined; // #812: { continue: false } offers iniciar; reiniciar etapa… is in the menu
   const action = stageOf(state.stages, task.stage)?.action;
-  if (action === 'waitForCi') return ciAction(task, state, workerless);
+  if (action === 'waitForCi' || action === 'wait') return workerlessAction(task, state, workerless);
   if (action !== 'deleteActivity') return 'start';
   return removalBlocker(task, state) === undefined ? 'delete' : undefined;
 }
@@ -128,6 +130,18 @@ function waitingText(task: Task, state: State): string {
   return t('task.waitingChildren', { done, total });
 }
 
+// #1189: a wait with no live session of the task: your turn while its approval is pending, even with CI running, else aguardando in the
+// task's own colour (review with an open PR, else working), the title naming what it still waits for. A live session keeps its own foot (#829)
+function waitFoot(task: Task, state: State, current: TaskState): TaskStatus | undefined {
+  const items = waitConditions(task, state);
+  if (items === undefined || workersOf(state, task).some((worker) => isLive(worker.status))) return undefined;
+  if (current === 'approval') return { tone: 'approval', text: t('wait.foot.yourTurn'), title: t('wait.foot.approvalTitle') };
+  const error = activityOf(state, task.item.itemId)?.error; // a refused onStart action leaves the wait running: its reason must show over aguardando
+  if (error !== undefined) return { text: taskError(error) };
+  const list = pendingList(items);
+  return { tone: current === 'new' ? undefined : current, text: t('wait.foot.waiting'), title: list === '' ? undefined : t('wait.foot.title', { list }) };
+}
+
 // What the footer says (#542): a show epic's wait for its children (#31: it never runs, so
 // no other state is its own), then out of tries (#913), then a failed start (#945), then the task's state (#663: its sessions' worst at work, else aguardando
 // review, else aguardando aprovação), the precedence the border always had (#229, #268, #279); in muted the worktree setup (#351), a spawn
@@ -140,6 +154,8 @@ export function taskStatus(task: Task, state: State): TaskStatus {
   if (error !== undefined && isExhausted(task, state)) return { tone: 'destructive', text: taskError(error) }; // #913: halted, worse than a question
   if (isStartFailure(error) && workersOf(state, task).length === 0) return { tone: 'destructive', text: taskError(error) }; // #945: a failed start, red; a live worker's status wins
   const current = taskState(task, state);
+  const held = waitFoot(task, state, current); // #1189: a wait's own words, before any progress of its CI
+  if (held !== undefined) return held;
   const live = activityOf(state, task.item.itemId); // the run fields are the live activity's (#629)
   const byAction = current === 'working' && workersOf(state, task).length === 0 && inAction(live); // #15: working is the stage action's, its progress below says which
   const reported = current === 'working' && !byAction ? progressLine(workersOf(state, task), Date.now()) : undefined; // F5F62API-3: the worker's own line, only while it works
@@ -322,6 +338,7 @@ export function FlowTask({ task, state, dragHandlers, isDimmed, isDropBefore, is
       <BlockedLine task={task} state={state} />
       <ListingLine task={task} />
       <SemaphoreLine task={task} state={state} />
+      <WaitConditions task={task} state={state} />
       <div className="flex min-w-0 items-center gap-1.5 text-xs">
         {task.auto && !isParent && task.item.epic === undefined && <span className={`shrink-0 rounded-sm border px-1 font-medium ${taskAutoBadge(task, state)}`}>{t('flow.auto')}</span>}
         <FooterStatus task={task} state={state} status={status} tries={tries} />
