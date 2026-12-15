@@ -1,7 +1,7 @@
 import { stageAgentIn } from './agents.js';
 import { stageSession } from './task-runs.js';
 import { isGate, sessionsOf } from './tasks.js';
-import { agentPrompt, commandFirst, hasFixedVerdicts, hiveAction, runsAgent } from './stage-agent.js';
+import { agentPrompt, checksApproval, commandFirst, hasFixedVerdicts, hiveAction, runsAgent } from './stage-agent.js';
 import { FIXED_VERDICTS, TRIES_OUT, type Activity, type AgentId, type Stage, type StageAction, type State, type Task, type TaskApproval, type Transition, type Trigger } from './types.js';
 
 // The flow as a graph (#134): which transition a stage end fires, the session and the prompt it hands its destination, and the tries an
@@ -50,7 +50,7 @@ export function exitOf(graph: Graph, stage: string | undefined, trigger: Trigger
 export function waitsForApproval(graph: Graph, task: Pick<Task, 'stage'>, isWaiting: boolean): boolean {
   if (!isWaiting) return false; // a held run's approval left in a stage a save turned into a wait is not the wait's (#1181)
   const stage = graph.stages.find((s) => s.name === task.stage);
-  return stage?.action === 'wait' && (stage.conditions ?? []).includes('approval');
+  return stage !== undefined && checksApproval(stage);
 }
 
 /** Whether the user's answer has somewhere to go (#134): a transition for it, or a stage gone from the flow, which lets the task leave. A wait checking approval always is, while the activity holds it (#1181). Here,

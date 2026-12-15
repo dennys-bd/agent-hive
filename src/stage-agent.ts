@@ -47,5 +47,8 @@ type ActionOf = { action?: StageAction | '' }; // a Stage, or a StageDraft whose
 /** A stage whose verdicts are FIXED_VERDICTS (#134, #877): a commands stage, a wait for CI and an evaluation end passed or failed, editable nowhere. */
 export const hasFixedVerdicts = ({ action }: ActionOf): boolean => action === 'commands' || action === 'waitForCi' || action === 'evaluate';
 
+/** A wait stage that checks the user's approval (#1181, #1190): the wait a person, or a benchmark run, answers. */
+export const checksApproval = (stage: Pick<Stage, 'action' | 'conditions'>): boolean => stage.action === 'wait' && (stage.conditions ?? []).includes('approval');
+
 /** A stage the Hive runs itself while holding a worker for its whole length (#727, #877): the fill's, as a prompt stage is, never a due action. */
 export const holdsWorker = (stage: ActionOf | undefined): boolean => stage?.action === 'commands' || stage?.action === 'evaluate';
