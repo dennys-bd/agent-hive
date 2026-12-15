@@ -260,6 +260,7 @@ export function runIssues(stage: BenchStage, i: number): string[] {
     STAGE_NAME.safeParse(stage.name).success ? '' : `${at}.name: ${stage.name} is a name an arm cannot override`,
     stage.action === 'waitForCi' ? `${at}.action: a run has no CI to wait for` : '',
     stage.action === 'wait' && (stage.conditions ?? []).some((c) => c !== 'approval') ? `${at}.conditions: a run has no PR, so a wait checks approval only` : '',
+    stage.manualApproval !== undefined && stage.manualApproval !== true ? `${at}.manualApproval: must be true or absent` : '', // the watcher reads any other value as not manual
     stage.manualApproval !== undefined && !isApproved ? `${at}.manualApproval: only a stage with approval waits for a person` : '',
     stage.after === undefined ? '' : `${at}.after: would hold the run until its timeout`,
     stage.maxWorkers === undefined ? '' : `${at}.maxWorkers: a run caps no stage`,

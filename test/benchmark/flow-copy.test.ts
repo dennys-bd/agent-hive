@@ -318,3 +318,10 @@ test('runIssues refuses a wait that checks anything but approval, and a manual a
     only, 'base.flow.stages[2].manualApproval: only a stage with approval waits for a person',
   ]);
 });
+
+test('runIssues refuses a manualApproval that is not true, which the run would read as its own to press (#1190)', () => {
+  for (const manualApproval of ['true', 1, null, false]) {
+    const stage = { name: 'Wait', action: 'wait', conditions: ['approval'], manualApproval } as unknown as BenchStage; // a draft's JSON holds anything
+    assert.deepEqual(runIssues(stage, 2), ['base.flow.stages[2].manualApproval: must be true or absent'], String(manualApproval));
+  }
+});
