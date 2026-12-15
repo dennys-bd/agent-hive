@@ -3,7 +3,7 @@
 // the design handoff, authoritative for it, swaps it in one place.
 import type { SettingsInfo, State } from '../../../types';
 import type { MessageKey } from '@/i18n';
-import { TOUR_STEPS, type TourStep } from '../../../view-state';
+import { TOUR_STEPS, type TourProgress, type TourStep } from '../../../view-state';
 
 /** What the steps that advance by doing read: counted from the config and the State; isActivityOpen is App's, a task's activity picked. */
 export interface TourFacts { workspaces: number; sources: number; startedTasks: number; isActivityOpen: boolean }
@@ -22,13 +22,21 @@ const DONE_WHEN: Partial<Record<TourStep, (facts: TourFacts) => boolean>> = {
   activity: (facts) => facts.isActivityOpen,
 };
 
-/** The step after `step`; none after the last. */
-export const nextStep = (step: TourStep): TourStep | undefined => TOUR_STEPS[TOUR_STEPS.indexOf(step) + 1];
+/** The step the tour shows: the first not seen whose action has not happened. None once it is done. */
+export const currentStep = ({ seen, done }: TourProgress, facts: TourFacts): TourStep | undefined =>
+  (done ? undefined : TOUR_STEPS.find((step) => !seen.includes(step) && DONE_WHEN[step]?.(facts) !== true));
 
-/** `step`, or the first one after it whose action has not happened: a step done by doing never shows again. */
-export function advancedStep(step: TourStep, facts: TourFacts): TourStep {
-  const next = nextStep(step);
-  return DONE_WHEN[step]?.(facts) === true && next !== undefined ? advancedStep(next, facts) : step;
+/** Finished or skipped: every step seen, the ones this machine does not show included. */
+export const FINISHED: TourProgress = { seen: TOUR_STEPS, done: true };
+
+/** The progress once the tour is on `step`: every step before it seen, so one passed by doing never shows again. */
+export const reached = (progress: TourProgress, step: TourStep): TourProgress =>
+  ({ ...progress, seen: TOUR_STEPS.filter((other, index) => index < TOUR_STEPS.indexOf(step) || progress.seen.includes(other)) });
+
+/** The progress once `step` is left by its button. The last one finishes the tour. */
+export function passed(progress: TourProgress, step: TourStep): TourProgress {
+  const next = TOUR_STEPS[TOUR_STEPS.indexOf(step) + 1];
+  return next === undefined ? FINISHED : reached(progress, next);
 }
 
 /** A step's copy and its own buttons: `next` moves on by hand (the source step's skips the source); `skip`, when set, replaces "skip tour"

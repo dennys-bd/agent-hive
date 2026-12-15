@@ -294,7 +294,7 @@ test('an unconfigured info renders the full-page setup, with no dashboard mounte
 });
 
 test('a new home\'s tour shows over the dashboard; a home without the tour key shows none (#657)', async () => {
-  resetViewState({ tour: { step: 'tools' } });
+  resetViewState({ tour: { seen: [], done: false } });
   currentState = state([], worker());
   const { unmount } = render(<App />);
   expect(await screen.findByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toBeInTheDocument();

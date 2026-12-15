@@ -13,7 +13,7 @@ import { moveEventsFiles } from './facts.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { parseConfig, predatesComb, readConfig, unnamedWorkspacePath, workspaceScope } from './config.js';
 import { acquireLock, readDaemonPort, releaseLock, removeDaemonSecret, writeAtomically, writeDaemonPort, writeDaemonSecret } from './daemon-files.js';
-import { TOUR_STEPS } from './view-state.js';
+import { NEW_TOUR } from './view-state.js';
 import { readViewState, VIEW_STATE_FILE } from './view-store.js';
 import { pluginSource, PROMPTS_DIR } from './hooks-settings.js';
 import { renderSource } from './benchmark/run-home.js';
@@ -144,10 +144,10 @@ async function writeStartingConfig(home: string, log: Logger): Promise<Config> {
 }
 
 // #657: only the boot that wrote the starting config starts the tour; a home with a file of its own never gets the key, which the UI reads
-// as done. Keys already in the file stay. A layout never fails a boot (#484), so a failed write only warns: that home sees no tour
+// as done (tourProgressOf). Keys already in the file stay. A layout never fails a boot (#484), so a failed write only warns: that home sees no tour
 function startTour(home: string, log: Logger): void {
   try {
-    writeAtomically(join(home, VIEW_STATE_FILE), `${JSON.stringify({ ...readViewState(home), tour: { step: TOUR_STEPS[0] } })}\n`);
+    writeAtomically(join(home, VIEW_STATE_FILE), `${JSON.stringify({ ...readViewState(home), tour: NEW_TOUR })}\n`);
   } catch (err) {
     log.warn(`view-state: the tour was not started: ${(err as Error).message}`);
   }

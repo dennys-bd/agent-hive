@@ -1,27 +1,37 @@
 import { expect, test } from 'vitest';
-import { advancedStep, factsOf, nextStep, TOUR_COPY } from '@/components/tour/tour-steps';
+import { currentStep, factsOf, FINISHED, passed, reached, TOUR_COPY } from '@/components/tour/tour-steps';
 import { INSTALL } from '@/components/tour/install-guide';
 import { MESSAGES } from '@/i18n';
 import type { SettingsInfo, State } from '../../src/types';
-import { TOUR_STEPS } from '../../src/view-state';
+import { NEW_TOUR, TOUR_STEPS, type TourStep } from '../../src/view-state';
 
 const NONE = { workspaces: 0, sources: 0, startedTasks: 0, isActivityOpen: false };
 const ALL = { workspaces: 1, sources: 1, startedTasks: 1, isActivityOpen: true };
 
-test('each step leads to the next and the last to none (#657)', () => {
-  expect(TOUR_STEPS.map(nextStep)).toEqual(['workspace', 'source', 'flow', 'start', 'activity', 'automation', undefined]);
+// The progress of a tour whose steps before `step` were seen
+const at = (step: TourStep) => reached(NEW_TOUR, step);
+
+test('the steps run tools, workspace, source, flow, start, activity, automation, each left by its button, and the last finishes the tour (#657)', () => {
+  const walked: TourStep[] = [];
+  let progress = NEW_TOUR;
+  for (let step = currentStep(progress, NONE); step !== undefined; step = currentStep(progress, NONE)) {
+    walked.push(step);
+    progress = passed(progress, step);
+  }
+  expect(walked).toEqual(['tools', 'workspace', 'source', 'flow', 'start', 'activity', 'automation']);
+  expect(progress).toEqual(FINISHED);
+  expect(FINISHED).toEqual({ seen: TOUR_STEPS, done: true });
 });
 
 test('workspace, source, start and activity move on once their action happened; tools, flow and automation wait for their button (#657)', () => {
-  expect(advancedStep('workspace', NONE)).toBe('workspace');
-  expect(advancedStep('workspace', { ...NONE, workspaces: 1 })).toBe('source');
-  expect(advancedStep('workspace', { ...NONE, workspaces: 1, sources: 1 })).toBe('flow');
-  expect(advancedStep('source', { ...NONE, sources: 1 })).toBe('flow');
-  expect(advancedStep('start', { ...NONE, startedTasks: 1 })).toBe('activity');
-  expect(advancedStep('activity', NONE)).toBe('activity');
-  expect(advancedStep('activity', { ...NONE, isActivityOpen: true })).toBe('automation');
-  expect(advancedStep('start', { ...NONE, startedTasks: 1, isActivityOpen: true })).toBe('automation');
-  for (const step of ['tools', 'flow', 'automation'] as const) expect(advancedStep(step, ALL)).toBe(step);
+  expect(currentStep(at('workspace'), NONE)).toBe('workspace');
+  expect(currentStep(at('workspace'), { ...NONE, workspaces: 1 })).toBe('source');
+  expect(currentStep(at('workspace'), { ...NONE, workspaces: 1, sources: 1 })).toBe('flow');
+  expect(currentStep(at('source'), { ...NONE, sources: 1 })).toBe('flow');
+  expect(currentStep(at('start'), { ...NONE, startedTasks: 1 })).toBe('activity');
+  expect(currentStep(at('activity'), NONE)).toBe('activity');
+  expect(currentStep(at('start'), { ...NONE, startedTasks: 1, isActivityOpen: true })).toBe('automation');
+  for (const step of ['tools', 'flow', 'automation'] as const) expect(currentStep(at(step), ALL)).toBe(step);
 });
 
 test('factsOf counts the workspaces and sources of the config and the task activities of the State, and passes whether an activity is open (#657)', () => {
