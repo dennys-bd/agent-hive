@@ -160,3 +160,9 @@ test('isDelivered: a merged PR and no open one across the records; a closed one 
   assert.equal(isDelivered([record(1, [closed])]), false);
   assert.equal(isDelivered([record(1)]), false);
 });
+
+test('withPrStates drops the closing time of a PR read open again, and keeps the rest (#1182)', () => {
+  const closed: TaskPr = { url: `${PR}7`, state: 'closed', openedAt: '2026-12-01T10:00:00Z', closedAt: '2026-12-02T10:00:00Z', sessionId: 'session-a' };
+  const [reopened] = withPrStates([record(1, [closed])], [{ url: `${PR}7`, state: 'open', openedAt: '2026-12-01T10:00:00Z' }]);
+  assert.deepEqual(reopened.prs, [{ url: `${PR}7`, state: 'open', openedAt: '2026-12-01T10:00:00Z', sessionId: 'session-a' }]);
+});

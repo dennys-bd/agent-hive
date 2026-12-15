@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { recordsOf, withRecord } from '../src/activities.js';
-import { reduce } from '../src/orchestrator.js';
-import { settleMerges } from '../src/stage-wait.js';
+import { initialState, reduce } from '../src/orchestrator.js';
+import { closedPrsAwaited, settleMerges } from '../src/stage-wait.js';
 import { TRIES_OUT, type PrState, type Stage, type State, type Transition } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
 import { approve, base, BUILD, deepFreeze, DONE, FEEDBACK, ID, listed, live, PASSED, polled, WAIT } from './fixtures/stage-wait.js';
@@ -114,6 +114,13 @@ test('a loop of waits over merged PRs ends its event: the task starts once per s
   const counted = waiting(ONLY, [{ ...MERGED, to: 'PR', maxTries: 2 }], 'open');
   const spent = [1, 2, 3].reduce((s) => reduce(s, POLL).state, read(counted, 1, 'merged').state);
   assert.deepEqual([stageOf(spent), live(spent)?.stopped, live(spent)?.error], ['PR', true, `${TRIES_OUT}merged · 2`]);
+});
+
+test('closedPrsAwaited names the closed PRs of a task whose wait still has merge pending, and no others (#1182)', () => {
+  assert.deepEqual(closedPrsAwaited(waiting(ONLY, [PASSED], 'closed', 'open')), [PR(1)]);
+  assert.deepEqual(closedPrsAwaited(waiting({}, [PASSED], 'closed')), [], 'the wait checks no merge');
+  assert.deepEqual(closedPrsAwaited(read(waiting(BOTH, [PASSED], 'open', 'closed'), 1, 'merged').state), [], 'the merge is in');
+  assert.deepEqual(closedPrsAwaited(initialState(1)), []);
 });
 
 test('settleMerges returns the same state when nothing moves and never writes to its input (#1182)', () => {

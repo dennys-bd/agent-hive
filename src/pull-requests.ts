@@ -167,6 +167,9 @@ export function prActivityRecords(reads: PrActivity[], seen: PrSeen, correlate: 
 const TIMES = ['openedAt', 'mergedAt', 'closedAt'] as const;
 const unchanged = (pr: TaskPr, read: TaskPr): boolean => pr.state === read.state && TIMES.every((key) => read[key] === undefined || read[key] === pr[key]);
 
+// #1182: a PR read open again was reopened: the time it was closed is no longer its own
+const reopened = ({ closedAt: _closedAt, ...pr }: TaskPr): TaskPr => pr;
+
 /** The records after a PR query (#207, #629): each listed link takes the state and the times read (#742). A record, or a PR, with nothing new
  * is the same object. */
 export function withPrStates(records: ActivityRecord[], states: TaskPr[]): ActivityRecord[] {
@@ -174,7 +177,7 @@ export function withPrStates(records: ActivityRecord[], states: TaskPr[]): Activ
   return records.map((record) => {
     const prs = record.prs?.map((pr) => {
       const next = read.get(pr.url);
-      return next === undefined || unchanged(pr, next) ? pr : { ...pr, ...next };
+      return next === undefined || unchanged(pr, next) ? pr : { ...(next.state === 'open' ? reopened(pr) : pr), ...next };
     });
     return prs === undefined || prs.every((pr, i) => pr === record.prs?.[i]) ? record : { ...record, prs };
   });

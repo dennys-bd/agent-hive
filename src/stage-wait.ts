@@ -158,3 +158,13 @@ export function reconcileWaits(state: State): Reduced {
     return { state: next.state, effects: [...acc.effects, ...next.effects] };
   }, none(state));
 }
+
+/** The PRs closed without a merge of the tasks whose wait still has merge pending, each link once (#1182): the poll reads them again, since one
+ * reopened and merged on its host is what the wait is for. */
+export const closedPrsAwaited = (state: State): string[] => [...new Set(state.activities.flatMap(({ id }) => {
+  const found = waitOf(state, id);
+  if (found === undefined) return [];
+  const { stage, passed } = found.activity.wait;
+  if (passed.includes('merge') || !conditionsOf(stageOf(state.stages, stage)).includes('merge')) return [];
+  return recordsOf(state, taskId(found.task)).flatMap((r) => r.prs ?? []).filter((pr) => pr.state === 'closed').map((pr) => pr.url);
+}))];
