@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { globSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, matchesGlob, sep } from 'node:path';
+import { join, matchesGlob, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -46,11 +46,15 @@ function run(args) {
   runFiles({ root, files, args: [...shard, ...timeout, ...junit] });
 }
 
+// Relative to ROOT, the run's cwd: with the checkout's path before each of some 550 files, the command passed Windows' limit of 32,767
+// characters and the spawn failed with ENAMETOOLONG (#937)
+export const fileArgs = ({ root, files }) => files.map((file) => relative(ROOT, join(root, file)));
+
 // Every boot copies the Hive's plugin into CODEX_HOME (#934), so a run gets a throwaway one and never touches the user's.
 /** Runs `files` (relative to `root`) under node --test with `args` before them; test-affected.mjs runs its selection through it (#867). */
 export function runFiles({ root, files, args = [] }) {
   const home = mkdtempSync(join(tmpdir(), 'hive-test-'));
-  const child = spawn(process.execPath, ['--test', ...args, ...files.map((file) => join(root, file))], {
+  const child = spawn(process.execPath, ['--test', ...args, ...fileArgs({ root, files })], {
     cwd: ROOT,
     stdio: 'inherit',
     env: { ...process.env, CODEX_HOME: home, CLAUDE_CONFIG_DIR: join(home, 'claude') },

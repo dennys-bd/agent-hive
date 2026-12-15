@@ -11,3 +11,10 @@ export interface TestFilesOptions {
 }
 
 export declare function testFiles(options: TestFilesOptions): string[];
+
+/** The repo root, where the run starts. */
+export declare const ROOT: string;
+export declare const DIST: string;
+
+/** The paths node --test gets: `files` (relative to `root`) as seen from ROOT. */
+export declare function fileArgs(options: { root: string; files: readonly string[] }): string[];
