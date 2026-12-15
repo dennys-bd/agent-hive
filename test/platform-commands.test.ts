@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { promisify } from 'node:util';
-import { keepAwakeCommand, revealCommand, shutdownCommand, trashCommand, type PlatformCommand } from '../src/platform-commands.js';
+import { devToolsCheckCommand, devToolsPaneCommand, devToolsRequestCommand, devToolsResetCommand, HIVE_APP_ID, keepAwakeCommand, revealCommand, shutdownCommand, trashCommand, type PlatformCommand } from '../src/platform-commands.js';
 import { tempDir } from './temp-dir.js';
 
 const POWERSHELL = /^[A-Za-z]:\\.*\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/;
@@ -93,4 +93,20 @@ test('on Windows the trash command takes a file out of its folder and exits 0 (#
 test('on Windows the reveal command exits 0 (#646)', onWindows, async (t) => {
   const [cmd, args] = revealCommand(process.platform, await tempDir(t, 'reveal-'));
   await run(cmd, [...args]);
+});
+
+test('the Developer Tools commands run macOS\'s own tools by full path, and throw elsewhere (#937)', () => {
+  const [osascript, args] = devToolsCheckCommand('darwin');
+  assert.deepEqual([osascript, args.slice(0, 3)], ['/usr/bin/osascript', ['-l', 'JavaScript', '-e']]);
+  assert.match(args[3], /authorizationStatus/);
+  assert.match(devToolsRequestCommand('darwin')[1][3], /requestDeveloperToolAccessWithCompletionHandler/);
+  assert.deepEqual(devToolsResetCommand('darwin'), ['/usr/bin/tccutil', ['reset', 'DeveloperTool', HIVE_APP_ID]]);
+  assert.deepEqual(devToolsPaneCommand('darwin'), ['/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_DevTools']]);
+  for (const command of [devToolsCheckCommand, devToolsRequestCommand, devToolsResetCommand, devToolsPaneCommand]) {
+    assert.throws(() => command('linux'), { message: 'Developer Tools is not supported on linux' });
+  }
+});
+
+test('the bundle id the Hive may reset is the packaged app\'s own (#937)', async () => {
+  assert.match(await readFile('electron-builder.yml', 'utf8'), new RegExp(`^appId: ${HIVE_APP_ID.replaceAll('.', '\\.')}\\r?$`, 'm'));
 });
