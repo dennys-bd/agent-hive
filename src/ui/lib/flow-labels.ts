@@ -39,10 +39,11 @@ const isDefaultExit = (t: Pick<Transition, 'when' | 'verdict'>): boolean => t.wh
 export const showsPill = (transition: Pick<Transition, 'from' | 'to' | 'when' | 'verdict' | 'label'>, isBack: boolean): boolean =>
   transition.label !== undefined || isBack || transition.from === transition.to || !isDefaultExit(transition);
 
-/** Who runs a node, on one line (#134): the agent and its model, then the approval wait when it asks for one; the commands; the checks a wait
- * counts; the delete activity; the approval wait for a gate; only-shows for a stage with nothing to run. */
+/** Who runs a node, on one line (#134): the agent and its model, then the approval wait when it asks for one; the commands; the checks a wait for CI
+ * counts; a wait stage's action; the delete activity; the approval wait for a gate; only-shows for a stage with nothing to run. */
 export function executorLine(stage: Stage): string {
   if (stage.action === 'commands') return (stage.commands ?? []).join(', ');
+  if (stage.action === 'wait') return t('settings.stages.action.wait'); // #1190: its conditions join the line with the stage editor (node 2.1)
   if (stage.action === 'waitForCi') {
     if (stage.ciChecks === 'list') return (stage.checks ?? []).join(', ');
     return t(stage.ciChecks === 'all' ? 'settings.stages.ci.which.all' : 'settings.stages.ci.which.required');

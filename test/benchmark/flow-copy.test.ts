@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFlow, entryIssues, flowIssues, overrideIssues, withAgents } from '../../src/benchmark/flow-copy.js';
+import { copyFlow, entryIssues, flowIssues, overrideIssues, runIssues, withAgents } from '../../src/benchmark/flow-copy.js';
 import type { BenchFlow, BenchStage, Stage, Transition } from '../../src/types.js';
 import { mainFlows } from '../fixtures/main-flow.js';
 import { BENCH_STAGES, benchComb, NOW } from './fixtures.js';
@@ -193,11 +193,80 @@ test('a wait for CI refuses the copy with no passed exit, a passed exit into ano
   assert.match(refusedOf(copyFlow(combOf(CI_STAGES, noPassed), 'bench', NOW)), /stage CI waits for CI and has no passed exit/);
   const second: Stage = { ...CI, name: 'CI2' };
   const chained = [...CI_TRANSITIONS.map((t) => (t.from === 'CI' && t.verdict === 'passed' ? { ...t, to: 'CI2' } : t)), { from: 'CI2', to: 'In Review', when: 'verdict' as const, verdict: 'passed' }];
-  assert.match(refusedOf(copyFlow(combOf([...CI_STAGES, second], chained), 'bench', NOW)), /stage CI passes into CI2, which waits for CI too/);
+  assert.match(refusedOf(copyFlow(combOf([...CI_STAGES, second], chained), 'bench', NOW)), /stage CI passes into CI2, which a run skips too/);
   const resumes: Transition = { from: 'In Review', to: 'Dev', when: 'verdict', verdict: 'changes', session: { continueOf: 'CI' } };
   assert.match(refusedOf(copyFlow(combOf(CI_STAGES, [...CI_TRANSITIONS, resumes]), 'bench', NOW)), /In Review → Dev continues the session of CI/);
   const doubled: Transition = { from: 'Dev', to: 'In Review', when: 'done' };
   assert.match(refusedOf(copyFlow(combOf(CI_STAGES, [...CI_TRANSITIONS, doubled]), 'bench', NOW)), /stage Dev has two exits on done/);
+});
+
+// #1190: built from the types, since the parser admits ci, reviews and merge only as their nodes land
+const DEV: Stage = { name: 'Dev', from: {}, prompt: '/hive:new-build {id}' };
+const SHIP: Stage = { name: 'Ship', from: {}, prompt: '/ship {id}' };
+const PR: Stage = {
+  name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'ci', 'reviews', 'merge'], reviewsExcept: ['o/site'],
+  ciChecks: 'list', checks: ['test'], rerunOnce: true, timeout: '30m', queueTimeout: '10m',
+};
+const PR_STAGES: Stage[] = [DEV, PR, SHIP];
+const PR_TRANSITIONS: Transition[] = [
+  { from: 'Dev', to: 'PR', when: 'done' },
+  { from: 'PR', to: 'Ship', when: 'passed' },
+  { from: 'PR', to: 'Dev', when: 'feedback', prompt: 'Fix: {feedback}' },
+  { from: 'PR', to: 'Dev', when: 'ciFailed', maxTries: 3 },
+  { from: 'PR', to: 'Dev', when: 'changesRequested' },
+  { from: 'PR', to: 'end', when: 'merged' },
+  { from: 'Ship', to: 'end', when: 'done' },
+];
+const SOLO: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['ci', 'merge'], ciChecks: 'all', rerunOnce: false };
+
+test('a wait that checks approval copies with that condition alone; the other conditions, their keys and their transitions go (#1190)', () => {
+  const flow = flowOf(copyFlow(combOf(PR_STAGES, PR_TRANSITIONS), 'bench', NOW));
+  assert.deepEqual(flow.stages[1], { name: 'PR', action: 'wait', conditions: ['approval'] });
+  assert.deepEqual(flow.transitions, [PR_TRANSITIONS[0], PR_TRANSITIONS[1], PR_TRANSITIONS[2], PR_TRANSITIONS[6]]);
+  assert.deepEqual(flow.dropped, ['PR.conditions: ci, reviews, merge', 'PR → Dev (ciFailed)', 'PR → Dev (changesRequested)', 'PR → end (merged)']);
+});
+
+test('a kept wait whose only positive exit is merged leaves through passed, to the same target (#1190)', () => {
+  const wait: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'merge'] };
+  const flow = flowOf(copyFlow(combOf([DEV, wait], [PR_TRANSITIONS[0], { from: 'PR', to: 'end', when: 'merged', label: 'shipped' }]), 'bench', NOW));
+  assert.deepEqual(flow.transitions, [PR_TRANSITIONS[0], { from: 'PR', to: 'end', when: 'passed', label: 'shipped' }]);
+  assert.deepEqual(flow.dropped, ['PR.conditions: merge', 'PR → end (merged): taken as passed']);
+});
+
+test('a wait that checks approval alone copies as it is, with or without a passed exit (#1190)', () => {
+  const wait: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };
+  for (const transitions of [PR_TRANSITIONS.slice(0, 3), [PR_TRANSITIONS[0]]]) {
+    const flow = flowOf(copyFlow(combOf([DEV, wait, SHIP], transitions), 'bench', NOW));
+    assert.deepEqual(flow.stages[1], { name: 'PR', action: 'wait', conditions: ['approval'] });
+    assert.deepEqual([flow.transitions, flow.dropped], [transitions, []]);
+  }
+});
+
+test('a wait with no approval is skipped through its passed exit, or through merged when it has no other (#1190)', () => {
+  const both: Transition[] = [
+    { from: 'Dev', to: 'PR', when: 'done', maxTries: 2 }, { from: 'PR', to: 'Ship', when: 'passed', prompt: 'Merged: {id}' },
+    { from: 'PR', to: 'Dev', when: 'ciFailed' }, { from: 'PR', to: 'end', when: 'merged' }, { from: 'Ship', to: 'end', when: 'done' },
+  ];
+  const flow = flowOf(copyFlow(combOf([DEV, SOLO, SHIP], both), 'bench', NOW));
+  assert.deepEqual(flow.stages.map((s) => s.name), ['Dev', 'Ship']);
+  assert.deepEqual(flow.transitions, [{ from: 'Dev', to: 'Ship', when: 'done', maxTries: 2, prompt: 'Merged: {id}' }, { from: 'Ship', to: 'end', when: 'done' }]);
+  assert.deepEqual(flow.dropped, ['PR (waits for ci, merge): skipped']);
+  const merged = flowOf(copyFlow(combOf([DEV, SOLO], [{ from: 'Dev', to: 'PR', when: 'done' }, { from: 'PR', to: 'end', when: 'merged' }]), 'bench', NOW));
+  assert.deepEqual([merged.stages.map((s) => s.name), merged.transitions], [['Dev'], [{ from: 'Dev', to: 'end', when: 'done' }]]);
+  assert.deepEqual(merged.dropped, ['PR (waits for ci, merge): skipped']);
+});
+
+test('a skipped wait refuses the copy with no positive exit, an exit into another skipped stage, a session that continues it, or a doubled exit (#1190)', () => {
+  const into: Transition = { from: 'Dev', to: 'PR', when: 'done' };
+  const passed: Transition = { from: 'PR', to: 'Ship', when: 'passed' };
+  const failed: Transition = { from: 'PR', to: 'Dev', when: 'ciFailed' };
+  const refused = (stages: Stage[], transitions: Transition[]): string => refusedOf(copyFlow(combOf(stages, transitions), 'bench', NOW));
+  assert.match(refused([DEV, SOLO, SHIP], [into, failed]), /stage PR waits for ci, merge and has no passed or merged exit to skip it by/);
+  const second: Stage = { ...SOLO, name: 'Merge', conditions: ['merge'] };
+  assert.match(refused([DEV, SOLO, second, SHIP], [into, { ...passed, to: 'Merge' }, { ...passed, from: 'Merge' }]), /stage PR passes into Merge, which a run skips too/);
+  assert.match(refused([DEV, SOLO, CI, SHIP], [into, { ...passed, to: 'CI' }, { from: 'CI', to: 'Ship', when: 'verdict', verdict: 'passed' }]), /stage PR passes into CI, which a run skips too/);
+  assert.match(refused([DEV, SOLO, SHIP], [into, passed, { from: 'Ship', to: 'Dev', when: 'done', session: { continueOf: 'PR' } }]), /Ship → Dev continues the session of PR/);
+  assert.match(refused([DEV, SOLO, SHIP], [into, passed, { from: 'Dev', to: 'Ship', when: 'done' }]), /stage Dev has two exits on done/);
 });
 
 test('a copy keeps every gate, its approved and feedback exits as they are, and lists none of them as dropped (#1090)', () => {
@@ -234,8 +303,25 @@ test('entry: a draft may set it to a stage of the copy; a stage the copy lacks o
   assert.deepEqual(flowIssues(flow, { ...flow, entry: 'Delivered' }, 'claude'), ['base.flow.entry: Delivered is where a run holds its finished tasks']);
 });
 
-test('flowIssues refuses a wait stage until a run can hold one (#1181)', () => {
+test('flowIssues takes a wait that checks approval, manual or not, and the copy of one that checked more (#1190)', () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   const wait: BenchStage = { name: 'Wait', action: 'wait', conditions: ['approval'] };
-  assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, wait] }, 'claude'), [`base.flow.stages[${flow.stages.length}].action: a run cannot hold a wait stage yet`]);
+  for (const stage of [wait, { ...wait, manualApproval: true as const }]) assert.deepEqual(flowIssues(flow, { ...flow, stages: [...flow.stages, stage] }, 'claude'), []);
+  const narrowed = flowOf(copyFlow(combOf(PR_STAGES, PR_TRANSITIONS), 'bench', NOW));
+  assert.deepEqual(flowIssues(narrowed, narrowed, 'claude'), []);
+});
+
+test('runIssues refuses a wait that checks anything but approval, and a manual approval on one that checks none (#1190)', () => {
+  const only = 'base.flow.stages[2].conditions: a run has no PR, so a wait checks approval only';
+  assert.deepEqual(runIssues({ name: 'Wait', action: 'wait', conditions: ['approval', 'merge'], manualApproval: true }, 2), [only]);
+  assert.deepEqual(runIssues({ name: 'Wait', action: 'wait', conditions: ['ci'], manualApproval: true }, 2), [
+    only, 'base.flow.stages[2].manualApproval: only a stage with approval waits for a person',
+  ]);
+});
+
+test('runIssues refuses a manualApproval that is not true, which the run would read as its own to press (#1190)', () => {
+  for (const manualApproval of ['true', 1, null, false]) {
+    const stage = { name: 'Wait', action: 'wait', conditions: ['approval'], manualApproval } as unknown as BenchStage; // a draft's JSON holds anything
+    assert.deepEqual(runIssues(stage, 2), ['base.flow.stages[2].manualApproval: must be true or absent'], String(manualApproval));
+  }
 });

@@ -89,6 +89,11 @@ test('a call from no live worker answers unknown worker and drafts nothing (#478
 });
 test('benchmark_draft tells the drafting agent a run approves every gate itself, and how a stage keeps its gate for a person (#1090)', () => {
   assert.match(DRAFT_DESCRIPTION, /A run approves every gate itself/);
-  assert.match(DRAFT_DESCRIPTION, /manualApproval: true, only next to approval: true, keeps that gate for a person/);
+  assert.match(DRAFT_DESCRIPTION, /manualApproval: true, only on one of those two, keeps the approval for a person/);
   assert.doesNotMatch(DRAFT_DESCRIPTION, /approval only on a decomposition/);
+});
+test('benchmark_draft says what a run does with a wait stage (#1190)', () => {
+  assert.match(DRAFT_DESCRIPTION, /keeps a wait stage that checks approval with that condition alone, and skips any other wait stage/);
+  assert.match(DRAFT_DESCRIPTION, /no stage named Delivered, and a wait stage checks approval only \(a run has no PR\)/);
+  assert.match(DRAFT_DESCRIPTION, /and every wait stage that checks approval/);
 });
