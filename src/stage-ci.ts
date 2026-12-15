@@ -45,14 +45,18 @@ const listed = (names: readonly string[]): string => {
   return `${names.slice(0, NAMES_SHOWN).join(', ')}${rest > 0 ? ` +${rest}` : ''}`;
 };
 
+// #1183: whether a wait's CI passed already: it reads on until the wait ends, so a pass can be taken back
+const hasPassed = ({ activity }: Wait): boolean => activity.wait?.passed.includes('ci') === true;
+
 // #1183: a wait's CI failed: ciFailed fires with the output on the record; with no transition the task stops naming the checks, as below
 const failWaitCi = (state: State, activityId: string, output: string, names: readonly string[]): Reduced =>
   settle(state, activityId, 'ci', { trigger: 'ciFailed', cause: names.join(', '), error: `${CI_FAILED}${listed(names)}`, record: { ci: { verdict: 'failed', output } } });
 
 // #1183: a wait's CI passed: the verdict on the record, the last read's count and checks gone so no clock judges them, and the condition in.
 // The same state once it is in: a quiet wait reads a pass every 30 s
-function passWaitCi(state: State, { activity, ci, task }: Wait): Reduced {
-  if (activity.wait?.passed.includes('ci')) return none(state);
+function passWaitCi(state: State, wait: Wait): Reduced {
+  if (hasPassed(wait)) return none(state);
+  const { activity, ci, task } = wait;
   const { stage, since, reran, rerunAt, fellBack } = ci;
   const quiet: StageCi = { stage, since, reran, ...(rerunAt === undefined ? {} : { rerunAt }), ...(fellBack === undefined ? {} : { fellBack }) };
   return settle(withResult(withActivity(state, { ...activity, ci: quiet }), task, { ci: { verdict: 'passed' } }), activity.id, 'ci', 'passed');
@@ -206,30 +210,50 @@ function blockOf(prs: readonly CiPrRead[]): { names: string[]; output: string } 
 const isPastCi = (state: State, { activity, task }: Wait): boolean =>
   (activity.wait === undefined ? mergedOnly : isDelivered)(recordsOf(state, taskId(task)));
 
+// #1183: a wait's CI passed and this read is no pass (a push, a re-run): pending again before anything else acts, so an approve while the logs are
+// in flight fires nothing. Its clock starts over at this read, or a push after a long approval would time out at once; the activity is looked up
+// again, or the passed list just taken back would be written over. Any other wait goes on as it is
+function reopened(state: State, wait: Wait, ci: StageCi, at: string): { state: State; activity: Activity; ci: StageCi } {
+  const { activity } = wait;
+  if (!hasPassed(wait)) return { state, activity, ci };
+  const pending = settle(state, activity.id, 'ci', 'pending').state;
+  const fresh: StageCi = { ...ci, since: at };
+  const back: Activity = { ...(pending.activities.find((a) => a.id === activity.id) ?? activity), ci: fresh };
+  return { state: withActivity(pending, back), activity: back, ci: fresh };
+}
+
 /** One read of the wait's PRs (#834): a merge block first (#264, #669), then a final verdict, then each check's clock for a wait still open (#515, #598). With no open PR, a task whose PRs are all merged passes (#304). A wait fetching its logs, an unknown
- * activity and a Quit ignore it. The first read whose required fell back marks it, so the fact log says so once. */
+ * activity and a Quit ignore it. The first read whose required fell back marks it, so the fact log says so once. A wait whose CI passed (#1183)
+ * judges no merge block: the base moving on sends back no work already reviewed. */
 export function ciRead(state: State, { activityId, at, prs }: Extract<HiveEvent, { type: 'ciRead' }>): Reduced {
   const wait = waitOf(state, activityId);
   const stage = wait && stageOf(state.stages, wait.ci.stage);
   if (!wait || !stage || wait.ci.collecting) return none(state);
-  const block = blockOf(prs); // before the verdict, so a blocked read marks no fellBack; no re-run and no logs: the fix is a push, which restarts CI
+  const block = hasPassed(wait) ? undefined : blockOf(prs); // before the verdict, so a blocked read marks no fellBack; no re-run and no logs: the fix is a push, which restarts CI
   if (block) return failCi(state, wait, block.output, block.names);
   const verdict = ciVerdict(sinceRerun(wait.ci, prs, at), stage);
-  const ci: StageCi = verdict.fellBack && !wait.ci.fellBack ? { ...wait.ci, fellBack: true } : wait.ci;
-  if (verdict.kind === 'passed' || (prs.length === 0 && isPastCi(state, wait))) return passCi(state, { ...wait, ci });
+  const marked: StageCi = verdict.fellBack && !wait.ci.fellBack ? { ...wait.ci, fellBack: true } : wait.ci;
+  if (verdict.kind === 'passed' || (prs.length === 0 && isPastCi(state, wait))) return passCi(state, { ...wait, ci: marked });
+  return unpassed(reopened(state, wait, marked, at), { stage, verdict, prs, at, task: wait.task });
+}
+
+interface Unpassed { stage: Stage; verdict: Exclude<CiVerdict, { kind: 'passed' }>; prs: readonly CiPrRead[]; at: string; task: Task }
+
+// The rest of a read that is not a pass: a failure re-run, held or collected, a clock that ran out, or the count of a wait still open
+function unpassed({ state, activity, ci }: ReturnType<typeof reopened>, { stage, verdict, prs, at, task }: Unpassed): Reduced {
   if (verdict.kind === 'failed') {
     const shown: StageCi = { ...ci, checks: verdict.checks }; // #914: the ✕ lines stay on the block while a re-run is awaited
     if (stage.rerunOnce === true && cannotRerun(verdict.failed, prs)) { // #598: a hold for a push or a maintainer ends on queueTimeout, logs fetched
-      if (!queueOver(stage, ci, at)) return withoutRerun(state, wait.activity, shown);
-      return failedRead(state, { activity: wait.activity, ci: shown, at }, { ...stage, rerunOnce: false }, verdict.failed, prs);
+      if (!queueOver(stage, ci, at)) return withoutRerun(state, activity, shown);
+      return failedRead(state, { activity, ci: shown, at }, { ...stage, rerunOnce: false }, verdict.failed, prs);
     }
-    return failedRead(state, { activity: wait.activity, ci: shown, at }, stage, verdict.failed, prs);
+    return failedRead(state, { activity, ci: shown, at }, stage, verdict.failed, prs);
   }
   // #515, #598: only a wait still open times out, after the verdict, so the first read after a boot judges the checks that finished while the Hive was off
   const late = overdue(stage, ci, verdict.checks, waitsOf(verdict), at);
-  if (late.length > 0) return failCi(state, wait, timeoutOutput(late), late);
-  if (verdict.kind === 'awaiting') return awaited(state, wait.activity, ci, verdict.workflows, verdict.checks);
-  return counted(state, wait.activity, ci, verdict);
+  if (late.length > 0) return failCi(state, { activity, ci, task }, timeoutOutput(late), late);
+  if (verdict.kind === 'awaiting') return awaited(state, activity, ci, verdict.workflows, verdict.checks);
+  return counted(state, activity, ci, verdict);
 }
 
 /** A tick with no read (#834): the query failed or left a PR out, so only the clocks are judged, on the last read's checks (#598). With none yet
