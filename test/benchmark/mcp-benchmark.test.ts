@@ -94,6 +94,6 @@ test('benchmark_draft tells the drafting agent a run approves every gate itself,
 });
 test('benchmark_draft says what a run does with a wait stage (#1190)', () => {
   assert.match(DRAFT_DESCRIPTION, /keeps a wait stage that checks approval with that condition alone, and skips any other wait stage/);
-  assert.match(DRAFT_DESCRIPTION, /a wait stage checks approval only, since a run has no PR/);
+  assert.match(DRAFT_DESCRIPTION, /no stage named Delivered, and a wait stage checks approval only \(a run has no PR\)/);
   assert.match(DRAFT_DESCRIPTION, /and every wait stage that checks approval/);
 });
