@@ -177,6 +177,10 @@ test('a daemon booted on a run home answers GET /benchmark-run with its marker a
   assert.equal(body.home, home, 'the run window\'s footer names the isolated home (#469)');
   assert.deepEqual(body.interventions.map((e) => [e.action, e.detail, e.by]), [['POST /tasks/:id/auto', '/tasks/local:1/auto', 'user']]);
 
+  // #937: no Developer Tools permission in a run, on macOS too: its home never had the tour, so the new step would show in every run
+  const devTools = await fetch(`http://127.0.0.1:${port}/dev-tools`, { headers: { [SECRET_HEADER]: secret } });
+  assert.deepEqual(await devTools.json(), { supported: false });
+
   const plain = await runHomeWith(t, undefined);
   const normal = await bootHive(plain);
   t.after(() => normal.server.close());

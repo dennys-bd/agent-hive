@@ -7,6 +7,7 @@ import { getJson, postJson } from './api.js';
 export const VIEW_WRITE_DELAY_MS = 250;
 
 let snapshot: ViewState = {};
+let isLoaded = false; // #937: an empty snapshot after a failed load reads as a tour long done, so the tour and its tip ask first
 let isWriting = true; // a detached window reads the main window's habits and never writes them (#553)
 const timers = new Map<ViewKey, ReturnType<typeof setTimeout>>();
 
@@ -21,9 +22,11 @@ export async function loadViewState(): Promise<ViewState> {
   try {
     const loaded = await getJson<unknown>('/view-state');
     // Anything but a plain object would make every readView throw on the first render
-    snapshot = typeof loaded === 'object' && loaded !== null && !Array.isArray(loaded) ? loaded : {};
+    isLoaded = typeof loaded === 'object' && loaded !== null && !Array.isArray(loaded);
+    snapshot = isLoaded ? (loaded as ViewState) : {};
   } catch (err) {
     console.error('view state: not loaded', err);
+    isLoaded = false;
     snapshot = {};
   }
   return snapshot;
@@ -31,6 +34,9 @@ export async function loadViewState(): Promise<ViewState> {
 
 /** The key's value in the snapshot, as stored: each consumer parses its own. */
 export const readView = (key: ViewKey): unknown => snapshot[key];
+
+/** Whether the snapshot is the home's: false after a load that failed (#937). */
+export const isViewStateLoaded = (): boolean => isLoaded;
 
 /** Off in a detached window (#553): the snapshot still changes, so the page reads its own writes, but nothing is posted. */
 export function setViewWrites(on: boolean): void {
@@ -58,8 +64,9 @@ function flush(): void {
   timers.clear();
 }
 
-/** Tests only: drops every pending post, turns writes back on and sets the snapshot to `seed`. */
+/** Tests only: drops every pending post, turns writes back on and sets the loaded snapshot to `seed`. */
 export function resetViewState(seed: ViewState = {}): void {
+  isLoaded = true;
   isWriting = true;
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();

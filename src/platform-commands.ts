@@ -87,3 +87,52 @@ export function trashCommand(platform: NodeJS.Platform, paths: readonly string[]
   if (platform === 'win32') return windowsTrash(paths);
   throw new Error(`Trash is not supported on ${platform}`);
 }
+
+/** The packaged app's bundle id, electron-builder.yml's appId: the one app whose Developer Tools entry the Hive may remove (#937). */
+export const HIVE_APP_ID = 'com.agenthive.app';
+
+const DEV_TOOLS_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_DevTools';
+
+// ObjC.import, never NSBundle's load: without the framework's BridgeSupport the request below crashes osascript. macOS decides by the
+// responsible process, the app the daemon was started from, so that is the app the answer names
+const DEV_TOOLS_CHECK = `ObjC.import('AppKit'); ObjC.import('ExecutionPolicy');
+ObjC.bindFunction('responsibility_get_pid_responsible_for_pid', ['int', ['int']]);
+var pid = $.responsibility_get_pid_responsible_for_pid($.NSProcessInfo.processInfo.processIdentifier);
+var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+var read = function (value) { return app.isNil() || value().isNil() ? null : ObjC.unwrap(value()); };
+JSON.stringify({
+  status: Number($.EPDeveloperTool.alloc.init.authorizationStatus), pid: pid,
+  started: app.isNil() || app.launchDate.isNil() ? null : app.launchDate.timeIntervalSince1970,
+  name: read(function () { return app.localizedName; }), bundle: read(function () { return app.bundleIdentifier; }),
+});`;
+
+// The request answers on a queue of its own: osascript stays for a second, or it would exit before macOS wrote the entry
+const DEV_TOOLS_REQUEST = `ObjC.import('Foundation'); ObjC.import('ExecutionPolicy');
+$.EPDeveloperTool.alloc.init.requestDeveloperToolAccessWithCompletionHandler(function () {});
+$.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(1));`;
+
+// The Developer Tools permission is macOS's alone, and its tools run by full path: a Hive opened from Finder has a bare PATH
+function onMac(platform: NodeJS.Platform, command: PlatformCommand): PlatformCommand {
+  if (platform !== 'darwin') throw new Error(`Developer Tools is not supported on ${platform}`);
+  return command;
+}
+
+const osaScript = (script: string): PlatformCommand => ['/usr/bin/osascript', ['-l', 'JavaScript', '-e', script]];
+
+/** The Developer Tools permission (#937): the status and the responsible app as one JSON line. */
+export const devToolsCheckCommand = (platform: NodeJS.Platform): PlatformCommand => onMac(platform, osaScript(DEV_TOOLS_CHECK));
+
+/** Adds the responsible app to the Developer Tools list, switched off (#937). */
+export const devToolsRequestCommand = (platform: NodeJS.Platform): PlatformCommand => onMac(platform, osaScript(DEV_TOOLS_REQUEST));
+
+/** Removes the Hive's own entry (#937): after an update it keeps the old build's hash, and its switch has no effect. No sudo needed. */
+export const devToolsResetCommand = (platform: NodeJS.Platform): PlatformCommand => onMac(platform, ['/usr/bin/tccutil', ['reset', 'DeveloperTool', HIVE_APP_ID]]);
+
+/** System Settings on its Developer Tools pane (#937). */
+export const devToolsPaneCommand = (platform: NodeJS.Platform): PlatformCommand => onMac(platform, ['/usr/bin/open', [DEV_TOOLS_PANE]]);
+
+/** Opens a macOS app's bundle as a new instance (#937): launched by macOS, so it is its own responsible app, which a relaunched one is not. */
+export function openAppCommand(platform: NodeJS.Platform, bundle: string): PlatformCommand {
+  if (platform !== 'darwin') throw new Error(`Opening an app is not supported on ${platform}`);
+  return ['/usr/bin/open', ['-n', bundle]];
+}

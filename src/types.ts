@@ -2543,3 +2543,14 @@ export interface UpdatePreview {
 
 /** GET /api/items (#492): the catalogue, and the shipped plugin's version that the list's hive group shows. */
 export interface CatalogueRead { items: CatalogueItem[]; pluginVersion?: string }
+
+/** macOS's Developer Tools permission (#937), which spares every program the workers open from Gatekeeper's check. reopen: allowed, but by a
+ *  process that started before the switch went on, so it has no effect yet. unknown: the check failed or named no app. */
+export type DevToolsStatus = 'notAllowed' | 'reopen' | 'allowed' | 'unknown';
+/** The app macOS holds responsible for the daemon (#937). isHive: the packaged Agent Hive, not the terminal it was started from. */
+export interface DevToolsApp { id: string; name: string; isHive: boolean }
+/** GET /dev-tools (#937). supported is false off macOS and in a benchmark run's Hive; losses: how many times this app lost the permission. */
+export type DevToolsInfo =
+  | { supported: false }
+  | { supported: true; status: 'unknown' }
+  | { supported: true; status: Exclude<DevToolsStatus, 'unknown'>; app: DevToolsApp; losses: number };

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { loadViewState, readView, resetViewState, setViewWrites, VIEW_WRITE_DELAY_MS, writeView } from '@/lib/view-state';
+import { isViewStateLoaded, loadViewState, readView, resetViewState, setViewWrites, VIEW_WRITE_DELAY_MS, writeView } from '@/lib/view-state';
 import { VIEW_KEYS } from '../../src/view-state';
 
 // The dashboard's view state (#484): one load before the first render, synchronous reads, one debounced post per key, a flush on pagehide.
@@ -27,6 +27,7 @@ test('loadViewState reads GET /view-state into the snapshot; readView answers fr
   fetchMock.mockImplementation(async () => reply({ splitEdge: 'bottom', consoleHeight: 300 }));
   expect(await loadViewState()).toEqual({ splitEdge: 'bottom', consoleHeight: 300 });
   expect(fetchMock).toHaveBeenCalledWith('/view-state');
+  expect(isViewStateLoaded()).toBe(true);
   expect([readView('splitEdge'), readView('consoleHeight'), readView('dockLayout')]).toEqual(['bottom', 300, undefined]);
 });
 
@@ -35,6 +36,7 @@ test('a failed load is logged and reads every key as undefined, so every consume
   resetViewState({ splitEdge: 'bottom' });
   fetchMock.mockRejectedValueOnce(new TypeError('offline'));
   expect(await loadViewState()).toEqual({});
+  expect(isViewStateLoaded()).toBe(false); // #937
   expect(VIEW_KEYS.map((key) => readView(key))).toEqual(VIEW_KEYS.map(() => undefined));
   expect(error).toHaveBeenCalled();
 });
@@ -43,7 +45,7 @@ test('a load that answers anything but a plain object reads as {}, so readView n
   for (const body of [null, [1], 'x']) {
     fetchMock.mockImplementationOnce(async () => reply(body));
     expect(await loadViewState()).toEqual({});
-    expect(readView('splitEdge')).toBeUndefined();
+    expect([readView('splitEdge'), isViewStateLoaded()]).toEqual([undefined, false]);
   }
 });
 

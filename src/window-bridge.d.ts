@@ -65,6 +65,9 @@ interface HiveWindow {
   // abrir on a benchmark run (#1084): main opens, or focuses, the run's own window on that port; rejects on a port with no cookie, a main
   // window's port or a page that is not a main Hive's. Only in the app: absent in a browser, where the page navigates instead
   openRunHive?(port: number): Promise<void>;
+  // the Developer Tools card's restart (#937): main asks Quit's confirm when workers are live, stops the daemon, opens the app again and quits.
+  // false when the user cancelled; rejects outside the packaged macOS app or when the app did not open. Absent in a browser: no button
+  restartApp?(): Promise<boolean>;
 }
 
 interface Window {

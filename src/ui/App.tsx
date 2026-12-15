@@ -8,18 +8,22 @@ import { closeTabSettings, SetupProviders, taskRefsOf, useAppSetup } from '@/app
 import { Dashboard } from '@/components/Dashboard';
 import type { Selection } from '@/components/DetailPanel';
 import { Settings } from '@/components/settings/Settings';
+import { DevToolsTip } from '@/components/tour/DevToolsTip';
 import { Tour } from '@/components/tour/Tour';
 import { factsOf } from '@/components/tour/tour-steps';
 import { ReviewerContext, type ReviewerSettings, reviewerSaver } from '@/hooks/use-reviewer';
 import { SignalsContext, type SignalsSettings, signalsSaver } from '@/hooks/use-signals';
+import { useDevTools } from '@/hooks/use-dev-tools';
 import { useHiveState } from '@/hooks/use-hive-state';
 import { useSettingsInfo } from '@/hooks/use-settings-info';
 import { LOCALE } from '@/i18n';
 import type { SettingsView } from '@/lib/settings-sections';
-import { listenFrameKeys } from '@/lib/dock-layout';
+import { listenFrameKeys, runShortcut } from '@/lib/dock-layout';
+import { isViewStateLoaded } from '@/lib/view-state';
 import { terminalFontStack } from '@/lib/xterm-setup';
 import { REVIEWER_DEFAULTS, type LanguageId } from '../types';
 import { HIVE_SOURCE } from '../tasks';
+import { TOUR_STEPS, type TourStep } from '../view-state';
 
 // window:select comes from main over IPC (#192): only a task request with a string id is taken (#283: the menu opens the task's panel).
 function isTaskSelection(value: unknown): value is Selection {
@@ -40,6 +44,10 @@ export function App() {
   const [settingsView, setSettingsView] = useState<SettingsView>(); // the footer's editar regras opens Settings on rules, a source's configurar on its detail page
   const [selected, setSelected] = useState<Selection>();
   const [pending, setPending] = useState<Selection>(); // a menu bar request (#192) waiting for `state` to hold its task
+  const devTools = useDevTools(); // #937: the macOS permission the tour and its tip ask for
+  const [replay, setReplay] = useState<TourStep>(); // #937: the step a replay of the tour is on
+  const [isTipOff, setIsTipOff] = useState(false); // #937: until the page opens again, by its × or by a tour step shown; here, since Tour unmounts under Settings
+  const turnTipOff = useCallback(() => setIsTipOff(true), []);
   const isFullScreen = useFullScreen(); // #295: before any early return, so the setup form's Settings gets its insets too
 
   const openLanguage = useCallback((language: LanguageId) => { setSettingsView({ section: 'editor', language }); setSettingsOpen(true); }, []);
@@ -95,6 +103,14 @@ export function App() {
     setSettingsView(undefined);
   }
 
+  // #937: every step again, over the activities view, where the first of them point
+  function replayTour(): void {
+    setSettingsOpen(false);
+    setSettingsView(undefined);
+    setReplay(TOUR_STEPS[0]);
+    runShortcut('viewActivities');
+  }
+
   // The first run has no dashboard to show behind it, and no Cancel (#294): a full page, same as always.
   if (!info.configured) {
     return (
@@ -120,9 +136,9 @@ export function App() {
         </SetupProviders>
       </div>
       </FullScreenContext.Provider>
-      {settingsOpen && <Settings info={info} state={state} view={settingsView} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
+      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
-      {!settingsOpen && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} />}
+      {!settingsOpen && isViewStateLoaded() && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} replay={replay} onReplay={setReplay} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       <Toaster theme={setup.theme} />
       <DecompositionHost />
       <ReportHost />

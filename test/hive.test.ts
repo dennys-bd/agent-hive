@@ -198,11 +198,11 @@ test('an empty home writes the starting config to hive.config.json and boots con
   assert.ok(lines.includes(`INFO  boot home=${home} workspaces= mode=hive`), lines.join('\n'));
 });
 
-test('only the boot that writes the starting config starts the tour: an empty home has it on its first step, a home with a file has no tour key (#657)', async (t) => {
+test('only the boot that writes the starting config starts the tour: an empty home gets the empty progress, a first tour on its first step; a home with a file has no tour key (#657, #937)', async (t) => {
   const empty = await tempDir(t, 'boot-');
   const fresh = await bootHive(empty);
   t.after(() => fresh.server.close());
-  assert.deepEqual(readViewState(empty).tour, { step: 'tools' });
+  assert.deepEqual(readViewState(empty).tour, { seen: [], done: false });
   const { home } = await hiveWithConfig(t, {});
   const existing = await bootHive(home);
   t.after(() => existing.server.close());

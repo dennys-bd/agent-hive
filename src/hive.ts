@@ -13,7 +13,7 @@ import { moveEventsFiles } from './facts.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { parseConfig, predatesComb, readConfig, unnamedWorkspacePath, workspaceScope } from './config.js';
 import { acquireLock, readDaemonPort, releaseLock, removeDaemonSecret, writeAtomically, writeDaemonPort, writeDaemonSecret } from './daemon-files.js';
-import { TOUR_STEPS } from './view-state.js';
+import { NEW_TOUR } from './view-state.js';
 import { readViewState, VIEW_STATE_FILE } from './view-store.js';
 import { pluginSource, PROMPTS_DIR } from './hooks-settings.js';
 import { renderSource } from './benchmark/run-home.js';
@@ -32,6 +32,8 @@ import { createServer, type HiveServer, type ServerDeps, type SourceFactory } fr
 import { loadState } from './state-store.js';
 import { hydrate } from './hydrate.js';
 import { openUsageStore } from './usage-store.js';
+import { createDevTools, type DevTools } from './dev-tools.js';
+import { createDevToolsStore } from './dev-tools-store.js';
 import { BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, MCP_DEFAULTS, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type Source, type SourceItem, type Config, type Exec, type Language } from './types.js';
 import { flatten } from './flows.js';
 
@@ -142,14 +144,18 @@ async function writeStartingConfig(home: string, log: Logger): Promise<Config> {
 }
 
 // #657: only the boot that wrote the starting config starts the tour; a home with a file of its own never gets the key, which the UI reads
-// as done. Keys already in the file stay. A layout never fails a boot (#484), so a failed write only warns: that home sees no tour
+// as done (tourProgressOf). Keys already in the file stay. A layout never fails a boot (#484), so a failed write only warns: that home sees no tour
 function startTour(home: string, log: Logger): void {
   try {
-    writeAtomically(join(home, VIEW_STATE_FILE), `${JSON.stringify({ ...readViewState(home), tour: { step: TOUR_STEPS[0] } })}\n`);
+    writeAtomically(join(home, VIEW_STATE_FILE), `${JSON.stringify({ ...readViewState(home), tour: NEW_TOUR })}\n`);
   } catch (err) {
     log.warn(`view-state: the tour was not started: ${(err as Error).message}`);
   }
 }
+
+// #937: the Developer Tools permission of this daemon's responsible app, its history kept in the home
+const devToolsOf = (home: string, log: Logger, isRun: boolean): DevTools =>
+  createDevTools({ exec: execFileAsync, platform: process.platform, isRun, store: createDevToolsStore(home, log), log });
 
 // #282, #567: a boot adapter's write answer and its refetch reach the server, which exists only after the boot adapters
 type Relay = Pick<ItemStore, 'notify' | 'refetch'>;
@@ -229,7 +235,7 @@ async function bootHiveMode(
   const saved = { ...loaded, tasks: hydrate(loaded.tasks, await storedItems(sources, log)), budget: config.budget, usageRules: config.usageRules, flows: config.comb.flows, ...flatten(config.comb.flows), signals: config.signals };
   // listen() builds the runtime on the bound port, hooks.json and the workspaces' git excludes included (#466)
   const state = runMode?.marker.frozen === true ? frozenState(saved) : saved; // #475: an ended run's Hive starts nothing
-  const server = createServer({ home, runtime: { config, sources }, state, log, systemLanguage: language, ...deps, ...(readModel === undefined ? {} : { readModel }), ...(runMode === undefined ? {} : { runMode }) });
+  const server = createServer({ home, runtime: { config, sources }, state, log, systemLanguage: language, devTools: devToolsOf(home, log, runMode !== undefined), ...deps, ...(readModel === undefined ? {} : { readModel }), ...(runMode === undefined ? {} : { runMode }) });
   relay.notify = (repository: string, kinds: SyncKind[]): void => server.notifyReadModel(repository, kinds);
   relay.refetch = (repository: string, number: number) => server.refetchIssue(repository, number);
   const port = await listenAndRecord(server, home, deps.secret);
@@ -298,7 +304,7 @@ async function bootSetupMode(
 ): Promise<BootedHive> {
   log.info(`boot home=${home} mode=setup reason=${setupFallback.error}`);
   // The read loop idles until the save sets a config: a round with no repositories reads no login and sends no request
-  const server = createServer({ home, setupFallback, proposedWorkspace: proposed, log, systemLanguage: language, ...deps, ...(readModel === undefined ? {} : { readModel }) });
+  const server = createServer({ home, setupFallback, proposedWorkspace: proposed, log, systemLanguage: language, devTools: devToolsOf(home, log, false), ...deps, ...(readModel === undefined ? {} : { readModel }) });
   const bound = await listenAndRecord(server, home, deps.secret);
   console.log(`Agent Hive em modo setup em http://127.0.0.1:${bound} (home: ${home}, pid ${process.pid}, ${setupFallback.error})`);
   return { port: bound, server };

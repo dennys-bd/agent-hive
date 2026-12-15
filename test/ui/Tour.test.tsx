@@ -1,22 +1,34 @@
+import { useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Tour } from '@/components/tour/Tour';
+import type { DevTools } from '@/hooks/use-dev-tools';
 import { setLanguage, t } from '@/i18n';
 import { readView, resetViewState } from '@/lib/view-state';
+import { reached } from '@/components/tour/tour-steps';
+import { FIRST_TOUR_STEPS, NEW_TOUR, TOUR_STEPS, type TourStep } from '../../src/view-state';
 
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 const NONE = { workspaces: 0, sources: 0, startedTasks: 0, isActivityOpen: false };
+const ALL_DONE = { workspaces: 1, sources: 1, startedTasks: 1, isActivityOpen: true };
+const DONE = { seen: TOUR_STEPS, done: true };
+// The stored progress of a tour that is on `step`
+const at = (step: TourStep) => reached(NEW_TOUR, step);
+const APP = { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true };
+const devToolsOf = (known: DevTools['known']): DevTools => ({ info: known, known, refresh: async () => undefined });
+const OFF = devToolsOf({ supported: false });
+const MISSING = devToolsOf({ supported: true, status: 'notAllowed', app: APP, losses: 0 });
 const AGENTS = [{ agent: 'claude' as const, available: true, version: '2.1.0' }];
-const card = (n: number) => screen.queryByRole('dialog', { name: t('tour.step', { n, total: 7 }) });
-const tour = (facts = NONE) => <Tour facts={facts} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} />;
+const card = (n: number, total = 7) => screen.queryByRole('dialog', { name: t('tour.step', { n, total }) });
+const tour = (facts = NONE, devTools = OFF) => <Tour facts={facts} devTools={devTools} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} />;
 
 beforeEach(() => setLanguage('en'));
 afterEach(() => resetViewState());
 
-test('on the step a new home\'s boot wrote, the tour opens on the tools step, 1 of 7, with the tools list (#657)', () => {
-  resetViewState({ tour: { step: 'tools' } });
+test('on the progress a new home\'s boot writes, the tour opens on the tools step, 1 of 7, with the tools list (#657)', () => {
+  resetViewState({ tour: at('tools') });
   render(tour());
   expect(card(1)).toHaveTextContent(t('tour.tools.title'));
   expect(screen.getByRole('list', { name: t('tour.tools.title') })).toBeInTheDocument();
@@ -27,59 +39,122 @@ test('with tour unset (a home that had its own file) or done the tour does not s
   const { unmount } = render(tour());
   expect(screen.queryByRole('dialog')).toBeNull();
   unmount();
-  resetViewState({ tour: { done: true } });
+  resetViewState({ tour: { seen: FIRST_TOUR_STEPS, done: true } });
   render(tour());
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 test('skip tour sets it done and closes it (#657)', async () => {
   const user = userEvent.setup();
-  resetViewState({ tour: { step: 'flow' } });
+  resetViewState({ tour: at('flow') });
   render(tour());
   await user.click(screen.getByRole('button', { name: t('tour.skip') }));
-  expect([readView('tour'), screen.queryByRole('dialog')]).toEqual([{ done: true }, null]);
+  expect([readView('tour'), screen.queryByRole('dialog')]).toEqual([DONE, null]);
 });
 
 test('next moves the tools step on; the workspace step moves on by itself once a workspace exists, and writes where it is (#657)', async () => {
   const user = userEvent.setup();
-  resetViewState({ tour: { step: 'tools' } });
+  resetViewState({ tour: at('tools') });
   const { rerender } = render(tour());
   await user.click(screen.getByRole('button', { name: t('tour.next') }));
   expect(card(2)).toHaveTextContent(t('tour.workspace.title'));
   expect(screen.queryByRole('button', { name: t('tour.next') })).toBeNull();
   rerender(tour({ ...NONE, workspaces: 1 }));
-  await waitFor(() => expect(readView('tour')).toEqual({ step: 'source' }));
+  await waitFor(() => expect(readView('tour')).toEqual(at('source')));
   expect(card(3)).toHaveTextContent(t('tour.source.title'));
 });
 
 test('the activity step moves on to automation once its activity is open (#657)', async () => {
-  resetViewState({ tour: { step: 'activity' } });
+  resetViewState({ tour: at('activity') });
   const { rerender } = render(tour({ ...NONE, workspaces: 1, startedTasks: 1 }));
   expect(card(6)).toHaveTextContent(t('tour.activity.title'));
   rerender(tour({ ...NONE, workspaces: 1, startedTasks: 1, isActivityOpen: true }));
-  await waitFor(() => expect(readView('tour')).toEqual({ step: 'automation' }));
+  await waitFor(() => expect(readView('tour')).toEqual(at('automation')));
   expect(card(7)).toHaveTextContent(t('tour.automation.title'));
 });
 
 test('the last step finishes the tour, and leave on yellow ends it too (#657)', async () => {
   const user = userEvent.setup();
-  resetViewState({ tour: { step: 'automation' } });
+  resetViewState({ tour: at('automation') });
   const { unmount } = render(tour());
   await user.click(screen.getByRole('button', { name: t('tour.done') }));
-  expect(readView('tour')).toEqual({ done: true });
+  expect(readView('tour')).toEqual(DONE);
   unmount();
-  resetViewState({ tour: { step: 'automation' } });
+  resetViewState({ tour: at('automation') });
   render(tour());
   await user.click(screen.getByRole('button', { name: t('tour.automation.keep') }));
-  expect(readView('tour')).toEqual({ done: true });
+  expect(readView('tour')).toEqual(DONE);
 });
 
 test('a step whose control is on screen sits beside it; one whose control is not docks at the bottom right (#657)', async () => {
-  resetViewState({ tour: { step: 'flow' } });
+  resetViewState({ tour: at('flow') });
   const { unmount } = render(<><div data-tour="flow" />{tour()}</>);
   await waitFor(() => expect(card(4)?.style.left).not.toBe(''));
   unmount();
-  resetViewState({ tour: { step: 'flow' } });
+  resetViewState({ tour: at('flow') });
   render(tour());
   expect([card(4)?.style.left, card(4)?.style.right]).toEqual(['', '24px']);
+});
+
+test('nothing shows before the first answer about the permission, so the count never changes under the user (#937)', () => {
+  resetViewState({ tour: NEW_TOUR });
+  const { rerender } = render(tour(NONE, devToolsOf(undefined)));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  rerender(tour(NONE, MISSING));
+  expect(card(1, 8)).toBeInTheDocument();
+});
+
+test('with the permission missing the second of eight steps is its card, which stays when the switch goes on and leaves by next (#937)', async () => {
+  const user = userEvent.setup();
+  resetViewState({ tour: NEW_TOUR });
+  const { rerender } = render(tour(NONE, MISSING));
+  await user.click(screen.getByRole('button', { name: t('tour.next') }));
+  expect(screen.getByRole('dialog', { name: t('devTools.title') })).toHaveTextContent(t('tour.step', { n: 2, total: 8 }));
+  rerender(tour(NONE, devToolsOf({ supported: true, status: 'reopen', app: APP, losses: 0 })));
+  expect(screen.getByRole('dialog', { name: t('devTools.reopen.title', { app: 'Agent Hive' }) })).toHaveTextContent(t('tour.step', { n: 2, total: 8 }));
+  await user.click(screen.getByRole('button', { name: t('tour.next') }));
+  expect(card(3, 8)).toHaveTextContent(t('tour.workspace.title'));
+});
+
+test('a home whose tour was done sees only the step added later, as new in the tour, and never again once closed (#937)', async () => {
+  const user = userEvent.setup();
+  resetViewState({ tour: { done: true } });
+  const { unmount } = render(tour(NONE, MISSING));
+  expect(screen.getByRole('dialog', { name: t('devTools.title') })).toHaveTextContent(t('tour.new'));
+  expect(screen.queryByRole('button', { name: t('tour.skip') })).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('tour.new.done') }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(readView('tour')).toEqual(DONE);
+  unmount();
+  render(tour(NONE, MISSING));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+// App's side of a replay: it holds the step
+function Replay({ devTools = OFF }: { devTools?: DevTools }) {
+  const [step, setStep] = useState<TourStep | undefined>('tools');
+  return <Tour facts={ALL_DONE} devTools={devTools} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} replay={step} onReplay={setStep} />;
+}
+
+test('a replay walks every step by its own button, whatever already happened, centred when the control is not there, and ends done (#937)', async () => {
+  const user = userEvent.setup();
+  resetViewState({ tour: DONE });
+  render(<Replay />);
+  for (let n = 1; n <= 6; n += 1) {
+    expect(card(n)?.style.left).toBe('50%');
+    await user.click(screen.getByRole('button', { name: t('tour.next') }));
+  }
+  expect(card(7)).toHaveTextContent(t('tour.automation.title'));
+  expect(screen.getByRole('button', { name: t('tour.automation.keep') })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: t('tour.done') }));
+  expect([screen.queryByRole('dialog'), readView('tour')]).toEqual([null, DONE]);
+});
+
+test('a replay skipped in the middle of a first tour ends that tour too (#937)', async () => {
+  const user = userEvent.setup();
+  resetViewState({ tour: at('source') });
+  render(<Replay devTools={MISSING} />);
+  expect(card(1, 8)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: t('tour.skip') }));
+  expect([screen.queryByRole('dialog'), readView('tour')]).toEqual([null, DONE]);
 });

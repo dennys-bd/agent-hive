@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type * as TestNode from '../scripts/test-node.mjs';
 import { until } from './lsp-helpers.js';
@@ -11,7 +11,7 @@ import { tempDir } from './temp-dir.js';
 
 // .mjs files are not copied to dist/: this file, run from dist/test/, climbs back to the repo's scripts/ (#624).
 const RUNNER = new URL('../../scripts/test-node.mjs', import.meta.url);
-const { testFiles }: typeof TestNode = await import(RUNNER.href);
+const { DIST, ROOT, fileArgs, testFiles }: typeof TestNode = await import(RUNNER.href);
 
 // A dist/-shaped tree: test files under the globs, a helper that is not a test, and a file outside every glob.
 const TREE = ['test/b.test.js', 'test/a.test.js', 'test/helpers.js', 'test/agents/c.test.js', 'test/benchmark/d.test.js', 'test/fixtures/runner/e.js'];
@@ -40,6 +40,13 @@ test('a selection with no file fails instead of passing green (#624)', async (t)
   assert.throws(() => testFiles({ root: noTests }), /no test file selected/);
   const root = await distRoot(t);
   assert.throws(() => testFiles({ root, exclude: ['test/**'] }), /no test file selected/);
+});
+
+// Windows refuses a command line over 32,767 characters, and the whole suite is on one (#937)
+test('the files of dist/ go to node --test relative to the repo root, where it runs; a root elsewhere still resolves (#937)', async (t) => {
+  assert.deepEqual(fileArgs({ root: DIST, files: ['test/a.test.js'] }), [join('dist', 'test', 'a.test.js')]);
+  const root = await distRoot(t);
+  assert.deepEqual(fileArgs({ root, files: ['test/a.test.js'] }).map((file) => resolve(ROOT, file)), [join(root, 'test/a.test.js')]);
 });
 
 // The probe, compiled outside every glob, copied into a dist/-shaped root of its own: the runner's real globs pick it up there

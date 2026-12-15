@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '@/App';
 import { setLanguage, t } from '@/i18n';
-import { resetViewState } from '@/lib/view-state';
-import type { Stage, SettingsInfo, Worker, State } from '../../src/types';
+import { loadViewState, resetViewState } from '@/lib/view-state';
+import type { DevToolsInfo, Stage, SettingsInfo, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
@@ -29,6 +29,8 @@ vi.mock('@/hooks/use-settings-info', () => ({
     reload: vi.fn(async () => setupInfoBox.info),
   }),
 }));
+const devToolsBox = vi.hoisted((): { known: DevToolsInfo } => ({ known: { supported: false } }));
+vi.mock('@/hooks/use-dev-tools', () => ({ useDevTools: () => ({ info: devToolsBox.known, known: devToolsBox.known, refresh: async () => undefined }) })); // #937
 vi.mock('@/hooks/use-comments', () => ({ useComments: () => ({ kind: 'unsupported' }) }));
 vi.mock('@/hooks/use-task-files', () => ({ useTaskFiles: () => [] })); // #258: this file's fetch mocks are not shaped like TaskFile[]
 
@@ -44,7 +46,7 @@ const savableSetupInfo: SettingsInfo = {
   },
 };
 
-beforeEach(() => { setLanguage('pt'); currentState = undefined; setupInfoBox.info = defaultSetupInfo; });
+beforeEach(() => { setLanguage('pt'); currentState = undefined; setupInfoBox.info = defaultSetupInfo; devToolsBox.known = { supported: false }; });
 afterEach(() => vi.unstubAllGlobals());
 
 const stages: Stage[] = [{ name: 'dev', from: { board: ['Ready'] }, prompt: '/hive-build {url}' }];
@@ -303,7 +305,7 @@ test('an unconfigured info renders the full-page setup, with no dashboard mounte
 });
 
 test('a new home\'s tour shows over the dashboard; a home without the tour key shows none (#657)', async () => {
-  resetViewState({ tour: { step: 'tools' } });
+  resetViewState({ tour: { seen: [], done: false } });
   currentState = state([], worker());
   const { unmount } = render(<App />);
   expect(await screen.findByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toBeInTheDocument();
@@ -313,4 +315,59 @@ test('a new home\'s tour shows over the dashboard; a home without the tour key s
   render(<App />);
   await screen.findByRole('contentinfo'); // the dashboard rendered
   expect(screen.queryByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toBeNull();
+});
+
+test('after a view state that did not load no tour shows, since its empty progress is not the home\'s (#937)', async () => {
+  devToolsBox.known = { supported: true, status: 'notAllowed', app: { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true }, losses: 0 };
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))));
+  currentState = state([], worker());
+  resetViewState();
+  const { unmount } = render(<App />);
+  expect(await screen.findByRole('dialog', { name: t('devTools.title') })).toBeInTheDocument();
+  unmount();
+  await loadViewState();
+  render(<App />);
+  await screen.findByRole('contentinfo');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+const missing = (losses: number): DevToolsInfo => ({ supported: true, status: 'notAllowed', app: { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true }, losses });
+
+test('the Developer Tools tip shows after the tour, in another opening and never in the one that showed a step; its × holds under Settings too (#937)', async () => {
+  const user = userEvent.setup();
+  const select = stubBridge();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  devToolsBox.known = missing(0);
+  setupInfoBox.info = savableSetupInfo;
+  currentState = state([], worker());
+  resetViewState();
+  const first = render(<App />);
+  await user.click(await screen.findByRole('button', { name: t('tour.new.done') }));
+  expect(screen.queryByRole('dialog')).toBeNull(); // the step was shown: no tip on top of it
+  first.unmount();
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: t('devTools.close') }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  select({ view: 'settings' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument());
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('replay tour closes Settings, opens the activities view and starts on the first step, with the tour long done (#937)', async () => {
+  const user = userEvent.setup();
+  const select = stubBridge();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  setupInfoBox.info = savableSetupInfo;
+  currentState = state([], worker());
+  resetViewState();
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: 'tarefas' }));
+  select({ view: 'settings' });
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  await user.click(screen.getByRole('button', { name: t('settings.tours.replay') }));
+  expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toHaveTextContent(t('tour.tools.title'));
+  expect(screen.getByRole('button', { name: 'atividades' })).toHaveAttribute('aria-current', 'page');
 });

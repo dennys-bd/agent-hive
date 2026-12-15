@@ -1,16 +1,19 @@
-// The first-use tour's progress (#657): the step reached, or done once skipped or finished, per viewer in the view state (#484), never a
-// setting. Only a new home's boot writes the first step; done, unset and anything unreadable all read as no tour.
-import { TOUR_STEPS, type TourStep } from '../../view-state.js';
+// The first-use tour's progress (#657, #937): the steps seen and whether it was finished or skipped, per viewer in the view state (#484),
+// never a setting. Only a new home's boot starts it. Beside it, the Developer Tools tip's dismissals (#937).
+import { type TourProgress, tourProgressOf } from '../../view-state.js';
 import { readView, writeView } from './view-state.js';
 
-export type TourState = { step: TourStep } | { done: true };
+export const readTour = (): TourProgress => tourProgressOf(readView('tour'));
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isStep = (value: unknown): value is TourStep => TOUR_STEPS.some((step) => step === value);
+export const writeTour = (progress: TourProgress): void => writeView('tour', progress);
 
-/** The step a stored value holds; undefined for done and for anything else. */
-export const tourStepOf = (value: unknown): TourStep | undefined => (isRecord(value) && isStep(value.step) ? value.step : undefined);
+const dismissals = (): Record<string, unknown> => {
+  const value = readView('devToolsTip');
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {};
+};
 
-export const readTourStep = (): TourStep | undefined => tourStepOf(readView('tour'));
+/** How many losses the app had when its tip was dismissed; anything but that number means never. */
+export const tipDismissedAt = (appId: string): unknown => dismissals()[appId];
 
-export const writeTour = (state: TourState): void => writeView('tour', state);
+/** "Don't show again" until the app loses the permission once more. */
+export const dismissTip = (appId: string, losses: number): void => writeView('devToolsTip', { ...dismissals(), [appId]: losses });
