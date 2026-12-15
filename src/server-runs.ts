@@ -58,7 +58,7 @@ const isLive = (state: State, id: string): boolean =>
  * task's sessions (#304). The checks answer what the reducer would ignore in silence, so the UI is never left without an answer. */
 export function registerRunRoutes(app: Express, deps: TaskRouteDeps): void {
   registerPtyRoutes(app, deps);
-  registerStageStopRoute(app, deps, '/activities/:id/ci/stop', (a) => a.ci !== undefined, (activityId) => ({ type: 'stopCi', activityId }), NO_WAIT_MESSAGE);
+  registerStageStopRoute(app, deps, '/activities/:id/ci/stop', (a) => a.ci !== undefined && a.wait === undefined, (activityId) => ({ type: 'stopCi', activityId }), NO_WAIT_MESSAGE); // #1183: a wait's CI ends with the wait
   registerStageStopRoute(app, deps, '/activities/:id/wait/stop', (a) => a.wait !== undefined, (activityId) => ({ type: 'stopWait', activityId }), NO_STAGE_WAIT_MESSAGE); // #1181
   registerStageStopRoute(app, deps, '/activities/:id/evaluate/stop', (a) => a.evaluate !== undefined, (activityId) => ({ type: 'stopEvaluate', activityId }), NO_EVALUATION_MESSAGE);
   registerSleepRoutes(app, deps);

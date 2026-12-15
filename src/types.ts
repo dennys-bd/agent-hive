@@ -456,11 +456,11 @@ export interface Stage {
   commands?: string[]; // #755: with action commands only: names in comb.commands, in the order they run; a name the Comb lost fails the stage when it runs
   stopOnFailure?: boolean; // #755: with action commands only: the first non-zero exit ends the stage; false runs them all and joins the failures
   onMissing?: OnMissing; // #755: with action commands only, required there: a command with no line in the task's workspace fails the stage or is skipped
-  ciChecks?: CiChecks; // #834: with action waitForCi only, required there: which checks the wait counts
+  ciChecks?: CiChecks; // #834: with action waitForCi, or a wait checking ci (#1183), only; required there: which checks the wait counts
   checks?: string[]; // #834: with ciChecks list only, required there: names or patterns (* = any run of characters), case-insensitive
-  rerunOnce?: boolean; // #834: with action waitForCi only, required there: re-run the failed Actions jobs once per head commit before failing
-  timeout?: string; // #834, #598: with action waitForCi only: how long one check may run, from its own start (TIMEOUT); absent = no limit
-  queueTimeout?: string; // #598: with action waitForCi only: how long a check may wait for a runner, from its suite's creation (TIMEOUT); absent = no queue limit
+  rerunOnce?: boolean; // #834: with action waitForCi, or a wait checking ci (#1183), only; required there: re-run the failed Actions jobs once per head commit before failing
+  timeout?: string; // #834, #598: with action waitForCi, or a wait checking ci (#1183), only: how long one check may run, from its own start (TIMEOUT); absent = no limit
+  queueTimeout?: string; // #598: with action waitForCi, or a wait checking ci (#1183), only: how long a check may wait for a runner, from its suite's creation (TIMEOUT); absent = no queue limit
   conditions?: WaitCondition[]; // #1181: with action wait only, required there: what the wait checks, in WAIT_CONDITIONS order
   reviewsExcept?: string[]; // #1181: with "reviews" in conditions only: repositories whose PRs never hold the reviews condition (node 1.4)
   reviewers?: EvaluateRow[]; // #877: with action evaluate only, required there (may be empty): each runs read-only in parallel with its focus
@@ -624,7 +624,8 @@ export interface StageCiCheck { name: string; state: PrCheck['state']; url?: str
 
 /** A wait-for-CI stage in flight (#834): when it started (the queue's clock for a missing check, an awaiting, a no-PR or a noRerun wait (#598),
  * and the fact log's duration), the head commits whose failures were re-run, the last read's count for the card, and the flags that keep a
- * read from acting twice. Persisted: the wait goes on after a boot. */
+ * read from acting twice. Persisted: the wait goes on after a boot. A wait stage checking ci (#1183) holds one beside its StageWait until that wait
+ * ends, past a pass too, with `since` starting over when a read takes the pass back. */
 export interface StageCi {
   stage: string; since: string; reran: string[];
   rerunAt?: string; // when the last re-run was asked (ISO): a failure on a re-run head completed by then is the old one, still read as pending
@@ -753,7 +754,7 @@ export interface Activity {
   setup?: TaskSetup; deleting?: true; // never survive a boot
   lastSetup?: SetupRows; // #390: the last setup that failed, its run and rows, for the Start dialog once the mark is gone; dropped by the next setupStarted and a manual start; persisted like error
   commands?: StageCommands; // #755: a commands stage in flight: the task is running; persisted so the boot stops it, never past the boot
-  ci?: StageCi; // #834: a wait-for-CI stage in flight: no worker, no process; persisted, so the wait goes on after a boot
+  ci?: StageCi; // #834: a wait-for-CI stage, or a wait checking ci (#1183), in flight: no worker, no process; persisted, so the wait goes on after a boot
   wait?: StageWait; // #1181: a wait stage in flight: no worker, no process; its approval, when checked, is `approval`; persisted
   evaluate?: StageEvaluate; // #877: an evaluate stage in flight: the task is running; persisted so the boot stops it
   sync?: ForkSyncResult; // #854: the last automatic fork sync before this activity's worktree, failed or not; persisted while the activity lives
