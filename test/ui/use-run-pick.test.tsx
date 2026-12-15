@@ -39,3 +39,14 @@ test('a start posts only what differs from the stage: absent stays the stage\'s;
   expect(openBody(initial, TASK, state)).toEqual({ kind: 'claude', continueId: CLAUDE });
   expect(openBody({ ...initial, session: NEW_SESSION }, TASK, state)).toEqual({ kind: 'claude' });
 });
+
+test('a session a block stopped is the initial pick, with its own agent: untouched it posts nothing, a new session posts new (#1196)', () => {
+  const ran = (id: string, agent: Session['agent']): Session => ({ ...session(id, agent), stages: ['build'] });
+  const held = (sessions: Session[], blockedSession: string): State => withWork(stateWith(sessions), 'I1', { blockedSession }, { sessions });
+  const state = held([ran(CODEX, 'codex')], CODEX);
+  const initial = initialPicks(TASK, state, 'claude');
+  expect(initial).toEqual({ agent: 'codex', model: '', session: PREVIOUS_SESSION, specializedAgent: '', args: '' });
+  expect(startBody(initial, initial)).toEqual({});
+  expect(startBody({ ...initial, session: NEW_SESSION }, initial)).toEqual({ session: NEW_SESSION });
+  expect(initialPicks(TASK, held([ran(CODEX, 'codex'), ran(CLAUDE, 'claude')], CODEX), 'claude').session).toBe(CODEX); // a later run is the previous one
+});

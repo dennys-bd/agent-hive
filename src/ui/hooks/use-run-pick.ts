@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { stageModelFor } from '../../agents';
+import { blockedSession } from '../../task-runs';
 import { previousSession, stageOf, worktreeSessions } from '../../tasks';
 import type { AgentId, LaunchPick, Session, State, Task } from '../../types';
 import { launchOf, type SessionPicks } from '@/lib/new-session';
@@ -24,8 +25,13 @@ const canResume = (value: string, agent: AgentId, task: Task | undefined, state:
   value === NEW_SESSION || (task !== undefined && sessionOf(value, task, state)?.agent === agent);
 
 /** What the stage would run with (#290): its agent, the model left to runModel's chain, the previous stage's session when the stage continues
- * and its agent can resume it, no specialized agent, no arguments. */
+ * and its agent can resume it, no specialized agent, no arguments. A session a block stopped (#1196) comes before the stage's, with its own
+ * agent; the field lists the last stage run's as PREVIOUS_SESSION only. */
 export function initialPicks(task: Task | undefined, state: State, defaultAgent: AgentId): RunPicks {
+  const blocked = task === undefined ? undefined : blockedSession(task, state);
+  if (task !== undefined && blocked !== undefined) {
+    return { agent: blocked.agent, model: '', session: previousSession(task, state)?.id === blocked.id ? PREVIOUS_SESSION : blocked.id, specializedAgent: '', args: '' };
+  }
   const stage = task === undefined ? undefined : stageOf(state.stages, task.stage);
   const agent = stage?.agent ?? defaultAgent;
   const isResumed = stage?.session === 'continue' && canResume(PREVIOUS_SESSION, agent, task, state);
