@@ -40,7 +40,7 @@ export function RunCard({ card, onAction }: { card: RunCardRow; onAction(card: R
         ))}
       </div>
       {card.heldBy !== undefined && <p className="text-waiting text-xs">{t('benchmark.execution.card.held', { rule: ruleLabel(card.heldBy, defaultAgent) })}</p>}
-      <div className="flex min-h-[18px] items-start gap-4 text-muted-foreground text-xs">
+      <div className="flex min-h-[18px] flex-wrap items-start gap-x-4 gap-y-1 whitespace-nowrap text-muted-foreground text-xs">
         <span>{t('benchmark.execution.card.delivered', { delivered: card.delivered, total: card.total })}</span>
         {card.tokens !== undefined && <span>{t('benchmark.execution.run.tokens', { n: tokensText(card.tokens) })}</span>}
         {card.ms !== undefined && <span>{hoursMinutes(card.ms)}</span>}
