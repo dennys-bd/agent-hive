@@ -360,7 +360,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const systemLanguage = deps.systemLanguage ?? 'en';
   const sourceFactory: SourceFactory = deps.sourceFactory ?? ((spec, items) => createSource(spec, { log, ghToken, ...(items === undefined ? {} : { items }) }));
   // The daemon's ptys (#251) reach every spawn.
-  const ptys = createPtyHost(deps.spawnPty ?? NO_PTY, (message) => log.error(message)); // #696: a ring that cannot be written
+  const ptys = createPtyHost(deps.spawnPty ?? NO_PTY, (message) => log.error(message), (message) => log.debug(message)); // #696: a ring that cannot be written; #1216: the grids
   // #955: claude setup-token in a pty of the daemon's own, never the host's, whose scrollback ring would keep the token. The env and the
   // binary are a worker's: what a child of the Hive must not inherit dropped, claude found where agentCommand finds it
   const claudeAdd = createClaudeAdd({

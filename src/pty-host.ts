@@ -3,6 +3,7 @@
 
 import { writeFileSync } from 'node:fs';
 import type { TerminalSize } from './terminal-wire.js';
+import { shortId } from './log.js';
 import { SLEPT_MAX } from './types.js';
 
 /** The slice of node-pty's IPty the host uses; run.ts hands the real one, tests a fake. */
@@ -20,6 +21,9 @@ export const PTY_SCROLLBACK_BYTES = 1024 * 1024;
 const PTY_COLS = 200; // before any page has sent a grid (#808): a worker that prints before any tab opens wraps at 200, not 80
 const PTY_ROWS = 50;
 const DEFAULT_GRID: TerminalSize = { cols: PTY_COLS, rows: PTY_ROWS };
+// How long a forced redraw holds the pty one row off (#1216): 100 ms reached a program that blocks 150 ms at a time in 7 of 10 tries, 200 ms in
+// 10 of 10. A program blocked for longer still misses it: node reads the size when its SIGWINCH is handled, not when it is sent.
+export const REDRAW_HOLD_MS = 200;
 const LOG_MODE = 0o600; // a terminal's output holds whatever the user typed and printed (#696)
 
 /** What a woken terminal's ring carries right after its seed (#831): the modes a program sets and leaves set when it dies under its
@@ -109,6 +113,7 @@ interface Entry {
   listeners: Set<Listener>;
   keep?: PtyKeep;
   grid?: TerminalSize; // #808: the pty's current grid, which a resize to the same is dropped against; a setup's pipe (adopt) has none
+  hold?: { target: TerminalSize; timer: NodeJS.Timeout }; // #1216: a forced redraw's way back, pending: the pty is one row off until it runs
   killed?: true; // #644: kill() was called; under ConPTY the code cannot say so (a killed pty exits 1 or 0xC000013A, not 0)
 }
 
@@ -140,6 +145,7 @@ interface HostMaps {
   forgotten: Set<string>; // #672: live runs whose transcript must not outlive them: their tab closed as they slept
   largest?: TerminalSize; // #808: the largest grid a page asked for since boot, each side on its own; never persisted, never shrinks
   onError(message: string): void;
+  onDebug(message: string): void; // #1216: the grids a pty takes
 }
 
 // ponytail: the host's own bound, the oldest agent run going past SLEPT_MAX. The reducer's forgetScrollback is the rule, sent for every run
@@ -169,6 +175,7 @@ function end(h: HostMaps, ptyId: string, entry: Entry, exitCode: number): void {
 
 // The pty's exit: its entry leaves, its tail kept as `keep` asks, and every viewer hears it once, with whether the host killed it (#644)
 function exited(h: HostMaps, ptyId: string, entry: Entry, exitCode: number): void {
+  if (entry.hold !== undefined) clearTimeout(entry.hold.timer); // #1216: a resize on a pty that is gone would throw
   // a terminal woken while this pty still died holds the id now (#696): its entry stays, and no ended tail shadows it
   if (h.entries.get(ptyId) === entry) {
     h.entries.delete(ptyId);
@@ -247,27 +254,47 @@ function grow(h: HostMaps, { cols, rows }: TerminalSize): void {
 }
 
 // #389: a program redraws its whole screen only on SIGWINCH, which the kernel sends only on a real change of size, and signalling the
-// process group would reach the shell rather than the foreground program. So the pty goes one row off and back. entry.grid follows each
-// size the pty took, so a throw on the way back leaves it true and the next post of the grid is not dropped. No grow: the size in between
-// is no page's grid.
-function redrawAt(entry: Entry, { cols, rows }: TerminalSize): void {
+// process group would reach the shell rather than the foreground program. So the pty goes one row off and back. #1216: the way back waits
+// REDRAW_HOLD_MS, since a program reads only the size it finds when it looks and saw none change when both resizes came at once. entry.grid
+// follows each size the pty took, so a throw on the way back leaves it true and the next post of the grid is not dropped. No grow: the size
+// in between is no page's grid.
+function redrawAt(h: HostMaps, ptyId: string, entry: Entry, target: TerminalSize): void {
+  const { cols, rows } = target;
   const off = rows > 1 ? rows - 1 : rows + 1;
+  h.onDebug(`pty ${shortId(ptyId)} redraw ${cols}x${rows}`);
   entry.pty.resize(cols, off);
   entry.grid = { cols, rows: off };
-  entry.pty.resize(cols, rows);
-  entry.grid = { cols, rows };
+  const timer = setTimeout(() => {
+    delete entry.hold;
+    try {
+      entry.pty.resize(cols, rows);
+      entry.grid = target;
+    } catch (err) { // the fd closing under a racing exit: outside the socket's try, so a throw would be uncaught in the daemon
+      h.onError(`redraw: ${(err as NodeJS.ErrnoException).code ?? 'resize failed'}`);
+    }
+  }, REDRAW_HOLD_MS);
+  timer.unref();
+  entry.hold = { target, timer };
 }
 
+const sameGrid = (grid: TerminalSize | undefined, cols: number, rows: number): boolean => grid?.cols === cols && grid.rows === rows;
+
 // #808: the grid the pty already has is dropped, so a view that posts it again costs the program no SIGWINCH; unless the view asks for a
-// redraw (#389): it just attached, or its own grid changed while the pty's did not
+// redraw (#389): it just attached, or its own grid changed while the pty's did not. #1216: during a redraw's hold the grid it returns to
+// counts as the pty's, so a repeat of it is dropped without restarting the timer; another grid cancels the return and applies at once.
 function resize(h: HostMaps, ptyId: string, cols: number, rows: number, redraw = false): boolean {
   const entry = h.entries.get(ptyId);
   if (!entry) return false;
-  const isSame = entry.grid?.cols === cols && entry.grid.rows === rows;
-  if (isSame) {
-    if (redraw) redrawAt(entry, { cols, rows });
+  if (sameGrid(entry.hold?.target, cols, rows)) return true;
+  if (entry.hold !== undefined) {
+    clearTimeout(entry.hold.timer);
+    delete entry.hold;
+  }
+  if (sameGrid(entry.grid, cols, rows)) {
+    if (redraw) redrawAt(h, ptyId, entry, { cols, rows });
     return true;
   }
+  h.onDebug(`pty ${shortId(ptyId)} resize ${entry.grid === undefined ? '-' : `${entry.grid.cols}x${entry.grid.rows}`} -> ${cols}x${rows}`);
   entry.pty.resize(cols, rows);
   entry.grid = { cols, rows };
   grow(h, entry.grid);
@@ -276,11 +303,12 @@ function resize(h: HostMaps, ptyId: string, cols: number, rows: number, redraw =
 
 /** The daemon's ptys by pty id (#251). An unknown id answers false or undefined, never a throw: the routes pass the page's ids straight in.
  * An agent run's scrollback outlives its exit (#672), until the reducer's forgetScrollback, so its sleeping tab can still show it. */
-export function createPtyHost(spawnPty: SpawnPty, onError: (message: string) => void = () => undefined): PtyHost { // onError: the server's log; a test may leave it out
-  const h: HostMaps = { entries: new Map(), ended: new Map(), forgotten: new Set(), onError };
+export function createPtyHost(spawnPty: SpawnPty, onError: (message: string) => void = () => undefined, onDebug: (message: string) => void = () => undefined): PtyHost { // the server's log; a test may leave them out
+  const h: HostMaps = { entries: new Map(), ended: new Map(), forgotten: new Set(), onError, onDebug };
   return {
     spawn: (ptyId, [file, ...args], cwd, env, keep, size) => {
       const grid = size ?? h.largest ?? DEFAULT_GRID;
+      h.onDebug(`pty ${shortId(ptyId)} born ${grid.cols}x${grid.rows}`);
       serve(h, ptyId, spawnPty(file, args, { cwd, env, cols: grid.cols, rows: grid.rows }), keep, grid);
       if (size !== undefined) grow(h, size); // only a page's grid: a fallback spawn widens nothing
     },

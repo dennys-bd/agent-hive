@@ -31,3 +31,5 @@ export const POSIX_TEMP_REPO: string | false = process.platform === 'win32' && '
 export const NO_SH_SCRIPT: string | false = process.platform === 'win32' && 'win32 runs no shebang script as gh: the fake gh is a sh file found on PATH';
 // #945: the fake getent is a #!/bin/sh file found on PATH by the login shell line; whether Git's sh.exe runs an extensionless script there is not proven
 export const NO_FAKE_GETENT: string | false = process.platform === 'win32' && 'the fake getent is a sh file found on PATH: Git\'s sh.exe running it by its bare name is not proven';
+// #1216: a ConPTY paints the screen again on a resize and node there sees no SIGWINCH; test/pty-spawn.test.ts checks that repaint on the Windows lane
+export const NO_SIGWINCH: string | false = process.platform === 'win32' && 'win32 has no SIGWINCH: a node program there sees no resize event, the Windows lane checks the repaint instead';
