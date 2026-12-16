@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import { setLanguage } from '@/i18n';
-import { executorLine, showsPill, transitionLabel, verdictLabel } from '@/lib/flow-labels';
+import { executorLine, exitLabel, showsPill, transitionLabel, verdictLabel, waitLine } from '@/lib/flow-labels';
 import type { Stage } from '../../src/types';
 
 // Which transitions the flow view labels (#908, handoff §2).
@@ -31,9 +31,14 @@ test('an evaluate stage\'s fixed verdicts read aprovou / reprovou; every other s
   expect(executorLine({ ...stage, reviewers: [] })).toBe('só o juiz');
 });
 
-test("a wait stage's line is the wait action's name, in both languages (#1190)", () => {
+test("a wait stage's line names its conditions, in both languages (#1187)", () => {
   const stage: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };
-  expect(executorLine(stage)).toBe('aguardar');
+  const lines = (): string[] => [waitLine([]), executorLine(stage), waitLine(['approval', 'ci']), waitLine(['approval', 'ci', 'reviews', 'merge'])];
+  expect(lines()).toEqual(['sem condições', 'aguarda aprovação', 'aguarda aprovação e CI', 'aguarda aprovação, CI, revisões e merge']);
   setLanguage('en');
-  expect(executorLine(stage)).toBe('wait');
+  expect(lines()).toEqual(['no conditions', 'waits for approval', 'waits for approval and CI', 'waits for approval, CI, reviews and merge']);
+});
+
+test('a stop names every trigger in the viewer\'s language, an agent\'s own verdict as written (#1187)', () => {
+  expect(['passed', 'ciFailed', 'changesRequested', 'merged', 'approved', 'verdict:failed', 'verdict:big'].map(exitLabel)).toEqual(['passou', 'CI falhou', 'mudanças pedidas', 'mergeado', 'aprovado', 'falhou', 'big']);
 });

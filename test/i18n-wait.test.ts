@@ -18,3 +18,14 @@ test('the pills read the design\'s words (#1181)', () => {
   assert.deepEqual(['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => pill('en', t)), ['passed', 'CI failed', 'changes requested', 'merged']);
   assert.deepEqual(['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => pill('pt', t)), ['passou', 'CI falhou', 'mudanças pedidas', 'mergeado']);
 });
+
+test('the "when" of a wait\'s triggers reads as the design draws it, in both languages (#1187)', () => {
+  const when = (lang: 'en' | 'pt', suffix = '') => ['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => (messages[lang] as Record<string, string>)[`settings.transitions.when.${t}${suffix}`]);
+  assert.deepEqual(when('pt'), ['quando a espera passa', 'quando o CI falha', 'quando pedem mudanças', 'quando o PR é mergeado']);
+  assert.deepEqual(when('pt', '.hint'), [
+    'automática: todas as condições da espera passaram', 'automática: na hora, sem esperar as outras condições',
+    'automática: na hora, sem esperar as outras condições', 'automática: na hora, à frente das outras condições',
+  ]);
+  assert.deepEqual(when('en'), ['when the wait passes', 'when CI fails', 'when changes are requested', 'when the PR is merged']);
+  assert.ok(when('en', '.hint').every((hint) => hint.startsWith('automatic: ')));
+});

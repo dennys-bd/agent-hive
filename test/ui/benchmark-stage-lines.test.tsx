@@ -30,7 +30,7 @@ test('verdicts and the node line per kind of stage (#536)', () => {
 
 test("a wait stage: its node, who approves it and the entry its passed exit gives (#1190)", () => {
   const wait = { name: 'PR', action: 'wait' as const, conditions: ['approval' as const] };
-  expect(nodeLine(wait)).toBe('aguardar');
+  expect(nodeLine(wait)).toBe('aguarda aprovação');
   expect(verdictsText(wait)).toBe('aprovado pelo run');
   expect(verdictsText({ ...wait, manualApproval: true })).toBe('aprovação manual');
   const flow = { stages: [wait, { name: 'Ship', prompt: '/ship {id}' }], transitions: [{ from: 'PR', to: 'Ship', when: 'passed' as const }] };
