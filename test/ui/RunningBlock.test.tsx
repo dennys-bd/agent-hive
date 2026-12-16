@@ -4,15 +4,15 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { RunningBlock } from '@/components/RunningBlock';
 import { StageOutputContext } from '@/hooks/use-console';
 import { setLanguage } from '@/i18n';
-import type { Activity, Stage, StageCi, StageCiCheck, StageCommands, State, Task, Transition } from '../../src/types';
+import type { Activity, Stage, StageCi, StageCiCheck, StageCommands, StageWait, State, Task, Transition } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { withWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
 
-// The details panel's block while a stage runs with no agent (#914): a wait for CI or a commands stage, over a fixed clock.
+// The details panel's block while a stage runs with no agent (#914): a wait's CI or a commands stage, over a fixed clock.
 
 const NOW = '2026-10-10T10:05:10.000Z';
-const CI: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+const CI: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
 const CHECKS: Stage = { name: 'checks', from: { board: ['Checks'] }, action: 'commands', commands: ['build', 'test', 'lint'], stopOnFailure: true };
 const taskIn = (stage: string): Task => ({ item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage, boardColumn: '', auto: true });
 const at = (stage: string, work: Partial<Activity>, transitions: Transition[] = []): State => withWork({
@@ -29,6 +29,7 @@ const CHECK_LIST: StageCiCheck[] = [
   { name: 'e2e', state: 'pending' },
 ];
 const WAIT: StageCi = { stage: 'ci', since: '2026-10-10T10:00:00.000Z', reran: [], done: 2, total: 4, checks: CHECK_LIST };
+const HELD: StageWait = { stage: 'ci', since: WAIT.since, passed: [] };
 const RUN: StageCommands = { stage: 'checks', at: 1, ptyId: 'P1', runId: 'R1', failed: [], workerId: 'w1', started: ['2026-10-10T10:00:00.000Z', '2026-10-10T10:02:05.000Z'] };
 // a running line's mark is the spinner, an svg with no text: ◌ stands for it
 const texts = (region: HTMLElement): string[] => within(region).getAllByRole('listitem').map((li) => `${within(li).queryByTestId('spinner') ? '◌' : ''}${li.textContent ?? ''}`);
@@ -42,8 +43,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-test('a wait for CI with four checks, two passed, shows two ✓ with their durations, one spinner with its running duration and one muted queued line, in the working tone (#914)', () => {
-  render(block(at('ci', { ci: WAIT })));
+test('a wait checking ci with four checks, two passed, shows two ✓ with their durations, one spinner with its running duration and one muted queued line, in the working tone (#914)', () => {
+  render(block(at('ci', { ci: WAIT, wait: HELD })));
   const region = screen.getByRole('region', { name: 'aguardando CI' });
   expect(region).toHaveClass('border-working', 'bg-working/12');
   expect(within(region).getByText('etapa ci')).toBeInTheDocument();
@@ -77,11 +78,11 @@ test('ver saída opens the execution\'s console on a commands stage and the runn
   await user.click(screen.getByRole('button', { name: 'parar' }));
   expect(fetchMock).toHaveBeenLastCalledWith('/ptys/P1/stop', expect.objectContaining({ method: 'POST' }));
   unmount();
-  const { rerender } = render(block(at('ci', { ci: WAIT })));
+  const { rerender } = render(block(at('ci', { ci: WAIT, wait: HELD })));
   expect(screen.getByRole('link', { name: 'ver saída' })).toHaveAttribute('href', JOB);
   await user.click(screen.getByRole('button', { name: 'parar' }));
-  expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/ci/stop', expect.objectContaining({ method: 'POST' }));
-  rerender(block(at('ci', { ci: { ...WAIT, checks: CHECK_LIST.filter((c) => c.name !== 'test') } })));
+  expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/wait/stop', expect.objectContaining({ method: 'POST' }));
+  rerender(block(at('ci', { ci: { ...WAIT, checks: CHECK_LIST.filter((c) => c.name !== 'test') }, wait: HELD })));
   expect(screen.queryByRole('link', { name: 'ver saída' })).not.toBeInTheDocument(); // nothing runs: no page to open
 });
 
@@ -97,7 +98,7 @@ test('a command silent for 3 min shows sem saída há 3 min · test and keeps th
 test('a running line\'s clock moves every second (#914)', () => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(new Date(NOW));
-  render(block(at('ci', { ci: WAIT })));
+  render(block(at('ci', { ci: WAIT, wait: HELD })));
   expect(screen.getByText('3m 10s')).toBeInTheDocument();
   act(() => { vi.advanceTimersByTime(2000); });
   expect(screen.getByText('3m 12s')).toBeInTheDocument();

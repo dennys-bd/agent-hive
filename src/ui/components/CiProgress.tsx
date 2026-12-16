@@ -5,7 +5,7 @@ import { useOpenPr } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 
-// A wait-for-CI stage on the task (#834): what the card's footer and the status box say while it waits. The failure is taskError's.
+// A wait checking ci on the task (#834, #1183): what the card's footer and the status box say while it waits. The failure is taskError's.
 
 type Work = Pick<State, 'activities' | 'activityRecords'>;
 

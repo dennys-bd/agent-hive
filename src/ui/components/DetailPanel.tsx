@@ -104,7 +104,7 @@ function PageMeta({ task, state }: { task: Task; state: State }) {
 
 // The scrolling body (redesign 06, handoff `detalhes = cheio`, #958), with no visible bar and 14px under its last line (#57): the title, the
 // task's error in full (a failed start's short message, its raw text behind details, #945), which the flow's chip truncates (#482), with
-// dispensar under it (#354), the status block (the status box, the running block while a wait for CI or a commands stage runs, #914, or the
+// dispensar under it (#354), the status block (the status box, the running block while a wait's CI or a commands stage runs, #914, or the
 // exhausted block once the tries ran out, #916), the tries section, the sync and CI notices, a page's slot, the facts grid, resultados and
 // sessões, then the sections árvore (#36), relacionamentos (#57, #829), pontos de restauração (#619) and linha do tempo (#961), then behind a divider descrição and
 // comentários. On a page (#64, handoff "Estrutura comum"): the workspace · source line under the title, the page's slot right after the

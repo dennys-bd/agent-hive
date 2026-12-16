@@ -81,7 +81,7 @@ function sourceActionText(error: string): string {
   return isItemAction(action) ? t(SOURCE_ACTION_KEY[action], { reason: rest.slice(at + WORDS_AT.length) }) : error;
 }
 
-/** A task's error as the page shows it: a failed start's short message, a commands stage's, a wait for CI's or an evaluation's failure, a stage end with no
+/** A task's error as the page shows it: a failed start's short message, a commands stage's, a wait's or an evaluation's failure, a stage end with no
  * transition, a transition out of tries, a refused source action (#945, #755, #834, #134, #1075), in the viewer's language; any other as the state holds it. */
 export function taskError(error: string): string {
   if (error.startsWith(SPAWN_FAILED)) return startFailureText(startFailureRaw(error)); // not isStartFailure: its guard would narrow the rest to never
@@ -132,7 +132,7 @@ export function StageOutputButton({ task, state }: { task: Task; state: Work }) 
   );
 }
 
-/** The status box's line: a commands stage's progress, an evaluation's (#877) or a wait for CI's (#834), the failure after either, with ver saída where there is output;
+/** The status box's line: a commands stage's progress, an evaluation's (#877) or a wait's CI (#834), the failure after either, with ver saída where there is output;
  * nothing otherwise. */
 export function CommandsLine({ task, state }: { task: Task; state: Work }) {
   const error = activityOf(state, task.item.itemId)?.error;

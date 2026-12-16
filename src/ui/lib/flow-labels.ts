@@ -32,7 +32,7 @@ export function transitionLabel(transition: Pick<Transition, 'when' | 'verdict' 
   return transition.maxTries === undefined ? label : t('flow.tries', { label, n: transition.maxTries });
 }
 
-// The default path's exits: an agent's end, an approval, and a passed check or CI wait
+// The default path's exits: an agent's end, an approval, and a passed check
 const isDefaultExit = (t: Pick<Transition, 'when' | 'verdict'>): boolean => t.when === 'done' || t.when === 'approved' || (t.when === 'verdict' && t.verdict === 'passed');
 
 /** Whether the flow view draws a transition's pill (#908): the default path, a `done`, `approved` or `passed` arrow forward, goes unlabelled;
@@ -46,15 +46,11 @@ export const waitLine = (conditions: readonly WaitCondition[]): string => {
   return names.length === 0 ? t('settings.stages.meta.wait.none') : t('settings.stages.meta.wait', { conditions: listOf(names, t('settings.formatters.and')) });
 };
 
-/** Who runs a node, on one line (#134): the agent and its model, then the approval wait when it asks for one; the commands; the checks a wait for CI
- * counts; a wait stage's conditions; the delete activity; only-shows for a stage with nothing to run. */
+/** Who runs a node, on one line (#134): the agent and its model, then the approval wait when it asks for one; the commands; a wait
+ * stage's conditions; the delete activity; only-shows for a stage with nothing to run. */
 export function executorLine(stage: Stage): string {
   if (stage.action === 'commands') return (stage.commands ?? []).join(', ');
   if (stage.action === 'wait') return waitLine(stage.conditions ?? []);
-  if (stage.action === 'waitForCi') {
-    if (stage.ciChecks === 'list') return (stage.checks ?? []).join(', ');
-    return t(stage.ciChecks === 'all' ? 'settings.stages.ci.which.all' : 'settings.stages.ci.which.required');
-  }
   if (stage.action === 'evaluate') { // #877: who reads the work; the node's icon says it is an evaluation
     const n = stage.reviewers?.length ?? 0;
     return n === 0 ? t('settings.stages.meta.judge') : tPlural('settings.stages.meta.evaluate', n, { n });
@@ -62,5 +58,5 @@ export function executorLine(stage: Stage): string {
   if (stage.action === 'deleteActivity') return t('settings.stages.meta.deleteActivity');
   if (!runsAgent(stage)) return t('settings.stages.meta.show'); // #710: a skill stage names its agent and model as a prompt stage does
   const who = [stage.agent ?? DEFAULT_AGENT, ...(stage.model === undefined ? [] : [stage.model])].join(' · ');
-  return stage.approval ? `${who} · ${t('settings.stages.meta.gate')}` : who;
+  return stage.approval ? `${who} · ${t('settings.stages.meta.approval')}` : who;
 }

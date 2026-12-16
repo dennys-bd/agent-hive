@@ -422,8 +422,7 @@ export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = 
  * runs a list of the workspace's commands in its worktree and ends with a verdict (#755); skill (#710) runs one of the Hive's skills as its agent's prompt, /hive:<skill>: an agent stage, unlike the others.
  * evaluate (#877) runs reviewers and a judge read-only in the task's worktree and ends with a verdict from the judge's scores against the stage's threshold.
  * wait waits on its conditions with no worker and ends with passed or a condition's own trigger (#1181). */
-// waitForCi is temporary here: the parser refuses it and the page's last readers drop it next (#1191)
-export type StageAction = 'deleteActivity' | 'commands' | 'waitForCi' | 'skill' | 'evaluate' | 'wait';
+export type StageAction = 'deleteActivity' | 'commands' | 'skill' | 'evaluate' | 'wait';
 
 /** What a wait stage checks before its task goes on (#1181): the user's approval, the PRs' CI, their reviews, their merge. Written in this
  * order. */

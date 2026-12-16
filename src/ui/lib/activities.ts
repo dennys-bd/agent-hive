@@ -150,7 +150,7 @@ function taskActivityOf(task: Task, state: Slice): TaskActivity | undefined {
   const kept = sessionsOf(state, task.item.itemId);
   const terminals = keptOf(state.terminals, state.workers, activity.id); // #696, #347
   const slept = [...sleepingIn(state.slept, (s) => s.taskId === task.item.itemId, kept), ...sleepingTerminals(terminals)]; // #672, #696
-  if (runs.length === 0 && slept.length === 0 && terminals.length === 0 && !hasWorktree(activity) && !inAction(activity)) return undefined; // as before #629: a worktree on disk, a run or a kept terminal (#696) lists it; a commands stage in flight too (#755), so its locked tab has an activity; a wait for CI too (#834) and an evaluation (#877), so the waiting task shows in the bar and its Stop has an activity
+  if (runs.length === 0 && slept.length === 0 && terminals.length === 0 && !hasWorktree(activity) && !inAction(activity)) return undefined; // as before #629: a worktree on disk, a run or a kept terminal (#696) lists it; a commands stage in flight too (#755), so its locked tab has an activity; a wait too (#1181) and an evaluation (#877), so the waiting task shows in the bar and its Stop has an activity
   const workers = workersIn(state.workers, activity.id);
   const current = taskState(task, state); // the task's state (#663): what the border, the groups and the search show
   const starts = workers.flatMap((worker) => (worker.startedAt === undefined ? [] : [worker.startedAt]));

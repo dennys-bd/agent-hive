@@ -51,7 +51,7 @@ function SessionsMenu({ agents, focusedRun, isDisabled, onSleep, onSleepAll }: S
  * runs in it (a run command's run is never listed here: its own item stops it); it is disabled while that
  * group shows a diff or the console. Its ⌄ sleeps one agent session at once, or opens dormir todas, which takes the terminals too (#696). While mounted (only with an activity in
  * the center) it answers the sleepSession key with the focused session's sleep (a focused terminal is no session) and the sleepAll key with
- * dormir todas: its dialog on several sessions, the one at once. A wait for CI (#834) is ended by dormir when no run is focused, and by
+ * dormir todas: its dialog on several sessions, the one at once. A wait (#1181) is ended by dormir when no run is focused, and by
  * dormir todas. */
 export function SleepButton({ activity, focusedRun }: SleepButtonProps) {
   const sleep = useSleep(activity);
@@ -61,7 +61,7 @@ export function SleepButton({ activity, focusedRun }: SleepButtonProps) {
   const agents = all.filter((run) => run.kind !== 'terminal');
   const focused = all.find((run) => run.ptyId === focusedRun);
   const isTerminal = focused?.kind === 'terminal';
-  const isWaiting = stopsByRoute(activity); // #834, #877: a wait for CI or an evaluation, a stage run with no pty
+  const isWaiting = stopsByRoute(activity); // #834, #877: a wait or an evaluation, a stage run with no pty
   const sleepAll = (): void => {
     if (asksBeforeSleepAll(all)) setPending(all);
     else if (all.length === 1 || isWaiting) sleep.all(all);

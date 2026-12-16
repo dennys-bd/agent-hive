@@ -44,13 +44,13 @@ export function useOpenActivity(task: Task, state: State): (() => void) | undefi
 /** The task's one button (#542). */
 export type TaskAction = 'details' | 'approve' | 'open' | 'continue' | 'delete' | 'start' | 'retry';
 
-/** Whether the effective signal's row runs workerless stages (#727): a wait for CI starts on its own only then (#304). Dashboard provides it
+/** Whether the effective signal's row runs workerless stages (#727): a wait starts on its own only then (#304). Dashboard provides it
  * from the effective limits the server sends; true, green's fixed row, where nothing provides it. */
 export const WorkerlessContext = createContext(true);
 
 type ActionState = Pick<State, 'stages' | 'workers' | 'terminals' | 'deleteActivity' | 'activities' | 'activityRecords' | 'workspaces' | 'sourceWorkspaces' | 'tasks'>;
 
-// #304, #1189: a wait for CI or a wait stage starts on its own on the next tick, auto on or off, while the task is neither stopped nor failed, has a workspace
+// #304, #1189: a wait stage starts on its own on the next tick, auto on or off, while the task is neither stopped nor failed, has a workspace
 // (dueActions skips one without) and the signal's row runs workerless stages; otherwise a start is a retry
 function workerlessAction(task: Task, state: ActionState, workerless: boolean): TaskAction | undefined {
   const live = activityOf(state, task.item.itemId);
@@ -62,7 +62,7 @@ function workerlessAction(task: Task, state: ActionState, workerless: boolean): 
 
 /** Which button the task shows (#542), by priority: out of tries → abrir, to its details (#913); an approval no live session holds back → aprovar (#829); a live session (aguardando você
  * among them, an approval pending or not) → abrir; the stage already ran and stopped → continuar; a delete-activity stage → excluir, while
- * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait-for-CI or a stopped wait stage → none while the wait will start by itself, else tentar de novo (#304), and iniciar while the handoff its end asked for is queued (#1191); it can start →
+ * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait stage holding no wait → none while the wait will start by itself, else tentar de novo (#304), and iniciar while the handoff its end asked for is queued (#1191); it can start →
  * iniciar. Outside the flow (#577, #578): none while canOpenSession refuses or on a show epic, abrir to the details with an activity (no stage to
  * continue), else iniciar. None for a blocked one and one with nothing to run. */
 export function taskAction(task: Task, state: ActionState, workerless = true): TaskAction | undefined {
@@ -81,7 +81,7 @@ export function taskAction(task: Task, state: ActionState, workerless = true): T
   if (typeof mode === 'object' && mode.continue) return 'continue';
   if (mode !== 'start' && typeof mode !== 'object') return undefined; // #812: { continue: false } offers iniciar; reiniciar etapa… is in the menu
   const action = stageOf(state.stages, task.stage)?.action;
-  if (action === 'waitForCi' || action === 'wait') return workerlessAction(task, state, workerless);
+  if (action === 'wait') return workerlessAction(task, state, workerless);
   if (action !== 'deleteActivity') return 'start';
   return removalBlocker(task, state) === undefined ? 'delete' : undefined;
 }
@@ -167,7 +167,7 @@ export function taskStatus(task: Task, state: State): TaskStatus {
   if (setup) return { text: setup.step === undefined ? t('event.starting') : t('task.setupStep', { detail: setup.step }) };
   const progress = commandsProgress(task, state) ?? evaluateProgress(task, state); // #755, #877: a held stage's line, after the setup's own
   if (progress !== undefined) return { text: progress };
-  const waiting = ciProgress(task, state); // #834: a wait for CI in the working colour: the task is at work, with no worker
+  const waiting = ciProgress(task, state); // #834: a wait's CI in the working colour: the task is at work, with no worker
   if (waiting !== undefined) {
     const tone = ciTone(task, state); // #854: muted while a maintainer must act, destructive with no re-run
     return tone === undefined ? { text: waiting } : { tone, text: waiting };

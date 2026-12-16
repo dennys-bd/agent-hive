@@ -192,10 +192,10 @@ test('the glossary sweep (#573): no settings-screen setup. key and no limits, la
   // a check waiting for a runner, GitHub's own queue and the stage key queueTimeout (#598): not a stage's order either
   const RUNNER_QUEUE: readonly string[] = ['settings.stages.ci.queueTimeout', 'settings.error.queueTimeout'];
   const retired: Record<'en' | 'pt', RegExp[]> = {
-    en: [/\blimits\b/, /\bqueue[ds]?\b/i, /\bclean(?:ing)? ?up\b/i, /\bremove (?:the )?worktree\b/i],
+    en: [/\blimits\b/, /\bqueue[ds]?\b/i, /\bclean(?:ing)? ?up\b/i, /\bremove (?:the )?worktree\b/i, /\bapproval only\b/i, /\bwait for CI\b/i], // #1191: the retired gate and wait-for-CI action
     pt: [
       /\blimites\b/i, /\bfila\b/i, /enfileir/i, /\blimpar\b/i, /\blimpeza\b/i, /\blimpo\b/i,
-      /\b(?:o|os|um|uns|do|dos|no|nos|num|ao|aos|pelo|esse|este|desse|deste|nesse|neste)\s+worktrees?\b/i, /\bworktrees?\s+(?:novos?|órfãos?|preparados?)\b/i,
+      /\b(?:o|os|um|uns|do|dos|no|nos|num|ao|aos|pelo|esse|este|desse|deste|nesse|neste)\s+worktrees?\b/i, /\bworktrees?\s+(?:novos?|órfãos?|preparados?)\b/i, /só aprovação/i, /\baguardar CI\b/i,
     ],
   };
   for (const language of ['en', 'pt'] as const) {
@@ -321,20 +321,20 @@ test('the per-workspace commands editor reads as the handoff writes it, in both 
   }
 });
 
-test('a wait for CI\'s card copy reads as the spec writes it, in both languages (#834)', () => {
+test('a wait\'s CI card copy reads as the spec writes it, in both languages (#834)', () => {
   const keys = ['stageCi.waiting', 'stageCi.waitingPr', 'stageCi.failed'] as const;
   assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando CI · {n}/{total}', 'aguardando PR', 'CI falhou: {list}']);
   assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for CI · {n}/{total}', 'waiting for PR', 'CI failed: {list}']);
 });
 
-test('the wait for CI\'s Settings copy reads as the spec writes it, in both languages, and never says rodar (#834)', () => {
+test('the CI condition\'s Settings copy reads as the spec writes it, in both languages, and never says rodar (#834)', () => {
   const keys = [
-    'settings.stages.action.waitForCi', 'settings.stages.ci.which', 'settings.stages.ci.which.required',
+    'settings.stages.ci.which', 'settings.stages.ci.which.required',
     'settings.stages.ci.which.all', 'settings.stages.ci.which.list', 'settings.stages.ci.checks.placeholder', 'settings.stages.ci.timeout', 'settings.stages.ci.timeout.placeholder',
     'settings.stages.ci.rerunOnce',
   ] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardar CI', 'quais checks', 'os obrigatórios da branch', 'todos', 'só estes', 'nome ou padrão', 'espera até', 'sem limite', 'executar de novo uma vez']);
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['wait for CI', 'which checks', 'the branch\'s required ones', 'all', 'only these', 'name or pattern', 'waits up to', 'no limit', 're-run once']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['quais checks', 'os obrigatórios da branch', 'todos', 'só estes', 'nome ou padrão', 'espera até', 'sem limite', 'executar de novo uma vez']);
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['which checks', 'the branch\'s required ones', 'all', 'only these', 'name or pattern', 'waits up to', 'no limit', 're-run once']);
   for (const key of ['ci.from', 'ci.from.prChecks', 'ci.from.hint', 'ci.which.hint', 'ci.timeout.hint', 'ci.queueTimeout.hint']) { // #1187: the CI row has one source and one note
     assert.equal(`settings.stages.${key}` in MESSAGES.en || `settings.stages.${key}` in MESSAGES.pt, false, key);
   }

@@ -81,7 +81,7 @@ interface SleepMenu { items: ReactNode; dialog: ReactNode }
 /** Right-click › dormir (#343, #672) of an activity, a task's or a local one's (#696): nothing with no live run; one agent session alone, a
  * plain item that sleeps it at once; terminals alone, dormir todas; else a submenu listing each session (labelled like RunPicker) plus dormir
  * todas, which confirms in its dialog and sleeps the terminals too. Never in the destructive colour: sleeping loses nothing. A run command is
- * not listed: its own item stops it (#353). A wait for CI (#834) is a run of the stage with no pty: alone, the plain item ends it; beside runs,
+ * not listed: its own item stops it (#353). A wait (#1181) is a run of the stage with no pty: alone, the plain item ends it; beside runs,
  * dormir todas ends it with them. */
 export function useActivitySleepMenu(activity: Activity | undefined, { kit = CONTEXT_KIT }: { kit?: MenuKit } = {}): SleepMenu {
   const sleep = useSleep(activity);

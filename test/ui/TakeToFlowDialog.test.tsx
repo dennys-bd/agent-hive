@@ -8,7 +8,7 @@ import { jsonResponse } from '../fakes';
 
 const stage = (name: string, extra: Partial<Stage> = {}): Stage => ({ name, from: {}, ...extra });
 const FLOWS: Flow[] = [
-  { name: 'feature', transitions: [], stages: [stage('spec'), stage('design'), stage('build'), stage('checks', { action: 'commands' }), stage('avaliação', { action: 'evaluate' }), stage('PR', { action: 'waitForCi' })] },
+  { name: 'feature', transitions: [], stages: [stage('spec'), stage('design'), stage('build'), stage('checks', { action: 'commands' }), stage('avaliação', { action: 'evaluate' }), stage('PR', { action: 'wait', conditions: ['ci'] })] },
   { name: 'bug', transitions: [], stages: [stage('triagem'), stage('fix')] },
 ];
 const TASK: Task = { item: { itemId: 'I/14', id: 'HIVE-14', title: 'Flaky e2e on CI', body: '', url: '' }, stage: '', boardColumn: 'Ready', auto: true };

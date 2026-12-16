@@ -77,18 +77,18 @@ export function useSleptNotices(activities: Activity[], openRun?: OpenRun): void
   }, [activities, openRun, settings]);
 }
 
-/** A wait for CI, an evaluation or a wait on the activity (#834, #877, #1181): an automatic run of a stage with no pty, which the Stop and the sleeps end through its own route. */
+/** An evaluation or a wait on the activity (#877, #1181): an automatic run of a stage with no pty, which the Stop and the sleeps end through its own route. */
 export const stopsByRoute = (activity: Activity | undefined): boolean =>
-  activity?.kind === 'task' && (activity.activity.ci !== undefined || activity.activity.evaluate !== undefined || activity.activity.wait !== undefined);
+  activity?.kind === 'task' && (activity.activity.evaluate !== undefined || activity.activity.wait !== undefined);
 const stopByRoute = (activity: Activity): void => {
   const path = stageStopPath(activity.activity);
   if (path !== undefined) void act<{ ok: true }>(path);
 };
 
-/** A manual sleep, a sleep all (#672) and the Stop of a wait for CI or an evaluation (#834, #877). */
+/** A manual sleep, a sleep all (#672) and the Stop of a wait or an evaluation (#877, #1181). */
 export interface Sleep { one(run: LiveRun): void; all(runs: LiveRun[]): void; action(): void }
 
-/** One session through its stop route, cause manual; a sleep all through POST /ptys/sleep, cause all, and the activity's wait for CI or evaluation with it
+/** One session through its stop route, cause manual; a sleep all through POST /ptys/sleep, cause all, and the activity's wait or evaluation with it
  * (#834, #877). Each shows its notice once the server took it, a sleep all one notice for every session; a wait or an evaluation shows none, no session slept. No
  * activity: nothing to sleep. */
 export function useSleep(activity: Activity | undefined): Sleep {

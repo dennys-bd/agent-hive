@@ -30,9 +30,11 @@ test('the "when" of a wait\'s triggers reads as the design draws it, in both lan
   assert.ok(when('en', '.hint').every((hint) => hint.startsWith('automatic: ')));
 });
 
-test('the gate\'s note is gone with its action, its name stays for a flow that still holds one, and the signal table names the wait (#1187)', () => {
-  assert.equal('settings.stages.gate.note' in messages.en || 'settings.stages.gate.note' in messages.pt, false);
-  for (const key of ['settings.stages.action.gate', 'settings.stages.meta.gate']) assert.ok(key in messages.en && key in messages.pt, `${key}: a config, or a benchmark's flow, may hold a gate until #1191`);
+test('no copy names a gate or a wait-for-CI action, and the signal table names the wait (#1187, #1191)', () => {
+  for (const key of ['settings.stages.gate.note', 'settings.stages.action.gate', 'settings.stages.meta.gate', 'settings.stages.action.waitForCi']) {
+    assert.equal(key in messages.en || key in messages.pt, false, key);
+  }
+  assert.deepEqual([messages.en['settings.stages.meta.approval'], messages.pt['settings.stages.meta.approval']], ['waits for approval', 'aguarda aprovação']);
   assert.match(messages.en['settings.signal.workerless.hint'], /^wait, delete activity/);
   assert.match(messages.pt['settings.signal.workerless.hint'], /^aguardar, excluir atividade/);
 });

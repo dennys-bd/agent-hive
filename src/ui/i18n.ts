@@ -1871,7 +1871,7 @@ const en = {
   'stageCommands.running': 'running {name} · {n}/{total}', // #755: a commands stage's command, on the task and in its status box
   'stageCommands.viewOutput': 'view output', // #755: its locked console tab
   'stageCommands.failed': 'checks failed: {list}', // #755: the stage's failure: each failed command with its code
-  'stageCi.waiting': 'waiting for CI · {n}/{total}', // #834: a wait for CI, on the task and in its status box: checks done of those counted
+  'stageCi.waiting': 'waiting for CI · {n}/{total}', // #834: a wait checking ci, on the task and in its status box: checks done of those counted
   'stageCi.waitingPr': 'waiting for PR', // #834: the task has no open PR yet
   'stageCi.failed': 'CI failed: {list}', // #834: the failed checks, or the timeout
   'stageEvaluate.reviewing.one': 'reviewing · {n} reviewer', // #877: an evaluation's phase, on the task and in its running block
@@ -1896,7 +1896,7 @@ const en = {
   'settings.stages.evaluate.rubric.hint': 'one dimension per line · the judge reads the findings, scores each dimension, and every score must reach the threshold',
   'settings.stages.error.evaluate': 'stage {n}: every reviewer needs a focus, the threshold a whole number from 0 to 10 and the rubric at least one line',
   'settings.stages.evaluate.judge': 'judge', // #877: the judge's line in the running block
-  'running.ci': 'waiting for CI', // #914: the running block's header on a wait for CI
+  'running.ci': 'waiting for CI', // #914: the running block's header on a wait checking ci
   'running.commands': 'running checks', // #914: the running block's header on a commands stage
   'running.stage': 'stage {name}', // #914: the header's right side
   'running.loop': 'loop {n}/{max}', // #914: the task came through a transition with maxTries
@@ -2013,7 +2013,6 @@ const en = {
   'settings.stages.action.deleteActivity.hint': 'never uses force; if git refuses, it shows on the task',
   'settings.stages.action.commands': 'run commands', // #755: the stage runs a list of the workspace's commands and ends with a verdict
   'settings.stages.action.evaluate': 'evaluate', // #877: reviewers and a judge score the work against the rubric
-  'settings.stages.action.waitForCi': 'wait for CI', // #834: the stage waits for its PRs' checks and ends with a verdict
   'settings.stages.commands': 'commands',
   'settings.stages.commands.add': '+ command',
   'settings.stages.commands.remove': 'remove command {name}',
@@ -2175,7 +2174,6 @@ const en = {
   'settings.transitions.legend': 'click a stage or an arrow to edit · dashed = automatic going back to an earlier stage, with tries · solid = yours, no limit, or any other automatic one · the arrow on top goes back to its own stage · an arrow with several exits lists them all on its pill, each with its own tries: solid when one of them is yours, dashed when all are automatic',
   'settings.transitions.tag.prompt': 'prompt',
   'settings.transitions.tag.newSession': 'new session',
-  'settings.stages.action.gate': 'approval only',
   'settings.stages.verdicts': 'verdicts',
   'settings.stages.verdicts.add': '+ verdict',
   'settings.stages.verdicts.none': 'none: the stage only ends',
@@ -2190,7 +2188,7 @@ const en = {
   'settings.stages.exit.actionsHint': 'complete closes the issue · delete deletes the issue for good · archive, remove and delete take the task out of the Hive, so they only run on finish, last',
   'settings.stages.meta.deleteActivity': 'deletes the activity',
   'settings.stages.meta.show': 'only shows the task',
-  'settings.stages.meta.gate': 'waits for approval',
+  'settings.stages.meta.approval': 'waits for approval',
   'settings.stages.meta.wait': 'waits for {conditions}', // #1187: a wait stage's conditions, "approval, CI and reviews"
   'settings.stages.meta.wait.none': 'no conditions',
   'settings.stages.meta.evaluate.one': '{n} reviewer and a judge',
@@ -5962,7 +5960,6 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.action.deleteActivity.hint': 'nunca usa force; se o git recusar, aparece na tarefa',
   'settings.stages.action.commands': 'executar comandos',
   'settings.stages.action.evaluate': 'avaliar',
-  'settings.stages.action.waitForCi': 'aguardar CI',
   'settings.stages.commands': 'comandos',
   'settings.stages.commands.add': '+ comando',
   'settings.stages.commands.remove': 'remover comando {name}',
@@ -6122,7 +6119,6 @@ const pt: Record<MessageKey, string> = {
   'settings.transitions.legend': 'clique numa etapa ou numa seta para editar · tracejado = automática que volta a uma etapa anterior, com tentativas · contínua = sua, sem limite, ou outra automática · a seta por cima volta para a própria etapa · uma seta com várias saídas lista todas na pílula, cada uma com as suas tentativas: contínua quando uma delas é sua, tracejada quando todas são automáticas',
   'settings.transitions.tag.prompt': 'prompt',
   'settings.transitions.tag.newSession': 'nova sessão',
-  'settings.stages.action.gate': 'só aprovação',
   'settings.stages.verdicts': 'vereditos',
   'settings.stages.verdicts.add': '+ veredito',
   'settings.stages.verdicts.none': 'nenhum: a etapa só termina',
@@ -6137,7 +6133,7 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.exit.actionsHint': 'concluir fecha a issue · apagar apaga a issue, sem volta · arquivar, remover e apagar tiram a tarefa do Hive, por isso só executam ao terminar, por último',
   'settings.stages.meta.deleteActivity': 'exclui a atividade',
   'settings.stages.meta.show': 'só mostra a tarefa',
-  'settings.stages.meta.gate': 'aguarda aprovação',
+  'settings.stages.meta.approval': 'aguarda aprovação',
   'settings.stages.meta.wait': 'aguarda {conditions}',
   'settings.stages.meta.wait.none': 'sem condições',
   'settings.stages.meta.evaluate.one': '{n} revisor e um juiz',

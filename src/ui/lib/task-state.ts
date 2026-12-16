@@ -33,8 +33,8 @@ export function semaphoreWait(task: Task, state: TaskStateInput): SemaphoreWait 
   return waits.reduce<SemaphoreWait | undefined>((best, wait) => (best === undefined || rank(wait) < rank(best) ? wait : best), undefined);
 }
 
-/** The task's status (#663): the most urgent of its sessions at work; else working while a stage action is in flight, a CI wait or a commands
- * stage (#15: the card's n/m says which); else review while any of its records has an open PR and the task is not queued to run (#15: review
+/** The task's status (#663): the most urgent of its sessions at work; else working while a commands or an evaluate stage is in flight
+ * (#15: the card's n/m says which); else review while any of its records has an open PR and the task is not queued to run (#15: review
  * wins over approval, as approving the PR can release it); else approval while its live activity awaits one (a wait's pending approval reads approval first, #1181; a wait with none reads review with an open PR, else working, #1189); else empty; else new while the
  * task has no live activity (#727). */
 export function taskState(task: Task, state: TaskStateInput): TaskState {

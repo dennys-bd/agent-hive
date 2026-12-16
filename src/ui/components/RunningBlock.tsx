@@ -13,7 +13,7 @@ import { ciLines, commandLines, evaluateLines, lineDuration, type RunningLine, t
 import { stageStopPath } from '@/lib/stage-stop';
 import { viaTries } from '@/lib/tries';
 
-// The details panel's block while a stage runs with no agent (#914): a wait for CI, a commands stage or an evaluation (#877), one line per check, command or reviewer with its
+// The details panel's block while a stage runs with no agent (#914): a wait's CI, a commands stage or an evaluation (#877), one line per check, command or reviewer with its
 // time, the loop the task came through, a silent command's line, ver saída and parar. DetailPanel shows it in place of the status box.
 
 const MUTED = 'text-muted-foreground';

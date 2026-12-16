@@ -75,11 +75,11 @@ test('a task outside the flow: abrir to its session while one is live, abrir to 
   expect(taskAction(leaving, state(leaving))).toBeUndefined();
 });
 
-const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
 const inCi = (extra: Partial<WithWork> = {}): WithWork => task({ stage: 'ci', boardColumn: 'CI', ...extra });
 const atCi = (c: WithWork): State => state(c, [], { stages: [...stages, ciStage] });
 
-test('in a wait-for-CI stage the card has no button while the wait starts on its own, auto on or off; tentar de novo for a stopped task, an error, no workspace or a workerless row that is off; a prompt stage keeps iniciar (#304)', () => {
+test('in a wait checking ci the card has no button while the wait starts on its own, auto on or off; tentar de novo for a stopped task, an error, no workspace or a workerless row that is off; a prompt stage keeps iniciar (#304)', () => {
   expect(taskAction(inCi(), atCi(inCi()))).toBeUndefined();
   expect(taskAction(inCi({ auto: false }), atCi(inCi({ auto: false })))).toBeUndefined();
   const stopped = inCi({ stopped: true });
@@ -325,7 +325,7 @@ test('a commands stage shows the command running after the setup\'s own line and
 });
 
 test('a task waiting for CI reads aguardando PR, then aguardando CI · n/total in the working colour; its failure reads in the viewer\'s language, with no ver saída (#834)', () => {
-  const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+  const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
   const at = (work: Partial<Activity>): State => withWork(state(task({ stage: 'ci' }), [], { stages: [...stages, ciStage] }), 'I1', work);
   const wait = { stage: 'ci', since: '2026-10-07T10:00:00.000Z', reran: [] };
   const { rerender } = render(<Flow state={at({ ci: { ...wait, waitingPr: true } })} flow={firstFlow(at({ ci: { ...wait, waitingPr: true } }))} />);
@@ -344,7 +344,7 @@ test('a failed sync adds sem sync · partiu da base da fork to the card, never i
   expect(within(tile()).getByText('sem sync · partiu da base da fork')).toBeInTheDocument();
   rerender(<Flow state={withWork(state(task()), 'I1', { sync: { ...sync, result: 'synced' } })} flow={firstFlow(withWork(state(task()), 'I1', { sync: { ...sync, result: 'synced' } }))} />);
   expect(within(tile()).queryByText('sem sync · partiu da base da fork')).not.toBeInTheDocument();
-  const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: true };
+  const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: true };
   const at = (work: Partial<Activity>): State => withWork(state(task({ stage: 'ci' }), [], { stages: [...stages, ciStage] }), 'I1', work);
   const wait = { stage: 'ci', since: '2026-10-07T10:00:00.000Z', reran: [] };
   rerender(<Flow state={at({ ci: { ...wait, awaiting: 3 } })} flow={firstFlow(at({ ci: { ...wait, awaiting: 3 } }))} />);
