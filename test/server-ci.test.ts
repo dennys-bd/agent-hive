@@ -188,8 +188,8 @@ async function waitFor(done: () => boolean): Promise<void> {
   assert.ok(done(), 'timed out waiting');
 }
 
-const CI_STAGE: Stage = { name: 'ci', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
-/** A server over a saved local task waiting in `stage`, a wait-for-CI one unless given, with one open PR (#834), its activity holding `work` too; `checks` is what GitHub reports at each read. The
+const CI_STAGE: Stage = { name: 'ci', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
+/** A server over a saved local task waiting in `stage`, one checking only ci unless given, with one open PR (#834), its activity holding `work` too; `checks` is what GitHub reports at each read. The
  * timer is mocked before listen, so a test ticks it. */
 async function waitingServer(t: TestContext, checks: () => unknown[] = () => [], { stage = CI_STAGE, work = {} }: { stage?: Stage; work?: Partial<Activity> } = {}): Promise<{ server: HiveServer; base: string; reads: string[] }> {
   t.mock.timers.enable({ apis: ['setInterval'] });
@@ -225,15 +225,6 @@ test('the timer reads a waiting task\'s CI on every tick, apart from the poll, a
   await waitFor(() => server.getState()?.tasks[0]?.stage === 'review');
   assert.ok(reads.length >= 2);
   assert.deepEqual(resultOf(server.getState()!, 'local:1')?.ci, { verdict: 'passed' });
-});
-
-test('POST /activities/:id/ci/stop ends the wait, stopped, with no verdict; an activity waiting for nothing answers 404 (#834)', async (t) => {
-  const { server, base } = await waitingServer(t);
-  const path = `/activities/${encodeURIComponent(savedActivityId(1))}/ci/stop`;
-  assert.equal((await send(base, 'POST', path)).status, 200);
-  const after = activityOf(server.getState()!, 'local:1');
-  assert.deepEqual([after?.ci, after?.stopped, resultOf(server.getState()!, 'local:1')?.ci], [undefined, true, undefined]);
-  assert.equal((await send(base, 'POST', path)).status, 404);
 });
 
 test('the CI stop route refuses a wait checking ci, which its own route ends whole (#1183)', async (t) => {

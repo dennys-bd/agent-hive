@@ -25,7 +25,6 @@ import { type SemaphoreDraft, semaphoreDrafts, semaphoresFrom, semaphoresProblem
 import { isEmptyOrNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageRenamesFrom } from './settings-stages.js';
 import { type TransitionDraft, transitionDraft } from './settings-transitions.js';
 import { type FlowDraft, flowDrafts, flowsFrom, flowsProblem, stagesProblem, transitionsDraftProblem } from './settings-flows.js';
-import { asWaits } from './settings-old-stages.js';
 import { waitsProblem } from './settings-wait.js';
 import { flatten } from '../../flows.js';
 
@@ -119,7 +118,7 @@ const createInName = (draft: Pick<SettingsDraft, 'createIn' | 'sources'>): strin
 export function draftFrom(info?: SettingsInfo): SettingsDraft {
   const config = info?.config;
   const workspaces = config ? config.comb.workspaces.map(workspaceDraft) : [proposedRow(info?.proposedWorkspace)]; // the saved workspaces, else the proposal (#179)
-  const saved = asWaits(config?.comb.flows ?? []); // #1187: an old gate or waitForCi stage opens as a wait
+  const saved = config?.comb.flows ?? [];
   const flows = flowDrafts(saved); // #565
   const rows = config ? config.comb.sources.map(sourceDraft) : [emptySource(workspaces[0].name, flows[0].id)]; // a first setup: one GitHub row (#180), its default workspace the proposal (#293, #688), entering at the first flow (#670)
   const stages = saved.flatMap((f, i) => f.stages.map((c) => stageDraft(c, rows, flows[i].id, config?.defaultAgent)));

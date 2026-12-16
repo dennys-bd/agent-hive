@@ -44,7 +44,7 @@ test('parseConfig reads stages[].action and after, keeps them absent when unset 
   const plain = parsed({});
   assert.deepEqual(['action' in plain, 'after' in plain], [false, false], 'absent stays absent: the file stays clean');
   const bad = (extra: Record<string, unknown>) => () => parseConfig(github({ stages: [stage(extra)] }));
-  assert.throws(bad({ action: 'other' }), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "waitForCi", "skill", "evaluate" or "wait"' });
+  assert.throws(bad({ action: 'other' }), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "skill", "evaluate" or "wait"' });
   assert.throws(bad({ action: 1 }), /comb\.flows\[0\]\.stages\[0\]\.action/);
   assert.throws(bad({ action: 'deleteActivity', prompt: '/x' }), { message: 'hive.config.json: "comb.flows[0].stages[0].action" cannot be combined with "prompt"' });
   for (const after of ['5', '0d', '5 d', '1w', '', '05d', '1.5h', '1H', 5, null]) {
@@ -54,7 +54,7 @@ test('parseConfig reads stages[].action and after, keeps them absent when unset 
 
 test('parseConfig refuses a stage whose action is still delete activity, naming deleteActivity, and reads deleteActivity (#573)', () => {
   const stage = (action: string) => ({ name: 'done', from: { board: ['Done'] }, action });
-  assert.throws(() => parseConfig(github({ stages: [stage('cleanup')] })), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "waitForCi", "skill", "evaluate" or "wait"' }); // #573: the old name, on purpose
+  assert.throws(() => parseConfig(github({ stages: [stage('cleanup')] })), { message: 'hive.config.json: "comb.flows[0].stages[0].action" must be "deleteActivity", "commands", "skill", "evaluate" or "wait"' }); // #573: the old name, on purpose
   assert.equal(parseConfig(github({ stages: [stage('deleteActivity')] })).comb.flows[0].stages[0].action, 'deleteActivity');
 });
 
@@ -99,6 +99,8 @@ test('parseConfig reads stages[].approval as a boolean kept only when true, and 
   assert.equal('approval' in parsed({ prompt: '/x', approval: false }), false, 'false is no key: the file stays clean');
   assert.equal('approval' in parsed({ prompt: '/x' }), false);
   const bad = (extra: Record<string, unknown>) => () => parseConfig(github({ stages: [stage(extra)] }));
+  assert.equal('approval' in parsed({ approval: false }), false, 'a show-only stage stays one (#1191)');
+  assert.equal(parsed({ action: 'skill', skill: 'new-spec', approval: true }).approval, true);
   assert.throws(bad({ action: 'deleteActivity', approval: true }), { message: 'hive.config.json: "comb.flows[0].stages[0].approval" cannot be combined with "action"' });
   assert.throws(bad({ prompt: '/x', approval: 'yes' }), { message: 'hive.config.json: "comb.flows[0].stages[0].approval" must be true or false' });
 });
@@ -126,11 +128,10 @@ test('parseConfig reads stages[].clearSession as a boolean kept only when true, 
   assert.equal('clearSession' in parsed({ prompt: '/x', clearSession: false }), false, 'false is no key: the file stays clean');
   assert.equal('clearSession' in parsed({ prompt: '/x' }), false);
   const bad = (extra: Record<string, unknown>) => () => parseConfig(github({ stages: [stage(extra)] }));
-  for (const action of ['deleteActivity', 'commands', 'waitForCi', 'evaluate']) {
+  for (const action of ['deleteActivity', 'commands', 'wait', 'evaluate']) {
     assert.throws(bad({ action, clearSession: true }), { message: 'hive.config.json: "comb.flows[0].stages[0].clearSession" cannot be combined with "action"' }, action);
   }
   assert.throws(bad({ clearSession: true }), { message: 'hive.config.json: "comb.flows[0].stages[0].clearSession" cannot be used without "prompt"' });
-  assert.throws(bad({ approval: true, clearSession: true }), { message: 'hive.config.json: "comb.flows[0].stages[0].clearSession" cannot be used without "prompt"' }, 'a gate never spawns');
   assert.throws(bad({ prompt: '/x', clearSession: 'yes' }), { message: 'hive.config.json: "comb.flows[0].stages[0].clearSession" must be true or false' });
 });
 
@@ -1154,21 +1155,21 @@ test('reviewer is optional: absent, or a field left out, takes REVIEWER_DEFAULTS
   }
 });
 
-test('parseConfig reads a wait-for-CI stage: which checks, the list only with list, the re-run switch and an optional wait; refuses each key without the action and every other action\'s key beside it (#834)', () => {
+test('parseConfig reads the CI keys of a wait on ci: which checks, the list only with list, the re-run switch and an optional wait; refuses each key without the action and every other action\'s key beside it (#834)', () => {
   const stage = (extra: Record<string, unknown>) => ({ name: 'ci', from: { board: ['CI'] }, ...extra });
   const parsed = (extra: Record<string, unknown>) => parseConfig(github({ stages: [stage(extra)] })).comb.flows[0].stages[0];
   const bad = (extra: Record<string, unknown>) => () => parseConfig(github({ stages: [stage(extra)] }));
-  const ok = { action: 'waitForCi', ciChecks: 'list', checks: [' build ', 'e2e-*'], rerunOnce: true, timeout: '60m' };
-  assert.deepEqual(parsed(ok), { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'list', checks: ['build', 'e2e-*'], rerunOnce: true, timeout: '60m' });
-  assert.deepEqual(parsed({ action: 'waitForCi', ciChecks: 'required', rerunOnce: false }), { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'required', rerunOnce: false }, 'no timeout: no limit');
+  const ok = { action: 'wait', conditions: ['ci'], ciChecks: 'list', checks: [' build ', 'e2e-*'], rerunOnce: true, timeout: '60m' };
+  assert.deepEqual(parsed(ok), { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'list', checks: ['build', 'e2e-*'], rerunOnce: true, timeout: '60m' });
+  assert.deepEqual(parsed({ action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false }), { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false }, 'no timeout: no limit');
   const list = '"comb.flows[0].stages[0].checks" must be a non-empty array of distinct check names or patterns';
   const which = '"comb.flows[0].stages[0].ciChecks" must be "required", "all" or "list"';
   const wait = '"comb.flows[0].stages[0].timeout" must be a timeout like "30s", "10m" or "1h", up to 24h';
   const refused: [Record<string, unknown>, string][] = [
-    [{ ciChecks: 'all' }, '"comb.flows[0].stages[0].ciChecks" needs "action": "waitForCi"'],
-    [{ rerunOnce: true }, '"comb.flows[0].stages[0].rerunOnce" needs "action": "waitForCi"'],
-    [{ timeout: '1h' }, '"comb.flows[0].stages[0].timeout" needs "action": "waitForCi"'],
-    [{ action: 'commands', commands: ['build'], stopOnFailure: true, onMissing: 'fail', checks: ['x'] }, '"comb.flows[0].stages[0].checks" needs "action": "waitForCi"'],
+    [{ ciChecks: 'all' }, '"comb.flows[0].stages[0].ciChecks" needs "action": "wait" with "ci" in "conditions"'],
+    [{ rerunOnce: true }, '"comb.flows[0].stages[0].rerunOnce" needs "action": "wait" with "ci" in "conditions"'],
+    [{ timeout: '1h' }, '"comb.flows[0].stages[0].timeout" needs "action": "wait" with "ci" in "conditions"'],
+    [{ action: 'commands', commands: ['build'], stopOnFailure: true, onMissing: 'fail', checks: ['x'] }, '"comb.flows[0].stages[0].checks" needs "action": "wait" with "ci" in "conditions"'],
     [{ ...ok, ciChecks: 'some' }, which],
     [{ ...ok, ciChecks: undefined }, which],
     [{ ...ok, ciChecks: 'all' }, '"comb.flows[0].stages[0].checks" needs "ciChecks": "list"'],
@@ -1183,8 +1184,8 @@ test('parseConfig reads a wait-for-CI stage: which checks, the list only with li
     [{ ...ok, approval: true }, '"comb.flows[0].stages[0].approval" cannot be combined with "action"'],
     [{ ...ok, agent: 'claude' }, '"comb.flows[0].stages[0].agent" cannot be combined with "action"'],
     [{ ...ok, handoff: true }, '"comb.flows[0].stages[0].handoff" cannot be combined with "action"'],
-    [{ ...ok, model: 'opus' }, '"comb.flows[0].stages[0].model" cannot be combined with "action": "waitForCi"'],
-    [{ ...ok, session: 'new' }, '"comb.flows[0].stages[0].session" cannot be combined with "action": "waitForCi"'],
+    [{ ...ok, model: 'opus' }, '"comb.flows[0].stages[0].model" cannot be combined with "action": "wait"'],
+    [{ ...ok, session: 'new' }, '"comb.flows[0].stages[0].session" cannot be combined with "action": "wait"'],
     [{ ...ok, commands: ['build'] }, '"comb.flows[0].stages[0].commands" needs "action": "commands"'],
     [{ ...ok, stopOnFailure: true }, '"comb.flows[0].stages[0].stopOnFailure" needs "action": "commands"'],
     [{ ...ok, onMissing: 'fail' }, '"comb.flows[0].stages[0].onMissing" needs "action": "commands"'],
@@ -1192,17 +1193,17 @@ test('parseConfig reads a wait-for-CI stage: which checks, the list only with li
   for (const [extra, message] of refused) assert.throws(bad(extra), { message: `hive.config.json: ${message}` }, JSON.stringify(extra));
 });
 
-test('parseConfig reads a wait-for-CI stage\'s optional queueTimeout in the TIMEOUT grammar; refuses it malformed or without the action (#598)', () => {
+test('parseConfig reads the optional queueTimeout of a wait on ci in the TIMEOUT grammar; refuses it malformed or without the action (#598)', () => {
   const stage = (extra: Record<string, unknown>) => ({ name: 'ci', from: { board: ['CI'] }, ...extra });
   const parsed = (extra: Record<string, unknown>) => parseConfig(github({ stages: [stage(extra)] })).comb.flows[0].stages[0];
   const bad = (extra: Record<string, unknown>) => () => parseConfig(github({ stages: [stage(extra)] }));
-  const ok = { action: 'waitForCi', ciChecks: 'required', rerunOnce: true, timeout: '30m', queueTimeout: '2h' };
+  const ok = { action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: true, timeout: '30m', queueTimeout: '2h' };
   assert.deepEqual(parsed(ok), { name: 'ci', from: { board: ['CI'] }, ...ok });
   assert.equal('queueTimeout' in parsed({ ...ok, queueTimeout: undefined }), false, 'absent: no queue limit');
   const f = '"comb.flows[0].stages[0].queueTimeout"';
   const malformed = `${f} must be a timeout like "30s", "10m" or "1h", up to 24h`;
   const refused: [Record<string, unknown>, string][] = [
-    [{ queueTimeout: '1h' }, `${f} needs "action": "waitForCi"`],
+    [{ queueTimeout: '1h' }, `${f} needs "action": "wait" with "ci" in "conditions"`],
     [{ ...ok, queueTimeout: '1d' }, malformed],
     [{ ...ok, queueTimeout: '25h' }, malformed],
     [{ ...ok, queueTimeout: '' }, malformed],
@@ -1252,7 +1253,7 @@ test('parseConfig reads an evaluate stage: reviewers with a focus, a judge with 
     [{ ...ok, verdicts: ['x'] }, `${f('verdicts')} cannot be combined with "action": its verdicts are fixed`],
     [{ ...ok, specializedAgent: 'hive:x' }, `${f('specializedAgent')} needs a stage that runs an agent: a "prompt" or "action": "skill"`],
     [{ ...ok, commands: ['build'] }, `${f('commands')} needs "action": "commands"`],
-    [{ ...ok, timeout: '1h' }, `${f('timeout')} needs "action": "waitForCi"`],
+    [{ ...ok, timeout: '1h' }, `${f('timeout')} needs "action": "wait" with "ci" in "conditions"`],
   ];
   for (const [extra, message] of refused) assert.throws(bad(extra), { message: `hive.config.json: ${message}` }, JSON.stringify(extra));
 });
@@ -1300,8 +1301,8 @@ test('a workspace\'s fork is required: null, false or the object; sync only with
 const FLOW_STAGES = [
   { name: 'Spec', from: { board: ['Backlog'] }, prompt: '/hive:new-spec {url}', approval: true, verdicts: ['needs design', 'ready'] },
   { name: 'Build', from: { board: ['In progress'] }, prompt: '/hive:new-build' },
-  { name: 'Checks', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: false },
-  { name: 'PR', from: { board: ['Review'] }, approval: true },
+  { name: 'Checks', from: {}, action: 'evaluate', reviewers: [], judge: { agent: 'claude' }, threshold: 7, rubric: 'a' },
+  { name: 'PR', from: { board: ['Review'] }, action: 'wait', conditions: ['approval'] },
 ];
 const FULL = [
   { from: 'Spec', to: 'Spec', when: 'feedback', prompt: 'Revise a spec com este feedback:\n\n{feedback}', session: 'previous' },
@@ -1311,7 +1312,7 @@ const FULL = [
   { from: 'Checks', to: 'PR', when: 'verdict', verdict: 'passed' },
   { from: 'Checks', to: 'Build', when: 'verdict', verdict: 'failed', maxTries: 3, prompt: 'Os checks falharam:\n\n{verdict}', session: { continueOf: 'Build' } },
   { from: 'PR', to: 'Build', when: 'feedback', session: { continueOf: 'Build' } },
-  { from: 'PR', to: 'end', when: 'approved', sources: { board: [{ type: 'close' }] } },
+  { from: 'PR', to: 'end', when: 'passed', sources: { board: [{ type: 'close' }] } },
 ];
 const withFlow = (transitions: unknown, stages: unknown[] = FLOW_STAGES) => parseConfig(github({ stages, transitions }));
 
@@ -1336,7 +1337,6 @@ test('parseConfig refuses a transition naming no stage, a bad trigger or verdict
     [{ from: 'Checks', to: 'PR', when: 'verdict', verdict: 'flaky' }, '.verdict" must be one of "Checks"\'s verdicts: passed, failed'],
     [{ from: 'Spec', to: 'PR', when: 'verdict', verdict: 'passed' }, '.verdict" must be one of "Spec"\'s verdicts: needs design, ready'],
     [{ from: 'Build', to: 'PR', when: 'verdict', verdict: 'ok' }, '.verdict" names a verdict "Build" cannot give: it has none'],
-    [{ from: 'PR', to: 'Build', when: 'verdict', verdict: 'passed' }, '.verdict" names a verdict "PR" cannot give: it has none'],
     [{ from: 'Build', to: 'PR', when: 'approved' }, '.when" "approved" needs "Build" to have "approval"'],
     [{ from: 'Build', to: 'Spec', when: 'feedback' }, '.when" "feedback" needs "Build" to have "approval"'],
     [{ from: 'Spec', to: 'PR', when: 'done' }, '.when" "done" cannot leave "Spec", which has "approval": use "approved"'],
@@ -1357,7 +1357,7 @@ test('parseConfig refuses a transition naming no stage, a bad trigger or verdict
   assert.deepEqual(withFlow([...FULL, { from: 'Clean', to: 'end', when: 'done' }], [...FLOW_STAGES, clean]).comb.flows[0].transitions.at(-1), { from: 'Clean', to: 'end', when: 'done' }, 'a delete activity ends with done');
 });
 
-test('parseConfig keeps a gate\'s feedback to itself: the gate takes its own feedback (#757)', () => {
+test('parseConfig keeps a wait\'s feedback to itself: the wait takes its own feedback (#757)', () => {
   const own = { from: 'PR', to: 'PR', when: 'feedback', session: 'previous' };
   const transitions = FULL.map((t) => (t.from === 'PR' && t.when === 'feedback' ? own : t));
   const parsed = withFlow(transitions).comb.flows[0].transitions;
@@ -1375,8 +1375,8 @@ test('a transition from an evaluate stage takes verdict passed or failed with ma
 test('a stage\'s verdicts: prompt stages only, a non-empty list of distinct trimmed names; no stage may be named end (#134)', () => {
   const one = (stage: Record<string, unknown>) => () => parseConfig(github({ stages: [{ name: 'Build', from: { board: ['Ready'] }, ...stage }], transitions: [] }));
   const v = 'hive.config.json: "comb.flows[0].stages[0].verdicts" ';
-  assert.throws(one({ action: 'waitForCi', ciChecks: 'all', rerunOnce: false, verdicts: ['ok'] }), { message: `${v}cannot be combined with "action": its verdicts are fixed` });
-  assert.throws(one({ approval: true, verdicts: ['ok'] }), { message: `${v}needs "prompt": a stage that runs nothing gives no verdict` });
+  assert.throws(one({ action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false, verdicts: ['ok'] }), { message: `${v}cannot be combined with "action": its verdicts are fixed` });
+  assert.throws(one({ verdicts: ['ok'] }), { message: `${v}needs "prompt": a stage that runs nothing gives no verdict` });
   for (const verdicts of [[], ['ok', 'ok'], [' ok'], [''], 'ok', [1]]) {
     assert.throws(one({ prompt: '/b', verdicts }), { message: `${v}must be a non-empty array of distinct, trimmed names` }, JSON.stringify(verdicts));
   }

@@ -78,6 +78,12 @@ test("flowIssues: a structural problem answers alone, as the config's parser wor
   assert.deepEqual(flowIssues(flow, plus({ from: 'Spec', to: 'Spec', when: 'feedback' }), 'claude'), ['base.flow.transitions[9].when: "feedback" needs "Spec" to have "approval"']);
 });
 
+test("flowIssues: a stage the wait replaced is the parser's to refuse, alone (#1191)", () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const gate: BenchStage = { name: 'Gate', approval: true };
+  assert.match(flowIssues(flow, { ...flow, stages: [...flow.stages, gate] }, 'claude').join('|'), /^base\.flow\.stages\[6\]\.approval: needs a "prompt" or a skill: [^|]*$/);
+});
+
 test("flowIssues: the run's rules, a command with no line and a changed copy record answer together (#1077)", () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   const stages: BenchStage[] = [
@@ -86,7 +92,6 @@ test("flowIssues: the run's rules, a command with no line and a changed copy rec
       if (s.name === 'Checks') return { ...s, commands: ['test', 'lint', 'deploy'] };
       return s.name === 'Done' ? { ...s, after: '5d' } : s;
     }),
-    { name: 'CI', action: 'waitForCi', ciChecks: 'all', rerunOnce: false },
     { name: 'Gate', prompt: '/gate {id}', agent: 'claude', approval: true },
     { name: 'Delivered', prompt: '/d {id}', agent: 'claude' },
   ];
@@ -94,8 +99,7 @@ test("flowIssues: the run's rules, a command with no line and a changed copy rec
     'base.flow.copiedAt: is when the flow was copied and cannot change',
     'base.flow.stages[0].maxWorkers: a run caps no stage',
     'base.flow.stages[5].after: would hold the run until its timeout',
-    'base.flow.stages[6].action: a run has no CI to wait for',
-    'base.flow.stages[8].name: Delivered is the stage a run holds its finished tasks in',
+    'base.flow.stages[7].name: Delivered is the stage a run holds its finished tasks in',
     'base.flow.Checks: no line for command deploy',
   ]);
   assert.deepEqual(flowIssues(flow, { ...flow, dropped: [] }, 'claude'), ['base.flow.dropped: is what the copy took out and cannot change']);

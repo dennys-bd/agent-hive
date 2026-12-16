@@ -13,7 +13,7 @@ import { checkEntries, parseSourceTaskProps } from './task-props.js';
 import { migrateConfig } from './config-migrate.js';
 import { checkEnabledAgents, checkStageModels, parseAgentArgs, parseAgentEnabled, parseAgentModels, parseAgentTiers } from './config-agent-args.js';
 import { checkClearedResumes, checkResumedAgents, parseVerdicts } from './config-transitions.js';
-import { hiveActionRaw, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
+import { hiveActionRaw, refuseRetired, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
 import { parseFork } from './fork.js';
 import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageWait, parseStageEvaluate, parseTimeout } from './run-commands.js';
 import { parseJiraSource } from './config-jira.js';
@@ -275,6 +275,7 @@ function parseSourceMap<T>(raw: unknown, field: string, sources: SourceRef[], va
 
 export function parseStage(raw: unknown, field: string, sources: SourceRef[]): Stage {
   if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
+  refuseRetired(raw, field); // #1191
   const from = parseSourceMap(raw.from, `${field}.from`, sources, stringList);
   const onStart = raw.onStart === undefined ? {} : { onStart: parseSourceMap(raw.onStart, `${field}.onStart`, withHive(sources), requireActionList(true)) };
   const session = raw.session === undefined ? {} : { session: requireSessionPolicy(raw.session, `${field}.session`) };
@@ -286,14 +287,14 @@ export function parseStage(raw: unknown, field: string, sources: SourceRef[]): S
   if (raw.agent !== undefined && hiveAction) throw new Error(`${CONFIG_FILE}: "${field}.agent" cannot be combined with "action"`); // #516
   if (raw.handoff !== undefined && hiveAction) throw new Error(`${CONFIG_FILE}: "${field}.handoff" cannot be combined with "action"`); // #692
   if (raw.handoff !== undefined && raw.session === 'continue') throw new Error(`${CONFIG_FILE}: "${field}.handoff" cannot be combined with "session": "continue"`); // #692: that session already holds the work
-  if (raw.handoff !== undefined && !runsAgentRaw(raw)) throw new Error(`${CONFIG_FILE}: "${field}.handoff" cannot be used without "prompt"`); // #692: a gate never spawns, so no session reads the handoff
+  if (raw.handoff !== undefined && !runsAgentRaw(raw)) throw new Error(`${CONFIG_FILE}: "${field}.handoff" cannot be used without "prompt"`); // #692: a stage with nothing to run never spawns, so no session reads the handoff
   if (raw.clearSession !== undefined && hiveAction) throw new Error(`${CONFIG_FILE}: "${field}.clearSession" cannot be combined with "action"`); // #494
-  if (raw.clearSession !== undefined && !runsAgentRaw(raw)) throw new Error(`${CONFIG_FILE}: "${field}.clearSession" cannot be used without "prompt"`); // #494: a gate never spawns, so no run's session is there to clear
+  if (raw.clearSession !== undefined && !runsAgentRaw(raw)) throw new Error(`${CONFIG_FILE}: "${field}.clearSession" cannot be used without "prompt"`); // #494: a stage with nothing to run never spawns, so no run's session is there to clear
   const agent = raw.agent === undefined ? {} : { agent: requireAgent(raw.agent, `${field}.agent`) }; // absent = the default agent
   const after = raw.after === undefined ? {} : { after: requireDuration(raw.after, `${field}.after`) };
   const stageAgent = parseStageAgent(raw, field); // #710: after the action and its combinations, so a bad action names itself first
   const commands = parseStageCommands(raw, field); // #755: after the action and the combinations every action refuses
-  const ci = parseStageCi(raw, field); // #834: after the commands keys, so a commands key next to waitForCi names its own action
+  const ci = parseStageCi(raw, field); // #834: after the commands keys, so a commands key next to a wait names its own action
   const wait = parseStageWait(raw, field); // #1181: after the CI keys, which a wait checking ci takes too (#1183)
   const evaluate = parseStageEvaluate(raw, field); // #877: after the other actions' keys, so theirs name their own action
   const verdicts = parseVerdicts(raw, field); // #134: after the action keys, so an action stage's own refusal names its action first
@@ -312,10 +313,10 @@ function requireSessionPolicy(value: unknown, field: string): SessionPolicy {
 }
 
 // #573, #755, #834, #710, #877, #1181: the stage actions; a file still saying cleanup is refused with the new names, no legacy path
-const STAGE_ACTIONS: readonly StageAction[] = ['deleteActivity', 'commands', 'waitForCi', 'skill', 'evaluate', 'wait'];
+const STAGE_ACTIONS: readonly StageAction[] = ['deleteActivity', 'commands', 'skill', 'evaluate', 'wait'];
 
 function requireAction(value: unknown, field: string): StageAction {
-  if (!STAGE_ACTIONS.includes(value as StageAction)) throw new Error(`${CONFIG_FILE}: "${field}" must be "deleteActivity", "commands", "waitForCi", "skill", "evaluate" or "wait"`);
+  if (!STAGE_ACTIONS.includes(value as StageAction)) throw new Error(`${CONFIG_FILE}: "${field}" must be "deleteActivity", "commands", "skill", "evaluate" or "wait"`);
   return value as StageAction;
 }
 

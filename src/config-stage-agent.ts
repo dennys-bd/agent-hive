@@ -10,6 +10,14 @@ function fail(field: string, what: string): never {
   throw new Error(`${FILE}: "${field}" ${what}`);
 }
 
+/** The two stage shapes the wait action replaced (#1191), refused with what to write instead and never converted: there is no legacy path. First
+ * of a stage's checks, so no other fault of it hides the answer. */
+export function refuseRetired(raw: Record<string, unknown>, field: string): void {
+  if (raw.action === 'waitForCi') fail(`${field}.action`, '"waitForCi" was retired: use "action": "wait" with "conditions": ["ci"], left on "passed" and "ciFailed"');
+  if (raw.approval !== true || raw.action !== undefined || raw.prompt !== undefined || raw.skill !== undefined) return;
+  fail(`${field}.approval`, 'needs a "prompt" or a skill: a stage that only waits for approval is "action": "wait" with "conditions": ["approval"], left on "passed" and "feedback"');
+}
+
 /** Whether a raw stage runs an agent (#710): a skill stage, or no action and a prompt. What config.ts's combinations read before the stage exists. */
 export const runsAgentRaw = (raw: Record<string, unknown>): boolean => raw.action === 'skill' || (raw.action === undefined && raw.prompt !== undefined);
 

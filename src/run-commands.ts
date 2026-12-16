@@ -181,21 +181,17 @@ function parseCheckList(raw: unknown, field: string): string[] {
   return names;
 }
 
-// A wait whose conditions hold ci (#1183) takes the CI keys too. Read raw: this runs before parseStageWait, which refuses a bad list
+// The one stage that takes the CI keys (#1183): a wait whose conditions hold ci. Read raw: this runs before parseStageWait, which refuses a bad list
 const isCiWait = (raw: Record<string, unknown>): boolean => raw.action === 'wait' && Array.isArray(raw.conditions) && raw.conditions.includes('ci');
 
-/** The CI keys (#834) of a wait-for-CI stage, and of a wait stage checking ci (#1183): which checks count, the list under list only, the re-run switch, all required with
- * either, and the optional wait (absent = no limit) and the optional queue limit (#598); each refused elsewhere. model and session mean nothing next to
- * waitForCi (no agent runs), and parseStageWait refuses them next to wait; a commands stage's keys are parseStageCommands' to refuse. */
+/** The CI keys (#834) of a wait stage checking ci (#1183): which checks count, the list under list only, the re-run switch, all required with it,
+ * and the optional wait (absent = no limit) and the optional queue limit (#598); each refused elsewhere. */
 export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<Stage, 'ciChecks' | 'checks' | 'rerunOnce' | 'timeout' | 'queueTimeout'> {
-  if (raw.action !== 'waitForCi' && !isCiWait(raw)) {
+  if (!isCiWait(raw)) {
     for (const key of CI_KEYS) {
-      if (raw[key] !== undefined) fail(`${field}.${key}`, raw.action === 'wait' ? 'needs "ci" in "conditions"' : 'needs "action": "waitForCi"');
+      if (raw[key] !== undefined) fail(`${field}.${key}`, raw.action === 'wait' ? 'needs "ci" in "conditions"' : 'needs "action": "wait" with "ci" in "conditions"');
     }
     return {};
-  }
-  for (const key of ['model', 'session'] as const) {
-    if (raw.action === 'waitForCi' && raw[key] !== undefined) fail(`${field}.${key}`, 'cannot be combined with "action": "waitForCi"');
   }
   const { ciChecks, rerunOnce } = raw;
   if (!isCiChecks(ciChecks)) return fail(`${field}.ciChecks`, 'must be "required", "all" or "list"');

@@ -23,8 +23,7 @@
         "name": "Backlog",
         "from": { "test": ["Backlog"] },
         "prompt": "Chame a skill hive-spec para a task {url}; A discussão / explicação deve ser oferecida em português, mas no fim escreva a skill em inglês",
-        "visible": 5,
-        "onFinish": { "test": [{ "type": "move", "column": "Ready" }] }
+        "visible": 5
       },
       {
         "name": "Plan",
@@ -39,25 +38,30 @@
         "from": { "test": ["In progress"] },
         "prompt": "Atualize sua branch com o que tem em main e então chame a skill hive-build para o plano",
         "session": "continue",
-        "visible": 5,
-        "onFinish": { "test": [{ "type": "move", "column": "In review" }] }
+        "visible": 5
       },
       {
         "name": "In Review",
         "from": { "test": ["In review"] },
-        "session": "continue",
         "visible": 5,
-        "onFinish": { "test": [{ "type": "move", "column": "Done" }] },
-        "approval": true
+        "action": "wait",
+        "conditions": ["approval"]
       },
       {
         "name": "Done",
         "from": { "test": ["Done"] },
         "visible": 5,
-        "onFinish": { "test": [{ "type": "archive" }] },
         "action": "deleteActivity",
         "after": "1d"
       }
+    ],
+    "transitions": [
+      { "from": "Backlog", "to": "Plan", "when": "done", "sources": { "test": [{ "type": "move", "column": "Ready" }] } },
+      { "from": "Plan", "to": "Dev", "when": "done" },
+      { "from": "Dev", "to": "In Review", "when": "done", "sources": { "test": [{ "type": "move", "column": "In review" }] } },
+      { "from": "In Review", "to": "Done", "when": "passed", "sources": { "test": [{ "type": "move", "column": "Done" }] } },
+      { "from": "In Review", "to": "Dev", "when": "feedback", "session": { "continueOf": "Dev" } },
+      { "from": "Done", "to": "end", "when": "done", "sources": { "test": [{ "type": "archive" }] } }
     ],
     "commands": []
   },
