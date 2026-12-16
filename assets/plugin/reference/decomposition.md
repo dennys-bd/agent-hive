@@ -33,7 +33,7 @@ is a folder holding the other, and no `Blocked by` chain orders them. A
 chain orders them when one of them, or one of its ancestors, is blocked,
 directly or through other blockers, by the other leaf or one of its
 ancestors. An overlap is a warning, not an error: order the two leaves,
-merge them, or keep them and say why at the pause.
+merge them, or keep them and say why.
 
 ## The file
 
@@ -182,8 +182,8 @@ will:
 - every node comes after its parent;
 - `Touches:` only on leaves, every path relative and without `..`;
 - `Label:` at most once, 1 to 50 characters;
-- no two leaves overlap (see "Files touched"); raise each overlap at a
-  pause.
+- no two leaves overlap (see "Files touched"); raise each overlap as the
+  skill says.
 
 The Hive's confirm dialog refuses a file that breaks any of these, at its
 line, except the overlaps, which it lists as warnings and writes anyway.

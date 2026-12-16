@@ -26,7 +26,7 @@ const VARIABLES: Record<string, string[]> = {
   'new-plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand', 'planReview', 'humanApproval'],
   'new-build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'codeReview', 'securityReview', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'new-pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
-  decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel'],
+  decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'decompositionReview', 'decompositionPauses', 'humanApproval'],
   'new-benchmark': ['chatLanguage'],
 };
 // A template rendered for `workspace`, with its values (#621) and built-ins (#742); a failure names its first error
@@ -220,7 +220,7 @@ test('a shipped template comes back byte for byte once a workspace value is set 
 
 const DECOMPOSITION_VALUES: Record<string, string> = { specsDir: 'design/specs', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', decompositionLabel: 'tree' };
 
-test('/hive:decomposition declares its own four variables, interpolated where used, and reads no reference, no Hive tool but hive_task (#7) and no runner tool (#430)', async () => {
+test('/hive:decomposition declares its own variables, interpolated where used, and reads no reference, no Hive tool but hive_task (#7) and no runner tool (#430)', async () => {
   const text = await skillText('decomposition');
   assert.doesNotMatch(text, /docsRepo|conventions\.md|CLAUDE\.md|AGENTS\.md|hiveLanguage/, 'no docsRepo (a nested docs repo is reached through specsDir), no reference, no agent instructions file by name');
   for (const tool of ['hive_done', 'hive_ask', 'hive_conventions', 'hive_stop', 'AskUserQuestion']) assert.ok(!text.includes(tool), `the skill names ${tool}: the protocol says when to call the Hive's tools`);
@@ -232,7 +232,7 @@ test('/hive:decomposition declares its own four variables, interpolated where us
   for (const heading of ['## Contracts and blockers', '## Files touched', '### Check before you end']) assert.ok(!text.includes(heading), `the skill still carries ${heading}: it is the reference's`);
   assert.doesNotMatch(reference, /\{\{|\{%/, 'the reference is plain Markdown: a .md never renders');
   // #430: the reviewer is a separate pass the skill dispatches before every end, two rounds at most, and never edits or orders by Touches
-  assert.match(text, /## Review\n\nOnce the check passes, dispatch the reviewer with the file's path:\n`Use the hive:decomposition-reviewer agent on <path>`/);
+  assert.match(renderedFor(text), /## Review\n\nOnce the check passes, dispatch the reviewer with the file's path:\n`Use the hive:decomposition-reviewer agent on <path>`/);
   for (const part of ['Two rounds at most', 'it never edits the file', 'a run resumed by feedback included']) assert.ok(text.includes(part), part);
   const reviewer = await readFile(join(PLUGIN, 'agents', 'decomposition-reviewer.md'), 'utf8');
   assert.ok(reviewer.includes(`${'$'}{HIVE_PLUGIN_ROOT}/reference/decomposition.md`), 'the reviewer reads the shared file rules');

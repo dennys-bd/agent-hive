@@ -11,6 +11,7 @@ const STEPS: Record<string, Record<string, boolean>> = {
   'skills/new-spec/SKILL.md.liquid': { specReview: true, architect: true, humanApproval: false },
   'skills/new-plan/SKILL.md.liquid': { planReview: true, humanApproval: false },
   'skills/new-build/SKILL.md.liquid': { codeReview: true, securityReview: true },
+  'skills/decomposition/SKILL.md.liquid': { decompositionReview: true, decompositionPauses: true, humanApproval: false },
 };
 // What the body says only while the variable is on, whatever the template's other variables hold
 const SAID: [path: string, variable: string, said: RegExp][] = [
@@ -21,6 +22,9 @@ const SAID: [path: string, variable: string, said: RegExp][] = [
   ['skills/new-plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m],
   ['skills/new-build/SKILL.md.liquid', 'codeReview', /code.review/i],
   ['skills/new-build/SKILL.md.liquid', 'securityReview', /security.(review|pass)/i],
+  ['skills/decomposition/SKILL.md.liquid', 'decompositionReview', /^## Review$|reviewer|have it reviewed|the review's findings|and review/m],
+  ['skills/decomposition/SKILL.md.liquid', 'decompositionPauses', /\bpauses?\b/i],
+  ['skills/decomposition/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the tree/m],
 ];
 
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
@@ -129,4 +133,22 @@ test('each review of /hive:new-build stands without the other (#1215)', async ()
   const security = bodyWith(text, { codeReview: false });
   assert.match(security, /On the whole diff, once every task is green\./);
   assert.match(security, /MEDIUM: fix\s+when cheap, otherwise keep them for the walkthrough/);
+});
+
+test('/hive:decomposition without pauses takes its decisions and lists them, the overlaps and the open findings at its end (#1215)', async () => {
+  const text = await templateText('skills/decomposition/SKILL.md.liquid');
+  const endOf = (body: string): string => /\n## End\n([\s\S]*?)\n## Stops\n/.exec(body)?.[1] ?? assert.fail('no End section');
+  const body = bodyWith(text, { decompositionPauses: false });
+  assert.match(body, /each decision nothing else holds yourself, and write it there marked\s+`\(assumed\)`/);
+  for (const said of ['the overlaps kept, each pair with the paths it shares', 'the decisions marked `(assumed)`', "the review's findings left open"]) assert.ok(endOf(body).includes(said), said);
+  assert.ok(!endOf(bodyWith(text, { decompositionPauses: false, decompositionReview: false })).includes('findings'));
+  assert.match(body, /and nothing settles it safely\./);
+  assert.doesNotMatch(bodyWith(text), /\(assumed\)/, 'with the pauses on, the user decides');
+});
+
+test('/hive:decomposition asks for the approval just before its end, and its reference leaves the pauses to the skill (#1215)', async () => {
+  const body = bodyWith(await templateText('skills/decomposition/SKILL.md.liquid'), { humanApproval: true });
+  assert.match(body, /\n## Approval\n[\s\S]*?There is no gate when the invoking prompt says not to ask\.\n\n## End\n/);
+  assert.match(body, /The whole tree is approved at "Approval", not in a pause/);
+  assert.doesNotMatch(await templateText('reference/decomposition.md'), /\bpause\b/);
 });
