@@ -161,14 +161,11 @@ export function isDue(task: Task, stage: Stage, now: number): boolean {
   return task.enteredAt !== undefined && delay !== undefined && Date.parse(task.enteredAt) + delay <= now;
 }
 
-/** A manual gate (#315): approval with nothing to run. A task awaits Aprovar from the moment it enters; the server and the UI share this rule. */
-export const isGate = (stage: Pick<Stage, 'approval' | 'action' | 'prompt' | 'skill'> | undefined): boolean => stage?.approval === true && stage.action === undefined && !runsAgent(stage); // #710: a skill stage with approval waits after its run
+/** What a stage run of the task has to tell its worker: the stage's prompt (#134, #710: a skill stage's too), or in a wait stage the handoff its
+ * end asked the reviewed session for (#1191). The fill and a start by hand share this rule. */
+export const canRunIn = (stage: Pick<Stage, 'action' | 'prompt' | 'skill'>, activity?: Pick<Activity, 'handover' | 'handoffPending'>): boolean =>
+  runsAgent(stage) || (stage.action === 'wait' && activity?.handover !== undefined && activity.handoffPending !== undefined);
 
-/** What a stage run of the task has to tell its worker: the stage's prompt (#134, #710: a skill stage's too), or in a gate the handover its
- * own feedback left on the activity (#757); a gate without one only awaits. The fill and a start by hand share this rule. */
-export const canRunIn = (stage: Pick<Stage, 'approval' | 'action' | 'prompt' | 'skill'>, activity?: Pick<Activity, 'handover' | 'handoffPending'>): boolean =>
-  runsAgent(stage) || (isGate(stage) && activity?.handover !== undefined)
-  || (stage.action === 'wait' && activity?.handover !== undefined && activity.handoffPending !== undefined); // #1191: the handoff a wait's end asked the reviewed session for
 /** The only way a task changes stage: `after` counts from this moment, and the pin goes with the old stage (a new queue is a new claim). What
  * the stage left behind on the work (a stopped mark, an awaited approval, queued feedback) is settleEntries' (#629). */
 export const enter = ({ pinned: _pinned, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
@@ -350,7 +347,7 @@ export function isQueued(task: Task, stages: Stage[], state: WorkersState): bool
 }
 
 /** Tasks a free worker may take, best first: stopped, present on the source, unblocked, without a failure, with auto on,
- * held by no worker at all (a free session may run on any task, #164, #283), in a stage with a prompt, or in a manual gate with queued feedback (HIVE-2), or a
+ * held by no worker at all (a free session may run on any task, #164, #283), in a stage with a prompt, in a wait stage with its handoff queued (#1191), or a
  * commands stage, which holds a worker like a prompt stage (#727), and due (`after`
  * passed); a later stage wins, ties keep the Hive's order (#316). A task with `error` waits for a manual start: retrying would fail the same way. With a workspace to run in (#179). */
 export function candidates(state: Pick<State, 'tasks' | 'stages'> & WorkersState & WorkspaceNames, now: number): Task[] {

@@ -1,5 +1,4 @@
 import { runsAgent } from '../../stage-agent.js';
-import { isGate } from '../../tasks.js';
 import { DEFAULT_AGENT, type Stage, type StageAction, type Transition, type Trigger, TRIGGERS, type WaitCondition } from '../../types.js';
 import { t, tPlural, type MessageKey } from '../i18n.js';
 import { listOf } from './settings-languages.js';
@@ -48,7 +47,7 @@ export const waitLine = (conditions: readonly WaitCondition[]): string => {
 };
 
 /** Who runs a node, on one line (#134): the agent and its model, then the approval wait when it asks for one; the commands; the checks a wait for CI
- * counts; a wait stage's conditions; the delete activity; the approval wait for a gate; only-shows for a stage with nothing to run. */
+ * counts; a wait stage's conditions; the delete activity; only-shows for a stage with nothing to run. */
 export function executorLine(stage: Stage): string {
   if (stage.action === 'commands') return (stage.commands ?? []).join(', ');
   if (stage.action === 'wait') return waitLine(stage.conditions ?? []);
@@ -61,7 +60,6 @@ export function executorLine(stage: Stage): string {
     return n === 0 ? t('settings.stages.meta.judge') : tPlural('settings.stages.meta.evaluate', n, { n });
   }
   if (stage.action === 'deleteActivity') return t('settings.stages.meta.deleteActivity');
-  if (isGate(stage)) return t('settings.stages.meta.gate');
   if (!runsAgent(stage)) return t('settings.stages.meta.show'); // #710: a skill stage names its agent and model as a prompt stage does
   const who = [stage.agent ?? DEFAULT_AGENT, ...(stage.model === undefined ? [] : [stage.model])].join(' · ');
   return stage.approval ? `${who} · ${t('settings.stages.meta.gate')}` : who;

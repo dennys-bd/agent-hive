@@ -1,5 +1,5 @@
 
-import { inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, isGate, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
+import { inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
 import { withBase, withLocal, withRunPick } from './task-runs.js';
@@ -305,7 +305,7 @@ function start(state: State, itemId: string, taskBase?: TaskBase | null, workspa
   const isHandoff = stage.action === 'wait' && canRunIn(stage, activity); // #1191: the handoff its wait asked for runs like a prompt
   if (stage.action === 'wait' && !isHandoff) return afterMerge(startWait(placed.state, task)); // #1181: no worker, no worktree; startWait clears the last stop and error itself; #1182: its PRs may be merged already
   const isHeld = holdsWorker(stage); // #755, #877: a commands or evaluate stage runs in the worktree, holding a worker
-  if (!isHeld && (!canRunIn(stage, activity) || isBlocked(task.item))) return none(state); // a prompt, or a gate's own feedback (#757)
+  if (!isHeld && (!canRunIn(stage, activity) || isBlocked(task.item))) return none(state); // a prompt, or a wait's handoff (#1191)
   const retried = clearedError(placed.state, task);
   const taken = slugTaken(retried, task);
   if (taken) return none(taken); // before a worker opens over the cap (#116)
@@ -472,24 +472,16 @@ function itemRead(state: State, { source, itemId, entry }: Extract<HiveEvent, { 
   return seen === undefined || seen === task ? state : settleEntries(state.tasks, { ...state, tasks: state.tasks.map((c) => (c === task ? seen : c)) }); // #568: undefined only for an unlisted entry, which a re-read never is; the guard narrows the type
 }
 
-// A stopped task in a stage a save turned into a manual gate awaits approval from now, as if it had just entered (#315), on its activity, born
-// for it when it has none (#629). A show epic never awaits one: its children move it (#843).
-function awaitGate(state: State, task: Task): State {
-  const live = activityOf(state, taskId(task));
-  if (task.item.epic !== undefined || live?.workerId !== undefined || live?.approval || inAction(live) || !isGate(stageOf(state.stages, task.stage))) return state; // #1181: a stage action in flight never gets a gate's approval on top
-  const born = ensureActivity(state, task);
-  return born ? withActivity(born.state, { ...born.activity, approval: { since: new Date().toISOString() } }) : state;
-}
 // The tasks of a stage the save removed go where destinationOf says (#861, vanished-stages.ts): a stopped one enters its destination through
-// settleEntries and the gates, keeping its activity; one a run holds is placed with no entry and halts at its run's end. A stage turned into
-// deleteActivity acts now. A wait follows what its stage became before the gates are read (#1181).
+// settleEntries, keeping its activity; one a run holds is placed with no entry and halts at its run's end. A stage turned into
+// deleteActivity acts now. A wait follows what its stage became (#1181).
 function setStages(state: State, flows: Flow[]): Reduced {
   const { stages, transitions } = flatten(flows);
   const placed = placeVanished(state, flows);
   const staged = settleEntries(placed.before, { ...placed.state, flows, stages, transitions });
   const merged = settleMerges(staged); // #1182: before the waits are reconciled, whose passed would end one ahead of a merged transition this save adds
   const reconciled = reconcileWaits(merged.state);
-  return runActions(reconciled.state.tasks.reduce(awaitGate, reconciled.state), [...placed.effects, ...merged.effects, ...reconciled.effects]);
+  return runActions(reconciled.state, [...placed.effects, ...merged.effects, ...reconciled.effects]);
 }
 
 // The Comb's workspaces, each source's default and each workspace's command names and colours, from the config on every save (#179, #180, #300, #78).
@@ -506,14 +498,11 @@ function withWorkspace(state: State, task: Task, name: string): { state: State; 
   return { state: withTask(live && live.workspace !== name ? dropActivity(state, task) : state, moved), task: moved };
 }
 
-// Right-click › Workspace (#179): nothing unless the task exists, may still change workspace and the name is a Comb workspace. A gate task
-// left with no activity gets its awaiting one in the new workspace, as if it had just entered (#629).
+// Right-click › Workspace (#179): nothing unless the task exists, may still change workspace and the name is a Comb workspace.
 function setWorkspace(state: State, id: string, name: string): State {
   const found = state.tasks.find((c) => taskId(c) === id);
   const placed = found && withWorkspace(state, found, name);
-  if (!placed) return state;
-  const awaits = isGate(stageOf(state.stages, placed.task.stage)) && !activityOf(placed.state, id);
-  return awaits ? settleEntries(placed.state.tasks.filter((c) => taskId(c) !== id), placed.state) : placed.state;
+  return placed === undefined ? state : placed.state;
 }
 
 // The first move of a due action stage (#755, #834): delete the activity or start waiting for CI; a commands stage is the fill's (#727)
@@ -626,8 +615,7 @@ function spawnFailed(state: State, ptyId: string, message: string): Reduced {
   const found = taskOfWorker(freed, worker); // the task as exit left it (worker already dropped): one source, never two
   const forgotten = found ? forgetFailedSession(freed, found, worker) : freed;
   const task = found && taskOfWorker(forgotten, worker);
-  // #757: a gate's failed run awaits approval again (closeRun); an error on it would keep its next feedback out of the fill, so the bar alone says it
-  const kept = task && !isGate(stageOf(forgotten.stages, task.stage)) ? withError(forgotten, task, SPAWN_FAILED + message) : forgotten;
+  const kept = task ? withError(forgotten, task, SPAWN_FAILED + message) : forgotten;
   return none({ ...kept, error: message });
 }
 

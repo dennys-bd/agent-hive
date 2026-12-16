@@ -5,7 +5,7 @@ import { withLaunch } from './launch-pick.js';
 import { pendingEnd, withoutPending } from './handoff.js';
 import { activityOf, ensureLocal, localActivityId, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withLocalActivities } from './activities.js';
 import { markFreeRun, runSessionId, sessionBaseline, touchFreeSession, forgetSession, withResult } from './record-kit.js';
-import { canOpenSession, inAction, inFlow, isGate, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
+import { canOpenSession, inAction, inFlow, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
 import { forgetTerminals, slept, terminalSlug } from './terminal-runs.js';
 import { capturable, liveRuns, stageSession, startMode } from './task-runs.js';
 import { clearedError, dropWorker, ensureActivity, releaseWorker, liveWorker, none, occupy, type Reduced, releaseRun, slugTaken, stoppedWork, takeWorker, withError } from './reducer-kit.js';
@@ -21,17 +21,11 @@ import { openingSignal } from './signals.js';
 // The rules of one flow to start and stop a task (#283), kept out of orchestrator.ts, which was over 800 lines. Pure: every function returns
 // new objects.
 
-// What a stage run's close leaves on its activity: with `stop`, stopped (#283). #757 (decision 13): a run in a gate is the gate's own feedback,
-// whose handover its spawn already took, so a gate left stopped could start nothing; ended without its hive_done, whatever the cause (a Stop,
-// an exit, a crash or a Quit, a failed spawn), the gate awaits approval again, with no verdict. A held Stop's approval stays as it is. #1191: a run in a wait stage writes the handoff the
-// wait's end asked for; ended without it, the handoff goes and the wait starts over
+// What a stage run's close leaves on its activity: with `stop`, stopped (#283). A run in a wait stage writes the handoff the wait's end asked for
+// (#1191): ended without its hive_done, whatever the cause, the handoff goes and the wait starts over.
 function closedWork(state: State, task: Task, ran: Activity, stop: boolean): Activity {
-  const stage = stageOf(state.stages, task.stage);
-  const live = stage?.action === 'wait' ? withoutPendingHandoff(ran) : ran;
-  if (!isGate(stage)) return stop ? stoppedWork(live) : live;
-  if (live.approval !== undefined) return live;
-  const { stopped: _stopped, stoppedAt: _stoppedAt, ...rest } = live;
-  return { ...rest, approval: { since: new Date().toISOString() } };
+  const live = stageOf(state.stages, task.stage)?.action === 'wait' ? withoutPendingHandoff(ran) : ran;
+  return stop ? stoppedWork(live) : live;
 }
 
 // Frees a live worker (#248): its time joins the task up to `end`; a stage run drops its hold on the activity and, with `stop`, leaves it
@@ -47,12 +41,10 @@ function closeRun(state: State, worker: Worker, end: number, stop: boolean): Sta
 }
 
 // #1196: a blocked stop's activity names the session it stopped, for the stage's next run to resume; written here and not on the exit, which a
-// Quit ignores. A gate's own feedback run leaves none: the gate awaits approval again, and its next feedback names the session. Nor does a
-// wait's handoff run (#1191), or a run
-// that never learned its id (Codex before its first SessionStart)
+// Quit ignores. A wait's handoff run leaves none (#1191: the wait starts over), nor does a run that never learned its id (Codex before its first
+// SessionStart)
 function blockedWork(state: State, task: Task, worker: Worker, live: Activity): Activity {
-  const stage = stageOf(state.stages, task.stage);
-  const id = isGate(stage) || stage?.action === 'wait' ? undefined : runSessionId(state, worker);
+  const id = stageOf(state.stages, task.stage)?.action === 'wait' ? undefined : runSessionId(state, worker);
   return id === undefined ? live : { ...live, blockedSession: id };
 }
 

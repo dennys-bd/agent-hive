@@ -33,10 +33,10 @@ test('a save that changes nothing under a wait keeps the activity as it is (#118
   assert.equal(live(save(s, {}).state), live(s));
 });
 
-test('a gate turned into a wait drops the gate\'s approval and starts the wait (#1181)', () => {
-  const gate: Stage = { name: 'PR', from: { board: ['PR'] }, approval: true };
+test('a prompt stage with approval turned into a wait drops the approval its run left and starts the wait (#1181)', () => {
+  const reviewed: Stage = { name: 'PR', from: { board: ['PR'] }, prompt: '/pr', approval: true };
   const waiting = polled().state; // one state: an activity id from another polled() would stop nothing
-  const s0 = reduce({ ...waiting, ...flowed([BUILD, gate, DONE], [{ from: 'PR', to: 'Done', when: 'approved' }]) }, { type: 'stopWait', activityId: live(waiting)?.id ?? '' }).state;
+  const s0 = reduce({ ...waiting, ...flowed([BUILD, reviewed, DONE], [{ from: 'PR', to: 'Done', when: 'approved' }]) }, { type: 'stopWait', activityId: live(waiting)?.id ?? '' }).state;
   const gated = { ...s0, activities: s0.activities.map((a) => (a.id === live(s0)?.id ? { ...a, approval: { since: '2026-12-14T09:00:00.000Z' } } : a)) };
   const { state } = save(gated, {});
   assert.ok(live(state)?.wait, 'the wait started');

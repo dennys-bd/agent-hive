@@ -8,14 +8,14 @@ import { initialState, reduce } from '../src/orchestrator.js';
 import { type BenchFlow, END, HIVE_EPIC, type Item, type Stage, type State, type Task, type Transition } from '../src/types.js';
 import { move } from './fakes.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
-import { flowed, mainFlows } from './fixtures/main-flow.js';
+import { flowed } from './fixtures/main-flow.js';
 
-// #843: a show epic finishes by itself: it never waits on a gate's approval, and moving into its flow's last stage closes its issue.
+// #843: a show epic finishes by itself: it never waits on an approval, and moving into its flow's last stage closes its issue.
 
-// In Review is a manual gate: a normal card waits there for a click, an epic follows its children through it
+// In Review waits for the user's approval: a normal card waits there for a click, an epic follows its children through it
 const FLOW: Stage[] = [
   { name: 'dev', from: { board: ['Ready'] }, prompt: '/hive-build {url}' },
-  { name: 'review', from: { board: ['In review'] }, approval: true },
+  { name: 'review', from: { board: ['In review'] }, action: 'wait', conditions: ['approval'] },
   { name: 'done', from: { board: ['Done'] } },
 ];
 const COLUMN: Record<string, string> = { dev: 'Ready', review: 'In review', done: 'Done' };
@@ -32,7 +32,7 @@ const withTasks = (s: State, tasks: Task[]): State => ({ ...s, tasks });
 const CLOSE = { type: 'sourceAction', itemId: 'board:E', taskId: 'board:E', action: { type: 'close' } };
 const closes = (effects: readonly unknown[]) => effects.filter((e) => (e as { action?: { type: string } }).action?.type === 'close');
 
-test('an epic placed in a gate has no approval on its activity (#843)', () => {
+test('an epic placed in a wait has no approval on its activity (#843)', () => {
   const { state } = followEpics(withWork(at([epic('dev', ['c1']), child('c1', 'review')]), 'board:E'));
   assert.equal(epicIn(state)?.stage, 'review');
   assert.equal(activityOf(state, 'board:E')?.approval, undefined);
@@ -42,19 +42,6 @@ test('an epic follows its children through In Review into Done by itself, with n
   const inReview = followEpics(at([epic('dev', ['c1']), child('c1', 'review')])).state;
   const { state } = followEpics(withTasks(inReview, [epicIn(inReview) as Task, child('c1', 'done')]));
   assert.equal(epicIn(state)?.stage, 'done');
-});
-
-test('a task with no epic stamp entering In Review still awaits approval (#843)', () => {
-  const { state } = reduce(at([child('c1', 'dev', '')]), { type: 'moveToStage', taskId: 'board:c1', stage: 'review' });
-  assert.notEqual(activityOf(state, 'board:c1')?.approval, undefined);
-});
-
-test('a save that turns the stage an epic sits in into a gate gives it no approval; a plain task there awaits one (#843)', () => {
-  const open = FLOW.map(({ approval: _approval, ...s }) => s); // no gate yet
-  const before = withWork(withWork({ ...at([epic('review', ['c1']), child('c1', 'review'), child('p', 'review', '')]), ...flowed(open, [TO_DONE]) }, 'board:E'), 'board:p');
-  const { state } = reduce(before, { type: 'setStages', flows: mainFlows(FLOW, [TO_DONE]) });
-  assert.equal(activityOf(state, 'board:E')?.approval, undefined);
-  assert.notEqual(activityOf(state, 'board:p')?.approval, undefined);
 });
 
 test('an epic whose children are all done closes its issue as it moves In Review → Done, after the move\'s own write (#843)', () => {

@@ -12,11 +12,11 @@ import { withWork } from './fixtures/work.js';
 
 const ID = 'board:1';
 const ITEM: Item = { itemId: ID, id: '1', title: 'Task 1', body: '', url: 'https://github.com/o/r/issues/1', source: 'board' };
-// Spec starts a new session and Build continues one: the two policies a block interrupts. Gate waits for the user
+// Spec starts a new session and Build continues one: the two policies a block interrupts. Wait waits for the user
 const STAGES: Stage[] = [
   { name: 'Spec', from: { board: ['Backlog'] }, prompt: '/spec {url}' },
   { name: 'Build', from: { board: ['Ready'] }, prompt: '/build {url}', session: 'continue' },
-  { name: 'Gate', from: { board: ['Review'] }, approval: true },
+  { name: 'Wait', from: { board: ['Review'] }, action: 'wait', conditions: ['approval'] },
 ];
 
 const polled = (column: string, stages: Stage[] = STAGES): State =>
@@ -38,14 +38,14 @@ test('a stop with block names the session it stopped on the activity, at once an
   assert.equal(live(reduce(running, { type: 'stop', ptyId: runIn(running) }).state)?.blockedSession, undefined);
 });
 
-test('a blocked stop of a free session, of a held approval or of a gate\'s own run names no session (#1196)', () => {
+test('a blocked stop of a free session, of a held approval or of a wait\'s handoff run (#1191) names no session (#1196)', () => {
   const running = polled('Backlog');
   const marked = (patch: Partial<State['workers'][number]>): State => ({ ...running, workers: running.workers.map((w) => ({ ...w, ...patch })) });
   for (const patch of [{ freeSession: true as const }, { status: 'approval' as const }]) {
     assert.equal(live(halted(marked(patch)).state)?.blockedSession, undefined, JSON.stringify(patch));
   }
-  const gated: State = { ...running, tasks: running.tasks.map((t) => ({ ...t, stage: 'Gate' })) };
-  assert.equal(live(halted(gated).state)?.blockedSession, undefined, 'a gate');
+  const waiting: State = { ...running, tasks: running.tasks.map((t) => ({ ...t, stage: 'Wait' })) };
+  assert.equal(live(halted(waiting).state)?.blockedSession, undefined, 'a wait');
 });
 
 test('a stage change, a Restart and an activity\'s delete each drop the blocked session; a delete that keeps nothing else leaves no activity (#1196)', () => {

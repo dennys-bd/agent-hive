@@ -172,7 +172,7 @@ export function ApprovalVerdict({ task, state, approval }: { task: Task; state: 
 }
 
 /** The detail's status box while the task awaits approval (#268, #685, redesign 06): with a held session the time it has left; aprovar, and
- * estender on a held session; under them the feedback box, always open, on every awaiting task, manual gates included. Keyed by `since` in
+ * estender on a held session; under them the feedback box, always open, on every awaiting task, a wait on approval included. Keyed by `since` in
  * the panel, so a new stage end mounts an empty box. `activity` is the task's live one (#629). `createsIssues` (#865): the stage's
  * decomposition is not written yet, so its create button takes aprovar's place and opens the window's decomposition dialog (#781), which writes
  * it and ends the stage. `createsTasks` (#784): the dialog will offer the hive first, so the button says criar tarefas. */

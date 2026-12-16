@@ -4,8 +4,8 @@ import { withoutControls } from './pty-paste.js';
 import { forgetSession } from './record-kit.js';
 import { ensureActivity, type Reduced, settleEntries, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
 import { renderPrompt, verdictsLine } from './spawn.js';
-import { feedbackSession, stageSession } from './task-runs.js';
-import { canDismissError, canMoveToStage, enter, inFlow, isGate, onSource, sessionsOf, sourceOf, stageOf, taskId } from './tasks.js';
+import { stageSession } from './task-runs.js';
+import { canDismissError, canMoveToStage, enter, inFlow, onSource, sessionsOf, sourceOf, stageOf, taskId } from './tasks.js';
 import { hasFixedVerdicts, hiveAction, runsAgent } from './stage-agent.js';
 import { exitName, exitOf, isAutomatic, needsHandover, resolveSession, retryTransition, takeTry, transitionKey, transitionPrompt, verdictsOf, verdictText } from './transitions.js';
 import {
@@ -70,31 +70,24 @@ function moveOn(state: State, task: Task, transition: Transition, end: EndOf | u
 }
 
 // #720: a free session that ended a stage whose own run left no session is what the destination's plain `continue` resumes (occupy reads the
-// activity's sessionId), over an earlier stage's id left there. A session that ran the origin, a stage run holding the activity and a gate's
-// own feedback (its handover names the session) keep the activity as it is. Written whatever the destination resumes (a new session, a
-// commands, evaluate or gate stage): the free session is the task's latest conversation, so a later continue stage should resume it
+// activity's sessionId), over an earlier stage's id left there. A session that ran the origin and a stage run holding the activity keep
+// the activity as it is. Written whatever the destination resumes (a new session, a commands, evaluate or wait stage): the free session is the task's latest conversation, so a later continue stage should resume it
 function resumesFree(state: State, task: Task, transition: Transition, end: EndOf | undefined): State {
   const live = activityOf(state, taskId(task));
-  if (live === undefined || live.workerId !== undefined || end?.sessionId === undefined || ownGateFeedback(state, transition)) return state;
+  if (live === undefined || live.workerId !== undefined || end?.sessionId === undefined) return state;
   return stageSession(task, state, transition.from) === undefined ? withActivity(state, { ...live, sessionId: end.sessionId }) : state;
 }
 
-// #757: a gate's own feedback, which keeps the task in the gate: its run is the only one a gate ever has
-const ownGateFeedback = (state: State, transition: Transition): boolean =>
-  transition.when === 'feedback' && transition.to === transition.from && isGate(stageOf(state.stages, transition.to));
-
-// The run that just ended, as `previous` resumes it (#134): in a gate taking its own feedback, the session the feedback box names (#757: the
-// gate ran nothing); else the latest session that ran the origin; else the free session whose hive_done ended the stage (#812, #720: it ran
-// no stage, so stageSession never finds it, and only the origin's own run beats it); else the activity's
+// The run that just ended, as `previous` resumes it (#134): the latest session that ran the origin; else the free session whose hive_done ended the
+// stage (#812, #720: it ran no stage, so stageSession never finds it, and only the origin's own run beats it); else the activity's
 function endedRun(state: State, task: Task, transition: Transition, end?: EndOf): Pick<Activity, 'sessionId'> {
-  if (ownGateFeedback(state, transition)) return { sessionId: feedbackSession(task, state, transition.to)?.id ?? end?.sessionId };
   return { sessionId: stageSession(task, state, transition.from)?.id ?? end?.sessionId ?? activityOf(state, taskId(task))?.sessionId };
 }
 
 // What the destination's next run is told (#134), only when the transition says more than its stage would: its own prompt, a feedback, a
 // session of its own. Rendered here, {verdict} and {feedback} in the item's single pass
 function handoverOf(state: State, task: Task, transition: Transition, next: Stage, end: EndOf): Handover | undefined {
-  if (!(runsAgent(next) || ownGateFeedback(state, transition)) || !needsHandover(transition)) return undefined; // #757: a gate runs only its own feedback
+  if (!runsAgent(next) || !needsHandover(transition)) return undefined;
   const session = resolveSession(state, task, endedRun(state, task, transition, end), transition, next);
   const result = resultOf(state, taskId(task));
   const vars = { verdict: transition.when === 'verdict' ? verdictText(stageOf(state.stages, transition.from), result) : '', feedback: end.feedback ?? '' };

@@ -67,9 +67,9 @@ test('A and F do nothing on a task awaiting approval while a session of it waits
   expect([onOpen.mock.calls.length, takeFeedbackRequest('I1'), posts()]).toEqual([0, false, []]);
 });
 
-test('F on a task in a manual gate with no session at all opens its details on the feedback box too (#685)', () => {
+test('F on a task in a wait on approval with no session at all opens its details on the feedback box too (#685)', () => {
   const onOpen = vi.fn();
-  const gated: State = { ...state([task('1', 'gate', { approval: { since } })]), stages: [{ name: 'gate', from: { board: ['Ready'] }, approval: true }] };
+  const gated: State = { ...state([task('1', 'wait', { approval: { since }, wait: { stage: 'wait', since, passed: [] } })]), stages: [{ name: 'wait', from: { board: ['Ready'] }, action: 'wait', conditions: ['approval'] }] };
   render(<Flow state={gated} flow={firstFlow(gated)} onOpen={onOpen} />);
   expect(fireEvent.keyDown(face('#1 Task 1'), { key: 'f' })).toBe(false);
   expect(onOpen).toHaveBeenCalledWith('I1');

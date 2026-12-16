@@ -3439,47 +3439,6 @@ test('a free run\'s exit with noTranscript drops only its own entry; a resumed s
   assert.deepEqual(sessionsN(kept, 1).map((s) => s.id), listed, 'an older session stays');
 });
 
-// A manual gate (#315): approval and no prompt. gate → signoff (a second gate) → dev
-const GATED: LegacyStage[] = [
-  { name: 'gate', from: { board: ['Backlog'] }, onStart: { board: [move('Reviewing')] }, onFinish: { board: [move('Approved')] }, approval: true },
-  { name: 'signoff', from: { board: ['Approved'] }, onFinish: { board: [move('Ready')] }, approval: true },
-  { name: 'dev', from: { board: ['Ready'] }, prompt: '/hive-build {url}' },
-];
-const approved = (state: State) => reduce(state, { type: 'approve', activityId: workId(state, 'board:item1') });
-
-test('a polled task entering a manual gate awaits approval at once: no worker, no spawn, no onStart write, and a free worker never takes it (#315)', () => {
-  const { state, effects } = polled(base(1, GATED), [listed(1)]);
-  const entered = task(state, 1)!;
-  assert.deepEqual([entered.stage, work(state, 1)?.workerId, work(state, 1)?.approval], ['gate', undefined, { since: entered.enteredAt }], 'on an activity born for it (#629)');
-  assert.deepEqual(effects, [], 'the fill ran with a free worker under green and found nothing');
-  assert.equal(occupied(state).length, 0);
-  assert.equal(started(state, 'board:item1').state, state, 'Start is refused, as on any task awaiting approval');
-});
-
-test('approve on a gate task writes onFinish and moves it on: into a second gate it awaits again, into a prompt stage the fill takes it; after the last stage it leaves (#315)', () => {
-  const first = approved(polled(base(1, GATED), [listed(1)]).state);
-  const signoff = task(first.state, 1)!;
-  assert.deepEqual(first.effects, [{ type: 'setColumn', itemId: 'board:item1', column: 'Approved' }]);
-  assert.deepEqual([signoff.stage, work(first.state, 1)?.approval], ['signoff', { since: signoff.enteredAt }], 'the next gate awaits from its own entry');
-  const second = approved(first.state);
-  assert.deepEqual(second.effects[0], { type: 'setColumn', itemId: 'board:item1', column: 'Ready' });
-  assert.ok(second.effects.some((e) => e.type === 'spawn'), 'dev has a prompt: the free worker takes the task');
-  const dev = task(second.state, 1)!;
-  assert.deepEqual([dev.stage, 'approval' in dev], ['dev', false]);
-  const last = approved(polled(base(1, [GATED[0]]), [listed(1)]).state);
-  assert.deepEqual([last.state.tasks, last.effects], [[], [{ type: 'setColumn', itemId: 'board:item1', column: 'Approved' }]]);
-});
-
-test('setStages that turns stages into manual gates makes their stopped tasks await approval and leaves a running task to its run (#315)', () => {
-  const before = polled(base(1), [listed(1), listed(2, 'In review')]).state; // 1 runs spec, 2 sits in the prompt-less review
-  const { prompt: _prompt, ...spec } = STAGES[0];
-  const gated: LegacyStage[] = [{ ...spec, approval: true }, STAGES[1], { ...STAGES[2], approval: true }];
-  const { state, effects } = reduce(before, { type: 'setStages', ...chained(gated) });
-  assert.equal(typeof work(state, 2)?.approval?.since, 'string', 'otherwise it would sit there with no Aprovar');
-  assert.deepEqual([work(state, 1)?.workerId, work(state, 1)?.approval], [work(before, 1)?.workerId, undefined]);
-  assert.deepEqual(effects, []);
-});
-
 // excluir task… (#542): a stopped local task with a worktree in `spec`, no worker to fill, whatever the delete-activity scope
 function deletable(): State {
   const made = created(base(0), 'spec').state;
@@ -3622,16 +3581,6 @@ test('after delete activity and a new run, resultOf merges both records, the new
   assert.deepEqual(prsOf(told2, 'board:item1').map((pr) => pr.url), ['https://github.com/o/r/pull/1']);
 });
 
-test('a task entering a manual gate awaits approval on an activity born for it, and approve moves it on (#629)', () => {
-  const stages: LegacyStage[] = [{ name: 'ready', from: { board: ['Ready'] } }, { name: 'gate', from: { board: ['Gate'] }, approval: true }, { name: 'next', from: { board: ['Next'] } }];
-  const entered = polled(signaled(base(1, stages), 'red').state, [listed(1, 'Gate')]).state;
-  const gate = work(entered, 1);
-  assert.equal(gate?.approval?.since, task(entered, 1)?.enteredAt);
-  assert.equal(gate?.worktree, undefined, 'no run started: no worktree');
-  const approved = reduce(entered, { type: 'approve', activityId: workId(entered, 'board:item1') }).state;
-  assert.deepEqual([task(approved, 1)?.stage, work(approved, 1)?.approval], ['next', undefined]);
-});
-
 test('a slug refusal lands on the task\'s activity, born for it, and keeps the task out of the fill (#629)', () => {
   const two = polled(signaled(base(2), 'red').state, [listed(1, 'Ready')]).state;
   const owner = withWork(two, 'board:other', { slug: slugFor(item(1)), worktree: '/w/x' });
@@ -3639,15 +3588,6 @@ test('a slug refusal lands on the task\'s activity, born for it, and keeps the t
   const refused = reduce(signaled(withOther, 'green').state, { type: 'poll', source: 'board', items: [listed(1, 'Ready')] }).state;
   assert.match(work(refused, 1)?.error ?? '', /is used by/);
   assert.equal(refused.workers.filter((w) => w.status !== 'empty').length, 0);
-});
-
-test('a gate task with no workspace awaits nothing until setWorkspace places it, then awaits approval on an activity born there (#629)', () => {
-  const stages: LegacyStage[] = [{ name: 'gate', from: { board: ['Gate'] }, approval: true }, { name: 'next', from: { board: ['Next'] } }];
-  const two: State = { ...signaled(base(1, stages), 'red').state, workspaces: ['hive', 'site'] }; // two workspaces and no hint: none resolves
-  const entered = polled(two, [listed(1, 'Gate')]).state;
-  assert.equal(work(entered, 1), undefined, 'no workspace: no activity to await on');
-  const placed = reduce(entered, { type: 'setWorkspace', taskId: 'board:item1', workspace: 'site' }).state;
-  assert.deepEqual([work(placed, 1)?.workspace, work(placed, 1)?.approval], ['site', { since: task(placed, 1)?.enteredAt }]);
 });
 
 test('a replacing reading (the header\'s refresh) takes the windows as read: a lower percent in the same window wins and a window it lacks goes; a worker\'s never replaces', () => {
@@ -3774,9 +3714,9 @@ test('setStages sends a stopped task of a deleted stage to the stage that pulls 
   assert.equal(task(reduce(first, { type: 'setStages', ...chained([STAGES[1], STAGES[2]]) }).state, 2)?.stage, 'dev', 'spec was first: the first surviving stage after it');
 });
 
-test('a running task moved into an action or a gate stage by a deletion fires no entry, gate or action while its worker runs (#861)', () => {
+test('a running task moved into an action or a wait stage by a deletion fires no entry, wait or action while its worker runs (#861)', () => {
   const running = withLive(polled(base(1), [listed(1)]).state, 1, { worktree: WORKTREE }); // 1 runs spec, with something to clean
-  const intos: LegacyStage[] = [{ name: 'clean', from: { board: ['Backlog'] }, action: 'deleteActivity' }, { name: 'gate', from: { board: ['Backlog'] }, approval: true }];
+  const intos: LegacyStage[] = [{ name: 'clean', from: { board: ['Backlog'] }, action: 'deleteActivity' }, { name: 'wait', from: { board: ['Backlog'] }, action: 'wait', conditions: ['approval'] }];
   for (const into of intos) {
     const { state, effects } = reduce(running, { type: 'setStages', ...chained([into]) });
     assert.deepEqual([task(state, 1)?.stage, work(state, 1)?.stageGone], [into.name, 'spec'], into.name);

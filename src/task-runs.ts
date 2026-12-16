@@ -2,7 +2,7 @@ import { AGENTS, ranAgent } from './agents.js';
 import { activityOf, keptTerminalsIn, localActivityId } from './activities.js';
 import { withLaunch } from './launch-pick.js';
 import { localSessionsOf } from './local-sessions.js';
-import { canOpenSession, inAction, taskId, stageOf, isBlocked, isGate, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions } from './tasks.js';
+import { canOpenSession, inAction, taskId, stageOf, isBlocked, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions } from './tasks.js';
 import { hiveAction, runsAgent } from './stage-agent.js';
 import type { Activity, AgentId, LaunchPick, RunPick, Task, TaskBase, Session, DiffScope, SessionPolicy, Terminal, Worker, SpawnRun, State } from './types.js';
 
@@ -29,27 +29,15 @@ export function reviewedSession(task: Task, state: Pick<State, 'stages' | 'activ
   return reviewed ?? sessionsOf(state, taskId(task)).at(-1);
 }
 
-/** The session a manual gate takes feedback in (HIVE-2, #685): the latest one of the stage right before the gate, the work the gate reviews;
- * without one (a first-stage gate, a task moved or polled straight into the gate) the task's latest session of any stage. Undefined outside a
- * gate and on a task with no session, whose feedback starts a new one. */
-export function gateSession(task: Task, state: Pick<State, 'stages' | 'activityRecords'>): Session | undefined {
-  const at = state.stages.findIndex((s) => s.name === task.stage);
-  if (at < 0 || !isGate(state.stages[at])) return undefined;
-  const reviewed = at > 0 ? stageSession(task, state, state.stages[at - 1].name) : undefined;
-  return reviewed ?? sessionsOf(state, taskId(task)).at(-1);
-}
-
 // The free session whose hive_done ended the stage (#812), which the approval names while the task awaits: it did the work. Gone once cleared
 function approvalSession(task: Task, state: Pick<State, 'activities' | 'activityRecords'>): Session | undefined {
   const id = activityOf(state, taskId(task))?.approval?.sessionId;
   return id === undefined ? undefined : sessionsOf(state, taskId(task)).find((s) => s.id === id);
 }
 
-/** The session feedback resumes (#268, HIVE-2, #685): in a manual gate gateSession's, otherwise the stage's own latest; only without one the
- * free session that ended the stage, when the approval names one (#812, #720). `stage` defaults to the task's: a spawn names the stage it runs. */
-export function feedbackSession(task: Task, state: Pick<State, 'stages' | 'activities' | 'activityRecords'>, stage: string | undefined = task.stage): Session | undefined {
-  const own = isGate(stageOf(state.stages, stage)) ? gateSession(task, state) : stage === undefined ? undefined : stageSession(task, state, stage);
-  return own ?? approvalSession(task, state);
+/** The session feedback resumes (#268): the stage's own latest; only without one the free session that ended the stage, when the approval names one (#812, #720). `stage` defaults to the task's: a spawn names the stage it runs. */
+export function feedbackSession(task: Task, state: Pick<State, 'activities' | 'activityRecords'>, stage: string | undefined = task.stage): Session | undefined {
+  return (stage === undefined ? undefined : stageSession(task, state, stage)) ?? approvalSession(task, state);
 }
 
 /** The user's own session open on `session` (#483): a live free session on the task. Typed into instead of spawning a second process on it. */

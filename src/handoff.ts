@@ -16,7 +16,7 @@ const handoffSession = (task: Task, state: Pick<State, 'stages' | 'activities' |
 
 /** Whether a stage end must ask for a handoff first (#692, #134): the transition it fires leads to a stage with handoff, none is being written
  * already, the transition has a try left (spent, it halts with TRIES_OUT, so no handoff turn runs for it), and the session that ran the stage
- * (a gate's or a wait's: the one it reviews) is there to write it. */
+ * (a wait's: the one it reviews) is there to write it. */
 export function needsHandoff(state: Pick<State, 'stages' | 'activities' | 'activityRecords'>, task: Task, exit: Transition | undefined): exit is Transition {
   const live = activityOf(state, taskId(task));
   if (exit === undefined || exit.to === END || live?.handoffPending !== undefined || takeTry(live, exit) === undefined) return false;
