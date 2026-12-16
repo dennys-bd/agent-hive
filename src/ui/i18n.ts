@@ -3928,6 +3928,8 @@ const en = {
   'wait.foot.approvalTitle': 'awaiting your approval',
   'wait.foot.waiting': 'waiting',
   'wait.foot.title': 'waiting for {list}',
+  'settings.stages.entries.invalid': '{name} is not a repository: use owner/name or group/subgroup/name', // #1187: what a wait's typed lists refuse
+  'settings.stages.entries.repeated': '{name} is already in the list',
 };
 
 export type MessageKey = keyof typeof en;
@@ -7844,6 +7846,8 @@ const pt: Record<MessageKey, string> = {
   'wait.foot.approvalTitle': 'aguardando sua aprovação',
   'wait.foot.waiting': 'aguardando',
   'wait.foot.title': 'aguardando {list}',
+  'settings.stages.entries.invalid': '{name} não é um repositório: use owner/nome ou grupo/subgrupo/nome',
+  'settings.stages.entries.repeated': '{name} já está na lista',
 };
 
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };

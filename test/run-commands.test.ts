@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commandIn, commandsIn, parseCommandSemaphores, parseCommands, parseStageCommands, resolveCommand } from '../src/run-commands.js';
+import { commandIn, commandsIn, isRepositoryPath, parseCommandSemaphores, parseCommands, parseStageCommands, resolveCommand } from '../src/run-commands.js';
 import type { Command } from '../src/types.js';
 
 // How a Comb command resolves in a workspace (#755): the workspace's own line, else the other workspaces' one, else none.
@@ -66,4 +66,9 @@ test('a command line names a semaphore of commandSemaphores or none: kept when n
   for (const semaphore of ['disk', ' memory ', 1, null]) {
     assert.throws(() => parseCommands(dev({ semaphore }), 'comb.commands', ['hive'], ['memory']), { message }, JSON.stringify(semaphore));
   }
+});
+
+test('a repository path has two or more segments, none blank (#1187)', () => {
+  assert.deepEqual(['owner/name', 'group/subgroup/name'].map(isRepositoryPath), [true, true]);
+  assert.deepEqual(['name', '', '/name', 'owner/', 'a//b', 'a/ /b'].map(isRepositoryPath), [false, false, false, false, false, false]);
 });

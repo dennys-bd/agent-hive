@@ -209,13 +209,18 @@ export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<
   return { ciChecks, rerunOnce, ...limits };
 }
 
-// #1184: two or more segments, none empty: owner/name on GitHub, the full path on GitLab, as prRepo reads it off a PR's link. Only the shape:
-// a repository the Hive does not know holds nothing. Distinct but for case, as the match ignores it
+/** A repository as prRepo reads it off a PR's link (#1184): two or more segments, none blank: owner/name on GitHub, the full path on GitLab. The
+ * stage editor's field reads it too (#1187). */
+export const isRepositoryPath = (path: string): boolean => {
+  const segments = path.split('/');
+  return segments.length >= 2 && segments.every((segment) => segment.trim() !== '');
+};
+
+// #1184: only the shape: a repository the Hive does not know holds nothing. Distinct but for case, as the match ignores it
 function parseReviewsExcept(raw: unknown, field: string): string[] {
   const repos = Array.isArray(raw) ? raw.map((repo: unknown) => (typeof repo === 'string' ? repo.trim() : '')) : [];
   repos.forEach((repo, i) => {
-    const segments = repo.split('/');
-    if (segments.length < 2 || segments.some((s) => s.trim() === '')) fail(`${field}[${i}]`, 'must be a repository path, as "owner/name"');
+    if (!isRepositoryPath(repo)) fail(`${field}[${i}]`, 'must be a repository path, as "owner/name"');
     noControlChars(repo, `${field}[${i}]`);
   });
   if (repos.length === 0 || new Set(repos.map((r) => r.toLowerCase())).size !== repos.length) fail(field, 'must be a non-empty list of distinct repositories');
