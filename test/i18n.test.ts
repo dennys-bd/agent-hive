@@ -982,3 +982,15 @@ test('add a workspace first reads in both languages (#657)', () => {
   setLanguage('en');
   assert.equal(t('tour.step', { n: 1, total: 7 }), '1 of 7');
 });
+
+test('the flow chart\'s legends say when an arrow with one exit and with several is dashed, in both languages (#1188)', () => {
+  const keys = ['settings.transitions.legend', 'benchmark.arms.settings.flowNote'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), [
+    'click a stage or an arrow to edit · dashed = automatic going back to an earlier stage, with tries · solid = yours, no limit, or any other automatic one · the arrow on top goes back to its own stage · an arrow with several exits lists them all on its pill, each with its own tries: solid when one of them is yours, dashed when all are automatic',
+    'click a stage to edit it · dashed = automatic going back, with tries, or several exits, all automatic · label = verdict',
+  ]);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), [
+    'clique numa etapa ou numa seta para editar · tracejado = automática que volta a uma etapa anterior, com tentativas · contínua = sua, sem limite, ou outra automática · a seta por cima volta para a própria etapa · uma seta com várias saídas lista todas na pílula, cada uma com as suas tentativas: contínua quando uma delas é sua, tracejada quando todas são automáticas',
+    'clique numa etapa para editá-la · tracejado = automática que volta, com tentativas, ou várias saídas, todas automáticas · etiqueta = veredito',
+  ]);
+});

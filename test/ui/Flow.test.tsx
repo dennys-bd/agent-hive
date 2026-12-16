@@ -361,7 +361,7 @@ test('the flow view draws no pill on the default path, a passed verdict included
   const transitions: Transition[] = [
     { from: 'dev', to: 'review', when: 'done' },
     { from: 'review', to: 'pr', when: 'approved' },
-    { from: 'dev', to: 'review', when: 'approved', label: 'design' },
+    { from: 'dev', to: 'pr', when: 'approved', label: 'design' }, // #1188: a pair of its own, or its pill would list the default path's too
     { from: 'dev', to: 'review', when: 'verdict', verdict: 'passed' },
     { from: 'review', to: 'dev', when: 'verdict', verdict: 'failed', maxTries: 3 },
     { from: 'pr', to: 'pr', when: 'feedback' },

@@ -17,12 +17,12 @@ interface ArmFlowChartProps {
 /** The copied flow, compact (#536): the flow view's layout and arrows over 100x56 node buttons. A node click picks the stage its editor shows; the
  * dot marks a stage the arm overrides. */
 export function ArmFlowChart({ stages, transitions, picked, marked, isArm, onPick }: ArmFlowChartProps) {
+  const labels = Object.fromEntries(transitions.map((tr) => [transitionKey(tr), transitionLabel(tr, stages.find((s) => s.name === tr.from)?.action)]));
   const layout = layoutFlow(
     stages.map((s) => ({ id: s.name, width: NODE_WIDTH, height: NODE_HEIGHT })),
     transitions.map((tr) => ({ id: transitionKey(tr), from: tr.from, to: tr.to, automatic: isAutomatic(tr.when) })),
-    { end: true },
+    { end: true, labels },
   );
-  const labels = Object.fromEntries(transitions.map((tr) => [transitionKey(tr), transitionLabel(tr, stages.find((s) => s.name === tr.from)?.action)]));
   return (
     <div className="flex flex-col gap-1.5 pt-2">
       <div className="h-[150px] max-w-[768px] overflow-auto rounded-md border" style={CANVAS}>

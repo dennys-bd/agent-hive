@@ -33,6 +33,7 @@ test('edges are remapped onto the row\'s ids; END and an unknown stage keep thei
     ['triage>repro', 'triage', 'repro'], ['fix>review', 'repro', 'review'], ['review>fix', 'review', 'repro'], ['release>end', 'release', 'end'], ['gone>triage', 'gone', 'triage'],
   ]);
   expect(drawn.every((e) => e.inner === undefined && e.segments === undefined)).toBe(true);
+  expect(drawn[1].pair).toBe(JSON.stringify(['fix', 'review'])); // #1188: the real stages, not the strip
 });
 
 test('an edge between two stages of one strip, neighbours or not, either way, feedback too, is inner with its segments; a loop on one stage is not (#914)', () => {
