@@ -89,9 +89,9 @@ test('approvalEnd and approvalExit: a stored verdict with its own transition fir
   );
 });
 
-test('verdictsOf: a prompt stage its own, commands and wait for CI passed and failed, a wait and a delete-activity stage none (#134)', () => {
+test('verdictsOf: a prompt stage its own, commands passed and failed, a wait and a delete-activity stage none (#134)', () => {
   assert.deepEqual(STAGES.map((s) => [...verdictsOf(s)]), [['needs design', 'ready'], [], ['passed', 'failed'], ['ok', 'redo'], []]);
-  assert.deepEqual([...verdictsOf({ action: 'waitForCi' })], ['passed', 'failed']);
+  assert.deepEqual([...verdictsOf({ action: 'wait' })], []);
   assert.deepEqual([...verdictsOf({ action: 'deleteActivity' })], []);
 });
 
@@ -136,10 +136,10 @@ test('takeTry counts an automatic transition with maxTries per task and per tran
   assert.deepEqual(takeTry({ tries: { other: 1 } }, FLOW[0]), { other: 1 }, 'a user transition never counts');
 });
 
-test('verdictText: a commands or wait-for-CI verdict\'s output, an agent verdict\'s evidence, empty otherwise (#134)', () => {
+test('verdictText: a commands verdict\'s output and a wait\'s CI output, an agent verdict\'s evidence, empty otherwise (#134)', () => {
   const result = { commands: { verdict: 'failed', output: 'lint (1)\nboom' }, ci: { verdict: 'failed', output: 'build failed' }, verdict: { name: 'redo', evidence: 'src/a.ts:3' } };
   assert.equal(verdictText(STAGES[2], result), 'lint (1)\nboom');
-  assert.equal(verdictText({ action: 'waitForCi' }, result), 'build failed');
+  assert.equal(verdictText({ action: 'wait' }, result), 'build failed');
   assert.equal(verdictText(STAGES[3], result), 'src/a.ts:3');
   assert.equal(verdictText(STAGES[3], {}), '');
   assert.equal(verdictText(undefined, undefined), '');

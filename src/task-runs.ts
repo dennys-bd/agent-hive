@@ -111,7 +111,7 @@ export function startMode(task: Task, state: Pick<State, 'stages' | 'workers' | 
   const activity = activityOf(state, taskId(task));
   if (!stage || activity?.deleting || task.leaving || task.item.epic !== undefined) return 'none'; // #31: a show epic never runs
   if (hiveAction(stage) === undefined && (!runsAgent(stage) || isBlocked(task.item))) return 'none';
-  if (activity?.workerId !== undefined || inAction(activity)) return 'running'; // #755, #834: a commands stage or a wait for CI in flight runs too
+  if (activity?.workerId !== undefined || inAction(activity)) return 'running'; // #755, #834: a commands stage or a wait in flight runs too
   if (activity?.setup) return 'none'; // a first open's worktree setup runs (#351): nothing to start, continue or restart until it ends
   if (activity?.approval) return 'approval'; // the stage waits for the user's approve or feedback (#268): nothing to start, continue or restart
   const session = hiveAction(stage) === undefined ? stageSession(task, state, stage.name) : undefined;

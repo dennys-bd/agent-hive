@@ -175,7 +175,7 @@ test('the first pick never shows a captured run, which has no pty of its own: it
 });
 
 test('an activity waiting for CI is listed with no run, so the waiting task shows in the bar (#834)', () => {
-  const waiting: WithWork = { ...task(1), ci: { stage: 'ci', since: T0, reran: [] } };
+  const waiting: WithWork = { ...task(1), ci: { stage: 'ci', since: T0, reran: [] }, wait: { stage: 'ci', since: T0, passed: [] } };
   const listed = activitiesOf(withPointedWork({ tasks: [waiting, task(2)], workers: [], terminals: [], workspaces: [], activities: [], activityRecords: [] })).filter(isTask);
   expect(ids(listed)).toEqual(['I1']);
 });

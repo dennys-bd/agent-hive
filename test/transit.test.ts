@@ -148,8 +148,8 @@ test('follow goes through a transition as an epic does: its sources written and 
   assert.deepEqual(held.effects, [{ type: 'sourceAction', itemId: ID, taskId: ID, action: { type: 'archive' } }]);
 });
 
-// #354: a wait-for-CI stage beside the file's commands and prompt stages, and a task stopped with an error a dismiss clears
-const CI: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+// #354: a wait stage beside the file's commands and prompt stages, and a task stopped with an error a dismiss clears
+const CI: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
 const ERRED: Partial<Activity> = { stopped: true, stoppedAt: AT, error: 'no transition: done' };
 const SPENT: Partial<Activity> = { tries: { [KEY]: 3 }, tryLog: [recordOf(KEY, 1)] };
 
@@ -180,7 +180,7 @@ function erredIn(stage: string): State {
   return deepFreeze(withWork({ ...initialState(1), signal: 'green', workspaces: ['hive'], ...flowed([...STAGES, CI], [RETRY]), tasks: [task] }, ID, ERRED));
 }
 
-test('a dismissError event in a wait-for-CI stage starts the wait on the same dispatch; in a prompt stage with auto on it spawns nothing (#354)', () => {
+test('a dismissError event in a wait stage starts the wait on the same dispatch; in a prompt stage with auto on it spawns nothing (#354)', () => {
   const ci = pure(erredIn('ci'), (s) => reduce(s, { type: 'dismissError', taskId: ID }));
   assert.deepEqual([activityOf(ci.state, ID)?.ci?.stage, ci.effects.some((e) => e.type === 'ciRead')], ['ci', true]);
   const fix = pure(erredIn('fix'), (s) => reduce(s, { type: 'dismissError', taskId: ID }));
@@ -262,8 +262,8 @@ test('a missing verdict is refused, naming the stage\'s, when the stage has no d
   const plain: Stage = { name: 'build', from: {}, prompt: '/build' };
   assert.equal(verdictProblem(undefined, undefined, plain, { hasDone: false, result: { verdict: 'x' } }), undefined, 'a stage with no verdicts is untouched');
   assert.equal(verdictProblem(undefined, 'why', judge, { hasDone: true }), 'evidence needs a verdict');
-  const ci: Stage = { name: 'CI', from: {}, action: 'waitForCi' };
-  assert.equal(verdictProblem(undefined, undefined, ci, { hasDone: false }), undefined, 'the Hive\'s own verdicts are never asked of the agent');
+  const ci: Stage = { name: 'CI', from: {}, action: 'wait', conditions: ['ci'] };
+  assert.equal(verdictProblem(undefined, undefined, ci, { hasDone: false }), undefined, 'a wait asks the agent no verdict');
   for (const action of ['commands', 'evaluate'] as const) assert.equal(verdictProblem(undefined, undefined, { action }, { hasDone: false }), undefined, action);
   const gate: Stage = { ...judge, approval: true };
   assert.equal(verdictProblem(undefined, undefined, gate, { hasDone: false, hasApproved: true }), undefined, 'an approval stage with approved waits for the user instead');

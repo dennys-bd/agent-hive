@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { reduce } from '../src/orchestrator.js';
 import type { Stage, State, Transition } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
-import { polled as ciPolled, live as ciLive } from './fixtures/stage-ci.js';
 import { approve, BUILD, DONE, ID, live, PASSED, polled, WAIT } from './fixtures/stage-wait.js';
 
 // A save under a waiting task (#1181): the wait follows what its stage became, so no task is left stuck.
@@ -42,11 +41,4 @@ test('a prompt stage with approval turned into a wait drops the approval its run
   assert.ok(live(state)?.wait, 'the wait started');
   assert.notEqual(live(state)?.approval?.since, '2026-12-14T09:00:00.000Z', 'the approval is the wait\'s own');
   assert.equal(state.tasks.find((t) => t.item.itemId === ID)?.stage, 'PR');
-});
-
-test('a wait-for-CI stage turned into a gate gets no gate approval on top of its CI wait (#1181)', () => {
-  const s = ciPolled().state;
-  const gate: Stage = { name: 'ci', from: { board: ['CI'] }, approval: true };
-  const { state } = reduce(s, { type: 'setStages', flows: flowed([gate, { name: 'review', from: { board: ['Review'] } }], []).flows });
-  assert.equal(ciLive(state)?.approval, undefined);
 });

@@ -16,15 +16,8 @@ export const hasOpenPr = (prs: TaskPr[] | undefined): boolean => openPrs(prs).le
 /** Every open PR link across the records, each once (#207, #629): what the poll asks GitHub about. */
 export const openPrUrls = (records: ActivityRecord[]): string[] => [...new Set(records.flatMap((r) => openPrs(r.prs).map((pr) => pr.url)))];
 
-/** Every PR of the task merged (#304): at least one across its records, and none open or closed without merge. A wait for CI with no open PR
- * left passes on it; a dropped PR is not a delivery, so it keeps the wait. */
-export const mergedOnly = (records: ActivityRecord[]): boolean => {
-  const prs = records.flatMap((r) => r.prs ?? []);
-  return prs.length > 0 && prs.every((pr) => pr.state === 'merged');
-};
-
 /** The task's delivery is in (#1182): at least one PR merged and none open, across its records. A PR closed without a merge holds nothing back
- * beside a merged one; alone it is no delivery. A wait's merge condition passes on it. */
+ * beside a merged one; alone it is no delivery. A wait's merge condition passes on it, and its ci one with no PR open (#304). */
 export const isDelivered = (records: ActivityRecord[]): boolean => {
   const prs = records.flatMap((r) => r.prs ?? []);
   return prs.some((pr) => pr.state === 'merged') && !hasOpenPr(prs);

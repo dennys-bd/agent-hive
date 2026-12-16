@@ -121,13 +121,13 @@ test('openSession carries the open route\'s prompt onto its spawnSession effect;
   assert.deepEqual([withPrompt.prompt, 'prompt' in without], ['merge main', false]);
 });
 
-// #339 (#72): Dev's done enters CI, a wait for CI whose only exit is passed, into Gate, an approval stage with no exit of its own
+// #339 (#72): Dev's done enters CI, a wait checking ci whose only exit is passed, into Gate, an approval stage with no exit of its own
 const LATE_STAGES: Stage[] = [
   { name: 'Dev', from: { board: ['Backlog'] }, prompt: '/hive-build {url}' },
-  { name: 'CI', from: {}, action: 'waitForCi' },
+  { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false },
   { name: 'Gate', from: {}, prompt: '/review {url}', approval: true },
 ];
-const LATE_FLOW: Transition[] = [{ from: 'Dev', to: 'CI', when: 'done' }, { from: 'CI', to: 'Gate', when: 'verdict', verdict: 'passed' }];
+const LATE_FLOW: Transition[] = [{ from: 'Dev', to: 'CI', when: 'done' }, { from: 'CI', to: 'Gate', when: 'passed' }];
 const DOCS_PR = 'https://github.com/o/d/pull/2';
 // Task 1 in CI under red, so no stage run starts: its free session's done moved it from Dev, and a late one may follow
 const inCi = (): { state: State; own: string } => {
@@ -141,7 +141,7 @@ test('a free session\'s late hive_done in a stage with no done exit ends nothing
   assert.equal(state.tasks[0].stage, 'CI', 'Dev has the exit: the first done still advanced the task');
   const after = reduce(state, { type: 'done', ptyId: own, result: { docsPr: DOCS_PR } }).state;
   const live = activityOf(after, 'board:item1');
-  assert.deepEqual([after.tasks[0].stage, live?.stopped, live?.error, live?.ci], ['CI', undefined, undefined, activityOf(state, 'board:item1')?.ci], 'the wait for CI goes on');
+  assert.deepEqual([after.tasks[0].stage, live?.stopped, live?.error, live?.ci], ['CI', undefined, undefined, activityOf(state, 'board:item1')?.ci], 'the wait goes on');
   assert.deepEqual([resultOf(after, 'board:item1')?.docsPr, resultOf(after, 'board:item1')?.verdict], [DOCS_PR, undefined]);
   assert.deepEqual(reduce(state, { type: 'done', ptyId: own }).state, state, 'with no result nothing changes');
 });
@@ -153,11 +153,11 @@ test('a free session\'s verdict with no transition and no done fallback, in an a
   assert.deepEqual([after.tasks[0].stage, live?.stopped, live?.error, resultOf(after, 'board:item1')?.verdict], ['CI', undefined, undefined, undefined]);
 });
 
-test('freeEndRefused names the free session\'s exit the stage lacks, and nothing for a stage run, an exit that exists, a pending handoff or an approval stage (#339)', () => {
+test('freeEndRefused names the free session\'s exit the stage lacks, a wait\'s own passed no exit of a verdict, and nothing for a stage run, a pending handoff or an approval stage (#339)', () => {
   const { state, own } = inCi();
   const worker = state.workers.find((w) => w.runId === own)!;
   const task = state.tasks[0];
-  assert.deepEqual([freeEndRefused(state, worker, task), freeEndRefused(state, worker, task, 'failed'), freeEndRefused(state, worker, task, 'passed')], ['done', 'verdict:failed', undefined]);
+  assert.deepEqual([freeEndRefused(state, worker, task), freeEndRefused(state, worker, task, 'failed'), freeEndRefused(state, worker, task, 'passed')], ['done', 'verdict:failed', 'verdict:passed']);
   const { freeSession: _free, ...run } = worker;
   assert.equal(freeEndRefused(state, run, task), undefined, 'a stage run halts as #134 has it');
   assert.equal(freeEndRefused(state, worker, { ...task, stage: 'Gate' }), undefined, 'an approval stage waits for the user');

@@ -16,7 +16,7 @@ import {
 // would push past 400 lines. Pure: every function returns new objects.
 
 /** How a stage ended (#134): its trigger, the verdict it gave, the user's feedback, and (#812) the free session whose hive_done ended it.
- * (#915) cause: the failed commands or checks a commands or wait-for-CI end names, what its try records. */
+ * (#915) cause: the failed commands or checks a commands stage's or a wait's end names, what its try records. */
 export interface EndOf { trigger: Trigger; verdict?: string; feedback?: string; sessionId?: string; cause?: string }
 
 /** A stage end's outcome: the state, the task as stored, the stage it entered (none on end, a hold or a stop) and the source writes. */
@@ -132,12 +132,12 @@ const firstLine = (text: string): string => text.split('\n').find((line) => line
 // Command and CI output reach the record raw: no control characters (the page may paste it into a pty) and capped, as an evidence is
 const shown = (text: string): string => withoutControls(text).slice(0, FEEDBACK_MAX);
 
-// The try take just counted (#915), as the try history reads it: the failed names a commands or wait-for-CI end gave, else the exit name; the
+// The try take just counted (#915), as the try history reads it: the failed names a commands stage's or a wait's end gave, else the exit name; the
 // first line of what {verdict} reads, only on a verdict end (a done carries no evidence, and an older verdict may still sit on the record), or of
 // the CI output a wait's ciFailed left there (#1183)
 function tryRecord(state: State, task: Task, transition: Transition, end: EndOf, n: number): TryRecord {
   const result = resultOf(state, taskId(task));
-  const ciText = end.trigger === 'ciFailed' ? verdictText({ action: 'waitForCi' }, result) : ''; // where a wait-for-CI stage leaves its output too
+  const ciText = end.trigger === 'ciFailed' ? verdictText({ action: 'wait' }, result) : '';
   const text = end.trigger === 'verdict' ? verdictText(stageOf(state.stages, transition.from), result) : ciText;
   return {
     transition: transitionKey(transition), n, max: transition.maxTries ?? 0, cause: shown(end.cause ?? exitName(end.trigger, end.verdict)),
@@ -228,7 +228,7 @@ function missingVerdict(allowed: readonly string[], end: VerdictEnd): string | u
  * than in mcp.ts, which it would push past 400 lines. */
 export function verdictProblem(verdict: string | undefined, evidence: string | undefined, stage: Pick<Stage, 'action' | 'approval' | 'prompt' | 'skill' | 'verdicts'> | undefined, end: VerdictEnd): string | undefined {
   const allowed = stage === undefined ? [] : verdictsOf(stage);
-  // a stage whose verdicts are the Hive's own (CI, commands) keeps #339's answer: the agent was never asked for one
+  // a stage whose verdicts are the Hive's own (commands, evaluate) keeps #339's answer: the agent was never asked for one
   const own = stage === undefined || hasFixedVerdicts(stage) ? [] : allowed;
   // an approval stage never has a done exit (config-transitions): its end waits for the user, who can approve a verdict-less one only
   // through an approved transition (#693); without one the agent must name a verdict that has its own
@@ -271,7 +271,7 @@ export function retry(state: State, id: string): Reduced | undefined {
   return { state: next, effects };
 }
 
-/** Dismiss (#354): the task's error goes, whatever set it, and so does its stop in a stage with an action (commands, wait for CI, delete
+/** Dismiss (#354): the task's error goes, whatever set it, and so does its stop in a stage with an action (commands, a wait, delete
  * activity), which holds no session: the action acts again on the same dispatch. A prompt stage keeps the stop, or the fill would start a
  * session at once; someone starts it. Moves nothing, writes nothing to the source, keeps tries and tryLog (resetting them is retry's).
  * Undefined when the task is unknown, has no error, or canDismissError refuses it: a live worker owns the activity and would race this. */

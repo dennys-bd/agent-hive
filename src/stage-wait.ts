@@ -25,8 +25,8 @@ const inOrder = (passed: readonly WaitCondition[]): WaitCondition[] => WAIT_COND
 /** The activity with no handoff pending (#1191): what a run or a wait that starts over leaves behind. */
 export const withoutPendingHandoff = ({ handoffPending: _pending, handoffFeedback: _feedback, ...rest }: Activity): Activity => rest;
 const withoutApproval = ({ approval: _approval, ...rest }: Activity): Activity => rest;
-/** A CI read just started (#834, #1183), for a wait-for-CI stage and a wait checking ci alike: its clock at `since`, no head re-run yet. */
-export const freshCi = (stage: string, since: string): StageCi => ({ stage, since, reran: [] });
+/** A CI read just started (#834, #1183): its clock at `since`, no head re-run yet. */
+const freshCi = (stage: string, since: string): StageCi => ({ stage, since, reran: [] });
 // the activity with the wait gone: its approval and its CI (#1183), which only the wait held, go with it
 const ended = (activity: Activity): Activity => {
   const { wait: _wait, ci: _ci, ...rest } = withoutApproval(activity);
@@ -102,7 +102,7 @@ export function settle(state: State, activityId: string, condition: WaitConditio
 }
 
 /** The user's approve or feedback reaching a wait (#1181): approve passes the approval condition, feedback fires feedback with the text its
- * prompt renders as {feedback}. Undefined when the activity holds no wait, so the gate's paths answer instead; the same state when the wait
+ * prompt renders as {feedback}. Undefined when the activity holds no wait, so a run's approval answers instead; the same state when the wait
  * holds no pending approval. */
 export function answerWait(state: State, activityId: string, answer: WaitAnswer): Reduced | undefined {
   const activity = state.activities.find((a) => a.id === activityId);
@@ -143,14 +143,13 @@ export function haltWait(state: State, activityId: string): State {
   return activity?.wait === undefined ? state : withActivity(state, stoppedWork(ended(activity)));
 }
 
-/** A task in a wait stage whose activity holds no wait, at a boot (#1191): what an old shape left there (a CI read, an awaited approval, queued
- * feedback) goes, or nothing would ever start the wait; the poll after the boot does. A queued handoff its transition still waits for stays. A
+/** A task in a wait stage whose activity holds no wait, at a boot (#1191): what an old shape left there (an awaited approval, queued feedback) goes, or nothing would ever start the wait; the poll after the boot does. A queued handoff its transition still waits for stays. A
  * save never needs this: reconcileWaits follows it. */
 export function bootedWait(state: State, activity: Activity): Activity {
   const stage = stageOf(state.stages, taskOfActivity(state, activity.id)?.stage);
   if (stage?.action !== 'wait' || activity.wait !== undefined || activity.workerId !== undefined) return activity;
   if (activity.handover !== undefined && transitionByKey(state.transitions, activity.handoffPending) !== undefined) return activity;
-  const { ci: _ci, approval: _approval, handover: _handover, ...rest } = withoutPendingHandoff(activity);
+  const { approval: _approval, handover: _handover, ...rest } = withoutPendingHandoff(activity);
   return rest;
 }
 
@@ -180,17 +179,16 @@ function reconcileWait(state: State, { activity, task }: Wait): Reduced {
   return refitted(state, activity, stage, passed);
 }
 
-// A task a save turned from a gate, or from a wait for CI (#1183), into a wait: what the old stage held goes and the wait starts now, with its own
-// approval and its own CI when it checks them
+// A task awaiting approval in a stage a save turned into a wait: that approval goes and the wait starts now, with its own when it checks one
 function adoptHeld(state: State, activity: Activity): Reduced {
   const task = taskOfActivity(state, activity.id);
   const stage = task && stageOf(state.stages, task.stage);
-  if (task === undefined || stage?.action !== 'wait' || (activity.approval === undefined && activity.ci === undefined) || activity.workerId !== undefined) return none(state);
+  if (task === undefined || stage?.action !== 'wait' || activity.approval === undefined || activity.workerId !== undefined) return none(state);
   return startWait(state, task);
 }
 
-/** A save under the waits (#1181), run by setStages before the action stages act: each wait follows what its stage became, and a gate or a
- * wait for CI turned into a wait starts its wait. The same state when nothing changes. */
+/** A save under the waits (#1181), run by setStages before the action stages act: each wait follows what its stage became, and a task
+ * awaiting approval in a stage turned into a wait starts its wait. The same state when nothing changes. */
 export function reconcileWaits(state: State): Reduced {
   return state.activities.reduce<Reduced>((acc, { id }) => {
     const live = acc.state.activities.find((a) => a.id === id);

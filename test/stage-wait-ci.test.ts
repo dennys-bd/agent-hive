@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reduce } from '../src/orchestrator.js';
 import { NO_TRANSITION, TRIES_OUT, type CiPrRead, type Transition } from '../src/types.js';
-import { check, pr, read as ciRead, polled as ciPolled, withPrs, live as ciLive, URL } from './fixtures/stage-ci.js';
+import { check, pr, withPrs, URL } from './fixtures/stage-ci.js';
 import { approve, deepFreeze, FEEDBACK, feedback, ID, live, PASSED, polled } from './fixtures/stage-wait.js';
 import { after, CI_FAILS, ciResult, clock, logsIn, ONLY_CI, read, stageOf, typesOf, waiting, WITH_APPROVAL } from './fixtures/stage-wait-ci.js';
 
@@ -95,19 +95,17 @@ test('timeout and queueTimeout each fire ciFailed, by a read and by the clock (#
   }
 });
 
-test('one PR merged beside one closed, none open, passes a wait\'s CI; a wait-for-CI stage still waits for a PR (#1183)', () => {
+test('one PR merged beside one closed, none open, passes a wait\'s CI; with no PR yet it waits for one (#1183)', () => {
   const prs = [{ url: URL, state: 'merged' as const }, { url: 'https://github.com/o/r/pull/8', state: 'closed' as const }];
   assert.deepEqual(live(read(withPrs(waiting(), prs), []).state)?.wait?.passed, ['ci']);
   assert.deepEqual(live(read(waiting(), []).state)?.ci?.waitingPr, true, 'no PR yet');
-  assert.equal(ciLive(ciRead(withPrs(ciPolled().state, prs), []).state)?.ci?.waitingPr, true);
 });
 
-test('stopWait ends the whole wait; stopCi on it changes nothing; logs that answer after the end change nothing (#1183)', () => {
+test('stopWait ends the whole wait; logs that answer after the end change nothing (#1183)', () => {
   const fetching = read(waiting(WITH_APPROVAL, [PASSED, FEEDBACK]), RED).state;
   const activityId = live(fetching)?.id ?? '';
   const { state } = reduce(fetching, { type: 'stopWait', activityId });
   assert.deepEqual([live(state)?.wait, live(state)?.ci, live(state)?.approval, live(state)?.stopped], [undefined, undefined, undefined, true]);
-  assert.equal(live(reduce(fetching, { type: 'stopCi', activityId }).state), live(fetching));
   const sent = feedback(fetching).state;
   assert.deepEqual([stageOf(sent), live(sent)?.ci], ['Build', undefined]);
   assert.equal(live(logsIn(sent, ['build']).state), live(sent));

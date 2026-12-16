@@ -17,7 +17,7 @@ export function readable<T>(nodes: unknown[], read: (node: unknown) => T, skip: 
   });
 }
 
-/** The head commit's checks as the page and its poll ask them (#758), with what another reader adds (#834: the wait for CI adds the head's
+/** The head commit's checks as the page and its poll ask them (#758), with what another reader adds (#834: a wait checking ci adds the head's
  * `oid ` before the rollup and ` checkSuite { workflowRun { databaseId } }` to each check run; #598: and `createdAt` inside that `checkSuite`). ponytail: the first 100 contexts, no
  * pagination past them. */
 export const rollupFields = (commit = '', checkRun = ''): string =>

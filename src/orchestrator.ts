@@ -33,7 +33,7 @@ import { retryDue, settleWait, stopFailure } from './api-errors.js';
 import { freedLostRuns, stageCommandEnded, stageCommandOutput, stageCommandStarted, stageCommandsRefused } from './stage-commands.js';
 import { evaluateBroken, evaluateEnded, evaluateJudging, haltEvaluate } from './stage-evaluate.js';
 import { holdsWorker } from './stage-agent.js';
-import { ciClock, ciFailed, ciRead, haltCi, startCi } from './stage-ci.js';
+import { ciClock, ciFailed, ciRead } from './stage-ci.js';
 import { answerWait, haltWait, reconcileWaits, settleMerges, startWait } from './stage-wait.js';
 import { reviewsRead } from './stage-reviews.js';
 import { renameStages } from './stage-rename.js';
@@ -186,7 +186,6 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'ciFailed': return afterCommands(state, ciFailed(state, event)); // #834; #134: a routed failure moves the task, as a pass does
     case 'reviewsRead': return afterCommands(state, reviewsRead(state, event)); // #1184: the wait may pass or leave on changesRequested, as on a CI read
     case 'stopWait': return none(haltWait(state, event.activityId)); // #1181: no fill: the task stops in its stage, nothing freed
-    case 'stopCi': return none(haltCi(state, event.activityId)); // #834: no fill: the task stops in its stage, nothing freed
     case 'evaluateJudging': return none(evaluateJudging(state, event)); // #877: no fill: a phase for the card
     case 'evaluateEnded': return afterCommands(state, evaluateEnded(state, event)); // #877: the worker frees and the verdict routes, as a commands stage's end
     case 'evaluateBroken': return afterCommands(state, evaluateBroken(state, event)); // #877: the worker frees; the task stops, no try spent
@@ -245,7 +244,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'worktreeReady': return worktreeReady(state, event); // no fill: a task with auto off is never a candidate
     case 'moveToStage': return fill(moveToStage(state, event)); // any task with auto that entered a prompt stage may take a free worker (#366, #708)
     case 'leaveFlow': return leaveFlow(state, event.taskId); // #566: frees no worker, so no fill
-    case 'approve': { // #1181: a wait's approval settles its condition, and a passed wait may enter an action stage, as a passed CI wait does
+    case 'approve': { // #1181: a wait's approval settles its condition, and a passed wait may enter an action stage
       const waited = answerWait(state, event.activityId, { kind: 'approve' });
       return waited === undefined ? fill(approve(state, liveTaskId(state, event.activityId), canContinue)) : afterCommands(state, waited); // a held worker goes on in place when canContinue allows (#321); else the fill decides
     }
@@ -286,7 +285,7 @@ function setAccounts(state: State, accounts: AccountsConfig): Reduced {
 
 // The human override: no signal, cap, budget or `after` check; the task runs in the stage it is in. Unknown, running, deleting or
 // leaving (#286) task, or one awaiting approval (approve or feedback moves it, #268), or running a stage action (#755, #834): unchanged; a non-auto task starts like any other (#283). A delete-activity stage acts at once, with no worker and whatever the blockers (they are about starting work), and never
-// gets a base; a commands stage too, and an evaluate stage (#877), keeping the popup's base and switch for its worktree (#755). A wait for CI starts over, with a new clock and no re-run spent (#834). A prompt stage, or a manual gate carrying queued feedback (HIVE-2), needs an unblocked task; with a free worker it takes it, without one it opens a worker over the cap that leaves
+// gets a base; a commands stage too, and an evaluate stage (#877), keeping the popup's base and switch for its worktree (#755). A wait starts over, with a new clock and no re-run spent (#834), unless the handoff its end asked for is queued (#1191). A prompt stage, or a wait with that handoff, needs an unblocked task; with a free worker it takes it, without one it opens a worker over the cap that leaves
 // when its own worker ends: maxConcurrent is untouched and the extra worker is a draining one, as a setMax below the occupied count leaves
 // behind (#116). The popup's base (#131) is written before occupy, so the spawn effect carries it; null (the popup's default) drops a saved
 // one; absent (a task with a worktree, started with no popup) keeps it. A task with no workspace starts nothing; the popup's workspace is saved
@@ -301,7 +300,6 @@ function start(state: State, itemId: string, taskBase?: TaskBase | null, workspa
   if (resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks) === undefined) return none(state); // the route asks for one first (#179)
   // a manual start clears the last failure (spawn, delete activity or a commands stage's) and tries again
   if (stage.action === 'deleteActivity') return startDeleteActivity(clearedError(state, task), task);
-  if (stage.action === 'waitForCi') return startCi(placed.state, task); // #834: no worker, no worktree; startCi clears the last failure itself
   const isHandoff = stage.action === 'wait' && canRunIn(stage, activity); // #1191: the handoff its wait asked for runs like a prompt
   if (stage.action === 'wait' && !isHandoff) return afterMerge(startWait(placed.state, task)); // #1181: no worker, no worktree; startWait clears the last stop and error itself; #1182: its PRs may be merged already
   const isHeld = holdsWorker(stage); // #755, #877: a commands or evaluate stage runs in the worktree, holding a worker
@@ -340,7 +338,7 @@ function createTask(state: State, { title, body, stage: name, prefix, workspace,
 }
 
 // The auto switch (#164, #573): off takes the task out of the fill, the delete-activity stages (unless nonAutoTasks, #496) and every automatic
-// prompt, but not out of a wait for CI, which holds no worker (#304); a worker already running is left to finish its stage. Unknown
+// prompt, but not out of a wait, which holds no worker (#304); a worker already running is left to finish its stage. Unknown
 // task: nothing (the route refused it; a race is a no-op).
 // On hands the task back to the fill, which never picks a stopped activity, so its stopped mark goes (#892); off leaves the mark. A failure's
 // stop keeps it: its error still bars the fill until a manual start or retry, and the mark is what shows that stop.
@@ -505,10 +503,9 @@ function setWorkspace(state: State, id: string, name: string): State {
   return placed === undefined ? state : placed.state;
 }
 
-// The first move of a due action stage (#755, #834): delete the activity or start waiting for CI; a commands stage is the fill's (#727)
+// The first move of a due action stage (#755, #834): delete the activity or start the wait; a commands stage is the fill's (#727)
 function startAction(state: State, task: Task): Reduced {
   const action = stageOf(state.stages, task.stage)?.action;
-  if (action === 'waitForCi') return startCi(state, task);
   return action === 'wait' ? startWait(state, task) : startDeleteActivity(state, task);
 }
 
@@ -706,7 +703,7 @@ function setKeepAwake(state: State, on: boolean): State {
 
 // Shut down when done (#233), after every reduction while armed: a worker waiting for the user past its window is closed as by Stop (#283)
 // (the kill; the worker frees on the exit), and once no worker is occupied the mode ends with the shutdown effect, emitted once.
-// Tasks in flight with no worker (budget, cap) hold nothing: nothing runs, so nothing would finish. A stage action in flight (a wait for CI holds no
+// Tasks in flight with no worker (budget, cap) hold nothing: nothing runs, so nothing would finish. A stage action in flight (a wait holds no
 // worker) holds it: it finishes on its own, and a Hive off meanwhile would cut it short (#515). A running or sleeping experiment holds it too
 // (#1145): its runs work in daemons of their own, with no worker here, and a sleep is the middle of a round.
 function drainForShutdown(reduced: Reduced, now: number): Reduced {

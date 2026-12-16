@@ -458,7 +458,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // write's stdin reaches it as `input`, and the wrapped exec adds the login's env. The real runner pipes the input itself.
   const gh: GhExec = deps.exec ? async (args, input) => (await exec('gh', args, input === undefined ? undefined : { input })).stdout : selectedGhExec(ghEnv);
   const prGql = cliGql(gh);
-  // #834: the CI of every task waiting in a wait-for-CI stage, read on the timer apart from the poll, with the PR poll's transport
+  // #834: the CI of every task in a wait checking it, read on the timer apart from the poll, with the PR poll's transport
   const ci = createCiReader({ gql: prGql, gitlab: gitlabAccessOf, exec, dispatch, log, state: () => live?.state });
   let live: Live | undefined; // hive mode: set by listen() once the port is bound (#466); setup mode: by the first POST /settings
   let semaphores: CommandSemaphores | undefined; // #798: the Command Semaphores at run time, created with the first config; never persisted

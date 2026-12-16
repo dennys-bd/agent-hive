@@ -68,7 +68,7 @@ function checkWaitTrigger(from: Stage, when: Trigger, field: string): void {
   if (when === 'changesRequested' && !(from.conditions ?? []).includes('reviews')) fail(`${field}.when`, `"changesRequested" needs "${from.name}" to check "reviews"`); // #1184
 }
 
-// verdict goes with when verdict only and names one the origin can give: its own on a prompt stage, passed / failed on commands and wait for CI
+// verdict goes with when verdict only and names one the origin can give: its own on a prompt stage, passed / failed on commands and evaluate
 function parseVerdict(raw: Record<string, unknown>, field: string, from: Stage, when: Trigger): Pick<Transition, 'verdict'> {
   if (when !== 'verdict') {
     if (raw.verdict !== undefined) fail(`${field}.verdict`, 'needs "when": "verdict"');
@@ -81,8 +81,8 @@ function parseVerdict(raw: Record<string, unknown>, field: string, from: Stage, 
   return { verdict: raw.verdict };
 }
 
-// approved and feedback answer a stage with approval; done leaves a stage without it, except commands, wait for CI and evaluate (#877), which only end with
-// passed or failed. A gate may take its own feedback (#757): its run resumes the session the feedback box names
+// approved and feedback answer a stage with approval; done leaves a stage without it, except commands and evaluate (#877), which only end with
+// passed or failed
 function checkTrigger(from: Stage, when: Trigger, field: string): void {
   if (from.action === 'wait') return; // #1181: checkWaitTrigger's
   if ((when === 'approved' || when === 'feedback') && from.approval !== true) fail(`${field}.when`, `"${when}" needs "${from.name}" to have "approval"`);
@@ -168,8 +168,8 @@ export function checkResumedAgents(stages: readonly Stage[], transitions: readon
   });
 }
 
-// #494: the transitions into an agent stage a task can take after leaving `from` with no agent run in between: through gates and action
-// stages, which leave the activity's last session as it was. Breadth-first over the flow, each stage once, so a loop ends
+// #494: the transitions into an agent stage a task can take after leaving `from` with no agent run in between: through wait and
+// action stages, which leave the activity's last session as it was. Breadth-first over the flow, each stage once, so a loop ends
 function passedOn(stages: readonly Stage[], transitions: readonly Transition[], from: string): Transition[] {
   const seen = new Set([from]);
   const queue = [from];

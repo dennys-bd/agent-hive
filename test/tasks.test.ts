@@ -318,10 +318,10 @@ test('dueDeletions takes a task without auto only when the scope\'s nonAutoTasks
   assert.deepEqual(dues([noAuto], STAGES, NOW, runsOf([], [shellOn(1)]), NON_AUTO).map((c) => c.item.id), ['1'], 'a terminal holds nothing: deleting closes it (#573)');
 });
 
-const CI_WAIT: LegacyStage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+const CI_WAIT: LegacyStage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
 const CHECKS: LegacyStage = { name: 'checks', from: { board: ['Checks'] }, action: 'commands', commands: ['build'], onMissing: 'fail' };
 
-test('dueActions takes a task without auto into a due wait-for-CI stage; stopped, an error or a commands stage still keep it out, and a delete-activity stage still follows nonAutoTasks (#304)', () => {
+test('dueActions takes a task without auto into a due wait stage; stopped, an error or a commands stage still keep it out, and a delete-activity stage still follows nonAutoTasks (#304)', () => {
   const stages = [...STAGES, CI_WAIT, CHECKS];
   const noAuto = task(1, CI_WAIT, { auto: false });
   assert.deepEqual(dues([noAuto], stages, NOW, NO_RUNS, DELETE_ACTIVITY_DEFAULTS).map((c) => c.item.id), ['1'], 'waiting for CI holds no worker: auto does not govern it');

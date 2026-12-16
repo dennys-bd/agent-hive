@@ -82,7 +82,7 @@ export interface FactFields {
   'pr.commit': { pr: number; sha: string; committed_at: string }; // one per commit newly seen on the PR: sha 8 chars, GitHub's committedDate
   'pr.commits': { pr: number; count: number; after_open?: number }; // after_open: absent when GitHub gave no creation time
   'pr.checks': { pr: number; sha: string; check_run_id: number; name: string; conclusion: string; duration_ms?: number };
-  'ci.ended': Timed & { verdict: 'passed' | 'failed' }; // #834: a wait for CI ended with a verdict; duration_ms from the stage's start
+  'ci.ended': Timed & { verdict: 'passed' | 'failed' }; // #834: a wait's CI ended with a verdict; duration_ms from the stage's start
   'ci.fallback': Record<never, never>; // #834: a required wait read a base branch with no required checks: every check counts
   'evaluate.ended': Timed & { verdict: 'passed' | 'failed' | 'broken' }; // #877: an evaluation ended; broken: a run broke, no verdict; duration_ms from the stage's start
   'workers.changed': { active: number; max: number };

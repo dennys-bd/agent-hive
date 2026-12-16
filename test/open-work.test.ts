@@ -22,7 +22,7 @@ const holds = (state: State) => holdsShutdown(state).groups;
 const HELD: Worker = { id: 'h', status: 'working', stage: 'checks' };
 const COMMANDS: Partial<Activity> = { commands: { stage: 'checks', at: 0, ptyId: 'p1', runId: 'p1', failed: [], workerId: 'h', started: [] } };
 const EVALUATE: Partial<Activity> = { evaluate: { stage: 'checks', runId: 'e1', workerId: 'h', startedAt: AT, phase: 'reviewing' } };
-const CI: Partial<Activity> = { ci: { stage: 'ci', since: AT, reran: [] } };
+const CI: Partial<Activity> = { ci: { stage: 'ci', since: AT, reran: [] }, wait: { stage: 'ci', since: AT, passed: [] } };
 const WAIT: Partial<Activity> = { wait: { stage: 'review', since: AT, passed: [] } };
 
 test('a task\'s stage run, free session, terminal and command are one group, and a local activity\'s is titled by its workspace (#1201)', () => {
@@ -55,7 +55,7 @@ test('a commands stage and an evaluate stage are one line each in both lists, no
   }
 });
 
-test('a wait for CI and a wait stage hold the shutdown and survive a quit; a terminal is the reverse (#1201)', () => {
+test('a wait, checking ci or not, holds the shutdown and survives a quit; a terminal is the reverse (#1201)', () => {
   assert.deepEqual([quit(stateOf({}, CI)), holds(stateOf({}, CI))], [[], [{ title: '#1 Fix login', items: [{ kind: 'stage', name: 'ci' }] }]]);
   assert.deepEqual([quit(stateOf({}, WAIT)), holds(stateOf({}, WAIT))], [[], [{ title: '#1 Fix login', items: [{ kind: 'stage', name: 'review' }] }]]);
   const shell = stateOf({ terminals: [terminal('t1')] });
@@ -80,7 +80,7 @@ test('the shutdown\'s list is empty exactly when an armed tick shuts the compute
     idle: stateOf(), 'an empty worker': stateOf({ workers: [{ id: 'a', status: 'empty' }] }), 'a terminal': stateOf({ terminals: [terminal('t1')] }),
     'a stage run': stateOf({ workers: [worker('a')] }), 'a free session': stateOf({ workers: [worker('a', { freeSession: true })] }),
     'a commands stage': stateOf({ workers: [HELD] }, COMMANDS), 'an evaluate stage': stateOf({ workers: [HELD] }, EVALUATE),
-    'a wait for CI': stateOf({}, CI), 'a wait stage': stateOf({}, WAIT),
+    'a wait checking ci': stateOf({}, CI), 'a wait stage': stateOf({}, WAIT),
     'a draft': withStatus('draft'), 'a running experiment': withStatus('running'), 'a sleeping one': withStatus('sleeping'), 'a done one': withStatus('done'),
   };
   for (const [name, state] of Object.entries(states)) {

@@ -6,12 +6,12 @@ import type { LegacyStage } from '../src/config-migrate.js';
 import type { CiCheck, CiPrRead, Item, State } from '../src/types.js';
 import { chained } from './fakes.js';
 
-// #515: a wait for CI holds no worker, yet shutdown when done must wait for it; and a boot hours later must read the checks before the timeout.
+// #515: a wait checking ci holds no worker, yet shutdown when done must wait for it; and a boot hours later must read the checks before the timeout.
 
 const ID = 'board:item1';
 const URL = 'https://github.com/o/r/pull/7';
 const item: Item = { itemId: ID, id: '1', title: 'Task 1', body: '', url: 'https://github.com/o/r/issues/1', source: 'board' };
-const CI: LegacyStage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false, timeout: '60m' };
+const CI: LegacyStage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false, timeout: '60m' };
 const REVIEW: LegacyStage = { name: 'review', from: { board: ['Review'] } };
 const polled = (extra: Partial<LegacyStage> = {}): State =>
   reduce({ ...initialState(1), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...chained([{ ...CI, ...extra }, REVIEW]) }, { type: 'poll', source: 'board', items: [{ item, column: 'CI' }] }).state;

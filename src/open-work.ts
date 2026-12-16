@@ -50,7 +50,7 @@ const namesOf = (state: WorkState, isListed: (experiment: Experiment) => boolean
   state.benchmark.experiments.filter(isListed).map((e) => e.name);
 
 /** What a stop kills or interrupts: the live runs, the commands and evaluate stages, the awake terminals and the experiments `isInterrupted`
- * accepts. A wait for CI and a wait stage are persisted and go on after the boot, so they are not here. */
+ * accepts. A wait stage is persisted and goes on after the boot, so it is not here. */
 export function stoppedByQuit(state: WorkState, isInterrupted: (experiment: Experiment) => boolean): OpenWork {
   const occupied = state.workers.filter(isOccupied);
   const hosts = new Set(occupied.map((w) => w.terminalId)); // #696: a captured session lives in its terminal's pty: one process, one line
@@ -64,7 +64,7 @@ export function stoppedByQuit(state: WorkState, isInterrupted: (experiment: Expe
 export function holdsShutdown(state: WorkState): OpenWork {
   const held = new Set(state.activities.map((a) => heldRun(a)?.workerId)); // listed by their activity's stage below
   const workers = state.workers.filter((w) => isOccupied(w) && !held.has(w.id)).map((w) => workerEntry(state, w));
-  const actions = stageEntries(state, (a) => a.commands ?? a.evaluate ?? a.ci ?? a.wait); // the four inAction (tasks.ts) reads
+  const actions = stageEntries(state, (a) => a.commands ?? a.evaluate ?? a.wait); // the three inAction (tasks.ts) reads
   return { groups: grouped([...workers, ...actions]), experiments: namesOf(state, isLocked) };
 }
 

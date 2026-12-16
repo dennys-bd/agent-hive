@@ -173,13 +173,13 @@ export const enter = ({ pinned: _pinned, ...task }: Task, stage: Stage): Task =>
 /** The reducer's half of leaveFlow (#566): what only means something inside a stage goes with it; the activity's own fields are leaveFlow's. */
 export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, ...task }: Task): Task => task;
 
-/** A stage action in flight on the activity (#755, #834, #877, #1181): a commands stage running, a wait for CI, an evaluation or a wait. It holds
+/** A stage action in flight on the activity (#755, #834, #877, #1181): a commands stage running, an evaluation or a wait, whose CI read (#1183) is part of it. It holds
  * the task as a worker does: not due again, not moved, no workspace change, no start. One rule, so they never drift. */
-export const inAction = (activity: Pick<Activity, 'commands' | 'ci' | 'evaluate' | 'wait'> | undefined): boolean =>
-  activity?.commands !== undefined || activity?.ci !== undefined || activity?.evaluate !== undefined || activity?.wait !== undefined;
+export const inAction = (activity: Pick<Activity, 'commands' | 'evaluate' | 'wait'> | undefined): boolean =>
+  activity?.commands !== undefined || activity?.evaluate !== undefined || activity?.wait !== undefined;
 
 /** A task a stage may act on: stopped, no delete activity in flight, still on the source, not carrying a failure that waits for a manual start, with
- * auto on (#164, #573) unless `nonAutoToo` (a wait-for-CI stage, #304: it holds no worker and runs nothing; a delete-activity stage under
+ * auto on (#164, #573) unless `nonAutoToo` (a wait stage, #304: it holds no worker and runs nothing; a delete-activity stage under
  * nonAutoTasks, #496; the fill never passes it), not stopped by the
  * user or by a run that died (#283), not leaving the source (#286), not awaiting approval (#268), not running its worktree setup (#351) or a stage
  * action (#755, #834), and not a show epic (#31: its children run, it never does, by the fill or by a stage action). */
@@ -521,7 +521,7 @@ export const taskLabel = (task: Pick<Task, 'item' | 'created'>): string => {
 
 /** Stopped tasks in an action stage whose delay has passed (#755: was dueDeletions), in source order, that no session run holds: a manual
  * Claude session on a task that is not manual (#208) runs inside the worktree, and git never removes one with a session inside; a terminal
- * does not hold it: a delete-activity stage closes it (#573), nor does a session hold a wait, which touches no worktree (#1191). A task without auto is taken by a wait-for-CI stage always (#304: auto governs whether a worker starts, and a wait holds none) and by a
+ * does not hold it: a delete-activity stage closes it (#573), nor does a session hold a wait, which touches no worktree (#1191). A task without auto is taken by a wait stage always (#304: auto governs whether a worker starts, and a wait holds none) and by a
  * delete-activity stage only when the scope's nonAutoTasks is on (#496). Blockers are about starting work, so they do not matter here; an orphan's activity is deleted like any other
  * (shouldWrite already keeps its source untouched). A workerless stage is due only while the signal's row runs them (#727). */
 export function dueActions(state: Pick<State, 'tasks' | 'stages' | 'deleteActivity' | 'workspaces' | 'sourceWorkspaces'> & WorkersState, now: number, workerless: boolean): Task[] {
@@ -530,7 +530,7 @@ export function dueActions(state: Pick<State, 'tasks' | 'stages' | 'deleteActivi
     const action = hiveAction(stage); // #710: a skill stage runs an agent, the fill's like a prompt stage
     if (stage === undefined || action === undefined || holdsWorker(stage) || !workerless) return false; // #727, #877: a commands or evaluate stage is the fill's; the others follow the workerless row
     const live = activityOf(state, taskId(c));
-    const nonAuto = action === 'waitForCi' || action === 'wait' || (action === 'deleteActivity' && state.deleteActivity.nonAutoTasks); // #304, #1181: a wait holds no worker; #755: the scope widens its own stage only
+    const nonAuto = action === 'wait' || (action === 'deleteActivity' && state.deleteActivity.nonAutoTasks); // #304, #1181: a wait holds no worker; #755: the scope widens its own stage only
     const allowed = isIdle(c, live, nonAuto) && !(action === 'wait' && live?.handoffPending !== undefined); // #1191: the wait ended; its handoff is being written
     const placed = action === 'deleteActivity' || resolveWorkspace(c, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
     return allowed && placed && (action === 'wait' || !hasSessionRun(c, state)) && isDue(c, stage, now); // #1191: a session open on the task holds no wait

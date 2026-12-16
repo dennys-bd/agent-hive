@@ -14,7 +14,7 @@ import { activityIdOf, savedActivityId, withWork } from './fixtures/work.js';
 import { send, settingsBody } from './review-server.js';
 import { SECRET } from './secret-client.js';
 
-// A wait for CI on the server (#834): the reader alone over fakes, then the timer end to end through a server.
+// A wait's CI on the server (#834): the reader alone over fakes, then the timer end to end through a server.
 
 const NOW = Date.parse('2026-10-07T12:00:00.000Z');
 const APP = 'https://github.com/acme/app/pull/7';
@@ -41,7 +41,7 @@ function harness(state: State, answer: (query: string) => unknown = () => ({}), 
   const h: Omit<Harness, 'reader'> = { queries: [], events: [], calls: [], errors: [] };
   const reader = createCiReader({
     gql: async (query) => { h.queries.push(query); return answer(query); },
-    gitlab: async () => { throw new Error('a wait for CI asks GitLab nothing'); },
+    gitlab: async () => { throw new Error('the read asks GitLab nothing'); },
     exec: async (_file, args, opts) => { h.calls.push({ args, timeout: opts?.timeout }); return { stdout: logOf(args) }; },
     dispatch: async (event) => { h.events.push(event); return []; },
     log: { error: (message: string) => { h.errors.push(message); } },
@@ -61,14 +61,6 @@ test('a read covers every waiting activity in one query and dispatches one ciRea
   assert.deepEqual(h.events.map((e) => (e.type === 'ciRead' ? [e.activityId, e.at, e.prs.map((p) => [p.url, p.head, p.checks.map((c) => c.state)])] : e.type)), [
     [activityIdOf('local:1'), at, [[APP, 'h1', ['success']]]], [activityIdOf('local:2'), at, [[SITE, 'h2', ['pending']]]],
   ]);
-});
-
-test('one query reads the PRs of a wait stage checking ci and of a wait-for-CI stage together (#1183)', async () => {
-  const wait = { stage: 'ci', since: WAIT.since, passed: ['ci' as const] };
-  const h = harness(stateOf([[task(1), { ci: WAIT, wait }, [APP]], [task(2), { ci: WAIT }, [SITE]]]), () => ({ p0: rollup('h1', []), p1: rollup('h2', []) }));
-  await h.reader.readAll();
-  assert.equal(h.queries.length, 1);
-  assert.deepEqual(readIds(h.events), [activityIdOf('local:1'), activityIdOf('local:2')]);
 });
 
 test('a task whose source is in its quota backoff is left out of the read; the others go on (#834)', async () => {
@@ -227,7 +219,7 @@ test('the timer reads a waiting task\'s CI on every tick, apart from the poll, a
   assert.deepEqual(resultOf(server.getState()!, 'local:1')?.ci, { verdict: 'passed' });
 });
 
-test('the CI stop route refuses a wait checking ci, which its own route ends whole (#1183)', async (t) => {
+test('there is no CI stop route: the wait\'s own ends a wait checking ci whole (#1183, #1191)', async (t) => {
   const { server, base } = await waitingServer(t, undefined, {
     stage: { name: 'ci', from: {}, action: 'wait', conditions: ['approval', 'ci'], ciChecks: 'all', rerunOnce: false }, work: { wait: { stage: 'ci', since: WAIT.since, passed: [] } },
   });

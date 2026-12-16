@@ -33,7 +33,7 @@ export const implicitFeedback = (stage: string): Transition => ({ from: stage, t
 
 /** The transition a stage end fires (#134): the one whose (from, when, verdict) matches. Feedback with none of its own loops back into the stage
  * (#757), while the stage is in the flow. An agent's verdict with no transition of its own falls back to done on a stage without approval (an
- * approval stage waits for the user instead); a commands or wait-for-CI verdict never falls back, so a failed check never passes as finished.
+ * approval stage waits for the user instead); a commands or evaluate verdict never falls back, so a failed check never passes as finished.
  * Undefined when nothing matches. */
 export function exitOf(graph: Graph, stage: string | undefined, trigger: Trigger, verdict?: string): Transition | undefined {
   const own = matching(graph.transitions, stage, trigger, trigger === 'verdict' ? verdict : undefined);
@@ -89,7 +89,7 @@ export function retryTransition(state: Pick<State, 'transitions'>, task: Task, e
   });
 }
 
-/** The verdicts a stage may give (#134): its own on a prompt stage, the fixed ones on commands, wait for CI and evaluate (#877), none on any other. */
+/** The verdicts a stage may give (#134): its own on a prompt stage, the fixed ones on commands and evaluate (#877), none on any other. */
 export function verdictsOf(stage: Pick<Stage, 'action' | 'prompt' | 'skill' | 'verdicts'>): readonly string[] {
   if (hasFixedVerdicts(stage)) return FIXED_VERDICTS;
   return runsAgent(stage) ? stage.verdicts ?? [] : []; // #710: a skill stage's own, as a prompt stage's
@@ -154,7 +154,7 @@ export function takeTry(activity: Pick<Activity, 'tries'> | undefined, transitio
 }
 
 // The record key each Hive action's verdict sits under (#755, #834, #877)
-const RESULT_KEY: Partial<Record<StageAction, string>> = { commands: 'commands', waitForCi: 'ci', evaluate: 'evaluate' };
+const RESULT_KEY: Partial<Record<StageAction, string>> = { commands: 'commands', evaluate: 'evaluate', wait: 'ci' };
 
 /** What {verdict} renders (#134): a Hive action's verdict's output, an agent verdict's evidence, empty otherwise. */
 export function verdictText(origin: Pick<Stage, 'action'> | undefined, result: Record<string, unknown> | undefined): string {
