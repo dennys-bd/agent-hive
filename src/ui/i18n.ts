@@ -3933,6 +3933,32 @@ const en = {
   'settings.transitions.error.usePassed': '{name}: {stage} waits, so it is left by passed or by a condition\'s trigger',
   'settings.transitions.error.onlyWait': '{name}: this trigger only leaves a stage that waits',
   'settings.stages.action.wait.hint': 'approval, CI, reviews, merge',
+  'settings.stages.wait.approval.hint': 'you approve or send feedback on the task', // #1187: the conditions list's rows
+  'settings.stages.wait.approval.off': 'unchecked: nobody has to approve',
+  'settings.stages.wait.ci.hint': 'the checks of the task\'s PR, read by gh on the latest commit',
+  'settings.stages.wait.ci.off': 'unchecked: CI does not count',
+  'settings.stages.wait.reviews.hint': 'GitHub: the review decision the branch\'s rule gives · GitLab: the MR\'s approvals',
+  'settings.stages.wait.reviews.off': 'unchecked: the reviews do not count',
+  'settings.stages.wait.merge.hint': 'the PR merged, by you or by someone else · with a transition, it goes ahead of the other conditions',
+  'settings.stages.wait.merge.off': 'unchecked: the merge does not count',
+  'settings.stages.wait.merge.counts': 'no transition: counts for passed',
+  'settings.stages.wait.merge.add': '+ merged',
+  'settings.stages.wait.except': 'except the repositories',
+  'settings.stages.wait.except.placeholder': 'owner/name',
+  'settings.stages.wait.except.hint': 'their PRs neither hold the reviews nor request changes · on GitLab, group/subgroup/name · empty: every repository counts',
+  'settings.stages.wait.stops': '{trigger}: no transition, the task stops',
+  'settings.stages.wait.passed.hint': 'when every checked one passes',
+  'settings.stages.wait.passed.stops': 'no transition, the task stops',
+  'settings.stages.wait.left': '{trigger} still has a transition: remove it or check the condition to save',
+  'settings.stages.wait.left.open': 'open the transition →',
+  'settings.stages.wait.loop': 'feedback returns to this same stage: no agent reads it, and the wait only starts over',
+  'settings.stages.wait.empty': 'check at least one condition to save',
+  'settings.stages.wait.way.on': 'goes on to', // the arrows, in words for a screen reader
+  'settings.stages.wait.way.back': 'goes back to',
+  'settings.stages.wait.way.self': 'starts over on',
+  'settings.stages.wait.way.flow': 'goes to another flow:',
+  'settings.stages.wait.tries.one': '{n} try',
+  'settings.stages.wait.tries.other': '{n} tries',
 };
 
 export type MessageKey = keyof typeof en;
@@ -7854,6 +7880,32 @@ const pt: Record<MessageKey, string> = {
   'settings.transitions.error.usePassed': '{name}: {stage} aguarda, então sai por passou ou pelo gatilho de uma condição',
   'settings.transitions.error.onlyWait': '{name}: este gatilho só sai de uma etapa que aguarda',
   'settings.stages.action.wait.hint': 'aprovação, CI, revisões, merge',
+  'settings.stages.wait.approval.hint': 'você aprova ou manda feedback na tarefa',
+  'settings.stages.wait.approval.off': 'desmarcada: ninguém precisa aprovar',
+  'settings.stages.wait.ci.hint': 'os checks do PR da tarefa, lidos pelo gh no último commit',
+  'settings.stages.wait.ci.off': 'desmarcada: o CI não conta',
+  'settings.stages.wait.reviews.hint': 'GitHub: a decisão de revisão que a regra da branch dá · GitLab: as aprovações do MR',
+  'settings.stages.wait.reviews.off': 'desmarcada: as revisões não contam',
+  'settings.stages.wait.merge.hint': 'o PR mergeado, por você ou por outra pessoa · com transição, passa à frente das outras condições',
+  'settings.stages.wait.merge.off': 'desmarcada: o merge não conta',
+  'settings.stages.wait.merge.counts': 'sem transição: conta para passou',
+  'settings.stages.wait.merge.add': '+ mergeado',
+  'settings.stages.wait.except': 'exceto os repositórios',
+  'settings.stages.wait.except.placeholder': 'owner/nome',
+  'settings.stages.wait.except.hint': 'os PRs deles não seguram as revisões nem pedem mudanças · no GitLab, grupo/subgrupo/nome · vazio: todo repositório conta',
+  'settings.stages.wait.stops': '{trigger}: sem transição, a tarefa para',
+  'settings.stages.wait.passed.hint': 'quando todas as marcadas passam',
+  'settings.stages.wait.passed.stops': 'sem transição, a tarefa para',
+  'settings.stages.wait.left': '{trigger} ainda tem transição: remova-a ou marque a condição para salvar',
+  'settings.stages.wait.left.open': 'abrir a transição →',
+  'settings.stages.wait.loop': 'o feedback volta para a própria etapa: nenhum agente o lê, e a espera só começa de novo',
+  'settings.stages.wait.empty': 'marque pelo menos uma condição para salvar',
+  'settings.stages.wait.way.on': 'segue para',
+  'settings.stages.wait.way.back': 'volta para',
+  'settings.stages.wait.way.self': 'recomeça em',
+  'settings.stages.wait.way.flow': 'vai para outro fluxo:',
+  'settings.stages.wait.tries.one': '{n} tentativa',
+  'settings.stages.wait.tries.other': '{n} tentativas',
 };
 
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
@@ -7908,7 +7960,7 @@ export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[statu
 
 /** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */
-export type PluralFamily = 'checkpoints.summary' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done';
+export type PluralFamily = 'checkpoints.summary' | 'settings.stages.wait.tries' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done';
 
 /** Picks the `.one` / `.other` variant of `family` by `count`, then fills it like `t`. */
 export function tPlural(family: PluralFamily, count: number, vars?: Record<string, string | number>): string {

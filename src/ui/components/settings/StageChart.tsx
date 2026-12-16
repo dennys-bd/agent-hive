@@ -1,6 +1,6 @@
 import { BotIcon, ClockIcon, ListChecksIcon, type LucideIcon, ScaleIcon, Trash2Icon } from 'lucide-react';
 import { isAutomatic } from '../../../transitions';
-import type { AgentId } from '../../../types';
+import type { AgentId, Trigger } from '../../../types';
 import { FlowEdges } from '@/components/FlowEdges';
 import { type CrossingText, FlowCrossings } from '@/components/settings/FlowCrossings';
 import { t } from '@/i18n';
@@ -11,7 +11,7 @@ import { type StageDraft, stageMeta } from '@/lib/settings-stages';
 import { draftLabel, flowName, flowOfStage, isCrossFlow, routeName, stageNameIn, type TransitionDraft } from '@/lib/settings-transitions';
 
 /** What the editor shows (#134): a stage's or a transition's, by draft id. back (#887): the stage whose saídas opened the transition; a pick on the chart sets none. */
-export type ChartSelection = { kind: 'stage' | 'transition'; id: string; back?: string };
+export type ChartSelection = { kind: 'stage' | 'transition'; id: string; back?: string; returned?: Trigger /* #1187: the trigger of the transition just removed, whose row in a wait's list takes the focus */ };
 
 const NODE_WIDTH = 150;
 const NODE_HEIGHT = 64; // 6b's node (#887)

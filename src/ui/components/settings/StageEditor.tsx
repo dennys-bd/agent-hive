@@ -9,7 +9,7 @@ import { t } from '@/i18n';
 import type { FlowsDraft } from '@/lib/settings-flows';
 import { emptyStage, type StageDraft, type StageSource } from '@/lib/settings-stages';
 import { emptyTransition, type TransitionDraft, withMainExit, withoutStage } from '@/lib/settings-transitions';
-import type { Command } from '../../../types';
+import type { Command, Trigger } from '../../../types';
 
 export type { StageSource } from '@/lib/settings-stages'; // #1086: the lib builds the rows, the hive source's included
 
@@ -85,14 +85,20 @@ export function StageEditor({ flow, comb, stages, transitions, sources, commands
     setStages([...stages, added]);
     setSelection({ kind: 'stage', id: added.id });
   };
-  const addTransition = (): void => {
+  // #1187: a wait's row adds its own trigger's, with the way back to the stage; + mergeado leaves the list open
+  const addTransition = (trigger?: Trigger, isOpened = true): void => {
     if (stage === undefined) return;
-    const added = emptyTransition(stage, stages);
+    const added = emptyTransition(stage, stages, trigger);
     setTransitions([...transitions, added]);
-    setSelection({ kind: 'transition', id: added.id });
+    if (isOpened) setSelection({ kind: 'transition', id: added.id, ...(trigger === undefined ? {} : { back: stage.id }) });
+  };
+  // the edit also ends the focus a removed transition gave back (#1187), so a list drawn later does not take it again
+  const updateStage = (patch: Partial<StageDraft>): void => {
+    onChange(patched({ stages, transitions }, index, patch));
+    setSelection({ kind: 'stage', id: stage.id });
   };
   return (
-    <SettingsGroup title="settings.stages" hint="settings.transitions.hint" action={<StageActions onAddStage={addStage} onAddTransition={addTransition} canAddTransition={stage !== undefined} />}>
+    <SettingsGroup title="settings.stages" hint="settings.transitions.hint" action={<StageActions onAddStage={addStage} onAddTransition={() => addTransition()} canAddTransition={stage !== undefined} />}>
       {flowRow}
       {sources.some((b) => b.type !== 'hive') && <p className="text-muted-foreground text-xs">{t('settings.stages.loadHint')}</p>}
       <StageChart flow={flow} comb={comb} stages={stages} transitions={transitions} selection={transition ? selection : { kind: 'stage', id: stage?.id ?? '' }} defaultAgent={defaultAgent} onSelect={setSelection} />
@@ -102,13 +108,14 @@ export function StageEditor({ flow, comb, stages, transitions, sources, commands
           key={transition.id} transition={transition} stages={stages} comb={comb} sources={sources}
           backTo={back && (back.name.trim() || t('settings.stages.unnamed'))} onBack={() => setSelection({ kind: 'stage', id: back?.id ?? transition.from })}
           onUpdate={(patch) => setTransitions(transitions.map((d) => (d.id === transition.id ? { ...d, ...patch } : d)))}
-          onRemove={() => { setTransitions(transitions.filter((d) => d.id !== transition.id)); setSelection({ kind: 'stage', id: transition.from }); }}
+          onRemove={() => { setTransitions(transitions.filter((d) => d.id !== transition.id)); setSelection({ kind: 'stage', id: transition.from, returned: transition.when }); }}
         />
       )}
       {!transition && stage && (
         <StageDetail
           key={stage.id} comb={comb} stage={stage} index={index} total={stages.length} stages={stages} transitions={transitions} sources={sources} commands={commands} workspaces={workspaces}
-          agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} clash={clashOf?.(stage.id)} onUpdate={(patch) => onChange(patched({ stages, transitions }, index, patch))} onMove={move} onRemove={removeStage}
+          agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} clash={clashOf?.(stage.id)} onUpdate={updateStage} onMove={move} onRemove={removeStage}
+          returned={selection.kind === 'stage' && selection.id === stage.id ? selection.returned : undefined}
           onSelectTransition={(id) => setSelection({ kind: 'transition', id, back: stage.id })} onAddTransition={addTransition}
         />
       )}

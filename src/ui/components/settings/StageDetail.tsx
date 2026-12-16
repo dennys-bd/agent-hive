@@ -14,7 +14,7 @@ import { enteringStage, type FlowsDraft } from '@/lib/settings-flows';
 import { contextEntries, named, type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import { canContinueSession, isAgentDraft, type StageDraft, withEntry } from '@/lib/settings-stages';
 import { exitLabel, flowOfStage, isCrossFlow, routeName, stageNameIn, type TransitionDraft } from '@/lib/settings-transitions';
-import type { Command } from '../../../types';
+import type { Command, Trigger } from '../../../types';
 
 function BlockHeading({ n, title, hint }: { n: number; title: string; hint: string }) {
   return (
@@ -99,12 +99,14 @@ export interface StageDetailProps extends AgentProps {
   comb: FlowsDraft; // #691: another flow's names, the arrivals and the arrows that refuse remover etapa
   stage: StageDraft; index: number; total: number; stages: StageDraft[]; transitions: TransitionDraft[]; sources: StageSource[]; commands: Command[]; workspaces: string[];
   clash?: string; // #565: the flow that already has a stage of this name
-  onUpdate(patch: Partial<StageDraft>): void; onMove(to: number): void; onRemove(): void; onSelectTransition(id: string): void; onAddTransition(): void;
+  onUpdate(patch: Partial<StageDraft>): void; onMove(to: number): void; onRemove(): void; onSelectTransition(id: string): void;
+  onAddTransition(trigger?: Trigger, isOpened?: boolean): void; // #1187: a wait's row adds its own trigger's, and + mergeado leaves the stage open
+  returned?: Trigger; // #1187: the trigger of the transition just removed
 }
 
 /** One stage's name and place in the fill order, then its 1 · entra / 2 · ao começar / 3 · executa / 4 · saídas blocks, in the order a run goes through them (#515, #134, #266). */
 export function StageDetail(props: StageDetailProps) {
-  const { comb, stage, clash, index, total, stages, transitions, sources, commands, workspaces, agents, defaultAgent, launchOptions, onUpdate, onMove, onRemove, onSelectTransition, onAddTransition } = props;
+  const { comb, stage, clash, index, total, stages, transitions, sources, commands, workspaces, agents, defaultAgent, launchOptions, onUpdate, onMove, onRemove, onSelectTransition, onAddTransition, returned } = props;
   const id = useId();
   const [isRefused, setRefused] = useState(false);
   const blocker = enteringStage(comb, stage.id)[0]; // #691: refused at the click, the draft unchanged, as excluir fluxo's holdsTasks
@@ -134,11 +136,11 @@ export function StageDetail(props: StageDetailProps) {
       </Block>
       <Block anchor={settingAnchor('settings.stages.run', stage.id)}>
         <BlockHeading n={3} title={t('settings.stages.run')} hint={t('settings.stages.run.hint')} />
-        <StageRun id={id} stage={stage} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} canContinue={canContinueSession(stages, index, defaultAgent)} commands={commands} workspaces={workspaces} onUpdate={onUpdate} />
+        <StageRun id={id} stage={stage} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} canContinue={canContinueSession(stages, index, defaultAgent)} commands={commands} workspaces={workspaces} onUpdate={onUpdate} exits={{ comb, returned, onSelect: onSelectTransition, onAdd: onAddTransition }} />
       </Block>
       <Block anchor={settingAnchor('settings.stages.exits', stage.id)}>
         <BlockHeading n={4} title={t('settings.stages.exits')} hint={t('settings.stages.exits.hint')} />
-        <Exits stage={stage} comb={comb} transitions={transitions} onSelect={onSelectTransition} onAdd={onAddTransition} />
+        <Exits stage={stage} comb={comb} transitions={transitions} onSelect={onSelectTransition} onAdd={() => onAddTransition()} />
       </Block>
     </div>
   );
@@ -156,6 +158,7 @@ export function stageEntries(stage: StageDraft): SettingEntry[] {
     ...contextEntries([
       'settings.stages.name', 'settings.stages.enter', 'settings.stages.from', 'settings.stages.after', 'settings.stages.maxWorkers', 'settings.stages.onStart', 'settings.stages.run', 'settings.stages.action',
       ...(isAgentDraft(stage) ? agentFields : []),
+      ...(stage.action === 'wait' ? (['settings.stages.conditions'] as const) : []),
       ...(stage.action === 'evaluate' ? (['settings.stages.evaluate.reviewers', 'settings.stages.evaluate.judge', 'settings.stages.evaluate.threshold', 'settings.stages.evaluate.rubric'] as const) : []),
       'settings.stages.exits',
     ], view, path, stage.id),

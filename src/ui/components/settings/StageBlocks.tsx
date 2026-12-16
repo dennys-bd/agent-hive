@@ -2,10 +2,10 @@ import { BotIcon, ClockIcon, ListChecksIcon, type LucideIcon, ScaleIcon, Trash2I
 import { type ReactNode, useState } from 'react';
 import { AgentField, ModelMenu, SkillMenu, SpecializedAgentMenu } from '@/components/LaunchMenus';
 import { MultiSelect } from '@/components/settings/MultiSelect';
-import { StageCi } from '@/components/settings/StageCi';
 import { StageCommands } from '@/components/settings/StageCommands';
 import { StageEvaluate } from '@/components/settings/StageEvaluate';
 import { StageVerdicts } from '@/components/settings/StageVerdicts';
+import { StageWait, type WaitExits } from '@/components/settings/StageWait';
 import type { StageSource } from '@/components/settings/StageEditor';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { type MessageKey, t } from '@/i18n';
 import { settingAnchor } from '@/lib/settings-search';
 import type { AgentAvailability, AgentId, AgentLaunchOptions, Command, LaunchOptions, StageAction } from '../../../types';
-import { entryKey, entryKeys, entryLabel, fromKeys, isAgentDraft, readsCi, type StageDraft } from '@/lib/settings-stages';
+import { entryKey, entryKeys, entryLabel, fromKeys, isAgentDraft, type StageDraft } from '@/lib/settings-stages';
 
 // A stage's entra and executa blocks (#515); saídas is StageDetail's. Inputs are uncontrolled: StageDetail is keyed by the stage, so they reset
 // when another stage is selected.
@@ -194,8 +194,8 @@ function StageSwitch({ id, anchor, label, hint, checked, disabled = false, onCha
 export interface CommandsProps { commands: readonly Command[]; workspaces: readonly string[] }
 
 /** Executa: the action; on a prompt or skill stage (#710) the run fields, the prompt or the skill, the approval switch (#268), the handoff
- * switch (#692) and the clear-session switch (#494); on a commands stage its commands block (#755), on a wait its CI block (#834), on an evaluate stage its reviewers, judge and rubric (#877). */
-export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOptions, canContinue, commands, workspaces }: BlockProps & AgentProps & ContinueProps & CommandsProps) {
+ * switch (#692) and the clear-session switch (#494); on a commands stage its commands block (#755), on a wait its conditions (#1187), on an evaluate stage its reviewers, judge and rubric (#877). */
+export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOptions, canContinue, commands, workspaces, exits }: BlockProps & AgentProps & ContinueProps & CommandsProps & { exits: WaitExits }) {
   const runsAgent = isAgentDraft(stage);
   const agent = stage.agent === '' ? defaultAgent : stage.agent;
   return (
@@ -203,8 +203,7 @@ export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOpti
       <div className="md:w-56"><ActionSelect id={id} stage={stage} onUpdate={onUpdate} /></div>
       {runsAgent && <WorkerFields id={id} stage={stage} onUpdate={onUpdate} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} canContinue={canContinue} />}
       {stage.action === 'commands' && <StageCommands id={id} stage={stage} options={commands} workspaces={workspaces} onUpdate={onUpdate} />}
-      {/* temporary (#1187, Task 4): the conditions list (StageWait, Task 6) takes this place and draws the CI options in its row */}
-      {readsCi(stage) && <StageCi id={id} stage={stage} onUpdate={onUpdate} />}
+      {stage.action === 'wait' && <StageWait id={id} stage={stage} exits={exits} onUpdate={onUpdate} />}
       {stage.action === 'evaluate' && <StageEvaluate id={id} stage={stage} onUpdate={onUpdate} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} />}
       {stage.action === '' && (
         <Field id={`${id}-prompt`} anchor={settingAnchor('settings.stages.prompt', stage.id)} label={t('settings.stages.prompt')} hint={t('settings.stages.prompt.hint')}>
