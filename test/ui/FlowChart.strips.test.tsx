@@ -14,9 +14,9 @@ const ARROWS: Transition[] = [
 ];
 const EMPTY = new Set(['r', 'f']);
 const noop = (): void => undefined;
-const chart = (emptyStages: EmptyStages, loops: Loops = 'all', labels: LoopLabels = 'all') => (
+const chart = (emptyStages: EmptyStages, loops: Loops = 'all', labels: LoopLabels = 'all', transitions: readonly Transition[] = ARROWS) => (
   <FlowChart
-    stages={STAGES} transitions={ARROWS} loops={loops} labels={labels} zoom={1} pan={{ x: 0, y: 0 }} fitRequest={0} onPan={noop} onFit={noop} onZoom={noop}
+    stages={STAGES} transitions={transitions} loops={loops} labels={labels} zoom={1} pan={{ x: 0, y: 0 }} fitRequest={0} onPan={noop} onFit={noop} onZoom={noop}
     renderNode={(stage) => <span data-node={stage.name}>{stage.name}</span>}
     emptyStages={emptyStages} isEmpty={(name) => EMPTY.has(name)} renderStrip={(stages) => <span data-strip-of={stages.map((s) => s.name).join(',')} />}
   />
@@ -61,4 +61,12 @@ test('rótulos só externas drops the side pill and keeps the outer one, and the
   expect(leftOf(container, '[data-strip-of]')).toBe(`${MARGIN + NODE_WIDTH + GAP_ARROW}px`);
   rerender(chart('merge', 'all', 'none'));
   expect(pills(container)).toEqual([]);
+});
+
+test('a merged strip groups by the real stages: r and f into b stay two arrows, two transitions from r to f are one side arc (#1188)', () => {
+  const { container } = render(chart('merge', 'all', 'all', [
+    { from: 'r', to: 'b', when: 'done' }, { from: 'f', to: 'b', when: 'done' },
+    { from: 'r', to: 'f', when: 'done' }, { from: 'r', to: 'f', when: 'verdict', verdict: 'failed' },
+  ]));
+  expect(kinds(container)).toEqual(['forward', 'forward', 'side']);
 });

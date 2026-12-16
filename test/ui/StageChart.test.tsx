@@ -77,3 +77,20 @@ test('an arrow into another flow ends in a <flow> · <stage> pill with its trigg
   expect([incoming.tagName, incoming.textContent]).toEqual(['SPAN', 'bug · Triage']);
   expect(document.querySelector(`[data-crossing="${into.id}"]`)?.getAttribute('stroke')).toBe('var(--foreground)');
 });
+
+test('three transitions from PR to Build are one solid arrow whose pill lists them, each trigger selecting its own (#1188)', async () => {
+  const user = userEvent.setup();
+  const stages = [stage('Build', { prompt: '/b' }), stage('PR', { action: 'wait' })];
+  const back = (when: TransitionDraft['when'], maxTries = ''): TransitionDraft => ({ ...emptyTransition(stages[1], stages, when), to: stages[0].id, maxTries });
+  const transitions = [back('feedback'), back('ciFailed', '3'), back('changesRequested')];
+  const onSelect = vi.fn();
+  const { container } = render(<StageChart stages={stages} transitions={transitions} flow={FLOW} comb={one(stages, transitions)} selection={{ kind: 'stage', id: stages[0].id }} defaultAgent="claude" onSelect={onSelect} />);
+  const arrows = container.querySelectorAll('[data-edge]');
+  expect(arrows).toHaveLength(1);
+  expect(arrows[0]).not.toHaveAttribute('stroke-dasharray');
+  expect(screen.getByRole('button', { name: 'feedback' }).parentElement?.textContent).toBe('feedback · CI falhou · 3x · mudanças pedidas');
+  for (const [k, name] of ['feedback', 'CI falhou · 3x', 'mudanças pedidas'].entries()) {
+    await user.click(screen.getByRole('button', { name }));
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'transition', id: transitions[k].id });
+  }
+});

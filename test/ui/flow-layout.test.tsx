@@ -22,7 +22,7 @@ test('with neither a level nor a loop the row starts at MARGIN: nodes in order, 
 test('a neighbour arrow is straight at top + FORWARD_Y whatever the node heights, its pill on it, solid even when automatic (#134, #908)', () => {
   const [e] = layoutFlow(NODES, [edge('f', 'spec', 'build')]).edges;
   const y = MARGIN + FORWARD_Y;
-  expect(e).toEqual({ id: 'f', kind: 'forward', path: `M ${x(0) + W} ${y} L ${x(1)} ${y}`, label: { x: x(0) + W + GAP / 2, y }, dashed: false });
+  expect(e).toEqual({ id: 'f', ids: ['f'], kind: 'forward', path: `M ${x(0) + W} ${y} L ${x(1)} ${y}`, label: { x: x(0) + W + GAP / 2, y }, dashed: false });
 });
 
 test('a back edge leaves the source\'s top, runs on its level above the row and drops to the target\'s top, its pill on the level; dashed when automatic (#908)', () => {
@@ -32,7 +32,7 @@ test('a back edge leaves the source\'s top, runs on its level above the row and 
   const [xa, xb] = [mid(2), mid(1)];
   expect([layout.top, layout.levels]).toEqual([top, 1]);
   expect(layout.edges).toEqual([{
-    id: 'back', kind: 'above', dashed: true, label: { x: (xa + xb) / 2, y: level },
+    id: 'back', ids: ['back'], kind: 'above', dashed: true, label: { x: (xa + xb) / 2, y: level },
     path: `M ${xa} ${top} L ${xa} ${level + 8} Q ${xa} ${level} ${xa - 8} ${level} L ${xb + 8} ${level} Q ${xb} ${level} ${xb} ${level + 8} L ${xb} ${top}`,
   }]);
   const [skip] = layoutFlow(NODES, [edge('skip', 'spec', 'checks')]).edges;
@@ -170,7 +170,7 @@ test('a forward arrow leaves at its source\'s exit and bends up to the target\'s
   const xm = (x1 + x2) / 2;
   const [y1, y2] = [MARGIN + 200 + FORWARD_Y, MARGIN + FORWARD_Y];
   expect(out).toEqual({
-    id: 'out', kind: 'forward', dashed: false, label: { x: xm, y: (y1 + y2) / 2 },
+    id: 'out', ids: ['out'], kind: 'forward', dashed: false, label: { x: xm, y: (y1 + y2) / 2 },
     path: `M ${x1} ${y1} L ${xm - 8} ${y1} Q ${xm} ${y1} ${xm} ${y1 - 8} L ${xm} ${y2 + 8} Q ${xm} ${y2} ${xm + 8} ${y2} L ${x2} ${y2}`,
   });
   const [straight] = layoutFlow([{ ...nodes[0], exit: undefined }, nodes[1]], [edge('out', 'strip', 'b')]).edges;
@@ -235,4 +235,35 @@ test('the gap before a strip grows to hold its deepest side arc with SIDE_SPARE 
   const deepest = Math.max(...layout.edges.map((e) => (strip.x - Number(e.path.split(' ')[4])) / SIDE_STEP));
   expect(deepest).toBeGreaterThan(GAP_ARROW / SIDE_STEP);
   expect(strip.x - (before.x + before.width)).toBe(deepest * SIDE_STEP + SIDE_SPARE);
+});
+
+// #1188: one arrow per pair of stages
+const THREE = [edge('fb', 'pr', 'build', false), edge('ci', 'pr', 'build'), edge('changes', 'pr', 'build')];
+
+test('transitions of one pair of stages are one arrow, on one level, with every id in order (#1188)', () => {
+  const layout = layoutFlow(NODES, [edge('f', 'spec', 'build'), ...THREE]);
+  expect(layout.edges.map((e) => [e.id, e.ids])).toEqual([['f', ['f']], ['fb', ['fb', 'ci', 'changes']]]);
+  expect([layout.levels, layout.top]).toEqual([1, DEPTH + MARGIN]);
+  expect(layout.edges[1].path).toBe(layoutFlow(NODES, [edge('one', 'pr', 'build')]).edges[0].path);
+});
+
+test('a group is solid when one transition is the user\'s and dashed when all are automatic, forward, to the end and as a loop too; a single keeps its own rule (#1188)', () => {
+  const dashed = (...edges: ReturnType<typeof edge>[]): boolean[] => layoutFlow(NODES, edges, { end: true }).edges.map((e) => e.dashed);
+  expect(dashed(...THREE)).toEqual([false]);
+  expect(dashed(THREE[1], THREE[2])).toEqual([true]);
+  expect(dashed(edge('a', 'spec', 'build'), edge('b', 'spec', 'build'))).toEqual([true]);
+  expect(dashed(edge('a', 'pr', 'end'), edge('b', 'pr', 'end'))).toEqual([true]);
+  expect(dashed(edge('a', 'pr', 'pr'), edge('b', 'pr', 'pr'))).toEqual([true]);
+  expect(dashed(edge('a', 'spec', 'build'), edge('b', 'pr', 'pr'), edge('c', 'pr', 'build'))).toEqual([false, false, true]);
+});
+
+test('loops inner filters before it groups: a neighbour pair keeps its automatic transition without the feedback (#576, #1188)', () => {
+  const edges = [{ ...edge('fb', 'checks', 'build', false), feedback: true }, edge('failed', 'checks', 'build')];
+  expect(layoutFlow(NODES, edges).edges.map((e) => [e.ids, e.dashed])).toEqual([[['fb', 'failed'], false]]);
+  expect(layoutFlow(NODES, edges, { loops: 'inner' }).edges.map((e) => [e.ids, e.dashed])).toEqual([[['failed'], true]]);
+});
+
+test('arrows with the same ends and another pair stay apart (#914, #1188)', () => {
+  const edges = [{ ...edge('r', 'strip', 'b'), pair: 'r>b' }, { ...edge('f', 'strip', 'b'), pair: 'f>b' }, { ...edge('f2', 'strip', 'b'), pair: 'f>b' }];
+  expect(layoutFlow(MIXED, edges).edges.map((e) => e.ids)).toEqual([['r'], ['f', 'f2']]);
 });

@@ -27,7 +27,8 @@ export function drawnEdgesOf<E extends LayoutEdge>(row: readonly RowEntry[], edg
   const at = new Map(row.flatMap((entry) => entry.stages.map((stage, k) => [stage, { entry, k }] as const)));
   return edges.map((e) => {
     const [a, b] = [at.get(e.from), at.get(e.to)];
-    const ends = { from: a?.entry.id ?? e.from, to: b?.entry.id ?? e.to };
+    // pair (#1188): the real stages, so two stages of one strip going to the same stage stay two arrows
+    const ends = { from: a?.entry.id ?? e.from, to: b?.entry.id ?? e.to, pair: JSON.stringify([e.from, e.to]) };
     if (a === undefined || b === undefined || a.entry !== b.entry || a.k === b.k) return { ...e, ...ends };
     return { ...e, ...ends, inner: true, segments: { from: a.k, to: b.k, count: a.entry.stages.length } };
   });

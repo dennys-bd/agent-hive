@@ -1,5 +1,5 @@
-import { render, within } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
 import { FlowChart, NODE_WIDTH } from '@/components/FlowChart';
 import { FlowEdges } from '@/components/FlowEdges';
 import { setLanguage } from '@/i18n';
@@ -8,7 +8,7 @@ import type { LoopLabels, Loops } from '@/lib/flow-view';
 import type { Stage, Transition } from '../../src/types';
 
 // The arrowheads (#269): a fixed size in user space, so they neither scale with the stroke nor grow when an arrow is selected; the selected arrow's head is in foreground, like its line.
-const edge = (id: string): Routed => ({ id, kind: 'forward', path: 'M 0 10 L 100 10', label: { x: 50, y: 10 }, dashed: false });
+const edge = (id: string): Routed => ({ id, ids: [id], kind: 'forward', path: 'M 0 10 L 100 10', label: { x: 50, y: 10 }, dashed: false });
 const layout: Layout = { nodes: [], edges: [edge('a'), edge('b')], width: 200, height: 40, levels: 0, top: 0 };
 
 test('every head is a fixed 6px in user space; the selected arrow gets the foreground head, the others the border one (#269)', () => {
@@ -62,4 +62,35 @@ test('voltas só internas draws the neighbour arrow alone, and the outer pills g
   const { container } = render(chart('inner', 'all'));
   expect(container.querySelectorAll('path[data-kind]')).toHaveLength(1);
   expect(pillsOf(container)).toEqual(['inner pill']);
+});
+
+// #1188: one arrow standing for two transitions
+const GROUP: Layout = { ...layout, edges: [{ ...edge('a'), ids: ['a', 'b'] }, edge('c')] };
+const NAMES = { a: 'feedback', b: 'CI falhou · 3x', c: 'passou' };
+
+test('a group\'s pill is plain text without onSelect, and one button per trigger with it; selecting any of them lights the arrow and presses that trigger alone (#1188)', () => {
+  const onSelect = vi.fn();
+  const { container, rerender } = render(<FlowEdges layout={GROUP} labels={NAMES} />);
+  expect(screen.getByText('feedback · CI falhou · 3x')).toBeInTheDocument();
+  expect(screen.queryByRole('button')).toBeNull();
+  rerender(<FlowEdges layout={GROUP} labels={NAMES} selected="b" onSelect={onSelect} />);
+  const second = screen.getByRole('button', { name: 'CI falhou · 3x' });
+  expect(second.parentElement).toHaveTextContent('feedback · CI falhou · 3x');
+  expect(second.parentElement).toHaveClass('border-foreground');
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+  expect([...container.querySelectorAll('[data-edge]')].map((p) => p.getAttribute('stroke'))).toEqual(['var(--foreground)', 'var(--border)']);
+  fireEvent.click(screen.getByRole('button', { name: 'feedback' }));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith('a');
+});
+
+test('in the flow view a group with one trigger that asks for a pill lists them all (#908, #1188)', () => {
+  setLanguage('pt');
+  const transitions: Transition[] = [{ from: 'a', to: 'b', when: 'done' }, { from: 'a', to: 'b', when: 'verdict', verdict: 'failed' }];
+  render(
+    <FlowChart
+      stages={CHART_STAGES} transitions={transitions} loops="all" labels="all" zoom={1} pan={{ x: 0, y: 0 }} fitRequest={0}
+      onPan={noop} onFit={noop} onZoom={noop} renderNode={(stage) => <span>{stage.name}</span>}
+    />,
+  );
+  expect(screen.getByText('terminou · falhou')).toBeInTheDocument();
 });
