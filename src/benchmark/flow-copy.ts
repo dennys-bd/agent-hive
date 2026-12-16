@@ -32,7 +32,7 @@ export const withAgents = (flow: BenchFlow, defaultAgent: Config['defaultAgent']
   ({ ...flow, stages: flow.stages.map((s) => frozenAgent(s, defaultAgent)) });
 
 // from/onStart talk to a source the run does not have. after is dropped too: a delayed deleteActivity ("Done · 5d") would hold every run
-// until its timeout, and so is maxWorkers: 0, which would pause the run for as long. approval stays: the run presses its own gates (#1090)
+// until its timeout, and so is maxWorkers: 0, which would pause the run for as long. approval stays: the run presses its own approvals (#1090)
 function benchStage(stage: Stage, defaultAgent: Config['defaultAgent']): { stage: BenchStage; dropped: string[] } {
   const { from, onStart, after, maxWorkers, ...rest } = stage;
   const dropped = [
@@ -42,7 +42,7 @@ function benchStage(stage: Stage, defaultAgent: Config['defaultAgent']): { stage
   return { stage: frozenAgent(rest, defaultAgent), dropped };
 }
 
-// sources move a card the run does not have; approved and feedback stay, since the copy keeps its gates (#1090)
+// sources move a card the run does not have; approved and feedback stay, since the copy keeps its approvals (#1090)
 function benchTransition(transition: Transition): { transition: BenchTransition; dropped: string[] } {
   const { sources, ...kept } = transition;
   return { transition: kept, dropped: isFilled(sources) ? [`${transition.from} → ${transition.to}.sources`] : [] };
@@ -66,13 +66,10 @@ function commandLines(stages: readonly Stage[], commands: Config['comb']['comman
 type Wiring = { stages: Stage[]; transitions: Transition[] };
 // #1190: the outcomes of the conditions a run does not have, since it has no PR
 const PR_TRIGGERS: readonly Trigger[] = ['ciFailed', 'changesRequested', 'merged'];
-// #672, #1190: what a run cannot wait on: a wait for CI, and a wait stage that does not check approval
-const isSkipped = (stage: Stage): boolean => stage.action === 'waitForCi' || (stage.action === 'wait' && !checksApproval(stage));
-const waitedFor = (stage: Stage): string => (stage.action === 'waitForCi' ? 'CI' : (stage.conditions ?? []).join(', '));
-const leavesPassed = (transitions: readonly Transition[], name: string): boolean => transitions.some((t) => t.from === name && t.when === 'passed');
-// a wait for CI passes by verdict, a wait stage by its own trigger
-const passedExit = (transitions: readonly Transition[], name: string): Transition | undefined =>
-  transitions.find((t) => t.from === name && (t.when === 'passed' || (t.when === 'verdict' && t.verdict === 'passed')));
+// #672, #1190: what a run cannot wait on: a wait stage that does not check approval
+const isSkipped = (stage: Stage): boolean => stage.action === 'wait' && !checksApproval(stage);
+const waitedFor = (stage: Stage): string => (stage.conditions ?? []).join(', ');
+const passedExit = (transitions: readonly Transition[], name: string): Transition | undefined => transitions.find((t) => t.from === name && t.when === 'passed');
 const sameTrigger = (a: Transition, b: Transition): boolean => a.from === b.from && a.when === b.when && a.verdict === b.verdict;
 const continued = (t: Transition): string | undefined => (typeof t.session === 'object' ? t.session.continueOf : undefined);
 
@@ -85,7 +82,7 @@ function approvalOnly(stage: Stage): Stage {
 
 // #1190: every condition but approval counts as met in a run, so their transitions go; merged stands in for a passed exit the wait lacks
 function narrowOne(wiring: Wiring, wait: Stage): Wiring {
-  const hasPassed = leavesPassed(wiring.transitions, wait.name);
+  const hasPassed = passedExit(wiring.transitions, wait.name) !== undefined;
   return {
     stages: wiring.stages.map((s) => (s.name === wait.name ? approvalOnly(s) : s)),
     transitions: wiring.transitions.flatMap((t): Transition[] => {
@@ -100,7 +97,7 @@ function waitDropped(stage: Stage, transitions: readonly Transition[]): string[]
   if (isSkipped(stage)) return [`${stage.name} (waits for ${waitedFor(stage)}): skipped`];
   if (!checksApproval(stage)) return [];
   const removed = (stage.conditions ?? []).filter((c) => c !== 'approval');
-  const hasPassed = leavesPassed(transitions, stage.name);
+  const hasPassed = passedExit(transitions, stage.name) !== undefined;
   const gone = transitions.filter((t) => t.from === stage.name && PR_TRIGGERS.includes(t.when));
   return [
     ...(removed.length === 0 ? [] : [`${stage.name}.conditions: ${removed.join(', ')}`]),
@@ -112,8 +109,7 @@ function waitDropped(stage: Stage, transitions: readonly Transition[]): string[]
 function skipRefusal({ stages, transitions }: Wiring): string | undefined {
   for (const stage of stages.filter(isSkipped)) {
     const exit = passedExit(transitions, stage.name);
-    const needed = stage.action === 'wait' ? 'passed or merged' : 'passed';
-    if (exit === undefined) return `stage ${stage.name} waits for ${waitedFor(stage)} and has no ${needed} exit to skip it by`;
+    if (exit === undefined) return `stage ${stage.name} waits for ${waitedFor(stage)} and has no passed or merged exit to skip it by`;
     if (stages.some((s) => s.name === exit.to && isSkipped(s))) return `stage ${stage.name} passes into ${exit.to}, which a run skips too`;
   }
   return undefined;
@@ -147,7 +143,7 @@ function wiringRefusal(wiring: Wiring, skipped: readonly string[]): string | und
 }
 
 /** The flow as a run can wait in it (#672, #1190): a run has no PR and no CI, so a wait stage that checks approval keeps that condition alone,
- *  and any other wait, a wait for CI included, is skipped: what entered it goes to its passed exit's target. dropped lists both. Narrowed
+ *  and any other wait is skipped: what entered it goes to its passed exit's target. dropped lists both. Narrowed
  *  first, so a merged exit taken as passed is there to skip by. */
 function skipWaits(stages: readonly Stage[], transitions: readonly Transition[]): (Wiring & { dropped: string[] }) | { refused: string } {
   const narrowed = stages.filter((s) => s.action === 'wait').reduce<Wiring>(narrowOne, { stages: [...stages], transitions: [...transitions] });
@@ -250,7 +246,7 @@ function structureIssue(flow: BenchFlow): string | undefined {
 }
 
 /** What copyFlow drops or refuses (#536, #672), as a refusal here: a run has no PR, no CI and no source, and an after or a maxWorkers would hold
- *  the run until its timeout, as would a wait on anything but approval (#1190). A gate stays on any stage the parser allows it on; a manual one
+ *  the run until its timeout, as would a wait on anything but approval (#1190). An approval stays on any stage the parser allows it on; a manual one
  *  needs an approval to keep (#1090). Exported for its test: the parser still refuses the other conditions before this reads them. */
 export function runIssues(stage: BenchStage, i: number): string[] {
   const at = `base.flow.stages[${i}]`;
@@ -258,7 +254,6 @@ export function runIssues(stage: BenchStage, i: number): string[] {
   return present([
     stage.name === DONE_STAGE ? `${at}.name: ${DONE_STAGE} is the stage a run holds its finished tasks in` : '',
     STAGE_NAME.safeParse(stage.name).success ? '' : `${at}.name: ${stage.name} is a name an arm cannot override`,
-    stage.action === 'waitForCi' ? `${at}.action: a run has no CI to wait for` : '',
     stage.action === 'wait' && (stage.conditions ?? []).some((c) => c !== 'approval') ? `${at}.conditions: a run has no PR, so a wait checks approval only` : '',
     stage.manualApproval !== undefined && stage.manualApproval !== true ? `${at}.manualApproval: must be true or absent` : '', // the watcher reads any other value as not manual
     stage.manualApproval !== undefined && !isApproved ? `${at}.manualApproval: only a stage with approval waits for a person` : '',

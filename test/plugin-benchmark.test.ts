@@ -6,6 +6,7 @@ import { pluginSource } from '../src/hooks-settings.js';
 import { pluginRenderPath } from '../src/plugin-render.js';
 import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../src/template.js';
 import { PLUGIN_ROOT } from '../src/template-refs.js';
+import { DRAFT_DESCRIPTION } from '../src/mcp-benchmark.js';
 
 const PLUGIN = pluginSource();
 const skillText = (): Promise<string> => readFile(join(PLUGIN, 'skills', 'new-benchmark', 'SKILL.md.liquid'), 'utf8');
@@ -29,6 +30,10 @@ test('/hive:new-benchmark carries every check, each under its own heading (#1109
   for (const check of CHECKS) assert.match(text, new RegExp(`^### ${escaped(check)}$`, 'm'), check);
   for (const part of ['never ask', 'write each open point down as an assumption', '`.mcp.json`', '`rules.allow`', '`manualApproval`', '`Delivered`']) assert.ok(text.includes(part), part);
   for (const part of ['`mcp__hive__hive_stop`', 'never to call `hive_ask` or `hive_stop`', 'never `./**`', '`Agent(<plugin>:*)`', '`seed.tests.command`', 'commit.gpgsign']) assert.ok(text.includes(part), part);
+});
+
+test('the skill and the draft tool name no retired stage: neither a wait for CI nor a gate (#1191)', async () => {
+  for (const text of [await skillText(), DRAFT_DESCRIPTION]) assert.doesNotMatch(text, /waitForCi|\bgates?\b/);
 });
 
 test('the smoke round reads each run\'s tests result and fails when the suite is red in every arm (#1123)', async () => {
