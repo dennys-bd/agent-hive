@@ -18,3 +18,21 @@ test('the pills read the design\'s words (#1181)', () => {
   assert.deepEqual(['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => pill('en', t)), ['passed', 'CI failed', 'changes requested', 'merged']);
   assert.deepEqual(['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => pill('pt', t)), ['passou', 'CI falhou', 'mudanças pedidas', 'mergeado']);
 });
+
+test('the "when" of a wait\'s triggers reads as the design draws it, in both languages (#1187)', () => {
+  const when = (lang: 'en' | 'pt', suffix = '') => ['passed', 'ciFailed', 'changesRequested', 'merged'].map((t) => (messages[lang] as Record<string, string>)[`settings.transitions.when.${t}${suffix}`]);
+  assert.deepEqual(when('pt'), ['quando a espera passa', 'quando o CI falha', 'quando pedem mudanças', 'quando o PR é mergeado']);
+  assert.deepEqual(when('pt', '.hint'), [
+    'automática: todas as condições da espera passaram', 'automática: na hora, sem esperar as outras condições',
+    'automática: na hora, sem esperar as outras condições', 'automática: na hora, à frente das outras condições',
+  ]);
+  assert.deepEqual(when('en'), ['when the wait passes', 'when CI fails', 'when changes are requested', 'when the PR is merged']);
+  assert.ok(when('en', '.hint').every((hint) => hint.startsWith('automatic: ')));
+});
+
+test('the gate\'s note is gone with its action, its name stays for a flow that still holds one, and the signal table names the wait (#1187)', () => {
+  assert.equal('settings.stages.gate.note' in messages.en || 'settings.stages.gate.note' in messages.pt, false);
+  for (const key of ['settings.stages.action.gate', 'settings.stages.meta.gate']) assert.ok(key in messages.en && key in messages.pt, `${key}: a config, or a benchmark's flow, may hold a gate until #1191`);
+  assert.match(messages.en['settings.signal.workerless.hint'], /^wait, delete activity/);
+  assert.match(messages.pt['settings.signal.workerless.hint'], /^aguardar, excluir atividade/);
+});

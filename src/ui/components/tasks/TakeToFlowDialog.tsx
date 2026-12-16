@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { DialogBase } from '@/components/DialogBase';
 import { t } from '@/i18n';
+import { checksApproval } from '../../../stage-agent';
 import { taskLabel } from '../../../tasks';
 import type { Flow, Stage, StageAction, Task } from '../../../types';
 import { takeToFlow } from './flow-actions.js';
 
 // A task is taken to a stage a person drives; the end of a flow runs by itself, so those stages are shown but never offered (#579)
-const AUTOMATIC: ReadonlySet<StageAction | undefined> = new Set<StageAction>(['commands', 'waitForCi', 'evaluate', 'deleteActivity']);
+const AUTOMATIC: ReadonlySet<StageAction | undefined> = new Set<StageAction>(['commands', 'waitForCi', 'wait', 'evaluate', 'deleteActivity']);
+// #1187: a wait on the user's approval is one a person drives
+const isAutomatic = (stage: Stage): boolean => AUTOMATIC.has(stage.action) && !checksApproval(stage);
 
 /** The stages to pick from and the run of automatic ones at the end of the flow, folded into one row. */
 function split(stages: readonly Stage[]): { pickable: Stage[]; folded: Stage[] } {
   let cut = stages.length;
-  while (cut > 0 && AUTOMATIC.has(stages[cut - 1].action)) cut -= 1;
+  while (cut > 0 && isAutomatic(stages[cut - 1])) cut -= 1;
   return { pickable: stages.slice(0, cut), folded: stages.slice(cut) };
 }
 

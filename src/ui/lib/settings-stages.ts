@@ -1,26 +1,30 @@
 import { flatten } from '../../flows.js';
 import { destinationOf } from '../../stage-delete.js';
 import { type HiveAction, rubricLines, SCORE_MAX } from '../../stage-agent.js';
-import { DURATION, HIVE_SOURCE, inFlow, isGate, onSource } from '../../tasks.js';
+import { DURATION, HIVE_SOURCE, inFlow, onSource } from '../../tasks.js';
 import { type ActionSourceType, type AgentId, type CiChecks, DEFAULT_AGENT, type EvaluateRow, SOURCE_ACTIONS, type SourceAction, type SourceFields, isLeaving, type ItemAction, LEAVING_ACTIONS, type Flow, type OnMissing, type Stage, type StageAction, type Task, type WaitCondition } from '../../types.js';
 import { t, tPlural } from '../i18n.js';
+import { waitLine } from './flow-labels.js';
 import type { FlowDraft } from './settings-flows.js';
 
 // Settings › fluxo's stage editor (#515): the draft ↔ Stage edges and the action-list rules the entra / executa / sai blocks offer, out of
 // settings-form.ts, as settings-rules.ts and settings-commands.ts are.
 
 // commands / stopOnFailure / onMissing (#755): a commands stage's names in run order, its switch and what a missing line does; ciChecks / checks /
-// rerunOnce / timeout (#834): a wait for CI's which checks, its list, its switch and its wait ('' = no limit). Each kept as typed while another
+// rerunOnce / timeout (#834): which checks a wait counts, its list, its switch and its wait ('' = no limit). Each kept as typed while another
 // action is picked, sent only with its own action. queueTimeout (#598): its queue limit ('' = no limit).
 // savedName (#861): the name the stage was loaded with, absent on a new one: what a rename is read from; never sent
 // id: a per-stage React key, never sent. from / onStart are keyed by source row id (#180): a name the user is still typing never
 // splits an entry. onStart holds an ordered list per row (#515).
-// gate (#134): the draft's só aprovação, a stage that runs nothing and awaits approval; verdicts: a prompt stage's own, in order
+// verdicts (#134): a prompt stage's own, in order
+// conditions / reviewsExcept (#1181, #1184): a wait stage's conditions, in WAIT_CONDITIONS order, and the repositories its reviews leave out
+// refusedCheck / refusedRepository (#1187): what their typed lists refused, still typed; '' = none. Here and not in the field, so a save is
+// refused while another stage is open; never sent
 // skill (#710): a skill stage's bare skill name, '' = none picked yet; specializedAgent: hive:<name>, '' = none
 // reviewers / judge / threshold / rubric (#877): an evaluate stage's rows, its threshold as typed and its rubric
 // flow (#565): its FlowDraft's id; the draft's lists stay flat
 // clearSession (#494): the stage forgets its run's session when a transition takes the task out; kept as typed, sent only on a stage that runs an agent
-export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; gate: boolean; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; conditions: WaitCondition[]; reviewsExcept: string[]; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string }
+export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; conditions: WaitCondition[]; reviewsExcept: string[]; refusedCheck: string; refusedRepository: string; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string }
 /** One reviewer or the judge as the form edits it (#877): '' = absent model / specialized agent; focus unused on the judge. id: a React key, never sent. */
 export interface EvaluateRowDraft { id: string; agent: AgentId; model: string; specializedAgent: string; focus: string }
 /** What a stage's maps are keyed against: a source row's id and its name as typed. */
@@ -46,7 +50,10 @@ const rowFrom = (r: EvaluateRowDraft): EvaluateRow => ({ agent: r.agent, ...opti
 // #475, #877: a stage holding a worker sends its cap: a prompt, a skill or an evaluate stage
 const capKey = (c: StageDraft): Partial<Stage> => (c.maxWorkers.trim() === '' ? {} : { maxWorkers: Number(c.maxWorkers.trim()) });
 
-export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', session: 'new', model: '', agent: '', from: {}, onStart: {}, gate: false, verdicts: [], conditions: [], reviewsExcept: [], prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '' });
+// #1187: what a new wait starts with, as the design draws it; merge starts off
+const NEW_WAIT: readonly WaitCondition[] = ['approval', 'ci', 'reviews'];
+
+export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', session: 'new', model: '', agent: '', from: {}, onStart: {}, verdicts: [], conditions: [...NEW_WAIT], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '' });
 
 /** A number field's text: 0 or absent = no limit = empty. */
 export const numberField = (n?: number): string => (n ? String(n) : '');
@@ -69,12 +76,12 @@ export const withEntry = <T>(map: Record<string, T>, key: string, value: T | und
   return value === undefined ? rest : { ...rest, [key]: value };
 };
 
-// #1183: a wait checking ci saves the CI keys a wait-for-CI stage does, so the draft loads, checks and sends them alike
-export const readsCi = (c: { action?: string; conditions?: readonly string[] }): boolean => c.action === 'waitForCi' || (c.action === 'wait' && (c.conditions ?? []).includes('ci'));
+// #1183: a wait checking ci is the one stage with the CI keys: no draft holds waitForCi, which loads as one (settings-old-stages.ts)
+export const readsCi = (c: { action?: string; conditions?: readonly string[] }): boolean => c.action === 'wait' && (c.conditions ?? []).includes('ci');
 
 export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({
   id: crypto.randomUUID(), flow, name: c.name, savedName: c.name, session: c.session ?? 'new', model: c.model ?? '', agent: c.agent ?? '', // '' = the default agent (#516)
-  from: byRow(c.from, rows), onStart: byRow(c.onStart, rows), gate: isGate(c), verdicts: c.verdicts ?? [], prompt: c.prompt ?? '', skill: c.skill ?? '', specializedAgent: c.specializedAgent ?? '', // #710
+  from: byRow(c.from, rows), onStart: byRow(c.onStart, rows), verdicts: c.verdicts ?? [], prompt: c.prompt ?? '', skill: c.skill ?? '', specializedAgent: c.specializedAgent ?? '', // #710
   action: c.action ?? '', after: c.after ?? '', approval: c.approval === true, handoff: c.handoff === true, // #692
   clearSession: c.clearSession === true, // #494
   maxWorkers: c.maxWorkers === undefined ? '' : String(c.maxWorkers), // #475: not numberField, which reads 0 as empty; 0 here is a cap
@@ -82,8 +89,8 @@ export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgen
   ciChecks: c.ciChecks ?? 'required', checks: c.checks ?? [], rerunOnce: c.rerunOnce ?? false, // #834: the form starts on required with the switch off
   timeout: readsCi(c) ? c.timeout ?? '' : '60m', // #834: a saved wait with no key has no limit; a stage turned into one starts on 60m
   queueTimeout: readsCi(c) ? c.queueTimeout ?? '' : '30m', // #598: a saved wait with no key has no queue limit; a stage turned into one starts on 30m
-  conditions: c.conditions ?? [], // #1181: kept as loaded until node 2.1's editor, so a save sends a wait stage back whole
-  reviewsExcept: c.reviewsExcept ?? [], // #1184: idem
+  conditions: c.conditions ?? [...NEW_WAIT], // #1187: a stage turned into a wait starts on the defaults
+  reviewsExcept: c.reviewsExcept ?? [], refusedCheck: '', refusedRepository: '',
   reviewers: (c.reviewers ?? []).map(rowDraft), judge: c.judge === undefined ? emptyRow(defaultAgent) : rowDraft(c.judge),
   threshold: c.threshold === undefined ? '7' : String(c.threshold), rubric: c.rubric ?? '', // #877: the form starts on 7, as the handoff draws it
 });
@@ -122,7 +129,7 @@ const skillKeys = (c: StageDraft): Partial<Stage> => ({ action: 'skill', ...opti
 
 // Absent keys stay absent (never an explicit undefined), so hive.config.json stays clean; the server validates the rest
 export const stageFrom = (c: StageDraft, rows: StageRow[]): Stage => {
-  const run = c.action === 'skill' ? skillKeys(c) : c.action !== '' ? actionKeys(c, c.action) : isGateDraft(c) ? { approval: true as const } : promptKeys(c); // #134: a gate sends approval alone
+  const run = c.action === 'skill' ? skillKeys(c) : c.action !== '' ? actionKeys(c, c.action) : promptKeys(c);
   const onStart = named(c.onStart, rows);
   return { name: c.name.trim(), from: named(c.from, rows), ...(Object.keys(onStart).length === 0 ? {} : { onStart }), ...run, ...optional('after', c.after) };
 };
@@ -148,12 +155,9 @@ export const withoutAction = (list: readonly SourceAction[], index: number): Sou
 export const actionLabel = (a: SourceAction, type: ActionSourceType): string =>
   (a.type === 'move' ? t('settings.stages.finish.move', { column: a.column }) : t(a.type === 'close' && type === 'hive' ? 'settings.stages.finish.closeTask' : `settings.stages.finish.${a.type}`));
 
-/** A manual gate (#315): requires approval on a prompt stage whose prompt is blank. Nothing starts there, so on start is never written. */
-export const isGateDraft = (stage: StageDraft): boolean => stage.action === '' && (stage.gate || (stage.approval && stage.prompt.trim() === ''));
-
-/** A stage whose action is an agent's (#710): a prompt stage, its prompt typed or still blank, or a skill stage; never a gate. What shows the run
- * fields, the verdicts editor and the handoff, and what a transition's session may continue. */
-export const isAgentDraft = (stage: StageDraft): boolean => stage.action === 'skill' || (stage.action === '' && !isGateDraft(stage));
+/** A stage whose action is an agent's (#710): a prompt stage, its prompt typed or still blank, or a skill stage. What shows the run fields, the
+ * verdicts editor and the handoff, and what a transition's session may continue. */
+export const isAgentDraft = (stage: StageDraft): boolean => stage.action === 'skill' || stage.action === '';
 
 const agentOfDraft = (stage: StageDraft, defaultAgent: AgentId): AgentId => (stage.agent === '' ? defaultAgent : stage.agent);
 
@@ -173,15 +177,11 @@ export const orphanContinue = (stages: readonly StageDraft[], defaultAgent: Agen
 /** A stage chip's second line (#515): what the stage does, or the agent it runs (#516) and the prompt's first word. */
 export function stageMeta(s: StageDraft, defaultAgent: AgentId): string {
   if (s.action === 'deleteActivity') return t('settings.stages.meta.deleteActivity');
-  if (s.action === 'waitForCi') { // #834: the checks it counts; required and all read as their option
-    if (s.ciChecks !== 'list') return t(s.ciChecks === 'all' ? 'settings.stages.ci.which.all' : 'settings.stages.ci.which.required');
-    return s.checks.length > 0 ? s.checks.join(', ') : t('settings.stages.action.waitForCi');
-  }
+  if (s.action === 'wait') return waitLine(s.conditions); // #1187
   if (s.action === 'commands') return s.commands.length > 0 ? s.commands.join(', ') : t('settings.stages.action.commands'); // #755: what it runs
   // #710: the agent and the skill, as a prompt stage's reads the agent and its first word
   if (s.action === 'skill') return `${s.agent === '' ? defaultAgent : s.agent} · ${s.skill === '' ? t('settings.stages.action.skill') : s.skill}`;
   if (s.action === 'evaluate') return s.reviewers.length === 0 ? t('settings.stages.meta.judge') : tPlural('settings.stages.meta.evaluate', s.reviewers.length, { n: s.reviewers.length }); // #877
-  if (isGateDraft(s)) return t('settings.stages.meta.gate');
   const prompt = s.prompt.trim();
   if (prompt === '') return t('settings.stages.meta.show');
   const word = prompt.split(/\s+/)[0].replace(/^\/+/, '').slice(0, META_WORD_MAX);

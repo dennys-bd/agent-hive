@@ -7,7 +7,7 @@ import { shortcutDef } from '../../shortcut-registry.js';
 import { collisions } from '../../shortcuts.js';
 import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
-import { t } from '../i18n.js';
+import { type MessageKey, t } from '../i18n.js';
 import { EMPTY_JIRA, type JiraDraft, isJiraChosen, jiraColumnsUrl, jiraDraft, jiraFilterOptionsUrl, jiraProblem } from './settings-jira.js';
 import { type EditorDraft, editorDraft, editorFrom, editorProblem } from './settings-format.js';
 import { type NestedRepoDraft, nestedPaths } from './settings-nested.js';
@@ -25,6 +25,8 @@ import { type SemaphoreDraft, semaphoreDrafts, semaphoresFrom, semaphoresProblem
 import { isEmptyOrNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageRenamesFrom } from './settings-stages.js';
 import { type TransitionDraft, transitionDraft } from './settings-transitions.js';
 import { type FlowDraft, flowDrafts, flowsFrom, flowsProblem, stagesProblem, transitionsDraftProblem } from './settings-flows.js';
+import { asWaits } from './settings-old-stages.js';
+import { waitsProblem } from './settings-wait.js';
 import { flatten } from '../../flows.js';
 
 export { emptyStage, type StageDraft } from './settings-stages.js';
@@ -78,7 +80,7 @@ export interface SettingsDraft {
   shortcuts: Shortcuts; // only the user's changes, as the config holds them (#449): the atalhos tab edits the map itself
   accounts: AccountsDraft; // #964: one name per provider, '' = the machine's login, edited on execution
 }
-export interface SettingsProblem { section: SettingsSection; message: string; transition?: string; stage?: string } // transition (#918): the draft id Settings selects on the chart; stage (#482): the stage draft it selects
+export interface SettingsProblem { section: SettingsSection; message: string; transition?: string; stage?: string; setting?: MessageKey } // transition (#918): the draft id Settings selects on the chart; stage (#482): the stage draft it selects; setting (#1187): the stage's field it lands on
 
 const DEFAULT_OWNER = '@me';
 export const emptyWorkspace = (rows: readonly { color: string }[] = []): WorkspaceDraft => ({ id: crypto.randomUUID(), name: '', path: '', env: [], setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: String(MEMORY_CAP_DEFAULT), color: nextWorkspaceColor(rows), nestedRepos: [], notNestedRepos: [], benchmarkPrIn: BENCHMARK_PR_IN_NEW, machine: LOCAL_MACHINE });
@@ -117,7 +119,7 @@ const createInName = (draft: Pick<SettingsDraft, 'createIn' | 'sources'>): strin
 export function draftFrom(info?: SettingsInfo): SettingsDraft {
   const config = info?.config;
   const workspaces = config ? config.comb.workspaces.map(workspaceDraft) : [proposedRow(info?.proposedWorkspace)]; // the saved workspaces, else the proposal (#179)
-  const saved = config?.comb.flows ?? [];
+  const saved = asWaits(config?.comb.flows ?? []); // #1187: an old gate or waitForCi stage opens as a wait
   const flows = flowDrafts(saved); // #565
   const rows = config ? config.comb.sources.map(sourceDraft) : [emptySource(workspaces[0].name, flows[0].id)]; // a first setup: one GitHub row (#180), its default workspace the proposal (#293, #688), entering at the first flow (#670)
   const stages = saved.flatMap((f, i) => f.stages.map((c) => stageDraft(c, rows, flows[i].id, config?.defaultAgent)));
@@ -137,7 +139,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
     auth: config?.auth?.github ?? 'cli', // a form opened with no config starts on cli, the transport that needs nothing
     flows,
     stages,
-    transitions: flatten(config?.comb.flows ?? []).transitions.map((t) => transitionDraft(t, stages, sources)),
+    transitions: flatten(saved).transitions.map((t) => transitionDraft(t, stages, sources)),
     language: info?.language ?? 'en',
     branch: config?.branch ?? '', // empty = the default template; the hint under the field says which
     baseBranch: config?.baseBranch ?? '', // empty field = automatic
@@ -280,11 +282,11 @@ function silentSourceProblem(draft: SettingsDraft): SettingsProblem | undefined 
   return silent === undefined ? undefined : { section: 'flow', message: t('settings.error.sourceSilent', { source: silent.name.trim() }) };
 }
 
-/** The first problem in today's order (prefix, sources, create in, flows, stages, rules, semaphores, budget, console lines, workspaces, editor, task properties, branch, shutdown
+/** The first problem in today's order (prefix, sources, create in, flows, stages, waits, transitions, rules, semaphores, budget, console lines, workspaces, editor, task properties, branch, shutdown
  * window, approval window, run commands, shortcuts, silent sources) with the section to reveal (#510); undefined when the server may judge the
  * rest. A bad trusted-domain host is refused inline by its own chip field (#513), so it is not in this chain. */
 export function validateSettings(draft: SettingsDraft): SettingsProblem | undefined {
-  return prefixProblem(draft) ?? sourcesProblem(draft.sources) ?? createInDraftProblem(draft) ?? flowsProblem(draft) ?? stagesProblem(draft.stages, draft.defaultAgent) ?? agentsProblem(draft) ?? transitionsDraftProblem(draft) ?? rulesProblem(renamedRuleDrafts(draft.rules, stageRenamesFrom(draft.stages)), draft.stages.map((s) => s.name.trim())) ?? semaphoresProblem(draft.commandSemaphores) ?? budgetProblem(draft) ?? consoleLinesProblem(draft) ?? workspacesProblem(draft.workspaces) ?? editorProblem(draft) ?? taskPropsProblem(draft) ?? branchDraftProblem(draft) ?? minutesProblem(draft) ?? commandsProblem(draft) ?? shortcutsProblem(draft) ?? silentSourceProblem(draft);
+  return prefixProblem(draft) ?? sourcesProblem(draft.sources) ?? createInDraftProblem(draft) ?? flowsProblem(draft) ?? stagesProblem(draft.stages, draft.defaultAgent) ?? agentsProblem(draft) ?? waitsProblem(draft) ?? transitionsDraftProblem(draft) ?? rulesProblem(renamedRuleDrafts(draft.rules, stageRenamesFrom(draft.stages)), draft.stages.map((s) => s.name.trim())) ?? semaphoresProblem(draft.commandSemaphores) ?? budgetProblem(draft) ?? consoleLinesProblem(draft) ?? workspacesProblem(draft.workspaces) ?? editorProblem(draft) ?? taskPropsProblem(draft) ?? branchDraftProblem(draft) ?? minutesProblem(draft) ?? commandsProblem(draft) ?? shortcutsProblem(draft) ?? silentSourceProblem(draft);
 }
 
 /** A row as a comb.sources entry (#180): its key first, then its type's fields, its task properties (#688) and its epics keys, switchAt by the

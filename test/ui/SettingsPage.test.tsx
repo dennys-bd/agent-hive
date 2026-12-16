@@ -6,7 +6,7 @@ import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t } from '@/i18n';
 import type { SettingsSection } from '@/lib/settings-sections';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
-import type { SettingsInfo } from '../../src/types';
+import type { SettingsInfo, Stage } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 
 
@@ -334,4 +334,53 @@ test('a save whose stage has approval and a terminou exit is refused on the clie
   expect(screen.queryByRole('region', { name })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: t('settings.save') }));
   expect(screen.getByRole('region', { name })).toBeInTheDocument();
+});
+
+test('a save refused over a wait opens its stage on its conditions with the footer\'s message; an empty check list says why until the next edit (#1187)', async () => {
+  const user = userEvent.setup();
+  const stages: Stage[] = [{ name: 'fila', from: { board: ['Ready'] }, prompt: '/x' }, { name: 'PR', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'list', checks: ['build'] }];
+  const comb = { ...info.config!.comb, flows: [{ name: 'main', stages, transitions: [] }] };
+  render(<Settings info={{ ...info, config: { ...info.config!, comb } }} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  await settled();
+  await open(user, 'flow');
+  await user.click(screen.getByRole('button', { name: /^PR/ }));
+  const list = () => within(screen.getByRole('group', { name: 'condições' }));
+  await user.click(list().getByRole('button', { name: 'remover build' }));
+  await user.click(screen.getByRole('button', { name: /^fila/ })); // another stage is open as the save is refused
+  await user.click(screen.getByRole('button', { name: t('settings.save') }));
+
+  const footer = within(screen.getByRole('button', { name: t('settings.save') }).closest('footer') as HTMLElement);
+  expect(footer.getByRole('alert')).toHaveTextContent('etapa PR: escolha ao menos um check em só estes');
+  expect(list().getByRole('alert')).toHaveTextContent('escolha ao menos um check em só estes');
+  await waitFor(() => expect(list().getByRole('switch', { name: 'aprovação' })).toHaveFocus()); // the first control of its conditions
+  expect(fetchMock).not.toHaveBeenCalledWith('/settings', expect.anything());
+
+  await user.click(list().getByRole('switch', { name: 'executar de novo uma vez' }));
+  expect(list().queryByRole('alert')).not.toBeInTheDocument();
+  expect(footer.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('a save refused over a blank prompt with approval lands on that prompt (#1187)', async () => {
+  const user = userEvent.setup();
+  const comb = { ...info.config!.comb, flows: [{ name: 'main', stages: [{ name: 'fila', from: { board: ['Ready'] }, prompt: '/x', approval: true as const }], transitions: [] }] };
+  render(<Settings info={{ ...info, config: { ...info.config!, comb } }} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  await settled();
+  await open(user, 'flow');
+  await user.clear(screen.getByLabelText(t('settings.stages.prompt')));
+  await user.click(screen.getByRole('button', { name: t('settings.save') }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('etapa 1: escreva um prompt ou escolha a ação aguardar');
+  await waitFor(() => expect(screen.getByLabelText(t('settings.stages.prompt'))).toHaveFocus());
+});
+
+test('a config with a gate and a waitForCi stage opens with both as waits and nothing to save (#1187)', async () => {
+  const user = userEvent.setup();
+  const stages: Stage[] = [{ name: 'fila', from: { board: ['Ready'] }, prompt: '/x' }, { name: 'CI', from: {}, action: 'waitForCi', ciChecks: 'all' }, { name: 'PR', from: {}, approval: true }];
+  const comb = { ...info.config!.comb, flows: [{ name: 'main', stages, transitions: [{ from: 'PR', to: 'end', when: 'approved' as const }] }] };
+  render(<Settings info={{ ...info, config: { ...info.config!, comb } }} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  await settled();
+  await open(user, 'flow');
+  expect(screen.getByRole('button', { name: /^CI/ })).toHaveTextContent('aguarda CI');
+  await user.click(screen.getByRole('button', { name: /^PR/ }));
+  expect(within(screen.getByRole('group', { name: 'condições' })).getByRole('button', { name: 'passou segue para fim' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: t('settings.save') })).toBeDisabled();
 });

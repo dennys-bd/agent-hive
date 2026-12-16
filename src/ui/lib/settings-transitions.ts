@@ -1,10 +1,10 @@
 import { hasFixedVerdicts } from '../../stage-agent.js';
 import { isAutomatic, transitionKey } from '../../transitions.js';
-import { END, FIXED_VERDICTS, type SourceAction, type Transition, type TransitionSession, type Trigger } from '../../types.js';
+import { END, FIXED_VERDICTS, type SourceAction, type Transition, type TransitionSession, type Trigger, WAIT_CONDITIONS, type WaitCondition } from '../../types.js';
 import { t } from '../i18n.js';
 import { triggerLabel } from './flow-labels.js';
 import type { FlowDraft } from './settings-flows.js';
-import { byRow, isAgentDraft, isGateDraft, named, optional, type StageDraft, type StageRow } from './settings-stages.js';
+import { byRow, isAgentDraft, named, optional, type StageDraft, type StageRow } from './settings-stages.js';
 
 // Settings › fluxo's transitions (#134): the draft ↔ Transition edges, keyed by the stage drafts' ids so a stage renamed while it is edited keeps
 // its arrows, the choices the editor offers, and the form's own check before the server's.
@@ -86,20 +86,38 @@ export function draftVerdicts(stage: StageDraft): readonly string[] {
   return isAgentDraft(stage) ? stage.verdicts : []; // #710: a skill stage's own too
 }
 
-/** The triggers a stage draft may fire, as the parser allows them (#134): approved and feedback on approval; done on any other stage that ends
- * by itself; verdict when it has verdicts. A commands or wait-for-CI stage only ends with a verdict. */
+/** What each condition of a wait fires on its own (#1187): approval's feedback, a failed CI, a review asking for changes, a merged PR. */
+export const CONDITION_TRIGGER: Readonly<Record<WaitCondition, Trigger>> = { approval: 'feedback', ci: 'ciFailed', reviews: 'changesRequested', merge: 'merged' };
+
+// #134: approval is an agent stage's; one left on by another action counts for nothing
+const asksApproval = (stage: StageDraft): boolean => isAgentDraft(stage) && stage.approval;
+
+/** The triggers a stage draft may fire, as the parser allows them (#134): passed and each checked condition's own out of a wait (#1187); approved
+ * and feedback on approval; done on any other stage that ends by itself; verdict when it has verdicts. A stage with fixed verdicts only ends with one. */
 export function triggersOf(stage: StageDraft): Trigger[] {
+  if (stage.action === 'wait') return ['passed', ...WAIT_CONDITIONS.filter((c) => stage.conditions.includes(c)).map((c) => CONDITION_TRIGGER[c])];
   const verdict: Trigger[] = draftVerdicts(stage).length > 0 ? ['verdict'] : [];
-  if (stage.approval || isGateDraft(stage)) return ['approved', 'feedback', ...verdict];
+  if (asksApproval(stage)) return ['approved', 'feedback', ...verdict];
   return hasFixedVerdicts(stage) ? verdict : ['done', ...verdict];
 }
 
-/** A new arrow from `from` (#134): to the next stage in the array, or end after the last, by the trigger its end fires first. */
-export function emptyTransition(from: StageDraft, stages: readonly StageDraft[]): TransitionDraft {
-  const next = stages[stages.findIndex((s) => s.id === from.id) + 1];
-  const [when] = triggersOf(from);
+// #1187: a negative outcome of a wait goes back to work; the rest goes on
+const GOES_BACK: readonly Trigger[] = ['ciFailed', 'changesRequested', 'feedback'];
+
+// The nearest earlier stage of the flow that runs an agent on a negative outcome, else the next stage, else the end
+function targetOf(from: StageDraft, stages: readonly StageDraft[], trigger?: Trigger): string {
+  const index = stages.findIndex((s) => s.id === from.id);
+  const isBack = trigger !== undefined && GOES_BACK.includes(trigger);
+  const worker = isBack ? stages.slice(0, index).filter((s) => s.flow === from.flow && isAgentDraft(s)).at(-1) : undefined;
+  return (worker ?? stages[index + 1])?.id ?? END;
+}
+
+/** A new arrow from `from` (#134): to the next stage in the array, or end after the last, by the trigger its end fires first. With a `trigger`
+ * (#1187, a wait's row), by that one, and a negative outcome goes back to the nearest earlier agent stage. */
+export function emptyTransition(from: StageDraft, stages: readonly StageDraft[], trigger?: Trigger): TransitionDraft {
+  const when = trigger ?? triggersOf(from)[0];
   return {
-    id: crypto.randomUUID(), from: from.id, to: next?.id ?? END, when: when ?? 'done', verdict: when === 'verdict' ? draftVerdicts(from)[0] ?? '' : '',
+    id: crypto.randomUUID(), from: from.id, to: targetOf(from, stages, trigger), when: when ?? 'done', verdict: when === 'verdict' ? draftVerdicts(from)[0] ?? '' : '',
     label: '', prompt: '', session: '', maxTries: '', sources: {},
   };
 }
@@ -114,11 +132,22 @@ export function transitionsKept(transitions: readonly TransitionDraft[], stages:
   return gone.reduce((list, id) => withoutStage(list, id), [...transitions]);
 }
 
-/** The transitions once a stage's approval switch moved (#918): a stage with approval is only left by approved, so its done exits become approved,
- * and turning it off undoes that. Its verdict and feedback exits and every other stage's stay as they are. */
-export function withApproval(transitions: readonly TransitionDraft[], stageId: string, approval: boolean): TransitionDraft[] {
-  const [from, to]: [Trigger, Trigger] = approval ? ['done', 'approved'] : ['approved', 'done'];
-  return transitions.map((d) => (d.from === stageId && d.when === from ? { ...d, when: to } : d));
+// How a stage is left once all went well (#1187)
+function mainExit(stage: StageDraft): Pick<TransitionDraft, 'when' | 'verdict'> {
+  if (stage.action === 'wait') return { when: 'passed', verdict: '' };
+  if (hasFixedVerdicts(stage)) return { when: 'verdict', verdict: 'passed' };
+  return { when: asksApproval(stage) ? 'approved' : 'done', verdict: '' };
+}
+
+/** The transitions once a stage changed from `before` to `after`: its main exit follows when an agent stage's approval moved (#918) or the
+ * action became or stopped being a wait (#1187). Its other exits stay for the save check to point at, and every other stage's as they are. */
+export function withMainExit(transitions: readonly TransitionDraft[], before: StageDraft, after: StageDraft): TransitionDraft[] {
+  const isApprovalMoved = before.action === after.action && asksApproval(before) !== asksApproval(after);
+  const isWaitMoved = before.action !== after.action && (before.action === 'wait' || after.action === 'wait');
+  if (!isApprovalMoved && !isWaitMoved) return [...transitions];
+  const [from, to] = [mainExit(before), mainExit(after)];
+  const isMain = (d: TransitionDraft): boolean => d.from === before.id && d.when === from.when && (d.when !== 'verdict' || d.verdict === from.verdict);
+  return transitions.map((d) => (isMain(d) ? { ...d, ...to } : d));
 }
 
 /** A transition's pill (#134): its own label, else its trigger's, with its tries on an automatic one. */
@@ -128,15 +157,23 @@ export function draftLabel(d: TransitionDraft, stages: readonly StageDraft[]): s
 }
 
 /** Why the parser would refuse a transition (#134, #918): `settings.transitions.error.<reason>` says it. */
-export type TransitionReason = 'ends' | 'verdict' | 'tries' | 'twin' | 'needsApproval' | 'useApproved' | 'useVerdict';
+export type TransitionReason = 'ends' | 'verdict' | 'tries' | 'twin' | 'needsApproval' | 'useApproved' | 'useVerdict' | 'usePassed' | 'onlyWait';
+
+// #1181, the parser's checkWaitTrigger: what only leaves a wait, and what never leaves one
+const WAIT_ONLY: readonly Trigger[] = ['passed', 'ciFailed', 'changesRequested', 'merged'];
+const NEVER_WAIT: readonly Trigger[] = ['done', 'approved', 'verdict'];
 
 // One transition against the parser's rules, in parseTransition's order (config-transitions.ts). The trigger rules read triggersOf, so the
 // form and the parser keep one rule; tries count only on an automatic trigger, as transitionFrom sends them only there.
 function reasonOf(d: TransitionDraft, stages: readonly StageDraft[], isTwin: boolean): TransitionReason | undefined {
   const origin = stages.find((s) => s.id === d.from);
   if (origin === undefined || (d.to !== END && !stages.some((s) => s.id === d.to))) return 'ends';
+  const isWait = origin.action === 'wait';
+  if (!isWait && WAIT_ONLY.includes(d.when)) return 'onlyWait';
+  if (isWait && NEVER_WAIT.includes(d.when)) return 'usePassed';
   if (d.when === 'verdict' && !draftVerdicts(origin).includes(d.verdict)) return 'verdict';
-  if (!triggersOf(origin).includes(d.when)) return d.when !== 'done' ? 'needsApproval' : origin.approval || isGateDraft(origin) ? 'useApproved' : 'useVerdict';
+  // a wait's trigger whose condition is off is waitsProblem's (settings-wait.ts), which runs earlier and names the condition
+  if (!isWait && !triggersOf(origin).includes(d.when)) return d.when !== 'done' ? 'needsApproval' : asksApproval(origin) ? 'useApproved' : 'useVerdict';
   if (isAutomatic(d.when) && d.maxTries.trim() !== '' && !/^[1-9]\d*$/.test(d.maxTries.trim())) return 'tries';
   return isTwin ? 'twin' : undefined;
 }

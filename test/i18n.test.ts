@@ -329,12 +329,15 @@ test('a wait for CI\'s card copy reads as the spec writes it, in both languages 
 
 test('the wait for CI\'s Settings copy reads as the spec writes it, in both languages, and never says rodar (#834)', () => {
   const keys = [
-    'settings.stages.action.waitForCi', 'settings.stages.ci.from', 'settings.stages.ci.from.prChecks', 'settings.stages.ci.which', 'settings.stages.ci.which.required',
+    'settings.stages.action.waitForCi', 'settings.stages.ci.which', 'settings.stages.ci.which.required',
     'settings.stages.ci.which.all', 'settings.stages.ci.which.list', 'settings.stages.ci.checks.placeholder', 'settings.stages.ci.timeout', 'settings.stages.ci.timeout.placeholder',
     'settings.stages.ci.rerunOnce',
   ] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardar CI', 'de onde', 'checks do PR da tarefa', 'quais checks', 'os obrigatórios da branch', 'todos', 'só estes', 'nome ou padrão', 'espera até', 'sem limite', 'executar de novo uma vez']);
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['wait for CI', 'from', 'checks of the task\'s PR', 'which checks', 'the branch\'s required ones', 'all', 'only these', 'name or pattern', 'waits up to', 'no limit', 're-run once']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardar CI', 'quais checks', 'os obrigatórios da branch', 'todos', 'só estes', 'nome ou padrão', 'espera até', 'sem limite', 'executar de novo uma vez']);
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['wait for CI', 'which checks', 'the branch\'s required ones', 'all', 'only these', 'name or pattern', 'waits up to', 'no limit', 're-run once']);
+  for (const key of ['ci.from', 'ci.from.prChecks', 'ci.from.hint', 'ci.which.hint', 'ci.timeout.hint', 'ci.queueTimeout.hint']) { // #1187: the CI row has one source and one note
+    assert.equal(`settings.stages.${key}` in MESSAGES.en || `settings.stages.${key}` in MESSAGES.pt, false, key);
+  }
   const ours = Object.entries(MESSAGES.pt).filter(([key]) => key.startsWith('settings.stages.ci.') || key.startsWith('stageCi.'));
   assert.equal(ours.some(([, text]) => /\brod(ar|ando)\b/.test(text)), false);
 });

@@ -33,7 +33,7 @@ test('agentsProblem names a bad model and a Claude model on codex in execution, 
   assert.deepEqual(agentsProblem(draft({ agentEnabled: off, stages: [draft().stages[0], codexStage] })), { section: 'flow', stage: codexStage.id, message: t('settings.agents.error.stage', { n: 2, agent: 'codex' }) });
   const judged = { ...emptyStage(FLOW), action: 'evaluate' as const, judge: emptyRow('codex') };
   assert.equal(agentsProblem(draft({ agentEnabled: off, stages: [judged] }))?.stage, judged.id);
-  assert.equal(agentsProblem(draft({ agentEnabled: off, stages: [{ ...emptyStage(FLOW), approval: true, agent: 'codex' as const }] })), undefined, 'a gate runs no agent: its leftover agent is not sent');
+  assert.equal(agentsProblem(draft({ agentEnabled: off, stages: [{ ...emptyStage(FLOW), action: 'wait' as const, agent: 'codex' as const }] })), undefined, 'a wait runs no agent: its leftover agent is not sent');
 });
 
 test('offeredAgents drops the agents the config disables and keeps boot\'s availability; no config offers every agent (#482)', () => {

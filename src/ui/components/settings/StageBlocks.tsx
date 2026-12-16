@@ -1,11 +1,11 @@
-import { BotIcon, ClockIcon, ListChecksIcon, type LucideIcon, ScaleIcon, Trash2Icon, UserCheckIcon, WorkflowIcon } from 'lucide-react';
+import { BotIcon, ClockIcon, ListChecksIcon, type LucideIcon, ScaleIcon, Trash2Icon, WorkflowIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { AgentField, ModelMenu, SkillMenu, SpecializedAgentMenu } from '@/components/LaunchMenus';
 import { MultiSelect } from '@/components/settings/MultiSelect';
-import { StageCi } from '@/components/settings/StageCi';
 import { StageCommands } from '@/components/settings/StageCommands';
 import { StageEvaluate } from '@/components/settings/StageEvaluate';
 import { StageVerdicts } from '@/components/settings/StageVerdicts';
+import { StageWait, type WaitExits } from '@/components/settings/StageWait';
 import type { StageSource } from '@/components/settings/StageEditor';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { type MessageKey, t } from '@/i18n';
 import { settingAnchor } from '@/lib/settings-search';
 import type { AgentAvailability, AgentId, AgentLaunchOptions, Command, LaunchOptions, StageAction } from '../../../types';
-import { entryKey, entryKeys, entryLabel, fromKeys, isAgentDraft, isGateDraft, type StageDraft } from '@/lib/settings-stages';
+import { entryKey, entryKeys, entryLabel, fromKeys, isAgentDraft, type StageDraft } from '@/lib/settings-stages';
 
 // A stage's entra and executa blocks (#515); saídas is StageDetail's. Inputs are uncontrolled: StageDetail is keyed by the stage, so they reset
 // when another stage is selected.
@@ -60,30 +60,36 @@ export function StageEnter({ id, stage, sources, first, arrivals, onUpdate }: Bl
   );
 }
 
-type ActionValue = 'prompt' | 'gate' | StageAction;
+type ActionValue = 'prompt' | StageAction;
 const ACTION_LABEL: Record<ActionValue, MessageKey> = {
   prompt: 'settings.stages.action.prompt', commands: 'settings.stages.action.commands', waitForCi: 'settings.stages.action.waitForCi',
-  gate: 'settings.stages.action.gate', deleteActivity: 'settings.stages.action.deleteActivity',
-  skill: 'settings.stages.action.skill', evaluate: 'settings.stages.action.evaluate', wait: 'settings.stages.action.wait', // #1181: named only; node 2.1 offers it
+  deleteActivity: 'settings.stages.action.deleteActivity',
+  skill: 'settings.stages.action.skill', evaluate: 'settings.stages.action.evaluate', wait: 'settings.stages.action.wait',
 };
-const ACTION_ICON: Record<ActionValue, LucideIcon> = { prompt: BotIcon, commands: ListChecksIcon, waitForCi: WorkflowIcon, gate: UserCheckIcon, deleteActivity: Trash2Icon, skill: BotIcon, evaluate: ScaleIcon, wait: ClockIcon };
-const ACTIONS: readonly ActionValue[] = ['prompt', 'skill', 'commands', 'waitForCi', 'evaluate', 'gate', 'deleteActivity'];
-// #134: só aprovação is a prompt stage that runs nothing, so it is the draft's gate with approval locked on
-const picked = (value: string): Partial<StageDraft> =>
-  (value === 'gate' ? { action: '', gate: true, approval: true } : { action: value === 'prompt' ? '' : (value as StageAction), gate: false });
+const ACTION_ICON: Record<ActionValue, LucideIcon> = { prompt: BotIcon, commands: ListChecksIcon, waitForCi: WorkflowIcon, deleteActivity: Trash2Icon, skill: BotIcon, evaluate: ScaleIcon, wait: ClockIcon };
+// #1187: waitForCi is named but never offered: the wait action took it and the gate in
+const ACTIONS: readonly ActionValue[] = ['prompt', 'skill', 'commands', 'wait', 'evaluate', 'deleteActivity'];
 
-/** Run a prompt, run one of the Hive's skills (#710), run the workspace's commands (#755), wait for the PR's CI (#834), only wait for approval (#134) or delete the activity (#58): the
- * stage's own action, each with its icon. delete activity's own hint (#524) shows only once chosen: a prompt stage needs no warning about a force it never runs. */
+/** Run a prompt, run one of the Hive's skills (#710), run the workspace's commands (#755), wait on conditions (#1187), evaluate (#877) or delete the activity (#58): the
+ * stage's own action, each with its icon; the wait says what it may wait on. delete activity's own hint (#524) shows only once chosen: a prompt stage needs no warning about a force it never runs. */
 function ActionSelect({ id, stage, onUpdate }: BlockProps) {
-  const value: ActionValue = isGateDraft(stage) ? 'gate' : stage.action === '' ? 'prompt' : stage.action;
+  const value: ActionValue = stage.action === '' ? 'prompt' : stage.action;
   return (
     <Field id={`${id}-action`} anchor={settingAnchor('settings.stages.action', stage.id)} label={t('settings.stages.action')} hint={stage.action === 'deleteActivity' ? t('settings.stages.action.deleteActivity.hint') : undefined}>
-      <Select value={value} onValueChange={(v) => onUpdate(picked(v))}>
+      <Select value={value} onValueChange={(v) => onUpdate({ action: v === 'prompt' ? '' : (v as StageAction) })}>
         <SelectTrigger id={`${id}-action`} className="w-full"><SelectValue>{t(ACTION_LABEL[value])}</SelectValue></SelectTrigger>
         <SelectContent>
           {ACTIONS.map((a) => {
             const Icon = ACTION_ICON[a];
-            return <SelectItem key={a} value={a}><Icon aria-hidden="true" />{t(ACTION_LABEL[a])}</SelectItem>;
+            return (
+              <SelectItem key={a} value={a}>
+                <Icon aria-hidden="true" />
+                <span className="flex min-w-0 flex-col">
+                  <span>{t(ACTION_LABEL[a])}</span>
+                  {a === 'wait' && <span className="truncate text-muted-foreground text-xs">{t('settings.stages.action.wait.hint')}</span>}
+                </span>
+              </SelectItem>
+            );
           })}
         </SelectContent>
       </Select>
@@ -148,8 +154,8 @@ function SkillField({ id, stage, onUpdate, options }: BlockProps & { options?: A
   );
 }
 
-// The approval switch (#268), the handoff switch (#692) and the clear-session switch (#494) of a stage that runs an agent. A blank prompt is a gate
-// that never spawns, so the parser refuses a handoff or a clear there; a skill stage always runs one (#710)
+// The approval switch (#268), the handoff switch (#692) and the clear-session switch (#494) of a stage that runs an agent. A blank prompt runs
+// nothing, so the parser refuses a handoff or a clear there; a skill stage always runs one (#710)
 function AgentSwitches({ id, stage, onUpdate }: BlockProps) {
   const hasRun = stage.action === 'skill' || stage.prompt.trim() !== '';
   const handoffAllowed = stage.session !== 'continue' && hasRun;
@@ -188,9 +194,8 @@ function StageSwitch({ id, anchor, label, hint, checked, disabled = false, onCha
 export interface CommandsProps { commands: readonly Command[]; workspaces: readonly string[] }
 
 /** Executa: the action; on a prompt or skill stage (#710) the run fields, the prompt or the skill, the approval switch (#268), the handoff
- * switch (#692) and the clear-session switch (#494); on a commands stage its commands block (#755), on a wait for CI its block (#834), on an evaluate stage its reviewers, judge and rubric (#877). */
-export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOptions, canContinue, commands, workspaces }: BlockProps & AgentProps & ContinueProps & CommandsProps) {
-  const isGate = isGateDraft(stage);
+ * switch (#692) and the clear-session switch (#494); on a commands stage its commands block (#755), on a wait its conditions (#1187), on an evaluate stage its reviewers, judge and rubric (#877). */
+export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOptions, canContinue, commands, workspaces, exits, isSaveRefused }: BlockProps & AgentProps & ContinueProps & CommandsProps & { exits: WaitExits; isSaveRefused?: boolean }) {
   const runsAgent = isAgentDraft(stage);
   const agent = stage.agent === '' ? defaultAgent : stage.agent;
   return (
@@ -198,22 +203,16 @@ export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOpti
       <div className="md:w-56"><ActionSelect id={id} stage={stage} onUpdate={onUpdate} /></div>
       {runsAgent && <WorkerFields id={id} stage={stage} onUpdate={onUpdate} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} canContinue={canContinue} />}
       {stage.action === 'commands' && <StageCommands id={id} stage={stage} options={commands} workspaces={workspaces} onUpdate={onUpdate} />}
-      {stage.action === 'waitForCi' && <StageCi id={id} stage={stage} onUpdate={onUpdate} />}
+      {stage.action === 'wait' && <StageWait id={id} stage={stage} exits={exits} isSaveRefused={isSaveRefused} onUpdate={onUpdate} />}
       {stage.action === 'evaluate' && <StageEvaluate id={id} stage={stage} onUpdate={onUpdate} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} />}
-      {isGate && (
-        <>
-          <p className="text-muted-foreground text-xs">{t('settings.stages.gate.note')}</p>
-          <StageSwitch id={`${id}-approval`} anchor={settingAnchor('settings.stages.approval', stage.id)} label={t('settings.stages.approval')} hint={t('settings.stages.approval.hint')} checked disabled onChange={() => undefined} />
-        </>
-      )}
-      {stage.action === '' && !isGate && (
+      {stage.action === '' && (
         <Field id={`${id}-prompt`} anchor={settingAnchor('settings.stages.prompt', stage.id)} label={t('settings.stages.prompt')} hint={t('settings.stages.prompt.hint')}>
           <Textarea id={`${id}-prompt`} rows={3} spellCheck={false} defaultValue={stage.prompt} onChange={(e) => onUpdate({ prompt: e.target.value })} />
         </Field>
       )}
       {stage.action === 'skill' && <SkillField id={id} stage={stage} onUpdate={onUpdate} options={launchOptions?.[agent]} />}
       {runsAgent && <AgentSwitches id={id} stage={stage} onUpdate={onUpdate} />}
-      {stage.action !== 'deleteActivity' && !isGate && <StageVerdicts id={id} stage={stage} onUpdate={onUpdate} />}
+      {stage.action !== 'deleteActivity' && stage.action !== 'wait' && <StageVerdicts id={id} stage={stage} onUpdate={onUpdate} />}
     </div>
   );
 }

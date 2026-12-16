@@ -19,7 +19,7 @@ const SOURCES: StageSource[] = [
 const stage = (name: string, extra: Partial<StageDraft> = {}): StageDraft => ({ ...emptyStage(FLOW), name, ...extra });
 const STAGES = [
   stage('spec', { prompt: '/hive-spec {url}', from: { h: ['Ready'] } }),
-  stage('gate', { approval: true }),
+  stage('gate', { action: 'wait', conditions: ['approval'] }),
   stage('clean', { action: 'deleteActivity' }),
 ];
 
@@ -167,19 +167,34 @@ test('saídas: one row per outgoing transition with its tags and + transição, 
   expect(screen.getByRole('region', { name: 'Checks → spec · falhou' })).toBeInTheDocument();
 });
 
-test('executa: só aprovação locks exige aprovação on and hides the prompt; vereditos are chips with + veredito, and none reads nenhum (#134)', async () => {
+const pickAction = async (name: RegExp): Promise<void> => {
+  fireEvent.click(screen.getByRole('combobox', { name: t('settings.stages.action') })); // a plain click opens Radix reliably here
+  fireEvent.click(await screen.findByRole('option', { name }));
+};
+
+test('the action menu offers the six actions in order, aguardar with the clock and what it may wait on, and no longer só aprovação or aguardar CI (#1187)', async () => {
+  setup([stage('spec', { prompt: '/x' })]);
+  fireEvent.click(screen.getByRole('combobox', { name: t('settings.stages.action') }));
+  const options = await screen.findAllByRole('option');
+  expect(options.map((o) => o.textContent)).toEqual(['executar um prompt', 'hive skill', 'executar comandos', 'aguardaraprovação, CI, revisões, merge', 'avaliar', 'excluir atividade']);
+  expect(options[3].querySelector('svg.lucide-clock')).not.toBeNull();
+});
+
+test('vereditos are chips with + veredito, and none reads nenhum (#134)', async () => {
   const { user, last } = setup([stage('spec', { prompt: '/x' })]);
-  fireEvent.click(screen.getByRole('combobox', { name: 'ação' })); // a plain click opens Radix reliably here
-  fireEvent.click(await screen.findByRole('option', { name: 'só aprovação' }));
-  expect(last()[0]).toMatchObject({ gate: true, approval: true });
-  expect(screen.getByRole('switch', { name: 'exige aprovação' })).toBeDisabled();
-  expect(screen.queryByLabelText('prompt')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('combobox', { name: 'ação' }));
-  fireEvent.click(await screen.findByRole('option', { name: 'executar um prompt' }));
   await user.type(screen.getByLabelText('+ veredito'), 'redo{Enter}');
   expect(last()[0].verdicts).toEqual(['redo']);
   await user.click(screen.getByRole('button', { name: 'remover redo' }));
   expect(screen.getByText('nenhum: a etapa só termina')).toBeInTheDocument();
+});
+
+test('clearing the prompt of a stage with approval keeps the action on executar um prompt, with its fields (#1187)', async () => {
+  const { user, last } = setup([stage('plan', { prompt: '/p', approval: true })]);
+  await user.clear(screen.getByLabelText(t('settings.stages.prompt')));
+  expect(last()[0]).toMatchObject({ action: '', prompt: '', approval: true });
+  expect(screen.getByRole('combobox', { name: t('settings.stages.action') })).toHaveTextContent(/^executar um prompt$/);
+  expect(screen.getByLabelText(t('settings.stages.prompt'))).toHaveValue('');
+  expect(screen.getByRole('switch', { name: t('settings.stages.approval') })).toBeEnabled();
 });
 
 test('executa: the handoff switch on a prompt stage, disabled with its own hint while the session continues (#692)', async () => {
@@ -195,7 +210,7 @@ test('executa: the handoff switch on a prompt stage, disabled with its own hint 
   expect(screen.getByText(t('settings.stages.handoff.continue'))).toBeInTheDocument();
 });
 
-test('executa: the handoff switch is disabled with its own hint on a stage without a prompt, a gate that never spawns (#692)', () => {
+test('executa: the handoff switch is disabled with its own hint on a stage without a prompt, which never spawns (#692)', () => {
   setup([stage('gate', { prompt: '', handoff: true })]);
   const handoff = screen.getByRole('switch', { name: t('settings.stages.handoff') });
   expect(handoff).toBeDisabled();
@@ -214,13 +229,13 @@ test('executa: the clear-session switch on a prompt stage writes clearSession, a
   expect(clear()).toBeEnabled();
 });
 
-test('executa: the clear-session switch is disabled with its own hint on a stage without a prompt, and absent on a gate and an action stage (#494)', async () => {
-  const { user } = setup([stage('show', { prompt: '', clearSession: true }), stage('gate', { approval: true }), stage('clean', { action: 'deleteActivity' })]);
+test('executa: the clear-session switch is disabled with its own hint on a stage without a prompt, and absent on an action stage (#494)', async () => {
+  const { user } = setup([stage('show', { prompt: '', clearSession: true }), stage('PR', { action: 'wait' }), stage('clean', { action: 'deleteActivity' })]);
   const clear = (): HTMLElement | null => screen.queryByRole('switch', { name: t('settings.stages.clearSession') });
   expect(clear()).toBeDisabled();
   expect(clear()).not.toBeChecked();
   expect(screen.getByText(t('settings.stages.clearSession.noPrompt'))).toBeInTheDocument();
-  for (const name of ['gate', 'clean']) {
+  for (const name of ['PR', 'clean']) {
     await user.click(chip(name));
     expect(clear()).toBeNull();
   }
@@ -249,19 +264,20 @@ test('executar comandos hides the agent, model, session, prompt and switches, di
   expect(screen.getByRole('switch', { name: t('settings.stages.commands.stopOnFailure') })).toBeChecked();
 });
 
-test('aguardar CI hides the agent, model, session, prompt and switches, disables the worker cap, shows its block and its chip reads the checks it counts (#834)', async () => {
+test('aguardar hides the agent, model, session, prompt, exige aprovação and vereditos, disables the worker cap, takes the main exit along and its chip names the conditions (#1187)', async () => {
   const onChange = vi.fn();
-  render(<Harness initial={[stage('ci', { from: { h: ['Ready'] }, prompt: '/x' })]} onChange={onChange} />);
-  fireEvent.click(screen.getByRole('combobox', { name: t('settings.stages.action') }));
-  fireEvent.click(await screen.findByRole('option', { name: /aguardar CI/ }));
-  expect((onChange.mock.lastCall as [Flow])[0].stages[0].action).toBe('waitForCi');
-  expect(screen.getByRole('combobox', { name: t('settings.stages.action') })).toHaveTextContent(/^aguardar CI$/);
-  expect(screen.queryByLabelText(t('settings.stages.prompt'))).not.toBeInTheDocument();
-  expect(screen.queryByLabelText(t('settings.stages.model'))).not.toBeInTheDocument();
+  const stages = [stage('PR', { from: { h: ['Ready'] }, prompt: '/x' })];
+  render(<Harness initial={stages} transitions={[emptyTransition(stages[0], stages)]} onChange={onChange} />);
+  await pickAction(/^aguardar/);
+  expect(onChange).toHaveBeenCalledOnce();
+  expect((onChange.mock.lastCall as [Flow])[0]).toMatchObject({ stages: [{ action: 'wait', conditions: ['approval', 'ci', 'reviews'] }], transitions: [{ when: 'passed' }] });
+  expect(screen.getByRole('combobox', { name: t('settings.stages.action') })).toHaveTextContent(/^aguardar$/);
+  for (const label of ['settings.stages.prompt', 'settings.stages.model', 'settings.stages.verdicts'] as const) expect(screen.queryByText(t(label))).not.toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: t('settings.stages.approval') })).not.toBeInTheDocument();
   expect(screen.getByLabelText(t('settings.stages.maxWorkers'))).toBeDisabled();
-  expect(screen.getByRole('combobox', { name: 'quais checks' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('os obrigatórios da branch');
-  expect(stageMeta({ ...stage('ci'), action: 'waitForCi', ciChecks: 'list', checks: ['build', 'e2e-*'] }, 'claude')).toBe('build, e2e-*');
+  expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('aguarda aprovação, CI e revisões');
+  await pickAction(/^executar um prompt/);
+  expect((onChange.mock.lastCall as [Flow])[0].transitions).toMatchObject([{ when: 'done' }]);
 });
 
 const card = (): HTMLElement => screen.getByRole('region', { name: t('settings.stages') });
