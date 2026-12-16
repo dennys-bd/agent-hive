@@ -56,6 +56,41 @@ function useSelection(stages: readonly StageDraft[], transitions: readonly Trans
   return [selection, setSelection];
 }
 
+interface Edits extends Flow, Pick<StageEditorProps, 'flow' | 'defaultAgent' | 'onChange'> { index: number; select(next: ChartSelection): void }
+// What the editor does to the flow's lists, and where each edit leaves the selection
+function editsOf({ flow, stages, transitions, index, defaultAgent, onChange, select }: Edits) {
+  const stage = stages[index];
+  const setStages = (next: StageDraft[]): void => onChange({ stages: next, transitions });
+  const setTransitions = (next: TransitionDraft[]): void => onChange({ stages, transitions: next });
+  const move = (to: number): void => {
+    if (to < 0 || to >= stages.length) return;
+    setStages(stages.map((s, j) => (j === index ? stages[to] : j === to ? stages[index] : s))); // the id travels with the stage, so the selection and its arrows follow it
+  };
+  const removeStage = (): void => {
+    const next = stages.filter((_, j) => j !== index);
+    onChange({ stages: next, transitions: withoutStage(transitions, stage.id) });
+    select({ kind: 'stage', id: next[Math.min(index, next.length - 1)]?.id ?? '' });
+  };
+  const addStage = (): void => {
+    const added = emptyStage(flow, defaultAgent);
+    setStages([...stages, added]);
+    select({ kind: 'stage', id: added.id });
+  };
+  // #1187: a wait's row adds its own trigger's, with the way back to the stage; + mergeado leaves the list open
+  const addTransition = (trigger?: Trigger, isOpened = true): void => {
+    if (stage === undefined) return;
+    const added = emptyTransition(stage, stages, trigger);
+    setTransitions([...transitions, added]);
+    if (isOpened) select({ kind: 'transition', id: added.id, ...(trigger === undefined ? {} : { back: stage.id }) });
+  };
+  // the edit also ends the focus a removed transition gave back (#1187), so a list drawn later does not take it again
+  const updateStage = (patch: Partial<StageDraft>): void => {
+    onChange(patched({ stages, transitions }, index, patch));
+    select({ kind: 'stage', id: stage.id });
+  };
+  return { setTransitions, move, removeStage, addStage, addTransition, updateStage };
+}
+
 // #691: the crossing pills' line, only where another flow exists, as the design's multiplos-fluxos tweak draws it
 const legendOf = ({ flows }: FlowsDraft): string =>
   (flows.length > 1 ? `${t('settings.transitions.legend')} · ${t('settings.transitions.legend.flows')}` : t('settings.transitions.legend'));
@@ -69,34 +104,7 @@ export function StageEditor({ flow, comb, stages, transitions, sources, commands
   const index = Math.max(0, stages.findIndex((s) => s.id === (selection.kind === 'stage' ? selection.id : transition?.from)));
   const stage = stages[index];
   const back = backOf(selection, stages);
-  const setStages = (next: StageDraft[]): void => onChange({ stages: next, transitions });
-  const setTransitions = (next: TransitionDraft[]): void => onChange({ stages, transitions: next });
-  const move = (to: number): void => {
-    if (to < 0 || to >= stages.length) return;
-    setStages(stages.map((s, j) => (j === index ? stages[to] : j === to ? stages[index] : s))); // the id travels with the stage, so the selection and its arrows follow it
-  };
-  const removeStage = (): void => {
-    const next = stages.filter((_, j) => j !== index);
-    onChange({ stages: next, transitions: withoutStage(transitions, stage.id) });
-    setSelection({ kind: 'stage', id: next[Math.min(index, next.length - 1)]?.id ?? '' });
-  };
-  const addStage = (): void => {
-    const added = emptyStage(flow, defaultAgent);
-    setStages([...stages, added]);
-    setSelection({ kind: 'stage', id: added.id });
-  };
-  // #1187: a wait's row adds its own trigger's, with the way back to the stage; + mergeado leaves the list open
-  const addTransition = (trigger?: Trigger, isOpened = true): void => {
-    if (stage === undefined) return;
-    const added = emptyTransition(stage, stages, trigger);
-    setTransitions([...transitions, added]);
-    if (isOpened) setSelection({ kind: 'transition', id: added.id, ...(trigger === undefined ? {} : { back: stage.id }) });
-  };
-  // the edit also ends the focus a removed transition gave back (#1187), so a list drawn later does not take it again
-  const updateStage = (patch: Partial<StageDraft>): void => {
-    onChange(patched({ stages, transitions }, index, patch));
-    setSelection({ kind: 'stage', id: stage.id });
-  };
+  const { setTransitions, move, removeStage, addStage, addTransition, updateStage } = editsOf({ flow, stages, transitions, index, defaultAgent, onChange, select: setSelection });
   return (
     <SettingsGroup title="settings.stages" hint="settings.transitions.hint" action={<StageActions onAddStage={addStage} onAddTransition={() => addTransition()} canAddTransition={stage !== undefined} />}>
       {flowRow}
