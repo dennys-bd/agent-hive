@@ -29,30 +29,26 @@ test('a new wait starts on the branch\'s required checks, a 60m wait and the re-
   expect(screen.getByRole('textbox', { name: 'checks' })).toHaveAttribute('placeholder', 'nome ou padrão');
 });
 
-test('Enter and a comma add a chip, trimmed; x removes it; a duplicate is ignored (#834)', async () => {
+test('a typed check becomes a chip in the draft; a repeated one is refused there and stays typed; the last one removed says one is needed (#834, #1187)', async () => {
   const user = userEvent.setup();
   const onUpdate = vi.fn();
   render(<Harness initial={{ ciChecks: 'list' }} onUpdate={onUpdate} />);
   const field = screen.getByRole('textbox', { name: 'checks' });
   await user.type(field, ' build {Enter}');
-  expect(onUpdate).toHaveBeenLastCalledWith({ checks: ['build'] });
-  await user.type(field, 'e2e-*,');
-  expect(onUpdate).toHaveBeenLastCalledWith({ checks: ['build', 'e2e-*'] });
-  expect(field).toHaveValue('');
-  onUpdate.mockClear();
+  expect(onUpdate).toHaveBeenLastCalledWith({ checks: ['build'], refusedCheck: '' });
   await user.type(field, 'build{Enter}');
-  expect(onUpdate).not.toHaveBeenCalled();
+  expect(onUpdate).toHaveBeenLastCalledWith({ checks: ['build'], refusedCheck: 'build' });
+  await user.clear(field);
   await user.click(screen.getByRole('button', { name: 'remover build' }));
-  expect(onUpdate).toHaveBeenLastCalledWith({ checks: ['e2e-*'] });
+  expect(onUpdate).toHaveBeenLastCalledWith({ checks: [], refusedCheck: '' });
+  expect(screen.getByRole('alert')).toHaveTextContent('escolha ao menos um check em só estes');
 });
 
-test('de onde has its one option with its hint; the hints and the note read as the handoff writes them (#834)', () => {
+test('there is no de onde; one note says what a failure is and where its logs go (#1187)', () => {
   render(<Harness onUpdate={vi.fn()} />);
-  expect(screen.getByRole('combobox', { name: 'de onde' })).toHaveTextContent('checks do PR da tarefa');
-  expect(screen.getByText('lidos pelo gh · GitHub Actions e qualquer check reportado no último commit')).toBeInTheDocument();
-  expect(screen.getByText('30s, 10m, 1h · quanto cada check pode executar, desde o próprio início · esgotar = "falhou"')).toBeInTheDocument();
-  expect(screen.getByText('re-run dos jobs que falharam antes do veredito, para checks instáveis')).toBeInTheDocument();
-  expect(screen.getByText(/entram em \{result\.ci\.output\}$/)).toBeInTheDocument();
+  expect(screen.queryByText('de onde')).not.toBeInTheDocument();
+  expect(screen.getByText('re-run dos jobs que falharam antes de dar falhou, para checks instáveis')).toBeInTheDocument();
+  expect(screen.getByText('esgotar o tempo = CI falhou · sem PR aberto ou sem checks no commit, a condição espera · nome, link e o fim do log de quem falhou entram em {result.ci.output}')).toBeInTheDocument();
 });
 
 test('an emptied espera até means no limit; the switch turns the re-run on (#834)', async () => {
@@ -67,7 +63,7 @@ test('an emptied espera até means no limit; the switch turns the re-run on (#83
   expect(onUpdate).toHaveBeenLastCalledWith({ rerunOnce: true });
 });
 
-test('fila até starts on 30m for a new wait, empties to no limit and takes a typed limit; its hint says what it bounds (#598)', async () => {
+test('fila até starts on 30m for a new wait, empties to no limit and takes a typed limit (#598)', async () => {
   const user = userEvent.setup();
   const onUpdate = vi.fn();
   render(<Harness onUpdate={onUpdate} />);
@@ -78,7 +74,6 @@ test('fila até starts on 30m for a new wait, empties to no limit and takes a ty
   expect(onUpdate).toHaveBeenLastCalledWith({ queueTimeout: '' });
   await user.type(queue, '2h');
   expect(onUpdate).toHaveBeenLastCalledWith({ queueTimeout: '2h' });
-  expect(screen.getByText('30s, 10m, 1h · quanto um check pode esperar por um runner · esgotar = "falhou"')).toBeInTheDocument();
 });
 
 test('a saved wait without a queue limit shows fila até empty (#598)', () => {
