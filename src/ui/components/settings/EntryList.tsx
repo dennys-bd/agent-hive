@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { t } from '@/i18n';
-import { type EntryKind, splitEntries } from '@/lib/settings-wait';
+import { type EntryKind, isNameOpen, splitEntries } from '@/lib/settings-wait';
 
 /** A typed list's value: its entries, and the text it refused, still typed ('' = none). Both live in the stage's draft, so a refused entry stops a
  * save while another stage is open, and is there when the stage is opened again. */
@@ -37,7 +37,7 @@ export function EntryList({ id, label, hint, placeholder, kind, entries, empty, 
     if (refused !== '') onChange({ list, refused: '' });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key !== 'Enter' && event.key !== ',') return;
+    if (event.key !== 'Enter' && (event.key !== ',' || isNameOpen(typed))) return;
     event.preventDefault();
     add();
   };

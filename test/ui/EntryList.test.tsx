@@ -44,6 +44,15 @@ test('Enter, a comma and leaving the field each add what was typed; a pasted lis
   expect(onChange).not.toHaveBeenCalled();
 });
 
+test('a matrix job\'s name keeps the comma in its parentheses, typed or pasted (#1187)', async () => {
+  const { user, onChange, field } = setup({ kind: 'check' });
+  await user.type(field(), 'test (ubuntu-latest, 20),');
+  expect(onChange).toHaveBeenLastCalledWith({ list: ['test (ubuntu-latest, 20)'], refused: '' });
+  await user.paste('test (macos-latest, 20)');
+  await user.tab();
+  expect(onChange).toHaveBeenLastCalledWith({ list: ['test (ubuntu-latest, 20)', 'test (macos-latest, 20)'], refused: '' });
+});
+
 test('a refused entry stays typed with its message, survives the stage being closed and opened, and typing clears it (#1187)', async () => {
   const { user, onChange, field } = setup();
   await user.type(field(), 'acme/site, site{Enter}');

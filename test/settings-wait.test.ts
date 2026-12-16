@@ -29,6 +29,12 @@ test('a check repeats only when it is equal, and needs no path (#1187)', () => {
   assert.deepEqual(splitEntries('build, Build, test / *', ['build'], 'check'), { list: ['build', 'Build', 'test / *'], refused: 'build', message: 'build is already in the list' });
 });
 
+test('a comma inside parentheses is part of a check\'s name, as a matrix job has it (#1187)', () => {
+  assert.deepEqual(splitEntries('test (ubuntu-latest, 20), build', [], 'check'), { list: ['test (ubuntu-latest, 20)', 'build'], refused: '' });
+  assert.deepEqual(splitEntries('test (a, b)', ['test (a, b)'], 'check'), { list: ['test (a, b)'], refused: 'test (a, b)', message: 'test (a, b) is already in the list' });
+  assert.deepEqual(splitEntries('test (a, build', [], 'check'), { list: ['test (a', 'build'], refused: '' }, 'one never closed splits');
+});
+
 const wait = (extra: Partial<StageDraft> = {}): StageDraft => ({ ...emptyStage('f'), name: ' PR ', action: 'wait', ...extra });
 const exit = (from: StageDraft, when: Trigger): TransitionDraft => emptyTransition(from, [from], when);
 const messageOf = (stage: StageDraft, ...transitions: TransitionDraft[]): string | undefined => waitsProblem({ stages: [stage], transitions })?.message;

@@ -24,12 +24,17 @@ function refusalOf(name: string, list: readonly string[], kind: EntryKind): stri
   return list.some((entry) => keyOf(entry, kind) === keyOf(name, kind)) ? t('settings.stages.entries.repeated', { name }) : undefined;
 }
 
-/** A typed or pasted text into its list: split on commas, trimmed, blanks dropped. What is refused stays typed, to be corrected. */
+// A matrix job's check is named like "test (ubuntu-latest, 20)": a comma in its parentheses is part of the name
+const BETWEEN_ENTRIES = /,(?![^()]*\))/;
+/** Whether a comma typed after this text belongs to the name: a parenthesis is still open. */
+export const isNameOpen = (typed: string): boolean => /\([^()]*$/.test(typed);
+
+/** A typed or pasted text into its list: split on the commas outside parentheses, trimmed, blanks dropped. What is refused stays typed, to be corrected. */
 export function splitEntries(typed: string, list: readonly string[], kind: EntryKind): SplitEntries {
   const next = [...list];
   const refused: string[] = [];
   let message: string | undefined;
-  for (const name of typed.split(',').map((part) => part.trim()).filter((part) => part !== '')) {
+  for (const name of typed.split(BETWEEN_ENTRIES).map((part) => part.trim()).filter((part) => part !== '')) {
     const why = refusalOf(name, next, kind);
     if (why === undefined) next.push(name);
     else refused.push(name);
