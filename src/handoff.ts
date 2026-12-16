@@ -1,22 +1,26 @@
 import { activityOf, recordsOf, withActivity, withRecord } from './activities.js';
 import { continueInPlace, none, type Reduced } from './reducer-kit.js';
 import { HANDOFF_PROMPT } from './spawn.js';
-import { feedbackSession, openFeedbackSession } from './task-runs.js';
+import { feedbackSession, openRunOf, reviewedSession } from './task-runs.js';
 import { stageOf, taskId } from './tasks.js';
 import type { EndOf } from './transit.js';
 import { takeTry, transitionKey } from './transitions.js';
-import { END, type Activity, type State, type Task, type Transition } from './types.js';
+import { END, type Activity, type Session, type State, type Task, type Transition } from './types.js';
 
 // The handoff between sessions (#692): when a stage ends and the next stage asks for one, the ending stage's session writes it before the task
 // moves. Pure and immutable, like the reducer that calls these.
 
+// The session that writes the handoff: in a wait stage the one it reviews (#1191), since a wait runs none; anywhere else the one feedback resumes
+const handoffSession = (task: Task, state: Pick<State, 'stages' | 'activities' | 'activityRecords'>): Session | undefined =>
+  (stageOf(state.stages, task.stage)?.action === 'wait' ? reviewedSession(task, state) : feedbackSession(task, state));
+
 /** Whether a stage end must ask for a handoff first (#692, #134): the transition it fires leads to a stage with handoff, none is being written
  * already, the transition has a try left (spent, it halts with TRIES_OUT, so no handoff turn runs for it), and the session that ran the stage
- * (a gate's: the one it reviews) is there to write it. */
+ * (a gate's or a wait's: the one it reviews) is there to write it. */
 export function needsHandoff(state: Pick<State, 'stages' | 'activities' | 'activityRecords'>, task: Task, exit: Transition | undefined): exit is Transition {
   const live = activityOf(state, taskId(task));
   if (exit === undefined || exit.to === END || live?.handoffPending !== undefined || takeTry(live, exit) === undefined) return false;
-  return stageOf(state.stages, exit.to)?.handoff === true && feedbackSession(task, state) !== undefined;
+  return stageOf(state.stages, exit.to)?.handoff === true && handoffSession(task, state) !== undefined;
 }
 
 /** The task's records without a `handoff` result: one written for an earlier stage must not reach a later one (#692). */
@@ -43,9 +47,9 @@ export function askHandoff(asked: State, task: Task, exit: Transition, ptyId?: s
   const worker = ptyId === undefined ? undefined : state.workers.find((s) => s.runId === ptyId);
   const stage = stageOf(state.stages, task.stage);
   if (worker && ptyId !== undefined && stage) return continueInPlace(marked, worker, ptyId, task, stage, [], HANDOFF_PROMPT, true);
-  const open = openFeedbackSession(task, state);
+  const session = handoffSession(task, state); // needsHandoff checked it is there: the next spawn resumes it
+  const open = openRunOf(task, state, session);
   if (open) return { state: marked, effects: [{ type: 'input', ptyId: open.runId, text: HANDOFF_PROMPT }] };
-  const session = feedbackSession(task, state); // needsHandoff checked it is there: the next spawn resumes it
   return none(withActivity(state, { ...live, handover: { prompt: HANDOFF_PROMPT, ...(session ? { sessionId: session.id } : {}) } }));
 }
 

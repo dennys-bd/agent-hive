@@ -166,8 +166,9 @@ export const isGate = (stage: Pick<Stage, 'approval' | 'action' | 'prompt' | 'sk
 
 /** What a stage run of the task has to tell its worker: the stage's prompt (#134, #710: a skill stage's too), or in a gate the handover its
  * own feedback left on the activity (#757); a gate without one only awaits. The fill and a start by hand share this rule. */
-export const canRunIn = (stage: Pick<Stage, 'approval' | 'action' | 'prompt' | 'skill'>, activity?: Pick<Activity, 'handover'>): boolean =>
-  runsAgent(stage) || (isGate(stage) && activity?.handover !== undefined);
+export const canRunIn = (stage: Pick<Stage, 'approval' | 'action' | 'prompt' | 'skill'>, activity?: Pick<Activity, 'handover' | 'handoffPending'>): boolean =>
+  runsAgent(stage) || (isGate(stage) && activity?.handover !== undefined)
+  || (stage.action === 'wait' && activity?.handover !== undefined && activity.handoffPending !== undefined); // #1191: the handoff a wait's end asked the reviewed session for
 /** The only way a task changes stage: `after` counts from this moment, and the pin goes with the old stage (a new queue is a new claim). What
  * the stage left behind on the work (a stopped mark, an awaited approval, queued feedback) is settleEntries' (#629). */
 export const enter = ({ pinned: _pinned, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
@@ -533,7 +534,7 @@ export function dueActions(state: Pick<State, 'tasks' | 'stages' | 'deleteActivi
     if (stage === undefined || action === undefined || holdsWorker(stage) || !workerless) return false; // #727, #877: a commands or evaluate stage is the fill's; the others follow the workerless row
     const live = activityOf(state, taskId(c));
     const nonAuto = action === 'waitForCi' || action === 'wait' || (action === 'deleteActivity' && state.deleteActivity.nonAutoTasks); // #304, #1181: a wait holds no worker; #755: the scope widens its own stage only
-    const allowed = isIdle(c, live, nonAuto);
+    const allowed = isIdle(c, live, nonAuto) && !(action === 'wait' && live?.handoffPending !== undefined); // #1191: the wait ended; its handoff is being written
     const placed = action === 'deleteActivity' || resolveWorkspace(c, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
     return allowed && placed && !hasSessionRun(c, state) && isDue(c, stage, now);
   });

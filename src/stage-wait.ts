@@ -1,4 +1,5 @@
 import { activityOf, recordsOf, taskOfActivity, withActivity } from './activities.js';
+import { askHandoff, needsHandoff } from './handoff.js';
 import { isDelivered } from './pull-requests.js';
 import { withResult } from './record-kit.js';
 import { ensureActivity, none, type Reduced, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
@@ -21,6 +22,8 @@ export type WaitAnswer = { kind: 'approve' } | { kind: 'feedback'; text: string 
 export const conditionsOf = (stage: Pick<Stage, 'conditions'> | undefined): readonly WaitCondition[] => stage?.conditions ?? [];
 
 const inOrder = (passed: readonly WaitCondition[]): WaitCondition[] => WAIT_CONDITIONS.filter((c) => passed.includes(c));
+/** The activity with no handoff pending (#1191): what a run or a wait that starts over leaves behind. */
+export const withoutPendingHandoff = ({ handoffPending: _pending, handoffFeedback: _feedback, ...rest }: Activity): Activity => rest;
 const withoutApproval = ({ approval: _approval, ...rest }: Activity): Activity => rest;
 /** A CI read just started (#834, #1183), for a wait-for-CI stage and a wait checking ci alike: its clock at `since`, no head re-run yet. */
 export const freshCi = (stage: string, since: string): StageCi => ({ stage, since, reran: [] });
@@ -31,14 +34,14 @@ const ended = (activity: Activity): Activity => {
 };
 
 /** A wait stage starts on the task (#1181): its onStart list written in order, the wait on the activity, born for it when it has none, its last
- * stop and error cleared, the approval pending from now when the stage checks it, and its PRs read at once when it checks ci (#1183) or reviews (#1184). No worker,
+ * stop and error cleared, a handoff left unwritten dropped (#1191), the approval pending from now when the stage checks it, and its PRs read at once when it checks ci (#1183) or reviews (#1184). No worker,
  * no worktree: nothing runs here. */
 export function startWait(given: State, task: Task): Reduced {
   const stage = stageOf(given.stages, task.stage);
   const born = ensureActivity(given, task);
   if (!born || stage?.action !== 'wait') return none(given); // dueActions and start only pass a task with a workspace
   const written = sourceWrites(task, onSource(stage.onStart, sourceOf(task)));
-  const { stopped: _stopped, stoppedAt: _stoppedAt, error: _error, approval: _approval, ci: _ci, ...unstopped } = born.activity;
+  const { stopped: _stopped, stoppedAt: _stoppedAt, error: _error, approval: _approval, ci: _ci, handover: _handover, ...unstopped } = withoutPendingHandoff(born.activity);
   const since = new Date().toISOString();
   const approval = conditionsOf(stage).includes('approval') ? { approval: { since } } : {};
   const hasCi = conditionsOf(stage).includes('ci');
@@ -58,10 +61,16 @@ export function waitOf(state: State, activityId: string): Wait | undefined {
   return activity?.wait && task ? { activity: { ...activity, wait: activity.wait }, task } : undefined;
 }
 
+// #1191: the outcomes the next stage's handoff comes before: the work moves on as reviewed. A failure (ciFailed, changesRequested) goes straight back
+const HANDOFF_TRIGGERS: readonly Trigger[] = ['passed', 'merged', 'feedback'];
+
 // The wait's end: the record written when the outcome carries one, then the trigger through advance, which stops the task in its stage with
-// NO_TRANSITION when no transition takes it, or with the outcome's own error (#1183: the failed checks' names)
+// NO_TRANSITION when no transition takes it, or with the outcome's own error (#1183: the failed checks' names). A handoff the destination asks for
+// comes first (#1191): the task stays in the wait stage, with no wait, until the reviewed session wrote it
 function fire(state: State, task: Task, { trigger, cause, feedback, record, error }: WaitFailure): Reduced {
   const recorded = record === undefined ? state : withResult(state, task, record);
+  const exit = HANDOFF_TRIGGERS.includes(trigger) ? exitOf(state, task.stage, trigger) : undefined;
+  if (needsHandoff(recorded, task, exit)) return askHandoff(recorded, task, exit, undefined, feedback);
   const end: EndOf = { trigger, ...(cause === undefined ? {} : { cause }), ...(feedback === undefined ? {} : { feedback }) };
   const { state: advanced, effects } = advance(recorded, task, end);
   const live = activityOf(advanced, taskId(task));

@@ -20,6 +20,15 @@ export function stageSession(task: Task, state: Pick<State, 'activityRecords'>, 
   return sessionsOf(state, taskId(task)).filter((s) => s.stages.includes(stage)).at(-1);
 }
 
+/** The session a wait stage reviews (#1191), which writes the handoff the next stage asks for: the latest one of the stage right before the wait,
+ * or, without one (a wait first in the list, a task moved straight into it), the task's latest session of any stage. Undefined outside a wait. */
+export function reviewedSession(task: Task, state: Pick<State, 'stages' | 'activityRecords'>): Session | undefined {
+  const at = state.stages.findIndex((s) => s.name === task.stage);
+  if (at < 0 || state.stages[at].action !== 'wait') return undefined;
+  const reviewed = at > 0 ? stageSession(task, state, state.stages[at - 1].name) : undefined;
+  return reviewed ?? sessionsOf(state, taskId(task)).at(-1);
+}
+
 /** The session a manual gate takes feedback in (HIVE-2, #685): the latest one of the stage right before the gate, the work the gate reviews;
  * without one (a first-stage gate, a task moved or polled straight into the gate) the task's latest session of any stage. Undefined outside a
  * gate and on a task with no session, whose feedback starts a new one. */
@@ -43,14 +52,17 @@ export function feedbackSession(task: Task, state: Pick<State, 'stages' | 'activ
   return own ?? approvalSession(task, state);
 }
 
-/** The user's own session open on the conversation feedback would resume (#483): a live free session on the task whose session is
- * feedbackSession's. Feedback is typed there instead of spawning a second process on that session. The reducer and the UI share it. */
-export function openFeedbackSession(task: Task, state: Pick<State, 'stages' | 'workers' | 'activities' | 'activityRecords'>): (Worker & { runId: string }) | undefined {
-  const session = feedbackSession(task, state);
+/** The user's own session open on `session` (#483): a live free session on the task. Typed into instead of spawning a second process on it. */
+export function openRunOf(task: Task, state: Pick<State, 'workers' | 'activities' | 'activityRecords'>, session: Session | undefined): (Worker & { runId: string }) | undefined {
   if (!session) return undefined;
   return state.workers.find((s): s is Worker & { runId: string } =>
     s.freeSession === true && s.status !== 'empty' && s.activityId === activityOf(state, taskId(task))?.id && s.runId !== undefined && s.sessionId === session.id);
 }
+
+/** The user's own session open on the conversation feedback would resume (#483), feedbackSession's. The reducer and the UI share it. None in a
+ * wait stage (#1191): feedback there fires a transition and is never typed. */
+export const openFeedbackSession = (task: Task, state: Pick<State, 'stages' | 'workers' | 'activities' | 'activityRecords'>): (Worker & { runId: string }) | undefined =>
+  (stageOf(state.stages, task.stage)?.action === 'wait' ? undefined : openRunOf(task, state, feedbackSession(task, state)));
 
 /** How a spawn answers a handover (#134, was #268's queued feedback): the session it names resumed as a continue run, or a new session; its
  * prompt replaces the run's own. The handover leaves the activity with the spawn (#629). Undefined without one. */

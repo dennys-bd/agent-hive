@@ -136,9 +136,9 @@ function resultField(state: State, task: Task): { result?: Record<string, unknow
 }
 
 // #757: a gate has no agent of its own: its feedback run resuming a session runs that session's agent (resolveSession let it resume any); a
-// new session the default, through stageAgentIn
+// new session the default, through stageAgentIn. #1191: nor has a wait, whose run writes the handoff in the session it reviews
 const gateAgent = (state: State, task: Task, stage: Stage, sessionId: string | undefined): AgentId | undefined =>
-  (isGate(stage) && sessionId !== undefined ? sessionsOf(state, taskId(task)).find((s) => s.id === sessionId)?.agent : undefined);
+  ((isGate(stage) || stage.action === 'wait') && sessionId !== undefined ? sessionsOf(state, taskId(task)).find((s) => s.id === sessionId)?.agent : undefined);
 
 // Runs `task` in `workers[index]`: the session policy is resolved here (continue needs an id to resume; without one the run is new,
 // with an id the Hive generates so it never waits for the hook), the task's source's onStart list is written in order (#515), then the spawn.
