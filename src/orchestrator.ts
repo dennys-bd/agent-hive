@@ -302,7 +302,9 @@ function start(state: State, itemId: string, taskBase?: TaskBase | null, workspa
   if (stage.action === 'deleteActivity') return startDeleteActivity(clearedError(state, task), task);
   const isHandoff = stage.action === 'wait' && canRunIn(stage, activity); // #1191: the handoff its wait asked for runs like a prompt
   if (stage.action === 'wait' && !isHandoff) return afterMerge(startWait(placed.state, task)); // #1181: no worker, no worktree; startWait clears the last stop and error itself; #1182: its PRs may be merged already
-  if (activity?.handover?.sessionId !== undefined && openRunOf(task, placed.state, { id: activity.handover.sessionId })) return none(state); // #1191: queued for a session still open in the user's run: never a second process on it
+  // #1191: a handoff queued for a session still open in the user's run waits for it to close: never a second process on it
+  const asked = activity?.handoffPending === undefined ? undefined : activity.handover?.sessionId;
+  if (asked !== undefined && openRunOf(task, placed.state, { id: asked })) return none(state);
   const isHeld = holdsWorker(stage); // #755, #877: a commands or evaluate stage runs in the worktree, holding a worker
   if (!isHeld && (!canRunIn(stage, activity) || isBlocked(task.item))) return none(state); // a prompt, or a wait's handoff (#1191)
   const retried = clearedError(placed.state, task);
