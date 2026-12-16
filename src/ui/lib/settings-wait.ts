@@ -1,6 +1,10 @@
 import { isRepositoryPath } from '../../run-commands.js';
 import { WAIT_CONDITIONS, type WaitCondition } from '../../types.js';
 import { t } from '../i18n.js';
+import { triggerLabel } from './flow-labels.js';
+import type { SettingsDraft, SettingsProblem } from './settings-form.js';
+import { readsCi, type StageDraft } from './settings-stages.js';
+import { CONDITION_TRIGGER, type TransitionDraft } from './settings-transitions.js';
 
 // Settings › fluxo's wait stage (#1187): its own rules, pure, so node:test checks them; the components only render them.
 
@@ -32,4 +36,31 @@ export function splitEntries(typed: string, list: readonly string[], kind: Entry
     message ??= why;
   }
   return { list: next, refused: refused.join(', '), ...(message === undefined ? {} : { message }) };
+}
+
+/** The transition a condition fires, while there is one. */
+export const exitOf = (stage: StageDraft, condition: WaitCondition, transitions: readonly TransitionDraft[]): TransitionDraft | undefined =>
+  transitions.find((d) => d.from === stage.id && d.when === CONDITION_TRIGGER[condition]);
+
+// The refused text of the lists the stage shows: the checks under só estes, the repositories the reviews leave out
+function entryProblem(stage: StageDraft): string | undefined {
+  const check = readsCi(stage) && stage.ciChecks === 'list' ? splitEntries(stage.refusedCheck, stage.checks, 'check').message : undefined;
+  return check ?? (stage.conditions.includes('reviews') ? splitEntries(stage.refusedRepository, stage.reviewsExcept, 'repository').message : undefined);
+}
+
+function waitProblem(stage: StageDraft, transitions: readonly TransitionDraft[]): string | undefined {
+  if (stage.conditions.length === 0) return t('settings.stages.conditions.error.none');
+  const left = WAIT_CONDITIONS.find((c) => !stage.conditions.includes(c) && exitOf(stage, c, transitions) !== undefined);
+  if (left !== undefined) return t('settings.stages.conditions.error.off', { trigger: triggerLabel(CONDITION_TRIGGER[left]), condition: t(`wait.cond.${left}`) });
+  if (readsCi(stage) && stage.ciChecks === 'list' && stage.checks.length === 0) return t('settings.stages.ci.checks.empty');
+  return entryProblem(stage);
+}
+
+/** The first wait stage the parser would refuse, or whose typed list still holds a refused entry, in flow order, landing on its conditions. */
+export function waitsProblem({ stages, transitions }: Pick<SettingsDraft, 'stages' | 'transitions'>): SettingsProblem | undefined {
+  for (const stage of stages.filter((s) => s.action === 'wait')) {
+    const problem = waitProblem(stage, transitions);
+    if (problem !== undefined) return { section: 'flow', message: t('settings.stages.conditions.error', { stage: stage.name.trim(), problem }), stage: stage.id, setting: 'settings.stages.conditions' };
+  }
+  return undefined;
 }

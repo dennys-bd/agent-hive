@@ -11,7 +11,7 @@ const FLOW = 'f';
 
 // The transition editor (#134, 6b): de, para, quando, veredito, tries or the user's note, the prompt, the session and the sources.
 const stage = (name: string, extra: Partial<StageDraft> = {}): StageDraft => ({ ...emptyStage(FLOW), name, ...extra });
-const STAGES = [stage('Build', { prompt: '/b' }), stage('Checks', { action: 'commands', commands: ['lint'] }), stage('PR', { gate: true, approval: true })];
+const STAGES = [stage('Build', { prompt: '/b' }), stage('Checks', { action: 'commands', commands: ['lint'] }), stage('PR', { action: 'wait', conditions: ['approval'] })];
 const comb = (stages: StageDraft[], flows = [{ id: FLOW, name: 'main' }]) => ({ flows, stages, transitions: [] });
 const TRIAGE: StageDraft = { ...emptyStage('g'), name: 'Triage' };
 const TWO = comb([...STAGES, TRIAGE], [{ id: FLOW, name: 'main' }, { id: 'g', name: 'bug' }]);

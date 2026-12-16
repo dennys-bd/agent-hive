@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import type { FlowsDraft } from '@/lib/settings-flows';
 import { emptyStage, type StageDraft, type StageSource } from '@/lib/settings-stages';
-import { emptyTransition, type TransitionDraft, withApproval, withoutStage } from '@/lib/settings-transitions';
+import { emptyTransition, type TransitionDraft, withMainExit, withoutStage } from '@/lib/settings-transitions';
 import type { Command } from '../../../types';
 
 export type { StageSource } from '@/lib/settings-stages'; // #1086: the lib builds the rows, the hive source's included
@@ -36,11 +36,10 @@ function StageActions({ onAddStage, onAddTransition, canAddTransition }: { onAdd
 const backOf = (selection: ChartSelection, stages: readonly StageDraft[]): StageDraft | undefined =>
   (selection.kind === 'transition' && selection.back !== undefined ? stages.find((s) => s.id === selection.back) : undefined);
 
-// A stage's patch (#918): when approval flips, its exits follow in the same change, so a revert undoes both
+// A stage's patch (#918, #1187): when approval or the action moves its main exit, the arrows follow in the same change, so a revert undoes both
 function patched({ stages, transitions }: Flow, index: number, patch: Partial<StageDraft>): Flow {
-  const { approval } = patch;
-  const flipped = approval !== undefined && approval !== stages[index].approval;
-  return { stages: stages.map((s, j) => (j === index ? { ...s, ...patch } : s)), transitions: flipped ? withApproval(transitions, stages[index].id, approval) : transitions };
+  const after = { ...stages[index], ...patch };
+  return { stages: stages.map((s, j) => (j === index ? after : s)), transitions: withMainExit(transitions, stages[index], after) };
 }
 
 // The chart's selection (#134). A refused save's focus (#918) selects its transition when the id is still in the list

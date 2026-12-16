@@ -90,9 +90,8 @@ export function transitionsDraftProblem(draft: SettingsDraft): SettingsProblem |
   return { section: 'flow', message, transition: bad.id };
 }
 
-// #834: a wait for CI needs a check under só estes, and its wait in the TIMEOUT grammar; an empty wait is no limit
-const badWait = (c: StageDraft): boolean =>
-  readsCi(c) && ((c.ciChecks === 'list' && c.checks.length === 0) || (c.timeout.trim() !== '' && timeoutMs(c.timeout) === undefined));
+// #834: how long a wait gives each check, in the TIMEOUT grammar; an empty one is no limit. An empty check list is waitsProblem's (#1187)
+const badWait = (c: StageDraft): boolean => readsCi(c) && c.timeout.trim() !== '' && timeoutMs(c.timeout) === undefined;
 
 // #598: a wait's queue limit in the TIMEOUT grammar; an empty one is no limit
 const badQueue = (c: StageDraft): boolean => readsCi(c) && c.queueTimeout.trim() !== '' && timeoutMs(c.queueTimeout) === undefined;
@@ -101,6 +100,9 @@ export function stagesProblem(stages: StageDraft[], defaultAgent: AgentId): Sett
   if (stages.length === 0) return { section: 'flow', message: t('settings.stages.none') };
   const bad = stages.findIndex((c) => c.name.trim() === '' || !isEmptyOrDuration(c.after) || !isEmptyOrNonNegativeInt(c.maxWorkers) || (c.action === 'commands' && c.commands.length === 0)); // #755: the parser refuses an empty list
   if (bad !== -1) return { section: 'flow', message: t('settings.stages.error', { n: bad + 1 }) };
+  // #1187: approval on a stage with nothing to run is the old gate, which the parser still takes; here it is a prompt not written yet
+  const blank = stages.findIndex((c) => c.action === '' && c.approval && c.prompt.trim() === '');
+  if (blank !== -1) return { section: 'flow', message: t('settings.stages.error.prompt', { n: blank + 1 }), stage: stages[blank].id, setting: 'settings.stages.prompt' };
   const unpicked = stages.findIndex((c) => c.action === 'skill' && c.skill === ''); // #710: a skill stage with none runs nothing; the parser refuses it
   if (unpicked !== -1) return { section: 'flow', message: t('settings.stages.error.skill', { n: unpicked + 1 }) };
   const orphan = orphanContinue(stages, defaultAgent); // #710: the first stage of an agent has no session of it to continue

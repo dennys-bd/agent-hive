@@ -71,7 +71,9 @@ test('stageMeta reads what a stage does in one line (#515)', () => {
   setLanguage('pt');
   const stage = { ...emptyStage(FLOW), name: 'dev' };
   assert.equal(stageMeta({ ...stage, action: 'deleteActivity' }, 'claude'), t('settings.stages.meta.deleteActivity'));
-  assert.equal(stageMeta({ ...stage, approval: true }, 'claude'), t('settings.stages.meta.gate'));
+  assert.equal(stageMeta({ ...stage, approval: true }, 'claude'), t('settings.stages.meta.show'), 'approval with no prompt yet is no gate (#1187)');
+  assert.equal(stageMeta({ ...stage, action: 'wait' }, 'claude'), 'aguarda aprovação, CI e revisões');
+  assert.equal(stageMeta({ ...stage, action: 'wait', conditions: [] }, 'claude'), 'sem condições');
   assert.equal(stageMeta({ ...stage, prompt: '  ' }, 'claude'), t('settings.stages.meta.show'));
   assert.equal(stageMeta({ ...stage, prompt: '/hive-spec {url}' }, 'claude'), 'claude · hive-spec');
   assert.equal(stageMeta({ ...stage, prompt: '/hive-spec {url}', agent: 'claude' }, 'claude'), 'claude · hive-spec', 'a pinned agent (#516)');
@@ -112,7 +114,7 @@ test('stageFrom sends handoff only on a prompt stage that starts a new session; 
   assert.deepEqual(stageFrom(draft, ROWS), stage);
   assert.equal('handoff' in stageFrom({ ...draft, session: 'continue' }, ROWS), false, 'the parser refuses it next to continue');
   assert.equal('handoff' in stageFrom({ ...draft, action: 'deleteActivity' }, ROWS), false, 'nor next to an action');
-  assert.equal('handoff' in stageFrom({ ...draft, prompt: '  ' }, ROWS), false, 'nor on a stage without a prompt: a gate never spawns');
+  assert.equal('handoff' in stageFrom({ ...draft, prompt: '  ' }, ROWS), false, 'nor on a stage without a prompt: it never spawns');
   assert.equal(emptyStage(FLOW).handoff, false);
 });
 
@@ -135,13 +137,13 @@ test('a commands stage\'s meta lists its names, or the action with none (#755)',
   assert.equal(stageMeta({ ...emptyStage(FLOW), action: 'commands' }, 'claude'), 'executar comandos');
 });
 
-test('a wait-for-CI stage keeps its checks, its switch and its wait through the draft; a new draft starts on required, 60m and the switch off; checks go only with list and an empty wait sends no key (#834)', () => {
-  const stage: Stage = { name: 'ci', from: { work: ['CI'] }, action: 'waitForCi', ciChecks: 'list', checks: ['build', 'e2e-*'], rerunOnce: true, timeout: '30m' };
+test('a wait on CI keeps its checks, its switch and its limit through the draft; a new draft starts on required, 60m and the switch off; checks go only with list and an empty wait sends no key (#834)', () => {
+  const stage: Stage = { name: 'ci', from: { work: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'list', checks: ['build', 'e2e-*'], rerunOnce: true, timeout: '30m' };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
   const fresh = emptyStage(FLOW);
   assert.deepEqual([fresh.ciChecks, fresh.checks, fresh.rerunOnce, fresh.timeout], ['required', [], false, '60m']);
-  assert.deepEqual(stageFrom({ ...draft, ciChecks: 'required', timeout: ' ' }, ROWS), { name: 'ci', from: { work: ['CI'] }, action: 'waitForCi', ciChecks: 'required', rerunOnce: true });
+  assert.deepEqual(stageFrom({ ...draft, ciChecks: 'required', timeout: ' ' }, ROWS), { name: 'ci', from: { work: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: true });
   assert.equal(stageDraft({ ...stage, timeout: undefined }, ROWS, FLOW).timeout, '', 'a saved wait with no limit stays without one');
   const prompt = stageFrom({ ...draft, action: '', prompt: '/x' }, ROWS);
   assert.equal(['ciChecks', 'checks', 'rerunOnce', 'timeout'].some((key) => key in prompt), false);
@@ -151,7 +153,11 @@ test('a wait stage keeps its conditions through the draft, so a Settings save se
   const stage: Stage = { name: 'PR', from: { work: ['Review'] }, action: 'wait', conditions: ['approval'] };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
-  assert.deepEqual(emptyStage(FLOW).conditions, []);
+  const NEW_WAIT = ['approval', 'ci', 'reviews'];
+  assert.deepEqual([emptyStage(FLOW).conditions, stageDraft({ name: 'b', from: {}, prompt: '/b' }, ROWS, FLOW).conditions], [NEW_WAIT, NEW_WAIT], 'a stage turned into a wait starts on the defaults (#1187)');
+  const turned = stageFrom({ ...emptyStage(FLOW), name: 'PR', action: 'wait' }, ROWS);
+  assert.deepEqual(turned, { name: 'PR', from: {}, action: 'wait', conditions: NEW_WAIT, ciChecks: 'required', rerunOnce: false, timeout: '60m', queueTimeout: '30m' });
+  assert.equal('refusedCheck' in stageFrom({ ...draft, refusedCheck: 'x', refusedRepository: 'y' }, ROWS), false, 'what a field refused is never sent (#1187)');
   assert.equal('conditions' in stageFrom({ ...draft, action: '', prompt: '/x' }, ROWS), false);
 });
 
@@ -172,8 +178,8 @@ test('a wait stage checking reviews keeps its reviewsExcept through the draft; o
   assert.equal('reviewsExcept' in stageFrom({ ...draft, conditions: ['approval'] }, ROWS), false);
 });
 
-test('a wait-for-CI stage keeps its queue limit through the draft; a new draft and a stage turned into a wait start on 30m; a saved wait without the key stays without one; an empty one sends no key (#598)', () => {
-  const stage: Stage = { name: 'ci', from: { work: ['CI'] }, action: 'waitForCi', ciChecks: 'required', rerunOnce: false, timeout: '30m', queueTimeout: '2h' };
+test('a wait on CI keeps its queue limit through the draft; a new draft and a stage turned into a wait start on 30m; a saved wait without the key stays without one; an empty one sends no key (#598)', () => {
+  const stage: Stage = { name: 'ci', from: { work: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false, timeout: '30m', queueTimeout: '2h' };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
   assert.equal(emptyStage(FLOW).queueTimeout, '30m');
@@ -183,11 +189,11 @@ test('a wait-for-CI stage keeps its queue limit through the draft; a new draft a
   assert.equal('queueTimeout' in stageFrom({ ...draft, action: '', prompt: '/x' }, ROWS), false);
 });
 
-test('a gate draft sends approval alone; a prompt stage sends its verdicts when it has some (#134)', () => {
-  assert.deepEqual(stageFrom({ ...emptyStage(FLOW), name: 'PR', gate: true, approval: true, prompt: 'left over', model: 'opus' }, ROWS), { name: 'PR', from: {}, approval: true });
+test('a wait sends none of an agent\'s keys left over; a prompt stage sends its verdicts when it has some (#134, #1187)', () => {
+  assert.deepEqual(stageFrom({ ...emptyStage(FLOW), name: 'PR', action: 'wait', conditions: ['approval'], approval: true, prompt: 'left over', model: 'opus' }, ROWS), { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] });
   assert.deepEqual(stageFrom({ ...emptyStage(FLOW), name: 'Rev', prompt: '/r', verdicts: ['ok', 'redo'] }, ROWS).verdicts, ['ok', 'redo']);
   assert.equal('verdicts' in stageFrom({ ...emptyStage(FLOW), name: 'Rev', prompt: '/r' }, ROWS), false);
-  assert.deepEqual([stageDraft({ name: 'PR', from: {}, approval: true }, ROWS, FLOW).gate, stageDraft({ name: 'B', from: {}, prompt: '/b', verdicts: ['ok'] }, ROWS, FLOW).verdicts], [true, ['ok']]);
+  assert.deepEqual(stageDraft({ name: 'B', from: {}, prompt: '/b', verdicts: ['ok'] }, ROWS, FLOW).verdicts, ['ok']);
 });
 
 test('stageRenamesFrom sends each saved stage whose trimmed name changed; a new stage renames nothing (#861)', () => {
@@ -235,7 +241,7 @@ test('a prompt stage sends its specialized agent only with a prompt to run, a Hi
 
 test('a stage may continue the previous session only when an earlier stage runs the same agent: never the first, never the first with its agent (#710)', () => {
   const run = (extra: Partial<ReturnType<typeof emptyStage>>) => ({ ...emptyStage(FLOW), name: 'x', prompt: '/x', ...extra });
-  const stages = [run({}), { ...emptyStage(FLOW), name: 'gate', gate: true, approval: true }, run({ agent: 'codex' }), run({}), run({ agent: 'codex' }), run({ action: 'skill', skill: 'new-plan' })];
+  const stages = [run({}), { ...emptyStage(FLOW), name: 'PR', action: 'wait' as const, approval: true }, run({ agent: 'codex' }), run({}), run({ agent: 'codex' }), run({ action: 'skill', skill: 'new-plan' })];
   assert.deepEqual(stages.map((_, i) => canContinueSession(stages, i, 'claude')), [false, false, false, true, true, true]);
   assert.equal(canContinueSession(stages, 2, 'codex'), true, "the default agent is codex: the first stage's agent");
   assert.equal(canContinueSession([{ ...emptyStage(FLOW), name: 'c', action: 'commands' }, run({})], 1, 'claude'), false, 'a commands stage opens no session');

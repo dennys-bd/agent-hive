@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseConfig } from '../src/config.js';
 import { configFrom } from '../src/settings-save.js';
 import { STARTING_FLOW, startingConfig } from '../src/starting-config.js';
-import { END, type SettingsInfo } from '../src/types.js';
+import { END, type SettingsInfo, type Stage, type Transition } from '../src/types.js';
 import { draftFrom, toSettingsBody } from '../src/ui/lib/settings-form.js';
 import { tempDir } from './temp-dir.js';
 
@@ -47,10 +47,23 @@ test('the text the boot writes parses back to the same config on darwin, linux a
   for (const platform of ['darwin', 'linux', 'win32'] as const) assert.deepEqual(parseConfig(JSON.parse(text), platform), startingConfig(), platform);
 });
 
-test('a Settings form opened on startingConfig saves it back unchanged, the language it always sends aside, so the two cannot drift (#657)', async (t) => {
+test('a Settings form opened on startingConfig saves it back with its CI and In Review stages as waits (#1187) and nothing else changed, the language it always sends aside, so the two cannot drift (#657)', async (t) => {
   const home = await tempDir(t, 'starting-'); // no hive.config.json in it: configFrom reads the body alone, as a first save does
-  const info: SettingsInfo = { configured: true, home, config: startingConfig(), language: 'en', tools: [], agents: [] };
+  const start = startingConfig();
+  const info: SettingsInfo = { configured: true, home, config: start, language: 'en', tools: [], agents: [] };
   const { language, ...saved } = await configFrom(home, toSettingsBody(draftFrom(info)));
   assert.equal(language, 'en');
-  assert.deepEqual(saved, startingConfig());
+  const [flow] = start.comb.flows;
+  const [spec, plan, dev, , , done] = flow.stages;
+  const [toPlan, toDev, planned, toCi, , , , feedback, end] = flow.transitions;
+  const stages: Stage[] = [
+    spec, plan, dev, { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false, timeout: '15m' },
+    { name: 'In Review', from: {}, action: 'wait', conditions: ['approval'] }, done,
+  ];
+  const transitions: Transition[] = [
+    toPlan, toDev, planned, toCi, { from: 'CI', to: 'In Review', when: 'passed' },
+    { from: 'CI', to: 'Dev', when: 'ciFailed', prompt: 'CI failed, verify and fix it\n\n{result.ci.output}', maxTries: 2, session: { continueOf: 'Dev' } },
+    { from: 'In Review', to: 'Done', when: 'passed' }, feedback, end,
+  ];
+  assert.deepEqual(saved, { ...start, comb: { ...start.comb, flows: [{ ...flow, stages, transitions }] } });
 });

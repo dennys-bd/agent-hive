@@ -14,18 +14,25 @@ beforeEach(() => setLanguage('pt'));
 
 test('each stage is a pressed-or-not button with its summary; each transition a pill; a click selects either (#134)', async () => {
   const user = userEvent.setup();
-  const stages = [stage('Build', { prompt: '/hive:new-build' }), stage('PR', { gate: true, approval: true })];
+  const stages = [stage('Build', { prompt: '/hive:new-build' }), stage('PR', { action: 'wait', conditions: ['approval'] })];
   const transitions = [emptyTransition(stages[0], stages), emptyTransition(stages[1], stages)];
   const onSelect = vi.fn();
   render(<StageChart stages={stages} transitions={transitions} flow={FLOW} comb={one(stages, transitions)} selection={{ kind: 'stage', id: stages[0].id }} defaultAgent="claude" onSelect={onSelect} />);
   expect(screen.getByRole('button', { name: /^Build/ })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: /^PR/ })).toHaveTextContent('aguarda aprovação');
-  await user.click(screen.getByRole('button', { name: 'aprovado' }));
+  await user.click(screen.getByRole('button', { name: 'passou' }));
   expect(onSelect).toHaveBeenLastCalledWith({ kind: 'transition', id: transitions[1].id });
   await user.click(screen.getByRole('button', { name: /^PR/ }));
   expect(onSelect).toHaveBeenLastCalledWith({ kind: 'stage', id: stages[1].id });
   expect(screen.getByText('fim')).toBeInTheDocument(); // Settings keeps the end circle (#908)
   expect(screen.getByRole('button', { name: 'terminou' })).toBeInTheDocument(); // and every pill: the default path's selects its transition (#908)
+});
+
+test('a wait node shows the clock and names its conditions, the whole line in its title (#1187)', () => {
+  const stages = [stage('PR', { action: 'wait' })];
+  render(<StageChart stages={stages} transitions={[]} flow={FLOW} comb={one(stages)} selection={{ kind: 'stage', id: stages[0].id }} defaultAgent="claude" onSelect={vi.fn()} />);
+  expect(screen.getByRole('button', { name: /^PR/ }).querySelector('svg.lucide-clock')).not.toBeNull();
+  expect(screen.getByText('aguarda aprovação, CI e revisões')).toHaveAttribute('title', 'aguarda aprovação, CI e revisões');
 });
 
 test('an evaluate node shows the scale icon (#877)', () => {
@@ -49,7 +56,7 @@ test('the canvas bleeds to the card body edges on a dotted 16px grid and scrolls
 
 test('an arrow into another flow ends in a <flow> · <stage> pill with its trigger pill on it, each selecting it; an arrow from another flow is an incoming pill naming where to edit it, lit with its stage (#691)', async () => {
   const user = userEvent.setup();
-  const stages = [stage('Build', { prompt: '/b' }), stage('PR', { gate: true, approval: true })];
+  const stages = [stage('Build', { prompt: '/b' }), stage('PR', { action: 'wait', conditions: ['approval'] })];
   const triage: StageDraft = { ...emptyStage('g'), name: 'Triage' };
   const out = { ...emptyTransition(stages[0], stages), to: triage.id };
   const into = { ...emptyTransition(triage, [triage]), to: stages[1].id };

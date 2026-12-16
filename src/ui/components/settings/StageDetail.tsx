@@ -12,7 +12,7 @@ import { t } from '@/i18n';
 import { triggerLabel } from '@/lib/flow-labels';
 import { enteringStage, type FlowsDraft } from '@/lib/settings-flows';
 import { contextEntries, named, type SettingEntry, settingAnchor } from '@/lib/settings-search';
-import { canContinueSession, isAgentDraft, isGateDraft, type StageDraft, withEntry } from '@/lib/settings-stages';
+import { canContinueSession, isAgentDraft, type StageDraft, withEntry } from '@/lib/settings-stages';
 import { exitLabel, flowOfStage, isCrossFlow, routeName, stageNameIn, type TransitionDraft } from '@/lib/settings-transitions';
 import type { Command } from '../../../types';
 
@@ -148,7 +148,6 @@ export function StageDetail(props: StageDetailProps) {
 export function stageEntries(stage: StageDraft): SettingEntry[] {
   const view = { section: 'flow', stage: stage.id } as const;
   const path = ['settings.section.flow', 'settings.stages', named(stage.name, 'settings.stages.unnamed')] as const;
-  const gate = isGateDraft(stage);
   // #710: a prompt or skill stage's run fields, then its prompt or its skill
   const agentFields = ['settings.stages.agent', 'settings.stages.model', 'settings.stages.session', 'settings.stages.specializedAgent', stage.action === 'skill' ? 'settings.stages.skill' : 'settings.stages.prompt', 'settings.stages.approval', 'settings.stages.handoff', 'settings.stages.clearSession'] as const;
   const itself = { label: path[2], path: path.slice(0, 2), view, anchor: settingAnchor('settings.stages.name', stage.id) };
@@ -158,7 +157,6 @@ export function stageEntries(stage: StageDraft): SettingEntry[] {
       'settings.stages.name', 'settings.stages.enter', 'settings.stages.from', 'settings.stages.after', 'settings.stages.maxWorkers', 'settings.stages.onStart', 'settings.stages.run', 'settings.stages.action',
       ...(isAgentDraft(stage) ? agentFields : []),
       ...(stage.action === 'evaluate' ? (['settings.stages.evaluate.reviewers', 'settings.stages.evaluate.judge', 'settings.stages.evaluate.threshold', 'settings.stages.evaluate.rubric'] as const) : []),
-      ...(gate ? (['settings.stages.approval'] as const) : []),
       'settings.stages.exits',
     ], view, path, stage.id),
   ];

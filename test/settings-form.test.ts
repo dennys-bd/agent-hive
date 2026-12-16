@@ -98,9 +98,9 @@ test('draftFrom fills every field as strings from a github config, and defaults 
   assert.deepEqual(github.commands.map((c) => ({ ...withoutId(c), env: c.env.map(withoutId), impls: c.impls.map(withoutId) })), [
     { name: 'Run Frontend', impls: [{ workspace: github.workspaces[0].id, command: FRONT_LINE }], menu: true, env: [{ name: 'PORT', value: '5173' }, { name: 'HOST', value: 'localhost' }], timeout: '' },
   ], 'comb.commands over the workspace rows: env as rows, in order, each line\'s workspace as a row id (#300, #348, #511, #755)');
-  assert.deepEqual(stageWithoutId(github.stages[0]), { flow: github.flows[0].id, name: 'spec', savedName: 'spec', session: 'new', model: 'opus', agent: '', from: { [work.id]: ['Backlog'] }, onStart: {}, gate: false, verdicts: [], conditions: [], reviewsExcept: [], prompt: '/hive-spec {url}', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: { agent: 'claude', model: '', specializedAgent: '', focus: '' }, threshold: '7', rubric: '' });
+  assert.deepEqual(stageWithoutId(github.stages[0]), { flow: github.flows[0].id, name: 'spec', savedName: 'spec', session: 'new', model: 'opus', agent: '', from: { [work.id]: ['Backlog'] }, onStart: {}, verdicts: [], conditions: ['approval', 'ci', 'reviews'], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '/hive-spec {url}', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: { agent: 'claude', model: '', specializedAgent: '', focus: '' }, threshold: '7', rubric: '' });
   assert.equal(github.stages[1].session, 'continue');
-  assert.deepEqual(stageWithoutId(github.stages[2]), { flow: github.flows[0].id, name: 'done', savedName: 'done', session: 'new', model: '', agent: '', from: { [work.id]: ['Done'] }, onStart: {}, gate: false, verdicts: [], conditions: [], reviewsExcept: [], prompt: '', skill: '', specializedAgent: '', action: 'deleteActivity', after: '5d', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: { agent: 'claude', model: '', specializedAgent: '', focus: '' }, threshold: '7', rubric: '' });
+  assert.deepEqual(stageWithoutId(github.stages[2]), { flow: github.flows[0].id, name: 'done', savedName: 'done', session: 'new', model: '', agent: '', from: { [work.id]: ['Done'] }, onStart: {}, verdicts: [], conditions: ['approval', 'ci', 'reviews'], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '', skill: '', specializedAgent: '', action: 'deleteActivity', after: '5d', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: { agent: 'claude', model: '', specializedAgent: '', focus: '' }, threshold: '7', rubric: '' });
   assert.notEqual(github.stages[0].id, github.stages[1].id, 'each row gets its own id');
   assert.deepEqual([github.language, github.budgetHour, github.budgetDay], ['pt', '50000', '']);
   assert.equal(github.baseBranch, 'develop');
@@ -245,7 +245,7 @@ test('toSettingsBody emits only filled keys, keeps stage and rule order, and rea
   assert.equal(bare.baseBranch, '', 'always sent, empty included: that is how a cleared field goes back to automatic');
   assert.equal(toSettingsBody({ ...draftFrom(undefined), baseBranch: '  release  ' }).baseBranch, 'release');
   assert.deepEqual(sentOf(toSettingsBody({ ...blank, stages: [{ ...emptyStage(blank.flows[0].id), name: 'a', from: {}, after: '' }] })).stages.map((c) => 'after' in c), [false], 'empty after = key absent');
-  assert.deepEqual(stageWithoutId(emptyStage('f')), { flow: 'f', name: '', session: 'new', model: '', agent: '', from: {}, onStart: {}, gate: false, verdicts: [], conditions: [], reviewsExcept: [], prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: { agent: 'claude', model: '', specializedAgent: '', focus: '' }, threshold: '7', rubric: '' });
+  assert.deepEqual(stageWithoutId(emptyStage('f')), { flow: 'f', name: '', session: 'new', model: '', agent: '', from: {}, onStart: {}, verdicts: [], conditions: ['approval', 'ci', 'reviews'], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: { agent: 'claude', model: '', specializedAgent: '', focus: '' }, threshold: '7', rubric: '' });
   assert.notEqual(emptyStage('f').id, emptyStage('f').id, 'ids are unique per call');
 });
 
@@ -627,34 +627,54 @@ test('validateSettings refuses a commands stage with no command, on flow; a name
   assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...valid.stages[1], action: 'commands', commands: ['gone'] }] }), undefined);
 });
 
-test('validateSettings refuses a wait for CI under só estes with no check, and a wait the TIMEOUT grammar does not read; an empty wait is no limit (#834)', () => {
-  setLanguage('pt');
-  const valid = { ...draftFrom(info(CONFIG)), transitions: [] };
-  const wait = { ...valid.stages[1], action: 'waitForCi' as const, ciChecks: 'list' as const, checks: ['build'], timeout: '60m' };
-  const problem = { section: 'flow', message: t('settings.stages.error.ci', { n: 2 }) };
-  assert.deepEqual(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, checks: [] }] }), problem);
-  assert.deepEqual(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, timeout: '1d' }] }), problem);
-  assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, timeout: '' }] }), undefined);
-  assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, ciChecks: 'all', checks: [] }] }), undefined);
-});
-
-test('validateSettings checks the CI keys of a wait stage checking ci as a wait for CI\'s, and ignores them on one that does not (#1183)', () => {
+test('validateSettings checks the limits of a wait on CI and, after them, its check list, and ignores both on one that checks no CI (#834, #1183, #1187)', () => {
   setLanguage('pt');
   const valid = { ...draftFrom(info(CONFIG)), transitions: [] };
   const wait = { ...valid.stages[1], action: 'wait' as const, conditions: ['ci' as const], ciChecks: 'list' as const, checks: ['build'], timeout: '60m', queueTimeout: '2h' };
-  const of = (extra: Partial<typeof wait>) => validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, ...extra }] });
-  const problem = { section: 'flow', message: t('settings.stages.error.ci', { n: 2 }) };
+  const of = (extra: Partial<StageDraft>) => validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, ...extra }] });
   assert.equal(of({}), undefined);
-  assert.deepEqual(of({ checks: [] }), problem);
-  assert.deepEqual(of({ timeout: '1d' }), problem);
+  assert.deepEqual(of({ timeout: '1d', checks: [] }), { section: 'flow', message: 'etapa 2: informe uma espera como 30s, 10m ou 1h, até 24h' });
   assert.deepEqual(of({ queueTimeout: '1d' }), { section: 'flow', message: t('settings.error.queueTimeout', { stage: wait.name.trim() }) });
-  assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, conditions: ['approval' as const], checks: [], queueTimeout: '1d' }] }), undefined);
+  assert.deepEqual(of({ checks: [] }), { section: 'flow', message: 'etapa dev: escolha ao menos um check em só estes', stage: wait.id, setting: 'settings.stages.conditions' });
+  assert.equal(of({ timeout: '' }), undefined, 'an empty wait is no limit');
+  assert.equal(of({ ciChecks: 'all', checks: [] }), undefined);
+  assert.equal(of({ conditions: ['approval'], checks: [], timeout: '1d', queueTimeout: '1d' }), undefined);
+});
+
+test('validateSettings refuses approval on a prompt stage with no prompt, landing on its prompt; a blank one without approval only shows (#1187)', () => {
+  const valid = { ...draftFrom(info(CONFIG)), transitions: [] };
+  const of = (extra: Partial<StageDraft>) => validateSettings({ ...valid, stages: [valid.stages[0], { ...valid.stages[1], ...extra }] });
+  const refused = (message: string) => ({ section: 'flow', message, stage: valid.stages[1].id, setting: 'settings.stages.prompt' });
+  setLanguage('pt');
+  assert.deepEqual(of({ prompt: ' ', approval: true }), refused('etapa 2: escreva um prompt ou escolha a ação aguardar'));
+  setLanguage('en');
+  assert.deepEqual(of({ prompt: '', approval: true }), refused('stage 2: write a prompt, or choose the wait action'));
+  assert.equal(of({ prompt: '' }), undefined);
+});
+
+test('an old gate and a waitForCi stage open as waits, and their save passes the parser (#1187)', () => {
+  const stages: Stage[] = [...STAGES.slice(0, 2), { name: 'CI', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: true }, { name: 'PR', from: {}, approval: true }, STAGES[2]];
+  const transitions: Transition[] = [
+    { from: 'CI', to: 'PR', when: 'verdict', verdict: 'passed' }, { from: 'CI', to: 'dev', when: 'verdict', verdict: 'failed', prompt: 'fix {verdict}', maxTries: 2 },
+    { from: 'PR', to: 'done', when: 'approved' },
+  ];
+  const old: Config = { ...CONFIG, comb: { ...CONFIG.comb, flows: mainFlows(stages, transitions) } };
+  const draft = draftFrom(info(old));
+  assert.equal(validateSettings(draft), undefined);
+  const { flows = [] } = toSettingsBody(draft);
+  assert.deepEqual(sentOf(toSettingsBody(draft)).stages.slice(2, 4), [
+    { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: true }, { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] },
+  ]);
+  assert.deepEqual(flows[0].transitions, [
+    { from: 'CI', to: 'PR', when: 'passed' }, { from: 'CI', to: 'dev', when: 'ciFailed', prompt: 'fix {result.ci.output}', maxTries: 2 }, { from: 'PR', to: 'done', when: 'passed' },
+  ], 'a gate with no feedback transition gets none');
+  assert.doesNotThrow(() => parseConfig({ ...old, comb: { ...old.comb, flows } }));
 });
 
 test('validateSettings refuses a wait whose queue limit the TIMEOUT grammar does not read, naming the stage; an empty one is no limit (#598)', () => {
   setLanguage('pt');
   const valid = { ...draftFrom(info(CONFIG)), transitions: [] };
-  const wait = { ...valid.stages[1], action: 'waitForCi' as const, ciChecks: 'all' as const, queueTimeout: '2h' };
+  const wait = { ...valid.stages[1], action: 'wait' as const, conditions: ['ci' as const], ciChecks: 'all' as const, queueTimeout: '2h' };
   assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], wait] }), undefined);
   assert.deepEqual(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, queueTimeout: '1d' }] }), { section: 'flow', message: t('settings.error.queueTimeout', { stage: wait.name.trim() }) });
   assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...wait, queueTimeout: '' }] }), undefined);

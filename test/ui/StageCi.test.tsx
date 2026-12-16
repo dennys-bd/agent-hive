@@ -11,7 +11,7 @@ beforeEach(() => setLanguage('pt'));
 
 // The block over its own draft, as StageEditor holds it: every update is seen and applied
 function Harness({ initial = {}, onUpdate }: { initial?: Partial<StageDraft>; onUpdate(patch: Partial<StageDraft>): void }) {
-  const [stage, setStage] = useState<StageDraft>({ ...emptyStage(FLOW), action: 'waitForCi', ...initial });
+  const [stage, setStage] = useState<StageDraft>({ ...emptyStage(FLOW), action: 'wait', ...initial });
   return <StageCi id="s" stage={stage} onUpdate={(patch) => { onUpdate(patch); setStage((s) => ({ ...s, ...patch })); }} />;
 }
 

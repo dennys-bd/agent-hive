@@ -2251,7 +2251,7 @@ const en = {
   'settings.transitions.session.hint': 'continuing the destination stage\'s session keeps the context of what it already did',
   'settings.transitions.sources': 'on the sources',
   'settings.transitions.sources.pass': 'on passing',
-  'settings.stages.error.ci': 'stage {n}: pick at least one check under only these, and a wait like 30s, 10m or 1h, up to 24h', // #834
+  'settings.stages.error.ci': 'stage {n}: enter a wait like 30s, 10m or 1h, up to 24h', // #834
   'settings.error.queueTimeout': 'stage {stage}: the queue limit must look like 30s, 10m or 1h, up to 24h', // #598
   'settings.stages.error.skill': 'stage {n}: choose a skill', // #710
   'settings.flows.label': 'flow',
@@ -3911,7 +3911,7 @@ const en = {
   'settings.transitions.prompt.hint.ciFailed': 'use {result.ci.output} (the failed logs) and the stage\'s placeholders',
   'settings.transitions.prompt.hint.changesRequested': 'use the stage\'s placeholders',
   'settings.transitions.prompt.hint.merged': 'use the stage\'s placeholders',
-  'settings.stages.action.wait': 'wait', // #1181: the wait action's name; its menu entry is node 2.1's
+  'settings.stages.action.wait': 'wait', // #1181
   'wait.conditions': 'wait conditions', // #1189: the card's conditions line, one item per condition of the wait stage
   'wait.cond.approval': 'approval',
   'wait.cond.ci': 'CI',
@@ -3930,6 +3930,15 @@ const en = {
   'wait.foot.title': 'waiting for {list}',
   'settings.stages.entries.invalid': '{name} is not a repository: use owner/name or group/subgroup/name', // #1187: what a wait's typed lists refuse
   'settings.stages.entries.repeated': '{name} is already in the list',
+  'settings.stages.conditions': 'conditions', // #1187: a wait stage's list, its search entry and where a refused save lands
+  'settings.stages.conditions.error': 'stage {stage}: {problem}',
+  'settings.stages.conditions.error.none': 'check at least one condition',
+  'settings.stages.conditions.error.off': '{trigger} has a transition, but the {condition} condition is unchecked',
+  'settings.stages.ci.checks.empty': 'pick at least one check under only these',
+  'settings.stages.error.prompt': 'stage {n}: write a prompt, or choose the wait action',
+  'settings.transitions.error.usePassed': '{name}: {stage} waits, so it is left by passed or by a condition\'s trigger',
+  'settings.transitions.error.onlyWait': '{name}: this trigger only leaves a stage that waits',
+  'settings.stages.action.wait.hint': 'approval, CI, reviews, merge',
 };
 
 export type MessageKey = keyof typeof en;
@@ -6170,7 +6179,7 @@ const pt: Record<MessageKey, string> = {
   'settings.transitions.session.hint': 'continuar a sessão da etapa de destino mantém o contexto do que ela já fez',
   'settings.transitions.sources': 'nas sources',
   'settings.transitions.sources.pass': 'ao passar',
-  'settings.stages.error.ci': 'etapa {n}: escolha ao menos um check em só estes, e uma espera como 30s, 10m ou 1h, até 24h',
+  'settings.stages.error.ci': 'etapa {n}: informe uma espera como 30s, 10m ou 1h, até 24h',
   'settings.error.queueTimeout': 'etapa {stage}: o limite de fila deve ser como 30s, 10m ou 1h, até 24h',
   'settings.stages.error.skill': 'etapa {n}: escolha uma skill',
   'settings.flows.label': 'fluxo',
@@ -7848,6 +7857,15 @@ const pt: Record<MessageKey, string> = {
   'wait.foot.title': 'aguardando {list}',
   'settings.stages.entries.invalid': '{name} não é um repositório: use owner/nome ou grupo/subgrupo/nome',
   'settings.stages.entries.repeated': '{name} já está na lista',
+  'settings.stages.conditions': 'condições',
+  'settings.stages.conditions.error': 'etapa {stage}: {problem}',
+  'settings.stages.conditions.error.none': 'marque pelo menos uma condição',
+  'settings.stages.conditions.error.off': '{trigger} tem transição, mas a condição {condition} está desmarcada',
+  'settings.stages.ci.checks.empty': 'escolha ao menos um check em só estes',
+  'settings.stages.error.prompt': 'etapa {n}: escreva um prompt ou escolha a ação aguardar',
+  'settings.transitions.error.usePassed': '{name}: {stage} aguarda, então sai por passou ou pelo gatilho de uma condição',
+  'settings.transitions.error.onlyWait': '{name}: este gatilho só sai de uma etapa que aguarda',
+  'settings.stages.action.wait.hint': 'aprovação, CI, revisões, merge',
 };
 
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
