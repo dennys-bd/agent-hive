@@ -23,7 +23,7 @@ const agentText = (agent: string): Promise<string> => readFile(join(PLUGIN, agen
 // #317: the variables each skill declares, confirmed against its text and the reference sections it follows
 const VARIABLES: Record<string, string[]> = {
   'new-spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'specReview', 'architect', 'humanApproval'],
-  'new-plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand'],
+  'new-plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand', 'planReview', 'humanApproval'],
   'new-build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'new-pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
   decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel'],

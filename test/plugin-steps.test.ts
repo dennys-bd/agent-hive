@@ -9,12 +9,15 @@ import { NO_BUILT_INS, parseTemplate, renderTemplate, type VariableValue } from 
 const PLUGIN = fileURLToPath(new URL('../../assets/plugin', import.meta.url)); // runs from dist/test
 const STEPS: Record<string, Record<string, boolean>> = {
   'skills/new-spec/SKILL.md.liquid': { specReview: true, architect: true, humanApproval: false },
+  'skills/new-plan/SKILL.md.liquid': { planReview: true, humanApproval: false },
 };
 // What the body says only while the variable is on, whatever the template's other variables hold
 const SAID: [path: string, variable: string, said: RegExp][] = [
   ['skills/new-spec/SKILL.md.liquid', 'specReview', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m],
   ['skills/new-spec/SKILL.md.liquid', 'architect', /hive:architect/],
   ['skills/new-spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/],
+  ['skills/new-plan/SKILL.md.liquid', 'planReview', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m],
+  ['skills/new-plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m],
 ];
 
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
@@ -84,4 +87,21 @@ test('/hive:new-spec names each subagent it still dispatches, and has no Subagen
   assert.doesNotMatch(bodyWith(text, { architect: false, specReview: false }), /^## Subagents$/m);
   assert.match(bodyWith(text, { architect: false }), /\*\*Architectural path\*\*: once the rounds are closed, present the whole design/);
   assert.doesNotMatch(text, /chatApproval/, 'humanApproval took its place');
+});
+
+test('/hive:new-plan asks for the approval after the review and before the commit, and says there is no gate with humanApproval off (#1215)', async () => {
+  const text = await templateText('skills/new-plan/SKILL.md.liquid');
+  const asked = bodyWith(text, { humanApproval: true });
+  const at = ['## Review', '## Approval', '## Commit'].map((heading) => asked.indexOf(`\n${heading}\n`));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], 'Review, Approval, Commit, in that order');
+  assert.doesNotMatch(asked, /is no approval gate/);
+  assert.match(asked, /There is no gate when the invoking prompt says not to ask/);
+  assert.match(bodyWith(text), /is no approval gate at the end/);
+});
+
+test('hive:planner skips a review and an approval only when the skill has them, and its description promises neither (#1215)', async () => {
+  const text = await templateText('agents/planner.md');
+  assert.match(text, /skip "Review" and "Approval", when the skill has them/);
+  assert.match(text, /when the skill has a "Review", that the plan is unreviewed/);
+  assert.doesNotMatch(String(parseTemplate(text).header.description), /reviews/);
 });
