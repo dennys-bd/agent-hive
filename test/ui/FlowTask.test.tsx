@@ -93,6 +93,19 @@ test('in a wait-for-CI stage the card has no button while the wait starts on its
   expect(taskAction(task(), state(task()), false)).toBe('start'); // the row is about workerless stages only
 });
 
+test('in a wait stage whose handoff is not written yet: iniciar while it is queued, abrir on the run that writes it, tentar de novo once that run\'s session closed; none for a blocked task (#1191)', () => {
+  const waitStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['approval'] };
+  const at = (c: WithWork, workers: Worker[] = []): State => state(c, workers, { stages: [...stages, waitStage] });
+  const queued = { handoffPending: '["ci","passed"]', handover: { prompt: 'write it' } };
+  expect(taskAction(inCi(queued), at(inCi(queued)))).toBe('start');
+  const running = inCi({ handoffPending: queued.handoffPending, workerId: 's1' });
+  expect(taskAction(running, at(running, [working()]))).toBe('open');
+  const closed = inCi({ handoffPending: queued.handoffPending });
+  expect(taskAction(closed, at(closed))).toBe('retry');
+  const blocked = inCi({ ...queued, item: { ...task().item, blockedBy: ['9'] } });
+  expect(taskAction(blocked, at(blocked))).toBeUndefined();
+});
+
 test('tentar de novo opens the Start dialog as iniciar does; it reads try again in English (#304)', async () => {
   const user = userEvent.setup();
   const failed = inCi({ stopped: true, error: 'CI failed: build' });

@@ -5,7 +5,7 @@ import { prGroups, repoName } from '../../pull-requests';
 import { liveRuns, startMode } from '../../task-runs';
 import { lastStageOf } from '../../flows.js';
 import { progress } from '../../task-tree';
-import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow } from '../../tasks';
+import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow, isBlocked } from '../../tasks';
 import { parentOf } from '../../task-tree';
 import type { Task, State, Status } from '../../types';
 import { act, actThen, focusRun } from '@/components/actions';
@@ -54,13 +54,15 @@ type ActionState = Pick<State, 'stages' | 'workers' | 'terminals' | 'deleteActiv
 // (dueActions skips one without) and the signal's row runs workerless stages; otherwise a start is a retry
 function workerlessAction(task: Task, state: ActionState, workerless: boolean): TaskAction | undefined {
   const live = activityOf(state, task.item.itemId);
+  // #1191: the wait ended and its handoff is not written: a start runs the queued one, else begins the wait again; a blocked task runs neither
+  if (live?.handoffPending !== undefined) return live.handover === undefined ? 'retry' : isBlocked(task.item) ? undefined : 'start';
   const placed = resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
   return workerless && placed && !live?.stopped && live?.error === undefined ? undefined : 'retry';
 }
 
 /** Which button the task shows (#542), by priority: out of tries → abrir, to its details (#913); an approval no live session holds back → aprovar (#829); a live session (aguardando você
  * among them, an approval pending or not) → abrir; the stage already ran and stopped → continuar; a delete-activity stage → excluir, while
- * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait-for-CI or a stopped wait stage → none while the wait will start by itself, else tentar de novo (#304); it can start →
+ * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait-for-CI or a stopped wait stage → none while the wait will start by itself, else tentar de novo (#304), and iniciar while the handoff its end asked for is queued (#1191); it can start →
  * iniciar. Outside the flow (#577, #578): none while canOpenSession refuses or on a show epic, abrir to the details with an activity (no stage to
  * continue), else iniciar. None for a blocked one and one with nothing to run. */
 export function taskAction(task: Task, state: ActionState, workerless = true): TaskAction | undefined {
