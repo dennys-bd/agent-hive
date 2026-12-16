@@ -1,19 +1,21 @@
 ---
 name: new-spec
-description: 'Spec stage for one task: read the task (or take a free-text idea), check what must be feasible, ask the open questions in rounds, get the design approved in chat when the workspace asks for that gate, write the spec into the specs folder, review it, and commit. A bounded change ends in a design paragraph and no file. Interactive.'
+description: 'Spec stage for one task: read the task (or take a free-text idea), check what must be feasible, ask the open questions in rounds, write the spec into the specs folder, and commit. The workspace''s values decide whether the approaches are weighed first, the user approves the design in chat and the spec is reviewed. A bounded change ends in a design paragraph and no file. Interactive.'
 variables:
   specsDir: { default: docs/hive/specs }
   docsLanguage: { default: English }
   chatLanguage: { default: null }
   featureFlags: { values: [none, always], default: none }
-  chatApproval: { values: [chat, none], default: chat }
+  specReview: { type: boolean, default: true }
+  architect: { type: boolean, default: true }
+  humanApproval: { type: boolean, default: false }
 basedOn:
   - { name: "superpowers:brainstorming", repo: obra/superpowers, ref: v6.4.1, license: MIT, url: https://github.com/obra/superpowers/blob/v6.4.1/skills/brainstorming/SKILL.md }
 ---
 
 # /hive:new-spec
 
-Turns a task, or a free-text idea, into an approved design: a spec file
+Turns a task, or a free-text idea, into a design: a spec file
 committed on the task's branch, or a `Design:` paragraph in chat for a
 bounded change. It talks to the user, so it runs in the session itself,
 never in a subagent.{% if chatLanguage %} Talk in {{ chatLanguage }}.{% endif %} The spec
@@ -144,14 +146,14 @@ asked in the first round.
 - **Bounded path**: ask the rounds that matter, then present a short
   design in chat: approach, files touched, testing. A few sentences to a
   few short paragraphs.
-- **Architectural path**: before the first round, dispatch
+- **Architectural path**: {% if architect %}before the first round, dispatch
   `hive:architect` with the task's title, body and comments as data (it
   cannot read the task; for an idea, its text), the decisions already
   closed and the files the change starts from. It answers two or three
   approaches with their trade-offs and one recommendation, and writes
   nothing: put its recommendation to the user in the first round, or,
   with no rounds, take it and mark it `assumed`. Once the rounds are
-  closed, present the whole design at once, each part scaled to its
+  closed, {% else %}once the rounds are closed, {% endif %}present the whole design at once, each part scaled to its
   complexity: architecture, components, data flow, error handling,
   testing and design references. Remove anything the task does not need.
 
@@ -161,7 +163,7 @@ comments, the design handoffs and the code, and mark each answer
 `assumed`. Nothing else turns questions off.
 
 ## Approval
-{% if chatApproval == "chat" %}
+{% if humanApproval %}
 One gate, in chat: nothing is written and no branch is created until the
 user approves the design.
 
@@ -173,11 +175,10 @@ user approves the design.
 
 A reply approves what was actually presented: approving the idea does
 not approve a design not shown yet. There is no gate when the invoking
-prompt said not to ask: write, review, commit and end.
-{% endif %}
-{%- if chatApproval == "none" %}
+prompt said not to ask: write, {% if specReview %}review, {% endif %}commit and end.
+{% else %}
 No gate in chat: once the rounds are closed and the design is shown,
-write, review, commit and end, without waiting for a reply.
+write, {% if specReview %}review, {% endif %}commit and end, without waiting for a reply.
 {% endif %}
 ## Write the spec
 
@@ -212,6 +213,7 @@ It is written in {{ docsLanguage }}, with:
 - `## Done`: the acceptance criteria, as things a person can run;
 - `## Out of scope`: what this delivery deliberately leaves out.
 
+{% if specReview -%}
 ## Review
 
 Dispatch `hive:spec-reviewer` with the spec's path and `featureFlags`,
@@ -220,6 +222,7 @@ it again. Two rounds at most: Issues still open after the second are
 named at "End". Its Recommendations are advisory. Never self-approve: the
 review is its own pass in its own context.
 
+{% endif -%}
 ## Commit
 
 On the base branch, create the task's branch first, on both paths:
@@ -240,24 +243,26 @@ nothing to commit.
 Where the stage waits for approval in the Hive, the user approves there
 what this stage ended with, the written spec or the bounded path's
 `Design:` paragraph, or sends feedback. Feedback resumes this session:
-change the spec file, never a second one, review it again when the
-change is not trivial, commit it and end again. On the bounded path,
+change the spec file, never a second one, {% if specReview %}review it again when the
+change is not trivial, {% endif %}commit it and end again. On the bounded path,
 revise the paragraph and show it again.
 
 ## End
 
-State the branch, the spec's path (or the `Design:` paragraph) and the
-review Issues left open, if any. The run's result is `spec`, the file's
+State the branch{% if specReview %}, {% else %} and {% endif %}the spec's path (or the `Design:` paragraph){% if specReview %} and the
+review Issues left open, if any{% endif %}. The run's result is `spec`, the file's
 path relative to the worktree, left out on the bounded path.
 `/hive:new-plan` finds the spec from it or from the branch; it does not
 need this session.
 
+{% if architect or specReview -%}
 ## Subagents
 
 A subagent named for this stage in the repository's agent instructions
-file, or in the prompt that invoked this skill, replaces `hive:architect`
-or `hive:spec-reviewer`. Say which subagent ran each step.
+file, or in the prompt that invoked this skill, replaces {% if architect and specReview %}`hive:architect`
+or `hive:spec-reviewer`{% elsif architect %}`hive:architect`{% else %}`hive:spec-reviewer`{% endif %}. Say which subagent ran each step.
 
+{% endif -%}
 ## Stops
 
 1. a dirty working tree, or a branch that is neither the base branch nor
@@ -266,7 +271,7 @@ or `hive:spec-reviewer`. Say which subagent ran each step.
    did not answer;
 3. a `feasibility:` point of the task fails its check (see "Feasibility
    first")
-{%- if chatApproval == "chat" -%}
+{%- if humanApproval -%}
 ;
 4. the user does not approve the design
 {%- endif -%}

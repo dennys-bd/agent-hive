@@ -22,7 +22,7 @@ const agentText = (agent: string): Promise<string> => readFile(join(PLUGIN, agen
 
 // #317: the variables each skill declares, confirmed against its text and the reference sections it follows
 const VARIABLES: Record<string, string[]> = {
-  'new-spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'chatApproval'],
+  'new-spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'specReview', 'architect', 'humanApproval'],
   'new-plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand'],
   'new-build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'new-pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
@@ -358,7 +358,7 @@ test('/hive:new-plan rendered with a value for each variable carries each where 
 });
 
 // #434: new-spec interpolates each value where it is used, reads no reference and no source of its own, and cuts no slices
-const NEW_SPEC_VALUES: Record<string, string> = { specsDir: 'design/specs', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', featureFlags: 'always', chatApproval: 'none' };
+const NEW_SPEC_VALUES: Record<string, string> = { specsDir: 'design/specs', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', featureFlags: 'always', humanApproval: 'true' };
 
 test('/hive:new-spec declares its own variables, interpolated where used, and reads no reference: no docsRepo, no source, no Hive tool but hive_task, no runner tool, no slices and no agent instructions file by name (#434)', async () => {
   const text = await skillText('new-spec');
@@ -376,18 +376,18 @@ test('/hive:new-spec declares its own variables, interpolated where used, and re
   const rendered = renderedFor(text);
   assert.doesNotMatch(rendered, /\{\{|\{%|## Conventions/, 'no Liquid and no list of values');
   for (const part of ['`docs/hive/specs/<YYYY-MM-DD>-<slug>-design.md`', 'is written in English', '`featureFlags`,\n`none`', 'one line each;\n- `## Done`',
-    '## Approval\n\nOne gate, in chat: nothing is written and no branch is created until the\nuser approves the design.', 'commit and end.\n\n## Write the spec', 'first");\n4. the user does not approve the design.\n']) assert.ok(rendered.includes(part), part);
-  for (const part of ['Talk in', '## Feature flags', 'No gate in chat']) assert.ok(!rendered.includes(part), `with no value, nothing says ${part}`);
+    '## Approval\n\nNo gate in chat: once the rounds are closed and the design is shown,\nwrite, review, commit and end, without waiting for a reply.\n\n## Write the spec', 'first").\n\nOn a stop']) assert.ok(rendered.includes(part), part);
+  for (const part of ['Talk in', '## Feature flags', 'One gate, in chat', 'does not approve']) assert.ok(!rendered.includes(part), `with no value, nothing says ${part}`);
 });
 
 test('/hive:new-spec rendered with a value for each variable carries each where it is used; another workspace keeps the defaults (#434)', async () => {
   const text = valued(await skillText('new-spec'), NEW_SPEC_VALUES);
   const mine = renderedFor(text);
   for (const part of ['`design/specs/<YYYY-MM-DD>-<slug>-design.md`', 'is written in Spanish', 'Talk in Portuguese.', '`featureFlags`,\n`always`', 'one line each;\n- `## Feature flags`: the flag each new behaviour ships behind',
-    '## Approval\n\nNo gate in chat: once the rounds are closed and the design is shown,\nwrite, review, commit and end, without waiting for a reply.\n\n## Write the spec', 'first").\n\nOn a stop']) assert.ok(mine.includes(part), part);
-  assert.ok(!mine.includes('One gate, in chat') && !mine.includes('does not approve'), 'with chatApproval none, no chat gate and no stop for it');
+    '## Approval\n\nOne gate, in chat: nothing is written and no branch is created until the\nuser approves the design.', 'commit and end.\n\n## Write the spec', 'first");\n4. the user does not approve the design.\n']) assert.ok(mine.includes(part), part);
+  assert.ok(!mine.includes('No gate in chat'), 'with humanApproval on, the chat gate and its stop (#1215)');
   const other = renderedFor(text, 'b');
-  assert.ok(!other.includes('Talk in') && other.includes('`docs/hive/specs/<YYYY-MM-DD>-<slug>-design.md`') && !other.includes('## Feature flags') && other.includes('One gate, in chat'), 'b keeps the defaults');
+  assert.ok(!other.includes('Talk in') && other.includes('`docs/hive/specs/<YYYY-MM-DD>-<slug>-design.md`') && !other.includes('## Feature flags') && other.includes('No gate in chat'), 'b keeps the defaults');
 });
 
 test("hive:spec-reviewer checks what /hive:new-spec writes: the sources of a closed decision and the flag section, no slices (#434); reads the repository's rules, names what is an Issue (#443)", async () => {

@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NO_BUILT_INS, parseTemplate, renderTemplate, type VariableValue } from '../src/template.js';
+
+// #1215: the variables that turn a review, an optional step or the user's approval on or off, one row per template
+const PLUGIN = fileURLToPath(new URL('../../assets/plugin', import.meta.url)); // runs from dist/test
+const STEPS: Record<string, Record<string, boolean>> = {
+  'skills/new-spec/SKILL.md.liquid': { specReview: true, architect: true, humanApproval: false },
+};
+// What the body says only while the variable is on, whatever the template's other variables hold
+const SAID: [path: string, variable: string, said: RegExp][] = [
+  ['skills/new-spec/SKILL.md.liquid', 'specReview', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m],
+  ['skills/new-spec/SKILL.md.liquid', 'architect', /hive:architect/],
+  ['skills/new-spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/],
+];
+
+const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
+/** The delivered body for workspace a; a failed render names its first error. */
+function bodyWith(text: string, variables: Record<string, VariableValue> = {}): string {
+  const result = renderTemplate(parseTemplate(text), { name: 'a', variables, globals: {}, builtIns: NO_BUILT_INS });
+  if (!result.ok) return assert.fail(`${result.errors[0]?.line}: ${result.errors[0]?.message}`);
+  return result.text.replace(/^---\n[\s\S]*?\n---\n/, '');
+}
+/** Every on/off combination of the names. */
+const combinations = (names: readonly string[]): Record<string, boolean>[] =>
+  names.reduce<Record<string, boolean>[]>((acc, name) => acc.flatMap((one) => [{ ...one, [name]: true }, { ...one, [name]: false }]), [{}]);
+/** The top-level list numbers that neither start a list nor follow the one before. */
+function gaps(body: string): number[] {
+  const numbers = [...body.matchAll(/^(\d+)\. /gm)].map(([, digits]) => Number(digits));
+  return numbers.filter((value, index) => value !== 1 && value !== (numbers[index - 1] ?? 0) + 1);
+}
+
+test('each template declares its step variables as booleans with their defaults (#1215)', async () => {
+  for (const [path, steps] of Object.entries(STEPS)) {
+    const { errors, variables } = parseTemplate(await templateText(path));
+    assert.deepEqual(errors, [], path);
+    for (const [name, on] of Object.entries(steps)) {
+      const declared = variables.find((variable) => variable.name === name);
+      assert.deepEqual([declared?.kind, declared?.default], ['boolean', on], `${path}: ${name}`);
+    }
+  }
+});
+
+test('every combination of a template\'s booleans renders with no Liquid, no gap in a numbered list and no doubled blank line (#1215)', async () => {
+  for (const path of Object.keys(STEPS)) {
+    const text = await templateText(path);
+    const names = parseTemplate(text).variables.filter((variable) => variable.kind === 'boolean').map((variable) => variable.name);
+    for (const values of combinations(names)) {
+      const body = bodyWith(text, values);
+      const label = `${path} ${JSON.stringify(values)}`;
+      assert.doesNotMatch(body, /\{\{|\{%/, label);
+      assert.deepEqual(gaps(body), [], label);
+      assert.doesNotMatch(body, /\n\n\n/, label);
+    }
+  }
+});
+
+test('a step that is off is not mentioned, and one that is on is (#1215)', async () => {
+  for (const [path, variable, said] of SAID) {
+    const text = await templateText(path);
+    const others = Object.keys(STEPS[path] ?? {}).filter((name) => name !== variable);
+    for (const values of combinations(others)) {
+      const label = `${path} ${variable} ${JSON.stringify(values)}`;
+      assert.match(bodyWith(text, { ...values, [variable]: true }), said, label);
+      assert.doesNotMatch(bodyWith(text, { ...values, [variable]: false }), said, label);
+    }
+  }
+});
+
+test('no description names a reviewer or the architect: a variable may have turned it off (#1215)', async () => {
+  for (const path of Object.keys(STEPS)) {
+    assert.doesNotMatch(String(parseTemplate(await templateText(path)).header.description), /hive:(architect|[a-z-]+-reviewer)/, path);
+  }
+});
+
+test('/hive:new-spec names each subagent it still dispatches, and has no Subagents section with both off (#1215)', async () => {
+  const text = await templateText('skills/new-spec/SKILL.md.liquid');
+  assert.match(bodyWith(text), /replaces `hive:architect`\s+or `hive:spec-reviewer`\. Say/);
+  assert.match(bodyWith(text, { specReview: false }), /replaces `hive:architect`\. Say/);
+  assert.match(bodyWith(text, { architect: false }), /replaces `hive:spec-reviewer`\. Say/);
+  assert.doesNotMatch(bodyWith(text, { architect: false, specReview: false }), /^## Subagents$/m);
+  assert.match(bodyWith(text, { architect: false }), /\*\*Architectural path\*\*: once the rounds are closed, present the whole design/);
+  assert.doesNotMatch(text, /chatApproval/, 'humanApproval took its place');
+});
