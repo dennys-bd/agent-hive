@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { TakeToFlowDialog } from '@/components/tasks/TakeToFlowDialog';
@@ -47,6 +47,17 @@ test('preselects the entry stage, marked, and folds the trailing action stages i
   expect(folded).toHaveClass('text-muted-foreground');
   expect(folded.closest('label')).toBeNull();
   expect(dialog.queryByRole('radio', { name: /checks/ })).toBeNull();
+});
+
+test('a wait at the end of the flow is folded with the automatic stages, unless it waits for the user\'s approval (#1187)', () => {
+  const ending = (name: string, conditions: Stage['conditions']): Flow => ({ name, transitions: [], stages: [stage('fix'), stage('PR', { action: 'wait', conditions }), stage('fim', { action: 'deleteActivity' })] });
+  const folded = open([ending('auto', ['ci', 'merge'])]);
+  expect(folded.dialog.getByText('PR · fim')).toBeInTheDocument();
+  expect(folded.dialog.queryByRole('radio', { name: 'PR' })).toBeNull();
+  cleanup();
+  const offered = open([ending('review', ['approval', 'ci'])]);
+  expect(offered.dialog.getByRole('radio', { name: 'PR' })).toBeInTheDocument();
+  expect(offered.dialog.getByText('fim')).toBeInTheDocument();
 });
 
 test('switching flow resets the stage to that flow entry', async () => {
