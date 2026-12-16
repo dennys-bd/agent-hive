@@ -524,7 +524,7 @@ export const taskLabel = (task: Pick<Task, 'item' | 'created'>): string => {
 
 /** Stopped tasks in an action stage whose delay has passed (#755: was dueDeletions), in source order, that no session run holds: a manual
  * Claude session on a task that is not manual (#208) runs inside the worktree, and git never removes one with a session inside; a terminal
- * does not hold it: a delete-activity stage closes it (#573). A task without auto is taken by a wait-for-CI stage always (#304: auto governs whether a worker starts, and a wait holds none) and by a
+ * does not hold it: a delete-activity stage closes it (#573), nor does a session hold a wait, which touches no worktree (#1191). A task without auto is taken by a wait-for-CI stage always (#304: auto governs whether a worker starts, and a wait holds none) and by a
  * delete-activity stage only when the scope's nonAutoTasks is on (#496). Blockers are about starting work, so they do not matter here; an orphan's activity is deleted like any other
  * (shouldWrite already keeps its source untouched). A workerless stage is due only while the signal's row runs them (#727). */
 export function dueActions(state: Pick<State, 'tasks' | 'stages' | 'deleteActivity' | 'workspaces' | 'sourceWorkspaces'> & WorkersState, now: number, workerless: boolean): Task[] {
@@ -536,7 +536,7 @@ export function dueActions(state: Pick<State, 'tasks' | 'stages' | 'deleteActivi
     const nonAuto = action === 'waitForCi' || action === 'wait' || (action === 'deleteActivity' && state.deleteActivity.nonAutoTasks); // #304, #1181: a wait holds no worker; #755: the scope widens its own stage only
     const allowed = isIdle(c, live, nonAuto) && !(action === 'wait' && live?.handoffPending !== undefined); // #1191: the wait ended; its handoff is being written
     const placed = action === 'deleteActivity' || resolveWorkspace(c, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
-    return allowed && placed && !hasSessionRun(c, state) && isDue(c, stage, now);
+    return allowed && placed && (action === 'wait' || !hasSessionRun(c, state)) && isDue(c, stage, now); // #1191: a session open on the task holds no wait
   });
 }
 

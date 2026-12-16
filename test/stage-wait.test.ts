@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reduce } from '../src/orchestrator.js';
 import { settle } from '../src/stage-wait.js';
 import { dueActions } from '../src/tasks.js';
-import { NO_TRANSITION } from '../src/types.js';
+import { NO_TRANSITION, WAIT_CONDITIONS } from '../src/types.js';
 import { approve, deepFreeze, feedback, ID, listed, live, PASSED, polled } from './fixtures/stage-wait.js';
 
 // A wait stage checking approval (#1181), end to end through reduce: the start, approve, feedback and a manual start after a stop.
@@ -72,4 +72,18 @@ test('settle and the answers never write to their input (#1181)', () => {
   approve(frozen);
   feedback(frozen);
   assert.doesNotThrow(() => settle(frozen, live(frozen)?.id ?? '', 'approval', 'pending'));
+});
+
+test('a wait starts with a session of the user\'s open on the task, whatever its conditions; a delete activity stage still waits for it to close (#1191)', () => {
+  const entered = polled([]).state;
+  const idle = entered.activities.map(({ wait: _wait, approval: _approval, ...rest }) => rest); // as before its start
+  const session = { id: 'w-free', runId: 'p-free', activityId: live(entered)?.id, agent: 'claude' as const, status: 'working' as const, freeSession: true as const };
+  const open = { ...entered, activities: idle, workers: [...entered.workers, session] };
+  for (const condition of WAIT_CONDITIONS) {
+    const stages = open.stages.map((s) => (s.name === 'PR' ? { ...s, conditions: [condition] } : s));
+    const { state } = reduce({ ...open, stages }, { type: 'poll', source: 'board', items: [listed('PR')] });
+    assert.deepEqual(live(state)?.wait?.passed, [], condition);
+  }
+  const deleting = open.stages.map((s) => (s.name === 'PR' ? { ...s, action: 'deleteActivity' as const, conditions: undefined } : s));
+  assert.deepEqual(dueActions({ ...open, stages: deleting }, Date.now(), true), []);
 });
