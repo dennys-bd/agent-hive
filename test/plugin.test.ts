@@ -27,7 +27,7 @@ const VARIABLES: Record<string, string[]> = {
   'new-build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'codeReview', 'securityReview', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'new-pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
   decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'decompositionReview', 'decompositionPauses', 'humanApproval'],
-  'new-benchmark': ['chatLanguage'],
+  'new-benchmark': ['chatLanguage', 'benchmarkReview', 'smokeRound'],
 };
 // A template rendered for `workspace`, with its values (#621) and built-ins (#742); a failure names its first error
 function renderedFor(text: string, workspace = 'a', variables: Record<string, VariableValue> = {}, builtIns: BuiltIns = NO_BUILT_INS): string {

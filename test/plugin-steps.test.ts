@@ -12,6 +12,7 @@ const STEPS: Record<string, Record<string, boolean>> = {
   'skills/new-plan/SKILL.md.liquid': { planReview: true, humanApproval: false },
   'skills/new-build/SKILL.md.liquid': { codeReview: true, securityReview: true },
   'skills/decomposition/SKILL.md.liquid': { decompositionReview: true, decompositionPauses: true, humanApproval: false },
+  'skills/new-benchmark/SKILL.md.liquid': { benchmarkReview: true, smokeRound: true },
 };
 // What the body says only while the variable is on, whatever the template's other variables hold
 const SAID: [path: string, variable: string, said: RegExp][] = [
@@ -25,6 +26,8 @@ const SAID: [path: string, variable: string, said: RegExp][] = [
   ['skills/decomposition/SKILL.md.liquid', 'decompositionReview', /^## Review$|reviewer|have it reviewed|the review's findings|and review/m],
   ['skills/decomposition/SKILL.md.liquid', 'decompositionPauses', /\bpauses?\b/i],
   ['skills/decomposition/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the tree/m],
+  ['skills/new-benchmark/SKILL.md.liquid', 'benchmarkReview', /^## Review$|reviewer|before the\s+review/m],
+  ['skills/new-benchmark/SKILL.md.liquid', 'smokeRound', /smoke|state\.json/i],
 ];
 
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
@@ -151,4 +154,11 @@ test('/hive:decomposition asks for the approval just before its end, and its ref
   assert.match(body, /\n## Approval\n[\s\S]*?There is no gate when the invoking prompt says not to ask\.\n\n## End\n/);
   assert.match(body, /The whole tree is approved at "Approval", not in a pause/);
   assert.doesNotMatch(await templateText('reference/decomposition.md'), /\bpause\b/);
+});
+
+test('/hive:new-benchmark without a smoke round ends by saying the full draft is ready, unless its review still blocks it (#1215)', async () => {
+  const text = await templateText('skills/new-benchmark/SKILL.md.liquid');
+  assert.match(bodyWith(text, { smokeRound: false }), /the reviewer's verdict, and tell the user\s+the full draft is ready to run, unless a finding is still blocking\./);
+  assert.match(bodyWith(text, { smokeRound: false, benchmarkReview: false }), /Report the full draft's id, and tell the user\s+the full draft is ready to run\.\n/);
+  assert.doesNotMatch(bodyWith(text), /^## \d/m, 'a section is named, never numbered');
 });

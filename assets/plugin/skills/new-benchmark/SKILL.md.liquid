@@ -1,9 +1,11 @@
 ---
 # original: written for the Hive, no external source
 name: new-benchmark
-description: 'Drafts a benchmark experiment from a question and what its arms change, through the Hive''s benchmark tools: walks a checklist of the mistakes that spend a round for nothing, has hive:benchmark-reviewer read the draft, then drafts a one-pair smoke round and reads how it went before the full run. Interactive; never runs, sleeps or evaluates an experiment.'
+description: 'Drafts a benchmark experiment from a question and what its arms change, through the Hive''s benchmark tools: walks a checklist of the mistakes that spend a round for nothing. The workspace''s values decide whether the draft is reviewed and whether a one-pair round is tried before the full run. Interactive; never runs, sleeps or evaluates an experiment.'
 variables:
   chatLanguage: { default: null }
+  benchmarkReview: { type: boolean, default: true }
+  smokeRound: { type: boolean, default: true }
 ---
 
 # /hive:new-benchmark
@@ -19,7 +21,7 @@ Nothing in this skill runs, sleeps or evaluates an experiment. It reads with
 `benchmark_list` and `benchmark_get` and saves with `benchmark_draft`, the
 Hive's benchmark tools; the user starts every run in the Hive.
 
-## 1. Input
+## Input
 
 - The task, as `hive_task` answers it, when the session has one: its title,
   body and comments. With `task: null`, the input is the session's argument
@@ -38,7 +40,7 @@ Ask the user, in one round, only what the input leaves open: the workspace,
 the tasks, the judge's rubric, how many pairs. Never ask what a default
 answers.
 
-## 2. Draft
+## Draft
 
 Start the full experiment with `benchmark_draft` (`workspace`, or `from`),
 then read it back with `benchmark_get`: its answer is the shape of every
@@ -49,10 +51,10 @@ leaves out stays as it is. The tool's description says what a run refuses in
 a flow and how an arm's `overrides.stages` work. `id` replaces the draft
 only while it has no round.
 
-## 3. The checklist
+## The checklist
 
-Walk every check on the draft and fix it with `benchmark_draft` before the
-review. Each check names what an experiment looked like when it failed it.
+Walk every check on the draft and fix it with `benchmark_draft`{% if benchmarkReview %} before the
+review{% endif %}. Each check names what an experiment looked like when it failed it.
 
 ### The arm exercises its variable
 
@@ -61,8 +63,8 @@ session, or the subagents it dispatches. Then ask whether that agent can
 reach the thing under test. A subagent limited to a fixed list of tools
 reaches no tool outside it, MCP tools included, and a session that prefers
 its own search tools may never call the one under test. An arm whose work
-is done by agents that cannot reach the variable measures nothing. The
-smoke round confirms this check in numbers.
+is done by agents that cannot reach the variable measures nothing.{% if smokeRound %} The
+smoke round confirms this check in numbers.{% endif %}
 
 ### No stage asks a question
 
@@ -90,7 +92,7 @@ in `dontAsk` mode the write was denied. Every path rule in
 `isolation.allowedTools` (`all` and each `perArm` entry) and in each arm's
 `rules` is anchored at the root: `Read(/**)`, `Edit(/**)`, `Write(/**)`,
 never `./**`. A new draft's default `allowedTools` carries
-`Read(./**) Edit(./**) Write(./**)`: rewrite them before the review.
+`Read(./**) Edit(./**) Write(./**)`: rewrite them{% if benchmarkReview %} before the review{% endif %}.
 
 ### An arm's MCP server comes through a plugin
 
@@ -149,8 +151,8 @@ user's commit signing, with no signing agent to answer. A suite red in
 every arm measures nothing. The command installs the dependencies first
 (`pnpm install --frozen-lockfile && …`) and turns signing off for its own
 git calls (`export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign
-GIT_CONFIG_VALUE_0=false && …`). The smoke round confirms the suite is
-green.
+GIT_CONFIG_VALUE_0=false && …`).{% if smokeRound %} The smoke round confirms the suite is
+green.{% endif %}
 
 ### No cleanup stage
 
@@ -162,7 +164,8 @@ already follows that rule: a `wait` that checks approval keeps that
 condition alone, and any other `wait` is skipped through its `passed` exit,
 or its `merged` one when it has no `passed`.
 
-## 4. Review
+{% if benchmarkReview -%}
+## Review
 
 Once every check holds, read the draft back with `benchmark_get` and
 dispatch the reviewer with it:
@@ -178,7 +181,9 @@ cannot settle as not verified. Fix each blocking finding with
 Show the user what is still blocking after the second, with the advisory
 findings and the verdict.
 
-## 5. Smoke round
+{% endif -%}
+{% if smokeRound -%}
+## Smoke round
 
 Before the full run, draft a second draft: `from` the full one, `pace`
 sent whole with `pairs: 1` and a `runTimeoutMs` of about two hours, and
@@ -243,12 +248,14 @@ Only when every run ended `done`, every arm reached its variable and the
 suite was green in at least one arm, tell the user the full draft is ready
 to run.
 
-## 6. End
+{% endif -%}
+## End
 
-Report the full draft's id, the last smoke draft's id, the reviewer's
-verdict and, per arm, how its smoke runs ended and what they counted:
+{% if smokeRound %}Report the full draft's id, the last smoke draft's id{% if benchmarkReview %}, the reviewer's
+verdict{% endif %} and, per arm, how its smoke runs ended and what they counted:
 statuses, counts, the tests' `passed` and `reason`, stage names and agent
-names only, never a transcript's text or the suite's output.
+names only, never a transcript's text or the suite's output.{% else %}Report the full draft's id{% if benchmarkReview %} and the reviewer's verdict{% endif %}, and tell the user
+the full draft is ready to run{% if benchmarkReview %}, unless a finding is still blocking{% endif %}.{% endif %}
 
 ## Stops
 
@@ -256,5 +263,7 @@ names only, never a transcript's text or the suite's output.
    say the benchmark tools are off and must be turned on in the Hive.
 2. `benchmark_draft` refuses the same problem twice: show the user its
    answer and stop.
+{%- if smokeRound %}
 3. No `state.json` at `${HIVE_PLUGIN_ROOT}/../..`: the smoke round cannot
    be read from this session; give the user the smoke draft's id and stop.
+{%- endif %}
