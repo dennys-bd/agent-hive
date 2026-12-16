@@ -2,6 +2,7 @@ import { activityOfWorker, taskOfWorker } from './activities.js';
 import { withoutControls } from './pty-paste.js';
 import { liveWorker, none, patch, type Reduced } from './reducer-kit.js';
 import { shellQuote } from './shell-init.js';
+import { takesInput } from './task-runs.js';
 import { stageOf } from './tasks.js';
 import { APPROVAL_HOLD_MAX_MIN, type Effect, type SemaphoreEvent, type State, type Worker } from './types.js';
 
@@ -38,10 +39,6 @@ export function noticeText(semaphore: string, argv: readonly string[], until?: s
 const hasPlace = (state: State, ptyId: string): boolean => Object.values(state.semaphores).some((s) => s.line.some((w) => w.ptyId === ptyId));
 const isInTurn = (state: State, ptyId: string, semaphore: string): boolean =>
   state.semaphores[semaphore]?.line.some((w) => w.ptyId === ptyId && w.turnUntil !== undefined) === true;
-
-// Decision 1: a paste lands in the agent's own input box only while it works or once its turn ended there; at any other prompt (a permission,
-// an elicitation, hive_ask, approval, backoff) its Enter would answer that prompt
-const takesInput = (w: Worker): boolean => w.status === 'working' || (w.status === 'waiting' && w.lastEvent?.kind === 'turn');
 
 // A Stop answered with the notice as the run's next prompt, in its own stage; a stage run always has its task and activity (#629)
 function stopAnswer(state: State, worker: Worker, ptyId: string, text: string): Effect[] {

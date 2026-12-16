@@ -40,8 +40,12 @@ export function feedbackSession(task: Task, state: Pick<State, 'activities' | 'a
   return (stage === undefined ? undefined : stageSession(task, state, stage)) ?? approvalSession(task, state);
 }
 
+/** Whether a run takes typed text (#799): a paste lands in the agent's own input box only while it works or once its turn ended there; at any
+ * other prompt (a permission, an elicitation, hive_ask, approval, backoff) its Enter would answer that prompt. */
+export const takesInput = (w: Worker): boolean => w.status === 'working' || (w.status === 'waiting' && w.lastEvent?.kind === 'turn');
+
 /** The user's own session open on `session` (#483): a live free session on the task. Typed into instead of spawning a second process on it. */
-export function openRunOf(task: Task, state: Pick<State, 'workers' | 'activities' | 'activityRecords'>, session: Session | undefined): (Worker & { runId: string }) | undefined {
+export function openRunOf(task: Task, state: Pick<State, 'workers' | 'activities' | 'activityRecords'>, session: Pick<Session, 'id'> | undefined): (Worker & { runId: string }) | undefined {
   if (!session) return undefined;
   return state.workers.find((s): s is Worker & { runId: string } =>
     s.freeSession === true && s.status !== 'empty' && s.activityId === activityOf(state, taskId(task))?.id && s.runId !== undefined && s.sessionId === session.id);

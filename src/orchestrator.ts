@@ -2,7 +2,7 @@
 import { inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
-import { withBase, withLocal, withRunPick } from './task-runs.js';
+import { openRunOf, withBase, withLocal, withRunPick } from './task-runs.js';
 import { withColumnWrite } from './column-write.js';
 import { activityOf, activityOfWorker, resultOf, liveTaskId, pruneWork, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withForkSync, withLocalActivities } from './activities.js';
 import { stageRunLaunch } from './launch-pick.js';
@@ -302,6 +302,7 @@ function start(state: State, itemId: string, taskBase?: TaskBase | null, workspa
   if (stage.action === 'deleteActivity') return startDeleteActivity(clearedError(state, task), task);
   const isHandoff = stage.action === 'wait' && canRunIn(stage, activity); // #1191: the handoff its wait asked for runs like a prompt
   if (stage.action === 'wait' && !isHandoff) return afterMerge(startWait(placed.state, task)); // #1181: no worker, no worktree; startWait clears the last stop and error itself; #1182: its PRs may be merged already
+  if (activity?.handover?.sessionId !== undefined && openRunOf(task, placed.state, { id: activity.handover.sessionId })) return none(state); // #1191: queued for a session still open in the user's run: never a second process on it
   const isHeld = holdsWorker(stage); // #755, #877: a commands or evaluate stage runs in the worktree, holding a worker
   if (!isHeld && (!canRunIn(stage, activity) || isBlocked(task.item))) return none(state); // a prompt, or a wait's handoff (#1191)
   const retried = clearedError(placed.state, task);

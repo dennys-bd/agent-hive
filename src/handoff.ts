@@ -1,7 +1,7 @@
 import { activityOf, recordsOf, withActivity, withRecord } from './activities.js';
 import { continueInPlace, none, type Reduced } from './reducer-kit.js';
 import { HANDOFF_PROMPT } from './spawn.js';
-import { feedbackSession, openRunOf, reviewedSession } from './task-runs.js';
+import { feedbackSession, openRunOf, reviewedSession, takesInput } from './task-runs.js';
 import { stageOf, taskId } from './tasks.js';
 import type { EndOf } from './transit.js';
 import { takeTry, transitionKey } from './transitions.js';
@@ -33,7 +33,7 @@ function withoutHandoff(state: State, id: string): State {
 }
 
 /** The task stays in its stage, its activity marked, and its session is asked for the handoff the way feedback reaches it (#268, #483): a run
- * at its Stop (`ptyId`) is answered in place; a session open in the user's own run has it typed in; otherwise it is queued for the next spawn,
+ * at its Stop (`ptyId`) is answered in place; a session open in the user's own run, at its input box, has it typed in; otherwise it is queued for the next spawn,
  * which resumes that session. The run's next hive_done and Stop, or a free session's hive_done, move the task, keyed by the transition the run's
  * next end takes (#134), with the user's `feedback` that transition fires with. An approve's state still has its approval, dropped here (#812),
  * so the session asked is the free one the approval names. */
@@ -49,7 +49,9 @@ export function askHandoff(asked: State, task: Task, exit: Transition, ptyId?: s
   if (worker && ptyId !== undefined && stage) return continueInPlace(marked, worker, ptyId, task, stage, [], HANDOFF_PROMPT, true);
   const session = handoffSession(task, state); // needsHandoff checked it is there: the next spawn resumes it
   const open = openRunOf(task, state, session);
-  if (open) return { state: marked, effects: [{ type: 'input', ptyId: open.runId, text: HANDOFF_PROMPT }] };
+  if (open && takesInput(open)) return { // #1191: a wait may end with nobody there, so never over a prompt of the session's: queued, it runs once the session closes
+    state: marked, effects: [{ type: 'input', ptyId: open.runId, text: HANDOFF_PROMPT }],
+  };
   return none(withActivity(state, { ...live, handover: { prompt: HANDOFF_PROMPT, ...(session ? { sessionId: session.id } : {}) } }));
 }
 

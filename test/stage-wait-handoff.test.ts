@@ -97,6 +97,19 @@ test('with the reviewed session open in the user\'s own run the request is typed
   assert.deepEqual([moved.tasks[0].stage, live(moved)?.handoffPending], ['Review', undefined]);
 });
 
+test('a session open at a prompt is never typed into, its Enter would answer it: the handoff queues, nothing starts beside the session, and it runs once that closes (#1191)', () => {
+  const { state: open, ptyId } = opened([to('passed')]);
+  const asking = reduce(open, { type: 'hook', ptyId, gitlabHosts: [], payload: { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Bash?' } }).state;
+  const session = asking.workers.find((w) => w.freeSession);
+  assert.deepEqual([session?.status, session?.lastEvent?.kind === 'turn'], ['waiting', false]);
+  const asked = approve(asking);
+  assert.deepEqual([asked.effects, live(asked.state)?.handover], [[], { prompt: HANDOFF_PROMPT, sessionId: buildSession(open) }]);
+  const started = reduce(asked.state, { type: 'start', itemId: ID });
+  assert.deepEqual([spawned(poll(asked.state).effects), spawned(started.effects), started.state.workers.length], [undefined, undefined, asked.state.workers.length], 'one process per session');
+  const closed = reduce(asked.state, { type: 'exit', ptyId });
+  assert.deepEqual([spawned(closed.effects)?.prompt, spawned(closed.effects)?.activity.sessionId], [HANDOFF_PROMPT, buildSession(open)]);
+});
+
 test('feedback sent to begin now keeps its text and the pending handoff while the open session writes it (#1191)', () => {
   const { state: open } = opened([PASSED, to('feedback', { prompt: 'Fix: {feedback}' })]);
   const { state } = reduce(open, { type: 'feedback', activityId: live(open)?.id ?? 'none', text: 'rename it', start: true });
