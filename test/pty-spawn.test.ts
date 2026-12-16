@@ -114,9 +114,9 @@ test('on the Windows lane a run under ConPTY prints, reads 132 columns after a r
   assert.deepEqual(run.posts, [`/hooks/exit ${run.ptyId} ${SECRET}`]);
 });
 
-// #389's redraw is for a view that just attached: it must get the screen painted again. Under ConPTY the two resizes back to back do not
-// reach a node program as two size changes (the first lane run saw none: libuv reads the console's size once the event arrives, and by then
-// it is back), but ConPTY holds the screen itself and paints it again on a resize. So the check is the repaint, by whichever of the two.
+// #389's redraw is for a view that just attached: it must get the screen painted again. Under ConPTY the two resizes do not reach a node
+// program as two size changes (the first lane run saw none, back to back; #1216 now holds them 200 ms apart, and the POSIX check of that is
+// test/pty-redraw.test.ts, which has no SIGWINCH to read here), but ConPTY holds the screen itself and paints it again on a resize. So the check is the repaint, by whichever of the two.
 test('on the Windows lane a redraw at the pty\'s own grid paints the screen again for a view that just attached (#389, #644)', onWindows, async (t) => {
   const run = await lane(t);
   await until(run.output, /ready 100x30/);
