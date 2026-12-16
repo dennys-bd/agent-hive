@@ -270,7 +270,7 @@ function redrawAt(h: HostMaps, ptyId: string, entry: Entry, target: TerminalSize
       entry.pty.resize(cols, rows);
       entry.grid = target;
     } catch (err) { // the fd closing under a racing exit: outside the socket's try, so a throw would be uncaught in the daemon
-      h.onError(`redraw: ${(err as NodeJS.ErrnoException).code ?? 'resize failed'}`);
+      h.onDebug(`pty ${shortId(ptyId)} redraw failed: ${(err as Error).message}`); // node-pty's resize errors carry no code and no path
     }
   }, REDRAW_HOLD_MS);
   timer.unref();
@@ -281,20 +281,22 @@ const sameGrid = (grid: TerminalSize | undefined, cols: number, rows: number): b
 
 // #808: the grid the pty already has is dropped, so a view that posts it again costs the program no SIGWINCH; unless the view asks for a
 // redraw (#389): it just attached, or its own grid changed while the pty's did not. #1216: during a redraw's hold the grid it returns to
-// counts as the pty's, so a repeat of it is dropped without restarting the timer; another grid cancels the return and applies at once.
+// counts as the pty's, so a repeat of it is dropped without restarting the timer; another grid cancels the return and applies at once, the
+// one-row-off size itself included, which is then a page's grid.
+// ponytail: A, B, A posted faster than the program looks is again a change it never sees; hold those too if two viewers ever show it
 function resize(h: HostMaps, ptyId: string, cols: number, rows: number, redraw = false): boolean {
   const entry = h.entries.get(ptyId);
   if (!entry) return false;
-  if (sameGrid(entry.hold?.target, cols, rows)) return true;
-  if (entry.hold !== undefined) {
-    clearTimeout(entry.hold.timer);
-    delete entry.hold;
-  }
-  if (sameGrid(entry.grid, cols, rows)) {
+  const held = entry.hold?.target;
+  if (sameGrid(held, cols, rows)) return true;
+  clearTimeout(entry.hold?.timer);
+  delete entry.hold;
+  if (held === undefined && sameGrid(entry.grid, cols, rows)) {
     if (redraw) redrawAt(h, ptyId, entry, { cols, rows });
     return true;
   }
-  h.onDebug(`pty ${shortId(ptyId)} resize ${entry.grid === undefined ? '-' : `${entry.grid.cols}x${entry.grid.rows}`} -> ${cols}x${rows}`);
+  const from = held ?? entry.grid;
+  h.onDebug(`pty ${shortId(ptyId)} resize ${from === undefined ? '-' : `${from.cols}x${from.rows}`} -> ${cols}x${rows}`);
   entry.pty.resize(cols, rows);
   entry.grid = { cols, rows };
   grow(h, entry.grid);
