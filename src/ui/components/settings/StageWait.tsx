@@ -26,7 +26,7 @@ export interface WaitExits {
   onSelect(id: string): void;
   onAdd(trigger: Trigger, isOpened: boolean): void; // isOpened: whether the new transition's editor opens
 }
-type WaitProps = BlockProps & { exits: WaitExits };
+type WaitProps = BlockProps & { exits: WaitExits; isSaveRefused?: boolean /* the last save was refused: an empty check list says why */ };
 
 const HINT: Record<WaitCondition, { on: MessageKey; off: MessageKey }> = {
   approval: { on: 'settings.stages.wait.approval.hint', off: 'settings.stages.wait.approval.off' },
@@ -91,8 +91,8 @@ function NoExit({ id, condition, onAdd }: { id: string; condition: WaitCondition
 }
 
 // The options of a condition that has some: the CI's, and the repositories the reviews leave out
-function Options({ id, stage, condition, onUpdate }: BlockProps & { condition: WaitCondition }) {
-  if (condition === 'ci') return <div className="col-span-full col-start-2 mt-2"><StageCi id={id} stage={stage} onUpdate={onUpdate} /></div>;
+function Options({ id, stage, condition, isSaveRefused, onUpdate }: Omit<WaitProps, 'exits'> & { condition: WaitCondition }) {
+  if (condition === 'ci') return <div className="col-span-full col-start-2 mt-2"><StageCi id={id} stage={stage} isRefused={isSaveRefused} onUpdate={onUpdate} /></div>;
   if (condition !== 'reviews') return null;
   return (
     <EntryList
@@ -103,7 +103,7 @@ function Options({ id, stage, condition, onUpdate }: BlockProps & { condition: W
   );
 }
 
-function ConditionRow({ id, stage, condition, exits, onUpdate }: WaitProps & { condition: WaitCondition }) {
+function ConditionRow({ id, stage, condition, exits, isSaveRefused, onUpdate }: WaitProps & { condition: WaitCondition }) {
   const isOn = stage.conditions.includes(condition);
   const exit = exitOf(stage, condition, exits.comb.transitions);
   const isLeft = !isOn && exit !== undefined; // its transition is still there, so the save is refused
@@ -126,13 +126,13 @@ function ConditionRow({ id, stage, condition, exits, onUpdate }: WaitProps & { c
           {t('settings.stages.wait.left', { trigger: triggerLabel(exit.when) })} · <button type="button" className="underline underline-offset-2" onClick={() => exits.onSelect(exit.id)}>{t('settings.stages.wait.left.open')}</button>
         </p>
       )}
-      {isOn && <Options id={id} stage={stage} condition={condition} onUpdate={onUpdate} />}
+      {isOn && <Options id={id} stage={stage} condition={condition} isSaveRefused={isSaveRefused} onUpdate={onUpdate} />}
     </div>
   );
 }
 
 // passou: what every checked condition together leads to
-function PassedRow({ id, stage, exits }: Omit<WaitProps, 'onUpdate'>) {
+function PassedRow({ id, stage, exits }: Omit<WaitProps, 'onUpdate' | 'isSaveRefused'>) {
   const exit = exits.comb.transitions.find((d) => d.from === stage.id && d.when === 'passed');
   const hint = <span className="text-muted-foreground text-xs">{t('settings.stages.wait.passed.hint')}</span>;
   if (exit === undefined) {
@@ -154,7 +154,7 @@ function PassedRow({ id, stage, exits }: Omit<WaitProps, 'onUpdate'>) {
 }
 
 /** The conditions a wait stage checks, in WAIT_CONDITIONS order, and where each one leads (#1187). */
-export function StageWait({ id, stage, exits, onUpdate }: WaitProps) {
+export function StageWait({ id, stage, exits, isSaveRefused, onUpdate }: WaitProps) {
   const isEmpty = stage.conditions.length === 0;
   const { returned } = exits;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the list comes back from the editor of the transition that was removed
@@ -167,7 +167,7 @@ export function StageWait({ id, stage, exits, onUpdate }: WaitProps) {
       <span id={`${id}-conditions`} className="font-medium text-sm leading-none">{t('settings.stages.conditions')}</span>
       {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of switches; a fieldset's legend cannot sit outside the border as drawn */}
       <div role="group" aria-labelledby={`${id}-conditions`} aria-describedby={isEmpty ? `${id}-conditions-empty` : undefined} className={`divide-y rounded-md border ${isEmpty ? 'border-destructive' : ''}`}>
-        {WAIT_CONDITIONS.map((c) => <ConditionRow key={c} id={id} stage={stage} condition={c} exits={exits} onUpdate={onUpdate} />)}
+        {WAIT_CONDITIONS.map((c) => <ConditionRow key={c} id={id} stage={stage} condition={c} exits={exits} isSaveRefused={isSaveRefused} onUpdate={onUpdate} />)}
         <PassedRow id={id} stage={stage} exits={exits} />
       </div>
       {isEmpty && <p id={`${id}-conditions-empty`} role="alert" className={REFUSAL}>{t('settings.stages.wait.empty')}</p>}

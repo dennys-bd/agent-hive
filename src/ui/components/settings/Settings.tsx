@@ -208,9 +208,9 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     const problem = validateSettings(draft);
     if (problem) {
       setSaveError(problem.message);
-      const { transition, stage } = problem;
+      const { transition, stage, setting } = problem;
       setView({ section: problem.section, ...(stage === undefined ? {} : { stage }) }); // #482: a stage's problem selects it
-      if (stage !== undefined) setJump((j) => ({ anchor: settingAnchor('settings.stages.agent', stage), n: (j?.n ?? 0) + 1 }));
+      if (stage !== undefined) setJump((j) => ({ anchor: settingAnchor(setting ?? 'settings.stages.agent', stage), n: (j?.n ?? 0) + 1 }));
       if (transition !== undefined) setFocus((f) => ({ transition, n: (f?.n ?? 0) + 1 })); // a new n re-selects it after the user moved away
       return;
     }
@@ -267,7 +267,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none
                 flowTasks: (id) => flowTaskCount(saved.flows.find((f) => f.id === id)?.name ?? '', info.config?.comb.flows ?? [], state?.tasks ?? []),
-                options, githubProjects, github, filterOptions, focus, stage: view.stage === undefined ? undefined : { id: view.stage, n: jump?.n ?? 0 },
+                options, githubProjects, github, filterOptions, focus, isSaveRefused: saveError !== undefined, stage: view.stage === undefined ? undefined : { id: view.stage, n: jump?.n ?? 0 },
                 onConnectGithub: () => void connect(), onLoadProjects: (row) => void loadProjects(row), onLoadColumns: (row) => void loadColumns(draft, row),
                 jiraOptions: jira.rows, onLoadJira: (row, load) => loadJira(draft, row, load),
                 onOpenSource: (id) => setView({ section: 'flow', source: id }), onAddSource: addSource, onOpenRules: () => setView({ section: 'rules' }),

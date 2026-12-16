@@ -20,7 +20,7 @@ export interface TransitionFocus { transition: string; n: number }
 export interface StageFocus { id: string; n: number }
 
 interface Flow { stages: StageDraft[]; transitions: TransitionDraft[] }
-interface StageEditorProps extends AgentProps, Flow { comb: FlowsDraft; /* #691: every flow's stages and transitions, for another flow's names and arrows */ flow: string; /* #565: the open flow's draft id, which + etapa gives the new stage */ sources: StageSource[]; commands: Command[]; workspaces: string[]; focus?: TransitionFocus; stage?: StageFocus; flowRow?: ReactNode /* #565: the flow row, the card's first row as the design draws it */; clashOf?(id: string): string | undefined; onChange(next: Flow): void }
+interface StageEditorProps extends AgentProps, Flow { comb: FlowsDraft; /* #691: every flow's stages and transitions, for another flow's names and arrows */ flow: string; /* #565: the open flow's draft id, which + etapa gives the new stage */ sources: StageSource[]; commands: Command[]; workspaces: string[]; focus?: TransitionFocus; isSaveRefused?: boolean; /* #1187 */ stage?: StageFocus; flowRow?: ReactNode /* #565: the flow row, the card's first row as the design draws it */; clashOf?(id: string): string | undefined; onChange(next: Flow): void }
 
 // + etapa and + transição in the card's header (#887, 6b); + transição needs a stage to leave from
 function StageActions({ onAddStage, onAddTransition, canAddTransition }: { onAddStage(): void; onAddTransition(): void; canAddTransition: boolean }) {
@@ -63,7 +63,7 @@ const legendOf = ({ flows }: FlowsDraft): string =>
 /** Settings › fluxo's etapas card (#134, 6b; its own card since #887): + etapa and + transição in the header, the load hint, the chart, its
  * legend, then the selected stage's or transition's editor. Every update is immutable; the selection is local, and a stale id (a reverted draft)
  * reads as the first stage. A refused save's focus selects its transition (#918). */
-export function StageEditor({ flow, comb, stages, transitions, sources, commands, workspaces, agents, defaultAgent, launchOptions, focus, stage: picked, flowRow, clashOf, onChange }: StageEditorProps) {
+export function StageEditor({ flow, comb, stages, transitions, sources, commands, workspaces, agents, defaultAgent, launchOptions, focus, isSaveRefused, stage: picked, flowRow, clashOf, onChange }: StageEditorProps) {
   const [selection, setSelection] = useSelection(stages, transitions, focus, picked);
   const transition = selection.kind === 'transition' ? transitions.find((d) => d.id === selection.id) : undefined;
   const index = Math.max(0, stages.findIndex((s) => s.id === (selection.kind === 'stage' ? selection.id : transition?.from)));
@@ -115,7 +115,7 @@ export function StageEditor({ flow, comb, stages, transitions, sources, commands
         <StageDetail
           key={stage.id} comb={comb} stage={stage} index={index} total={stages.length} stages={stages} transitions={transitions} sources={sources} commands={commands} workspaces={workspaces}
           agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} clash={clashOf?.(stage.id)} onUpdate={updateStage} onMove={move} onRemove={removeStage}
-          returned={selection.kind === 'stage' && selection.id === stage.id ? selection.returned : undefined}
+          isSaveRefused={isSaveRefused} returned={selection.kind === 'stage' && selection.id === stage.id ? selection.returned : undefined}
           onSelectTransition={(id) => setSelection({ kind: 'transition', id, back: stage.id })} onAddTransition={addTransition}
         />
       )}

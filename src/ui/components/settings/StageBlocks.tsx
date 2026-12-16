@@ -195,7 +195,7 @@ export interface CommandsProps { commands: readonly Command[]; workspaces: reado
 
 /** Executa: the action; on a prompt or skill stage (#710) the run fields, the prompt or the skill, the approval switch (#268), the handoff
  * switch (#692) and the clear-session switch (#494); on a commands stage its commands block (#755), on a wait its conditions (#1187), on an evaluate stage its reviewers, judge and rubric (#877). */
-export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOptions, canContinue, commands, workspaces, exits }: BlockProps & AgentProps & ContinueProps & CommandsProps & { exits: WaitExits }) {
+export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOptions, canContinue, commands, workspaces, exits, isSaveRefused }: BlockProps & AgentProps & ContinueProps & CommandsProps & { exits: WaitExits; isSaveRefused?: boolean }) {
   const runsAgent = isAgentDraft(stage);
   const agent = stage.agent === '' ? defaultAgent : stage.agent;
   return (
@@ -203,7 +203,7 @@ export function StageRun({ id, stage, onUpdate, agents, defaultAgent, launchOpti
       <div className="md:w-56"><ActionSelect id={id} stage={stage} onUpdate={onUpdate} /></div>
       {runsAgent && <WorkerFields id={id} stage={stage} onUpdate={onUpdate} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} canContinue={canContinue} />}
       {stage.action === 'commands' && <StageCommands id={id} stage={stage} options={commands} workspaces={workspaces} onUpdate={onUpdate} />}
-      {stage.action === 'wait' && <StageWait id={id} stage={stage} exits={exits} onUpdate={onUpdate} />}
+      {stage.action === 'wait' && <StageWait id={id} stage={stage} exits={exits} isSaveRefused={isSaveRefused} onUpdate={onUpdate} />}
       {stage.action === 'evaluate' && <StageEvaluate id={id} stage={stage} onUpdate={onUpdate} agents={agents} defaultAgent={defaultAgent} launchOptions={launchOptions} />}
       {stage.action === '' && (
         <Field id={`${id}-prompt`} anchor={settingAnchor('settings.stages.prompt', stage.id)} label={t('settings.stages.prompt')} hint={t('settings.stages.prompt.hint')}>
