@@ -10,6 +10,7 @@ const PLUGIN = fileURLToPath(new URL('../../assets/plugin', import.meta.url)); /
 const STEPS: Record<string, Record<string, boolean>> = {
   'skills/new-spec/SKILL.md.liquid': { specReview: true, architect: true, humanApproval: false },
   'skills/new-plan/SKILL.md.liquid': { planReview: true, humanApproval: false },
+  'skills/new-build/SKILL.md.liquid': { codeReview: true, securityReview: true },
 };
 // What the body says only while the variable is on, whatever the template's other variables hold
 const SAID: [path: string, variable: string, said: RegExp][] = [
@@ -18,6 +19,8 @@ const SAID: [path: string, variable: string, said: RegExp][] = [
   ['skills/new-spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/],
   ['skills/new-plan/SKILL.md.liquid', 'planReview', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m],
   ['skills/new-plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m],
+  ['skills/new-build/SKILL.md.liquid', 'codeReview', /code.review/i],
+  ['skills/new-build/SKILL.md.liquid', 'securityReview', /security.(review|pass)/i],
 ];
 
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
@@ -104,4 +107,26 @@ test('hive:planner skips a review and an approval only when the skill has them, 
   assert.match(text, /skip "Review" and "Approval", when the skill has them/);
   assert.match(text, /when the skill has a "Review", that the plan is unreviewed/);
   assert.doesNotMatch(String(parseTemplate(text).header.description), /reviews/);
+});
+
+test('/hive:new-build keeps its open findings and the stop on CRITICAL while either review is on, whichever the notes are (#1215)', async () => {
+  const text = await templateText('skills/new-build/SKILL.md.liquid');
+  for (const values of combinations(['walkthrough', 'codeReview', 'securityReview'])) {
+    const body = bodyWith(text, values);
+    const label = JSON.stringify(values);
+    for (const said of ['## Open findings', 'CRITICAL findings that cannot be fixed', 'a fix from the reviews', 'language-specific reviewer']) {
+      assert.equal(body.replace(/\s+/g, ' ').includes(said), values.codeReview || values.securityReview, `${label}: ${said}`);
+    }
+    assert.doesNotMatch(body, /\bstage \d/i, `${label}: a section is named, never numbered`);
+  }
+});
+
+test('each review of /hive:new-build stands without the other (#1215)', async () => {
+  const text = await templateText('skills/new-build/SKILL.md.liquid');
+  const both = bodyWith(text);
+  assert.match(both, /saying in its prompt that a security pass\s+follows\. Fix CRITICAL/);
+  assert.match(both, /On the same diff, after the code review's fixes\./);
+  const security = bodyWith(text, { codeReview: false });
+  assert.match(security, /On the whole diff, once every task is green\./);
+  assert.match(security, /MEDIUM: fix\s+when cheap, otherwise keep them for the walkthrough/);
 });
