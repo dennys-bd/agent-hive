@@ -13,6 +13,8 @@ const STEPS: Record<string, Record<string, boolean>> = {
   'skills/new-build/SKILL.md.liquid': { codeReview: true, securityReview: true },
   'skills/decomposition/SKILL.md.liquid': { decompositionReview: true, decompositionPauses: true, humanApproval: false },
   'skills/new-benchmark/SKILL.md.liquid': { benchmarkReview: true, smokeRound: true },
+  'agents/designer.md.liquid': { designReview: true },
+  'agents/system-designer.md.liquid': { systemDesignReview: true },
 };
 // What the body says only while the variable is on, whatever the template's other variables hold
 const SAID: [path: string, variable: string, said: RegExp][] = [
@@ -28,6 +30,8 @@ const SAID: [path: string, variable: string, said: RegExp][] = [
   ['skills/decomposition/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the tree/m],
   ['skills/new-benchmark/SKILL.md.liquid', 'benchmarkReview', /^## Review$|reviewer|before the\s+review/m],
   ['skills/new-benchmark/SKILL.md.liquid', 'smokeRound', /smoke|state\.json/i],
+  ['agents/designer.md.liquid', 'designReview', /^## (Review|Open findings)$|reviewer|the review\b|reviewed|"Audit"|blocking/m],
+  ['agents/system-designer.md.liquid', 'systemDesignReview', /^## (Review|Open findings)$|reviewer|the review\b|blocking/m],
 ];
 
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
@@ -161,4 +165,15 @@ test('/hive:new-benchmark without a smoke round ends by saying the full draft is
   assert.match(bodyWith(text, { smokeRound: false }), /the reviewer's verdict, and tell the user\s+the full draft is ready to run, unless a finding is still blocking\./);
   assert.match(bodyWith(text, { smokeRound: false, benchmarkReview: false }), /Report the full draft's id, and tell the user\s+the full draft is ready to run\.\n/);
   assert.doesNotMatch(bodyWith(text), /^## \d/m, 'a section is named, never numbered');
+});
+
+test('a designer with its review off still runs its check, and with it on asks the calling session for the reviewer (#1215)', async () => {
+  for (const [path, variable, check, reviewer] of [
+    ['agents/designer.md.liquid', 'designReview', /^## Check that each screen renders$/m, 'hive:design-reviewer'],
+    ['agents/system-designer.md.liquid', 'systemDesignReview', /^## The check$/m, 'hive:system-design-reviewer'],
+  ] as const) {
+    const text = await templateText(path);
+    assert.match(bodyWith(text, { [variable]: false }), check, path);
+    assert.match(bodyWith(text), new RegExp(`Your answer then asks the calling session to dispatch\\s+\`${reviewer}\``), path);
+  }
 });

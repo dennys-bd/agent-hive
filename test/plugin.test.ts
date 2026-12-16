@@ -516,10 +516,10 @@ test('hive:security-reviewer reviews the diff its prompt gives, is read-only, ch
 });
 
 // #416: the designer's conventions; #439: no docsRepo, no conventions list: each value is interpolated where it is used
-const DESIGNER_VARIABLES = ['designsDir', 'docsLanguage', 'chatLanguage', 'designSystem'];
+const DESIGNER_VARIABLES = ['designsDir', 'docsLanguage', 'chatLanguage', 'designSystem', 'designReview'];
 const DESIGNER_VALUES: Record<string, string> = { designsDir: 'design/screens', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', designSystem: 'docs/design-system.md' };
 
-test('hive:designer is a template: it declares its four conventions, and a workspace with no value gets each default where it is used, no Liquid, no list and no variables in its header (#416, #439)', async () => {
+test('hive:designer is a template: it declares its conventions, and a workspace with no value gets each default where it is used, no Liquid, no list and no variables in its header (#416, #439)', async () => {
   const text = await agentText('designer');
   const parsed = parseTemplate(text);
   assert.deepEqual(parsed.errors, []);
@@ -566,7 +566,7 @@ test('hive:designer carries no Hive MCP instruction: the protocol says when to c
   const text = await agentText('designer');
   for (const tool of ['hive_done', 'hive_reply', 'hive_ask', 'hive_conventions', 'hive_stop']) assert.ok(!text.includes(tool), `the designer names ${tool}`);
   const { description = '' } = frontmatter(text);
-  for (const name of ['SendMessage', 'hive:design-reviewer']) assert.ok(description.includes(name), `its description does not name ${name}`);
+  for (const part of ['SendMessage', 'do what its answer asks']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
   for (const name of ['in part <path>', 'hive:design-reviewer', 'design-handoff.md']) assert.ok(text.includes(name), `its text does not name ${name}`);
 });
 
@@ -738,11 +738,11 @@ test('hive:system-design-reviewer reads the shared subset from the plugin root, 
 });
 
 // #957: the system designer's variables, each interpolated where it is used, as hive:designer's are (#439)
-const SYSTEM_DESIGNER_VARIABLES = ['systemDesignsDir', 'docsLanguage', 'chatLanguage'];
+const SYSTEM_DESIGNER_VARIABLES = ['systemDesignsDir', 'docsLanguage', 'chatLanguage', 'systemDesignReview'];
 const SYSTEM_DESIGNER_VALUES: Record<string, string> = { systemDesignsDir: 'design/system', docsLanguage: 'Spanish', chatLanguage: 'Portuguese' };
 const bodyOf = (text: string): string => text.replace(/^---\n[\s\S]*?\n---\n/, '');
 
-test('hive:system-designer is a template: it declares its three variables, and a workspace with no value gets each default where it is used, no Liquid, no list and no variables in its header (#957)', async () => {
+test('hive:system-designer is a template: it declares its variables, and a workspace with no value gets each default where it is used, no Liquid, no list and no variables in its header (#957)', async () => {
   const text = await agentText('system-designer');
   const parsed = parseTemplate(text);
   assert.deepEqual(parsed.errors, []);
@@ -775,7 +775,7 @@ test('hive:system-designer writes new diagrams pending, never marks a laid-out o
   assert.match(text, /When rules disagree, the most specific wins: what the user says in the round; the instructions at `\{\{ systemDesignsDir \}\}`;/, 'the repository and its folder win over the plugin\'s rules');
   for (const tool of HIVE_MCP_TOOLS) assert.ok(!text.includes(tool), `the system designer names ${tool}`);
   const { description = '' } = frontmatter(text);
-  for (const name of ['SendMessage', 'hive:system-design-reviewer']) assert.ok(description.includes(name), `its description does not name ${name}`);
+  for (const part of ['SendMessage', 'do what its answer asks']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
 });
 
 // #743: prose wraps at any space; a phrase is checked on the text with its whitespace collapsed
