@@ -5,7 +5,7 @@ import { withResult } from './record-kit.js';
 import { ensureActivity, none, type Reduced, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
 import { onSource, sourceOf, stageOf, taskId } from './tasks.js';
 import { advance, type EndOf } from './transit.js';
-import { exitOf } from './transitions.js';
+import { exitOf, transitionByKey } from './transitions.js';
 import { NO_TRANSITION, WAIT_CONDITIONS, type Activity, type Effect, type Stage, type StageCi, type StageWait, type State, type Task, type Trigger, type WaitCondition } from './types.js';
 
 // A wait stage (#1181), beside stage-ci.ts and out of orchestrator.ts, which is over 800 lines. Pure: every function returns new objects. Every
@@ -141,6 +141,17 @@ export function settleMerges(state: State): Reduced {
 export function haltWait(state: State, activityId: string): State {
   const activity = state.activities.find((a) => a.id === activityId);
   return activity?.wait === undefined ? state : withActivity(state, stoppedWork(ended(activity)));
+}
+
+/** A task in a wait stage whose activity holds no wait, at a boot (#1191): what an old shape left there (a CI read, an awaited approval, queued
+ * feedback) goes, or nothing would ever start the wait; the poll after the boot does. A queued handoff its transition still waits for stays. A
+ * save never needs this: reconcileWaits follows it. */
+export function bootedWait(state: State, activity: Activity): Activity {
+  const stage = stageOf(state.stages, taskOfActivity(state, activity.id)?.stage);
+  if (stage?.action !== 'wait' || activity.wait !== undefined || activity.workerId !== undefined) return activity;
+  if (activity.handover !== undefined && transitionByKey(state.transitions, activity.handoffPending) !== undefined) return activity;
+  const { ci: _ci, approval: _approval, handover: _handover, ...rest } = withoutPendingHandoff(activity);
+  return rest;
 }
 
 // What a wait going on under the conditions `stage` now checks (#1183): a removed one's pending state goes, approval's or the CI's, and an added

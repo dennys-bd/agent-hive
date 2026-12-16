@@ -13,7 +13,7 @@ import { haltCommands } from './stage-commands.js';
 import { advance, type EndOf, take } from './transit.js';
 import { exitName, exitOf, transitionByKey } from './transitions.js';
 import { haltCi, uncollected } from './stage-ci.js';
-import { haltWait, withoutPendingHandoff } from './stage-wait.js';
+import { bootedWait, haltWait, withoutPendingHandoff } from './stage-wait.js';
 import { haltEvaluate } from './stage-evaluate.js';
 import type { Activity, Task, CloseAction, Effect, HiveEvent, SleepCause, Terminal, Trigger, Worker, State } from './types.js';
 import { openingSignal } from './signals.js';
@@ -139,7 +139,7 @@ export function boot(state: State): Reduced {
   const closed = occupied.reduce((acc, worker) => closeRun(acc, worker, Date.parse(worker.seenAt ?? worker.startedAt ?? ''), !cleanStop && !holding(worker)), start);
   const held = new Set(closed.workers.flatMap((s) => (s.status !== 'empty' ? [s.id] : [])));
   const tasks = closed.tasks.map(({ leaving: _leaving, ...c }) => c);
-  const activities = closed.activities.map(bootedWork).map((a) => (a.workerId !== undefined && !held.has(a.workerId) ? { ...a, workerId: undefined } : a));
+  const activities = closed.activities.map(bootedWork).map((a) => (a.workerId !== undefined && !held.has(a.workerId) ? { ...a, workerId: undefined } : a)).map((a) => bootedWait(closed, a)); // #1191
   const unheld: State = { ...closed, tasks, activities, ...(crashed.length > 0 ? { crash: { at: new Date().toISOString(), tasks: crashed } } : {}) };
   const lost = closed.tasks.filter((c) => c.leaving).reduce((acc, c) => withError(acc, c, LEAVING_LOST), unheld);
   return none(withLocalActivities(lost));
