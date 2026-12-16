@@ -16,22 +16,23 @@ const STEPS: Record<string, Record<string, boolean>> = {
   'agents/designer.md.liquid': { designReview: true },
   'agents/system-designer.md.liquid': { systemDesignReview: true },
 };
-// What the body says only while the variable is on, whatever the template's other variables hold
-const SAID: [path: string, variable: string, said: RegExp][] = [
-  ['skills/new-spec/SKILL.md.liquid', 'specReview', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m],
-  ['skills/new-spec/SKILL.md.liquid', 'architect', /hive:architect/],
-  ['skills/new-spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/],
-  ['skills/new-plan/SKILL.md.liquid', 'planReview', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m],
-  ['skills/new-plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m],
-  ['skills/new-build/SKILL.md.liquid', 'codeReview', /code.review/i],
-  ['skills/new-build/SKILL.md.liquid', 'securityReview', /security.(review|pass)/i],
-  ['skills/decomposition/SKILL.md.liquid', 'decompositionReview', /^## Review$|reviewer|have it reviewed|the review's findings|and review/m],
-  ['skills/decomposition/SKILL.md.liquid', 'decompositionPauses', /\bpauses?\b/i],
-  ['skills/decomposition/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the tree/m],
-  ['skills/new-benchmark/SKILL.md.liquid', 'benchmarkReview', /^## Review$|reviewer|before the\s+review/m],
-  ['skills/new-benchmark/SKILL.md.liquid', 'smokeRound', /smoke|state\.json/i],
-  ['agents/designer.md.liquid', 'designReview', /^## (Review|Open findings)$|reviewer|the review\b|reviewed|"Audit"|blocking/m],
-  ['agents/system-designer.md.liquid', 'systemDesignReview', /^## (Review|Open findings)$|reviewer|the review\b|blocking/m],
+// What the body says only while the variable is on, whatever the template's other variables hold: any of `said` is a leftover when it is off,
+// and `step` is the step itself, which no mention elsewhere stands in for when it is on
+const SAID: [path: string, variable: string, said: RegExp, step: RegExp][] = [
+  ['skills/new-spec/SKILL.md.liquid', 'specReview', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m, /^## Review$/m],
+  ['skills/new-spec/SKILL.md.liquid', 'architect', /hive:architect/, /dispatch\s+`hive:architect`/],
+  ['skills/new-spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/, /^One gate, in chat/m],
+  ['skills/new-plan/SKILL.md.liquid', 'planReview', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m, /^## Review$/m],
+  ['skills/new-plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m, /^## Approval$/m],
+  ['skills/new-build/SKILL.md.liquid', 'codeReview', /code.review/i, /^## Code review$/m],
+  ['skills/new-build/SKILL.md.liquid', 'securityReview', /security.(review|pass)/i, /^## Security review$/m],
+  ['skills/decomposition/SKILL.md.liquid', 'decompositionReview', /^## Review$|reviewer|have it reviewed|the review's findings|and review/m, /^## Review$/m],
+  ['skills/decomposition/SKILL.md.liquid', 'decompositionPauses', /\bpauses?\b/i, /^## Pauses$/m],
+  ['skills/decomposition/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the tree/m, /^## Approval$/m],
+  ['skills/new-benchmark/SKILL.md.liquid', 'benchmarkReview', /^## Review$|reviewer|before the\s+review/m, /^## Review$/m],
+  ['skills/new-benchmark/SKILL.md.liquid', 'smokeRound', /smoke|state\.json/i, /^## Smoke round$/m],
+  ['agents/designer.md.liquid', 'designReview', /^## (Review|Open findings)$|reviewer|the review\b|reviewed|"Audit"|blocking/m, /^## Review$/m],
+  ['agents/system-designer.md.liquid', 'systemDesignReview', /^## (Review|Open findings)$|reviewer|the review\b|blocking/m, /^## Review$/m],
 ];
 
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
@@ -76,12 +77,14 @@ test('every combination of a template\'s booleans renders with no Liquid, no gap
 });
 
 test('a step that is off is not mentioned, and one that is on is (#1215)', async () => {
-  for (const [path, variable, said] of SAID) {
+  for (const [path, variable, said, step] of SAID) {
     const text = await templateText(path);
     const others = Object.keys(STEPS[path] ?? {}).filter((name) => name !== variable);
     for (const values of combinations(others)) {
       const label = `${path} ${variable} ${JSON.stringify(values)}`;
-      assert.match(bodyWith(text, { ...values, [variable]: true }), said, label);
+      const on = bodyWith(text, { ...values, [variable]: true });
+      assert.match(on, said, label);
+      assert.match(on, step, label);
       assert.doesNotMatch(bodyWith(text, { ...values, [variable]: false }), said, label);
     }
   }
@@ -115,6 +118,7 @@ test('/hive:new-plan asks for the approval after the review and before the commi
 
 test('hive:planner skips a review and an approval only when the skill has them, and its description promises neither (#1215)', async () => {
   const text = await templateText('agents/planner.md');
+  assert.match(text, /when it has an "Approval", that the user has not approved it/, 'a gate that is on and skipped is said');
   assert.match(text, /skip "Review" and "Approval", when the skill has them/);
   assert.match(text, /when the skill has a "Review", that the plan is unreviewed/);
   assert.doesNotMatch(String(parseTemplate(text).header.description), /reviews/);

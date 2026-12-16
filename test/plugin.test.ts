@@ -566,7 +566,7 @@ test('hive:designer carries no Hive MCP instruction: the protocol says when to c
   const text = await agentText('designer');
   for (const tool of ['hive_done', 'hive_reply', 'hive_ask', 'hive_conventions', 'hive_stop']) assert.ok(!text.includes(tool), `the designer names ${tool}`);
   const { description = '' } = frontmatter(text);
-  for (const part of ['SendMessage', 'do what its answer asks']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
+  for (const part of ['SendMessage', 'its answer asks for a review', 'two rounds at most']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
   for (const name of ['in part <path>', 'hive:design-reviewer', 'design-handoff.md']) assert.ok(text.includes(name), `its text does not name ${name}`);
 });
 
@@ -775,7 +775,7 @@ test('hive:system-designer writes new diagrams pending, never marks a laid-out o
   assert.match(text, /When rules disagree, the most specific wins: what the user says in the round; the instructions at `\{\{ systemDesignsDir \}\}`;/, 'the repository and its folder win over the plugin\'s rules');
   for (const tool of HIVE_MCP_TOOLS) assert.ok(!text.includes(tool), `the system designer names ${tool}`);
   const { description = '' } = frontmatter(text);
-  for (const part of ['SendMessage', 'do what its answer asks']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
+  for (const part of ['SendMessage', 'its answer asks for a review', 'two rounds at most']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
 });
 
 // #743: prose wraps at any space; a phrase is checked on the text with its whitespace collapsed
