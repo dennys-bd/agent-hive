@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStage } from '../src/config.js';
+import { parseFlows } from '../src/config-flows.js';
 import { parseTransitions, type FlowScope } from '../src/config-transitions.js';
 import type { Stage } from '../src/types.js';
 
@@ -41,7 +42,7 @@ test('a wait takes no prompt, approval, verdicts, agent, model or session, namin
 
 const CI = { action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
 
-test('ci is admitted alone, after approval and before merge, with the CI keys of a wait for CI (#1183)', () => {
+test('ci is admitted alone, after approval and before merge, with its CI keys (#1183)', () => {
   for (const conditions of [['ci'], ['approval', 'ci'], ['approval', 'ci', 'merge']]) {
     const keys = { action: 'wait', conditions, ciChecks: 'list', checks: ['build', 'e2e-*'], rerunOnce: true, timeout: '30m', queueTimeout: '2h' };
     assert.deepEqual(stage(keys), { name: 'PR', from: { board: ['PR'] }, ...keys });
@@ -49,7 +50,7 @@ test('ci is admitted alone, after approval and before merge, with the CI keys of
   assert.deepEqual(stage(CI), { name: 'PR', from: { board: ['PR'] }, ...CI });
 });
 
-test('a wait checking ci refuses a missing, invalid or misplaced CI key with a wait for CI\'s message (#1183)', () => {
+test('a wait checking ci refuses a missing, invalid or misplaced CI key (#1183)', () => {
   refused({ ...CI, ciChecks: undefined }, `"${FIELD}.ciChecks" must be "required", "all" or "list"`);
   refused({ ...CI, ciChecks: 'some' }, `"${FIELD}.ciChecks" must be "required", "all" or "list"`);
   refused({ ...CI, rerunOnce: undefined }, `"${FIELD}.rerunOnce" must be true or false`);
@@ -64,9 +65,24 @@ test('a CI key outside a wait checking ci names what it needs; conditions that a
   const keys = { ciChecks: 'all', checks: ['build'], rerunOnce: true, timeout: '30m', queueTimeout: '2h' };
   for (const [key, value] of Object.entries(keys)) {
     refused({ action: 'wait', conditions: ['approval'], [key]: value }, `"${FIELD}.${key}" needs "ci" in "conditions"`);
-    refused({ prompt: '/p', [key]: value }, `"${FIELD}.${key}" needs "action": "waitForCi"`);
+    refused({ prompt: '/p', [key]: value }, `"${FIELD}.${key}" needs "action": "wait" with "ci" in "conditions"`);
   }
   refused({ action: 'wait', conditions: 'ci' }, `"${FIELD}.conditions" must be a non-empty list`);
+});
+
+const WAIT_FOR_CI = `"${FIELD}.action" "waitForCi" was retired: use "action": "wait" with "conditions": ["ci"], left on "passed" and "ciFailed"`;
+const GATE = `"${FIELD}.approval" needs a "prompt" or a skill: a stage that only waits for approval is "action": "wait" with "conditions": ["approval"], left on "passed" and "feedback"`;
+
+test('the two stages the wait replaced are refused with what to write instead, before any other fault of the stage (#1191)', () => {
+  refused({ action: 'waitForCi', ciChecks: 'all', rerunOnce: false }, WAIT_FOR_CI);
+  refused({ action: 'waitForCi', ciChecks: 'some', prompt: '/p', from: 7 }, WAIT_FOR_CI);
+  refused({ approval: true }, GATE);
+  refused({ approval: true, verdicts: ['ok'], clearSession: true, from: 7 }, GATE);
+});
+
+test('a config whose transitions are wrong too still reports the old stage (#1191)', () => {
+  const comb = { flows: [{ name: 'main', stages: [{ name: 'Build', from: {}, prompt: '/b' }, { name: 'PR', from: {}, approval: true }], transitions: [{ from: 'Nope', to: 'PR', when: 'done' }] }] };
+  assert.throws(() => parseFlows(comb, [], { stage: (raw, field) => parseStage(raw, field, []), sources: () => ({}) }), { message: `hive.config.json: ${GATE}` });
 });
 
 const WAIT: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };

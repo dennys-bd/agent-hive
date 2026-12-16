@@ -371,16 +371,3 @@ test('a save refused over a blank prompt with approval lands on that prompt (#11
   expect(await screen.findByRole('alert')).toHaveTextContent('etapa 1: escreva um prompt ou escolha a ação aguardar');
   await waitFor(() => expect(screen.getByLabelText(t('settings.stages.prompt'))).toHaveFocus());
 });
-
-test('a config with a gate and a waitForCi stage opens with both as waits and nothing to save (#1187)', async () => {
-  const user = userEvent.setup();
-  const stages: Stage[] = [{ name: 'fila', from: { board: ['Ready'] }, prompt: '/x' }, { name: 'CI', from: {}, action: 'waitForCi', ciChecks: 'all' }, { name: 'PR', from: {}, approval: true }];
-  const comb = { ...info.config!.comb, flows: [{ name: 'main', stages, transitions: [{ from: 'PR', to: 'end', when: 'approved' as const }] }] };
-  render(<Settings info={{ ...info, config: { ...info.config!, comb } }} onSaved={vi.fn()} onCancel={vi.fn()} />);
-  await settled();
-  await open(user, 'flow');
-  expect(screen.getByRole('button', { name: /^CI/ })).toHaveTextContent('aguarda CI');
-  await user.click(screen.getByRole('button', { name: /^PR/ }));
-  expect(within(screen.getByRole('group', { name: 'condições' })).getByRole('button', { name: 'passou segue para fim' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: t('settings.save') })).toBeDisabled();
-});

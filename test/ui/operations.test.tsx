@@ -138,9 +138,9 @@ test('a terminal focus leads with fechar tab and limpar o terminal, named after 
   expect(focusOf(ctxOf(stateOf([waiting]), { focus: { kind: 'task', task: waiting } }))).toEqual(['enviar feedback… · #11', 'aprovar · #11', 'começar sozinho · #11']);
 });
 
-test('enviar feedback… lists on a task in a manual gate with no session at all, as on any task awaiting approval (#685)', () => {
-  const gated = task('11', 'Build', { stage: 'gate', approval: { since: '2026-09-28T10:00:00.000Z' } });
-  const state = stateOf([gated], { stages: [{ name: 'gate', from: { board: ['Ready'] }, approval: true }] });
+test('enviar feedback… lists on a task in a wait on approval with no session at all, as on any task awaiting approval (#685)', () => {
+  const gated = task('11', 'Build', { stage: 'wait', approval: { since: '2026-09-28T10:00:00.000Z' }, wait: { stage: 'wait', since: '2026-09-28T10:00:00.000Z', passed: [] } });
+  const state = stateOf([gated], { stages: [{ name: 'wait', from: { board: ['Ready'] }, action: 'wait', conditions: ['approval'] }] });
   const ctx = ctxOf(state, { focus: { kind: 'task', task: gated } });
   expect(operationsFor(ctx).filter((op) => op.group === 'focus').map((op) => op.id)).toEqual(['focus.feedback', 'focus.approve', 'focus.autoStart']);
 });

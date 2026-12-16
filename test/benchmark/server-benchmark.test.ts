@@ -38,11 +38,11 @@ test("POST empty answers a draft with arm A, the workspace's base, the defaults,
   assert.equal(((await call(bench, 'POST', E, { kind: 'empty', workspace: 'bench' }))[1] as Experiment).name, 'Experiment 2');
 });
 
-test('POST empty from a flow with a wait for CI answers 422 with the stage that blocks it, and writes nothing (#536)', async (t) => {
-  const bench = await serve(t, { stages: [...BENCH_STAGES, { name: 'CI', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: false }] });
+test('POST empty from a flow with a wait checking ci and no way past it answers 422 with the stage that blocks it, and writes nothing (#536)', async (t) => {
+  const bench = await serve(t, { stages: [...BENCH_STAGES, { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false }] });
   const answer = await call(bench, 'POST', E, { kind: 'empty', workspace: 'bench' });
   assert.deepEqual(errorOf(answer), [422, 'flow_refused']);
-  assert.match((answer[1] as { message: string }).message, /CI waits for CI/);
+  assert.match((answer[1] as { message: string }).message, /CI waits for ci/);
   assert.deepEqual(bench.state().benchmark.experiments, []);
   assert.deepEqual(await readdir(join(bench.home, 'benchmark')).catch(() => []), []);
 });

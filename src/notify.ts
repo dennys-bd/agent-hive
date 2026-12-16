@@ -63,7 +63,7 @@ const DERIVE: Record<NotificationKind, (prev: State, next: State) => HiveNotific
   waiting: waitingOf,
   approval: activityChanges('approval', (a) => a.approval?.since, approvalBody), // held (status approval) or released (#321)
   pr: prsOf,
-  failed: activityChanges('failed', (a) => a.error), // a spawn, a run, a commands stage, a CI wait or a source action that failed
+  failed: activityChanges('failed', (a) => a.error), // a spawn, a run, a commands stage, a wait or a source action that failed
 };
 
 /** The transitions from prev to next that need the user (#199), only the kinds `enabled` keeps, in NOTIFICATION_KINDS order and then the

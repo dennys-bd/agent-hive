@@ -25,11 +25,11 @@ test('the same flows parse with one agent, a stage with no agent reading as the 
   assert.doesNotThrow(check(mixed, [T('Spec', 'Build', { session: 'new' }), T('Spec', 'Build')]));
 });
 
-test('a stage that spawns no agent is neither side of the check: a gate, a commands stage, the end (#925)', () => {
-  const gate: Stage = { name: 'Gate', from: {}, approval: true };
+test('a stage that spawns no agent is neither side of the check: a wait, a commands stage, the end (#925)', () => {
+  const wait: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };
   const checks: Stage = { name: 'Checks', from: {}, action: 'commands', commands: ['lint'], stopOnFailure: true, onMissing: 'fail' };
-  const stages = [stage('Spec'), gate, checks, stage('Fix', { agent: OTHER, session: 'continue' })];
-  assert.doesNotThrow(check(stages, [T('Spec', 'Gate', { session: 'previous' }), T('Checks', 'Fix'), T('Spec', 'end', { session: 'previous' })]));
+  const stages = [stage('Spec'), wait, checks, stage('Fix', { agent: OTHER, session: 'continue' })];
+  assert.doesNotThrow(check(stages, [T('Spec', 'PR', { session: 'previous' }), T('Checks', 'Fix'), T('Spec', 'end', { session: 'previous' })]));
 });
 
 // #494: a stage with clearSession forgets its run's session as the task leaves it, so nothing may resume it
@@ -44,21 +44,21 @@ test('previous, continueOf and a plain move into a continue stage are refused wh
   assert.throws(clears([T('Spec', 'Build')]), cleared(0));
 });
 
-test('a resume reached through stages that run no agent is refused too: a gate leaves the cleared session as the task\'s last (#494)', () => {
-  const gate: Stage = { name: 'Gate', from: {}, approval: true };
-  const ci: Stage = { name: 'CI', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
-  const stages = [...CLEARING, gate, ci];
-  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'Gate'), T('Gate', 'Build')], 'comb'), cleared(1));
-  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'Gate'), T('Gate', 'CI'), T('CI', 'Build')], 'comb'), cleared(2));
-  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'Gate'), T('Gate', 'Plan', { session: 'previous' })], 'comb'), cleared(1));
+test('a resume reached through stages that run no agent is refused too: a wait leaves the cleared session as the task\'s last (#494)', () => {
+  const wait: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };
+  const ci: Stage = { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
+  const stages = [...CLEARING, wait, ci];
+  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'PR'), T('PR', 'Build')], 'comb'), cleared(1));
+  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'PR'), T('PR', 'CI'), T('CI', 'Build')], 'comb'), cleared(2));
+  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'PR'), T('PR', 'Plan', { session: 'previous' })], 'comb'), cleared(1));
 });
 
 test('a new session out of a clearing stage, a move into a stage that starts its own, the end, a destination that runs no agent, a chain an agent stage breaks and another stage\'s resume parse (#494)', () => {
-  const gate: Stage = { name: 'Gate', from: {}, approval: true };
-  const stages = [...CLEARING, gate];
+  const wait: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };
+  const stages = [...CLEARING, wait];
   assert.doesNotThrow(() => checkClearedResumes(stages, [
-    T('Spec', 'Build', { session: 'new' }), T('Spec', 'Plan'), T('Spec', 'end', { session: 'previous' }), T('Spec', 'Gate', { session: 'previous' }), T('Plan', 'Build'),
-    T('Gate', 'Build', { session: 'new' }), T('Gate', 'Plan'),
+    T('Spec', 'Build', { session: 'new' }), T('Spec', 'Plan'), T('Spec', 'end', { session: 'previous' }), T('Spec', 'PR', { session: 'previous' }), T('Plan', 'Build'),
+    T('PR', 'Build', { session: 'new' }), T('PR', 'Plan'),
   ], 'comb'));
 });
 
@@ -68,9 +68,9 @@ test('a clearing stage\'s loop to itself keeps its session, so its resume parses
 });
 
 test('a handoff asked past a stage that runs no agent after a clearing stage is refused; asked right out of it, it parses (#494)', () => {
-  const gate: Stage = { name: 'Gate', from: {}, approval: true };
-  const stages = [stage('Spec', { clearSession: true }), gate, stage('Plan', { handoff: true })];
-  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'Gate'), T('Gate', 'Plan')], 'comb'),
+  const wait: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] };
+  const stages = [stage('Spec', { clearSession: true }), wait, stage('Plan', { handoff: true })];
+  assert.throws(() => checkClearedResumes(stages, [T('Spec', 'PR'), T('PR', 'Plan')], 'comb'),
     { message: 'hive.config.json: "comb.transitions[1].to" "Plan" asks for a handoff from the session of "Spec", which clears it when it ends (#494)' });
   assert.doesNotThrow(() => checkClearedResumes(stages, [T('Spec', 'Plan')], 'comb'));
 });

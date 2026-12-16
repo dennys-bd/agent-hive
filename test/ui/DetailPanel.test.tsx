@@ -369,19 +369,6 @@ test('a task awaiting approval with no session held gets aprovar and the feedbac
   expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/feedback', posted({ text: 'add tests', start: true }));
 });
 
-test('a task in a manual gate with no session at all gets aprovar and the feedback box, no estender (#685)', async () => {
-  const user = userEvent.setup();
-  const gated: State = withTasks({ ...IDLE, stages: [{ name: 'dev', from: { board: ['Ready'] }, approval: true }], activityRecords: rec() }, [{ ...STOPPED, approval: { since: new Date().toISOString() } }]);
-  render(<Panel state={gated} initial={TASK} />);
-  const band = screen.getByRole('region', { name: 'aguardando aprovação' });
-  expect(within(band).queryByRole('button', { name: 'estender' })).not.toBeInTheDocument();
-  await user.click(within(band).getByRole('button', { name: 'aprovar' }));
-  expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/approve', posted());
-  await user.type(within(band).getByLabelText('Feedback'), 'tighten the scope');
-  await user.click(within(band).getByRole('button', { name: 'começar agora' }));
-  expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/feedback', posted({ text: 'tighten the scope', start: true }));
-});
-
 test('a task in a wait stage awaiting approval gets aprovar and the feedback box, not the running block (#1181)', async () => {
   const user = userEvent.setup();
   const since = new Date().toISOString();
@@ -398,14 +385,14 @@ test('a task in a wait stage awaiting approval gets aprovar and the feedback box
   expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/feedback', posted({ text: 'rename it', start: false }));
 });
 
-test('a task in a manual gate whose previous stage ran gets the status box of a task with no held session: aprovar and the feedback box with começar agora and na ordem (HIVE-2, #685)', async () => {
+test('a task in a wait on approval whose previous stage ran gets the status box of a task with no held session: aprovar and the feedback box with começar agora and na ordem (HIVE-2, #685)', async () => {
   const user = userEvent.setup();
   const used = '2026-09-26T10:00:00.000Z';
   const reviewed: State = withTasks({
     ...IDLE,
-    stages: [{ name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive-spec {url}' }, { name: 'dev', from: { board: ['Ready'] }, approval: true }], // dev is the gate
+    stages: [{ name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive-spec {url}' }, { name: 'dev', from: { board: ['Ready'] }, action: 'wait', conditions: ['approval'] }],
     activityRecords: rec({ sessions: [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', startedAt: used, stages: ['spec'], agent: 'claude', lastUsedAt: used }] }),
-  }, [{ ...STOPPED, approval: { since: new Date().toISOString() } }]);
+  }, [{ ...STOPPED, approval: { since: used }, wait: { stage: 'dev', since: used, passed: [] } }]);
   render(<Panel state={reviewed} initial={TASK} />);
   const band = screen.getByRole('region', { name: 'aguardando aprovação' });
   expect(within(band).queryByRole('button', { name: 'enviar feedback…' })).not.toBeInTheDocument();

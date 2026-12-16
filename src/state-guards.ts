@@ -159,7 +159,7 @@ function savedCommands(value: unknown): { commands?: StageCommands } {
   return { commands: { stage, at: at as number, ptyId, runId, failed: failed.flatMap(savedFailure), workerId, started: isStringArray(started) ? started : [] } };
 }
 
-// #834: a wait for CI as the reducer wrote it, read so the wait goes on after a boot; anything else reads as none. collecting never survives a
+// #834: a wait's CI read as the reducer wrote it, read so the wait goes on after a boot; anything else reads as none. collecting never survives a
 // boot, so it is never read
 function savedCi(value: unknown): { ci?: StageCi } {
   if (!isJsonObject(value)) return {};
@@ -194,7 +194,7 @@ function savedEvaluate(value: unknown): { evaluate?: StageEvaluate } {
 
 // An activity's work as the reducer writes it (#629), each key only in its written shape, as a task's were (#131, #208, #224, #268, #283, #692):
 // what loadActivity and the pre-#629 migration both read. setup and deleting never survive a boot (#182, #351), so they are never read; a commands
-// stage is read so the boot can stop it (#755), a wait for CI so it goes on (#834).
+// stage is read so the boot can stop it (#755), a wait's CI so it goes on (#834).
 const SYNC_RESULTS: readonly ForkSyncResult['result'][] = ['synced', 'current', 'diverged', 'conflict', 'offline', 'error'];
 const isSyncResult = (value: unknown): value is ForkSyncResult['result'] => SYNC_RESULTS.some((r) => r === value);
 

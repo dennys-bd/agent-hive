@@ -54,20 +54,17 @@ test('a task with no live activity and no session at work is new; a deleted acti
 });
 
 const RUNS: Stage = { name: 'review', from: {}, prompt: 'p' };
-const GATE: Stage = { name: 'review', from: {} };
+const SHOWN: Stage = { name: 'review', from: {} };
 
-test('a CI wait or a commands stage in flight is working, never review, its open PR or not (#15)', () => {
-  const ci: Partial<Activity> = { ci: { stage: 'review', since: T0, reran: [] } };
+test('a commands stage in flight is working, never review, its open PR or not (#15)', () => {
   const commands: Partial<Activity> = { commands: { stage: 'review', at: 0, ptyId: 'p1', runId: 'p1', failed: [], workerId: 's1', started: [] } };
-  expect(taskState(TASK, stateOf([], { prs: ['open'], live: ci }))).toBe('working');
-  expect(taskState(TASK, stateOf([], { prs: ['open'], live: commands, stages: [GATE] }))).toBe('working');
-  expect(taskState(TASK, stateOf([], { live: ci }))).toBe('working');
+  expect(taskState(TASK, stateOf([], { prs: ['open'], live: commands, stages: [SHOWN] }))).toBe('working');
 });
 
 test('a task queued to run with an open PR is not review: empty, or new without a live activity; out of the queue it is review again (#15)', () => {
   expect(taskState(TASK, stateOf([], { prs: ['open'], stages: [RUNS] }))).toBe('empty');
   expect(taskState(TASK, { workers: [], activities: [], activityRecords: stateOf([], { prs: ['open'] }).activityRecords, stages: [RUNS] })).toBe('new');
-  expect(taskState(TASK, stateOf([], { prs: ['open'], stages: [GATE] }))).toBe('review'); // a manual gate holds no run: the PR is the user's
+  expect(taskState(TASK, stateOf([], { prs: ['open'], stages: [SHOWN] }))).toBe('review'); // a stage with nothing to run: the PR is the user's
   expect(taskState({ ...TASK, auto: false }, stateOf([], { prs: ['open'], stages: [RUNS] }))).toBe('review'); // auto off: no worker takes it
   expect(taskState(TASK, stateOf([], { prs: ['open'], stages: [RUNS], live: { stopped: true } }))).toBe('review');
   expect(taskState(TASK, stateOf([], { approval: true, prs: ['open'], stages: [RUNS] }))).toBe('review'); // a held approval is not queued

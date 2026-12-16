@@ -652,25 +652,6 @@ test('validateSettings refuses approval on a prompt stage with no prompt, landin
   assert.equal(of({ prompt: '' }), undefined);
 });
 
-test('an old gate and a waitForCi stage open as waits, and their save passes the parser (#1187)', () => {
-  const stages: Stage[] = [...STAGES.slice(0, 2), { name: 'CI', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: true }, { name: 'PR', from: {}, approval: true }, STAGES[2]];
-  const transitions: Transition[] = [
-    { from: 'CI', to: 'PR', when: 'verdict', verdict: 'passed' }, { from: 'CI', to: 'dev', when: 'verdict', verdict: 'failed', prompt: 'fix {verdict}', maxTries: 2 },
-    { from: 'PR', to: 'done', when: 'approved' },
-  ];
-  const old: Config = { ...CONFIG, comb: { ...CONFIG.comb, flows: mainFlows(stages, transitions) } };
-  const draft = draftFrom(info(old));
-  assert.equal(validateSettings(draft), undefined);
-  const { flows = [] } = toSettingsBody(draft);
-  assert.deepEqual(sentOf(toSettingsBody(draft)).stages.slice(2, 4), [
-    { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: true }, { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] },
-  ]);
-  assert.deepEqual(flows[0].transitions, [
-    { from: 'CI', to: 'PR', when: 'passed' }, { from: 'CI', to: 'dev', when: 'ciFailed', prompt: 'fix {result.ci.output}', maxTries: 2 }, { from: 'PR', to: 'done', when: 'passed' },
-  ], 'a gate with no feedback transition gets none');
-  assert.doesNotThrow(() => parseConfig({ ...old, comb: { ...old.comb, flows } }));
-});
-
 test('validateSettings refuses a wait whose queue limit the TIMEOUT grammar does not read, naming the stage; an empty one is no limit (#598)', () => {
   setLanguage('pt');
   const valid = { ...draftFrom(info(CONFIG)), transitions: [] };

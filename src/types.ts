@@ -419,11 +419,10 @@ export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = 
 };
 
 /** What a stage does with a stopped task instead of running a prompt (#573: was cleanup): deleteActivity deletes the task's activity; commands
- * runs a list of the workspace's commands in its worktree and ends with a verdict (#755); waitForCi waits for the checks of the task's open PRs
- * and ends with a verdict (#834); skill (#710) runs one of the Hive's skills as its agent's prompt, /hive:<skill>: an agent stage, unlike the others.
+ * runs a list of the workspace's commands in its worktree and ends with a verdict (#755); skill (#710) runs one of the Hive's skills as its agent's prompt, /hive:<skill>: an agent stage, unlike the others.
  * evaluate (#877) runs reviewers and a judge read-only in the task's worktree and ends with a verdict from the judge's scores against the stage's threshold.
  * wait waits on its conditions with no worker and ends with passed or a condition's own trigger (#1181). */
-export type StageAction = 'deleteActivity' | 'commands' | 'waitForCi' | 'skill' | 'evaluate' | 'wait';
+export type StageAction = 'deleteActivity' | 'commands' | 'skill' | 'evaluate' | 'wait';
 
 /** What a wait stage checks before its task goes on (#1181): the user's approval, the PRs' CI, their reviews, their merge. Written in this
  * order. */
@@ -435,7 +434,7 @@ export type WaitCondition = (typeof WAIT_CONDITIONS)[number];
 export const ON_MISSING = ['fail', 'skip'] as const;
 export type OnMissing = (typeof ON_MISSING)[number];
 
-/** Which checks a wait-for-CI stage counts (#834): its PRs' base branch's required ones (every check when the branch requires none), every
+/** Which checks a wait checking ci counts (#834): its PRs' base branch's required ones (every check when the branch requires none), every
  * check on the last commit, or the ones `checks` names. */
 export const CI_CHECKS = ['required', 'all', 'list'] as const;
 export type CiChecks = (typeof CI_CHECKS)[number];
@@ -456,18 +455,18 @@ export interface Stage {
   commands?: string[]; // #755: with action commands only: names in comb.commands, in the order they run; a name the Comb lost fails the stage when it runs
   stopOnFailure?: boolean; // #755: with action commands only: the first non-zero exit ends the stage; false runs them all and joins the failures
   onMissing?: OnMissing; // #755: with action commands only, required there: a command with no line in the task's workspace fails the stage or is skipped
-  ciChecks?: CiChecks; // #834: with action waitForCi, or a wait checking ci (#1183), only; required there: which checks the wait counts
+  ciChecks?: CiChecks; // #834: with a wait checking ci (#1183) only; required there: which checks the wait counts
   checks?: string[]; // #834: with ciChecks list only, required there: names or patterns (* = any run of characters), case-insensitive
-  rerunOnce?: boolean; // #834: with action waitForCi, or a wait checking ci (#1183), only; required there: re-run the failed Actions jobs once per head commit before failing
-  timeout?: string; // #834, #598: with action waitForCi, or a wait checking ci (#1183), only: how long one check may run, from its own start (TIMEOUT); absent = no limit
-  queueTimeout?: string; // #598: with action waitForCi, or a wait checking ci (#1183), only: how long a check may wait for a runner, from its suite's creation (TIMEOUT); absent = no queue limit
+  rerunOnce?: boolean; // #834: with a wait checking ci (#1183) only; required there: re-run the failed Actions jobs once per head commit before failing
+  timeout?: string; // #834, #598: with a wait checking ci (#1183) only: how long one check may run, from its own start (TIMEOUT); absent = no limit
+  queueTimeout?: string; // #598: with a wait checking ci (#1183) only: how long a check may wait for a runner, from its suite's creation (TIMEOUT); absent = no queue limit
   conditions?: WaitCondition[]; // #1181: with action wait only, required there: what the wait checks, in WAIT_CONDITIONS order
   reviewsExcept?: string[]; // #1181: with "reviews" in conditions only: repositories whose PRs never hold the reviews condition nor fire changesRequested (#1184), as prRepo reads them, in any case
   reviewers?: EvaluateRow[]; // #877: with action evaluate only, required there (may be empty): each runs read-only in parallel with its focus
   judge?: EvaluateRow; // #877: with action evaluate only, required there; no focus
   threshold?: number; // #877: with action evaluate only, required there: 0..10, every dimension's score must reach it
   rubric?: string; // #877: with action evaluate only, required there: a template, one dimension per non-blank line
-  verdicts?: string[]; // #134: prompt stages only: the verdicts hive_done may give here, each routed by its own transition; commands, waitForCi and evaluate have FIXED_VERDICTS
+  verdicts?: string[]; // #134: prompt stages only: the verdicts hive_done may give here, each routed by its own transition; commands and evaluate have FIXED_VERDICTS
   after?: string; // delay from the task's entry into the stage before its prompt or action may run: "30m", "12h", "5d"; absent = right away
   approval?: true; // a stage end here waits for the user's approve or feedback (#268); prompt stages only: the parser refuses it next to action
   handoff?: true; // #692: the previous stage's session writes a handoff before the task enters here; the parser refuses it next to action or session continue
@@ -604,7 +603,7 @@ export const SPAWN_FAILED = 'start failed: ';
 /** The code POST /tasks/:id/start answers with when git refuses to discard a task's orphan worktree or branch (#861): the dialog heads git's words
  * with its own line. */
 export const DISCARD_FAILED = 'discard_failed';
-/** One CI check on a PR's last commit as a wait for CI reads it (#834): #758's PrCheck (success, failure or pending; url: its page), with the
+/** One CI check on a PR's last commit as a wait checking ci reads it (#834): #758's PrCheck (success, failure or pending; url: its page), with the
  * PR it was read on and, for a check run, the Actions run behind it: what a re-run and the log fetch name. */
 export interface CiCheck extends PrCheck { pr: string; runId?: number }
 /** One open PR's CI as one read saw it (#834): its last commit and that commit's checks; required: its base branch's required check names,
@@ -623,7 +622,7 @@ export interface CiRerun { repo: string; runId: number }
  * check run's suite creation, what ciClock judges the queue from (#598). */
 export interface StageCiCheck { name: string; state: PrCheck['state']; url?: string; startedAt?: string; queuedAt?: string; completedAt?: string }
 
-/** A wait-for-CI stage in flight (#834): when it started (the queue's clock for a missing check, an awaiting, a no-PR or a noRerun wait (#598),
+/** The CI read of a wait in flight (#834): when it started (the queue's clock for a missing check, an awaiting, a no-PR or a noRerun wait (#598),
  * and the fact log's duration), the head commits whose failures were re-run, the last read's count for the card, and the flags that keep a
  * read from acting twice. Persisted: the wait goes on after a boot. A wait stage checking ci (#1183) holds one beside its StageWait until that wait
  * ends, past a pass too, with `since` starting over when a read takes the pass back. */
@@ -638,7 +637,7 @@ export interface StageCi {
   checks?: StageCiCheck[]; // #914: the last read's considered checks, ordered for the running block; not persisted, the next read writes them
   unread?: string[]; // #1052: the last read's unread PRs as wait names, for a tick's timeout; not persisted, the next read writes them
 }
-/** How a wait-for-CI stage's failure starts on its activity's error (#834), the failed checks after it: the card shows it in the viewer's language. */
+/** How a wait's failed CI starts on its activity's error (#834), the failed checks after it: the card shows it in the viewer's language. */
 export const CI_FAILED = 'CI failed: ';
 
 /** An evaluate stage in flight (#877): its stage, its id (what a late answer and the Stop name), the worker it holds, its start and its phase.
@@ -677,7 +676,7 @@ export interface Transition {
 /** A named pipeline (#564): stage names are unique across every flow. */
 export interface Flow { name: string; stages: Stage[]; transitions: Transition[] }
 
-/** The verdicts a commands or a wait-for-CI stage gives (#134): fixed, editable nowhere. */
+/** The verdicts a commands or an evaluate stage gives (#134): fixed, editable nowhere. */
 export const FIXED_VERDICTS = ['passed', 'failed'] as const;
 /** How a stage end no transition matches starts on its activity's error (#134), the exit after it (`approved`, `verdict:failed`): the card
  * shows it in the viewer's language. */
@@ -755,7 +754,7 @@ export interface Activity {
   setup?: TaskSetup; deleting?: true; // never survive a boot
   lastSetup?: SetupRows; // #390: the last setup that failed, its run and rows, for the Start dialog once the mark is gone; dropped by the next setupStarted and a manual start; persisted like error
   commands?: StageCommands; // #755: a commands stage in flight: the task is running; persisted so the boot stops it, never past the boot
-  ci?: StageCi; // #834: a wait-for-CI stage, or a wait checking ci (#1183), in flight: no worker, no process; persisted, so the wait goes on after a boot
+  ci?: StageCi; // #834: the CI read of a wait checking ci (#1183), only beside wait: no worker, no process; persisted, so the wait goes on after a boot
   wait?: StageWait; // #1181: a wait stage in flight: no worker, no process; its approval, when checked, is `approval`; persisted
   evaluate?: StageEvaluate; // #877: an evaluate stage in flight: the task is running; persisted so the boot stops it
   sync?: ForkSyncResult; // #854: the last automatic fork sync before this activity's worktree, failed or not; persisted while the activity lives
@@ -874,7 +873,7 @@ export interface LivePty {
   label: string; // taskLabel(task), as the footer chips show it; a workspace's terminal or local session: the workspace's name (#292)
 }
 
-/** What one piece of open work is (#1201). A stage covers a stage run, a commands or evaluate stage, a wait for CI and a wait stage. */
+/** What one piece of open work is (#1201). A stage covers a stage run, a commands or evaluate stage and a wait stage. */
 export const OPEN_WORK_KINDS = ['stage', 'session', 'terminal', 'command'] as const;
 export type OpenWorkKind = (typeof OPEN_WORK_KINDS)[number];
 export interface OpenWorkItem { kind: OpenWorkKind; name?: string } // name: the stage's or the command's; absent on a session and a terminal
@@ -1069,7 +1068,7 @@ export interface CollectorResult { name: string; status: 'ok' | 'warn' | 'error'
 export interface ScenarioResult { id: string; passed: number; total: number; screenshots: string[] }
 /** tests (#1100): the seed's suite on the run's branch, absent when the seed has no test command; a re-evaluation replaces it with the rest. */
 export interface BenchRunEvaluation { at: string; collectors: CollectorResult[]; scenarios: ScenarioResult[]; judge: { agent: AgentId; model?: string; rubricHash: string; scores: JudgeScore[] }; tests?: BenchTestsResult }
-export interface Intervention { at: string; action: string; detail: string; by: 'user' | 'run' } // #1090: run = the run's own press of a gate
+export interface Intervention { at: string; action: string; detail: string; by: 'user' | 'run' } // #1090: run = the run's own press of an approval
 /** The interventions a person made (#1090): the run's own approvals are the flow running unattended, never a touch. */
 export const userInterventions = (list: readonly Intervention[]): Intervention[] => list.filter((i) => i.by === 'user');
 export interface BenchSleep { round: number; at: string; wokeAt?: string; reason: string }
@@ -1938,7 +1937,6 @@ export type HiveEvent =
   | { type: 'ciFailed'; activityId: string; names: string[]; output: string } // #834: the failed logs are in: the wait ends failed; names: the failed checks', what the error lists
   | { type: 'reviewsRead'; activityId: string; prs: PrReviewsRead[] } // #1184: one read of the reviews of the activity's open PRs; a PR whose read failed is left out
   | { type: 'stopWait'; activityId: string } // #1181: the task's Stop or a sleep reached a wait, which holds no pty: the wait ends, stopped, with no transition
-  | { type: 'stopCi'; activityId: string } // #834: the task's Stop or a sleep reached a wait for CI, which holds no pty: the wait ends, stopped, with no verdict
   | { type: 'evaluateJudging'; activityId: string; runId: string } // #877: every reviewer answered; the judge runs
   | { type: 'evaluateEnded'; activityId: string; runId: string; scores: JudgeScore[]; findings: ReviewFinding[] } // #877: the judge answered, one score per dimension
   | { type: 'evaluateBroken'; activityId: string; runId: string; message: string } // #877: a run broke: no verdict, no try

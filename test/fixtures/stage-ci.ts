@@ -1,4 +1,4 @@
-// The wait-for-CI reducer tests' fixture (#834, #598), shared by stage-ci.test.ts and stage-ci-clock.test.ts.
+// The reducer tests' fixture of a wait checking ci alone (#834, #598, #1183), shared by stage-ci.test.ts and stage-ci-clock.test.ts.
 import { activityOf, resultOf } from '../../src/activities.js';
 import { initialState, reduce, type Reduced } from '../../src/orchestrator.js';
 import type { LegacyStage } from '../../src/config-migrate.js';
@@ -9,7 +9,7 @@ export const ID = 'board:item1';
 export const URL = 'https://github.com/o/r/pull/7';
 const item: Item = { itemId: ID, id: '1', title: 'Task 1', body: '', url: 'https://github.com/o/r/issues/1', source: 'board' };
 export const listed = (column: string, extra: Partial<Item> = {}): SourceItem => ({ item: { ...item, ...extra }, column });
-export const ci = (extra: Partial<Stage> = {}): LegacyStage => ({ name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false, ...extra });
+export const ci = (extra: Partial<Stage> = {}): LegacyStage => ({ name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false, ...extra });
 export const REVIEW: LegacyStage = { name: 'review', from: { board: ['Review'] } };
 export const base = (extra: Partial<Stage> = {}, state: Partial<State> = {}): State =>
   ({ ...initialState(1), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...chained([ci(extra), REVIEW]), ...state });

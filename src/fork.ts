@@ -31,7 +31,7 @@ export function parseFork(raw: unknown, field: string): WorkspaceFork | false | 
   return isForkSync(sync) ? { remote, pr, sync } : fail(`${field}.sync`, 'must be "github", "local" or "manual"');
 }
 
-const SYNC_TIMEOUT_MS = 60_000; // each gh call, as the wait for CI's (#834)
+const SYNC_TIMEOUT_MS = 60_000; // each gh call, as a wait's CI read's (#834)
 export const NOT_GITHUB = 'origin or the original\'s remote is not a GitHub repository';
 /** The words a fork with a remote on GitLab is refused in (#1045, decision 15): its sync's, the save's and the boot's. Forks on GitLab are
  * out of #787. */

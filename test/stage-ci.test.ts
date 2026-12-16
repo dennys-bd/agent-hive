@@ -9,13 +9,12 @@ import { savedWork } from '../src/state-guards.js';
 import { startMode } from '../src/task-runs.js';
 import type { Activity, CiCheck, CiPrRead, HiveEvent, State, Transition } from '../src/types.js';
 import { chained } from './fakes.js';
-import { withWork } from './fixtures/work.js';
 import { base, check, ci, deepFreeze, effectOf, failedOf, ID, LATER, listed, live, outputOf, polled, pr, read, readOf, REVIEW, URL, withPrs } from './fixtures/stage-ci.js';
 
-// A wait-for-CI stage (#834): the reducer's side, end to end through reduce. The task is polled into the stage under red, so no fill spawns
+// A wait checking ci alone (#834, #1183): the reducer's side, end to end through reduce. The task is polled into the stage under red, so no fill spawns
 // anything and every effect below is the stage's own. A check's state is #758's: success, failure or pending.
 
-test('a due task in a wait-for-CI stage starts waiting: ci on its activity, one ciRead effect, no worker, no worktree; it is not due again (#834)', () => {
+test('a due task in a wait checking ci starts waiting: ci on its activity, one ciRead effect, no worker, no worktree; it is not due again (#834)', () => {
   const { state, effects } = polled();
   const wait = live(state)?.ci;
   assert.ok(wait);
@@ -203,16 +202,20 @@ test('the event log writes a required wait\'s fallback once, a wait\'s end with 
   assert.ok(deriveFacts(collecting, reduce(collecting, fail).state, fail, Date.now()).some((r) => r.event === 'ci.ended' && r.verdict === 'failed' && r.level === 'warn'));
 });
 
-test('stopCi ends the wait, stopped, with no verdict, and is ignored where nothing waits; a read after it does nothing; the log names the activity (#834)', () => {
+test('stopWait ends the wait, stopped, with no verdict, and is ignored where nothing waits; a read after it does nothing (#834, #1191)', () => {
   const s = polled().state;
-  const { state, effects } = reduce(s, { type: 'stopCi', activityId: live(s)?.id ?? '' });
+  const { state, effects } = reduce(s, { type: 'stopWait', activityId: live(s)?.id ?? '' });
   assert.deepEqual(effects, []);
   assert.deepEqual([live(state)?.ci, live(state)?.stopped, state.tasks[0].stage, resultOf(state, ID)?.ci], [undefined, true, 'ci', undefined]);
-  assert.equal(live(reduce(state, { type: 'stopCi', activityId: live(state)?.id ?? '' }).state), live(state));
+  assert.equal(live(reduce(state, { type: 'stopWait', activityId: live(state)?.id ?? '' }).state), live(state));
   assert.equal(live(read(state, [pr([check('build', 'success')])]).state), live(state), 'a late read finds no wait');
-  assert.equal(describeEvent({ type: 'stopCi', activityId: 'abcdef123456' }), 'stopCi activity=abcdef12');
-  const frozen = deepFreeze(polled().state);
-  reduce(frozen, { type: 'stopCi', activityId: live(frozen)?.id ?? '' });
+});
+
+test('a boot drops a CI read no wait holds, whatever the task\'s stage, so nothing shows a wait nobody can stop (#1191)', () => {
+  const s = polled().state;
+  const orphan = withActivity({ ...s, tasks: s.tasks.map((c) => ({ ...c, stage: 'review' })) }, { ...(live(s) as Activity), wait: undefined });
+  assert.ok(live(orphan)?.ci);
+  assert.equal(live(reduce(orphan, { type: 'boot' }).state)?.ci, undefined);
 });
 
 test('a read whose workflows await a maintainer\'s approval keeps waiting with ci.awaiting, writes nothing more while it holds, drops it on a read without any, and still ends on queueTimeout (#854, #598)', () => {
@@ -247,8 +250,8 @@ test('a saved wait keeps its awaiting count and its noRerun mark (#854)', () => 
   assert.deepEqual(savedWork({ ci: { ...ci, awaiting: -1, noRerun: 'yes' } }).ci, { stage: 'ci', since: ci.since, reran: [] });
 });
 
-test('a failed wait with a failed transition takes it with the logs on the record; the task leaves the stage instead of stopping (#134)', () => {
-  const back: Transition = { from: 'ci', to: 'review', when: 'verdict', verdict: 'failed' };
+test('a failed wait with a ciFailed transition takes it with the logs on the record; the task leaves the stage instead of stopping (#134)', () => {
+  const back: Transition = { from: 'ci', to: 'review', when: 'ciFailed' };
   const waiting = polled({}, { transitions: [...chained([ci(), REVIEW]).transitions, back] }).state;
   const collecting = read(waiting, [pr([check('build', 'failure', { runId: 1, at: LATER })])]).state;
   const { state } = failedOf(collecting, ['build'], 'build log');
@@ -278,7 +281,7 @@ test('a failure re-run keeps its ✕ line on the wait while the re-run is awaite
 });
 
 test('a failed wait\'s try names every failed check as its cause and the log\'s first line as its error (#915)', () => {
-  const back: Transition = { from: 'ci', to: 'review', when: 'verdict', verdict: 'failed', maxTries: 2 };
+  const back: Transition = { from: 'ci', to: 'review', when: 'ciFailed', maxTries: 2 };
   const waiting = polled({}, { transitions: [...chained([ci(), REVIEW]).transitions, back] }).state;
   const collecting = read(waiting, [pr([check('build', 'failure', { runId: 1, at: LATER }), check('test', 'failure', { runId: 1, at: LATER })])]).state;
   const { state } = failedOf(collecting, ['build', 'test'], '\nbuild log\nmore');
@@ -289,8 +292,8 @@ test('a failed wait\'s try names every failed check as its cause and the log\'s 
 const conflicting = (checks: CiCheck[] = []): CiPrRead => ({ ...pr(checks), base: 'main', conflicting: true });
 const CONFLICT = 'PR #7 conflicts with main: update the branch from main and resolve the conflicts, then push.';
 
-test('a read where a PR conflicts with its base fails the wait at once: a failed transition takes the task with the conflict as its cause; no re-run, no log fetch (#264)', () => {
-  const back: Transition = { from: 'ci', to: 'review', when: 'verdict', verdict: 'failed', maxTries: 2 };
+test('a read where a PR conflicts with its base fails the wait at once: a ciFailed transition takes the task with the conflict as its cause; no re-run, no log fetch (#264)', () => {
+  const back: Transition = { from: 'ci', to: 'review', when: 'ciFailed', maxTries: 2 };
   const waiting = polled({ rerunOnce: true }, { transitions: [...chained([ci(), REVIEW]).transitions, back] }).state;
   const { state, effects } = read(waiting, [conflicting([check('build', 'failure', { runId: 11 })])]);
   assert.equal(effectOf(effects, 'ciRerun'), undefined);
@@ -300,7 +303,7 @@ test('a read where a PR conflicts with its base fails the wait at once: a failed
   assert.deepEqual({ cause, stage }, { cause: 'conflict with main', stage: 'review' });
 });
 
-test('without a failed transition a conflict stops the task with CI failed: conflict with <base>, even past the timeout; no base read names the base branch; a PR not conflicting keeps waiting (#264)', () => {
+test('without a ciFailed transition a conflict stops the task with CI failed: conflict with <base>, even past the timeout; no base read names the base branch; a PR not conflicting keeps waiting (#264)', () => {
   const s = polled({ timeout: '10m' }).state;
   const stopped = read(s, [conflicting()]).state;
   assert.deepEqual([stopped.tasks[0].stage, live(stopped)?.ci, live(stopped)?.stopped, live(stopped)?.error], ['ci', undefined, true, 'CI failed: conflict with main']);
@@ -345,45 +348,21 @@ test('ci.ended says failed for a failure a transition routes and for one that st
     const event = readOf(s, prs);
     return deriveFacts(s, reduce(s, event).state, event, Date.now()).flatMap((r) => (r.event === 'ci.ended' ? [[r.verdict, r.level]] : []));
   };
-  const back: Transition = { from: 'ci', to: 'review', when: 'verdict', verdict: 'failed' };
+  const back: Transition = { from: 'ci', to: 'review', when: 'ciFailed' };
   const routing = polled({}, { transitions: [...chained([ci(), REVIEW]).transitions, back] }).state;
   assert.deepEqual(ended(routing, [conflicting()]), [['failed', 'warn']]);
   assert.deepEqual(ended(polled().state, [conflicting()]), [['failed', 'warn']]);
   assert.deepEqual(ended(polled().state, [pr([check('build', 'success')])]), [['passed', 'info']]);
 });
 
-test('a read with no open PR passes the wait once every PR of the task is merged; one closed without merge, or no PR at all, keeps it waiting for one (#304)', () => {
+test('a read with no open PR passes the wait once one PR of the task is merged and none is open; only a closed one, or no PR at all, keeps it waiting for one (#304, #1191)', () => {
   const waiting = polled().state;
   const DOCS = 'https://github.com/o/docs/pull/102';
   const merged = read(withPrs(waiting, [{ url: URL, state: 'merged' }, { url: DOCS, state: 'merged' }]), []);
   assert.deepEqual([merged.state.tasks[0].stage, live(merged.state)?.ci, live(merged.state)?.stopped], ['review', undefined, undefined], 'the passed transition takes it on');
   assert.deepEqual(resultOf(merged.state, ID)?.ci, { verdict: 'passed' });
-  const dropped = read(withPrs(waiting, [{ url: URL, state: 'merged' }, { url: DOCS, state: 'closed' }]), []).state;
+  const dropped = read(withPrs(waiting, [{ url: DOCS, state: 'closed' }]), []).state;
   assert.deepEqual([dropped.tasks[0].stage, live(dropped)?.ci?.waitingPr], ['ci', true], 'a PR closed without merge is no delivery');
   const bare = read(waiting, []).state;
   assert.deepEqual([bare.tasks[0].stage, live(bare)?.ci?.waitingPr], ['ci', true], 'no PR yet: waiting for one, as before');
-});
-
-// #381: a task that entered the wait while a session of the user's held it starts waiting as that session ends, not on the next poll
-test('a session ending on a task held in a wait-for-CI stage starts the wait in that reduction: exit, SessionEnd and spawnFailed; a /clear does not (#381)', () => {
-  const polledIn = reduce(base(), { type: 'poll', source: 'board', items: [listed('Review')] }).state;
-  const reviewed = withWork(polledIn, ID, { slug: 'hive-1-task-1', worktree: '/tmp/worktrees/hive-1-task-1' });
-  const opened = reduce(reviewed, { type: 'openSession', activityId: live(reviewed)?.id ?? 'none' }).state;
-  const runId = opened.workers.find((w) => w.freeSession)?.runId ?? 'none';
-  const held = reduce(opened, { type: 'poll', source: 'board', items: [listed('CI')] });
-  assert.deepEqual([held.state.tasks[0].stage, live(held.state)?.ci, effectOf(held.effects, 'ciRead')], ['ci', undefined, undefined], 'the session holds the wait');
-  const ends: HiveEvent[] = [
-    { type: 'exit', ptyId: runId },
-    { type: 'hook', ptyId: runId, gitlabHosts: [], payload: { hook_event_name: 'SessionEnd', reason: 'other' } },
-    { type: 'spawnFailed', ptyId: runId, message: 'no pty' },
-  ];
-  for (const event of ends) {
-    const ended = reduce(held.state, event);
-    assert.ok(live(ended.state)?.ci, `${event.type} starts the wait`);
-    assert.deepEqual(effectOf(ended.effects, 'ciRead'), { type: 'ciRead', activityId: live(ended.state)?.id });
-  }
-  const cleared = reduce(held.state, { type: 'hook', ptyId: runId, gitlabHosts: [], payload: { hook_event_name: 'SessionEnd', reason: 'clear' } });
-  assert.equal(effectOf(cleared.effects, 'ciRead'), undefined, 'a /clear ends the conversation, not the session');
-  const quitting = reduce({ ...held.state, cleanStop: true }, { type: 'exit', ptyId: runId });
-  assert.equal(effectOf(quitting.effects, 'ciRead'), undefined, 'a Quit\'s kills act on nothing');
 });

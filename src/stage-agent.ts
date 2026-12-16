@@ -12,7 +12,7 @@ export type HiveAction = Exclude<StageAction, 'skill'>;
 type StageRun = Pick<Stage, 'action' | 'prompt' | 'skill'>;
 
 /** What a stage's agent is told (#710, decisions 2 and 4): a prompt stage's prompt; /hive:<skill> on a skill stage, for Claude and Codex
- * alike (the plugin's name is codex-home's CODEX_PLUGIN, which the page cannot import); nothing on a gate, a show-only stage or a Hive action. */
+ * alike (the plugin's name is codex-home's CODEX_PLUGIN, which the page cannot import); nothing on a show-only stage or a Hive action. */
 export function agentPrompt(stage: StageRun): string | undefined {
   if (stage.action === 'skill') return stage.skill === undefined ? undefined : `/hive:${stage.skill}`;
   return stage.action === undefined ? stage.prompt : undefined;
@@ -21,7 +21,7 @@ export function agentPrompt(stage: StageRun): string | undefined {
 /** Whether a stage spawns an agent (#710): a prompt stage or a skill stage. */
 export const runsAgent = (stage: StageRun): boolean => agentPrompt(stage) !== undefined;
 
-/** The stage's action when the Hive runs it itself (#710): undefined on a prompt, a skill, a gate, a show-only stage and no stage. */
+/** The stage's action when the Hive runs it itself (#710): undefined on a prompt, a skill, a show-only stage and no stage. */
 export const hiveAction = (stage: Pick<Stage, 'action'> | undefined): HiveAction | undefined => (stage?.action === 'skill' ? undefined : stage?.action);
 
 // A slash command opening a prompt: `/` then a command name (`build`, `hive:new-plan`), never a path such as docs/x.md
@@ -44,8 +44,8 @@ export const rubricLines = (rubric: string): string[] => rubric.split('\n').map(
 
 type ActionOf = { action?: StageAction | '' }; // a Stage, or a StageDraft whose '' is no action
 
-/** A stage whose verdicts are FIXED_VERDICTS (#134, #877): a commands stage, a wait for CI and an evaluation end passed or failed, editable nowhere. */
-export const hasFixedVerdicts = ({ action }: ActionOf): boolean => action === 'commands' || action === 'waitForCi' || action === 'evaluate';
+/** A stage whose verdicts are FIXED_VERDICTS (#134, #877): a commands stage and an evaluation end passed or failed, editable nowhere. */
+export const hasFixedVerdicts = ({ action }: ActionOf): boolean => action === 'commands' || action === 'evaluate';
 
 /** A wait stage that checks the user's approval (#1181, #1190): the wait a person, or a benchmark run, answers. */
 export const checksApproval = (stage: Pick<Stage, 'action' | 'conditions'>): boolean => stage.action === 'wait' && (stage.conditions ?? []).includes('approval');

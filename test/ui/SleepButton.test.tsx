@@ -150,13 +150,13 @@ test('Ctrl+Alt+Shift+. sleeps a single session at once and opens dormir todas\' 
 
 test('a task waiting for CI: the bar\'s dormir ends the wait with no run focused; dormir todas ends it beside the runs (#834)', async () => {
   const user = userEvent.setup();
-  const waiting: WithWork = { ...task, ci: { stage: 'ci', since: '2026-10-07T10:00:00.000Z', reran: [] } };
+  const waiting: WithWork = { ...task, ci: { stage: 'ci', since: '2026-10-07T10:00:00.000Z', reran: [] }, wait: { stage: 'ci', since: '2026-10-07T10:00:00.000Z', passed: [] } };
   const of = (terminals: Terminal[]): Activity => {
     const [own] = activitiesOf(withPointedWork({ tasks: [waiting], workers: [], terminals, workspaces: [], activities: [], activityRecords: [] }));
     if (own === undefined) throw new Error('the waiting task is an activity');
     return own;
   };
-  const stopPath = `/activities/${activityIdOf('I1')}/ci/stop`;
+  const stopPath = `/activities/${activityIdOf('I1')}/wait/stop`;
   const { unmount } = render(<SleepButton activity={of([])} />);
   expect(chevron()).toBeEnabled();
   await user.click(screen.getByRole('button', { name: 'dormir' }));

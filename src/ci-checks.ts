@@ -3,7 +3,7 @@ import { awaitingOf, canPushOf, checkOf, decisionOf, headRollup, isObject, merge
 import { type Alias, aliasedQuery, aliasOf } from './pull-requests.js';
 import type { CiCheck, CiChecks, CiPrRead, PrReviewsRead, Stage, StageCiCheck } from './types.js';
 
-// A PR's CI for a wait-for-CI stage (#834), on top of #758's checks (pr-checks.ts): the same rollup and the same states, plus what the stage
+// A PR's CI for a wait checking ci (#834), on top of #758's checks (pr-checks.ts): the same rollup and the same states, plus what the stage
 // needs (the head commit, the Actions run behind each check run, the base branch's required checks) and the verdict. Pure.
 
 /** Per PR: its mergeability, merge state and base branch name (#264, #669), its base branch's required checks and signatures rule (#669), the

@@ -16,11 +16,11 @@ import { fakeFacts } from './fakes.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { flowed } from './fixtures/main-flow.js';
 
-// hive_done on a task in a wait for CI whose only exit is passed (#339). dispatch runs the real reducer, so the test reads what the call left
+// hive_done on a task in a wait checking ci whose only exit is passed (#339). dispatch runs the real reducer, so the test reads what the call left
 const ITEM_ID = 'gh:I1';
 const TASK: Task = { item: { itemId: ITEM_ID, id: '1', title: 'T', body: '', url: 'https://github.com/acme/r/issues/1', source: 'gh' }, stage: 'CI', boardColumn: 'Ready', auto: true };
-const STAGES: Stage[] = [{ name: 'CI', from: {}, action: 'waitForCi' }];
-const TRANSITIONS: Transition[] = [{ from: 'CI', to: 'end', when: 'verdict', verdict: 'passed' }];
+const STAGES: Stage[] = [{ name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false }];
+const TRANSITIONS: Transition[] = [{ from: 'CI', to: 'end', when: 'passed' }];
 const NO_EXIT = 'The task is in stage `CI`, which has no transition for `done`: no stage ended.';
 const ASK = 'Ask the user what to do next with hive_ask.';
 const DOCS_PR = 'https://github.com/acme/d/pull/2';

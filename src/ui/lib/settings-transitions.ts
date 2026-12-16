@@ -80,7 +80,7 @@ export function transitionFrom(d: TransitionDraft, stages: readonly StageDraft[]
   };
 }
 
-/** The verdicts a stage draft gives (#134): the fixed ones on commands and wait for CI, its own on a prompt stage, none otherwise. */
+/** The verdicts a stage draft gives (#134): the fixed ones on commands and evaluate, its own on a prompt stage, none otherwise. */
 export function draftVerdicts(stage: StageDraft): readonly string[] {
   if (hasFixedVerdicts(stage)) return FIXED_VERDICTS;
   return isAgentDraft(stage) ? stage.verdicts : []; // #710: a skill stage's own too

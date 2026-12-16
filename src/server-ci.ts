@@ -10,7 +10,7 @@ import { checksReviews, countedUrls, reviewsReadPassed } from './stage-reviews.j
 import { stageOf, taskId } from './tasks.js';
 import type { Activity, CiCheck, CiPrRead, Effect, Exec, Gql, HiveEvent, PrReviewsRead, State } from './types.js';
 
-// The server side of a wait-for-CI stage (#834) and of a wait stage checking ci (#1183) or reviews (#1184), out of server.ts, which is over 1100 lines: the reads of every waiting task's open PRs, the re-run
+// The server side of a wait stage checking ci (#834, #1183) or reviews (#1184), out of server.ts, which is over 1100 lines: the reads of every waiting task's open PRs, the re-run
 // of failed Actions jobs and the fetch of the failed logs. Every gh call is an argv array with a timeout, so nothing hangs a wait.
 
 export const GH_TIMEOUT_MS = 60_000;

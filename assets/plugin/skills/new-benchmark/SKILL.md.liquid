@@ -113,8 +113,9 @@ share of the work without the variable.
 The draft adds, removes and rewires stages and transitions freely; the
 workspace's flow is only where it starts. Never ask the user to change
 their real flow in Settings for an experiment. A stage carries
-`manualApproval` only on purpose: the run presses every other gate itself,
-and the approval of every other `wait` stage that checks one.
+`manualApproval` only on purpose: the run gives every other approval itself,
+that of a stage with `approval: true` and the approval of every other
+`wait` stage that checks one.
 
 ### The arms differ only in the variable
 
@@ -155,8 +156,7 @@ green.
 
 The run adds its own final `Delivered` stage. The flow needs no Done stage
 whose action removes the activities, and none named `Delivered`.
-`benchmark_draft` also refuses a `waitForCi` stage, `after` and
-`maxWorkers`. A run has no PR, so `benchmark_draft` refuses a `wait` stage
+`benchmark_draft` also refuses `after` and `maxWorkers`. A run has no PR, so `benchmark_draft` refuses a `wait` stage
 that checks anything but `approval`. The copy of the workspace's flow
 already follows that rule: a `wait` that checks approval keeps that
 condition alone, and any other `wait` is skipped through its `passed` exit,

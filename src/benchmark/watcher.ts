@@ -36,7 +36,7 @@ export interface WatchClient {
 }
 export interface WatchDeps {
   client: WatchClient; now(): Date; sleep(ms: number): Promise<void>; log(line: string): void; timeoutMs: number; pollMs?: number;
-  manualStages: readonly string[]; // #1090: the stages whose gate waits for a person; the run presses every other
+  manualStages: readonly string[]; // #1090: the stages whose approval waits for a person; the run presses every other
   entryStage: string; // #1090: where a decomposition's tree starts when its goal suggests no entry
   onProgress?(progress: Progress): void; // 3.2 turns it into benchmarkRunChanged
   onInterventions?(interventions: Intervention[]): void; // 3.2 turns it into benchmarkRunChanged { interventions }
@@ -85,12 +85,12 @@ function withStageRuns(watch: WatchState, snapshot: Snapshot): WatchState['stage
   }));
 }
 
-// The user holds the task: a manual gate (#268, #1090: the run presses every other), or a worker on a question, a permission or an approval.
-// A held worker's approval status is the gate itself, so it waits only where the gate does
+// The user holds the task: a manual approval (#268, #1090: the run presses every other), or a worker on a question, a permission or an approval.
+// A held worker's approval status is that same approval, so it waits only where a person gives it
 function isWaiting(snapshot: Snapshot, itemId: string, manualStages: readonly string[]): boolean {
-  const isGated = activityOf(snapshot, itemId)?.approval !== undefined;
-  if (isGated && manualStages.includes(taskOf(snapshot, itemId)?.stage ?? '')) return true;
-  const statuses: readonly Status[] = isGated ? ['waiting'] : WAITING;
+  const isAwaiting = activityOf(snapshot, itemId)?.approval !== undefined;
+  if (isAwaiting && manualStages.includes(taskOf(snapshot, itemId)?.stage ?? '')) return true;
+  const statuses: readonly Status[] = isAwaiting ? ['waiting'] : WAITING;
   return snapshot.workers.some((w) => statuses.includes(w.status) && taskOfWorker(snapshot, w)?.item.itemId === itemId);
 }
 

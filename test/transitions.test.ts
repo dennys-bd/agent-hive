@@ -12,7 +12,7 @@ const STAGES: Stage[] = [
   { name: 'Build', from: {}, prompt: '/build' },
   { name: 'Checks', from: {}, action: 'commands', commands: ['lint'], stopOnFailure: true, onMissing: 'fail' },
   { name: 'Review', from: {}, prompt: '/review', verdicts: ['ok', 'redo'] },
-  { name: 'PR', from: {}, approval: true },
+  { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] },
 ];
 const T = (from: string, to: string, when: Transition['when'], extra: Partial<Transition> = {}): Transition => ({ from, to, when, ...extra });
 const FLOW: Transition[] = [
@@ -20,7 +20,7 @@ const FLOW: Transition[] = [
   T('Build', 'Checks', 'done'),
   T('Checks', 'Review', 'verdict', { verdict: 'passed' }), T('Checks', 'Build', 'verdict', { verdict: 'failed', maxTries: 3 }),
   T('Review', 'PR', 'done'), T('Review', 'Build', 'verdict', { verdict: 'redo' }),
-  T('PR', 'end', 'approved'),
+  T('PR', 'end', 'passed'),
 ];
 const graph = { stages: STAGES, transitions: FLOW };
 const task: Task = { item: { itemId: 'board:1', id: '1', title: 't', body: '', url: '' }, stage: 'Build', boardColumn: '', auto: true };
@@ -55,15 +55,16 @@ test('exitOf matches the trigger and the verdict; an agent verdict with no trans
 test('exitOf answers feedback on a stage with none of its own with the implicit loop back into it, never stored; an explicit one wins; no other trigger and no stage gone gets it (#757)', () => {
   const bare = { stages: STAGES, transitions: FLOW.filter((t) => t.when !== 'feedback') };
   assert.deepEqual(implicitFeedback('Spec'), { from: 'Spec', to: 'Spec', when: 'feedback', session: 'previous' });
-  assert.deepEqual([exitOf(bare, 'Spec', 'feedback'), exitOf(bare, 'PR', 'feedback')], [implicitFeedback('Spec'), implicitFeedback('PR')], 'a prompt stage and a gate alike');
+  assert.deepEqual([exitOf(bare, 'Spec', 'feedback'), exitOf(bare, 'PR', 'feedback')], [implicitFeedback('Spec'), undefined], 'a stage that runs an agent only');
   assert.equal(bare.transitions.some((t) => t.when === 'feedback'), false, 'nothing was added to the graph');
   assert.equal(exitOf(graph, 'Spec', 'feedback'), FLOW[1], 'an explicit one wins');
   const toBuild = T('PR', 'Build', 'feedback', { session: { continueOf: 'Build' } });
-  assert.equal(exitOf({ stages: STAGES, transitions: [...FLOW, toBuild] }, 'PR', 'feedback'), toBuild, 'a gate\'s feedback to the stage it reviews keeps going there');
+  assert.equal(exitOf({ stages: STAGES, transitions: [...FLOW, toBuild] }, 'PR', 'feedback'), toBuild, 'a wait\'s feedback goes where its transition says');
+  assert.equal(exitOf({ stages: [{ name: 'Old', from: {}, approval: true }], transitions: [] }, 'Old', 'feedback'), undefined, 'an approval with nothing to run (#1191)');
   const none = { stages: STAGES, transitions: [] };
   assert.deepEqual([exitOf(none, 'Build', 'done'), exitOf(none, 'Spec', 'approved'), exitOf(none, 'Review', 'verdict', 'ok')], [undefined, undefined, undefined]);
-  assert.deepEqual([exitOf(bare, 'Gone', 'feedback'), answerable(bare, { stage: 'Gone' }, 'feedback'), answerable(bare, { stage: 'PR' }, 'feedback')], [undefined, true, true]);
-  // an action stage runs no agent and is no gate: the feedback would have no session to reach, so it keeps no implicit exit
+  assert.deepEqual([exitOf(bare, 'Gone', 'feedback'), answerable(bare, { stage: 'Gone' }, 'feedback'), answerable(bare, { stage: 'PR' }, 'feedback')], [undefined, true, false]);
+  // an action stage runs no agent: the feedback would have no session to reach, so it keeps no implicit exit
   const checks = { stages: [{ ...STAGES[0], name: 'Checks', action: 'commands' as const, commands: ['lint'], approval: true as const }], transitions: [] };
   assert.equal(exitOf(checks, 'Checks', 'feedback'), undefined, 'an action stage with approval takes no implicit feedback');
 });
@@ -88,9 +89,9 @@ test('approvalEnd and approvalExit: a stored verdict with its own transition fir
   );
 });
 
-test('verdictsOf: a prompt stage its own, commands and wait for CI passed and failed, a gate and a delete-activity stage none (#134)', () => {
+test('verdictsOf: a prompt stage its own, commands passed and failed, a wait and a delete-activity stage none (#134)', () => {
   assert.deepEqual(STAGES.map((s) => [...verdictsOf(s)]), [['needs design', 'ready'], [], ['passed', 'failed'], ['ok', 'redo'], []]);
-  assert.deepEqual([...verdictsOf({ action: 'waitForCi' })], ['passed', 'failed']);
+  assert.deepEqual([...verdictsOf({ action: 'wait' })], []);
   assert.deepEqual([...verdictsOf({ action: 'deleteActivity' })], []);
 });
 
@@ -135,10 +136,10 @@ test('takeTry counts an automatic transition with maxTries per task and per tran
   assert.deepEqual(takeTry({ tries: { other: 1 } }, FLOW[0]), { other: 1 }, 'a user transition never counts');
 });
 
-test('verdictText: a commands or wait-for-CI verdict\'s output, an agent verdict\'s evidence, empty otherwise (#134)', () => {
+test('verdictText: a commands verdict\'s output and a wait\'s CI output, an agent verdict\'s evidence, empty otherwise (#134)', () => {
   const result = { commands: { verdict: 'failed', output: 'lint (1)\nboom' }, ci: { verdict: 'failed', output: 'build failed' }, verdict: { name: 'redo', evidence: 'src/a.ts:3' } };
   assert.equal(verdictText(STAGES[2], result), 'lint (1)\nboom');
-  assert.equal(verdictText({ action: 'waitForCi' }, result), 'build failed');
+  assert.equal(verdictText({ action: 'wait' }, result), 'build failed');
   assert.equal(verdictText(STAGES[3], result), 'src/a.ts:3');
   assert.equal(verdictText(STAGES[3], {}), '');
   assert.equal(verdictText(undefined, undefined), '');
@@ -165,15 +166,6 @@ test('resolveSession never resumes a session of another agent: previous, continu
   assert.deepEqual(resolveSession(state, task, live, {}, { ...build, session: 'continue' }), { policy: 'new' });
   assert.deepEqual(resolveSession({ ...state, defaultAgent: OTHER }, task, live, { session: 'previous' }, STAGES[1]), { policy: 'new' }, 'a stage with no agent runs the default');
   assert.deepEqual(resolveSession(state, task, live, { session: 'previous' }, { ...build, agent: 'claude' }), { policy: 'continue', sessionId: 's-spec' });
-});
-
-test('resolveSession lets a gate resume a session of any agent: a gate has none of its own, its feedback run is the session\'s agent\'s (#757)', () => {
-  const OTHER = 'other' as AgentId;
-  const state = { ...records([{ id: 's-build', stages: ['Build'] }]), defaultAgent: OTHER }; // the session is claude's, the default another
-  const live = { sessionId: 's-build' };
-  assert.deepEqual(resolveSession(state, task, live, { session: 'previous' }, STAGES[4]), { policy: 'continue', sessionId: 's-build' }, 'PR is a gate');
-  assert.deepEqual(resolveSession(state, task, live, { session: 'previous' }, STAGES[1]), { policy: 'new' }, 'a prompt stage still refuses another agent\'s (#925)');
-  assert.deepEqual(resolveSession(state, task, undefined, { session: 'previous' }, STAGES[4]), { policy: 'new' }, 'nothing to resume is new');
 });
 
 test('a skill stage reads as a prompt stage: its own verdicts, done for an unrouted one, the evidence for {verdict}, /hive:<skill> handed on (#710)', () => {

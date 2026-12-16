@@ -10,6 +10,12 @@ test('the path runs from the task\'s stage to the first that awaits approval, wh
   expect(stagePath('in review', STAGES)).toEqual({ next: ['in review'], stop: 'in review', approval: true });
 });
 
+test('a wait that checks approval is where the path stops; one that checks only the CI is passed through (#1191)', () => {
+  const wait = (name: string, conditions: Stage['conditions']): Stage => ({ name, from: { board: [name] }, action: 'wait', conditions });
+  const stages = [stage('dev'), wait('ci', ['ci']), wait('review', ['approval', 'merge']), stage('done')];
+  expect(stagePath('dev', stages)).toEqual({ next: ['dev', 'ci', 'review'], stop: 'review', approval: true });
+});
+
 test('with no approval ahead it runs to the last stage; an unknown stage has no path (redesign 11)', () => {
   expect(stagePath('done', STAGES)).toEqual({ next: ['done'], stop: 'done', approval: false });
   expect(stagePath('nope', STAGES)).toEqual({ next: [], approval: false });

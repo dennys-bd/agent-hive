@@ -32,8 +32,8 @@ const recorded = (c: Fixture): Pick<State, 'activities' | 'activityRecords'> => 
   activityRecords: [{ id: 'a-1', taskIds: [c.item.itemId], sessions: c.sessions ?? [] }],
 });
 const stageSession = (c: Fixture, stage: string) => runs.stageSession(c, recorded(c), stage);
-const gateSession = (c: Fixture, stages: Stage[]) => runs.gateSession(c, { stages, ...recorded(c) });
-const feedbackSession = (c: Fixture, stages: Stage[], stage?: string) => runs.feedbackSession(c, { stages, ...recorded(c) }, stage);
+const reviewedSession = (c: Fixture, stages: Stage[]) => runs.reviewedSession(c, { stages, ...recorded(c) });
+const feedbackSession = (c: Fixture, stage?: string) => runs.feedbackSession(c, recorded(c), stage);
 const startMode = (c: Fixture, state: Pick<State, 'stages' | 'workers'>) => runs.startMode(c, { ...state, ...recorded(c) });
 const openFeedbackSession = (c: Fixture, state: Pick<State, 'stages' | 'workers'>) => runs.openFeedbackSession(c, { ...state, ...recorded(c) });
 const liveRuns = (c: Fixture, state: Pick<State, 'workers' | 'terminals'>, opts?: { commands?: boolean }) => runs.liveRuns(c, { ...state, ...recorded(c) }, opts);
@@ -202,19 +202,19 @@ test('startMode: none on a continue stage for a task with no session to resume, 
   assert.equal(startMode(task('done'), { stages: [{ ...DONE, session: 'continue' }], workers: [] }), 'start', 'a delete activity stage resumes nothing: its Delete activity stays');
 });
 
-const GATE: Stage = { name: 'gate', from: { board: ['Review'] }, approval: true }; // a manual gate (#315): approval, no prompt
-const GATED = [SPEC, GATE, DEV]; // the gate reviews spec's work
+const APPROVAL: Stage = { name: 'wait', from: { board: ['Review'] }, action: 'wait', conditions: ['approval'] };
+const WAITED = [SPEC, APPROVAL, DEV]; // the wait reviews spec's work
 
-test('gateSession: in a manual gate, the latest session of the stage right before it, else the task\'s latest session of any stage; undefined outside a gate and on a task with no session (HIVE-2, #685)', () => {
-  const reviewed = task('gate', { sessions: [
-    session('a-session-0001', ['spec']), session('b-session-0002', ['review']), session('c-session-0003', ['spec', 'gate']), session('d-session-0004', ['review']),
+test('reviewedSession: in a wait stage, the latest session of the stage right before it, else the task\'s latest session of any stage; undefined outside a wait and on a task with no session (#1191)', () => {
+  const reviewed = task('wait', { sessions: [
+    session('a-session-0001', ['spec']), session('b-session-0002', ['review']), session('c-session-0003', ['spec', 'wait']), session('d-session-0004', ['review']),
   ] });
-  assert.equal(gateSession(reviewed, GATED)?.id, 'c-session-0003', 'the reviewed stage\'s work first, though a later session exists');
-  assert.equal(gateSession({ ...reviewed, stage: 'dev' }, GATED), undefined, 'dev is no gate');
-  assert.equal(gateSession(reviewed, [GATE, SPEC, DEV])?.id, 'd-session-0004', 'a first-stage gate reviews nothing: the task\'s latest session');
-  const moved = task('gate', { sessions: [session('b-session-0002', ['review'])] }); // entered the gate by hand: spec never ran here
-  assert.equal(gateSession(moved, GATED)?.id, 'b-session-0002', 'the reviewed stage never ran: the task\'s latest session');
-  assert.equal(gateSession(task('gate'), GATED), undefined, 'no session at all: its feedback starts a new one');
+  assert.equal(reviewedSession(reviewed, WAITED)?.id, 'c-session-0003', 'the reviewed stage\'s work first, though a later session exists');
+  assert.equal(reviewedSession({ ...reviewed, stage: 'dev' }, WAITED), undefined, 'dev is no wait');
+  assert.equal(reviewedSession(reviewed, [APPROVAL, SPEC, DEV])?.id, 'd-session-0004', 'a first-stage wait reviews nothing: the task\'s latest session');
+  const moved = task('wait', { sessions: [session('b-session-0002', ['review'])] }); // entered the wait by hand: spec never ran here
+  assert.equal(reviewedSession(moved, WAITED)?.id, 'b-session-0002', 'the reviewed stage never ran: the task\'s latest session');
+  assert.equal(reviewedSession(task('wait'), WAITED), undefined, 'no session at all');
 });
 
 test('handoverRun resumes the session the handover names as a continue run, or starts a new one, and takes the handover off the activity (#134)', () => {
@@ -224,23 +224,21 @@ test('handoverRun resumes the session the handover names as a continue run, or s
   assert.equal(runs.handoverRun(activity), undefined);
 });
 
-test('openFeedbackSession: the live free session on the session feedback would resume, the stage\'s own or, in a gate, the reviewed stage\'s; nothing for a stage run, an empty worker, another task, another session or no worker (#483)', () => {
+test('openFeedbackSession: the live free session on the session feedback would resume, the stage\'s own; nothing in a wait stage (#1191), for a stage run, an empty worker, another task, another session or no worker (#483)', () => {
   const own: Worker = { id: 's', status: 'working', runId: 'w1', activityId: 'a-1', sessionId: 'a-session-0001', freeSession: true };
   const { freeSession: _freeSession, ...stageRun } = own;
   const { runId: _ptyId, ...noWorker } = own;
   const dev = ran('dev'); // a-session-0001 ran spec and dev
   const at = (workers: Worker[], c: Task = dev): string | undefined => openFeedbackSession(c, { stages, workers })?.runId;
-  assert.equal(feedbackSession(dev, stages)?.id, 'a-session-0001');
+  assert.equal(feedbackSession(dev)?.id, 'a-session-0001');
   assert.equal(at([own]), 'w1');
   assert.equal(at([stageRun]), undefined, 'a stage run is answerFeedback\'s or the spawn\'s');
   assert.equal(at([{ ...own, status: 'empty' }]), undefined);
   assert.equal(at([{ ...own, activityId: 'a-2' }]), undefined);
   assert.equal(at([{ ...own, sessionId: 'b-session-0002' }]), undefined, 'another conversation: feedback follows today\'s path');
   assert.equal(at([noWorker]), undefined);
-  const reviewed = task('gate', { sessions: [session('a-session-0001', ['spec'])] });
-  assert.equal(feedbackSession(reviewed, GATED)?.id, 'a-session-0001', 'a gate resumes the stage it reviews');
-  assert.equal(openFeedbackSession(reviewed, { stages: GATED, workers: [own] })?.runId, 'w1');
-  assert.equal(openFeedbackSession(task('gate'), { stages: GATED, workers: [own] }), undefined, 'a gate with nothing to review');
+  const reviewed = task('wait', { sessions: [session('a-session-0001', ['wait'])] });
+  assert.equal(openFeedbackSession(reviewed, { stages: WAITED, workers: [own] }), undefined, 'feedback there fires a transition');
 });
 
 test('canDiff: both scopes need a worktree on disk; the stage scope also a start recorded in the task\'s current stage (#270)', () => {
@@ -282,7 +280,7 @@ test('a free session is never the stage\'s session: alone it leaves start; besid
   const both = task('spec', { sessions: [session('a-session-0001', ['spec']), free('f-session-0002')], stopped: true });
   assert.equal(stageSession(both, 'spec')?.id, 'a-session-0001');
   assert.deepEqual(startMode(both, state), { continue: true, restart: false });
-  assert.equal(feedbackSession(both, stages)?.id, 'a-session-0001');
+  assert.equal(feedbackSession(both)?.id, 'a-session-0001');
   const onFree: Worker = { id: 's', status: 'working', runId: 'w1', activityId: 'a-1', sessionId: 'f-session-0002', freeSession: true };
   assert.equal(openFeedbackSession(both, { stages, workers: [onFree] }), undefined, 'another conversation');
   assert.equal(startMode(task('dev', { sessions: [free('f-session-0001')] }), state), 'start', 'any session is context for a continue stage (#350)');
@@ -291,10 +289,10 @@ test('a free session is never the stage\'s session: alone it leaves start; besid
 test('feedback goes to the stage run\'s session while there, even when a free session\'s hive_done ended the stage; without one, or once it is cleared, to the free session the approval names (#720, #812, #483)', () => {
   const sessions = [session('a-session-0001', ['spec']), free('f-session-0002')];
   const parked = task('spec', { sessions, approval: { since: AT, sessionId: 'f-session-0002' } });
-  assert.equal(feedbackSession(parked, stages)?.id, 'a-session-0001');
-  assert.equal(feedbackSession(task('spec', { sessions, approval: { since: AT } }), stages)?.id, 'a-session-0001');
+  assert.equal(feedbackSession(parked)?.id, 'a-session-0001');
+  assert.equal(feedbackSession(task('spec', { sessions, approval: { since: AT } }))?.id, 'a-session-0001');
   const cleared = task('spec', { sessions: [sessions[1]], approval: { since: AT, sessionId: 'f-session-0002' } });
-  assert.equal(feedbackSession(cleared, stages)?.id, 'f-session-0002', 'cleared');
+  assert.equal(feedbackSession(cleared)?.id, 'f-session-0002', 'cleared');
   const onFree: Worker = { id: 's', status: 'working', runId: 'w1', activityId: 'a-1', sessionId: 'f-session-0002', freeSession: true };
   assert.equal(openFeedbackSession(cleared, { stages, workers: [onFree] })?.runId, 'w1', 'open: typed into it (#483)');
   assert.equal(openFeedbackSession(parked, { stages, workers: [onFree] }), undefined, 'the stage run\'s session is another conversation');

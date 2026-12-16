@@ -26,8 +26,7 @@ export function stageKind(stage: BenchStage): MessageKey {
   if (stage.action === 'commands') return 'benchmark.arms.settings.kind.commands';
   if (stage.action === 'evaluate') return 'benchmark.arms.settings.kind.evaluate';
   if (stage.action !== undefined) return `settings.stages.action.${stage.action}`;
-  if (stage.prompt !== undefined) return 'benchmark.arms.settings.kind.prompt';
-  return stage.approval === true ? 'settings.stages.action.gate' : 'settings.stages.meta.show';
+  return stage.prompt !== undefined ? 'benchmark.arms.settings.kind.prompt' : 'settings.stages.meta.show';
 }
 
 /** The field a stage's draft holds blank (#536): the server refuses '' for a prompt or a skill, so the dialog's salvar waits for it to be filled. */

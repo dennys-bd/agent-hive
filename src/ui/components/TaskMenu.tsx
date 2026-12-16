@@ -86,7 +86,7 @@ export function DiffItems({ task, state, kit = CONTEXT_KIT }: { task: Task; stat
 }
 
 /** aprovar and enviar feedback…, then a separator, only while the approval is the user's to answer (#268, #829): every awaiting task takes
- * feedback, manual gates included (#685), and none while a session of it is live, where the user answers. The task's and the activity's menus
+ * feedback, a wait on approval included (#685), and none while a session of it is live, where the user answers. The task's and the activity's menus
  * render it, each with its kit. */
 export function ApprovalItems({ task, state, kit, onFeedback }: { task: Task; state: State; kit: MenuKit; onFeedback(): void }) {
   const live = answerableActivity(task, state); // the approval and its route are the live activity's (#629)

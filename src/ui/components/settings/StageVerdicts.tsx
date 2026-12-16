@@ -8,7 +8,7 @@ import { verdictLabel } from '@/lib/flow-labels';
 import { isAgentDraft } from '@/lib/settings-stages';
 import { draftVerdicts } from '@/lib/settings-transitions';
 
-/** vereditos (#134, 6b): a prompt stage's own as chips with × and + veredito; a commands or wait-for-CI stage's fixed ones without ×; nenhum: a
+/** vereditos (#134, 6b): a prompt stage's own as chips with × and + veredito; a commands or evaluate stage's fixed ones without ×; nenhum: a
  * etapa só termina when there are none. A name is trimmed and kept once. */
 export function StageVerdicts({ id, stage, onUpdate }: BlockProps) {
   const [text, setText] = useState('');

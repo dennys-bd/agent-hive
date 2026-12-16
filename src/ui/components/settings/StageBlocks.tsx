@@ -1,4 +1,4 @@
-import { BotIcon, ClockIcon, ListChecksIcon, type LucideIcon, ScaleIcon, Trash2Icon, WorkflowIcon } from 'lucide-react';
+import { BotIcon, ClockIcon, ListChecksIcon, type LucideIcon, ScaleIcon, Trash2Icon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { AgentField, ModelMenu, SkillMenu, SpecializedAgentMenu } from '@/components/LaunchMenus';
 import { MultiSelect } from '@/components/settings/MultiSelect';
@@ -62,12 +62,11 @@ export function StageEnter({ id, stage, sources, first, arrivals, onUpdate }: Bl
 
 type ActionValue = 'prompt' | StageAction;
 const ACTION_LABEL: Record<ActionValue, MessageKey> = {
-  prompt: 'settings.stages.action.prompt', commands: 'settings.stages.action.commands', waitForCi: 'settings.stages.action.waitForCi',
+  prompt: 'settings.stages.action.prompt', commands: 'settings.stages.action.commands',
   deleteActivity: 'settings.stages.action.deleteActivity',
   skill: 'settings.stages.action.skill', evaluate: 'settings.stages.action.evaluate', wait: 'settings.stages.action.wait',
 };
-const ACTION_ICON: Record<ActionValue, LucideIcon> = { prompt: BotIcon, commands: ListChecksIcon, waitForCi: WorkflowIcon, deleteActivity: Trash2Icon, skill: BotIcon, evaluate: ScaleIcon, wait: ClockIcon };
-// #1187: waitForCi is named but never offered: the wait action took it and the gate in
+const ACTION_ICON: Record<ActionValue, LucideIcon> = { prompt: BotIcon, commands: ListChecksIcon, deleteActivity: Trash2Icon, skill: BotIcon, evaluate: ScaleIcon, wait: ClockIcon };
 const ACTIONS: readonly ActionValue[] = ['prompt', 'skill', 'commands', 'wait', 'evaluate', 'deleteActivity'];
 
 /** Run a prompt, run one of the Hive's skills (#710), run the workspace's commands (#755), wait on conditions (#1187), evaluate (#877) or delete the activity (#58): the

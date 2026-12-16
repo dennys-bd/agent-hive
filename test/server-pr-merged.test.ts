@@ -14,12 +14,12 @@ const ID = 'local:1';
 const PR = 'https://github.com/acme/app/pull/7';
 const SINCE = '2026-12-15T09:00:00.000Z';
 const TASK: Task = { item: { itemId: ID, id: 'HIVE-1', title: 'Task 1', body: '', url: '' }, stage: 'PR', boardColumn: '', auto: true, created: true, workspace: 'hive' };
-const GATE: Stage = { name: 'Release', from: {}, approval: true };
+const RELEASE: Stage = { name: 'Release', from: {}, action: 'wait', conditions: ['approval'] };
 const DONE: Stage = { name: 'Done', from: {} };
 
 // Task 1 waiting in PR on `conditions`, its one PR open
 function waiting(conditions: Stage['conditions'] & object, transitions: Transition[]): State {
-  const flow = flowed([{ name: 'PR', from: {}, action: 'wait', conditions }, GATE, DONE], [...transitions, { from: 'Release', to: 'Done', when: 'approved' }]);
+  const flow = flowed([{ name: 'PR', from: {}, action: 'wait', conditions }, RELEASE, DONE], [...transitions, { from: 'Release', to: 'Done', when: 'passed' }]);
   const work = { wait: { stage: 'PR', since: SINCE, passed: [] }, ...(conditions.includes('approval') ? { approval: { since: SINCE } } : {}) };
   return withWork({ ...initialState(1), signal: 'red', workspaces: ['hive'], ...flow, tasks: [TASK] }, ID, work, { prs: [{ url: PR, state: 'open' }] });
 }
@@ -43,21 +43,21 @@ test('the Hive\'s merge on a wait checking approval and merge answers both and f
   assert.deepEqual([state.tasks[0]?.stage, events], ['Done', ['prStates', 'approve']]);
 });
 
-test('a merge that moves the task leaves the next gate\'s approval pending, by merged or by the passed of a merge-only wait (#1182)', async () => {
+test('a merge that moves the task leaves the next wait\'s approval pending, by merged or by the passed of a merge-only wait (#1182)', async () => {
   const merged = await merge(waiting(['approval', 'merge'], [{ from: 'PR', to: 'Release', when: 'merged' }]));
   assert.deepEqual([at(merged.state), merged.events], [['Release', true], ['prStates']]);
   const passed = await merge(waiting(['merge'], [{ from: 'PR', to: 'Release', when: 'passed' }]));
   assert.deepEqual([at(passed.state), passed.events], [['Release', true], ['prStates']]);
 });
 
-test('a poll that read the merge first and moved the task to a gate leaves that gate pending too (#1182)', async () => {
+test('a poll that read the merge first and moved the task to another wait leaves that one pending too (#1182)', async () => {
   const moved = reduce(waiting(['approval', 'merge'], [{ from: 'PR', to: 'Release', when: 'merged' }]), { type: 'prStates', states: [{ url: PR, state: 'merged' }] }).state;
   assert.deepEqual(at(moved), ['Release', true]);
   const { state, events } = await merge(moved); // the task as the merge route read it, still in PR
   assert.deepEqual([at(state), events], [['Release', true], ['prStates']]);
 });
 
-test('a merge click on a PR the Hive already holds merged approves nothing: the gate that merge moved the task to stays pending (#1182)', async () => {
+test('a merge click on a PR the Hive already holds merged approves nothing: the wait that merge moved the task to stays pending (#1182)', async () => {
   const moved = reduce(waiting(['merge'], [{ from: 'PR', to: 'Release', when: 'passed' }]), { type: 'prStates', states: [{ url: PR, state: 'merged' }] }).state;
   const answers: unknown[] = [];
   const found = { url: PR, state: moved, task: moved.tasks[0] } as PrTarget;

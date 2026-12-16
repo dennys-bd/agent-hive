@@ -18,8 +18,8 @@ const PAST = '2026-09-20T10:00:00.000Z';
 const item = (n: number): Item => ({ itemId: `board:item${n}`, id: String(n), title: `Task ${n}`, body: '', url: `https://github.com/o/r/issues/${n}`, source: 'board' });
 const listed = (n: number, column: string): SourceItem => ({ item: item(n), column });
 const session = (id: string, stage: string, extra: Partial<Session> = {}): Session => ({ id, startedAt: PAST, stages: [stage], agent: 'claude' as const, lastUsedAt: PAST, ...extra });
-const GATE: LegacyStage[] = [
-  { name: 'review', from: { board: ['Review'] }, approval: true },
+const REVIEWED: LegacyStage[] = [
+  { name: 'review', from: { board: ['Review'] }, prompt: 'x', approval: true },
   { name: 'dev', from: { board: ['Ready'] }, prompt: 'x' },
 ];
 const DELETE_THEN_DEV: LegacyStage[] = [
@@ -49,10 +49,9 @@ const fieldsOf = (a: Activity | undefined): Partial<Activity> | undefined => {
 };
 
 test('a delete outside a delete activity stage carries a pending approval, a queued handover, the local and base choices, the stage start to the fresh activity; only the run fields go (#629)', () => {
-  const gated = polled(GATE, 'Review'); // review is a manual gate: its activity awaits approval from the entry
-  const approval = live(gated)?.approval;
-  assert.ok(approval, 'the gate task awaits approval');
-  const given = withLive(gated, {
+  const approval = { since: PAST };
+  const given = withLive(polled(REVIEWED, 'Review'), {
+    approval,
     worktree: WT, branch: 'hive/1-task-1', sessionId: 'old-session', worktreeGone: true, handover: { prompt: 'redo it' }, local: true,
     base: { ref: 'hive/41-parent', tellWorker: true }, stageStart: { stage: 'review', commit: 'abc123' },
   });
@@ -61,7 +60,7 @@ test('a delete outside a delete activity stage carries a pending approval, a que
   assert.deepEqual(fieldsOf(live(after)), {
     approval, handover: { prompt: 'redo it' }, local: true, base: { ref: 'hive/41-parent', tellWorker: true }, stageStart: { stage: 'review', commit: 'abc123' },
   });
-  assert.equal(reduce(after, { type: 'approve', activityId: live(after)!.id }).state.tasks[0].stage, 'dev', 'approve still finds the task: it is not stuck in the gate');
+  assert.equal(reduce(after, { type: 'approve', activityId: live(after)!.id }).state.tasks[0].stage, 'dev', 'approve still finds the task: it is not stuck in review');
 });
 
 test('a delete in a delete activity stage carries local and base into the next stage, whose spawn runs in the checkout from the chosen base; the entry still drops what it always dropped (#629)', () => {

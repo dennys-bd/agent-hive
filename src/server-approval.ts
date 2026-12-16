@@ -47,7 +47,7 @@ const hasExit = (state: State, { task, approval, isWaiting }: Awaiting, trigger:
 
 // The feedback the body asks for, or why not: its text, or the prompt a key names (#379: mergeBase, rendered on the task's base remote as
 // the open route renders it), never both; without control characters, trimmed, 1 to FEEDBACK_MAX characters; start a boolean. Every task
-// awaiting approval takes it, manual gates included (#685).
+// awaiting approval takes it, a wait on approval included (#685, #1181).
 function feedbackEvent(activityId: string, body: unknown, task: Task, _state: State, config: Pick<Config, 'comb' | 'baseBranch'>): HiveEvent | Refusal {
   const { text, prompt, promptBase, start } = (body ?? {}) as Record<string, unknown>;
   const asked = promptText(prompt, promptBase, workspaceBase(config, taskWorkspace(config, task)).remote);

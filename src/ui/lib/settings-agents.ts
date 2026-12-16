@@ -22,7 +22,7 @@ export const agentTiersFrom = (draft: Record<AgentId, TierDraft>): Record<AgentI
 export const agentEnabledDraft = (saved?: Partial<Record<AgentId, boolean>>): Record<AgentId, boolean> =>
   perAgent((id) => saved?.[id] ?? AGENT_ENABLED_FIRST_SETUP[id]);
 
-// The agents a stage sends (#482): its own when it runs an agent, its rows when it evaluates; a gate's leftover agent is never sent
+// The agents a stage sends (#482): its own when it runs an agent, its rows when it evaluates; a leftover agent on any other is never sent
 const namedAgents = (stage: StageDraft): AgentId[] => [
   ...(isAgentDraft(stage) && stage.agent !== '' ? [stage.agent] : []),
   ...(stage.action === 'evaluate' ? [...stage.reviewers, stage.judge].map((row) => row.agent) : []),

@@ -2906,10 +2906,10 @@ test('feedback with a prompt and a text, another prompt or a bad promptBase answ
   assert.equal(typeof work0(server)?.approval?.since, 'string');
 });
 
-const MANUAL_GATE: LegacyStage[] = [{ name: 'fila', from: { board: ['Ready'] }, onFinish: { board: [move('In review')] }, approval: true }]; // approval, no prompt (#315)
+const APPROVAL_WAIT: LegacyStage[] = [{ name: 'fila', from: { board: ['Ready'] }, onFinish: { board: [move('In review')] }, action: 'wait', conditions: ['approval'] }]; // #315, #1191
 
-test('a task polled into a manual gate awaits approval with no worker, and approve moves it out after the last stage (#315)', async (t) => {
-  const { base, server, workers } = await start(t, { ...BODY, flows: bodyFlows(MANUAL_GATE )});
+test('a task polled into a wait on approval awaits approval with no worker, and approve moves it out after the last stage (#315)', async (t) => {
+  const { base, server, workers } = await start(t, { ...BODY, flows: bodyFlows(APPROVAL_WAIT )});
   assert.deepEqual([workers.length, worker0(server).status, typeof work0(server)?.approval?.since], [0, 'empty', 'string']);
   assert.deepEqual(await json(postJson(`${base}${workPath(server, 'board:I1')}/approve`)), { ok: true });
   assert.deepEqual(server.getState()?.tasks, [], 'the last stage: approved out of the Hive');

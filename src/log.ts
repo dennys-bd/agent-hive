@@ -228,7 +228,6 @@ export function describeEvent(event: HiveEvent): string {
     case 'ciFailed': return `ciFailed activity=${shortId(event.activityId)} failed=${event.names.join(',')}`; // #834: the names only, never the output
     case 'reviewsRead': return `reviewsRead activity=${shortId(event.activityId)} prs=${event.prs.map((p) => `#${prNumber(p.url)}`).join(',') || '-'}`; // #1184: numbers, never the links nor a reviewer
     case 'stopWait': return `stopWait activity=${shortId(event.activityId)}`; // #1181
-    case 'stopCi': return `stopCi activity=${shortId(event.activityId)}`; // #834
     case 'stopEvaluate': return `stopEvaluate activity=${shortId(event.activityId)}`; // #877
     case 'evaluateJudging': return `evaluateJudging activity=${shortId(event.activityId)} run=${shortId(event.runId)}`; // #877
     case 'evaluateEnded': return `evaluateEnded activity=${shortId(event.activityId)} run=${shortId(event.runId)} scores=${event.scores.map((s) => s.score).join(',')} findings=${event.findings.length}`; // #877: numbers only, never the evidence nor a finding

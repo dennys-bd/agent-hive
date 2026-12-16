@@ -145,25 +145,17 @@ export type LegacyStage = Stage & { onFinish?: Record<string, SourceAction[]>; v
 
 const runsCommands = (s: LegacyStage): boolean => hasFixedVerdicts(s); // #877: an evaluate stage too, as test fixtures chain it
 
-// The trigger a stage end fired before #134: an approval, a passed check, or the end of whatever else ran
+// The trigger a stage end fired before #134: an approval, a passed check, or the end of whatever else ran; a wait's is its own (#1191), since a
+// flow saved with no transitions (settings-save.ts) comes through here too
 const triggerOf = (s: LegacyStage): Pick<Transition, 'when' | 'verdict'> =>
-  (s.approval === true ? { when: 'approved' } : runsCommands(s) ? { when: 'verdict', verdict: 'passed' } : { when: 'done' });
+  (s.action === 'wait' ? { when: 'passed' } : s.approval === true ? { when: 'approved' } : runsCommands(s) ? { when: 'verdict', verdict: 'passed' } : { when: 'done' });
 
 const finishOf = (s: LegacyStage): Pick<Transition, 'sources'> => (s.onFinish === undefined || Object.keys(s.onFinish).length === 0 ? {} : { sources: s.onFinish });
 
-// A gate's feedback resumed the reviewed stage's session (#685): the nearest earlier stage that runs a prompt. A prompt stage's own feedback
-// needs no transition (#757): exitOf loops it back
-function feedbackOf(s: LegacyStage, i: number, stages: readonly LegacyStage[]): Transition[] {
-  if (s.approval !== true || s.prompt !== undefined) return [];
-  const reviewed = stages.slice(0, i).reverse().find((p) => p.prompt !== undefined && p.action === undefined);
-  return reviewed === undefined ? [] : [{ from: s.name, to: reviewed.name, when: 'feedback', session: { continueOf: reviewed.name } }];
-}
-
 /** A pre-#134 stage list as transitions (#134): each pair of consecutive stages by the trigger its first one fired, the last one to end, each
- * with its stage's onFinish; then a gate's feedback transition to the stage it reviews. */
+ * with its stage's onFinish. An approval stage's feedback needs none (#757): exitOf loops it back. */
 export function transitionsOf(stages: readonly LegacyStage[]): Transition[] {
-  const forward = stages.map((s, i): Transition => ({ from: s.name, to: stages[i + 1]?.name ?? END, ...triggerOf(s), ...finishOf(s) }));
-  return [...forward, ...stages.flatMap((s, i) => feedbackOf(s, i, stages))];
+  return stages.map((s, i): Transition => ({ from: s.name, to: stages[i + 1]?.name ?? END, ...triggerOf(s), ...finishOf(s) }));
 }
 
 /** A stage without what #134 retired: onFinish moved to the transitions, visible (the page no longer pages). */

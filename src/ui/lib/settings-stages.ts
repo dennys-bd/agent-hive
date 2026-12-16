@@ -76,7 +76,7 @@ export const withEntry = <T>(map: Record<string, T>, key: string, value: T | und
   return value === undefined ? rest : { ...rest, [key]: value };
 };
 
-// #1183: a wait checking ci is the one stage with the CI keys: no draft holds waitForCi, which loads as one (settings-old-stages.ts)
+// #1183: a wait checking ci is the one stage with the CI keys
 export const readsCi = (c: { action?: string; conditions?: readonly string[] }): boolean => c.action === 'wait' && (c.conditions ?? []).includes('ci');
 
 export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({

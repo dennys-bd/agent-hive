@@ -71,8 +71,8 @@ test('the hive row opens the hive table: hive · tarefas do hive · sem sync ext
   expect(bar.getByText('tarefas do hive · sem sync externo')).toBeInTheDocument();
 });
 
-test('a card in a wait-for-CI stage offers tentar de novo only while the effective signal\'s row runs no workerless stage (#304, #727)', () => {
-  const ciStage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi' as const, ciChecks: 'all' as const, rerunOnce: false };
+test('a card in a wait stage offers tentar de novo only while the effective signal\'s row runs no workerless stage (#304, #727)', () => {
+  const ciStage = { name: 'ci', from: { board: ['CI'] }, action: 'wait' as const, conditions: ['ci' as const], ciChecks: 'all' as const, rerunOnce: false };
   const taskC: Task = { item: { itemId: 'C', id: '3', title: 'Task C', body: '', url: '' }, stage: 'ci', boardColumn: 'CI', auto: false };
   const signals = { ...SIGNALS_DEFAULTS, red: { ...SIGNALS_DEFAULTS.red, workerless: false } };
   const ci: State = { ...state, signals, ...flowed([...state.stages, ciStage], state.transitions), tasks: [...state.tasks, taskC] };

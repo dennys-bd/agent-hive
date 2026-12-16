@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inFlow, leave, stageOf, branchProblem, candidates, canRunIn, taskId, canDismissError, canMoveToStage, citedColumns, closeWait, entryStage, canRemoveCreated, canSetWorkspace, DEFAULT_BRANCH_TEMPLATE, defaultSession, differsFromSource, DURATION, dueActions, durationMs, enter, hasWorktree, isDue, isGate, isLive, isPastFirstStage, isStarted, createdRemovalBlocker, markRemoved, mergeTasks, seenOne, seenAgain, moveTask, LOCAL_SLUG, type WorkspaceNames, renameSource, renamedId, renderBranch, replaceSegment, resetOrder, resolveWorkspace, continuable, runTime, runningFirst, type Runs, sessionIdentity, sessionsOf, slugFor, slugOwner, slugTakenMessage, spawnedRun, titleSlug, worktreeRows, worktreeSessions, HIVE_SOURCE, isReservedSource, sourceOf, taskLabel, workspaceNameFor } from '../src/tasks.js';
+import { inFlow, leave, stageOf, branchProblem, candidates, canRunIn, taskId, canDismissError, canMoveToStage, citedColumns, closeWait, entryStage, canRemoveCreated, canSetWorkspace, DEFAULT_BRANCH_TEMPLATE, defaultSession, differsFromSource, DURATION, dueActions, durationMs, enter, hasWorktree, isDue, isLive, isPastFirstStage, isStarted, createdRemovalBlocker, markRemoved, mergeTasks, seenOne, seenAgain, moveTask, LOCAL_SLUG, type WorkspaceNames, renameSource, renamedId, renderBranch, replaceSegment, resetOrder, resolveWorkspace, continuable, runTime, runningFirst, type Runs, sessionIdentity, sessionsOf, slugFor, slugOwner, slugTakenMessage, spawnedRun, titleSlug, worktreeRows, worktreeSessions, HIVE_SOURCE, isReservedSource, sourceOf, taskLabel, workspaceNameFor } from '../src/tasks.js';
 import { COLUMN_WRITE_TIMEOUT_MS } from '../src/column-write.js';
 import { taskTotals, touchSession } from '../src/record-kit.js';
 import { initialState } from '../src/orchestrator.js';
@@ -318,10 +318,10 @@ test('dueDeletions takes a task without auto only when the scope\'s nonAutoTasks
   assert.deepEqual(dues([noAuto], STAGES, NOW, runsOf([], [shellOn(1)]), NON_AUTO).map((c) => c.item.id), ['1'], 'a terminal holds nothing: deleting closes it (#573)');
 });
 
-const CI_WAIT: LegacyStage = { name: 'ci', from: { board: ['CI'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+const CI_WAIT: LegacyStage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
 const CHECKS: LegacyStage = { name: 'checks', from: { board: ['Checks'] }, action: 'commands', commands: ['build'], onMissing: 'fail' };
 
-test('dueActions takes a task without auto into a due wait-for-CI stage; stopped, an error or a commands stage still keep it out, and a delete-activity stage still follows nonAutoTasks (#304)', () => {
+test('dueActions takes a task without auto into a due wait stage; stopped, an error or a commands stage still keep it out, and a delete-activity stage still follows nonAutoTasks (#304)', () => {
   const stages = [...STAGES, CI_WAIT, CHECKS];
   const noAuto = task(1, CI_WAIT, { auto: false });
   assert.deepEqual(dues([noAuto], stages, NOW, NO_RUNS, DELETE_ACTIVITY_DEFAULTS).map((c) => c.item.id), ['1'], 'waiting for CI holds no worker: auto does not govern it');
@@ -598,32 +598,14 @@ test('a task awaiting approval is no candidate, one with a queued handover is, a
   assert.deepEqual([entered.stage, entered.enteredAt === awaiting.enteredAt], ['done', false], 'a new stage and a new entry');
 });
 
-test('isGate: approval with no prompt and no action; entering a gate awaits approval from the moment the task enters, entering any other stage stamps nothing (#315)', () => {
-  const GATE: LegacyStage = { name: 'gate', from: { board: ['Review'] }, approval: true };
-  const REVIEWED: LegacyStage = { ...DEV, approval: true }; // a #268 stage: its run ends in approval, entering it does not
-  const PARKED: LegacyStage = { name: 'parked', from: { board: ['Parked'] } };
-  assert.deepEqual([GATE, REVIEWED, PARKED, { ...DONE, approval: true as const }, undefined].map((s) => isGate(s)), [true, false, false, false, false]);
-  // #629: the approval a gate awaits is its activity's, set by settleEntries (the orchestrator tests); enter stamps only the entry
-  const entered = enter(task(1, DEV), GATE);
-  assert.deepEqual([entered.stage, 'approval' in entered], ['gate', false]);
-  for (const stage of [REVIEWED, PARKED]) assert.equal(enter(task(1, GATE), stage).stage, stage.name);
-});
-
-test('candidates never takes a task in a manual gate; canRunIn is the stage\'s prompt (#134: a gate runs nothing)', () => {
-  const GATE: LegacyStage = { name: 'gate', from: { board: ['Review'] }, approval: true };
-  const bare = task(2, GATE, { enteredAt: ago(DAY) });
-  assert.deepEqual(cands([bare], [DEV, GATE], NOW, runsOf([]), ONE), []);
-  assert.equal(canRunIn({ prompt: '/x' }), true);
-  assert.equal(canRunIn({}), false);
-});
-
-test('a gate task is queued only while its own feedback left a handover on its activity; canRunIn reads the prompt or, in a gate, that handover (#757)', () => {
-  const GATE: LegacyStage = { name: 'gate', from: { board: ['Review'] }, approval: true };
-  const fed = task(2, GATE, { enteredAt: ago(DAY), handover: { prompt: 'x' } });
-  assert.deepEqual(cands([fed], [DEV, GATE], NOW, runsOf([]), ONE).map((c) => c.item.id), ['2']);
-  assert.deepEqual(cands([task(2, GATE, { enteredAt: ago(DAY) })], [DEV, GATE], NOW, runsOf([]), ONE), [], 'no handover: the gate only awaits');
-  const handed = { handover: { prompt: 'x' } };
-  assert.deepEqual([canRunIn(GATE, handed), canRunIn(GATE), canRunIn(DEV), canRunIn({}, handed)], [true, false, true, false], 'a stage with nothing to run takes no handover');
+test('a task in a wait stage is queued only while the handoff its end asked for is (#1191); canRunIn reads the prompt or that handoff, never an approval alone', () => {
+  const WAIT: LegacyStage = { name: 'wait', from: { board: ['Review'] }, action: 'wait', conditions: ['approval'] };
+  const handoff = { handover: { prompt: 'x' }, handoffPending: '["wait","passed",null]' };
+  const at = (work: object): string[] => cands([task(2, WAIT, { enteredAt: ago(DAY), ...work })], [DEV, WAIT], NOW, runsOf([]), ONE).map((c) => c.item.id);
+  assert.deepEqual([at(handoff), at({}), at({ handover: { prompt: 'x' } }), at({ handoffPending: handoff.handoffPending })], [['2'], [], [], []]);
+  assert.deepEqual([canRunIn(WAIT, handoff), canRunIn(WAIT), canRunIn({ prompt: '/x' }), canRunIn({}), canRunIn({}, handoff)], [true, false, true, false, false]);
+  const OLD: LegacyStage = { name: 'old', from: {}, approval: true }; // the parser refuses it
+  assert.equal(canRunIn(OLD, handoff), false);
 });
 
 test('citedColumns reads only its source\'s entries of the maps, and entryStage enters through that source\'s from only (#180)', () => {
@@ -837,12 +819,12 @@ test('taskLabel reads #<id> with no trailing space for a lean task, #<id> <title
   assert.equal(taskLabel({ ...lean, created: true, item: { ...lean.item, id: 'HIVE-1', title: 'T' } }), 'HIVE-1 T');
 });
 
-test('a skill stage queues like a prompt stage and is never a due action; its approval waits after the run, never a gate (#710)', () => {
+test('a skill stage queues like a prompt stage and is never a due action; its approval waits after the run (#710)', () => {
   const PLAN: LegacyStage = { name: 'plan', from: { board: ['Plan'] }, action: 'skill', skill: 'new-plan', approval: true };
   const waiting = task(1, PLAN, { enteredAt: ago(DAY) });
   assert.deepEqual(cands([waiting], [DEV, PLAN], NOW, runsOf([]), ONE).map((c) => c.item.id), ['1']);
   assert.deepEqual(dues([waiting], [DEV, PLAN], NOW, runsOf([]), DELETE_ACTIVITY_DEFAULTS), []);
-  assert.deepEqual([canRunIn(PLAN), isGate(PLAN)], [true, false]);
+  assert.equal(canRunIn(PLAN), true);
 });
 
 test('stageOf, flowOf, outgoing and exitOf read an absent stage name as no stage: a task outside the flow looks nothing up (#566)', () => {

@@ -6,7 +6,7 @@ import { stageRunLaunch, withLaunch } from './launch-pick.js';
 import { handoverRun, pickedRun, resumedBlock } from './task-runs.js';
 import { resumableBy } from './transitions.js';
 import { withColumnWrite } from './column-write.js';
-import { taskId, closeWait, isGate, onSource, resolveWorkspace, sourceOf, runningFirst, runTime, sessionsOf, slugFor, slugOwner, slugTakenMessage, stageOf } from './tasks.js';
+import { taskId, closeWait, onSource, resolveWorkspace, sourceOf, runningFirst, runTime, sessionsOf, slugFor, slugOwner, slugTakenMessage } from './tasks.js';
 import { isLeaving } from './types.js';
 import { stageWorkerCount, workerCount } from './worker-count.js';
 import type { Activity, ActivityRecord, AgentId, SourceAction, Task, Stage, Effect, SessionPolicy, Worker, WorkerEventKind, SpawnRun, State, Status } from './types.js';
@@ -135,10 +135,9 @@ function resultField(state: State, task: Task): { result?: Record<string, unknow
   return result === undefined ? {} : { result };
 }
 
-// #757: a gate has no agent of its own: its feedback run resuming a session runs that session's agent (resolveSession let it resume any); a
-// new session the default, through stageAgentIn
-const gateAgent = (state: State, task: Task, stage: Stage, sessionId: string | undefined): AgentId | undefined =>
-  (isGate(stage) && sessionId !== undefined ? sessionsOf(state, taskId(task)).find((s) => s.id === sessionId)?.agent : undefined);
+// #1191: a wait has no agent of its own: the run that writes its handoff resumes the session it reviews, under that session's agent
+const reviewedAgent = (state: State, task: Task, stage: Stage, sessionId: string | undefined): AgentId | undefined =>
+  (stage.action === 'wait' && sessionId !== undefined ? sessionsOf(state, taskId(task)).find((s) => s.id === sessionId)?.agent : undefined);
 
 // Runs `task` in `workers[index]`: the session policy is resolved here (continue needs an id to resume; without one the run is new,
 // with an id the Hive generates so it never waits for the hook), the task's source's onStart list is written in order (#515), then the spawn.
@@ -158,7 +157,7 @@ export function occupy(state: State, index: number, queued: Task, stage: Stage, 
   const work = blocked ? { ...picked.activity, sessionId: blocked.id } : (answer?.activity ?? picked.activity);
   const task = queued;
   const startedAt = new Date().toISOString();
-  const resumed = answer?.policy === 'continue' ? gateAgent(born.state, task, stage, answer.activity.sessionId) : undefined;
+  const resumed = answer?.policy === 'continue' ? reviewedAgent(born.state, task, stage, answer.activity.sessionId) : undefined;
   const agent = picked.pick?.agent ?? resumed ?? blocked?.agent ?? stageAgentIn(born.state, stage); // #925: what the worker runs and what a new session records
   const continues = stage.session === 'continue' && work.sessionId !== undefined && resumableBy(born.state, task, work.sessionId, agent); // #925: never another agent's session
   const session = blocked ? 'continue' : answer?.policy ?? policy ?? picked.policy ?? (continues ? 'continue' : 'new');
@@ -224,7 +223,7 @@ export function dropActivity(state: State, task: Task): State {
 }
 
 /** A delete (#629): what main's forget kept on the task goes on a fresh empty activity, everything but the run fields the delete removed or that
- * never outlive their run, so a gate task still awaits approval, a stopped one stays out of the fill and the next spawn keeps local and base.
+ * never outlive their run, so a task awaiting approval still does, a stopped one stays out of the fill and the next spawn keeps local and base.
  * Nothing kept, no activity. */
 export function keptMarks(state: State, task: Task, activity: Activity): State {
   const { id: _id, kind: _kind, workspace: _workspace, slug: _slug, worktree: _worktree, branch: _branch, worktreeGone: _gone, sessionId: _sessionId,
@@ -259,19 +258,15 @@ export function clearedError(state: State, task: Task): State {
   return withActivity(state, rest);
 }
 
-// A task that just entered its stage (#268, #283, #315, #629): its live activity drops the stopped mark, a free run's mark (#812: it belongs to
-// the visit it was made in), an awaited approval, a queued
-// handover (#134: transit.ts writes the new one after the entry) and a handoff being written (#692), which belong to the stage left behind; in a manual gate it awaits approval from its entry, its activity born for it when it has
-// none, since approve acts on an activity. A gate task that resolves to no workspace gets none. A show epic gets none: its children's stage
-// moves it, and followEpics holds an epic with an approval, so it would wait in the gate for a click (#843).
+// A task that just entered its stage (#268, #283, #629): its live activity drops the stopped mark, a free run's mark (#812: it belongs to the visit
+// it was made in), an awaited approval, a queued handover (#134: transit.ts writes the new one after the entry) and a handoff being written
+// (#692), which belong to the stage left behind. A task with no activity has nothing to drop.
 function enteredStage(state: State, task: Task): State {
-  const gate = task.item.epic === undefined && isGate(stageOf(state.stages, task.stage));
   const live = activityOf(state, taskId(task));
-  const born = live ? { state, activity: live } : gate ? ensureActivity(state, task) : undefined;
-  if (!born) return state;
+  if (!live) return state;
   const { stopped: _stopped, stoppedAt: _stoppedAt, approval: _approval, handover: _handover, handoffPending: _handoffPending, handoffFeedback: _handoffFeedback, freeSessionStage: _free,
-    stageStart: _start, stageGone: _gone, blockedSession: _blocked, ...rest } = born.activity; // #812: each visit records its own start; #861, #1196: marks of the stage left behind
-  return withActivity(born.state, gate ? { ...rest, approval: { since: task.enteredAt ?? new Date().toISOString() } } : rest);
+    stageStart: _start, stageGone: _gone, blockedSession: _blocked, ...rest } = live; // #812: each visit records its own start; #861, #1196: marks of the stage left behind
+  return withActivity(state, rest);
 }
 
 /** Every task of `state` that entered a stage since `before` (a new one, or one whose stage or entry changed; an entry only stamped on a task

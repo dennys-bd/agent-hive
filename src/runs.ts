@@ -5,15 +5,15 @@ import { withLaunch } from './launch-pick.js';
 import { pendingEnd, withoutPending } from './handoff.js';
 import { activityOf, ensureLocal, localActivityId, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withLocalActivities } from './activities.js';
 import { markFreeRun, runSessionId, sessionBaseline, touchFreeSession, forgetSession, withResult } from './record-kit.js';
-import { canOpenSession, inAction, inFlow, isGate, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
+import { canOpenSession, inAction, inFlow, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
 import { forgetTerminals, slept, terminalSlug } from './terminal-runs.js';
 import { capturable, liveRuns, stageSession, startMode } from './task-runs.js';
 import { clearedError, dropWorker, ensureActivity, releaseWorker, liveWorker, none, occupy, type Reduced, releaseRun, slugTaken, stoppedWork, takeWorker, withError } from './reducer-kit.js';
 import { haltCommands } from './stage-commands.js';
 import { advance, type EndOf, take } from './transit.js';
 import { exitName, exitOf, transitionByKey } from './transitions.js';
-import { haltCi, uncollected } from './stage-ci.js';
-import { haltWait } from './stage-wait.js';
+import { uncollected } from './stage-ci.js';
+import { bootedWait, haltWait, withoutPendingHandoff } from './stage-wait.js';
 import { haltEvaluate } from './stage-evaluate.js';
 import type { Activity, Task, CloseAction, Effect, HiveEvent, SleepCause, Terminal, Trigger, Worker, State } from './types.js';
 import { openingSignal } from './signals.js';
@@ -21,14 +21,11 @@ import { openingSignal } from './signals.js';
 // The rules of one flow to start and stop a task (#283), kept out of orchestrator.ts, which was over 800 lines. Pure: every function returns
 // new objects.
 
-// What a stage run's close leaves on its activity: with `stop`, stopped (#283). #757 (decision 13): a run in a gate is the gate's own feedback,
-// whose handover its spawn already took, so a gate left stopped could start nothing; ended without its hive_done, whatever the cause (a Stop,
-// an exit, a crash or a Quit, a failed spawn), the gate awaits approval again, with no verdict. A held Stop's approval stays as it is
-function closedWork(state: State, task: Task, live: Activity, stop: boolean): Activity {
-  if (!isGate(stageOf(state.stages, task.stage))) return stop ? stoppedWork(live) : live;
-  if (live.approval !== undefined) return live;
-  const { stopped: _stopped, stoppedAt: _stoppedAt, ...rest } = live;
-  return { ...rest, approval: { since: new Date().toISOString() } };
+// What a stage run's close leaves on its activity: with `stop`, stopped (#283). A run in a wait stage writes the handoff the wait's end asked for
+// (#1191): ended without its hive_done, whatever the cause, the handoff goes and the wait starts over.
+function closedWork(state: State, task: Task, ran: Activity, stop: boolean): Activity {
+  const live = stageOf(state.stages, task.stage)?.action === 'wait' ? withoutPendingHandoff(ran) : ran;
+  return stop ? stoppedWork(live) : live;
 }
 
 // Frees a live worker (#248): its time joins the task up to `end`; a stage run drops its hold on the activity and, with `stop`, leaves it
@@ -44,10 +41,10 @@ function closeRun(state: State, worker: Worker, end: number, stop: boolean): Sta
 }
 
 // #1196: a blocked stop's activity names the session it stopped, for the stage's next run to resume; written here and not on the exit, which a
-// Quit ignores. A gate's own feedback run leaves none: the gate awaits approval again, and its next feedback names the session. Nor does a run
-// that never learned its id (Codex before its first SessionStart)
+// Quit ignores. A wait's handoff run leaves none (#1191: the wait starts over), nor does a run that never learned its id (Codex before its first
+// SessionStart)
 function blockedWork(state: State, task: Task, worker: Worker, live: Activity): Activity {
-  const id = isGate(stageOf(state.stages, task.stage)) ? undefined : runSessionId(state, worker);
+  const id = stageOf(state.stages, task.stage)?.action === 'wait' ? undefined : runSessionId(state, worker);
   return id === undefined ? live : { ...live, blockedSession: id };
 }
 
@@ -107,9 +104,9 @@ const holding = (s: Worker): boolean => s.status === 'approval'; // a Stop held 
 const LEAVING_LOST = 'a ação na source não terminou';
 
 // Neither deleting nor a setup survives a boot (#351, #629); a commands stage died with the Hive, its pty with it: stopped, with no verdict (#755),
-// and so did an evaluation's headless runs (#877). A wait for CI holds no process: it is kept, its log fetch dropped, and the next tick reads on (#834)
+// and so did an evaluation's headless runs (#877). A wait's CI holds no process: it is kept, its log fetch dropped, and the next tick reads on (#834); one no wait holds goes (#1191)
 const bootedWork = ({ deleting: _deleting, setup: _setup, commands, ci, evaluate, ...activity }: Activity): Activity => {
-  const kept: Activity = ci === undefined ? activity : { ...activity, ci: uncollected(ci) };
+  const kept: Activity = ci === undefined || activity.wait === undefined ? activity : { ...activity, ci: uncollected(ci) };
   return commands === undefined && evaluate === undefined ? kept : stoppedWork(kept);
 };
 
@@ -134,7 +131,7 @@ export function boot(state: State): Reduced {
   const closed = occupied.reduce((acc, worker) => closeRun(acc, worker, Date.parse(worker.seenAt ?? worker.startedAt ?? ''), !cleanStop && !holding(worker)), start);
   const held = new Set(closed.workers.flatMap((s) => (s.status !== 'empty' ? [s.id] : [])));
   const tasks = closed.tasks.map(({ leaving: _leaving, ...c }) => c);
-  const activities = closed.activities.map(bootedWork).map((a) => (a.workerId !== undefined && !held.has(a.workerId) ? { ...a, workerId: undefined } : a));
+  const activities = closed.activities.map(bootedWork).map((a) => (a.workerId !== undefined && !held.has(a.workerId) ? { ...a, workerId: undefined } : a)).map((a) => bootedWait(closed, a)); // #1191
   const unheld: State = { ...closed, tasks, activities, ...(crashed.length > 0 ? { crash: { at: new Date().toISOString(), tasks: crashed } } : {}) };
   const lost = closed.tasks.filter((c) => c.leaving).reduce((acc, c) => withError(acc, c, LEAVING_LOST), unheld);
   return none(withLocalActivities(lost));
@@ -375,14 +372,14 @@ function freeSessionEnd(state: State, worker: Worker, task: Task, result?: Recor
 
 /** Deleting an activity or dropping its task forgets its terminals (#573, #696): every terminal its activity keeps leaves the state at once,
  * a live one killed (git never runs under one), and every plain one's files go. The exit that follows finds no terminal. A commands stage in
- * flight is stopped with them (#755), its pty killed, with no verdict. A wait for CI ends with them, with no verdict (#834), and a wait (#1181), and an evaluation, its runs
+ * flight is stopped with them (#755), its pty killed, with no verdict. A wait ends with them, with no transition (#1181), and an evaluation, its runs
  * aborted (#877). */
 export function closeTerminals(state: State, task: Task): Reduced {
   const activity = activityOf(state, taskId(task));
   const slug = slugOf(state, taskId(task));
   const closed = forgetTerminals(state, activity === undefined ? [] : state.terminals.filter((t) => t.activityId === activity.id), () => slug);
   const halted = activity === undefined ? none(closed.state) : haltCommands(closed.state, activity.id);
-  const unwaited = activity === undefined ? halted.state : haltWait(haltCi(halted.state, activity.id), activity.id); // #834, #1181
+  const unwaited = activity === undefined ? halted.state : haltWait(halted.state, activity.id); // #1181
   const unjudged = activity === undefined ? none(unwaited) : haltEvaluate(unwaited, activity.id); // #877
   return { state: unjudged.state, effects: [...closed.effects, ...halted.effects, ...unjudged.effects] };
 }

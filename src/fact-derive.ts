@@ -355,23 +355,17 @@ function waitCiEnd(verdict: unknown, { ids, ms }: { ids: Correlation; ms: number
   return [{ event: 'ci.ended', level: failed ? 'warn' : 'info', ...ids, verdict: failed ? 'failed' : 'passed', duration_ms: ms }];
 }
 
-// A wait for CI (#834): its end with a verdict (a read or the failed logs; a Stop is no verdict and writes none), with how long it waited, and
-// the first read whose required fell back to all. Derived from the activity's ci before and after, as describeChanges derives hive.log's lines.
-// #264: a failure a transition routes leaves the activity unstopped, so the verdict failCi wrote on the task's result counts too
+// A wait's CI (#834, #1183): its end with a verdict (a read or the failed logs; a Stop is no verdict and writes none), with how long it waited, and
+// the first read whose required fell back to all. Derived from the activity's ci before and after, as describeChanges derives hive.log's lines
 function ciRecords(prev: State, next: State, event: HiveEvent, now: number): RecordInput[] {
   if (event.type !== 'ciRead' && event.type !== 'ciClock' && event.type !== 'ciFailed') return [];
   const before = prev.activities.find((a) => a.id === event.activityId)?.ci;
-  if (before === undefined) return [];
-  const after = next.activities.find((a) => a.id === event.activityId);
   const task = taskOfActivity(prev, event.activityId);
+  if (before === undefined || task === undefined) return [];
+  const after = next.activities.find((a) => a.id === event.activityId)?.ci;
   const ids = correlationOf(prev, undefined, task);
-  const fallback: RecordInput[] = after?.ci?.fellBack && !before.fellBack ? [{ event: 'ci.fallback', level: 'info', ...ids }] : [];
-  if (task !== undefined && prev.activities.find((a) => a.id === event.activityId)?.wait !== undefined) return [...fallback, ...waitCiEnd(waitCiVerdict(prev, next, event, task), { ids, ms: since(before.since, now) })];
-  if (after?.ci !== undefined) return fallback;
-  const result = task === undefined ? undefined : resultOf(next, taskId(task))?.ci;
-  const routed = typeof result === 'object' && result !== null && 'verdict' in result && result.verdict === 'failed';
-  const failed = after?.stopped === true || routed;
-  return [{ event: 'ci.ended', level: failed ? 'warn' : 'info', ...ids, verdict: failed ? 'failed' : 'passed', duration_ms: since(before.since, now) }];
+  const fallback: RecordInput[] = after?.fellBack && !before.fellBack ? [{ event: 'ci.fallback', level: 'info', ...ids }] : [];
+  return [...fallback, ...waitCiEnd(waitCiVerdict(prev, next, event, task), { ids, ms: since(before.since, now) })];
 }
 
 // An evaluation (#877): its end with a verdict, or broken, with how long it took; a Stop is no end and writes none. Derived from the activity's
@@ -387,7 +381,7 @@ function evaluateRecords(prev: State, next: State, event: HiveEvent, now: number
   return [{ event: 'evaluate.ended', level: verdict === 'passed' ? 'info' : 'warn', ...correlationOf(prev, undefined, task), verdict, duration_ms: since(before.startedAt, now) }];
 }
 
-/** Every record one reduction yields (#742): tasks, approvals, runs, stage starts, capacity, PRs, a crash, an API error (#805), a wait for CI (#834), an evaluation (#877). Nothing when the reducer returned
+/** Every record one reduction yields (#742): tasks, approvals, runs, stage starts, capacity, PRs, a crash, an API error (#805), a wait's CI (#834), an evaluation (#877). Nothing when the reducer returned
  * the state it was given. */
 export function deriveFacts(prev: State, next: State, event: HiveEvent, now: number): RecordInput[] {
   if (prev === next) return [];

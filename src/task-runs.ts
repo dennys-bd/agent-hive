@@ -2,7 +2,7 @@ import { AGENTS, ranAgent } from './agents.js';
 import { activityOf, keptTerminalsIn, localActivityId } from './activities.js';
 import { withLaunch } from './launch-pick.js';
 import { localSessionsOf } from './local-sessions.js';
-import { canOpenSession, inAction, taskId, stageOf, isBlocked, isGate, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions } from './tasks.js';
+import { canOpenSession, inAction, taskId, stageOf, isBlocked, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions } from './tasks.js';
 import { hiveAction, runsAgent } from './stage-agent.js';
 import type { Activity, AgentId, LaunchPick, RunPick, Task, TaskBase, Session, DiffScope, SessionPolicy, Terminal, Worker, SpawnRun, State } from './types.js';
 
@@ -20,12 +20,11 @@ export function stageSession(task: Task, state: Pick<State, 'activityRecords'>, 
   return sessionsOf(state, taskId(task)).filter((s) => s.stages.includes(stage)).at(-1);
 }
 
-/** The session a manual gate takes feedback in (HIVE-2, #685): the latest one of the stage right before the gate, the work the gate reviews;
- * without one (a first-stage gate, a task moved or polled straight into the gate) the task's latest session of any stage. Undefined outside a
- * gate and on a task with no session, whose feedback starts a new one. */
-export function gateSession(task: Task, state: Pick<State, 'stages' | 'activityRecords'>): Session | undefined {
+/** The session a wait stage reviews (#1191), which writes the handoff the next stage asks for: the latest one of the stage right before the wait,
+ * or, without one (a wait first in the list, a task moved straight into it), the task's latest session of any stage. Undefined outside a wait. */
+export function reviewedSession(task: Task, state: Pick<State, 'stages' | 'activityRecords'>): Session | undefined {
   const at = state.stages.findIndex((s) => s.name === task.stage);
-  if (at < 0 || !isGate(state.stages[at])) return undefined;
+  if (at < 0 || state.stages[at].action !== 'wait') return undefined;
   const reviewed = at > 0 ? stageSession(task, state, state.stages[at - 1].name) : undefined;
   return reviewed ?? sessionsOf(state, taskId(task)).at(-1);
 }
@@ -36,21 +35,26 @@ function approvalSession(task: Task, state: Pick<State, 'activities' | 'activity
   return id === undefined ? undefined : sessionsOf(state, taskId(task)).find((s) => s.id === id);
 }
 
-/** The session feedback resumes (#268, HIVE-2, #685): in a manual gate gateSession's, otherwise the stage's own latest; only without one the
- * free session that ended the stage, when the approval names one (#812, #720). `stage` defaults to the task's: a spawn names the stage it runs. */
-export function feedbackSession(task: Task, state: Pick<State, 'stages' | 'activities' | 'activityRecords'>, stage: string | undefined = task.stage): Session | undefined {
-  const own = isGate(stageOf(state.stages, stage)) ? gateSession(task, state) : stage === undefined ? undefined : stageSession(task, state, stage);
-  return own ?? approvalSession(task, state);
+/** The session feedback resumes (#268): the stage's own latest; only without one the free session that ended the stage, when the approval names one (#812, #720). `stage` defaults to the task's: a spawn names the stage it runs. */
+export function feedbackSession(task: Task, state: Pick<State, 'activities' | 'activityRecords'>, stage: string | undefined = task.stage): Session | undefined {
+  return (stage === undefined ? undefined : stageSession(task, state, stage)) ?? approvalSession(task, state);
 }
 
-/** The user's own session open on the conversation feedback would resume (#483): a live free session on the task whose session is
- * feedbackSession's. Feedback is typed there instead of spawning a second process on that session. The reducer and the UI share it. */
-export function openFeedbackSession(task: Task, state: Pick<State, 'stages' | 'workers' | 'activities' | 'activityRecords'>): (Worker & { runId: string }) | undefined {
-  const session = feedbackSession(task, state);
+/** Whether a run takes typed text (#799): a paste lands in the agent's own input box only while it works or once its turn ended there; at any
+ * other prompt (a permission, an elicitation, hive_ask, approval, backoff) its Enter would answer that prompt. */
+export const takesInput = (w: Worker): boolean => w.status === 'working' || (w.status === 'waiting' && w.lastEvent?.kind === 'turn');
+
+/** The user's own session open on `session` (#483): a live free session on the task. Typed into instead of spawning a second process on it. */
+export function openRunOf(task: Task, state: Pick<State, 'workers' | 'activities' | 'activityRecords'>, session: Pick<Session, 'id'> | undefined): (Worker & { runId: string }) | undefined {
   if (!session) return undefined;
   return state.workers.find((s): s is Worker & { runId: string } =>
     s.freeSession === true && s.status !== 'empty' && s.activityId === activityOf(state, taskId(task))?.id && s.runId !== undefined && s.sessionId === session.id);
 }
+
+/** The user's own session open on the conversation feedback would resume (#483), feedbackSession's. The reducer and the UI share it. None in a
+ * wait stage (#1191): feedback there fires a transition and is never typed. */
+export const openFeedbackSession = (task: Task, state: Pick<State, 'stages' | 'workers' | 'activities' | 'activityRecords'>): (Worker & { runId: string }) | undefined =>
+  (stageOf(state.stages, task.stage)?.action === 'wait' ? undefined : openRunOf(task, state, feedbackSession(task, state)));
 
 /** How a spawn answers a handover (#134, was #268's queued feedback): the session it names resumed as a continue run, or a new session; its
  * prompt replaces the run's own. The handover leaves the activity with the spawn (#629). Undefined without one. */
@@ -111,7 +115,7 @@ export function startMode(task: Task, state: Pick<State, 'stages' | 'workers' | 
   const activity = activityOf(state, taskId(task));
   if (!stage || activity?.deleting || task.leaving || task.item.epic !== undefined) return 'none'; // #31: a show epic never runs
   if (hiveAction(stage) === undefined && (!runsAgent(stage) || isBlocked(task.item))) return 'none';
-  if (activity?.workerId !== undefined || inAction(activity)) return 'running'; // #755, #834: a commands stage or a wait for CI in flight runs too
+  if (activity?.workerId !== undefined || inAction(activity)) return 'running'; // #755, #834: a commands stage or a wait in flight runs too
   if (activity?.setup) return 'none'; // a first open's worktree setup runs (#351): nothing to start, continue or restart until it ends
   if (activity?.approval) return 'approval'; // the stage waits for the user's approve or feedback (#268): nothing to start, continue or restart
   const session = hiveAction(stage) === undefined ? stageSession(task, state, stage.name) : undefined;

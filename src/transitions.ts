@@ -1,6 +1,6 @@
 import { stageAgentIn } from './agents.js';
 import { stageSession } from './task-runs.js';
-import { isGate, sessionsOf } from './tasks.js';
+import { sessionsOf } from './tasks.js';
 import { agentPrompt, checksApproval, commandFirst, hasFixedVerdicts, hiveAction, runsAgent } from './stage-agent.js';
 import { FIXED_VERDICTS, TRIES_OUT, type Activity, type AgentId, type Stage, type StageAction, type State, type Task, type TaskApproval, type Transition, type Trigger } from './types.js';
 
@@ -27,20 +27,20 @@ export const outgoing = (transitions: readonly Transition[], stage: string | und
 const matching = (transitions: readonly Transition[], from: string | undefined, when: Trigger, verdict?: string): Transition | undefined =>
   transitions.find((t) => t.from === from && t.when === when && t.verdict === verdict);
 
-/** The transition feedback takes on a stage with none of its own (#757): back into the stage, resuming the run that ended it (in a gate, the
- * session the feedback box names, transit.ts). Built on every lookup and never stored, so the flow chart draws no arrow for it. */
+/** The transition feedback takes on a stage with none of its own (#757): back into the stage, resuming the run that ended it. Built on every
+ * lookup and never stored, so the flow chart draws no arrow for it. */
 export const implicitFeedback = (stage: string): Transition => ({ from: stage, to: stage, when: 'feedback', session: 'previous' });
 
 /** The transition a stage end fires (#134): the one whose (from, when, verdict) matches. Feedback with none of its own loops back into the stage
  * (#757), while the stage is in the flow. An agent's verdict with no transition of its own falls back to done on a stage without approval (an
- * approval stage waits for the user instead); a commands or wait-for-CI verdict never falls back, so a failed check never passes as finished.
+ * approval stage waits for the user instead); a commands or evaluate verdict never falls back, so a failed check never passes as finished.
  * Undefined when nothing matches. */
 export function exitOf(graph: Graph, stage: string | undefined, trigger: Trigger, verdict?: string): Transition | undefined {
   const own = matching(graph.transitions, stage, trigger, trigger === 'verdict' ? verdict : undefined);
   if (own !== undefined) return own;
   const origin = graph.stages.find((s) => s.name === stage);
-  // an action stage runs no agent and is no gate: no session could take the feedback, so it keeps no implicit exit
-  if (trigger === 'feedback') return origin !== undefined && (runsAgent(origin) || isGate(origin)) ? implicitFeedback(origin.name) : undefined;
+  // a stage that runs no agent has no session to take the feedback, so it keeps no implicit exit
+  if (trigger === 'feedback') return origin !== undefined && runsAgent(origin) ? implicitFeedback(origin.name) : undefined;
   if (trigger !== 'verdict') return undefined;
   return origin !== undefined && hiveAction(origin) === undefined && origin.approval !== true ? matching(graph.transitions, stage, 'done') : undefined;
 }
@@ -89,7 +89,7 @@ export function retryTransition(state: Pick<State, 'transitions'>, task: Task, e
   });
 }
 
-/** The verdicts a stage may give (#134): its own on a prompt stage, the fixed ones on commands, wait for CI and evaluate (#877), none on any other. */
+/** The verdicts a stage may give (#134): its own on a prompt stage, the fixed ones on commands and evaluate (#877), none on any other. */
 export function verdictsOf(stage: Pick<Stage, 'action' | 'prompt' | 'skill' | 'verdicts'>): readonly string[] {
   if (hasFixedVerdicts(stage)) return FIXED_VERDICTS;
   return runsAgent(stage) ? stage.verdicts ?? [] : []; // #710: a skill stage's own, as a prompt stage's
@@ -108,14 +108,12 @@ export const resumableBy = (state: Pick<State, 'activityRecords'>, task: Task, i
  * than the destination's is nothing to resume (#925). */
 export function resolveSession(
   state: Pick<State, 'activityRecords' | 'defaultAgent'>, task: Task, activity: Pick<Activity, 'sessionId'> | undefined, transition: Pick<Transition, 'session'>,
-  destination: Pick<Stage, 'session' | 'agent' | 'approval' | 'action' | 'prompt' | 'skill'>,
+  destination: Pick<Stage, 'session' | 'agent'>,
 ): ResolvedSession {
   const agent = stageAgentIn(state, destination);
-  // #925: a session of another agent resolves as nothing to resume: the destination starts its own. #757: a gate has no agent of its own, so
-  // it resumes any: its run is the session's agent's (occupy)
-  const anyAgent = isGate(destination);
+  // #925: a session of another agent resolves as nothing to resume: the destination starts its own
   const resume = (id: string | undefined): ResolvedSession =>
-    (id === undefined || (!anyAgent && !resumableBy(state, task, id, agent)) ? { policy: 'new' } : { policy: 'continue', sessionId: id });
+    (id === undefined || !resumableBy(state, task, id, agent) ? { policy: 'new' } : { policy: 'continue', sessionId: id });
   const { session } = transition;
   if (session === 'new') return { policy: 'new' };
   if (session === 'previous') return resume(activity?.sessionId);
@@ -156,7 +154,7 @@ export function takeTry(activity: Pick<Activity, 'tries'> | undefined, transitio
 }
 
 // The record key each Hive action's verdict sits under (#755, #834, #877)
-const RESULT_KEY: Partial<Record<StageAction, string>> = { commands: 'commands', waitForCi: 'ci', evaluate: 'evaluate' };
+const RESULT_KEY: Partial<Record<StageAction, string>> = { commands: 'commands', evaluate: 'evaluate', wait: 'ci' };
 
 /** What {verdict} renders (#134): a Hive action's verdict's output, an agent verdict's evidence, empty otherwise. */
 export function verdictText(origin: Pick<Stage, 'action'> | undefined, result: Record<string, unknown> | undefined): string {

@@ -78,6 +78,12 @@ test("flowIssues: a structural problem answers alone, as the config's parser wor
   assert.deepEqual(flowIssues(flow, plus({ from: 'Spec', to: 'Spec', when: 'feedback' }), 'claude'), ['base.flow.transitions[9].when: "feedback" needs "Spec" to have "approval"']);
 });
 
+test("flowIssues: a stage the wait replaced is the parser's to refuse, alone (#1191)", () => {
+  const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
+  const gate: BenchStage = { name: 'Gate', approval: true };
+  assert.match(flowIssues(flow, { ...flow, stages: [...flow.stages, gate] }, 'claude').join('|'), /^base\.flow\.stages\[6\]\.approval: needs a "prompt" or a skill: [^|]*$/);
+});
+
 test("flowIssues: the run's rules, a command with no line and a changed copy record answer together (#1077)", () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
   const stages: BenchStage[] = [
@@ -86,7 +92,6 @@ test("flowIssues: the run's rules, a command with no line and a changed copy rec
       if (s.name === 'Checks') return { ...s, commands: ['test', 'lint', 'deploy'] };
       return s.name === 'Done' ? { ...s, after: '5d' } : s;
     }),
-    { name: 'CI', action: 'waitForCi', ciChecks: 'all', rerunOnce: false },
     { name: 'Gate', prompt: '/gate {id}', agent: 'claude', approval: true },
     { name: 'Delivered', prompt: '/d {id}', agent: 'claude' },
   ];
@@ -94,8 +99,7 @@ test("flowIssues: the run's rules, a command with no line and a changed copy rec
     'base.flow.copiedAt: is when the flow was copied and cannot change',
     'base.flow.stages[0].maxWorkers: a run caps no stage',
     'base.flow.stages[5].after: would hold the run until its timeout',
-    'base.flow.stages[6].action: a run has no CI to wait for',
-    'base.flow.stages[8].name: Delivered is the stage a run holds its finished tasks in',
+    'base.flow.stages[7].name: Delivered is the stage a run holds its finished tasks in',
     'base.flow.Checks: no line for command deploy',
   ]);
   assert.deepEqual(flowIssues(flow, { ...flow, dropped: [] }, 'claude'), ['base.flow.dropped: is what the copy took out and cannot change']);
@@ -167,32 +171,32 @@ const refusedOf = (result: ReturnType<typeof copyFlow>): string => {
   assert.ok('refused' in result, JSON.stringify(result));
   return result.refused;
 };
-const CI: Stage = { name: 'CI', from: {}, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
+const CI: Stage = { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
 const CI_STAGES: Stage[] = [{ name: 'Dev', from: {}, prompt: '/hive:new-build {id}' }, CI, { name: 'In Review', from: {}, prompt: '/hive:new-pr {id}' }];
 const CI_TRANSITIONS: Transition[] = [
   { from: 'Dev', to: 'CI', when: 'done', maxTries: 2 },
-  { from: 'CI', to: 'In Review', when: 'verdict', verdict: 'passed', prompt: 'CI is green: {id}' },
-  { from: 'CI', to: 'Dev', when: 'verdict', verdict: 'failed' },
+  { from: 'CI', to: 'In Review', when: 'passed', prompt: 'CI is green: {id}' },
+  { from: 'CI', to: 'Dev', when: 'ciFailed' },
   { from: 'In Review', to: 'end', when: 'done' },
 ];
 
-test('a wait for CI is skipped: what entered it goes to its passed exit, with the exit prompt unless it has its own, listed as skipped (#672)', () => {
+test('a wait checking ci alone is skipped: what entered it goes to its passed exit, with the exit prompt unless it has its own, listed as skipped (#672)', () => {
   const flow = flowOf(copyFlow(combOf(CI_STAGES, CI_TRANSITIONS), 'bench', NOW));
   assert.deepEqual(flow.stages.map((s) => s.name), ['Dev', 'In Review']);
   assert.deepEqual(flow.transitions, [
     { from: 'Dev', to: 'In Review', when: 'done', maxTries: 2, prompt: 'CI is green: {id}' },
     { from: 'In Review', to: 'end', when: 'done' },
   ]);
-  assert.deepEqual(flow.dropped, ['CI (waits for CI): skipped']);
+  assert.deepEqual(flow.dropped, ['CI (waits for ci): skipped']);
   const own = CI_TRANSITIONS.map((t) => (t.from === 'Dev' ? { ...t, prompt: 'mine {id}', session: 'new' as const } : t));
   assert.deepEqual(flowOf(copyFlow(combOf(CI_STAGES, own), 'bench', NOW)).transitions[0], { from: 'Dev', to: 'In Review', when: 'done', maxTries: 2, prompt: 'mine {id}', session: 'new' });
 });
 
-test('a wait for CI refuses the copy with no passed exit, a passed exit into another wait, a session that continues it, or a doubled exit (#672)', () => {
-  const noPassed = CI_TRANSITIONS.filter((t) => t.verdict !== 'passed');
-  assert.match(refusedOf(copyFlow(combOf(CI_STAGES, noPassed), 'bench', NOW)), /stage CI waits for CI and has no passed exit/);
+test('a wait checking ci alone refuses the copy with no passed exit, a passed exit into another wait, a session that continues it, or a doubled exit (#672)', () => {
+  const noPassed = CI_TRANSITIONS.filter((t) => t.when !== 'passed');
+  assert.match(refusedOf(copyFlow(combOf(CI_STAGES, noPassed), 'bench', NOW)), /stage CI waits for ci and has no passed or merged exit/);
   const second: Stage = { ...CI, name: 'CI2' };
-  const chained = [...CI_TRANSITIONS.map((t) => (t.from === 'CI' && t.verdict === 'passed' ? { ...t, to: 'CI2' } : t)), { from: 'CI2', to: 'In Review', when: 'verdict' as const, verdict: 'passed' }];
+  const chained = [...CI_TRANSITIONS.map((t) => (t.from === 'CI' && t.when === 'passed' ? { ...t, to: 'CI2' } : t)), { from: 'CI2', to: 'In Review', when: 'passed' as const }];
   assert.match(refusedOf(copyFlow(combOf([...CI_STAGES, second], chained), 'bench', NOW)), /stage CI passes into CI2, which a run skips too/);
   const resumes: Transition = { from: 'In Review', to: 'Dev', when: 'verdict', verdict: 'changes', session: { continueOf: 'CI' } };
   assert.match(refusedOf(copyFlow(combOf(CI_STAGES, [...CI_TRANSITIONS, resumes]), 'bench', NOW)), /In Review → Dev continues the session of CI/);
@@ -264,7 +268,7 @@ test('a skipped wait refuses the copy with no positive exit, an exit into anothe
   assert.match(refused([DEV, SOLO, SHIP], [into, failed]), /stage PR waits for ci, merge and has no passed or merged exit to skip it by/);
   const second: Stage = { ...SOLO, name: 'Merge', conditions: ['merge'] };
   assert.match(refused([DEV, SOLO, second, SHIP], [into, { ...passed, to: 'Merge' }, { ...passed, from: 'Merge' }]), /stage PR passes into Merge, which a run skips too/);
-  assert.match(refused([DEV, SOLO, CI, SHIP], [into, { ...passed, to: 'CI' }, { from: 'CI', to: 'Ship', when: 'verdict', verdict: 'passed' }]), /stage PR passes into CI, which a run skips too/);
+  assert.match(refused([DEV, SOLO, CI, SHIP], [into, { ...passed, to: 'CI' }, { from: 'CI', to: 'Ship', when: 'passed' }]), /stage PR passes into CI, which a run skips too/);
   assert.match(refused([DEV, SOLO, SHIP], [into, passed, { from: 'Ship', to: 'Dev', when: 'done', session: { continueOf: 'PR' } }]), /Ship → Dev continues the session of PR/);
   assert.match(refused([DEV, SOLO, SHIP], [into, passed, { from: 'Dev', to: 'Ship', when: 'done' }]), /stage Dev has two exits on done/);
 });

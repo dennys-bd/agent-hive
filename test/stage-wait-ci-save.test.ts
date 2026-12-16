@@ -43,17 +43,6 @@ test('an approval already given stays given, and a save that changes nothing kee
   assert.equal(live(save(s, WITH_APPROVAL).state), live(s));
 });
 
-test('a wait-for-CI stage turned into a wait starts the wait over, with its own ci, and its passing read fires passed (#1183)', () => {
-  const asCi: Stage = { name: 'PR', from: { board: ['PR'] }, action: 'waitForCi', ciChecks: 'all', rerunOnce: false };
-  const old = reduce({ ...polled([]).state, ...flowed([BUILD, asCi, DONE], []), activities: [], activityRecords: [] }, { type: 'start', itemId: 'board:item1' }).state;
-  const counted = read(old, [pr([check('build', 'pending')])]).state;
-  assert.deepEqual([live(counted)?.ci?.total, live(counted)?.wait], [1, undefined]);
-  const { state, effects } = save(counted, ONLY_CI);
-  assert.deepEqual([live(state)?.wait?.passed, live(state)?.ci?.total, live(state)?.approval], [[], undefined, undefined]);
-  assert.deepEqual(typesOf(effects), ['ciRead']);
-  assert.equal(stageOf(read(state, GREEN).state), 'Done');
-});
-
 test('a removed stage, a closed task and a deleted activity leave neither wait, ci nor approval (#1183)', () => {
   const s = read(waiting(), GREEN).state;
   const gone = reduce(s, { type: 'setStages', flows: flowed([BUILD, DONE], []).flows }).state;
