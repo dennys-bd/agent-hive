@@ -398,7 +398,10 @@ function feedback(state: State, { activityId, text, start: now }: Extract<HiveEv
   if (answered) return answered;
   const routed = waited === undefined ? answer(state, id, { trigger: 'feedback', feedback: text }, canContinue) : runActions(waited.state, waited.effects);
   if (routed.state === state) return routed;
-  if (!now) return fill(routed);
+  // #1191: the wait ended and the open session is writing its handoff: a start here would begin the wait again and drop the feedback
+  const after = activityOf(routed.state, id);
+  const isBeingWritten = after?.handoffPending !== undefined && after.handover === undefined;
+  if (!now || isBeingWritten) return fill(routed);
   const started = start(routed.state, id);
   return started.state === routed.state ? fill(routed) : { state: started.state, effects: [...routed.effects, ...started.effects] };
 }

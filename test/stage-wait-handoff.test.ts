@@ -80,8 +80,8 @@ test('ciFailed and changesRequested move the task at once: no handoff on the way
 });
 
 // The user's own session open on the reviewed session while the wait is in flight
-function opened(): { state: State; ptyId: string } {
-  const before = waiting();
+function opened(transitions?: Transition[]): { state: State; ptyId: string } {
+  const before = waiting(transitions);
   const seen = { ...before, activities: before.activities.map((a) => ({ ...a, worktree: '/tmp/worktrees/hive-1-task-1' })) };
   const { state } = reduce(seen, { type: 'openSession', activityId: live(seen)?.id ?? 'none', continueId: buildSession(seen) });
   return { state, ptyId: state.workers.find((w) => w.freeSession)?.runId ?? 'none' };
@@ -95,6 +95,12 @@ test('with the reviewed session open in the user\'s own run the request is typed
   assert.deepEqual([asked.state.tasks[0].stage, live(asked.state)?.handover], ['PR', undefined]);
   const moved = reduce(asked.state, { type: 'done', ptyId, result: { handoff: 'h' } }).state;
   assert.deepEqual([moved.tasks[0].stage, live(moved)?.handoffPending], ['Review', undefined]);
+});
+
+test('feedback sent to begin now keeps its text and the pending handoff while the open session writes it (#1191)', () => {
+  const { state: open } = opened([PASSED, to('feedback', { prompt: 'Fix: {feedback}' })]);
+  const { state } = reduce(open, { type: 'feedback', activityId: live(open)?.id ?? 'none', text: 'rename it', start: true });
+  assert.deepEqual([state.tasks[0].stage, live(state)?.wait, live(state)?.handoffPending, live(state)?.handoffFeedback], ['PR', undefined, transitionKey(to('feedback')), 'rename it']);
 });
 
 test('that session closed with no hive_done leaves the handoff pending; a poll starts nothing and a manual start begins the wait again (#1191)', () => {

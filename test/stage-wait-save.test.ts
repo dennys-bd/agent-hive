@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reduce } from '../src/orchestrator.js';
-import type { Stage, State, Transition } from '../src/types.js';
+import { transitionKey } from '../src/transitions.js';
+import type { Activity, Stage, State, Transition } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
 import { approve, BUILD, DONE, ID, live, PASSED, polled, WAIT } from './fixtures/stage-wait.js';
 
@@ -41,4 +42,22 @@ test('a prompt stage with approval turned into a wait drops the approval its run
   assert.ok(live(state)?.wait, 'the wait started');
   assert.notEqual(live(state)?.approval?.since, '2026-12-14T09:00:00.000Z', 'the approval is the wait\'s own');
   assert.equal(state.tasks.find((t) => t.item.itemId === ID)?.stage, 'PR');
+});
+
+test('a save drops a handoff whose transition is gone and starts the wait, after a boot on the old stages or not; one still there stays (#1191)', () => {
+  const PROMPT: Stage = { name: 'PR', from: WAIT.from, prompt: '/pr', approval: true };
+  const approved: Transition = { from: 'PR', to: 'Done', when: 'approved' };
+  const bare = polled().state;
+  const holding = (held: Partial<Activity>): State => ({
+    ...bare, ...flowed([BUILD, PROMPT, DONE], [approved]), activities: bare.activities.map(({ wait: _wait, approval: _approval, ...rest }) => ({ ...rest, ...held })),
+  });
+  const typed = { handoffPending: transitionKey(approved) };
+  for (const held of [typed, { ...typed, handover: { prompt: 'write it' } }]) {
+    for (const before of [holding(held), reduce(holding(held), { type: 'boot' }).state]) {
+      const after = live(save(before, {}).state);
+      assert.deepEqual([after?.wait?.passed, after?.handoffPending, after?.handover], [[], undefined, undefined]);
+    }
+  }
+  const still = live(save(holding({ handoffPending: transitionKey(PASSED) }), {}).state);
+  assert.deepEqual([still?.wait, still?.handoffPending], [undefined, transitionKey(PASSED)], 'the open session is still writing it');
 });

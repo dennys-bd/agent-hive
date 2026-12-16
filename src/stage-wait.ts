@@ -143,8 +143,9 @@ export function haltWait(state: State, activityId: string): State {
   return activity?.wait === undefined ? state : withActivity(state, stoppedWork(ended(activity)));
 }
 
-/** A task in a wait stage whose activity holds no wait, at a boot (#1191): what an old shape left there (an awaited approval, queued feedback) goes, or nothing would ever start the wait; the poll after the boot does. A queued handoff its transition still waits for stays. A
- * save never needs this: reconcileWaits follows it. */
+/** A task in a wait stage whose activity holds no wait, at a boot (#1191): what an old shape left there (an awaited approval, queued feedback)
+ * goes, or nothing would ever start the wait; the poll after the boot does. A queued handoff its transition still waits for stays. A config
+ * converted while the Hive was closed reaches the State as a save, after the boot: adoptHeld is the same rule there. */
 export function bootedWait(state: State, activity: Activity): Activity {
   const stage = stageOf(state.stages, taskOfActivity(state, activity.id)?.stage);
   if (stage?.action !== 'wait' || activity.wait !== undefined || activity.workerId !== undefined) return activity;
@@ -179,12 +180,16 @@ function reconcileWait(state: State, { activity, task }: Wait): Reduced {
   return refitted(state, activity, stage, passed);
 }
 
-// A task awaiting approval in a stage a save turned into a wait: that approval goes and the wait starts now, with its own when it checks one
+// A task a save left in a wait stage with no wait on it: an awaited approval goes and the wait starts now, with its own when it checks one; a
+// handoff or a run still queued for a transition the save took away goes too (#1191), and the wait starts with the save's action stages. One
+// whose transition is there stays, the open session writing it included
 function adoptHeld(state: State, activity: Activity): Reduced {
   const task = taskOfActivity(state, activity.id);
   const stage = task && stageOf(state.stages, task.stage);
-  if (task === undefined || stage?.action !== 'wait' || activity.approval === undefined || activity.workerId !== undefined) return none(state);
-  return startWait(state, task);
+  if (task === undefined || stage?.action !== 'wait' || activity.workerId !== undefined) return none(state);
+  if (activity.approval !== undefined) return startWait(state, task);
+  const isStale = (activity.handover !== undefined || activity.handoffPending !== undefined) && transitionByKey(state.transitions, activity.handoffPending) === undefined;
+  return none(isStale ? withActivity(state, bootedWait(state, activity)) : state);
 }
 
 /** A save under the waits (#1181), run by setStages before the action stages act: each wait follows what its stage became, and a task
