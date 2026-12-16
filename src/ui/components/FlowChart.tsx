@@ -60,13 +60,13 @@ function chartEdges(stages: readonly Stage[], transitions: readonly Transition[]
 export function FlowChart({ stages, transitions, loops, labels: loopLabels, zoom, pan, fitRequest, onPan, onFit, onZoom, renderNode, emptyStages = 'open', isEmpty = () => false, renderStrip }: FlowChartProps) {
   const row = stripsOf(stages.map((s) => s.name), isEmpty, renderStrip === undefined ? 'open' : emptyStages);
   const { pills, edges } = chartEdges(stages, transitions, row, loopLabels);
+  const labels = Object.fromEntries(transitions.map((t) => [transitionKey(t), transitionLabel(t, stages.find((s) => s.name === t.from)?.action)]));
   // top reads the edges alone (#908): a first pass at NODE_MIN gives it, and is the chart fit must show (#910)
-  const sized = (height: number) => layoutFlow(row.map((entry) => rowNode(entry, height)), edges, { loops });
+  const sized = (height: number) => layoutFlow(row.map((entry) => rowNode(entry, height)), edges, { loops, labels });
   const least = sized(NODE_MIN);
   const { pane, size, onScroll } = useCanvasPane({ zoom, pan, fitRequest, graph: least, onPan, onFit, onZoom });
   const maxHeight = maxNodeHeight(size.height / zoom, least);
   const layout = sized(maxHeight);
-  const labels = Object.fromEntries(transitions.map((t) => [transitionKey(t), transitionLabel(t, stages.find((s) => s.name === t.from)?.action)]));
   // layout.nodes keeps the row's order: entry i is box i
   const bodyOf = (entry: RowEntry): ReactNode => {
     const drawn = stages.filter((s) => entry.stages.includes(s.name));

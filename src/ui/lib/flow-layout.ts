@@ -18,6 +18,10 @@ export const LOOP_RISE = 36;
 export const MARGIN = 24;
 export const NODE_MIN = 160; // the least a node is given, however little room the viewport leaves
 export const PILL_SEPARATOR = ' · '; // #1188: between two triggers of one pill
+// ponytail: the layout has no DOM, so a group's pill is estimated at text-xs; measure the text if a font or a script makes it wrong
+export const PILL_CHAR = 7; // one character
+export const PILL_PAD = 18; // the pill's padding and border, both sides
+export const PILL_MARGIN = 24; // the line left in sight on each side of a group's pill between two neighbours
 const CORNER = 8;
 
 /** A segment's header line (#914): its top, in `count` equal segments of a box `height` tall, plus FORWARD_Y, from the box's top. */
@@ -30,7 +34,7 @@ export interface Segments { from: number; to: number; count: number }
 // unlabelled: carries no pill (#480); feedback: never inner by isInner (#576); inner: drawnEdgesOf's mark (#914), inner whatever isInner says;
 // segments: an arrow between two segments of one strip (#914); pair: what groups arrows (#1188), the real stages' names when the ends are strips' ids
 export interface LayoutEdge { id: string; from: string; to: string; automatic: boolean; unlabelled?: boolean; feedback?: boolean; inner?: boolean; segments?: Segments; pair?: string }
-export interface LayoutOptions { end?: boolean; loops?: Loops } // end: the end circle, Settings only (#908); loops (#576): absent reads 'all'; 'none' draws no arrow (#909, #480)
+export interface LayoutOptions { end?: boolean; loops?: Loops; labels?: Readonly<Record<string, string>> } // end: the end circle, Settings only (#908); loops (#576): absent reads 'all'; 'none' draws no arrow (#909, #480); labels: each edge's pill text by id, read for a group's width alone (#1188)
 export interface Box { id: string; x: number; y: number; width: number; height: number }
 export const SIDE_STEP = 12; // #914: one nesting level of a strip's side arcs, into the gap before it
 export const SIDE_SPARE = 8; // #914 review: what the deepest side arc leaves before the node ahead; two levels still fit GAP_ARROW
@@ -40,7 +44,7 @@ export interface Routed { id: string; ids: readonly string[]; kind: EdgeKind; pa
 export interface Layout { nodes: Box[]; end?: Box; edges: Routed[]; width: number; height: number; levels: number; top: number }
 
 type Path = Omit<Routed, 'ids'>;
-interface Span extends LayoutEdge { i: number; j: number; ids: readonly string[] }
+interface Span extends LayoutEdge { i: number; j: number; ids: readonly string[]; pill: number } // pill: a group's estimated width, 0 for a single or with no pill (#1188)
 interface Placed extends Span { a: Box; b: Box; exit: number }
 
 const bottom = (b: Box): number => b.y + b.height;
@@ -57,14 +61,16 @@ const endBox = (x: number, top: number): Box => ({ id: END, x, y: top + FORWARD_
 
 // The room before each slot, the end circle's last (#480, #914): GAP_BARE with the loops hidden; GAP_ARROW when the arrows into the slot from
 // the one before, and a strip's side arcs, which bulge into the room before it, all go without a pill; GAP when one carries a pill or none
-// says, as in Settings. Before the first slot only its side arcs take room
+// says, as in Settings. Before the first slot only its side arcs take room. A group's pill widens the gap it sits in, whichever way it goes (#1188)
 function gapsOf(count: number, spans: readonly Span[], bare: boolean): number[] {
   return Array.from({ length: count + 1 }, (_, k) => {
     const sides = bare ? [] : spans.filter((e) => e.segments !== undefined && e.i === k);
     if (k === 0 && sides.length === 0) return 0;
     if (bare) return GAP_BARE;
     const into = [...spans.filter((e) => e.segments === undefined && e.i === k - 1 && e.j === k), ...sides];
-    return into.length > 0 && into.every((e) => e.unlabelled === true) ? GAP_ARROW : GAP;
+    const gap = into.length > 0 && into.every((e) => e.unlabelled === true) ? GAP_ARROW : GAP;
+    const pills = spans.filter((e) => e.segments === undefined && Math.min(e.i, e.j) === k - 1 && Math.max(e.i, e.j) === k && e.pill > 0);
+    return Math.max(gap, ...pills.map((e) => e.pill + 2 * PILL_MARGIN));
   });
 }
 
@@ -79,7 +85,7 @@ function spansOf(nodes: readonly LayoutNode[], edges: readonly LayoutEdge[], has
   const index = new Map([...nodes.map((n) => n.id), ...(hasEnd ? [END] : [])].map((id, i) => [id, i]));
   return edges.flatMap((e): Span[] => {
     const [i, j] = [index.get(e.from), index.get(e.to)];
-    return i === undefined || j === undefined ? [] : [{ ...e, i, j, ids: [e.id] }];
+    return i === undefined || j === undefined ? [] : [{ ...e, i, j, ids: [e.id], pill: 0 }];
   });
 }
 
@@ -87,12 +93,21 @@ function spansOf(nodes: readonly LayoutNode[], edges: readonly LayoutEdge[], has
 const pairKey = (e: LayoutEdge): string => e.pair ?? JSON.stringify([e.from, e.to, e.segments?.from, e.segments?.to]);
 
 // One span per pair of stages (#1188), at its first edge's place: automatic, and with no pill, only when every transition is
-function pairsOf(spans: readonly Span[]): Span[] {
+function pairsOf(spans: readonly Span[], labels: LayoutOptions['labels']): Span[] {
   return [...new Set(spans.map(pairKey))].map((key) => {
     const members = spans.filter((e) => pairKey(e) === key);
     if (members.length === 1) return members[0];
-    return { ...members[0], ids: members.map((e) => e.id), automatic: members.every((e) => e.automatic), unlabelled: members.every((e) => e.unlabelled === true) };
+    const ids = members.map((e) => e.id);
+    const unlabelled = members.every((e) => e.unlabelled === true);
+    const pill = unlabelled || labels === undefined ? 0 : ids.map((id) => labels[id] ?? '').join(PILL_SEPARATOR).length * PILL_CHAR + PILL_PAD;
+    return { ...members[0], ids, automatic: members.every((e) => e.automatic), unlabelled, pill };
   });
+}
+
+// A group's pill above the row stays inside the chart (#1188); one wider than the chart is centred on it
+function pillX(e: Span, { kind, label }: Path, width: number): number {
+  if (e.pill === 0 || (kind !== 'above' && kind !== 'loop')) return label.x;
+  return e.pill >= width ? width / 2 : Math.min(Math.max(label.x, e.pill / 2), width - e.pill / 2);
 }
 
 // Each arrow takes the lowest level whose arrows it does not overlap, the shortest span first, so an arrow over few nodes runs inside one over
@@ -186,7 +201,7 @@ export function layoutFlow(nodes: readonly LayoutNode[], edges: readonly LayoutE
   const bare = loops === 'none';
   // #576 decision 2: só internas drops the outer spans before levels and offsets, so the room above the row shrinks with them; END sits after the
   // last node, which isInner alone would call a neighbour, and decision 1 calls an arrow to end outer
-  const drawn = pairsOf(loops === 'inner' ? all.filter((e) => e.to !== END && isInnerEdge(e, e.i, e.j)) : all);
+  const drawn = pairsOf(loops === 'inner' ? all.filter((e) => e.to !== END && isInnerEdge(e, e.i, e.j)) : all, options.labels);
   const spans = bare ? [] : drawn;
   const sideDepths = sideLevelsOf(spans.filter((e) => kindOf(e) === 'side'));
   const xs = xsOf(nodes.map((n) => n.width), roomForSides(gapsOf(nodes.length, drawn, bare), spans, sideDepths));
@@ -200,11 +215,15 @@ export function layoutFlow(nodes: readonly LayoutNode[], edges: readonly LayoutE
   const known = spans.map((e): Placed => ({ ...e, a: boxes[e.i], b: boxes[e.j], exit: nodes.at(e.i)?.exit ?? FORWARD_Y }));
   const offsets = offsetsOf(known.filter((e) => kindOf(e) === 'above'));
   const depths = new Map([...levels, ...sideDepths]);
-  const routed = known.map((e): Routed => ({ ...route(e, top, depths, offsets), ids: e.ids }));
   const right = boxes.at(-1);
+  const width = (right === undefined ? MARGIN : right.x + right.width) + MARGIN;
+  const routed = known.map((e): Routed => {
+    const path = route(e, top, depths, offsets);
+    return { ...path, ids: e.ids, label: { x: pillX(e, path, width), y: path.label.y } };
+  });
   return {
     nodes: placed, ...(end === undefined ? {} : { end }), edges: routed, levels: count, top,
-    width: (right === undefined ? MARGIN : right.x + right.width) + MARGIN, height: Math.max(top, ...boxes.map(bottom)) + MARGIN,
+    width, height: Math.max(top, ...boxes.map(bottom)) + MARGIN,
   };
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { DEPTH, END_SIZE, FORWARD_Y, GAP, GAP_ARROW, GAP_BARE, hiddenBelow, isInner, isInnerEdge, layoutFlow, LOOP_RISE, MARGIN, maxNodeHeight, NODE_MIN, segmentLine, SIDE_SPARE, SIDE_STEP, SPREAD, TOP_LOOPS } from '@/lib/flow-layout';
+import { DEPTH, END_SIZE, FORWARD_Y, GAP, GAP_ARROW, GAP_BARE, hiddenBelow, isInner, isInnerEdge, layoutFlow, LOOP_RISE, MARGIN, maxNodeHeight, NODE_MIN, PILL_CHAR, PILL_MARGIN, PILL_PAD, segmentLine, SIDE_SPARE, SIDE_STEP, SPREAD, TOP_LOOPS } from '@/lib/flow-layout';
 import type { Loops } from '@/lib/flow-view';
 
 // The flowchart's geometry (#134, #887, #908), with no DOM.
@@ -266,4 +266,32 @@ test('loops inner filters before it groups: a neighbour pair keeps its automatic
 test('arrows with the same ends and another pair stay apart (#914, #1188)', () => {
   const edges = [{ ...edge('r', 'strip', 'b'), pair: 'r>b' }, { ...edge('f', 'strip', 'b'), pair: 'f>b' }, { ...edge('f2', 'strip', 'b'), pair: 'f>b' }];
   expect(layoutFlow(MIXED, edges).edges.map((e) => e.ids)).toEqual([['r'], ['f', 'f2']]);
+});
+
+const pillOf = (text: string): number => text.length * PILL_CHAR + PILL_PAD;
+
+test('the gap between two neighbours grows to hold a group\'s pill with line on both sides, forward, back and to the end; a single\'s never does, nor with the loops hidden (#1188)', () => {
+  const labels = { a: 'mudanças pedidas', b: 'CI falhou · 3x' };
+  const wide = pillOf('mudanças pedidas · CI falhou · 3x') + 2 * PILL_MARGIN;
+  const gap = (from: string, to: string, options: object = {}): number => {
+    const { nodes, end } = layoutFlow(NODES, [edge('a', from, to), edge('b', from, to)], { end: true, labels, ...options });
+    return to === 'end' ? (end?.x ?? 0) - nodes[3].x - W : nodes[2].x - nodes[1].x - W;
+  };
+  expect([gap('build', 'checks'), gap('checks', 'build'), gap('pr', 'end')]).toEqual([wide, wide, wide]);
+  expect([gap('build', 'checks', { labels: undefined }), gap('build', 'checks', { loops: 'none' })]).toEqual([GAP, GAP_BARE]);
+  const single = layoutFlow(NODES, [edge('a', 'build', 'checks')], { labels: { a: 'a label as long as the pill of a whole group' } });
+  expect(single.nodes[2].x).toBe(x(2));
+  const bare = [edge('a', 'build', 'checks'), edge('b', 'build', 'checks')].map((e) => ({ ...e, unlabelled: true }));
+  expect(layoutFlow(NODES, bare, { labels }).nodes[2].x).toBe(x(1) + W + GAP_ARROW);
+});
+
+test('a group\'s pill above the row stays inside the chart, and one wider than it is centred (#1188)', () => {
+  const labels = { a: 'feedback do time inteiro', b: 'mudanças pedidas', c: 'curto' };
+  const pill = pillOf('feedback do time inteiro · mudanças pedidas');
+  const loop = (at: string, nodes = NODES) => layoutFlow(nodes, [edge('a', at, at), edge('b', at, at)], { labels });
+  expect(loop('spec').edges[0].label.x).toBe(pill / 2);
+  expect(loop('pr').edges[0].label.x).toBe(loop('pr').width - pill / 2);
+  expect(loop('build').edges[0].label.x).toBe(mid(1));
+  const alone = loop('spec', NODES.slice(0, 1));
+  expect(alone.edges[0].label.x).toBe(alone.width / 2);
 });
