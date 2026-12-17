@@ -20,7 +20,7 @@ test('choosing the original opens it read-only: no "+", no revert, and ⌘S writ
   const user = userEvent.setup();
   const mock = stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(screen.getByRole('button', { name: 'novo arquivo' })).toBeInTheDocument();
   expect(within(head()).getByRole('button', { name: 'voltar para a original da hive' })).toBeInTheDocument();
   const before = FakeEditor.all.length;

@@ -1,5 +1,5 @@
 ---
-name: new-spec
+name: spec
 description: 'Spec stage for one task: read the task (or take a free-text idea), check what must be feasible, ask the open questions in rounds, write the spec into the specs folder, and commit. The workspace''s values decide whether the approaches are weighed first, the user approves the design in chat and the spec is reviewed. A bounded change ends in a design paragraph and no file. Interactive.'
 variables:
   specsDir: { default: docs/hive/specs }
@@ -13,7 +13,7 @@ basedOn:
   - { name: "superpowers:brainstorming", repo: obra/superpowers, ref: v6.4.1, license: MIT, url: https://github.com/obra/superpowers/blob/v6.4.1/skills/brainstorming/SKILL.md }
 ---
 
-# /hive:new-spec
+# /hive:spec
 
 Turns a task, or a free-text idea, into a design: a spec file
 committed on the task's branch, or a `Design:` paragraph in chat for a
@@ -252,7 +252,7 @@ revise the paragraph and show it again.
 State the branch{% if specReview %}, {% else %} and {% endif %}the spec's path (or the `Design:` paragraph){% if specReview %} and the
 review Issues left open, if any{% endif %}. The run's result is `spec`, the file's
 path relative to the worktree, left out on the bounded path.
-`/hive:new-plan` finds the spec from it or from the branch; it does not
+`/hive:plan` finds the spec from it or from the branch; it does not
 need this session.
 
 {% if architect or specReview -%}

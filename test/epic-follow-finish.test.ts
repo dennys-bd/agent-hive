@@ -144,7 +144,7 @@ test('an epic whose last stage runs commands never runs them, its stamp on or of
 test("in a run's flow, a hive epic whose children are all in Delivered follows into Delivered (#672)", () => {
   const flow: BenchFlow = {
     copiedAt: '2026-11-25T00:00:00.000Z', commands: [], dropped: [],
-    stages: [{ name: 'Spec', prompt: '/hive:new-spec {id}' }, { name: 'Build', prompt: '/hive:new-build {id}' }],
+    stages: [{ name: 'Spec', prompt: '/hive:spec {id}' }, { name: 'Build', prompt: '/hive:build {id}' }],
     transitions: [{ from: 'Spec', to: 'Build', when: 'done' }, { from: 'Build', to: END, when: 'done' }],
   };
   const { stages, transitions } = runStages(flow, 'claude');

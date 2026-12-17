@@ -14,8 +14,8 @@ function Sidebar({ activate = vi.fn(), isShown = true }: { activate?: (id: Panel
   return (
     <>
       <PluginsSidebar plugins={plugins} workspaces={WORKSPACES} isShown={isShown} activate={activate} />
-      <button type="button" onClick={() => plugins.open({ kind: 'item', id: 'hive:new-build' })}>open-item</button>
-      <button type="button" onClick={() => plugins.open({ kind: 'update', id: 'hive:new-plan', version: 'mine' })}>open-update</button>
+      <button type="button" onClick={() => plugins.open({ kind: 'item', id: 'hive:build' })}>open-item</button>
+      <button type="button" onClick={() => plugins.open({ kind: 'update', id: 'hive:plan', version: 'mine' })}>open-update</button>
       <output data-testid="screen">{JSON.stringify(plugins.screen)}</output>
     </>
   );
@@ -40,14 +40,14 @@ test("the open section's items by origin: hive first, then each workspace with i
   stubFetch();
   render(<Colors><Sidebar /></Colors>);
   openItem();
-  await screen.findByRole('button', { name: /^new-build/ });
+  await screen.findByRole('button', { name: /^build/ });
   const groups = screen.getAllByRole('group');
   expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['hive', 'agent-hive', 'hive-site']);
   expect(groups[1]?.querySelector('span[style]')).toHaveStyle({ backgroundColor: '#112233' });
-  expect(row('new-build')).toHaveTextContent(/^new-build2$/);
+  expect(row('build')).toHaveTextContent(/^build2$/);
   const dot = (name: string): Element | null => row(name).querySelector('[data-state]');
-  expect(dot('new-build')).toHaveClass('bg-review');
-  expect(dot('new-plan')).toHaveClass('bg-waiting');
+  expect(dot('build')).toHaveClass('bg-review');
+  expect(dot('plan')).toHaveClass('bg-waiting');
   expect(dot('deploy')).toHaveClass('bg-faint');
 });
 
@@ -55,11 +55,11 @@ test('an original row has no dot, the legend draws the original\'s ring in faint
   stubFetch();
   render(<Sidebar />);
   openItem();
-  await screen.findByRole('button', { name: /^new-build/ });
-  expect(row('new-spec').querySelector('[data-state="original"]')).toBeNull();
+  await screen.findByRole('button', { name: /^build/ });
+  expect(row('spec').querySelector('[data-state="original"]')).toBeNull();
   expect(screen.getByRole('list', { name: 'estados' }).querySelector('[data-state="original"]')).toHaveClass('border-faint');
   expect(row('deploy').querySelector('[data-state]')).toHaveClass('bg-faint');
-  const origin = row('new-build').querySelector('[title]');
+  const origin = row('build').querySelector('[title]');
   expect(origin).toHaveAttribute('title', 'baseada em superpowers:executing-plans · obra/superpowers · MIT');
   expect(origin?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
 });
@@ -79,9 +79,9 @@ test('typing filters the items by name or description; Ctrl+F opens the side and
   const activate = vi.fn();
   const { rerender } = render(<Sidebar activate={activate} />);
   openItem();
-  await screen.findByRole('button', { name: /^new-build/ });
+  await screen.findByRole('button', { name: /^build/ });
   await user.type(screen.getByRole('searchbox', { name: 'buscar' }), 'preview');
-  expect(screen.queryByRole('button', { name: /^new-build/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^build/ })).not.toBeInTheDocument();
   expect(row('deploy')).toBeInTheDocument();
   screen.getByRole('searchbox', { name: 'buscar' }).blur();
   fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
@@ -109,9 +109,9 @@ test('a section opens its screen and an item its own, marked; the legend lists t
   stubFetch();
   render(<Sidebar />);
   openItem(); // items show only beside an open item, so another one is picked from there
-  await user.click(await screen.findByRole('button', { name: /^new-plan/ }));
-  expect(screen.getByTestId('screen')).toHaveTextContent('{"kind":"item","id":"hive:new-plan"}');
-  expect(row('new-plan')).toHaveAttribute('aria-current', 'true');
+  await user.click(await screen.findByRole('button', { name: /^plan/ }));
+  expect(screen.getByTestId('screen')).toHaveTextContent('{"kind":"item","id":"hive:plan"}');
+  expect(row('plan')).toHaveAttribute('aria-current', 'true');
   await user.click(screen.getByRole('button', { name: /^especialistas/ }));
   expect(screen.getByTestId('screen')).toHaveTextContent('{"kind":"list","section":"specialists"}');
   await user.click(screen.getByRole('button', { name: 'mcp' }));
@@ -131,7 +131,7 @@ test("an item's update screen selects that item's row and its section, and shows
   render(<Sidebar />);
   await waitFor(() => expect(screen.getByRole('button', { name: /^skills/ })).toHaveTextContent('skills5'));
   fireEvent.click(screen.getByRole('button', { name: 'open-update' }));
-  expect(row('new-plan')).toHaveAttribute('aria-current', 'true');
+  expect(row('plan')).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('button', { name: /^skills/ })).toHaveAttribute('aria-current', 'true');
   expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['hive', 'agent-hive', 'hive-site']);
 });

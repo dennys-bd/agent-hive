@@ -73,7 +73,7 @@ test("an arm's overridden prompt stage shows the base's call struck under the ro
   open(ARMS, 'a1');
   const spec = within(screen.getByRole('region', { name: 'Spec' }));
   expect(spec.getByRole('textbox', { name: 'prompt de Spec' })).toHaveValue('/hive-spec {id}');
-  expect(spec.getByText('/hive:new-spec').tagName).toBe('S');
+  expect(spec.getByText('/hive:spec').tagName).toBe('S');
 });
 
 test('locked mode keeps node picking (#536)', async () => {
@@ -207,20 +207,20 @@ test('base mode: every field plain, no igual à base, salvar posts the whole bas
   await waitFor(() => expect(posts(calls)).toEqual([{ method: 'PATCH', path: ARMS_PATH, body: { base } }]));
 });
 
-const PINNED = [{ id: 'hive:new-build', name: 'new-build', kind: 'skill', versions: ['tdd', 'terse'] }, { id: 'hive:new-spec', name: 'new-spec', kind: 'skill', versions: [] }];
+const PINNED = [{ id: 'hive:build', name: 'build', kind: 'skill', versions: ['tdd', 'terse'] }, { id: 'hive:spec', name: 'spec', kind: 'skill', versions: [] }];
 
 test('items lists the pinned items, each original or a pinned version; a pick is an items override (#462)', async () => {
   const user = userEvent.setup();
   const calls = stubBenchmarkFetch(undefined, PINNED);
   const onClose = open(ARMS, 'a2');
-  const build = await screen.findByRole('combobox', { name: 'versão de hive:new-build' });
+  const build = await screen.findByRole('combobox', { name: 'versão de hive:build' });
   expect(build).toHaveTextContent('original');
   await user.click(build);
   await user.click(await screen.findByRole('option', { name: 'terse' }));
   expect(screen.getByText('1 sobreposição · o resto segue a base')).toBeInTheDocument();
   await save(user);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
-  expect(posts(calls)).toEqual([{ method: 'PATCH', path: `${ARMS_PATH}/arms/a2`, body: { overrides: { items: { 'hive:new-build': 'terse' } } } }]);
+  expect(posts(calls)).toEqual([{ method: 'PATCH', path: `${ARMS_PATH}/arms/a2`, body: { overrides: { items: { 'hive:build': 'terse' } } } }]);
   expect(calls).toContainEqual({ method: 'GET', path: `${ARMS_PATH}/items` });
 });
 

@@ -42,14 +42,14 @@ test('focus opens the card too; a url that is not http(s) is no link, in the hea
 });
 
 test('the head shows based on after the meta only for an item that has it (#320, decision 15)', async () => {
-  stubItems({ catalogue: CATALOGUE, reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }), 'hive:new-spec@': readOf('hive:new-spec', null, { 'SKILL.md': SPEC_TEXT }) } });
+  stubItems({ catalogue: CATALOGUE, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }), 'hive:spec@': readOf('hive:spec', null, { 'SKILL.md': SPEC_TEXT }) } });
   render(<PluginsWindow />);
-  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^new-build/ }));
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^build/ }));
   const head = screen.getByTestId('head');
   expect(await within(head).findByRole('link', { name: 'baseada em superpowers:executing-plans' })).toBeInTheDocument();
   expect(head).toHaveTextContent('skills · baseada em superpowers:executing-plans');
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Plugins' })).getByRole('button', { name: /^new-spec/ }));
-  await waitFor(() => expect(within(head).getByText('new-spec')).toBeInTheDocument());
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Plugins' })).getByRole('button', { name: /^spec/ }));
+  await waitFor(() => expect(within(head).getByText('spec')).toBeInTheDocument());
   expect(within(head).queryByRole('link')).not.toBeInTheDocument();
 });
 
@@ -65,10 +65,10 @@ test('a click on based on asks before opening an untrusted host, as a terminal l
 
 test('two origins give two based on links after the meta, joined by ·, each opening its own card (#338, decision 11)', async () => {
   const user = userEvent.setup();
-  const catalogue = CATALOGUE.map((item) => (item.id === 'hive:new-build' ? { ...item, basedOn: [BASED_ON, SECOND_ORIGIN] } : item));
-  stubItems({ catalogue, reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }) } });
+  const catalogue = CATALOGUE.map((item) => (item.id === 'hive:build' ? { ...item, basedOn: [BASED_ON, SECOND_ORIGIN] } : item));
+  stubItems({ catalogue, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }) } });
   render(<PluginsWindow />);
-  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^new-build/ }));
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^build/ }));
   const head = screen.getByTestId('head');
   const second = await within(head).findByRole('link', { name: 'baseada em ecc:planner' });
   expect(within(head).getByRole('link', { name: 'baseada em superpowers:executing-plans' })).toBeInTheDocument();

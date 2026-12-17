@@ -19,7 +19,7 @@ type UsageTarget = Pick<CatalogueItem, 'id' | 'origin' | 'kind' | 'name'>;
 // An item with its main file's text, what usageOf scans; '' for an item with no main file
 interface Entry { item: CatalogueItem; text: string }
 
-const NAME_END = '(?![\\w-])'; // new-build is not new-build-fast
+const NAME_END = '(?![\\w-])'; // build is not build-fast
 // Repository names are listed as the disk has them (originNames), so a name is escaped before it becomes a pattern
 const escapeName = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

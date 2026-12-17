@@ -16,7 +16,7 @@ const open = (f: Fixture, changes: string[][] = []) =>
 const item = async (f: Fixture, id: string) => (await readCatalogue(f)).find((i) => i.id === id);
 const codeOf = (result: StoreResult): string | undefined => (isRefusal(result) ? result.code : undefined);
 const json = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'));
-const buildDir = (f: Fixture, ...rest: string[]) => join(f.home, 'custom/hive/new-build', ...rest);
+const buildDir = (f: Fixture, ...rest: string[]) => join(f.home, 'custom/hive/build', ...rest);
 
 test('the first save of a shipped skill creates mine with files/, base/ and every workspace that used the original (#315)', async (t) => {
   const f = await fixture(t);
@@ -183,7 +183,7 @@ test('deleteFile refuses the main file whatever its case, as a case-insensitive 
 
 test('a version whose copy fails leaves no half-made folder behind (#315)', { skip: NO_POSIX_FAULTS }, async (t) => {
   const f = await fixture(t);
-  const script = join(f.pluginSource, 'skills/new-build/scripts/run.sh');
+  const script = join(f.pluginSource, 'skills/build/scripts/run.sh');
   await chmod(script, 0o000); // win32: chmod 000 does not stop the owner reading run.sh
   t.after(() => chmod(script, 0o644));
   await assert.rejects(open(f).createVersion(BUILD, 'broken', 'original'));

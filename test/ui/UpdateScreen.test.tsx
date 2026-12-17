@@ -12,9 +12,9 @@ import { itemOf, json, WORKSPACES } from './plugins-fixtures';
 
 type User = ReturnType<typeof userEvent.setup>;
 const updated = (name: string): ItemVersion => ({ name, from: 'original', workspaces: ['agent-hive'], unknownWorkspaces: [], updateAvailable: true, hiveVersion: '0.14', editedAt: '2026-10-19T09:00:00.000Z' });
-const PLAN = itemOf('hive:new-plan', { state: 'update available', versions: [updated('mine')], files: ['SKILL.md', 'reference/index.md'] });
+const PLAN = itemOf('hive:plan', { state: 'update available', versions: [updated('mine')], files: ['SKILL.md', 'reference/index.md'] });
 const APPLIED: CatalogueItem = { ...PLAN, state: 'customized', versions: [{ ...updated('mine'), updateAvailable: false }] };
-const PATH = '/api/items/hive%3Anew-plan/versions/mine/update';
+const PATH = '/api/items/hive%3Aplan/versions/mine/update';
 const CONFLICT: UpdateConflict = {
   kind: 'conflict', id: 'reference/index.md#0', file: 'reference/index.md', heading: '## Index',
   base: ['| # | slice |'], mine: ['| # | slice | owner |'], hive: ['| # | slice | tests |'],
@@ -82,7 +82,7 @@ function View({ id = PLAN.id }: { id?: string }) {
     </>
   );
 }
-async function enter(user: User, id = PLAN.id, name = /^new-plan/): Promise<void> {
+async function enter(user: User, id = PLAN.id, name = /^plan/): Promise<void> {
   render(<View id={id} />);
   await screen.findByRole('button', { name }); // the catalogue answered
   await user.click(screen.getByRole('button', { name: 'open-update' }));
@@ -105,7 +105,7 @@ test('the screen heads the item with the versions, titles and sums the update, l
   stubUpdate();
   const list = await openUpdate(user);
   expect(screen.getByText('hive 0.14 → 0.15').parentElement).toHaveTextContent(/^skills · hive 0\.14 → 0\.15$/);
-  expect(screen.getByRole('heading', { name: 'the hive updated new-plan: 0.14 → 0.15' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'the hive updated plan: 0.14 → 0.15' })).toBeInTheDocument();
   expect(screen.getByText(/^what changed between the old and new original, applied on top of your version\. 2 changes apply cleanly; 1 passage was edited by you and by the hive\.$/)).toBeInTheDocument();
   const [input, routing, index] = rows(list);
   expect(input).toHaveTextContent(/^## InputSKILL\.md · \+1 −1applied cleanly$/);
@@ -215,7 +215,7 @@ test("an item in update available heads its chip as a button that opens its firs
   const user = userEvent.setup();
   const fetchMock = stubUpdate();
   render(<View />);
-  await user.click(await screen.findByRole('button', { name: /^new-plan/ }));
+  await user.click(await screen.findByRole('button', { name: /^plan/ }));
   await user.click(screen.getByRole('button', { name: 'update available' }));
   expect(await screen.findByText('hive 0.14 → 0.15')).toBeInTheDocument();
   expect(reads(fetchMock, PATH)).toBe(1);
@@ -228,7 +228,7 @@ test('with two updated versions the head selects between them, the up-to-date on
   const user = userEvent.setup();
   const fetchMock = stubUpdate({ catalogue: [{ ...PLAN, versions: [updated('mine'), updated('tdd'), { ...updated('old'), updateAvailable: false }] }] });
   render(<View />);
-  await user.click(await screen.findByRole('button', { name: /^new-plan/ }));
+  await user.click(await screen.findByRole('button', { name: /^plan/ }));
   await user.click(screen.getByRole('button', { name: 'update available' }));
   await screen.findByText('hive 0.14 → 0.15');
   // the keyboard opens it: in jsdom the mouse click's pointerup lands on the first item and closes the list at once
@@ -236,7 +236,7 @@ test('with two updated versions the head selects between them, the up-to-date on
   await user.keyboard('{Enter}');
   expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['mine', 'tdd']);
   await user.click(screen.getByRole('option', { name: 'tdd' }));
-  await waitFor(() => expect(reads(fetchMock, '/api/items/hive%3Anew-plan/versions/tdd/update')).toBe(1));
+  await waitFor(() => expect(reads(fetchMock, '/api/items/hive%3Aplan/versions/tdd/update')).toBe(1));
 });
 
 test('a change with a changelog note shows it in place of its file and counts; the footer has no border, apply then later (#492)', async () => {
@@ -260,7 +260,7 @@ test("the head's revert asks first, deletes the version, reads the catalogue aga
   await user.click(screen.getByRole('button', { name: "revert to the hive's original" }));
   await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'revert' }));
   await waitFor(() => expect(isOnItem()).toBe(true));
-  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([path]) => path)).toEqual(['/api/items/hive%3Anew-plan/versions/mine']);
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([path]) => path)).toEqual(['/api/items/hive%3Aplan/versions/mine']);
   expect(reads(fetchMock, '/api/items')).toBe(2);
 });
 

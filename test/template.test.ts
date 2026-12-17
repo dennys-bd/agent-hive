@@ -8,7 +8,7 @@ import { PR_TARGETS } from '../src/types.js';
 // The Liquid render pipeline (#310): a skill or agent template's header, its variables, the render for one workspace, the .liquid name.
 const TEMPLATE = [
   '---',
-  'name: new-build',
+  'name: build',
   'description: Builds a plan.',
   'model: sonnet',
   'tools: Read, Edit',
@@ -38,7 +38,7 @@ test('a header declaring text, list, boolean and required variables parses with 
     { name: 'e2eCommand', kind: 'text', default: null, required: true, workspaces: { hive: 'pnpm e2e', 'hive-site': 'playwright test' }, line: 10 },
   ]);
   assert.deepEqual(parsed.basedOn, [{ name: 'skills', repo: 'acme/skills', ref: 'v1.0.0', license: 'MIT', url: 'example.com/skills' }], 'one origin parses to a one-entry list (#338)');
-  assert.equal(parsed.header.name, 'new-build');
+  assert.equal(parsed.header.name, 'build');
   assert.equal(parsed.bodyLine, 13);
   assert.ok(parsed.body.startsWith('# Build for {{ workspace }}\n'));
 
@@ -104,7 +104,7 @@ test('a YAML error, or a header that is not a mapping, answers an error at its f
   assert.deepEqual([broken.variables, broken.header], [[], {}], 'nothing is read past a YAML error');
 });
 
-const DELIVERED_HEADER = '---\nname: new-build\ndescription: Builds a plan.\nmodel: sonnet\ntools: Read, Edit\n---\n';
+const DELIVERED_HEADER = '---\nname: build\ndescription: Builds a plan.\nmodel: sonnet\ntools: Read, Edit\n---\n';
 
 /** A render that must fail: its errors, and never a text. */
 function failure(result: RenderResult): TemplateError[] {
@@ -170,9 +170,9 @@ test('needsLiquid looks at the body only; deliveredName strips one .liquid (#310
   assert.equal(needsLiquid('a {{ b }}'), true);
   assert.equal(needsLiquid('---\nname: x\n---\n{% if a %}x{% endif %}\n'), true);
   assert.equal(needsLiquid(TEMPLATE), true);
-  assert.equal(deliveredName('skills/new-build/SKILL.md.liquid'), 'skills/new-build/SKILL.md');
+  assert.equal(deliveredName('skills/build/SKILL.md.liquid'), 'skills/build/SKILL.md');
   assert.equal(deliveredName('agents/planner.md.liquid'), 'agents/planner.md');
-  assert.equal(deliveredName('skills/new-build/SKILL.md'), 'skills/new-build/SKILL.md');
+  assert.equal(deliveredName('skills/build/SKILL.md'), 'skills/build/SKILL.md');
   assert.equal(deliveredName('x.liquid.liquid'), 'x.liquid');
 });
 

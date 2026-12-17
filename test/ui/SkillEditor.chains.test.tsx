@@ -11,13 +11,13 @@ vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule
 // A list, a yes/no and a text variable; agent-hive takes delivery's default, hive-site stacked (#322)
 const CHAIN_TEXT = [
   '---',
-  'name: new-build',
+  'name: build',
   'variables:',
   '  delivery: { values: [pr, stacked, x], default: pr, workspaces: { hive-site: stacked } }',
   '  quick: { type: boolean, workspaces: { agent-hive: true } }',
   '  testCommand: { default: null }',
   '---',
-  '# new-build',
+  '# build',
   '',
   '## Input', // 10
   '{% if delivery == "pr" %}', // 11
@@ -36,7 +36,7 @@ const CHAIN_TEXT = [
   'Stop at the end.',
   '',
 ].join('\n');
-const serverOf = (): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': CHAIN_TEXT }) } });
+const serverOf = (): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': CHAIN_TEXT }) } });
 // Each case drives Radix selects through user-event: slow under the parallel gate
 const SLOW_MS = 30_000;
 const PLUS = 'inserir bloco condicional aqui';
@@ -54,7 +54,7 @@ async function choose(user: UserEvent, scope: HTMLElement, label: string, option
 async function open(): Promise<void> {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^new-build/ }));
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^build/ }));
   await waitFor(() => expect(view().hiddenAreas.length).toBeGreaterThan(0));
 }
 async function ok(user: UserEvent, dialog: HTMLElement): Promise<void> {

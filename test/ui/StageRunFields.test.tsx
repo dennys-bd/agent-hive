@@ -14,7 +14,7 @@ beforeEach(() => setLanguage('pt'));
 
 const AGENTS: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: true }];
 const PLANNER = { name: 'hive:planner', description: 'Writes the plan' };
-const SKILLS = [{ name: 'new-plan', description: 'Plan stage for one task' }, { name: 'new-spec', description: 'Spec stage for one task' }];
+const SKILLS = [{ name: 'plan', description: 'Plan stage for one task' }, { name: 'spec', description: 'Spec stage for one task' }];
 const OPTIONS: LaunchOptions = {
   claude: { aliases: [{ id: 'opus' }], versions: [], specializedAgents: [PLANNER], skills: SKILLS, args: [] },
   codex: { aliases: [], versions: [], specializedAgents: [PLANNER], skills: SKILLS, args: [] },
@@ -47,7 +47,7 @@ function openSelect(trigger: HTMLElement): void {
 }
 
 test('hive skill shows the four run fields and the skill picker instead of the prompt; a pick writes the bare name and the chip names it', async () => {
-  const { user, last } = setup(stage({ prompt: '/hive:new-plan' }));
+  const { user, last } = setup(stage({ prompt: '/hive:plan' }));
   fireEvent.click(menu(t('settings.stages.action')));
   fireEvent.click(await screen.findByRole('option', { name: 'hive skill' }));
   expect(last()).toMatchObject({ action: 'skill', skill: '' });
@@ -58,10 +58,10 @@ test('hive skill shows the four run fields and the skill picker instead of the p
   expect(menu('skill')).toHaveTextContent('escolha uma skill');
   await user.click(menu('skill'));
   expect(within(listbox()).getByText('Plan stage for one task')).toBeInTheDocument();
-  await user.click(within(listbox()).getByText('hive:new-plan'));
-  expect(last().skill).toBe('new-plan');
-  expect(menu('skill')).toHaveTextContent('hive:new-plan');
-  expect(screen.getByRole('button', { name: /^plan/ })).toHaveTextContent('claude · new-plan');
+  await user.click(within(listbox()).getByText('hive:plan'));
+  expect(last().skill).toBe('plan');
+  expect(menu('skill')).toHaveTextContent('hive:plan');
+  expect(screen.getByRole('button', { name: /^plan/ })).toHaveTextContent('claude · plan');
 });
 
 test('the agent field lists each agent with no default row; another agent clears the model and the specialized agent', async () => {
@@ -85,8 +85,8 @@ test('a picked model and specialized agent are written on the stage', async () =
 });
 
 test('with no lists (no workspace configured yet) a saved skill and specialized agent still show', () => {
-  setup(stage({ action: 'skill', skill: 'new-plan', specializedAgent: 'hive:planner' }), undefined);
-  expect(menu('skill')).toHaveTextContent('hive:new-plan');
+  setup(stage({ action: 'skill', skill: 'plan', specializedAgent: 'hive:planner' }), undefined);
+  expect(menu('skill')).toHaveTextContent('hive:plan');
   expect(menu('agente especializado')).toHaveTextContent('hive:planner');
 });
 

@@ -8,12 +8,12 @@ import { BUILD_TEXT, CATALOGUE, type ItemsServer, readOf, SPEC_TEXT, versionOf }
 export const today = (hours: number, minutes: number): string => new Date(new Date().setHours(hours, minutes, 0, 0)).toISOString();
 export const MINE = versionOf('mine', { workspaces: ['agent-hive'], hiveVersion: '0.15', editedAt: today(14, 31) });
 export const TDD = versionOf('tdd-first', { from: 'mine', workspaces: ['hive-site'], editedAt: today(9, 0) });
-export const withBuild = (versions = [MINE, TDD]): CatalogueItem[] => CATALOGUE.map((i) => (i.id === 'hive:new-build' ? { ...i, versions } : i));
+export const withBuild = (versions = [MINE, TDD]): CatalogueItem[] => CATALOGUE.map((i) => (i.id === 'hive:build' ? { ...i, versions } : i));
 export const READS = {
-  'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }),
-  'hive:new-build@tdd-first': readOf('hive:new-build', 'tdd-first', { 'SKILL.md.liquid': '---\nname: new-build\n---\ntdd-first text\n' }),
-  'hive:new-build@': readOf('hive:new-build', null, { 'SKILL.md': '---\nname: new-build\n---\nThe original.\n' }),
-  'hive:new-spec@': readOf('hive:new-spec', null, { 'SKILL.md': SPEC_TEXT }),
+  'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }),
+  'hive:build@tdd-first': readOf('hive:build', 'tdd-first', { 'SKILL.md.liquid': '---\nname: build\n---\ntdd-first text\n' }),
+  'hive:build@': readOf('hive:build', null, { 'SKILL.md': '---\nname: build\n---\nThe original.\n' }),
+  'hive:spec@': readOf('hive:spec', null, { 'SKILL.md': SPEC_TEXT }),
 };
 export const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: withBuild(), reads: READS, ...extra });
 export const head = (): HTMLElement => screen.getByTestId('head');

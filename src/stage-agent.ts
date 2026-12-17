@@ -24,7 +24,7 @@ export const runsAgent = (stage: StageRun): boolean => agentPrompt(stage) !== un
 /** The stage's action when the Hive runs it itself (#710): undefined on a prompt, a skill, a show-only stage and no stage. */
 export const hiveAction = (stage: Pick<Stage, 'action'> | undefined): HiveAction | undefined => (stage?.action === 'skill' ? undefined : stage?.action);
 
-// A slash command opening a prompt: `/` then a command name (`build`, `hive:new-plan`), never a path such as docs/x.md
+// A slash command opening a prompt: `/` then a command name (`build`, `hive:plan`), never a path such as docs/x.md
 const COMMAND_LINE = /^\/[\w:-]+(?:[ \t].*)?$/;
 
 /** A prompt that opens on a slash command, split into that line and the rest (#710). Claude runs a command only at the start of the message,

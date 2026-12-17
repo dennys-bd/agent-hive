@@ -31,7 +31,7 @@ test("the catalogue lists the shipped items under hive, then each workspace's .c
 test('the real shipped plugin lists its six SKILL.md.liquid skills, each with its description, its template file and no error (#317)', async (t) => {
   const f = await fixture(t);
   const skills = (await readCatalogue({ ...f, pluginSource: pluginSource() })).filter((i) => i.kind === 'skill' && i.id.startsWith('hive:'));
-  assert.deepEqual(skills.map((i) => i.id.slice('hive:'.length)), ['decomposition', 'new-benchmark', 'new-build', 'new-plan', 'new-pr', 'new-spec']);
+  assert.deepEqual(skills.map((i) => i.id.slice('hive:'.length)), ['benchmark', 'build', 'decomposition', 'plan', 'pr', 'spec']);
   for (const skill of skills) {
     assert.deepEqual(skill.files.filter((file) => file.startsWith('SKILL')), ['SKILL.md.liquid'], skill.id);
     assert.ok(skill.description.length > 40, skill.id);
@@ -42,12 +42,12 @@ test('the real shipped plugin lists its six SKILL.md.liquid skills, each with it
 test('a version whose base/ no longer matches the origin answers update available, and the item names which version has one (#315)', async (t) => {
   const f = await fixture(t);
   const rest = { 'files/SKILL.md': 'mine', 'files/scripts/run.sh': 'echo hi\n', 'base/scripts/run.sh': 'echo hi\n' };
-  await putVersion(f, 'hive/new-build/mine', { name: 'mine', from: 'original', workspaces: ['agent-hive'] }, { ...rest, 'base/SKILL.md': SKILL });
+  await putVersion(f, 'hive/build/mine', { name: 'mine', from: 'original', workspaces: ['agent-hive'] }, { ...rest, 'base/SKILL.md': SKILL });
   const before = await find(f, BUILD);
   assert.deepEqual([before?.state, before?.versions.map((v) => v.updateAvailable)], ['customized', [false]]);
   const shipped = `${SKILL}A shipped change.\n`;
-  await put(f.pluginSource, { 'skills/new-build/SKILL.md': shipped });
-  await putVersion(f, 'hive/new-build/fresh', { name: 'fresh', from: 'original', workspaces: ['hive-site'] }, { ...rest, 'base/SKILL.md': shipped });
+  await put(f.pluginSource, { 'skills/build/SKILL.md': shipped });
+  await putVersion(f, 'hive/build/fresh', { name: 'fresh', from: 'original', workspaces: ['hive-site'] }, { ...rest, 'base/SKILL.md': shipped });
   const after = await find(f, BUILD);
   assert.equal(after?.state, 'update available');
   assert.deepEqual(
@@ -57,7 +57,7 @@ test('a version whose base/ no longer matches the origin answers update availabl
       ['mine', true],
     ],
   );
-  await put(f.pluginSource, { 'skills/new-build/extra.md': 'x' });
+  await put(f.pluginSource, { 'skills/build/extra.md': 'x' });
   assert.deepEqual(
     (await find(f, BUILD))?.versions.map((v) => v.updateAvailable),
     [true, true],
@@ -102,7 +102,7 @@ test("readItem answers the original's files and refuses an unknown item or versi
       ],
     ],
   );
-  for (const id of ['hive:nope', 'hive:..', 'ghost:deploy', 'hive', 'hive:skill:new-build']) {
+  for (const id of ['hive:nope', 'hive:..', 'ghost:deploy', 'hive', 'hive:skill:build']) {
     const read = await readItem(f, id, null);
     assert.equal(isRefusal(read) ? read.code : undefined, 'unknown_item', id);
   }
@@ -132,28 +132,28 @@ const target = (id: string, kind: CatalogueItem['kind']): Pick<CatalogueItem, 'i
 };
 
 test('usageOf: a skill a stage runs, a caller by /hive:name, by hive:name and by /name, and an item named by nobody; a path or a longer name is no call (#313)', () => {
-  const items = [target('hive:new-build', 'skill'), target('hive:new-pr', 'skill'), target('hive:architect', 'specialist'), target('hive-site:deploy', 'skill'), target('hive:lonely', 'skill')];
+  const items = [target('hive:build', 'skill'), target('hive:pr', 'skill'), target('hive:architect', 'specialist'), target('hive-site:deploy', 'skill'), target('hive:lonely', 'skill')];
   const texts = [
-    'Open the PR with `/hive:new-pr`, after hive:architect reviews.\n', // new-build calls new-pr and the specialist
-    'Deploy the preview first: `/deploy`, never /tmp or deploy.\n', // new-pr calls the repository's skill by its command, in inline code (the references of src/template-refs.ts)
-    'Read docs/new-pr.md, never new-build-fast.\n', // neither is a call
+    'Open the PR with `/hive:pr`, after hive:architect reviews.\n', // build calls pr and the specialist
+    'Deploy the preview first: `/deploy`, never /tmp or deploy.\n', // pr calls the repository's skill by its command, in inline code (the references of src/template-refs.ts)
+    'Read docs/pr.md, never build-fast.\n', // neither is a call
     '',
     '',
   ];
-  const stages = [{ name: 'build', prompt: '/hive:new-build {url}' }, { name: 'wait' }, { name: 'ship', prompt: 'run /deploy then stop' }];
+  const stages = [{ name: 'build', prompt: '/hive:build {url}' }, { name: 'wait' }, { name: 'ship', prompt: 'run /deploy then stop' }];
   assert.deepEqual(usageOf(items, texts, stages), [
     [{ kind: 'stage', stage: 'build' }],
-    [{ kind: 'caller', id: 'hive:new-build' }],
-    [{ kind: 'caller', id: 'hive:new-build' }],
-    [{ kind: 'stage', stage: 'ship' }, { kind: 'caller', id: 'hive:new-pr' }],
+    [{ kind: 'caller', id: 'hive:build' }],
+    [{ kind: 'caller', id: 'hive:build' }],
+    [{ kind: 'stage', stage: 'ship' }, { kind: 'caller', id: 'hive:pr' }],
     [],
   ]);
 });
 
 test('readCatalogue answers each item with its usage, from the stages given and the main texts; without stages none runs anything (#313)', async (t) => {
   const f = await fixture(t);
-  await put(f.pluginSource, { 'skills/new-build/SKILL.md': `${SKILL}Dispatch hive:architect.\n` });
-  const items = await readCatalogue(f, [{ name: 'build', prompt: '/hive:new-build {url}' }]);
+  await put(f.pluginSource, { 'skills/build/SKILL.md': `${SKILL}Dispatch hive:architect.\n` });
+  const items = await readCatalogue(f, [{ name: 'build', prompt: '/hive:build {url}' }]);
   assert.deepEqual(items.map((i) => [i.id, i.usage]), [
     [ARCHITECT, [{ kind: 'caller', id: BUILD }]],
     [BUILD, [{ kind: 'stage', stage: 'build' }]],
@@ -165,9 +165,9 @@ test('readCatalogue answers each item with its usage, from the stages given and 
 
 test("readItem stamps a version's and a workspace item's files with their mtime; the Hive original's carry none (#319)", async (t) => {
   const f = await fixture(t);
-  await putVersion(f, 'hive/new-build/mine', { name: 'mine', from: 'original', workspaces: [] }, { 'files/SKILL.md': SKILL, 'base/SKILL.md': SKILL });
+  await putVersion(f, 'hive/build/mine', { name: 'mine', from: 'original', workspaces: [] }, { 'files/SKILL.md': SKILL, 'base/SKILL.md': SKILL });
   const at = new Date('2026-10-16T14:31:00.000Z');
-  await utimes(join(f.home, 'custom/hive/new-build/mine/files/SKILL.md'), at, at);
+  await utimes(join(f.home, 'custom/hive/build/mine/files/SKILL.md'), at, at);
   const mine = await readItem(f, BUILD, 'mine');
   assert.ok(!isRefusal(mine));
   assert.deepEqual(mine.files.map((file) => [file.path, file.savedAt]), [['SKILL.md', at.toISOString()]]);
@@ -181,8 +181,8 @@ test("readItem stamps a version's and a workspace item's files with their mtime;
 
 test("a version answers editedAt, its newest file's mtime; touching base/ or version.json does not move it (#320, decision 6)", async (t) => {
   const f = await fixture(t);
-  const dir = join(f.home, 'custom/hive/new-build/mine');
-  await putVersion(f, 'hive/new-build/mine', { name: 'mine', from: 'original', workspaces: [] }, { 'files/SKILL.md': SKILL, 'files/scripts/run.sh': 'echo hi\n', 'base/SKILL.md': SKILL });
+  const dir = join(f.home, 'custom/hive/build/mine');
+  await putVersion(f, 'hive/build/mine', { name: 'mine', from: 'original', workspaces: [] }, { 'files/SKILL.md': SKILL, 'files/scripts/run.sh': 'echo hi\n', 'base/SKILL.md': SKILL });
   const older = new Date('2026-10-18T08:00:00.000Z');
   const newest = new Date('2026-10-19T14:31:00.000Z');
   const later = new Date('2026-10-20T10:00:00.000Z');
@@ -194,8 +194,8 @@ test("a version answers editedAt, its newest file's mtime; touching base/ or ver
 });
 
 test('usageOf counts a skill stage as running its skill, as a prompt stage naming it is; a Hive action runs none (#710)', () => {
-  const items = [target('hive:new-plan', 'skill'), target('hive:new-spec', 'skill')];
-  const stages = [{ name: 'plan', action: 'skill' as const, skill: 'new-plan' }, { name: 'spec', prompt: '/hive:new-spec {url}' }, { name: 'clean', action: 'deleteActivity' as const }];
+  const items = [target('hive:plan', 'skill'), target('hive:spec', 'skill')];
+  const stages = [{ name: 'plan', action: 'skill' as const, skill: 'plan' }, { name: 'spec', prompt: '/hive:spec {url}' }, { name: 'clean', action: 'deleteActivity' as const }];
   assert.deepEqual(usageOf(items, ['', ''], stages), [[{ kind: 'stage', stage: 'plan' }], [{ kind: 'stage', stage: 'spec' }]]);
 });
 

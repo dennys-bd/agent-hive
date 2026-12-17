@@ -150,9 +150,9 @@ test('the read-only original disables the control and says to open your version 
 });
 
 test('a skill\'s editor has no tier control (#1132)', async () => {
-  stubItems({ catalogue: CATALOGUE, reads: { 'hive:new-spec@': readOf('hive:new-spec', null, { 'SKILL.md': SPEC_TEXT }) } });
+  stubItems({ catalogue: CATALOGUE, reads: { 'hive:spec@': readOf('hive:spec', null, { 'SKILL.md': SPEC_TEXT }) } });
   render(<PluginsWindow />);
-  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^new-spec/ }));
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^spec/ }));
   await waitFor(() => expect(view().model.getValue()).toBe(SPEC_TEXT));
   expect(screen.queryByRole('radiogroup', { name: 'tier de modelo' })).not.toBeInTheDocument();
   expect(screen.queryByText('tier de modelo')).not.toBeInTheDocument();

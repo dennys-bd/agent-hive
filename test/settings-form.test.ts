@@ -774,7 +774,7 @@ test('validateSettings refuses a skill stage with no skill, on flow (#710)', () 
   const valid = { ...draftFrom(info(CONFIG)), transitions: [] };
   const skill = { ...valid.stages[1], action: 'skill' as const, skill: '' };
   assert.deepEqual(validateSettings({ ...valid, stages: [valid.stages[0], skill] }), { section: 'flow', message: t('settings.stages.error.skill', { n: 2 }) });
-  assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...skill, skill: 'new-plan' }] }), undefined);
+  assert.equal(validateSettings({ ...valid, stages: [valid.stages[0], { ...skill, skill: 'plan' }] }), undefined);
 });
 
 test('entry travels by draft id: it round-trips, and a renamed flow and stage save under their new names (#670)', () => {

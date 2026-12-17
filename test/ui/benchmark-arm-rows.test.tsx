@@ -20,7 +20,7 @@ test('the screen sample counts 4, 0, 1, 1 overrides by stage name, with the card
 
 test('an overridden stage row reads the arm value and the struck base value (#536)', () => {
   expect(rowOf('C', 'stage:Build')).toMatchObject({ label: 'Build', value: 'codex · gpt-5', was: 'claude · sonnet' });
-  expect(rowOf('A', 'stage:Spec')).toMatchObject({ value: '/hive-spec', was: '/hive:new-spec' });
+  expect(rowOf('A', 'stage:Spec')).toMatchObject({ value: '/hive-spec', was: '/hive:spec' });
   expect(rowOf('A', 'plugins')).toMatchObject({ value: '+ superpowers, ecc' });
   expect(rowOf('A', 'plugins')).not.toHaveProperty('was');
   expect(rowOf('D', 'tasks')).toMatchObject({ value: '3 tarefas · 0 bloqueios', was: '8 tarefas da base' });

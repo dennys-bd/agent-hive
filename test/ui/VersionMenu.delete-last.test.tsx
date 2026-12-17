@@ -32,7 +32,7 @@ test("a user-created item's only version offers excluir <item>, says so in the f
   expect(menu.lastElementChild).toHaveTextContent('mine é a única versão: excluí-la exclui a skill.');
   await user.click(within(menu).getByRole('menuitem', { name: 'excluir release-check…' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Excluir release-check' });
-  expect(dialog).toHaveTextContent('mine é a última versão, então a skill sai junto, de todos os workspaces. new-spec ainda chama /release-check e o revisor vai acusar isso. não dá para desfazer.');
+  expect(dialog).toHaveTextContent('mine é a última versão, então a skill sai junto, de todos os workspaces. spec ainda chama /release-check e o revisor vai acusar isso. não dá para desfazer.');
   await user.click(within(dialog).getByRole('button', { name: 'excluir' }));
   const list = await screen.findByRole('region', { name: 'skills' });
   await waitFor(() => expect(within(list).queryByRole('button', { name: /^release-check/ })).not.toBeInTheDocument());

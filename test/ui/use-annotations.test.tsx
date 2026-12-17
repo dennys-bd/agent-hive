@@ -12,12 +12,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 // Lines: header 1–6 (depth declared on 5, never used), the title 7, the body from 9; TWO adds an undeclared reviewer on line 10
 const DEPTH = '  depth: { default: full }';
-const ONE = ['---', 'name: new-build', 'description: builds the plan', 'variables:', DEPTH, '---', '# new-build', '', 'Run it.', ''].join('\n');
+const ONE = ['---', 'name: build', 'description: builds the plan', 'variables:', DEPTH, '---', '# build', '', 'Run it.', ''].join('\n');
 const TWO = `${ONE}Ask {{ reviewer }}.\n`;
 const DEPTH_KEY = `SKILL.md.liquid\0unused\0unused variable depth\0${DEPTH}`;
-const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text }));
+const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
 const serverOf = (text: string, extra: Partial<ItemsServer> = {}): ItemsServer => ({
-  catalogue: CATALOGUE, reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': text }) }, save: echo, ...extra,
+  catalogue: CATALOGUE, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': text }) }, save: echo, ...extra,
 });
 
 function useAll() {
@@ -25,11 +25,11 @@ function useAll() {
   const editor = useItemEditor(plugins);
   return { plugins, editor, annotations: useAnnotations(editor, plugins.items, WORKSPACES) };
 }
-// new-build open, its dismissals read
+// build open, its dismissals read
 async function opened() {
   const hook = renderHook(useAll);
   await waitFor(() => expect(hook.result.current.plugins.items).toBeDefined());
-  act(() => hook.result.current.plugins.open({ kind: 'item', id: 'hive:new-build' }));
+  act(() => hook.result.current.plugins.open({ kind: 'item', id: 'hive:build' }));
   await waitFor(() => expect(hook.result.current.annotations.canDismiss).toBe(true));
   return hook;
 }
@@ -42,7 +42,7 @@ test("a declared, unused variable gives one yellow annotation; dismissing it dro
   expect(mock).toHaveBeenCalledWith('/api/lint-input');
   act(() => result.current.annotations.dismiss(result.current.annotations.list[0]!));
   expect(result.current.annotations.list).toEqual([]);
-  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:new-build@mine': [DEPTH_KEY] }));
+  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:build@mine': [DEPTH_KEY] }));
   act(() => result.current.editor.edit(ONE.replace(DEPTH, '  depth: { default: deep }')));
   expect(result.current.annotations.list.map(checkOf)).toEqual(['unused']);
 });
@@ -72,7 +72,7 @@ test('next() opens the one after the open card, cycling, and reveals its line; c
 });
 
 test('a dismissal the server holds hides its annotation on open; a failed write brings the dismissed one back with the error; nothing is linted under "view as" (#327)', async () => {
-  stubItems(serverOf(TWO, { dismissed: { 'hive:new-build@mine': [DEPTH_KEY] }, putDismissed: () => json({ error: 'disk' }, 500) }));
+  stubItems(serverOf(TWO, { dismissed: { 'hive:build@mine': [DEPTH_KEY] }, putDismissed: () => json({ error: 'disk' }, 500) }));
   const { result } = await opened();
   expect(result.current.annotations.list.map(checkOf)).toEqual(['undeclared']);
   act(() => result.current.annotations.dismiss(result.current.annotations.list[0]!));
@@ -132,7 +132,7 @@ test("the agent's annotations follow the lint's; dismissing one hides it, saving
   expect(saves).toEqual([]);
   act(() => result.current.annotations.dismiss(agent));
   expect(result.current.annotations.list.map(checkOf)).toEqual(['unused']);
-  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:new-build@mine': [`SKILL.md.liquid\0agent\0${RUN_NOTE.title}\0Run it.`] }));
+  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:build@mine': [`SKILL.md.liquid\0agent\0${RUN_NOTE.title}\0Run it.`] }));
   act(() => result.current.annotations.review.now());
   await waitFor(() => expect(result.current.annotations.review.running).toBe(false));
   expect(result.current.annotations.list.map(checkOf)).toEqual(['unused']);
@@ -157,7 +157,7 @@ test('applying an agent fix writes its replacement through applyEdit, saving the
 test('after an edit took its span away, applying an agent fix writes nothing, keeps its card open and shows fixStale (#981)', async () => {
   const saves: SaveBody[] = [];
   // on the title's line 7, a span to line 9: the title still reads as the agent read it, so the annotation stays there
-  const stale: AgentFix = { ...RUN_FIX, line: 7, title: 'the steps say nothing', span: '# new-build\n\nRun it.', replacement: '# new-build\n\nRun the tests.' };
+  const stale: AgentFix = { ...RUN_FIX, line: 7, title: 'the steps say nothing', span: '# build\n\nRun it.', replacement: '# build\n\nRun the tests.' };
   stubItems(serverOf(ONE, { review: () => json({ annotations: [stale] }), save: (id, body) => { saves.push(body); return echo(id, body); } }));
   const { result } = await opened();
   act(() => result.current.annotations.review.now());

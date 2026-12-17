@@ -22,14 +22,14 @@ test("POST empty answers a draft with arm A, the workspace's base, the defaults,
   assert.deepEqual([e.status, e.name, e.createdAt, e.arms.map((a) => [a.letter, a.name, a.overrides])], ['draft', 'Experiment 1', AT, [['A', 'Arm A', {}]]]);
   assert.deepEqual(e.base.flow.stages.map((s) => s.name), ['Spec', 'Plan', 'Build', 'Checks', 'Review', 'Done']);
   assert.deepEqual(e.base.flow.commands, [{ name: 'test', line: 'pnpm test' }, { name: 'lint', line: 'pnpm lint' }]);
-  assert.deepEqual([e.base.items, e.base.worktree, e.base.plugins.length, e.base.rules.deny], [{ 'hive:new-build': 'tdd' }, { setup: 'RUN pnpm install', teardown: '' }, 2, ['Bash(gh:*)']]);
+  assert.deepEqual([e.base.items, e.base.worktree, e.base.plugins.length, e.base.rules.deny], [{ 'hive:build': 'tdd' }, { setup: 'RUN pnpm install', teardown: '' }, 2, ['Bash(gh:*)']]);
   assert.deepEqual([e.pace.pairs, e.isolation.permissionMode.all, e.blindness.on, e.evaluation.dynamic], [3, 'dontAsk', true, true]);
   assert.deepEqual(e.evaluation.tester, { agent: 'claude', model: 'sonnet' });
   assert.equal(e.evaluation.scenarioWalks, 1);
   const dir = bench.dir(e.id);
   assert.equal((await stat(dir)).mode & 0o777, 0o700);
-  assert.ok(await exists(join(dir, 'plugin', 'source', 'skills', 'new-build', 'SKILL.md')));
-  assert.ok(await exists(join(dir, 'plugin', 'custom', 'hive', 'new-build', 'tdd', 'version.json')));
+  assert.ok(await exists(join(dir, 'plugin', 'source', 'skills', 'build', 'SKILL.md')));
+  assert.ok(await exists(join(dir, 'plugin', 'custom', 'hive', 'build', 'tdd', 'version.json')));
   assert.deepEqual(e.plugin, { version: '0.1.0', hash: await treeHash(pluginTrees(dir)) });
   assert.equal(e.seed.commit, SHA);
   assert.ok(bench.calls.some((c) => c.join(' ') === `-C ${bench.repo} rev-parse --verify origin/main^{commit}`));
@@ -291,10 +291,10 @@ test('an arm PATCH accepts a partial stage by name with a null model and refuses
 
 test("GET items lists the pin's items and versions, not the current store's; 404 for an unknown experiment (#462)", async (t) => {
   const bench = await serve(t, { experiments: [benchExperiment()] });
-  const pinned = join(bench.dir('exp-1'), 'plugin', 'custom', 'hive', 'new-build');
+  const pinned = join(bench.dir('exp-1'), 'plugin', 'custom', 'hive', 'build');
   await rm(join(pinned, 'tdd'), { recursive: true }); // the current store keeps tdd: the answer must not
   await put(join(pinned, 'terse'), { 'version.json': JSON.stringify({ name: 'terse', from: 'original', workspaces: ['bench'] }), 'files/SKILL.md': 'terse\n' });
-  assert.deepEqual(await call(bench, 'GET', `${E}/exp-1/items`), [200, { items: [{ id: 'hive:new-build', name: 'new-build', kind: 'skill', versions: ['terse'] }] }]);
+  assert.deepEqual(await call(bench, 'GET', `${E}/exp-1/items`), [200, { items: [{ id: 'hive:build', name: 'build', kind: 'skill', versions: ['terse'] }] }]);
   assert.deepEqual(errorOf(await call(bench, 'GET', `${E}/nope/items`)), [404, 'unknown_experiment']);
 });
 

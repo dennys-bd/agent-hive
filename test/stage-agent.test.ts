@@ -6,23 +6,23 @@ import type { Stage } from '../src/types.js';
 const stage = (extra: Partial<Stage>): Stage => ({ name: 's', from: {}, ...extra });
 
 test('agentPrompt: a prompt stage\'s prompt, /hive:<skill> on a skill stage, nothing on a gate, a show-only stage or a Hive action (#710)', () => {
-  assert.equal(agentPrompt(stage({ prompt: '/hive:new-plan {url}' })), '/hive:new-plan {url}');
-  assert.equal(agentPrompt(stage({ action: 'skill', skill: 'new-plan' })), '/hive:new-plan');
+  assert.equal(agentPrompt(stage({ prompt: '/hive:plan {url}' })), '/hive:plan {url}');
+  assert.equal(agentPrompt(stage({ action: 'skill', skill: 'plan' })), '/hive:plan');
   const none = [stage({}), stage({ action: 'commands', commands: ['lint'] }), stage({ action: 'wait' }), stage({ action: 'deleteActivity' })];
   for (const s of none) assert.equal(agentPrompt(s), undefined, JSON.stringify(s));
 });
 
 test('runsAgent is a prompt or a skill stage; hiveAction names the actions the Hive runs itself, never skill (#710)', () => {
-  assert.deepEqual([stage({ prompt: '/x' }), stage({ action: 'skill', skill: 'new-plan' }), stage({ approval: true }), stage({ action: 'commands' })].map((s) => runsAgent(s)), [true, true, false, false]);
+  assert.deepEqual([stage({ prompt: '/x' }), stage({ action: 'skill', skill: 'plan' }), stage({ approval: true }), stage({ action: 'commands' })].map((s) => runsAgent(s)), [true, true, false, false]);
   assert.deepEqual([stage({ action: 'skill', skill: 'x' }), stage({ prompt: '/x' }), stage({ action: 'wait' }), undefined].map((s) => hiveAction(s)), [undefined, undefined, 'wait', undefined]);
 });
 
 test('commandFirst splits a prompt opening on a slash command into its command line and the rest, so composers keep it first (#710)', () => {
-  assert.deepEqual(commandFirst('/hive:new-plan'), { command: '/hive:new-plan', rest: '' });
+  assert.deepEqual(commandFirst('/hive:plan'), { command: '/hive:plan', rest: '' });
   assert.deepEqual(commandFirst('  /build {url}\n\nthen push'), { command: '/build {url}', rest: 'then push' });
   assert.deepEqual(commandFirst('/build x\r\nthen push'), { command: '/build x', rest: 'then push' }, 'a CRLF config');
-  assert.deepEqual(commandFirst('/hive:new-plan\r'), { command: '/hive:new-plan', rest: '' });
-  assert.equal(commandFirst('Run /hive:new-plan'), undefined);
+  assert.deepEqual(commandFirst('/hive:plan\r'), { command: '/hive:plan', rest: '' });
+  assert.equal(commandFirst('Run /hive:plan'), undefined);
   assert.equal(commandFirst('/ alone'), undefined);
   assert.equal(commandFirst('docs/x.md'), undefined);
 });

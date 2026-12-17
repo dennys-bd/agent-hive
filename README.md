@@ -34,7 +34,7 @@ source (GitHub Project, issues, Jira, the Hive's own tasks)
 ```
 
 1. The Hive polls each source and turns every item into a task, sitting in the stage that cites that source column in its `from`. A free worker goes to the stopped task in the latest stage of the flow, ties broken by the Hive's own order (drag a task to change it).
-2. Each worker is an interactive agent CLI (`claude`, `codex` or `copilot`: the stage's `agent`, else `defaultAgent`) started in the task's own worktree, `.hive/worktrees/<slug>` inside the workspace, in a pty of the Hive. It gets the stage's `prompt`, the Hive's hooks and the Hive's own skills and agents (`/hive:new-spec`, `/hive:new-plan`, `/hive:new-build`, `/hive:new-pr`, `/hive:decomposition`).
+2. Each worker is an interactive agent CLI (`claude`, `codex` or `copilot`: the stage's `agent`, else `defaultAgent`) started in the task's own worktree, `.hive/worktrees/<slug>` inside the workspace, in a pty of the Hive. It gets the stage's `prompt`, the Hive's hooks and the Hive's own skills and agents (`/hive:spec`, `/hive:plan`, `/hive:build`, `/hive:pr`, `/hive:decomposition`).
 3. Tasks follow the hooks: green (working), yellow (waiting for you: permission, question, idle), blue (`gh pr create` detected). The source's item gets its source's `onStart` actions when the run starts.
 4. A `Stop` ends the run: the item gets the source's `onFinish` actions and the task advances to the next stage, or leaves the flow after the last one.
 

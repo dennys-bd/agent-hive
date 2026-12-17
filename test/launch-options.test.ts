@@ -45,7 +45,7 @@ test('GET /launch-options lists Claude\'s hand-kept models, Codex\'s in visible-
   const agents = specializedAgents(pluginRenderPath(home, 'hive')).map(({ name, description }) => ({ name, description }));
   assert.deepEqual([options.claude.specializedAgents, options.codex.specializedAgents], [agents, agents]);
   assert.deepEqual([options.claude.args, options.codex.args], [agentArgs.claude, agentArgs.codex]);
-  assert.ok(options.claude.skills.some((s) => s.name === 'new-plan'), '#710: the workspace\'s skills');
+  assert.ok(options.claude.skills.some((s) => s.name === 'plan'), '#710: the workspace\'s skills');
   assert.deepEqual(options.codex.skills, options.claude.skills);
 });
 
@@ -71,7 +71,7 @@ test('GET /launch-options answers while codex debug models never settles: Claude
   assert.deepEqual([options.claude.aliases, options.claude.versions, options.codex.versions], [[...CLAUDE_ALIASES], [...CLAUDE_VERSIONS], []]);
   const agents = specializedAgents(pluginRenderPath(home, 'hive')).map(({ name, description }) => ({ name, description }));
   assert.deepEqual([options.claude.specializedAgents, options.codex.specializedAgents], [agents, agents]);
-  assert.ok(options.claude.skills.some((s) => s.name === 'new-plan'), '#710: the workspace\'s skills');
+  assert.ok(options.claude.skills.some((s) => s.name === 'plan'), '#710: the workspace\'s skills');
 });
 
 test('launchRun puts the config\'s args before the session\'s, the model, and the agent whole: description, body, tools, model; no picks adds only the config\'s (#257, #758)', () => {
@@ -146,9 +146,9 @@ test('launchRun over a workspace folder\'s agents gives Codex the delivered body
 test('pluginSkills lists a rendered folder\'s skills by bare name, sorted, with their header\'s description; hasSkill answers one by name (#710)', async (t) => {
   const { render } = await renderedHome(t);
   const skills = pluginSkills(render.dir('a'));
-  assert.ok(skills.some((s) => s.name === 'new-plan' && s.description.startsWith('Plan stage for one task: read the task')));
+  assert.ok(skills.some((s) => s.name === 'plan' && s.description.startsWith('Plan stage for one task: read the task')));
   assert.deepEqual(skills.map((s) => s.name), [...skills.map((s) => s.name)].sort());
-  assert.deepEqual([hasSkill(render.dir('a'), 'new-plan'), hasSkill(render.dir('a'), 'gone'), hasSkill(render.dir('a'), '../agents')], [true, false, false]);
+  assert.deepEqual([hasSkill(render.dir('a'), 'plan'), hasSkill(render.dir('a'), 'gone'), hasSkill(render.dir('a'), '../agents')], [true, false, false]);
 });
 
 test('the open route refuses a bare Claude alias on a copilot session with copilot\'s own message and takes a claude- id; codex keeps its key (#873)', () => {

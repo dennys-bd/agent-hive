@@ -9,12 +9,12 @@ import { type AssistBody, BUILD_TEXT, CATALOGUE, type ItemsServer, json, readOf,
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const BUILD = readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT });
-const PROPOSAL = { from: 9, to: 9, text: 'Intro.\nThen /hive:new-pr.' };
+const BUILD = readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT });
+const PROPOSAL = { from: 9, to: 9, text: 'Intro.\nThen /hive:pr.' };
 const ANSWER: AssistAnswer = { proposal: PROPOSAL, hunk: proposalHunk(BUILD_TEXT, PROPOSAL), text: applyProposal(BUILD_TEXT, PROPOSAL), changed: true };
 const CLAUDE: AssistPick = { agent: 'claude', model: '' };
 const NEVER = (): Promise<Response> => new Promise<Response>(() => undefined);
-const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:new-build@mine': BUILD }, ...extra });
+const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:build@mine': BUILD }, ...extra });
 
 interface Props { pick: AssistPick; isWritable: boolean }
 function useBoth({ pick, isWritable }: Props) {
@@ -25,8 +25,8 @@ function useBoth({ pick, isWritable }: Props) {
 async function opened() {
   const hook = renderHook(useBoth, { initialProps: { pick: CLAUDE, isWritable: true } });
   await waitFor(() => expect(hook.result.current.plugins.items).toBeDefined());
-  act(() => hook.result.current.plugins.open({ kind: 'item', id: 'hive:new-build' }));
-  await waitFor(() => expect(hook.result.current.editor.read?.item.id).toBe('hive:new-build'));
+  act(() => hook.result.current.plugins.open({ kind: 'item', id: 'hive:build' }));
+  await waitFor(() => expect(hook.result.current.editor.read?.item.id).toBe('hive:build'));
   return hook;
 }
 
@@ -110,7 +110,7 @@ test('the text turning read-only drops the proposal and aborts a request in flig
 
 test("accept writes the answer's text and saves it; discard writes nothing; both clear the request (#331, decision 7)", async () => {
   const saves: SaveBody[] = [];
-  stubItems(serverOf({ assist: () => json(ANSWER), save: (_id, body) => { saves.push(body); return json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text })); } }));
+  stubItems(serverOf({ assist: () => json(ANSWER), save: (_id, body) => { saves.push(body); return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text })); } }));
   const { result } = await opened();
   act(() => result.current.assist.ask('two sentences'));
   await waitFor(() => expect(result.current.assist.status).toBe('proposed'));

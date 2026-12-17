@@ -10,9 +10,9 @@ import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
-const BUILD = readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, 'scripts/slice.py': 'print(1)\n' });
-const SPEC = readOf('hive:new-spec', null, { 'SKILL.md': SPEC_TEXT });
-const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:new-build@mine': BUILD, 'hive:new-spec@': SPEC }, ...extra });
+const BUILD = readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, 'scripts/slice.py': 'print(1)\n' });
+const SPEC = readOf('hive:spec', null, { 'SKILL.md': SPEC_TEXT });
+const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:build@mine': BUILD, 'hive:spec@': SPEC }, ...extra });
 const view = (): FakeEditor => FakeEditor.all.at(-1)!;
 const nav = (): HTMLElement => screen.getByRole('navigation', { name: 'mapa' });
 const mapRow = (name: string): HTMLElement => within(nav()).getByRole('button', { name }).closest('li')!;
@@ -34,10 +34,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test('opening new-build shows its files as tabs, its map and its text; another file opens as plain text with no map and no toggle (#319, decision 14)', async () => {
+test('opening build shows its files as tabs, its map and its text; another file opens as plain text with no map and no toggle (#319, decision 14)', async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(screen.getAllByRole('tab').map((tab) => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([['SKILL.md.liquid', 'true'], ['slice.py', 'false']]);
   expect(within(nav()).getByRole('button', { name: 'Stops' })).toBeInTheDocument();
   expect([view().model.getValue(), view().model.language]).toEqual([BUILD_TEXT, 'markdown']);
@@ -50,7 +50,7 @@ test('opening new-build shows its files as tabs, its map and its text; another f
 test("clicking a map block reveals its line; in visual mode a hidden marker lands on the branch's first visible line (#319, decision 19)", async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   fireEvent.click(within(nav()).getByRole('button', { name: 'Stops' }));
   expect(view().position).toEqual({ lineNumber: 20, column: 1 });
   fireEvent.click(within(nav()).getByText('senão').closest('[data-line]')!.querySelector('button')!);
@@ -60,7 +60,7 @@ test("clicking a map block reveals its line; in visual mode a hidden marker land
 test('dropping a block on its next sibling changes the buffer as moveBlock does: the tab turns dirty and the map follows (#319, decision 20)', async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   const dt = dataTransfer();
   fireEvent.dragStart(within(mapRow('Input')).getAllByTitle('arrastar')[0]!, { dataTransfer: dt });
   fireEvent.dragOver(mapRow('Stops'), { dataTransfer: dt });
@@ -75,7 +75,7 @@ test('dropping a block on its next sibling changes the buffer as moveBlock does:
 test('visual mode hides the header and the markers and shows the chips; text mode shows every line with the markers grey (#319, decisions 15, 17)', async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(view().hiddenAreas).toEqual([{ startLineNumber: 1, endLineNumber: 6 }, { startLineNumber: 14, endLineNumber: 14 }, { startLineNumber: 16, endLineNumber: 16 }, { startLineNumber: 18, endLineNumber: 18 }]);
   const chips = within(screen.getByRole('group', { name: 'condições' })).getAllByRole('button');
   expect(chips.map((b) => b.textContent)).toEqual(['só quando delivery = stacked', 'senão']);
@@ -90,7 +90,7 @@ test('view as a workspace: read-only, the edit controls gone, the false branch d
   const user = userEvent.setup();
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(screen.getByRole('radio', { name: 'hive-site' }));
   await waitFor(() => expect(view().readOnly).toBe(true));
   expect(screen.getByRole('tab', { selected: true })).toHaveTextContent(/^SKILL\.md$/);
@@ -111,10 +111,10 @@ test('⌘S saves the open file to its version and the tab reads clean; a failed 
   const saves: SaveBody[] = [];
   const mock = stubItems(serverOf({ save: (_id, body) => {
     saves.push(body);
-    return refuse ? json({ error: 'disk' }, 500) : json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
+    return refuse ? json({ error: 'disk' }, 500) : json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
   } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   act(() => view().model.type(`${BUILD_TEXT}More.\n`));
   expect(fileTab('SKILL.md.liquid')).toHaveAttribute('data-dirty', 'true');
   act(() => view().onSave());
@@ -133,11 +133,11 @@ test('a first {{ x }} in SKILL.md saves as SKILL.md.liquid from SKILL.md: the ta
   const server: ItemsServer = serverOf({ save: (id, body) => {
     saves.push(body);
     server.catalogue = withVersion(server.catalogue, id, 'mine'); // the store made mine: GET /api/items lists it
-    return json(readOf('hive:new-spec', 'mine', { 'SKILL.md.liquid': body.text }));
+    return json(readOf('hive:spec', 'mine', { 'SKILL.md.liquid': body.text }));
   } });
   stubItems(server);
   render(<PluginsWindow />);
-  await open('new-spec');
+  await open('spec');
   const text = `${SPEC_TEXT}Run in {{ workspace }}.\n`;
   act(() => view().model.type(text));
   act(() => view().onSave());
@@ -149,11 +149,11 @@ test('a first {{ x }} in SKILL.md saves as SKILL.md.liquid from SKILL.md: the ta
 test('edits survive switching to another item and back (#319, decision 6)', async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   act(() => view().model.type(`${BUILD_TEXT}unsaved\n`));
-  fireEvent.click(sidebarItem('new-spec'));
+  fireEvent.click(sidebarItem('spec'));
   await waitFor(() => expect(view().model.getValue()).toBe(SPEC_TEXT));
-  fireEvent.click(sidebarItem('new-build'));
+  fireEvent.click(sidebarItem('build'));
   await waitFor(() => expect(view().model.getValue()).toBe(`${BUILD_TEXT}unsaved\n`));
   expect(fileTab('SKILL.md.liquid')).toHaveAttribute('data-dirty', 'true');
 });
@@ -161,7 +161,7 @@ test('edits survive switching to another item and back (#319, decision 6)', asyn
 test('the caret raises its block on the map (#492)', async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   const current = (): (string | null)[] => Array.from(nav().querySelectorAll('[data-current="true"]')).map((row) => row.getAttribute('data-line'));
   act(() => view().setPosition({ lineNumber: 12, column: 1 }));
   expect(current()).toEqual(['11']);
@@ -172,7 +172,7 @@ test('the caret raises its block on the map (#492)', async () => {
 // VARS_TEXT with e2eCommand valued everywhere: one annotation left, reviewDepth unused on header line 6, shown at line 10 in visual mode;
 // the chain's chip sits at line 12
 const ONE_VARS = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm e2e, hive-site: pnpm e2e,');
-const VARS_READS = { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:new-build@': readOf('hive:new-build', null, { 'SKILL.md': VARS_ORIGINAL }) };
+const VARS_READS = { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) };
 const HEADLINE = 'variável não usada reviewDepth';
 const marginSwitch = (): HTMLElement => screen.getByRole('switch', { name: 'margem das anotações' });
 
@@ -180,7 +180,7 @@ test('the switch closes the margin, leaving a dot on the annotated line; a click
   const user = userEvent.setup();
   stubItems(serverOf({ reads: VARS_READS }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await waitFor(() => expect(marginSwitch()).toHaveAttribute('aria-checked', 'true'));
   fireEvent.click(marginSwitch());
   expect([marginSwitch().getAttribute('aria-checked'), marginSwitch().textContent]).toEqual(['false', 'anotações· 1']);
@@ -200,7 +200,7 @@ test('a margin reopened with a card still open places that card from the column 
   try {
     stubItems(serverOf({ reads: VARS_READS }));
     render(<PluginsWindow />);
-    await open('new-build');
+    await open('build');
     await waitFor(() => expect(marginSwitch()).toHaveAttribute('aria-checked', 'true'));
     fireEvent.click(within(screen.getByRole('group', { name: 'anotações' })).getByRole('button', { name: /reviewDepth/ }));
     fireEvent.click(marginSwitch());
@@ -213,7 +213,7 @@ test('a margin reopened with a card still open places that card from the column 
 test("closing the margin closes an open chip's popover with it; it stays closed when the margin comes back (#980)", async () => {
   stubItems(serverOf({ reads: VARS_READS }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   fireEvent.click(within(screen.getByRole('group', { name: 'condições' })).getAllByRole('button')[0]!);
   expect(await screen.findByRole('dialog', { name: t('plugins.chain.popover') })).toBeInTheDocument();
   fireEvent.click(marginSwitch());

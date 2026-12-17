@@ -18,9 +18,9 @@ test('startingConfig passes the parser as it is: no workspace, no source, no aut
 test('delivery runs Spec, Plan, Dev, CI, In Review and Done, each as the spec table says, every stage on the default agent (#657)', () => {
   const [flow] = startingConfig().comb.flows;
   assert.deepEqual(flow.stages, [
-    { name: 'Spec', from: {}, prompt: '/hive:new-spec {title}\n\n{body}', verdicts: ['bounded', 'plan'] },
-    { name: 'Plan', from: {}, prompt: '/hive:new-plan {result.spec}', session: 'continue' },
-    { name: 'Dev', from: {}, prompt: '/hive:new-build', session: 'continue' },
+    { name: 'Spec', from: {}, prompt: '/hive:spec {title}\n\n{body}', verdicts: ['bounded', 'plan'] },
+    { name: 'Plan', from: {}, prompt: '/hive:plan {result.spec}', session: 'continue' },
+    { name: 'Dev', from: {}, prompt: '/hive:build', session: 'continue' },
     { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false, timeout: '15m' },
     { name: 'In Review', from: {}, action: 'wait', conditions: ['approval'] },
     { name: 'Done', from: {}, action: 'deleteActivity', after: '12h' },

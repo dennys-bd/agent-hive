@@ -55,9 +55,9 @@ const benchTask = (n: number, blockedBy: string[] = []): BenchTask => ({ key: `T
 export const ARMS_FLOW: BenchFlow = {
   copiedAt: '2026-10-01T21:30:00',
   stages: [
-    { name: 'Spec', prompt: '/hive:new-spec {id}', agent: 'claude', model: 'sonnet' },
-    { name: 'Plan', prompt: '/hive:new-plan {id}', agent: 'claude', model: 'sonnet' },
-    { name: 'Build', prompt: '/hive:new-build {id}', agent: 'claude', model: 'sonnet' },
+    { name: 'Spec', prompt: '/hive:spec {id}', agent: 'claude', model: 'sonnet' },
+    { name: 'Plan', prompt: '/hive:plan {id}', agent: 'claude', model: 'sonnet' },
+    { name: 'Build', prompt: '/hive:build {id}', agent: 'claude', model: 'sonnet' },
     { name: 'Checks', action: 'commands', commands: ['test', 'lint', 'types'], stopOnFailure: true, onMissing: 'fail' },
     {
       name: 'Avaliação', action: 'evaluate', reviewers: [{ agent: 'claude', specializedAgent: 'hive:code-reviewer' }, { agent: 'claude', specializedAgent: 'hive:tdd' }],
@@ -97,7 +97,7 @@ const stageOf = (name: string, call: string, agent: AgentId = 'claude', model?: 
   ({ name, prompt: promptOf(call), agent, ...(model === undefined ? {} : { model }) });
 const compareTask = (n: number, blockedBy: string[] = []): BenchTask => ({ key: `T${n}`, title: `task ${n}`, body: '', blockedBy });
 const COMPARE_FLOW: BenchFlow = {
-  ...SETUP.flow, stages: [stageOf('Spec', '/hive:new-spec'), stageOf('Plan', '/hive:new-plan'), stageOf('Build', '/hive:new-build', 'claude', 'sonnet'), stageOf('PR', '/hive:new-pr')],
+  ...SETUP.flow, stages: [stageOf('Spec', '/hive:spec'), stageOf('Plan', '/hive:plan'), stageOf('Build', '/hive:build', 'claude', 'sonnet'), stageOf('PR', '/hive:pr')],
 };
 
 /** benchmark.hv.html's #s-comparar: A overrides three prompts and the plugins, B nothing, C Build's agent and model, D its own tasks. An arm

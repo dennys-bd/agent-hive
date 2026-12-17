@@ -9,10 +9,10 @@ import { BUILD_TEXT, CATALOGUE, itemOf, type ItemsServer, json, readOf, type Sav
 
 afterEach(() => vi.unstubAllGlobals());
 
-const BUILD = readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, 'scripts/slice.py': 'print(1)\n' });
-const SPEC = readOf('hive:new-spec', null, { 'SKILL.md': SPEC_TEXT });
+const BUILD = readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, 'scripts/slice.py': 'print(1)\n' });
+const SPEC = readOf('hive:spec', null, { 'SKILL.md': SPEC_TEXT });
 const DEPLOY = readOf('hive-site:deploy', null, { 'SKILL.md': '---\nname: deploy\n---\nShip.\n' });
-const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:new-build@mine': BUILD, 'hive:new-spec@': SPEC, 'hive-site:deploy@': DEPLOY }, ...extra });
+const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:build@mine': BUILD, 'hive:spec@': SPEC, 'hive-site:deploy@': DEPLOY }, ...extra });
 
 function useBoth() {
   const plugins = usePlugins(true);
@@ -32,19 +32,19 @@ const reopen = async (result: { current: ReturnType<typeof useBoth> }, id: strin
 
 test('an item opens its mine, else the original, on its main file; a read the server refuses fails the item (#319, decision 4)', async () => {
   const mock = stubItems(serverOf());
-  const { result } = await opened('hive:new-build');
-  expect(mock).toHaveBeenCalledWith('/api/items/hive%3Anew-build?version=mine');
+  const { result } = await opened('hive:build');
+  expect(mock).toHaveBeenCalledWith('/api/items/hive%3Abuild?version=mine');
   const { editor } = result.current;
   expect([editor.path, editor.textOf('SKILL.md.liquid'), editor.isDirty('SKILL.md.liquid'), editor.mode, editor.viewAs]).toEqual(['SKILL.md.liquid', BUILD_TEXT, false, 'visual', undefined]);
-  await reopen(result, 'hive:new-spec');
-  expect(mock).toHaveBeenCalledWith('/api/items/hive%3Anew-spec');
-  act(() => result.current.plugins.open({ kind: 'item', id: 'hive:new-plan' })); // its mine is not served: 404
+  await reopen(result, 'hive:spec');
+  expect(mock).toHaveBeenCalledWith('/api/items/hive%3Aspec');
+  act(() => result.current.plugins.open({ kind: 'item', id: 'hive:plan' })); // its mine is not served: 404
   await waitFor(() => expect(result.current.editor.hasFailed).toBe(true));
 });
 
 test('edits live in a buffer per item and file: dirty, moved as moveBlock moves, a refused move a no-op, all kept across another item; collapse is per item (#319, decisions 6, 18, 20)', async () => {
   stubItems(serverOf());
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   const edited = `${BUILD_TEXT}More.\n`;
   act(() => result.current.editor.edit(edited));
   expect(result.current.editor.isDirty('SKILL.md.liquid')).toBe(true);
@@ -56,9 +56,9 @@ test('edits live in a buffer per item and file: dirty, moved as moveBlock moves,
   expect(result.current.editor.textOf('SKILL.md.liquid')).toBe(moved.text);
   act(() => result.current.editor.toggle(11));
   expect(result.current.editor.collapsed).toEqual([11]);
-  await reopen(result, 'hive:new-spec');
+  await reopen(result, 'hive:spec');
   expect([result.current.editor.isDirty('SKILL.md'), result.current.editor.collapsed]).toEqual([false, []]);
-  await reopen(result, 'hive:new-build');
+  await reopen(result, 'hive:build');
   expect([result.current.editor.textOf('SKILL.md.liquid'), result.current.editor.collapsed]).toEqual([moved.text, [11]]);
 });
 
@@ -67,9 +67,9 @@ test('save writes the open file to its version and settles it clean, then reads 
   const saves: SaveBody[] = [];
   const mock = stubItems(serverOf({ save: (_id, body) => {
     saves.push(body);
-    return refuse ? json({ error: 'disk' }, 500) : json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
+    return refuse ? json({ error: 'disk' }, 500) : json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
   } }));
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   await act(() => result.current.editor.save()); // clean: nothing is written
   const changed = `${BUILD_TEXT}changed\n`;
   act(() => result.current.editor.edit(changed));
@@ -91,7 +91,7 @@ test("a Hive .md that now uses Liquid saves as .liquid from the .md; the tab tak
     return json(readOf(id, 'mine', { [body.path]: body.text }));
   } });
   stubItems(server);
-  const { result } = await opened('hive:new-spec');
+  const { result } = await opened('hive:spec');
   const text = `${SPEC_TEXT}Run in {{ workspace }}.\n`;
   act(() => result.current.editor.edit(text));
   await act(() => result.current.editor.save());
@@ -110,9 +110,9 @@ test('a new file saves an empty file at its path and opens it; a taken path and 
   const saves: SaveBody[] = [];
   stubItems(serverOf({ save: (_id, body) => {
     saves.push(body);
-    return body.path === '../x' ? json({ error: 'bad path' }, 400) : json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, [body.path]: '' }));
+    return body.path === '../x' ? json({ error: 'bad path' }, 400) : json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, [body.path]: '' }));
   } }));
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   let refused: unknown = 'unset';
   await act(async () => { refused = await result.current.editor.newFile(' notes.md '); });
   expect([refused, saves, result.current.editor.path]).toEqual([undefined, [{ version: 'mine', path: 'notes.md', text: '' }], 'notes.md']);
@@ -123,35 +123,35 @@ test('a new file saves an empty file at its path and opens it; a taken path and 
 });
 
 test("revert deletes the open version, opens the original on its main file and drops the version's buffers (#319, decision 12)", async () => {
-  const original = readOf('hive:new-build', null, { 'SKILL.md': 'the original\n' });
-  const mock = stubItems(serverOf({ reads: { 'hive:new-build@mine': BUILD, 'hive:new-build@': original }, revert: () => json(itemOf('hive:new-build')) }));
-  const { result } = await opened('hive:new-build');
+  const original = readOf('hive:build', null, { 'SKILL.md': 'the original\n' });
+  const mock = stubItems(serverOf({ reads: { 'hive:build@mine': BUILD, 'hive:build@': original }, revert: () => json(itemOf('hive:build')) }));
+  const { result } = await opened('hive:build');
   act(() => result.current.editor.edit('unsaved\n'));
   await act(() => result.current.editor.revert());
-  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Anew-build/versions/mine' && init?.method === 'DELETE')).toBe(true);
+  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Abuild/versions/mine' && init?.method === 'DELETE')).toBe(true);
   expect([result.current.editor.read?.version, result.current.editor.path, result.current.editor.textOf('SKILL.md')]).toEqual([null, 'SKILL.md', 'the original\n']);
   expect(result.current.editor.isDirty('SKILL.md.liquid')).toBe(false);
 });
 
 test("only the item's main file needs a header: a skill's other file saves with none (#323)", async () => {
   const saves: SaveBody[] = [];
-  stubItems(serverOf({ save: (_id, body) => { saves.push(body); return json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, [body.path]: body.text })); } }));
-  const { result } = await opened('hive:new-build');
+  stubItems(serverOf({ save: (_id, body) => { saves.push(body); return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, [body.path]: body.text })); } }));
+  const { result } = await opened('hive:build');
   act(() => result.current.editor.openFile('scripts/slice.py'));
   act(() => result.current.editor.edit('print(2)\n'));
   await act(() => result.current.editor.save());
   expect([saves, result.current.editor.error]).toEqual([[{ version: 'mine', path: 'scripts/slice.py', text: 'print(2)\n' }], undefined]);
 });
 
-const TDD = readOf('hive:new-build', 'tdd', { 'SKILL.md.liquid': 'tdd text\n' });
-const ORIGINAL = readOf('hive:new-build', null, { 'SKILL.md': 'the original\n' });
-const VERSION_READS = { 'hive:new-build@mine': BUILD, 'hive:new-build@tdd': TDD, 'hive:new-build@': ORIGINAL, 'hive:new-spec@': SPEC, 'hive-site:deploy@': DEPLOY };
+const TDD = readOf('hive:build', 'tdd', { 'SKILL.md.liquid': 'tdd text\n' });
+const ORIGINAL = readOf('hive:build', null, { 'SKILL.md': 'the original\n' });
+const VERSION_READS = { 'hive:build@mine': BUILD, 'hive:build@tdd': TDD, 'hive:build@': ORIGINAL, 'hive:spec@': SPEC, 'hive-site:deploy@': DEPLOY };
 const isPut = ([, init]: [string, RequestInit?]): boolean => init?.method === 'PUT';
 
 test('openVersion opens a version or the original over its own read and buffers; the original of an item with versions is read-only and ⌘S writes nothing; a version the catalogue drops falls back (#320, decisions 8–10)', async () => {
   const server = serverOf({ reads: VERSION_READS });
   const mock = stubItems(server);
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   act(() => result.current.editor.edit('mine edited\n'));
   act(() => result.current.editor.openVersion('tdd'));
   await waitFor(() => expect(result.current.editor.read?.version).toBe('tdd'));
@@ -165,7 +165,7 @@ test('openVersion opens a version or the original over its own read and buffers;
   expect(mock.mock.calls.some(isPut)).toBe(false);
   act(() => result.current.editor.openVersion('tdd'));
   await waitFor(() => expect(result.current.editor.read?.version).toBe('tdd'));
-  server.catalogue = CATALOGUE.map((i) => (i.id === 'hive:new-build' ? { ...i, versions: i.versions.filter((v) => v.name !== 'tdd') } : i));
+  server.catalogue = CATALOGUE.map((i) => (i.id === 'hive:build' ? { ...i, versions: i.versions.filter((v) => v.name !== 'tdd') } : i));
   await act(() => result.current.plugins.reload());
   const after = result.current.editor;
   expect([after.version, after.textOf('SKILL.md.liquid'), after.isDirty('SKILL.md.liquid')]).toEqual(['mine', 'mine edited\n', true]);
@@ -182,7 +182,7 @@ test("createVersion copies the open version, or the original, and opens it once 
     return json(readOf(id, body.name, { 'SKILL.md.liquid': BUILD_TEXT }));
   } });
   stubItems(server);
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   act(() => result.current.editor.edit('mine edited\n'));
   let refused: unknown = 'unset';
   await act(async () => { refused = await result.current.editor.createVersion('fast'); });
@@ -210,7 +210,7 @@ test('renameVersion renames the open version: its read and unsaved buffer move w
     return json(server.catalogue.find((i) => i.id === id));
   } });
   const mock = stubItems(server);
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   act(() => result.current.editor.edit('mine edited\n'));
   let refused: unknown = 'unset';
   await act(async () => { refused = await result.current.editor.renameVersion('tdd'); });
@@ -219,8 +219,8 @@ test('renameVersion renames the open version: its read and unsaved buffer move w
   const { editor } = result.current;
   expect([refused, editor.version, editor.read?.version, editor.textOf('SKILL.md.liquid'), editor.isDirty('SKILL.md.liquid')]).toEqual([undefined, 'daily', 'daily', 'mine edited\n', true]);
   expect(renames).toEqual([['mine', 'tdd'], ['mine', 'daily']]);
-  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Anew-build/versions/mine' && init?.method === 'PATCH')).toBe(true);
-  expect(mock.mock.calls.some(([path]) => path === '/api/items/hive%3Anew-build?version=daily')).toBe(false);
+  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Abuild/versions/mine' && init?.method === 'PATCH')).toBe(true);
+  expect(mock.mock.calls.some(([path]) => path === '/api/items/hive%3Abuild?version=daily')).toBe(false);
   act(() => result.current.editor.openVersion(null));
   await waitFor(() => expect(result.current.editor.read?.version).toBeNull());
   await act(async () => { refused = await result.current.editor.renameVersion('other'); });
@@ -236,11 +236,11 @@ test('assignTo moves a workspace onto the open version, null for the original, t
     return json(server.catalogue.find((i) => i.id === id));
   } });
   stubItems(server);
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   let refused: unknown = 'unset';
   await act(async () => { refused = await result.current.editor.assignTo('hive-site'); });
   expect([refused, assigns]).toEqual([undefined, [{ workspace: 'hive-site', version: 'mine' }]]);
-  expect(result.current.plugins.items?.find((i) => i.id === 'hive:new-build')?.versions[0]?.workspaces).toEqual(['hive-site']);
+  expect(result.current.plugins.items?.find((i) => i.id === 'hive:build')?.versions[0]?.workspaces).toEqual(['hive-site']);
   act(() => result.current.editor.openVersion(null));
   await waitFor(() => expect(result.current.editor.read?.version).toBeNull());
   await act(async () => { refused = await result.current.editor.assignTo('agent-hive'); });
@@ -255,7 +255,7 @@ test("a version made from an editable original takes the original's unsaved edit
     return json(readOf(id, body.name, { 'SKILL.md': SPEC_TEXT }));
   } });
   stubItems(server);
-  const { result } = await opened('hive:new-spec');
+  const { result } = await opened('hive:spec');
   act(() => result.current.editor.edit('typed\n'));
   await act(async () => { await result.current.editor.createVersion('fresh'); });
   const made = result.current.editor;
@@ -272,9 +272,9 @@ test('applyEdit writes the buffer and saves it when it was clean, only writes it
   const saves: SaveBody[] = [];
   stubItems(serverOf({ save: (_id, body) => {
     saves.push(body);
-    return json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
+    return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
   } }));
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   const set = setVariableValue(BUILD_TEXT, 'delivery', 'agent-hive', 'stacked');
   if (!set.ok) throw new Error(set.error.message);
   let answer: MessageKey | undefined = 'plugins.variables.error.invalid';
@@ -299,23 +299,23 @@ test('applyEdit writes the buffer and saves it when it was clean, only writes it
 });
 
 test("a Hive item with a version open reads its original once; the original open and a workspace item read none (#321, decision 10)", async () => {
-  const original = readOf('hive:new-build', null, { 'SKILL.md': '---\nvariables:\n  delivery: { default: x }\n---\n{{ delivery }}\n' });
-  const mock = stubItems(serverOf({ reads: { 'hive:new-build@mine': BUILD, 'hive:new-build@': original, 'hive:new-spec@': SPEC, 'hive-site:deploy@': DEPLOY } }));
-  const { result } = await opened('hive:new-build');
+  const original = readOf('hive:build', null, { 'SKILL.md': '---\nvariables:\n  delivery: { default: x }\n---\n{{ delivery }}\n' });
+  const mock = stubItems(serverOf({ reads: { 'hive:build@mine': BUILD, 'hive:build@': original, 'hive:spec@': SPEC, 'hive-site:deploy@': DEPLOY } }));
+  const { result } = await opened('hive:build');
   await waitFor(() => expect(result.current.editor.original).toEqual(original));
-  await reopen(result, 'hive:new-spec');
+  await reopen(result, 'hive:spec');
   expect(result.current.editor.original).toBeUndefined();
   await reopen(result, 'hive-site:deploy');
   expect(result.current.editor.original).toBeUndefined();
-  await reopen(result, 'hive:new-build');
+  await reopen(result, 'hive:build');
   expect(result.current.editor.original).toEqual(original);
-  expect(mock.mock.calls.filter(([path]) => path === '/api/items/hive%3Anew-build')).toHaveLength(1);
-  expect(mock.mock.calls.filter(([path]) => path === '/api/items/hive%3Anew-spec')).toHaveLength(1); // its own read, no second one
+  expect(mock.mock.calls.filter(([path]) => path === '/api/items/hive%3Abuild')).toHaveLength(1);
+  expect(mock.mock.calls.filter(([path]) => path === '/api/items/hive%3Aspec')).toHaveLength(1); // its own read, no second one
 });
 
 test('the chain edits run on the open buffer as template-edit does and answer its result; a refusal leaves the text (#322, decision 20)', async () => {
   stubItems(serverOf());
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   const spec: ChainSpec = { branches: [{ connective: 'and', terms: [{ variable: 'delivery', op: 'is', value: 'single' }] }], else: false };
   let answer: EditResult | undefined;
   act(() => { answer = result.current.editor.insertChain(20, spec); });
@@ -335,10 +335,10 @@ test('applyEdit with isSaveForced saves even a dirty buffer, after the save in f
   const held = new Promise<void>((resolve) => { release = resolve; });
   stubItems(serverOf({ save: (_id, body) => {
     saves.push(body);
-    const answer = json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
+    const answer = json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
     return saves.length === 1 ? held.then(() => answer) : answer;
   } }));
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   const typed = `${BUILD_TEXT}typed\n`;
   act(() => result.current.editor.edit(typed));
   let first: Promise<void> = Promise.resolve();
@@ -358,9 +358,9 @@ test('a forced save waits for a save in flight that fails, and runs when it sett
   stubItems(serverOf({ save: (_id, body) => {
     saves.push(body);
     if (saves.length === 1) return held.then(() => json({ error: 'disk' }, 500));
-    return json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
+    return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
   } }));
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   act(() => result.current.editor.edit(`${BUILD_TEXT}typed\n`));
   let first: Promise<void> = Promise.resolve();
   act(() => { first = result.current.editor.save(); });
@@ -374,9 +374,9 @@ test('while locked, applyEdit without isSaveForced, edit, move and the chain edi
   const saves: SaveBody[] = [];
   stubItems(serverOf({ save: (_id, body) => {
     saves.push(body);
-    return json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
+    return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
   } }));
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   act(() => result.current.editor.setLocked(true));
   expect(result.current.editor.isLocked).toBe(true);
   const set = setVariableValue(BUILD_TEXT, 'delivery', 'agent-hive', 'stacked');

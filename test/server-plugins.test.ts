@@ -78,7 +78,7 @@ test('each refusal answers its status: 400 bad body, name or path; 404 unknown i
   assert.equal(await status('GET', at('hive:nope')), 404);
   assert.equal(await status('GET', `${at(BUILD)}?version=ghost`), 404);
   assert.equal(await status('POST', `${at(BUILD)}/assign`, { workspace: 'ghost', version: null }), 404);
-  assert.equal(await status('POST', '/api/items', { kind: 'specialist', name: 'new-build' }), 409, "name_taken: a shipped skill's name");
+  assert.equal(await status('POST', '/api/items', { kind: 'specialist', name: 'build' }), 409, "name_taken: a shipped skill's name");
   assert.equal(await status('PUT', `${at(BUILD)}/files`, { version: null, path: 'SKILL.md', text: 'a' }), 200);
   assert.equal(await status('POST', `${at(BUILD)}/versions`, { name: 'mine', from: 'original' }), 409, 'exists');
   assert.equal(await status('POST', '/api/items', { kind: 'skill', name: 'own' }), 201);
@@ -112,7 +112,7 @@ test('the daemon serves /api/items, and a PATCH without x-hive-ui is refused by 
 
 test("GET /api/items answers each item's usage from the config's stages (#313)", async (t) => {
   const f = await fixture(t);
-  const { base } = await serve(t, f, [{ name: 'build', from: {}, prompt: '/hive:new-build {url}' }]);
+  const { base } = await serve(t, f, [{ name: 'build', from: {}, prompt: '/hive:build {url}' }]);
   const items = ((await call(base, 'GET', '/api/items'))[1] as CatalogueRead).items;
   assert.deepEqual(items.find((i) => i.id === BUILD)?.usage, [{ kind: 'stage', stage: 'build' }]);
   assert.deepEqual(items.find((i) => i.id === DEPLOY)?.usage, []);
@@ -142,9 +142,9 @@ test("POST /api/items with a workspace origin writes the stub in that workspace'
 test('the update routes: GET previews, POST applies and answers the version read; stale and no update are 409 naming their code, unresolved 400 (#324, #325)', async (t) => {
   const f = await fixture(t);
   const { base } = await serve(t, f);
-  await put(f.pluginSource, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.', 'A PR.') });
+  await put(f.pluginSource, { 'skills/build/SKILL.md': skillDoc('Take the issue.', 'A PR.') });
   await call(base, 'PUT', `${at(BUILD)}/files`, { version: null, path: 'SKILL.md', text: skillDoc('Take the issue number.', 'A PR.') });
-  await put(f.pluginSource, { 'skills/new-build/SKILL.md': skillDoc('Take the issue URL.', 'A PR.') });
+  await put(f.pluginSource, { 'skills/build/SKILL.md': skillDoc('Take the issue URL.', 'A PR.') });
   const update = `${at(BUILD)}/versions/mine/update`;
   const [status, body] = await call(base, 'GET', update);
   const { token, changes } = body as UpdatePreview;
@@ -163,7 +163,7 @@ test('the update routes: GET previews, POST applies and answers the version read
 test("GET /api/lint-input answers each Hive item's variables (a user-created one's from its first version), each workspace skill with none, and the plugin's scripts (#327)", async (t) => {
   const f = await fixture(t);
   await put(f.pluginSource, {
-    'skills/new-build/SKILL.md': '---\nname: new-build\ndescription: Build it\nvariables:\n  base: { default: main }\n---\n{{ base }}\n',
+    'skills/build/SKILL.md': '---\nname: build\ndescription: Build it\nvariables:\n  base: { default: main }\n---\n{{ base }}\n',
     'scripts/check.mjs': 'process.exit(0);\n',
   });
   const { base } = await serve(t, f, [], { 'agent-hive': { base: 'trunk' } });
@@ -175,7 +175,7 @@ test("GET /api/lint-input answers each Hive item's variables (a user-created one
   assert.equal(status, 200);
   assert.deepEqual(read.catalogue.map((i) => [i.origin, i.kind, i.name, i.variables.map((v) => v.name)]), [
     ['hive', 'specialist', 'architect', []],
-    ['hive', 'skill', 'new-build', ['base']],
+    ['hive', 'skill', 'build', ['base']],
     ['hive', 'skill', 'own', ['mode']],
     ['hive-site', 'skill', 'deploy', []],
   ]);

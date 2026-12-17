@@ -20,7 +20,7 @@ test('a taken name shows its copy in the dialog, which stays open (#320, decisio
   const user = userEvent.setup();
   stubItems(serverOf({ createVersion: () => json({ error: 'exists', code: 'exists' }, 409) }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(selector('mine'));
   await user.click(await screen.findByRole('menuitem', { name: 'nova versão a partir de mine…' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Nova versão a partir de mine' });

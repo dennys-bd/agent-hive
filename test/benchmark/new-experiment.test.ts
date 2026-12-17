@@ -13,14 +13,14 @@ const item = (id: string, versions: ReturnType<typeof version>[]): CatalogueItem
 
 test('baseSnapshot: the copied flow, plugins, rules, items, worktree and no tasks (#459, #536)', () => {
   const config = benchConfig('/work/bench');
-  const catalogue = [item('hive:new-build', [version('mine', ['other']), version('tdd', ['bench'])]), item('hive:architect', [version('mine', ['other'])])];
+  const catalogue = [item('hive:build', [version('mine', ['other']), version('tdd', ['bench'])]), item('hive:architect', [version('mine', ['other'])])];
   const copy = copyFlow(config, 'bench', NOW);
   assert.ok('flow' in copy);
   assert.deepEqual(baseSnapshot(config, config.comb.workspaces[0], catalogue, NOW), {
     flow: copy.flow,
     plugins: ['/plugins/extra', '/plugins/two'],
     rules: { allow: ['Read', 'Bash(npm run test:coverage *)'], deny: ['Bash(gh:*)'] },
-    tasks: [], items: { 'hive:new-build': 'tdd' }, worktree: { setup: 'RUN pnpm install', teardown: '' },
+    tasks: [], items: { 'hive:build': 'tdd' }, worktree: { setup: 'RUN pnpm install', teardown: '' },
   });
 });
 

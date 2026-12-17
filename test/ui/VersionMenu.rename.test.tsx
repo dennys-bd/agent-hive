@@ -26,7 +26,7 @@ test('rename renames the open version: the selector takes the new name and the u
   } });
   stubItems(server);
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   act(() => view().model.type(`${BUILD_TEXT}unsaved\n`));
   await user.click(selector('mine'));
   await user.click(await screen.findByRole('menuitem', { name: 'renomear' }));

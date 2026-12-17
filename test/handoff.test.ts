@@ -11,9 +11,9 @@ import { transitionKey } from '../src/transitions.js';
 import { sessionsOf } from '../src/tasks.js';
 
 // spec runs in its own session; plan starts a new one and asks for a handoff (#692)
-const SPEC: LegacyStage = { name: 'spec', from: { board: ['Backlog'] }, onFinish: { board: [move('Ready')] }, prompt: '/hive:new-spec {url}' };
-const PLAN: LegacyStage = { name: 'plan', from: { board: ['Ready'] }, prompt: '/hive:new-plan {url}', handoff: true };
-const PLAIN: LegacyStage = { name: 'plan', from: { board: ['Ready'] }, prompt: '/hive:new-plan {url}' };
+const SPEC: LegacyStage = { name: 'spec', from: { board: ['Backlog'] }, onFinish: { board: [move('Ready')] }, prompt: '/hive:spec {url}' };
+const PLAN: LegacyStage = { name: 'plan', from: { board: ['Ready'] }, prompt: '/hive:plan {url}', handoff: true };
+const PLAIN: LegacyStage = { name: 'plan', from: { board: ['Ready'] }, prompt: '/hive:plan {url}' };
 const GATED: LegacyStage[] = [{ ...SPEC, approval: true }, PLAN];
 const ID = 'board:item1';
 const item: Item = { itemId: ID, id: '1', title: 'Task 1', body: '', url: 'https://github.com/o/r/issues/1', source: 'board' };
@@ -131,7 +131,7 @@ test('Restart and a manual move clear handoffPending (#692)', () => {
 });
 
 test('a handoff from an earlier stage never reaches a later one: asking for a new handoff drops the old, so a bare hive_done carries none (#692)', () => {
-  const BUILD: LegacyStage = { name: 'build', from: { board: ['Doing'] }, prompt: '/hive:new-build {url}', handoff: true };
+  const BUILD: LegacyStage = { name: 'build', from: { board: ['Doing'] }, prompt: '/hive:build {url}', handoff: true };
   const first = running([SPEC, { ...PLAN, onFinish: { board: [move('Doing')] } }, BUILD]);
   const inPlan = stageEnd(stageEnd(first).state, { handoff: 'spec to plan' }).state; // A -> B with a real handoff
   const asked = stageEnd(inPlan).state; // B ends: the handoff for C is asked, the old one dropped

@@ -9,13 +9,13 @@ import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
-const BUILD = readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': VARS_TEXT });
-const ORIGINAL = readOf('hive:new-build', null, { 'SKILL.md': VARS_ORIGINAL });
+const BUILD = readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT });
+const ORIGINAL = readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL });
 const saving = (saves: SaveBody[]) => (_id: string, body: SaveBody): Response => {
   saves.push(body);
-  return json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text }));
+  return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
 };
-const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:new-build@mine': BUILD, 'hive:new-build@': ORIGINAL }, ...extra });
+const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:build@mine': BUILD, 'hive:build@': ORIGINAL }, ...extra });
 const view = (): FakeEditor => FakeEditor.all.at(-1)!;
 const pane = (): HTMLElement => screen.getByRole('list', { name: 'variáveis' });
 const row = (name: string): HTMLElement => within(pane()).getByRole('listitem', { name });
@@ -35,7 +35,7 @@ afterEach(() => vi.unstubAllGlobals());
 test("the open file's variables, each with its origin and a value per workspace: an entry, the default muted, null, missing in red, and a gone workspace's entry dimmed (#321, decisions 10–12)", async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(within(pane()).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual(['delivery', 'e2eCommand', 'reviewDepth', 'testCommand']);
   expect([value('delivery', 'agent-hive').textContent, value('delivery', 'hive-site').textContent]).toEqual(['single', 'stacked']);
   expect(value('delivery', 'agent-hive')).toHaveClass('text-muted-foreground');
@@ -52,7 +52,7 @@ test("the open file's variables, each with its origin and a value per workspace:
 test('a card line names where its value comes from, override, workspace value or default, none for a missing one, and is read only (#621, decision 1)', async () => {
   stubItems(serverOf({ lintInput: { catalogue: [], scripts: [], variables: { 'agent-hive': { testCommand: 'npm test' } }, globals: {}, builtIns: {} } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await waitFor(() => expect(value('testCommand', 'agent-hive')).toHaveTextContent('npm test'));
   const sourceOf = (name: string, workspace: string): string | null | undefined => value(name, workspace).nextElementSibling?.textContent;
   expect([sourceOf('delivery', 'hive-site'), sourceOf('delivery', 'agent-hive'), sourceOf('testCommand', 'agent-hive')]).toEqual(['sobrescrita', 'default', 'valor do workspace']);
@@ -69,7 +69,7 @@ test('a card line names where its value comes from, override, workspace value or
 test('a card line whose value comes from the global value names it, and a workspace value still wins (#1173)', async () => {
   stubItems(serverOf({ lintInput: { catalogue: [], scripts: [], variables: { 'agent-hive': { reviewDepth: 'quick' } }, globals: { reviewDepth: 'deep' }, builtIns: {} } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await waitFor(() => expect(value('reviewDepth', 'hive-site')).toHaveTextContent('deep'));
   const sourceOf = (name: string, workspace: string): string | null | undefined => value(name, workspace).nextElementSibling?.textContent;
   expect([sourceOf('reviewDepth', 'hive-site'), sourceOf('reviewDepth', 'agent-hive')]).toEqual(['valor global', 'valor do workspace']);
@@ -80,7 +80,7 @@ test('editing a variable replaces its card with the open form, and cancel brings
   const user = userEvent.setup();
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('delivery')).getByRole('button', { name: 'editar delivery' }));
   const form = screen.getByRole('form', { name: 'editar delivery' });
   expect(within(pane()).queryByRole('listitem', { name: 'delivery' })).not.toBeInTheDocument();
@@ -94,7 +94,7 @@ test('editing a variable replaces its card with the open form, and cancel brings
 test('a required variable with no value for a workspace names it in red; an unused one shows its yellow line (#321, decision 6)', async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(within(row('e2eCommand')).getByText('falta · sem valor em agent-hive')).toHaveClass('text-destructive');
   expect(within(row('reviewDepth')).getByText('definida e nunca usada')).toHaveClass('text-waiting');
   expect(within(row('delivery')).queryByText(/falta|nunca usada/)).not.toBeInTheDocument();
@@ -103,7 +103,7 @@ test('a required variable with no value for a workspace names it in red; an unus
 test('a workspace value from the lint input satisfies a required variable: its missing line goes (#621, decision 3)', async () => {
   stubItems(serverOf({ lintInput: { catalogue: [], scripts: [], variables: { 'agent-hive': { e2eCommand: 'pnpm e2e' } }, globals: {}, builtIns: {} } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await waitFor(() => expect(within(row('e2eCommand')).queryByText(/falta/)).not.toBeInTheDocument());
 });
 
@@ -112,7 +112,7 @@ test('view as a workspace switches the editor to its preview and "template" swit
   const user = userEvent.setup();
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(screen.getByText('escolha um workspace para ver o texto como ele recebe.')).toBeInTheDocument();
   await user.click(screen.getByRole('radio', { name: 'hive-site' }));
   await waitFor(() => expect(view().readOnly).toBe(true));
@@ -132,7 +132,7 @@ test('an override saved on a clean file goes into the header and saves; on a dir
   const saves: SaveBody[] = [];
   stubItems(serverOf({ save: saving(saves) }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('testCommand')).getByRole('button', { name: 'editar testCommand' }));
   const form = screen.getByRole('form', { name: 'editar testCommand' });
   await user.click(within(form).getByRole('button', { name: '+ só neste template' }));
@@ -161,7 +161,7 @@ test('a used "yours" variable goes after a confirmation naming its lines, an unu
   const user = userEvent.setup();
   stubItems(serverOf({ save: saving([]) }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(within(row('testCommand')).queryByRole('button', { name: 'remover testCommand' })).not.toBeInTheDocument();
   expect(within(row('delivery')).queryByRole('button', { name: 'remover delivery' })).not.toBeInTheDocument();
   await user.click(within(row('e2eCommand')).getByRole('button', { name: 'remover e2eCommand' }));
@@ -183,16 +183,16 @@ test('a used "yours" variable goes after a confirmation naming its lines, an unu
 test('a header that does not parse shows its line in place of the list (#321, decision 22)', async () => {
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   act(() => view().model.type(VARS_TEXT.replace('reviewDepth: { default: full }', 'reviewDepth: { default: 3 }')));
   expect(await screen.findByText('o cabeçalho tem um erro: veja a linha 6')).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'variáveis' })).not.toBeInTheDocument();
 });
 
 test('a file that is not markdown has no variables (#321, decision 3)', async () => {
-  stubItems(serverOf({ reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': VARS_TEXT, 'scripts/slice.py': 'print(1)\n' }), 'hive:new-build@': ORIGINAL } }));
+  stubItems(serverOf({ reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT, 'scripts/slice.py': 'print(1)\n' }), 'hive:build@': ORIGINAL } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   fireEvent.click(screen.getByRole('tab', { name: 'slice.py' }));
   expect(await screen.findByText('nenhuma variável neste arquivo')).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'variáveis' })).not.toBeInTheDocument();
@@ -200,9 +200,9 @@ test('a file that is not markdown has no variables (#321, decision 3)', async ()
 
 test("a variable's annotation line reads from the editor's annotations: a dismissed one is gone from its row (#327)", async () => {
   const key = 'SKILL.md.liquid\0unused\0unused variable reviewDepth\0  reviewDepth: { default: full }';
-  stubItems(serverOf({ dismissed: { 'hive:new-build@mine': [key] } }));
+  stubItems(serverOf({ dismissed: { 'hive:build@mine': [key] } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await waitFor(() => expect(within(row('reviewDepth')).queryByText('definida e nunca usada')).not.toBeInTheDocument());
   expect(within(row('e2eCommand')).getByText('falta · sem valor em agent-hive')).toBeInTheDocument();
 });
@@ -217,7 +217,7 @@ test('the form\'s workspace value goes through its route and never the template,
   };
   stubItems(serverOf({ save: saving(saves), putVariable }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('testCommand')).getByRole('button', { name: 'editar testCommand' }));
   const form = screen.getByRole('form', { name: 'editar testCommand' });
   await user.type(within(form).getByRole('textbox', { name: 'agent-hive' }), 'pnpm test');
@@ -237,7 +237,7 @@ test('the edit form\'s default field sets the global value through its route, ne
   };
   stubItems(serverOf({ save: saving(saves), putGlobal }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('testCommand')).getByRole('button', { name: 'editar testCommand' }));
   const form = screen.getByRole('form', { name: 'editar testCommand' });
   expect(within(form).getByText('default do template: null')).toBeInTheDocument();
@@ -255,7 +255,7 @@ test('"remover" in the form takes the overrides out through the editor and the l
   const saves: SaveBody[] = [];
   stubItems(serverOf({ save: saving(saves), lintInput: { catalogue: [], scripts: [], variables: { 'hive-site': { delivery: 'single' } }, globals: {}, builtIns: {} } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await waitFor(() => expect(value('delivery', 'hive-site')).toHaveTextContent('stacked'));
   await user.click(within(row('delivery')).getByRole('button', { name: 'editar delivery' }));
   const form = screen.getByRole('form', { name: 'editar delivery' });
@@ -270,7 +270,7 @@ test('"remover" in the form takes the overrides out through the editor and the l
 test('a workspace value this template cannot take is red on its line and tints the card, with the values it accepts in the lint line (#621, decision 3)', async () => {
   stubItems(serverOf({ lintInput: { catalogue: [], scripts: [], variables: { 'agent-hive': { delivery: 'trunk' } }, globals: {}, builtIns: {} } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   expect(await within(row('delivery')).findByText('fora de stacked, single · agent-hive')).toHaveClass('text-destructive');
   expect(value('delivery', 'agent-hive')).toHaveTextContent('trunk');
   expect(value('delivery', 'agent-hive')).toHaveClass('text-destructive');
@@ -280,7 +280,7 @@ test('a workspace value the route refuses keeps the form open with its error and
   const user = userEvent.setup();
   stubItems(serverOf({ putVariable: () => json({ error: 'name: a variable name is …' }, 400) }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('testCommand')).getByRole('button', { name: 'editar testCommand' }));
   const form = screen.getByRole('form', { name: 'editar testCommand' });
   await user.type(within(form).getByRole('textbox', { name: 'agent-hive' }), 'pnpm test');
@@ -293,7 +293,7 @@ test('the pane ends with the read-only built-ins of each workspace, after the va
   const builtIns = { 'agent-hive': { fork: null, baseBranch: 'develop', nestedRepos: ['docs'], gitlabHosts: ['gitlab.com'] } };
   stubItems(serverOf({ lintInput: { catalogue: [], scripts: [], variables: {}, globals: {}, builtIns } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   const region = screen.getByRole('region', { name: 'embutidas' });
   expect(pane().compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await waitFor(() => expect(within(region).getByTitle('baseBranch · agent-hive')).toHaveTextContent('develop'));
@@ -306,7 +306,7 @@ test('switching required on and off in the global form keeps the template defaul
   const puts: [string, unknown][] = [];
   stubItems(serverOf({ save: saving(saves), putGlobal: (name, body) => { puts.push([name, body]); return json({ variables: { [name]: body?.value } }); } }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('reviewDepth')).getByRole('button', { name: 'editar reviewDepth' }));
   const form = screen.getByRole('form', { name: 'editar reviewDepth' });
   const required = within(form).getByRole('switch', { name: 'obrigatória' });
@@ -328,7 +328,7 @@ test('a retry after a refused workspace write sends the global value again when 
     putVariable: (_workspace, name, body) => (isRefusing ? json({ error: 'refused' }, 400) : json({ variables: body === undefined ? {} : { [name]: body.value } })),
   }));
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('reviewDepth')).getByRole('button', { name: 'editar reviewDepth' }));
   const form = screen.getByRole('form', { name: 'editar reviewDepth' });
   await user.type(within(form).getByRole('textbox', { name: 'valor global' }), 'deep');

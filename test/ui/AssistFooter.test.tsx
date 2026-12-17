@@ -9,7 +9,7 @@ import { setLanguage } from '@/i18n';
 import { BUILD_TEXT, stubFetch } from './plugins-fixtures';
 
 const PLACEHOLDER = 'pedir ao agente… selecione um trecho para mudar só ele';
-const PROPOSAL = { from: 9, to: 9, text: 'Intro.\nThen /hive:new-pr.' };
+const PROPOSAL = { from: 9, to: 9, text: 'Intro.\nThen /hive:pr.' };
 const ANSWER: AssistAnswer = { proposal: PROPOSAL, hunk: proposalHunk(BUILD_TEXT, PROPOSAL), text: applyProposal(BUILD_TEXT, PROPOSAL), changed: true };
 const CLAUDE: AssistPick = { agent: 'claude', model: '' };
 const assistOf = (extra: Partial<Assist> = {}): Assist => ({ status: 'idle', ask: vi.fn(() => true), accept: vi.fn(), discard: vi.fn(), ...extra });

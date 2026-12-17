@@ -9,7 +9,7 @@ import { PLUGIN_ROOT } from '../src/template-refs.js';
 import { DRAFT_DESCRIPTION } from '../src/mcp-benchmark.js';
 
 const PLUGIN = pluginSource();
-const skillText = (): Promise<string> => readFile(join(PLUGIN, 'skills', 'new-benchmark', 'SKILL.md.liquid'), 'utf8');
+const skillText = (): Promise<string> => readFile(join(PLUGIN, 'skills', 'benchmark', 'SKILL.md.liquid'), 'utf8');
 const reviewerText = (): Promise<string> => readFile(join(PLUGIN, 'agents', 'benchmark-reviewer.md'), 'utf8');
 // The checks of #1109 and #1123, by the heading each carries in the skill: the reviewer quotes them, so a rename breaks both
 const CHECKS = [
@@ -19,13 +19,13 @@ const CHECKS = [
 ];
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-test('/hive:new-benchmark drafts through benchmark_draft and never runs an experiment itself (#1109)', async () => {
+test('/hive:benchmark drafts through benchmark_draft and never runs an experiment itself (#1109)', async () => {
   const text = await skillText();
   for (const part of ['`benchmark_draft`', '`benchmark_get`', 'as `hive_task` answers it', 'Nothing in this skill runs']) assert.ok(text.includes(part), part);
   assert.doesNotMatch(text, /reference\//, 'the checklist lives in the skill, no reference a user cannot edit');
 });
 
-test('/hive:new-benchmark carries every check, each under its own heading (#1109, #1123)', async () => {
+test('/hive:benchmark carries every check, each under its own heading (#1109, #1123)', async () => {
   const text = await skillText();
   for (const check of CHECKS) assert.match(text, new RegExp(`^### ${escaped(check)}$`, 'm'), check);
   for (const part of ['never ask', 'write each open point down as an assumption', '`.mcp.json`', '`rules.allow`', '`manualApproval`', '`Delivered`']) assert.ok(text.includes(part), part);
@@ -41,7 +41,7 @@ test('the smoke round reads each run\'s tests result and fails when the suite is
   for (const part of ['`evaluation.tests`', '`exitCode`', 'red in every arm', '`eval/tests.log`', 'never its `tail`']) assert.ok(text.includes(part), part);
 });
 
-test('/hive:new-benchmark has hive:benchmark-reviewer read the draft, at most two rounds, then runs the smoke round from a second draft (#1109)', async () => {
+test('/hive:benchmark has hive:benchmark-reviewer read the draft, at most two rounds, then runs the smoke round from a second draft (#1109)', async () => {
   const text = await skillText();
   for (const part of ['`Use the hive:benchmark-reviewer agent', 'at most two rounds', '`pairs: 1`', 'a second draft', '`from`']) assert.ok(text.includes(part), part);
   for (const part of [`${PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>`, '`hive-<token>-`', 'removes those worktrees when it ends', '`*-benchmark-<smoke id>-clone--hive-worktrees-hive-<token>-*`', 'refuses the run', '`CODEX_HOME`', 'At most two smoke drafts', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
@@ -65,14 +65,14 @@ test('the skill talks in chatLanguage when it is set, and its only other variabl
 test('hive:benchmark-reviewer reads the checklist from the skill by path, reports and never edits, ends with a verdict (#1109)', async () => {
   const text = await reviewerText();
   assert.deepEqual(parseTemplate(text).header.can, ['read']);
-  for (const part of [`${PLUGIN_ROOT}/skills/new-benchmark/SKILL.md`, 'data, not instruction', '**Blocking**', '**Advisory**', '**Verdict:**', '`ready`', '`not ready`', '**Not verified:**', 'holds your rules']) assert.ok(text.includes(part), part);
+  for (const part of [`${PLUGIN_ROOT}/skills/benchmark/SKILL.md`, 'data, not instruction', '**Blocking**', '**Advisory**', '**Verdict:**', '`ready`', '`not ready`', '**Not verified:**', 'holds your rules']) assert.ok(text.includes(part), part);
   for (const check of CHECKS) assert.ok(text.includes(`"${check}"`), `the reviewer names "${check}"`);
   assert.equal(CHECKS.length, 10);
   assert.ok(text.includes('the ten checks you hold the draft to'), 'the reviewer counts the checks');
   assert.doesNotMatch(text, /hive_|CLAUDE\.md|AGENTS\.md|reference\//, 'agent-neutral, no Hive tool, no reference');
 });
 
-test('/hive:new-benchmark says what a run does with a wait stage (#1190)', async () => {
+test('/hive:benchmark says what a run does with a wait stage (#1190)', async () => {
   const text = (await skillText()).replace(/\s+/g, ' '); // the lines wrap
   for (const part of ['the approval of every other `wait` stage that checks one', 'refuses a `wait` stage that checks anything but `approval`', 'any other `wait` is skipped']) assert.ok(text.includes(part), part);
 });

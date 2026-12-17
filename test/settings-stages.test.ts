@@ -108,7 +108,7 @@ test('actionLabel names each action in the user\'s language (#515)', () => {
 });
 
 test('stageFrom sends handoff only on a prompt stage that starts a new session; stageDraft reads it back (#692)', () => {
-  const stage: Stage = { name: 'plan', from: {}, prompt: '/hive:new-plan {url}', handoff: true };
+  const stage: Stage = { name: 'plan', from: {}, prompt: '/hive:plan {url}', handoff: true };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.equal(draft.handoff, true);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
@@ -119,12 +119,12 @@ test('stageFrom sends handoff only on a prompt stage that starts a new session; 
 });
 
 test('stageFrom sends clearSession on a prompt or a skill stage, a continued session included, never on a stage that runs nothing; stageDraft reads it back (#494)', () => {
-  const stage: Stage = { name: 'spec', from: {}, prompt: '/hive:new-spec {url}', clearSession: true };
+  const stage: Stage = { name: 'spec', from: {}, prompt: '/hive:spec {url}', clearSession: true };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.equal(draft.clearSession, true);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
   assert.equal(stageFrom({ ...draft, session: 'continue' }, ROWS).clearSession, true, 'the continued session is cleared when the stage ends');
-  assert.equal(stageFrom({ ...draft, action: 'skill', skill: 'new-spec', prompt: '' }, ROWS).clearSession, true);
+  assert.equal(stageFrom({ ...draft, action: 'skill', skill: 'spec', prompt: '' }, ROWS).clearSession, true);
   for (const off of [{ prompt: '  ' }, { action: 'deleteActivity' as const }, { approval: true, prompt: '' }]) {
     assert.equal('clearSession' in stageFrom({ ...draft, ...off }, ROWS), false, JSON.stringify(off));
   }
@@ -220,9 +220,9 @@ test('deletionMoves keeps a deleted stage\'s tasks in its own flow (#565)', () =
 });
 
 test('a skill stage keeps its skill, its specialized agent and every prompt key through the draft, and sends no prompt (#710)', () => {
-  const stage: Stage = { name: 'plan', from: { work: ['Plan'] }, action: 'skill', skill: 'new-plan', agent: 'codex', model: 'gpt-5.6-terra', specializedAgent: 'hive:planner', session: 'continue', approval: true, verdicts: ['redo'], maxWorkers: 2 };
+  const stage: Stage = { name: 'plan', from: { work: ['Plan'] }, action: 'skill', skill: 'plan', agent: 'codex', model: 'gpt-5.6-terra', specializedAgent: 'hive:planner', session: 'continue', approval: true, verdicts: ['redo'], maxWorkers: 2 };
   const draft = stageDraft(stage, ROWS, FLOW);
-  assert.deepEqual([draft.action, draft.skill, draft.specializedAgent, draftVerdicts(draft)], ['skill', 'new-plan', 'hive:planner', ['redo']]);
+  assert.deepEqual([draft.action, draft.skill, draft.specializedAgent, draftVerdicts(draft)], ['skill', 'plan', 'hive:planner', ['redo']]);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
   assert.equal('prompt' in stageFrom({ ...draft, prompt: 'left over' }, ROWS), false);
   assert.deepEqual([emptyStage(FLOW).skill, emptyStage(FLOW).specializedAgent], ['', '']);
@@ -233,15 +233,15 @@ test('a prompt stage sends its specialized agent only with a prompt to run, a Hi
   const draft = { ...emptyStage(FLOW), name: 'dev', specializedAgent: 'hive:designer' };
   assert.equal(stageFrom({ ...draft, prompt: '/x' }, ROWS).specializedAgent, 'hive:designer');
   assert.equal('specializedAgent' in stageFrom(draft, ROWS), false, 'a blank prompt runs nothing: the parser refuses it there');
-  const commands = stageFrom({ ...draft, prompt: '/x', skill: 'new-plan', action: 'commands', commands: ['lint'] }, ROWS);
+  const commands = stageFrom({ ...draft, prompt: '/x', skill: 'plan', action: 'commands', commands: ['lint'] }, ROWS);
   assert.equal('specializedAgent' in commands || 'skill' in commands, false);
-  assert.equal(stageMeta({ ...draft, action: 'skill', skill: 'new-plan' }, 'claude'), 'claude · new-plan');
+  assert.equal(stageMeta({ ...draft, action: 'skill', skill: 'plan' }, 'claude'), 'claude · plan');
   assert.equal(stageMeta({ ...draft, action: 'skill', agent: 'codex' }, 'claude'), 'codex · hive skill');
 });
 
 test('a stage may continue the previous session only when an earlier stage runs the same agent: never the first, never the first with its agent (#710)', () => {
   const run = (extra: Partial<ReturnType<typeof emptyStage>>) => ({ ...emptyStage(FLOW), name: 'x', prompt: '/x', ...extra });
-  const stages = [run({}), { ...emptyStage(FLOW), name: 'PR', action: 'wait' as const, approval: true }, run({ agent: 'codex' }), run({}), run({ agent: 'codex' }), run({ action: 'skill', skill: 'new-plan' })];
+  const stages = [run({}), { ...emptyStage(FLOW), name: 'PR', action: 'wait' as const, approval: true }, run({ agent: 'codex' }), run({}), run({ agent: 'codex' }), run({ action: 'skill', skill: 'plan' })];
   assert.deepEqual(stages.map((_, i) => canContinueSession(stages, i, 'claude')), [false, false, false, true, true, true]);
   assert.equal(canContinueSession(stages, 2, 'codex'), true, "the default agent is codex: the first stage's agent");
   assert.equal(canContinueSession([{ ...emptyStage(FLOW), name: 'c', action: 'commands' }, run({})], 1, 'claude'), false, 'a commands stage opens no session');

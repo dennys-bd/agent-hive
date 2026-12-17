@@ -14,7 +14,7 @@ beforeEach(() => setLanguage('pt'));
 
 test('each stage is a pressed-or-not button with its summary; each transition a pill; a click selects either (#134)', async () => {
   const user = userEvent.setup();
-  const stages = [stage('Build', { prompt: '/hive:new-build' }), stage('PR', { action: 'wait', conditions: ['approval'] })];
+  const stages = [stage('Build', { prompt: '/hive:build' }), stage('PR', { action: 'wait', conditions: ['approval'] })];
   const transitions = [emptyTransition(stages[0], stages), emptyTransition(stages[1], stages)];
   const onSelect = vi.fn();
   render(<StageChart stages={stages} transitions={transitions} flow={FLOW} comb={one(stages, transitions)} selection={{ kind: 'stage', id: stages[0].id }} defaultAgent="claude" onSelect={onSelect} />);
@@ -42,7 +42,7 @@ test('an evaluate node shows the scale icon (#877)', () => {
 });
 
 test('the canvas bleeds to the card body edges on a dotted 16px grid and scrolls sideways; the chart is centred and its nodes are 64px high, radius lg (#887)', () => {
-  const stages = [stage('Build', { prompt: '/hive:new-build' })];
+  const stages = [stage('Build', { prompt: '/hive:build' })];
   render(<StageChart stages={stages} transitions={[]} flow={FLOW} comb={one(stages)} selection={{ kind: 'stage', id: stages[0].id }} defaultAgent="claude" onSelect={vi.fn()} />);
   const node = screen.getByRole('button', { name: /^Build/ });
   expect(node.style.height).toBe('64px');

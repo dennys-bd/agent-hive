@@ -100,7 +100,7 @@ test('parseConfig reads stages[].approval as a boolean kept only when true, and 
   assert.equal('approval' in parsed({ prompt: '/x' }), false);
   const bad = (extra: Record<string, unknown>) => () => parseConfig(github({ stages: [stage(extra)] }));
   assert.equal('approval' in parsed({ approval: false }), false, 'a show-only stage stays one (#1191)');
-  assert.equal(parsed({ action: 'skill', skill: 'new-spec', approval: true }).approval, true);
+  assert.equal(parsed({ action: 'skill', skill: 'spec', approval: true }).approval, true);
   assert.throws(bad({ action: 'deleteActivity', approval: true }), { message: 'hive.config.json: "comb.flows[0].stages[0].approval" cannot be combined with "action"' });
   assert.throws(bad({ prompt: '/x', approval: 'yes' }), { message: 'hive.config.json: "comb.flows[0].stages[0].approval" must be true or false' });
 });
@@ -123,7 +123,7 @@ test('parseConfig reads stages[].clearSession as a boolean kept only when true, 
   const stage = (extra: Record<string, unknown>) => ({ name: 'spec', from: { board: ['Ready'] }, ...extra });
   const parsed = (extra: Record<string, unknown>) => parseConfig(github({ stages: [stage(extra)] })).comb.flows[0].stages[0];
   assert.equal(parsed({ prompt: '/x', clearSession: true }).clearSession, true);
-  assert.equal(parsed({ action: 'skill', skill: 'new-spec', clearSession: true }).clearSession, true);
+  assert.equal(parsed({ action: 'skill', skill: 'spec', clearSession: true }).clearSession, true);
   assert.equal(parsed({ prompt: '/x', session: 'continue', clearSession: true }).clearSession, true, 'it resumes the previous session and clears it when done');
   assert.equal('clearSession' in parsed({ prompt: '/x', clearSession: false }), false, 'false is no key: the file stays clean');
   assert.equal('clearSession' in parsed({ prompt: '/x' }), false);
@@ -1299,8 +1299,8 @@ test('a workspace\'s fork is required: null, false or the object; sync only with
 
 // #134: the flow of the spec's example, on the fixture's board source
 const FLOW_STAGES = [
-  { name: 'Spec', from: { board: ['Backlog'] }, prompt: '/hive:new-spec {url}', approval: true, verdicts: ['needs design', 'ready'] },
-  { name: 'Build', from: { board: ['In progress'] }, prompt: '/hive:new-build' },
+  { name: 'Spec', from: { board: ['Backlog'] }, prompt: '/hive:spec {url}', approval: true, verdicts: ['needs design', 'ready'] },
+  { name: 'Build', from: { board: ['In progress'] }, prompt: '/hive:build' },
   { name: 'Checks', from: {}, action: 'evaluate', reviewers: [], judge: { agent: 'claude' }, threshold: 7, rubric: 'a' },
   { name: 'PR', from: { board: ['Review'] }, action: 'wait', conditions: ['approval'] },
 ];

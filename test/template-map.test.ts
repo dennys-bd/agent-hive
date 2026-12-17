@@ -7,18 +7,18 @@ import type { Condition } from '../src/template-condition.js';
 import { buildMap, type Catalogue, findReferences, type MapBlock } from '../src/template-map.js';
 
 // The block map of a template's body (#311): references, heading blocks, conditional chains, start lines and collapse structure.
-const CATALOGUE: Catalogue = { skills: ['hive:new-pr', 'tdd-loop'], agents: ['hive:tdd', 'reviewer'] };
+const CATALOGUE: Catalogue = { skills: ['hive:pr', 'tdd-loop'], agents: ['hive:tdd', 'reviewer'] };
 const refs = (line: string, catalogue?: Catalogue): [string, string][] =>
   findReferences(line, 7, catalogue).map(({ kind, name }) => [kind, name]);
 
 test('a sigil at the start of a word names a skill (/) or an agent (@); an escaped one names nothing (#311)', () => {
-  assert.deepEqual(refs('Run /new-pr, then /hive:new-spec and @tdd or (@hive:code-reviewer).'), [
-    ['skill', 'new-pr'],
-    ['skill', 'hive:new-spec'],
+  assert.deepEqual(refs('Run /pr, then /hive:spec and @tdd or (@hive:code-reviewer).'), [
+    ['skill', 'pr'],
+    ['skill', 'hive:spec'],
     ['agent', 'tdd'],
     ['agent', 'hive:code-reviewer'],
   ]);
-  assert.deepEqual(refs('Type \\/new-pr or \\@tdd literally.'), []);
+  assert.deepEqual(refs('Type \\/pr or \\@tdd literally.'), []);
   assert.deepEqual(findReferences('`/hive:flow`', 12), [{ kind: 'skill', name: 'hive:flow', line: 12 }]);
 });
 
@@ -207,19 +207,19 @@ test('unbalanced markers answer the blocks built plus an error at the marker\'s 
 
 // Runs from dist/test: the repository root is two folders up.
 const REPO = new URL('../../', import.meta.url);
-const NEW_BUILD = readFileSync(fileURLToPath(new URL('assets/plugin/skills/new-build/SKILL.md.liquid', REPO)), 'utf8');
+const BUILD_SKILL = readFileSync(fileURLToPath(new URL('assets/plugin/skills/build/SKILL.md.liquid', REPO)), 'utf8');
 const SHIPPED_AGENTS = readdirSync(fileURLToPath(new URL('assets/plugin/agents/', REPO)))
   .filter((file) => deliveredName(file).endsWith('.md'))
   .map((file) => `hive:${deliveredName(file).slice(0, -'.md'.length)}`);
 
 type HeadingBlock = Extract<MapBlock, { kind: 'heading' }>;
 
-test('the map of the shipped new-build skill: its ## blocks in order with their lines, and the agents each one names (#311)', () => {
-  const map = buildMap(parseTemplate(NEW_BUILD), { skills: [], agents: SHIPPED_AGENTS });
+test('the map of the shipped build skill: its ## blocks in order with their lines, and the agents each one names (#311)', () => {
+  const map = buildMap(parseTemplate(BUILD_SKILL), { skills: [], agents: SHIPPED_AGENTS });
   assert.deepEqual(map.errors, []);
   const [introduction, ...sections] = map.blocks;
-  // #312 dropped the intro's `/hive:flow` (no such skill); since #431 it names `/hive:new-pr`, the one way it touches GitHub
-  assert.deepEqual(introduction, { kind: 'introduction', line: 22, endLine: 28, references: [{ kind: 'skill', name: 'hive:new-pr', line: 24 }] });
+  // #312 dropped the intro's `/hive:flow` (no such skill); since #431 it names `/hive:pr`, the one way it touches GitHub
+  assert.deepEqual(introduction, { kind: 'introduction', line: 22, endLine: 28, references: [{ kind: 'skill', name: 'hive:pr', line: 24 }] });
   const headings = sections.filter((block): block is HeadingBlock => block.kind === 'heading');
   assert.equal(headings.length, sections.length, 'no chain outside a section');
   assert.deepEqual(
@@ -291,7 +291,7 @@ test('markers with trim flags and indentation still read their tag and condition
 test('a plugin-prefixed name followed by a path is no reference, not even its prefix (#311)', () => {
   assert.deepEqual(refs('see /p:x/y here'), []);
   assert.deepEqual(refs('see @p:x/y here'), []);
-  assert.deepEqual(refs('Run /new-pr: it opens the PR.'), [['skill', 'new-pr']]);
+  assert.deepEqual(refs('Run /pr: it opens the PR.'), [['skill', 'pr']]);
 });
 
 test('Node.js and Next.js in prose are no scripts, a lowercase file name or any path is (#311)', () => {

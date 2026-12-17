@@ -343,7 +343,7 @@ test('a plain terminal running a live captured session takes that run\'s label, 
 });
 
 test('startMode reads a skill stage as a prompt stage: none while blocked, start until it ran, then continue on its session (#710)', () => {
-  const PLAN: Stage = { name: 'plan', from: { board: ['Plan'] }, action: 'skill', skill: 'new-plan' };
+  const PLAN: Stage = { name: 'plan', from: { board: ['Plan'] }, action: 'skill', skill: 'plan' };
   const state = { stages: [...stages, PLAN], workers: [] };
   assert.equal(startMode(task('plan', { item: { ...task('plan').item, blockedBy: ['9'] } }), state), 'none', 'an agent stage waits for its blockers');
   assert.equal(startMode(task('plan'), state), 'start');

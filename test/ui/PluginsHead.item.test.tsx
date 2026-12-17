@@ -9,11 +9,11 @@ import { PluginsWindow } from './skill-editor-harness';
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
 const TODAY_1431 = new Date(new Date().setHours(14, 31, 0, 0)).toISOString();
-const BUILD = readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }, TODAY_1431);
-const ORIGINAL = readOf('hive:new-build', null, { 'SKILL.md': '---\nname: new-build\n---\nThe original.\n' });
-const SPEC = readOf('hive:new-spec', null, { 'SKILL.md': SPEC_TEXT });
+const BUILD = readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }, TODAY_1431);
+const ORIGINAL = readOf('hive:build', null, { 'SKILL.md': '---\nname: build\n---\nThe original.\n' });
+const SPEC = readOf('hive:spec', null, { 'SKILL.md': SPEC_TEXT });
 const DEPLOY = readOf('hive-site:deploy', null, { 'SKILL.md': '---\nname: deploy\n---\nShip.\n' }, TODAY_1431);
-const READS = { 'hive:new-build@mine': BUILD, 'hive:new-build@': ORIGINAL, 'hive:new-spec@': SPEC, 'hive-site:deploy@': DEPLOY };
+const READS = { 'hive:build@mine': BUILD, 'hive:build@': ORIGINAL, 'hive:spec@': SPEC, 'hive-site:deploy@': DEPLOY };
 const head = (): HTMLElement => screen.getByTestId('head');
 const view = (): FakeEditor => FakeEditor.all.at(-1)!;
 const revertButton = () => within(head()).queryByRole('button', { name: 'voltar para a original da hive' });
@@ -33,7 +33,7 @@ test("the meta names the section and the open file's saved time, the preview lin
   const user = userEvent.setup();
   stubItems({ catalogue: CATALOGUE, reads: READS });
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await waitFor(() => expect(head()).toHaveTextContent('skills · salvo 14:31'));
   const testButton = within(head()).getByRole('button', { name: 'testar no workspace agent-hive' });
   expect(testButton).toBeDisabled();
@@ -53,19 +53,19 @@ test('revert asks, naming the version, deletes it and shows the original under i
   const server: ItemsServer = {
     catalogue: CATALOGUE, reads: READS,
     revert: () => {
-      server.catalogue = CATALOGUE.map((i) => (i.id === 'hive:new-build' ? itemOf('hive:new-build') : i));
-      return json(itemOf('hive:new-build'));
+      server.catalogue = CATALOGUE.map((i) => (i.id === 'hive:build' ? itemOf('hive:build') : i));
+      return json(itemOf('hive:build'));
     },
   };
   const mock = stubItems(server);
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(await within(head()).findByRole('button', { name: 'voltar para a original da hive' }));
   const dialog = await screen.findByRole('alertdialog');
   expect(dialog).toHaveTextContent('mine');
   await user.click(within(dialog).getByRole('button', { name: 'voltar' }));
   await waitFor(() => expect(within(head()).getByText('original da hive', { selector: 'span' })).toBeInTheDocument());
-  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Anew-build/versions/mine' && init?.method === 'DELETE')).toBe(true);
+  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Abuild/versions/mine' && init?.method === 'DELETE')).toBe(true);
   expect(screen.getByRole('tab', { selected: true })).toHaveTextContent(/^SKILL\.md$/);
   expect(revertButton()).not.toBeInTheDocument();
   fireEvent.click(sidebarItem('deploy'));
@@ -77,13 +77,13 @@ test("saving an original makes it customized: the chip and the saved time follow
   const server: ItemsServer = {
     catalogue: CATALOGUE, reads: READS,
     save: (_id, body) => {
-      server.catalogue = CATALOGUE.map((i) => (i.id === 'hive:new-spec' ? itemOf('hive:new-spec', { state: 'customized', versions: [versionOf('mine')] }) : i));
-      return json(readOf('hive:new-spec', 'mine', { 'SKILL.md': body.text }, TODAY_1431));
+      server.catalogue = CATALOGUE.map((i) => (i.id === 'hive:spec' ? itemOf('hive:spec', { state: 'customized', versions: [versionOf('mine')] }) : i));
+      return json(readOf('hive:spec', 'mine', { 'SKILL.md': body.text }, TODAY_1431));
     },
   };
   stubItems(server);
   render(<PluginsWindow />);
-  await open('new-spec');
+  await open('spec');
   expect(within(head()).getByText('original da hive', { selector: 'span' })).toBeInTheDocument();
   expect(head()).not.toHaveTextContent('salvo');
   act(() => view().model.type(`${SPEC_TEXT}More.\n`));

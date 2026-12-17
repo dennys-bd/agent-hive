@@ -7,7 +7,7 @@ import { setLanguage } from '@/i18n';
 import { blockAt, branchSentence, type EditorMode, isMarkdown, plainLook, previewLook, templateLook } from '@/lib/template-view';
 import { BUILD_TEXT } from './plugins-fixtures';
 
-const CATALOGUE: Catalogue = { skills: ['hive:new-pr'], agents: [] };
+const CATALOGUE: Catalogue = { skills: ['hive:pr'], agents: [] };
 const parsed = parseTemplate(BUILD_TEXT);
 const map = buildMap(parsed, CATALOGUE);
 beforeEach(() => setLanguage('pt'));
@@ -22,7 +22,7 @@ test('visual hides the header and every marker line, text hides nothing; a hidde
 test("the marks: the chain's lines on the branch background, the markers grey in text mode only, a pill per declared variable or workspace, an underline per reference; a chip per branch (#319, decisions 15–17)", () => {
   const marks = (mode: EditorMode) => look(mode).decorations.map((d) => [d.line, d.className, d.from, d.to, d.isBackground]);
   const background = [14, 15, 16, 17, 18].map((line) => [line, 'template-branch', undefined, undefined, true]);
-  const body = [[9, 'template-ref', 14, 25, undefined], [13, 'template-pill', 19, 34, undefined]];
+  const body = [[9, 'template-ref', 14, 21, undefined], [13, 'template-pill', 19, 34, undefined]];
   expect(marks('visual')).toEqual([...background, ...body]);
   expect(marks('text')).toEqual([...background, ...[14, 16, 18].map((line) => [line, 'template-marker', undefined, undefined, undefined]), ...body]);
   expect(look('visual').chips).toEqual([{ line: 14, label: 'só quando delivery = stacked' }, { line: 16, label: 'senão' }]);

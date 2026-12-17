@@ -112,7 +112,7 @@ test('by status: the task state groups a stopped activity, under review with an 
 });
 
 test('done: a last skill stage runs an agent, so a task there is never done (#710)', () => {
-  const planLast: Stage[] = [...FLOW.slice(0, 2), { name: 'plan', action: 'skill', skill: 'new-plan', from: {} }];
+  const planLast: Stage[] = [...FLOW.slice(0, 2), { name: 'plan', action: 'skill', skill: 'plan', from: {} }];
   expect(isDone(task('1', 'plan'), mainFlows(planLast))).toBe(false);
 });
 

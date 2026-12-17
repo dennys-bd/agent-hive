@@ -820,7 +820,7 @@ test('taskLabel reads #<id> with no trailing space for a lean task, #<id> <title
 });
 
 test('a skill stage queues like a prompt stage and is never a due action; its approval waits after the run (#710)', () => {
-  const PLAN: LegacyStage = { name: 'plan', from: { board: ['Plan'] }, action: 'skill', skill: 'new-plan', approval: true };
+  const PLAN: LegacyStage = { name: 'plan', from: { board: ['Plan'] }, action: 'skill', skill: 'plan', approval: true };
   const waiting = task(1, PLAN, { enteredAt: ago(DAY) });
   assert.deepEqual(cands([waiting], [DEV, PLAN], NOW, runsOf([]), ONE).map((c) => c.item.id), ['1']);
   assert.deepEqual(dues([waiting], [DEV, PLAN], NOW, runsOf([]), DELETE_ACTIVITY_DEFAULTS), []);

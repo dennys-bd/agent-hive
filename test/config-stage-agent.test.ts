@@ -9,7 +9,7 @@ const stage = (extra: Record<string, unknown>) => ({ name: 'plan', from: { board
 const parsed = (extra: Record<string, unknown>) => parseConfig(github([stage(extra)])).comb.flows[0].stages[0];
 const refused = (extra: Record<string, unknown>, message: string): void =>
   assert.throws(() => parsed(extra), { message: `hive.config.json: "comb.flows[0].stages[0].${message}` }, JSON.stringify(extra));
-const SKILL = { action: 'skill', skill: 'new-plan' };
+const SKILL = { action: 'skill', skill: 'plan' };
 const BAD_SKILL = 'skill" must be a Hive skill\'s name: lowercase letters, digits and hyphens';
 const NEEDS_AGENT = 'specializedAgent" needs a stage that runs an agent: a "prompt" or "action": "skill"';
 
@@ -21,9 +21,9 @@ test('a skill stage parses with every key a prompt stage takes; specializedAgent
 });
 
 test('skill is required with action skill, held to a skill name, refused anywhere else; prompt is refused next to it (#710)', () => {
-  for (const skill of [undefined, 'hive:new-plan', '../x', 'New-Plan', '', 3]) refused({ action: 'skill', skill }, BAD_SKILL);
-  refused({ prompt: '/x', skill: 'new-plan' }, 'skill" needs "action": "skill"');
-  refused({ action: 'deleteActivity', skill: 'new-plan' }, 'skill" needs "action": "skill"');
+  for (const skill of [undefined, 'hive:plan', '../x', 'New-Plan', '', 3]) refused({ action: 'skill', skill }, BAD_SKILL);
+  refused({ prompt: '/x', skill: 'plan' }, 'skill" needs "action": "skill"');
+  refused({ action: 'deleteActivity', skill: 'plan' }, 'skill" needs "action": "skill"');
   refused({ ...SKILL, prompt: '/x' }, 'action" cannot be combined with "prompt"');
 });
 

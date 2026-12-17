@@ -26,9 +26,9 @@ afterEach(() => vi.unstubAllGlobals());
 test('each row shows the five columns: name, description, state, usage and the external origin with its repository in the tooltip; groups as the sidebar (#313)', async () => {
   stubFetch();
   render(<List />);
-  const row = await screen.findByRole('button', { name: /^new-build/ });
+  const row = await screen.findByRole('button', { name: /^build/ });
   const cells = Array.from(row.children);
-  expect(cells.map((c) => c.textContent)).toEqual(['new-build', 'builds the plan', 'customizada', 'etapa build, chamada por new-spec', 'superpowers:executing-plans']);
+  expect(cells.map((c) => c.textContent)).toEqual(['build', 'builds the plan', 'customizada', 'etapa build, chamada por spec', 'superpowers:executing-plans']);
   expect(cells[4]?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   expect(cells[4]).toHaveAttribute('title', 'baseada em superpowers:executing-plans · obra/superpowers · MIT');
   expect(Array.from(screen.getByRole('button', { name: /^deploy/ }).children)[3]).toHaveTextContent('—');
@@ -41,7 +41,7 @@ test('a workspace filter keeps hive and that workspace (#313)', async () => {
   const user = userEvent.setup();
   stubFetch();
   render(<List />);
-  await screen.findByRole('button', { name: /^new-build/ });
+  await screen.findByRole('button', { name: /^build/ });
   await user.click(screen.getByRole('button', { name: 'only hive-site' }));
   expect(groups()).toEqual(['hive', 'hive-site']);
 });
@@ -55,7 +55,7 @@ test('new: Enter creates under the chosen group and opens the item, a refusal sh
     return name === 'taken' ? json({ error: 'hive already has an item named taken' }, 409) : json(itemOf(`${origin}:${name}`), 201);
   });
   render(<List />);
-  await screen.findByRole('button', { name: /^new-build/ });
+  await screen.findByRole('button', { name: /^build/ });
   await user.click(screen.getByRole('button', { name: 'new' }));
   await user.type(nameField(), 'taken{Enter}');
   expect(await screen.findByRole('alert')).toHaveTextContent('esse nome já existe');

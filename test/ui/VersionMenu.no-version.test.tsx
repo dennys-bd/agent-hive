@@ -20,7 +20,7 @@ test('an item with no version opens its original editable; the menu holds the or
   const user = userEvent.setup();
   stubItems(serverOf());
   render(<PluginsWindow />);
-  await open('new-spec');
+  await open('spec');
   expect(view().readOnly).toBe(false);
   expect(screen.getByRole('button', { name: 'novo arquivo' })).toBeInTheDocument();
   await user.click(selector('original da hive'));

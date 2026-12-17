@@ -37,7 +37,7 @@ test('isLocked holds while running or sleeping only (#459)', () => {
 });
 
 test("stageCall: a skill stage's /hive:<skill>, a prompt's opening command, else its first /hive call; none on an action (#536)", () => {
-  assert.equal(stageCall({ action: 'skill', skill: 'new-plan' }), '/hive:new-plan');
+  assert.equal(stageCall({ action: 'skill', skill: 'plan' }), '/hive:plan');
   assert.equal(stageCall({ prompt: '/superpowers:executing-plans {id}' }), '/superpowers:executing-plans');
   assert.equal(stageCall({ prompt: 'write the spec, then run /hive-spec on it' }), '/hive-spec');
   assert.equal(stageCall({ prompt: 'open the PR with a summary' }), undefined);

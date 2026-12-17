@@ -12,7 +12,7 @@ import { chained } from './fakes.js';
 const ID = 'board:item1';
 const STAGES: Stage[] = [
   { name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true },
-  { name: 'spec', from: { board: ['Ready'] }, prompt: '/hive:new-spec {url}', session: 'continue' }, // goes on in the session: the approval holds the run
+  { name: 'spec', from: { board: ['Ready'] }, prompt: '/hive:spec {url}', session: 'continue' }, // goes on in the session: the approval holds the run
 ];
 const item: Item = { itemId: ID, id: '1', title: 'Site for XPTO', body: '', url: 'https://github.com/o/r/issues/1', source: 'board' };
 // Every fixture is frozen deep: a rule that wrote to its input would throw here (ESM is strict mode)
