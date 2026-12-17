@@ -100,7 +100,7 @@ The severity in each heading is the most a finding of that category can be; the 
 
 ### Security (up to CRITICAL)
 
-When a security pass follows (`hive:security-reviewer`, in `/hive:new-build`), leave the search to it. Report a hardcoded secret, or an injection built from untrusted input (a query, shell command or path), that you see while reading.
+When your prompt says a security pass follows, leave the search to it: report only a hardcoded secret, or an injection built from untrusted input (a query, shell command or path), that you see while reading. Otherwise search the diff for them yourself, and for access control it breaks.
 
 ### Correctness (up to CRITICAL)
 

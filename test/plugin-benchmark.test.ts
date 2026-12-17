@@ -53,9 +53,9 @@ test('two folders above the rendered plugin is the Hive home the smoke round rea
   assert.equal(dirname(dirname(pluginRenderPath(home, 'bench'))), home);
 });
 
-test('the skill renders with chatLanguage as its only variable (#1109)', async () => {
+test('the skill talks in chatLanguage when it is set, and its only other variables turn its review and its smoke round off (#1109, #1215)', async () => {
   const parsed = parseTemplate(await skillText());
-  assert.deepEqual(parsed.variables.map((v) => v.name), ['chatLanguage']);
+  assert.deepEqual(parsed.variables.map((v) => v.name), ['chatLanguage', 'benchmarkReview', 'smokeRound']);
   const rendered = renderTemplate(parsed, { name: 'a', variables: { chatLanguage: 'Portuguese' }, globals: {}, builtIns: NO_BUILT_INS });
   assert.ok(rendered.ok && rendered.text.includes('Talk to the user in Portuguese.'));
   const unset = renderTemplate(parsed, { name: 'a', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
