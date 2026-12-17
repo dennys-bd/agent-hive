@@ -25,7 +25,8 @@ test('blindTells names every arm, each stage skill with and without its slash, a
   assert.equal(hasTell(scrubbed, TELLS), false, scrubbed);
   assert.ok(scrubbed.startsWith(`Ran ${REDACTED}, then ${REDACTED}; ${REDACTED} and ${REDACTED}; the ${REDACTED} setup beat ${REDACTED}`), scrubbed);
   assert.ok(scrubbed.endsWith('A and B stay.'), scrubbed);
-  assert.equal(scrub('renew-plans and plan-b', TELLS), 'renew-plans and plan-b', 'a tell inside a longer word is left alone');
+  const longer = 'pre-executing-plans, executing-plans-b and hive:planner';
+  assert.equal(scrub(longer, TELLS), longer, 'a tell inside a longer word is left alone');
 });
 
 test('a namespaced skill named by an ordinary word is a tell only as its full call, so the judge still reads build in a diff (#1222)', () => {
