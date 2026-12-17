@@ -31,11 +31,12 @@ test('prose paths, other namespaces, Claude Code commands and paths in inline co
   assert.deepEqual(
     refsOf(
       'Write to /tmp first; superpowers:brainstorming and ecc:plan are not ours.',
-      'Neither is `/superpowers:brainstorming`, `/clear`, `/tmp/x`, `<specsDir>/<file>`, `try/catch` or `dist/scripts/x.mjs`.',
+      'Neither is `/superpowers:brainstorming`, `/clear`, `/plan`, `/tmp/x`, `<specsDir>/<file>`, `try/catch` or `dist/scripts/x.mjs`.',
       'Nor agent-hive:x.',
     ),
     [],
   );
+  assert.deepEqual(refsOf('Run `/hive:plan`.'), [{ line: 4, kind: 'hive', name: 'plan', text: '/hive:plan' }], 'the namespace tells the Hive\'s skill from the command (#1222)');
 });
 
 test('a reference inside a fenced block counts; the bare form only inside inline code (#312)', () => {

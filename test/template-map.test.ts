@@ -32,6 +32,7 @@ test('p:x without a sigil takes the catalogue\'s kind, a bare name needs the cat
   assert.deepEqual(refs('Dispatch hive:tdd then hive:other.', CATALOGUE), [['agent', 'hive:tdd'], ['skill-or-agent', 'hive:other']]);
   assert.deepEqual(refs('Ask reviewer, then tdd-loop; plain words stay prose.', CATALOGUE), [['agent', 'reviewer'], ['skill', 'tdd-loop']]);
   assert.deepEqual(refs('Ask reviewer, then tdd-loop.'), []);
+  assert.deepEqual(refs('Write the plan, then run /hive:plan.', { skills: ['hive:plan'], agents: [] }), [['skill', 'hive:plan']], 'a Hive skill named by an ordinary word turns no prose into a reference (#1222)');
   assert.deepEqual(refs('Run scripts/slice_index.py, then check.sh and /bin/x.sh; data.json is not one.'), [
     ['script', 'scripts/slice_index.py'],
     ['script', 'check.sh'],

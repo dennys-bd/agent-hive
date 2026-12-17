@@ -11,16 +11,18 @@ export const REDACTED = '[redacted]';
 export interface BundleFile { name: string; copyFrom?: string; text?: string }
 
 const escapeWord = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A tell is a whole word: `plan` must not scrub `plans`, nor `new-plan` match inside `renew-plan`
+// A tell is a whole word: `planner` must not scrub `planners`, nor match inside `pre-planner`
 const wordPattern = (word: string): RegExp => new RegExp(`/?(?<![\\w-])${escapeWord(word)}(?![\\w-])`, 'gi');
 
 export const scrub = (text: string, tells: readonly RegExp[]): string => tells.reduce((acc, pattern) => acc.replace(pattern, REDACTED), text);
 export const hasTell = (text: string, tells: readonly RegExp[]): boolean => tells.some((pattern) => new RegExp(pattern.source, 'i').test(text));
 
+// A namespaced skill's own name is a tell only with a hyphen (#1222): `build` or `plan` alone is an ordinary word of every diff the judge reads
 const skillWords = (skill: string): string[] => {
-  const bare = skill.replace(/^\//, '');
-  const colon = bare.indexOf(':');
-  return colon < 0 ? [bare] : [bare, bare.slice(colon + 1)];
+  const call = skill.replace(/^\//, '');
+  const colon = call.indexOf(':');
+  const name = call.slice(colon + 1);
+  return colon >= 0 && name.includes('-') ? [call, name] : [call];
 };
 
 /** Every tell of one experiment (#474): what tells its arms apart. Never an arm letter: one character would scrub every `A` of a diff. */
