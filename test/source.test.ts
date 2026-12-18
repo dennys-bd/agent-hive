@@ -17,7 +17,7 @@ const GITHUB_SOURCE = { type: 'github', owner: 'acme', number: 6, filter: FILTER
 /** The SourceSpec the server would build from a Comb with the GitHub source and `extra` on top (source, columns or a top-level key). */
 const specOf = (extra: Record<string, unknown> = {}) => { const config = parseConfig(combConfig({ source: GITHUB_SOURCE, ...extra })); return sourceSpec(config, config.comb.sources[0]); };
 const config = specOf();
-const ignored = specOf({ source: { ...GITHUB_SOURCE, epics: 'run' } });
+const running = specOf({ source: { ...GITHUB_SOURCE, epics: 'run' } });
 const hidden = specOf({ source: { ...GITHUB_SOURCE, epics: 'hide' } });
 
 const options = [{ id: 'O_ready', name: 'Ready' }, { id: 'O_prog', name: 'In progress' }, { id: 'O_rev', name: 'In review' }, { id: 'O_done', name: 'Done' }];
@@ -240,7 +240,7 @@ test('with epics: run, listItems keeps epics and resolves open blockers with one
     items: page([related(item(1), [[7, 'OPEN'], [8, 'CLOSED']], [[7, 'OPEN'], [9, 'OPEN']]), related(item(2, 'Done'), [[10, 'CLOSED']], [[11, 'CLOSED']]), item(3), item(4)]),
     relations: { i0: relations(), i1: relations(), i2: relations() },
   });
-  const tasks = await createSource(ignored, { gql }).listItems();
+  const tasks = await createSource(running, { gql }).listItems();
   assert.deepEqual(tasks.map((c) => [c.item.id, c.item.blockedBy]), [['1', ['7', '9']], ['3', undefined], ['4', undefined]]);
   assert.ok(!('blockedBy' in tasks[1].item), 'field omitted when there is no open blocker');
   const graphql = calls.filter((c) => c.name === 'relations');
@@ -313,7 +313,7 @@ test('epics: hide drops an epic wherever it sits on the source, before the relat
 test('epics: run keeps an epic (unlike hide) and its open sub-issues block it', async () => {
   const epic = related({ ...item(1), content: { ...item(1).content, subIssuesSummary: { total: 2 } } }, [], [[5, 'OPEN'], [6, 'CLOSED']]); // 'Ready': the prompt-entry column
   const { gql } = fakeGql({ items: page([epic]), relations: { i0: relations() } });
-  const tasks = await createSource(ignored, { gql }).listItems();
+  const tasks = await createSource(running, { gql }).listItems();
   assert.deepEqual(tasks.map((c) => [c.item.id, c.item.blockedBy]), [['1', ['5']]]);
 });
 
@@ -325,7 +325,7 @@ test('epics: show stamps an issue with sub-issues as an epic carrying the source
   const [deleting] = (await read(specOf({ source: { ...GITHUB_SOURCE, ...EPICS, epicDeleteActivity: true } }))).map((c) => c.item);
   assert.equal(deleting.epic?.deleteActivity, true, 'the source\'s epicDeleteActivity travels on the stamp (#856)');
   assert.ok(!('epic' in leaf), 'a leaf is no epic');
-  assert.ok((await read(ignored)).every((c) => !('epic' in c.item)), 'ignore: a regular task');
+  assert.ok((await read(running)).every((c) => !('epic' in c.item)), 'run: a regular task');
   assert.deepEqual((await read(hidden)).map((c) => [c.item.id, 'epic' in c.item]), [['2', false]], 'hide: the epic is gone');
 });
 
@@ -394,7 +394,7 @@ test('listItems groups before it drops: with epics: hide the epic\'s sub-issues 
   const nodes = [linked(1), linked(2, [6, 7]), linked(3), linked(4), linked(6), linked(7)];
   const { gql, calls } = fakeGql({ items: page(nodes), relations: {} });
   assert.deepEqual((await createSource(hidden, { gql }).listItems()).map((c) => c.item.id), ['1', '6', '7', '3', '4'], 'A F G C D');
-  const kept = await createSource(ignored, { gql: fakeGql({ items: page(nodes), relations: {} }).gql }).listItems();
+  const kept = await createSource(running, { gql: fakeGql({ items: page(nodes), relations: {} }).gql }).listItems();
   assert.deepEqual(kept.map((c) => c.item.id), ['1', '2', '6', '7', '3', '4'], 'A B F G C D');
   assert.match(calls[0].query, /\.\.\. on Issue \{ id number .* subIssues\(first: 50\) \{ nodes \{ id number title state repository \{ nameWithOwner \} \} \}/);
   assert.deepEqual(calls.map((c) => c.name), ['items', 'relations'], 'the grouping costs no call of its own');

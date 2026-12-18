@@ -63,14 +63,24 @@ test('readMembers stops at its caps, with one warning each (#1213)', async () =>
   assert.equal(wide.lines.length, 1);
 });
 
-test('one unreadable id loses itself alone; a round where every id is refused fails, and a network failure fails at its first call (#1213)', async () => {
-  const { gql } = github([off(1), off(2), off(4)], ['I_3']);
-  assert.deepEqual(await numbers(readMembers(gql, [listed(9, { subs: [1, 2, 3, 4] })], PROJECT)), [1, 2, 4]);
-  await assert.rejects(readMembers(github([], ['I_1']).gql, [listed(9, { subs: [1] })], PROJECT), /Could not resolve/);
-  let calls = 0;
-  const down: Gql = async () => { calls += 1; throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }); };
-  await assert.rejects(readMembers(down, [listed(9, { subs: [1, 2, 3, 4] })], PROJECT), /fetch failed/);
-  assert.equal(calls, 1);
+test('an id GitHub refuses loses itself alone, with one warning, and what the other rounds read stays (#1213)', async () => {
+  const { log, lines } = fakeLog();
+  const { gql } = github([off(1, { subs: [5] }), off(2), off(4)], ['I_3', 'I_5']);
+  assert.deepEqual(await numbers(readMembers(gql, [listed(9, { subs: [1, 2, 3, 4] })], PROJECT, log)), [1, 2, 4], '5 is alone in the second round');
+  assert.equal(lines.length, 1);
+});
+
+test('any other failure fails the read at its first call, never one call per id (#1213)', async () => {
+  const errors = [
+    new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }), new Error('github api: HTTP 502'), new Error('github api: HTTP 403'),
+    new Error('gh: Bad credentials (HTTP 401)'), new Error('API rate limit exceeded'),
+  ];
+  for (const error of errors) {
+    let calls = 0;
+    const down: Gql = async () => { calls += 1; throw error; };
+    await assert.rejects(readMembers(down, [listed(9, { subs: [1, 2, 3, 4] })], PROJECT), error);
+    assert.equal(calls, 1, error.message);
+  }
 });
 
 test('from an issue off the Project only issues on it are kept (#1213)', async () => {

@@ -1,6 +1,4 @@
-import { isNetworkError } from '../fork.js';
 import type { Logger } from '../log.js';
-import { isNotConnected, isRateLimited } from '../source-errors.js';
 import type { Gql, MemberReason, SourceItem, SourceTree, TreeMember } from '../types.js';
 import { MEMBERS_BATCH, membersQuery, type GhItemNode, type GhMemberIssue, type MembersData } from './github-queries.js';
 import { membersOf, statusOf, treeLinks } from './github-tree.js';
@@ -28,39 +26,38 @@ function readMember(issue: GhMemberIssue, projectId: string): ReadMember {
 type Near = { parent?: { id?: string } | null; subIssues?: GhMemberIssue['subIssues'] } | null | undefined;
 const nearIds = (issue: Near): string[] => [issue?.parent?.id, ...(issue?.subIssues?.nodes ?? []).map((s) => s.id)].filter((id) => id !== undefined);
 
-// One call of a wide failure (no network, no login, a rate limit) is every call's: splitting it would only send more of them
-const isWide = (err: unknown): boolean => isNetworkError(err) || isNotConnected(err) || isRateLimited(err) || /rate limit/i.test(String(err));
+// GitHub's words for one id it will not answer: gone, or kept from this login. Any other failure (no network, an HTTP status, a rate limit) is
+// every call's, so splitting it would only send hundreds more inside the poll
+const REFUSED_ID = /could not resolve to a node|resource not accessible|SAML enforcement/i;
 
-// GitHub refuses the whole call for one unreadable id: a refused call is split until that id is alone, and only it is lost. `errors` gathers
-// the lost ones' reasons
-async function readIds(gql: Gql, ids: readonly string[], errors: unknown[]): Promise<GhMemberIssue[]> {
+// GitHub refuses the whole call for one such id: the call is split until that id is alone, and only it is lost, into `refused`
+async function readIds(gql: Gql, ids: readonly string[], refused: string[]): Promise<GhMemberIssue[]> {
   try {
     return (((await gql(membersQuery(ids))) as MembersData).nodes ?? []).filter(isIssue);
   } catch (err) {
-    if (isWide(err)) throw err;
+    if (!REFUSED_ID.test(String(err))) throw err;
     if (ids.length === 1) {
-      errors.push(err);
+      refused.push(ids[0]);
       return [];
     }
     const half = Math.ceil(ids.length / 2);
-    return [...(await readIds(gql, ids.slice(0, half), errors)), ...(await readIds(gql, ids.slice(half), errors))];
+    return [...(await readIds(gql, ids.slice(0, half), refused)), ...(await readIds(gql, ids.slice(half), refused))];
   }
 }
 
-async function readRound(gql: Gql, ids: readonly string[]): Promise<GhMemberIssue[]> {
-  const errors: unknown[] = [];
+async function readRound(gql: Gql, ids: readonly string[], refused: string[]): Promise<GhMemberIssue[]> {
   const read: GhMemberIssue[] = [];
-  for (let at = 0; at < ids.length; at += MEMBERS_BATCH) read.push(...(await readIds(gql, ids.slice(at, at + MEMBERS_BATCH), errors)));
-  if (errors.length === ids.length) throw errors[0]; // every one refused: a failed read, never "no members"
+  for (let at = 0; at < ids.length; at += MEMBERS_BATCH) read.push(...(await readIds(gql, ids.slice(at, at + MEMBERS_BATCH), refused)));
   return read;
 }
 
 /** The issues of the listing's trees that the listing lacks, round by round: the parents and sub-issues the listing names, then those of what
- * came back. From an issue off the Project only issues on it are kept, so an unrelated umbrella issue does not bring its whole tree. Rejects
- * when a round reads nothing at all. */
+ * came back. From an issue off the Project only issues on it are kept, so an unrelated umbrella issue does not bring its whole tree. An id
+ * GitHub refuses is left out; any other failure rejects. */
 export async function readMembers(gql: Gql, listing: readonly GhItemNode[], projectId: string, log?: Pick<Logger, 'warn'>): Promise<ReadMember[]> {
   const seen = new Set(listing.flatMap((n) => n.content?.id ?? []));
   const found: ReadMember[] = [];
+  const refused: string[] = [];
   let asked = 0;
   // each wanted id, and whether an issue on the Project names it
   const wantedOf = (from: { issue: Near; isOnProject: boolean }[]): Map<string, boolean> => {
@@ -74,12 +71,13 @@ export async function readMembers(gql: Gql, listing: readonly GhItemNode[], proj
     if (round === MAX_MEMBER_ROUNDS || ids.length < wanted.size) log?.warn(`tree members: more than ${MAX_MEMBER_ROUNDS} levels or ${MAX_MEMBER_IDS} issues off the listing; the ones past them are not shown`);
     if (round === MAX_MEMBER_ROUNDS || ids.length === 0) break;
     asked += ids.length;
-    const read = (await readRound(gql, ids)).map((issue) => ({ issue, ...readMember(issue, projectId) }));
+    const read = (await readRound(gql, ids, refused)).map((issue) => ({ issue, ...readMember(issue, projectId) }));
     const kept = read.filter(({ issue, isOnProject }) => isOnProject || wanted.get(issue.id) === true);
     for (const { issue } of kept) seen.add(issue.id);
     found.push(...kept.map(({ issue: _issue, ...member }) => member));
     wanted = wantedOf(kept);
   }
+  if (refused.length > 0) log?.warn(`tree members: GitHub refused ${refused.length} issue(s), left out of their tree: ${refused.join(', ')}`);
   return found;
 }
 
