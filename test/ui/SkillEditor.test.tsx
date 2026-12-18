@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../../src/template';
 import { moveBlock } from '../../src/template-edit';
 import { setLanguage, t } from '@/i18n';
+import { readView, resetViewState } from '@/lib/view-state';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
 import { BUILD_TEXT, CATALOGUE, type ItemsServer, json, readOf, type SaveBody, SPEC_TEXT, stubItems, VARS_ORIGINAL, VARS_TEXT, withVersion } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
@@ -22,6 +23,7 @@ const dataTransfer = () => {
   const data = new Map<string, string>();
   return { setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? '', effectAllowed: 'move', dropEffect: 'move' };
 };
+const OPEN_MARGIN = { pluginsView: { isMarginOpen: true } }; // #1233: the margin starts closed; a case that reads its column starts from it open
 // From the list, as the user does; done once the editor shows the header hidden (visual mode)
 async function open(name: string): Promise<void> {
   fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: new RegExp(`^${name}`) }));
@@ -73,6 +75,7 @@ test('dropping a block on its next sibling changes the buffer as moveBlock does:
 });
 
 test('visual mode hides the header and the markers and shows the chips; text mode shows every line with the markers grey (#319, decisions 15, 17)', async () => {
+  resetViewState(OPEN_MARGIN);
   stubItems(serverOf());
   render(<PluginsWindow />);
   await open('build');
@@ -176,20 +179,20 @@ const VARS_READS = { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md
 const HEADLINE = 'variável não usada reviewDepth';
 const marginSwitch = (): HTMLElement => screen.getByRole('switch', { name: 'margem das anotações' });
 
-test('the switch closes the margin, leaving a dot on the annotated line; a click on the dot reopens it with that card open; under ver como there is no switch (#980)', async () => {
+test('the margin starts closed, with a dot on the annotated line; a click on the dot opens it with that card open; the switch closes it; under ver como there is no switch (#980, #1233)', async () => {
   const user = userEvent.setup();
   stubItems(serverOf({ reads: VARS_READS }));
   render(<PluginsWindow />);
   await open('build');
-  await waitFor(() => expect(marginSwitch()).toHaveAttribute('aria-checked', 'true'));
-  fireEvent.click(marginSwitch());
-  expect([marginSwitch().getAttribute('aria-checked'), marginSwitch().textContent]).toEqual(['false', 'anotações· 1']);
+  await waitFor(() => expect([marginSwitch().getAttribute('aria-checked'), marginSwitch().textContent]).toEqual(['false', 'anotações· 1']));
   expect(screen.queryByRole('group', { name: 'anotações' })).not.toBeInTheDocument();
   await waitFor(() => expect(view().decorations.filter((d) => d.options.glyphMarginClassName === 'template-glyph-yellow').map((d) => d.range.startLineNumber)).toEqual([10]));
   act(() => view().clickGlyph(10));
   expect(marginSwitch()).toHaveAttribute('aria-checked', 'true');
   expect(within(screen.getByRole('group', { name: 'anotações' })).getByRole('article', { name: HEADLINE })).toHaveAttribute('data-open', 'true');
   expect(view().position).toEqual({ lineNumber: 10, column: 1 });
+  fireEvent.click(marginSwitch());
+  expect([marginSwitch().getAttribute('aria-checked'), screen.queryByRole('group', { name: 'anotações' })]).toEqual(['false', null]);
   await user.click(screen.getByRole('radio', { name: 'hive-site' }));
   expect(screen.queryByRole('switch', { name: 'margem das anotações' })).not.toBeInTheDocument();
 });
@@ -198,6 +201,7 @@ test('a margin reopened with a card still open places that card from the column 
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(2000); // the margin column, room for the card below its line
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(150); // the open card, measured
   try {
+    resetViewState(OPEN_MARGIN);
     stubItems(serverOf({ reads: VARS_READS }));
     render(<PluginsWindow />);
     await open('build');
@@ -211,6 +215,7 @@ test('a margin reopened with a card still open places that card from the column 
 });
 
 test("closing the margin closes an open chip's popover with it; it stays closed when the margin comes back (#980)", async () => {
+  resetViewState(OPEN_MARGIN);
   stubItems(serverOf({ reads: VARS_READS }));
   render(<PluginsWindow />);
   await open('build');
@@ -219,4 +224,50 @@ test("closing the margin closes an open chip's popover with it; it stays closed 
   fireEvent.click(marginSwitch());
   fireEvent.click(marginSwitch());
   expect(screen.queryByRole('dialog', { name: t('plugins.chain.popover') })).not.toBeInTheDocument();
+});
+
+test("the map's dot, the reviewer's next and a finding in the variables pane each open the closed margin with the card (#1233)", async () => {
+  stubItems(serverOf({ reads: VARS_READS }));
+  render(<PluginsWindow />);
+  await open('build');
+  const openCard = (): string | null => within(screen.getByRole('group', { name: 'anotações' })).getByRole('article', { name: HEADLINE }).getAttribute('data-open');
+  const close = (): void => {
+    fireEvent.click(marginSwitch());
+    expect(marginSwitch()).toHaveAttribute('aria-checked', 'false');
+  };
+  fireEvent.click(await within(nav()).findByRole('button', { name: 'anotações neste bloco' }));
+  expect(openCard()).toBe('true');
+  close();
+  fireEvent.click(within(screen.getByTestId('head')).getByRole('button', { name: 'revisor · 1 anotação' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'próxima anotação' }));
+  expect(openCard()).toBe('true');
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); // the menu: what is outside it is hidden from the roles while it is open
+  close();
+  fireEvent.click(within(screen.getByRole('list', { name: 'variáveis' })).getByText('definida e nunca usada'));
+  expect(openCard()).toBe('true');
+});
+
+test('the margin and the mode are kept when the view is mounted again, and written to the view state (#1233)', async () => {
+  stubItems(serverOf());
+  const { unmount } = render(<PluginsWindow />);
+  await open('build');
+  fireEvent.click(marginSwitch());
+  fireEvent.click(within(screen.getByRole('group', { name: 'modo' })).getByRole('button', { name: 'texto' }));
+  expect(readView('pluginsView')).toEqual({ isMarginOpen: true, mode: 'text' });
+  unmount();
+  render(<PluginsWindow />);
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^build/ }));
+  expect(await screen.findByRole('group', { name: 'condições' })).toBeInTheDocument();
+  expect(marginSwitch()).toHaveAttribute('aria-checked', 'true');
+  expect(within(screen.getByRole('group', { name: 'modo' })).getByRole('button', { name: 'texto' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('what an earlier run left in the view state is what shows first: the margin open and the text mode (#1233)', async () => {
+  resetViewState({ pluginsView: { isMarginOpen: true, mode: 'text' } });
+  stubItems(serverOf());
+  render(<PluginsWindow />);
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^build/ }));
+  expect(await screen.findByRole('group', { name: 'condições' })).toBeInTheDocument();
+  expect(marginSwitch()).toHaveAttribute('aria-checked', 'true');
+  expect(within(screen.getByRole('group', { name: 'modo' })).getByRole('button', { name: 'texto' })).toHaveAttribute('aria-pressed', 'true');
 });

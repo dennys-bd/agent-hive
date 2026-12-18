@@ -61,6 +61,15 @@ function useAnnotationReveal(revealed: Annotations['revealed'], reveal: (line: n
   }, [revealed]);
 }
 
+// The source line of the last reveal: the look maps it at render, so a chain just inserted lands under the look that holds it. #1233: every
+// openAt (a dot, the map's dot, the reviewer's next, the variables pane) reveals, so the margin opens here, where its card shows
+function useTextReveal(revealed: Annotations['revealed'], onMargin: (isOpen: boolean) => void): { reveal?: Reveal; revealLine(line: number, isJump?: boolean): void } {
+  const [reveal, setReveal] = useState<Reveal>();
+  const revealLine = (line: number, isJump?: boolean): void => setReveal((last) => ({ line, n: (last?.n ?? 0) + 1, isJump }));
+  useAnnotationReveal(revealed, (line) => { revealLine(line); onMargin(true); });
+  return { reveal, revealLine };
+}
+
 type OpenForm = { kind: 'card'; line: number } | { kind: 'popover'; chip: number }; // the one card or popover open (decision 11)
 interface FormsArgs { editor: ItemEditor; parsed: ParsedTemplate; map: TemplateMap; workspaces: readonly string[]; isReadOnly: boolean; reveal(line: number): void }
 interface ChainForms { onPlus?(line: number): void; gap?: MapGap; onChip(line: number): void; popover?: ChipPopover }
@@ -150,11 +159,8 @@ function usePassage(modelKey: string, isWritable: boolean, lineOf: (line: number
 function EditorBody(props: BodyProps) {
   const { editor, annotations, item, read, path, fontFamily, workspaces } = props;
   const { isMd, parsed, map, workspace, preview, look } = useFileLook(props);
-  // The source line of the last reveal: the look maps it at render, so a chain just inserted lands under the look that holds it
-  const [reveal, setReveal] = useState<Reveal>();
   const [caret, setCaret] = useState<number>(); // #492: the map raises the caret's block
-  const revealLine = (line: number, isJump?: boolean): void => setReveal((last) => ({ line, n: (last?.n ?? 0) + 1, isJump }));
-  useAnnotationReveal(annotations.revealed, revealLine);
+  const { reveal, revealLine } = useTextReveal(annotations.revealed, props.onMargin);
   const isPreview = workspace !== undefined;
   const isWritable = !isPreview && !editor.isReadOnly; // #320, decision 8: the original once the item has a version reads as the preview does
   const assist = useAssist({ editor, path, pick: props.pick, isWritable });
@@ -186,7 +192,7 @@ function EditorBody(props: BodyProps) {
           fontFamily={fontFamily} hidden={shown.hidden} decorations={decorations} chips={shown.chips} reveal={reveal && { ...reveal, line: shown.lineOf(reveal.line) }}
           onChip={forms.onChip} popover={forms.popover} onChange={editor.edit} onSave={() => void editor.save()} onSelection={bar.onSelection} select={bar.select}
           annotations={isPreview ? undefined : { ...annotations, passage: bar.passage }} anchorOf={shown.lineOf} onCaret={setCaret}
-          isMarginOpen={props.isMarginOpen} onDot={(annotation) => { props.onMargin(true); annotations.openAt(annotation); }}
+          isMarginOpen={props.isMarginOpen} onDot={annotations.openAt}
         />
       </div>
       <AssistFooter

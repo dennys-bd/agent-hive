@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { removeVariable } from '../../src/template-edit';
 import { CARD_HEIGHT } from '@/lib/annotation-layout';
 import { setLanguage } from '@/i18n';
+import { resetViewState } from '@/lib/view-state';
 import { AnnotationMargin } from '@/components/plugins/Annotations';
 import type { Annotations } from '@/hooks/use-annotations';
 import type { AgentAnnotation } from '../../src/reviewer';
@@ -37,6 +38,7 @@ async function open(): Promise<void> {
 beforeEach(() => {
   setLanguage('pt');
   resetMonacoFakes();
+  resetViewState({ pluginsView: { isMarginOpen: true } }); // #1233: the margin starts closed; these cases read its column
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 

@@ -8,6 +8,7 @@ import { type Plugins, statusOf } from '@/hooks/use-plugins';
 import type { MessageKey } from '@/i18n';
 import { getJson, sendJson } from '@/lib/api';
 import { HIVE_ORIGIN, mainPathOf, sectionOf, versionToOpen } from '@/lib/plugins';
+import { readPluginsView, writePluginsView } from '@/lib/plugins-view-state';
 import type { EditorMode } from '@/lib/template-view';
 
 /** The skill editor's state (#319, #320): held by usePluginsDock, in the always-mounted dock, so it outlives the view. */
@@ -97,7 +98,8 @@ function useOpenVersion(item: CatalogueItem | undefined) {
 
 // The editor's view (decisions 15, 18, 22): one mode and one "view as" for every item, the collapsed `##` per item
 function useViewState(id: string): Pick<ItemEditor, 'mode' | 'setMode' | 'viewAs' | 'setViewAs' | 'collapsed' | 'toggle'> {
-  const [mode, setMode] = useState<EditorMode>('visual');
+  const [mode, setShownMode] = useState<EditorMode>(() => readPluginsView().mode);
+  const setMode = (next: EditorMode): void => { setShownMode(next); writePluginsView({ mode: next }); }; // #1233: kept across a restart
   const [viewAs, setViewAs] = useState<string>();
   const [collapsedOf, setCollapsedOf] = useState<Readonly<Record<string, readonly number[]>>>({});
   const toggle = (line: number): void => setCollapsedOf((prev) => {
