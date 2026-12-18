@@ -44,7 +44,7 @@ test('the smoke round reads each run\'s tests result and fails when the suite is
 test('/hive:benchmark has hive:benchmark-reviewer read the draft, at most reviewRounds times, then runs the smoke round from a second draft (#1109)', async () => {
   const text = await skillText();
   for (const part of ['`Use the hive:benchmark-reviewer agent', 'Rounds at most: {{ reviewRounds }}', '`pairs: 1`', 'a second draft', '`from`']) assert.ok(text.includes(part), part);
-  for (const part of [`${PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>`, '`hive-<token>-`', 'removes those worktrees when it ends', '`*-benchmark-<smoke id>-clone--hive-worktrees-hive-<token>-*`', 'refuses the run', '`CODEX_HOME`', 'At most two smoke drafts', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
+  for (const part of [`${PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>`, '`hive-<token>-`', 'removes those worktrees when it ends', '`*-benchmark-<smoke id>-clone--hive-worktrees-hive-<token>-*`', 'refuses the run', '`CODEX_HOME`', 'Smoke drafts at most: {{ smokeRound }}', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
   for (const part of ['`status`, `delivered` and `total`', 'a `runTimeoutMs`', 'a model: the model each stage', 'a prompt or a flow: nothing beyond step 2', '## Stops']) assert.ok(text.includes(part), part);
 });
 

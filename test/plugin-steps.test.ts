@@ -12,9 +12,9 @@ const REVIEWS: Step = { min: 0, default: 2 };
 const STEPS: Record<string, Record<string, Step>> = {
   'skills/spec/SKILL.md.liquid': { reviewRounds: REVIEWS, architect: true, humanApproval: false },
   'skills/plan/SKILL.md.liquid': { reviewRounds: REVIEWS, humanApproval: false },
-  'skills/build/SKILL.md.liquid': { codeReview: true, securityReview: true },
+  'skills/build/SKILL.md.liquid': { codeReview: true, securityReview: true, fixTries: { min: 1, default: 3 } },
   'skills/decomposition/SKILL.md.liquid': { reviewRounds: REVIEWS, decompositionPauses: true, humanApproval: false },
-  'skills/benchmark/SKILL.md.liquid': { reviewRounds: REVIEWS, smokeRound: true },
+  'skills/benchmark/SKILL.md.liquid': { reviewRounds: REVIEWS, smokeRound: { min: 0, default: 2 } },
   'agents/designer.md.liquid': { reviewRounds: REVIEWS },
   'agents/system-designer.md.liquid': { reviewRounds: REVIEWS },
 };
@@ -181,8 +181,8 @@ test('/hive:decomposition asks for the approval just before its end, and its ref
 
 test('/hive:benchmark without a smoke round ends by saying the full draft is ready, unless its review still blocks it (#1215)', async () => {
   const text = await templateText('skills/benchmark/SKILL.md.liquid');
-  assert.match(bodyWith(text, { smokeRound: false }), /the reviewer's verdict, and tell the user\s+the full draft is ready to run, unless a finding is still blocking\./);
-  assert.match(bodyWith(text, { smokeRound: false, reviewRounds: 0 }), /Report the full draft's id, and tell the user\s+the full draft is ready to run\.\n/);
+  assert.match(bodyWith(text, { smokeRound: 0 }), /the reviewer's verdict, and tell the user\s+the full draft is ready to run, unless a finding is still blocking\./);
+  assert.match(bodyWith(text, { smokeRound: 0, reviewRounds: 0 }), /Report the full draft's id, and tell the user\s+the full draft is ready to run\.\n/);
   assert.doesNotMatch(bodyWith(text), /^## \d/m, 'a section is named, never numbered');
 });
 
@@ -208,6 +208,12 @@ test('a count is said as its value, in words that hold for any number (#1221)', 
       }
     }
   }
+  for (const count of [1, 5]) {
+    const build = await flat('skills/build/SKILL.md.liquid', { fixTries: count });
+    for (const said of [`attempts per failure at most: ${count} (see`, `Attempts per failure at most: ${count}. When it still fails after the last,`, `after build-fix attempt ${count},`]) assert.ok(build.includes(said), said);
+    const smoke = await flat('skills/benchmark/SKILL.md.liquid', { smokeRound: count });
+    assert.ok(smoke.includes(`Smoke drafts at most: ${count}. After the last,`), String(count));
+  }
 });
 
 test('/hive:build keeps both of its reviews whatever reviewRounds says (#1221)', async () => {
@@ -221,6 +227,6 @@ test('no file of the plugin names a variable reviewRounds replaced, and no descr
     assert.doesNotMatch(await readFile(join(parentPath, name), 'utf8'), /\b(spec|plan|decomposition|benchmark|design|systemDesign)Review\b/, name);
   }
   for (const path of Object.keys(STEPS)) {
-    assert.doesNotMatch(String(parseTemplate(await templateText(path)).header.description), /\b(two|three|\d+) rounds/i, path);
+    assert.doesNotMatch(String(parseTemplate(await templateText(path)).header.description), /\b(two|three|\d+) (rounds|tries|attempts|smoke)/i, path);
   }
 });

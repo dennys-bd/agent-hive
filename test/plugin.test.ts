@@ -24,7 +24,7 @@ const agentText = (agent: string): Promise<string> => readFile(join(PLUGIN, agen
 const VARIABLES: Record<string, string[]> = {
   'spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'reviewRounds', 'architect', 'humanApproval'],
   'plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand', 'reviewRounds', 'humanApproval'],
-  'build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'codeReview', 'securityReview', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
+  'build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'codeReview', 'securityReview', 'fixTries', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
   decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'reviewRounds', 'decompositionPauses', 'humanApproval'],
   'benchmark': ['chatLanguage', 'reviewRounds', 'smokeRound'],

@@ -1,6 +1,6 @@
 ---
 name: build
-description: 'Build stage for one task: TDD from the plan task by task, build-fix (at most 3 tries per failure), then the reviews of the whole diff that the workspace''s values turn on, the check against the spec''s Done, the UI check, the walkthrough and the PR. Autonomous, no questions; never moves the task in its source.'
+description: 'Build stage for one task: TDD from the plan task by task, build-fix (a limited number of tries per failure), then the reviews of the whole diff that the workspace''s values turn on, the check against the spec''s Done, the UI check, the walkthrough and the PR. Autonomous, no questions; never moves the task in its source.'
 variables:
   specsDir: { default: docs/hive/specs }
   plansDir: { default: docs/hive/plans }
@@ -8,6 +8,7 @@ variables:
   walkthrough: { type: boolean, default: true }
   codeReview: { type: boolean, default: true }
   securityReview: { type: boolean, default: true }
+  fixTries: { type: integer, min: 1, default: 3 }
   designsDir: { default: docs/hive/design }
   docsLanguage: { default: English }
   chatLanguage: { default: null }
@@ -120,7 +121,7 @@ below, the repository's default branch
 | Stage | Who |
 |---|---|
 | Implementation | `hive:tdd`, one dispatch per task of the plan |
-| Build-fix | this session, no subagent; at most 3 attempts per failure (see "Build-fix") |
+| Build-fix | this session, no subagent; attempts per failure at most: {{ fixTries }} (see "Build-fix") |
 {%- if codeReview %}
 | Code review | `hive:code-reviewer`, on the whole diff |
 {%- endif %}
@@ -190,7 +191,7 @@ gets it green: no refactoring, no architecture change, no improvement.
 5. **Rerun the command.** Green: commit the fix. Still failing: start
    again from step 1 with the new output.
 
-At most 3 attempts per failure. When it still fails after the third,
+Attempts per failure at most: {{ fixTries }}. When it still fails after the last,
 stop with the error and name the uncommitted changes left in place. A
 fix that needs the plan changed is a stop at once, with why: getting to
 green would take a refactoring or an architecture change, a new feature
@@ -350,7 +351,7 @@ run's result is `pr`, the URL of the code PR that targets the base
 1. a dirty working tree, or the session is on the base branch;
 2. no plan found;
 3. a decision no assumption settles safely;
-4. a failure still there after 3 build-fix attempts, or one whose fix
+4. a failure still there after build-fix attempt {{ fixTries }}, or one whose fix
    needs the plan changed;
 5. a `hive:tdd` dispatch that answers its task cannot be built as written
 {%- if codeReview or securityReview -%}
