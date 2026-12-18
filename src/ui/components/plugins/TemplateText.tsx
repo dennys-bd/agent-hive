@@ -8,6 +8,7 @@ import type { LineSelection } from '@/lib/assist-view';
 import { t } from '@/i18n';
 import { type Glyph, glyphsOf } from '@/lib/annotation-layout';
 import { languageOf, loadMonaco } from '@/lib/editor-models';
+import type { HiddenMatches } from '@/lib/hidden-matches';
 import type { Severity } from '../../../template-lint';
 import { type Chip, type Decoration, isMarkdown, type LineRange } from '@/lib/template-view';
 
@@ -35,6 +36,8 @@ export interface TemplateTextProps {
   onCaret?(line: number): void; // #492: the caret's line, for the map to raise its block
   isMarginOpen?: boolean; // #980: the view's switch, open when absent; closed, no column and a dot per annotated line in the glyph margin
   onDot?(annotation: EditorAnnotation): void; // #980: a click on a dot, with its line's first annotation
+  onFind?(matches: HiddenMatches | undefined): void; // #1233: the open find's matches in hidden lines
+  findReturn?: number; // #1233: bumped after a mode switch, so an open find takes the focus back
 }
 
 const SAME_LINE = (line: number): number => line;
@@ -92,9 +95,10 @@ function dotAt({ isMarginOpen = true, annotations, anchorOf = SAME_LINE, onDot }
 
 // The editor over a model of its own, made per modelKey and disposed with it: the buffer is useItemEditor's, the model only shows it. The
 // latest props reach Monaco's listeners through a ref
-function useTemplateEditor(host: RefObject<HTMLDivElement | null>, props: TemplateTextProps): { view: View | undefined; lineHeight: number } {
+function useTemplateEditor(host: RefObject<HTMLDivElement | null>, props: TemplateTextProps): { view: View | undefined; lineHeight: number; wordSeparators: string } {
   const [view, setView] = useState<View>();
   const [lineHeight, setLineHeight] = useState(0);
+  const [wordSeparators, setWordSeparators] = useState('');
   const latest = useRef(props);
   useEffect(() => { latest.current = props; });
   const { modelKey, path } = props;
@@ -117,12 +121,13 @@ function useTemplateEditor(host: RefObject<HTMLDivElement | null>, props: Templa
         if (target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) dotAt(latest.current, target.position?.lineNumber ?? 0);
       });
       setLineHeight(open.editor.getOption(monaco.editor.EditorOption.lineHeight)); // #980: an open card that grows upward ends at its line's bottom
+      setWordSeparators(open.editor.getOption(monaco.editor.EditorOption.wordSeparators)); // #1233: what the find's whole word reads
       setView(open.editor);
       dispose = () => { typing.dispose(); selecting.dispose(); clicking.dispose(); open.dispose(); model.dispose(); };
     });
     return () => { live = false; dispose(); setView(undefined); };
   }, [host, modelKey, path]);
-  return { view, lineHeight };
+  return { view, lineHeight, wordSeparators };
 }
 
 // What the props say Monaco shows: the text, read-only and the font, the hidden lines, the marks, and the cursor of a map click
@@ -262,14 +267,14 @@ function Chips({ chips, topOf, onChip, popover }: ChipsProps) {
 export function TemplateText(props: TemplateTextProps) {
   const host = useRef<HTMLDivElement>(null);
   const [column, columnHeight] = useColumnHeight();
-  const { view, lineHeight } = useTemplateEditor(host, props);
+  const { view, lineHeight, wordSeparators } = useTemplateEditor(host, props);
   const { chips, onChip, popover, annotations, anchorOf = SAME_LINE, isReadOnly, isMarginOpen = true } = props;
   const marks = annotations?.list ?? NO_MARKS;
   const glyphs = useMemo(() => (isMarginOpen ? NO_GLYPHS : glyphsOf(marks, anchorOf)), [isMarginOpen, marks, anchorOf]);
   useLook(view, props, glyphs);
   useCaret(view, props.onCaret);
   useSelect(view, props.select);
-  useItemFind(view);
+  useItemFind(view, { hidden: props.hidden, wordSeparators, onFind: props.onFind, findReturn: props.findReturn });
   const scrollTop = useScrollTop(view);
   const topOf = (line: number): number => (view?.getTopForLineNumber(line) ?? 0) - scrollTop;
   return (

@@ -144,7 +144,7 @@ test('a first {{ x }} in SKILL.md saves as SKILL.md.liquid from SKILL.md: the ta
   const text = `${SPEC_TEXT}Run in {{ workspace }}.\n`;
   act(() => view().model.type(text));
   act(() => view().onSave());
-  expect(await screen.findByRole('status')).toHaveTextContent('renomeado para SKILL.md.liquid');
+  expect(await screen.findByText('renomeado para SKILL.md.liquid')).toHaveRole('status');
   expect(saves).toEqual([{ version: null, path: 'SKILL.md.liquid', text, from: 'SKILL.md' }]);
   expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('SKILL.md.liquid');
 });

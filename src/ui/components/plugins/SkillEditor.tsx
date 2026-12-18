@@ -10,7 +10,7 @@ import { BlockMap, type MapGap } from '@/components/plugins/BlockMap';
 import { ChainCard } from '@/components/plugins/ChainCard';
 import { ConditionPopover } from '@/components/plugins/ConditionPopover';
 import { FileTabs, type FileTabsProps } from '@/components/plugins/FileTabs';
-import { NOTE } from '@/components/plugins/FindNote';
+import { FindNote, NOTE } from '@/components/plugins/FindNote';
 import { type ChipPopover, type Reveal, type SelectCommand, TemplateText } from '@/components/plugins/TemplateText';
 import type { Annotations } from '@/hooks/use-annotations';
 import { type Assist, type AssistPick, useAssist } from '@/hooks/use-assist';
@@ -20,6 +20,7 @@ import { dotsOf, underlinesOf } from '@/lib/annotation-layout';
 import { type LineSelection, proposalLook } from '@/lib/assist-view';
 import { appendLine, formVariables } from '@/lib/chain-draft';
 import { isSettingsClosed, onShortcutKey } from '@/lib/dock-layout';
+import type { HiddenMatches } from '@/lib/hidden-matches';
 import { catalogueOf, HIVE_ORIGIN } from '@/lib/plugins';
 import { blockAt, type Chip, type EditorMode, isMarkdown, plainLook, previewLook, type TextLook, templateLook } from '@/lib/template-view';
 import { renderFor, WorkspaceValuesContext } from '@/lib/workspace-values';
@@ -165,6 +166,15 @@ function useModeKey(mode: EditorMode | undefined, onMode: (mode: EditorMode) => 
   useEffect(() => (hasModes ? onShortcutKey([[true, 'toggleEditorMode']], () => latest.current(), isSettingsClosed) : undefined), [hasModes]);
 }
 
+// #1233: the find's matches in hidden lines, and a mode switch that gives an open find the focus back; with none open the return does nothing
+function useTextFind(mode: EditorMode | undefined, onMode: (mode: EditorMode) => void) {
+  const [hiddenMatches, setHiddenMatches] = useState<HiddenMatches>();
+  const [findReturn, setFindReturn] = useState(0);
+  const switchMode = (next: EditorMode): void => { onMode(next); setFindReturn((n) => n + 1); };
+  useModeKey(mode, switchMode);
+  return { hiddenMatches, setHiddenMatches, findReturn, switchMode };
+}
+
 function EditorBody(props: BodyProps) {
   const { editor, annotations, item, read, path, fontFamily, workspaces } = props;
   const { isMd, parsed, map, workspace, preview, look } = useFileLook(props);
@@ -172,7 +182,7 @@ function EditorBody(props: BodyProps) {
   const { reveal, revealLine } = useTextReveal(annotations.revealed, props.onMargin);
   const isPreview = workspace !== undefined;
   const mode = isMd && !isPreview ? editor.mode : undefined; // no toggle in the preview, nor in a file with no map
-  useModeKey(mode, editor.setMode);
+  const find = useTextFind(mode, editor.setMode); // #1233
   const isWritable = !isPreview && !editor.isReadOnly; // #320, decision 8: the original once the item has a version reads as the preview does
   const assist = useAssist({ editor, path, pick: props.pick, isWritable });
   const canEdit = isWritable && assist.status === 'idle'; // #331: no writer of the buffer while the agent works or proposes
@@ -189,6 +199,7 @@ function EditorBody(props: BodyProps) {
         onAdd={item.kind === 'skill' && canEdit ? editor.newFile : undefined} mode={mode} onMode={editor.setMode} margin={margin}
       />
       <Notes editor={editor} annotations={annotations} workspace={workspace} failedLine={preview?.ok === false ? preview.errors[0]?.line : undefined} />
+      <FindNote matches={find.hiddenMatches} isPreview={preview?.ok === true} isReadOnly={!canEdit} onShowText={mode === undefined ? undefined : () => find.switchMode('text')} />
       <div className="flex min-h-0 flex-1">
         {isMd ? (
           <BlockMap
@@ -203,7 +214,7 @@ function EditorBody(props: BodyProps) {
           fontFamily={fontFamily} hidden={shown.hidden} decorations={decorations} chips={shown.chips} reveal={reveal && { ...reveal, line: shown.lineOf(reveal.line) }}
           onChip={forms.onChip} popover={forms.popover} onChange={editor.edit} onSave={() => void editor.save()} onSelection={bar.onSelection} select={bar.select}
           annotations={isPreview ? undefined : { ...annotations, passage: bar.passage }} anchorOf={shown.lineOf} onCaret={setCaret}
-          isMarginOpen={props.isMarginOpen} onDot={annotations.openAt}
+          isMarginOpen={props.isMarginOpen} onDot={annotations.openAt} onFind={find.setHiddenMatches} findReturn={find.findReturn}
         />
       </div>
       <AssistFooter
