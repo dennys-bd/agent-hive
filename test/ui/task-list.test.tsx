@@ -18,7 +18,7 @@ const task = (id: string, at?: string, item: Partial<Item> = {}, extra: Partial<
 });
 const state = (tasks: WithWork[], workers: Worker[] = []): State => withPointedWork({
   signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers, terminals: [], flows: FLOWS, ...flatten(FLOWS), tasks, sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [],
-  workspaces: ['hive'], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
+  workspaces: ['hive'], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, trees: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
 });
 const display = (patch: Partial<DisplayOptions> = {}): DisplayOptions => ({ ...DISPLAY_DEFAULTS, ...patch });
 const FLAT = display({ tree: false });
@@ -82,4 +82,12 @@ test('pageCut ends a page at LIST_PAGE rows or at the end of a shorter list, and
   expect(pageCut(rowsOf([...loose(21), ...treeOf('C', 4), ...loose(5)]), LIST_PAGE)).toBe(25);
   expect(pageCut(rowsOf([...loose(23), ...treeOf('B', 3), ...treeOf('D', 4)]), LIST_PAGE)).toBe(26);
   expect(pageCut(rowsOf(treeOf('E', 30)), LIST_PAGE)).toBe(30);
+});
+
+test('an epic\'s count takes in its archived children, as its card does; a child archived alone still gives one (#1213)', () => {
+  const s = state([task('1', 'build', { source: 'board', children: ['I2'] }), task('2', 'spec', { source: 'board', parent: 'I1' }), task('3', 'build', { source: 'board' })]);
+  const member = (id: string) => ({ itemId: `I${id}`, id, title: id, url: `https://github.com/acme/r/issues/${id}`, closed: true, reason: 'project' as const });
+  const trees = { board: { members: [member('8'), member('9')], children: { I1: ['I2', 'I8'], I3: ['I9'] } } };
+  const counts = listGroups({ ...s, trees }, display(), '')[0].rows.map((r) => [r.task.item.id, r.children]);
+  expect(counts).toEqual([['1', { done: 1, total: 2 }], ['2', undefined], ['3', { done: 1, total: 1 }]]);
 });

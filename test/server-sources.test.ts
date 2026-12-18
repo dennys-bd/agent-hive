@@ -9,7 +9,7 @@ import { initialState } from '../src/orchestrator.js';
 import { createServer, type HiveServer } from '../src/server.js';
 import { renamesRefusal } from '../src/settings-save.js';
 import type { LegacyStage } from '../src/config-migrate.js';
-import type { Source, SourceItem, SourceSpec, Task, Config, SettingsBody } from '../src/types.js';
+import type { Source, SourceItem, SourceSpec, SourceTree, Task, Config, SettingsBody } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../src/types.js';
 import { bodyFlows, AUTH, combConfig, EPICS, FILTER, FIXED, fakeLog, fakeSpawn, goneItem, LOCAL_STAGES, move, OPTIONS, workspacesAt, tempHive, withToplevel } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
@@ -18,7 +18,7 @@ import { noCreateMessage, notInFlowNotice } from '../src/create-task.js';
 
 // Several sources per Comb (#180): two GitHub-shaped sources, `work` (project 6) and `notes` (project NOTES_PROJECT), both fakes a test fills,
 // breaks and reads the writes of. The fakes list raw ids; the server namespaces them (`work:12`), as it does a real adapter.
-interface FakeSource { listed: SourceItem[]; failure?: string; writes: string[]; built: number; made: number; hidden?: boolean; createError?: Error } // writes: `id→column` moves, `id type` actions
+interface FakeSource { listed: SourceItem[]; tree?: SourceTree; failure?: string; writes: string[]; built: number; made: number; hidden?: boolean; createError?: Error } // writes: `id→column` moves, `id type` actions
 interface Sources { base: string; home: string; server: HiveServer; work: FakeSource; notes: FakeSource; body: SettingsBody; lines: string[] }
 
 const STAGES: LegacyStage[] = [
@@ -41,6 +41,7 @@ async function startSources(t: TestContext, maxConcurrent = 0, qualifyNotes = tr
         if (fake.failure) throw new Error(fake.failure);
         return [...fake.listed];
       },
+      tree: () => fake.tree,
       setColumn: async (itemId, column) => { fake.writes.push(`${itemId}→${column}`); },
       apply: async (itemId, action) => { fake.writes.push(`${itemId} ${action.type}`); },
       create: async ({ title, column }) => { if (fake.createError) throw fake.createError; fake.made += 1; const id = String(100 + fake.made); fake.writes.push(`create ${title}→${column}`); if (!fake.hidden) fake.listed.push(listing(id, title)); return { itemId: id, ref: { id, url: `https://github.com/acme/app/issues/${id}` } }; },
@@ -63,6 +64,18 @@ async function startSources(t: TestContext, maxConcurrent = 0, qualifyNotes = tr
   await server.poll(); // the save's own poll runs in the background (#59): settle it on the empty listings
   return { base, home, server, work: fakes.work, notes: fakes.notes, body, lines };
 }
+
+test('a poll puts its source\'s tree in the state under the namespaced ids, and one whose member read failed keeps the last (#1213)', async (t) => {
+  const { server, work } = await startSources(t);
+  const member = { itemId: 'M', id: '7', title: 'Old', url: 'https://github.com/acme/r/issues/7', closed: true, reason: 'project' as const };
+  work.tree = { members: [member], children: { E: ['M'] } };
+  await server.poll();
+  const stored = { work: { members: [{ ...member, itemId: 'work:M' }], children: { 'work:E': ['work:M'] } } };
+  assert.deepEqual(server.getState()?.trees, stored);
+  work.tree = undefined;
+  await server.poll();
+  assert.deepEqual(server.getState()?.trees, stored);
+});
 
 test('each task is written on its own source with the adapter\'s own id; qualifyId shows notes-12 beside work\'s 12 (#180)', async (t) => {
   const sources = await startSources(t, 2);

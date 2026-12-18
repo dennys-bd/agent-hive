@@ -14,7 +14,7 @@ import { parseAuth } from './config.js';
 import { isNetworkError } from './fork.js';
 import type { Logger } from './log.js';
 import type { ItemStore } from './read-model/items.js';
-import type { Source, SourceConfig, SourceSpec, Config, FieldValue, FieldWrite, Gql, Item, ItemBlockers, BlockerRef, ProjectView, ReadOptions, RelationChange, SourceItem, SourceItemRead } from './types.js';
+import type { Source, SourceConfig, SourceSpec, Config, FieldValue, FieldWrite, Gql, Item, ItemBlockers, BlockerRef, ProjectView, ReadOptions, RelationChange, SourceItem, SourceItemRead, SourceTree } from './types.js';
 import { flatten } from './flows.js';
 
 /** #820: what a test fakes of a jira source; each part defaults to the real one: jiraFetch, the stored login, the name rewrite. */
@@ -97,17 +97,23 @@ export function namespaced(entry: SourceConfig, adapter: Source, grammar: RefGra
   const shownPrefix = entry.prefix ?? entry.name;
   const named = (id: string): string => `${prefix}${id}`;
   // #28: the tree links name items too, so they carry the same prefix as itemId; an absent key stays absent
-  const tree = ({ parent, children, closedChildren }: Item): Partial<Item> => ({
+  const linked = ({ parent, children, closedChildren }: Item): Partial<Item> => ({
     ...(parent === undefined ? {} : { parent: named(parent) }),
     ...(children === undefined ? {} : { children: children.map(named) }),
     ...(closedChildren === undefined ? {} : { closedChildren: closedChildren.map(named) }),
   });
   const ids = blockerIds(entry.qualifyId, shownPrefix, grammar);
-  const item = (t: Item): Item => ({
-    ...t, ...tree(t), ...(t.blockers ? { blockers: ids.shownBlockers(t.blockers) } : {}),
-    itemId: named(t.itemId), source: entry.name, ...(entry.qualifyId ? { id: `${shownPrefix}-${t.id}` } : {}),
+  const shownId = (id: string): string => (entry.qualifyId ? `${shownPrefix}-${id}` : id);
+  // #1213: the tree members under the ids the listed tasks carry
+  const shownTree = ({ members, children }: SourceTree): SourceTree => ({
+    members: members.map((m) => ({ ...m, itemId: named(m.itemId), id: shownId(m.id) })),
+    children: Object.fromEntries(Object.entries(children).map(([id, under]) => [named(id), under.map(named)])),
   });
-  const { comments, comment, createDepth, project, fieldsOf, setField, create, relate, findBlockers, setRelation, stored } = adapter;
+  const item = (t: Item): Item => ({
+    ...t, ...linked(t), ...(t.blockers ? { blockers: ids.shownBlockers(t.blockers) } : {}),
+    itemId: named(t.itemId), source: entry.name, id: shownId(t.id),
+  });
+  const { comments, comment, createDepth, project, fieldsOf, setField, create, relate, findBlockers, setRelation, stored, tree } = adapter;
   const shown = (list: SourceItem[]): SourceItem[] => list.map((c) => ({ ...c, item: item(c.item) })); // #191: listItems' and stored's one mapping
   // #756: the native view's rows under the same namespaced ids the listed tasks carry, so a row finds its task; the id stays the issue number
   const rows = (view: ProjectView): ProjectView => ({ ...view, items: view.items.map((i) => ({ ...i, itemId: `${prefix}${i.itemId}` })) });
@@ -125,6 +131,11 @@ export function namespaced(entry: SourceConfig, adapter: Source, grammar: RefGra
   return {
     ...adapter,
     listItems: async () => shown(await adapter.listItems()),
+    // #1213: absent stays absent, and so does an answer not read yet
+    ...(tree ? { tree: () => {
+      const found = tree();
+      return found && shownTree(found);
+    } } : {}),
     item: async (itemId, url) => read(await adapter.item(own(itemId), url)),
     ...(stored ? { stored: async () => shown(await stored()) } : {}),
     setColumn: (itemId, column) => adapter.setColumn(own(itemId), column),

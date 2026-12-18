@@ -1,4 +1,4 @@
-import type { InheritedBlocker, Item } from '../types.js';
+import type { InheritedBlocker, Item, SourceTree, TreeMember } from '../types.js';
 import type { GhItemNode } from './github-queries.js';
 
 // A Project's tree (#211, #28): what the poll groups and links its items by. Its own file since #190, so github.ts stays under 400 lines
@@ -104,3 +104,28 @@ export const treeFields = ({ parent, children, closedChildren }: TreeLinks): Pic
 // #28: the last listing with one re-read node in its place (appended when the listing lacked it), so its links equal the next poll's
 export const inPlace = (nodes: GhItemNode[], node: GhItemNode): GhItemNode[] =>
   nodes.some((n) => n.id === node.id) ? nodes.map((n) => (n.id === node.id ? node : n)) : [...nodes, node];
+
+/** #1213: the nodes of each tree that holds a kept task, less the kept ones, as members, with the child order of every parent in it. A tree
+ * with no member adds nothing: its tasks' own links say it all. Both adapters build theirs here, over their own links. */
+export function membersOf(links: ReadonlyMap<string, TreeLinks>, kept: ReadonlySet<string>, memberOf: (id: string) => TreeMember | undefined): SourceTree {
+  const near = (id: string): string[] => {
+    const { parent, children = [] } = links.get(id) ?? {};
+    return parent === undefined ? children : [parent, ...children];
+  };
+  const members: TreeMember[] = [];
+  const children: Record<string, string[]> = {};
+  const seen = new Set<string>();
+  for (const start of kept) {
+    if (seen.has(start)) continue;
+    const tree = reach(start, near);
+    for (const id of tree) seen.add(id);
+    const found = tree.filter((id) => !kept.has(id)).flatMap((id) => memberOf(id) ?? []);
+    if (found.length === 0) continue;
+    members.push(...found);
+    for (const id of tree) {
+      const under = links.get(id)?.children ?? [];
+      if (under.length > 0) children[id] = under;
+    }
+  }
+  return { members, children };
+}

@@ -7,7 +7,7 @@ import { isLocalActivityId, pruneRecords } from './activities.js';
 import { savedAgent } from './agents.js';
 import { replaceFile } from './replace-file.js';
 import { parseAccounts } from './accounts-config.js';
-import { isCount, isDate, isJsonObject, isRule, isStringArray, loadActivity, loadRecord, SLUG } from './state-guards.js';
+import { isCount, isDate, isJsonObject, isRule, isStringArray, loadActivity, loadRecord, loadTrees, SLUG } from './state-guards.js';
 import { MOVED_TASK_KEYS, migrateLocals, migrateWork, migrateWorker } from './state-migrate.js';
 import type { WorkspaceNames } from './tasks.js';
 import { loadBenchmark } from './benchmark-guards.js';
@@ -204,6 +204,7 @@ function normalize(parsed: State, hiveDir: string, scope?: WorkspaceNames): Stat
     workspaceColors: {}, // idem (#78)
     workspaceMachines: {}, // idem (#931)
     syncs: isJsonObject(parsed.syncs) ? Object.fromEntries(Object.entries(parsed.syncs).map(([name, sync]) => [name, syncOf(sync)])) : {}, // the keys are overwritten by the config on boot (#180)
+    trees: loadTrees(parsed.trees), // #1213: none in a file from before it; the next poll fills it
     tasks,
     ...work,
     sourceOrder: isStringArray(parsed.sourceOrder) ? parsed.sourceOrder : [], // files from before the order existed: the first poll fills it

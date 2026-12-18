@@ -6,7 +6,7 @@ import { TreeHoverContext } from '@/components/tree-hover';
 import { setLanguage } from '@/i18n';
 import { readFlowView } from '@/lib/flow-view';
 import { resetViewState } from '@/lib/view-state';
-import type { Item, Stage, State, Task, Worker } from '../../src/types';
+import type { Item, SourceTree, Stage, State, Task, TreeMember, Worker } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
@@ -16,7 +16,7 @@ type Links = Pick<Item, 'parent' | 'children' | 'closedChildren'>;
 const node = (id: string, links: Links = {}, extra: Partial<WithWork> = {}): WithWork => ({
   item: { itemId: `I${id}`, id, title: `Task ${id}`, body: '', url: '', ...links }, stage: 'dev', boardColumn: 'Ready', auto: true, ...extra,
 });
-// 1 lists 2, 3 and 9; 2 lists 4 and 5; 9 has no task and GitHub closed it. 3 waits for the user, 4 sits in the last stage, 5 ran out of
+// No epic is stamped, as under `run`: every node is a segment. 1 lists 2, 3 and 9; 2 lists 4 and 5; 9 has no task and GitHub closed it. 3 waits for the user, 4 sits in the last stage, 5 ran out of
 // tries; 7 is in no tree
 const TREE = [
   node('1', { children: ['I2', 'I3', 'I9'], closedChildren: ['I9'] }),
@@ -29,7 +29,7 @@ const TREE = [
 const WAITING: Worker = { id: 's1', status: 'waiting', activityId: activityIdOf('I3'), runId: 'W1' };
 const state = (tasks: WithWork[] = TREE, workers: Worker[] = [WAITING]): State => withPointedWork({
   signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers, terminals: [], ...flowed(stages, []), tasks, sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [], workspaces: ['hive'],
-  sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
+  sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, trees: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
 });
 // withPointedWork splits each fixture, so the section gets the state's own task
 const taskOf = (s: State, itemId: string): Task => s.tasks.find((c) => c.item.itemId === itemId)!;
@@ -49,7 +49,7 @@ test('árvore is a details open by default: the count, the marks and the bar sit
   const details = section() as HTMLDetailsElement;
   expect(details.open).toBe(true);
   const summary = details.querySelector('summary')!;
-  expect(within(summary).getByText('5 tarefas · 2/5 done')).toHaveClass('truncate', 'text-muted-foreground');
+  expect(within(summary).getByText('6 tarefas · 2/6 done')).toHaveClass('truncate', 'text-muted-foreground');
   expect(within(summary).getByTitle('esperando você')).toHaveTextContent('● 1');
   expect(within(summary).getByTitle('tentativas esgotadas')).toHaveTextContent('● 1');
   expect(summary.querySelector('[data-tree-bar]')).not.toBeNull();
@@ -57,7 +57,7 @@ test('árvore is a details open by default: the count, the marks and the bar sit
   expect(within(section()).getByText(HINT)).toHaveClass('sr-only');
 });
 
-test('on a leaf the outline lists the tree from the root, depth first, the leaf marked; each row reads its stage and its status word, indented by depth; the bar draws every node below the root (#36)', () => {
+test('on a leaf the outline lists the tree from the root, depth first, the leaf marked; each row reads its stage and its status word, indented by depth; the bar draws every node, the root first (#36, #1213)', () => {
   render(<Section open="I4" />);
   expect(labels()).toEqual(['#1 Task 1', '#2 Task 2', '#4 Task 4', '#5 Task 5', '#3 Task 3']);
   expect(rows().map((li) => li.style.paddingLeft)).toEqual(['8px', '24px', '40px', '40px', '24px']);
@@ -69,13 +69,13 @@ test('on a leaf the outline lists the tree from the root, depth first, the leaf 
   expect(within(rows()[4]).getByText('esperando você')).toHaveClass('text-waiting');
   expect(within(rows()[3]).getByText('vazio')).toHaveClass('text-muted-foreground');
   const segments = [...section().querySelectorAll('[data-tree-bar] > span')];
-  expect(segments.map((s) => s.className.match(/bg-[a-z-]+/)?.[0])).toEqual(['bg-empty', 'bg-muted-foreground', 'bg-empty', 'bg-waiting', 'bg-muted-foreground']);
+  expect(segments.map((s) => s.className.match(/bg-[a-z-]+/)?.[0])).toEqual(['bg-empty', 'bg-empty', 'bg-muted-foreground', 'bg-empty', 'bg-waiting', 'bg-muted-foreground']);
 });
 
-test('the header reads N tarefas · done/N done over every node below the root, then ● N for the tasks waiting for you and ● N for those out of tries, each only when non-zero (#36)', () => {
+test('the header reads N tarefas · done/N done over every node of the bar, then ● N for the tasks waiting for you and ● N for those out of tries, each only when non-zero (#36)', () => {
   const { rerender } = render(<Section open="I1" />);
   expect(within(section()).getByText('árvore')).toHaveClass('font-medium', 'text-foreground');
-  expect(within(section()).getByText('5 tarefas · 2/5 done')).toHaveClass('truncate', 'text-muted-foreground');
+  expect(within(section()).getByText('6 tarefas · 2/6 done')).toHaveClass('truncate', 'text-muted-foreground');
   expect(within(section()).getByTitle('esperando você')).toHaveTextContent('● 1');
   expect(within(section()).getByTitle('esperando você')).toHaveClass('text-waiting');
   expect(within(section()).getByTitle('tentativas esgotadas')).toHaveTextContent('● 1');
@@ -83,7 +83,7 @@ test('the header reads N tarefas · done/N done over every node below the root, 
   // The same tree with nobody waiting and no task out of tries
   const calm = TREE.map((c) => node(c.item.id, { parent: c.item.parent, children: c.item.children, closedChildren: c.item.closedChildren }, { stage: c.stage }));
   rerender(<Section s={state(calm, [])} open="I1" />);
-  expect(within(section()).getByText('5 tarefas · 2/5 done')).toBeInTheDocument();
+  expect(within(section()).getByText('6 tarefas · 2/6 done')).toBeInTheDocument();
   expect(within(section()).queryByTitle('esperando você')).not.toBeInTheDocument();
   expect(within(section()).queryByTitle('tentativas esgotadas')).not.toBeInTheDocument();
 });
@@ -107,8 +107,8 @@ test('a click on a row opens that task and hovering it names the task to TreeHov
   await user.click(within(section()).getByRole('button', { name: 'recolher #2 Task 2' }));
   expect(labels()).toEqual(['#1 Task 1', '#2 Task 2', '#3 Task 3']);
   expect(within(section()).getByRole('button', { name: 'expandir #2 Task 2' })).toHaveAttribute('aria-expanded', 'false');
-  expect(within(section()).getByText('5 tarefas · 2/5 done')).toBeInTheDocument();
-  expect(section().querySelectorAll('[data-tree-bar] > span')).toHaveLength(5);
+  expect(within(section()).getByText('6 tarefas · 2/6 done')).toBeInTheDocument();
+  expect(section().querySelectorAll('[data-tree-bar] > span')).toHaveLength(6);
   expect(readFlowView().outline).toEqual(['I2']);
   await user.hover(within(section()).getByText('#1 Task 1'));
   expect(setHoveredId).toHaveBeenLastCalledWith('I1');
@@ -128,4 +128,38 @@ test('the outline keeps the handoff row: no gap between rows, the list run 6px p
   expect(stage).not.toHaveAttribute('data-slot', 'badge');
   expect(stage).toHaveClass('rounded', 'border', 'px-1.5', 'leading-[18px]');
   expect(stage.parentElement).toHaveClass('gap-2');
+});
+
+// #1213: the tree's members, the issues that are no task in the Hive
+const member = (id: string, extra: Partial<TreeMember> = {}): TreeMember =>
+  ({ itemId: `I${id}`, id, title: `Task ${id}`, url: `https://github.com/acme/r/issues/${id}`, closed: true, reason: 'project', ...extra });
+const withTree = (tasks: WithWork[], tree: SourceTree): State => ({ ...state(tasks.map((c) => ({ ...c, item: { ...c.item, source: 'board' } })), []), trees: { board: tree } });
+
+test('a done member reads as a finished task, in the last stage with no mark; an open one shows its Status and why it is no task; the count is the bar\'s (#1213)', () => {
+  const tree = { members: [member('2', { status: 'In review' }), member('3', { closed: false, status: 'In progress' }), member('4', { closed: false, reason: 'filter' })], children: { I1: ['I2', 'I3', 'I4'] } };
+  render(<Section s={withTree([node('1')], tree)} open="I1" />);
+  expect(labels()).toEqual(['#1 Task 1', '#2 Task 2', '#3 Task 3', '#4 Task 4']);
+  expect(rows()[1]).toHaveTextContent(/^#2 Task 2done$/);
+  expect(rows()[2]).toHaveTextContent(/^#3 Task 3In progress◌ fora do Project$/);
+  expect(within(rows()[2]).getByText('◌ fora do Project')).toHaveClass('text-muted-foreground');
+  expect(rows()[3]).toHaveTextContent(/^#4 Task 4◌ fora do filtro$/);
+  expect(within(section()).getByText('4 tarefas · 1/4 done')).toBeInTheDocument();
+  expect(section().querySelectorAll('[data-tree-bar] > span')).toHaveLength(4);
+});
+
+test('a member\'s row is a link to its issue that opens no details and lights no card; an archived root collapses like any parent (#1213)', async () => {
+  const user = userEvent.setup();
+  const onOpenTask = vi.fn();
+  const setHoveredId = vi.fn();
+  const s = withTree([node('2')], { members: [member('1', { epic: true })], children: { I1: ['I2'] } });
+  render(<TreeHoverContext.Provider value={{ setHoveredId }}><Section s={s} open="I2" onOpenTask={onOpenTask} /></TreeHoverContext.Provider>);
+  const link = within(section()).getByRole('link', { name: /^#1 Task 1/ });
+  expect(link).toHaveAttribute('href', 'https://github.com/acme/r/issues/1');
+  expect([link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['_blank', 'noreferrer']);
+  await user.click(link);
+  expect(onOpenTask).not.toHaveBeenCalled();
+  expect(setHoveredId).not.toHaveBeenCalled();
+  expect(within(section()).getByText('1 tarefas · 0/1 done')).toBeInTheDocument(); // the epic has no segment
+  await user.click(within(section()).getByRole('button', { name: 'recolher #1 Task 1' }));
+  expect(labels()).toEqual(['#1 Task 1']); // the section stays, the tree being whole behind it
 });

@@ -37,6 +37,6 @@ export function requireSwitchAt(sources: readonly SourceConfig[], stages: readon
 /** The old top-level key (#30): no compat path. Its meanings swap, so the message says where it went and what each old value is now. */
 export function refuseTopLevelEpics(raw: Record<string, unknown>): void {
   if (raw.epics !== undefined) {
-    throw new Error(`${FILE}: "epics" moved into each source (comb.sources[].epics); the old "ignore" is now "hide" and the old "queue" is now "ignore"`);
+    throw new Error(`${FILE}: "epics" moved into each source (comb.sources[].epics); the old "ignore" is now "hide" and the old "queue" is now "run"`);
   }
 }

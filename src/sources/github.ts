@@ -22,6 +22,7 @@ import { hasListing, readListing, storedNodes, type ItemStore, type ListingKey }
 import { sourceLogin } from '../read-model/rows.js';
 import { readProject, storedProject, type ProjectRead } from './github-project.js';
 import { groupUnderEpics, inheritedBlockers, inPlace, statusOf, treeFields, treeLinks, type TreeLinks } from './github-tree.js';
+import { createTreeMembers } from './github-tree-members.js';
 import { applyOffProject, closeVariables, readOneItem } from './github-item.js';
 
 export { groupUnderEpics, treeLinks, type TreeLinks } from './github-tree.js';
@@ -124,6 +125,11 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
   let me: string | undefined; // the polling account's login, asked only when the filter says @me; a transport change builds a new adapter
   let lastNodes: GhItemNode[] = []; // #28: the last listing's nodes, what a field write's re-read reads its tree links over
   let contents = new Map<string, GhItemNode['content']>(); // every item the last listing saw, draft or filtered out: what apply acts on (#286)
+  // #1213: the tree members past the tasks. A listed node that passes the filter in a cited column and is no task fell to a blocked rule
+  const members = createTreeMembers({
+    gql, log, isHiding: epics === 'hide', isEpic: (node) => epics === 'show' && isEpicItem(node.content),
+    judge: (node) => (!matchesFilter(other, me, node) || cited.some((c) => c.column === statusOf(node)) ? 'filter' : 'listing'),
+  });
   // #190: with a read model the poll probes the project first and lists what the model holds; it reads in full only when the sync says so
   const sync = items && createItemsSync({ store: items, probe, listNodes, kept: (nodes) => keep(nodes), fetchRelations: (tasks) => fetchRelations(gql, tasks), log });
   // #190: every write makes the next poll read in full (a relation write does not move the probe). Cleared again once it lands: a poll that
@@ -156,6 +162,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     const pages = await pageItems(gql, ITEMS, { login, number }, sourceNotFound(owner, number), PROJECT_ITEM_LIMIT);
     if (pages.truncated) log?.warn(`source ${owner}/${number}: more than ${PROJECT_ITEM_LIMIT} items on the Project; the ones past them never reach the flow`);
     lastQuota = quotaFrom(pages.rateLimit);
+    if (resolved) await members.refresh(pages.nodes, resolved.projectId);
     return pages;
   }
 
@@ -186,14 +193,13 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     // Grouped before anything is dropped: an epic the Hive does not show still lends its place to its sub-issues (#211)
     return groupUnderEpics([...tasks.keys()]).flatMap<SourceItem>((item) => {
       if (filtered && !matchesFilter(other, me, item)) return []; // filtered out: to the Hive it is simply not on the source
-      if (epics === 'hide' && isEpicItem(item.content)) return []; // #30: not a task for the Hive: its sub-issues take its place; ignore and show list it
+      if (epics === 'hide' && isEpicItem(item.content)) return []; // #30: not a task for the Hive: its sub-issues take its place; run and show list it
       const task = tasks.get(item);
       return task === undefined ? [] : [task];
     });
   }
 
   const blockedOut = (tasks: SourceItem[]): SourceItem[] => tasks.filter((task) => matchesRules(blocked, task.item)); // #441: judged on the relations
-
   // Then the relations and the blocked rules (#441). The relations query answers blocking; blockedBy and the sub-issues ride on the nodes
   // (#282). #424: `inherited` is read over the whole listing, so the blocked rules see an ancestor's blockers. A failed query rejects the
   // poll, never "no blockers". What it read is kept for a write's answer (#190)
@@ -212,8 +218,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     lastNodes = nodes;
   }
 
-  // #191, #282: the Project's one listing under a login
-  const keyOf = (rows: string, who: string): ListingKey => ({ source: rows, project: `${who}/${number}` });
+  const keyOf = (rows: string, who: string): ListingKey => ({ source: rows, project: `${who}/${number}` }); // #191, #282: the Project's one listing under a login
 
   // #190: with a store and a login, the model's listing after a probe; without either (headless, setup mode, no login), the wire's, as before
   async function listItems(): Promise<SourceItem[]> {
@@ -221,12 +226,12 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     if (sync === undefined || rows === undefined) {
       const { nodes } = await listNodes();
       remember(nodes);
-      return listed(nodes);
+      return members.settle(nodes, await listed(nodes));
     }
     login ??= await ownerLogin(owner, gql);
     const read = await sync.list(keyOf(rows, login));
     remember(read.nodes);
-    return blockedOut(await sync.relate(rows, keep(read.nodes), read));
+    return members.settle(read.nodes, blockedOut(await sync.relate(rows, keep(read.nodes), read)));
   }
 
   // #191: the model's listing with no network call: the poll's item steps without the filter (`me` may need the network), and the stored
@@ -387,7 +392,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     return stored ?? readItemFields(gql, itemId, resolved.projectId);
   }
   return {
-    resolveFields, listItems, item, stored, setColumn: written(setColumn), create: written(create), apply: written(apply), settingsOptions, comments, project, fieldsOf,
+    resolveFields, listItems, tree: members.tree, item, stored, setColumn: written(setColumn), create: written(create), apply: written(apply), settingsOptions, comments, project, fieldsOf,
     setField: written(setField), relate: written(relate), findBlockers: searchBlockers, createOptions, quota: async () => lastQuota,
   };
 }

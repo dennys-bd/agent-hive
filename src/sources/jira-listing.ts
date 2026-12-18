@@ -2,11 +2,12 @@ import { STATUS } from '../field-values.js';
 import type { JsonValue, SourceItems, SourceItemValue, StoredSourceItem } from '../read-model/source-items.js';
 import { matchesRules } from '../task-filter.js';
 import { matchTaskProps } from '../task-props.js';
-import type { Item, ItemFacets, SourceConfig, SourceItem } from '../types.js';
+import type { Item, ItemFacets, SourceConfig, SourceItem, SourceTree, TreeMember } from '../types.js';
+import { membersOf, type TreeLinks } from './github-tree.js';
 import { relationsOf } from './jira-links.js';
 import { blockersOf, type CategoryOf, linkedIds, openBlockers, storedCategories, storedLinks } from './jira-relations.js';
 import type { JiraIssue } from './jira-queries.js';
-import { groupUnderParents, isHidden, treeLinks, withTree } from './jira-tree.js';
+import { DONE, groupUnderParents, isHidden, treeLinks, withTree } from './jira-tree.js';
 
 export type JiraSourceConfig = Extract<SourceConfig, { type: 'jira' }>;
 /** What the mapping reads of a stored issue: its row and its values, as the store and jiraItemOf both answer them. */
@@ -76,15 +77,41 @@ export function projectOf(issue: JiraIssue): string | undefined {
 /** What a listing reads of the source: its mapping, its project, its tree toggles and its epics keys. */
 export type ListedSource = Listed & Pick<JiraSourceConfig, 'project' | 'tree' | 'epics' | 'epicFollows' | 'switchAt'>;
 
-/** The scope's listing in its stored order, each issue as its task with its tree (#830), kept when its status is a cited column and it is no
- * parent `epics: hide` takes off; children follow their parent. The links are read over every stored issue, before a status drops one. The
- * linked issues' categories come from one store read for the whole listing, not one per link (#828). */
-export function listedTasks(items: Pick<SourceItems, 'listing' | 'items'>, rows: string, source: ListedSource, columns: ReadonlySet<string>): SourceItem[] {
+// Every stored issue of the scope as its task with its tree (#830), the links read over all of them, before a status drops one. The linked
+// issues' categories come from one store read for the whole listing, not one per link (#828)
+function storedTasks(items: Pick<SourceItems, 'listing' | 'items'>, rows: string, source: ListedSource): { stored: StoredSourceItem[]; links: Map<string, TreeLinks>; tasks: SourceItem[] } {
   const stored = items.items(rows, items.listing(rows, source.project));
   const links = treeLinks(stored, source.tree);
   const categoryOf = storedCategories(items, rows, linkedIds(stored));
-  const tasks = stored.map((s) => withTree(taskOf(s, source, categoryOf), links.get(s.item.nodeId), source)).filter((task) => columns.has(task.column));
-  return groupUnderParents(tasks).filter((task) => !isHidden(task, source));
+  return { stored, links, tasks: stored.map((s) => withTree(taskOf(s, source, categoryOf), links.get(s.item.nodeId), source)) };
+}
+
+const inColumns = (tasks: SourceItem[], source: ListedSource, columns: ReadonlySet<string>): SourceItem[] =>
+  groupUnderParents(tasks.filter((task) => columns.has(task.column))).filter((task) => !isHidden(task, source));
+
+/** The scope's listing in its stored order, each issue kept when its status is a cited column and it is no parent `epics: hide` takes off;
+ * children follow their parent. */
+export const listedTasks = (items: Pick<SourceItems, 'listing' | 'items'>, rows: string, source: ListedSource, columns: ReadonlySet<string>): SourceItem[] =>
+  inColumns(storedTasks(items, rows, source).tasks, source, columns);
+
+/** A poll's listing, the filter applied, with the tree members it left out (#1213): the stored issues of a listed task's tree, done by their
+ * status category. No read of Jira's: one archived or deleted there has left the store, and so the tree. Under `epics: hide`, none. */
+export function listedWithTree(items: Pick<SourceItems, 'listing' | 'items'>, rows: string, source: ListedSource & Pick<JiraSourceConfig, 'filter'>, columns: ReadonlySet<string>, me: string | undefined): { tasks: SourceItem[]; tree: SourceTree } {
+  const { stored, links, tasks: all } = storedTasks(items, rows, source);
+  const tasks = inColumns(all, source, columns).filter((task) => isListed(task, source, columns, me));
+  if (source.epics === 'hide') return { tasks, tree: { members: [], children: {} } };
+  const done = new Set(stored.filter((s) => s.item.data.statusCategory === DONE).map((s) => s.item.nodeId));
+  const byId = new Map(all.map((task) => [task.item.itemId, task]));
+  const memberOf = (itemId: string): TreeMember | undefined => {
+    const task = byId.get(itemId);
+    if (task === undefined) return undefined;
+    const { id, title, url, epic } = task.item;
+    return {
+      itemId, id, title, url, closed: done.has(itemId), reason: isFiltered(task, source, me) ? 'filter' : 'listing',
+      ...(task.column === '' ? {} : { status: task.column }), ...(epic === undefined ? {} : { epic: true as const }),
+    };
+  };
+  return { tasks, tree: membersOf(links, new Set(tasks.map((task) => task.item.itemId)), memberOf) };
 }
 
 /** The labels on the source's stored issues, once each and sorted (#826): Jira has no per-project list, and these are what the user picks from. */

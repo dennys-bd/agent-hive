@@ -25,7 +25,7 @@ const at = (hours: number, minutes: number): string => new Date(2026, 8, 29, hou
 const state = (tasks: Task[], extra: Partial<State> = {}): State => movedWork({
   signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers: [], terminals: [], ...flowed(stages, []), tasks, sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [],
   workspaces: ['hive', 'site', 'docs'], sourceWorkspaces: { roadmap: 'hive', notes: 'site' }, workspaceColors: {}, workspaceMachines: {}, commands: {},
-  syncs: { roadmap: { polledAt: at(9, 28) }, notes: { polledAt: at(9, 5) } },
+  trees: {}, syncs: { roadmap: { polledAt: at(9, 28) }, notes: { polledAt: at(9, 5) } },
   deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, ...extra,
 });
 const ROADMAP: SourceConfig = { name: 'roadmap', qualifyId: false, type: 'github', owner: 'acme', number: 6, filter: [], taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'show', epicFollows: 'aheadThenBehind', epicDeleteActivity: false, switchAt: 'fila' };
@@ -49,7 +49,7 @@ test('the tasks header reads todas as sources and the latest poll of every sourc
   expect(chips()).toEqual([]);
   expect(within(header()).queryByRole('button', { name: /^(hive|site)$/ })).not.toBeInTheDocument(); // a legend, not a filter
   expect(within(header()).getByText('atualizado 09:28')).toBeInTheDocument();
-  rerender(<Flow state={state(tasks, { syncs: {} })} flow={firstFlow(state(tasks, { syncs: {} }))} />);
+  rerender(<Flow state={state(tasks, { trees: {}, syncs: {} })} flow={firstFlow(state(tasks, { trees: {}, syncs: {} }))} />);
   expect(within(header()).queryByText(/^atualizado/)).not.toBeInTheDocument();
 });
 

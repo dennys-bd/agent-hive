@@ -12,7 +12,7 @@ import { decompositionTarget, decompositionWritten, TARGET_KEY } from './decompo
 import { mergeRateLimits } from './rate-limits.js';
 import { withPrStates } from './pull-requests.js';
 import { isTrackedPrUrl } from './repo-host.js';
-import type { AccountsConfig, Activity, ActivityRecord, SourceSync, Task, TaskBase, TaskPr, PrSlice, Flow, Effect, HiveEvent, HookPayload, RateLimits, Signal, Worker, State, Status, Item, RunPick } from './types.js';
+import type { AccountsConfig, Activity, ActivityRecord, SourceSync, SourceTree, Task, TaskBase, TaskPr, PrSlice, Flow, Effect, HiveEvent, HookPayload, RateLimits, Signal, Worker, State, Status, Item, RunPick } from './types.js';
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, SPAWN_FAILED } from './types.js';
 import { pruneUsage } from './usage.js';
 import { disableRule, dropExpiredDisables, enableRule, namedDisables } from './usage-rules.js';
@@ -63,7 +63,7 @@ export const STATUSES: readonly Status[] = ['empty', 'working', 'waiting', 'revi
 
 export function initialState(maxConcurrent: number): State {
   return {
-    signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent, workers: Array.from({ length: maxConcurrent }, emptyWorker), terminals: [], flows: [], stages: [], transitions: [], workspaces: [], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, tasks: [], activities: [], activityRecords: [], sourceOrder: [], usage: [], budget: {},
+    signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent, workers: Array.from({ length: maxConcurrent }, emptyWorker), terminals: [], flows: [], stages: [], transitions: [], workspaces: [], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, trees: {}, tasks: [], activities: [], activityRecords: [], sourceOrder: [], usage: [], budget: {},
     usageRules: [], disabledRules: [], localCount: 0, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT,
     rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, // #805
     benchmark: { experiments: [] }, // #458
@@ -205,7 +205,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'sourceQuota': return none(withSync(state, event.source, (s) => ({ ...s, quota: event.quota }))); // display and that source's backoff only: no fill, no effects
     case 'sourceBackoff': return none(withSync(state, event.source, (s) => withRetryWait(s, event.until))); // #812: no fill, no effects, like sourceQuota
     case 'pollFailed': return none(withSync(state, event.source, (s) => ({ ...s, error: event.message }))); // its tasks stay as they are
-    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
+    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources), trees: treesFor(state.trees, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
     case 'renameSources': return none(renameSources(state, event.renames)); // a save that renamed sources (#278): no fill; setSources and the poll follow
     case 'renameStages': return none(renameStages(state, event.renames)); // #861: no fill; setStages follows, and a running task reads its renamed stage at once
     case 'start': return start(state, event.itemId, event.base, event.workspace, event.local, event.runPick); // no fill: nothing loosened, so nothing else could open
@@ -430,6 +430,10 @@ function moveToStage(state: State, { taskId: id, stage: name, drop }: Extract<Hi
 export const syncsFor = (current: Record<string, SourceSync>, names: string[]): Record<string, SourceSync> =>
   Object.fromEntries(names.map((name) => [name, Object.hasOwn(current, name) ? current[name] : {}]));
 
+/** The kept sources' trees (#1213): a removed source's go, and a new one has none until its first poll. */
+export const treesFor = (current: Record<string, SourceTree>, names: string[]): Record<string, SourceTree> =>
+  Object.fromEntries(Object.entries(current).filter(([name]) => names.includes(name)));
+
 // The source's status through `change`; a source the Comb no longer has (a poll that outlived its removal) records nothing.
 function withSync(state: State, source: string, change: (status: SourceSync) => SourceSync): State {
   return Object.hasOwn(state.syncs, source) ? { ...state, syncs: { ...state.syncs, [source]: change(state.syncs[source]) } } : state;
@@ -445,7 +449,7 @@ function withRetryWait(status: SourceSync, until: string): SourceSync {
 
 // A source's listing (#180) merges only its own tasks, swaps its ids in the source order and stamps when it answered, clearing its error and its rate-limit wait (#812).
 // No source (#132) merges nothing but still settles a removed source's tasks and runs the deletions: the poll drives the fill and `after`.
-function poll(state: State, { source, items: listed, reads }: Extract<HiveEvent, { type: 'poll' }>): Reduced {
+function poll(state: State, { source, items: listed, reads, tree }: Extract<HiveEvent, { type: 'poll' }>): Reduced {
   const sources = Object.keys(state.syncs);
   if (source === undefined) { const settled = withoutLeft(state, markRemoved(state.tasks, sources, state)); return runActions(settled.state, settled.effects); }
   if (!sources.includes(source)) return none(state);
@@ -454,6 +458,7 @@ function poll(state: State, { source, items: listed, reads }: Extract<HiveEvent,
   const merged = withoutLeft(state, mergeTasks(state.tasks, state.flows, { source, items: listed, ...(reads === undefined ? {} : { reads }) }, sources, order, state, polledAt));
   return runActions(settleEntries(state.tasks, {
     ...withSync(merged.state, source, ({ error: _error, backoffUntil: _backoffUntil, ...status }) => ({ ...status, polledAt })), sourceOrder: order, error: undefined,
+    ...(tree === undefined ? {} : { trees: { ...state.trees, [source]: tree } }), // #1213: a failed member read keeps the last ones
   }), merged.effects);
 }
 

@@ -1,8 +1,7 @@
 import { expect, test } from 'vitest';
-import { collapseKey, groupTasks, hasTree, hiddenEpics, inTree, nodeRows, outlineRows, segmentTone, treeSegments, type TreeGroup } from '@/lib/tree-groups';
+import { collapseKey, groupTasks, hasTree, hiddenEpics, nodeRows, type TreeGroup } from '@/lib/tree-groups';
 import type { HiddenEpics } from '@/lib/flow-view';
 import type { Item, Task } from '../../src/types';
-import { activityIdOf, taskPairOf } from '../fixtures/work';
 
 type Links = Pick<Item, 'parent' | 'children' | 'closedChildren'>;
 const task = (itemId: string, links: Links = {}, stage = 'Build'): Task => ({
@@ -32,18 +31,9 @@ test('groupTasks names the real root for a node holding only a deep child or mis
   expect(shape(groupTasks(ALL, [S1, Y, A, S]))).toEqual([['S', ['S:0', 'S1:1']], ['R', ['A:1']], ['none', ['Y:0']]]);
 });
 
-test('hasTree is true only with a parent or a child task in the list; segmentTone reads done, empty or the child\'s state; collapseKey joins the stage and the root or none (#34)', () => {
+test('hasTree is true only with a parent or a child task in the list; collapseKey joins the stage and the root or none (#34)', () => {
   expect(hasTree([X, Y, task('Q', { parent: 'gone' })])).toBe(false);
   expect(hasTree([X, A, R])).toBe(true);
-  // D sits in the last stage, C is at work, N has no activity, E has no task and is closed, F has no task and is open
-  const P = task('P', { children: ['D', 'C', 'N', 'E', 'F'], closedChildren: ['E'] });
-  const pair = taskPairOf('C');
-  const state = {
-    tasks: [P, task('D', { parent: 'P' }, 'Done'), task('C', { parent: 'P' }), task('N', { parent: 'P' })],
-    workers: [{ id: 'w', status: 'working' as const, activityId: activityIdOf('C'), runId: 'W' }],
-    activities: [pair.activity], activityRecords: [pair.record],
-  };
-  expect(['D', 'C', 'N', 'E', 'F'].map((id) => segmentTone(state, P, id, 'Done'))).toEqual(['done', 'working', 'new', 'done', 'empty']);
   expect([collapseKey('Build', R), collapseKey('Build')]).toEqual(['Build\u0000R', 'Build\u0000none']);
 });
 
@@ -51,37 +41,6 @@ test('nodeRows gives each group row the itemIds of its tasks in the node, a coll
   const rows = nodeRows(ALL, [X, B1, R, Y, A, B], 'Build', [collapseKey('Build', R)]);
   const groups = rows.flatMap((row) => (row.kind === 'group' ? [[row.root?.item.itemId ?? 'none', row.itemIds]] : []));
   expect(groups).toEqual([['R', ['R', 'A', 'B', 'B1']], ['none', ['X', 'Y']]]);
-});
-
-// #36: T lists T1, T2 and T3; T1 lists T11 and T12; T3 has no task and GitHub closed it. T1 is at work, T11 sits in the last stage
-const T = task('T', { children: ['T1', 'T2', 'T3'], closedChildren: ['T3'] });
-const T1 = task('T1', { parent: 'T', children: ['T11', 'T12'] });
-const T11 = task('T11', { parent: 'T1' }, 'Done');
-const T12 = task('T12', { parent: 'T1' });
-const T2 = task('T2', { parent: 'T' });
-const FAMILY = [T12, T, T2, T11, T1];
-
-test('treeSegments walks every node below the root depth first, the closed child with no task included as done, each tone segmentTone\'s; no root, no segment (#36)', () => {
-  const pair = taskPairOf('T1');
-  const state = {
-    tasks: FAMILY, workers: [{ id: 'w', status: 'working' as const, activityId: activityIdOf('T1'), runId: 'W' }],
-    activities: [pair.activity], activityRecords: [pair.record],
-  };
-  expect(treeSegments(state, 'T', 'Done')).toEqual([
-    { id: 'T1', tone: 'working' }, { id: 'T11', tone: 'done' }, { id: 'T12', tone: 'new' }, { id: 'T2', tone: 'new' }, { id: 'T3', tone: 'done' },
-  ]);
-  expect(treeSegments(state, 'gone', 'Done')).toEqual([]);
-});
-
-test('outlineRows lists the root and its descendant tasks with their depths, skips the child with no task, and drops a collapsed parent\'s subtree while keeping the parent (#36)', () => {
-  // Each row as id:depth, then ⌄ on a parent, › on a collapsed one
-  const rows = (collapsed: string[]): string[] => outlineRows(FAMILY, 'T', collapsed)
-    .map(({ task: t, depth, hasChildren, isCollapsed }) => `${t.item.itemId}:${depth}${hasChildren ? (isCollapsed ? '›' : '⌄') : ''}`);
-  expect(rows([])).toEqual(['T:0⌄', 'T1:1⌄', 'T11:2', 'T12:2', 'T2:1']);
-  expect(rows(['T1', 'gone'])).toEqual(['T:0⌄', 'T1:1›', 'T2:1']);
-  expect(rows(['T'])).toEqual(['T:0›']);
-  expect(outlineRows(FAMILY, 'gone', [])).toEqual([]);
-  expect([inTree(FAMILY, T2), inTree(ALL, X)]).toEqual([true, false]);
 });
 
 test('hiddenEpics: none hides nothing; middle the epics with a parent task, each tree keeping its root; all every task with a child task, stamped item.epic or not; a leaf never (#576)', () => {

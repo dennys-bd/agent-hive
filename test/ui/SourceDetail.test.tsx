@@ -87,7 +87,7 @@ test('a GitHub source shows its own epics select and the note under the filter, 
   expect(onOpenList).toHaveBeenCalledTimes(1);
 
   fireEvent.click(screen.getByLabelText(t('settings.epics')));
-  for (const key of ['settings.epics.ignore', 'settings.epics.show', 'settings.epics.hide'] as const) {
+  for (const key of ['settings.epics.run', 'settings.epics.show', 'settings.epics.hide'] as const) {
     expect(screen.getByRole('option', { name: t(key) })).toBeInTheDocument();
   }
   fireEvent.click(screen.getByRole('option', { name: t('settings.epics.hide') }));
@@ -141,8 +141,8 @@ test('switches at shows only with furthest ahead, then furthest behind; with ano
   expect(screen.getByText(t('settings.switchAt.hint', { stage: 'Build', last: 'review' }))).toBeInTheDocument();
 });
 
-test('under ignore both fields are disabled and the hint says why; hide leaves them on (#30)', () => {
-  const { unmount } = render(<Harness source={{ ...work(), epics: 'ignore' }} onDraft={vi.fn()} onRemove={vi.fn()} />);
+test('under run both fields are disabled and the hint says why; hide leaves them on (#30)', () => {
+  const { unmount } = render(<Harness source={{ ...work(), epics: 'run' }} onDraft={vi.fn()} onRemove={vi.fn()} />);
 
   expect(screen.getByLabelText(t('settings.epicFollows'))).toBeDisabled();
   expect(screen.getByLabelText(t('settings.switchAt'))).toBeDisabled();
@@ -170,7 +170,7 @@ test('the hint names the switch stage and the last stage; a pick stores the stag
   expect(screen.getByLabelText(t('settings.switchAt'))).toHaveTextContent('fila');
 });
 
-test('the epic delete-activity switch: off on a new source, a click patches the draft, labelled in both languages, disabled under ignore (#856)', () => {
+test('the epic delete-activity switch: off on a new source, a click patches the draft, labelled in both languages, disabled under run (#856)', () => {
   for (const language of ['en', 'pt'] as const) {
     setLanguage(language);
     const onDraft = vi.fn();
@@ -185,7 +185,7 @@ test('the epic delete-activity switch: off on a new source, a click patches the 
   expect(t('settings.epicDeleteActivity')).toBe("delete an epic's activity in its last stage");
   setLanguage('pt');
   expect(t('settings.epicDeleteActivity')).toBe('excluir a atividade do épico na última etapa'); // lowercase, as every label (design system); the glossary's PT names: atividade, etapa
-  render(<Harness source={{ ...work(), epics: 'ignore' }} onDraft={vi.fn()} onRemove={vi.fn()} />);
+  render(<Harness source={{ ...work(), epics: 'run' }} onDraft={vi.fn()} onRemove={vi.fn()} />);
   expect(screen.getByRole('switch', { name: t('settings.epicDeleteActivity') })).toBeDisabled();
 });
 

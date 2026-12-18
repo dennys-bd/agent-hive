@@ -33,7 +33,7 @@ const info: SettingsInfo = {
 // The fields a limits-tab test does not care about (#512): spread and override boards / usage / rateLimits.
 const BASE_STATE: State = {
   signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 0, workers: [], flows: [], stages: [], tasks: [], sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [], transitions: [],
-  workspaces: ['hive'], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, terminals: [], syncs: {},
+  workspaces: ['hive'], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, terminals: [], trees: {}, syncs: {},
 };
 
 const jsonResponse = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -177,7 +177,7 @@ test('the GitHub API card shows the freshest reading as points left, a bar of wh
   const user = userEvent.setup();
   const state: State = {
     ...BASE_STATE,
-    syncs: {
+    trees: {}, syncs: {
       board: { quota: { limit: 5_000, remaining: 4_320, resetsAt: '2026-09-17T15:00:00.000Z', at: '2026-09-17T12:00:00.000Z' } },
       old: { quota: { limit: 5_000, remaining: 100, resetsAt: '2026-09-17T15:00:00.000Z', at: '2026-09-17T10:00:00.000Z' } },
     },

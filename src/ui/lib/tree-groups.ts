@@ -1,10 +1,8 @@
-// The flow's tree grouping (#34): which tree a node's task belongs to, the order a node lists a tree in, and the colour of a parent's segment
-// per child. Pure, read off the whole task list through task-tree's walks (#28), so a node holding only a deep child still names its real root.
-import { depthOf, descendants, isDone, parentOf, rootOf } from '../../task-tree.js';
-import type { State, Task } from '../../types.js';
+// The flow's tree grouping (#34): which tree a node's task belongs to, and the order a node lists a tree in. Pure, read off the whole task
+// list through task-tree's walks (#28), so a node holding only a deep child still names its real root.
+import { depthOf, descendants, parentOf, rootOf } from '../../task-tree.js';
+import type { Task } from '../../types.js';
 import type { HiddenEpics } from './flow-view.js';
-import type { TaskState } from './status.js';
-import { type TaskStateInput, taskState } from './task-state.js';
 
 /** A node's group (#34): a root and the node's cards in it, each with its depth; no root is "no tree". */
 export interface TreeGroup { root?: Task; tasks: Array<{ task: Task; depth: number }> }
@@ -12,10 +10,9 @@ export interface TreeGroup { root?: Task; tasks: Array<{ task: Task; depth: numb
 const NO_TREE = 'none';
 const idOf = (task: Task): string => task.item.itemId;
 
-/** Whether the task has a parent or a child that is a task in the list; one that is no task does not make a tree (#28). The flow's grouping
- * (#34) and the details' tree section (#36) read this one rule. ponytail: each walk scans the list, O(n²) per node; index the tasks by itemId
- * if a flow ever holds thousands */
-export const inTree = (all: readonly Task[], task: Task): boolean =>
+// Whether the task has a parent or a child that is a task in the list; one that is no task does not make a tree here (#28): the
+// details' section shows those (tree-view.ts). ponytail: each walk scans the list, O(n²) per node; index the tasks by itemId if a flow ever holds thousands
+const inTree = (all: readonly Task[], task: Task): boolean =>
   parentOf(all, idOf(task)) !== undefined || descendants(all, idOf(task)).length > 0;
 
 /** Whether any task of the list has a parent or a child in it: what the tree toggle reads while flowView holds no choice (#34). */
@@ -50,14 +47,6 @@ export function groupTasks(all: readonly Task[], shown: readonly Task[]): TreeGr
   return loose.length === 0 ? trees : [...trees, { tasks: loose.map((task) => ({ task, depth: 0 })) }];
 }
 
-/** A direct child's segment on its parent's card (#34): done by the tree's one rule, empty for a child with no task still open, else the
- * child's own state (new reads as empty in every colour). */
-export function segmentTone(state: Pick<State, 'tasks'> & TaskStateInput, parent: Task, childId: string, lastStage: string): TaskState | 'done' {
-  if (isDone(state.tasks, parent, childId, lastStage)) return 'done';
-  const child = state.tasks.find((task) => idOf(task) === childId);
-  return child === undefined ? 'empty' : taskState(child, state);
-}
-
 /** A row of a stage node's list (#34): a group's header, or a card with its indent. A header's `itemIds` are its tasks in the node, collapsed
  * ones included, so the focus (#35) can tell a header with none of them in it. */
 export type NodeRow =
@@ -80,40 +69,5 @@ export function nodeRows(all: readonly Task[], shown: readonly Task[], stage: st
     const header: NodeRow = { kind: 'group', key, root: group.root, count: group.tasks.length, isCollapsed, itemIds: group.tasks.map(({ task }) => idOf(task)) };
     if (isCollapsed) return [header];
     return [header, ...group.tasks.map(({ task, depth }): NodeRow => ({ kind: 'task', task, indent: Math.max(depth - 1, 0) * INDENT_PX }))];
-  });
-}
-
-/** One segment of the details' tree bar (#36): a node below the root and its colour. */
-export interface TreeSegment { id: string; tone: TaskState | 'done' }
-
-/** The details' tree bar (#36): every node below the root, depth first in sub-issue order, each once, a child with no task included with nothing
- * under it, coloured by segmentTone with its own parent. The same nodes treeProgress counts, so the bar and the header's N agree. */
-export function treeSegments(state: Pick<State, 'tasks'> & TaskStateInput, rootId: string, lastStage: string): TreeSegment[] {
-  const seen = new Set<string>([rootId]); // a repeat ends the walk: GitHub forbids cycles, but the wire is not trusted (#28)
-  const walk = (parent: Task): TreeSegment[] => (parent.item.children ?? []).flatMap((childId) => {
-    if (seen.has(childId)) return [];
-    seen.add(childId);
-    const own: TreeSegment = { id: childId, tone: segmentTone(state, parent, childId, lastStage) };
-    const child = state.tasks.find((task) => idOf(task) === childId);
-    return child === undefined ? [own] : [own, ...walk(child)];
-  });
-  const root = state.tasks.find((task) => idOf(task) === rootId);
-  return root === undefined ? [] : walk(root);
-}
-
-/** A row of the details' outline (#36). */
-export interface OutlineRow { task: Task; depth: number; hasChildren: boolean; isCollapsed: boolean }
-
-/** The details' outline (#36): the root and its descendant tasks in tree order, minus every task under a collapsed parent. A child with no task
- * has no row: it has no details to open. A stale id in `collapsed` matches no task and hides nothing. */
-export function outlineRows(tasks: readonly Task[], rootId: string, collapsed: readonly string[]): OutlineRow[] {
-  const root = tasks.find((task) => idOf(task) === rootId);
-  if (root === undefined) return [];
-  const members = [root, ...descendants(tasks, rootId)];
-  const shut = members.filter((task) => collapsed.includes(idOf(task)));
-  const hidden = new Set(shut.flatMap((task) => descendants(tasks, idOf(task)).map(idOf)));
-  return members.filter((task) => !hidden.has(idOf(task))).map((task): OutlineRow => {
-    const hasChildren = descendants(tasks, idOf(task)).length > 0;
-    return { task, depth: depthOf(tasks, idOf(task)), hasChildren, isCollapsed: hasChildren && collapsed.includes(idOf(task)) };
   });
 }

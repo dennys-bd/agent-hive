@@ -1,14 +1,14 @@
 // The tasks center's list (#577, todas em lista): what the display options and the search leave of every task, one group per flow in config
 // order and sem fluxo last, each in its flow's stage order or as trees (#34), and where a group's page ends. Pure: TaskList renders it.
 import { activityOf } from '../../activities.js';
-import { flowOf, lastStageOf } from '../../flows.js';
-import { progress, type TreeCount } from '../../task-tree.js';
+import { flowOf } from '../../flows.js';
 import { sourceOf } from '../../tasks.js';
 import type { Flow, State, Task } from '../../types.js';
 import { matchesSearch } from './flow-search.js';
 import type { DisplayOptions } from './flow-view.js';
 import { type NeedsYouCounts, needsYouCounts } from './tasks-sidebar.js';
 import { groupTasks, hasTree, hiddenEpics } from './tree-groups.js';
+import { childSegments, countOf, type TreeCount } from './tree-view.js';
 
 /** A row (#577 decision 6): the task, its depth in its tree, its tree's root id while the tree toggle is on (so a page never splits a tree), and
  * an epic's direct children done over all of them. */
@@ -35,14 +35,17 @@ function byStage(flow: Flow, tasks: readonly Task[]): Task[] {
 }
 
 // Decision 6: #34's grouping, each tree where its root first sat and the loose tasks after; an epic counts its direct children as the
-// flowchart card does (TreeProgress), against its own flow's last stage (#723)
+// flowchart card does (TreeProgress), tree members included (#1213)
 function treeRows(state: State, tasks: readonly Task[]): ListRow[] {
-  const lastOf = (task: Task): string => lastStageOf(state.flows, task.stage)?.name ?? '';
+  const countOfChildren = (task: Task): Pick<ListRow, 'children'> => {
+    const segments = childSegments(state, task);
+    return segments.length === 0 ? {} : { children: countOf(segments) };
+  };
   return groupTasks(state.tasks, tasks).flatMap((group) => group.tasks.map(({ task, depth }): ListRow => ({
     task,
     depth,
     ...(group.root === undefined ? {} : { tree: group.root.item.itemId }),
-    ...((task.item.children ?? []).length === 0 ? {} : { children: progress(state.tasks, task.item.itemId, lastOf(task)) }),
+    ...countOfChildren(task),
   })));
 }
 

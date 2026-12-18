@@ -6,7 +6,7 @@ import { outOfRead } from './out-of-listing.js';
 import { flatten, flowOf } from './flows.js';
 import { autoFollowed, entryFor, placed, placesAgain } from './task-entry.js';
 import { hiveAction, holdsWorker, runsAgent } from './stage-agent.js';
-import type { Activity, Flow, SourceAction, SourceItem, SourceItemRead, Task, Session, TaskUsage, DeleteActivityScope, Stage, Config, Effect, Terminal, Transition, Worker, State, Item, WorktreeRow } from './types.js';
+import type { Activity, Flow, SourceAction, SourceItem, SourceItemRead, SourceTree, Task, Session, TaskUsage, DeleteActivityScope, Stage, Config, Effect, Terminal, Transition, Worker, State, Item, WorktreeRow } from './types.js';
 
 /** What a task's workers are read from (#629): the workers point at the activity, the activity's record lists the task. */
 export type WorkersState = Pick<State, 'workers' | 'activities' | 'activityRecords'>;
@@ -302,19 +302,28 @@ export function renameSource(task: Task, renames: Record<string, string>): Task 
   return to === undefined ? task : { ...task, item: { ...task.item, source: to, itemId: renamedId(task.item.itemId, renames) } };
 }
 
+// #1213: a renamed source's tree, every id in it under the new name
+const renamedTree = ({ members, children }: SourceTree, renames: Record<string, string>): SourceTree => ({
+  members: members.map((m) => ({ ...m, itemId: renamedId(m.itemId, renames) })),
+  children: Object.fromEntries(Object.entries(children).map(([id, under]) => [renamedId(id, renames), under.map((child) => renamedId(child, renames))])),
+});
+
 /** The state after a rename in Settings (#278), as one map (a swap rewrites each task once): every task of a renamed source (out-of-listing and
- * gone ones too), the records' task ids (the workers point at activities, #629) and the source order under the new ids, and each status under its new key; a stale status already under a
+ * gone ones too), the records' task ids (the workers point at activities, #629) and the source order under the new ids, and each status and tree (#1213) under its new key; a stale one already under a
  * new name (a removed source's) gives way. One event, so a running worker never sees an old id. An empty map: the same state. */
 export function renameSources(state: State, renames: Record<string, string>): State {
   if (Object.keys(renames).length === 0) return state;
   const targets = new Set(Object.values(renames));
-  const kept = Object.entries(state.syncs).filter(([name]) => onSource(renames, name) !== undefined || !targets.has(name));
+  const keyed = <T>(map: Record<string, T>): [string, T][] => Object.entries(map)
+    .filter(([name]) => onSource(renames, name) !== undefined || !targets.has(name))
+    .map(([name, value]) => [onSource(renames, name) ?? name, value]);
   return {
     ...state,
     tasks: state.tasks.map((c) => renameSource(c, renames)),
     sourceOrder: state.sourceOrder.map((id) => renamedId(id, renames)),
     activityRecords: state.activityRecords.map((r) => (r.taskIds.some((id) => renamedId(id, renames) !== id) ? { ...r, taskIds: r.taskIds.map((id) => renamedId(id, renames)) } : r)),
-    syncs: Object.fromEntries(kept.map(([name, sync]) => [onSource(renames, name) ?? name, sync])),
+    syncs: Object.fromEntries(keyed(state.syncs)),
+    trees: Object.fromEntries(keyed(state.trees).map(([name, tree]) => [name, renamedTree(tree, renames)])),
   };
 }
 

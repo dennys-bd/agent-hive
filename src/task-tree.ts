@@ -1,16 +1,11 @@
 import { inFlow } from './tasks.js';
 import type { Stage, Task } from './types.js';
 
-/** How many nodes under a parent are done, out of how many (#28). A child with no task still counts, as one node. */
-export interface TreeCount { done: number; total: number }
-
-const NONE: TreeCount = { done: 0, total: 0 };
-
 const taskOf = (tasks: readonly Task[], itemId: string): Task | undefined => tasks.find((t) => t.item.itemId === itemId);
 
 // A node is done by one rule, parent or leaf: its task sits in the last stage, or it has no task (it left the Hive, or was never on it) and
-// the parent that lists it says GitHub closed it. Exported for the tree card's segments (#34)
-export function isDone(tasks: readonly Task[], parent: Task, childId: string, lastStage: string): boolean {
+// the parent that lists it says GitHub closed it
+function isDone(tasks: readonly Task[], parent: Task, childId: string, lastStage: string): boolean {
   const child = taskOf(tasks, childId);
   return child === undefined ? (parent.item.closedChildren ?? []).includes(childId) : child.stage === lastStage;
 }
@@ -45,30 +40,6 @@ export function descendants(tasks: readonly Task[], itemId: string): Task[] {
     return child === undefined ? [] : [child, ...walk(childId)];
   });
   return walk(itemId);
-}
-
-/** Done over the item's direct children; `total` is every child it lists, task or not. */
-export function progress(tasks: readonly Task[], itemId: string, lastStage: string): TreeCount {
-  const parent = taskOf(tasks, itemId);
-  if (parent === undefined) return NONE;
-  const children = parent.item.children ?? [];
-  return { done: children.filter((childId) => isDone(tasks, parent, childId, lastStage)).length, total: children.length };
-}
-
-/** Done over every node below the item, intermediate parents and leaves alike. It walks the children ids rather than `descendants`, because
- * a child with no task still counts, as one node with nothing under it. */
-export function treeProgress(tasks: readonly Task[], itemId: string, lastStage: string): TreeCount {
-  const seen = new Set<string>([itemId]);
-  const walk = (parent: Task): TreeCount => (parent.item.children ?? []).reduce<TreeCount>((sum, childId) => {
-    if (seen.has(childId)) return sum;
-    seen.add(childId);
-    const child = taskOf(tasks, childId);
-    const below = child === undefined ? NONE : walk(child);
-    const done = isDone(tasks, parent, childId, lastStage) ? 1 : 0;
-    return { done: sum.done + done + below.done, total: sum.total + 1 + below.total };
-  }, NONE);
-  const task = taskOf(tasks, itemId);
-  return task === undefined ? NONE : walk(task);
 }
 
 /** Whether any task of the item's whole tree (its root and all the root's descendants) meets `isStarted`. What "started" means is the

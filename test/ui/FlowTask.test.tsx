@@ -28,7 +28,7 @@ const task = (extra: Partial<WithWork> = {}): WithWork => ({
 const working = (extra: Partial<Worker> = {}): Worker => ({ id: 's1', status: 'working', activityId: activityIdOf('I1'), runId: 'W1', ...extra });
 const state = (c: Task, workers: Worker[] = [], extra: Partial<State> = {}): State => withPointedWork({
   signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers, terminals: [], ...flowed(stages, []), tasks: [c], sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [], workspaces: ['hive'],
-  sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, ...extra,
+  sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, trees: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, ...extra,
 });
 const since = '2026-09-25T10:00:00.000Z';
 const ran: Session[] = [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', startedAt: since, stages: ['dev'], agent: 'claude' as const, lastUsedAt: since }];
@@ -502,6 +502,22 @@ test('TreeProgress counts a child in its parent\'s flow\'s last stage as done, w
   expect(screen.getByText('5 filhas · 2/5')).toBeInTheDocument();
   const segments = [...document.querySelectorAll('[data-tree-bar] > span')];
   expect(segments[0].className).toMatch(/bg-muted-foreground/); // I2, in delivery's done
+});
+
+test('an archived child counts in the parent\'s block and its wait; one whose only child is archived still shows the block and no auto badge (#1213)', () => {
+  const member = { itemId: 'I9', id: '9', title: 'Task 9', url: 'https://github.com/acme/r/issues/9', closed: true, reason: 'project' as const };
+  const trees = { board: { members: [member], children: { I1: ['I9'] } } };
+  const parent = treeTask('1', 'dev', {});
+  const sourced = { ...parent, item: { ...parent.item, source: 'board' } };
+  const s = state(sourced, [], { trees });
+  const { rerender } = render(<Flow state={s} flow={firstFlow(s)} />);
+  expect(within(tile()).getByText('1 filhas · 1/1')).toBeInTheDocument();
+  expect(within(tile()).queryByText('auto')).not.toBeInTheDocument();
+  const epic = { ...sourced, item: { ...sourced.item, children: ['I2'], epic: { follows: 'behind' as const, switchAt: 'dev', deleteActivity: false } } };
+  const waiting = state(epic, [], { trees });
+  rerender(<Flow state={waiting} flow={firstFlow(waiting)} />);
+  expect(within(tile()).getByText('aguarda filhas · 1/2')).toBeInTheDocument();
+  expect(within(tile()).getByText('2 filhas · 1/2')).toBeInTheDocument();
 });
 
 test('focar › shows with onFocusTree and calls it with the parent\'s itemId; the card TreeHoverContext names draws the foreground border and its ring, another keeps its status border (#34, #36)', async () => {

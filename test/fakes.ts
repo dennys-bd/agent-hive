@@ -132,6 +132,7 @@ function queryName(query: string): string {
   if (query === CREATE_ISSUE) return 'createIssue';
   if (query === ADD_PROJECT_ITEM) return 'addProjectItem';
   if (query === REPOSITORY_LABELS) return 'repositoryLabels';
+  if (query.includes('nodes(ids:')) return 'members'; // #1213: membersQuery is built per batch
   if (query.includes('addLabelsToLabelable(')) return 'addLabels'; // #767: labelsMutation is built per count, so it is matched by shape
   return query.includes('blocking(') ? 'relations' : 'unknown';
 }
@@ -185,7 +186,7 @@ export const GITHUB_ENTRY: Extract<SourceConfig, { type: 'github' }> = { name: S
 /** A Jira source (#820): every key its member requires, switchAt on STAGES' one stage. */
 export const JIRA_ENTRY: Extract<SourceConfig, { type: 'jira' }> = {
   name: 'tickets', qualifyId: false, type: 'jira', site: 'acme.example', project: 'ABC', filter: [], taskProps: FIXED,
-  epics: 'ignore', epicFollows: 'behind', switchAt: 'fila', tree: { epics: false, subtasks: false }, blockingLinkTypes: ['Blocks'],
+  epics: 'run', epicFollows: 'behind', switchAt: 'fila', tree: { epics: false, subtasks: false }, blockingLinkTypes: ['Blocks'],
   issueType: 'Story', subtaskType: 'Sub-task', doneStatus: 'Done',
 };
 

@@ -712,6 +712,25 @@ export interface ColumnWrite {
  * the source removed or the item deleted: an end the poll never reads or clears, and the task runs to the end with no source writes. */
 export type OutOfListing = 'listing' | 'filter' | 'project' | 'gone';
 
+/** Why a tree member is no task (#1213): the out-of-listing words, minus gone. */
+export type MemberReason = Exclude<OutOfListing, 'gone'>;
+
+/** An issue of a task's tree that is no task in the Hive (#1213): archived, off the Project, filtered out or in a Status no stage cites.
+ * Display only: no reducer rule reads it, so it never runs, moves or holds its epic, and the Hive writes nothing to it. */
+export interface TreeMember {
+  itemId: string; // the project item's id, namespaced like Item.itemId; the issue's node id when it is off the Project
+  id: string; // as Item.id, qualified the same way
+  title: string;
+  url: string;
+  closed: boolean; // what makes it done, never its Status
+  reason: MemberReason;
+  status?: string; // the last Status the source keeps; absent off the Project
+  epic?: true; // it has sub-issues and its source is under `show`
+}
+
+/** A source's trees past its tasks (#1213): the members, and the children of every parent of a tree that has one, in sub-issue order. */
+export interface SourceTree { members: TreeMember[]; children: Record<string, string[]> }
+
 /** A source task inside the Hive: it exists while it sits in a stage, running or not. */
 
 export interface Task {
@@ -909,6 +928,7 @@ export interface State {
   workspaceMachines: Record<string, MachineId>; // #931: workspace name -> its machine, only for workspaces not on 'local'; from the config like workspaceColors; never from state.json
   commands: Record<string, string[]>; // workspace name → the names of the run commands enabled in it (#300, #511), from the config on boot and on every save: what the menu and the panel list; never the lines nor the env
   syncs: Record<string, SourceSync>; // each source's sync by name (#180), keys from the config on boot and on every save (setSources); its poll time, quota and last failure
+  trees: Record<string, SourceTree>; // #1213: each source's tree members by name, as its last poll found them; display only
   tasks: Task[]; // every task the Hive holds, in the Hive's order: the anchored tasks (pinned, running, unlisted) keep their index across polls, the rest follow the source
   activities: Activity[]; // #629: every live activity, a task's and each workspace's local one; delete activity removes it, its record stays
   activityRecords: ActivityRecord[]; // #629: what each activity produced, in creation order; pruned once no live activity and none of its tasks needs it
@@ -935,10 +955,10 @@ export interface State {
   error?: string;
 }
 
-/** What the GitHub adapter does with an issue that has sub-issues (#30): ignore = a regular task; show = listed with its children, stamped
+/** What the GitHub adapter does with an issue that has sub-issues (#30): run = a regular task the Hive runs; show = listed with its children, stamped
  * `item.epic`, never run, its stage computed from its children's (#31, src/epic-follow.ts); hide = dropped, only its sub-issues are tasks.
  * The parser and the source's select read EPICS_MODES. */
-export const EPICS_MODES = ['ignore', 'show', 'hide'] as const;
+export const EPICS_MODES = ['run', 'show', 'hide'] as const;
 export type EpicsMode = (typeof EPICS_MODES)[number];
 /** Which child an epic's stage follows (#30, computed by #31): the furthest behind, the furthest ahead, or ahead up to switchAt and behind after. */
 export const EPIC_FOLLOWS = ['behind', 'ahead', 'aheadThenBehind'] as const;
@@ -1868,7 +1888,7 @@ export interface DecompositionHive {
 
 export type HiveEvent =
   | { type: 'boot' }
-  | { type: 'poll'; source?: string; items: SourceItem[]; reads?: { itemId: string; read: SourceItemRead }[] } // source absent: a Comb with no sources (#132), merge nothing; reads (#568): item() of each started task the listing lacks
+  | { type: 'poll'; source?: string; items: SourceItem[]; reads?: { itemId: string; read: SourceItemRead }[]; tree?: SourceTree } // source absent: a Comb with no sources (#132), merge nothing; tree (#1213): absent keeps the stored one; reads (#568): item() of each started task the listing lacks
   | { type: 'itemRead'; source: string; itemId: string; entry?: SourceItem } // #686: one item re-read after a field write; entry absent when it is out of the source's listing
   | { type: 'blockerSet'; itemId: string; change: BlockerChange } // #56: a hive task's relation, written on both tasks; POST …/blockers checked it
   | { type: 'setMax'; max: number }
@@ -2353,6 +2373,7 @@ export interface CreatedRef { id: string; url: string } // #811: the created ite
 export interface Source {
   resolveFields(): Promise<void>; // every column name the config cites exists on the source
   listItems(): Promise<SourceItem[]>; // tasks in any cited column, in source order
+  tree?(): SourceTree | undefined; // #1213: the tree members the last listItems found; undefined before the first successful read of them
   item(itemId: string, url: string): Promise<SourceItemRead>; // #567: one item, never a listing; rejects when the read fails
   stored?(): Promise<SourceItem[]>; // #191: the listing the read model holds, read with no network call; [] when there is none
   setColumn(itemId: string, column: string): Promise<void>;
