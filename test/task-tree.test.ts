@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allDone, depthOf, descendants, epicStage, lineage, parentOf, progress, rootOf, treeProgress, treeStarted } from '../src/task-tree.js';
+import { allDone, depthOf, descendants, epicStage, lineage, parentOf, progress, rootOf, treeStarted } from '../src/task-tree.js';
 import type { EpicFollows, Item, Task } from '../src/types.js';
 
 const LAST = 'Done';
@@ -59,12 +59,6 @@ test('progress counts a direct child in the last stage and a closed child with n
   const mixed = [task('P', 'Build', { children: ['D', 'E', 'F'], closedChildren: ['E'] }), task('D', LAST, { parent: 'P' })];
   assert.deepEqual(progress(mixed, 'P', LAST), { done: 2, total: 3 }, 'F has no task and is open');
   assert.deepEqual(progress(TREE, 'A1', LAST), { done: 0, total: 0 }, 'a leaf');
-});
-
-test('treeProgress counts every node below the task, intermediate parents and a child with no task as one node each (#28)', () => {
-  assert.deepEqual(treeProgress(TREE, 'R', LAST), { done: 2, total: 4 }, 'A, A1, A2, B: A1 and B are done');
-  assert.deepEqual(treeProgress(TREE, 'A', LAST), { done: 1, total: 2 });
-  assert.deepEqual(treeProgress(CYCLE, 'X', LAST), { done: 1, total: 1 }, 'Y once, nothing loops');
 });
 
 test('treeStarted is true when any task of the item\'s whole tree meets the predicate, false otherwise (#28)', () => {

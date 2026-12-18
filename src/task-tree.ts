@@ -55,22 +55,6 @@ export function progress(tasks: readonly Task[], itemId: string, lastStage: stri
   return { done: children.filter((childId) => isDone(tasks, parent, childId, lastStage)).length, total: children.length };
 }
 
-/** Done over every node below the item, intermediate parents and leaves alike. It walks the children ids rather than `descendants`, because
- * a child with no task still counts, as one node with nothing under it. */
-export function treeProgress(tasks: readonly Task[], itemId: string, lastStage: string): TreeCount {
-  const seen = new Set<string>([itemId]);
-  const walk = (parent: Task): TreeCount => (parent.item.children ?? []).reduce<TreeCount>((sum, childId) => {
-    if (seen.has(childId)) return sum;
-    seen.add(childId);
-    const child = taskOf(tasks, childId);
-    const below = child === undefined ? NONE : walk(child);
-    const done = isDone(tasks, parent, childId, lastStage) ? 1 : 0;
-    return { done: sum.done + done + below.done, total: sum.total + 1 + below.total };
-  }, NONE);
-  const task = taskOf(tasks, itemId);
-  return task === undefined ? NONE : walk(task);
-}
-
 /** Whether any task of the item's whole tree (its root and all the root's descendants) meets `isStarted`. What "started" means is the
  * caller's (#32). */
 export function treeStarted(tasks: readonly Task[], itemId: string, isStarted: (task: Task) => boolean): boolean {

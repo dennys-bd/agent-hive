@@ -82,38 +82,3 @@ export function nodeRows(all: readonly Task[], shown: readonly Task[], stage: st
     return [header, ...group.tasks.map(({ task, depth }): NodeRow => ({ kind: 'task', task, indent: Math.max(depth - 1, 0) * INDENT_PX }))];
   });
 }
-
-/** One segment of the details' tree bar (#36): a node below the root and its colour. */
-export interface TreeSegment { id: string; tone: TaskState | 'done' }
-
-/** The details' tree bar (#36): every node below the root, depth first in sub-issue order, each once, a child with no task included with nothing
- * under it, coloured by segmentTone with its own parent. The same nodes treeProgress counts, so the bar and the header's N agree. */
-export function treeSegments(state: Pick<State, 'tasks'> & TaskStateInput, rootId: string, lastStage: string): TreeSegment[] {
-  const seen = new Set<string>([rootId]); // a repeat ends the walk: GitHub forbids cycles, but the wire is not trusted (#28)
-  const walk = (parent: Task): TreeSegment[] => (parent.item.children ?? []).flatMap((childId) => {
-    if (seen.has(childId)) return [];
-    seen.add(childId);
-    const own: TreeSegment = { id: childId, tone: segmentTone(state, parent, childId, lastStage) };
-    const child = state.tasks.find((task) => idOf(task) === childId);
-    return child === undefined ? [own] : [own, ...walk(child)];
-  });
-  const root = state.tasks.find((task) => idOf(task) === rootId);
-  return root === undefined ? [] : walk(root);
-}
-
-/** A row of the details' outline (#36). */
-export interface OutlineRow { task: Task; depth: number; hasChildren: boolean; isCollapsed: boolean }
-
-/** The details' outline (#36): the root and its descendant tasks in tree order, minus every task under a collapsed parent. A child with no task
- * has no row: it has no details to open. A stale id in `collapsed` matches no task and hides nothing. */
-export function outlineRows(tasks: readonly Task[], rootId: string, collapsed: readonly string[]): OutlineRow[] {
-  const root = tasks.find((task) => idOf(task) === rootId);
-  if (root === undefined) return [];
-  const members = [root, ...descendants(tasks, rootId)];
-  const shut = members.filter((task) => collapsed.includes(idOf(task)));
-  const hidden = new Set(shut.flatMap((task) => descendants(tasks, idOf(task)).map(idOf)));
-  return members.filter((task) => !hidden.has(idOf(task))).map((task): OutlineRow => {
-    const hasChildren = descendants(tasks, idOf(task)).length > 0;
-    return { task, depth: depthOf(tasks, idOf(task)), hasChildren, isCollapsed: hasChildren && collapsed.includes(idOf(task)) };
-  });
-}
