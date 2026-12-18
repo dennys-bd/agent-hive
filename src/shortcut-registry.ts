@@ -134,7 +134,7 @@ export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   row('zoomReset', both('CmdOrCtrl+0'), 'flow'),
   // The handoff's ⇧1: Shift+digit types and is no binding (#585), so fit is a fixed key the flow matches by hand, as it does I, L and A
   fixed('zoomFit', 'flow', same(['Shift+1'])),
-  row('searchPlugins', both('CmdOrCtrl+F'), 'plugins'), // #313: the plugins sidebar's search; it acts only with that view shown, so it meets no other ⌘F
+  row('searchPlugins', both('CmdOrCtrl+F'), 'plugins'), // #313, #1233: the open item's find, or the plugins sidebar's search with none open; it acts only with that view shown, so it meets no other ⌘F
   // #331: the editor footer's field. From the capture phase it wins over Monaco's own ⌘I (trigger suggest), which stays on Ctrl+Space
   row('askAgent', both('CmdOrCtrl+I'), 'plugins'),
   row('benchmarkSearch', both('CmdOrCtrl+F'), 'benchmark'), // #458, #461: the benchmark sidebar's search; acts only with that view shown, as searchPlugins does

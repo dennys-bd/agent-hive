@@ -3,6 +3,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef
 import { AnnotationMargin } from '@/components/plugins/Annotations';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import type { Annotations, EditorAnnotation } from '@/hooks/use-annotations';
+import { useItemFind } from '@/hooks/use-item-find';
 import type { LineSelection } from '@/lib/assist-view';
 import { t } from '@/i18n';
 import { type Glyph, glyphsOf } from '@/lib/annotation-layout';
@@ -268,6 +269,7 @@ export function TemplateText(props: TemplateTextProps) {
   useLook(view, props, glyphs);
   useCaret(view, props.onCaret);
   useSelect(view, props.select);
+  useItemFind(view);
   const scrollTop = useScrollTop(view);
   const topOf = (line: number): number => (view?.getTopForLineNumber(line) ?? 0) - scrollTop;
   return (

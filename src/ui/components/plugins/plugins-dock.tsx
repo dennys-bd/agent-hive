@@ -39,7 +39,7 @@ export function usePluginsDock({ isShown, workspaces, activate, fontFamily }: Pl
   // #621: the centre and the right pane render with each workspace's values, as the lint reads them
   const withValues = (node: ReactNode): ReactNode => <WorkspaceValuesContext.Provider value={annotations.values}>{node}</WorkspaceValuesContext.Provider>;
   return {
-    panel: { id: 'plugins', title: t('dock.plugins'), ownHeader: true, body: <PluginsSidebar plugins={plugins} workspaces={workspaces} isShown={isShown} activate={activate} /> },
+    panel: { id: 'plugins', title: t('dock.plugins'), ownHeader: true, body: <PluginsSidebar plugins={plugins} workspaces={workspaces} isShown={isShown} hasOpenItem={editor.item !== undefined} activate={activate} /> },
     // "View as" heads the variables pane (#319); the open file's variables sit under it (#321), or the selected passage's (#337)
     right: {
       id: 'detail', title: t('files.tab.variables'), ownHeader: true,

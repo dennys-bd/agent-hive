@@ -115,6 +115,8 @@ export class FakeEditor {
     this.moving = [...this.moving, listener];
     return { dispose: () => { this.moving = this.moving.filter((l) => l !== listener); } };
   }
+  ran: string[] = []; // #1233: the actions run, by id
+  getAction(id: string): { run(): Promise<void> } { return { run: async () => { this.ran = [...this.ran, id]; } }; }
   revealPositionInCenter(_position: Position): void {}
   focus(): void {}
   updateOptions({ fontFamily, readOnly }: { fontFamily?: string; readOnly?: boolean }): void { if (fontFamily !== undefined) this.fontFamily = fontFamily; if (readOnly !== undefined) this.readOnly = readOnly; }

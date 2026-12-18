@@ -2340,7 +2340,7 @@ const en = {
   'shortcuts.searchOperations': 'search commands', // #584
   'shortcuts.searchTasks': 'search tasks', // #542
   'shortcuts.searchSettings': 'search settings', // #689
-  'shortcuts.searchPlugins': 'search plugins', // #313
+  'shortcuts.searchPlugins': 'search plugins or the open item', // #313, #1233
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
   'shortcuts.newTerminal': 'new terminal',
@@ -6285,7 +6285,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchOperations': 'buscar comandos', // #584
   'shortcuts.searchTasks': 'buscar tarefas', // #542
   'shortcuts.searchSettings': 'buscar configuração', // #689
-  'shortcuts.searchPlugins': 'buscar nos plugins', // #313
+  'shortcuts.searchPlugins': 'buscar nos plugins ou no item aberto', // #313, #1233
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
   'shortcuts.newTerminal': 'novo terminal',

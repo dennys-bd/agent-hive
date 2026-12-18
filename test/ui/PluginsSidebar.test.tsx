@@ -13,7 +13,7 @@ function Sidebar({ activate = vi.fn(), isShown = true }: { activate?: (id: Panel
   const plugins = usePlugins(true);
   return (
     <>
-      <PluginsSidebar plugins={plugins} workspaces={WORKSPACES} isShown={isShown} activate={activate} />
+      <PluginsSidebar plugins={plugins} workspaces={WORKSPACES} isShown={isShown} hasOpenItem={plugins.screen.kind === 'item'} activate={activate} />
       <button type="button" onClick={() => plugins.open({ kind: 'item', id: 'hive:build' })}>open-item</button>
       <button type="button" onClick={() => plugins.open({ kind: 'update', id: 'hive:plan', version: 'mine' })}>open-update</button>
       <output data-testid="screen">{JSON.stringify(plugins.screen)}</output>
@@ -78,8 +78,9 @@ test('typing filters the items by name or description; Ctrl+F opens the side and
   stubFetch();
   const activate = vi.fn();
   const { rerender } = render(<Sidebar activate={activate} />);
-  openItem();
+  fireEvent.click(screen.getByRole('button', { name: 'open-update' })); // a screen with the items beside it and no editor
   await screen.findByRole('button', { name: /^build/ });
+  expect(screen.getByText('Ctrl+F')).toBeInTheDocument();
   await user.type(screen.getByRole('searchbox', { name: 'buscar' }), 'preview');
   expect(screen.queryByRole('button', { name: /^build/ })).not.toBeInTheDocument();
   expect(row('deploy')).toBeInTheDocument();
@@ -91,6 +92,18 @@ test('typing filters the items by name or description; Ctrl+F opens the side and
   screen.getByRole('searchbox', { name: 'buscar' }).blur();
   fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
   expect(activate).toHaveBeenCalledTimes(1);
+});
+
+test('with an item open Ctrl+F is its find\'s: the sidebar neither opens nor focuses its search, and the field shows no key (#1233)', async () => {
+  stubFetch();
+  const activate = vi.fn();
+  render(<Sidebar activate={activate} />);
+  openItem();
+  await screen.findByRole('button', { name: /^build/ });
+  fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
+  expect(activate).not.toHaveBeenCalled();
+  expect(screen.getByRole('searchbox', { name: 'buscar' })).not.toHaveFocus();
+  expect(screen.queryByText('Ctrl+F')).not.toBeInTheDocument();
 });
 
 test('Ctrl+F is left to Settings while its page is open over the view (#313, #689)', async () => {

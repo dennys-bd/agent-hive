@@ -10,14 +10,14 @@ import { isSettingsClosed, onShortcutKey, type PanelId } from '@/lib/dock-layout
 import { basedOnTitle, countOf, groupLabel, groupsOf, isListSection, itemIdOf, KIND_OF, markOf, type PluginScreen, type Section, SECTIONS, sectionOfScreen } from '@/lib/plugins';
 import { binding, isMac } from '@/lib/shortcut-bindings';
 
-export interface PluginsSidebarProps { plugins: Plugins; workspaces: readonly string[]; isShown: boolean; activate(id: PanelId): void }
+export interface PluginsSidebarProps { plugins: Plugins; workspaces: readonly string[]; isShown: boolean; hasOpenItem: boolean; activate(id: PanelId): void }
 
 const NO_ITEMS: CatalogueItem[] = [];
 const ROW = 'flex w-full items-center gap-2 rounded-md px-2 text-left';
 const screenOf = (section: Section): PluginScreen => (isListSection(section) ? { kind: 'list', section } : { kind: section });
 
-function SearchField({ value, onChange, inputRef }: { value: string; onChange(value: string): void; inputRef: RefObject<HTMLInputElement | null> }) {
-  const keys = binding('searchPlugins');
+function SearchField({ value, onChange, inputRef, hasKey }: { value: string; onChange(value: string): void; inputRef: RefObject<HTMLInputElement | null>; hasKey: boolean }) {
+  const keys = hasKey ? binding('searchPlugins') : null; // #1233: the open item's find has the key
   return (
     <div className="relative">
       <Input ref={inputRef} type="search" aria-label={t('plugins.search')} placeholder={t('plugins.search')} value={value} onChange={(event) => onChange(event.target.value)} className="h-8 pr-10 text-sm" />
@@ -84,17 +84,19 @@ function Legend() {
 }
 
 /** The plugins view's left column (#313): the search, the four sections with their counts, the open section's items by origin, the legend. */
-export function PluginsSidebar({ plugins, workspaces, isShown, activate }: PluginsSidebarProps) {
+export function PluginsSidebar({ plugins, workspaces, isShown, hasOpenItem, activate }: PluginsSidebarProps) {
   const search = useRef<HTMLInputElement>(null);
-  // The sidebar stays mounted, collapsed, under the other views: its ⌘F acts only while the view is shown, opening a closed side first
-  useEffect(() => (isShown ? onShortcutKey([[true, 'searchPlugins']], () => {
+  // The sidebar stays mounted, collapsed, under the other views: its ⌘F acts only while the view is shown, opening a closed side first. #1233:
+  // an open item's find has the key (use-item-find.ts); left by not subscribing, since an operation run by its id never asks `accepts`
+  const hasKey = isShown && !hasOpenItem;
+  useEffect(() => (hasKey ? onShortcutKey([[true, 'searchPlugins']], () => {
     activate('plugins');
     search.current?.focus();
-  }, isSettingsClosed) : undefined), [isShown, activate]);
+  }, isSettingsClosed) : undefined), [hasKey, activate]);
   const active = sectionOfScreen(plugins.screen, plugins.items ?? NO_ITEMS);
   return (
     <nav aria-label={t('dock.plugins')} className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-3">
-      <SearchField inputRef={search} value={plugins.query} onChange={plugins.setQuery} />
+      <SearchField hasKey={!hasOpenItem} inputRef={search} value={plugins.query} onChange={plugins.setQuery} />
       {plugins.hasFailed && <p role="alert" className="px-2 text-destructive text-xs">{t('plugins.loadFailed')}</p>}
       <div className="flex flex-col gap-0.5">
         {SECTIONS.map((section) => <SectionBlock key={section} section={section} plugins={plugins} workspaces={workspaces} isActive={section === active} />)}
