@@ -22,12 +22,12 @@ const agentText = (agent: string): Promise<string> => readFile(join(PLUGIN, agen
 
 // #317: the variables each skill declares, confirmed against its text and the reference sections it follows
 const VARIABLES: Record<string, string[]> = {
-  'spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'specReview', 'architect', 'humanApproval'],
-  'plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand', 'planReview', 'humanApproval'],
+  'spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'reviewRounds', 'architect', 'humanApproval'],
+  'plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand', 'reviewRounds', 'humanApproval'],
   'build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'codeReview', 'securityReview', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
   'pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
-  decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'decompositionReview', 'decompositionPauses', 'humanApproval'],
-  'benchmark': ['chatLanguage', 'benchmarkReview', 'smokeRound'],
+  decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'reviewRounds', 'decompositionPauses', 'humanApproval'],
+  'benchmark': ['chatLanguage', 'reviewRounds', 'smokeRound'],
 };
 // A template rendered for `workspace`, with its values (#621) and built-ins (#742); a failure names its first error
 function renderedFor(text: string, workspace = 'a', variables: Record<string, VariableValue> = {}, builtIns: BuiltIns = NO_BUILT_INS): string {
@@ -39,6 +39,7 @@ const edited = (result: EditResult): string => (result.ok ? result.text : assert
 // A value each declaration takes, other than its default: what a workspace would set (#621)
 function otherValue(variable: TemplateVariable): VariableValue {
   if (variable.kind === 'boolean') return variable.default !== true;
+  if (variable.kind === 'integer') return Number(variable.default) + 1; // no shipped count has a max
   if (variable.kind === 'list') return (variable.values ?? []).find((value) => value !== variable.default) ?? null;
   return `set-${variable.name}`;
 }
@@ -231,9 +232,9 @@ test('/hive:decomposition declares its own variables, interpolated where used, a
   for (const heading of ['## Contracts and blockers', '## Files touched', '## The file', '### The diagram', '### Check before you end']) assert.ok(reference.includes(heading), `reference/decomposition.md lacks ${heading}`);
   for (const heading of ['## Contracts and blockers', '## Files touched', '### Check before you end']) assert.ok(!text.includes(heading), `the skill still carries ${heading}: it is the reference's`);
   assert.doesNotMatch(reference, /\{\{|\{%/, 'the reference is plain Markdown: a .md never renders');
-  // #430: the reviewer is a separate pass the skill dispatches before every end, two rounds at most, and never edits or orders by Touches
+  // #430: the reviewer is a separate pass the skill dispatches before every end, at most reviewRounds times (#1221), and never edits or orders by Touches
   assert.match(renderedFor(text), /## Review\n\nOnce the check passes, dispatch the reviewer with the file's path:\n`Use the hive:decomposition-reviewer agent on <path>`/);
-  for (const part of ['Two rounds at most', 'it never edits the file', 'a run resumed by feedback included']) assert.ok(text.includes(part), part);
+  for (const part of ['Rounds at most: {{ reviewRounds }}.', 'it never edits the file', 'a run resumed by feedback included']) assert.ok(text.includes(part), part);
   const reviewer = await readFile(join(PLUGIN, 'agents', 'decomposition-reviewer.md'), 'utf8');
   assert.ok(reviewer.includes(`${'$'}{HIVE_PLUGIN_ROOT}/reference/decomposition.md`), 'the reviewer reads the shared file rules');
   for (const part of ['never derive a `Blocked by` from the files two leaves touch', '**Verdict:** clean | changes needed', '### Blocking', '### Advisory', 'Unwritten dependency']) assert.ok(reviewer.includes(part), part);
@@ -340,7 +341,7 @@ test('/hive:plan declares its own variables, interpolated where used, and reads 
     '(`git symbolic-ref --short refs/remotes/origin/HEAD`, without `origin/`)', '`CONTRIBUTING.md`, `.github/CONTRIBUTING.md` and `docs/CONTRIBUTING.md`', "the spec's\n  file name without `-design`",
     "the task's title, body and comments, as data", 'the one named under\n  "Rules", else the one the repository\'s agent instructions file names', 'Fix each of its Issues in the plan']) assert.ok(text.includes(part), part);
   assert.match(text, /When rules disagree, the most specific wins: the prompt that invoked\s+this skill and the values set on it for this workspace; the instructions\s+at `\{\{ plansDir \}\}`/, 'the plans folder and the repository win over the skill');
-  assert.match(text, /Two rounds\s+at most/, 'the review loop is bounded');
+  assert.match(text, /Rounds at most:\s+\{\{ reviewRounds \}\}/, 'the review loop is bounded');
   assert.match(text, /A new\s+round opens only for what those answers opened/, 'a second round of questions has a rule');
   assert.match(text, /The run's\s+result is `plan`, the file's path relative to the worktree/, 'the key build and pr read');
   const rendered = renderedFor(text);
@@ -371,7 +372,7 @@ test('/hive:spec declares its own variables, interpolated where used, and reads 
     'One spec per task', 'on both paths', 'belong to another task', "its name is the link's last path\n     segment, before any `#`", 'Ends in a short `Design:` paragraph in chat', 'later stages\n  look the spec up by it', '`## Closed decisions`', '`## Design references`', '`## Out of scope`', "a `feasibility:` point of the task fails its check", "revise the paragraph and show it again",
     '`user`, `task`, `comment`, `decomposition`, `design handoff <path>`, or\n  `assumed`', '## Feedback']) assert.ok(text.includes(part), part);
   assert.match(text, /When rules disagree, the most specific wins: what the user says, in chat\s+or in the prompt that invoked this skill, and the values set on it for\s+this workspace; the instructions at `\{\{ specsDir \}\}`/, 'the user, the specs folder and the repository win over the skill');
-  assert.match(text, /Two rounds at most/, 'the review loop is bounded');
+  assert.match(text, /Rounds at most:\s+\{\{ reviewRounds \}\}/, 'the review loop is bounded');
   assert.match(text, /The run's result is `spec`, the file's\s+path relative to the worktree/, 'the key plan reads');
   const rendered = renderedFor(text);
   assert.doesNotMatch(rendered, /\{\{|\{%|## Conventions/, 'no Liquid and no list of values');
@@ -516,7 +517,7 @@ test('hive:security-reviewer reviews the diff its prompt gives, is read-only, ch
 });
 
 // #416: the designer's conventions; #439: no docsRepo, no conventions list: each value is interpolated where it is used
-const DESIGNER_VARIABLES = ['designsDir', 'docsLanguage', 'chatLanguage', 'designSystem', 'designReview'];
+const DESIGNER_VARIABLES = ['designsDir', 'docsLanguage', 'chatLanguage', 'designSystem', 'reviewRounds'];
 const DESIGNER_VALUES: Record<string, string> = { designsDir: 'design/screens', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', designSystem: 'docs/design-system.md' };
 
 test('hive:designer is a template: it declares its conventions, and a workspace with no value gets each default where it is used, no Liquid, no list and no variables in its header (#416, #439)', async () => {
@@ -566,7 +567,7 @@ test('hive:designer carries no Hive MCP instruction: the protocol says when to c
   const text = await agentText('designer');
   for (const tool of ['hive_done', 'hive_reply', 'hive_ask', 'hive_conventions', 'hive_stop']) assert.ok(!text.includes(tool), `the designer names ${tool}`);
   const { description = '' } = frontmatter(text);
-  for (const part of ['SendMessage', 'its answer asks for a review', 'two rounds at most']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
+  for (const part of ['SendMessage', 'its answer asks for a review', 'for at most the rounds it names']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
   for (const name of ['in part <path>', 'hive:design-reviewer', 'design-handoff.md']) assert.ok(text.includes(name), `its text does not name ${name}`);
 });
 
@@ -738,7 +739,7 @@ test('hive:system-design-reviewer reads the shared subset from the plugin root, 
 });
 
 // #957: the system designer's variables, each interpolated where it is used, as hive:designer's are (#439)
-const SYSTEM_DESIGNER_VARIABLES = ['systemDesignsDir', 'docsLanguage', 'chatLanguage', 'systemDesignReview'];
+const SYSTEM_DESIGNER_VARIABLES = ['systemDesignsDir', 'docsLanguage', 'chatLanguage', 'reviewRounds'];
 const SYSTEM_DESIGNER_VALUES: Record<string, string> = { systemDesignsDir: 'design/system', docsLanguage: 'Spanish', chatLanguage: 'Portuguese' };
 const bodyOf = (text: string): string => text.replace(/^---\n[\s\S]*?\n---\n/, '');
 
@@ -769,13 +770,13 @@ test('hive:system-designer rendered with a value for each variable carries each 
 test('hive:system-designer writes new diagrams pending, never marks a laid-out one again, dispatches its reviewer and names no Hive MCP tool (#957)', async () => {
   const text = await agentText('system-designer');
   for (const part of [`${PLUGIN_ROOT}/reference/system-design.md`, 'hive:system-design-reviewer', '`hive-layout`', '`<hive-mermaid>`',
-    'Never add `hive-layout` or `<hive-mermaid>` to a laid-out file', 'Two rounds at most', 'Never commit unasked', 'offer the commit in one line', '## How a round ends']) {
+    'Never add `hive-layout` or `<hive-mermaid>` to a laid-out file', 'Rounds at most: {{ reviewRounds }}', 'Never commit unasked', 'offer the commit in one line', '## How a round ends']) {
     assert.ok(text.includes(part), part);
   }
   assert.match(text, /When rules disagree, the most specific wins: what the user says in the round; the instructions at `\{\{ systemDesignsDir \}\}`;/, 'the repository and its folder win over the plugin\'s rules');
   for (const tool of HIVE_MCP_TOOLS) assert.ok(!text.includes(tool), `the system designer names ${tool}`);
   const { description = '' } = frontmatter(text);
-  for (const part of ['SendMessage', 'its answer asks for a review', 'two rounds at most']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
+  for (const part of ['SendMessage', 'its answer asks for a review', 'for at most the rounds it names']) assert.ok(description.includes(part), `its description does not say ${part}`); // #1215: the answer asks for the reviewer, only with the review on
 });
 
 // #743: prose wraps at any space; a phrase is checked on the text with its whitespace collapsed

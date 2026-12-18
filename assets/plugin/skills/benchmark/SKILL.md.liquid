@@ -4,7 +4,7 @@ name: benchmark
 description: 'Drafts a benchmark experiment from a question and what its arms change, through the Hive''s benchmark tools: walks a checklist of the mistakes that spend a round for nothing. The workspace''s values decide whether the draft is reviewed and whether a one-pair round is tried before the full run. Interactive; never runs, sleeps or evaluates an experiment.'
 variables:
   chatLanguage: { default: null }
-  benchmarkReview: { type: boolean, default: true }
+  reviewRounds: { type: integer, min: 0, default: 2 }
   smokeRound: { type: boolean, default: true }
 ---
 
@@ -53,7 +53,7 @@ only while it has no round.
 
 ## The checklist
 
-Walk every check on the draft and fix it with `benchmark_draft`{% if benchmarkReview %} before the
+Walk every check on the draft and fix it with `benchmark_draft`{% if reviewRounds > 0 %} before the
 review{% endif %}. Each check names what an experiment looked like when it failed it.
 
 ### The arm exercises its variable
@@ -92,7 +92,7 @@ in `dontAsk` mode the write was denied. Every path rule in
 `isolation.allowedTools` (`all` and each `perArm` entry) and in each arm's
 `rules` is anchored at the root: `Read(/**)`, `Edit(/**)`, `Write(/**)`,
 never `./**`. A new draft's default `allowedTools` carries
-`Read(./**) Edit(./**) Write(./**)`: rewrite them{% if benchmarkReview %} before the review{% endif %}.
+`Read(./**) Edit(./**) Write(./**)`: rewrite them{% if reviewRounds > 0 %} before the review{% endif %}.
 
 ### An arm's MCP server comes through a plugin
 
@@ -164,7 +164,7 @@ already follows that rule: a `wait` that checks approval keeps that
 condition alone, and any other `wait` is skipped through its `passed` exit,
 or its `merged` one when it has no `passed`.
 
-{% if benchmarkReview -%}
+{% if reviewRounds > 0 -%}
 ## Review
 
 Once every check holds, read the draft back with `benchmark_get` and
@@ -177,8 +177,9 @@ stage's skill and of the subagents it dispatches, under
 reviewer returns blocking and advisory findings, then a verdict; a run
 renders the plugin the experiment pinned, so it marks what those files
 cannot settle as not verified. Fix each blocking finding with
-`benchmark_draft` and dispatch it again on the new draft, at most two rounds.
-Show the user what is still blocking after the second, with the advisory
+`benchmark_draft` and dispatch it again on the new draft while a round is
+left. A round is one dispatch. Rounds at most: {{ reviewRounds }}. Show the
+user what is still blocking after the last round, with the advisory
 findings and the verdict.
 
 {% endif -%}
@@ -251,11 +252,11 @@ to run.
 {% endif -%}
 ## End
 
-{% if smokeRound %}Report the full draft's id, the last smoke draft's id{% if benchmarkReview %}, the reviewer's
+{% if smokeRound %}Report the full draft's id, the last smoke draft's id{% if reviewRounds > 0 %}, the reviewer's
 verdict{% endif %} and, per arm, how its smoke runs ended and what they counted:
 statuses, counts, the tests' `passed` and `reason`, stage names and agent
-names only, never a transcript's text or the suite's output.{% else %}Report the full draft's id{% if benchmarkReview %} and the reviewer's verdict{% endif %}, and tell the user
-the full draft is ready to run{% if benchmarkReview %}, unless a finding is still blocking{% endif %}.{% endif %}
+names only, never a transcript's text or the suite's output.{% else %}Report the full draft's id{% if reviewRounds > 0 %} and the reviewer's verdict{% endif %}, and tell the user
+the full draft is ready to run{% if reviewRounds > 0 %}, unless a finding is still blocking{% endif %}.{% endif %}
 
 ## Stops
 
