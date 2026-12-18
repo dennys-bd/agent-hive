@@ -99,6 +99,14 @@ test('a text variable turned into a number shows its saved texts as texts, keeps
   expect(form().getByRole('textbox', { name: 'app' })).toHaveValue('3');
 });
 
+test('a click on the type already picked keeps the range (#1221)', () => {
+  show('rounds');
+  const before = ['minimum', 'maximum'].map((name) => (number(name) as HTMLInputElement).value);
+  expect(before).not.toEqual(['', '']);
+  click('number');
+  expect(['minimum', 'maximum'].map((name) => (number(name) as HTMLInputElement).value)).toEqual(before);
+});
+
 test('an override and a new maximum are written into the declaration, which keeps the rest of its range (#1221)', async () => {
   const { onApply, onClose } = show('rounds');
   click(`+ ${ONLY}`);

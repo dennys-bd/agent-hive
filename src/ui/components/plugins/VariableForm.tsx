@@ -25,13 +25,13 @@ const MONO_INPUT = 'h-7 px-2 font-mono text-xs';
 const KINDS: readonly [VariableKind, MessageKey][] = [['text', 'plugins.variables.form.text'], ['list', 'plugins.variables.form.list'], ['boolean', 'plugins.variables.form.boolean'], ['integer', 'plugins.variables.form.integer']];
 const OPEN_RANGE = {}; // an end of the range is any integer
 
-// A segmented pick of one option: the type's
+// A segmented pick of one option: the type's. The one already picked does nothing, as a pick clears what was typed for the old type (#1221)
 function Segmented<T>({ label, options, value, onPick }: { label: MessageKey; options: readonly [T, MessageKey][]; value: T; onPick(value: T): void }) {
   return (
     <Field label={t(label)}>
       <fieldset aria-label={t(label)} className="m-0 flex min-w-0 gap-0.5 rounded-md border p-0.5">
         {options.map(([option, key]) => (
-          <Button key={key} type="button" size="xs" variant={option === value ? 'secondary' : 'ghost'} aria-pressed={option === value} className="flex-1" onClick={() => onPick(option)}>{t(key)}</Button>
+          <Button key={key} type="button" size="xs" variant={option === value ? 'secondary' : 'ghost'} aria-pressed={option === value} className="flex-1" onClick={() => { if (option !== value) onPick(option); }}>{t(key)}</Button>
         ))}
       </fieldset>
     </Field>
