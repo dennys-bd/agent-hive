@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { holdsShutdown, hasOpenWork, isOpenWork, stoppedByQuit } from '../src/open-work.js';
 import { initialState, reduce } from '../src/orchestrator.js';
-import type { Activity, ExperimentStatus, State, Task, Terminal, Worker } from '../src/types.js';
+import type { Activity, ExperimentStatus, State, Task, Terminal, WaitCondition, Worker } from '../src/types.js';
 import { experiment } from './benchmark/fixtures.js';
+import type { LegacyStage } from '../src/config-migrate.js';
+import { chained } from './fakes.js';
 import { activityIdOf, withLocal, withWork } from './fixtures/work.js';
 
 const AT = '2026-12-15T10:00:00.000Z';
@@ -22,8 +24,14 @@ const holds = (state: State) => holdsShutdown(state).groups;
 const HELD: Worker = { id: 'h', status: 'working', stage: 'checks' };
 const COMMANDS: Partial<Activity> = { commands: { stage: 'checks', at: 0, ptyId: 'p1', runId: 'p1', failed: [], workerId: 'h', started: [] } };
 const EVALUATE: Partial<Activity> = { evaluate: { stage: 'checks', runId: 'e1', workerId: 'h', startedAt: AT, phase: 'reviewing' } };
+// A wait's conditions are read off its stage, so each fixture comes with the stages that name them
+const waitStage = (name: string, conditions: WaitCondition[]): LegacyStage => ({ name, from: { board: [name] }, action: 'wait', conditions, ciChecks: 'all', rerunOnce: false });
+const waiting = (conditions: WaitCondition[], passed: WaitCondition[] = []): { state: State } => ({
+  state: stateOf({ ...chained([waitStage('w', conditions)]) }, { wait: { stage: 'w', since: AT, passed } }),
+});
 const CI: Partial<Activity> = { ci: { stage: 'ci', since: AT, reran: [] }, wait: { stage: 'ci', since: AT, passed: [] } };
 const WAIT: Partial<Activity> = { wait: { stage: 'review', since: AT, passed: [] } };
+const CI_STAGES = chained([waitStage('ci', ['ci']), waitStage('review', ['approval'])]);
 
 test('a task\'s stage run, free session, terminal and command are one group, and a local activity\'s is titled by its workspace (#1201)', () => {
   const local = withLocal(stateOf({
@@ -55,9 +63,15 @@ test('a commands stage and an evaluate stage are one line each in both lists, no
   }
 });
 
-test('a wait, checking ci or not, holds the shutdown and survives a quit; a terminal is the reverse (#1201)', () => {
-  assert.deepEqual([quit(stateOf({}, CI)), holds(stateOf({}, CI))], [[], [{ title: '#1 Fix login', items: [{ kind: 'stage', name: 'ci' }] }]]);
-  assert.deepEqual([quit(stateOf({}, WAIT)), holds(stateOf({}, WAIT))], [[], [{ title: '#1 Fix login', items: [{ kind: 'stage', name: 'review' }] }]]);
+test('a wait holds the shutdown only while its ci is pending, and survives a quit either way; a terminal is the reverse (#1201, #1230)', () => {
+  const ci = stateOf(CI_STAGES, CI);
+  assert.deepEqual([quit(ci), holds(ci)], [[], [{ title: '#1 Fix login', items: [{ kind: 'stage', name: 'ci' }] }]]);
+  const approval = stateOf(CI_STAGES, WAIT);
+  assert.deepEqual([quit(approval), holds(approval)], [[], []]);
+  for (const condition of ['reviews', 'merge', 'approval'] as const) assert.deepEqual([quit(waiting([condition]).state), holds(waiting([condition]).state)], [[], []], condition);
+  const both = waiting(['approval', 'ci']).state;
+  assert.deepEqual(holds(both), [{ title: '#1 Fix login', items: [{ kind: 'stage', name: 'w' }] }], 'ci pending beside approval holds');
+  assert.deepEqual(holds(waiting(['approval', 'ci'], ['ci']).state), [], 'ci passed: only approval is left');
   const shell = stateOf({ terminals: [terminal('t1')] });
   assert.deepEqual([quit(shell), holds(shell)], [[{ title: '#1 Fix login', items: [{ kind: 'terminal' }] }], []]);
 });
@@ -80,7 +94,8 @@ test('the shutdown\'s list is empty exactly when an armed tick shuts the compute
     idle: stateOf(), 'an empty worker': stateOf({ workers: [{ id: 'a', status: 'empty' }] }), 'a terminal': stateOf({ terminals: [terminal('t1')] }),
     'a stage run': stateOf({ workers: [worker('a')] }), 'a free session': stateOf({ workers: [worker('a', { freeSession: true })] }),
     'a commands stage': stateOf({ workers: [HELD] }, COMMANDS), 'an evaluate stage': stateOf({ workers: [HELD] }, EVALUATE),
-    'a wait checking ci': stateOf({}, CI), 'a wait stage': stateOf({}, WAIT),
+    'a wait checking ci': stateOf(CI_STAGES, CI), 'a wait on approval': stateOf(CI_STAGES, WAIT), 'a wait on ci and approval': waiting(['approval', 'ci']).state,
+    'the same with ci passed': waiting(['approval', 'ci'], ['ci']).state,
     'a draft': withStatus('draft'), 'a running experiment': withStatus('running'), 'a sleeping one': withStatus('sleeping'), 'a done one': withStatus('done'),
   };
   for (const [name, state] of Object.entries(states)) {

@@ -2,10 +2,10 @@
 // list in GET /ptys and the page derives the second from its own state.
 import { activityOfWorker, heldRun, taskOfActivity } from './activities.js';
 import { isLocked } from './benchmark/arms.js';
-import { taskLabel } from './tasks.js';
+import { holdsDrain, taskLabel } from './tasks.js';
 import { type Activity, type Experiment, OPEN_WORK_KINDS, type OpenWork, type OpenWorkGroup, type OpenWorkItem, type State, type Terminal, type Worker } from './types.js';
 
-type WorkState = Pick<State, 'activities' | 'activityRecords' | 'benchmark' | 'tasks' | 'terminals' | 'workers'>;
+type WorkState = Pick<State, 'activities' | 'activityRecords' | 'benchmark' | 'stages' | 'tasks' | 'terminals' | 'workers'>;
 interface Entry { key: string; title: string; item: OpenWorkItem }
 
 export const NO_OPEN_WORK: OpenWork = { groups: [], experiments: [] };
@@ -64,7 +64,7 @@ export function stoppedByQuit(state: WorkState, isInterrupted: (experiment: Expe
 export function holdsShutdown(state: WorkState): OpenWork {
   const held = new Set(state.activities.map((a) => heldRun(a)?.workerId)); // listed by their activity's stage below
   const workers = state.workers.filter((w) => isOccupied(w) && !held.has(w.id)).map((w) => workerEntry(state, w));
-  const actions = stageEntries(state, (a) => a.commands ?? a.evaluate ?? a.wait); // the three inAction (tasks.ts) reads
+  const actions = stageEntries(state, (a) => (holdsDrain(a, state.stages) ? a.commands ?? a.evaluate ?? a.wait : undefined)); // drainForShutdown's rule (#1230)
   return { groups: grouped([...workers, ...actions]), experiments: namesOf(state, isLocked) };
 }
 

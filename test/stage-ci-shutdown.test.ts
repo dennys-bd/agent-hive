@@ -51,3 +51,14 @@ test('long after the wait\'s start a failure under rerunOnce still re-runs; with
   const ended = read(bounded, [failure(false)], lateOf(bounded));
   assert.deepEqual([ended.effects.map((e) => e.type), activityOf(ended.state, ID)?.ci?.collecting], [['ciCollect'], true]);
 });
+
+test('shutdown when done fires at once on a wait that waits on a person, leaves the wait on the activity and keeps it through a boot (#1230)', () => {
+  const approval = reduce({ ...initialState(1), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...chained([{ ...CI, conditions: ['approval'] }, REVIEW]) }, { type: 'poll', source: 'board', items: [{ item, column: 'CI' }] }).state;
+  const waitOf = (s: State) => activityOf(s, ID)?.wait;
+  assert.ok(waitOf(approval), 'the wait is on the activity');
+  const armed = reduce(approval, { type: 'setShutdown', armed: true });
+  assert.deepEqual([armed.effects.filter((e) => e.type === 'shutdown').length, armed.state.shutdown, waitOf(armed.state)], [1, undefined, waitOf(approval)]);
+  assert.deepEqual(waitOf(reduce(armed.state, { type: 'boot' }).state), waitOf(approval));
+  const ci = reduce(polled(), { type: 'setShutdown', armed: true });
+  assert.deepEqual([ci.effects.some((e) => e.type === 'shutdown'), ci.state.shutdown !== undefined], [false, true]);
+});
