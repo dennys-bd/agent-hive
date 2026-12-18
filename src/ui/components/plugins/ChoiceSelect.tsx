@@ -2,13 +2,16 @@
 import type { VariableKind, VariableValue } from '../../../template';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { t } from '@/i18n';
+import { numberOf } from '@/lib/integer-variable';
 
 const EMPTY = '\0empty'; // Radix refuses '' as an item's value; a NUL is in no list value
 const FALLBACK_TONE = 'italic text-muted-foreground';
 
-/** A raw value as the header writes it: '' is no value (the default applies), true / false for a yes/no, the text otherwise. */
+/** A raw value as the header writes it: '' is no value (the default applies), true / false for a yes/no, a number for an integer (#1221),
+ * the text otherwise: one no integer reads from stays a text, which the header refuses. */
 export function valueOfRaw(kind: VariableKind, raw: string): VariableValue | undefined {
   if (raw === '') return undefined;
+  if (kind === 'integer') return numberOf(raw) ?? raw;
   return kind === 'boolean' ? raw === 'true' : raw;
 }
 

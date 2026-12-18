@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import type { WriteResult } from '@/hooks/use-item-editor';
 import { type MessageKey, t } from '@/i18n';
+import { acceptedWords } from '@/lib/integer-variable';
 import { renderFor, type WorkspaceRenders } from '@/lib/workspace-values';
 
 export type Origin = 'hive' | 'yours';
@@ -59,11 +60,14 @@ function acceptedOf(variable: TemplateVariable): string {
 
 // Decision 6 (#321), #327, #621: the annotation's line on the declaration, red naming the workspaces with no value or with one this template
 // cannot take, yellow for a variable the body never uses; a click opens its card in the text
+const invalidText = (variable: TemplateVariable, workspaces: string): string =>
+  variable.kind === 'integer' ? t('plugins.variables.lint.integer', { accepted: acceptedWords(variable), workspaces }) : t('plugins.variables.lint.value', { values: acceptedOf(variable), workspaces });
+
 function FindingLine({ variable, finding, onOpen }: { variable: TemplateVariable; finding: LintAnnotation; onOpen(): void }) {
   const workspaces = (finding.workspaces ?? []).join(', ');
   const isUnused = finding.check === 'unused';
   const text = isUnused ? t('plugins.variables.lint.unused')
-    : finding.check === 'value' ? t('plugins.variables.lint.value', { values: acceptedOf(variable), workspaces }) : t('plugins.variables.lint.required', { workspaces });
+    : finding.check === 'value' ? invalidText(variable, workspaces) : t('plugins.variables.lint.required', { workspaces });
   return <button type="button" onClick={onOpen} className={`text-left hover:underline ${isUnused ? 'text-waiting' : WRONG}`}>{text}</button>;
 }
 
