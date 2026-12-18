@@ -4,7 +4,7 @@ import { cleanTitle } from './usage.js';
 import { addUsage, localActivityId } from './activities.js';
 import { knownAgent, savedAgent } from './agents.js';
 import { savedLaunch } from './launch-pick.js';
-import { AGENT_IDS, FEEDBACK_MAX, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd } from './types.js';
+import { AGENT_IDS, FEEDBACK_MAX, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd, type MemberReason, type SourceTree, type TreeMember } from './types.js';
 
 // The validators of what state.json holds, shared by the loader and the pre-#629 migration: each keeps a value only in the shape the
 // reducer writes, so a hand-edited file cannot feed it garbage.
@@ -23,6 +23,27 @@ export const isTaskBase = (value: unknown): value is TaskBase =>
   && isBranchName((value as TaskBase).ref) && typeof (value as TaskBase).tellWorker === 'boolean';
 
 export const isJsonObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const MEMBER_REASONS: readonly unknown[] = ['listing', 'filter', 'project'] satisfies MemberReason[];
+
+// #1213: a tree member in the shape the source writes, copied field by field. Its url becomes a link, so only an https one is kept
+function savedMember(value: unknown): TreeMember[] {
+  if (!isJsonObject(value)) return [];
+  const { itemId, id, title, url, closed, reason, status, epic } = value;
+  if (typeof itemId !== 'string' || typeof id !== 'string' || typeof title !== 'string') return [];
+  if (typeof url !== 'string' || !url.startsWith('https://') || typeof closed !== 'boolean' || !MEMBER_REASONS.includes(reason)) return [];
+  return [{ itemId, id, title, url, closed, reason: reason as MemberReason, ...(typeof status === 'string' ? { status } : {}), ...(epic === true ? { epic } : {}) }];
+}
+
+/** Each source's saved tree (#1213): a tree, a member or a child list of another shape is dropped alone; the next poll writes them again. */
+export function loadTrees(value: unknown): Record<string, SourceTree> {
+  if (!isJsonObject(value)) return {};
+  return Object.fromEntries(Object.entries(value).flatMap(([name, tree]): [string, SourceTree][] => {
+    if (!isJsonObject(tree) || !Array.isArray(tree.members) || !isJsonObject(tree.children)) return [];
+    const children = Object.entries(tree.children).filter((entry): entry is [string, string[]] => isStringArray(entry[1]));
+    return [[name, { members: tree.members.flatMap(savedMember), children: Object.fromEntries(children) }]];
+  }));
+}
 
 // Config validates the rules; here only the shape is checked, so a hand-edited state.json cannot feed the reducer garbage.
 export const isRule = (value: unknown): value is UsageRule => {

@@ -18,7 +18,7 @@ const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', u
 const ci = (extra: Partial<StageCi> = {}): StageCi => ({ stage: 'wait', since, reran: [], ...extra });
 const base = (workers: Worker[] = []): State => ({
   signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers, terminals: [], ...flowed(stages, []), tasks: [task], sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [], workspaces: ['hive'],
-  sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
+  sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, trees: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
 });
 const at = (work: Partial<Activity>, workers: Worker[] = [], prs: { url: string; state: 'open' }[] = []): State =>
   withWork(base(workers), 'I1', { wait: { stage: 'wait', since, passed: [] }, ...work }, { prs });
