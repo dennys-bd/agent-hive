@@ -93,7 +93,7 @@ test('a wait stage: a pending approval counts under approval while CI runs, open
   const holding = { wait: { stage: 'wait', since, passed: [] as never[] }, ...APPROVAL, ci: { stage: 'wait', since, reran: [], done: 1, total: 3 } };
   const passed = { wait: { stage: 'wait', since, passed: ['approval' as const] }, ci: holding.ci };
   expect(needsYouCounts([ONE], one(holding))).toEqual({ waiting: 0, approval: 1, review: 0 });
-  expect(needsYouCounts([ONE], one(holding, OPEN))).toEqual({ waiting: 0, approval: 1, review: 0 });
+  expect(needsYouCounts([ONE], one(holding, OPEN))).toEqual({ waiting: 0, approval: 0, review: 1 }); // #1228: the open PR reads review, the approval still answerable
   expect(needsYouCounts([ONE], one(passed))).toEqual({ waiting: 0, approval: 0, review: 0 });
   expect(needsYouCounts([ONE], one(passed, OPEN))).toEqual({ waiting: 0, approval: 0, review: 0 });
 });

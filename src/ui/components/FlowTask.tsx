@@ -132,13 +132,15 @@ function waitingText(task: Task, state: State): string {
   return t('task.waitingChildren', { done, total });
 }
 
-// #1189: a wait with no live session of the task: your turn while its approval is pending, even with CI running, else aguardando in the
+// #1189: a wait with no live session of the task: your turn while its approval is pending, even with CI running (#1228: in review colour under an
+// open PR, titled awaiting review, since the state reads review there), else aguardando in the
 // task's own colour (review with an open PR, else working), the title naming what it still waits for. A live session keeps its own foot (#829)
 function waitFoot(task: Task, state: State, current: TaskState): TaskStatus | undefined {
   const items = waitConditions(task, state);
   if (items === undefined || workersOf(state, task).some((worker) => isLive(worker.status))) return undefined;
-  if (current === 'approval') return { tone: 'approval', text: t('wait.foot.yourTurn'), title: t('wait.foot.approvalTitle') };
-  const error = activityOf(state, task.item.itemId)?.error; // a refused onStart action leaves the wait running: its reason must show over aguardando
+  const live = activityOf(state, task.item.itemId);
+  if (live?.approval !== undefined) return { tone: current === 'new' ? undefined : current, text: t('wait.foot.yourTurn'), title: current === 'approval' ? t('wait.foot.approvalTitle') : statusText(current) };
+  const error = live?.error; // a refused onStart action leaves the wait running: its reason must show over aguardando
   if (error !== undefined) return { text: taskError(error) };
   const list = pendingList(items);
   return { tone: current === 'new' ? undefined : current, text: t('wait.foot.waiting'), title: list === '' ? undefined : t('wait.foot.title', { list }) };

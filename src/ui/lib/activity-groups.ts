@@ -20,7 +20,9 @@ const FLAT_KEY = 'all';
 type StatusGroup = Exclude<Status, 'empty'> | 'stopped';
 // The handoff's order of urgency; review and approval are the task's state once no session works (#663)
 const STATUS_ORDER: StatusGroup[] = ['waiting', 'approval', 'backoff', 'working', 'review', 'stopped']; // #805: backoff before a run that moves
-const SUMMARY_STATUSES = ['waiting', 'approval'] as const; // the two that need the user
+const SUMMARY_STATUSES = ['waiting', 'approval', 'review'] as const; // the ones that can need the user, most urgent first
+// A review needs the user only while its activity holds an approval (#1228), needsYouState's rule: one waiting for CI or the merge asks nothing
+const needsUser = (activity: TaskActivity): boolean => activity.status !== 'review' || activity.activity.approval !== undefined;
 
 /** Whether the task is done (#586): it sits in its own flow's last stage (#723: never the comb's, which a later flow owns) and that stage
  * runs no agent. A last stage that runs one never is: the task leaves state.tasks when that stage ends (moveOn). A delete activity stage has
@@ -83,13 +85,13 @@ export function groupActivities(activities: TaskActivity[], mode: GroupMode, flo
   return [...groups, { key: DONE_KEY, name: doneName(done, mode), items: done, isDone: true }];
 }
 
-/** A collapsed workspace's summary (#586): its activity count, then how many wait on the user in the most urgent of waiting and approval,
- * when any; nothing for an empty workspace. */
+/** A collapsed workspace's summary (#586): its activity count, then how many wait on the user in the most urgent of waiting, approval
+ * and a review holding an approval, when any; nothing for an empty workspace. */
 export function workspaceSummary(activities: TaskActivity[]): string {
   const n = activities.length;
   if (n === 0) return '';
   for (const status of SUMMARY_STATUSES) {
-    const k = activities.filter((a) => a.status === status).length;
+    const k = activities.filter((a) => a.status === status && needsUser(a)).length;
     if (k > 0) return t('activities.summary', { n, k, status: statusText(status) });
   }
   return String(n);

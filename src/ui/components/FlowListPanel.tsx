@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { statusText, t } from '@/i18n';
 import { matchesSearch } from '@/lib/flow-search';
+import { needsYou } from '@/lib/tasks-sidebar';
 import { taskState } from '@/lib/task-state';
 
 interface FlowListPanelProps { stage: Stage; state: State; tasks: Task[]; order: Task[]; drag: DragRef; selectedId?: string; onOpen?(taskId: string): void; onClose(): void }
@@ -25,7 +26,7 @@ export function FlowListPanel({ stage, state, tasks, order, drag, selectedId, on
   }, [onClose]);
   const states = new Map(tasks.map((c) => [c.item.itemId, taskState(c, state)]));
   const present = [...new Set(states.values())];
-  const waiting = [...states.values()].filter((s) => s === 'waiting' || s === 'approval').length;
+  const waiting = tasks.filter((c) => needsYou(c, state)).length; // the rule the stage column's header uses: a review holding an approval counts too
   const shown = tasks.filter((c) => matchesSearch(c, activityOf(state, c.item.itemId)?.branch ?? '', text) && (status === 'all' || states.get(c.item.itemId) === status));
   const { draggedId, dropBefore, taskDragProps } = useStageDrag(drag, stage, order, state);
   const filter = t('flow.list.filter', { stage: stage.name });

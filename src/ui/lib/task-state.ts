@@ -35,7 +35,7 @@ export function semaphoreWait(task: Task, state: TaskStateInput): SemaphoreWait 
 
 /** The task's status (#663): the most urgent of its sessions at work; else working while a commands or an evaluate stage is in flight
  * (#15: the card's n/m says which); else review while any of its records has an open PR and the task is not queued to run (#15: review
- * wins over approval, as approving the PR can release it); else approval while its live activity awaits one (a wait's pending approval reads approval first, #1181; a wait with none reads review with an open PR, else working, #1189); else empty; else new while the
+ * wins over approval, as approving the PR can release it); else approval while its live activity awaits one (a wait reads review with an open PR whether or not its approval is pending, #1228, else approval while one is pending, #1181, else working, #1189); else empty; else new while the
  * task has no live activity (#727). */
 export function taskState(task: Task, state: TaskStateInput): TaskState {
   const lined = new Set(Object.values(state.semaphores ?? {}).flatMap(({ line }) => line.map((waiter) => waiter.ptyId)));
@@ -44,8 +44,10 @@ export function taskState(task: Task, state: TaskStateInput): TaskState {
     .map((worker) => (lined.has(ptyOf(worker)) && worker.status === 'working' ? { ...worker, status: 'backoff' as const } : worker)));
   if (live !== 'empty') return live;
   const activity = activityOf(state, task.item.itemId);
-  if (activity?.wait !== undefined && activity.approval) return 'approval'; // #1181: a wait holding the user's approval is the user's turn, not a run at work
-  if (activity?.wait !== undefined) return hasOpenPr(prsOf(state, task.item.itemId)) ? 'review' : 'working'; // #1189: a wait with no approval pending reads like the PR under it; the user has nothing to do
+  if (activity?.wait !== undefined) { // #1228: an open PR reads review even with an approval pending (answerableActivity keeps approve open); no PR, the approval is the user's turn (#1181), else the user has nothing to do (#1189)
+    if (hasOpenPr(prsOf(state, task.item.itemId))) return 'review';
+    return activity.approval ? 'approval' : 'working';
+  }
   if (inAction(activity)) return 'working';
   if (hasOpenPr(prsOf(state, task.item.itemId)) && !isQueued(task, state.stages ?? [], state)) return 'review';
   if (activity?.approval) return 'approval';

@@ -7,7 +7,7 @@ import type { Dragging } from '@/components/task-drag';
 import { setLanguage } from '@/i18n';
 import type { Stage, State, Task, Worker } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
-import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
+import { activityIdOf, withPointedWork, withWork, type WithWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
 
 // The list panel (#134, 1b): every task of a node, filtered by text and by status, closed by × or esc.
@@ -38,4 +38,13 @@ test('the panel: name, N tarefas and ● for the tasks awaiting you, every task,
   expect(onClose).toHaveBeenCalledOnce();
   await user.click(within(panel).getByRole('button', { name: 'fechar a lista' }));
   expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test('the ● counts a wait with a pending approval under an open PR, not a review with no approval (#1228)', () => {
+  const since = '2026-12-01T10:00:00.000Z';
+  const base = s([task('1', 'Held'), task('2', 'Plain')], []);
+  const held = withWork(base, 'I1', { wait: { stage: 'Build', since, passed: [] }, approval: { since } }, { prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' }] });
+  const state = withWork(held, 'I2', { wait: { stage: 'Build', since, passed: ['approval'] } }, { prs: [{ url: 'https://github.com/acme/r/pull/2', state: 'open' }] });
+  render(<Panel state={state} onClose={vi.fn()} />);
+  expect(screen.getByText('● 1')).toBeInTheDocument();
 });

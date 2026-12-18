@@ -109,11 +109,20 @@ test('a wait holding the user\'s approval reads approval and is answerable; a wa
   expect(taskState(TASK, stateOf([], { live: { wait: { ...wait, passed: ['approval'] } } }))).toBe('working');
 });
 
-test('a wait with no pending approval reads review while one of the task\'s records has an open PR, else working; a pending approval still reads approval (#1189)', () => {
+test('a wait with no pending approval reads review while one of the task\'s records has an open PR, else working (#1189); a pending approval reads review under an open PR, else approval (#1228)', () => {
   const wait: StageWait = { stage: 'PR', since: T0, passed: ['approval'] };
   expect(taskState(TASK, stateOf([], { live: { wait } }))).toBe('working');
   expect(taskState(TASK, stateOf([], { live: { wait }, prs: ['open'] }))).toBe('review');
   expect(taskState(TASK, stateOf([], { live: { wait }, prs: ['merged'] }))).toBe('working');
-  expect(taskState(TASK, stateOf([], { live: { wait: { ...wait, passed: [] } }, approval: true, prs: ['open'] }))).toBe('approval');
+  expect(taskState(TASK, stateOf([], { live: { wait: { ...wait, passed: [] } }, approval: true, prs: ['open'] }))).toBe('review');
   expect(taskState(TASK, stateOf([run('waiting')], { live: { wait }, prs: ['open'] }))).toBe('waiting'); // a live session wins
+});
+
+test('a wait with a pending approval reads review under an open PR and stays answerable; with no PR or a merged one it reads approval (#1228)', () => {
+  const wait: StageWait = { stage: 'PR', since: T0, passed: [] };
+  const open = stateOf([], { approval: true, live: { wait }, prs: ['open'] });
+  expect(taskState(TASK, open)).toBe('review');
+  expect(answerableActivity(TASK, open)?.wait).toEqual(wait);
+  expect(taskState(TASK, stateOf([], { approval: true, live: { wait } }))).toBe('approval');
+  expect(taskState(TASK, stateOf([], { approval: true, live: { wait }, prs: ['merged'] }))).toBe('approval');
 });
