@@ -60,7 +60,7 @@ const SUB_ISSUE_NODES = 'nodes { id number title state repository { nameWithOwne
 const CLOSING_PRS = `closedByPullRequestsReferences(first: ${PROJECT_PR_LIMIT}, includeClosedPrs: true) { nodes { number url state merged isDraft statusCheckRollup { state } } }`;
 // What the poll and the editors read of an issue alike (#282): the issues row issueFromGql makes, what the native view shows, what the read model
 // keeps beside it. One line: a test matches across it
-const ISSUE_FIELDS = `id number title body url state createdAt updatedAt closedAt author { login } comments { totalCount } parent { number title } subIssuesSummary { completed total } subIssues(first: ${SUB_ISSUE_LIMIT}) { ${SUB_ISSUE_NODES} } blockedBy(first: ${RELATION_LIMIT}) { ${BLOCKER_NODES} } ${CLOSING_PRS}`;
+const ISSUE_FIELDS = `id number title body url state createdAt updatedAt closedAt author { login } comments { totalCount } parent { id number title } subIssuesSummary { completed total } subIssues(first: ${SUB_ISSUE_LIMIT}) { ${SUB_ISSUE_NODES} } blockedBy(first: ${RELATION_LIMIT}) { ${BLOCKER_NODES} } ${CLOSING_PRS}`;
 // The project's fields with their kind and their options or iterations (#756): what the view groups by and the read model's source_fields
 const PROJECT_FIELD_LIST = `fields(first: ${FIELD_LIMIT}) { nodes { ... on ProjectV2FieldCommon { name dataType } ... on ProjectV2SingleSelectField { options { name } } ... on ProjectV2IterationField { configuration { iterations { title } } } } }`;
 
@@ -240,7 +240,7 @@ export interface GhItemNode {
     repository?: ({ nameWithOwner: string } & GhIssueChoices) | null; // owner/name: what a repository rule matches (#245); the choices: ITEM_FIELDS only (#686)
     closedByPullRequestsReferences?: { nodes: GhPullRequest[] } | null; // ITEMS and ITEM_FIELDS
     blockedBy?: { nodes: GhBlockerRef[] } | null; // ITEMS and ITEM_FIELDS (#61): the blocked-by column
-    updatedAt?: string; closedAt?: string | null; parent?: { number: number; title: string } | null; issueType?: { id?: string; name: string } | null; // ITEMS and ITEM_FIELDS
+    updatedAt?: string; closedAt?: string | null; parent?: { id?: string; number: number; title: string } | null; issueType?: { id?: string; name: string } | null; // ITEMS and ITEM_FIELDS
   } | null;
 }
 
@@ -341,3 +341,26 @@ export function issueRepo(url: string): { owner: string; name: string } | undefi
   const ref = issueRef(url);
   return ref && { owner: ref.owner, name: ref.name };
 }
+
+export const MEMBERS_BATCH = 100; // GitHub's own cap on nodes(ids:)
+const MEMBER_PROJECTS_LIMIT = 20; // ponytail: an issue on more Projects than this may read as off the source's
+const NODE_ID = /^[\w=-]+$/;
+
+/** #1213: the issues of a tree the Project's listing lacks, at most MEMBERS_BATCH per call. Their ids go into the text, since the cli transport
+ * carries no list variable, so anything but a node id's own characters is left out. */
+export const membersQuery = (ids: readonly string[]): string => `query {
+  rateLimit { limit remaining resetAt }
+  nodes(ids: ${JSON.stringify(ids.filter((id) => NODE_ID.test(id)))}) {
+    ... on Issue {
+      id number title url state parent { id } subIssuesSummary { total } subIssues(first: ${SUB_ISSUE_LIMIT}) { nodes { id state } }
+      projectItems(first: ${MEMBER_PROJECTS_LIMIT}, includeArchived: true) { nodes { id isArchived project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } }
+    }
+  }
+}`;
+export interface GhMemberItem { id: string; isArchived: boolean; project?: { id: string } | null; fieldValueByName?: { name?: string } | null }
+/** An issue as membersQuery answers it (#1213); a node that is no issue answers {}, one that is gone null. */
+export interface GhMemberIssue {
+  id: string; number: number; title: string; url: string; state: string; parent?: { id: string } | null;
+  subIssuesSummary?: { total: number } | null; subIssues?: { nodes: GhSubIssue[] } | null; projectItems?: { nodes: GhMemberItem[] } | null;
+}
+export interface MembersData { rateLimit?: GhRateLimit | null; nodes?: (Partial<GhMemberIssue> | null)[] | null }
