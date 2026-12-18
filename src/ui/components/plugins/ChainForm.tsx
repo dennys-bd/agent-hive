@@ -1,6 +1,7 @@
 import { ChevronDownIcon, XIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { VariableKind } from '../../../template';
+import { NumberValue } from '@/components/plugins/NumberValue';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,6 +39,7 @@ const KIND_KEY: Record<VariableKind, MessageKey> = { text: 'plugins.variables.fo
 // a yes/no variable's hasValue reads "is yes" (decision 6)
 const opLabel = (kind: VariableKind, op: DraftOp): string => t(kind === 'boolean' && op === 'hasValue' ? 'plugins.chain.op.yes' : OP_KEY[op]);
 const FIELD = 'h-7 w-full text-xs';
+const ANY_INTEGER = {}; // a condition may compare with a number outside the variable's range
 const QUIET = 'self-start text-muted-foreground hover:text-foreground';
 const BOX = 'flex flex-col gap-1.5 rounded-md border p-2';
 const CLOSE = 'size-4 text-muted-foreground hover:text-foreground';
@@ -107,6 +109,7 @@ function TextValue({ term, onChange }: { term: DraftTerm; onChange(term: DraftTe
 
 function ValueField({ term, variable, onChange }: { term: DraftTerm; variable?: FormVariable; onChange(term: DraftTerm): void }) {
   if (variable === undefined || !takesValue(term.op)) return null;
+  if (variable.kind === 'integer') return <NumberValue raw={term.values[0] ?? ''} range={ANY_INTEGER} label={t('plugins.chain.value')} onChange={(raw) => onChange({ ...term, values: [raw] })} />;
   if (variable.kind !== 'list') return <TextValue term={term} onChange={onChange} />;
   if (term.op === 'isOneOf') return <OneOf term={term} variable={variable} onChange={onChange} />;
   return <Pick label={t('plugins.chain.value')} value={term.values[0]} options={variable.values.map((v) => ({ value: v, label: v }))} className="font-mono" onChange={(v) => onChange({ ...term, values: [v] })} />;
