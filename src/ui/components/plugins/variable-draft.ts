@@ -23,6 +23,7 @@ const KIND_FIELDS: Record<VariableKind, (draft: Draft) => VariableFields> = {
   text: () => ({}),
   list: (draft) => ({ values: valuesOf(draft) }),
   boolean: () => ({ type: 'boolean' }),
+  integer: () => ({ type: 'integer' }), // temporary: Task 3 writes the range
 };
 
 const ownOf = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);

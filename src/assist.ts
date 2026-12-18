@@ -61,8 +61,8 @@ export function targetOf(text: string, selection?: { startLine: number; endLine:
 export const numbered = (text: string): string => fileLines(text).map((line, i) => `${i + 1}| ${line}`).join('\n') || '(empty file)';
 
 export const variablesBlock = (variables: readonly TemplateVariable[]): string =>
-  variables.length === 0 ? '(none)' : JSON.stringify(variables.map(({ name, kind, values, default: value, required, workspaces }) =>
-    ({ name, kind, values, default: value, required, workspaces })), null, 2);
+  variables.length === 0 ? '(none)' : JSON.stringify(variables.map(({ name, kind, values, min, max, default: value, required, workspaces }) =>
+    ({ name, kind, values, min, max, default: value, required, workspaces })), null, 2);
 
 export const catalogueBlock = (items: AssistInput['catalogue']): string =>
   items.map((item) => `- ${item.id} (${KIND_WORDS[item.kind]} ${item.name}): ${item.description}`).join('\n') || '(none)';

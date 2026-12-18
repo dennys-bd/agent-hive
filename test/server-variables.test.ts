@@ -59,12 +59,20 @@ test('PUT sets one of a workspace\'s variables and DELETE removes it: each saves
   assert.deepEqual(r.current().comb.workspaces.map((w) => w.variables), [{ specsDir: 'design/specs', quick: false, chatLanguage: null }, {}]);
 });
 
-test('a 400 names the field: an unknown workspace, a name a template cannot declare, a value that is not a string, a boolean or null; nothing is saved (#621, decision 11)', async (t) => {
+test('a workspace and the global values take an integer, 0 and a negative one included (#1221)', async (t) => {
+  const r = await serve(t);
+  for (const value of [0, 3, -1]) {
+    assert.deepEqual(await call(r.base, 'PUT', '/workspaces/site/variables/rounds', { value }), [200, { variables: { rounds: value } }]);
+    assert.deepEqual(await call(r.base, 'PUT', '/variables/rounds', { value }), [200, { variables: { lang: 'en', rounds: value } }]);
+  }
+});
+
+test('a 400 names the field: an unknown workspace, a name a template cannot declare, a value that is not a string, an integer, a boolean or null; nothing is saved (#621, decision 11)', async (t) => {
   const r = await serve(t);
   assert.deepEqual(await call(r.base, 'PUT', '/workspaces/nobody/variables/specsDir', { value: 'x' }), [400, { error: WORKSPACE_MESSAGE }]);
   assert.deepEqual(await call(r.base, 'DELETE', '/workspaces/nobody/variables/specsDir'), [400, { error: WORKSPACE_MESSAGE }]);
   for (const name of ['workspace', 'nestedRepos', '2fast', 'a-b']) assert.deepEqual(await call(r.base, 'PUT', `/workspaces/hive/variables/${name}`, { value: 'x' }), [400, { error: NAME_MESSAGE }], name);
-  for (const body of [{ value: 3 }, { value: ['x'] }, { value: { a: 1 } }, {}]) {
+  for (const body of [{ value: 1.5 }, { value: 2 ** 53 }, { value: ['x'] }, { value: { a: 1 } }, {}]) {
     const [status, answer] = await call(r.base, 'PUT', '/workspaces/hive/variables/specsDir', body);
     assert.equal(status, 400, JSON.stringify(body));
     assert.match((answer as { error: string }).error, /^value: /);
@@ -106,7 +114,7 @@ test('a global write is refused with 400 for a bad name or value, and 500 when t
   assert.deepEqual(await call(r.base, 'PUT', '/variables/1x', { value: 'a' }), [400, { error: NAME_MESSAGE }]);
   assert.deepEqual(await call(r.base, 'PUT', '/variables/workspace', { value: 'a' }), [400, { error: NAME_MESSAGE }]);
   assert.deepEqual(await call(r.base, 'DELETE', '/variables/1x'), [400, { error: NAME_MESSAGE }]);
-  const [status] = await call(r.base, 'PUT', '/variables/lang', { value: 3 });
+  const [status] = await call(r.base, 'PUT', '/variables/lang', { value: 1.5 });
   assert.equal(status, 400);
   assert.equal(r.saved.length, 0);
   const failing = await serve(t, true);

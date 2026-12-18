@@ -40,7 +40,7 @@ const MISSING = '—';
 const MUTED = 'text-muted-foreground';
 const WRONG = 'text-destructive';
 
-const textOf = (value: Exclude<VariableValue, null>): string => (typeof value === 'boolean' ? t(value ? 'plugins.variables.yes' : 'plugins.variables.no') : value);
+const textOf = (value: Exclude<VariableValue, null>): string => (typeof value === 'boolean' ? t(value ? 'plugins.variables.yes' : 'plugins.variables.no') : String(value));
 
 // Decision 12, #621 decision 1: the value the template renders for the workspace. The default and null are muted; a required variable with no
 // value is a red dash, and a workspace value this template cannot take is red too (decision 3)

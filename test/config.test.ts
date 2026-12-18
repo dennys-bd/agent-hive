@@ -1012,7 +1012,7 @@ test('parseConfig refuses a workspace that still carries conventions, {} include
   assert.equal('conventions' in at({}), false);
 });
 
-test('parseConfig requires each workspace\'s variables: a name a template can declare, a string, boolean or null value, each refusal naming the workspace and the key (#621)', () => {
+test('parseConfig requires each workspace\'s variables: a name a template can declare, a string, integer, boolean or null value, each refusal naming the workspace and the key (#621)', () => {
   const withVariables = (variables: unknown) => github({ workspaces: [{ ...TWO[0], variables }] });
   assert.deepEqual(parseConfig(withVariables({ specsDir: 'design/specs', quick: true, chatLanguage: null })).comb.workspaces[0].variables, { specsDir: 'design/specs', quick: true, chatLanguage: null });
   const without = Object.fromEntries(Object.entries(TWO[0]).filter(([key]) => key !== 'variables'));
@@ -1022,8 +1022,9 @@ test('parseConfig requires each workspace\'s variables: a name a template can de
   for (const name of ['2fast', 'a-b', 'workspace', 'fork']) {
     assert.throws(() => parseConfig(withVariables({ [name]: 'x' })), { message: `hive.config.json: "comb.workspaces[0].variables.${name}" is not a variable name: a letter or _ followed by letters, digits or _, and never a built-in: workspace, fork, baseBranch, nestedRepos, gitlabHosts` }, name);
   }
-  for (const value of [3, ['x'], { a: 'b' }]) {
-    assert.throws(() => parseConfig(withVariables({ specsDir: value })), { message: 'hive.config.json: "comb.workspaces[0].variables.specsDir" must be a string, true, false or null' }, JSON.stringify(value));
+  for (const value of [0, 3, -1]) assert.deepEqual(parseConfig(withVariables({ rounds: value })).comb.workspaces[0].variables, { rounds: value }, String(value)); // #1221
+  for (const value of [1.5, 2 ** 53, ['x'], { a: 'b' }]) {
+    assert.throws(() => parseConfig(withVariables({ specsDir: value })), { message: 'hive.config.json: "comb.workspaces[0].variables.specsDir" must be a string, an integer, true, false or null' }, JSON.stringify(value));
   }
 });
 
@@ -1553,5 +1554,5 @@ test('the top-level variables (#1173): parsed like a workspace\'s, each fault na
   assert.throws(() => parseConfig(github({ variables: [] })), { message: 'hive.config.json: "variables" must be an object of variable values, {} for none (#621)' });
   assert.throws(() => parseConfig(github({ variables: { '1x': 'a' } })), /"variables\.1x" is not a variable name/);
   assert.throws(() => parseConfig(github({ variables: { workspace: 'a' } })), /"variables\.workspace" is not a variable name/);
-  assert.throws(() => parseConfig(github({ variables: { dir: 3 } })), { message: 'hive.config.json: "variables.dir" must be a string, true, false or null' });
+  assert.throws(() => parseConfig(github({ variables: { dir: 1.5 } })), { message: 'hive.config.json: "variables.dir" must be a string, an integer, true, false or null' });
 });

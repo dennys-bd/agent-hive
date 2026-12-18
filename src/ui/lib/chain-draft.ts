@@ -18,6 +18,7 @@ const OPS: Record<VariableKind, readonly DraftOp[]> = {
   text: ['is', 'isNot', 'contains', 'hasValue', 'isBlank'],
   list: ['is', 'isNot', 'isOneOf'],
   boolean: ['hasValue', 'isNo'],
+  integer: [], // temporary: Task 4 offers its operators; until then a condition on one keeps the raw view
 };
 const SINGLE: readonly DraftOp[] = ['is', 'isNot', 'contains'];
 

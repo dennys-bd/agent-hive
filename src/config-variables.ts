@@ -7,7 +7,7 @@ import type { VariableValue } from './types.js';
 const FILE = 'hive.config.json';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isValue = (value: unknown): value is VariableValue => value === null || typeof value === 'string' || typeof value === 'boolean';
+const isValue = (value: unknown): value is VariableValue => value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isSafeInteger(value);
 
 /** A map of variable values at `at` (`comb.workspaces[0].variables`, or `variables` at the top level, #1173). */
 export function parseVariables(raw: unknown, at: string): Record<string, VariableValue> {
@@ -15,7 +15,7 @@ export function parseVariables(raw: unknown, at: string): Record<string, Variabl
   // fromEntries, never an assignment by key: a name like __proto__ stays an own entry
   return Object.fromEntries(Object.entries(raw).map(([name, value]): [string, VariableValue] => {
     if (!isVariableName(name)) throw new Error(`${FILE}: "${at}.${name}" is not a variable name: a letter or _ followed by letters, digits or _, and never a built-in: ${BUILT_INS.join(', ')}`);
-    if (!isValue(value)) throw new Error(`${FILE}: "${at}.${name}" must be a string, true, false or null`);
+    if (!isValue(value)) throw new Error(`${FILE}: "${at}.${name}" must be a string, an integer, true, false or null`);
     return [name, value];
   }));
 }
