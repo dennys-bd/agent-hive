@@ -12,7 +12,7 @@ type Epics = Pick<Extract<SourceConfig, { type: 'jira' }>, 'epics' | 'epicFollow
 const EPIC_LEVEL = 1;
 const STANDARD_LEVEL = 0;
 const SUBTASK_LEVEL = -1;
-const DONE = 'done'; // the status category key Jira gives every done status, whatever its name
+export const DONE = 'done'; // the status category key Jira gives every done status, whatever its name
 
 const levelOf = ({ item }: Stored): unknown => item.data.hierarchyLevel;
 

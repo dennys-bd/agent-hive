@@ -3,14 +3,14 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { FieldValue, FieldWrite, ItemAction, ItemField, ProjectView, ReadOptions, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import type { FieldValue, FieldWrite, ItemAction, ItemField, ProjectView, ReadOptions, Source, SourceItem, SourceItemRead, SourceTree, TaskComment } from '../types.js';
 import { markdownToAdf } from './adf-parse.js';
 import { archiveIssue, deleteIssue, subtaskIds } from './jira-actions.js';
 import { createJiraIssue, jiraCreateDepth, readJiraCreateOptions } from './jira-create.js';
 import { JiraNotFoundError } from './jira-fetch.js';
 import { type JiraFieldsContext, jiraFieldsOf, jiraSetField } from './jira-fields.js';
 import { type JiraItemRows, jiraItemOf } from './jira-item.js';
-import { isFiltered, isListed, type JiraSourceConfig, listedTasks, projectOf, storedLabels, taskOf } from './jira-listing.js';
+import { isFiltered, isListed, type JiraSourceConfig, listedTasks, listedWithTree, projectOf, storedLabels, taskOf } from './jira-listing.js';
 import { setRelation } from './jira-links.js';
 import { jiraProject } from './jira-project.js';
 import { type JiraCall, type JiraIssueRead, postComment, postTransition, readComments, readIssue, readLinkTypes, readMyself, readStatuses, readTransitions } from './jira-queries.js';
@@ -88,10 +88,14 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     }
   }
 
+  let tree: SourceTree | undefined; // #1213: what the last listItems left out of its tasks' trees
+
   async function listItems(): Promise<SourceItem[]> {
     const cred = await account();
     if (db === undefined) return [];
-    return listedTasks(db.items, rowsOf(cred), source, columns).filter((task) => isListed(task, source, columns, cred.displayName));
+    const listed = listedWithTree(db.items, rowsOf(cred), source, columns, cred.displayName);
+    tree = listed.tree;
+    return listed.tasks;
   }
 
   // #191: boot hydrates every stored task and must never reject; the first poll applies the filter
@@ -213,7 +217,7 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
   };
 
   return {
-    resolveFields, listItems, stored, item, setColumn: moveTo, apply, settingsOptions, comments, fieldsOf, setField,
+    resolveFields, listItems, tree: () => tree, stored, item, setColumn: moveTo, apply, settingsOptions, comments, fieldsOf, setField,
     create: (fields) => createJiraIssue({ call, source, place: placeNew }, fields),
     createOptions: () => readJiraCreateOptions(call, source.project),
     comment: (itemId, body) => postComment(call, itemId, markdownToAdf(body)), // #832: Markdown in, ADF at the adapter, as create's body

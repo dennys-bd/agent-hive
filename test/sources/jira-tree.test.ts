@@ -86,3 +86,21 @@ test('item() answers the re-read issue with its tree from the stored listing (#8
   assert.ok('entry' in first);
   assert.equal(first.entry.item.parent, '10002');
 });
+
+test('tree() gives the stored issues of a listed task\'s tree that listItems left out, done by their status category; hide gives an empty tree (#1213)', async () => {
+  const filter = [{ field: 'label' as const, op: 'any' as const, values: ['api'] }];
+  const issues = [...tree(), issue(5, 'To Do', { issuetype: SUBTASK, parent: under(2), labels: ['other'] }), issue(6, 'To Do', { issuetype: EPIC, labels: ['other'] })];
+  const membersUnder = async (epics: 'run' | 'show' | 'hide') => {
+    const source = adapter({ db: await seeded(issues), source: { tree: BOTH, filter, epics } });
+    assert.equal(source.tree?.(), undefined, 'nothing listed yet');
+    await source.listItems();
+    return source.tree?.();
+  };
+  const site = 'https://acme.example/browse';
+  const members = [
+    { itemId: '10004', id: 'ABC-4', title: 'Issue 4', url: `${site}/ABC-4`, closed: true, reason: 'listing', status: 'Done' },
+    { itemId: '10005', id: 'ABC-5', title: 'Issue 5', url: `${site}/ABC-5`, closed: false, reason: 'filter', status: 'To Do' },
+  ];
+  assert.deepEqual(await membersUnder('show'), { members, children: { 10001: ['10002'], 10002: ['10003', '10004', '10005'] } }, '6 is in no tree of a task');
+  assert.deepEqual(await membersUnder('hide'), { members: [], children: {} });
+});
