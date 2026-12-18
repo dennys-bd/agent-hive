@@ -150,7 +150,12 @@ export class FakeEditor {
   getAction(id: string): { run(): Promise<void> } { return { run: async () => { this.ran = [...this.ran, id]; } }; }
   revealPositionInCenter(_position: Position): void {}
   focus(): void {}
-  updateOptions({ fontFamily, readOnly }: { fontFamily?: string; readOnly?: boolean }): void { if (fontFamily !== undefined) this.fontFamily = fontFamily; if (readOnly !== undefined) this.readOnly = readOnly; }
+  glyphMargin = false; // #1233: the real one gives the column no width until it is asked for
+  updateOptions({ fontFamily, readOnly, glyphMargin }: { fontFamily?: string; readOnly?: boolean; glyphMargin?: boolean }): void {
+    if (fontFamily !== undefined) this.fontFamily = fontFamily;
+    if (readOnly !== undefined) this.readOnly = readOnly;
+    if (glyphMargin !== undefined) this.glyphMargin = glyphMargin;
+  }
   setHiddenAreas(ranges: { startLineNumber: number; endLineNumber: number }[]): void { this.hiddenAreas = ranges.map(({ startLineNumber, endLineNumber }) => ({ startLineNumber, endLineNumber })); }
   revealLineInCenter(_line: number): void {}
   getTopForLineNumber(line: number): number { return (line - 1) * FAKE_LINE_HEIGHT; }

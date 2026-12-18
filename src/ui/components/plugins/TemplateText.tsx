@@ -82,7 +82,7 @@ function toDecoration(d: Decoration): editor.IModelDeltaDecoration {
 const NO_MARKS: readonly EditorAnnotation[] = [];
 const NO_GLYPHS: readonly Glyph[] = [];
 const GLYPH: Record<Severity, string> = { red: 'template-glyph-red', yellow: 'template-glyph-yellow' }; // index.css
-// #980: a dot in the glyph margin, which Monaco already reserves left of the numbers, so the text keeps its width
+// #980: a dot in the glyph margin, left of the numbers; useLook asks for its column (#1233), open or closed, so the text keeps its width
 const toGlyph = ({ line, severity }: Glyph): editor.IModelDeltaDecoration => ({
   range: { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 }, options: { glyphMarginClassName: GLYPH[severity] },
 });
@@ -148,7 +148,7 @@ function useLook(view: View | undefined, { text, isProposal = false, isReadOnly,
     }
     else model.pushEditOperations([], [{ range: model.getFullModelRange(), text }], () => null);
   }, [view, text, isProposal]);
-  useEffect(() => { view?.updateOptions({ readOnly: isReadOnly, fontFamily }); }, [view, isReadOnly, fontFamily]);
+  useEffect(() => { view?.updateOptions({ readOnly: isReadOnly, fontFamily, glyphMargin: true }); }, [view, isReadOnly, fontFamily]);
   useEffect(() => { view?.setHiddenAreas(hidden.map(toRange), HIDDEN_SOURCE); }, [view, hidden]);
   useEffect(() => {
     if (view === undefined) return undefined;
