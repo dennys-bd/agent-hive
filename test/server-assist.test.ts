@@ -16,7 +16,7 @@ import { NO_ACCOUNTS } from './fixtures/accounts.js';
 
 type Answer = (input: HeadlessInput) => Promise<HeadlessResult>;
 const BOTH: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: true }];
-// SKILL is five lines; its fifth is `# new-build`
+// SKILL is five lines; its fifth is `# build`
 const BODY = { version: null, path: 'SKILL.md', text: SKILL, request: 'a friendlier title', selection: { startLine: 5, endLine: 5 } };
 const answer = (from: number, to: number, text: string): HeadlessResult => ({ answer: JSON.stringify({ from, to, text }) });
 
@@ -60,8 +60,8 @@ test('a request over a selection answers the proposal, its hunk, the new text an
   assert.equal(status, 200, JSON.stringify(body));
   assert.deepEqual(body, {
     proposal: { from: 5, to: 5, text: '# New build' },
-    hunk: { header: '@@ -5,1 +5,1 @@', lines: [{ kind: 'del', text: '# new-build', old: 5 }, { kind: 'add', text: '# New build', new: 5 }] },
-    text: SKILL.replace('# new-build', '# New build'),
+    hunk: { header: '@@ -5,1 +5,1 @@', lines: [{ kind: 'del', text: '# build', old: 5 }, { kind: 'add', text: '# New build', new: 5 }] },
+    text: SKILL.replace('# build', '# New build'),
     changed: true,
   } satisfies AssistAnswer);
   assert.deepEqual([calls[0].agent, calls[0].model, calls[0].schema], ['claude', 'opus', ASSIST_SCHEMA]);

@@ -108,7 +108,7 @@ test('POST /tasks/:id/start refuses picks out of shape with a 400 naming the fie
 });
 
 // #710: a skill stage with its own specialized agent
-const PLAN: Stage = { name: 'plan', from: {}, action: 'skill', skill: 'new-plan', specializedAgent: 'hive:planner' };
+const PLAN: Stage = { name: 'plan', from: {}, action: 'skill', skill: 'plan', specializedAgent: 'hive:planner' };
 const agentFlag = (worker: FakeWorker): string | undefined => {
   const args = plainArgs(worker.launch);
   return args.includes('--agent') ? args[args.indexOf('--agent') + 1] : undefined;
@@ -118,7 +118,7 @@ test('a skill stage\'s run is told /hive:<skill> and runs as the stage\'s specia
   const { server, workers } = await inBuild(t, PLAN);
   await startWith(server);
   await until(() => workers.length === 1);
-  assert.equal(await readFile(workers[0].launch.promptPath ?? '', 'utf8'), '/hive:new-plan');
+  assert.equal(await readFile(workers[0].launch.promptPath ?? '', 'utf8'), '/hive:plan');
   assert.equal(agentFlag(workers[0]), 'hive:planner');
 });
 

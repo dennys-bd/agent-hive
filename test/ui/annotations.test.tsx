@@ -20,17 +20,17 @@ const ONE_VARS = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm
 const HEADLINE = 'variável não usada reviewDepth';
 const BODY = 'reviewDepth está declarada mas o corpo nunca a usa.';
 const textMode = (): void => { fireEvent.click(within(screen.getByRole('group', { name: 'modo' })).getByRole('button', { name: 'texto' })); };
-const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text }));
+const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
 const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({
   catalogue: CATALOGUE,
-  reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:new-build@': readOf('hive:new-build', null, { 'SKILL.md': VARS_ORIGINAL }) },
+  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
   save: echo,
   ...extra,
 });
 const view = (): FakeEditor => FakeEditor.all.at(-1)!;
 const margin = (): HTMLElement => screen.getByRole('group', { name: 'anotações' });
 async function open(): Promise<void> {
-  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^new-build/ }));
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^build/ }));
   await waitFor(() => expect(view().hiddenAreas.length).toBeGreaterThan(0));
 }
 
@@ -106,7 +106,7 @@ test('the text, the map and the variables pane show the same annotation, and all
   expect(within(pane).queryByText('definida e nunca usada')).not.toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'anotações' })).not.toBeInTheDocument();
   expect(view().decorations.some((d) => d.options.inlineClassName === 'template-annotation-yellow')).toBe(false);
-  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:new-build@mine': ['SKILL.md.liquid\0unused\0unused variable reviewDepth\0  reviewDepth: { default: full }'] }));
+  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:build@mine': ['SKILL.md.liquid\0unused\0unused variable reviewDepth\0  reviewDepth: { default: full }'] }));
 });
 
 test('the head counts the annotations: "next annotation" in its menu moves the text to the next one and opens its card, Esc closes it; at zero it reads "no annotations" and the row is disabled (#327, #492)', async () => {

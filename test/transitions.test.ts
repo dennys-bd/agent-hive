@@ -111,7 +111,7 @@ test('resolveSession: previous is the run that just ended, continueOf the task\'
 test('transitionPrompt: a new session reads the transition, a blank line, the stage; a continued one the transition alone, or the stage when it is empty; an empty feedback prompt is the feedback behind its lead (#134)', () => {
   const build = { prompt: '/build {url}' };
   assert.equal(transitionPrompt({ when: 'verdict', prompt: 'Fix:\n\n{verdict}' }, build, 'new'), '/build {url}\n\nFix:\n\n{verdict}', '#710: a slash command stays first, or it never runs');
-  assert.equal(transitionPrompt({ when: 'feedback' }, { action: 'skill', skill: 'new-build' }, 'new'), `/hive:new-build\n\n${FEEDBACK_TEMPLATE}`);
+  assert.equal(transitionPrompt({ when: 'feedback' }, { action: 'skill', skill: 'build' }, 'new'), `/hive:build\n\n${FEEDBACK_TEMPLATE}`);
   assert.equal(transitionPrompt({ when: 'done', prompt: 'Also lint.' }, { prompt: 'Build it.' }, 'new'), 'Also lint.\n\nBuild it.');
   assert.equal(transitionPrompt({ when: 'verdict', prompt: 'Fix:\n\n{verdict}' }, build, 'continue'), 'Fix:\n\n{verdict}');
   assert.equal(transitionPrompt({ when: 'done' }, build, 'continue'), '/build {url}');
@@ -169,12 +169,12 @@ test('resolveSession never resumes a session of another agent: previous, continu
 });
 
 test('a skill stage reads as a prompt stage: its own verdicts, done for an unrouted one, the evidence for {verdict}, /hive:<skill> handed on (#710)', () => {
-  const plan: Stage = { name: 'plan', from: {}, action: 'skill', skill: 'new-plan', verdicts: ['redo'] };
+  const plan: Stage = { name: 'plan', from: {}, action: 'skill', skill: 'plan', verdicts: ['redo'] };
   const done: Transition = { from: 'plan', to: 'build', when: 'done' };
   assert.deepEqual(verdictsOf(plan), ['redo']);
   assert.equal(exitOf({ stages: [plan], transitions: [done] }, 'plan', 'verdict', 'redo'), done);
   assert.equal(verdictText(plan, { verdict: { evidence: 'why', output: 'no' } }), 'why');
-  assert.equal(transitionPrompt({ when: 'feedback' }, plan, 'new'), `/hive:new-plan\n\n${FEEDBACK_TEMPLATE}`);
+  assert.equal(transitionPrompt({ when: 'feedback' }, plan, 'new'), `/hive:plan\n\n${FEEDBACK_TEMPLATE}`);
 });
 
 test('an evaluate stage gives the fixed verdicts and {verdict} renders its output (#877)', () => {

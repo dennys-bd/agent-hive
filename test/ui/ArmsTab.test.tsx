@@ -22,7 +22,7 @@ test("the screen's sample: counts, rows, B's none line, D's struck base tasks an
   expect(['A', 'B', 'C', 'D'].map((l) => within(card(l)).getByText(/^\d+ sobreposiç/).textContent)).toEqual(['4 sobreposições', '0 sobreposições', '1 sobreposição', '1 sobreposição']);
   expect(within(card('A')).getByText('+ superpowers, ecc')).toBeInTheDocument();
   expect(within(card('A')).getByText('/hive-spec')).toBeInTheDocument();
-  expect(within(card('A')).getByText('/hive:new-spec')).toHaveClass('line-through');
+  expect(within(card('A')).getByText('/hive:spec')).toHaveClass('line-through');
   expect(within(card('A')).getByText('igual à base: Checks, Avaliação, PR, itens, tarefas, regras, worktree')).toBeInTheDocument();
   expect(within(card('C')).getByText('Build')).toBeInTheDocument();
   expect(within(card('B')).getByText('nenhuma sobreposição · este braço é a própria base')).toBeInTheDocument();
@@ -42,7 +42,7 @@ test('the base card lists the flow, its agent stages, skills, the pinned plugin 
   expect(base.getByText('PR')).toBeInTheDocument();
   expect(base.getByText('claude · haiku')).toBeInTheDocument();
   expect(base.queryByText('Checks')).not.toBeInTheDocument();
-  expect(base.getByText('/hive:new-spec /hive:new-plan /hive:new-build')).toBeInTheDocument();
+  expect(base.getByText('/hive:spec /hive:plan /hive:build')).toBeInTheDocument();
   expect(base.getByText(`hive ${ARMS.plugin.version} · ${ARMS.plugin.hash.slice(0, 6)}`)).toBeInTheDocument();
   expect(base.getByText('8 tarefas · 3 bloqueios · t·91d4')).toBeInTheDocument();
   expect(base.getByText('14 permitidas · gh, push * negadas')).toBeInTheDocument();

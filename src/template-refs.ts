@@ -22,7 +22,7 @@ const INLINE_CODE = /(`+)(.+?)\1/g;
 // Claude Code's own commands are never an item
 const CLAUDE_COMMANDS = new Set([
   'add-dir', 'agents', 'bug', 'clear', 'compact', 'config', 'context', 'cost', 'doctor', 'exit', 'export', 'help', 'hooks', 'ide',
-  'init', 'install-github-app', 'login', 'logout', 'mcp', 'memory', 'model', 'output-style', 'permissions', 'plugin', 'pr-comments',
+  'init', 'install-github-app', 'login', 'logout', 'mcp', 'memory', 'model', 'output-style', 'permissions', 'plan', 'plugin', 'pr-comments',
   'privacy-settings', 'release-notes', 'resume', 'review', 'rewind', 'security-review', 'status', 'statusline', 'terminal-setup',
   'todos', 'upgrade', 'usage', 'vim',
 ]);

@@ -24,7 +24,7 @@ test("a Hive item's open version offers excluir after renomear; its dialog says 
   } });
   const mock = stubItems(server);
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(selector('mine'));
   const menu = await screen.findByRole('menu');
   expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['nova versão a partir de mine…', 'usar em…', 'renomear', 'excluir mine…']);
@@ -33,6 +33,6 @@ test("a Hive item's open version offers excluir after renomear; its dialog says 
   expect(dialog).toHaveTextContent('agent-hive usa mine hoje e passa a usar a original da hive 0.15. tdd-first, criada a partir de mine, fica como está. não dá para desfazer.');
   await user.click(within(dialog).getByRole('button', { name: 'excluir' }));
   await waitFor(() => expect(selector('original da hive')).toBeInTheDocument());
-  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Anew-build/versions/mine' && init?.method === 'DELETE')).toBe(true);
+  expect(mock.mock.calls.some(([path, init]) => path === '/api/items/hive%3Abuild/versions/mine' && init?.method === 'DELETE')).toBe(true);
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 });

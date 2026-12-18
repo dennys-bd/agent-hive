@@ -8,8 +8,8 @@ import { move, chained } from './fakes.js';
 import { workId } from './fixtures/work.js';
 
 // Stage checkpoints in the reducer (#619)
-const SPEC: LegacyStage = { name: 'spec', from: { board: ['Backlog'] }, onFinish: { board: [move('Ready')] }, prompt: '/hive:new-spec {url}' };
-const DEV: LegacyStage = { name: 'dev', from: { board: ['Ready'] }, prompt: '/hive:new-build {url}', session: 'continue' }; // goes on in place
+const SPEC: LegacyStage = { name: 'spec', from: { board: ['Backlog'] }, onFinish: { board: [move('Ready')] }, prompt: '/hive:spec {url}' };
+const DEV: LegacyStage = { name: 'dev', from: { board: ['Ready'] }, prompt: '/hive:build {url}', session: 'continue' }; // goes on in place
 const NEW_DEV: LegacyStage = { ...DEV, session: 'new' };
 const ID = 'board:item1';
 const WORKTREE = '/tmp/worktrees/hive-1-task-1';

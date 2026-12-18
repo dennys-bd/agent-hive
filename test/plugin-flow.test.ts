@@ -21,8 +21,8 @@ const agentText = async (agent: string): Promise<string> => {
 const canOf = (text: string): string | undefined => /^can: (.+)$/m.exec(text)?.[1];
 const SKILL_PATH = /\$\{HIVE_PLUGIN_ROOT\}\/skills\/([a-z-]+)\/SKILL\.md/g;
 
-test('/hive:new-plan holds the plan format and writes the plan in its own session: no hive:planner, only hive:plan-reviewer replaceable (#666, decisions 1, 8)', async () => {
-  const text = await skillText('new-plan');
+test('/hive:plan holds the plan format and writes the plan in its own session: no hive:planner, only hive:plan-reviewer replaceable (#666, decisions 1, 8)', async () => {
+  const text = await skillText('plan');
   assert.doesNotMatch(text, /hive:planner/, 'the skill never names the agent that does its work');
   for (const heading of ['## Plan', '## Plan format', '## Task right-sizing', '## No placeholders', '## Self-review', '## Questions', '## Review']) assert.match(text, new RegExp(`^${heading}$`, 'm'), heading);
   const prose = flat(text);
@@ -33,22 +33,22 @@ test('/hive:new-plan holds the plan format and writes the plan in its own sessio
   assert.doesNotMatch(text, /neither questions nor a plan/, 'the stop for an empty planner answer went with the dispatch');
 });
 
-test('hive:planner is a role that follows /hive:new-plan: it names the skill and its rendered path, can commit and dispatch, and holds none of the plan format (#666, decisions 2, 3, 8, 11)', async () => {
+test('hive:planner is a role that follows /hive:plan: it names the skill and its rendered path, can commit and dispatch, and holds none of the plan format (#666, decisions 2, 3, 8, 11)', async () => {
   const text = await agentText('planner');
-  for (const part of ['`hive:new-plan`', `${PLUGIN_ROOT}/skills/new-plan/SKILL.md`, 'zero context on this codebase', 'skip "Review"', 'the plan is unreviewed', '`assumed`']) assert.ok(flat(text).includes(part), part);
+  for (const part of ['`hive:plan`', `${PLUGIN_ROOT}/skills/plan/SKILL.md`, 'zero context on this codebase', 'skip "Review"', 'the plan is unreviewed', '`assumed`']) assert.ok(flat(text).includes(part), part);
   assert.equal(canOf(text), '[read, write, shell, dispatch]', 'shell to commit, dispatch for the reviewer');
   for (const part of ['## Index', '## Tasks', '## Answer', 'basedOn']) assert.ok(!text.includes(part), `the planner still holds ${part}`);
   assert.doesNotMatch(text, /slice|sliceSize|delivery|partial|resolved conventions/i);
   assert.doesNotMatch(text, /hive_|CLAUDE\.md|AGENTS\.md|conventions\.md|docsRepo|model:/, 'agent-neutral; HIVE_PLUGIN_ROOT is upper case');
 });
 
-test('hive:plan-reviewer reads the plan format from /hive:new-plan by path and checks only what that format does not state (#666, decision 6)', async () => {
+test('hive:plan-reviewer reads the plan format from /hive:plan by path and checks only what that format does not state (#666, decision 6)', async () => {
   const text = await agentText('plan-reviewer');
-  const skill = await skillText('new-plan');
-  assert.ok(text.includes(`${PLUGIN_ROOT}/skills/new-plan/SKILL.md`), 'the reviewer reads the skill by its rendered path');
+  const skill = await skillText('plan');
+  assert.ok(text.includes(`${PLUGIN_ROOT}/skills/plan/SKILL.md`), 'the reviewer reads the skill by its rendered path');
   for (const section of ['Plan format', 'Task right-sizing', 'No placeholders']) {
     assert.ok(text.includes(`"${section}"`), `the reviewer names "${section}"`);
-    assert.match(skill, new RegExp(`^## ${section}$`, 'm'), `new-plan has a "${section}" part`);
+    assert.match(skill, new RegExp(`^## ${section}$`, 'm'), `plan has a "${section}" part`);
   }
   for (const row of ['Spec Alignment', 'Type Consistency', 'Buildability', 'Green Between Tasks', 'Flags']) assert.match(text, new RegExp(`^\\| ${row} \\|`, 'm'), row);
   for (const row of ['Header', 'Completeness', 'Task Decomposition', 'Index', 'Task Bodies']) assert.doesNotMatch(text, new RegExp(`^\\| ${row} \\|`, 'm'), `${row} is the format's, not the reviewer's`);
@@ -61,7 +61,7 @@ test('an agent that names a skill reads it by its rendered path, which the rende
   const skills = await readdir(join(PLUGIN, 'skills'));
   const agents = await Promise.all([...(await agentFiles()).keys()].map(async (agent) => ({ agent, text: await agentText(agent) })));
   const named = agents.flatMap(({ agent, text }) => [...text.matchAll(/`hive:([a-z-]+)`/g)].map(([, skill]) => ({ agent, text, skill })).filter(({ skill }) => skills.includes(skill)));
-  assert.ok(named.some(({ agent, skill }) => agent === 'planner' && skill === 'new-plan'), 'the planner names hive:new-plan');
+  assert.ok(named.some(({ agent, skill }) => agent === 'planner' && skill === 'plan'), 'the planner names hive:plan');
   for (const { agent, text, skill } of named) {
     assert.ok(text.includes(`${PLUGIN_ROOT}/skills/${skill}/SKILL.md`), `agents/${agent} names hive:${skill} without its path`);
     assert.doesNotMatch(await skillText(skill), new RegExp(`hive:${agent}(?![a-z-])`), `skills/${skill} names hive:${agent} back`);
@@ -73,8 +73,8 @@ test('an agent that names a skill reads it by its rendered path, which the rende
   }
 });
 
-test('/hive:new-build fixes a broken build in its own session under "Build-fix": every error first, at most 3 attempts, no weakened test, only the failing command, a stop when the plan needs changing (#666, decision 9)', async () => {
-  const text = await skillText('new-build');
+test('/hive:build fixes a broken build in its own session under "Build-fix": every error first, at most 3 attempts, no weakened test, only the failing command, a stop when the plan needs changing (#666, decision 9)', async () => {
+  const text = await skillText('build');
   assert.doesNotMatch(text, /hive:build-fixer/, 'no build-fixer dispatch is left');
   assert.match(text, /^## Build-fix$/m);
   const prose = flat(text);

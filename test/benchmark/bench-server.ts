@@ -14,10 +14,10 @@ import { benchConfig, SHA, stateWith } from './fixtures.js';
 import { mainFlows } from '../fixtures/main-flow.js';
 
 export const AT = '2026-10-21T12:00:00.000Z';
-export const PLUGIN_FILES = { '.claude-plugin/plugin.json': '{"name":"hive","version":"0.1.0"}', 'skills/new-build/SKILL.md': 'ship\n' };
-export const CUSTOM_FILES = { 'custom/hive/new-build/tdd/version.json': JSON.stringify({ name: 'tdd', from: 'original', workspaces: ['bench'] }), 'custom/hive/new-build/tdd/files/SKILL.md': 'tdd\n' };
+export const PLUGIN_FILES = { '.claude-plugin/plugin.json': '{"name":"hive","version":"0.1.0"}', 'skills/build/SKILL.md': 'ship\n' };
+export const CUSTOM_FILES = { 'custom/hive/build/tdd/version.json': JSON.stringify({ name: 'tdd', from: 'original', workspaces: ['bench'] }), 'custom/hive/build/tdd/files/SKILL.md': 'tdd\n' };
 // The folder of an experiment the state already holds: a pin, a seed, and a round's leftovers that no copy may carry
-export const FOLDER_FILES = { 'plugin/source/skills/new-build/SKILL.md': 'pinned\n', 'plugin/custom/hive/new-build/tdd/version.json': '{}', 'seed/scenarios.md': '', 'seed/upload/old.txt': 'old\n', 'runs/aaaa1/hive.log': 'x' };
+export const FOLDER_FILES = { 'plugin/source/skills/build/SKILL.md': 'pinned\n', 'plugin/custom/hive/build/tdd/version.json': '{}', 'seed/scenarios.md': '', 'seed/upload/old.txt': 'old\n', 'runs/aaaa1/hive.log': 'x' };
 
 export interface BenchDeps {
   home: string; pluginSource: string; repo: string; calls: string[][]; lines: string[]; log: Logger; config: Config;

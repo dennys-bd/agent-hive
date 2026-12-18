@@ -9,16 +9,16 @@ import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
-const BUILD = readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': VARS_TEXT });
-const ORIGINAL = readOf('hive:new-build', null, { 'SKILL.md': VARS_ORIGINAL });
+const BUILD = readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT });
+const ORIGINAL = readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL });
 const view = (): FakeEditor => FakeEditor.all.at(-1)!;
 const pane = (): HTMLElement => screen.getByRole('list', { name: 'variáveis' });
 const row = (name: string): HTMLElement => within(pane()).getByRole('listitem', { name });
 function serve(): SaveBody[] {
   const saves: SaveBody[] = [];
   stubItems({
-    catalogue: CATALOGUE, reads: { 'hive:new-build@mine': BUILD, 'hive:new-build@': ORIGINAL },
-    save: (_id, body) => { saves.push(body); return json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text })); },
+    catalogue: CATALOGUE, reads: { 'hive:build@mine': BUILD, 'hive:build@': ORIGINAL },
+    save: (_id, body) => { saves.push(body); return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text })); },
   });
   return saves;
 }
@@ -38,7 +38,7 @@ test('"+ variable" with a list type and two values writes a valid declaration: t
   const user = userEvent.setup();
   const saves = serve();
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(screen.getByRole('button', { name: '+ variável' }));
   const form = screen.getByRole('form', { name: '+ variável' });
   await user.type(within(form).getByRole('textbox', { name: 'nome' }), 'reviewer');
@@ -64,7 +64,7 @@ test('a name already declared, or workspace, shows its copy in the form and writ
   const user = userEvent.setup();
   const saves = serve();
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(screen.getByRole('button', { name: '+ variável' }));
   const form = screen.getByRole('form', { name: '+ variável' });
   const name = within(form).getByRole('textbox', { name: 'nome' });
@@ -82,7 +82,7 @@ test("edit opens the form on a variable with its name read-only, and an override
   const user = userEvent.setup();
   const saves = serve();
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('e2eCommand')).getByRole('button', { name: 'editar e2eCommand' }));
   const form = screen.getByRole('form', { name: 'editar e2eCommand' });
   expect(within(form).getByRole('textbox', { name: 'nome' })).toHaveAttribute('readonly');
@@ -103,7 +103,7 @@ test('emptying an override in the edit form removes its entry, so the workspace 
   const user = userEvent.setup();
   const saves = serve();
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(within(row('delivery')).getByRole('button', { name: 'editar delivery' }));
   const form = screen.getByRole('form', { name: 'editar delivery' });
   // the keyboard opens it: after a click whose target unmounted (the card, the form), user-event's next click cannot open a Radix select in jsdom

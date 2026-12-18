@@ -17,7 +17,7 @@ test('a prompt stage: agent, model, the read-only skill line from its prompt, an
   const onChange = vi.fn();
   renderWithAgents(<StageEditor stage={spec} base={spec} flow={ARMS_FLOW} isArm={false} isLocked={false} onChange={onChange} />);
   expect(screen.getByRole('textbox', { name: 'skill de Spec' })).toHaveAttribute('readonly');
-  expect(screen.getByRole('textbox', { name: 'skill de Spec' })).toHaveValue('/hive:new-spec');
+  expect(screen.getByRole('textbox', { name: 'skill de Spec' })).toHaveValue('/hive:spec');
   await user.type(screen.getByRole('textbox', { name: 'prompt de Spec' }), '!');
   expect(onChange).toHaveBeenLastCalledWith({ ...spec, prompt: `${spec.prompt}!` });
   expect(screen.getByRole('combobox', { name: 'agente de Spec' })).toBeInTheDocument();
@@ -27,10 +27,10 @@ test('a prompt stage: agent, model, the read-only skill line from its prompt, an
 test('a skill stage edits its bare skill name (#536)', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
-  const skill = { name: 'Plan', action: 'skill' as const, skill: 'new-pla' };
+  const skill = { name: 'Plan', action: 'skill' as const, skill: 'pla' };
   renderWithAgents(<StageEditor stage={skill} base={skill} flow={ARMS_FLOW} isArm={false} isLocked={false} onChange={onChange} />);
   await user.type(screen.getByRole('textbox', { name: 'skill de Plan' }), 'n');
-  expect(onChange).toHaveBeenLastCalledWith({ ...skill, skill: 'new-plan' });
+  expect(onChange).toHaveBeenLastCalledWith({ ...skill, skill: 'plan' });
 });
 
 test('a commands stage lists its commands with their lines; evaluate shows reviewers, the judge and the threshold; lines under each (#536)', () => {

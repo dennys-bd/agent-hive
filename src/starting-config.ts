@@ -16,9 +16,9 @@ export const STARTING_FLOW = 'delivery';
 const DELIVERY: Flow = {
   name: STARTING_FLOW,
   stages: [
-    { name: 'Spec', from: {}, prompt: '/hive:new-spec {title}\n\n{body}', verdicts: ['bounded', 'plan'] },
-    { name: 'Plan', from: {}, prompt: '/hive:new-plan {result.spec}', session: 'continue' },
-    { name: 'Dev', from: {}, prompt: '/hive:new-build', session: 'continue' },
+    { name: 'Spec', from: {}, prompt: '/hive:spec {title}\n\n{body}', verdicts: ['bounded', 'plan'] },
+    { name: 'Plan', from: {}, prompt: '/hive:plan {result.spec}', session: 'continue' },
+    { name: 'Dev', from: {}, prompt: '/hive:build', session: 'continue' },
     { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false, timeout: '15m' },
     { name: 'In Review', from: {}, action: 'wait', conditions: ['approval'] },
     { name: 'Done', from: {}, action: 'deleteActivity', after: '12h' },

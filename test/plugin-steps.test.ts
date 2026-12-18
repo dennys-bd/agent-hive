@@ -8,29 +8,29 @@ import { NO_BUILT_INS, parseTemplate, renderTemplate, type VariableValue } from 
 // #1215: the variables that turn a review, an optional step or the user's approval on or off, one row per template
 const PLUGIN = fileURLToPath(new URL('../../assets/plugin', import.meta.url)); // runs from dist/test
 const STEPS: Record<string, Record<string, boolean>> = {
-  'skills/new-spec/SKILL.md.liquid': { specReview: true, architect: true, humanApproval: false },
-  'skills/new-plan/SKILL.md.liquid': { planReview: true, humanApproval: false },
-  'skills/new-build/SKILL.md.liquid': { codeReview: true, securityReview: true },
+  'skills/spec/SKILL.md.liquid': { specReview: true, architect: true, humanApproval: false },
+  'skills/plan/SKILL.md.liquid': { planReview: true, humanApproval: false },
+  'skills/build/SKILL.md.liquid': { codeReview: true, securityReview: true },
   'skills/decomposition/SKILL.md.liquid': { decompositionReview: true, decompositionPauses: true, humanApproval: false },
-  'skills/new-benchmark/SKILL.md.liquid': { benchmarkReview: true, smokeRound: true },
+  'skills/benchmark/SKILL.md.liquid': { benchmarkReview: true, smokeRound: true },
   'agents/designer.md.liquid': { designReview: true },
   'agents/system-designer.md.liquid': { systemDesignReview: true },
 };
 // What the body says only while the variable is on, whatever the template's other variables hold: any of `said` is a leftover when it is off,
 // and `step` is the step itself, which no mention elsewhere stands in for when it is on
 const SAID: [path: string, variable: string, said: RegExp, step: RegExp][] = [
-  ['skills/new-spec/SKILL.md.liquid', 'specReview', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m, /^## Review$/m],
-  ['skills/new-spec/SKILL.md.liquid', 'architect', /hive:architect/, /dispatch\s+`hive:architect`/],
-  ['skills/new-spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/, /^One gate, in chat/m],
-  ['skills/new-plan/SKILL.md.liquid', 'planReview', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m, /^## Review$/m],
-  ['skills/new-plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m, /^## Approval$/m],
-  ['skills/new-build/SKILL.md.liquid', 'codeReview', /code.review/i, /^## Code review$/m],
-  ['skills/new-build/SKILL.md.liquid', 'securityReview', /security.(review|pass)/i, /^## Security review$/m],
+  ['skills/spec/SKILL.md.liquid', 'specReview', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m, /^## Review$/m],
+  ['skills/spec/SKILL.md.liquid', 'architect', /hive:architect/, /dispatch\s+`hive:architect`/],
+  ['skills/spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/, /^One gate, in chat/m],
+  ['skills/plan/SKILL.md.liquid', 'planReview', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m, /^## Review$/m],
+  ['skills/plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m, /^## Approval$/m],
+  ['skills/build/SKILL.md.liquid', 'codeReview', /code.review/i, /^## Code review$/m],
+  ['skills/build/SKILL.md.liquid', 'securityReview', /security.(review|pass)/i, /^## Security review$/m],
   ['skills/decomposition/SKILL.md.liquid', 'decompositionReview', /^## Review$|reviewer|have it reviewed|the review's findings|and review/m, /^## Review$/m],
   ['skills/decomposition/SKILL.md.liquid', 'decompositionPauses', /\bpauses?\b/i, /^## Pauses$/m],
   ['skills/decomposition/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the tree/m, /^## Approval$/m],
-  ['skills/new-benchmark/SKILL.md.liquid', 'benchmarkReview', /^## Review$|reviewer|before the\s+review/m, /^## Review$/m],
-  ['skills/new-benchmark/SKILL.md.liquid', 'smokeRound', /smoke|state\.json/i, /^## Smoke round$/m],
+  ['skills/benchmark/SKILL.md.liquid', 'benchmarkReview', /^## Review$|reviewer|before the\s+review/m, /^## Review$/m],
+  ['skills/benchmark/SKILL.md.liquid', 'smokeRound', /smoke|state\.json/i, /^## Smoke round$/m],
   ['agents/designer.md.liquid', 'designReview', /^## (Review|Open findings)$|reviewer|the review\b|reviewed|"Audit"|blocking/m, /^## Review$/m],
   ['agents/system-designer.md.liquid', 'systemDesignReview', /^## (Review|Open findings)$|reviewer|the review\b|blocking/m, /^## Review$/m],
 ];
@@ -96,8 +96,8 @@ test('no description names a reviewer or the architect: a variable may have turn
   }
 });
 
-test('/hive:new-spec names each subagent it still dispatches, and has no Subagents section with both off (#1215)', async () => {
-  const text = await templateText('skills/new-spec/SKILL.md.liquid');
+test('/hive:spec names each subagent it still dispatches, and has no Subagents section with both off (#1215)', async () => {
+  const text = await templateText('skills/spec/SKILL.md.liquid');
   assert.match(bodyWith(text), /replaces `hive:architect`\s+or `hive:spec-reviewer`\. Say/);
   assert.match(bodyWith(text, { specReview: false }), /replaces `hive:architect`\. Say/);
   assert.match(bodyWith(text, { architect: false }), /replaces `hive:spec-reviewer`\. Say/);
@@ -106,8 +106,8 @@ test('/hive:new-spec names each subagent it still dispatches, and has no Subagen
   assert.doesNotMatch(text, /chatApproval/, 'humanApproval took its place');
 });
 
-test('/hive:new-plan asks for the approval after the review and before the commit, and says there is no gate with humanApproval off (#1215)', async () => {
-  const text = await templateText('skills/new-plan/SKILL.md.liquid');
+test('/hive:plan asks for the approval after the review and before the commit, and says there is no gate with humanApproval off (#1215)', async () => {
+  const text = await templateText('skills/plan/SKILL.md.liquid');
   const asked = bodyWith(text, { humanApproval: true });
   const at = ['## Review', '## Approval', '## Commit'].map((heading) => asked.indexOf(`\n${heading}\n`));
   assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], 'Review, Approval, Commit, in that order');
@@ -124,8 +124,8 @@ test('hive:planner skips a review and an approval only when the skill has them, 
   assert.doesNotMatch(String(parseTemplate(text).header.description), /reviews/);
 });
 
-test('/hive:new-build keeps its open findings and the stop on CRITICAL while either review is on, whichever the notes are (#1215)', async () => {
-  const text = await templateText('skills/new-build/SKILL.md.liquid');
+test('/hive:build keeps its open findings and the stop on CRITICAL while either review is on, whichever the notes are (#1215)', async () => {
+  const text = await templateText('skills/build/SKILL.md.liquid');
   for (const values of combinations(['walkthrough', 'codeReview', 'securityReview'])) {
     const body = bodyWith(text, values);
     const label = JSON.stringify(values);
@@ -136,8 +136,8 @@ test('/hive:new-build keeps its open findings and the stop on CRITICAL while eit
   }
 });
 
-test('each review of /hive:new-build stands without the other (#1215)', async () => {
-  const text = await templateText('skills/new-build/SKILL.md.liquid');
+test('each review of /hive:build stands without the other (#1215)', async () => {
+  const text = await templateText('skills/build/SKILL.md.liquid');
   const both = bodyWith(text);
   assert.match(both, /saying in its prompt that a security pass\s+follows\. Fix CRITICAL/);
   assert.match(both, /On the same diff, after the code review's fixes\./);
@@ -164,8 +164,8 @@ test('/hive:decomposition asks for the approval just before its end, and its ref
   assert.doesNotMatch(await templateText('reference/decomposition.md'), /\bpause\b/);
 });
 
-test('/hive:new-benchmark without a smoke round ends by saying the full draft is ready, unless its review still blocks it (#1215)', async () => {
-  const text = await templateText('skills/new-benchmark/SKILL.md.liquid');
+test('/hive:benchmark without a smoke round ends by saying the full draft is ready, unless its review still blocks it (#1215)', async () => {
+  const text = await templateText('skills/benchmark/SKILL.md.liquid');
   assert.match(bodyWith(text, { smokeRound: false }), /the reviewer's verdict, and tell the user\s+the full draft is ready to run, unless a finding is still blocking\./);
   assert.match(bodyWith(text, { smokeRound: false, benchmarkReview: false }), /Report the full draft's id, and tell the user\s+the full draft is ready to run\.\n/);
   assert.doesNotMatch(bodyWith(text), /^## \d/m, 'a section is named, never numbered');

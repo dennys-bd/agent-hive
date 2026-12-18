@@ -574,7 +574,7 @@ test('the link confirm\'s copy (#75): a sentence-case title with no question mar
 
 test("the plugins update screen's copy reads as the handoff writes it, in both languages, the counts by number (#325)", () => {
   setLanguage('pt');
-  assert.equal(t('plugins.update.title', { name: 'new-plan' }), 'a hive atualizou new-plan');
+  assert.equal(t('plugins.update.title', { name: 'plan' }), 'a hive atualizou plan');
   assert.equal(tPlural('plugins.update.clean', 2, { n: 2 }), '2 mudanças entram sem conflito');
   assert.equal(tPlural('plugins.update.passages', 1, { n: 1 }), '1 trecho você editou e a hive também');
   assert.equal(tPlural('plugins.update.left', 1, { n: 1 }), '1 conflito por decidir · até lá o worker usa a sua versão atual');

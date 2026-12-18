@@ -4,17 +4,17 @@ import { dirname, join, relative } from 'node:path';
 import type { ItemSources } from '../src/item-sources.js';
 import { type AfterHost, tempDir } from './temp-dir.js';
 
-export const BUILD = 'hive:new-build';
+export const BUILD = 'hive:build';
 export const ARCHITECT = 'hive:architect';
 export const DEPLOY = 'hive-site:deploy';
 export const HELPER = 'hive-site:helper';
-export const SKILL = '---\nname: new-build\ndescription: Build it\n---\n# new-build\n';
+export const SKILL = '---\nname: build\ndescription: Build it\n---\n# build\n';
 export const SPECIALIST = '---\nname: architect\ndescription: Designs\n---\nYou design.\n';
 export const REPO_SKILL = '---\nname: deploy\ndescription: Deploys the site\n---\nDeploy.\n';
 export const REPO_SPECIALIST = '---\nname: helper\ndescription: Helps\n---\nHelp.\n';
 /** A SKILL.md with Markdown sections, for the update merge (#324): its Input and Output lines are the ones the tests edit. */
 export const skillDoc = (input: string, output: string): string =>
-  `---\nname: new-build\ndescription: Build it\n---\n# new-build\n\n## Input\n\n${input}\n\n## Steps\n\nStep one.\nStep two.\n\n## Output\n\n${output}\n`;
+  `---\nname: build\ndescription: Build it\n---\n# build\n\n## Input\n\n${input}\n\n## Steps\n\nStep one.\nStep two.\n\n## Output\n\n${output}\n`;
 
 type Snapshot = Record<string, string>;
 export interface Fixture extends ItemSources {
@@ -41,8 +41,8 @@ export async function fixture(t: AfterHost): Promise<Fixture> {
   const [home, pluginSource, hive, site] = await Promise.all(['custom-home-', 'custom-plugin-', 'custom-ws-', 'custom-site-'].map((prefix) => tempDir(t, prefix)));
   await put(pluginSource, {
     '.claude-plugin/plugin.json': '{"name":"hive","version":"0.1.0"}',
-    'skills/new-build/SKILL.md': SKILL,
-    'skills/new-build/scripts/run.sh': 'echo hi\n',
+    'skills/build/SKILL.md': SKILL,
+    'skills/build/scripts/run.sh': 'echo hi\n',
     'agents/architect.md': SPECIALIST,
   });
   await put(site, { '.claude/skills/deploy/SKILL.md': REPO_SKILL, '.claude/agents/helper.md': REPO_SPECIALIST });

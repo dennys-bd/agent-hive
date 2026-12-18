@@ -15,9 +15,9 @@ function deepFreeze<T>(value: T): T {
   return Object.freeze(value);
 }
 const STAGES: Stage[] = [
-  { name: 'Spec', from: {}, prompt: '/hive:new-spec {url}' },
-  { name: 'Build', from: {}, prompt: '/hive:new-build {url}' },
-  { name: 'Review', from: {}, prompt: '/hive:new-pr {url}' },
+  { name: 'Spec', from: {}, prompt: '/hive:spec {url}' },
+  { name: 'Build', from: {}, prompt: '/hive:build {url}' },
+  { name: 'Review', from: {}, prompt: '/hive:pr {url}' },
   { name: 'Done', from: {}, action: 'deleteActivity' }, // a fresh task has nothing to delete: the stage moves it on through its END exit at once
 ];
 const ENDS: Transition = { from: 'Done', to: END, when: 'done' };

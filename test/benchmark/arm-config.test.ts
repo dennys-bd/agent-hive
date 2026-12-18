@@ -11,7 +11,7 @@ import { flatten } from '../../src/flows.js';
 const PATHS = { clone: '/hive/benchmark/exp-1/clone', home: '/hive/benchmark/exp-1/runs/abcd1234', rules: { home: '/hive/benchmark/exp-1/runs/abcd1234', homes: ['/hive'], denied: [] }, nested: ['docs'] };
 
 test('mergeArm takes an override key whole; resolveRow takes the arm\'s value, else the row\'s, never a prototype key (#471)', () => {
-  assert.deepEqual(mergeArm(SETUP, { items: { 'hive:new-spec': 'terse' } }), { ...SETUP, items: { 'hive:new-spec': 'terse' } });
+  assert.deepEqual(mergeArm(SETUP, { items: { 'hive:spec': 'terse' } }), { ...SETUP, items: { 'hive:spec': 'terse' } });
   assert.equal(mergeArm(SETUP, {}).worktree, SETUP.worktree);
   const row = { all: 'a', perArm: { a2: 'b' } };
   assert.deepEqual([resolveRow(row, 'a2'), resolveRow(row, 'a1'), resolveRow(row, 'constructor')], ['b', 'a', 'a']);

@@ -7,16 +7,16 @@ beforeEach(() => setLanguage('en'));
 const ids = (groups: ReturnType<typeof groupsOf>) => groups.map((g) => [g.origin, g.items.map((i) => i.name)]);
 
 test("groupsOf: hive first, then each workspace in config order, a kind's items only, an empty group left out; a workspace filter keeps hive and that workspace (#313)", () => {
-  expect(ids(groupsOf(CATALOGUE, 'skill', WORKSPACES))).toEqual([['hive', ['new-spec', 'new-build', 'new-plan']], ['agent-hive', ['release']], ['hive-site', ['deploy']]]);
+  expect(ids(groupsOf(CATALOGUE, 'skill', WORKSPACES))).toEqual([['hive', ['spec', 'build', 'plan']], ['agent-hive', ['release']], ['hive-site', ['deploy']]]);
   expect(ids(groupsOf(CATALOGUE, 'specialist', WORKSPACES))).toEqual([['hive', ['architect']]]);
-  expect(ids(groupsOf(CATALOGUE, 'skill', WORKSPACES, '', 'hive-site'))).toEqual([['hive', ['new-spec', 'new-build', 'new-plan']], ['hive-site', ['deploy']]]);
+  expect(ids(groupsOf(CATALOGUE, 'skill', WORKSPACES, '', 'hive-site'))).toEqual([['hive', ['spec', 'build', 'plan']], ['hive-site', ['deploy']]]);
 });
 
 test('groupsOf: the user-created items leave the hive group for their own, second, which no workspace filter narrows; groupLabel names it (#983)', () => {
   const items = [...CATALOGUE, OWN];
   const marked = (groups: ReturnType<typeof groupsOf>) => groups.map((g) => [groupLabel(g), g.isOwn === true, g.items.map((i) => i.name)]);
   expect(marked(groupsOf(items, 'skill', WORKSPACES))).toEqual([
-    ['hive', false, ['new-spec', 'new-build', 'new-plan']], ['created by you', true, ['release-check']], ['agent-hive', false, ['release']], ['hive-site', false, ['deploy']],
+    ['hive', false, ['spec', 'build', 'plan']], ['created by you', true, ['release-check']], ['agent-hive', false, ['release']], ['hive-site', false, ['deploy']],
   ]);
   expect(marked(groupsOf(items, 'skill', WORKSPACES, '', 'hive-site')).map(([label]) => label)).toEqual(['hive', 'created by you', 'hive-site']);
   expect(marked(groupsOf(items, 'skill', WORKSPACES, 'deploy')).map(([label]) => label)).toEqual(['hive-site']);
@@ -27,7 +27,7 @@ test('groupsOf: the user-created items leave the hive group for their own, secon
 
 test('the search matches a name or a description, case-insensitive; a blank one keeps every item (#313)', () => {
   const names = (query: string) => groupsOf(CATALOGUE, 'skill', WORKSPACES, query).flatMap((g) => g.items.map((i) => i.name));
-  expect(names('BUILD')).toEqual(['new-build']);
+  expect(names('BUILD')).toEqual(['build']);
   expect(names('preview')).toEqual(['deploy']);
   expect(names('  ')).toHaveLength(5);
 });
@@ -41,10 +41,10 @@ test('markOf counts two versions or more (no glyph, #492); countOf counts a kind
 
 test('usageText: the stages first, then each caller by name, comma-joined; — with none; in both languages (#313)', () => {
   const build = CATALOGUE[1] ?? CATALOGUE[0];
-  expect(usageText(build, CATALOGUE)).toBe('build stage, called by new-spec');
+  expect(usageText(build, CATALOGUE)).toBe('build stage, called by spec');
   expect(usageText(CATALOGUE[3] ?? build, CATALOGUE)).toBe('—');
   setLanguage('pt');
-  expect(usageText(build, CATALOGUE)).toBe('etapa build, chamada por new-spec');
+  expect(usageText(build, CATALOGUE)).toBe('etapa build, chamada por spec');
 });
 
 test("sectionOfScreen: a list's section, an item's kind, and mcp and protocol as themselves (#313)", () => {
@@ -63,13 +63,13 @@ test('openVersionOf: mine when the item has it, else its first version, else the
 });
 
 test("mainPathOf: a skill's SKILL.md or SKILL.md.liquid, a specialist's <name>.md, else the first file (#319)", () => {
-  expect(mainPathOf(readOf('hive:new-build', 'mine', { 'scripts/x.py': '', 'SKILL.md.liquid': '' }))).toBe('SKILL.md.liquid');
+  expect(mainPathOf(readOf('hive:build', 'mine', { 'scripts/x.py': '', 'SKILL.md.liquid': '' }))).toBe('SKILL.md.liquid');
   expect(mainPathOf(readOf('hive:architect', null, { 'architect.md': '' }))).toBe('architect.md');
-  expect(mainPathOf(readOf('hive:new-build', 'mine', { 'notes.md': '' }))).toBe('notes.md');
+  expect(mainPathOf(readOf('hive:build', 'mine', { 'notes.md': '' }))).toBe('notes.md');
 });
 
 test("catalogueOf names the Hive's items with the plugin's namespace and a workspace's bare, skills apart from specialists (#319)", () => {
-  expect(catalogueOf([itemOf('hive:new-pr'), itemOf('hive:architect', { kind: 'specialist' }), itemOf('hive-site:deploy')])).toEqual({ skills: ['hive:new-pr', 'deploy'], agents: ['hive:architect'] });
+  expect(catalogueOf([itemOf('hive:pr'), itemOf('hive:architect', { kind: 'specialist' }), itemOf('hive-site:deploy')])).toEqual({ skills: ['hive:pr', 'deploy'], agents: ['hive:architect'] });
 });
 
 test('savedLabel: the time today, the short date and the time on another day (#319, decision 10)', () => {
@@ -80,7 +80,7 @@ test('savedLabel: the time today, the short date and the time on another day (#3
 
 test("an update screen belongs to its item: its section is the item kind's, and itemIdOf names the item for it as for the item screen (#325)", () => {
   expect(sectionOfScreen({ kind: 'update', id: 'hive:architect', version: 'mine' }, CATALOGUE)).toBe('specialists');
-  expect([itemIdOf({ kind: 'update', id: 'hive:new-plan', version: 'mine' }), itemIdOf({ kind: 'item', id: 'hive:new-plan' }), itemIdOf({ kind: 'mcp' })]).toEqual(['hive:new-plan', 'hive:new-plan', undefined]);
+  expect([itemIdOf({ kind: 'update', id: 'hive:plan', version: 'mine' }), itemIdOf({ kind: 'item', id: 'hive:plan' }), itemIdOf({ kind: 'mcp' })]).toEqual(['hive:plan', 'hive:plan', undefined]);
 });
 
 test('versionToOpen: the chosen version while the item lists it, the original unless the item is user-created, else openVersionOf (#320, decision 9)', () => {
@@ -129,7 +129,7 @@ test('childrenOf names the versions made from a version; callersOf names the cal
   const item = itemOf('hive:a', { versions: [versionOf('mine'), versionOf('tdd', { from: 'mine' }), versionOf('fast', { from: 'mine' })] });
   expect([childrenOf(item, 'mine'), childrenOf(item, 'tdd')]).toEqual([['tdd', 'fast'], []]);
   const build = CATALOGUE[1] ?? CATALOGUE[0];
-  expect(callersOf(build, CATALOGUE)).toEqual(['new-spec']);
+  expect(callersOf(build, CATALOGUE)).toEqual(['spec']);
   expect(callersOf(itemOf('hive:b', { usage: [{ kind: 'caller', id: 'hive:gone' }] }), CATALOGUE)).toEqual(['hive:gone']);
   expect(callersOf(CATALOGUE[0] ?? build, CATALOGUE)).toEqual([]);
   expect([kindLabel('skill'), kindLabel('specialist')]).toEqual(['skill', 'specialist']);

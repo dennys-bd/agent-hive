@@ -17,18 +17,18 @@ export const BASED_ON: BasedOn = { name: 'superpowers:executing-plans', repo: 'o
 export const SECOND_ORIGIN: BasedOn = { name: 'ecc:planner', repo: 'affaan-m/ECC', ref: 'v2.2.1', license: 'MIT', url: 'https://example.com/ecc' };
 export const WORKSPACES = ['agent-hive', 'hive-site'];
 export const CATALOGUE: CatalogueItem[] = [
-  itemOf('hive:new-spec', { description: 'writes the task spec', usage: [{ kind: 'stage', stage: 'spec' }] }),
-  itemOf('hive:new-build', { description: 'builds the plan', state: 'customized', versions: [versionOf('mine'), versionOf('tdd')], basedOn: [BASED_ON], usage: [{ kind: 'stage', stage: 'build' }, { kind: 'caller', id: 'hive:new-spec' }] }),
-  itemOf('hive:new-plan', { description: 'slices the spec', state: 'update available', versions: [versionOf('mine')] }),
+  itemOf('hive:spec', { description: 'writes the task spec', usage: [{ kind: 'stage', stage: 'spec' }] }),
+  itemOf('hive:build', { description: 'builds the plan', state: 'customized', versions: [versionOf('mine'), versionOf('tdd')], basedOn: [BASED_ON], usage: [{ kind: 'stage', stage: 'build' }, { kind: 'caller', id: 'hive:spec' }] }),
+  itemOf('hive:plan', { description: 'slices the spec', state: 'update available', versions: [versionOf('mine')] }),
   itemOf('hive:architect', { kind: 'specialist', description: 'designs' }),
   itemOf('hive-site:deploy', { description: 'publishes the preview' }),
   itemOf('agent-hive:release', { description: 'release notes' }),
 ];
 
-/** A user-created skill (#983): no original, its one version `mine` on agent-hive, called by new-spec. */
+/** A user-created skill (#983): no original, its one version `mine` on agent-hive, called by spec. */
 export const OWN = itemOf('hive:release-check', {
   description: 'checks the changelog', userCreated: true, state: 'customized',
-  versions: [versionOf('mine', { from: null, workspaces: ['agent-hive'] })], usage: [{ kind: 'caller', id: 'hive:new-spec' }],
+  versions: [versionOf('mine', { from: null, workspaces: ['agent-hive'] })], usage: [{ kind: 'caller', id: 'hive:spec' }],
 });
 /** OWN's main file: a header the editor folds, as the other reads' texts have. */
 export const OWN_TEXT = '---\nname: release-check\ndescription: checks the changelog\n---\nCheck the changelog.\n';
@@ -45,18 +45,18 @@ export function stubFetch(post: (body: unknown) => Response = (body) => json(ite
   return mock;
 }
 
-/** new-build's template in the editor's tests (#319). Lines: header 1–6, `# new-build` 7, the introduction 9, `## Input` 11, a chain 14–18
+/** build's template in the editor's tests (#319). Lines: header 1–6, `# build` 7, the introduction 9, `## Input` 11, a chain 14–18
  * (if 14, else 16, endif 18), `## Stops` 20. */
 export const BUILD_TEXT = [
   '---',
-  'name: new-build',
+  'name: build',
   'description: builds the plan',
   'variables:',
   '  delivery: { values: [stacked, single], default: single, workspaces: { hive-site: stacked } }',
   '---',
-  '# new-build',
+  '# build',
   '',
-  'Intro, then /hive:new-pr.',
+  'Intro, then /hive:pr.',
   '',
   '## Input',
   '',
@@ -72,8 +72,8 @@ export const BUILD_TEXT = [
   'Stop at the end.',
   '',
 ].join('\n');
-/** new-spec's original: a plain SKILL.md with a header and no Liquid. */
-export const SPEC_TEXT = '---\nname: new-spec\ndescription: writes the task spec\n---\n# new-spec\n\n## Input\n\nThe issue.\n';
+/** spec's original: a plain SKILL.md with a header and no Liquid. */
+export const SPEC_TEXT = '---\nname: spec\ndescription: writes the task spec\n---\n# spec\n\n## Input\n\nThe issue.\n';
 
 /** A read as GET /api/items/:id answers it: the catalogue's item, the version, each file (with savedAt when given). */
 export function readOf(id: string, version: string | null, files: Record<string, string>, savedAt?: string): ItemRead {
@@ -178,7 +178,7 @@ export function stubItems(server: ItemsServer) {
  * and testCommand on line 11, delivery on 12. */
 export const VARS_TEXT = [
   '---',
-  'name: new-build',
+  'name: build',
   'variables:',
   '  delivery: { values: [stacked, single], default: single, workspaces: { hive-site: stacked } }',
   '  e2eCommand: { required: true, workspaces: { hive-site: pnpm e2e, old-site: x } }',
@@ -193,5 +193,5 @@ export const VARS_TEXT = [
   '{% endif %}',
   '',
 ].join('\n');
-/** new-build's original for the pane: it declares delivery and testCommand, so the others are "yours". */
-export const VARS_ORIGINAL = '---\nname: new-build\nvariables:\n  delivery: { values: [stacked, single], default: single }\n  testCommand: { default: null }\n---\n{{ testCommand }} {{ delivery }}\n';
+/** build's original for the pane: it declares delivery and testCommand, so the others are "yours". */
+export const VARS_ORIGINAL = '---\nname: build\nvariables:\n  delivery: { values: [stacked, single], default: single }\n  testCommand: { default: null }\n---\n{{ testCommand }} {{ delivery }}\n';

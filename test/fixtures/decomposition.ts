@@ -100,8 +100,8 @@ export const HIVE_TREE = [
 ].join('\n');
 
 const GOAL_STAGE: Stage = { name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true };
-const SPEC: Stage = { name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive:new-spec {url}' };
-const BUILD: Stage = { name: 'build', from: {}, prompt: '/hive:new-build {url}' };
+const SPEC: Stage = { name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive:spec {url}' };
+const BUILD: Stage = { name: 'build', from: {}, prompt: '/hive:build {url}' };
 /** #783: main (goal, then spec) whose goal's approve leads to `to`, and other (build alone). */
 export const hiveFlows = (to = 'spec'): Flow[] => [
   { name: 'main', stages: [GOAL_STAGE, SPEC], transitions: [{ from: 'goal', to, when: 'approved' }] },

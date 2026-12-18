@@ -16,9 +16,9 @@ test("the screen's sample: fifteen setup rows, two per agent stage by name, then
     'plugins', 'rules.allow', 'rules.deny', 'items', 'worktree.setup', 'worktree.teardown', 'tasks',
   ]);
   expect(differing(COMPARE)).toEqual([
-    ['Spec · prompt', '/hive:new-spec', '/hive-spec', '·', '·', '·'],
-    ['Plan · prompt', '/hive:new-plan', '/hive-plan', '·', '·', '·'],
-    ['Build · prompt', '/hive:new-build', '/hive-build', '·', '·', '·'],
+    ['Spec · prompt', '/hive:spec', '/hive-spec', '·', '·', '·'],
+    ['Plan · prompt', '/hive:plan', '/hive-plan', '·', '·', '·'],
+    ['Build · prompt', '/hive:build', '/hive-build', '·', '·', '·'],
     ['Build · agente', 'claude · sonnet', '·', '·', 'codex · gpt-5', '·'],
     ['plugins extras', '—', 'superpowers, ecc', '·', '·', '·'],
     ['tarefas', '8 · 3 bloqueios · t·91d4', '·', '·', '·', '3 · 0 bloqueios'],
@@ -33,11 +33,11 @@ test('items read <item>@<version>, sorted; a tasks list with the same counts but
   const e: Experiment = {
     ...COMPARE,
     arms: [
-      { ...A, overrides: { items: { 'hive:new-spec': 'terse', 'hive:new-build': 'long' } } },
+      { ...A, overrides: { items: { 'hive:spec': 'terse', 'hive:build': 'long' } } },
       { ...B, overrides: { tasks: COMPARE.base.tasks.map((task) => ({ ...task, title: `${task.title}!` })) } },
     ],
   };
-  expect(grid(e).find(([label]) => label === 'itens')).toEqual(['itens', '—', 'hive:new-build@long, hive:new-spec@terse', '·']);
+  expect(grid(e).find(([label]) => label === 'itens')).toEqual(['itens', '—', 'hive:build@long, hive:spec@terse', '·']);
   expect(grid(e).find(([label]) => label === 'tarefas')).toEqual(['tarefas', '8 · 3 bloqueios · t·91d4', '·', '8 · 3 bloqueios']);
 });
 

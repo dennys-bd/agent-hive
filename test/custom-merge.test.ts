@@ -16,7 +16,7 @@ const BASE = skillDoc('Take the issue.', 'A PR.');
 const MINE = skillDoc('Take the issue number.', 'A PR.');
 const open = (f: Fixture, changes: string[][] = []): CustomStore =>
   createCustomStore({ home: f.home, pluginSource: f.pluginSource, workspaces: () => f.workspaces, onChange: (ws) => changes.push(ws), log: fakeLog().log });
-const buildDir = (f: Fixture, ...rest: string[]): string => join(f.home, 'custom/hive/new-build', ...rest);
+const buildDir = (f: Fixture, ...rest: string[]): string => join(f.home, 'custom/hive/build', ...rest);
 const codeOf = (value: object): string | undefined => (isRefusal(value) ? value.code : undefined);
 // A new Hive release: plugin.json says 0.2.0, and `files` (paths under the plugin) are what it changes
 const ship = (f: Fixture, files: Record<string, string>): Promise<void> => put(f.pluginSource, { '.claude-plugin/plugin.json': '{"name":"hive","version":"0.2.0"}', ...files });
@@ -28,10 +28,10 @@ const OUTPUT_DIFF = [[ctx('', 17), del('A PR.', 18), add('A pull request.', 18)]
 // #984: a clean change with its diff's hunks as their lines; git may follow a hunk's header with a function line of its own choosing
 const shown = (changes: UpdatePreview['changes']) => changes.map((change) => (change.kind === 'clean' ? { ...change, diff: change.diff.map((hunk) => hunk.lines) } : change));
 
-/** new-build shipped with SKILL.md = BASE (and the `extra` plugin files), and its version mine saved from the original with SKILL.md = `text`. */
+/** build shipped with SKILL.md = BASE (and the `extra` plugin files), and its version mine saved from the original with SKILL.md = `text`. */
 async function customized(t: AfterHost, text = MINE, extra: Record<string, string> = {}): Promise<{ f: Fixture; store: CustomStore }> {
   const f = await fixture(t);
-  await put(f.pluginSource, { 'skills/new-build/SKILL.md': BASE, ...extra });
+  await put(f.pluginSource, { 'skills/build/SKILL.md': BASE, ...extra });
   const store = open(f);
   await store.saveFile(BUILD, null, 'SKILL.md', text);
   return { f, store };
@@ -45,12 +45,12 @@ async function preview(f: Fixture, version = 'mine', id = BUILD): Promise<Update
 
 /** The four file cases: the Hive adds new.sh, removes the untouched run.sh and the edited edited.sh, and changes gone.sh, which the user deleted. */
 async function fileCases(t: AfterHost): Promise<{ f: Fixture; store: CustomStore }> {
-  const { f, store } = await customized(t, BASE, { 'skills/new-build/scripts/edited.sh': 'a\n', 'skills/new-build/scripts/gone.sh': 'g\n' });
+  const { f, store } = await customized(t, BASE, { 'skills/build/scripts/edited.sh': 'a\n', 'skills/build/scripts/gone.sh': 'g\n' });
   await store.saveFile(BUILD, 'mine', 'scripts/edited.sh', 'a mine\n');
   await store.deleteFile(BUILD, 'mine', 'scripts/gone.sh');
-  await rm(join(f.pluginSource, 'skills/new-build/scripts/run.sh'));
-  await rm(join(f.pluginSource, 'skills/new-build/scripts/edited.sh'));
-  await ship(f, { 'skills/new-build/scripts/new.sh': 'n\n', 'skills/new-build/scripts/gone.sh': 'g2\n' });
+  await rm(join(f.pluginSource, 'skills/build/scripts/run.sh'));
+  await rm(join(f.pluginSource, 'skills/build/scripts/edited.sh'));
+  await ship(f, { 'skills/build/scripts/new.sh': 'n\n', 'skills/build/scripts/gone.sh': 'g2\n' });
   return { f, store };
 }
 
@@ -58,7 +58,7 @@ async function fileCases(t: AfterHost): Promise<{ f: Fixture; store: CustomStore
 async function liquidVersion(t: AfterHost): Promise<{ f: Fixture; store: CustomStore }> {
   const { f, store } = await customized(t);
   await store.saveFile(BUILD, 'mine', 'SKILL.md.liquid', skillDoc('Take {{ issue }}.', 'A PR.'), 'SKILL.md');
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
   return { f, store };
 }
 
@@ -66,8 +66,8 @@ async function liquidVersion(t: AfterHost): Promise<{ f: Fixture; store: CustomS
 async function untouchedMain(t: AfterHost): Promise<{ f: Fixture; store: CustomStore }> {
   const { f, store } = await customized(t, BASE);
   await store.saveFile(BUILD, 'mine', 'scripts/run.sh', 'echo mine\n');
-  await rm(join(f.pluginSource, 'skills/new-build/SKILL.md'));
-  await ship(f, { 'skills/new-build/SKILL.md.liquid': skillDoc('Take {{ issue }}.', 'A PR.') });
+  await rm(join(f.pluginSource, 'skills/build/SKILL.md'));
+  await ship(f, { 'skills/build/SKILL.md.liquid': skillDoc('Take {{ issue }}.', 'A PR.') });
   return { f, store };
 }
 
@@ -83,7 +83,7 @@ async function workspaceVersion(t: AfterHost): Promise<{ f: Fixture; store: Cust
 
 test('a shipped change away from the edited lines previews as clean changes labelled by heading, and writes nothing (#324)', async (t) => {
   const { f } = await customized(t);
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
   const before = await snapshot(buildDir(f, 'mine'));
   const answer = await preview(f);
   assert.deepEqual([answer.version, answer.from, answer.to], ['mine', '0.1.0', '0.2.0']);
@@ -97,7 +97,7 @@ test('an overlapping change previews one conflict with mine, hive and base, and 
   const { f, store } = await customized(t);
   await store.createVersion(BUILD, 'other', 'original');
   await store.saveFile(BUILD, 'other', 'SKILL.md', skillDoc('Take the issue id.', 'A PR.'));
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue URL.', 'A PR.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue URL.', 'A PR.') });
   const conflict = (mine: string) => ({ kind: 'conflict', id: 'SKILL.md#0', file: 'SKILL.md', heading: '## Input', mine: [mine], hive: ['Take the issue URL.'], base: ['Take the issue.'], lines: { start: 9, end: 9 } });
   assert.deepEqual((await preview(f, 'mine')).changes, [conflict('Take the issue number.')]);
   assert.deepEqual((await preview(f, 'other')).changes, [conflict('Take the issue id.')]);
@@ -131,7 +131,7 @@ test("a workspace item's version previews its repository's change, with no Hive 
 
 test("a clean change in a file the user never edited shows the Hive's own diff: one context line around it, numbered on both sides (#984)", async (t) => {
   const { f } = await customized(t, BASE);
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.\nRead its comments.', 'A PR.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue.\nRead its comments.', 'A PR.') });
   assert.deepEqual(shown((await preview(f)).changes), [
     { kind: 'clean', file: 'SKILL.md', heading: '## Input', removed: [], added: ['Read its comments.'], diff: [[ctx('Take the issue.', 9), add('Read its comments.', 10), ctx('', 10, 11)]] },
   ]);
@@ -139,13 +139,13 @@ test("a clean change in a file the user never edited shows the Hive's own diff: 
 
 test("a clean change below the user's own edit shows the Hive's diff in base's and the shipped file's numbers, not the user's (#984)", async (t) => {
   const { f } = await customized(t, skillDoc('Take the issue.\nAnd its title.', 'A PR.')); // the user's Output line is 19, base's 18
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
   assert.deepEqual(shown((await preview(f)).changes), [{ kind: 'clean', file: 'SKILL.md', heading: '## Output', removed: ['A PR.'], added: ['A pull request.'], diff: OUTPUT_DIFF }]);
 });
 
 test('two shipped changes in one file land each in its own row (#984)', async (t) => {
   const { f } = await customized(t, BASE);
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue URL.', 'A pull request.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue URL.', 'A pull request.') });
   assert.deepEqual(shown((await preview(f)).changes), [
     { kind: 'clean', file: 'SKILL.md', heading: '## Input', removed: ['Take the issue.'], added: ['Take the issue URL.'], diff: [[ctx('', 8), del('Take the issue.', 9), add('Take the issue URL.', 9), ctx('', 10)]] },
     { kind: 'clean', file: 'SKILL.md', heading: '## Output', removed: ['A PR.'], added: ['A pull request.'], diff: OUTPUT_DIFF },
@@ -153,8 +153,8 @@ test('two shipped changes in one file land each in its own row (#984)', async (t
 });
 
 test('a binary file the Hive changes is one clean row with no text diff (#984)', async (t) => {
-  const { f } = await customized(t, BASE, { 'skills/new-build/data.bin': 'a\0b\n' });
-  await ship(f, { 'skills/new-build/data.bin': 'a\0hive\n' });
+  const { f } = await customized(t, BASE, { 'skills/build/data.bin': 'a\0b\n' });
+  await ship(f, { 'skills/build/data.bin': 'a\0hive\n' });
   assert.deepEqual((await preview(f)).changes, [{ kind: 'clean', file: 'data.bin', heading: 'data.bin', removed: [], added: [], diff: [] }]);
 });
 
@@ -163,10 +163,10 @@ test('a version with no update, an unknown item or version, and an item the Hive
   assert.equal(codeOf(await previewUpdate(f, BUILD, 'mine', fakeLog().log)), 'no_update');
   assert.equal(codeOf(await previewUpdate(f, 'hive:nope', 'mine', fakeLog().log)), 'unknown_item');
   assert.equal(codeOf(await previewUpdate(f, BUILD, 'ghost', fakeLog().log)), 'unknown_version');
-  await rm(join(f.pluginSource, 'skills/new-build'), { recursive: true });
+  await rm(join(f.pluginSource, 'skills/build'), { recursive: true });
   const gone = await previewUpdate(f, BUILD, 'mine', fakeLog().log);
   assert.equal(codeOf(gone), 'no_update');
-  assert.match((gone as StoreRefusal).message, /the Hive no longer ships new-build/);
+  assert.match((gone as StoreRefusal).message, /the Hive no longer ships build/);
 });
 
 const BOTH = ['agent-hive', 'hive-site'];
@@ -177,13 +177,13 @@ const texts = async (dir: string): Promise<Record<string, string>> =>
 
 test('applying a clean update stores the merged text, the shipped files as base/ and the new hiveVersion; the item reads customized (#324)', async (t) => {
   const { f } = await customized(t);
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
   const { token } = await preview(f);
   const changes: string[][] = [];
   assert.deepEqual(await open(f, changes).applyUpdate(BUILD, 'mine', token, {}), { workspaces: BOTH });
   assert.deepEqual(changes, [BOTH], "onChange re-renders the version's workspaces");
   assert.deepEqual(await texts(buildDir(f, 'mine/files')), { 'SKILL.md': skillDoc('Take the issue number.', 'A pull request.'), 'scripts/run.sh': 'echo hi\n' });
-  assert.deepEqual(await snapshot(buildDir(f, 'mine/base')), await snapshot(join(f.pluginSource, 'skills/new-build')));
+  assert.deepEqual(await snapshot(buildDir(f, 'mine/base')), await snapshot(join(f.pluginSource, 'skills/build')));
   assert.deepEqual(await json(buildDir(f, 'mine/version.json')), { name: 'mine', from: 'original', workspaces: BOTH, hiveVersion: '0.2.0' });
   assert.equal((await findItem(f, BUILD))?.state, 'customized');
   await assert.rejects(stat(join(f.home, 'custom-staging')), 'nothing is left in the staging area');
@@ -193,7 +193,7 @@ test('a conflict needs a choice: unresolved without one, mine keeps the line, hi
   const { f, store } = await customized(t);
   await store.createVersion(BUILD, 'other', 'original');
   await store.saveFile(BUILD, 'other', 'SKILL.md', skillDoc('Take the issue id.', 'A PR.'));
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue URL.', 'A PR.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue URL.', 'A PR.') });
   const { token } = await preview(f, 'mine');
   const refused = await store.applyUpdate(BUILD, 'mine', token, {});
   assert.equal(codeOf(refused), 'unresolved');
@@ -209,7 +209,7 @@ test('a conflict needs a choice: unresolved without one, mine keeps the line, hi
 
 test('a token from before a save to the version is refused stale, and the save stays (#324)', async (t) => {
   const { f, store } = await customized(t);
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue.', 'A pull request.') });
   const { token } = await preview(f);
   await store.saveFile(BUILD, 'mine', 'SKILL.md', 'saved after the preview\n');
   assert.equal(codeOf(await store.applyUpdate(BUILD, 'mine', token, {})), 'stale');
@@ -237,9 +237,9 @@ test('a SKILL.md.liquid version keeps its .liquid name; an untouched SKILL.md ta
 
 test('a CRLF file keeps its line endings after apply (#324)', async (t) => {
   const crlf = (first: string, last: string): string => `${first}\r\ntwo\r\nthree\r\nfour\r\n${last}\r\n`;
-  const { f, store } = await customized(t, BASE, { 'skills/new-build/notes.md': crlf('one', 'five') });
+  const { f, store } = await customized(t, BASE, { 'skills/build/notes.md': crlf('one', 'five') });
   await store.saveFile(BUILD, 'mine', 'notes.md', crlf('ONE', 'five'));
-  await ship(f, { 'skills/new-build/notes.md': crlf('one', 'FIVE') });
+  await ship(f, { 'skills/build/notes.md': crlf('one', 'FIVE') });
   const answer = await preview(f);
   assert.deepEqual(shown(answer.changes), [{ kind: 'clean', file: 'notes.md', heading: 'notes.md', removed: ['five'], added: ['FIVE'], diff: [[ctx('four', 4), del('five', 5), add('FIVE', 5)]] }]);
   await store.applyUpdate(BUILD, 'mine', answer.token, {});
@@ -258,7 +258,7 @@ test("a workspace item's version merges like a Hive one, and its version.json ge
 
 test('a crash between the swap renames is undone: the version comes back from staging, and an unrelated leftover is removed (#324)', async (t) => {
   const { f } = await customized(t);
-  const work = join(f.home, 'custom-staging/hive/new-build/mine');
+  const work = join(f.home, 'custom-staging/hive/build/mine');
   await mkdir(work, { recursive: true });
   await rename(buildDir(f, 'mine'), join(work, 'old'));
   await mkdir(join(f.home, 'custom-staging/hive/deploy/mine/stray'), { recursive: true });
@@ -268,23 +268,23 @@ test('a crash between the swap renames is undone: the version comes back from st
 });
 
 test('a file with a NUL byte changed on both sides is a whole-file conflict, not a failed merge (#324)', async (t) => {
-  const { f, store } = await customized(t, MINE, { 'skills/new-build/data.bin': 'a\0b\n' });
+  const { f, store } = await customized(t, MINE, { 'skills/build/data.bin': 'a\0b\n' });
   await store.saveFile(BUILD, 'mine', 'data.bin', 'a\0mine\n');
-  await ship(f, { 'skills/new-build/data.bin': 'a\0hive\n' });
+  await ship(f, { 'skills/build/data.bin': 'a\0hive\n' });
   const conflicts = (await preview(f)).changes.filter((c) => c.kind === 'conflict');
   assert.deepEqual(conflicts.map((c) => c.kind === 'conflict' && c.id), ['data.bin#file']);
 });
 
 const CHANGELOG = [
-  '0.1.0:', '  hive:new-build:', '    "## Output": too old',
-  '0.1.5:', '  hive:new-build:', '    "## Output": older', '    "## Input": takes the url',
-  '0.2.0:', '  hive:new-build:', '    "## Output": says pull request',
-  '0.3.0:', '  hive:new-build:', '    "## Input": too new', '',
+  '0.1.0:', '  hive:build:', '    "## Output": too old',
+  '0.1.5:', '  hive:build:', '    "## Output": older', '    "## Input": takes the url',
+  '0.2.0:', '  hive:build:', '    "## Output": says pull request',
+  '0.3.0:', '  hive:build:', '    "## Input": too new', '',
 ].join('\n');
 
 test('a change and a conflict carry the newest changelog note in (from, to] for their heading; a conflict its lines (#492)', async (t) => {
   const { f } = await customized(t);
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue URL.', 'A pull request.'), 'changelog.yaml': CHANGELOG });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue URL.', 'A pull request.'), 'changelog.yaml': CHANGELOG });
   const changes = (await preview(f)).changes;
   assert.deepEqual(changes.map((c) => [c.kind, c.heading, c.note]), [['conflict', '## Input', 'takes the url'], ['clean', '## Output', 'says pull request']]);
   assert.deepEqual(changes[0]?.kind === 'conflict' ? changes[0].lines : undefined, { start: 9, end: 9 });
@@ -293,7 +293,7 @@ test('a change and a conflict carry the newest changelog note in (from, to] for 
 
 test('without a note, or with a malformed changelog, the changes carry no note and the preview still answers; the bad file logs once (#492)', async (t) => {
   const { f } = await customized(t);
-  await ship(f, { 'skills/new-build/SKILL.md': skillDoc('Take the issue.', 'A pull request.'), 'changelog.yaml': '0.2.0: [not, a, map]\n' });
+  await ship(f, { 'skills/build/SKILL.md': skillDoc('Take the issue.', 'A pull request.'), 'changelog.yaml': '0.2.0: [not, a, map]\n' });
   const { log, lines } = fakeLog();
   const answer = await previewUpdate(f, BUILD, 'mine', log);
   if (isRefusal(answer)) return assert.fail(answer.message);

@@ -14,7 +14,7 @@ import { flatten } from '../../src/flows.js';
 
 const OVERRIDES: ArmOverrides = {
   stages: { Build: { prompt: 'ARM-BUILD {title}' } },
-  rules: { allow: ['Bash(make:*)'], deny: ['Bash(curl:*)'] }, items: { 'hive:new-spec': 'terse' },
+  rules: { allow: ['Bash(make:*)'], deny: ['Bash(curl:*)'] }, items: { 'hive:spec': 'terse' },
   worktree: { setup: 'RUN pnpm install', teardown: 'RUN echo bye' },
   tasks: [{ key: 'T1', title: 'One', body: 'b', blockedBy: [] }, { key: 'T2', title: 'Two', body: 'c', blockedBy: ['T1'] }],
 };
@@ -40,8 +40,8 @@ test('prepareRun writes the tasks with the right auto and cap, only the mapped v
   const run = await prepareRun(EXP, EXP.arms[1], 2, deps);
   const state = await loadState(run.home);
   assert.deepEqual([state.maxConcurrent, state.tasks.map((x) => x.auto)], [3, [true, false]]);
-  assert.deepEqual(await readdir(join(run.home, 'custom', 'hive', 'new-spec')), ['terse']);
-  assert.deepEqual((await readJson(join(run.home, 'custom', 'hive', 'new-spec', 'terse', 'version.json'))).workspaces, ['hive']);
+  assert.deepEqual(await readdir(join(run.home, 'custom', 'hive', 'spec')), ['terse']);
+  assert.deepEqual((await readJson(join(run.home, 'custom', 'hive', 'spec', 'terse', 'version.json'))).workspaces, ['hive']);
   const sandbox = (await readJson(join(run.home, 'sandbox.json'))).sandbox as { network: { allowedDomains: string[] }; filesystem: { denyRead: string[]; allowRead: string[] } };
   assert.deepEqual(sandbox.network.allowedDomains, ['example.org']);
   assert.ok(sandbox.filesystem.denyRead.includes(hiveDir), 'the whole Hive home is denied, the run\'s paths re-allowed');
@@ -76,11 +76,11 @@ test('a run\'s mcp setting is the default: the user\'s servers and their tokens 
 
 test('a symlink in a custom version folder is not copied into the run home (#471)', async (t) => {
   const { hiveDir, deps } = await benchHome(t);
-  const files = join(hiveDir, 'benchmark', 'exp-1', 'plugin', 'custom', 'hive', 'new-spec', 'terse', 'files');
+  const files = join(hiveDir, 'benchmark', 'exp-1', 'plugin', 'custom', 'hive', 'spec', 'terse', 'files');
   await writeFile(join(hiveDir, 'outside.txt'), 'outside');
   await symlink(join(hiveDir, 'outside.txt'), join(files, 'link.txt'));
   const run = await prepareRun(EXP, EXP.arms[1], 1, deps);
-  assert.deepEqual(await readdir(join(run.home, 'custom', 'hive', 'new-spec', 'terse', 'files')), ['SKILL.md']);
+  assert.deepEqual(await readdir(join(run.home, 'custom', 'hive', 'spec', 'terse', 'files')), ['SKILL.md']);
 });
 
 test('the blindness check also reads the worktree setup and teardown, the resolved env values, the copied commands\' lines and the transition and stage prompts (#471, #536)', async (t) => {
@@ -101,7 +101,7 @@ test('the blindness check also reads the worktree setup and teardown, the resolv
 test('a home that fails after the branches were pushed takes the run branch off every origin and removes the partial home (#471)', async (t) => {
   const { hiveDir, calls, deps } = await benchHome(t);
   // The pin holds the versions a run copies (#459), so the corrupt one is the pin's
-  await writeFile(join(hiveDir, 'benchmark', 'exp-1', 'plugin', 'custom', 'hive', 'new-spec', 'terse', 'version.json'), '{ not json');
+  await writeFile(join(hiveDir, 'benchmark', 'exp-1', 'plugin', 'custom', 'hive', 'spec', 'terse', 'version.json'), '{ not json');
   await assert.rejects(prepareRun(EXP, EXP.arms[1], 1, deps));
   const clone = join(hiveDir, 'benchmark', 'exp-1', 'clone');
   const deleted = calls.filter((c) => c.args[0] === 'push' && c.args.includes('--delete'));
@@ -126,8 +126,8 @@ test('a nested repo path that is absolute, empty, dashed or climbs out is refuse
 test("prepareRun copies the arm's versions from the experiment's pin, never the current store; a version only the current store holds refuses the run (#459)", async (t) => {
   const { deps } = await benchHome(t);
   const run = await prepareRun(EXP, EXP.arms[1], 1, deps);
-  assert.equal(await readFile(join(run.home, 'custom', 'hive', 'new-spec', 'terse', 'files', 'SKILL.md'), 'utf8'), 'Spec skill for this arm, terse.');
-  const fresh = experiment({ arms: [arm('a1', 'A', { items: { 'hive:new-spec': 'fresh' } })] });
+  assert.equal(await readFile(join(run.home, 'custom', 'hive', 'spec', 'terse', 'files', 'SKILL.md'), 'utf8'), 'Spec skill for this arm, terse.');
+  const fresh = experiment({ arms: [arm('a1', 'A', { items: { 'hive:spec': 'fresh' } })] });
   await assert.rejects(prepareRun(fresh, fresh.arms[0], 1, (await benchHome(t)).deps), /has no version fresh/);
 });
 

@@ -1,5 +1,5 @@
 ---
-name: new-plan
+name: plan
 description: 'Plan stage for one task: read the task, find the spec from the argument, the task or the branch, write an indexed plan into the plans folder, and commit. Asks the user in rounds only when the spec left something open. The workspace''s values decide whether the plan is reviewed and whether the user approves it in chat.'
 variables:
   specsDir: { default: docs/hive/specs }
@@ -15,7 +15,7 @@ basedOn:
   - { name: "superpowers:writing-plans", repo: obra/superpowers, ref: v6.4.1, license: MIT, url: https://github.com/obra/superpowers/blob/v6.4.1/skills/writing-plans/SKILL.md }
 ---
 
-# /hive:new-plan
+# /hive:plan
 
 Writes the implementation plan for an approved spec and commits it. It
 does not need the session that wrote the spec: the branch carries
@@ -288,7 +288,7 @@ tracks (git ignores it) leaves the file written and uncommitted: say so.
 
 State the plan's path{% if planReview %} and the review Issues left open, if any{% endif %}. The run's
 result is `plan`, the file's path relative to the worktree, left out on
-the bounded path. `/hive:new-build` finds the plan from it or from the
+the bounded path. `/hive:build` finds the plan from it or from the
 branch; it does not need this session.
 
 {% if planReview -%}

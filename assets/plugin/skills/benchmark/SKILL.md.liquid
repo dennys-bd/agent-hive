@@ -1,6 +1,6 @@
 ---
 # original: written for the Hive, no external source
-name: new-benchmark
+name: benchmark
 description: 'Drafts a benchmark experiment from a question and what its arms change, through the Hive''s benchmark tools: walks a checklist of the mistakes that spend a round for nothing. The workspace''s values decide whether the draft is reviewed and whether a one-pair round is tried before the full run. Interactive; never runs, sleeps or evaluates an experiment.'
 variables:
   chatLanguage: { default: null }
@@ -8,7 +8,7 @@ variables:
   smokeRound: { type: boolean, default: true }
 ---
 
-# /hive:new-benchmark
+# /hive:benchmark
 
 Turns a question ("does the code graph make the build cheaper?") and what
 the arms change into a benchmark experiment the Hive can run unattended.

@@ -40,7 +40,7 @@ function fakeGit(o: { branch?: boolean; diff?: string } = {}) {
     if (line.startsWith('git ls-remote')) return { stdout: o.branch === false ? '' : `abc\trefs/heads/${BRANCH}\n` };
     if (line.startsWith('git worktree add')) { await mkdir(args[3] ?? '', { recursive: true }); return { stdout: '' }; }
     if (line.startsWith('git diff --shortstat')) return { stdout: ' 1 file changed, 1 insertion(+)\n' };
-    if (line.startsWith('git diff')) return { stdout: o.diff ?? '+ /hive:new-build wrote this\n' };
+    if (line.startsWith('git diff')) return { stdout: o.diff ?? '+ /hive:build wrote this\n' };
     return { stdout: '' };
   };
   return { exec, calls };
@@ -123,7 +123,7 @@ test('evaluateRun reviews, walks and judges the run branch: one result per colle
   assert.deepEqual((await readdir(join(evalDir, 'bundle', 'screens'))).sort(), ['S1-1-1.png', 'S1-2-1.png']);
   const judge = agents.inputs.find((i) => i.schema === JUDGE_SCHEMA);
   assert.ok(judge?.cwd?.startsWith(join(folder, 'tmp')), 'the judge runs in a temp folder, not the worktree');
-  assert.equal(judge?.prompt.includes('/hive:new-build'), false, 'the judge prompt is scrubbed too');
+  assert.equal(judge?.prompt.includes('/hive:build'), false, 'the judge prompt is scrubbed too');
   for (const input of agents.inputs.filter((i) => i.schema !== JUDGE_SCHEMA && i.schema !== TESTER_SCHEMA)) assert.equal(input.cwd, join(evalDir, 'worktree'));
   assert.deepEqual(d.spawned, [[process.env.SHELL ?? '/bin/sh', '-c', 'pnpm start']]);
   assert.deepEqual(d.kills, [[-4242, 'SIGTERM']]);

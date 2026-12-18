@@ -111,7 +111,7 @@ test('renderRole: architect gets sandbox_mode, tdd none (#934)', () => {
   assert.equal(renderRole(role('tdd')).includes('sandbox_mode'), false);
 });
 
-const SKILLS = ['decomposition', 'new-benchmark', 'new-build', 'new-plan', 'new-pr', 'new-spec'];
+const SKILLS = ['benchmark', 'build', 'decomposition', 'plan', 'pr', 'spec'];
 const USER_CONFIG = 'model = "theirs"\n';
 const USER_SKILL = 'their own skill\n';
 

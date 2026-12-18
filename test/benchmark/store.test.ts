@@ -34,14 +34,14 @@ test('experimentFolder refuses a non-id; createFolder makes the folder 0700 (#45
 
 test('pinPlugin copies the shipped plugin to plugin/source and the custom store to plugin/custom; no store pins an empty custom (#459)', async (t) => {
   const [home, plugin] = await Promise.all([tempDir(t, 'store-home-'), tempDir(t, 'store-plugin-')]);
-  await put(plugin, { 'skills/new-build/SKILL.md': 'ship\n' });
+  await put(plugin, { 'skills/build/SKILL.md': 'ship\n' });
   const bare = experimentFolder(home, 'xbare0001');
   await pinPlugin(bare, plugin, home);
   assert.deepEqual(await snapshot(join(bare, 'plugin', 'custom')), {});
-  await put(home, { 'custom/hive/new-build/tdd/version.json': '{}' });
+  await put(home, { 'custom/hive/build/tdd/version.json': '{}' });
   const dir = experimentFolder(home, 'xpin00001');
   await pinPlugin(dir, plugin, home);
-  assert.deepEqual(Object.keys(await snapshot(join(dir, 'plugin'))).sort(), ['custom/hive/new-build/tdd/version.json', 'source/skills/new-build/SKILL.md']);
+  assert.deepEqual(Object.keys(await snapshot(join(dir, 'plugin'))).sort(), ['custom/hive/build/tdd/version.json', 'source/skills/build/SKILL.md']);
 });
 
 test('copyFolder carries plugin/ and seed/ and nothing of the rounds (#459)', async (t) => {

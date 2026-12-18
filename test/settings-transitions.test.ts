@@ -84,7 +84,7 @@ test('withMainExit follows a stage into a wait and out of it, whatever it was, a
 test('a new transition out of a wait takes the target its trigger gives: back to the nearest earlier agent stage, or on (#1187)', () => {
   const other = stage('Other', { flow: 'g', prompt: '/o' });
   const wait = stage('PR', { action: 'wait' });
-  const stages = [stage('Plan', { prompt: '/p' }), stage('Dev', { action: 'skill', skill: 'new-build' }), other, stage('Checks', { action: 'commands' }), wait, stage('Done', { action: 'deleteActivity' })];
+  const stages = [stage('Plan', { prompt: '/p' }), stage('Dev', { action: 'skill', skill: 'build' }), other, stage('Checks', { action: 'commands' }), wait, stage('Done', { action: 'deleteActivity' })];
   const targetOf = (trigger?: Trigger, list = stages): string | undefined => list.find((s) => s.id === emptyTransition(wait, list, trigger).to)?.name;
   assert.deepEqual((['ciFailed', 'changesRequested', 'feedback'] as const).map((w) => targetOf(w)), ['Dev', 'Dev', 'Dev']);
   assert.deepEqual([targetOf('passed'), targetOf('merged'), targetOf()], ['Done', 'Done', 'Done']);

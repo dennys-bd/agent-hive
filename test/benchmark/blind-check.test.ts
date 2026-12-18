@@ -25,13 +25,13 @@ test('with blindness on, experimento in a task body refuses the run naming the t
 
 test('a forbidden word in a copied skill file refuses naming the file (#471)', async (t) => {
   const env = await benchHome(t);
-  const exp = experiment({ blindness: { on: true, forbiddenWords: ['arm'] }, arms: [arm('a1', 'A', { items: { 'hive:new-spec': 'terse' } })] });
-  await assert.rejects(prepareRun(exp, exp.arms[0], 1, env.deps), /"arm" in custom\/hive\/new-spec\/terse\/files\/SKILL\.md/);
+  const exp = experiment({ blindness: { on: true, forbiddenWords: ['arm'] }, arms: [arm('a1', 'A', { items: { 'hive:spec': 'terse' } })] });
+  await assert.rejects(prepareRun(exp, exp.arms[0], 1, env.deps), /"arm" in custom\/hive\/spec\/terse\/files\/SKILL\.md/);
 });
 
 test('with blindness off the same words write the home (#471)', async (t) => {
   const env = await benchHome(t);
-  const exp = experiment({ blindness: { on: false, forbiddenWords: ['arm', 'experimento'] }, arms: [arm('a1', 'A', { items: { 'hive:new-spec': 'terse' }, tasks: [{ key: 'T1', title: 'One', body: 'Um experimento', blockedBy: [] }] })] });
+  const exp = experiment({ blindness: { on: false, forbiddenWords: ['arm', 'experimento'] }, arms: [arm('a1', 'A', { items: { 'hive:spec': 'terse' }, tasks: [{ key: 'T1', title: 'One', body: 'Um experimento', blockedBy: [] }] })] });
   const run = await prepareRun(exp, exp.arms[0], 1, env.deps);
   assert.ok(existsSync(join(run.home, 'hive.config.json')));
 });

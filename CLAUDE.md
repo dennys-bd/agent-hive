@@ -19,13 +19,13 @@ A macOS app that keeps several `claude` workers running on the tasks of its sour
 - `src/` — the server, the reducer, the source adapters, the spawners. `src/ui/` is the React dashboard.
 - `test/` — `node:test` + `node:assert/strict`, one file per module, source adapters under `test/sources/`. The React UI is tested with vitest.
 - `docs/` — not part of this repository (ignored): the clone of the private docs repository, the documentation of the whole Hive ecosystem. Its root holds what every project shares (`docs/glossary.md`); `docs/agent/` is agent-hive's (`docs/agent/design-system.md`, `docs/agent/settings-candidates.md`, the design handoffs). `docs/agent/hive/specs/`, `plans/` and `walkthroughs/` hold the specs, plans and walkthroughs of every delivery. `docs/agent/hive/specs/2026-09-15-agent-hive-design.md` is authoritative for anything a newer spec does not override; every spec says which ones it extends.
-- `assets/plugin/` — the Hive's own Claude Code plugin (`/hive:new-spec`, `/hive:new-plan`, `/hive:new-build`, `/hive:new-pr`, `/hive:decomposition` and their agents). Its skills are Liquid templates (`SKILL.md.liquid`): the Hive renders the plugin per workspace into `<home>/plugins/<workspace>/` and loads that folder into every worker with `--plugin-dir`. A human session started with `claude --plugin-dir assets/plugin` gets none of the skills, since Claude Code does not load a `.liquid` file.
+- `assets/plugin/` — the Hive's own Claude Code plugin (`/hive:spec`, `/hive:plan`, `/hive:build`, `/hive:pr`, `/hive:decomposition` and their agents). Its skills are Liquid templates (`SKILL.md.liquid`): the Hive renders the plugin per workspace into `<home>/plugins/<workspace>/` and loads that folder into every worker with `--plugin-dir`. A human session started with `claude --plugin-dir assets/plugin` gets none of the skills, since Claude Code does not load a `.liquid` file.
 
 ## The docs repository
 
 In the main checkout, clone the docs repository at `docs/`, which this repository's git ignores. In the workspace's Settings, list `docs` under **nested repos** (#653): every task's worktree then gets a worktree of it at its own `docs/`, on the task's branch, started from `origin/main`, before the worktree setup runs. No setup or teardown line is needed. The Hive removes it before the task's worktree, and a normal delete is refused while it holds uncommitted work, so a doc left uncommitted is never lost; only the forced removal deletes it.
 
-A task's spec, plan and walkthrough are committed in its docs worktree and reach the docs repository through their own PR, which `/hive:new-pr` opens before the code PR.
+A task's spec, plan and walkthrough are committed in its docs worktree and reach the docs repository through their own PR, which `/hive:pr` opens before the code PR.
 
 A task's design folder (`docs/agent/hive/design/<date>-<slug>/`) is committed there too, run from inside the folder so git addresses the nested worktree (`git -C <folder> add <files>`, `git -C <folder> commit`): `docs: design for #<n>` for the folder's first commit, `docs: update design for #<n>` after; without an issue, name the slug.
 

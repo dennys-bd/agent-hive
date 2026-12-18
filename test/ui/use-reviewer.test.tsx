@@ -10,10 +10,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const SCOPE: Scope = { id: 'hive:new-build', version: 'mine', path: 'SKILL.md.liquid' };
+const SCOPE: Scope = { id: 'hive:build', version: 'mine', path: 'SKILL.md.liquid' };
 const OTHER: Scope = { ...SCOPE, path: 'slicing.md' };
 // Lines: the title 1, a blank 2, "Run it." 3, "Ask {{ reviewer }}." 4
-const TEXT = '# new-build\n\nRun it.\nAsk {{ reviewer }}.\n';
+const TEXT = '# build\n\nRun it.\nAsk {{ reviewer }}.\n';
 const EDITED = `${TEXT}More.\n`;
 const noteOn = (line: number, title = 'the two blocks contradict'): AgentAnnotation => ({ line, severity: 'yellow', title, body: 'both branches cannot hold at once', source: 'agent', kind: 'advice' });
 const configOf = (when: ReviewerConfig['when'], extra: Partial<ReviewerConfig> = {}): ReviewerConfig => ({ ...REVIEWER_DEFAULTS, when, ...extra });

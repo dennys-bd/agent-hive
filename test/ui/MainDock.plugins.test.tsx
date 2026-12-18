@@ -89,9 +89,9 @@ test("an item opens its empty screen under its head: the mono name, the state ch
   render(<Window />);
   key('3');
   expect(within(sidebar()).queryAllByRole('group')).toEqual([]); // beside the list the side holds the sections alone
-  await user.click(await within(screen.getByRole('region', { name: 'skills' })).findByRole('button', { name: /^new-plan/ }));
-  expect(within(sidebar()).getByRole('button', { name: /^new-plan/, current: true })).toBeInTheDocument();
-  expect(within(head()).getByText('new-plan')).toHaveClass('font-mono');
+  await user.click(await within(screen.getByRole('region', { name: 'skills' })).findByRole('button', { name: /^plan/ }));
+  expect(within(sidebar()).getByRole('button', { name: /^plan/, current: true })).toBeInTheDocument();
+  expect(within(head()).getByText('plan')).toHaveClass('font-mono');
   expect(within(head()).getByText('atualização disponível')).toHaveClass('text-waiting');
   expect(within(head()).getByText('skills')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'skills' })).not.toBeInTheDocument();
@@ -127,7 +127,7 @@ test('the right side is hidden on the plugins list, update and mcp screens and s
   await waitFor(() => expect(within(head()).getByText('skills')).toBeInTheDocument());
   fireEvent.keyDown(document.body, { key: 'B', ctrlKey: true, shiftKey: true, altKey: true }); // the saved layout opens the right side
   expect(variables()).not.toBeVisible(); // hidden, not closed: the saved layout keeps it open
-  await user.click(within(screen.getByRole('region', { name: 'skills' })).getByRole('button', { name: /^new-build/ }));
+  await user.click(within(screen.getByRole('region', { name: 'skills' })).getByRole('button', { name: /^build/ }));
   expect(variables()).toBeVisible();
   await user.click(within(sidebar()).getByRole('button', { name: 'mcp' }));
   expect(variables()).not.toBeVisible(); // hidden, not closed: the saved layout keeps it open

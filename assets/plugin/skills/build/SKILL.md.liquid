@@ -1,5 +1,5 @@
 ---
-name: new-build
+name: build
 description: 'Build stage for one task: TDD from the plan task by task, build-fix (at most 3 tries per failure), then the reviews of the whole diff that the workspace''s values turn on, the check against the spec''s Done, the UI check, the walkthrough and the PR. Autonomous, no questions; never moves the task in its source.'
 variables:
   specsDir: { default: docs/hive/specs }
@@ -17,11 +17,11 @@ basedOn:
   - { name: "ecc:build-error-resolver", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/agents/build-error-resolver.md }
 ---
 
-# /hive:new-build
+# /hive:build
 
 Implements an approved plan on the task's branch, task by task, writes
 the {% if walkthrough %}walkthrough{% else %}build notes{% endif %} and opens the PR. It is the last stage of the Hive's flow
-and also works on its own. GitHub is touched only through `/hive:new-pr`,
+and also works on its own. GitHub is touched only through `/hive:pr`,
 which opens the PR; moving the task in its source is not this skill's
 job.{% if chatLanguage %} Talk in {{ chatLanguage }}.{% endif %} The
 {% if walkthrough %}walkthrough and the PR body are{% else %}build notes and the PR body are{% endif %} written in {{ docsLanguage }}.
@@ -127,7 +127,7 @@ below, the repository's default branch
 {%- if securityReview %}
 | Security review | `hive:security-reviewer`, on the whole diff |
 {%- endif %}
-| Done check, UI check, {% if walkthrough %}walkthrough{% else %}build notes{% endif %}, PR | this session, no subagent; `/hive:new-pr` runs inline |
+| Done check, UI check, {% if walkthrough %}walkthrough{% else %}build notes{% endif %}, PR | this session, no subagent; `/hive:pr` runs inline |
 
 A subagent named for a stage in the repository's agent instructions file,
 or in the prompt that invoked this skill, replaces that stage's default{% if codeReview or securityReview %}:
@@ -316,14 +316,14 @@ and skips this.
 ## PR
 
 {% if walkthrough -%}
-Run `/hive:new-pr` with the walkthrough's path and no base: it opens the
+Run `/hive:pr` with the walkthrough's path and no base: it opens the
 PR. Its `<original> or <fork>?` question, asked when the workspace is a
 fork that lets the user choose, is the only one this run can ask. Do not
 merge. When the invoking prompt says to skip the PR, open none; the
 walkthrough is still written and committed.
 
 {% else -%}
-Run `/hive:new-pr` with no base, handing it the build notes in the prompt
+Run `/hive:pr` with no base, handing it the build notes in the prompt
 that invokes it, after the skill's name: it opens the PR. Its
 `<original> or <fork>?` question, asked when the workspace is a fork that
 lets the user choose, is the only one this run can ask. Do not merge.

@@ -76,7 +76,7 @@ test('draftExperiment from a workspace writes one new draft with the given secti
   const bench = await benchDeps(t);
   const made = await draftExperiment(bench.ctx(), {
     workspace: 'bench', name: 'TDD', pace: { pairs: 2, runTimeoutMs: 60_000, workersPerArm: 1, cap: {} },
-    arms: [{ name: 'Plain', overrides: {} }, { name: 'TDD', overrides: { items: { 'hive:new-build': 'tdd' } } }],
+    arms: [{ name: 'Plain', overrides: {} }, { name: 'TDD', overrides: { items: { 'hive:build': 'tdd' } } }],
   }, MCP);
   assert.equal(typeof made, 'string');
   const [e] = bench.state().benchmark.experiments;

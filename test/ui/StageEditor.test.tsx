@@ -198,7 +198,7 @@ test('clearing the prompt of a stage with approval keeps the action on executar 
 });
 
 test('executa: the handoff switch on a prompt stage, disabled with its own hint while the session continues (#692)', async () => {
-  const { user, last } = setup([stage('plan', { prompt: '/hive:new-plan {url}' }), stage('build', { prompt: '/hive:new-build {url}', session: 'continue', handoff: true })]);
+  const { user, last } = setup([stage('plan', { prompt: '/hive:plan {url}' }), stage('build', { prompt: '/hive:build {url}', session: 'continue', handoff: true })]);
   const handoff = (): HTMLElement => screen.getByRole('switch', { name: t('settings.stages.handoff') });
   expect(handoff()).toBeEnabled();
   expect(screen.getByText(t('settings.stages.handoff.hint'))).toBeInTheDocument();
@@ -219,7 +219,7 @@ test('executa: the handoff switch is disabled with its own hint on a stage witho
 });
 
 test('executa: the clear-session switch on a prompt stage writes clearSession, and stays on for a stage that continues the session (#494)', async () => {
-  const { user, last } = setup([stage('spec', { prompt: '/hive:new-spec {url}' }), stage('build', { prompt: '/hive:new-build {url}', session: 'continue' })]);
+  const { user, last } = setup([stage('spec', { prompt: '/hive:spec {url}' }), stage('build', { prompt: '/hive:build {url}', session: 'continue' })]);
   const clear = (): HTMLElement => screen.getByRole('switch', { name: t('settings.stages.clearSession') });
   expect(clear()).toBeEnabled();
   expect(screen.getByText(t('settings.stages.clearSession.hint'))).toBeInTheDocument();

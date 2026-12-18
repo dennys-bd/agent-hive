@@ -113,11 +113,11 @@ test('an experiment whose base has a malformed flow, no items map or no worktree
 });
 
 test('an items entry must name an item id of two segments and a version name: original, a path or a bad id drops the experiment (#471)', () => {
-  const malformed: Record<string, string>[] = [{ 'hive:new-spec': 'original' }, { 'hive:new-spec': '../x' }, { 'new-spec': 'terse' }, { 'a:b:c': 'terse' }];
+  const malformed: Record<string, string>[] = [{ 'hive:spec': 'original' }, { 'hive:spec': '../x' }, { 'spec': 'terse' }, { 'a:b:c': 'terse' }];
   for (const items of malformed) {
     assert.deepEqual(ids(saved({ experiments: [experiment({ base: { ...SETUP, items } })] })), [], JSON.stringify(items));
   }
-  assert.deepEqual(ids(saved({ experiments: [experiment({ base: { ...SETUP, items: { 'hive:new-spec': 'terse' } } })] })), ['exp-1']);
+  assert.deepEqual(ids(saved({ experiments: [experiment({ base: { ...SETUP, items: { 'hive:spec': 'terse' } } })] })), ['exp-1']);
 });
 
 test('an arm whose overrides carry a malformed items, worktree or stages is dropped; one that omits them loads (#471)', () => {

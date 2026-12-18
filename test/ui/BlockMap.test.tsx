@@ -7,7 +7,7 @@ import { BlockMap, type BlockMapProps } from '@/components/plugins/BlockMap';
 import { setLanguage } from '@/i18n';
 import { BUILD_TEXT } from './plugins-fixtures';
 
-const map = buildMap(parseTemplate(BUILD_TEXT), { skills: ['hive:new-pr'], agents: [] });
+const map = buildMap(parseTemplate(BUILD_TEXT), { skills: ['hive:pr'], agents: [] });
 function renderMap(extra: Partial<BlockMapProps> = {}): BlockMapProps {
   const props: BlockMapProps = { map, collapsed: [], dimmed: new Set(), canDrag: true, onReveal: vi.fn(), onToggle: vi.fn(), onMove: vi.fn(), onJump: vi.fn(), appendLine: 23, ...extra };
   render(<BlockMap {...props} />);
@@ -25,8 +25,8 @@ beforeEach(() => setLanguage('pt'));
 
 test("each block shows its title, start line and chips: the introduction, the ## with its subsection count, the chain's branches dashed and indented (#319, decision 18)", () => {
   renderMap();
-  expect(within(nav()).getAllByRole('button').map((b) => b.textContent)).toEqual(['introdução', 'hive:new-pr', 'Input', '1 subseções', 'bloco condicional', 'bloco condicional', 'Stops']);
-  expect(rowOf('introdução')).toHaveTextContent('hive:new-pr');
+  expect(within(nav()).getAllByRole('button').map((b) => b.textContent)).toEqual(['introdução', 'hive:pr', 'Input', '1 subseções', 'bloco condicional', 'bloco condicional', 'Stops']);
+  expect(rowOf('introdução')).toHaveTextContent('hive:pr');
   expect(rowOf('Stops')).toHaveTextContent('Stops20');
   expect(within(nav()).getByText('senão').closest('.border-dashed')).not.toBeNull();
   expect(within(rowOf('introdução')).queryAllByTitle('arrastar')).toEqual([]); // the introduction never moves
@@ -93,8 +93,8 @@ test('the map starts with its header line; a branch row reads bloco condicional 
 
 test("a chip is a button titled with its jump; a click calls onJump with the call's line and reveals no block; a card still drags; English too (#982)", () => {
   const props = renderMap();
-  const chip = within(rowOf('introdução')).getByRole('button', { name: 'hive:new-pr' });
-  expect(chip).toHaveAttribute('title', 'ir para a linha que chama hive:new-pr');
+  const chip = within(rowOf('introdução')).getByRole('button', { name: 'hive:pr' });
+  expect(chip).toHaveAttribute('title', 'ir para a linha que chama hive:pr');
   fireEvent.click(chip);
   expect(props.onJump).toHaveBeenCalledWith(9);
   expect(props.onReveal).not.toHaveBeenCalled();
@@ -106,5 +106,5 @@ test("a chip is a button titled with its jump; a click calls onJump with the cal
   cleanup();
   setLanguage('en');
   renderMap();
-  expect(screen.getByRole('button', { name: 'hive:new-pr' })).toHaveAttribute('title', 'go to the line that calls hive:new-pr');
+  expect(screen.getByRole('button', { name: 'hive:pr' })).toHaveAttribute('title', 'go to the line that calls hive:pr');
 });

@@ -9,7 +9,7 @@ import { FAKE_LINE_HEIGHT, FakeEditor, FakeModel, resetMonacoFakes } from './mon
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
 const props = (extra: Partial<TemplateTextProps> = {}): TemplateTextProps => ({
-  modelKey: 'hive:new-build\0SKILL.md.liquid', path: 'SKILL.md.liquid', text: 'a\nb\nc\n', isReadOnly: false, fontFamily: 'ui-monospace',
+  modelKey: 'hive:build\0SKILL.md.liquid', path: 'SKILL.md.liquid', text: 'a\nb\nc\n', isReadOnly: false, fontFamily: 'ui-monospace',
   hidden: [], decorations: [], chips: [], onChange: vi.fn(), onSave: vi.fn(), ...extra,
 });
 async function firstEditor(): Promise<FakeEditor> {

@@ -33,17 +33,17 @@ function dropping(server: ItemsServer): NonNullable<ItemsServer['revert']> {
 }
 
 test('deleteVersion on a Hive item sends the DELETE, reads the catalogue again and opens the original (#983)', async () => {
-  const original = readOf('hive:new-build', null, { 'SKILL.md': 'the original\n' });
-  const server: ItemsServer = { catalogue: CATALOGUE, reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }), 'hive:new-build@': original } };
+  const original = readOf('hive:build', null, { 'SKILL.md': 'the original\n' });
+  const server: ItemsServer = { catalogue: CATALOGUE, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT }), 'hive:build@': original } };
   server.revert = dropping(server);
   const mock = stubItems(server);
-  const { result } = await opened('hive:new-build');
+  const { result } = await opened('hive:build');
   const reads = (): number => mock.mock.calls.filter(([path]) => path === '/api/items').length;
   const before = reads();
   let answer: unknown = 'unset';
   await act(async () => { answer = await result.current.editor.deleteVersion(); });
   expect(answer).toBeUndefined();
-  expect(mock.mock.calls.filter(isDelete).map(([path]) => path)).toEqual(['/api/items/hive%3Anew-build/versions/mine']);
+  expect(mock.mock.calls.filter(isDelete).map(([path]) => path)).toEqual(['/api/items/hive%3Abuild/versions/mine']);
   expect(reads()).toBe(before + 1);
   expect([result.current.editor.version, result.current.editor.read?.version, result.current.editor.path]).toEqual([null, null, 'SKILL.md']);
 });

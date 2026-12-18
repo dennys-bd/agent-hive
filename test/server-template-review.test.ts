@@ -19,7 +19,7 @@ type Answer = (input: HeadlessInput) => Promise<HeadlessResult>;
 const BOTH: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: true }];
 const REVIEWER_TEXT = (line: string): string => `---\nname: template-reviewer\ndescription: Reviews templates\ntools: Read\nmodel: sonnet\n---\n${line}\n`;
 // Ten lines; the chain on 6..10 orders opposite things for the same lang
-const CHAIN = '---\nname: new-build\ndescription: Build it\n---\n# new-build\n{% if lang == "ts" %}\nRun the tests first.\n{% elsif lang == "ts" %}\nNever run the tests.\n{% endif %}\n';
+const CHAIN = '---\nname: build\ndescription: Build it\n---\n# build\n{% if lang == "ts" %}\nRun the tests first.\n{% elsif lang == "ts" %}\nNever run the tests.\n{% endif %}\n';
 const BODY = { version: null, path: 'SKILL.md', text: CHAIN };
 const NOTE = { line: 8, severity: 'red', title: 'Contradicting branches', body: 'Both branches hold for lang ts.' } as const;
 const answer = (annotations: unknown[]): HeadlessResult => ({ answer: JSON.stringify({ annotations }) });

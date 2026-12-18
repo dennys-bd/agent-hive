@@ -9,12 +9,12 @@ Source: the `affaan-m/ECC` repository at tag `v2.2.1`, its `agents/`, `commands/
 | File here | Ported from |
 |---|---|
 | `agents/architect.md` | `agents/architect.md` |
-| `skills/new-plan/SKILL.md` | `agents/planner.md`: its process, right-sizing, placeholder rules and self-review (plan format replaced, see below) |
+| `skills/plan/SKILL.md` | `agents/planner.md`: its process, right-sizing, placeholder rules and self-review (plan format replaced, see below) |
 | `agents/tdd.md` | `agents/tdd-guide.md` |
-| `skills/new-build/SKILL.md` | `agents/build-error-resolver.md`: its "Build-fix" part |
+| `skills/build/SKILL.md` | `agents/build-error-resolver.md`: its "Build-fix" part |
 | `agents/code-reviewer.md` | `agents/code-reviewer.md` |
 | `agents/security-reviewer.md` | `agents/security-reviewer.md` |
-| `skills/new-pr/SKILL.md` | `commands/pr.md` |
+| `skills/pr/SKILL.md` | `commands/pr.md` |
 | `reference/design.md` ("Direction", "Bans", "Critique") | `skills/frontend-design-direction/SKILL.md`: the direction, the anti-patterns and the review checklist; read by `agents/designer.md.liquid` and `agents/design-reviewer.md` |
 
 ## superpowers — MIT
@@ -23,9 +23,9 @@ Source: the `obra/superpowers` repository at tag `v6.4.1`, its `skills/brainstor
 
 | File here | Ported from |
 |---|---|
-| `skills/new-spec/SKILL.md` | `skills/brainstorming/SKILL.md` |
+| `skills/spec/SKILL.md` | `skills/brainstorming/SKILL.md` |
 | `agents/spec-reviewer.md` | `skills/brainstorming/spec-document-reviewer-prompt.md` |
-| `skills/new-plan/SKILL.md` | `skills/writing-plans/SKILL.md`, its plan document format included |
+| `skills/plan/SKILL.md` | `skills/writing-plans/SKILL.md`, its plan document format included |
 | `agents/plan-reviewer.md` | `skills/writing-plans/plan-document-reviewer-prompt.md` |
 
 ## Impeccable — Apache 2.0

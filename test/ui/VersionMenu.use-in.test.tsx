@@ -27,7 +27,7 @@ test('use in hive-site with mine open assigns mine there; after the catalogue re
   const mock = stubItems(server);
   const catalogueReads = (): number => mock.mock.calls.filter(([path]) => path === '/api/items').length;
   render(<PluginsWindow />);
-  await open('new-build');
+  await open('build');
   await user.click(selector('mine'));
   (await screen.findByRole('menuitem', { name: 'usar em…' })).focus();
   await user.keyboard('{ArrowRight}');

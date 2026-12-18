@@ -15,7 +15,7 @@ test("the user's flow copies without its source fields, its gate kept, delete ac
   assert.equal(flow.copiedAt, NOW.toISOString());
   assert.deepEqual(flow.stages.map((s) => s.name), ['Spec', 'Plan', 'Build', 'Checks', 'Review', 'Done']);
   assert.ok(flow.stages.every((s) => !('from' in s) && !('onStart' in s) && !('after' in s)));
-  assert.deepEqual(flow.stages[0], { name: 'Spec', prompt: '/hive:new-spec {id}', agent: 'codex', model: 'gpt-5' });
+  assert.deepEqual(flow.stages[0], { name: 'Spec', prompt: '/hive:spec {id}', agent: 'codex', model: 'gpt-5' });
   assert.deepEqual([flow.stages[1].agent, flow.stages[2].agent, flow.stages[2].approval], ['claude', 'claude', true]);
   assert.equal(flow.stages[5].action, 'deleteActivity');
   assert.ok(flow.transitions.every((t) => !('sources' in t)));
@@ -136,7 +136,7 @@ test('withAgents freezes the default agent on a stage that runs one and has none
 
 test('overrideIssues: an override must name a stage of the flow, a command of the flow and fields that fit the stage action (#536)', () => {
   const flow = flowOf(copyFlow(benchComb(), 'bench', NOW));
-  assert.deepEqual(overrideIssues(flow, { Spec: { agent: 'claude', model: null, prompt: 'x' }, Plan: { skill: 'new-build' }, Checks: { commands: ['lint'] }, Review: { judge: { agent: 'codex' }, threshold: 5 } }), []);
+  assert.deepEqual(overrideIssues(flow, { Spec: { agent: 'claude', model: null, prompt: 'x' }, Plan: { skill: 'build' }, Checks: { commands: ['lint'] }, Review: { judge: { agent: 'codex' }, threshold: 5 } }), []);
   assert.deepEqual(overrideIssues(flow, {}), []);
   assert.match(overrideIssues(flow, { Nope: { agent: 'claude' } })[0], /Nope: no such stage/);
   assert.match(overrideIssues(flow, { Checks: { commands: ['deploy'] } })[0], /Checks: no line for command deploy/);
@@ -172,7 +172,7 @@ const refusedOf = (result: ReturnType<typeof copyFlow>): string => {
   return result.refused;
 };
 const CI: Stage = { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
-const CI_STAGES: Stage[] = [{ name: 'Dev', from: {}, prompt: '/hive:new-build {id}' }, CI, { name: 'In Review', from: {}, prompt: '/hive:new-pr {id}' }];
+const CI_STAGES: Stage[] = [{ name: 'Dev', from: {}, prompt: '/hive:build {id}' }, CI, { name: 'In Review', from: {}, prompt: '/hive:pr {id}' }];
 const CI_TRANSITIONS: Transition[] = [
   { from: 'Dev', to: 'CI', when: 'done', maxTries: 2 },
   { from: 'CI', to: 'In Review', when: 'passed', prompt: 'CI is green: {id}' },
@@ -205,7 +205,7 @@ test('a wait checking ci alone refuses the copy with no passed exit, a passed ex
 });
 
 // #1190: built from the types, since the parser admits ci, reviews and merge only as their nodes land
-const DEV: Stage = { name: 'Dev', from: {}, prompt: '/hive:new-build {id}' };
+const DEV: Stage = { name: 'Dev', from: {}, prompt: '/hive:build {id}' };
 const SHIP: Stage = { name: 'Ship', from: {}, prompt: '/ship {id}' };
 const PR: Stage = {
   name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'ci', 'reviews', 'merge'], reviewsExcept: ['o/site'],
@@ -277,7 +277,7 @@ test('a copy keeps every gate, its approved and feedback exits as they are, and 
   const stages: Stage[] = [
     { name: 'Router', from: {}, prompt: '/route {id}', verdicts: ['decompose', 'spec'] },
     { name: 'decompose', from: {}, action: 'skill', skill: 'decomposition', approval: true },
-    { name: 'Spec', from: {}, prompt: '/hive:new-spec {id}', approval: true },
+    { name: 'Spec', from: {}, prompt: '/hive:spec {id}', approval: true },
   ];
   const transitions: Transition[] = [
     { from: 'Router', to: 'decompose', when: 'verdict', verdict: 'decompose' }, { from: 'Router', to: 'Spec', when: 'verdict', verdict: 'spec' },

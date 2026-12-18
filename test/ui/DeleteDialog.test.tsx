@@ -7,8 +7,8 @@ import { CATALOGUE, itemOf, OWN, versionOf } from './plugins-fixtures';
 
 afterEach(() => setLanguage('pt'));
 
-// new-build as #dlg-del-version draws it: mine on agent-hive from the plugin's 0.15, tdd-first made from it
-const BUILD = itemOf('hive:new-build', { state: 'customized', versions: [versionOf('mine', { workspaces: ['agent-hive'], hiveVersion: '0.15' }), versionOf('tdd-first', { from: 'mine' })] });
+// build as #dlg-del-version draws it: mine on agent-hive from the plugin's 0.15, tdd-first made from it
+const BUILD = itemOf('hive:build', { state: 'customized', versions: [versionOf('mine', { workspaces: ['agent-hive'], hiveVersion: '0.15' }), versionOf('tdd-first', { from: 'mine' })] });
 const done = async (): Promise<MessageKey | undefined> => undefined;
 
 test('the version dialog names each workspace on it and its fallback, then the version made from it, then that it cannot be undone; excluir deletes and closes, cancelar only closes (#983)', async () => {
@@ -32,7 +32,7 @@ test('the version dialog names each workspace on it and its fallback, then the v
 
 test('in English, two workspaces and two kept versions read in the plural; a version with neither says only that it cannot be undone (#983)', async () => {
   setLanguage('en');
-  const shared = itemOf('hive:new-build', { versions: [versionOf('mine', { workspaces: ['agent-hive', 'hive-site'], hiveVersion: '0.15' }), versionOf('a', { from: 'mine' }), versionOf('b', { from: 'mine' })] });
+  const shared = itemOf('hive:build', { versions: [versionOf('mine', { workspaces: ['agent-hive', 'hive-site'], hiveVersion: '0.15' }), versionOf('a', { from: 'mine' }), versionOf('b', { from: 'mine' })] });
   const { unmount } = render(<DeleteDialog item={shared} items={CATALOGUE} version="mine" isItem={false} onDelete={done} onClose={vi.fn()} />);
   expect(await screen.findByRole('alertdialog', { name: 'Delete mine' })).toHaveTextContent(
     "agent-hive uses mine today and moves to the hive's original 0.15. hive-site uses mine today and moves to the hive's original 0.15. a, b, made from mine, stay as they are. this cannot be undone.",
@@ -48,17 +48,17 @@ test('the item dialog says the item goes from every workspace and names who stil
   setLanguage('pt');
   const { unmount } = render(<DeleteDialog item={OWN} items={CATALOGUE} version="mine" isItem onDelete={done} onClose={vi.fn()} />);
   expect(await screen.findByRole('alertdialog', { name: 'Excluir release-check' })).toHaveTextContent(
-    'mine é a última versão, então a skill sai junto, de todos os workspaces. new-spec ainda chama /release-check e o revisor vai acusar isso. não dá para desfazer.',
+    'mine é a última versão, então a skill sai junto, de todos os workspaces. spec ainda chama /release-check e o revisor vai acusar isso. não dá para desfazer.',
   );
   unmount();
   setLanguage('en');
   const checker = itemOf('hive:checker', {
     kind: 'specialist', userCreated: true, versions: [versionOf('mine', { from: null })],
-    usage: [{ kind: 'stage', stage: 'build' }, { kind: 'caller', id: 'hive:new-spec' }, { kind: 'caller', id: 'hive:new-build' }],
+    usage: [{ kind: 'stage', stage: 'build' }, { kind: 'caller', id: 'hive:spec' }, { kind: 'caller', id: 'hive:build' }],
   });
   const second = render(<DeleteDialog item={checker} items={CATALOGUE} version="mine" isItem onDelete={done} onClose={vi.fn()} />);
   expect(await screen.findByRole('alertdialog', { name: 'Delete checker' })).toHaveTextContent(
-    'mine is the last version, so the specialist goes with it, from every workspace. new-spec, new-build still call /checker and the reviewer will flag it. this cannot be undone.',
+    'mine is the last version, so the specialist goes with it, from every workspace. spec, build still call /checker and the reviewer will flag it. this cannot be undone.',
   );
   second.unmount();
   render(<DeleteDialog item={{ ...OWN, usage: [] }} items={CATALOGUE} version="mine" isItem onDelete={done} onClose={vi.fn()} />);

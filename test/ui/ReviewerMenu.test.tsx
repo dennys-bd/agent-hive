@@ -17,10 +17,10 @@ const ONE_VARS = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm
 const ON_RUN: AgentAnnotation = { line: 11, severity: 'yellow', title: 'the commands run in no stated order', body: 'say whether the tests wait for e2e', source: 'agent', kind: 'advice' };
 const ON_DEPTH: AgentAnnotation = { line: 6, severity: 'yellow', title: 'reviewDepth reads like a level', body: 'name its values', source: 'agent', kind: 'advice' };
 const SAVED: ReviewerConfig = { ...REVIEWER_DEFAULTS, when: 'demand', version: 'strict' };
-const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': body.text }));
+const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
 const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({
   catalogue: CATALOGUE,
-  reads: { 'hive:new-build@mine': readOf('hive:new-build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:new-build@': readOf('hive:new-build', null, { 'SKILL.md': VARS_ORIGINAL }) },
+  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
   save: echo, reviewer: SAVED, review: () => json({ annotations: [ON_RUN] }),
   ...extra,
 });
@@ -33,7 +33,7 @@ const margin = (): HTMLElement => screen.getByRole('group', { name: 'anotações
 const view = (): FakeEditor => FakeEditor.all.at(-1)!;
 const reviews = (mock: ReturnType<typeof stubItems>): number => mock.mock.calls.filter(([path]) => String(path).endsWith('/review')).length;
 async function open(): Promise<void> {
-  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^new-build/ }));
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'skills' })).findByRole('button', { name: /^build/ }));
   await waitFor(() => expect(view().hiddenAreas.length).toBeGreaterThan(0));
 }
 async function openMenu(user: ReturnType<typeof userEvent.setup>): Promise<void> {

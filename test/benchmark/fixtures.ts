@@ -18,7 +18,7 @@ import { mainFlows } from '../fixtures/main-flow.js';
 const promptStage = (name: string, call: string, extra: Partial<BenchStage> = {}): BenchStage => ({ name, prompt: `${call} {title}\n\n{body}`, agent: 'claude', ...extra });
 export const SETUP_FLOW: BenchFlow = {
   copiedAt: '2026-10-21T09:00:00.000Z', commands: [], dropped: [],
-  stages: [promptStage('Spec', '/hive:new-spec'), promptStage('Plan', '/hive:new-plan', { session: 'continue' }), promptStage('Build', '/hive:new-build'), promptStage('PR', '/hive:new-pr')],
+  stages: [promptStage('Spec', '/hive:spec'), promptStage('Plan', '/hive:plan', { session: 'continue' }), promptStage('Build', '/hive:build'), promptStage('PR', '/hive:pr')],
   transitions: [{ from: 'Spec', to: 'Plan', when: 'done' }, { from: 'Plan', to: 'Build', when: 'done' }, { from: 'Build', to: 'PR', when: 'done' }, { from: 'PR', to: 'end', when: 'done' }],
 };
 export const SETUP: ArmSetup = {
@@ -90,12 +90,12 @@ export const mainConfig = (): Config => parseConfig(combConfig({
   workspaces: [{ name: 'hive', path: WS_PATH, env: { A: '1' }, fork: null, nestedRepos: ['docs'], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', baseBranch: 'develop', setup: 'RUN old', teardown: 'RUN old' }],
 }));
 
-// A Hive home whose experiment pinned two versions of hive:new-spec (only `terse` mapped by the tests) and one seed file. The current store
+// A Hive home whose experiment pinned two versions of hive:spec (only `terse` mapped by the tests) and one seed file. The current store
 // holds another text for `terse` and a version `fresh` the pin lacks: a run must read the pin, never the current store (#459)
 export async function benchHome(t: TestContext): Promise<{ hiveDir: string; calls: Call[]; lines: string[]; deps: RunDeps }> {
   const hiveDir = await tempDir(t, 'bench-');
   const writeVersion = async (home: string, version: string, text: string): Promise<void> => {
-    const dir = join(home, 'custom', 'hive', 'new-spec', version);
+    const dir = join(home, 'custom', 'hive', 'spec', version);
     await mkdir(join(dir, 'files'), { recursive: true });
     await writeFile(join(dir, 'version.json'), JSON.stringify({ name: version, from: null, workspaces: ['other'] }));
     await writeFile(join(dir, 'files', 'SKILL.md'), text);
@@ -142,8 +142,8 @@ export const SHA = 'c'.repeat(40);
 // The user's real flow shape (#536): source entry and start actions, an approval, a skill stage, commands, an evaluation, a delayed
 // delete activity, and a transition that moves the source's card
 export const BENCH_STAGES: Stage[] = [
-  { name: 'Spec', from: { board: ['Ready'] }, onStart: { board: [{ type: 'move', column: 'In progress' }] }, prompt: '/hive:new-spec {id}', agent: 'codex', model: 'gpt-5' },
-  { name: 'Plan', from: {}, action: 'skill', skill: 'new-plan' },
+  { name: 'Spec', from: { board: ['Ready'] }, onStart: { board: [{ type: 'move', column: 'In progress' }] }, prompt: '/hive:spec {id}', agent: 'codex', model: 'gpt-5' },
+  { name: 'Plan', from: {}, action: 'skill', skill: 'plan' },
   { name: 'Build', from: {}, prompt: '/hive-build {title}', approval: true },
   { name: 'Checks', from: {}, action: 'commands', commands: ['test', 'lint'], stopOnFailure: true, onMissing: 'fail' },
   { name: 'Review', from: {}, action: 'evaluate', reviewers: [], judge: { agent: 'claude', model: 'opus' }, threshold: 7, rubric: 'correctness' },

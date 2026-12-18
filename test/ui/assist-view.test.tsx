@@ -7,11 +7,11 @@ import { markedLines, proposalLook } from '@/lib/assist-view';
 import { type TextLook, templateLook } from '@/lib/template-view';
 import { BUILD_TEXT } from './plugins-fixtures';
 
-const CATALOGUE: Catalogue = { skills: ['hive:new-pr'], agents: [] };
+const CATALOGUE: Catalogue = { skills: ['hive:pr'], agents: [] };
 const parsed = parseTemplate(BUILD_TEXT);
 // visual: hides the header 1–6 and the markers 14, 16, 18; a ref on line 9, a pill on 13, the chain's background on 14–18, chips on 14, 16
 const base = templateLook({ text: BUILD_TEXT, parsed, map: buildMap(parsed, CATALOGUE), catalogue: CATALOGUE, mode: 'visual' });
-const TWO_LINES = { from: 9, to: 9, text: 'Intro.\nThen /hive:new-pr.' }; // line 9 becomes two
+const TWO_LINES = { from: 9, to: 9, text: 'Intro.\nThen /hive:pr.' }; // line 9 becomes two
 const proposals = (look: TextLook) => look.decorations.filter((d) => d.className.startsWith('template-proposal')).map((d) => [d.line, d.className, d.isBackground]);
 
 beforeEach(() => setLanguage('en'));
@@ -19,7 +19,7 @@ beforeEach(() => setLanguage('en'));
 test('proposalLook puts the deleted lines above the added ones, each on its whole-line class, with the chip on the first added line (#331)', () => {
   const hunk = proposalHunk(BUILD_TEXT, TWO_LINES);
   const look = proposalLook(base, hunk);
-  expect(look.text.split('\n').slice(7, 12)).toEqual(['', 'Intro, then /hive:new-pr.', 'Intro.', 'Then /hive:new-pr.', '']);
+  expect(look.text.split('\n').slice(7, 12)).toEqual(['', 'Intro, then /hive:pr.', 'Intro.', 'Then /hive:pr.', '']);
   expect(proposals(look)).toEqual([[9, 'template-proposal-old', true], [10, 'template-proposal-new', true], [11, 'template-proposal-new', true]]);
   expect(look.chips.at(-1)).toEqual({ line: 10, label: 'agent proposal', isNote: true });
   expect(markedLines(hunk)).toEqual({ from: 9, to: 11 });

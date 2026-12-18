@@ -19,20 +19,27 @@ const METRICS: BenchMetrics = {
   tasks: [{ key: 'RUNTOK-1', title: 'One', tokens: 5, ms: 6, waitingMs: 0, stages: [], restarts: 1, stageTokens: [] }],
 };
 
-test('blindTells names every arm, each stage skill with and without its slash and namespace, every plugin folder, the pinned subagents and the forbidden words; scrub leaves none and never touches a lone letter (#474)', () => {
-  const text = 'Ran /hive:new-build, then new-plan; /superpowers:executing-plans and executing-plans; the Turbo setup beat Control; code-reviewer agreed; benchmark. A and B stay.';
+test('blindTells names every arm, each stage skill with and without its slash, a hyphenated one without its namespace too, every plugin folder, the pinned subagents and the forbidden words; scrub leaves none and never touches a lone letter (#474)', () => {
+  const text = 'Ran /hive:build, then hive:plan; /superpowers:executing-plans and executing-plans; the Turbo setup beat Control; code-reviewer agreed; benchmark. A and B stay.';
   const scrubbed = scrub(text, TELLS);
   assert.equal(hasTell(scrubbed, TELLS), false, scrubbed);
   assert.ok(scrubbed.startsWith(`Ran ${REDACTED}, then ${REDACTED}; ${REDACTED} and ${REDACTED}; the ${REDACTED} setup beat ${REDACTED}`), scrubbed);
   assert.ok(scrubbed.endsWith('A and B stay.'), scrubbed);
-  assert.equal(scrub('renew-plans and plan-b', TELLS), 'renew-plans and plan-b', 'a tell inside a longer word is left alone');
+  const longer = 'pre-executing-plans, executing-plans-b and hive:planner';
+  assert.equal(scrub(longer, TELLS), longer, 'a tell inside a longer word is left alone');
+});
+
+test('a namespaced skill named by an ordinary word is a tell only as its full call, so the judge still reads build in a diff (#1222)', () => {
+  const tells = blindTells(experiment({ arms: [{ ...arm('a1', 'A', { stages: { Build: { prompt: '/hive:build {title}' } } }), name: 'Control' }], blindness: { on: true, forbiddenWords: [] } }), []);
+  assert.equal(scrub('pnpm build && node build.mjs', tells), 'pnpm build && node build.mjs');
+  assert.equal(scrub('ran /hive:build, then hive:build', tells), `ran ${REDACTED}, then ${REDACTED}`);
 });
 
 test('the bundle holds the scrubbed patch, metrics with task-N keys, findings by collector-N, scenarios with every walk\'s notes and the renamed shots; assertBlind passes on it (#474)', async (t) => {
   const dir = await tempDir(t, 'bundle-');
   await writeFile(join(dir, '1-S1-1.png'), 'png');
   const files = bundleFiles({
-    patch: '+ /hive:new-build was here\n', metrics: METRICS,
+    patch: '+ /hive:build was here\n', metrics: METRICS,
     collectors: [{ name: 'hive:code-reviewer · quality', status: 'warn', summary: '1 findings', findings: [{ file: 'a.ts', finding: 'superpowers left a TODO' }] }],
     scenarios: [{ id: 'S1', title: 'Sign in', text: 't' }], results: [{ id: 'S1', passed: 1, total: 1, screenshots: ['1-S1-1.png'] }],
     walks: [[{ scenario: 'S1', passed: true, notes: 'the Turbo header showed', screenshots: ['1-S1-1.png'] }]], screens: dir,

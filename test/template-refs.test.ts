@@ -13,12 +13,12 @@ const refsOf = (...body: string[]): TemplateRef[] => templateRefs(parseTemplate(
 test('the Hive, bare and script forms are found with their file lines, in column order (#312)', () => {
   assert.deepEqual(
     refsOf(
-      'Run /hive:new-pr, then dispatch hive:architect.',
+      'Run /hive:pr, then dispatch hive:architect.',
       'Call `/stacked-branch` first.',
       `Run \`node "${PLUGIN_ROOT}/scripts/check-hv.mjs" "<folder>"\` and scripts/import-dc.mjs.`,
     ),
     [
-      { line: 4, kind: 'hive', name: 'new-pr', text: '/hive:new-pr' },
+      { line: 4, kind: 'hive', name: 'pr', text: '/hive:pr' },
       { line: 4, kind: 'hive', name: 'architect', text: 'hive:architect' },
       { line: 5, kind: 'bare', name: 'stacked-branch', text: '/stacked-branch' },
       { line: 6, kind: 'script', name: 'scripts/check-hv.mjs', text: `${PLUGIN_ROOT}/scripts/check-hv.mjs` },
@@ -31,16 +31,17 @@ test('prose paths, other namespaces, Claude Code commands and paths in inline co
   assert.deepEqual(
     refsOf(
       'Write to /tmp first; superpowers:brainstorming and ecc:plan are not ours.',
-      'Neither is `/superpowers:brainstorming`, `/clear`, `/tmp/x`, `<specsDir>/<file>`, `try/catch` or `dist/scripts/x.mjs`.',
+      'Neither is `/superpowers:brainstorming`, `/clear`, `/plan`, `/tmp/x`, `<specsDir>/<file>`, `try/catch` or `dist/scripts/x.mjs`.',
       'Nor agent-hive:x.',
     ),
     [],
   );
+  assert.deepEqual(refsOf('Run `/hive:plan`.'), [{ line: 4, kind: 'hive', name: 'plan', text: '/hive:plan' }], 'the namespace tells the Hive\'s skill from the command (#1222)');
 });
 
 test('a reference inside a fenced block counts; the bare form only inside inline code (#312)', () => {
-  assert.deepEqual(refsOf('```sh', 'claude /hive:new-spec', 'run /stacked-branch', '```'), [
-    { line: 5, kind: 'hive', name: 'new-spec', text: '/hive:new-spec' },
+  assert.deepEqual(refsOf('```sh', 'claude /hive:spec', 'run /stacked-branch', '```'), [
+    { line: 5, kind: 'hive', name: 'spec', text: '/hive:spec' },
   ]);
 });
 
