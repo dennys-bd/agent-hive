@@ -70,6 +70,14 @@ test('a pending approval is your turn with an approve button that posts to the a
   expect(fetchMock.mock.calls[0]?.[0]).toBe(`/activities/${activityIdOf('I1')}/approve`);
 });
 
+test('a pending approval under an open PR is your turn in the review colour, titled awaiting review, with the approve button (#1228)', () => {
+  show(at({ approval: { since } }, [], [{ url: 'https://github.com/acme/r/pull/2', state: 'open' }]));
+  const yourTurn = within(tile()).getByText('your turn');
+  expect(yourTurn).toHaveClass('text-review');
+  expect(yourTurn).toHaveAttribute('title', 'awaiting review');
+  expect(within(tile()).getByRole('button', { name: 'approve' })).toBeInTheDocument();
+});
+
 test('an approval passed with CI running reads waiting, titled with what it holds for; abrir opens the details; the open PR makes it review-coloured', async () => {
   const user = userEvent.setup();
   const onOpen = vi.fn();
