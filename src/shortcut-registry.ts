@@ -137,6 +137,8 @@ export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   row('searchPlugins', both('CmdOrCtrl+F'), 'plugins'), // #313, #1233: the open item's find, or the plugins sidebar's search with none open; it acts only with that view shown, so it meets no other ⌘F
   // #331: the editor footer's field. From the capture phase it wins over Monaco's own ⌘I (trigger suggest), which stays on Ctrl+Space
   row('askAgent', both('CmdOrCtrl+I'), 'plugins'),
+  // #1233: the editor's visual and text modes. Off macOS no plain Ctrl+Alt, which is AltGr
+  row('toggleEditorMode', { mac: 'CmdOrCtrl+Alt+T', other: 'CmdOrCtrl+Alt+Shift+T' }, 'plugins'),
   row('benchmarkSearch', both('CmdOrCtrl+F'), 'benchmark'), // #458, #461: the benchmark sidebar's search; acts only with that view shown, as searchPlugins does
   row('confirm', both('CmdOrCtrl+Enter'), 'dialogs'),
   row('feedbackQueue', both('CmdOrCtrl+Shift+Enter'), 'dialogs'),

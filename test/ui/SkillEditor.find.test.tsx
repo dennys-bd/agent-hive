@@ -11,6 +11,8 @@ vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule
 const BUILD = readOf('hive:build', 'mine', { 'SKILL.md.liquid': BUILD_TEXT, 'scripts/slice.py': 'print(1)\n' });
 const view = (): FakeEditor => FakeEditor.all.at(-1)!;
 const pressFind = (): void => { fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true }); };
+const pressMode = (): void => { fireEvent.keyDown(window, { key: 'T', code: 'KeyT', ctrlKey: true, altKey: true, shiftKey: true }); };
+const pressedMode = (): string | null => within(screen.getByRole('group', { name: 'modo' })).getByRole('button', { pressed: true }).textContent;
 const search = (): HTMLElement => screen.getByRole('searchbox', { name: 'buscar' });
 async function open(): Promise<void> {
   stubItems({ catalogue: CATALOGUE, reads: { 'hive:build@mine': BUILD } });
@@ -51,4 +53,21 @@ test("with no item open Ctrl+F focuses the sidebar's search; with Settings open 
   pressFind();
   page.remove();
   expect(view().ran).toEqual([]);
+});
+
+test('Ctrl+Alt+Shift+T switches visual and text and back; under ver como and in a file with no map it changes nothing (#1233)', async () => {
+  const user = userEvent.setup();
+  await open();
+  pressMode();
+  expect(pressedMode()).toBe('texto');
+  pressMode();
+  expect(pressedMode()).toBe('visual');
+  await user.click(screen.getByRole('radio', { name: 'hive-site' }));
+  pressMode();
+  await user.click(screen.getByRole('radio', { name: 'template' }));
+  expect(pressedMode()).toBe('visual');
+  fireEvent.click(screen.getByRole('tab', { name: 'slice.py' }));
+  pressMode();
+  fireEvent.click(screen.getByRole('tab', { name: 'SKILL.md.liquid' }));
+  expect(pressedMode()).toBe('visual');
 });

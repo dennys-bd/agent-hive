@@ -18,8 +18,9 @@ import { t } from '@/i18n';
 import { dotsOf, underlinesOf } from '@/lib/annotation-layout';
 import { type LineSelection, proposalLook } from '@/lib/assist-view';
 import { appendLine, formVariables } from '@/lib/chain-draft';
+import { isSettingsClosed, onShortcutKey } from '@/lib/dock-layout';
 import { catalogueOf, HIVE_ORIGIN } from '@/lib/plugins';
-import { blockAt, type Chip, isMarkdown, plainLook, previewLook, type TextLook, templateLook } from '@/lib/template-view';
+import { blockAt, type Chip, type EditorMode, isMarkdown, plainLook, previewLook, type TextLook, templateLook } from '@/lib/template-view';
 import { renderFor, WorkspaceValuesContext } from '@/lib/workspace-values';
 
 interface SkillEditorProps { editor: ItemEditor; annotations: Annotations; items: readonly CatalogueItem[]; workspaces: readonly string[]; fontFamily: string;
@@ -156,12 +157,22 @@ function usePassage(modelKey: string, isWritable: boolean, lineOf: (line: number
   return { selection, select, handoff, onSelection: setSelection, release: () => selectLines(), passage };
 }
 
+// #1233: ⌥⌘T switches the modes wherever the focus is, Monaco's find included, whose Tab never leaves it; without a toggle it does nothing
+function useModeKey(mode: EditorMode | undefined, onMode: (mode: EditorMode) => void): void {
+  const latest = useRef<() => void>(() => undefined);
+  useEffect(() => { latest.current = () => onMode(mode === 'visual' ? 'text' : 'visual'); });
+  const hasModes = mode !== undefined;
+  useEffect(() => (hasModes ? onShortcutKey([[true, 'toggleEditorMode']], () => latest.current(), isSettingsClosed) : undefined), [hasModes]);
+}
+
 function EditorBody(props: BodyProps) {
   const { editor, annotations, item, read, path, fontFamily, workspaces } = props;
   const { isMd, parsed, map, workspace, preview, look } = useFileLook(props);
   const [caret, setCaret] = useState<number>(); // #492: the map raises the caret's block
   const { reveal, revealLine } = useTextReveal(annotations.revealed, props.onMargin);
   const isPreview = workspace !== undefined;
+  const mode = isMd && !isPreview ? editor.mode : undefined; // no toggle in the preview, nor in a file with no map
+  useModeKey(mode, editor.setMode);
   const isWritable = !isPreview && !editor.isReadOnly; // #320, decision 8: the original once the item has a version reads as the preview does
   const assist = useAssist({ editor, path, pick: props.pick, isWritable });
   const canEdit = isWritable && assist.status === 'idle'; // #331: no writer of the buffer while the agent works or proposes
@@ -175,7 +186,7 @@ function EditorBody(props: BodyProps) {
     <section aria-label={item.name} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <FileTabs
         files={read.files.map((file) => file.path)} open={path} isDirty={editor.isDirty} onOpen={editor.openFile} previewOf={workspace}
-        onAdd={item.kind === 'skill' && canEdit ? editor.newFile : undefined} mode={isMd && !isPreview ? editor.mode : undefined} onMode={editor.setMode} margin={margin}
+        onAdd={item.kind === 'skill' && canEdit ? editor.newFile : undefined} mode={mode} onMode={editor.setMode} margin={margin}
       />
       <Notes editor={editor} annotations={annotations} workspace={workspace} failedLine={preview?.ok === false ? preview.errors[0]?.line : undefined} />
       <div className="flex min-h-0 flex-1">

@@ -2343,6 +2343,7 @@ const en = {
   'shortcuts.searchPlugins': 'search plugins or the open item', // #313, #1233
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
+  'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
   'shortcuts.newTerminal': 'new terminal',
   'shortcuts.splitSame': 'split with the same type', // #536
   'shortcuts.newSession': 'new session of the default agent',
@@ -6288,6 +6289,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchPlugins': 'buscar nos plugins ou no item aberto', // #313, #1233
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
+  'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
   'shortcuts.newTerminal': 'novo terminal',
   'shortcuts.splitSame': 'dividir com o mesmo tipo', // #536
   'shortcuts.newSession': 'nova sessão do agente padrão',

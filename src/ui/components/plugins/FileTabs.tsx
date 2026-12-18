@@ -1,9 +1,11 @@
 import { MessageSquareIcon, PlusIcon } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { ariaKeyShortcut, displayBinding } from '../../../shortcuts.js';
 import { deliveredName } from '../../../template';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { type MessageKey, t } from '@/i18n';
+import { binding, isMac } from '@/lib/shortcut-bindings';
 import type { EditorMode } from '@/lib/template-view';
 
 const MODES: readonly EditorMode[] = ['visual', 'text'];
@@ -54,6 +56,8 @@ const TAB = 'flex shrink-0 items-center gap-1.5 border-r px-3 font-mono text-mut
  * toggle on the right, the margin's switch before it (#980), or the preview's line in its place (#492). */
 export function FileTabs({ files, open, isDirty, onOpen, onAdd, mode, onMode, margin, previewOf }: FileTabsProps) {
   const [isAdding, setAdding] = useState(false);
+  const keys = binding('toggleEditorMode'); // #1233
+  const modeTitle = [t('shortcuts.toggleEditorMode'), ...(keys === null ? [] : [displayBinding(keys, isMac())])].join(' · ');
   return (
     <div className="flex h-8 shrink-0 items-stretch border-b text-xs">
       <div role="tablist" aria-label={t('plugins.file.tabs')} className="flex min-w-0 items-stretch overflow-x-auto">
@@ -82,7 +86,12 @@ export function FileTabs({ files, open, isDirty, onOpen, onAdd, mode, onMode, ma
         // biome-ignore lint/a11y/useSemanticElements: a fieldset would bring a border and a legend; the group only names the toggle
         <div role="group" aria-label={t('plugins.mode.label')} className={`mr-3 flex items-center self-center rounded-md border bg-card p-0.5 ${margin ? '' : 'ml-auto'}`}>
           {MODES.map((m) => (
-            <button key={m} type="button" aria-pressed={m === mode} onClick={() => onMode(m)} className="rounded-sm px-2 py-0.5 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground">{t(MODE_LABEL[m])}</button>
+            <button
+              key={m} type="button" title={modeTitle} aria-pressed={m === mode} aria-keyshortcuts={keys === null ? undefined : ariaKeyShortcut(keys, isMac())} onClick={() => onMode(m)}
+              className="rounded-sm px-2 py-0.5 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+            >
+              {t(MODE_LABEL[m])}
+            </button>
           ))}
         </div>
       )}
