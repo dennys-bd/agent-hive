@@ -10,6 +10,7 @@ import { BlockMap, type MapGap } from '@/components/plugins/BlockMap';
 import { ChainCard } from '@/components/plugins/ChainCard';
 import { ConditionPopover } from '@/components/plugins/ConditionPopover';
 import { FileTabs, type FileTabsProps } from '@/components/plugins/FileTabs';
+import { NOTE } from '@/components/plugins/FindNote';
 import { type ChipPopover, type Reveal, type SelectCommand, TemplateText } from '@/components/plugins/TemplateText';
 import type { Annotations } from '@/hooks/use-annotations';
 import { type Assist, type AssistPick, useAssist } from '@/hooks/use-assist';
@@ -28,7 +29,6 @@ interface SkillEditorProps { editor: ItemEditor; annotations: Annotations; items
   isMarginOpen: boolean; onMargin(isOpen: boolean): void; // #980: the margin's switch, the view's
 }
 interface BodyProps extends SkillEditorProps { item: CatalogueItem; read: ItemRead; path: string }
-const NOTE = 'border-b px-3 py-1 text-xs';
 
 // The open file's look (decisions 14, 15, 23): the preview's for a "view as" workspace, the template's for a markdown file, plain otherwise.
 // A preview that fails keeps the template's look, read-only, under its error (decision 25)
