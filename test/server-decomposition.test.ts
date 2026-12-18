@@ -356,8 +356,8 @@ test('POST on a GitHub goal under epics show or hide stamps it an epic with its 
   }
 });
 
-test('POST stamps nothing under epics ignore, nor on a goal whose source is no GitHub source of the Comb: the approve goes on as before (#556)', async (t) => {
-  const ignored = await routes(t, { sources: [{ ...GITHUB_ENTRY, epics: 'ignore' }] });
+test('POST stamps nothing under epics run, nor on a goal whose source is no GitHub source of the Comb: the approve goes on as before (#556)', async (t) => {
+  const ignored = await routes(t, { sources: [{ ...GITHUB_ENTRY, epics: 'run' }] });
   assert.equal((await post(ignored.url, CHOICE)).status, 200);
   const foreign = await routes(t, { task: { ...GOAL, item: { ...GOAL.item, source: 'notes' } } });
   assert.equal((await post(foreign.url, CHOICE)).status, 200);

@@ -87,11 +87,11 @@ const asGql = (gql: GqlJson): Gql => (query, variables) => gql(query, variables 
 const githubSources = (config: Pick<Config, 'comb'>): GithubSourceConfig[] => config.comb.sources.filter((s): s is GithubSourceConfig => s.type === 'github');
 
 // #556: the stamp an issue with children gets, read from the goal's own source of any type (#832): the next sync writes the same value, so
-// nothing flips. Under show and hide the goal never runs as a task; under ignore, or off the Comb's sources, none. A Jira epic's
+// nothing flips. Under show and hide the goal never runs as a task; under run, or off the Comb's sources, none. A Jira epic's
 // deleteActivity is false (6.5)
 function epicOf(config: Pick<Config, 'comb'>, task: Task): Item['epic'] {
   const source = config.comb.sources.find((s) => s.name === task.item.source);
-  if (source === undefined || source.epics === 'ignore') return undefined;
+  if (source === undefined || source.epics === 'run') return undefined;
   return { follows: source.epicFollows, switchAt: source.switchAt, deleteActivity: source.type === 'github' ? source.epicDeleteActivity : false };
 }
 

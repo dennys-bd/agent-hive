@@ -289,7 +289,7 @@ test('each source row carries its epics keys (#30): switchAt loaded as its stage
   const fresh = emptySource('hive');
   assert.deepEqual([fresh.epics, fresh.epicFollows, fresh.switchAt], ['show', 'aheadThenBehind', '']);
   assert.equal(switchAt({ ...saved, sources: [fresh] }), 'spec', 'a new row: Build, else the first stage');
-  assert.deepEqual(toSettingsBody({ ...saved, sources: [{ ...work, epics: 'ignore', epicFollows: 'behind' }] }).sources?.[0], { ...CONFIG.comb.sources[0], epics: 'ignore', epicFollows: 'behind' });
+  assert.deepEqual(toSettingsBody({ ...saved, sources: [{ ...work, epics: 'run', epicFollows: 'behind' }] }).sources?.[0], { ...CONFIG.comb.sources[0], epics: 'run', epicFollows: 'behind' });
 });
 
 test('the branch template round-trips: the draft seeds from the saved config, an empty field is sent as no key at all, and a typed one is trimmed', () => {

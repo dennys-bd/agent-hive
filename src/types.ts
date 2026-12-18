@@ -935,10 +935,10 @@ export interface State {
   error?: string;
 }
 
-/** What the GitHub adapter does with an issue that has sub-issues (#30): ignore = a regular task; show = listed with its children, stamped
+/** What the GitHub adapter does with an issue that has sub-issues (#30): run = a regular task the Hive runs; show = listed with its children, stamped
  * `item.epic`, never run, its stage computed from its children's (#31, src/epic-follow.ts); hide = dropped, only its sub-issues are tasks.
  * The parser and the source's select read EPICS_MODES. */
-export const EPICS_MODES = ['ignore', 'show', 'hide'] as const;
+export const EPICS_MODES = ['run', 'show', 'hide'] as const;
 export type EpicsMode = (typeof EPICS_MODES)[number];
 /** Which child an epic's stage follows (#30, computed by #31): the furthest behind, the furthest ahead, or ahead up to switchAt and behind after. */
 export const EPIC_FOLLOWS = ['behind', 'ahead', 'aheadThenBehind'] as const;

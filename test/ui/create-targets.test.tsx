@@ -57,7 +57,7 @@ test('repositoryLabel names a Jira source by its project, and sharedCopy is the 
 
 const JIRA: SourceConfig = {
   name: 'tickets', qualifyId: false, type: 'jira', site: 'acme.example', project: 'ABC', filter: [], taskProps: { defaults: { workspace: 'hive', auto: true, entry: null }, rules: [] },
-  epics: 'ignore', epicFollows: 'behind', switchAt: 'fila', tree: { epics: false, subtasks: false }, blockingLinkTypes: [], issueType: 'Story', subtaskType: 'Sub-task', doneStatus: 'Done',
+  epics: 'run', epicFollows: 'behind', switchAt: 'fila', tree: { epics: false, subtasks: false }, blockingLinkTypes: [], issueType: 'Story', subtaskType: 'Sub-task', doneStatus: 'Done',
 };
 
 test('a jira source a predicate accepts carries its project and default issue type, and placeOf names either kind (#831)', () => {

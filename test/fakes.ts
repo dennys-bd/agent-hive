@@ -185,7 +185,7 @@ export const GITHUB_ENTRY: Extract<SourceConfig, { type: 'github' }> = { name: S
 /** A Jira source (#820): every key its member requires, switchAt on STAGES' one stage. */
 export const JIRA_ENTRY: Extract<SourceConfig, { type: 'jira' }> = {
   name: 'tickets', qualifyId: false, type: 'jira', site: 'acme.example', project: 'ABC', filter: [], taskProps: FIXED,
-  epics: 'ignore', epicFollows: 'behind', switchAt: 'fila', tree: { epics: false, subtasks: false }, blockingLinkTypes: ['Blocks'],
+  epics: 'run', epicFollows: 'behind', switchAt: 'fila', tree: { epics: false, subtasks: false }, blockingLinkTypes: ['Blocks'],
   issueType: 'Story', subtaskType: 'Sub-task', doneStatus: 'Done',
 };
 

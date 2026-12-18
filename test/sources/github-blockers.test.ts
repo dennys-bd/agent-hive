@@ -21,7 +21,7 @@ type Ref = ReturnType<typeof ref>;
 const rels = (blockedBy: Ref[] = [], blocking: Ref[] = []) =>
   ({ i0: { issue: { blockedBy: { nodes: blockedBy }, blocking: { nodes: blocking }, subIssues: { nodes: [] } } } });
 const ENTRY: SourceItem = { item: { itemId: 'PVTI_1', id: '12', title: 'Pager', body: '', url: 'https://github.com/acme/site/issues/12' }, column: 'Ready' };
-const READ = { login: 'acme', number: 6, notFound: 'source not found', filter: [], me: undefined, epics: 'ignore' as const, taskProps: FIXED };
+const READ = { login: 'acme', number: 6, notFound: 'source not found', filter: [], me: undefined, epics: 'run' as const, taskProps: FIXED };
 const SEVEN = { blockedBy: [{ id: '7', title: 'T7', state: 'open' }], blocking: [] };
 
 interface Call { query: string; variables?: Record<string, string | number | boolean> }

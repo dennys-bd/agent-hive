@@ -722,7 +722,7 @@ test('POST /settings carries each source\'s epics keys: written inside the sourc
   };
   const { switchAt: _missing, ...noSwitchAt } = GITHUB_ENTRY;
   await refused(noSwitchAt, /"comb\.sources\[0\]\.switchAt" is required/);
-  await refused({ ...GITHUB_ENTRY, epics: 'queue' }, /"comb\.sources\[0\]\.epics" must be one of: ignore, show, hide/);
+  await refused({ ...GITHUB_ENTRY, epics: 'queue' }, /"comb\.sources\[0\]\.epics" must be one of: run, show, hide/);
   await refused({ ...GITHUB_ENTRY, switchAt: 'Build' }, /"comb\.sources\[0\]\.switchAt" is "Build", which is not a stage of the flow/);
   assert.equal((await saved()).epics, 'hide', 'rejected before the write');
 });

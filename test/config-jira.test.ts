@@ -5,7 +5,7 @@ import { combConfig, FIXED, STAGES } from './fakes.js';
 
 // combConfig adds the epics keys to a github entry only: a jira entry carries its own, switchAt on STAGES' one stage
 const JIRA_SOURCE = {
-  type: 'jira', site: 'acme.atlassian.net', project: 'ABC', filter: [], epics: 'ignore', epicFollows: 'behind', switchAt: 'fila',
+  type: 'jira', site: 'acme.atlassian.net', project: 'ABC', filter: [], epics: 'run', epicFollows: 'behind', switchAt: 'fila',
   tree: { epics: false, subtasks: true }, blockingLinkTypes: ['Blocks'], issueType: 'Story', subtaskType: 'Sub-task', doneStatus: 'Done',
 };
 const jira = (patch: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => combConfig({ source: { ...JIRA_SOURCE, ...patch }, ...extra });

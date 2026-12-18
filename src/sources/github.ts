@@ -186,7 +186,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     // Grouped before anything is dropped: an epic the Hive does not show still lends its place to its sub-issues (#211)
     return groupUnderEpics([...tasks.keys()]).flatMap<SourceItem>((item) => {
       if (filtered && !matchesFilter(other, me, item)) return []; // filtered out: to the Hive it is simply not on the source
-      if (epics === 'hide' && isEpicItem(item.content)) return []; // #30: not a task for the Hive: its sub-issues take its place; ignore and show list it
+      if (epics === 'hide' && isEpicItem(item.content)) return []; // #30: not a task for the Hive: its sub-issues take its place; run and show list it
       const task = tasks.get(item);
       return task === undefined ? [] : [task];
     });

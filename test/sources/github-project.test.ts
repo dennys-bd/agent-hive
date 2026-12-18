@@ -34,7 +34,7 @@ const pr = (number: number, state: string, rollup?: string, merged = state === '
 
 test('project maps a page to the native view: the Status options in order, the fields by kind minus the fixed columns, each value by its kind, the hint from a rule (#756)', async () => {
   const rule = { field: 'labels', op: 'icontains', value: 'bug', set: { workspace: 'hive' } };
-  const spec = specOf({ source: { ...GITHUB_SOURCE, epics: 'ignore', taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [rule] } } });
+  const spec = specOf({ source: { ...GITHUB_SOURCE, epics: 'run', taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [rule] } } });
   const node = {
     ...issue(1, {
       labels: { nodes: [{ name: 'bug' }] }, assignees: { nodes: [{ login: 'ana' }] }, repository: { nameWithOwner: 'acme/r' }, milestone: { title: 'v1' },
@@ -81,14 +81,14 @@ test('project keeps the issues only, marks the ones the filter or epics: hide ke
   assert.deepEqual(items.map((i) => [i.itemId, i.out]), [['PVTI_1', undefined], ['PVTI_2', 'filter'], ['PVTI_3', 'epic'], ['PVTI_4', undefined]]);
 });
 
-test('project marks an epic out only under epics: hide; show and ignore list it (#30)', async () => {
+test('project marks an epic out only under epics: hide; show and run list it (#30)', async () => {
   const epic = issue(3, { subIssuesSummary: { completed: 0, total: 2 } }, 'Ready');
   const outs = async (epics: string) => {
     const source = createSource(specOf({ source: { ...GITHUB_SOURCE, epics } }), { gql: fakeGql({ fields: FIELDS, items: page([epic]) }).gql });
     await source.resolveFields();
     return (await source.project!()).items.map((i) => i.out);
   };
-  assert.deepEqual([await outs('hide'), await outs('show'), await outs('ignore')], [['epic'], [undefined], [undefined]]);
+  assert.deepEqual([await outs('hide'), await outs('show'), await outs('run')], [['epic'], [undefined], [undefined]]);
 });
 
 test('project reads the PRs that close an issue: merged first, OPEN open, else closed; the checks rollup as a signal, none when absent or unknown (#756)', async () => {

@@ -39,7 +39,7 @@ const FOLLOWS_LABEL: Record<EpicFollows, MessageKey> = {
   behind: 'settings.epicFollows.behind', ahead: 'settings.epicFollows.ahead', aheadThenBehind: 'settings.epicFollows.aheadThenBehind',
 };
 const HINT = 'pb-2.5 text-muted-foreground text-xs'; // the design's 12/16 muted hint, 10px under to sit at the select's middle
-const EPICS_LABEL: Record<EpicsMode, MessageKey> = { ignore: 'settings.epics.ignore', show: 'settings.epics.show', hide: 'settings.epics.hide' };
+const EPICS_LABEL: Record<EpicsMode, MessageKey> = { run: 'settings.epics.run', show: 'settings.epics.show', hide: 'settings.epics.hide' };
 
 function GithubFields({ id, source, githubProjects, needsToken, onChange, onLoadProjects, onLoadColumns }: FieldsProps & Pick<SourceDetailProps, 'githubProjects' | 'needsToken' | 'onLoadProjects'>) {
   return (
@@ -142,9 +142,9 @@ function FieldsGroup({ id, source, options, githubProjects, needsToken, auth, fi
 type EpicsProps = Pick<SourceDetailProps, 'source' | 'stages' | 'onChange'> & { id: string };
 
 /** The epic follows and switches at (#30, tree handoff §1): switches at only with aheadThenBehind, its column otherwise taken by the hint; both
- * off at 50% under ignore, where the hint says why. hide leaves them on. */
+ * off at 50% under run, where the hint says why. hide leaves them on. */
 function FollowsRow({ id, source, stages, onChange }: EpicsProps) {
-  const off = source.epics === 'ignore';
+  const off = source.epics === 'run';
   const switching = source.epicFollows === 'aheadThenBehind';
   const at = switchAtStage(source.switchAt, stages);
   const hint = off ? t('settings.epicFollows.ignored') : t('settings.switchAt.hint', { stage: at?.name.trim() ?? '', last: stages.at(-1)?.name.trim() ?? '' });
@@ -175,9 +175,9 @@ function FollowsRow({ id, source, stages, onChange }: EpicsProps) {
   );
 }
 
-/** #856: the one stage action an epic may run, its last stage's delete activity; off at 50% under ignore, as the rows above. */
+/** #856: the one stage action an epic may run, its last stage's delete activity; off at 50% under run, as the rows above. */
 function DeleteActivityRow({ id, source, onChange }: Omit<EpicsProps, 'stages'>) {
-  const off = source.epics === 'ignore';
+  const off = source.epics === 'run';
   return (
     <div id={settingAnchor('settings.epicDeleteActivity', source.id)} className="group flex items-center gap-3" data-disabled={off}>
       <Switch id={`${id}-epic-delete`} checked={source.epicDeleteActivity} disabled={off} onCheckedChange={(epicDeleteActivity) => onChange({ epicDeleteActivity })} />

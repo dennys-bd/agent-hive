@@ -161,12 +161,13 @@ test('a source requires epicDeleteActivity as a boolean, naming the field; a val
 test('a GitHub source requires epics, epicFollows and switchAt, naming the field; an unknown value is refused (#30)', () => {
   const source = (patch: Record<string, unknown>) => () => parseConfig(github({ source: { ...GITHUB_SOURCE, ...patch } }));
   const missing: [string, string][] = [
-    ['epics', '"comb.sources[0].epics" must be one of: ignore, show, hide'],
+    ['epics', '"comb.sources[0].epics" must be one of: run, show, hide'],
     ['epicFollows', '"comb.sources[0].epicFollows" must be one of: behind, ahead, aheadThenBehind'],
     ['switchAt', '"comb.sources[0].switchAt" is required'],
   ];
   for (const [key, message] of missing) assert.throws(source({ [key]: undefined }), { message: `hive.config.json: ${message}` }, `${key} missing`);
-  assert.throws(source({ epics: 'queue' }), { message: 'hive.config.json: "comb.sources[0].epics" must be one of: ignore, show, hide' }, 'the old mode');
+  assert.throws(source({ epics: 'queue' }), { message: 'hive.config.json: "comb.sources[0].epics" must be one of: run, show, hide' }, 'the old mode');
+  assert.throws(source({ epics: 'ignore' }), { message: 'hive.config.json: "comb.sources[0].epics" must be one of: run, show, hide' }, 'the name before #1213');
   assert.throws(source({ epicFollows: 'middle' }), { message: 'hive.config.json: "comb.sources[0].epicFollows" must be one of: behind, ahead, aheadThenBehind' });
   assert.throws(source({ switchAt: '' }), { message: 'hive.config.json: "comb.sources[0].switchAt" must be a non-empty string' });
   assert.throws(source({ switchAt: 3 }), { message: 'hive.config.json: "comb.sources[0].switchAt" must be a non-empty string' });
@@ -177,11 +178,11 @@ test('a switchAt that is no stage of the flow is refused, compared exactly; a va
   assert.throws(() => parseConfig(github({ source: { ...GITHUB_SOURCE, switchAt: 'Fila' } })), /"comb\.sources\[0\]\.switchAt" is "Fila"/, 'compared exactly');
   const [source] = parseConfig(github({ source: { ...GITHUB_SOURCE, epics: 'hide', epicFollows: 'behind', switchAt: 'fila' } })).comb.sources;
   assert.deepEqual([source.epics, source.epicFollows, source.switchAt], ['hide', 'behind', 'fila']);
-  for (const epics of ['ignore', 'show', 'hide']) assert.equal(parseConfig(github({ source: { ...GITHUB_SOURCE, epics } })).comb.sources[0].epics, epics);
+  for (const epics of ['run', 'show', 'hide']) assert.equal(parseConfig(github({ source: { ...GITHUB_SOURCE, epics } })).comb.sources[0].epics, epics);
 });
 
 test('a top-level epics is refused, saying it moved into each source and how the values changed (#30)', () => {
-  const message = 'hive.config.json: "epics" moved into each source (comb.sources[].epics); the old "ignore" is now "hide" and the old "queue" is now "ignore"';
+  const message = 'hive.config.json: "epics" moved into each source (comb.sources[].epics); the old "ignore" is now "hide" and the old "queue" is now "run"';
   for (const epics of ['ignore', 'queue']) assert.throws(() => parseConfig({ ...GITHUB, epics }), { message }, epics);
 });
 

@@ -43,7 +43,7 @@ test('epics: hide drops every parent and keeps its children; show stamps each by
   const shown = links(await listed(tree(), { tree: BOTH, epics: 'show', epicFollows: 'ahead', switchAt: 'fila' }));
   const epic = { follows: 'ahead', switchAt: 'fila', deleteActivity: false };
   assert.deepEqual(shown.map((t) => [t.id, t.epic]), [['ABC-1', epic], ['ABC-2', epic], ['ABC-3', undefined]]);
-  const ignored = links(await listed(tree(), { tree: BOTH, epics: 'ignore' }));
+  const ignored = links(await listed(tree(), { tree: BOTH, epics: 'run' }));
   assert.deepEqual(ignored.map((t) => [t.id, t.children, t.epic]), [['ABC-1', ['10002'], undefined], ['ABC-2', ['10003', '10004'], undefined], ['ABC-3', undefined, undefined]]);
 });
 
