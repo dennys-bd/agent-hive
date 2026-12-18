@@ -132,6 +132,7 @@ function queryName(query: string): string {
   if (query === CREATE_ISSUE) return 'createIssue';
   if (query === ADD_PROJECT_ITEM) return 'addProjectItem';
   if (query === REPOSITORY_LABELS) return 'repositoryLabels';
+  if (query.includes('nodes(ids:')) return 'members'; // #1213: membersQuery is built per batch
   if (query.includes('addLabelsToLabelable(')) return 'addLabels'; // #767: labelsMutation is built per count, so it is matched by shape
   return query.includes('blocking(') ? 'relations' : 'unknown';
 }

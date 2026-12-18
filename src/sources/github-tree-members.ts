@@ -1,7 +1,7 @@
 import { isNetworkError } from '../fork.js';
 import type { Logger } from '../log.js';
 import { isNotConnected, isRateLimited } from '../source-errors.js';
-import type { Gql, MemberReason, SourceTree, TreeMember } from '../types.js';
+import type { Gql, MemberReason, SourceItem, SourceTree, TreeMember } from '../types.js';
 import { MEMBERS_BATCH, membersQuery, type GhItemNode, type GhMemberIssue, type MembersData } from './github-queries.js';
 import { membersOf, statusOf, treeLinks } from './github-tree.js';
 
@@ -102,4 +102,41 @@ export function sourceTree(listing: readonly GhItemNode[], read: readonly ReadMe
     };
   };
   return membersOf(treeLinks(nodes), kept, memberOf);
+}
+
+/** What the adapter hands its tree (#1213): whether `epics: hide` leaves nothing to show, and the two judgements of sourceTree. */
+export interface TreeMembersDeps {
+  gql: Gql;
+  isHiding: boolean;
+  judge(node: GhItemNode): MemberReason;
+  isEpic(node: GhItemNode): boolean;
+  log?: Pick<Logger, 'warn'>;
+}
+
+/** The adapter's members (#1213): `refresh` reads them again, after a full read alone, `settle` builds the tree of a poll's final list, `tree`
+ * answers it. Kept out of the listing's nodes: an open archived child there would hold its epic, and `apply` would take it for a listed item. */
+export interface TreeMembers {
+  refresh(listing: readonly GhItemNode[], projectId: string): Promise<void>;
+  settle(listing: readonly GhItemNode[], tasks: SourceItem[]): SourceItem[];
+  tree(): SourceTree | undefined;
+}
+
+export function createTreeMembers({ gql, isHiding, judge, isEpic, log }: TreeMembersDeps): TreeMembers {
+  let read: ReadMember[] | undefined;
+  let tree: SourceTree | undefined = isHiding ? { members: [], children: {} } : undefined;
+  return {
+    refresh: async (listing, projectId) => {
+      if (isHiding || (listing.length === 0 && read !== undefined)) return; // #568: an empty full read may be refused, so it replaces nothing
+      try {
+        read = await readMembers(gql, listing, projectId, log);
+      } catch (err) { // display data: the poll goes on with the last ones
+        log?.warn(`tree members not read: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    settle: (listing, tasks) => {
+      if (!isHiding && read !== undefined) tree = sourceTree(listing, read, new Set(tasks.map((t) => t.item.itemId)), judge, isEpic);
+      return tasks;
+    },
+    tree: () => tree,
+  };
 }
