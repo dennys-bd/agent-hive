@@ -178,6 +178,12 @@ export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, .
 export const inAction = (activity: Pick<Activity, 'commands' | 'evaluate' | 'wait'> | undefined): boolean =>
   activity?.commands !== undefined || activity?.evaluate !== undefined || activity?.wait !== undefined;
 
+/** What shutdown when done waits for (#1230): a commands or evaluate run, which finishes on its own and a Hive off would cut short (#515), or a wait
+ * with its ci still pending, which a read of the checks ends. A wait on approval, reviews or merge ends only when a person acts, so it never holds. */
+export const holdsDrain = (activity: Pick<Activity, 'commands' | 'evaluate' | 'wait'>, stages: Stage[]): boolean =>
+  activity.commands !== undefined || activity.evaluate !== undefined
+  || (activity.wait !== undefined && (stageOf(stages, activity.wait.stage)?.conditions ?? []).some((c) => c === 'ci' && !activity.wait?.passed.includes(c)));
+
 /** A task a stage may act on: stopped, no delete activity in flight, still on the source, not carrying a failure that waits for a manual start, with
  * auto on (#164, #573) unless `nonAutoToo` (a wait stage, #304: it holds no worker and runs nothing; a delete-activity stage under
  * nonAutoTasks, #496; the fill never passes it), not stopped by the
