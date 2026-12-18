@@ -97,6 +97,15 @@ test('a collapsed workspace\'s summary: the count, then the waiting ones, else t
   expect(workspaceSummary([])).toBe('');
 });
 
+test('a collapsed workspace counts a review whose approval is still the user\'s, after waiting and approval; a review with none is not counted (#1228)', () => {
+  const held: TaskActivity = { ...activity('1', 'review', { status: 'review' }), ...taskPairOf('I1', { approval: { since: T0 } }) };
+  const plain = activity('2', 'review', { status: 'review' });
+  const approval = activity('3', 'dev', { status: 'approval' });
+  expect(workspaceSummary([held, plain])).toBe('2 · 1 aguardando review');
+  expect(workspaceSummary([held, approval])).toBe('2 · 1 aguardando aprovação');
+  expect(workspaceSummary([plain])).toBe('1');
+});
+
 const T0 = '2026-10-01T10:00:00.000Z';
 
 test('by status: the task state groups a stopped activity, under review with an open PR (an approval too), under approval with no worker; a merged or closed PR alone is stopped (#586, #663)', () => {
