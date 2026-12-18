@@ -59,6 +59,8 @@ test('a branch\'s sentence reads its condition in words; a condition the form ca
   expect(branchSentence(branch('unless', 'quick'))).toBe('só quando quick é não');
   expect(branchSentence(branch('unless', 'a == "x"'))).toBe('unless a == "x"');
   expect(branchSentence(branch('if', 'a contains "x" and b == blank and c == false and d == true'))).toBe('só quando a contém x e b está vazia e c é não e d = sim');
+  expect(branchSentence(branch('if', 'quick or rounds > 0'))).toBe('só quando quick tem valor ou rounds > 0');
+  expect(branchSentence(branch('if', 'rounds == 2'))).toBe('só quando rounds = 2');
   expect(branchSentence(branch('else', ''))).toBe('senão');
   expect(branchSentence(branch('if', 'a == "x" and b or c'))).toBe('if a == "x" and b or c');
   setLanguage('en');
