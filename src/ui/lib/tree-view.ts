@@ -1,7 +1,6 @@
 // A task's tree as the details and the parent's card show it (#1213): the tasks and the members past them (state.trees) in one walk, so the
 // rows, the bar and the count always agree. Pure. The flow's grouping (tree-groups.ts) and the reducer (task-tree.ts) read tasks alone.
 import { lastStageOf } from '../../flows.js';
-import type { TreeCount } from '../../task-tree.js';
 import { onSource } from '../../tasks.js';
 import type { State, Task, TreeMember } from '../../types.js';
 import type { TaskState } from './status.js';
@@ -15,6 +14,9 @@ export type TreeRow = TreeNode & { id: string; depth: number; hasChildren: boole
 export interface TreeSegment { id: string; tone: TaskState | 'done' }
 /** A whole tree: its outline less what is collapsed, its bar, its tasks, its size whatever is collapsed, and its flow's last stage. */
 export interface TreeView { rows: TreeRow[]; segments: TreeSegment[]; tasks: Task[]; size: number; lastStage: string }
+
+/** How many of a bar's segments are done, out of how many (#28). */
+export interface TreeCount { done: number; total: number }
 
 type TreeState = Pick<State, 'tasks' | 'trees' | 'flows'> & TaskStateInput;
 interface TreeIndex { nodeOf(id: string): TreeNode | undefined; childrenOf(id: string): string[]; parentOf(id: string): string | undefined }

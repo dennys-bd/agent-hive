@@ -3,8 +3,6 @@ import { createContext, type MouseEvent, useContext, useRef, useState } from 're
 import { activityOf, prsOf, workIdOf } from '../../activities';
 import { prGroups, repoName } from '../../pull-requests';
 import { liveRuns, startMode } from '../../task-runs';
-import { lastStageOf } from '../../flows.js';
-import { progress } from '../../task-tree';
 import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow, isBlocked } from '../../tasks';
 import { parentOf } from '../../task-tree';
 import type { Task, State, Status } from '../../types';
@@ -24,6 +22,7 @@ import { runTab, useOpenRun, useOpenStarted } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
 import { useTaskNavKeys } from '@/hooks/use-task-keys';
 import { type MessageKey, statusText, t } from '@/i18n';
+import { childSegments, countOf } from '@/lib/tree-view';
 import { viaTries } from '@/lib/tries';
 import { STATUS_BORDER, STATUS_TEXT, type TaskState } from '@/lib/status';
 import { answerableActivity, backoffUntil, isExhausted, isLive, semaphoreWait, taskState } from '@/lib/task-state';
@@ -126,9 +125,9 @@ export function ListingLine({ task }: { task: Task }) {
   return <div className="text-muted-foreground text-xs" title={t(`tasks.listing.${task.outOfListing}.tip`)}>{`◌ ${t(`tasks.listing.${task.outOfListing}`)}`}</div>;
 }
 
-// #31: a show epic's line: its direct children done over all of them, against its own flow's last stage (#723)
+// #31: a show epic's line: its direct children done over all of them, as its bar counts them (#1213)
 function waitingText(task: Task, state: State): string {
-  const { done, total } = progress(state.tasks, task.item.itemId, lastStageOf(state.flows, task.stage)?.name ?? '');
+  const { done, total } = countOf(childSegments(state, task));
   return t('task.waitingChildren', { done, total });
 }
 
@@ -316,7 +315,7 @@ export function FlowTask({ task, state, dragHandlers, isDimmed, isDropBefore, is
   const ring = isSelected ? `ring-2 ${TONE_RING[tone ?? 'empty']}` : '';
   // #34: a parent never runs while it waits, so it carries no auto badge; the highlight wins over the status border and the selected ring.
   // #36: the highlight is the details' tree row under the pointer, one source for every card, the list panel's included
-  const isParent = (task.item.children ?? []).length > 0;
+  const isParent = childSegments(state, task).length > 0; // #1213: an archived child still makes a parent
   const isHighlighted = useContext(TreeHoverContext).hoveredId === task.item.itemId;
   const frame = isHighlighted ? 'border-foreground ring-2 ring-foreground/25' : `${tone ? TONE_BORDER[tone] : ''} ${ring}`;
   const openActivity = useOpenActivity(task, state);

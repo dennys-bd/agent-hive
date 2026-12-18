@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allDone, depthOf, descendants, epicStage, lineage, parentOf, progress, rootOf, treeStarted } from '../src/task-tree.js';
+import { allDone, depthOf, descendants, epicStage, lineage, parentOf, rootOf, treeStarted } from '../src/task-tree.js';
 import type { EpicFollows, Item, Task } from '../src/types.js';
 
 const LAST = 'Done';
@@ -51,14 +51,6 @@ test('lineage lists the task and its ancestors, nearest first; an item that is n
   assert.deepEqual(ids(lineage(TREE, 'A1')), ['A1', 'A', 'R']);
   assert.deepEqual(ids(lineage(TREE, 'nope')), []);
   assert.deepEqual(ids(lineage(CYCLE, 'X')), ['X', 'Y']);
-});
-
-test('progress counts a direct child in the last stage and a closed child with no task as done, an open one with no task as not (#28)', () => {
-  assert.deepEqual(progress(TREE, 'R', LAST), { done: 1, total: 2 }, 'B closed counts; A is outside the last stage');
-  assert.deepEqual(progress(TREE, 'A', LAST), { done: 1, total: 2 });
-  const mixed = [task('P', 'Build', { children: ['D', 'E', 'F'], closedChildren: ['E'] }), task('D', LAST, { parent: 'P' })];
-  assert.deepEqual(progress(mixed, 'P', LAST), { done: 2, total: 3 }, 'F has no task and is open');
-  assert.deepEqual(progress(TREE, 'A1', LAST), { done: 0, total: 0 }, 'a leaf');
 });
 
 test('treeStarted is true when any task of the item\'s whole tree meets the predicate, false otherwise (#28)', () => {

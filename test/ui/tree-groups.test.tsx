@@ -1,8 +1,7 @@
 import { expect, test } from 'vitest';
-import { collapseKey, groupTasks, hasTree, hiddenEpics, nodeRows, segmentTone, type TreeGroup } from '@/lib/tree-groups';
+import { collapseKey, groupTasks, hasTree, hiddenEpics, nodeRows, type TreeGroup } from '@/lib/tree-groups';
 import type { HiddenEpics } from '@/lib/flow-view';
 import type { Item, Task } from '../../src/types';
-import { activityIdOf, taskPairOf } from '../fixtures/work';
 
 type Links = Pick<Item, 'parent' | 'children' | 'closedChildren'>;
 const task = (itemId: string, links: Links = {}, stage = 'Build'): Task => ({
@@ -32,18 +31,9 @@ test('groupTasks names the real root for a node holding only a deep child or mis
   expect(shape(groupTasks(ALL, [S1, Y, A, S]))).toEqual([['S', ['S:0', 'S1:1']], ['R', ['A:1']], ['none', ['Y:0']]]);
 });
 
-test('hasTree is true only with a parent or a child task in the list; segmentTone reads done, empty or the child\'s state; collapseKey joins the stage and the root or none (#34)', () => {
+test('hasTree is true only with a parent or a child task in the list; collapseKey joins the stage and the root or none (#34)', () => {
   expect(hasTree([X, Y, task('Q', { parent: 'gone' })])).toBe(false);
   expect(hasTree([X, A, R])).toBe(true);
-  // D sits in the last stage, C is at work, N has no activity, E has no task and is closed, F has no task and is open
-  const P = task('P', { children: ['D', 'C', 'N', 'E', 'F'], closedChildren: ['E'] });
-  const pair = taskPairOf('C');
-  const state = {
-    tasks: [P, task('D', { parent: 'P' }, 'Done'), task('C', { parent: 'P' }), task('N', { parent: 'P' })],
-    workers: [{ id: 'w', status: 'working' as const, activityId: activityIdOf('C'), runId: 'W' }],
-    activities: [pair.activity], activityRecords: [pair.record],
-  };
-  expect(['D', 'C', 'N', 'E', 'F'].map((id) => segmentTone(state, P, id, 'Done'))).toEqual(['done', 'working', 'new', 'done', 'empty']);
   expect([collapseKey('Build', R), collapseKey('Build')]).toEqual(['Build\u0000R', 'Build\u0000none']);
 });
 
