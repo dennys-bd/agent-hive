@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { maskPaths } from '../src/home-log.js';
-import { type KnownNames, maskNames, type NamedComb, type NamedState, type ReportName, reportNames } from '../src/report-mask.js';
+import { type KnownNames, maskNames, maskTokens, type NamedComb, type NamedState, type ReportName, reportNames } from '../src/report-mask.js';
 
 const COMB: NamedComb = { comb: { workspaces: [{ name: 'acme-app' }], sources: [{ name: 'board' }] } };
 const STATE: NamedState = {
@@ -56,4 +57,12 @@ test('after maskPaths, no absolute or home path and no name survives, on POSIX a
   const [maskedWin32] = maskNames([win32], NAMES);
   assert.doesNotMatch(maskedWin32 ?? '', /C:\\|acme-app/);
   assert.match(maskedWin32 ?? '', /^ERROR <workspace-1>: spawn failed in <path>/);
+});
+
+test('maskTokens hides every provider\'s token shape, and leaves ordinary words (#761)', () => {
+  const tail = randomBytes(20).toString('hex'); // built at runtime: no token shape is a literal here
+  for (const prefix of ['ghp_', 'gho_', 'github_pat_', 'glpat-', 'sk-ant-oat01-', 'sk-proj-', 'ATATT3x']) {
+    assert.equal(maskTokens(`Bearer ${prefix}${tail}, then`), 'Bearer <token>, then', prefix);
+  }
+  for (const text of ['hive/12-ask-for-a-longer-name', 'task-for-a-longer-branch', 'sk-short', 'the desk-lamp is on', tail]) assert.equal(maskTokens(text), text);
 });

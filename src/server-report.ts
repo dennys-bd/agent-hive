@@ -5,14 +5,14 @@ import type { Express, Request, Response } from 'express';
 import { readCredentials } from './credentials.js';
 import { maskPaths } from './home-log.js';
 import { LOG_FILE, type Logger } from './log.js';
-import { type KnownNames, maskNames, type NamedComb, type NamedState, type ReportName, reportNames } from './report-mask.js';
+import { readManifest } from './package-manifest.js';
+import { type KnownNames, maskNames, maskTokens, type NamedComb, type NamedState, type ReportName, reportNames } from './report-mask.js';
 import { listRepositories } from './repos/repositories.js';
 import type { Config, Credentials, ReportAttachments, State } from './types.js';
 
 export const REPORT_LOG_LINES = 200; // decision 4
 const HTTP_BAD_REQUEST = 400;
 const HTTP_SERVER_ERROR = 500;
-const PACKAGE_JSON = new URL('../../package.json', import.meta.url); // from dist/src/, as DRAWIO_ROOT finds vendor/: a checkout's and the installer's root
 const OS_NAME: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' };
 // decision 4a: Darwin 20 was macOS 11 and Darwin 24 macOS 15; Darwin 25 is macOS 26, the year-numbered releases, one ahead from then on
 const FIRST_MAPPED_DARWIN = 20;
@@ -56,10 +56,7 @@ export function osLabel({ platform, release: kernel, arch: cpu }: OsFacts): stri
 export const osFacts = (platform: NodeJS.Platform): OsFacts => ({ platform, release: release(), arch: arch() });
 
 /** package.json's version (#736, decision 4), read on each POST /report. */
-export async function appVersion(): Promise<string> {
-  const manifest: unknown = JSON.parse(await readFile(PACKAGE_JSON, 'utf8'));
-  return typeof manifest === 'object' && manifest !== null && 'version' in manifest && typeof manifest.version === 'string' ? manifest.version : '';
-}
+export const appVersion = async (): Promise<string> => (await readManifest()).version;
 
 /** Every stored account's name (#736, decision 5): GitHub logins, Claude account names, GitLab usernames, a Jira site's email and display name. */
 export const accountNames = ({ github, claude, gitlab, jira }: Credentials): string[] => [
@@ -123,7 +120,7 @@ async function logTail(path: string): Promise<string[]> {
 // The error first, then the log, in one maskNames call: one alias table, numbered in the report's order (decision 4)
 async function attachments(error: string | undefined, deps: ReportRouteDeps): Promise<ReportAttachments> {
   const [version, names, lines] = await Promise.all([deps.version(), deps.names(), logTail(join(deps.home, LOG_FILE))]);
-  const texts = [...(error === undefined ? [] : [error]), ...lines].map((text) => maskPaths(text, deps.platform, deps.userHome));
+  const texts = [...(error === undefined ? [] : [error]), ...lines].map((text) => maskPaths(maskTokens(text), deps.platform, deps.userHome));
   const masked = maskNames(texts, names);
   const log = (error === undefined ? masked : masked.slice(1)).join('\n');
   return { version, os: deps.os(), log, ...(error === undefined ? {} : { error: masked[0] }) };

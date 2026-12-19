@@ -47,6 +47,12 @@ export function reportNames(config: NamedComb, state: NamedState, known: KnownNa
   ];
 }
 
+// GitHub, GitLab, Anthropic and OpenAI, Atlassian; an OpenAI key is `sk-` as Anthropic's is
+const TOKEN = /\b(?:gh[opusr]_|github_pat_|gl(?:pat|oas|rt|dt|cbt|ptt|ft)-|sk-|ATATT|ATCTT|ATSTT)[\w.=-]{16,}/g;
+
+/** Every API token in `text` as `<token>` (#761). hive.log never holds one on purpose; a command's own output might. */
+export const maskTokens = (text: string): string => text.replace(TOKEN, '<token>');
+
 // Aliases numbered per kind in the order the report first shows them; the maps live for one maskNames call
 function aliasMaker(): (name: ReportName) => string {
   const aliases = new Map<string, string>();

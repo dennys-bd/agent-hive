@@ -13,6 +13,7 @@ import type { ReportName } from '../src/report-mask.js';
 import { accountNames, appVersion, liveNames, macosVersion, osLabel, registerReportRoutes, type ReportRouteDeps } from '../src/server-report.js';
 import type { CombConfig, Credentials, Exec, State } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
+import { neverLeaves } from './fixtures/never-leaves.js';
 import { fakeLog, GITHUB_ENTRY, workspacesAt } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 
@@ -68,6 +69,18 @@ test('the toast\'s error text is masked with the log\'s alias table, before it: 
     version: '0.1.0', os: 'macOS 15.1 · arm64', log: 'INFO <workspace-2>:3 in <workspace-1>',
     error: 'Could not start the session\nspawn claude ENOENT in <workspace-1> at <path>',
   });
+});
+
+test('nothing of what never leaves is in the report: names, paths and tokens (#761)', async (t) => {
+  const secrets = neverLeaves();
+  const named = (kind: ReportName['kind'], value: string): ReportName => ({ kind, key: value, value });
+  const h = await routes(t, { names: async () => [named('repo', secrets.repository), named('task', secrets.branch), named('task', secrets.title)] });
+  const text = `failed on ${Object.values(secrets).join(' ; ')}`;
+  await writeFile(join(h.home, LOG_FILE), `WARN ${text}\n`);
+  const [status, body] = await h.post({ error: text });
+  assert.equal(status, 200);
+  for (const [kind, secret] of Object.entries(secrets)) assert.ok(!JSON.stringify(body).includes(secret), kind);
+  assert.match((body as { log: string }).log, /<token>/);
 });
 
 test('POST /report with no hive.log answers an empty log; an error that is not a string is a 400 (#736)', async (t) => {
