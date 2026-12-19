@@ -56,6 +56,8 @@ jobs:
     with:
       version: ${{ needs.validate.outputs.version }}
       smoke: false # ci.yml smoked the same scripts on this commit (#1162)
+    secrets: # #761: a dry run on a pull request packages with no key, as ci.yml does
+      telemetry_key: ${{ github.event_name == 'workflow_dispatch' && secrets.TELEMETRY_KEY || '' }}
 
   mac:
     needs: validate
@@ -63,6 +65,8 @@ jobs:
     with:
       version: ${{ needs.validate.outputs.version }}
       smoke: false # ci.yml smoked the same scripts on this commit (#1162)
+    secrets: # #761: a dry run on a pull request packages with no key, as ci.yml does
+      telemetry_key: ${{ github.event_name == 'workflow_dispatch' && secrets.TELEMETRY_KEY || '' }}
 
   linux:
     needs: validate
@@ -70,6 +74,8 @@ jobs:
     with:
       version: ${{ needs.validate.outputs.version }}
       smoke: false # ci.yml smoked the same scripts on this commit (#1162)
+    secrets: # #761: a dry run on a pull request packages with no key, as ci.yml does
+      telemetry_key: ${{ github.event_name == 'workflow_dispatch' && secrets.TELEMETRY_KEY || '' }}
 
   release:
     name: release (draft)
