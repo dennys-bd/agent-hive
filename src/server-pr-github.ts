@@ -12,9 +12,9 @@ import { prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
 import {
   CHANGED_MESSAGE, clearSentDrafts, countMerged, githubRefusal, markMerged, MERGE_NO_PERMISSION, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE, PR_ROUTE,
-  type PrRouteDeps, type PrTarget, prTarget, readPrFile, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
+  type PrRouteDeps, type PrTarget, prTarget, readPrFile, RERUN_NO_PERMISSION, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
 } from './server-pr.js';
-import { gitlabComment, gitlabEdit, gitlabLineComment, gitlabMerge, gitlabReply, gitlabResolve, gitlabReview } from './server-pr-gitlab.js';
+import { gitlabComment, gitlabEdit, gitlabLineComment, gitlabMerge, gitlabReply, gitlabRerun, gitlabResolve, gitlabReview } from './server-pr-gitlab.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
@@ -23,8 +23,6 @@ import { PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX } from './types.j
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_FORBIDDEN = 403;
-const RERUN_NO_PERMISSION = 'sem permissão para re-executar neste repositório';
-const CHECKS_NOT_READ_MESSAGE = 'GitLab PR checks are not read yet'; // #790 reads them
 const COMMENT_MESSAGE = `head (o sha que a página mostrou), anchor e text (1 a ${REVIEW_TEXT_MAX} caracteres) são obrigatórios`;
 const TEXT_MESSAGE = `text precisa ter de 1 a ${REVIEW_TEXT_MAX} caracteres`;
 const RESOLVE_MESSAGE = 'resolved precisa ser true ou false';
@@ -247,7 +245,7 @@ function registerRerunRoute(app: Express, deps: PrRouteDeps): void {
   app.post(`${PR_ROUTE}/checks/rerun`, async (req: Request, res: Response) => {
     const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
-    if (found.ref.host !== GITHUB_HOST) return refuse(res, { status: HTTP_CONFLICT, message: CHECKS_NOT_READ_MESSAGE });
+    if (found.ref.host !== GITHUB_HOST) return gitlabRerun(deps, res, found);
     if (await openPr(deps, res, found.url) === undefined) return;
     const subject = `pr #${prNumber(found.url)}`;
     let read: ReturnType<typeof parseCi>[number] | undefined;

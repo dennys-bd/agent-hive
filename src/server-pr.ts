@@ -44,6 +44,8 @@ export const UNKNOWN_THREAD_MESSAGE = 'conversa desconhecida';
 /** The merge route's words (#592, #854), GitHub's and GitLab's alike (#1061). */
 export const STALE_MESSAGE = 'o PR mudou desde a última leitura, atualize';
 export const MERGE_NO_PERMISSION = 'sem permissão de escrita neste repositório';
+/** The checks re-run's refusal (#854), GitHub's and GitLab's alike (#790). */
+export const RERUN_NO_PERMISSION = 'sem permissão para re-executar neste repositório';
 export const METHOD_MESSAGE = 'método de merge não permitido neste repositório';
 /** An approval or a change request on one's own PR (#758): GitHub refuses it, GitLab may allow it by setting; the Hive refuses it on both (#1060). */
 export const OWN_MESSAGE = 'não dá para aprovar o próprio PR, nem pedir mudanças nele';

@@ -10,6 +10,7 @@ import { registerPrGithubRoutes } from '../src/server-pr-github.js';
 import { type CombConfig, type Exec, PR_BODY_MAX, type PrDraft, type PrReviewFile, type Workspace } from '../src/types.js';
 import { fakeGitlabApi, type GitlabCall } from './fake-gitlab.js';
 import { fakeMachine } from './fake-machine.js';
+import { bridge, commitStatus, job, mrCi, pipeline } from './fixtures/gitlab-ci.js';
 
 // acme/platform/app on gitlab.com, the lab workspace's origin; MR 7 written through a fake GitLab under the host's account (#1059)
 const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
@@ -139,10 +140,30 @@ test('a thread a GitLab MR does not have is the 404: a malformed id, a discussio
   assert.deepEqual(await post(`${merged.base}${PAGE}/threads/${THREAD}/reply`, { text: 'x' }), [409, { error: 'PR não está aberto' }]);
 });
 
-test('the checks re-run on a GitLab MR is the 409 with its words, before any GitLab call (#1059)', async (t) => {
-  const s = await serve(t, OPEN);
-  assert.deepEqual(await post(`${s.base}${PAGE}/checks/rerun`, {}), [409, { error: 'GitLab PR checks are not read yet' }]);
-  assert.deepEqual(s.calls, []);
+const RETRY = 'POST projects/acme%2Fapp/pipelines/900/retry';
+const CHILD_RETRY = 'POST projects/acme%2Finfra/pipelines/950/retry';
+const withJobs = (...jobs: unknown[]): Record<string, unknown> => ({ ...OPEN, 'POST graphql': mrCi(pipeline(jobs)) });
+
+test('the checks re-run on a GitLab MR retries each failed pipeline once, its own and a child\'s, then refetches the page and answers how many (#790)', async (t) => {
+  const failed = [job(1, 'build', 'FAILED'), job(2, 'test', 'CANCELED'), bridge(3, 'deploy', 'FAILED', 950), commitStatus(4, 'jenkins', 'FAILED', 'https://ci.example.com/1')];
+  const s = await serve(t, { ...withJobs(...failed), [RETRY]: {}, [CHILD_RETRY]: {} });
+  assert.deepEqual(await post(`${s.base}${PAGE}/checks/rerun`, {}), [200, { ok: true, runs: 2 }]);
+  assert.deepEqual(s.calls.map((call) => `${call.method} ${call.path}`), [`GET ${MR}`, 'POST graphql', RETRY, CHILD_RETRY]);
+  assert.deepEqual(s.events, [REFETCHED, NOTIFIED]);
+  const green = await serve(t, withJobs(job(1, 'build', 'SUCCESS')));
+  assert.deepEqual(await post(`${green.base}${PAGE}/checks/rerun`, {}), [200, { ok: true, runs: 0 }]);
+});
+
+test('the checks re-run on a GitLab MR is refused: 403 without the right to retry, 409 once merged, 503 with no account, 502 with GitLab\'s words (#790)', async (t) => {
+  const rerun = async (s: Served): Promise<[number, unknown]> => post(`${s.base}${PAGE}/checks/rerun`, {});
+  const guest = await serve(t, { ...OPEN, 'POST graphql': mrCi(pipeline([job(1, 'build', 'FAILED')], { userPermissions: { updatePipeline: false } })) });
+  assert.deepEqual(await rerun(guest), [403, { error: 'sem permissão para re-executar neste repositório' }]);
+  assert.deepEqual([guest.calls.length, guest.events], [2, []], 'nothing retried');
+  assert.deepEqual(await rerun(await serve(t, { [`GET ${MR}`]: { ...MR_BODY, state: 'merged' } })), [409, { error: 'PR não está aberto' }]);
+  assert.deepEqual(await rerun(await serve(t, OPEN, { account: false })), [503, { error: 'could not reach GitLab' }]);
+  const refused = await serve(t, { ...withJobs(job(1, 'build', 'FAILED')), [RETRY]: new GitlabHttpError(409, 'already retrying') });
+  assert.deepEqual(await rerun(refused), [502, { error: 'gitlab api: HTTP 409: already retrying' }]);
+  assert.deepEqual(refused.warnings, ['pr #7: GitLab refused the write: gitlab api: HTTP 409: already retrying']);
 });
 
 const BASE = 'b'.repeat(40);
