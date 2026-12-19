@@ -41,15 +41,20 @@ test('UI Design adds the verdict and the brief to Spec, opens the designer and c
   const flow = build('delivery', { uiDesign: true });
   assert.deepEqual(names(flow), ['Spec', 'UI Design', 'Plan', 'Dev', 'CI', 'In Review', 'Done']);
   assert.deepEqual(stage(flow, 'Spec').verdicts, ['bounded', 'plan', 'ui-design']);
-  assert.match(stage(flow, 'Spec').prompt!, /^\/hive:spec \{title\}\n\n\{body\}\n\nWhen this task has screens .*"designBrief"/);
+  assert.match(stage(flow, 'Spec').prompt!, /^\/hive:spec \{title\}\n\n\{body\}\n\nDecide whether this task needs its screens designed/);
+  for (const part of [/The default is no/, /a new screen or user flow/, /real alternatives/, /an ambiguity in the task/, /Architecture .* is settled in the spec/, /`Open points:`[\s\S]*`feasibility:`/, /"designBrief"/]) assert.match(stage(flow, 'Spec').prompt!, part);
   const design = stage(flow, 'UI Design');
   assert.deepEqual([design.specializedAgent, design.clearSession], ['hive:designer', true]);
-  assert.match(design.prompt!, /\{result\.designBrief\}[\s\S]*"designHandoff"/);
+  assert.match(design.prompt!, /\{result\.designBrief\}[\s\S]*"design": /);
+  assert.doesNotMatch(design.prompt!, /designHandoff/);
   assert.equal(route(flow, 'Spec', 'verdict', 'ui-design')?.to, 'UI Design');
   const back = route(flow, 'UI Design', 'done');
   assert.deepEqual([back?.to, back?.session], ['Spec', { continueOf: 'Spec' }]);
-  assert.match(back!.prompt!, /\{result\.designHandoff\}/);
+  assert.match(back!.prompt!, /\{result\.design\}/);
+  assert.doesNotMatch(back!.prompt!, /designHandoff/);
+  assert.match(back!.prompt!, /"ui-design" and a new "designBrief" again only for a question this design itself opened/);
   assert.deepEqual(stage(build('delivery'), 'Spec').verdicts, ['bounded', 'plan'], 'off: Spec knows nothing of it');
+  assert.doesNotMatch(stage(build('delivery'), 'Spec').prompt!, /designBrief|ui-design|Open points/);
 });
 
 test('CI off hands Dev\'s done to the stage after it, and no transition names CI (#368)', () => {
