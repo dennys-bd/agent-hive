@@ -44,6 +44,8 @@ export const UNKNOWN_THREAD_MESSAGE = 'conversa desconhecida';
 /** The merge route's words (#592, #854), GitHub's and GitLab's alike (#1061). */
 export const STALE_MESSAGE = 'o PR mudou desde a última leitura, atualize';
 export const MERGE_NO_PERMISSION = 'sem permissão de escrita neste repositório';
+/** The checks re-run's refusal (#854), GitHub's and GitLab's alike (#790). */
+export const RERUN_NO_PERMISSION = 'sem permissão para re-executar neste repositório';
 export const METHOD_MESSAGE = 'método de merge não permitido neste repositório';
 /** An approval or a change request on one's own PR (#758): GitHub refuses it, GitLab may allow it by setting; the Hive refuses it on both (#1060). */
 export const OWN_MESSAGE = 'não dá para aprovar o próprio PR, nem pedir mudanças nele';
@@ -311,7 +313,7 @@ function registerDraftEdits(app: Express, deps: PrRouteDeps): void {
   });
 }
 
-// The checks the open page reloads on a readModel event (#758, #187): from the model, no GitHub call. A GitLab MR has none until #790 (#1056)
+// The checks the open page reloads on a readModel event (#758, #187): from the model, no call to the host
 function registerChecksRoute(app: Express, deps: PrRouteDeps): void {
   app.get(`${PR_ROUTE}/checks`, async (req: Request, res: Response) => {
     const found = await prTarget(deps, req, res, { gitlab: true });

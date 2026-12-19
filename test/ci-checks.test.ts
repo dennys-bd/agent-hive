@@ -222,15 +222,32 @@ test('parseCi reads a signatures rule from the base\'s rulesets too, which refUp
   assert.equal(parseCi([A], { p0: ruled(['PULL_REQUEST', 'DELETION', 7]) })[0].unsigned, undefined);
 });
 
-test('an unread read (a GitLab PR, #1052) counts no check and never passes: beside a passed PR the verdict is pending and names it; a failure elsewhere still fails', () => {
-  const mr = 'https://gitlab.com/acme/app/-/merge_requests/3';
-  const unread: CiPrRead = { url: mr, head: '', checks: [], unread: true };
-  const every = { ciChecks: 'all' as const };
-  assert.deepEqual(ciVerdict([read([check('build', 'success')]), unread], every), {
-    kind: 'pending', done: 1, total: 1, waitingPr: false, pending: [], unread: [mr], fellBack: false, checks: [{ name: 'build', state: 'success' }],
-  });
-  assert.deepEqual(ciVerdict([unread], { ciChecks: 'required' }), { kind: 'pending', done: 0, total: 0, waitingPr: false, pending: [], unread: [mr], fellBack: false, checks: [] }, 'no fallback marked for a PR not read');
-  assert.equal(ciVerdict([read([check('build', 'failure')]), unread], every).kind, 'failed');
+test('required on a GitLab MR is every job without allow_failure, with no fallback: an optional failure fails only all, a read of optional jobs alone passes, one with no job holds unless it runs no CI (#790)', () => {
+  const mr = (checks: CiCheck[], extra: Partial<CiPrRead> = {}): CiPrRead => read(checks, { byJob: true, ...extra });
+  const lint: CiCheck = { ...check('lint', 'failure'), optional: true };
+  const [required, all] = [{ ciChecks: 'required' as const }, { ciChecks: 'all' as const }];
+  assert.deepEqual(ciVerdict([mr([check('build', 'success'), lint])], required), { kind: 'passed', fellBack: false });
+  assert.equal(ciVerdict([mr([check('build', 'success'), lint])], all).kind, 'failed');
+  assert.deepEqual(ciVerdict([mr([lint])], required), { kind: 'passed', fellBack: false });
+  assert.equal(ciVerdict([mr([check('build', 'failure'), lint])], required).kind, 'failed');
+  assert.deepEqual([ciVerdict([mr([])], required).kind, ciVerdict([mr([], { noCi: true })], required).kind], ['pending', 'passed']);
+});
+
+test('a wait that names a job GitLab skipped counts the required jobs that did not pass too: the skip alone is no pass (#790)', () => {
+  const e2e: CiCheck = { ...check('e2e', 'success'), skipped: true };
+  const named = (...others: CiCheck[]) => ciVerdict([read([e2e, ...others], { byJob: true })], { ciChecks: 'list', checks: ['e2e'] });
+  const failed = named(check('build', 'failure'), { ...check('lint', 'failure'), optional: true });
+  assert.deepEqual(failed.kind === 'failed' && failed.failed.map((c) => c.name), ['build'], 'the job to fix, not the one skipped');
+  const retried = named(check('build', 'pending'));
+  assert.deepEqual(retried.kind === 'pending' && retried.pending, ['build']);
+  assert.equal(named(check('build', 'success'), { ...check('lint', 'failure'), optional: true }).kind, 'passed');
+  assert.equal(ciVerdict([read([check('e2e', 'success'), check('build', 'failure')], { byJob: true })], { ciChecks: 'list', checks: ['e2e'] }).kind, 'passed', 'it ran: the others are not asked for');
+});
+
+test('a blocked job is listed as blocked while it waits, and no longer once it ended (#790)', () => {
+  assert.deepEqual(stageChecks([{ ...check('deploy', 'pending'), blocked: true }, { ...check('build', 'success'), blocked: true }]), [
+    { name: 'build', state: 'success' }, { name: 'deploy', state: 'pending', blocked: true },
+  ]);
 });
 
 const reviewed = (reviewDecision: string | null, ...nodes: [string, string][]) => ({ reviewDecision, latestOpinionatedReviews: { nodes: nodes.map(([id, state]) => ({ id, state })) } });

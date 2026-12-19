@@ -115,12 +115,13 @@ const checkOf = (row: CheckRow): PrCheck => ({
   ...(row.startedAt === null ? {} : { startedAt: row.startedAt }),
 });
 
-// The head's checks (#187): the worst item's state, pending when only workflows await; none with neither, as the page showed
-function checksOf(rows: CheckRow[], awaiting: string[]): PrChecks | undefined {
+// The head's checks (#187): the worst item's state, pending when only workflows await; none with neither, as the page showed. `verdict` is the
+// pipeline's own on GitLab (#790), which passes with a failed job it allows
+function checksOf(rows: CheckRow[], awaiting: string[], verdict: PrCheck['state'] | undefined): PrChecks | undefined {
   if (rows.length === 0 && awaiting.length === 0) return undefined;
   const items = rows.map(checkOf);
   const at = latest(items.map((c) => c.at));
-  return { state: worstOf(items.map((c) => c.state)) ?? 'pending', items, ...(at === undefined ? {} : { at }), ...(awaiting.length === 0 ? {} : { awaiting }) };
+  return { state: verdict ?? worstOf(items.map((c) => c.state)) ?? 'pending', items, ...(at === undefined ? {} : { at }), ...(awaiting.length === 0 ? {} : { awaiting }) };
 }
 
 // The timeline's reviews and general comments (#758), each a stored row; a dismissed review is no event the page shows
@@ -134,9 +135,10 @@ function conversationOf(page: PrPage): Pick<StoredPr, 'reviews' | 'comments' | '
 }
 
 // The pulls row's part of the page: the poll's, the batch's and pulls/{n}'s fields
-function pullFieldsOf(page: PrPage, login: string): Omit<StoredPr, 'url' | 'id' | 'number' | 'title' | 'state' | 'body' | 'author' | 'createdAt' | 'updatedAt' | 'methods' | 'viewer' | 'canPush' | 'canEdit' | 'reviews' | 'comments' | 'approvals'> {
+function pullFieldsOf(page: PrPage, login: string, host: string): Omit<StoredPr, 'url' | 'id' | 'number' | 'title' | 'state' | 'body' | 'author' | 'createdAt' | 'updatedAt' | 'methods' | 'viewer' | 'canPush' | 'canEdit' | 'reviews' | 'comments' | 'approvals'> {
   const pull = page.pull ?? NO_PULL;
-  const checks = checksOf(page.checks, pull.awaiting);
+  const verdict = host === GITHUB_HOST || pull.checks === null || pull.checks === 'awaiting' ? undefined : pull.checks;
+  const checks = checksOf(page.checks, pull.awaiting, verdict);
   return {
     isDraft: pull.draft, mergeState: pull.mergeState, head: pull.headSha ?? '', headRef: pull.headRef, baseRef: pull.baseRef, headOwner: pull.headOwner,
     baseOwner: pull.baseOwner, commits: pull.commits, additions: pull.additions, deletions: pull.deletions, closes: pull.closes,
@@ -156,6 +158,6 @@ export function prDataOf(page: PrPage, login: string, host: string): StoredPr {
     url: buildPrLink({ host, repository: issue.repository, number: issue.number }), id: issue.nodeId, number: issue.number, title: issue.title,
     state: issue.state === 'open' ? 'open' : (mergedAt === null ? 'closed' : 'merged'), body: issue.body, author: issue.author ?? GHOST,
     createdAt: issue.createdAt, updatedAt: issue.updatedAt, methods: repo?.methods ?? [], viewer: login, canPush, canEdit: canPush || sameLogin(issue.author, login),
-    ...pullFieldsOf(page, login), ...conversationOf(page),
+    ...pullFieldsOf(page, login, host), ...conversationOf(page),
   };
 }

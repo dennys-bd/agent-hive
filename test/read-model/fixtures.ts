@@ -5,6 +5,8 @@ import { checkPath, pullPath, reviewsPath } from '../../src/read-model/pulls.js'
 import { assigneesPath, issueTypesPath, labelsPath, milestonesPath, repoPath } from '../../src/read-model/repo-scopes.js';
 import type { JiraCredential } from '../../src/credentials.js';
 import type { GitlabApi } from '../../src/gitlab/api.js';
+import { GITLAB_MR_CI_QUERY } from '../../src/gitlab/pipelines.js';
+import { GITLAB_MR_POLL_QUERY } from '../../src/read-model/gitlab-pulls.js';
 import type { RefetchDeps } from '../../src/read-model/reconcile.js';
 import type { RestAnswer, RestGet, RestQuota } from '../../src/read-model/rest.js';
 import { sourceOf, type CommentRow, type IssueRow, type PullKey, type RepoRow } from '../../src/read-model/rows.js';
@@ -12,6 +14,7 @@ import type { JiraCall, JiraIssue } from '../../src/sources/jira-queries.js';
 import type { GhItemNode, GhPullRequest } from '../../src/sources/github-queries.js';
 import type { RepoRef } from '../../src/repos/repositories.js';
 import type { Gql, ProjectPr } from '../../src/types.js';
+import { mrCi, pipeline } from '../fixtures/gitlab-ci.js';
 import { tempDir } from '../temp-dir.js';
 
 // Shaped after the answers the spike's probe recorded (#765), trimmed to the fields read and with every name replaced (#178)
@@ -253,7 +256,7 @@ export const mrNode = (iid: number, updatedAt: string, extra: Record<string, unk
   createdAt: T1, updatedAt, closedAt: null, mergedAt: null, author: { username: 'ana' },
   labels: { nodes: [{ title: 'bug' }] }, assignees: { nodes: [{ username: 'bob' }, { username: 'ana' }] }, userNotesCount: 2,
   diffHeadSha: GL_HEAD, detailedMergeStatus: 'MERGEABLE', approved: false, approvalsLeft: 0, approvedBy: { nodes: [] }, reviewers: { nodes: [] },
-  ...extra,
+  headPipeline: null, ...extra,
 });
 const pageInfo = (endCursor: string | null): Record<string, unknown> => ({ hasNextPage: endCursor !== null, endCursor });
 /** One page of GITLAB_MR_QUERY's answer: the project and these MRs; a cursor says another page follows. */
@@ -264,6 +267,9 @@ export const mrPage = (nodes: unknown[], endCursor: string | null = null, projec
 export const mrIdsPage = (ids: string[], endCursor: string | null = null): Record<string, unknown> => ({
   data: { project: { mergeRequests: { pageInfo: pageInfo(endCursor), nodes: ids.map((id) => ({ id })) } } },
 });
+
+/** GITLAB_MR_POLL_QUERY's answer (#790). */
+export const mrPollAnswer = (nodes: unknown[]): Record<string, unknown> => ({ data: { project: { mergeRequests: { nodes } } } });
 
 // #1056: a merge request's page as GITLAB_MR_PAGE_QUERY answers it: a branch of bob's fork into acme/platform, 3 commits, +10 -4
 /** A note's GraphQL global id, as GitLab names it. */
@@ -295,31 +301,42 @@ export const closesPath = (iid: number): string => `${GL_PROJECT_PATH}/merge_req
 export const GL_SETTINGS: Record<string, unknown> = { merge_method: 'merge', squash_option: 'default_off' };
 
 export interface GitlabCall { query: string; variables: Record<string, unknown> }
+/** What a fake GitLab answers the round's poll and the job reads (#790), each in order; past the end, no MR and a pipeline with no job. */
+export interface GitlabCiAnswers { polls?: unknown[]; jobs?: unknown[] }
 /** A GitlabApi whose graphql answers `answers` in order and whose get answers `rest` by path (an Error is thrown), recording each call;
- * post, put, delete, a path `rest` lacks, and a graphql call past the end fail. */
-export function fakeGitlab(answers: unknown[], rest: Record<string, unknown> = {}): { api: GitlabApi; calls: GitlabCall[]; gets: string[] } {
+ * post, put, delete, a path `rest` lacks, and a graphql call past the end fail. The poll and the job reads are recorded apart, so a test about
+ * neither says nothing of them. */
+export function fakeGitlab(
+  answers: unknown[], rest: Record<string, unknown> = {}, ci: GitlabCiAnswers = {},
+): { api: GitlabApi; calls: GitlabCall[]; gets: string[]; polls: GitlabCall[]; jobReads: GitlabCall[] } {
   const queue = [...answers];
-  const calls: GitlabCall[] = [];
+  const [pollQueue, jobQueue] = [[...(ci.polls ?? [])], [...(ci.jobs ?? [])]];
+  const [calls, polls, jobReads]: [GitlabCall[], GitlabCall[], GitlabCall[]] = [[], [], []];
   const gets: string[] = [];
   const refuse = async (): Promise<never> => {
     throw new Error('fake gitlab: only graphql and get are answered');
   };
+  const bodyOf = (answer: unknown): { body: unknown } => {
+    if (answer instanceof Error) throw answer;
+    return { body: answer };
+  };
   const api: GitlabApi = {
-    post: refuse, put: refuse, delete: refuse,
+    post: refuse, put: refuse, delete: refuse, text: refuse,
     get: async (path) => {
       gets.push(path);
       if (!Object.hasOwn(rest, path)) throw new Error(`fake gitlab: no answer for ${path}`);
-      const answer = rest[path];
-      if (answer instanceof Error) throw answer;
-      return { body: answer };
+      return bodyOf(rest[path]);
     },
     graphql: async (query, variables) => {
-      calls.push({ query, variables });
-      if (queue.length === 0) throw new Error('fake gitlab: no answer left');
-      const answer = queue.shift();
-      if (answer instanceof Error) throw answer;
-      return { body: answer };
+      const isPoll = query === GITLAB_MR_POLL_QUERY;
+      if (!isPoll && query !== GITLAB_MR_CI_QUERY) {
+        calls.push({ query, variables });
+        if (queue.length === 0) throw new Error('fake gitlab: no answer left');
+        return bodyOf(queue.shift());
+      }
+      (isPoll ? polls : jobReads).push({ query, variables });
+      return bodyOf(isPoll ? (pollQueue.shift() ?? mrPollAnswer([])) : (jobQueue.shift() ?? mrCi(pipeline([]))));
     },
   };
-  return { api, calls, gets };
+  return { api, calls, gets, polls, jobReads };
 }

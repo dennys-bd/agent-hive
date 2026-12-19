@@ -28,6 +28,15 @@ test('a page answers the project\'s repos row and each MR as its issue row, flag
   assert.deepEqual(mrPageOf(GL_HOST, GL_SOURCE, GL_REPO, mrPage([])), { repo: page.repo, mrs: [], skipped: [] }, 'an empty page moves no cursor');
 });
 
+test('an MR\'s checks are its pipeline\'s verdict: a skipped one and none say nothing, any status not ended is pending (#790)', () => {
+  const cases: [string | null, string | null][] = [
+    ['SUCCESS', 'success'], ['FAILED', 'failure'], ['CANCELED', 'failure'], ['SKIPPED', null], [null, null], ['RUNNING', 'pending'], ['MANUAL', 'pending'], ['A_STATUS_TO_COME', 'pending'],
+  ];
+  for (const [status, checks] of cases) {
+    assert.equal(rowsOf(mrNode(1, T1, { headPipeline: status === null ? null : { status } }))[0]?.poll.checks, checks, String(status));
+  }
+});
+
 test('every detailedMergeStatus of the map, and any other, reads its merge state (#1055)', () => {
   const blocked = ['CI_MUST_PASS', 'CI_STILL_RUNNING', 'NOT_APPROVED', 'REQUESTED_CHANGES', 'DISCUSSIONS_NOT_RESOLVED', 'BLOCKED_STATUS', 'NOT_OPEN',
     'EXTERNAL_STATUS_CHECKS', 'JIRA_ASSOCIATION_MISSING', 'SECURITY_POLICY_VIOLATIONS'];

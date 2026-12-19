@@ -4,7 +4,9 @@ import { recordsOf, withRecord } from '../src/activities.js';
 import type { GitlabGraphqlAccess } from '../src/gitlab/pr-reviews.js';
 import { reduce } from '../src/orchestrator.js';
 import { createCiReader } from '../src/server-ci.js';
-import type { HiveEvent, Stage, State, Transition } from '../src/types.js';
+import type { Effect, HiveEvent, Stage, State, Transition } from '../src/types.js';
+import { fakeGitlabApi } from './fake-gitlab.js';
+import { job, mrCi, pipeline } from './fixtures/gitlab-ci.js';
 import { approve, listed, live, PASSED, polled } from './fixtures/stage-wait.js';
 import { APP, CHANGES, ONLY_REVIEWS, SITE, waiting, WITH_APPROVAL } from './fixtures/stage-wait-reviews.js';
 
@@ -29,15 +31,19 @@ const DISMISSED = ['REVIEW_REQUIRED', 'DISMISSED'] as const;
 // The reader over a live state: every event it dispatches goes through reduce, as the server's dispatch does; `slow` runs while the first dispatch
 // is still awaited, as a next stage's worktree setup holds it
 function harness(start: State, gql: (query: string) => unknown, slow?: () => Promise<void>, gitlab: GitlabGraphqlAccess = async () => undefined) {
-  const h = { state: start, queries: [] as string[], events: [] as HiveEvent[], errors: [] as string[] };
+  const h = { state: start, queries: [] as string[], events: [] as HiveEvent[], effects: [] as Effect[], errors: [] as string[] };
   const reader = createCiReader({
     gql: async (query) => { h.queries.push(query); return gql(query); },
-    gitlab,
+    gitlab: async (host) => {
+      const api = await gitlab(host);
+      return api === undefined ? undefined : { ...fakeGitlabApi({}).api, ...api };
+    },
     exec: async () => ({ stdout: '' }),
     dispatch: async (event) => {
       h.events.push(event);
       const { state, effects } = reduce(h.state, event);
       h.state = state;
+      h.effects.push(...effects);
       if (h.events.length === 1) await slow?.();
       return effects;
     },
@@ -185,11 +191,38 @@ test('an MR in reviewsExcept is never asked for and passes with no account, even
   assert.deepEqual([passedOf(both.h.state), both.h.errors], [['reviews'], ['ci read: HTTP 502']], 'no account, and nothing said of it');
 });
 
-test('a wait checking only ci asks GitLab nothing, and its MR still reads unread (#1185)', async () => {
-  const { gitlab, asked } = gitlabOf(() => mrAnswer(true));
-  const { h, reader } = harness(waiting({ ...CI_AND_REVIEWS, conditions: ['ci'] }, [PASSED], MR), () => ({}), undefined, gitlab);
+test('a wait checking only the reviews asks no CI of its MR, and one checking only ci no reviews (#790)', async () => {
+  for (const [conditions, field] of [[['reviews'], 'approved'], [['ci'], 'headPipeline']] as const) {
+    const queries: string[] = [];
+    const gitlab: GitlabGraphqlAccess = async () => ({ graphql: async (query) => { queries.push(query); return { body: {} }; } });
+    const { reader } = harness(waiting({ ...CI_AND_REVIEWS, conditions: [...conditions] }, [PASSED], MR), () => ({}), undefined, gitlab);
+    await reader.readAll();
+    assert.deepEqual([queries.length, queries.every((query) => query.includes(field))], [1, true], field);
+  }
+});
+
+test('an MR\'s failed pipeline is retried once for its head; failing again ends the wait in ciFailed with the job\'s name, link and log (#790)', async () => {
+  let finishedAt = '2026-10-01T10:00:00Z';
+  const { api, calls } = fakeGitlabApi({
+    'POST graphql': () => mrCi(pipeline([job(1, 'build', 'FAILED', { finishedAt })])),
+    'POST projects/acme%2Fapp/pipelines/900/retry': {}, 'TEXT projects/acme%2Fapp/jobs/1/trace': 'boom\n',
+  });
+  const { h, reader } = harness(waiting({ conditions: ['ci'], ciChecks: 'required', rerunOnce: true }, [PASSED, CI_FAILS], MR), () => ({}), undefined, async () => api);
   await reader.readAll();
-  assert.deepEqual([asked, h.events.map((e) => (e.type === 'ciRead' ? e.prs.map((p) => p.unread) : e.type))], [[], [[true]]]);
+  const rerun = h.effects.find((e) => e.type === 'ciRerun');
+  assert.ok(rerun?.type === 'ciRerun');
+  await reader.rerun(rerun);
+  await reader.readAll();
+  assert.equal(h.effects.some((e) => e.type === 'ciCollect'), false, 'the old failure is not the retry\'s');
+  finishedAt = '2099-01-01T00:00:00Z';
+  await reader.readAll();
+  const collect = h.effects.find((e) => e.type === 'ciCollect');
+  assert.ok(collect?.type === 'ciCollect');
+  await reader.collect(collect);
+  assert.equal(calls.filter((call) => call.path.endsWith('/retry')).length, 1);
+  const failed = h.events.at(-1);
+  assert.ok(failed?.type === 'ciFailed');
+  assert.deepEqual([failed.names, failed.output, stageOf(h.state)], [['build'], 'build · #4 · https://gitlab.com/acme/app/-/jobs/1\nboom', 'Build']);
 });
 
 // Two tasks waiting in the same stage: the first with APP open, the second with SITE

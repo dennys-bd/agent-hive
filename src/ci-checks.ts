@@ -141,17 +141,21 @@ export function matches(name: string, pattern: string): boolean {
 }
 
 /** The checks of one PR the stage counts, and whether required fell back to all. A required name or a pattern no check reports yet is a pending
- * entry named after it, so the count shows it. */
+ * entry named after it, so the count shows it. On GitLab (#790) required is every job without allow_failure, the rule it passes a pipeline by,
+ * so nothing falls back: an MR whose every job is optional requires none. */
 export function considered(read: CiPrRead, ciChecks: CiChecks, patterns: readonly string[] = []): { checks: CiCheck[]; fellBack: boolean } {
   const missing = (name: string): CiCheck => ({ name, pr: read.url, state: 'pending' });
+  if (ciChecks === 'required' && read.byJob === true) return { checks: read.checks.filter((c) => c.optional !== true), fellBack: false };
   const required = read.required ?? [];
   if (ciChecks === 'all' || (ciChecks === 'required' && required.length === 0)) return { checks: read.checks, fellBack: ciChecks === 'required' };
   if (ciChecks === 'required') {
     return { checks: required.flatMap((name) => { const found = read.checks.filter((c) => c.name === name); return found.length > 0 ? found : [missing(name)]; }), fellBack: false };
   }
   const found = read.checks.filter((c) => patterns.some((p) => matches(c.name, p)));
+  // #790: GitLab skips a job behind a failed one, which the list may not name: a named job that did not run counts the required ones that did not pass
+  const causes = found.some((c) => c.skipped === true) ? read.checks.filter((c) => c.optional !== true && c.state !== 'success' && !found.includes(c)) : [];
   const unmatched = patterns.filter((p) => !read.checks.some((c) => matches(c.name, p))).map(missing);
-  return { checks: [...found, ...unmatched], fellBack: false };
+  return { checks: [...found, ...causes, ...unmatched], fellBack: false };
 }
 
 // #914: the running block's order: finished first, then running, then queued
@@ -162,11 +166,11 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0); 
 // A status context's targetUrl is any integration's text and becomes a link the user clicks: only https reaches the page
 const isHttps = (url: string | undefined): url is string => url?.startsWith('https://') === true;
 
-function stageCheck({ name, state, url, startedAt, queuedAt, at }: CiCheck): StageCiCheck {
+function stageCheck({ name, state, url, startedAt, queuedAt, at, blocked }: CiCheck): StageCiCheck {
   return {
     name: cleanName(name), state, ...(isHttps(url) ? { url } : {}), ...(startedAt === undefined ? {} : { startedAt }),
     ...(state !== 'pending' || queuedAt === undefined ? {} : { queuedAt }), // #598: the queue's clock, only while it waits
-    ...(state === 'pending' || at === undefined ? {} : { completedAt: at }),
+    ...(state === 'pending' || at === undefined ? {} : { completedAt: at }), ...(state === 'pending' && blocked === true ? { blocked } : {}),
   };
 }
 
@@ -175,31 +179,29 @@ export function stageChecks(checks: readonly CiCheck[]): StageCiCheck[] {
   return checks.map(stageCheck).sort((a, b) => rankOf(a) - rankOf(b) || compare(orderKey(a), orderKey(b)) || compare(a.name, b.name));
 }
 
-/** What a read means for the stage: failed as soon as a counted check is a failure; passed when every PR has counted checks, or runs no CI
- * (#11), and all are successes; else pending, with the count, whether no PR is open, and the pending names. fellBack: some PR's required fell back to all.
- * awaiting: nothing failed and a workflow waits for a maintainer's approval, which ends nothing (#854). checks: the considered ones, ordered for the running block (#914).
- * unread: the GitLab PRs whose CI is not read (#1052), present only when there is one; they count no check and keep the verdict from passing. */
+// A PR with no counted check is done when it runs no CI (#11), or on GitLab when it has jobs and requires none (#790); else it still waits for one
+const isSettled = (read: CiPrRead, counted: readonly CiCheck[]): boolean => counted.length > 0 || read.noCi === true || (read.byJob === true && read.checks.length > 0);
+
+/** What a read means for the stage: failed as soon as a counted check is a failure; passed when every PR has counted checks, runs no CI (#11) or
+ * requires no job (#790), and all are successes; else pending, with the count, whether no PR is open, and the pending names. fellBack: some PR's required fell back to all.
+ * awaiting: nothing failed and a workflow waits for a maintainer's approval, which ends nothing (#854). checks: the considered ones, ordered for the running block (#914). */
 export type CiVerdict =
-  | { kind: 'pending'; done: number; total: number; waitingPr: boolean; pending: string[]; unread?: string[]; fellBack: boolean; checks: StageCiCheck[] }
+  | { kind: 'pending'; done: number; total: number; waitingPr: boolean; pending: string[]; fellBack: boolean; checks: StageCiCheck[] }
   | { kind: 'passed'; fellBack: boolean }
   | { kind: 'failed'; failed: CiCheck[]; fellBack: boolean; checks: StageCiCheck[] }
   | { kind: 'awaiting'; workflows: string[]; fellBack: boolean; checks: StageCiCheck[] };
 
 export function ciVerdict(reads: readonly CiPrRead[], stage: Pick<Stage, 'ciChecks' | 'checks'>): CiVerdict {
-  const unread = reads.filter((r) => r.unread === true).map((r) => r.url);
-  const known = reads.filter((r) => r.unread !== true); // an unread PR has no required list to fall back from
-  const each = known.map((r) => considered(r, stage.ciChecks ?? 'required', stage.checks));
+  const each = reads.map((r) => considered(r, stage.ciChecks ?? 'required', stage.checks));
   const fellBack = each.some((c) => c.fellBack);
   const checks = each.flatMap((c) => c.checks);
   const listed = stageChecks(checks); // #914: the same checks the count adds up, so the block's lines explain the card's n/total
   const failed = checks.filter((c) => c.state === 'failure');
   if (failed.length > 0) return { kind: 'failed', failed, fellBack, checks: listed };
-  const workflows = [...new Set(known.flatMap((r) => r.awaiting ?? []))]; // #854: GitHub ran nothing for them, so the counted checks cannot pass yet
+  const workflows = [...new Set(reads.flatMap((r) => r.awaiting ?? []))]; // #854: GitHub ran nothing for them, so the counted checks cannot pass yet
   if (workflows.length > 0) return { kind: 'awaiting', workflows, fellBack, checks: listed };
   const pending = checks.filter((c) => c.state === 'pending').map((c) => c.name);
-  const isDone = known.length > 0 && pending.length === 0 && each.every((c, i) => c.checks.length > 0 || known[i].noCi === true);
-  if (isDone && unread.length === 0) return { kind: 'passed', fellBack };
-  return {
-    kind: 'pending', done: checks.length - pending.length, total: checks.length, waitingPr: reads.length === 0, pending, ...(unread.length > 0 ? { unread } : {}), fellBack, checks: listed,
-  };
+  const isDone = reads.length > 0 && pending.length === 0 && each.every((c, i) => isSettled(reads[i], c.checks));
+  if (isDone) return { kind: 'passed', fellBack };
+  return { kind: 'pending', done: checks.length - pending.length, total: checks.length, waitingPr: reads.length === 0, pending, fellBack, checks: listed };
 }

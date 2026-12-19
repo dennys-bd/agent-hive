@@ -1,10 +1,10 @@
 // The PR page's writes on a GitLab MR (#1059, #1060, #1061): a general note, the title and description, a thread's reply and its resolve, a
-// line comment and the review, each under the host's account after the open guard, and the merge with its own guard. server-pr-github.ts's
-// routes branch here on the host; a GitHub PR
-// never reaches this file.
+// line comment, the review and the checks' re-run (#790), each under the host's account after the open guard, and the merge with its own guard.
+// server-pr-github.ts's routes branch here on the host; a GitHub PR never reaches this file.
 import type { Response } from 'express';
 import type { GitlabApi } from './gitlab/api.js';
 import { GitlabUnreachable } from './gitlab/changes.js';
+import { readMrCi, retryPipeline } from './gitlab/pipelines.js';
 import { type MergeGuard, mergeGuard, mergeMr, MrHeadMoved, projectMethods } from './gitlab/pr-merge.js';
 import { type MrRefusalReason, type MrReviewAsk, MrReviewRefused, postLineComment, sendMrReview } from './gitlab/pr-review.js';
 import { discussionThread, editMr, type MrGuard, mrGuard, postNote, replyToThread, resolveThread, UnknownThread } from './gitlab/pr-writes.js';
@@ -13,7 +13,7 @@ import { mergeStateOfMr } from './read-model/gitlab-normalize.js';
 import type { IssueEdit } from './repos/github-repos.js';
 import {
   CHANGED_MESSAGE, clearSentDrafts, countMerged, githubRefusal, markMerged, MERGE_NO_PERMISSION, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE,
-  type PrRouteDeps, type PrTarget, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
+  type PrRouteDeps, type PrTarget, RERUN_NO_PERMISSION, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
 } from './server-pr.js';
 import { refuse } from './server-review.js';
 import type { Refusal } from './server-tasks.js';
@@ -75,11 +75,11 @@ async function written(deps: PrRouteDeps, res: Response, found: PrTarget, write:
 
 // Every write broadcasts prReview (#592), as GitHub's. A note, an edit or a review first refetches the MR's page past the cooldown, so the next
 // GET shows it; refetchGitlab never rejects (the loop logs a failure), so a write GitLab took is never answered as a refusal, unless `refusal`
-// says what GitLab did not do (#1060). No read model: the event alone
-async function done(deps: PrRouteDeps, res: Response, found: PrTarget, { refetch, refusal }: { refetch: boolean; refusal?: Refusal }): Promise<void> {
+// says what GitLab did not do (#1060). runs: how many pipelines a re-run retried (#790). No read model: the event alone
+async function done(deps: PrRouteDeps, res: Response, found: PrTarget, { refetch, refusal, runs }: { refetch: boolean; refusal?: Refusal; runs?: number }): Promise<void> {
   if (refetch) await deps.readModel?.refetchGitlab(found.ref.host, found.ref.repository, found.number, { again: true });
   deps.notifyPrReview(found.url);
-  if (refusal === undefined) res.json({ ok: true });
+  if (refusal === undefined) res.json({ ok: true, ...(runs === undefined ? {} : { runs }) });
   else refuse(res, refusal);
 }
 
@@ -123,6 +123,25 @@ export async function gitlabResolve(deps: PrRouteDeps, res: Response, found: PrT
     return true;
   });
   if (sent) await done(deps, res, found, { refetch: false });
+}
+
+/** POST …/checks/rerun on a GitLab MR (#790): each pipeline holding a failed check of the MR's head, its own or a child's, retried once. */
+export async function gitlabRerun(deps: PrRouteDeps, res: Response, found: PrTarget): Promise<void> {
+  const { host, repository } = found.ref;
+  let runs = 0;
+  const sent = await written(deps, res, found, async (api) => {
+    const read = await readMrCi(api, { url: found.url, link: { host, repository, number: found.number } });
+    if (read.canPush === false) {
+      refuse(res, { status: HTTP_FORBIDDEN, message: RERUN_NO_PERMISSION });
+      return false;
+    }
+    const projects = new Map(read.checks.flatMap(({ state, runId, gitlab }): [number, string][] => // a pipeline's id is the host's own: no two projects share one
+      (state === 'failure' && runId !== undefined && gitlab !== undefined ? [[runId, gitlab.project]] : [])));
+    for (const [pipeline, project] of projects) await retryPipeline(api, project, pipeline);
+    runs = projects.size;
+    return true;
+  });
+  if (sent) await done(deps, res, found, { refetch: true, runs });
 }
 
 /** What a merge asks (#1061): the method and the head the page showed. */

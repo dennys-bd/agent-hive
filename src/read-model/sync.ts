@@ -25,6 +25,12 @@ export class PartialSyncError extends Error {
   }
 }
 
+/** Every failure of a round reaches the log: two at once travel as one AggregateError whose message names each. */
+export function joined(errors: readonly unknown[]): unknown {
+  if (errors.length <= 1) return errors[0];
+  return new AggregateError(errors, errors.map((err) => (err instanceof Error ? err.message : String(err))).join('; '));
+}
+
 /** Between pages only: each page is its own transaction and the scope's place is written once at its end, so stopping here loses nothing. */
 export function throwIfStopped(deps: SyncDeps): void {
   if (deps.isStopped?.() === true) throw new SyncStopped();

@@ -1,11 +1,8 @@
-import { CircleAlertIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import type { TemplateOptions } from '../../../flow-templates';
-import { GITHUB_HOST } from '../../../repo-host';
 import { DoneOptions } from '@/components/flow-template/DoneOptions';
 import type { StageNames } from '@/components/flow-template/StageLine';
 import { Switch } from '@/components/ui/switch';
-import { reloadRepositories, useRepositories } from '@/hooks/use-repositories';
 import { t } from '@/i18n';
 import type { CatalogPick } from '@/lib/template-choices';
 
@@ -34,18 +31,8 @@ function MoreSwitch({ label, checked, onChange }: { label: string; checked: bool
   return <span className="flex items-center gap-2 text-[13px]"><Switch id={id} checked={checked} onCheckedChange={onChange} /><label htmlFor={id}>{label}</label></span>;
 }
 
-// #790: the Hive reads no CI on GitLab yet. The page's repositories say whether a workspace is there; read once when nothing has read them,
-// and quietly: a first setup has no repository list to answer
-function useHasGitlab(): boolean {
-  const repositories = useRepositories();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per mount: an empty answer is an answer
-  useEffect(() => { if (repositories.length === 0) void reloadRepositories(true); }, []);
-  return repositories.some((repository) => repository.host !== GITHUB_HOST);
-}
-
 /** A template's stages that can change (#368), a row each, under "adjustments". */
 export function TemplateTuning({ pick, options, names, isAfterBad, onChange }: TemplateTuningProps) {
-  const hasGitlab = useHasGitlab();
   const isDelivery = pick === 'delivery';
   const toggle = (key: 'uiDesign' | 'ci' | 'evaluate', label: string): ReactNode => <Switch aria-label={label} checked={options[key]} onCheckedChange={(checked) => onChange({ [key]: checked })} />;
   return (
@@ -55,11 +42,7 @@ export function TemplateTuning({ pick, options, names, isAfterBad, onChange }: T
         {isDelivery && (
           <>
             <OptionRow name={names.uiDesign} text={t('template.uiDesign.text', { ...names })} toggle={toggle('uiDesign', names.uiDesign)} />
-            <OptionRow name={names.ci} text={t('template.ci.text', { ...names })} toggle={toggle('ci', names.ci)}>
-              {options.ci && hasGitlab && (
-                <p role="status" className="col-span-2 col-start-2 flex items-start gap-1.5 text-waiting text-xs"><CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />{t('template.ci.gitlab', { ...names })}</p>
-              )}
-            </OptionRow>
+            <OptionRow name={names.ci} text={t('template.ci.text', { ...names })} toggle={toggle('ci', names.ci)} />
             <OptionRow name={names.evaluate} text={t('template.evaluate.text', { ...names })} toggle={toggle('evaluate', names.evaluate)} />
           </>
         )}

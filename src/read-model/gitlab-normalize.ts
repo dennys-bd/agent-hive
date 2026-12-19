@@ -1,12 +1,12 @@
 import { mrState } from '../gitlab/mr-state.js';
 import type { PrMergeState, PrReviewDecision } from '../types.js';
 import { countOf, flagOf, type Json, listOf, nullableText, objectOf, textOf, WireError } from './normalize.js';
-import { type IssueRow, type PullFlags, type PullKey, type PullPoll, type PullRead, type RepoRow, sortedNames } from './rows.js';
+import { type IssueRow, type PullChecks, type PullFlags, type PullKey, type PullPoll, type PullRead, type RepoRow, sortedNames } from './rows.js';
 
 // One call per 100 MRs carries every list column, the reviewers' states and the approvals (#1055): REST would cost two calls per MR. The
 // reviewers' usernames are the PR page's review requests (#1056)
 export const MR_FIELDS = `id iid title description state draft createdAt updatedAt closedAt mergedAt author { username }
-      labels { nodes { title } } assignees { nodes { username } } userNotesCount diffHeadSha detailedMergeStatus
+      labels { nodes { title } } assignees { nodes { username } } userNotesCount diffHeadSha detailedMergeStatus headPipeline { status }
       approved approvalsLeft approvedBy { nodes { username } } reviewers { nodes { username mergeRequestInteraction { reviewState } } }`;
 
 /** A page of a project's MRs updated after a time, oldest update first, with the project's own fields (#1055). */
@@ -29,8 +29,8 @@ export const GITLAB_MR_IDS_QUERY = `query($fullPath: ID!, $after: String) {
 
 const BLOCKING = ['CI_MUST_PASS', 'CI_STILL_RUNNING', 'NOT_APPROVED', 'REQUESTED_CHANGES', 'DISCUSSIONS_NOT_RESOLVED', 'BLOCKED_STATUS', 'NOT_OPEN',
   'EXTERNAL_STATUS_CHECKS', 'JIRA_ASSOCIATION_MISSING', 'SECURITY_POLICY_VIOLATIONS'];
-// A pipeline that must pass blocks the merge, as GitHub's required checks do; unstable would promise a check detail GitLab gives no list
-// column for until #790
+// A pipeline that must pass blocks the merge, as GitHub's required checks do; one that need not is told by its own mark, so
+// nothing reads unstable
 const MERGE_STATES = new Map<string, PrMergeState>([
   ['MERGEABLE', 'clean'], ['CONFLICT', 'conflicts'], ['BROKEN_STATUS', 'conflicts'], ['NEED_REBASE', 'behind'], ['DRAFT_STATUS', 'draft'],
   ...BLOCKING.map((status): [string, PrMergeState] => [status, 'blocked']),
@@ -38,6 +38,18 @@ const MERGE_STATES = new Map<string, PrMergeState>([
 
 /** A detailedMergeStatus as the Hive's merge state (#1055); CHECKING, UNCHECKED, PREPARING, APPROVALS_SYNCING and any status to come read unknown. */
 export const mergeStateOfMr = (status: string | null): PrMergeState => MERGE_STATES.get(status ?? '') ?? 'unknown';
+
+// The pipeline's own verdict (#790), which counts no allowed failure. A skipped one ran nothing; a status the Hive does not know is pending
+const PIPELINES = new Map<string, PullChecks | null>([['SUCCESS', 'success'], ['FAILED', 'failure'], ['CANCELED', 'failure'], ['SKIPPED', null]]);
+function pipelineChecksOf(mr: Json): PullChecks | null {
+  if (mr.headPipeline === null) return null;
+  const known = PIPELINES.get(textOf(objectOf(mr.headPipeline, 'headPipeline'), 'status'));
+  return known === undefined ? 'pending' : known;
+}
+
+/** An MR's poll columns (#1055, #790). No head yet (an MR with no diff) reads '', as the page reads a pulls row no poll reached. */
+export const mrPollOf = (mr: Json): PullPoll =>
+  ({ headSha: nullableText(mr, 'diffHeadSha') ?? '', mergeState: mergeStateOfMr(nullableText(mr, 'detailedMergeStatus')), checks: pipelineChecksOf(mr) });
 
 /** One MR as its rows (#1055): the issues row, the flags, the read and the poll, all under one key. */
 export interface MrRows { key: PullKey; issue: IssueRow; flags: PullFlags; read: PullRead; poll: PullPoll }
@@ -94,9 +106,7 @@ export function mrRowsOf(source: string, repository: string, json: unknown): MrR
   };
   // merged_at sets merged apart from closed (LIST_STATE): an old merge GitLab kept no time for still reads merged, at its close or last update
   const flags: PullFlags = { ...key, draft: flagOf(mr, 'draft'), mergedAt: state === 'merged' ? (mergedAt ?? closedAt ?? updatedAt) : null };
-  // No head yet (an MR with no diff) reads '', as the page reads a pulls row no poll reached
-  const poll: PullPoll = { headSha: nullableText(mr, 'diffHeadSha') ?? '', mergeState: mergeStateOfMr(nullableText(mr, 'detailedMergeStatus')), checks: null };
-  return { key, issue, flags, read: { decision: decisionOf(mr), readAt: updatedAt }, poll };
+  return { key, issue, flags, read: { decision: decisionOf(mr), readAt: updatedAt }, poll: mrPollOf(mr) };
 }
 
 // The answer's project; null is a path that does not exist or the account cannot see, named so the log line says which

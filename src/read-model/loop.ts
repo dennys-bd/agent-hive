@@ -8,7 +8,7 @@ import { pollOne, syncPulls } from './pulls.js';
 import { isReconcileDue, reconcile, refetchIssue, stampReconcile, type RefetchDeps } from './reconcile.js';
 import { syncAssignees, syncIssueTypes, syncLabels, syncMilestones, syncRepo } from './repo-scopes.js';
 import type { RestGet, RestQuota } from './rest.js';
-import { EMPTY_REPORT, mergeReports, PartialSyncError, SyncStopped, syncScope, type SyncDeps, type SyncReport } from './sync.js';
+import { EMPTY_REPORT, joined, mergeReports, PartialSyncError, SyncStopped, syncScope, type SyncDeps, type SyncReport } from './sync.js';
 import type { ReportRetry } from '../source-errors.js';
 import { jiraFetch } from '../sources/jira-fetch.js';
 import type { JiraCall } from '../sources/jira-queries.js';
@@ -34,12 +34,6 @@ function reconcileDue(deps: SyncDeps, repository: string): boolean {
 }
 
 interface Independent { report: SyncReport; errors: unknown[] }
-
-// Every failure of a round reaches the log: two at once travel as one AggregateError whose message names each
-function joined(errors: unknown[]): unknown {
-  if (errors.length <= 1) return errors[0];
-  return new AggregateError(errors, errors.map((err) => (err instanceof Error ? err.message : String(err))).join('; '));
-}
 
 type RepoScope = (deps: SyncDeps, repository: string) => Promise<SyncReport>;
 /** The field editors' options (#282): what the round syncs after the repos row, and what the tab's refresh asks for now. */

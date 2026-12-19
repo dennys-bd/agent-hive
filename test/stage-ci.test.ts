@@ -43,7 +43,7 @@ test('every check a success merges passed into the record, drops the wait and mo
 test('with rerunOnce a failure re-runs its Actions runs, each once, and keeps waiting; the same head failing again fetches the logs (#834)', () => {
   const s = polled({ rerunOnce: true }).state;
   const first = read(s, [pr([check('build', 'failure', { runId: 11 }), check('test', 'failure', { runId: 11 }), check('lint', 'pending')])]);
-  assert.deepEqual(effectOf(first.effects, 'ciRerun'), { type: 'ciRerun', activityId: live(s)?.id, runs: [{ repo: 'o/r', runId: 11 }] });
+  assert.deepEqual(effectOf(first.effects, 'ciRerun'), { type: 'ciRerun', activityId: live(s)?.id, runs: [{ host: 'github.com', repo: 'o/r', runId: 11 }] });
   assert.deepEqual([live(first.state)?.ci?.reran, live(first.state)?.stopped, first.state.tasks[0].stage], [['h1'], undefined, 'ci']);
   const again = read(first.state, [pr([check('build', 'failure', { runId: 12, at: LATER })])]);
   assert.equal(effectOf(again.effects, 'ciRerun'), undefined);
@@ -68,7 +68,7 @@ test('after a re-run, a failure GitHub has not flipped to pending yet reads as p
 test('a new head after a re-run gets its own re-run (#834)', () => {
   const first = read(polled({ rerunOnce: true }).state, [pr([check('build', 'failure', { runId: 11 })])]).state;
   const pushed = read(first, [pr([check('build', 'failure', { runId: 21 })], 'h2')]);
-  assert.deepEqual(effectOf(pushed.effects, 'ciRerun')?.runs, [{ repo: 'o/r', runId: 21 }]);
+  assert.deepEqual(effectOf(pushed.effects, 'ciRerun')?.runs, [{ host: 'github.com', repo: 'o/r', runId: 21 }]);
   assert.deepEqual(live(pushed.state)?.ci?.reran, ['h1', 'h2']);
 });
 
@@ -148,7 +148,7 @@ test('the log names a read by its PRs\' numbers and a failure by its checks\' na
   assert.equal(describeEvent({ type: 'ciRead', activityId: 'abcdef123456', at: 'x', prs: [] }), 'ciRead activity=abcdef12 prs=-');
   const failed = describeEvent({ type: 'ciFailed', activityId: 'abcdef123456', names: ['build', 'test'], output: 'secret log' });
   assert.equal(failed, 'ciFailed activity=abcdef12 failed=build,test');
-  assert.equal(describeEffect({ type: 'ciRerun', activityId: 'abcdef123456', runs: [{ repo: 'o/r', runId: 11 }] }), 'ciRerun activity=abcdef12 runs=11');
+  assert.equal(describeEffect({ type: 'ciRerun', activityId: 'abcdef123456', runs: [{ host: 'github.com', repo: 'o/r', runId: 11 }] }), 'ciRerun activity=abcdef12 runs=11');
   assert.equal(describeEffect({ type: 'ciCollect', activityId: 'abcdef123456', failed: [check('build', 'failure')] }), 'ciCollect activity=abcdef12 failed=build');
   assert.equal(describeEffect({ type: 'ciRead', activityId: 'abcdef123456' }), 'ciRead activity=abcdef12');
 });

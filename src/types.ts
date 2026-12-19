@@ -605,7 +605,13 @@ export const SPAWN_FAILED = 'start failed: ';
 export const DISCARD_FAILED = 'discard_failed';
 /** One CI check on a PR's last commit as a wait checking ci reads it (#834): #758's PrCheck (success, failure or pending; url: its page), with the
  * PR it was read on and, for a check run, the Actions run behind it: what a re-run and the log fetch name. */
-export interface CiCheck extends PrCheck { pr: string; runId?: number }
+export interface CiCheck extends PrCheck {
+  pr: string;
+  runId?: number; // the Actions run, or on GitLab the pipeline a re-run retries (#790); absent: nothing to re-run
+  optional?: true; // GitLab's allow_failure (#790)
+  skipped?: true; // #790: GitLab did not run it, most often behind a failed job: its success alone passes no wait that names it
+  gitlab?: { project: string; pipeline: number; job?: number }; // #790: where its log is; no job: the pipeline's own failed jobs
+}
 /** One open PR's CI as one read saw it (#834): its last commit and that commit's checks; required: its base branch's required check names,
  * absent when the branch protects none; awaiting: workflows awaiting a maintainer's approval; canPush false: the login may not re-run there (#854);
  * behind and unsigned: merge blocks a push clears (#669). */
@@ -614,13 +620,14 @@ export interface CiPrRead {
   behind?: true; // #669: mergeStateStatus BEHIND
   unsigned?: string[]; // #669: short shas of commits without a verified signature, only when the base requires signatures; absent when none
   required?: string[]; checks: CiCheck[]; awaiting?: string[]; canPush?: boolean; noCi?: true; // noCi: #11
-  unread?: true; // #1052: a GitLab PR, whose CI is not read until #790: no checks, the wait holds and names it
+  fork?: true; // #790: a GitLab MR from another project, its author's: its pipeline is never re-run without the user asking
+  byJob?: true; // #790: a GitLab MR, where each check's `optional` says what is required, not `required`
 }
-/** A failed Actions run to re-run (#834), by its repository (owner/name) and id. */
-export interface CiRerun { repo: string; runId: number }
+/** A failed run to re-run (#834), by its host, its repository and its id: an Actions run, or a GitLab project's pipeline (#790). */
+export interface CiRerun { host: string; repo: string; runId: number }
 /** One considered check as the running block shows it (#914): completedAt only once it finished; url only an https link; queuedAt: a queued
- * check run's suite creation, what ciClock judges the queue from (#598). */
-export interface StageCiCheck { name: string; state: PrCheck['state']; url?: string; startedAt?: string; queuedAt?: string; completedAt?: string }
+ * check run's suite creation, what ciClock judges the queue from (#598); blocked: it waits on other jobs, so no clock runs on it (#790). */
+export interface StageCiCheck { name: string; state: PrCheck['state']; url?: string; startedAt?: string; queuedAt?: string; completedAt?: string; blocked?: true }
 
 /** The CI read of a wait in flight (#834): when it started (the queue's clock for a missing check, an awaiting, a no-PR or a noRerun wait (#598),
  * and the fact log's duration), the head commits whose failures were re-run, the last read's count for the card, and the flags that keep a
@@ -635,7 +642,6 @@ export interface StageCi {
   awaiting?: number; // #854: workflows awaiting a maintainer's approval at the last read, for the card; dropped by a read without any
   noRerun?: true; // #854: a failure rerunOnce could not re-run (no push rights): the wait holds for a new push or a maintainer
   checks?: StageCiCheck[]; // #914: the last read's considered checks, ordered for the running block; not persisted, the next read writes them
-  unread?: string[]; // #1052: the last read's unread PRs as wait names, for a tick's timeout; not persisted, the next read writes them
 }
 /** How a wait's failed CI starts on its activity's error (#834), the failed checks after it: the card shows it in the viewer's language. */
 export const CI_FAILED = 'CI failed: ';
@@ -1358,7 +1364,10 @@ export interface PrThread { id: string; anchor: LineAnchor; outdated: boolean; r
  * it completed (a status context: when it was set). */
 // startedAt: a CheckRun's startedAt once IN_PROGRESS or COMPLETED, or a pending StatusContext's createdAt (#914); queuedAt: a queued check run's
 // check suite createdAt, only while queued, when the read asked it (#598)
-export interface PrCheck { name: string; state: 'success' | 'failure' | 'pending'; url?: string; at?: string; startedAt?: string; queuedAt?: string }
+export interface PrCheck {
+  name: string; state: 'success' | 'failure' | 'pending'; url?: string; at?: string; startedAt?: string; queuedAt?: string;
+  blocked?: true; // #790: a GitLab job waiting on others, earlier in its pipeline or in its child's: no clock runs on it
+}
 /** The head commit's checks (#758): GitHub's rollup state, the latest completion, each check; awaiting: the workflows awaiting a maintainer's
  * approval (#854). */
 export interface PrChecks { state: PrCheck['state']; at?: string; items: PrCheck[]; awaiting?: string[] }

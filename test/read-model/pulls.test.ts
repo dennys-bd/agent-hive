@@ -83,9 +83,10 @@ test('openPulls lists the open PRs with what the poll stored; an author filter k
   const db = await memory();
   db.upsertIssue(prIssueRow(7, T1), 'sync'); // bia's
   db.upsertIssue(prIssueRow(9, T1, { author: 'caio' }), 'sync');
-  db.setPullPoll(pullKey(7), { headSha: HEAD, mergeState: 'behind', checks: null });
+  db.setPullPoll(pullKey(7), { headSha: HEAD, mergeState: 'behind', checks: 'success' });
   assert.deepEqual(db.openPulls(SOURCE, REPO), [
-    { nodeId: 'PR_7', number: 7, headSha: HEAD, mergeState: 'behind' }, { nodeId: 'PR_9', number: 9, headSha: null, mergeState: 'unknown' },
+    { nodeId: 'PR_7', number: 7, headSha: HEAD, mergeState: 'behind', checks: 'success', hasPage: false },
+    { nodeId: 'PR_9', number: 9, headSha: null, mergeState: 'unknown', checks: null, hasPage: false },
   ]);
   assert.deepEqual(db.openPulls(SOURCE, REPO, 'bia').map((pr) => pr.number), [7]);
   assert.deepEqual(db.pullsToRead(SOURCE, REPO, 'bia').map((pr) => pr.number), [7]);

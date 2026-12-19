@@ -3,6 +3,7 @@ import { type CiVerdict, ciVerdict, cleanName } from './ci-checks.js';
 import { isDelivered, prNumber, prRepo } from './pull-requests.js';
 import { withResult } from './record-kit.js';
 import { none, type Reduced } from './reducer-kit.js';
+import { GITHUB_HOST, parsePrLink } from './repo-host.js';
 import { settle } from './stage-wait.js';
 import { stageOf, taskId } from './tasks.js';
 import { timeoutMs } from './timeout.js';
@@ -50,7 +51,8 @@ function passCi(state: State, wait: Wait): Reduced {
 // #598: each check runs on its own clock, read from GitHub at every read, so a push or a re-run restarts it. A running check is bounded by
 // timeout from its start; a queued one by queueTimeout from its suite's creation, or from the wait's start for a required name no check reports
 // yet, and never from before the last re-run's ask, since a re-run keeps its suite. A wait with no check to time (awaiting approval, no open PR)
-// waits on someone, not on a runner: queueTimeout from the wait's start. An absent key bounds nothing.
+// waits on someone, not on a runner: queueTimeout from the wait's start. An absent key bounds nothing. A blocked check (#790) has no clock: GitLab
+// lists a job from the pipeline's start, so a queue's limit would end a long healthy one; the job it waits on has its own.
 const limitOf = (text: string | undefined): number | undefined => (text === undefined ? undefined : timeoutMs(text));
 const over = (from: string, limit: number | undefined, at: string): boolean => limit !== undefined && Date.parse(at) - Date.parse(from) > limit;
 const latest = (a: string, b: string | undefined): string => (b !== undefined && Date.parse(b) > Date.parse(a) ? b : a);
@@ -65,7 +67,7 @@ function overdue(stage: Stage, ci: StageCi, checks: readonly StageCiCheck[], wai
   const [run, queue] = [limitOf(stage.timeout), limitOf(stage.queueTimeout)];
   const queued = `(queued over ${stage.queueTimeout ?? ''})`;
   const timed = checks.flatMap((c) => {
-    if (c.state !== 'pending') return [];
+    if (c.state !== 'pending' || c.blocked === true) return [];
     if (c.startedAt !== undefined) return over(c.startedAt, run, at) ? [`${c.name} (ran over ${stage.timeout ?? ''})`] : [];
     return over(latest(c.queuedAt ?? ci.since, ci.rerunAt), queue, at) ? [`${c.name} ${queued}`] : [];
   });
@@ -75,35 +77,36 @@ function overdue(stage: Stage, ci: StageCi, checks: readonly StageCiCheck[], wai
 // The output after a timeout, in English as a commands stage's lines are: every check or wait that ran out, with its limit
 const timeoutOutput = (names: readonly string[]): string => `CI timed out · ${names.join(', ')}`;
 
-// #1052: a GitLab PR, whose CI is not read until #790: it holds the wait, so a timeout names it
-const unreadWait = (url: string): string => `#${prNumber(url)} (GitLab PR's CI is not read yet)`;
-// An open PR that reports no check yet is a wait of its own; an unread GitLab PR stands in for it, since it counts no check either
-// ponytail: a GitHub PR with no checks beside an unread MR is named by the MR alone; name both if a timeout ever needs to tell them apart
-const withUnread = (total: number | undefined, unread: readonly string[]): string[] => [...(total === 0 && unread.length === 0 ? ['no checks'] : []), ...unread];
+// An open PR that reports no check yet is a wait of its own
+const noChecks = (total: number | undefined): string[] => (total === 0 ? ['no checks'] : []);
 
 // #854, #598: the waits with no check to time, as a timeout names them
 const waitsOf = (verdict: CiVerdict): string[] => {
   if (verdict.kind === 'awaiting') return verdict.workflows.map((w) => `${cleanName(w)} (awaiting approval)`);
   if (verdict.kind !== 'pending') return [];
-  return verdict.waitingPr ? ['no open PR'] : withUnread(verdict.total, (verdict.unread ?? []).map(unreadWait));
+  return verdict.waitingPr ? ['no open PR'] : noChecks(verdict.total);
 };
-// The same waits for a tick, from the last read's count and unread PRs; none known before the first read after a boot
-const lastWaits = (ci: StageCi): string[] => (ci.waitingPr ? ['no open PR'] : withUnread(ci.total, ci.unread ?? []));
+// The same waits for a tick, from the last read's count; none known before the first read after a boot
+const lastWaits = (ci: StageCi): string[] => (ci.waitingPr ? ['no open PR'] : noChecks(ci.total));
+
+// #790: a wait no read ever answered (no account, a host that refuses): nothing from a read on it, and no pass
+const NEVER_READ = 'CI could not be read';
+const neverRead = (wait: Wait): boolean => {
+  const { total, waitingPr, awaiting, noRerun, checks, rerunAt } = wait.ci; // rerunAt: all a boot keeps of a first read that asked a re-run
+  return !hasPassed(wait) && [total, waitingPr, awaiting, noRerun, checks, rerunAt].every((value) => value === undefined);
+};
 
 // #914: both lists come from stageChecks in one order, so equal JSON means no check changed state or time
 const sameChecks = (a: readonly StageCiCheck[] | undefined, b: readonly StageCiCheck[] | undefined): boolean => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
-// pending: the card's count and the running block's checks (#914), and the unread GitLab PRs (#1052); the same state when the read changed
-// nothing, so a quiet wait writes nothing every 30 s. A running read ends a maintainer's wait and a held failure (#854)
+// pending: the card's count and the running block's checks (#914); the same state when the read changed nothing, so a quiet wait writes
+// nothing every 30 s. A running read ends a maintainer's wait and a held failure (#854)
 function counted(state: State, activity: Activity, ci: StageCi, verdict: Extract<CiVerdict, { kind: 'pending' }>): Reduced {
-  const { waitingPr: _waitingPr, awaiting: _awaiting, noRerun: _noRerun, unread: _unread, ...rest } = ci;
-  const unread = (verdict.unread ?? []).map(unreadWait);
-  const next: StageCi = {
-    ...rest, done: verdict.done, total: verdict.total, checks: verdict.checks, ...(verdict.waitingPr ? { waitingPr: true as const } : {}), ...(unread.length > 0 ? { unread } : {}),
-  };
+  const { waitingPr: _waitingPr, awaiting: _awaiting, noRerun: _noRerun, ...rest } = ci;
+  const next: StageCi = { ...rest, done: verdict.done, total: verdict.total, checks: verdict.checks, ...(verdict.waitingPr ? { waitingPr: true as const } : {}) };
   const was = activity.ci;
   const same = next.done === was?.done && next.total === was?.total && next.waitingPr === was?.waitingPr && next.fellBack === was?.fellBack
-    && was?.awaiting === undefined && was?.noRerun === undefined && sameChecks(next.checks, was?.checks) && JSON.stringify(next.unread) === JSON.stringify(was?.unread);
+    && was?.awaiting === undefined && was?.noRerun === undefined && sameChecks(next.checks, was?.checks);
   return none(same ? state : withActivity(state, { ...activity, ci: next }));
 }
 
@@ -137,13 +140,20 @@ function sinceRerun({ reran, rerunAt }: StageCi, prs: readonly CiPrRead[], at: s
   return prs.map((p) => (reran.includes(p.head) ? { ...p, checks: p.checks.map((c) => (old(c) ? requeued(c) : c)) } : p));
 }
 
-// failed: a re-run once per head when every failure is an Actions run on a head not re-run yet, each run once; else the logs are fetched and
-// the stage ends when they are in
+// A failed check's run: an Actions run of its PR's repository, or on GitLab the pipeline its check names, which a child's is in another project (#790)
+function rerunOf(check: CiCheck): CiRerun[] {
+  if (check.runId === undefined) return [];
+  return [{ host: parsePrLink(check.pr)?.host ?? GITHUB_HOST, repo: check.gitlab?.project ?? prRepo(check.pr), runId: check.runId }];
+}
+
+// failed: a re-run once per head when every failure has a run to re-run on a head not re-run yet, each run once; else the logs are fetched and
+// the stage ends when they are in. Never a fork's pipeline (#790): GitLab runs a retried job as whoever retried it, and that code is its author's
 function failedRead(state: State, { activity, ci, at }: Read, stage: Stage, failed: CiCheck[], prs: readonly CiPrRead[]): Reduced {
-  const headOf = (check: CiCheck): string => prs.find((p) => p.url === check.pr)?.head ?? '';
-  const rerun = stage.rerunOnce === true && failed.every((c) => c.runId !== undefined && !ci.reran.includes(headOf(c)));
+  const prOf = (check: CiCheck): CiPrRead | undefined => prs.find((p) => p.url === check.pr);
+  const headOf = (check: CiCheck): string => prOf(check)?.head ?? '';
+  const rerun = stage.rerunOnce === true && failed.every((c) => c.runId !== undefined && prOf(c)?.fork !== true && !ci.reran.includes(headOf(c)));
   if (!rerun) return { state: withActivity(state, { ...activity, ci: { ...ci, collecting: true } }), effects: [{ type: 'ciCollect', activityId: activity.id, failed }] };
-  const runs = [...new Map(failed.flatMap((c): [string, CiRerun][] => (c.runId === undefined ? [] : [[`${prRepo(c.pr)}#${c.runId}`, { repo: prRepo(c.pr), runId: c.runId }]]))).values()];
+  const runs = [...new Map(failed.flatMap(rerunOf).map((run): [string, CiRerun] => [`${run.host}/${run.repo}#${run.runId}`, run])).values()];
   const reran = [...new Set([...ci.reran, ...failed.map(headOf)])];
   return { state: withActivity(state, { ...activity, ci: { ...ci, reran, rerunAt: at } }), effects: [{ type: 'ciRerun', activityId: activity.id, runs }] };
 }
@@ -230,12 +240,13 @@ function unpassed({ state, activity, ci }: ReturnType<typeof reopened>, { stage,
 }
 
 /** A tick with no read (#834): the query failed or left a PR out, so only the clocks are judged, on the last read's checks (#598). With none yet
- * (after a boot, before the first read) only a no-PR wait's queue is; a noRerun hold is left to the next read, which has the failures to collect. */
+ * (after a boot, before the first read) only a no-PR wait's queue is, and one no read ever answered ends on queueTimeout too (#790); a noRerun hold is left to the next read, which has the failures to collect. */
 export function ciClock(state: State, { activityId, at }: Extract<HiveEvent, { type: 'ciClock' }>): Reduced {
   const wait = waitOf(state, activityId);
   const stage = wait && stageOf(state.stages, wait.ci.stage);
   if (!wait || !stage || wait.ci.collecting) return none(state);
-  const late = overdue(stage, fromReopen(wait.activity, wait.ci), wait.ci.checks ?? [], lastWaits(wait.ci), at);
+  const waits = neverRead(wait) ? [NEVER_READ] : lastWaits(wait.ci);
+  const late = overdue(stage, fromReopen(wait.activity, wait.ci), wait.ci.checks ?? [], waits, at);
   return late.length === 0 ? none(state) : failCi(state, wait, timeoutOutput(late), late);
 }
 

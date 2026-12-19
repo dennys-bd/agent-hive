@@ -4,14 +4,15 @@ import { isRateLimited } from '../source-errors.js';
 import type { GitlabReadAccess } from './access.js';
 import type { ReadModel, ScopeKind, SyncKind } from './db.js';
 import { GITLAB_MR_IDS_QUERY, GITLAB_MR_QUERY, mrIdsPageOf, mrPageOf, type MrPage, type MrRows } from './gitlab-normalize.js';
+import { endsRound, pollOpenMrs } from './gitlab-pulls.js';
 import { isReconcileDue } from './reconcile.js';
-import { EMPTY_REPORT, mergeReports, PartialSyncError, SyncStopped, type SyncReport } from './sync.js';
+import { EMPTY_REPORT, joined, mergeReports, PartialSyncError, SyncStopped, type SyncReport } from './sync.js';
 
 export const MAX_PAGES = 1000; // as listAll's (#1047): 100 000 MRs; past it the endCursor is looping, not listing
 const ONE_PAGE: SyncReport = { kinds: [], requests: { 200: 1, 304: 0 } };
 
-/** One GitLab repository's read (#1055): the model, the host, its account's rows and client, the clock, the stop and the debug log. */
-export interface GitlabSync extends GitlabReadAccess { db: ReadModel; host: string; now(): Date; isStopped(): boolean; log: Pick<Logger, 'debug'> }
+/** One GitLab repository's read (#1055): the model, the host, its account's rows and client, the clock, the stop and the log. */
+export interface GitlabSync extends GitlabReadAccess { db: ReadModel; host: string; now(): Date; isStopped(): boolean; log: Pick<Logger, 'debug' | 'error'> }
 
 /** What the GitLab part of a round needs (#1055): the loop's model, event, log, clock and stop, and a host's account. */
 export interface GitlabRoundDeps {
@@ -37,12 +38,15 @@ function stamp(sync: GitlabSync, repository: string, kind: Extract<ScopeKind, 'i
 }
 
 /** One MR's list rows (#1055): every writer runs, each answering whether it wrote. No short circuit may skip one. Shared with the PR page's
- * refetch (#1056). */
-export function storeMr(db: ReadModel, mr: MrRows): { issue: boolean; pull: boolean } {
+ * refetch (#1056). withPoll false leaves the poll's columns as they are (#790). */
+export function storeMr(db: ReadModel, mr: MrRows, withPoll = true): { issue: boolean; pull: boolean } {
   const issue = db.upsertIssue(mr.issue, 'sync');
-  const pull = [db.setPullFlags(mr.flags), db.setPullRead(mr.key, mr.read), db.setPullPoll(mr.key, mr.poll)].some(Boolean);
+  const pull = [db.setPullFlags(mr.flags), db.setPullRead(mr.key, mr.read), withPoll && db.setPullPoll(mr.key, mr.poll)].some(Boolean);
   return { issue, pull };
 }
+
+// An open MR whose page was read keeps its stored pipeline for the poll to compare with (#790): stored here, its jobs would never look due
+const isPolled = (db: ReadModel, mr: MrRows): boolean => mr.issue.state === 'open' && db.pullAt(mr.key.source, mr.key.repository, mr.key.number)?.hasPage === true;
 
 // One page in one transaction: the repos row, each MR's rows, and the issues scope's cursor on the page's last MR, so a failure on a later
 // page resumes after this one. The boundary MR is read again next round; its upsert writes nothing. syncedAt waits for the listing's end
@@ -51,7 +55,7 @@ function storePage(sync: GitlabSync, repository: string, page: MrPage): SyncKind
   return db.transaction((): SyncKind[] => {
     // the methods are the PR page's read (#1056): a round carries the stored ones forward and never erases them
     const repo = db.setRepo({ ...page.repo, methods: db.repo(source, repository)?.methods ?? [] });
-    const stored = page.mrs.map((mr) => storeMr(db, mr));
+    const stored = page.mrs.map((mr) => storeMr(db, mr, !isPolled(db, mr)));
     if (page.last !== undefined) {
       db.setScope(source, repository, 'issues', { cursor: page.last, etag: null, syncedAt: db.scope(source, repository, 'issues')?.syncedAt ?? null });
     }
@@ -114,9 +118,10 @@ async function reconcileMrs(sync: GitlabSync, repository: string): Promise<SyncR
   return { ...EMPTY_REPORT, kinds: gone > 0 ? ['issues'] : [] };
 }
 
-/** One GitLab repository's round (#1055): the listing from the issues scope's cursor, the issues and repo scopes stamped, then the id listing
- * when due (RECONCILE_EVERY_MS). A first round read every MR, so it counts as that listing, as GitHub's does (#180). What it stored; a
- * failure after a stored page is a PartialSyncError carrying it; a stop is SyncStopped. */
+/** One GitLab repository's round (#1055): the listing from the issues scope's cursor, the issues and repo scopes stamped, then the poll of
+ * the open MRs (#790) and the id listing when due (RECONCILE_EVERY_MS), which an MR the poll could not read does not hold back. A first round
+ * read every MR, so it counts as both, as GitHub's listing does (#180). What it stored; a failure after something was stored is a
+ * PartialSyncError carrying it; a stop is SyncStopped. */
 export async function syncGitlabRepository(sync: GitlabSync, repository: string): Promise<SyncReport> {
   const from = sync.db.scope(sync.source, repository, 'issues')?.cursor ?? null;
   const report = await readListing(sync, repository, from);
@@ -126,12 +131,19 @@ export async function syncGitlabRepository(sync: GitlabSync, repository: string)
     stamp(sync, repository, 'reconcile');
     return report;
   }
-  if (!isReconcileDue(sync.db.scope(sync.source, repository, 'reconcile')?.syncedAt, sync.now())) return report;
-  try {
-    return mergeReports(report, await reconcileMrs(sync, repository));
-  } catch (err) {
-    throw report.kinds.length > 0 ? new PartialSyncError(err, report) : err;
+  const polled = await pollOpenMrs(sync, repository);
+  let stored = mergeReports(report, polled.report);
+  const errors = [...polled.errors];
+  if (!errors.some(endsRound) && isReconcileDue(sync.db.scope(sync.source, repository, 'reconcile')?.syncedAt, sync.now())) {
+    try {
+      stored = mergeReports(stored, await reconcileMrs(sync, repository));
+    } catch (err) {
+      errors.push(err);
+    }
   }
+  if (errors.length === 0) return stored;
+  const error = errors.find(endsRound) ?? joined(errors); // a stop or a rate limit is the caller's to know, never one of several
+  throw stored.kinds.length > 0 ? new PartialSyncError(error, stored) : error;
 }
 
 type Next = 'next' | 'host' | 'stop';

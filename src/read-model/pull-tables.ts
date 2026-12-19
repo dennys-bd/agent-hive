@@ -31,8 +31,8 @@ const ROWS = `SELECT i.number, i.title, i.updated_at, ${LIST_STATE} AS list_stat
 const COUNTS = `SELECT COUNT(*) FILTER (WHERE ${LIST_STATE} = 'open') AS open_count, COUNT(*) FILTER (WHERE ${LIST_STATE} = 'merged') AS merged_count,
   COUNT(*) FILTER (WHERE ${LIST_STATE} = 'closed') AS closed_count ${PR_ROWS}`;
 const TO_READ = `SELECT i.node_id, i.number, i.state, i.updated_at ${PR_ROWS} AND (p.read_at IS NULL OR i.updated_at > p.read_at) ORDER BY i.number`;
-const OPEN = `SELECT i.node_id, i.number, p.head_sha, p.merge_state ${PR_ROWS} AND i.state = 'open' ORDER BY i.number`;
-const AT = `SELECT i.node_id, i.number, p.head_sha, p.merge_state FROM issues i LEFT JOIN pulls p ON p.source = i.source AND p.node_id = i.node_id
+const OPEN = `SELECT i.node_id, i.number, p.head_sha, p.merge_state, p.checks, p.head_ref ${PR_ROWS} AND i.state = 'open' ORDER BY i.number`;
+const AT = `SELECT i.node_id, i.number, p.head_sha, p.merge_state, p.checks, p.head_ref FROM issues i LEFT JOIN pulls p ON p.source = i.source AND p.node_id = i.node_id
   WHERE i.source = $source AND i.repository = $repository AND i.number = $number AND i.kind = 'pr'`;
 // substr, not LIKE: a prefix is matched as written
 const DROP_SCOPES = 'DELETE FROM sync_scopes WHERE source = $source AND repository = $repository AND substr(kind, 1, length($prefix)) = $prefix';
@@ -63,6 +63,7 @@ function prRowOf(repository: string, row: Row): PrRow {
 
 const openPullOf = (row: Row): OpenPull => ({
   nodeId: text(row, 'node_id'), number: Number(row.number), headSha: nullable(row, 'head_sha'), mergeState: mergeStateOf(row.merge_state),
+  checks: CHECKS.find((c) => c === row.checks) ?? null, hasPage: (nullable(row, 'head_ref') ?? '') !== '', // only the page's read sets the branch
 });
 
 /** A pulls row as stored (#187): the module's own writes; a value outside its type reads as none. */
