@@ -14,6 +14,7 @@ import type { FlowDraft } from './settings-flows.js';
 // rerunOnce / timeout (#834): which checks a wait counts, its list, its switch and its wait ('' = no limit). Each kept as typed while another
 // action is picked, sent only with its own action. queueTimeout (#598): its queue limit ('' = no limit).
 // savedName (#861): the name the stage was loaded with, absent on a new one: what a rename is read from; never sent
+// takes (#368): the saved names of the stages a template replaced whose tasks go to this one; sent inverted, as stageMoves
 // id: a per-stage React key, never sent. from / onStart are keyed by source row id (#180): a name the user is still typing never
 // splits an entry. onStart holds an ordered list per row (#515).
 // verdicts (#134): a prompt stage's own, in order
@@ -24,7 +25,7 @@ import type { FlowDraft } from './settings-flows.js';
 // reviewers / judge / threshold / rubric (#877): an evaluate stage's rows, its threshold as typed and its rubric
 // flow (#565): its FlowDraft's id; the draft's lists stay flat
 // clearSession (#494): the stage forgets its run's session when a transition takes the task out; kept as typed, sent only on a stage that runs an agent
-export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; conditions: WaitCondition[]; reviewsExcept: string[]; refusedCheck: string; refusedRepository: string; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string }
+export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; conditions: WaitCondition[]; reviewsExcept: string[]; refusedCheck: string; refusedRepository: string; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string; takes: string[] }
 /** One reviewer or the judge as the form edits it (#877): '' = absent model / specialized agent; focus unused on the judge. id: a React key, never sent. */
 export interface EvaluateRowDraft { id: string; agent: AgentId; model: string; specializedAgent: string; focus: string }
 /** What a stage's maps are keyed against: a source row's id and its name as typed. */
@@ -53,7 +54,7 @@ const capKey = (c: StageDraft): Partial<Stage> => (c.maxWorkers.trim() === '' ? 
 // #1187: what a new wait starts with, as the design draws it; merge starts off
 const NEW_WAIT: readonly WaitCondition[] = ['approval', 'ci', 'reviews'];
 
-export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', session: 'new', model: '', agent: '', from: {}, onStart: {}, verdicts: [], conditions: [...NEW_WAIT], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '' });
+export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', takes: [], session: 'new', model: '', agent: '', from: {}, onStart: {}, verdicts: [], conditions: [...NEW_WAIT], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '' });
 
 /** A number field's text: 0 or absent = no limit = empty. */
 export const numberField = (n?: number): string => (n ? String(n) : '');
@@ -80,7 +81,7 @@ export const withEntry = <T>(map: Record<string, T>, key: string, value: T | und
 export const readsCi = (c: { action?: string; conditions?: readonly string[] }): boolean => c.action === 'wait' && (c.conditions ?? []).includes('ci');
 
 export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({
-  id: crypto.randomUUID(), flow, name: c.name, savedName: c.name, session: c.session ?? 'new', model: c.model ?? '', agent: c.agent ?? '', // '' = the default agent (#516)
+  id: crypto.randomUUID(), flow, name: c.name, savedName: c.name, takes: [], session: c.session ?? 'new', model: c.model ?? '', agent: c.agent ?? '', // '' = the default agent (#516)
   from: byRow(c.from, rows), onStart: byRow(c.onStart, rows), verdicts: c.verdicts ?? [], prompt: c.prompt ?? '', skill: c.skill ?? '', specializedAgent: c.specializedAgent ?? '', // #710
   action: c.action ?? '', after: c.after ?? '', approval: c.approval === true, handoff: c.handoff === true, // #692
   clearSession: c.clearSession === true, // #494
@@ -218,14 +219,19 @@ export function entryLabel(key: string, rows: readonly StageRow[]): string {
 export const stageRenamesFrom = (drafts: readonly StageDraft[]): Record<string, string> =>
   Object.fromEntries(drafts.flatMap((d) => (d.savedName === undefined || d.name.trim() === d.savedName ? [] : [[d.savedName, d.name.trim()]])));
 
+/** Where the stages a template replaced send their tasks (#368): saved name → the destination's trimmed name, what a save sends as stageMoves. */
+export const stageMovesFrom = (drafts: readonly StageDraft[]): Record<string, string> =>
+  Object.fromEntries(drafts.flatMap((d) => d.takes.map((name) => [name, d.name.trim()])));
+
 /** How many tasks a save's deleted stages send to one stage (#861). */
 export interface StageMove { stage: string; n: number }
 
 /** Where a save's deleted stages send their tasks (#861), per destination, under the new names: `saved` is the config's flows, `next` the ones
- * the save sends; [] when no deleted stage holds a task. The reducer's own rule, so the confirmation says what the save will do. */
+ * the save sends; [] when no deleted stage holds a task. The reducer's own rule, so the confirmation says what the save will do. A stage whose
+ * destination the user already chose (#368) is left out: its tasks are not asked about twice. */
 export function deletionMoves(drafts: readonly StageDraft[], saved: readonly Flow[], next: readonly Flow[], tasks: readonly Task[]): StageMove[] {
   const renames = stageRenamesFrom(drafts);
-  const kept = new Set(drafts.flatMap((d) => (d.savedName === undefined ? [] : [d.savedName])));
+  const kept = new Set(drafts.flatMap((d) => [...d.takes, ...(d.savedName === undefined ? [] : [d.savedName])]));
   const renamed = (name: string): string => (Object.hasOwn(renames, name) ? renames[name] : name);
   const old = saved.map((f) => ({ ...f, stages: f.stages.map((s) => ({ ...s, name: renamed(s.name) })) }));
   const savedStages = flatten(saved).stages;

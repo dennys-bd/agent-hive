@@ -22,7 +22,7 @@ import { agentEnabledDraft, agentModelsDraft, agentModelsFrom, agentsProblem, ag
 import { type AccountsDraft, accountsDraft, accountsFrom } from './settings-accounts.js';
 import { type RuleDraft, renamedRuleDrafts, ruleDrafts, rulesFrom, rulesProblem } from './settings-rules.js';
 import { type SemaphoreDraft, semaphoreDrafts, semaphoresFrom, semaphoresProblem } from './settings-semaphores.js';
-import { isEmptyOrNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageRenamesFrom } from './settings-stages.js';
+import { isEmptyOrNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageMovesFrom, stageRenamesFrom } from './settings-stages.js';
 import { type TransitionDraft, transitionDraft } from './settings-transitions.js';
 import { type FlowDraft, flowDrafts, flowsFrom, flowsProblem, stagesProblem, transitionsDraftProblem } from './settings-flows.js';
 import { waitsProblem } from './settings-wait.js';
@@ -332,7 +332,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     renames: renamesFrom(draft.sources), // always sent (#278), {} included
     // only the GitHub adapter logs in: with no GitHub source no auth is sent, and a saved one stays as the server has it
     ...(draft.sources.some((b) => b.type === 'github') ? { auth: { github: draft.auth } } : {}),
-    flows: flowsFrom(draft), ...(Object.keys(stageRenames).length === 0 ? {} : { stageRenames }), // #565: always sent, every flow
+    flows: flowsFrom(draft), ...(Object.keys(stageRenames).length === 0 ? {} : { stageRenames }), ...(draft.stages.some((s) => s.takes.length > 0) ? { stageMoves: stageMovesFrom(draft.stages) } : {}), // #368; #565: always sent, every flow
     budget: { ...(hour ? { maxTokensPerHour: hour } : {}), ...(day ? { maxTokensPerDay: day } : {}) },
     usageRules: rulesFrom(renamedRuleDrafts(draft.rules, stageRenames), draft.defaultAgent), language: draft.language, ...optional('branch', draft.branch),
     // always sent, '' included: optional() would omit the key and saveSettings would keep the old branch, so clearing the field could never work
