@@ -1,13 +1,15 @@
 // The first-use tour's steps (#657, docs/agent/design/tour.hv.html): their order, the ones that move on by themselves once their action
 // happened (the workspace saved, a source added, a task started, its activity open), and each one's copy. The copy is i18n keys kept here and nowhere else, so
 // the design handoff, authoritative for it, swaps it in one place.
-import type { DevToolsInfo, SettingsInfo, State } from '../../../types';
+import type { DevToolsInfo, SettingsInfo, State, TelemetryStatus } from '../../../types';
 import type { MessageKey } from '@/i18n';
+import { blockOf } from '@/lib/telemetry';
 import { TOUR_STEPS, type TourProgress, type TourStep } from '../../../view-state';
 
-/** What the steps read: counted from the config and the State; isActivityOpen is App's, a task's activity picked. `flows` and `firstStage` (#368)
+/** What the steps read: counted from the config and the State; isActivityOpen is App's, a task's activity picked; isTelemetryAnswered (#761) the
+ *  tour's own. `flows` and `firstStage` (#368)
  *  say whether the flow step still picks, and where a first task starts. */
-export interface TourFacts { workspaces: number; sources: number; flows: number; firstStage: string; startedTasks: number; isActivityOpen: boolean }
+export interface TourFacts { workspaces: number; sources: number; flows: number; firstStage: string; startedTasks: number; isActivityOpen: boolean; isTelemetryAnswered?: boolean }
 
 export const factsOf = (info: SettingsInfo, state: State | undefined, isActivityOpen: boolean): TourFacts => ({
   workspaces: info.config?.comb.workspaces.length ?? 0,
@@ -23,6 +25,7 @@ const DONE_WHEN: Partial<Record<TourStep, (facts: TourFacts) => boolean>> = {
   source: (facts) => facts.sources > 0,
   start: (facts) => facts.startedTasks > 0,
   activity: (facts) => facts.isActivityOpen,
+  telemetry: (facts) => facts.isTelemetryAnswered === true,
 };
 
 /** Which tour the window is in (#937): the first one; new, when only steps added after it was done are left; replay, asked for in Settings. */
@@ -37,8 +40,12 @@ function hasDevToolsStep(devTools: DevToolsInfo, mode: TourMode): boolean {
   return mode !== 'new' || devTools.losses === 0;
 }
 
-/** The steps this machine shows, which the "N of M" counts. */
-export const stepsFor = (devTools: DevToolsInfo, mode: TourMode): TourStep[] => TOUR_STEPS.filter((step) => step !== 'devtools' || hasDevToolsStep(devTools, mode));
+/** The steps this machine shows, which the "N of M" counts. The telemetry question (#761) is the first tour's and its replay's: a home that had
+ *  finished the tour is not asked, and where telemetry is blocked there is nothing to ask. */
+export const stepsFor = (devTools: DevToolsInfo, telemetry: TelemetryStatus, mode: TourMode): TourStep[] => TOUR_STEPS.filter((step) => {
+  if (step === 'devtools') return hasDevToolsStep(devTools, mode);
+  return step !== 'telemetry' || (mode !== 'new' && blockOf(telemetry) === undefined);
+});
 
 /** The step the tour shows: the first of `steps` not seen, and in a first tour whose action has not happened. */
 export const currentStep = (progress: TourProgress, steps: readonly TourStep[], facts: TourFacts): TourStep | undefined =>
@@ -77,5 +84,6 @@ export const TOUR_COPY: Record<TourStep, StepCopy> = {
   flow: { title: 'tour.flow.title', text: ['tour.flow.text'], next: 'tour.next' },
   start: { title: 'tour.start.title', text: ['tour.start.text'] },
   activity: { title: 'tour.activity.title', text: ['tour.activity.text', 'tour.activity.tabs'], next: 'tour.next' },
+  telemetry: { title: 'tour.telemetry.title', text: ['tour.telemetry.text'] },
   automation: { title: 'tour.automation.title', text: ['tour.automation.text', 'tour.automation.rules'], next: 'tour.done', skip: 'tour.automation.keep' },
 };
