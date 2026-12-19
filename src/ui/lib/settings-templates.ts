@@ -108,10 +108,11 @@ function seedSource(rowId: string, listed: readonly string[], { id, options, nam
 export const takenNames = (draft: FlowsDraft, flowId?: string): string[] =>
   draft.stages.filter((s) => s.flow !== flowId).flatMap((s) => [s.name.trim(), ...s.takes]);
 
-/** The columns a template opens with, per source row: `columns` is what each source answered, `flowId` the flow it replaces, absent when it is added. */
-export function seedSources(draft: SettingsDraft, id: TemplateId, options: TemplateOptions, columns: Readonly<Record<string, readonly string[]>>, flowId?: string): TemplateOptions['sources'] {
+/** The columns a template opens with, per source row: `columns` is what each source answered, `flowId` the flow it replaces, absent when it is added,
+ * `taken` the names its stages are numbered against. */
+export function seedSources(draft: SettingsDraft, id: TemplateId, options: TemplateOptions, columns: Readonly<Record<string, readonly string[]>>, flowId?: string, taken: readonly string[] = takenNames(draft, flowId)): TemplateOptions['sources'] {
   const seed: Seed = {
-    id, options, names: stageNames(id, { ...options, ...ALL_ON }, takenNames(draft, flowId)),
+    id, options, names: stageNames(id, { ...options, ...ALL_ON }, taken),
     replaced: draft.stages.filter((s) => s.flow === flowId), others: draft.stages.filter((s) => s.flow !== flowId),
   };
   return Object.fromEntries(draft.sources.map((row) => [row.id, seedSource(row.id, columns[row.id] ?? citedColumns(draft, row.id), seed)]));

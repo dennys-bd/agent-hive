@@ -112,13 +112,14 @@ test('replacing asks where the tasks of each stage that goes are to go, and the 
   expect(posted()!.sources![0].switchAt).toBe('Dev');
 });
 
-test('a template added after a stage with tasks is deleted by hand numbers that name (#368)', () => {
+test('a template added after a stage is deleted by hand numbers that name (#368)', () => {
   const PLAN: Flow = { ...BUG, name: 'plans', stages: [...BUG.stages, { name: 'Plan', from: {}, prompt: 'x' }], transitions: [] };
   const draft = draftFrom(infoWith([FEATURE, PLAN]));
   const cut = { ...draft, stages: draft.stages.filter((s) => s.name !== 'Plan') };
-  const input = { draft: cut, open: cut.flows[0].id, columns: { [cut.sources[0].id]: [] }, savedFlow: () => undefined, tasks: [task('1', 'Plan')], onApply: vi.fn() };
-  const { result } = renderHook(() => useFlowTemplate(input));
-  expect(result.current.renamed).toEqual(['Plan 2', 'Dev 2']);
+  const input = { draft: cut, open: cut.flows[0].id, columns: { [cut.sources[0].id]: [] }, savedFlow: (id: string) => [FEATURE, PLAN][draft.flows.findIndex((f) => f.id === id)], tasks: [] as Task[], onApply: vi.fn() };
+  expect(renderHook(() => useFlowTemplate(input)).result.current.renamed).toEqual(['Plan 2', 'Dev 2']);
+  const gone = { ...input, savedFlow: () => undefined, tasks: [task('1', 'Plan')] }; // its flow was removed too
+  expect(renderHook(() => useFlowTemplate(gone)).result.current.renamed).toEqual(['Plan 2', 'Dev 2']);
 });
 
 test('a replace whose stages that go hold no task applies at once (#368)', async () => {

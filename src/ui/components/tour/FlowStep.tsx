@@ -1,20 +1,20 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, type RefObject, useState } from 'react';
 import type { TemplateId } from '../../../flow-templates';
 import type { SettingsInfo } from '../../../types';
 import { FlowCatalog } from '@/components/flow-template/FlowCatalog';
 import { TemplateDialog } from '@/components/flow-template/TemplateDialog';
 import { TourCard, TourFoot } from '@/components/tour/TourCard';
 import { Button } from '@/components/ui/button';
-import { useFlowPick } from '@/hooks/use-flow-pick';
+import { type FlowBase, useFlowPick } from '@/hooks/use-flow-pick';
 import { t } from '@/i18n';
 import { toast } from '@/lib/toast';
 
-interface FlowStepProps { info: SettingsInfo; label: string; style: CSSProperties; onSaved(): Promise<unknown>; onSkip(): void; onNext(): void }
+interface FlowStepProps { info: SettingsInfo; base?: RefObject<FlowBase | undefined>; label: string; style: CSSProperties; onSaved(): Promise<unknown>; onSkip(): void; onNext(): void }
 
 /** The tour's flow step while it picks (#368): the catalog on the card, each pick saved at once so the board behind follows it, then the picked
  * template's dialog, saved on every way out of it. */
-export function FlowStep({ info, label, style, onSaved, onSkip, onNext }: FlowStepProps) {
-  const it = useFlowPick(info, onSaved);
+export function FlowStep({ info, base, label, style, onSaved, onSkip, onNext }: FlowStepProps) {
+  const it = useFlowPick(info, onSaved, base);
   const [isTuning, setTuning] = useState(false);
   const leave = async (then: () => void): Promise<void> => { if (await it.apply() === undefined) then(); };
   // the tour ends whatever the save answers, so a refusal has no card left to show on

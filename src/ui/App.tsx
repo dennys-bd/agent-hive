@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
 import { ReportHost } from '@/components/ReportDialog';
@@ -15,6 +15,7 @@ import { ReviewerContext, type ReviewerSettings, reviewerSaver } from '@/hooks/u
 import { SignalsContext, type SignalsSettings, signalsSaver } from '@/hooks/use-signals';
 import { useDevTools } from '@/hooks/use-dev-tools';
 import { useHiveState } from '@/hooks/use-hive-state';
+import type { FlowBase } from '@/hooks/use-flow-pick';
 import { useSettingsInfo } from '@/hooks/use-settings-info';
 import { LOCALE } from '@/i18n';
 import type { SettingsView } from '@/lib/settings-sections';
@@ -46,6 +47,7 @@ export function App() {
   const [pending, setPending] = useState<Selection>(); // a menu bar request (#192) waiting for `state` to hold its task
   const devTools = useDevTools(); // #937: the macOS permission the tour and its tip ask for
   const [replay, setReplay] = useState<TourStep>(); // #937: the step a replay of the tour is on
+  const flowBase = useRef<FlowBase>(undefined); // #368: what the tour's flow step started from
   const [isTipOff, setIsTipOff] = useState(false); // #937: until the page opens again, by its × or by a tour step shown; here, since Tour unmounts under Settings
   const turnTipOff = useCallback(() => setIsTipOff(true), []);
   const isFullScreen = useFullScreen(); // #295: before any early return, so the setup form's Settings gets its insets too
@@ -138,7 +140,7 @@ export function App() {
       </FullScreenContext.Provider>
       {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
-      {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} replay={replay} onReplay={setReplay} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
+      {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} replay={replay} onReplay={setReplay} flowBase={flowBase} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       <Toaster theme={setup.theme} />
       <DecompositionHost />
       <ReportHost />

@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Tour } from '@/components/tour/Tour';
 import { factsOf, FINISHED, reached } from '@/components/tour/tour-steps';
-import { useFlowPick } from '@/hooks/use-flow-pick';
+import { type FlowBase, useFlowPick } from '@/hooks/use-flow-pick';
 import { resetRepositories } from '@/hooks/use-repositories';
 import { setLanguage, t } from '@/i18n';
 import { toast } from '@/lib/toast';
@@ -51,12 +51,13 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); resetViewState(); });
 
 // App's side: the saved config, read again after each save as GET /settings/info answers it
-function Host({ config, state }: { config: Config; state?: State }) {
+function Host({ config, state, isSettingsOpen = false }: { config: Config; state?: State; isSettingsOpen?: boolean }) {
   const [saved, setSaved] = useState(config);
+  const flowBase = useRef<FlowBase>(undefined);
   const info: SettingsInfo = { configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config: saved };
   const reload = async (): Promise<void> => { const last = posts.at(-1)!; setSaved(parseConfig({ ...saved, comb: { ...saved.comb, flows: last.flows, sources: last.sources } })); };
   const devTools = { info: undefined, known: { supported: false as const }, refresh: async () => undefined };
-  return <Tour info={info} facts={factsOf(info, state, false)} agents={[]} tools={[]} onChecked={reload} devTools={devTools} />;
+  return isSettingsOpen ? null : <Tour flowBase={flowBase} info={info} facts={factsOf(info, state, false)} agents={[]} tools={[]} onChecked={reload} devTools={devTools} />;
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const card = (n: number) => screen.queryByRole('dialog', { name: t('tour.step', { n, total: 7 }) });
@@ -172,14 +173,16 @@ test('columns emptied before a save still go back to their last valid ones after
   expect(toast.error).not.toHaveBeenCalled();
 });
 
-test('trying a template and coming back leaves the columns, switchAt and the entry as they were (#368)', async () => {
+test.each([false, true])('trying a template and coming back leaves the columns, switchAt and the entry as they were; Settings opened in between: %s (#368)', async (opensSettings) => {
   const user = userEvent.setup();
-  render(<Host config={withSource()} />);
+  const host = (isOpen: boolean) => <Host config={withSource()} isSettingsOpen={isOpen} />;
+  const { rerender } = render(host(false));
   await ready();
   for (const [n, name] of [[1, 'exploratory'], [2, 'delivery']] as const) {
     await user.click(button(new RegExp(`^${name}`)));
     await waitFor(() => expect(posts).toHaveLength(n));
     await ready();
+    if (opensSettings) { rerender(host(true)); rerender(host(false)); await ready(); }
   }
   expect(posts[1].flows![0].stages.filter((s) => (s.from.board?.length ?? 0) > 0).map((s) => [s.name, s.from])).toEqual([['Spec', { board: ['Ready', 'Waiting'] }]]);
   expect([posts[1].sources![0].switchAt, posts[1].sources![0].taskProps.defaults.entry]).toEqual(['Spec', { flow: 'delivery' }]);
@@ -191,6 +194,18 @@ test('a source added elsewhere while the step is open is kept by the next pick (
   rerender({ info: infoOf(withSource()) });
   await act(() => result.current.choose('exploratory'));
   expect(posts[0].sources!.map((source) => source.name)).toEqual(['board']);
+});
+
+test('a change made elsewhere keeps the last valid columns of an unfinished choice (#368)', async () => {
+  const infoOf = (config: Config): SettingsInfo => ({ configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config });
+  const { result, rerender } = renderHook(({ info }) => useFlowPick(info, async () => undefined), { initialProps: { info: infoOf(withSource()) } });
+  await waitFor(() => expect(result.current.isBusy).toBe(false));
+  act(() => { result.current.choices.setSwitches({ ci: false }); });
+  act(() => { const { rows, options, choices } = result.current; choices.setSource('delivery', rows[0].id, { ...options.sources[rows[0].id], columns: {} }); });
+  expect(result.current.isValid).toBe(false);
+  rerender({ info: infoOf({ ...withSource(), comb: { ...withSource().comb, prefix: 'OTHER' } }) });
+  await act(async () => { expect(await result.current.apply()).toBeUndefined(); });
+  expect([posts[0].prefix, posts[0].flows![0].stages[0].from, posts[0].flows![0].stages.some((s) => s.name === 'CI')]).toEqual(['OTHER', { board: ['Ready', 'Waiting'] }, false]);
 });
 
 test('an invalid delay is never the last valid one, even while Done hides it, and does not hold a pick on the card (#368)', async () => {

@@ -56,11 +56,14 @@ function usePlace(open: string) {
   return { pick, setPick, target, setTarget, flowId, setFlow, typed, setTyped, moves, move: (stage: string, to: string) => setMoves((m) => ({ ...m, [stage]: to })) };
 }
 
-// The stages deleted by hand in this draft that still hold tasks: a new stage of that name in another flow would take the tasks
+// The saved stages of the other flows that no draft stage carries, and any other stage a task is still in: a new stage of that name would take its
+// tasks and the usage rules that name it
 const strandedStages = ({ draft, savedFlow, tasks }: FlowTemplateInput, replacedId: string | undefined): string[] => {
-  const own = replacedId === undefined ? [] : savedFlow(replacedId)?.stages.map((s) => s.name) ?? [];
+  const namesOf = (id: string): string[] => savedFlow(id)?.stages.map((s) => s.name) ?? [];
+  const own = replacedId === undefined ? [] : namesOf(replacedId);
   const inDraft = draft.stages.map((s) => s.savedName);
-  return [...new Set(tasks.flatMap((task) => task.stage ?? []))].filter((stage) => !inDraft.includes(stage) && !own.includes(stage));
+  const saved = [...draft.flows.flatMap((f) => namesOf(f.id)), ...tasks.flatMap((task) => task.stage ?? [])];
+  return [...new Set(saved)].filter((stage) => !inDraft.includes(stage) && !own.includes(stage));
 };
 
 export function useFlowTemplate(input: FlowTemplateInput) {
@@ -69,9 +72,9 @@ export function useFlowTemplate(input: FlowTemplateInput) {
   const { pick, flowId, typed, moves } = place;
   const replacedId = place.target === 'replace' ? flowId : undefined;
   const read = useSourceColumns(draft, input.columns);
-  const choices = useTemplateChoices(draft, read.columns, replacedId);
-  const options = choices.optionsOf(pick);
   const taken = [...takenNames(draft, replacedId), ...strandedStages(input, replacedId)];
+  const choices = useTemplateChoices(draft, read.columns, replacedId, taken);
+  const options = choices.optionsOf(pick);
   const name = typed ?? (pick === 'blank' ? '' : freeName(pick, draft.flows.map((f) => f.name.trim())));
   const nameKey = flowNameProblem(name, draft.flows);
   const problems = templateProblems(pick, options, replacedId === undefined ? undefined : fedByOthers(draft, replacedId));

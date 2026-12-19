@@ -102,6 +102,14 @@ test('a replaced flow does not take the column of a stage\'s name from the flow 
   assert.deepEqual(seedSources(draft, 'delivery', defaultOptions(), columns, draft.flows[0].id)[row].columns.plan, { from: [], move: 'Plan' });
 });
 
+test('a stage kept under a numbered name keeps its columns when the number comes from a name given (#368)', () => {
+  const two: Flow = { ...BUG, stages: [{ ...BUG.stages[0], name: 'Dev 2', from: { board: ['Plan'] } }], transitions: [] };
+  const saved = draftFrom(info([OLD, two]));
+  const draft = { ...saved, stages: saved.stages.filter((s) => s.name !== 'Dev') }; // deleted by hand
+  const row = draft.sources[0].id;
+  assert.deepEqual(seedSources(draft, 'delivery', defaultOptions(), { [row]: [] }, draft.flows[1].id, ['Dev'])[row].columns.dev, { from: ['Plan'] });
+});
+
 test('an edited source keeps the columns of a stage turned off in the first stage, and never brings back one the user took out (#368)', () => {
   const ci: Flow = { ...OLD, stages: OLD.stages.map((s) => (s.name === 'Triage' ? { ...s, name: 'CI' } : s)), transitions: [] };
   const draft = draftFrom(info([ci], { ...SOURCE, taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] } }));

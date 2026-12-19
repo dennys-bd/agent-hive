@@ -1,6 +1,6 @@
 // The tour's flow step (#368): the picked template in the place of the one flow the boot wrote. Every save goes through one path, the settings
 // draft, so the server checks it as a save of Settings.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { buildFlow, FLOW_TEMPLATES, type TemplateId, type TemplateOptions } from '../../flow-templates';
 import type { SettingsBody, SettingsInfo, SettingsResult } from '../../types';
 import { sourceRows } from '@/hooks/use-flow-template';
@@ -25,15 +25,18 @@ const replaced = (draft: SettingsDraft, info: SettingsInfo, pick: TemplateId, op
   return { ...draft, ...withTemplateReplaced(draft, flow.id, built, {}, info.config?.comb.flows[0]), flows: [{ ...flow, name: pick }] };
 };
 
-// What each pick starts from: the config as the step found it, not the last pick's save, or trying a template and coming back would leave the columns,
-// switchAt and the entries where that one put them. A change made elsewhere while the step is open starts over from it
-function useBase(info: SettingsInfo) {
+/** What each pick starts from, and the bodies this step saved since: the page holds it, as the tour goes away under Settings. */
+export interface FlowBase { info: SettingsInfo; draft: SettingsDraft; ours: readonly string[] }
+
+// The config as the step found it, not the last pick's save, or trying a template and coming back would leave the columns, switchAt and the entries
+// where that one put them. A change made elsewhere meanwhile starts over from it
+function useBase(info: SettingsInfo, kept: RefObject<FlowBase | undefined> | undefined) {
   const now = useMemo(() => draftFrom(info), [info]);
   const written = JSON.stringify(bodyOf(now));
-  const [base, setBase] = useState({ info, draft: now });
-  const [ours, setOurs] = useState<readonly string[]>([written]);
-  if (!ours.includes(written)) { setBase({ info, draft: now }); setOurs([written]); }
-  return { ...base, now, claim: (body: string): void => setOurs((all) => [...all, body]) };
+  const [base, setBase] = useState<FlowBase>(() => kept?.current ?? { info, draft: now, ours: [written] });
+  if (!base.ours.includes(written)) setBase({ info, draft: now, ours: [written] });
+  useEffect(() => { if (kept) kept.current = base; }, [kept, base]);
+  return { ...base, now, claim: (body: string): void => setBase((b) => ({ ...b, ours: [...b.ours, body] })) };
 }
 
 // What each source answered, read once, under the row ids of the draft now
@@ -46,19 +49,25 @@ function useColumns(draft: SettingsDraft) {
 }
 
 // The last valid choices, what leaving the dialog or picking on the card falls back to: the delay is one for every template, judged even while Done
-// hides it; the columns are each template's own
-function useLastValid(pick: TemplateId, options: TemplateOptions, problems: TemplateProblems): (id: TemplateId, chosen: TemplateOptions) => TemplateOptions {
+// hides it; the columns are each template's own, in the rows' order, since a new base gives the rows new ids
+function useLastValid(draft: SettingsDraft, pick: TemplateId, options: TemplateOptions, problems: TemplateProblems): (id: TemplateId, chosen: TemplateOptions) => TemplateOptions {
   const valid = useRef<{ after: string; byPick: Partial<Record<TemplateId, TemplateOptions>> }>({ after: options.after, byPick: {} });
   useEffect(() => {
     const { after, byPick } = valid.current;
     valid.current = { after: isDelay(options.after) ? options.after : after, byPick: problems.silent.length > 0 ? byPick : { ...byPick, [pick]: options } };
   });
-  return (id, chosen) => withValidValues(id, chosen, { ...(valid.current.byPick[id] ?? chosen), after: valid.current.after }, []);
+  return (id, chosen) => {
+    const { after, byPick } = valid.current;
+    const last = byPick[id] ?? chosen;
+    const inOrder = Object.values(last.sources);
+    const sources = Object.fromEntries(draft.sources.map((row, i) => [row.id, inOrder[i] ?? chosen.sources[row.id]]));
+    return withValidValues(id, chosen, { ...last, sources, after }, []);
+  };
 }
 
 /** `onSaved` reads the page's config again; a save that fails leaves its message in `error` and answers it. */
-export function useFlowPick(info: SettingsInfo, onSaved: () => Promise<unknown>) {
-  const base = useBase(info);
+export function useFlowPick(info: SettingsInfo, onSaved: () => Promise<unknown>, kept?: RefObject<FlowBase | undefined>) {
+  const base = useBase(info, kept);
   const { draft } = base;
   const { columns, errors, isReading } = useColumns(draft);
   const choices = useTemplateChoices(draft, columns, draft.flows[0].id);
@@ -68,7 +77,7 @@ export function useFlowPick(info: SettingsInfo, onSaved: () => Promise<unknown>)
   const options = choices.optionsOf(pick);
   const problems = templateProblems(pick, options, []);
   const isValid = !problems.isAfterBad && problems.silent.length === 0;
-  const lastValid = useLastValid(pick, options, problems);
+  const lastValid = useLastValid(draft, pick, options, problems);
 
   // undefined once saved, or with nothing to save; else what refused it
   async function save(id: TemplateId, chosen: TemplateOptions): Promise<string | undefined> {
