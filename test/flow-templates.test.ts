@@ -65,6 +65,7 @@ test('Evaluate runs two reviewers and a judge on the context\'s agent at thresho
   assert.deepEqual([evaluate.action, evaluate.threshold, evaluate.judge], ['evaluate', 7, { agent: 'codex' }]);
   assert.deepEqual(evaluate.reviewers?.map((r) => [r.agent, r.specializedAgent]), [['codex', 'hive:code-reviewer'], ['codex', 'hive:security-reviewer']]);
   assert.equal(evaluate.rubric?.split('\n').length, 3);
+  assert.doesNotMatch(evaluate.rubric!, /\{/, 'the judged agent writes the result: none of it reads as the rubric');
   assert.equal(route(flow, 'CI', 'passed')?.to, 'Evaluate');
   assert.equal(route(flow, 'Evaluate', 'verdict', 'passed')?.to, 'In Review');
   assert.deepEqual(route(flow, 'Evaluate', 'verdict', 'failed'), { from: 'Evaluate', to: 'Dev', when: 'verdict', verdict: 'failed', prompt: 'The evaluation rejected the work. Fix what it found.\n\n{verdict}', maxTries: 2, session: { continueOf: 'Dev' } });
