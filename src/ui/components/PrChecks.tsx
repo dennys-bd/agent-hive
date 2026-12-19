@@ -15,12 +15,6 @@ export const MARK: Record<PrCheck['state'], { mark: ReactNode; tone: string }> =
 };
 const count = (checks: Checks, state: PrCheck['state']): number => checks.items.filter((c) => c.state === state).length;
 
-// The header's mark: ✕ once any failed, the spinner while any runs, else ✓
-export function worstOf(failed: number, pending: number): PrCheck['state'] {
-  if (failed > 0) return 'failure';
-  return pending > 0 ? 'pending' : 'success';
-}
-
 type PrRef = Pick<PrData, 'url' | 'canPush'>;
 
 // re-executar falhas (#854, handoff item 10): the failed Actions runs re-run once; off without push rights, its reason on the wrapper
@@ -57,13 +51,13 @@ function AwaitingChecks({ workflows, url }: { workflows: string[]; url?: string 
   );
 }
 
-/** checks (#758, handoff 03): a bordered box; its header counts the head commit's checks that passed of all, says how many failed or are
- * pending when any, and the latest completion; then each check with its mark, linking to its page on GitHub. Hidden while there are none. */
+/** checks (#758, handoff 03): a bordered box; its header counts the head commit's checks that passed of all, under the
+ * host's own verdict (on GitLab a pipeline passes with a failed job it allows, #790), says how many failed or are pending when any, and the latest completion; then each check with its mark, linking to its page on the host. Hidden while there are none. */
 export function PrChecks({ checks, pr, onChanged }: { checks?: Checks; pr?: PrRef; onChanged?(): void }) {
   if (checks === undefined) return null;
   if (checks.items.length === 0 && (checks.awaiting?.length ?? 0) > 0) return <AwaitingChecks workflows={checks.awaiting ?? []} url={pr?.url} />;
   const [failed, pending] = [count(checks, 'failure'), count(checks, 'pending')];
-  const head = MARK[worstOf(failed, pending)];
+  const head = MARK[checks.state];
   return (
     <section aria-label={t('prs.col.checks')} className="flex max-w-[680px] flex-col rounded-lg border text-xs">
       <header className="flex items-center gap-2 border-b px-3 py-2">

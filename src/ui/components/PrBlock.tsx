@@ -3,7 +3,7 @@ import { prsOf } from '../../activities';
 import { mergeOrderBlocker, type PrLine, prGroups, prNumber, prRepo } from '../../pull-requests';
 import type { PrCheck, PrChecks as Checks, PrClosingIssue, State, Task, TaskPr } from '../../types';
 import { awaitsReview, mergeOffReason } from '@/components/MergeButton';
-import { MARK, worstOf } from '@/components/PrChecks';
+import { MARK } from '@/components/PrChecks';
 import { AssigneeCell } from '@/components/ProjectRow';
 import { t, tPlural } from '@/i18n';
 import { relativeTime } from '@/lib/home';
@@ -59,11 +59,11 @@ function ReviewValue({ pr, shouldSayYou }: { pr: PrView; shouldSayYou: boolean }
   );
 }
 
-// The conversation's checks box in one line (#758): its worst mark, how many passed of all, and when they completed
+// The conversation's checks box in one line (#758): its mark, how many passed of all, and when they completed
 function ChecksValue({ checks }: { checks: Checks }) {
   if (checks.items.length === 0) return <span className={MUTED}>{`◷ ${t('pr.block.checks.awaiting')}`}</span>;
   const count = (state: PrCheck['state']): number => checks.items.filter((c) => c.state === state).length;
-  const mark = MARK[worstOf(count('failure'), count('pending'))];
+  const mark = MARK[checks.state];
   const at = checks.at === undefined ? '' : ` · ${relativeTime(checks.at)}`;
   return (
     <span className="flex items-center gap-1.5">

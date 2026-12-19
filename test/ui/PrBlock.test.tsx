@@ -65,7 +65,7 @@ test('review lists the requests first, a team by its slug with no avatar, then e
   expect(within(cell('review')).getByText('nenhum')).toHaveClass('text-muted-foreground');
 });
 
-test('checks reads the worst mark, n de m passed and when they completed; workflows awaiting approval with no run read ◷ aguarda aprovação (#66)', () => {
+test('checks reads its state\'s mark, n de m passed and when they completed; workflows awaiting approval with no run read ◷ aguarda aprovação (#66)', () => {
   const at = new Date(Date.now() - 5 * 60_000).toISOString();
   const items = ['a', 'b', 'c', 'd'].map((name) => ({ name, state: 'success' as const }));
   const passing = renderBlock(prData({ checks: { state: 'success', at, items } }));
@@ -76,6 +76,9 @@ test('checks reads the worst mark, n de m passed and when they completed; workfl
   expect(within(cell('checks')).getByText('3 de 4')).toBeInTheDocument();
   expect(within(cell('checks')).getByText('✕')).toHaveClass('text-destructive');
   failing.unmount();
+  const allowed = renderBlock(prData({ checks: { state: 'success', items: [...items.slice(1), { name: 'e', state: 'failure' }] } }));
+  expect(within(cell('checks')).getByText('✓'), 'GitLab passed with an allowed failure (#790)').toBeInTheDocument();
+  allowed.unmount();
   renderBlock(prData({ checks: { state: 'pending', items: [], awaiting: ['CI'] } }));
   expect(within(cell('checks')).getByText('◷ aguarda aprovação')).toHaveClass('text-muted-foreground');
 });

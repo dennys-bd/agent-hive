@@ -3,19 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { TemplateDialog } from '@/components/flow-template/TemplateDialog';
-import { reloadRepositories, resetRepositories } from '@/hooks/use-repositories';
 import { setLanguage, t } from '@/i18n';
 import { type CatalogPick, templateProblems, type TemplateSourceRow } from '@/lib/template-choices';
 import { defaultOptions, type TemplateOptions } from '../../src/flow-templates';
 
 const row = (id: string, extra: Partial<TemplateSourceRow> = {}): TemplateSourceRow => ({ id, name: id, type: 'github', columns: ['Ready', 'Doing'], ...extra });
-let repositories: object[];
-beforeEach(() => {
-  setLanguage('pt');
-  resetRepositories();
-  repositories = [];
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(repositories), { status: 200, headers: { 'content-type': 'application/json' } })));
-});
+beforeEach(() => setLanguage('pt'));
 
 interface HarnessProps { rows?: TemplateSourceRow[]; start?: Partial<TemplateOptions>; taken?: string[]; onDismiss?(): void; onOptions?(options: TemplateOptions): void }
 // The state both owners keep: the pick, the options and what they judge
@@ -132,16 +125,4 @@ test('a move and an end are picked per source; the end is not there while Done o
   expect(last.sources.hive).toEqual({ columns: { spec: { from: ['Ready'] }, dev: { from: ['Doing'] }, plan: { from: [], move: 'Doing' } }, end: 'close' });
   await user.click(screen.getByRole('radio', { name: 'só deixar em Done' }));
   expect(screen.queryByText(t('template.sources.end', end))).not.toBeInTheDocument();
-});
-
-test('with a repository on GitLab, CI on says the Hive does not read it, and off says nothing (#368, #790)', async () => {
-  const user = userEvent.setup();
-  repositories = [{ host: 'gitlab.com', repository: 'g/p' }];
-  await reloadRepositories();
-  render(<Harness />);
-  const warning = t('template.ci.gitlab', { ci: 'CI' });
-  expect(screen.getByText(warning)).toBeInTheDocument();
-  expect(primary()).toBeEnabled();
-  await user.click(screen.getByRole('switch', { name: 'CI' }));
-  expect(screen.queryByText(warning)).not.toBeInTheDocument();
 });

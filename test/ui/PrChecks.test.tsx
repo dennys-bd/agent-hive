@@ -35,6 +35,13 @@ test('a failed check turns the mark to ✕ and says how many failed; a running o
   expect(screen.queryByRole('region', { name: 'checks' })).toBeNull();
 });
 
+test('the header\'s mark is the host\'s verdict: a pipeline that passed with a failed job it allows reads ✓ beside its count, the job ✕ (#790)', () => {
+  render(<PrChecks checks={{ state: 'success', items: [{ name: 'build', state: 'success' }, { name: 'lint', state: 'failure', url: 'https://gitlab.com/acme/app/-/jobs/2' }] }} />);
+  expect(box().getByText('checks · 1 de 2 passaram').previousElementSibling).toHaveTextContent('✓');
+  expect(box().getByText('· 1 falharam')).toBeInTheDocument();
+  expect(box().getByRole('link', { name: 'lint' }).previousElementSibling).toHaveTextContent('✕');
+});
+
 const CHECKS_READ = { mergeState: 'clean', updatedAt: AT, checks: { state: 'success', items: [{ name: 'test', state: 'success' }] } };
 const shownChecks = (load: ReturnType<typeof usePr>['load']): string | undefined => (load.status === 'ready' ? load.pr.checks?.state : undefined);
 
