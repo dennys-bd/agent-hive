@@ -58,6 +58,9 @@ function pageOf(db: DatabaseSync, before: number): TelemetryPage {
   return { entries: shown.map(entryOf), ...(rows.length > PAGE_SIZE ? { before: Number(shown.at(-1)?.row) } : {}) };
 }
 
+// Empties the -wal, where a deleted row stays readable. False while a reader holds it: sqlite says so in the row it answers, not with an error
+const emptyWal = (db: DatabaseSync): boolean => db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy === 0;
+
 function storeOf(db: DatabaseSync, now: () => number): TelemetryStore {
   const insert = db.prepare('INSERT INTO events (uuid, created_at, payload) VALUES (?, ?, ?)');
   const pending = db.prepare("SELECT uuid, payload FROM events WHERE delivery = 'pending' ORDER BY row LIMIT ?");
@@ -76,17 +79,20 @@ function storeOf(db: DatabaseSync, now: () => number): TelemetryStore {
     pendingCount: () => Number(pendingCount.get()?.n),
     attempt: (uuids) => inTransaction(db, () => { for (const uuid of uuids) attempted.run(now(), uuid); }),
     settle: (uuids, delivery) => inTransaction(db, () => { for (const uuid of uuids) settled.run(delivery, uuid); }),
-    drop: () => inTransaction(db, () => {
-      db.exec("DELETE FROM events WHERE delivery = 'pending' AND attempted_at IS NULL");
-      db.exec("UPDATE events SET delivery = 'unconfirmed' WHERE delivery = 'pending'");
-    }),
+    drop: () => {
+      inTransaction(db, () => {
+        db.exec("DELETE FROM events WHERE delivery = 'pending' AND attempted_at IS NULL");
+        db.exec("UPDATE events SET delivery = 'unconfirmed' WHERE delivery = 'pending'");
+      });
+      emptyWal(db); // best effort: an opt-out does not fail for a reader
+    },
     count: () => Number(count.get()?.n),
     page: (before = Number.MAX_SAFE_INTEGER) => pageOf(db, before),
-    // secure_delete zeroes the rows and the checkpoint empties the -wal, so a deleted history is not left readable in the files
+    // secure_delete zeroes the rows, so a deleted history is not left readable in the files; tried first, so a reader fails it with the rows still there
     clear: () => {
-      db.exec('DELETE FROM events');
-      // a reader holds the -wal: sqlite says so in the row it answers, not with an error
-      if (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy !== 0) throw new Error('the history is being read, so its file was not emptied');
+      const isFree = emptyWal(db);
+      if (isFree) db.exec('DELETE FROM events');
+      if (!isFree || !emptyWal(db)) throw new Error('the history is being read, so its file was not emptied');
     },
     close: () => db.close(),
   };

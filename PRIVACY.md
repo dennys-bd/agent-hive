@@ -18,7 +18,7 @@ Every event carries:
 |---|---|
 | `distinct_id` | a random id of this installation, created when you first say yes |
 | `uuid`, `timestamp` | the event's own random id and its time |
-| `app_version`, `platform`, `arch`, `os_release` | the version of the Hive, and the system it runs on with its full version |
+| `app_version`, `platform`, `arch`, `os_release` | the version of the Hive, and the system it runs on with its full version, which on a kernel you built is the name you gave it |
 | `hive_session` | a random id, new each time the Hive starts and when you delete your id |
 | `$geoip_disable` | always on: it asks for no location lookup |
 
@@ -45,7 +45,7 @@ An event may also carry `task`, `activity` and `agent_session`, codes made with 
 | `memory.recalled` | `kind`, `uses` | whether lessons are read |
 | `hive.booted` | `duration_ms` | how long the Hive takes to open |
 
-A stage's name goes only when it is one the Hive ships; any other goes as `custom`. A model goes only under its public name; any other goes as `other`.
+A stage's name goes only when it is one the Hive ships; any other goes as `custom`. A model goes only under its public name; any other goes as `other`. How long a pull request was open goes in whole hours. Even so, the times of your events could be compared with what GitHub shows of a public pull request, and point to it.
 
 ## What is never sent
 

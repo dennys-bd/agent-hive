@@ -43,12 +43,13 @@ test('an event is stored with its exact JSON and walks from pending to its answe
   await assertMode(t, join(home, TELEMETRY_DB), 0o600);
 });
 
-test('an opt-out deletes what never left and marks what left without an answer (#761)', async (t) => {
-  const { store, add } = await opened(t);
+test('an opt-out deletes what never left, from the files too, and marks what left without an answer (#761)', async (t) => {
+  const { home, store, add } = await opened(t);
   const left = add('left');
   store.attempt([left]);
-  add('waiting');
+  add('waiting-to-be-dropped');
   store.drop();
+  for (const file of readdirSync(home).filter((name) => !name.endsWith('-shm'))) assert.ok(!readFileSync(join(home, file)).includes('waiting-to-be-dropped'), file);
   assert.deepEqual(seen(store), ['left unconfirmed']);
   store.settle([left], 'sent'); // a late answer changes nothing
   assert.deepEqual(seen(store), ['left unconfirmed']);
@@ -96,6 +97,7 @@ test('clear fails while another process reads the history, and works once it is 
   reader.exec('BEGIN');
   reader.prepare('SELECT count(*) FROM events').get();
   assert.throws(() => store.clear(), /being read/);
+  assert.equal(store.count(), 1); // nothing half deleted
   reader.close();
   store.clear();
   assert.equal(store.count(), 0);

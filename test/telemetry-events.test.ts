@@ -80,6 +80,12 @@ test('models, stages, API errors and spawn codes leave only as public names (#76
   assert.deepEqual([sent('run.spawn_failed', { code: 'git_failed' }).code, sent('run.spawn_failed').code], ['git_failed', 'error']);
 });
 
+test('how long a pull request was open leaves in whole hours, so no event gives back when it was opened (#761)', () => {
+  assert.equal(sent('pr.state', { since_opened_ms: 3 * 3_600_000 + 1_234_567 }).since_opened_ms, 3 * 3_600_000);
+  assert.equal(sent('pr.state').since_opened_ms, 0);
+  assert.ok(!('since_opened_ms' in sent('pr.state', { since_opened_ms: undefined })));
+});
+
 test('one task hashes alike in one install and differently under another salt (#761)', () => {
   const one = sent('pr.opened', { task_id: 'board:1' });
   assert.match(String(one.task), /^[0-9a-f]{16}$/);

@@ -18,7 +18,7 @@ Todo evento leva:
 |---|---|
 | `distinct_id` | um id aleatório desta instalação, criado quando você diz sim pela primeira vez |
 | `uuid`, `timestamp` | o id aleatório do próprio evento e a hora dele |
-| `app_version`, `platform`, `arch`, `os_release` | a versão do Hive e o sistema em que ele roda, com a versão completa |
+| `app_version`, `platform`, `arch`, `os_release` | a versão do Hive e o sistema em que ele roda, com a versão completa, que num kernel compilado por você é o nome que você deu a ele |
 | `hive_session` | um id aleatório, novo cada vez que o Hive inicia e quando você exclui o seu id |
 | `$geoip_disable` | sempre ligado: pede que não se procure a localização |
 
@@ -45,7 +45,7 @@ Um evento pode levar também `task`, `activity` e `agent_session`, códigos feit
 | `memory.recalled` | `kind`, `uses` | se as lições são lidas |
 | `hive.booted` | `duration_ms` | quanto o Hive leva para abrir |
 
-O nome de uma etapa só vai quando é um dos que vêm com o Hive; qualquer outro vai como `custom`. Um modelo só vai com o nome público dele; qualquer outro vai como `other`.
+O nome de uma etapa só vai quando é um dos que vêm com o Hive; qualquer outro vai como `custom`. Um modelo só vai com o nome público dele; qualquer outro vai como `other`. O tempo que um pull request ficou aberto vai em horas inteiras. Mesmo assim, os horários dos seus eventos poderiam ser comparados com o que o GitHub mostra de um pull request público, e apontar para ele.
 
 ## O que nunca é enviado
 

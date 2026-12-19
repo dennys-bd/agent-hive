@@ -15,6 +15,7 @@ export const TELEMETRY_POLICY = 1;
 const OTHER = 'other';
 const CUSTOM = 'custom';
 const ID_CHARS = 16;
+const HOUR_MS = 3_600_000;
 const HASHED_ID = /^[0-9a-f]{16}$/;
 const PUBLIC_MODELS: readonly string[] = [...new Set([...CLAUDE_VERSIONS.map(({ id }) => id), ...Object.keys(PRICES)])];
 const DATED = /-\d{8}$/; // claude-sonnet-4-5-20250929: the date adds nothing the base id does not say
@@ -52,6 +53,9 @@ interface Listed<E extends FactName> { fields: readonly string[]; schema: z.ZodT
 function listed<E extends FactName, S extends z.ZodRawShape>(_event: E, shape: S, project: (fact: FactOf<E>) => z.input<z.ZodObject<S>>): Listed<E> {
   return { fields: Object.keys(shape), schema: z.strictObject({ ...COMMON, ...CORRELATION, ...shape }), project };
 }
+
+// The exact time beside the event's own timestamp would give back when the PR was opened, which names a public one
+const wholeHours = (ms: number | undefined): number | undefined => (ms === undefined ? undefined : Math.floor(ms / HOUR_MS) * HOUR_MS);
 
 const timed = ({ duration_ms }: { duration_ms: number }): { duration_ms: number } => ({ duration_ms });
 const publicModels = (names: readonly string[]): string[] => [...new Set(names.map(publicModel))];
@@ -95,7 +99,7 @@ const LIST: { readonly [E in FactName]?: Listed<E> } = {
   'pr.opened': listed('pr.opened', {}, () => ({})),
   'pr.state': listed(
     'pr.state', { state: z.enum(['merged', 'closed']), since_opened_ms: count.optional(), since_stage_started_ms: count.optional() },
-    (f) => ({ state: f.state, since_opened_ms: f.since_opened_ms, since_stage_started_ms: f.since_stage_started_ms }),
+    (f) => ({ state: f.state, since_opened_ms: wholeHours(f.since_opened_ms), since_stage_started_ms: f.since_stage_started_ms }),
   ),
   'memory.changed': listed(
     'memory.changed',

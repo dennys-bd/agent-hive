@@ -64,5 +64,9 @@ test('maskTokens hides every provider\'s token shape, and leaves ordinary words 
   for (const prefix of ['ghp_', 'gho_', 'github_pat_', 'glpat-', 'sk-ant-oat01-', 'sk-proj-', 'ATATT3x']) {
     assert.equal(maskTokens(`Bearer ${prefix}${tail}, then`), 'Bearer <token>, then', prefix);
   }
-  for (const text of ['hive/12-ask-for-a-longer-name', 'task-for-a-longer-branch', 'sk-short', 'the desk-lamp is on', tail]) assert.equal(maskTokens(text), text);
+  for (const prefix of ['ghp_', 'sk-ant-', 'glsoat-', 'glagent-']) {
+    for (const before of ['[31m', 'x_', '%3D']) assert.equal(maskTokens(`${before}${prefix}${tail}`), `${before}<token>`, before + prefix); // coloured or URL-encoded output
+  }
+  for (const scheme of ['Bearer', 'Basic', 'bearer']) assert.equal(maskTokens(`${scheme} eyJ${tail}/+==`), `${scheme} <token>`);
+  for (const text of ['Basic authentication-is-required', 'hive/12-ask-for-a-longer-name', 'task-for-a-longer-branch', 'sk-short', 'the desk-lamp is on', tail]) assert.equal(maskTokens(text), text);
 });
