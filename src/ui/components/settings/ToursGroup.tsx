@@ -5,13 +5,14 @@ import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { appOf, DevToolsCard, type SupportedDevTools } from '@/components/tour/DevToolsCard';
 import { Button } from '@/components/ui/button';
 import type { DevTools } from '@/hooks/use-dev-tools';
+import type { Telemetry } from '@/hooks/use-telemetry';
 import { type MessageKey, t } from '@/i18n';
 import { cardEntries, type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import { isViewStateLoaded } from '@/lib/view-state';
 import type { DevToolsStatus } from '../../../types';
 
-/** What the card needs from App; absent on the first-run form, which has no dashboard to replay the tour over. */
-export interface ToursProps { devTools: DevTools; hasUnsaved?: boolean; onReplay(): void } // hasUnsaved: Settings' own, over App's
+/** What the card needs from App, and the telemetry card beside it (#761); absent on the first-run form, which has no dashboard to replay the tour over. */
+export interface ToursProps { devTools: DevTools; telemetry?: Telemetry; hasUnsaved?: boolean; onReplay(): void } // hasUnsaved: Settings' own, over App's
 
 const STATUS: Record<DevToolsStatus, { label: MessageKey; tone: string; hint: MessageKey; terminalHint: MessageKey }> = {
   notAllowed: { label: 'settings.devTools.notAllowed', tone: 'text-waiting', hint: 'settings.devTools.notAllowed.hint', terminalHint: 'settings.devTools.notAllowed.terminal' },

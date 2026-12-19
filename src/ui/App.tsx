@@ -14,6 +14,7 @@ import { factsOf } from '@/components/tour/tour-steps';
 import { ReviewerContext, type ReviewerSettings, reviewerSaver } from '@/hooks/use-reviewer';
 import { SignalsContext, type SignalsSettings, signalsSaver } from '@/hooks/use-signals';
 import { useDevTools } from '@/hooks/use-dev-tools';
+import { useTelemetry } from '@/hooks/use-telemetry';
 import { useHiveState } from '@/hooks/use-hive-state';
 import type { FlowPickState } from '@/hooks/use-flow-pick';
 import { useSettingsInfo } from '@/hooks/use-settings-info';
@@ -46,6 +47,7 @@ export function App() {
   const [selected, setSelected] = useState<Selection>();
   const [pending, setPending] = useState<Selection>(); // a menu bar request (#192) waiting for `state` to hold its task
   const devTools = useDevTools(); // #937: the macOS permission the tour and its tip ask for
+  const telemetry = useTelemetry(); // #761: the answer the tour asks for and Settings changes
   const [replay, setReplay] = useState<TourStep>(); // #937: the step a replay of the tour is on
   const flowPick = useRef<FlowPickState>(undefined); // #368: what the tour's flow step holds
   const [isTipOff, setIsTipOff] = useState(false); // #937: until the page opens again, by its × or by a tour step shown; here, since Tour unmounts under Settings
@@ -138,7 +140,7 @@ export function App() {
         </SetupProviders>
       </div>
       </FullScreenContext.Provider>
-      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
+      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
       {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} replay={replay} onReplay={setReplay} flowPick={flowPick} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       <Toaster theme={setup.theme} />

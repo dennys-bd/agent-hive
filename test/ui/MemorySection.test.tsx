@@ -120,7 +120,7 @@ test('the section and the dialog read in English (#797)', async () => {
   expect(within(dialog.getByRole('region', { name: 'usage' })).getByRole('spinbutton', { name: 'total limit' })).toHaveValue(4000);
   expect(dialog.getByText(/the body is outside the limit$/)).toBeInTheDocument();
   expect(dialog.getByRole('spinbutton', { name: 'limit per description (characters)' })).toBeInTheDocument();
-  expect(dialog.getByText(/the key, the description and the body never do\.$/)).toBeInTheDocument();
+  expect(dialog.getByText(/the key, the description and the body never go\.$/)).toBeInTheDocument();
   expect(await dialog.findByText('last run 2 h ago, in the build stage of #812 · 1 lesson read')).toBeInTheDocument();
   expect(dialog.getByText('lessons read')).toBeInTheDocument();
   expect(dialog.getByText('prompts with memory')).toBeInTheDocument();
@@ -236,11 +236,11 @@ test('the hint, the intro and the telemetry note speak of the index and of reads
   const COPY = [
     ['en', "preferences, codebase facts and what to avoid; every session on this workspace's tasks gets their index",
       "what this workspace's agents can read before they start. every session on a task of this workspace gets the index (each lesson's id and description) with the Hive's instructions, and reads a lesson's body with hive_recall.",
-      'the Hive records which lessons each session received and read, and every lesson created, edited or removed, and sends these events off the machine. the type, the origin, the stage and the size go; the key, the description and the body never do.',
+      'these numbers stay on this machine. with telemetry on in settings › app, each change or read of a lesson sends only the action, the type, who made the change, the sizes and the use count; the key, the description and the body never go.',
       'view memory…'],
     ['pt', 'preferências, fatos do código e o que evitar; toda sessão das tarefas deste workspace recebe o índice',
       'o que os agentes deste workspace podem ler antes de começar. toda sessão de uma tarefa deste workspace recebe o índice (o id e a descrição de cada lição) junto com as instruções do Hive, e lê o corpo de uma lição com hive_recall.',
-      'o Hive registra quais lições cada sessão recebeu e leu, e cada lição criada, editada ou removida, e envia esses eventos para fora da máquina. vão o tipo, a origem, a etapa e o tamanho; a chave, a descrição e o corpo nunca vão.',
+      'estes números ficam nesta máquina. com a telemetria ligada em configurações › app, cada mudança ou leitura de uma lição envia só a ação, o tipo, quem mudou, os tamanhos e o número de usos; a chave, a descrição e o corpo nunca vão.',
       'ver memória…'],
   ] as const;
   for (const [language, hint, intro, note, open] of COPY) {

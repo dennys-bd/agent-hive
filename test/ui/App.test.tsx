@@ -31,6 +31,11 @@ vi.mock('@/hooks/use-settings-info', () => ({
 }));
 const devToolsBox = vi.hoisted((): { known: DevToolsInfo } => ({ known: { supported: false } }));
 vi.mock('@/hooks/use-dev-tools', () => ({ useDevTools: () => ({ info: devToolsBox.known, known: devToolsBox.known, refresh: async () => undefined }) })); // #937
+vi.mock('@/components/settings/TelemetryHistory', () => ({ TelemetryHistory: () => null })); // #761: this file's fetch mocks answer no page
+vi.mock('@/hooks/use-telemetry', () => { // #761: blocked, so the tour asks nothing
+  const telemetry = { info: { status: { state: 'disabled', reason: 'no_key' }, stored: 0 }, refresh: async () => undefined, choose: async () => undefined, erase: async () => undefined };
+  return { useTelemetry: () => telemetry };
+});
 vi.mock('@/hooks/use-comments', () => ({ useComments: () => ({ kind: 'unsupported' }) }));
 vi.mock('@/hooks/use-task-files', () => ({ useTaskFiles: () => [] })); // #258: this file's fetch mocks are not shaped like TaskFile[]
 
