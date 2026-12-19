@@ -55,8 +55,8 @@ export interface PullRead { decision: PrReviewDecision | null; readAt: string; s
 export type PullPoll = Pick<PullRow, 'mergeState' | 'checks'> & { headSha: string };
 /** A PR the batch is due to read (#186): its issues row's updated_at moved past read_at, or it was never read. */
 export interface PullToRead { nodeId: string; number: number; isOpen: boolean; updatedAt: string }
-/** An open PR the poll reads (#186), with what the last poll stored. */
-export interface OpenPull { nodeId: string; number: number; headSha: string | null; mergeState: PrMergeState }
+/** An open PR the poll reads (#186), with what the last poll stored; hasPage: its page was read once, so its checks are stored too (#790). */
+export interface OpenPull { nodeId: string; number: number; headSha: string | null; mergeState: PrMergeState; checks: PullChecks | null; hasPage: boolean }
 
 /** The login of a source (#186): the last `:`-segment of `github:<host>:<login>`, as sourceOf writes it. */
 export const sourceLogin = (source: string): string => source.slice(source.lastIndexOf(':') + 1);

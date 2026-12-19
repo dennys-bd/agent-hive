@@ -162,7 +162,7 @@ test('prPage answers none for an issue or a missing number, and no pulls row for
   db.upsertIssue(issueRow(1, T1), 'sync');
   db.upsertIssue(prIssueRow(5, T1, { state: 'closed', closedAt: T1 }), 'sync');
   assert.deepEqual([db.prPage(SOURCE, REPO, 1), db.prPage(SOURCE, REPO, 9), db.prPage(SOURCE, REPO, 5)?.pull], [undefined, undefined, undefined]);
-  assert.deepEqual(db.pullAt(SOURCE, REPO, 5), { nodeId: 'PR_5', number: 5, headSha: null, mergeState: 'unknown' });
+  assert.deepEqual(db.pullAt(SOURCE, REPO, 5), { nodeId: 'PR_5', number: 5, headSha: null, mergeState: 'unknown', checks: null, hasPage: false });
   assert.deepEqual([db.pullAt(SOURCE, REPO, 1), db.pullAt(OTHER_SOURCE, REPO, 5)], [undefined, undefined]);
 });
 
