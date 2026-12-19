@@ -5,7 +5,7 @@ import { buildFlow, defaultOptions, type TemplateId, type TemplateOptions } from
 import type { Flow, SettingsInfo, Task } from '../src/types.js';
 import { draftFrom, type SettingsDraft, toSettingsBody, validateSettings } from '../src/ui/lib/settings-form.js';
 import { deletionMoves } from '../src/ui/lib/settings-stages.js';
-import { seedSources, takenNames, vanishedStages, withTemplateAdded, withTemplateReplaced } from '../src/ui/lib/settings-templates.js';
+import { editedSource, seedSources, takenNames, vanishedStages, withHiddenColumns, withTemplateAdded, withTemplateReplaced } from '../src/ui/lib/settings-templates.js';
 import { combConfig, GITHUB_ENTRY } from './fakes.js';
 
 const OLD: Flow = {
@@ -93,6 +93,30 @@ test('seedSources keeps a kept stage\'s columns, gives a new one the column of i
   assert.deepEqual([added.spec, added.dev], [{ from: [] }, { from: ['dev'], move: 'dev' }], 'nothing is replaced, so nothing is left over');
   const unread = seedSources(draft, 'delivery', defaultOptions(), {}, draft.flows[0].id)[row].columns;
   assert.deepEqual(unread.spec?.from, ['Ready', 'Blocked', 'dev'], 'with no answer from the source, the columns the draft cites');
+});
+
+test('a replaced flow does not take the column of a stage\'s name from the flow that reads it (#368)', () => {
+  const draft = draftFrom(info([OLD, { ...BUG, stages: [{ ...BUG.stages[0], from: { board: ['Plan'] } }] }]));
+  const row = draft.sources[0].id;
+  const columns = { [row]: ['Ready', 'Plan'] };
+  assert.deepEqual(seedSources(draft, 'delivery', defaultOptions(), columns, draft.flows[0].id)[row].columns.plan, { from: [], move: 'Plan' });
+});
+
+test('an edited source keeps the columns of a stage turned off in the first stage, and never brings back one the user took out (#368)', () => {
+  const ci: Flow = { ...OLD, stages: OLD.stages.map((s) => (s.name === 'Triage' ? { ...s, name: 'CI' } : s)), transitions: [] };
+  const draft = draftFrom(info([ci], { ...SOURCE, taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] } }));
+  const [row, flow, on] = [draft.sources[0].id, draft.flows[0].id, defaultOptions()];
+  const off = { ...on, ci: false };
+  const seeded = seedSources(draft, 'delivery', on, {}, flow)[row];
+  const held = seeded.columns.ci!.from;
+  assert.ok(held.length > 0);
+  const edited = editedSource('delivery', on, seeded, { ...seeded, columns: { ...seeded.columns, plan: { from: ['New'] } } });
+  assert.deepEqual(withHiddenColumns(draft, 'delivery', on, row, edited, flow), edited, 'nothing is off');
+  const moved = withHiddenColumns(draft, 'delivery', off, row, edited, flow);
+  assert.deepEqual(moved.columns.spec?.from, [...seeded.columns.spec!.from, ...held]);
+  const without = editedSource('delivery', off, moved, { ...moved, columns: { ...moved.columns, spec: { from: [] } } });
+  assert.deepEqual(withHiddenColumns(draft, 'delivery', off, row, without, flow).columns.spec?.from, []);
+  assert.deepEqual(without.columns.ci?.from, []);
 });
 
 test('no column of the replaced flow is lost for any template, and the result passes the form\'s check (#368)', () => {

@@ -1085,7 +1085,11 @@ export function createServer(deps: ServerDeps): HiveServer {
     // setDeleteActivity, setShutdownIdle, setApprovalMinutes, setRateLimitWait, setDefaultAgent and setSources emit no effects, so they stay awaited. queueSave only
     // serializes the config write and the reductions themselves, never the effects a reduction fires: those stay pinned to
     // the runtime live held when dispatch reduced them, so a later save's own runtime swap cannot redirect them (#476).
-    // Before setStages, whose fill records the default agent on the runs it starts (#925)
+    // Before setStages: its fill can delete an activity under deleteActivity's choices, and records the default agent (#925) on the runs it starts
+    if (!isDeepStrictEqual(live.state.deleteActivity, config.deleteActivity)) await dispatch({ type: 'setDeleteActivity', deleteActivity: config.deleteActivity });
+    if (live.state.shutdownIdleMinutes !== config.shutdownIdleMinutes) await dispatch({ type: 'setShutdownIdle', minutes: config.shutdownIdleMinutes });
+    if (live.state.approvalMinutes !== config.approvalMinutes) await dispatch({ type: 'setApprovalMinutes', minutes: config.approvalMinutes });
+    if (live.state.rateLimitWaitMinutes !== config.rateLimitWaitMinutes) await dispatch({ type: 'setRateLimitWait', minutes: config.rateLimitWaitMinutes }); // #805
     if (live.state.defaultAgent !== config.defaultAgent) await dispatch({ type: 'setDefaultAgent', agent: config.defaultAgent });
     // #368: before every other fill, so a budget or a rule this save loosens starts no agent in a stage that is about to go
     if (!isDeepStrictEqual(live.state.flows, config.comb.flows)) dispatchInBackground({ type: 'setStages', flows: config.comb.flows, ...(Object.keys(moves).length > 0 && { moves }) }); // #134, #564: they travel together
@@ -1094,10 +1098,6 @@ export function createServer(deps: ServerDeps): HiveServer {
       dispatchInBackground({ type: 'setUsageRules', usageRules: config.usageRules });
     }
     if (!isDeepStrictEqual(live.state.signals, config.signals)) dispatchInBackground({ type: 'setSignals', signals: config.signals }); // #727: it fills, like setUsageRules
-    if (!isDeepStrictEqual(live.state.deleteActivity, config.deleteActivity)) await dispatch({ type: 'setDeleteActivity', deleteActivity: config.deleteActivity });
-    if (live.state.shutdownIdleMinutes !== config.shutdownIdleMinutes) await dispatch({ type: 'setShutdownIdle', minutes: config.shutdownIdleMinutes });
-    if (live.state.approvalMinutes !== config.approvalMinutes) await dispatch({ type: 'setApprovalMinutes', minutes: config.approvalMinutes });
-    if (live.state.rateLimitWaitMinutes !== config.rateLimitWaitMinutes) await dispatch({ type: 'setRateLimitWait', minutes: config.rateLimitWaitMinutes }); // #805
     await dispatch({ type: 'setSources', sources: config.comb.sources.map((b) => b.name) }); // every save (#180): a removed source's tasks go missing at the next poll
     dispatchInBackground({ type: 'setWorkspaces', ...workspaceScope(config) }); // every save (#179): a new default or workspace can place a waiting task
     pollInBackground();

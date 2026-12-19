@@ -78,23 +78,26 @@ export const citedColumns = (draft: FlowsDraft, rowId: string): string[] => [...
 
 interface Seed { id: TemplateId; options: TemplateOptions; names: ReturnType<typeof stageNames>; replaced: readonly StageDraft[]; others: readonly StageDraft[] }
 
+const readBy = (stages: readonly StageDraft[], rowId: string): string[] => stages.flatMap((s) => s.from[rowId] ?? []);
+const columnsOf = ({ columns }: TemplateSource, stages: readonly TemplateStage[]): string[] => stages.flatMap((stage) => columns[stage]?.from ?? []);
+
 // One source's prefilled columns: a stage the replaced flow also has keeps its own; a new one reads the column of its name; and a column only the
 // replaced flow read goes to the first stage, so no task leaves the listing. Hidden stages are seeded too, for the moment their option turns on
 function seedSource(rowId: string, listed: readonly string[], { id, options, names, replaced, others }: Seed): TemplateSource {
-  const readBy = (stages: readonly StageDraft[]): string[] => stages.flatMap((s) => s.from[rowId] ?? []);
-  const isRead = readBy(replaced).length > 0; // a source the flow never read holds no choice of the user's to keep
+  const isRead = readBy(replaced, rowId).length > 0; // a source the flow never read holds no choice of the user's to keep
   const keeper = (stage: TemplateStage): StageDraft | undefined => (isRead ? replaced.find((s) => (s.savedName ?? s.name.trim()) === names[stage]) : undefined);
   const all = templateStages(id, { ...options, ...ALL_ON });
-  const kept = all.flatMap((stage) => keeper(stage)?.from[rowId] ?? []);
+  // A replaced flow can come before the others, and a column goes to the first stage that reads it: one of theirs is left to them
+  const held = [...all.flatMap((stage) => keeper(stage)?.from[rowId] ?? []), ...(replaced.length > 0 ? readBy(others, rowId) : [])];
   const seeded = new Map(all.map((stage): [TemplateStage, StageColumns] => {
     const column = listed.find((c) => same(c, STAGE_NAME[stage]));
-    const own = column === undefined || kept.includes(column) ? [] : [column];
-    const held = keeper(stage);
-    return [stage, { from: held === undefined ? own : held.from[rowId] ?? [], ...(column === undefined ? {} : { move: column }) }];
+    const own = column === undefined || held.includes(column) ? [] : [column];
+    const old = keeper(stage);
+    return [stage, { from: old === undefined ? own : old.from[rowId] ?? [], ...(column === undefined ? {} : { move: column }) }];
   }));
   const present = templateStages(id, options);
   const placed = present.flatMap((stage) => seeded.get(stage)?.from ?? []);
-  const left = [...new Set(readBy(replaced))].filter((c) => !placed.includes(c) && !readBy(others).includes(c));
+  const left = [...new Set(readBy(replaced, rowId))].filter((c) => !placed.includes(c) && !readBy(others, rowId).includes(c));
   const entry = seeded.get(present[0]);
   if (entry !== undefined) seeded.set(present[0], { ...entry, from: [...entry.from, ...left] });
   return { columns: Object.fromEntries(seeded) };
@@ -112,4 +115,27 @@ export function seedSources(draft: SettingsDraft, id: TemplateId, options: Templ
     replaced: draft.stages.filter((s) => s.flow === flowId), others: draft.stages.filter((s) => s.flow !== flowId),
   };
   return Object.fromEntries(draft.sources.map((row) => [row.id, seedSource(row.id, columns[row.id] ?? citedColumns(draft, row.id), seed)]));
+}
+
+/** An edited source when its stages change after the edit: a column the replaced flow read in a stage that is now off goes to the first stage, as
+ * the prefill does, so its tasks stay in the listing. */
+export function withHiddenColumns(draft: FlowsDraft, id: TemplateId, options: TemplateOptions, rowId: string, source: TemplateSource, flowId?: string): TemplateSource {
+  const present = templateStages(id, options);
+  const hidden = (Object.keys(source.columns) as TemplateStage[]).filter((stage) => !present.includes(stage));
+  const old = readBy(draft.stages.filter((s) => s.flow === flowId), rowId);
+  const placed = [...columnsOf(source, present), ...readBy(draft.stages.filter((s) => s.flow !== flowId), rowId)];
+  const left = [...new Set(columnsOf(source, hidden))].filter((c) => old.includes(c) && !placed.includes(c));
+  if (left.length === 0) return source;
+  const entry = source.columns[present[0]];
+  return { ...source, columns: { ...source.columns, [present[0]]: { ...entry, from: [...(entry?.from ?? []), ...left] } } };
+}
+
+/** An edit as it is kept: a stage that is off gives up the columns that were on screen, `shown`, so turning a stage on or off never brings back one
+ * the user took out, nor reads one twice. */
+export function editedSource(id: TemplateId, options: TemplateOptions, shown: TemplateSource, edited: TemplateSource): TemplateSource {
+  const present = templateStages(id, options);
+  const seen = [...columnsOf(shown, present), ...columnsOf(edited, present)];
+  const columns = Object.fromEntries((Object.entries(edited.columns) as [TemplateStage, StageColumns][])
+    .map(([stage, at]) => [stage, present.includes(stage) ? at : { ...at, from: at.from.filter((c) => !seen.includes(c)) }]));
+  return { ...edited, columns };
 }

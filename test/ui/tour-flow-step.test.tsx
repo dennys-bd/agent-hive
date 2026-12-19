@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Tour } from '@/components/tour/Tour';
 import { factsOf, FINISHED, reached } from '@/components/tour/tour-steps';
+import { useFlowPick } from '@/hooks/use-flow-pick';
 import { resetRepositories } from '@/hooks/use-repositories';
 import { setLanguage, t } from '@/i18n';
 import { toast } from '@/lib/toast';
@@ -169,6 +170,47 @@ test('columns emptied before a save still go back to their last valid ones after
   expect(posts[1].flows![0].stages.some((s) => s.name === 'CI')).toBe(false);
   expect(posts.map((body) => body.flows![0].stages[0].from)).toEqual([{ board: ['Waiting'] }, { board: ['Waiting'] }]); // what it held before the last one went
   expect(toast.error).not.toHaveBeenCalled();
+});
+
+test('trying a template and coming back leaves the columns, switchAt and the entry as they were (#368)', async () => {
+  const user = userEvent.setup();
+  render(<Host config={withSource()} />);
+  await ready();
+  for (const [n, name] of [[1, 'exploratory'], [2, 'delivery']] as const) {
+    await user.click(button(new RegExp(`^${name}`)));
+    await waitFor(() => expect(posts).toHaveLength(n));
+    await ready();
+  }
+  expect(posts[1].flows![0].stages.filter((s) => (s.from.board?.length ?? 0) > 0).map((s) => [s.name, s.from])).toEqual([['Spec', { board: ['Ready', 'Waiting'] }]]);
+  expect([posts[1].sources![0].switchAt, posts[1].sources![0].taskProps.defaults.entry]).toEqual(['Spec', { flow: 'delivery' }]);
+});
+
+test('a source added elsewhere while the step is open is kept by the next pick (#368)', async () => {
+  const infoOf = (config: Config): SettingsInfo => ({ configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config });
+  const { result, rerender } = renderHook(({ info }) => useFlowPick(info, async () => undefined), { initialProps: { info: infoOf(parseConfig(STARTING)) } });
+  rerender({ info: infoOf(withSource()) });
+  await act(() => result.current.choose('exploratory'));
+  expect(posts[0].sources!.map((source) => source.name)).toEqual(['board']);
+});
+
+test('an invalid delay is never the last valid one, even while Done hides it, and does not hold a pick on the card (#368)', async () => {
+  const user = userEvent.setup();
+  render(<Host config={parseConfig(STARTING)} />);
+  await openDialog(user);
+  await user.click(screen.getByRole('switch', { name: 'CI' }));
+  const after = screen.getByLabelText(t('template.done.after'));
+  await user.clear(after);
+  await user.type(after, '5dx');
+  const done = (name: string) => screen.getAllByRole('radio').find((radio) => document.querySelector(`label[for="${radio.id}"]`)?.textContent?.startsWith(name))!;
+  await user.click(done(t('template.done.rest', { done: 'Done' })));
+  await user.click(done(t('template.done.delete')));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect([posts[0].flows![0].stages.some((s) => s.name === 'CI'), posts[0].flows![0].stages.at(-1)!.after]).toEqual([false, '5d']);
+  await ready();
+  await user.click(button(/^exploratory/));
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect([posts[1].flows![0].name, posts[1].flows![0].stages.at(-1)!.after]).toEqual(['exploratory', '5d']);
 });
 
 test('a refused save stays on the step with the server\'s words; on skip they are a toast (#368)', async () => {

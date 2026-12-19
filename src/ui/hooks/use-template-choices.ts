@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { defaultOptions, type TemplateOptions, type TemplateSource } from '../../flow-templates';
 import type { SettingsDraft } from '@/lib/settings-form';
-import { seedSources } from '@/lib/settings-templates';
+import { editedSource, seedSources, withHiddenColumns } from '@/lib/settings-templates';
 import type { CatalogPick } from '@/lib/template-choices';
 
 type Switches = Omit<TemplateOptions, 'sources'>;
@@ -16,12 +16,15 @@ export interface TemplateChoices {
 export function useTemplateChoices(draft: SettingsDraft, columns: Readonly<Record<string, readonly string[]>>, flowId?: string): TemplateChoices {
   const [switches, setAll] = useState<Switches>(() => { const { sources: _sources, ...rest } = defaultOptions(); return rest; });
   const [edits, setEdits] = useState<Record<string, Record<number, TemplateSource>>>({});
-  // By position, not by id: the tour drafts the config again after each save, which gives every flow and row a new id
+  // By position, not by id: the tour drafts the config again when it changes under it, which gives every flow and row a new id
   const placeOf = (pick: CatalogPick): string => `${pick}:${draft.flows.findIndex((f) => f.id === flowId)}`;
   const sourcesOf = (pick: CatalogPick): TemplateOptions['sources'] => {
-    const seeded = pick === 'blank' ? {} : seedSources(draft, pick, { ...switches, sources: {} }, columns, flowId);
+    if (pick === 'blank') return {};
+    const options = { ...switches, sources: {} };
+    const seeded = seedSources(draft, pick, options, columns, flowId);
     return Object.fromEntries(draft.sources.flatMap((row, i) => {
-      const source = edits[placeOf(pick)]?.[i] ?? seeded[row.id];
+      const edit = edits[placeOf(pick)]?.[i];
+      const source = edit === undefined ? seeded[row.id] : withHiddenColumns(draft, pick, options, row.id, edit, flowId);
       return source === undefined ? [] : [[row.id, source]];
     }));
   };
@@ -29,8 +32,10 @@ export function useTemplateChoices(draft: SettingsDraft, columns: Readonly<Recor
     optionsOf: (pick) => ({ ...switches, sources: sourcesOf(pick) }),
     setSwitches: (patch) => setAll((s) => ({ ...s, ...patch })),
     setSource: (pick, rowId, source) => {
+      if (pick === 'blank') return;
+      const kept = editedSource(pick, { ...switches, sources: {} }, sourcesOf(pick)[rowId] ?? source, source);
       const at = draft.sources.findIndex((row) => row.id === rowId);
-      setEdits((all) => ({ ...all, [placeOf(pick)]: { ...all[placeOf(pick)], [at]: source } }));
+      setEdits((all) => ({ ...all, [placeOf(pick)]: { ...all[placeOf(pick)], [at]: kept } }));
     },
   };
 }

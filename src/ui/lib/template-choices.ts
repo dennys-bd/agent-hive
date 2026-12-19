@@ -12,6 +12,9 @@ export interface TemplateSourceRow { id: string; name: string; type: SourceField
 /** What holds the primary button: Done's delay, and the sources no stage of the template reads, by row id. */
 export interface TemplateProblems { isAfterBad: boolean; silent: string[] }
 
+/** Done's delay as typed: nothing, or a number and a unit. */
+export const isDelay = (text: string): boolean => text.trim() === '' || DURATION.test(text.trim());
+
 const NONE: TemplateProblems = { isAfterBad: false, silent: [] };
 
 /** `fed`: the row ids another flow already reads; undefined when the template is added beside the others, where no source has to be read. The delay
@@ -20,9 +23,8 @@ export function templateProblems(pick: CatalogPick, options: TemplateOptions, fe
   if (pick === 'blank') return NONE;
   const present = templateStages(pick, options);
   const isRead = ({ columns }: TemplateSource): boolean => present.some((stage) => (columns[stage]?.from.length ?? 0) > 0);
-  const after = options.after.trim();
   return {
-    isAfterBad: options.done === 'delete' && after !== '' && !DURATION.test(after),
+    isAfterBad: options.done === 'delete' && !isDelay(options.after),
     silent: fed === undefined ? [] : Object.entries(options.sources).filter(([id, source]) => !fed.includes(id) && !isRead(source)).map(([id]) => id),
   };
 }
