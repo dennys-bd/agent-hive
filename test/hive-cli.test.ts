@@ -27,6 +27,14 @@ export async function runLogin(provider) {
 }
 `;
 
+// ESM fake dist/src/telemetry-cli.js (#761): prints what it was given.
+const FAKE_TELEMETRY_JS = `
+export async function runTelemetry(args, home) {
+  console.log('telemetry ' + args.join(' ') + ' ' + home);
+  return Number(process.env.HIVE_FAKE_TELEMETRY_CODE ?? 0);
+}
+`;
+
 type Answer = boolean | { port: number; pid?: number } | { error: string };
 const DEFAULT_ANSWERS: Record<string, Answer> = { ensureDaemon: { port: PORT, pid: PID }, stopDaemon: true };
 
@@ -88,6 +96,7 @@ async function setupRoot(t: AfterHost, withElectron: boolean): Promise<string> {
   await writeFile(join(root, 'dist', 'src', 'main.js'), FAKE_MAIN_JS);
   await writeFile(join(root, 'dist', 'src', 'daemon.js'), FAKE_DAEMON_JS);
   await writeFile(join(root, 'dist', 'src', 'login.js'), FAKE_LOGIN_JS);
+  await writeFile(join(root, 'dist', 'src', 'telemetry-cli.js'), FAKE_TELEMETRY_JS);
   await copyFile(HOME_JS, join(root, 'dist', 'src', 'home.js'));
   await copyFile(HIVE_BIN, join(root, 'bin', 'hive.js'));
   if (withElectron) {
@@ -138,10 +147,10 @@ test('hive exits 2 with a build hint when dist/src/daemon.js is missing, before 
 test('hive takes no folder: any other first argument, or anything after stop, is a usage error (exit 2) that asks the daemon nothing', async (t) => {
   const root = await setupRoot(t, true);
   const { home, env } = await homeAnswering(t);
-  for (const args of [['some/path'], ['.'], ['stop', 'some/path']]) {
+  for (const args of [['some/path'], ['.'], ['stop', 'some/path'], ['telemetry'], ['telemetry', 'hide'], ['telemetry', 'show', 'all']]) {
     const run = await hive(root, args, env);
     assert.equal(run.code, 2, args.join(' '));
-    assert.match(run.stderr, /uso: hive \| hive stop \| hive login \[provider\]/);
+    assert.match(run.stderr, /uso: hive \| hive stop \| hive login \[provider\] \| hive telemetry show/);
   }
   assert.deepEqual(await calls(home), [], 'no daemon asked');
   await delay(400);
@@ -231,4 +240,13 @@ test('hive login runs the login module with the provider (github by default) and
   const unbuilt = await hive(noBuild, ['login']);
   assert.equal(unbuilt.code, 2);
   assert.match(unbuilt.stderr, /pnpm build/);
+});
+
+test('hive telemetry show runs the telemetry module on the home and exits with its code, starting nothing (#761)', async (t) => {
+  const root = await setupRoot(t, false); // no electron: it opens no window
+  const { home, env } = await homeAnswering(t);
+  const run = await hive(root, ['telemetry', 'show'], env);
+  assert.deepEqual([run.code, run.stdout.trim()], [0, `telemetry show ${home}`]);
+  assert.equal((await hive(root, ['telemetry', 'show'], { ...env, HIVE_FAKE_TELEMETRY_CODE: '1' })).code, 1);
+  assert.deepEqual(await calls(home), []);
 });
