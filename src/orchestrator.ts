@@ -160,7 +160,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'setKeepAwake': return none(setKeepAwake(state, event.on)); // no fill: keeping the machine awake starts no job (#226)
     case 'setShutdown': return fill(none(setShutdown(state, event.armed))); // arming no longer caps the signal (#727); the fill runs as after any setting
     case 'tick': return none(state); // nothing by itself: the final step reads the clock (#233)
-    case 'setStages': return fill(setStages(state, event.flows));
+    case 'setStages': return fill(setStages(state, event.flows, event.moves));
     case 'setWorkspaces': return fill(setWorkspaces(state, event)); // a task that resolved to none may be a candidate now
     case 'setWorkspace': return fill(none(setWorkspace(state, event.taskId, event.workspace))); // idem
     case 'hook': return settleCopy(state, event.ptyId, event.payload.hook_event_name, applyHook(state, event.ptyId, event.payload, event.gitlabHosts, event.branch, event.tokens, event.title)); // a copy's SessionStart or early end drops its temporary transcript (#587)
@@ -484,9 +484,9 @@ function itemRead(state: State, { source, itemId, entry }: Extract<HiveEvent, { 
 // The tasks of a stage the save removed go where destinationOf says (#861, vanished-stages.ts): a stopped one enters its destination through
 // settleEntries, keeping its activity; one a run holds is placed with no entry and halts at its run's end. A stage turned into
 // deleteActivity acts now. A wait follows what its stage became (#1181).
-function setStages(state: State, flows: Flow[]): Reduced {
+function setStages(state: State, flows: Flow[], moves?: Record<string, string>): Reduced {
   const { stages, transitions } = flatten(flows);
-  const placed = placeVanished(state, flows);
+  const placed = placeVanished(state, flows, moves);
   const staged = settleEntries(placed.before, { ...placed.state, flows, stages, transitions });
   const merged = settleMerges(staged); // #1182: before the waits are reconciled, whose passed would end one ahead of a merged transition this save adds
   const reconciled = reconcileWaits(merged.state);

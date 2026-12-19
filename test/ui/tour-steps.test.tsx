@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
-import { currentStep, factsOf, FINISHED, modeOf, passed, reached, replayStep, stepsFor, TOUR_COPY } from '@/components/tour/tour-steps';
+import { currentStep, factsOf, FINISHED, modeOf, passed, picksFlow, reached, replayStep, stepsFor, TOUR_COPY } from '@/components/tour/tour-steps';
 import { INSTALL } from '@/components/tour/install-guide';
 import { MESSAGES } from '@/i18n';
 import type { DevToolsInfo, SettingsInfo, State } from '../../src/types';
 import { FIRST_TOUR_STEPS, NEW_TOUR, TOUR_STEPS, type TourStep } from '../../src/view-state';
 
-const NONE = { workspaces: 0, sources: 0, startedTasks: 0, isActivityOpen: false };
-const ALL = { workspaces: 1, sources: 1, startedTasks: 1, isActivityOpen: true };
+const NONE = { workspaces: 0, sources: 0, flows: 0, firstStage: '', startedTasks: 0, isActivityOpen: false };
+const ALL = { ...NONE, workspaces: 1, sources: 1, startedTasks: 1, isActivityOpen: true };
 
 const devTools = (status: 'notAllowed' | 'reopen' | 'allowed', losses = 0): DevToolsInfo => ({ supported: true, status, app: { id: 'a', name: 'A', isHive: false }, losses });
 const OFF: DevToolsInfo = { supported: false };
@@ -45,9 +45,9 @@ test('a replay shows the Developer Tools step even after a loss, and passes it o
 });
 
 test('factsOf counts the workspaces and sources of the config and the task activities of the State, and passes whether an activity is open (#657)', () => {
-  const info = { configured: true, home: '/home', language: 'en', agents: [], tools: [], config: { comb: { workspaces: [{ name: 'hive' }], sources: [] } } } as unknown as SettingsInfo;
+  const info = { configured: true, home: '/home', language: 'en', agents: [], tools: [], config: { comb: { workspaces: [{ name: 'hive' }], sources: [], flows: [{ name: 'delivery', stages: [{ name: 'Spec' }] }] } } } as unknown as SettingsInfo;
   const state = { activities: [{ kind: 'task' }, { kind: 'local' }] } as unknown as State;
-  expect(factsOf(info, state, true)).toEqual({ workspaces: 1, sources: 0, startedTasks: 1, isActivityOpen: true });
+  expect(factsOf(info, state, true)).toEqual({ workspaces: 1, sources: 0, flows: 1, firstStage: 'Spec', startedTasks: 1, isActivityOpen: true });
   expect(factsOf({ ...info, config: undefined }, undefined, false)).toEqual(NONE);
 });
 
@@ -75,4 +75,10 @@ test('a tour done before the step existed shows it alone, whatever already happe
   const after = passed(before, 'devtools');
   expect(after).toEqual(FINISHED);
   expect(currentStep(after, stepsFor(devTools('notAllowed'), 'new'), NONE)).toBeUndefined();
+});
+
+test('the flow step picks in a first tour over one flow no task started in, and at no other time (#368)', () => {
+  const fresh = { ...NONE, flows: 1 };
+  expect(picksFlow(fresh, 'first')).toBe(true);
+  expect([picksFlow(fresh, 'replay'), picksFlow({ ...fresh, flows: 2 }, 'first'), picksFlow({ ...fresh, startedTasks: 1 }, 'first')]).toEqual([false, false, false]);
 });

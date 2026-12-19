@@ -96,7 +96,11 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   function discard(): void {
     if (confirm === 'leave') onCancel?.();
     else if (confirm === 'replay') givenTours?.onReplay();
-    else { setDraft(saved); setRevision((r) => r + 1); } // remounts the uncontrolled fields with the saved values
+    else {
+      setDraft(saved);
+      setRevision((r) => r + 1); // remounts the uncontrolled fields with the saved values
+      setView(({ newFlow: _newFlow, ...rest }) => rest); // #368: or that remount opens the template dialog again
+    }
     setConfirm(undefined);
     setSaveError(undefined);
     setFocus(undefined);
@@ -267,6 +271,8 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none
                 flowTasks: (id) => flowTaskCount(saved.flows.find((f) => f.id === id)?.name ?? '', info.config?.comb.flows ?? [], state?.tasks ?? []),
+                savedFlow: (id) => info.config?.comb.flows.find((f) => f.name === saved.flows.find((d) => d.id === id)?.name),
+                tasks: state?.tasks ?? [],
                 options, githubProjects, github, filterOptions, focus, isSaveRefused: saveError !== undefined, stage: view.stage === undefined ? undefined : { id: view.stage, n: jump?.n ?? 0 },
                 onConnectGithub: () => void connect(), onLoadProjects: (row) => void loadProjects(row), onLoadColumns: (row) => void loadColumns(draft, row),
                 jiraOptions: jira.rows, onLoadJira: (row, load) => loadJira(draft, row, load),

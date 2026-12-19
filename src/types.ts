@@ -1906,7 +1906,7 @@ export type HiveEvent =
   | { type: 'setShutdown'; armed: boolean } // the main window's power toggle (#233)
   | { type: 'setKeepAwake'; on: boolean } // the footer's keep-awake toggle, or the daemon clearing it after the holder failed (#226)
   | { type: 'tick' } // the server's poll timer while shutdown-when-done is armed (#233): the reducer's final step reads the clock
-  | { type: 'setStages'; flows: Flow[] } // #134: the transitions travel with the stages; #564: in their flows, the reducer derives the flattened pair
+  | { type: 'setStages'; flows: Flow[]; moves?: Record<string, string> } // moves (#368): a stage this save removes → the new stage its tasks go to; absent = destinationOf's own rule. #134: the transitions travel with the stages; #564: in their flows, the reducer derives the flattened pair
   | { type: 'setWorkspaces'; workspaces: string[]; sourceWorkspaces: Record<string, string>; commands: Record<string, string[]>; workspaceColors: Record<string, string>; workspaceMachines: Record<string, MachineId> } // like setStages: what the reducer resolves workspaces against (#179), and each workspace's command names (#300) and colour (#78), and machine (#931)
   | { type: 'setWorkspace'; taskId: string; workspace: string } // right-click › Workspace (#179)
   | { type: 'rateLimits'; agent: AgentId; ptyId?: string; rateLimits: RateLimits; replace?: boolean; account?: string } // account: the run's account for its agent's provider (#953), absent for the machine's login, the Hive's own reading and a pty with no entry; a Claude reading counts only on the selected account (#957). agent: whose plan (#929); no ptyId: the Hive's own reading; replace: the header's refresh, taken as read
@@ -2223,6 +2223,9 @@ export interface SettingsBody {
   /** Saved stage name → new name (#861). The form sends it only when a stage was renamed; an API caller that omits it renames nothing. Never
    * written to hive.config.json. */
   stageRenames?: Record<string, string>;
+  /** Saved stage name → the new stage its tasks go to (#368), for a stage this save removes. The form sends it only when the user replaced a
+   * flow's stages; an API caller that omits it leaves them to destinationOf. Never written to hive.config.json. */
+  stageMoves?: Record<string, string>;
 }
 
 export interface SettingsResult {

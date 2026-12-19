@@ -42,7 +42,7 @@ const TOURS = toursOf({ supported: true, status: 'notAllowed', app: { id: 'com.a
 function Page({ draft, view }: { draft: SettingsDraft; view: SettingsView }) {
   const flow = {
     options: {}, githubProjects: {}, filterOptions: {}, jiraOptions: {}, onLoadJira: vi.fn(), stage: view.stage === undefined ? undefined : { id: view.stage, n: 1 },
-    onConnectGithub: vi.fn(), onLoadProjects: vi.fn(), onLoadColumns: vi.fn(), onOpenSource: vi.fn(), onAddSource: vi.fn(), onOpenRules: vi.fn(), flowTasks: () => 0,
+    onConnectGithub: vi.fn(), onLoadProjects: vi.fn(), onLoadColumns: vi.fn(), onOpenSource: vi.fn(), onAddSource: vi.fn(), onOpenRules: vi.fn(), flowTasks: () => 0, savedFlow: () => undefined, tasks: [],
   };
   return (
     <SectionContent

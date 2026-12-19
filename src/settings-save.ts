@@ -47,7 +47,7 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
   const saved = flatten(current?.comb.flows ?? []);
   // #861: the stage renames, checked against the saved and the sent stages (#565: every sent flow's); what the saved file names by a stage follows them
   const stageRenames = stageRenamesOf(body.stageRenames, saved.stages, Array.isArray(body.flows) ? flatten(body.flows).stages : saved.stages);
-  return parseConfig({
+  const config = parseConfig({
     comb: {
       prefix: body.prefix,
       workspaces: body.workspaces === undefined ? current?.comb.workspaces : savedVariables(body.workspaces, current), // the form's workspaces list (#179), each with its saved variables (#621)
@@ -104,6 +104,8 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
     reviewer: body.reviewer ?? current?.reviewer, // the form never sends it (#328); the reviewer menu (4.3) may; an omitted key keeps the saved one
     accounts: body.accounts ?? current?.accounts ?? {}, // #952: the form always sends it (#964); an API caller that omits it (memory cap, trusted domains) keeps the saved selection, and a first save writes {}
   });
+  stageMovesOf(body.stageMoves, stageRenames, current?.comb.flows ?? [], config.comb.flows); // #368: throws its refusal; the parsed flows, so a malformed list is the parser's to name
+  return config;
 }
 
 // The names of the workspaces an occupied worker's task resolves to: a stage run, or a free session, is inside one of their worktrees.
@@ -284,14 +286,35 @@ export function stageRenamesOf(raw: unknown, saved: readonly Stage[], next: read
   return Object.fromEntries(moved);
 }
 
+const STAGE_MOVES_SHAPE = 'stageMoves must map stage names to stage names';
+
+/** Where a save sends the tasks of the stages it removes (#368), checked after the renames: each key a saved stage that is neither renamed nor
+ * kept, each value a stage the save sends, and the stages of one saved flow into one new flow. Throws the refusal's words (a 400). */
+export function stageMovesOf(raw: unknown, renames: Record<string, string>, saved: readonly Flow[], next: readonly Flow[]): Record<string, string> {
+  if (raw === undefined) return {};
+  if (!isNameMap(raw)) throw new Error(STAGE_MOVES_SHAPE);
+  const entries = Object.entries(raw);
+  const unknown = entries.find(([from]) => flowOf(saved, from) === undefined);
+  if (unknown) throw new Error(`Unknown stage to move: "${unknown[0]}"`);
+  const renamed = entries.find(([from]) => Object.hasOwn(renames, from));
+  if (renamed) throw new Error(`Stage "${renamed[0]}" is both renamed and moved`);
+  const kept = entries.find(([from]) => flowOf(next, from) !== undefined);
+  if (kept) throw new Error(`Stage "${kept[0]}" is moved, but this config still has a stage of that name`);
+  const stray = entries.find(([, to]) => flowOf(next, to) === undefined);
+  if (stray) throw new Error(`Stage "${stray[0]}" moves to "${stray[1]}", which is not in the new stages`);
+  const split = saved.find((flow) => new Set(entries.filter(([from]) => flowOf(saved, from) === flow).map(([, to]) => flowOf(next, to))).size > 1);
+  if (split) throw new Error(`The stages of flow "${split.name}" move to more than one flow`);
+  return raw;
+}
+
 const renamedStage = (name: string, renames: Record<string, string>): string => (Object.hasOwn(renames, name) ? renames[name] : name);
 
 /** The first flow a save strands tasks of (#565), and how many. */
 export interface Stranded { flow: string; count: number }
 
 /** The first flow whose tasks a save leaves with no destination (#565), and how many: each task's stage under the save's renames is gone, and
- * destinationOf finds no stage of its own flow, because the flow went or none of its stages survives. A task in no saved flow is setStages'. */
-export function strandedTasks(state: Pick<State, 'tasks'>, saved: readonly Flow[], next: readonly Flow[], stageRenames: Record<string, string>): Stranded | undefined {
+ * destinationOf finds no stage of its own flow, because the flow went or none of its stages survives, and the save chose none for it (#368). A task in no saved flow is setStages'. */
+export function strandedTasks(state: Pick<State, 'tasks'>, saved: readonly Flow[], next: readonly Flow[], stageRenames: Record<string, string>, stageMoves: Record<string, string> = {}): Stranded | undefined {
   const old = saved.map((f) => ({ ...f, stages: f.stages.map((s) => ({ ...s, name: renamedStage(s.name, stageRenames) })) }));
   const kept = flatten(next).stages;
   const lost = state.tasks.flatMap((task) => {
@@ -299,7 +322,7 @@ export function strandedTasks(state: Pick<State, 'tasks'>, saved: readonly Flow[
     const stage = renamedStage(task.stage, stageRenames);
     if (kept.some((s) => s.name === stage)) return [];
     const flow = flowOf(old, stage);
-    return flow !== undefined && destinationOf(task, stage, old, next) === undefined ? [flow.name] : [];
+    return flow !== undefined && destinationOf(task, stage, old, next, stageMoves) === undefined ? [flow.name] : [];
   });
   const [first] = lost;
   return first === undefined ? undefined : { flow: first, count: lost.filter((f) => f === first).length };
@@ -311,8 +334,8 @@ export const strandedMessage = (flow: string, count: number): string =>
 
 /** Why a save cannot drop a flow's tasks (#565): the live state holds a task strandedTasks finds (409). Without the check, a save by API or over
  * stale state would let setStages move them into another flow. A first setup has no task. */
-export function strandedRefusal(next: Config, state: State | undefined, stageRenames: Record<string, string>): Refusal | undefined {
-  const lost = state && strandedTasks(state, state.flows, next.comb.flows, stageRenames);
+export function strandedRefusal(next: Config, state: State | undefined, stageRenames: Record<string, string>, stageMoves: Record<string, string> = {}): Refusal | undefined {
+  const lost = state && strandedTasks(state, state.flows, next.comb.flows, stageRenames, stageMoves);
   return lost && { status: HTTP_CONFLICT, message: strandedMessage(lost.flow, lost.count) };
 }
 

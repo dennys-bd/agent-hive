@@ -7,13 +7,15 @@ import type { JiraLoad, JiraRowOptions } from '@/hooks/use-jira-source-options';
 import { needsGithubToken, type NewSource } from '@/lib/flow-sources';
 import type { SourceDraft, SettingsDraft } from '@/lib/settings-form';
 import { cardEntries, type SettingEntry, settingEntry } from '@/lib/settings-search';
-import type { AgentAvailability, FilterOptions, GithubAuthStatus, ProjectSummary } from '../../../types';
+import type { AgentAvailability, FilterOptions, Flow, GithubAuthStatus, ProjectSummary, Task } from '../../../types';
 
 export interface FlowProps {
   focus?: TransitionFocus;
   isSaveRefused?: boolean; // #1187: the last save was refused and nothing was edited since
   newFlow?: boolean; // #565: the view's newFlow
   flowTasks(id: string): number; // #565: a draft flow's saved tasks
+  savedFlow(id: string): Flow | undefined; // #368: a draft flow as the file has it
+  tasks: readonly Task[];
   stage?: StageFocus; // #689: the stage the Settings search opens
   options: Record<string, string[]>; githubProjects: Record<string, ProjectSummary[]>; github?: GithubAuthStatus; filterOptions: Record<string, FilterOptions>;
   onConnectGithub(): void; onLoadProjects(source: SourceDraft): void; onLoadColumns(source: SourceDraft): void;
@@ -27,7 +29,7 @@ export function FlowSection({ draft, source, flow, agents, launchWorkspace, onCh
   if (!source) {
     return (
       <CombTab
-        draft={draft} options={flow.options} githubProjects={flow.githubProjects} github={flow.github} agents={agents} launchWorkspace={launchWorkspace} focus={flow.focus} isSaveRefused={flow.isSaveRefused} stage={flow.stage} newFlow={flow.newFlow} flowTasks={flow.flowTasks} onChange={onChange}
+        draft={draft} options={flow.options} githubProjects={flow.githubProjects} github={flow.github} agents={agents} launchWorkspace={launchWorkspace} focus={flow.focus} isSaveRefused={flow.isSaveRefused} stage={flow.stage} newFlow={flow.newFlow} flowTasks={flow.flowTasks} savedFlow={flow.savedFlow} tasks={flow.tasks} onChange={onChange}
         onConnectGithub={flow.onConnectGithub} onEditSource={flow.onOpenSource} onAddSource={flow.onAddSource} onOpenRules={flow.onOpenRules}
       />
     );

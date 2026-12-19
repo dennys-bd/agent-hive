@@ -122,21 +122,24 @@ test('excluir fluxo on a flow another flow enters keeps it and names the transit
   expect(tab('bug')).toBeInTheDocument();
 });
 
-test('+ fluxo › name › criar opens the new flow\'s tab with one empty stage selected (#565)', async () => {
+const dialog = () => screen.getByRole('dialog', { name: t('template.title') });
+
+test('+ fluxo › em branco › name › adicionar opens the new flow\'s tab with one empty stage selected (#565, #368)', async () => {
   const user = userEvent.setup();
   await openFlow(user);
   await user.click(screen.getByRole('button', { name: t('settings.flows.add') }));
+  await user.click(within(dialog()).getByRole('button', { name: new RegExp(`^${t('template.blank')}`) }));
   await user.type(screen.getByLabelText(t('settings.flows.newName')), 'hotfix');
-  await user.click(screen.getByRole('button', { name: t('settings.flows.create') }));
+  await user.click(screen.getByRole('button', { name: t('template.add') }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(tab('hotfix')).toHaveAttribute('aria-checked', 'true');
   expect(screen.getByLabelText(t('settings.stages.name'))).toHaveValue('');
   expect(chip('spec')).toBeNull();
-  expect(screen.queryByLabelText(t('settings.flows.newName'))).not.toBeInTheDocument();
 });
 
-test('the newFlow view opens fluxo with the + fluxo form shown and its field focused (#565)', () => {
+test('the newFlow view opens fluxo with the + fluxo dialog shown (#565, #368)', () => {
   render(<Settings info={infoWith(FLOWS)} view={{ section: 'flow', newFlow: true }} onSaved={vi.fn()} />);
-  expect(screen.getByLabelText(t('settings.flows.newName'))).toHaveFocus();
+  expect(dialog()).toBeInTheDocument();
 });
 
 test('a flow name another flow has is refused inline, in + fluxo and in the rename field, and blocks the save (#565)', async () => {
@@ -144,11 +147,11 @@ test('a flow name another flow has is refused inline, in + fluxo and in the rena
   await openFlow(user);
   const duplicate = t('settings.flows.error.duplicate', { name: 'bug' });
   await user.click(screen.getByRole('button', { name: t('settings.flows.add') }));
+  await user.clear(screen.getByLabelText(t('settings.flows.newName')));
   await user.type(screen.getByLabelText(t('settings.flows.newName')), 'bug');
   expect(screen.getByText(duplicate)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: t('settings.flows.create') })).toBeDisabled();
-  // the footer's revert button carries the same word, so the form's own is looked up inside the form
-  await user.click(within(screen.getByLabelText(t('settings.flows.newName')).parentElement!).getByRole('button', { name: t('settings.flows.cancel') }));
+  expect(screen.getByRole('button', { name: t('template.add') })).toBeDisabled();
+  await user.click(within(dialog()).getByRole('button', { name: t('template.cancel') }));
   const rename = screen.getByLabelText(t('settings.flows.name'));
   await user.clear(rename);
   await user.type(rename, 'bug');

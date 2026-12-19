@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageRenamesOf, strandedMessage, strandedTasks, workspacesRefusal } from '../src/settings-save.js';
+import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageMovesOf, stageRenamesOf, strandedMessage, strandedTasks, workspacesRefusal } from '../src/settings-save.js';
 import { AGENT_TIERS_DEFAULT, CLEAN_EXPERIMENT_DEFAULTS } from '../src/types.js';
 import type { AccountsConfig, Flow, SourceConfig, Stage, Task, Workspace } from '../src/types.js';
 import { CONFIG_FILE, parseConfig } from '../src/config.js';
@@ -125,6 +125,34 @@ test('strandedTasks passes an empty flow\'s deletion, a flow rename and a stage 
   assert.equal(strandedTasks(holding('fix'), TWO, [TWO[0], renamed], { fix: 'patch' }), undefined, 'fix → patch is a rename, not a deletion');
   const { stage: _, ...outside } = inStage('fix', 9);
   assert.equal(strandedTasks({ tasks: [outside] }, TWO, [TWO[0]], {}), undefined, 'a task outside the flow (#566) is in no flow to strand');
+});
+
+test('strandedTasks passes a flow whose every stage went when the save chose where its tasks go, and still strands the stage with no choice (#368)', () => {
+  const replaced: Flow = { ...TWO[1], stages: [{ name: 'patch', from: {} }], transitions: [] };
+  assert.equal(strandedTasks(holding('fix'), TWO, [TWO[0], replaced], {}, { fix: 'patch' }), undefined);
+  assert.deepEqual(strandedTasks(holding('fix', 'spec'), TWO, [replaced], {}, { fix: 'patch' }), { flow: 'feature', count: 1 });
+});
+
+test('stageMovesOf answers each fault in its own words, and a move of two stages onto one (#368)', () => {
+  const named = (name: string, ...stages: string[]): Flow => ({ name, stages: stages.map((s) => ({ name: s, from: {} })), transitions: [] });
+  const saved = [named('main', 'spec', 'dev', 'qa'), named('bug', 'fix')];
+  const next = [named('main', 'Spec', 'build', 'qa'), named('bug', 'patch')];
+  const of = (raw: unknown, renames: Record<string, string> = {}) => () => stageMovesOf(raw, renames, saved, next);
+  for (const raw of [null, [], 'dev', { dev: 1 }]) assert.throws(of(raw), new Error('stageMoves must map stage names to stage names'));
+  assert.throws(of({ ghost: 'build' }), new Error('Unknown stage to move: "ghost"'));
+  assert.throws(of({ spec: 'build' }, { spec: 'Spec' }), new Error('Stage "spec" is both renamed and moved'));
+  assert.throws(of({ qa: 'build' }), new Error('Stage "qa" is moved, but this config still has a stage of that name'));
+  assert.throws(() => stageMovesOf({ dev: 'qa' }, { spec: 'dev' }, saved, [named('main', 'dev', 'qa')]), new Error('Stage "dev" is moved, but this config still has a stage of that name'), 'another stage was renamed to it');
+  assert.throws(of({ dev: 'ghost' }), new Error('Stage "dev" moves to "ghost", which is not in the new stages'));
+  assert.throws(of({ spec: 'build', dev: 'patch' }), new Error('The stages of flow "main" move to more than one flow'));
+  assert.deepEqual([of(undefined)(), of({ spec: 'build', dev: 'build', fix: 'patch' })()], [{}, { spec: 'build', dev: 'build', fix: 'patch' }]);
+});
+
+test('configFrom refuses a bad stageMoves and never writes a good one to the config (#368)', async (t) => {
+  const home = await savedHome(t, TWO);
+  const flows: Flow[] = [TWO[0], { ...TWO[1], stages: [{ name: 'patch', from: {} }] }];
+  await assert.rejects(configFrom(home, { prefix: 'HIVE', flows, stageMoves: { ghost: 'patch' } }), new Error('Unknown stage to move: "ghost"'));
+  assert.equal(JSON.stringify(await configFrom(home, { prefix: 'HIVE', flows, stageMoves: { fix: 'patch' } })).includes('stageMoves'), false);
 });
 
 test('strandedMessage counts one task in the singular and several in the plural (#565)', () => {

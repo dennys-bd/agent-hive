@@ -19,8 +19,9 @@ const subscribe = (listener: () => void): (() => void) => {
   return () => { listeners.delete(listener); };
 };
 
-/** GET /repositories into the page's list (#757); anything but a list reads as none. A failure keeps the last list and toasts; never rejects. */
-export async function reloadRepositories(): Promise<void> {
+/** GET /repositories into the page's list (#757); anything but a list reads as none. A failure keeps the last list and toasts, unless
+ * `isQuiet`: what only looks for a hint has nothing to tell the user (#368). Never rejects. */
+export async function reloadRepositories(isQuiet = false): Promise<void> {
   latestRead += 1;
   const read = latestRead;
   try {
@@ -28,7 +29,7 @@ export async function reloadRepositories(): Promise<void> {
     if (read !== latestRead) return; // an older read overtaken by a newer one, which lands or toasts itself
     repositories = Array.isArray(answer) ? (answer as RepoSummary[]) : [];
   } catch (err) {
-    if (read === latestRead) toast.error(err instanceof Error ? err.message : String(err));
+    if (read === latestRead && !isQuiet) toast.error(err instanceof Error ? err.message : String(err));
     return;
   }
   for (const listener of listeners) listener();

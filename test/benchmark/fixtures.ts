@@ -228,10 +228,14 @@ export const SLEEP_SNAP: Snapshot = snap(
   [{ stopped: true }, { stopped: true }, {}],
 );
 
-/** Waits a macrotask at a time until the check holds: the runner's loops run in the background. Fails instead of hanging. */
-export async function until(check: () => boolean, tries = 1_000): Promise<void> {
-  for (let i = 0; !check(); i += 1) {
-    if (i >= tries) throw new Error('until: the condition never held');
+const UNTIL_MS = 5_000;
+
+/** Waits a macrotask at a time until the check holds: the runner's loops run in the background. Fails instead of hanging, after a time and not a
+ * count of turns: an idle loop turns a thousand times in a few milliseconds, before a slow disk has answered the runner's writes. */
+export async function until(check: () => boolean): Promise<void> {
+  const deadline = performance.now() + UNTIL_MS;
+  while (!check()) {
+    if (performance.now() > deadline) throw new Error('until: the condition never held');
     await new Promise((resolve) => setImmediate(resolve));
   }
 }

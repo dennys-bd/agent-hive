@@ -7,12 +7,13 @@ import type { DevTools } from '@/hooks/use-dev-tools';
 import { setLanguage, t } from '@/i18n';
 import { readView, resetViewState } from '@/lib/view-state';
 import { reached } from '@/components/tour/tour-steps';
+import type { SettingsInfo } from '../../src/types';
 import { FIRST_TOUR_STEPS, NEW_TOUR, TOUR_STEPS, type TourStep } from '../../src/view-state';
 
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
-const NONE = { workspaces: 0, sources: 0, startedTasks: 0, isActivityOpen: false };
-const ALL_DONE = { workspaces: 1, sources: 1, startedTasks: 1, isActivityOpen: true };
+const NONE = { workspaces: 0, sources: 0, flows: 0, firstStage: 'Spec', startedTasks: 0, isActivityOpen: false };
+const ALL_DONE = { workspaces: 1, sources: 1, flows: 1, firstStage: 'Spec', startedTasks: 1, isActivityOpen: true };
 const DONE = { seen: TOUR_STEPS, done: true };
 // The stored progress of a tour that is on `step`
 const at = (step: TourStep) => reached(NEW_TOUR, step);
@@ -21,8 +22,9 @@ const devToolsOf = (known: DevTools['known']): DevTools => ({ info: known, known
 const OFF = devToolsOf({ supported: false });
 const MISSING = devToolsOf({ supported: true, status: 'notAllowed', app: APP, losses: 0 });
 const AGENTS = [{ agent: 'claude' as const, available: true, version: '2.1.0' }];
+const INFO: SettingsInfo = { configured: false, home: '/home', language: 'en', tools: [], agents: AGENTS };
 const card = (n: number, total = 7) => screen.queryByRole('dialog', { name: t('tour.step', { n, total }) });
-const tour = (facts = NONE, devTools = OFF) => <Tour facts={facts} devTools={devTools} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} />;
+const tour = (facts = NONE, devTools = OFF) => <Tour info={INFO} facts={facts} devTools={devTools} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} />;
 
 beforeEach(() => setLanguage('en'));
 afterEach(() => resetViewState());
@@ -92,8 +94,12 @@ test('a step whose control is on screen sits beside it; one whose control is not
   await waitFor(() => expect(card(4)?.style.left).not.toBe(''));
   unmount();
   resetViewState({ tour: at('flow') });
-  render(tour());
+  const docked = render(tour());
   expect([card(4)?.style.left, card(4)?.style.right]).toEqual(['', '24px']);
+  docked.unmount();
+  // #368: in a view that is not on screen the control is in the DOM and hidden
+  render(<><div data-tour="flow" ref={(el) => { if (el) el.checkVisibility = () => false; }} />{tour()}</>);
+  expect(card(4)?.style.right).toBe('24px');
 });
 
 test('nothing shows before the first answer about the permission, so the count never changes under the user (#937)', () => {
@@ -133,7 +139,7 @@ test('a home whose tour was done sees only the step added later, as new in the t
 // App's side of a replay: it holds the step
 function Replay({ devTools = OFF }: { devTools?: DevTools }) {
   const [step, setStep] = useState<TourStep | undefined>('tools');
-  return <Tour facts={ALL_DONE} devTools={devTools} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} replay={step} onReplay={setStep} />;
+  return <Tour info={INFO} facts={ALL_DONE} devTools={devTools} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} replay={step} onReplay={setStep} />;
 }
 
 test('a replay walks every step by its own button, whatever already happened, centred when the control is not there, and ends done (#937)', async () => {
@@ -157,4 +163,13 @@ test('a replay skipped in the middle of a first tour ends that tour too (#937)',
   expect(card(1, 8)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: t('tour.skip') }));
   expect([screen.queryByRole('dialog'), readView('tour')]).toEqual([null, DONE]);
+});
+
+test('the first task\'s card names the flow\'s first stage, and with no source it is centred, since there is no task to start (#368)', () => {
+  resetViewState({ tour: at('start') });
+  const { rerender } = render(tour({ ...NONE, workspaces: 1, firstStage: 'Dev' }));
+  expect(card(5)).toHaveTextContent(t('tour.start.text', { stage: 'Dev' }));
+  expect(card(5)?.style.left).toBe('50%');
+  rerender(tour({ ...NONE, workspaces: 1, sources: 1 }));
+  expect(card(5)?.style.right).toBe('24px');
 });

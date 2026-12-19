@@ -3084,6 +3084,53 @@ test('a save that renames a stage carries its tasks: the running one stays in it
   assert.equal(workers.length, 1);
 });
 
+test('a save that replaces every stage of a flow is refused without stageMoves, and with them sends its tasks where they say; the file never holds the key (#368)', async (t) => {
+  const { base, home, repo, server } = await start(t, idle());
+  const body = { ...BODY, workspaces: workspacesAt(repo), flows: bodyFlows([{ name: 'build', from: STAGES[0].from, prompt: 'x' }, { name: 'review', from: {} }]) };
+  const refused = await postJson(`${base}/settings`, onOwnStages(body));
+  assert.deepEqual([refused.status, task0(server).stage], [409, 'fila']);
+  const unknown = await postJson(`${base}/settings`, { ...onOwnStages(body), stageMoves: { ghost: 'review' } });
+  assert.deepEqual([unknown.status, await unknown.json()], [400, { error: 'Unknown stage to move: "ghost"' }]);
+  assert.equal((await postJson(`${base}/settings`, { ...onOwnStages(body), stageMoves: { fila: 'review' } })).status, 200);
+  await server.poll();
+  assert.equal(task0(server).stage, 'review', 'and not build, which reads its column');
+  assert.equal((await readFile(join(home, 'hive.config.json'), 'utf8')).includes('stageMoves'), false);
+});
+
+test('a save that loosens a usage rule and replaces the flow starts no agent in the stage that goes away (#368)', async (t) => {
+  const { base, repo, server } = await start(t, idle({ ...BODY, usageRules: [{ source: 'week', percent: 90, signal: 'red' }] }));
+  await server.dispatch({ type: 'rateLimits', agent: 'claude', rateLimits: { at: new Date().toISOString(), windows: { seven_day: { usedPercent: 95, resetsAt: new Date(Date.now() + HOUR_MS).toISOString() } } } });
+  await server.dispatch({ type: 'setMax', max: 1 });
+  assert.equal(worker0(server).status, 'empty', 'the rule holds the fill');
+  const body = { ...BODY, usageRules: [], workspaces: workspacesAt(repo), flows: bodyFlows([{ name: 'build', from: STAGES[0].from, prompt: 'x' }]) };
+  assert.equal((await postJson(`${base}/settings`, { ...onOwnStages(body), stageMoves: { fila: 'build' } })).status, 200);
+  await waitFor(() => worker0(server).status !== 'empty');
+  assert.deepEqual([task0(server).stage, work0(server)?.stageGone], ['build', undefined]);
+});
+
+test('a save that stops deleting transcripts and puts a task in a stage that deletes its activity keeps its transcripts (#368)', async (t) => {
+  claudeConfigDir(t, await tempDir(t, 'claude-')); // #586: the run's transcript goes here, never under the real ~/.claude
+  const review: LegacyStage = { name: 'review', from: { board: ['In review'] } };
+  const { base, repo, server, workers } = await start(t, { ...BODY, flows: bodyFlows([STAGES[0], review]) });
+  const { runId: ptyId } = worker0(server);
+  await hookEvent(base, ptyId!, { hook_event_name: 'SessionStart', cwd: repo });
+  await wrote(server, workers[0]);
+  await markDone(server, ptyId!);
+  await hookEvent(base, ptyId!, { hook_event_name: 'Stop' });
+  assert.equal(task0(server).stage, 'review');
+  const dir = transcriptDir(fakeMachine(), workers[0].launch.cwd);
+  const written = await readdir(dir);
+  assert.ok(written.length > 0);
+  const { id } = work0(server)!;
+  await server.dispatch({ type: 'setDeleteActivity', deleteActivity: { session: true, transcripts: true, nonAutoTasks: true } });
+  const stages: LegacyStage[] = [STAGES[0], { name: 'done', from: review.from, action: 'deleteActivity' }];
+  const body = { ...BODY, workspaces: workspacesAt(repo), flows: bodyFlows(stages), deleteActivity: { session: false, transcripts: false, nonAutoTasks: true } };
+  assert.equal((await postJson(`${base}/settings`, { ...onOwnStages(body), stageMoves: { review: 'done' } })).status, 200);
+  await waitFor(() => !server.getState()!.activities.some((a) => a.id === id));
+  const left = await readdir(dir);
+  assert.deepEqual(written.filter((name) => !left.includes(name)), []); // the poll starts the task again, which adds its own
+});
+
 test('a boot whose config lost a stage the saved state uses places its task in the destination instead of stranding it (#861)', async (t) => {
   const { home, repo } = await tempHive(t);
   const parked: Task = { item: { itemId: 'board:I7', source: 'board', id: '7', title: 'Task 7', body: '', url: 'https://github.com/acme/r/issues/7' }, stage: 'gone', boardColumn: 'Nowhere', auto: false };
