@@ -22,7 +22,7 @@ const APP = { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true };
 const devToolsOf = (known: DevTools['known']): DevTools => ({ info: known, known, refresh: async () => undefined });
 const OFF = devToolsOf({ supported: false });
 const MISSING = devToolsOf({ supported: true, status: 'notAllowed', app: APP, losses: 0 });
-const telemetryOf = (status?: TelemetryStatus, choose = vi.fn(async () => undefined)): Telemetry => ({ info: status && { status, stored: 0 }, refresh: async () => undefined, choose, erase: async () => undefined });
+const telemetryOf = (status?: TelemetryStatus, choose = vi.fn(async () => undefined), isUnsaved = false): Telemetry => ({ isUnsaved, info: status && { status, stored: 0 }, refresh: async () => undefined, choose, erase: async () => undefined });
 const BLOCKED = telemetryOf({ state: 'disabled', reason: 'no_key' }); // the tour without its question (#761)
 const AGENTS = [{ agent: 'claude' as const, available: true, version: '2.1.0' }];
 const INFO: SettingsInfo = { configured: false, home: '/home', language: 'en', tools: [], agents: AGENTS };
@@ -198,8 +198,14 @@ test('an answer that did not save keeps the question with the error; once saved 
   await user.click(screen.getByRole('button', { name: t('tour.telemetry.yes') }));
   expect(await screen.findByRole('alert')).toHaveTextContent(t('tour.telemetry.failed'));
   expect(card(7, 8)).toBeInTheDocument();
+  // a no stops the sending even when it was not saved, so the daemon answers off: the question stays until it is kept
+  choose.mockRejectedValueOnce(new Error('500'));
+  rerender(tour(NONE, OFF, telemetryOf({ state: 'disabled', reason: 'user_opt_out' }, choose, true)));
   await user.click(screen.getByRole('button', { name: t('tour.telemetry.no') }));
-  expect(choose.mock.calls).toEqual([[true], [false]]);
+  expect(await screen.findByRole('alert')).toHaveTextContent(t('tour.telemetry.failed'));
+  expect(card(7, 8)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: t('tour.telemetry.no') }));
+  expect(choose.mock.calls).toEqual([[true], [false], [false]]);
   expect(screen.queryByRole('alert')).toBeNull();
   rerender(tour(NONE, OFF, telemetryOf({ state: 'disabled', reason: 'user_opt_out' }, choose)));
   await waitFor(() => expect(readView('tour')).toEqual(at('automation')));
@@ -229,4 +235,17 @@ test('a replay marks the saved answer, saves another at once and stays until nex
   unmount();
   render(<Replay from="telemetry" telemetry={telemetryOf({ state: 'pending' })} />);
   for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
+});
+
+test('an answer being saved keeps the focus where it is and takes no second one (#761)', async () => {
+  const user = userEvent.setup();
+  resetViewState({ tour: at('telemetry') });
+  const choose = vi.fn(() => new Promise<undefined>(() => undefined)); // never ends
+  render(tour(NONE, OFF, telemetryOf({ state: 'pending' }, choose)));
+  const yes = screen.getByRole('button', { name: t('tour.telemetry.yes') });
+  await user.click(yes);
+  expect(yes).toBeEnabled(); // a disabled control drops the focus
+  expect(yes).toHaveAttribute('aria-disabled', 'true');
+  await user.click(screen.getByRole('button', { name: t('tour.telemetry.no') }));
+  expect(choose).toHaveBeenCalledTimes(1);
 });

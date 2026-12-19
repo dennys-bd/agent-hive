@@ -33,6 +33,7 @@ export function TelemetryStep({ telemetry, isReplay }: TelemetryStepProps) {
   const [hasFailed, setHasFailed] = useState(false);
   const saved = isReplay ? answerOf(telemetry) : undefined;
   const answer = (isOn: boolean): void => {
+    if (isSaving) return;
     setIsSaving(true);
     setHasFailed(false);
     void telemetry.choose(isOn).catch(() => setHasFailed(true)).finally(() => setIsSaving(false));
@@ -49,7 +50,7 @@ export function TelemetryStep({ telemetry, isReplay }: TelemetryStepProps) {
       <div role={isReplay ? 'radiogroup' : 'group'} aria-labelledby={id} className="grid grid-cols-2 gap-2 pt-0.5">
         {ANSWERS.map(({ isOn, label }) => (
           <Button
-            key={label} type="button" variant="outline" size="sm" disabled={isSaving} onClick={() => answer(isOn)}
+            key={label} type="button" variant="outline" size="sm" aria-disabled={isSaving /* not disabled, which would drop the focus */} onClick={() => answer(isOn)}
             {...(isReplay ? { role: 'radio', 'aria-checked': saved === isOn, className: saved === isOn ? SAVED : undefined, onKeyDown: onArrow } : {})}
           >
             {saved === isOn && <CheckIcon aria-hidden="true" className="size-3.5" />}{t(label)}

@@ -74,7 +74,7 @@ function useTour({ facts, devTools, telemetry, replay, onReplay }: Pick<TourProp
   const mode = replay === undefined ? modeOf(progress) : 'replay';
   const status = telemetry.info?.status;
   const steps = devTools.known === undefined || status === undefined ? [] : stepsFor(devTools.known, status, mode); // none before the first answers: the count would change under the user
-  const step = replay === undefined ? currentStep(progress, steps, { ...facts, isTelemetryAnswered: status?.state !== 'pending' }) : replayStep(replay, steps);
+  const step = replay === undefined ? currentStep(progress, steps, { ...facts, isTelemetryAnswered: status?.state !== 'pending' && !telemetry.isUnsaved }) : replayStep(replay, steps);
   const save = (next: TourProgress): void => { writeTour(next); setProgress(next); };
   // a step done by doing is written as passed, so the next launch opens where the user is
   useEffect(() => {

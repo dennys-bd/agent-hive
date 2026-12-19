@@ -56,7 +56,7 @@ function Host({ config, state, isSettingsOpen = false }: { config: Config; state
   const flowPick = useRef<FlowPickState>(undefined);
   const info: SettingsInfo = { configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config: saved };
   const reload = async (): Promise<void> => { const last = posts.at(-1)!; setSaved(parseConfig({ ...saved, comb: { ...saved.comb, flows: last.flows, sources: last.sources } })); };
-  const telemetry = { info: { status: { state: 'disabled' as const, reason: 'no_key' as const }, stored: 0 }, refresh: async () => undefined, choose: async () => undefined, erase: async () => undefined }; // #761: no question
+  const telemetry = { info: { status: { state: 'disabled' as const, reason: 'no_key' as const }, stored: 0 }, isUnsaved: false, refresh: async () => undefined, choose: async () => undefined, erase: async () => undefined }; // #761: no question
   const devTools = { info: undefined, known: { supported: false as const }, refresh: async () => undefined };
   return isSettingsOpen ? null : <Tour flowPick={flowPick} info={info} facts={factsOf(info, state, false)} agents={[]} tools={[]} onChecked={reload} devTools={devTools} telemetry={telemetry} />;
 }

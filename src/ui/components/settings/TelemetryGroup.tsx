@@ -43,20 +43,25 @@ function Answer({ info, choose }: { info: TelemetryInfo; choose: Telemetry['choo
   const [isSaving, setIsSaving] = useState(false);
   const block = blockOf(info.status);
   const save = (isOn: boolean): void => {
+    if (isSaving) return;
     setIsSaving(true);
     setFailure(undefined);
     void choose(isOn)
       .catch((err: { status?: number }) => setFailure(err.status === HTTP_TOO_MANY ? 'many' : isOn ? 'on' : 'off'))
       .finally(() => setIsSaving(false));
   };
+  const saveAgain = (): void => {
+    document.getElementById(SWITCH_ID)?.focus(); // the button goes with the error
+    save(false);
+  };
   const failures: Record<Failure, ReactNode> = {
     on: t('settings.telemetry.error.on'), many: t('settings.telemetry.error.many'),
-    off: <>{t('settings.telemetry.error.off')} <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => save(false)}>{t('settings.telemetry.error.off.retry')}</Button></>,
+    off: <>{t('settings.telemetry.error.off')} <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={saveAgain}>{t('settings.telemetry.error.off.retry')}</Button></>,
   };
   return (
     <div className="grid grid-cols-[auto_1fr] gap-x-3">
       <Switch
-        id={SWITCH_ID} className="mt-0.5" checked={info.status.state === 'enabled'} disabled={block !== undefined || isSaving} onCheckedChange={save}
+        id={SWITCH_ID} className="mt-0.5" checked={info.status.state === 'enabled'} disabled={block !== undefined} aria-disabled={isSaving /* not disabled, which would drop the focus */} onCheckedChange={save}
         aria-describedby={`${SWITCH_ID}-state ${SWITCH_ID}-what${block === undefined ? '' : ` ${SWITCH_ID}-why`}`}
       />
       <div className="flex flex-col gap-1.5">

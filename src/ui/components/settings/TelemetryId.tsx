@@ -40,7 +40,8 @@ function DeleteDialog({ installId, onErase }: TelemetryIdProps) {
   };
   const [before, after] = t('settings.telemetry.delete.received').split('{policy}');
   return (
-    <DialogBase
+    // mod: a bare Enter is the focused button's, so Enter on copy copies the id instead of deleting it
+    <DialogBase primaryKey="mod"
       title={t('settings.telemetry.delete.title')} error={hasFailed ? t('settings.telemetry.delete.failed') : undefined} onOpenChange={() => setHasFailed(false)}
       primary={{ label: t('settings.telemetry.delete.confirm'), onConfirm: erase }}
       trigger={<Button type="button" variant="outline" size="sm">{t('settings.telemetry.delete')}</Button>}

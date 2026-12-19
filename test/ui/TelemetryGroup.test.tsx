@@ -96,6 +96,7 @@ test('a yes that did not save, one too many, and a no that stopped the sending w
   expect(toggle()).not.toBeChecked();
   server.fail = undefined;
   await user.click(screen.getByRole('button', { name: t('settings.telemetry.error.off.retry') }));
+  expect(toggle()).toHaveFocus(); // its own button is gone
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect(server.calls.at(-1)).toBe('PUT {"enabled":false}');
 });
@@ -175,7 +176,7 @@ test('the policy opens in the language of the interface, and the search finds th
   act(() => setLanguage('pt'));
   await user.click(screen.getByRole('button', { name: 'privacy policy' }));
   expect(opened.mock.calls.map(([url]) => String(url).split('/').at(-1))).toEqual(['PRIVACY.md', 'PRIVACY.pt-BR.md']);
-  const telemetry = { info: server.info, refresh: vi.fn(), choose: vi.fn(), erase: vi.fn() };
+  const telemetry = { info: server.info, isUnsaved: false, refresh: vi.fn(), choose: vi.fn(), erase: vi.fn() };
   expect(searchEntries(telemetry).map((e) => e.label)).toEqual(['settings.telemetry', 'settings.telemetry.id', 'settings.telemetry.history']);
   expect(searchEntries({ ...telemetry, info: undefined }).map((e) => e.label)).toEqual(['settings.telemetry', 'settings.telemetry.history']);
 });
@@ -188,4 +189,32 @@ test('a read that started before an answer and ends after it does not bring the 
   await act(() => result.current.choose(true));
   await act(async () => endRead(Response.json({ status: OFF, stored: 0 })));
   expect(result.current.info?.status).toEqual({ state: 'enabled' });
+});
+
+test('Enter on copy copies the id, on the policy opens it, and neither deletes anything; ⌘ or Ctrl+Enter deletes (#761)', async () => {
+  const opened = vi.fn();
+  vi.stubGlobal('open', opened);
+  const user = await open();
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  await user.click(screen.getByRole('button', { name: t('settings.telemetry.delete') }));
+  const dialog = within(await screen.findByRole('alertdialog', { name: t('settings.telemetry.delete.title') }));
+  act(() => dialog.getByRole('button', { name: t('settings.telemetry.id.copy') }).focus());
+  await user.keyboard('{Enter}');
+  expect(writeText).toHaveBeenCalledWith(ID);
+  act(() => dialog.getByRole('button', { name: t('telemetry.policy') }).focus());
+  await user.keyboard('{Enter}');
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(server.calls).toEqual([]);
+  await user.keyboard('{Control>}{Enter}{/Control}');
+  await waitFor(() => expect(server.calls).toEqual(['DELETE']));
+});
+
+test('an answer that did not save is unsaved until one is (#761)', async () => {
+  server = { info: { status: { state: 'pending' }, stored: 0 }, entries: [], calls: [], fail: 500 };
+  const { result } = renderHook(() => useTelemetry());
+  await act(() => result.current.choose(false).catch(() => undefined));
+  expect([result.current.info?.status, result.current.isUnsaved]).toEqual([OFF, true]);
+  server.fail = undefined;
+  await act(() => result.current.choose(false));
+  expect(result.current.isUnsaved).toBe(false);
 });
