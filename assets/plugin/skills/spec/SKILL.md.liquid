@@ -6,7 +6,7 @@ variables:
   docsLanguage: { default: English }
   chatLanguage: { default: null }
   featureFlags: { values: [none, always], default: none }
-  specReview: { type: boolean, default: true }
+  reviewRounds: { type: integer, min: 0, default: 2 }
   architect: { type: boolean, default: true }
   humanApproval: { type: boolean, default: false }
 basedOn:
@@ -175,10 +175,10 @@ user approves the design.
 
 A reply approves what was actually presented: approving the idea does
 not approve a design not shown yet. There is no gate when the invoking
-prompt said not to ask: write, {% if specReview %}review, {% endif %}commit and end.
+prompt said not to ask: write, {% if reviewRounds > 0 %}review, {% endif %}commit and end.
 {% else %}
 No gate in chat: once the rounds are closed and the design is shown,
-write, {% if specReview %}review, {% endif %}commit and end, without waiting for a reply.
+write, {% if reviewRounds > 0 %}review, {% endif %}commit and end, without waiting for a reply.
 {% endif %}
 ## Write the spec
 
@@ -213,13 +213,14 @@ It is written in {{ docsLanguage }}, with:
 - `## Done`: the acceptance criteria, as things a person can run;
 - `## Out of scope`: what this delivery deliberately leaves out.
 
-{% if specReview -%}
+{% if reviewRounds > 0 -%}
 ## Review
 
 Dispatch `hive:spec-reviewer` with the spec's path and `featureFlags`,
 `{{ featureFlags }}`. Fix each of its Issues in the spec, then dispatch
-it again. Two rounds at most: Issues still open after the second are
-named at "End". Its Recommendations are advisory. Never self-approve: the
+it again while a round is left. A round is one dispatch.
+Rounds at most: {{ reviewRounds }}. Issues still open after the last round
+are named at "End". Its Recommendations are advisory. Never self-approve: the
 review is its own pass in its own context.
 
 {% endif -%}
@@ -243,23 +244,23 @@ nothing to commit.
 Where the stage waits for approval in the Hive, the user approves there
 what this stage ended with, the written spec or the bounded path's
 `Design:` paragraph, or sends feedback. Feedback resumes this session:
-change the spec file, never a second one, {% if specReview %}review it again when the
+change the spec file, never a second one, {% if reviewRounds > 0 %}review it again when the
 change is not trivial, {% endif %}commit it and end again. On the bounded path,
 revise the paragraph and show it again.
 
 ## End
 
-State the branch{% if specReview %}, {% else %} and {% endif %}the spec's path (or the `Design:` paragraph){% if specReview %} and the
+State the branch{% if reviewRounds > 0 %}, {% else %} and {% endif %}the spec's path (or the `Design:` paragraph){% if reviewRounds > 0 %} and the
 review Issues left open, if any{% endif %}. The run's result is `spec`, the file's
 path relative to the worktree, left out on the bounded path.
 `/hive:plan` finds the spec from it or from the branch; it does not
 need this session.
 
-{% if architect or specReview -%}
+{% if architect or reviewRounds > 0 -%}
 ## Subagents
 
 A subagent named for this stage in the repository's agent instructions
-file, or in the prompt that invoked this skill, replaces {% if architect and specReview %}`hive:architect`
+file, or in the prompt that invoked this skill, replaces {% if architect and reviewRounds > 0 %}`hive:architect`
 or `hive:spec-reviewer`{% elsif architect %}`hive:architect`{% else %}`hive:spec-reviewer`{% endif %}. Say which subagent ran each step.
 
 {% endif -%}

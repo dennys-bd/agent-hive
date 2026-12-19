@@ -60,12 +60,13 @@ test('an insertion, a deletion and an unchanged answer; the prompt carries the r
   assert.deepEqual(proposalHunk('a\nb\n', same).lines.map((l) => l.kind), ['context', 'context']);
 
   const lang: TemplateVariable = { name: 'lang', kind: 'list', values: ['ts', 'py'], default: 'ts', required: true, workspaces: { 'hive-site': 'py' }, line: 3 };
+  const rounds: TemplateVariable = { name: 'rounds', kind: 'integer', min: 0, max: 5, default: 2, required: false, workspaces: {}, line: 4 };
   const input: AssistInput = {
     request: 'make the title friendlier', path: 'SKILL.md', kind: 'skill', text: '---\nname: x\n---\n# x\n', target: { start: 4, end: 4 },
-    variables: [lang], catalogue: [{ id: 'hive:architect', kind: 'specialist', name: 'architect', description: 'Designs' }],
+    variables: [lang, rounds], catalogue: [{ id: 'hive:architect', kind: 'specialist', name: 'architect', description: 'Designs' }],
   };
   const prompt = assistPrompt(input);
-  for (const part of ['make the title friendlier', 'SKILL.md', '4| # x', 'lines 4..4', '"name": "lang"', '"hive-site": "py"', 'hive:architect', 'Designs', '"from"']) {
+  for (const part of ['make the title friendlier', 'SKILL.md', '4| # x', 'lines 4..4', '"name": "lang"', '"hive-site": "py"', '"min": 0', '"max": 5', 'hive:architect', 'Designs', '"from"']) {
     assert.ok(prompt.includes(part), part);
   }
 });

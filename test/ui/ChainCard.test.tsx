@@ -44,3 +44,22 @@ test('the card shows its title, insert before cancel, and no "+ e / ou": a new b
   expect(within(card).getAllByRole('button').map((b) => b.textContent).filter((name) => name === 'inserir' || name === 'cancelar')).toEqual(['inserir', 'cancelar']);
   expect(within(card).queryByRole('button', { name: '+ e / ou' })).not.toBeInTheDocument();
 });
+
+test('a condition on an integer takes a number and writes it bare (#1221)', async () => {
+  const user = userEvent.setup();
+  const onInsert = vi.fn((): EditResult => REFUSED);
+  render(<ChainCard variables={[{ name: 'rounds', kind: 'integer', values: [] }]} onInsert={onInsert} onClose={() => undefined} />);
+  const card = within(screen.getByRole('region', { name: 'novo bloco condicional' }));
+  await user.click(card.getByRole('combobox', { name: 'variável' }));
+  await user.click(await screen.findByRole('option', { name: 'rounds' }));
+  await user.click(card.getByRole('combobox', { name: 'operador' }));
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['é==', 'não é!=', 'é maior que>']);
+  await user.click(screen.getByRole('option', { name: 'é maior que' }));
+  const value = card.getByRole('spinbutton', { name: 'valor' });
+  fireEvent.change(value, { target: { value: '1.5' } });
+  expect(card.getByRole('alert')).toHaveTextContent('precisa ser um número inteiro');
+  expect(card.getByRole('button', { name: 'inserir' })).toBeDisabled();
+  fireEvent.change(value, { target: { value: '0' } });
+  await user.click(card.getByRole('button', { name: 'inserir' }));
+  expect(onInsert).toHaveBeenCalledWith({ branches: [{ connective: 'and', terms: [{ variable: 'rounds', op: 'greaterThan', value: 0 }] }], else: false });
+});

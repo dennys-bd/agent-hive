@@ -1,38 +1,40 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NO_BUILT_INS, parseTemplate, renderTemplate, type VariableValue } from '../src/template.js';
 
-// #1215: the variables that turn a review, an optional step or the user's approval on or off, one row per template
+// #1215: the variables that turn an optional step or the user's approval on or off, one row per template; #1221: the counts, 0 being off
 const PLUGIN = fileURLToPath(new URL('../../assets/plugin', import.meta.url)); // runs from dist/test
-const STEPS: Record<string, Record<string, boolean>> = {
-  'skills/spec/SKILL.md.liquid': { specReview: true, architect: true, humanApproval: false },
-  'skills/plan/SKILL.md.liquid': { planReview: true, humanApproval: false },
-  'skills/build/SKILL.md.liquid': { codeReview: true, securityReview: true },
-  'skills/decomposition/SKILL.md.liquid': { decompositionReview: true, decompositionPauses: true, humanApproval: false },
-  'skills/benchmark/SKILL.md.liquid': { benchmarkReview: true, smokeRound: true },
-  'agents/designer.md.liquid': { designReview: true },
-  'agents/system-designer.md.liquid': { systemDesignReview: true },
+type Step = boolean | { min: number; default: number };
+const REVIEWS: Step = { min: 0, default: 2 };
+const STEPS: Record<string, Record<string, Step>> = {
+  'skills/spec/SKILL.md.liquid': { reviewRounds: REVIEWS, architect: true, humanApproval: false },
+  'skills/plan/SKILL.md.liquid': { reviewRounds: REVIEWS, humanApproval: false },
+  'skills/build/SKILL.md.liquid': { codeReview: true, securityReview: true, fixTries: { min: 1, default: 3 } },
+  'skills/decomposition/SKILL.md.liquid': { reviewRounds: REVIEWS, decompositionPauses: true, humanApproval: false },
+  'skills/benchmark/SKILL.md.liquid': { reviewRounds: REVIEWS, smokeRound: { min: 0, default: 2 } },
+  'agents/designer.md.liquid': { reviewRounds: REVIEWS },
+  'agents/system-designer.md.liquid': { reviewRounds: REVIEWS },
 };
 // What the body says only while the variable is on, whatever the template's other variables hold: any of `said` is a leftover when it is off,
 // and `step` is the step itself, which no mention elsewhere stands in for when it is on
 const SAID: [path: string, variable: string, said: RegExp, step: RegExp][] = [
-  ['skills/spec/SKILL.md.liquid', 'specReview', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m, /^## Review$/m],
+  ['skills/spec/SKILL.md.liquid', 'reviewRounds', /^## Review$|spec-reviewer|write, review, commit|review Issues|review it again/m, /^## Review$/m],
   ['skills/spec/SKILL.md.liquid', 'architect', /hive:architect/, /dispatch\s+`hive:architect`/],
   ['skills/spec/SKILL.md.liquid', 'humanApproval', /One gate, in chat|does not approve the design/, /^One gate, in chat/m],
-  ['skills/plan/SKILL.md.liquid', 'planReview', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m, /^## Review$/m],
+  ['skills/plan/SKILL.md.liquid', 'reviewRounds', /^## (Review|Subagents)$|plan-reviewer|and reviewed|review Issues/m, /^## Review$/m],
   ['skills/plan/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the plan/m, /^## Approval$/m],
   ['skills/build/SKILL.md.liquid', 'codeReview', /code.review/i, /^## Code review$/m],
   ['skills/build/SKILL.md.liquid', 'securityReview', /security.(review|pass)/i, /^## Security review$/m],
-  ['skills/decomposition/SKILL.md.liquid', 'decompositionReview', /^## Review$|reviewer|have it reviewed|the review's findings|and review/m, /^## Review$/m],
+  ['skills/decomposition/SKILL.md.liquid', 'reviewRounds', /^## Review$|reviewer|have it reviewed|the review's findings|and review/m, /^## Review$/m],
   ['skills/decomposition/SKILL.md.liquid', 'decompositionPauses', /\bpauses?\b/i, /^## Pauses$/m],
   ['skills/decomposition/SKILL.md.liquid', 'humanApproval', /^## Approval$|does not approve the tree/m, /^## Approval$/m],
-  ['skills/benchmark/SKILL.md.liquid', 'benchmarkReview', /^## Review$|reviewer|before the\s+review/m, /^## Review$/m],
+  ['skills/benchmark/SKILL.md.liquid', 'reviewRounds', /^## Review$|reviewer|before the\s+review/m, /^## Review$/m],
   ['skills/benchmark/SKILL.md.liquid', 'smokeRound', /smoke|state\.json/i, /^## Smoke round$/m],
-  ['agents/designer.md.liquid', 'designReview', /^## (Review|Open findings)$|reviewer|the review\b|reviewed|"Audit"|blocking/m, /^## Review$/m],
-  ['agents/system-designer.md.liquid', 'systemDesignReview', /^## (Review|Open findings)$|reviewer|the review\b|blocking/m, /^## Review$/m],
+  ['agents/designer.md.liquid', 'reviewRounds', /^## (Review|Open findings)$|reviewer|the review\b|reviewed|"Audit"|blocking/m, /^## Review$/m],
+  ['agents/system-designer.md.liquid', 'reviewRounds', /^## (Review|Open findings)$|reviewer|the review\b|blocking/m, /^## Review$/m],
 ];
 
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
@@ -42,31 +44,39 @@ function bodyWith(text: string, variables: Record<string, VariableValue> = {}): 
   if (!result.ok) return assert.fail(`${result.errors[0]?.line}: ${result.errors[0]?.message}`);
   return result.text.replace(/^---\n[\s\S]*?\n---\n/, '');
 }
-/** Every on/off combination of the names. */
-const combinations = (names: readonly string[]): Record<string, boolean>[] =>
-  names.reduce<Record<string, boolean>[]>((acc, name) => acc.flatMap((one) => [{ ...one, [name]: true }, { ...one, [name]: false }]), [{}]);
+/** Every combination of the values each name is given. */
+const combinations = <T extends VariableValue>(choices: Record<string, readonly T[]>): Record<string, T>[] =>
+  Object.entries(choices).reduce<Record<string, T>[]>((acc, [name, values]) => acc.flatMap((one) => values.map((value) => ({ ...one, [name]: value }))), [{}]);
+const BOTH = [true, false] as const;
+/** What a step's variable is tried at: on and off, or a count's default, 1 and, where it can be off, 0. */
+const tried = (step: Step): readonly VariableValue[] => (typeof step === 'boolean' ? BOTH : step.min === 0 ? [step.default, 1, 0] : [step.default, 1]);
+const triedAt = (steps: Record<string, Step>): Record<string, readonly VariableValue[]> =>
+  Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, tried(step)]));
 /** The top-level list numbers that neither start a list nor follow the one before. */
 function gaps(body: string): number[] {
   const numbers = [...body.matchAll(/^(\d+)\. /gm)].map(([, digits]) => Number(digits));
   return numbers.filter((value, index) => value !== 1 && value !== (numbers[index - 1] ?? 0) + 1);
 }
 
-test('each template declares its step variables as booleans with their defaults (#1215)', async () => {
+test('each template declares its step variables with their kinds, ranges and defaults (#1215, #1221)', async () => {
   for (const [path, steps] of Object.entries(STEPS)) {
     const { errors, variables } = parseTemplate(await templateText(path));
     assert.deepEqual(errors, [], path);
-    for (const [name, on] of Object.entries(steps)) {
+    for (const [name, step] of Object.entries(steps)) {
       const declared = variables.find((variable) => variable.name === name);
-      assert.deepEqual([declared?.kind, declared?.default], ['boolean', on], `${path}: ${name}`);
+      const expected = typeof step === 'boolean' ? ['boolean', undefined, undefined, step] : ['integer', step.min, undefined, step.default];
+      assert.deepEqual([declared?.kind, declared?.min, declared?.max, declared?.default], expected, `${path}: ${name}`);
     }
   }
 });
 
-test('every combination of a template\'s booleans renders with no Liquid, no gap in a numbered list and no doubled blank line (#1215)', async () => {
-  for (const path of Object.keys(STEPS)) {
+test('every combination of a template\'s yes/no values and counts renders with no Liquid, no gap in a numbered list and no doubled blank line (#1215)', async () => {
+  for (const [path, steps] of Object.entries(STEPS)) {
     const text = await templateText(path);
-    const names = parseTemplate(text).variables.filter((variable) => variable.kind === 'boolean').map((variable) => variable.name);
-    for (const values of combinations(names)) {
+    const declared = parseTemplate(text).variables;
+    assert.deepEqual(declared.filter(({ kind, name }) => kind === 'integer' && !(name in steps)), [], `${path}: a count this file does not try`);
+    const booleans = declared.filter((variable) => variable.kind === 'boolean').map((variable) => [variable.name, BOTH] as const);
+    for (const values of combinations({ ...Object.fromEntries(booleans), ...triedAt(steps) })) {
       const body = bodyWith(text, values);
       const label = `${path} ${JSON.stringify(values)}`;
       assert.doesNotMatch(body, /\{\{|\{%/, label);
@@ -79,13 +89,18 @@ test('every combination of a template\'s booleans renders with no Liquid, no gap
 test('a step that is off is not mentioned, and one that is on is (#1215)', async () => {
   for (const [path, variable, said, step] of SAID) {
     const text = await templateText(path);
-    const others = Object.keys(STEPS[path] ?? {}).filter((name) => name !== variable);
+    const { [variable]: own, ...others } = triedAt(STEPS[path] ?? {});
     for (const values of combinations(others)) {
-      const label = `${path} ${variable} ${JSON.stringify(values)}`;
-      const on = bodyWith(text, { ...values, [variable]: true });
-      assert.match(on, said, label);
-      assert.match(on, step, label);
-      assert.doesNotMatch(bodyWith(text, { ...values, [variable]: false }), said, label);
+      for (const value of own ?? assert.fail(`${path}: ${variable} has no row in STEPS`)) {
+        const label = `${path} ${variable}=${value} ${JSON.stringify(values)}`;
+        const body = bodyWith(text, { ...values, [variable]: value });
+        if (value === false || value === 0) {
+          assert.doesNotMatch(body, said, label);
+        } else {
+          assert.match(body, said, label);
+          assert.match(body, step, label);
+        }
+      }
     }
   }
 });
@@ -99,9 +114,9 @@ test('no description names a reviewer or the architect: a variable may have turn
 test('/hive:spec names each subagent it still dispatches, and has no Subagents section with both off (#1215)', async () => {
   const text = await templateText('skills/spec/SKILL.md.liquid');
   assert.match(bodyWith(text), /replaces `hive:architect`\s+or `hive:spec-reviewer`\. Say/);
-  assert.match(bodyWith(text, { specReview: false }), /replaces `hive:architect`\. Say/);
+  assert.match(bodyWith(text, { reviewRounds: 0 }), /replaces `hive:architect`\. Say/);
   assert.match(bodyWith(text, { architect: false }), /replaces `hive:spec-reviewer`\. Say/);
-  assert.doesNotMatch(bodyWith(text, { architect: false, specReview: false }), /^## Subagents$/m);
+  assert.doesNotMatch(bodyWith(text, { architect: false, reviewRounds: 0 }), /^## Subagents$/m);
   assert.match(bodyWith(text, { architect: false }), /\*\*Architectural path\*\*: once the rounds are closed, present the whole design/);
   assert.doesNotMatch(text, /chatApproval/, 'humanApproval took its place');
 });
@@ -126,7 +141,7 @@ test('hive:planner skips a review and an approval only when the skill has them, 
 
 test('/hive:build keeps its open findings and the stop on CRITICAL while either review is on, whichever the notes are (#1215)', async () => {
   const text = await templateText('skills/build/SKILL.md.liquid');
-  for (const values of combinations(['walkthrough', 'codeReview', 'securityReview'])) {
+  for (const values of combinations({ walkthrough: BOTH, codeReview: BOTH, securityReview: BOTH })) {
     const body = bodyWith(text, values);
     const label = JSON.stringify(values);
     for (const said of ['## Open findings', 'CRITICAL findings that cannot be fixed', 'a fix from the reviews', 'language-specific reviewer']) {
@@ -152,7 +167,7 @@ test('/hive:decomposition without pauses takes its decisions and lists them, the
   const body = bodyWith(text, { decompositionPauses: false });
   assert.match(body, /each decision nothing else holds yourself, and write it there marked\s+`\(assumed\)`/);
   for (const said of ['the overlaps kept, each pair with the paths it shares', 'the decisions marked `(assumed)`', "the review's findings left open"]) assert.ok(endOf(body).includes(said), said);
-  assert.ok(!endOf(bodyWith(text, { decompositionPauses: false, decompositionReview: false })).includes('findings'));
+  assert.ok(!endOf(bodyWith(text, { decompositionPauses: false, reviewRounds: 0 })).includes('findings'));
   assert.match(body, /and nothing settles it safely\./);
   assert.doesNotMatch(bodyWith(text), /\(assumed\)/, 'with the pauses on, the user decides');
 });
@@ -166,18 +181,52 @@ test('/hive:decomposition asks for the approval just before its end, and its ref
 
 test('/hive:benchmark without a smoke round ends by saying the full draft is ready, unless its review still blocks it (#1215)', async () => {
   const text = await templateText('skills/benchmark/SKILL.md.liquid');
-  assert.match(bodyWith(text, { smokeRound: false }), /the reviewer's verdict, and tell the user\s+the full draft is ready to run, unless a finding is still blocking\./);
-  assert.match(bodyWith(text, { smokeRound: false, benchmarkReview: false }), /Report the full draft's id, and tell the user\s+the full draft is ready to run\.\n/);
+  assert.match(bodyWith(text, { smokeRound: 0 }), /the reviewer's verdict, and tell the user\s+the full draft is ready to run, unless a finding is still blocking\./);
+  assert.match(bodyWith(text, { smokeRound: 0, reviewRounds: 0 }), /Report the full draft's id, and tell the user\s+the full draft is ready to run\.\n/);
   assert.doesNotMatch(bodyWith(text), /^## \d/m, 'a section is named, never numbered');
 });
 
 test('a designer with its review off still runs its check, and with it on asks the calling session for the reviewer (#1215)', async () => {
   for (const [path, variable, check, reviewer] of [
-    ['agents/designer.md.liquid', 'designReview', /^## Check that each screen renders$/m, 'hive:design-reviewer'],
-    ['agents/system-designer.md.liquid', 'systemDesignReview', /^## The check$/m, 'hive:system-design-reviewer'],
+    ['agents/designer.md.liquid', 'reviewRounds', /^## Check that each screen renders$/m, 'hive:design-reviewer'],
+    ['agents/system-designer.md.liquid', 'reviewRounds', /^## The check$/m, 'hive:system-design-reviewer'],
   ] as const) {
     const text = await templateText(path);
-    assert.match(bodyWith(text, { [variable]: false }), check, path);
+    assert.match(bodyWith(text, { [variable]: 0 }), check, path);
     assert.match(bodyWith(text), new RegExp(`Your answer then asks the calling session to dispatch\\s+\`${reviewer}\``), path);
+  }
+});
+
+test('a count is said as its value, in words that hold for any number (#1221)', async () => {
+  const flat = async (path: string, variables: Record<string, VariableValue>): Promise<string> => bodyWith(await templateText(path), variables).replace(/\s+/g, ' ');
+  for (const [path, steps] of Object.entries(STEPS)) {
+    for (const count of [1, 5]) {
+      if ('reviewRounds' in steps) {
+        const body = await flat(path, { reviewRounds: count });
+        assert.match(body, new RegExp(`ounds at most(, one dispatch each)?: ${count}\\.`), `${path} ${count}`);
+        assert.doesNotMatch(body, /two rounds|the second round|once more/i, `${path} ${count}`);
+      }
+    }
+  }
+  for (const count of [1, 5]) {
+    const build = await flat('skills/build/SKILL.md.liquid', { fixTries: count });
+    for (const said of [`attempts per failure at most: ${count} (see`, `Attempts per failure at most: ${count}. When it still fails after the last,`, `after build-fix attempt ${count},`]) assert.ok(build.includes(said), said);
+    const smoke = await flat('skills/benchmark/SKILL.md.liquid', { smokeRound: count });
+    assert.ok(smoke.includes(`Smoke drafts at most: ${count}. After the last,`), String(count));
+  }
+});
+
+test('/hive:build keeps both of its reviews whatever reviewRounds says (#1221)', async () => {
+  const text = await templateText('skills/build/SKILL.md.liquid');
+  assert.equal(bodyWith(text, { reviewRounds: 0 }), bodyWith(text));
+});
+
+test('no file of the plugin names a variable reviewRounds replaced, and no description states a count a variable sets (#1221)', async () => {
+  const files = (await readdir(PLUGIN, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
+  for (const { parentPath, name } of files) {
+    assert.doesNotMatch(await readFile(join(parentPath, name), 'utf8'), /\b(spec|plan|decomposition|benchmark|design|systemDesign)Review\b/, name);
+  }
+  for (const path of Object.keys(STEPS)) {
+    assert.doesNotMatch(String(parseTemplate(await templateText(path)).header.description), /\b(two|three|\d+) (rounds|tries|attempts|smoke)/i, path);
   }
 });

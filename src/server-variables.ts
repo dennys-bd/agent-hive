@@ -17,7 +17,7 @@ const HTTP_SERVER_ERROR = 500;
 export const WORKSPACE_MESSAGE = 'workspace: no such workspace';
 export const NAME_MESSAGE = `name: a variable name is a letter or _ followed by letters, digits or _, and never a built-in: ${BUILT_INS.join(', ')}`;
 export const SAVE_MESSAGE = 'hive.config.json could not be written; see hive.log';
-const VALUE = z.object({ value: z.union([z.string(), z.boolean(), z.null()]) });
+const VALUE = z.object({ value: z.union([z.string(), z.number().int(), z.boolean(), z.null()]) });
 
 export interface VariableRouteDeps {
   requireLive(res: Response): { runtime: { config: Config } } | undefined;

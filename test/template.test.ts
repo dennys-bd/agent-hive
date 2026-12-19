@@ -52,8 +52,22 @@ test('each malformed declaration answers one error naming the variable, at its l
     ['delivery', 'delivery: { values: [stacked, single], workspaces: { hive: trunk } }', /workspaces\.hive must be one of stacked, single/],
     ['delivery', 'delivery: { values: [] }', /values must be a non-empty list of distinct strings/],
     ['dryRun', 'dryRun: { type: boolean, default: maybe }', /default must be true or false/],
-    ['size', 'size: { type: number }', /type may only be boolean/],
+    ['size', 'size: { type: number }', /type may only be boolean or integer$/],
     ['flag', 'flag: { type: boolean, values: [a, b] }', /a boolean has no values/],
+    ['rounds', 'rounds: { type: integer, values: [a], default: 1 }', /an integer has no values$/],
+    ['rounds', 'rounds: { min: 0, default: x }', /min and max are for an integer$/],
+    ['rounds', 'rounds: { type: boolean, max: 3 }', /min and max are for an integer$/],
+    ['rounds', 'rounds: { type: integer, min: 0.5, default: 1 }', /min must be an integer$/],
+    ['rounds', 'rounds: { type: integer, max: lots, default: 1 }', /max must be an integer$/],
+    ['rounds', 'rounds: { type: integer, min: 5, max: 1, default: 3 }', /min must not be above max$/],
+    ['rounds', 'rounds: { type: integer, min: 0 }', /an integer needs a default or required: true$/],
+    ['rounds', 'rounds: { type: integer, default: null }', /an integer needs a default or required: true$/],
+    ['rounds', 'rounds: { type: integer, min: 0, max: 5, default: 6 }', /default must be an integer from 0 to 5$/],
+    ['rounds', 'rounds: { type: integer, min: 0, default: -1 }', /default must be an integer of at least 0$/],
+    ['rounds', 'rounds: { type: integer, max: 5, default: 6 }', /default must be an integer of at most 5$/],
+    ['rounds', 'rounds: { type: integer, default: 1.5 }', /default must be an integer$/],
+    ['rounds', 'rounds: { type: integer, default: "2" }', /default must be an integer$/],
+    ['rounds', 'rounds: { type: integer, default: 2, workspaces: { hive: null } }', /workspaces\.hive must be an integer$/],
     ['testCommand', 'testCommand: { default: 3 }', /default must be text/],
     ['testCommand', 'testCommand: { default: x, scope: all }', /unknown key "scope"/],
     ['e2eCommand', 'e2eCommand: { required: true, default: x }', /a required variable has no default/],
@@ -176,11 +190,12 @@ test('needsLiquid looks at the body only; deliveredName strips one .liquid (#310
   assert.equal(deliveredName('x.liquid.liquid'), 'x.liquid');
 });
 
-test('src/template.ts imports nothing from node, so the UI can bundle it as is (#310); types.ts only type-only (#621), and repo-host.ts, Node-free itself (#1044), and template-tier.ts (#1131)', () => {
+test('src/template.ts imports nothing from node, so the UI can bundle it as is (#310); types.ts only type-only (#621), and repo-host.ts, Node-free itself (#1044), template-tier.ts (#1131) and template-declaration.ts (#1221)', () => {
   // Runs from dist/test: the TypeScript source is read as text.
   const imports = (file: string): string[] => [...readFileSync(fileURLToPath(new URL(`../../src/${file}`, import.meta.url)), 'utf8').matchAll(/from '([^']+)'/g)].map((match) => match[1] ?? '');
   const source = readFileSync(fileURLToPath(new URL('../../src/template.ts', import.meta.url)), 'utf8');
-  assert.deepEqual(imports('template.ts'), ['liquidjs', 'yaml', './types.js', './repo-host.js', './template-tier.js']);
+  assert.deepEqual(imports('template.ts'), ['liquidjs', 'yaml', './types.js', './repo-host.js', './template-declaration.js', './template-tier.js']);
+  assert.deepEqual(imports('template-declaration.ts'), ['./template.js'], 'a type only, erased: no cycle at run time (#1221)');
   assert.deepEqual(imports('template-tier.ts'), ['./types.js'], 'types.ts imports only types, so its TIERS bundles node-free (#1131)');
   assert.deepEqual(imports('repo-host.ts'), ['./trusted-hosts.js']);
   assert.deepEqual(imports('trusted-hosts.ts'), []);
@@ -218,7 +233,7 @@ test('splitHeader answers the header text, the body as a suffix of the text and 
 test('a declaration with from: is refused like any unknown key: the task origin is gone (#621)', () => {
   const text = ['---', 'name: x', 'variables:', '  planPath: { from: task }', '---', 'Read {{ planPath }}.', ''].join('\n');
   const [error] = parseTemplate(text).errors;
-  assert.deepEqual([error?.line, error?.message], [4, 'variable "planPath": unknown key "from" (known: type, values, default, required, workspaces)']);
+  assert.deepEqual([error?.line, error?.message], [4, 'variable "planPath": unknown key "from" (known: type, min, max, values, default, required, workspaces)']);
 });
 
 test('a workspace value renders where the template has no entry of its own; the entry overrides it, the default stands last, and an explicit null counts at each step (#621, decision 3)', () => {
@@ -367,4 +382,29 @@ test('a global value a declaration cannot take fails the render naming the globa
   const parsed = parseTemplate('---\nvariables:\n  flags: { values: [none, always], default: none }\n---\n{{ flags }}\n');
   assert.deepEqual(failure(renderTemplate(parsed, at('a', {}, { flags: 'sometimes' }))), [{ line: 3, variable: 'flags', message: 'variable "flags": the global value, read by workspace "a", must be one of none, always' }]);
   assert.deepEqual(renderTemplate(parsed, at('a', { flags: 'always' }, { flags: 'sometimes' })), { ok: true, text: 'always\n' });
+});
+
+test('an integer declares an open or closed range, and renders as its digits, 0 included (#1221)', () => {
+  const parsed = parseTemplate('---\nvariables:\n  both: { type: integer, min: 0, max: 5, default: 2.0 }\n  low: { type: integer, min: 1, default: 3 }\n  high: { type: integer, max: 9, default: -4 }\n  any: { type: integer, required: true }\n---\n{{ both }} {{ low }} {{ high }} {{ any }}{% if both > 0 %} on{% else %} off{% endif %}\n');
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(parsed.variables, [
+    { name: 'both', kind: 'integer', min: 0, max: 5, default: 2, required: false, workspaces: {}, line: 3 },
+    { name: 'low', kind: 'integer', min: 1, default: 3, required: false, workspaces: {}, line: 4 },
+    { name: 'high', kind: 'integer', max: 9, default: -4, required: false, workspaces: {}, line: 5 },
+    { name: 'any', kind: 'integer', default: null, required: true, workspaces: {}, line: 6 },
+  ]);
+  assert.deepEqual(renderTemplate(parsed, at('a', { any: 7 })), { ok: true, text: '2 3 -4 7 on\n' });
+  assert.deepEqual(renderTemplate(parsed, at('a', { any: 7, both: 0 })), { ok: true, text: '0 3 -4 7 off\n' });
+});
+
+test('an integer refuses a value outside its range, a null and another kind, naming the range; a required one with none is reported once (#1221)', () => {
+  const parsed = parseTemplate('---\nvariables:\n  rounds: { type: integer, min: 0, max: 5, default: 2 }\n---\n{{ rounds }}\n');
+  for (const value of [6, -1, '2', true, null]) {
+    assert.deepEqual(failure(renderTemplate(parsed, at('a', { rounds: value }))), [{ line: 3, variable: 'rounds', message: 'variable "rounds": the value of workspace "a" must be an integer from 0 to 5' }], String(value));
+  }
+  assert.deepEqual(failure(renderTemplate(parsed, at('a', {}, { rounds: 9 }))), [{ line: 3, variable: 'rounds', message: 'variable "rounds": the global value, read by workspace "a", must be an integer from 0 to 5' }]);
+  const required = parseTemplate('---\nvariables:\n  rounds: { type: integer, required: true }\n---\n{{ rounds }}\n');
+  for (const target of [at('a'), at('a', { rounds: null })]) {
+    assert.deepEqual(failure(renderTemplate(required, target)), [{ line: 3, variable: 'rounds', message: 'variable "rounds" is required and has no value for workspace "a"' }]);
+  }
 });

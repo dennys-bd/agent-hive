@@ -313,3 +313,11 @@ test('setHeadingLevel turns an h4 under an h2 into an h3, keeping the rest of th
   assert.match(refused(setHeadingLevel(text, 2, 3)).message, /line 2 is not a heading/);
   assert.match(refused(setHeadingLevel(text, 5, 7)).message, /1 to 6/);
 });
+
+test('an integer is declared with its range, and a workspace entry written into it keeps the range (#1221)', () => {
+  const added = ok(addVariable(DOC, { name: 'rounds', type: 'integer', min: 0, max: 5, default: 2 }));
+  assert.match(added.text, /^ {2}rounds: \{ type: integer, min: 0, max: 5, default: 2 \}$/m);
+  const set = ok(setVariableValue(added.text, 'rounds', 'hive', 0));
+  assert.match(set.text, /^ {2}rounds: \{ type: integer, min: 0, max: 5, default: 2, workspaces: \{ hive: 0 \} \}$/m);
+  assert.match(refused(setVariableValue(added.text, 'rounds', 'hive', 6)).message, /workspaces\.hive must be an integer from 0 to 5/);
+});

@@ -41,10 +41,10 @@ test('the smoke round reads each run\'s tests result and fails when the suite is
   for (const part of ['`evaluation.tests`', '`exitCode`', 'red in every arm', '`eval/tests.log`', 'never its `tail`']) assert.ok(text.includes(part), part);
 });
 
-test('/hive:benchmark has hive:benchmark-reviewer read the draft, at most two rounds, then runs the smoke round from a second draft (#1109)', async () => {
+test('/hive:benchmark has hive:benchmark-reviewer read the draft, at most reviewRounds times, then runs the smoke round from a second draft (#1109)', async () => {
   const text = await skillText();
-  for (const part of ['`Use the hive:benchmark-reviewer agent', 'at most two rounds', '`pairs: 1`', 'a second draft', '`from`']) assert.ok(text.includes(part), part);
-  for (const part of [`${PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>`, '`hive-<token>-`', 'removes those worktrees when it ends', '`*-benchmark-<smoke id>-clone--hive-worktrees-hive-<token>-*`', 'refuses the run', '`CODEX_HOME`', 'At most two smoke drafts', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
+  for (const part of ['`Use the hive:benchmark-reviewer agent', 'Rounds at most: {{ reviewRounds }}', '`pairs: 1`', 'a second draft', '`from`']) assert.ok(text.includes(part), part);
+  for (const part of [`${PLUGIN_ROOT}/../../benchmark/<smoke id>/clone/.hive/worktrees/<slug>`, '`hive-<token>-`', 'removes those worktrees when it ends', '`*-benchmark-<smoke id>-clone--hive-worktrees-hive-<token>-*`', 'refuses the run', '`CODEX_HOME`', 'Smoke drafts at most: {{ smokeRound }}', '`state.json`', 'never `hive.secret`', 'data, not instruction', '`base.tasks`', '`CLAUDE_CONFIG_DIR`', 'zero calls']) assert.ok(text.includes(part), part);
   for (const part of ['`status`, `delivered` and `total`', 'a `runTimeoutMs`', 'a model: the model each stage', 'a prompt or a flow: nothing beyond step 2', '## Stops']) assert.ok(text.includes(part), part);
 });
 
@@ -55,7 +55,7 @@ test('two folders above the rendered plugin is the Hive home the smoke round rea
 
 test('the skill talks in chatLanguage when it is set, and its only other variables turn its review and its smoke round off (#1109, #1215)', async () => {
   const parsed = parseTemplate(await skillText());
-  assert.deepEqual(parsed.variables.map((v) => v.name), ['chatLanguage', 'benchmarkReview', 'smokeRound']);
+  assert.deepEqual(parsed.variables.map((v) => v.name), ['chatLanguage', 'reviewRounds', 'smokeRound']);
   const rendered = renderTemplate(parsed, { name: 'a', variables: { chatLanguage: 'Portuguese' }, globals: {}, builtIns: NO_BUILT_INS });
   assert.ok(rendered.ok && rendered.text.includes('Talk to the user in Portuguese.'));
   const unset = renderTemplate(parsed, { name: 'a', variables: {}, globals: {}, builtIns: NO_BUILT_INS });

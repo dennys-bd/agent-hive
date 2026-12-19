@@ -30,14 +30,16 @@ export const branchLabel = ({ marker, conditionText }: MapBranch): string =>
 
 const valueWord = (value: ConditionValue | undefined): string => {
   if (typeof value === 'boolean') return t(value ? 'plugins.variables.yes' : 'plugins.variables.no');
-  return value === null || value === undefined ? 'null' : value;
+  return value === null || value === undefined ? 'null' : String(value);
 };
 const BARE_WORD: Partial<Record<ConditionTerm['op'], MessageKey>> = { hasValue: 'plugins.chain.op.hasValue', isBlank: 'plugins.chain.op.isBlank', isNo: 'plugins.chain.op.no' };
+
+const WORD_SIGN: Partial<Record<ConditionTerm['op'], string>> = { is: '=', isNot: '≠', greaterThan: '>' };
 
 function termWords({ variable, op, value }: ConditionTerm): string {
   const bare = BARE_WORD[op];
   if (bare !== undefined) return `${variable} ${t(bare)}`;
-  const operator = op === 'is' ? '=' : op === 'isNot' ? '≠' : t('plugins.chain.op.contains');
+  const operator = WORD_SIGN[op] ?? t('plugins.chain.op.contains');
   return `${variable} ${operator} ${valueWord(value)}`;
 }
 

@@ -1,13 +1,13 @@
 // Liquid conditions as data (#311, node 1.2 of #309): what the condition popover edits, parsed from a marker's text and written back to
 // it. Node-free, like src/template.ts, so the editor and the server read a condition the same way.
 
-export type ConditionOp = 'is' | 'isNot' | 'contains' | 'hasValue' | 'isBlank' | 'isNo';
-export type ConditionValue = string | boolean | null;
+export type ConditionOp = 'is' | 'isNot' | 'greaterThan' | 'contains' | 'hasValue' | 'isBlank' | 'isNo';
+export type ConditionValue = string | number | boolean | null; // a number is a safe integer (#1221)
 
 export interface ConditionTerm {
   variable: string;
   op: ConditionOp;
-  value?: ConditionValue; // is, isNot and contains only
+  value?: ConditionValue; // is, isNot, greaterThan (a number only) and contains
 }
 
 export interface Condition {
@@ -22,8 +22,11 @@ export interface ChainSpec {
 
 const VARIABLE = '[A-Za-z_][A-Za-z0-9_]*';
 const LITERAL = `"[^"]*"|'[^']*'|true|false|nil|null|blank`;
+const INTEGER = '-?\\d+';
 const BARE = new RegExp(`^${VARIABLE}$`);
-const COMPARISON = new RegExp(`^(${VARIABLE})\\s*(==|!=)\\s*(${LITERAL})$`);
+const COMPARISON = new RegExp(`^(${VARIABLE})\\s*(==|!=)\\s*(${LITERAL}|${INTEGER})$`);
+const GREATER = new RegExp(`^(${VARIABLE})\\s*>\\s*(${INTEGER})$`); // #1221: the only order a condition holds
+const INTEGER_TEXT = new RegExp(`^${INTEGER}$`);
 const CONTAINS = new RegExp(`^(${VARIABLE})\\s+contains\\s+(${LITERAL})$`);
 // Liquid words that read like a variable and are not one
 const KEYWORDS = ['true', 'false', 'nil', 'null', 'blank', 'empty', 'and', 'or', 'contains'];
@@ -38,8 +41,13 @@ function literal(text: string): Literal {
   if (text === 'blank') return BLANK;
   if (text === 'true' || text === 'false') return text === 'true';
   if (text === 'nil' || text === 'null') return null;
+  if (INTEGER_TEXT.test(text)) return Number(text);
   return text.slice(1, -1); // a quoted string: Liquid has no escapes inside one
 }
+
+// A number past the safe range would be written back as another one, so the model does not hold it
+const numberTerm = (variable: string, op: ConditionOp, value: number): ConditionTerm | null =>
+  Number.isSafeInteger(value) && !KEYWORDS.includes(variable) ? { variable, op, value } : null;
 
 function parseTerm(text: string): ConditionTerm | null {
   const term = text.trim();
@@ -49,12 +57,15 @@ function parseTerm(text: string): ConditionTerm | null {
     const value = literal(contains[2]);
     return value === BLANK ? null : { variable: contains[1], op: 'contains', value };
   }
+  const greater = GREATER.exec(term);
+  if (greater !== null) return numberTerm(greater[1], 'greaterThan', Number(greater[2]));
   const compared = COMPARISON.exec(term);
   if (compared === null || KEYWORDS.includes(compared[1])) return null;
   const [, variable, operator, raw] = compared;
   const value = literal(raw);
   if (operator === '==' && value === BLANK) return { variable, op: 'isBlank' };
   if (operator === '==' && value === false) return { variable, op: 'isNo' };
+  if (typeof value === 'number') return numberTerm(variable, operator === '==' ? 'is' : 'isNot', value);
   if (value === BLANK) return null; // != blank has no op of its own
   return { variable, op: operator === '==' ? 'is' : 'isNot', value };
 }
@@ -91,6 +102,8 @@ function formatTerm({ variable, op, value }: ConditionTerm): string {
       return `${variable} == ${formatValue(value)}`;
     case 'isNot':
       return `${variable} != ${formatValue(value)}`;
+    case 'greaterThan':
+      return `${variable} > ${formatValue(value)}`;
     case 'contains':
       return `${variable} contains ${formatValue(value)}`;
   }
@@ -101,6 +114,8 @@ const UNWRITABLE_TEXT = /[\r\n]|\{%|%\}|\{\{|\}\}/;
 
 function termProblem({ variable, op, value }: ConditionTerm): string | undefined {
   if (!BARE.test(variable) || KEYWORDS.includes(variable)) return `"${variable}" is not a variable name`;
+  if (op === 'greaterThan') return typeof value === 'number' && Number.isSafeInteger(value) ? undefined : 'greaterThan takes an integer';
+  if (typeof value === 'number' && (op === 'contains' || !Number.isSafeInteger(value))) return `${op} cannot take the number ${value}`;
   if (op !== 'is' && op !== 'isNot' && op !== 'contains') return undefined;
   // a boolean is hasValue or isNo: "v == false" would read back as isNo, so is(false) could not round-trip
   if (typeof value === 'boolean') return `${op} cannot take the boolean ${value}: use hasValue or isNo`;

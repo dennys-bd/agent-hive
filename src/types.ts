@@ -1616,7 +1616,7 @@ export const BENCHMARK_PR_IN_NEW: BenchmarkPrIn = 'worktree';
 /** Where the code lives (#179): a named git repo on this machine. A Comb has one or more; the name is the key tasks and the source use. */
 /** A template variable's value (#310): a text's or a list's string, a boolean's true or false, or null. Here since #621: a workspace's config
  * holds its values. */
-export type VariableValue = string | boolean | null;
+export type VariableValue = string | number | boolean | null; // a number is a safe integer (#1221)
 
 export interface Workspace {
   name: string; // WORKSPACE_NAME: safe in a URL segment and a select value; unique in the Comb
