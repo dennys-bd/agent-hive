@@ -75,6 +75,18 @@ test('a bridge stands for its child pipeline: its link, its project and its id; 
   assert.deepEqual(none, { name: 'later', pr: MR, state: 'pending', blocked: true });
 });
 
+test('a job GitLab skipped is a success that says it did not run (#790)', async () => {
+  const [skipped, ran] = await checksOf(job(1, 'e2e', 'SKIPPED'), job(2, 'build', 'SUCCESS'));
+  assert.deepEqual([skipped.state, skipped.skipped, ran.skipped], ['success', true, undefined]);
+});
+
+test('a bridge whose child runs has no clock: its own start would time the whole child as one job (#790)', async () => {
+  const [running, done, starting] = await checksOf(
+    bridge(7, 'deploy', 'RUNNING', 950, { startedAt: T('01') }), bridge(8, 'docs', 'SUCCESS', 951), bridge(9, 'later', 'RUNNING', null, { startedAt: T('01') }),
+  );
+  assert.deepEqual([running.state, running.startedAt, running.blocked, done.blocked, starting.blocked], ['pending', T('01'), true, undefined, undefined]);
+});
+
 test('a path that is not one on the MR\'s host gives no link (#790)', async () => {
   for (const webPath of ['//other.example/x', 'https://other.example/x', 'jobs/1', null]) assert.equal((await checksOf(job(1, 'build', 'SUCCESS', { webPath })))[0].url, undefined, String(webPath));
 });
@@ -98,12 +110,22 @@ test('the read carries the head, the base and the merge blocks, from GitLab\'s o
   assert.deepEqual([blocked.conflicting, blocked.behind], [true, true]);
 });
 
-test('canPush is the right to retry the pipeline and the child of every failed bridge (#790)', async () => {
+test('canPush is the right to retry the pipeline and the child of every failed bridge that counts; an allowed one it may not retry has no re-run instead (#790)', async () => {
   const no = { userPermissions: { updatePipeline: false } };
-  const refused = (status: string) => bridge(7, 'deploy', status, 950, { downstreamPipeline: { id: 'gid://gitlab/Ci::Pipeline/950', path: '/acme/infra/-/pipelines/950', project: { fullPath: 'acme/infra' }, ...no } });
+  const refused = (status: string, extra: Record<string, unknown> = {}) => bridge(7, 'deploy', status, 950, { ...extra, downstreamPipeline: { id: 'gid://gitlab/Ci::Pipeline/950', path: '/acme/infra/-/pipelines/950', project: { fullPath: 'acme/infra' }, ...no } });
   assert.equal((await readOne(mrCi(pipeline([], no)))).canPush, false);
   assert.equal((await readOne(mrCi(pipeline([refused('FAILED')])))).canPush, false);
   assert.equal((await readOne(mrCi(pipeline([refused('SUCCESS')])))).canPush, true);
+  const allowed = await readOne(mrCi(pipeline([refused('FAILED', { allowFailure: true }), job(1, 'build', 'FAILED')])));
+  assert.deepEqual([allowed.canPush, allowed.checks.map((c) => c.runId)], [true, [undefined, 900]]);
+});
+
+test('an MR from another project, or whose pipeline runs in one, is a fork\'s (#790)', async () => {
+  assert.equal((await readOne(mrCi(pipeline([], { project: { fullPath: 'someone/app' } })))).fork, true);
+  assert.equal((await readOne(mrCi(pipeline([], { project: { fullPath: 'Acme/App' } })))).fork, undefined, 'a path\'s case says nothing');
+  for (const sourceProjectId of [2, null]) {
+    assert.equal((await readOne(mrCi(pipeline([]), { sourceProjectId }))).fork, true, 'a fork\'s MR may run its pipeline in the MR\'s own project');
+  }
 });
 
 test('a failed pipeline with no job is one failed check; a skipped or a pending one with none has no check (#790)', async () => {

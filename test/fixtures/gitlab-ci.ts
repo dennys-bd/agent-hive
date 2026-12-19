@@ -29,5 +29,5 @@ export const pipeline = (jobs: unknown[], extra: Fields = {}, endCursor: string 
 /** The answer for one MR at head h1; a null pipeline has none. */
 export const mrCi = (headPipeline: unknown, mr: Fields = {}, project: Fields = {}): Fields => ({ data: { project: {
   jobsEnabled: true, userPermissions: { pushCode: true }, ...project,
-  mergeRequest: { diffHeadSha: 'h1', targetBranch: 'main', conflicts: false, shouldBeRebased: false, headPipeline, ...mr },
+  mergeRequest: { diffHeadSha: 'h1', sourceProjectId: 1, targetProjectId: 1, targetBranch: 'main', conflicts: false, shouldBeRebased: false, headPipeline, ...mr },
 } } });

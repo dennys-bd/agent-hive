@@ -147,10 +147,11 @@ function rerunOf(check: CiCheck): CiRerun[] {
 }
 
 // failed: a re-run once per head when every failure has a run to re-run on a head not re-run yet, each run once; else the logs are fetched and
-// the stage ends when they are in
+// the stage ends when they are in. Never a fork's pipeline (#790): GitLab runs a retried job as whoever retried it, and that code is its author's
 function failedRead(state: State, { activity, ci, at }: Read, stage: Stage, failed: CiCheck[], prs: readonly CiPrRead[]): Reduced {
-  const headOf = (check: CiCheck): string => prs.find((p) => p.url === check.pr)?.head ?? '';
-  const rerun = stage.rerunOnce === true && failed.every((c) => c.runId !== undefined && !ci.reran.includes(headOf(c)));
+  const prOf = (check: CiCheck): CiPrRead | undefined => prs.find((p) => p.url === check.pr);
+  const headOf = (check: CiCheck): string => prOf(check)?.head ?? '';
+  const rerun = stage.rerunOnce === true && failed.every((c) => c.runId !== undefined && prOf(c)?.fork !== true && !ci.reran.includes(headOf(c)));
   if (!rerun) return { state: withActivity(state, { ...activity, ci: { ...ci, collecting: true } }), effects: [{ type: 'ciCollect', activityId: activity.id, failed }] };
   const runs = [...new Map(failed.flatMap(rerunOf).map((run): [string, CiRerun] => [`${run.host}/${run.repo}#${run.runId}`, run])).values()];
   const reran = [...new Set([...ci.reran, ...failed.map(headOf)])];

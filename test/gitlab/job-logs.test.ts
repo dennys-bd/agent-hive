@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOG_LINES } from '../../src/ci-output.js';
+import { LINE_MAX, LOG_LINES } from '../../src/ci-output.js';
 import { GitlabHttpError } from '../../src/gitlab/api.js';
 import { gitlabLogBlocks } from '../../src/gitlab/job-logs.js';
 import type { CiCheck } from '../../src/types.js';
@@ -29,6 +29,15 @@ test('a job is its header and its trace\'s last lines, with no section marker, c
   assert.deepEqual([shown.length, shown.slice(-4)], [LOG_LINES, ['line 99', '$ pnpm test', 'boom', '2026-12-19T10:00:00Z 00O ']]);
 });
 
+test('a log made to hang the cleaning costs no time: a line is cut before anything reads it (#790)', async () => {
+  const half = 128 * 1024;
+  const { api } = fakeGitlabApi({ [trace(1)]: `${ESC}${';?'.repeat(half)}\n${'section_end:1:a['.repeat(half / 8)}\nboom` });
+  const started = performance.now();
+  const [block] = await gitlabLogBlocks(api, BUILD);
+  assert.ok(performance.now() - started < 2_000, 'uncut it takes minutes');
+  assert.deepEqual([block.body.split('\n').at(-1), block.body.split('\n').every((line) => line.length <= LINE_MAX)], ['boom', true]);
+});
+
 test('an external status is its header alone, with no call (#790)', async () => {
   const { api, calls } = fakeGitlabApi({});
   assert.deepEqual(await gitlabLogBlocks(api, { name: 'jenkins', pr: MR, state: 'failure', url: 'https://ci.example.com/job/1' }), [{ header: 'jenkins · #4 · https://ci.example.com/job/1', body: '' }]);
@@ -45,6 +54,12 @@ test('a failed child pipeline is the bridge, then its failed jobs in its own pro
     { header: 'deploy › plan · #4 · https://gitlab.com/acme/app/-/jobs/4', body: 'log unavailable: gitlab api: HTTP 404' },
   ]);
   assert.deepEqual(calls[0].body, { fullPath: 'acme/infra', id: 'gid://gitlab/Ci::Pipeline/950' });
+});
+
+test('a child the account may not retry still lists its failed jobs (#790)', async () => {
+  const { runId: _runId, ...noRetry } = DEPLOY;
+  const { api } = fakeGitlabApi({ 'POST graphql': failures([job(1, 'apply', 'FAILED')]), 'TEXT projects/acme%2Finfra/jobs/1/trace': 'boom' });
+  assert.deepEqual((await gitlabLogBlocks(api, noRetry)).map((b) => b.body), ['', 'boom']);
 });
 
 test('a child lists ten failed jobs at most and counts the rest, with a + when GitLab has more pages (#790)', async () => {

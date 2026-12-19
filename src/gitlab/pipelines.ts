@@ -21,7 +21,7 @@ export const GITLAB_MR_CI_QUERY = `query($fullPath: ID!, $iid: String!, $after: 
   project(fullPath: $fullPath) {
     jobsEnabled userPermissions { pushCode }
     mergeRequest(iid: $iid) {
-      diffHeadSha targetBranch conflicts shouldBeRebased
+      diffHeadSha sourceProjectId targetProjectId targetBranch conflicts shouldBeRebased
       headPipeline {
         id status path project { fullPath } userPermissions { updatePipeline }
         jobs(retried: false, first: 100, after: $after) {
@@ -66,15 +66,16 @@ function childOf(job: Json): Json | undefined {
 }
 
 // Where the job's page and its log are, and what a re-run retries. A bridge stands for its child pipeline, and GitLab's retry never re-runs the
-// bridge itself; an external status has no log and nothing to retry, and its target is any integration's text: only https becomes a link
-function placeOf(job: Json, { host, project, pipeline }: JobOwner): Pick<CiCheck, 'url' | 'gitlab' | 'runId'> {
+// bridge itself; an allowed one whose child the account may not retry has no re-run, so it holds back no other's.
+// An external status has no log and nothing to retry, and its target is any integration's text: only https becomes a link
+function placeOf(job: Json, { host, project, pipeline }: JobOwner, isOptional: boolean): Pick<CiCheck, 'url' | 'gitlab' | 'runId'> {
   const webPath = nullableText(job, 'webPath');
   const link = (url: string | undefined): { url?: string } => (url === undefined ? {} : { url });
   if (job.kind === 'BRIDGE') {
     const child = childOf(job);
     if (child === undefined) return link(linkOf(host, webPath));
     const id = numberOf(child);
-    return { ...link(linkOf(host, nullableText(child, 'path'))), gitlab: { project: fullPathOf(child), pipeline: id }, runId: id };
+    return { ...link(linkOf(host, nullableText(child, 'path'))), gitlab: { project: fullPathOf(child), pipeline: id }, ...(isOptional && !canRetry(child) ? {} : { runId: id }) };
   }
   if (textOf(job, 'id').includes('/GenericCommitStatus/')) {
     const status = job.detailedStatus === null || job.detailedStatus === undefined ? {} : objectOf(job.detailedStatus, 'detailedStatus');
@@ -93,6 +94,9 @@ function timesOf(job: Json, status: string): Pick<CiCheck, 'at' | 'startedAt' | 
   };
 }
 
+// No clock on it: an earlier job or its own delay holds it, or it is a bridge whose child runs, which would time the whole child as one job
+const isHeld = (job: Json, status: string): boolean => BLOCKED.has(status) || (status === 'RUNNING' && job.kind === 'BRIDGE' && childOf(job) !== undefined);
+
 /** One job as a check; none for an optional manual job, which GitLab does not wait for. */
 export function jobCheck(json: unknown, owner: JobOwner): CiCheck | undefined {
   const job = objectOf(json, 'job');
@@ -100,8 +104,8 @@ export function jobCheck(json: unknown, owner: JobOwner): CiCheck | undefined {
   const isOptional = flagOf(job, 'allowFailure');
   if (status === 'MANUAL' && isOptional) return undefined;
   return {
-    name: textOf(job, 'name'), pr: owner.url, state: STATES.get(status) ?? 'pending', ...(BLOCKED.has(status) ? { blocked: true as const } : {}),
-    ...(isOptional ? { optional: true as const } : {}), ...timesOf(job, status), ...placeOf(job, owner),
+    name: textOf(job, 'name'), pr: owner.url, state: STATES.get(status) ?? 'pending', ...(isHeld(job, status) ? { blocked: true as const } : {}),
+    ...(status === 'SKIPPED' ? { skipped: true as const } : {}), ...(isOptional ? { optional: true as const } : {}), ...timesOf(job, status), ...placeOf(job, owner, isOptional),
   };
 }
 
@@ -151,7 +155,7 @@ function checksOf(pipeline: Json, jobs: readonly unknown[], { url, link }: MrEnt
     const gitlab = { project: owner.project, pipeline: owner.pipeline };
     return { checks: [{ name: 'pipeline', pr: url, state: 'failure', ...(page === undefined ? {} : { url: page }), gitlab }], canPush: canRetry(pipeline) };
   }
-  const failed = jobs.map((value) => objectOf(value, 'job')).filter((job) => STATES.get(textOf(job, 'status')) === 'failure');
+  const failed = jobs.map((value) => objectOf(value, 'job')).filter((job) => STATES.get(textOf(job, 'status')) === 'failure' && !flagOf(job, 'allowFailure'));
   const children = failed.map(childOf).filter((child): child is Json => child !== undefined);
   return { checks: jobs.flatMap((job) => jobCheck(job, owner) ?? []), canPush: [pipeline, ...children].every(canRetry) };
 }
@@ -166,7 +170,11 @@ export async function readMrCi(api: Pick<GitlabApi, 'graphql' | 'get'>, entry: M
   const merge: Pick<CiPrRead, 'base' | 'conflicting' | 'behind'> = {
     base: textOf(mr, 'targetBranch'), ...(flagOf(mr, 'conflicts') ? { conflicting: true as const } : {}), ...(flagOf(mr, 'shouldBeRebased') ? { behind: true as const } : {}),
   };
-  if (pipeline !== undefined) return { url, head, ...merge, byJob: true, ...checksOf(pipeline, jobs, entry) };
+  if (pipeline !== undefined) {
+    // Both: a fork's MR may run its pipeline in the MR's own project; a source project gone, or hidden, has no id
+    const isFork = mr.sourceProjectId !== mr.targetProjectId || fullPathOf(pipeline).toLowerCase() !== repository.toLowerCase();
+    return { url, head, ...merge, byJob: true, ...(isFork ? { fork: true as const } : {}), ...checksOf(pipeline, jobs, entry) };
+  }
   return { url, head, ...merge, byJob: true, checks: [], ...((await hasNoCi(api, project, repository)) ? { noCi: true as const } : {}) };
 }
 

@@ -147,6 +147,17 @@ test('ciCollect takes each failed check\'s log from its own host; a GitLab log t
   ]]);
 });
 
+test('ciCollect reads ten GitLab logs at most and counts the rest; an error\'s text is cleaned (#790)', async () => {
+  const { api, calls } = fakeGitlabApi({ 'TEXT projects/acme%2Fapp/jobs/1/trace': new Error('refused\u001b[31m') });
+  const h = harness(stateOf([]), undefined, undefined, async () => api);
+  const failed = Array.from({ length: 25 }, (_, i): CiCheck => ({ name: `job ${i + 1}`, pr: MR, state: 'failure', gitlab: { project: 'acme/app', pipeline: 900, job: i + 1 } }));
+  await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed });
+  const event = h.events[0];
+  assert.ok(event.type === 'ciFailed');
+  const blocks = event.output.split('\n\n');
+  assert.deepEqual([calls.length, event.names.length, blocks.length, blocks[0], blocks[10]], [10, 25, 11, 'job 1 · #3\nlog unavailable: refused', '15 more failed jobs']);
+});
+
 test('a task with one PR merged and one open reads only the open one; a merged PR drops out of the read (#304)', async () => {
   const MERGED = 'https://github.com/acme/app/pull/303';
   const OPEN = 'https://github.com/acme/app/pull/305';

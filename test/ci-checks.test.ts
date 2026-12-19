@@ -233,6 +233,17 @@ test('required on a GitLab MR is every job without allow_failure, with no fallba
   assert.deepEqual([ciVerdict([mr([])], required).kind, ciVerdict([mr([], { noCi: true })], required).kind], ['pending', 'passed']);
 });
 
+test('a wait that names a job GitLab skipped counts the required jobs that did not pass too: the skip alone is no pass (#790)', () => {
+  const e2e: CiCheck = { ...check('e2e', 'success'), skipped: true };
+  const named = (...others: CiCheck[]) => ciVerdict([read([e2e, ...others], { byJob: true })], { ciChecks: 'list', checks: ['e2e'] });
+  const failed = named(check('build', 'failure'), { ...check('lint', 'failure'), optional: true });
+  assert.deepEqual(failed.kind === 'failed' && failed.failed.map((c) => c.name), ['build'], 'the job to fix, not the one skipped');
+  const retried = named(check('build', 'pending'));
+  assert.deepEqual(retried.kind === 'pending' && retried.pending, ['build']);
+  assert.equal(named(check('build', 'success'), { ...check('lint', 'failure'), optional: true }).kind, 'passed');
+  assert.equal(ciVerdict([read([check('e2e', 'success'), check('build', 'failure')], { byJob: true })], { ciChecks: 'list', checks: ['e2e'] }).kind, 'passed', 'it ran: the others are not asked for');
+});
+
 test('a blocked job is listed as blocked while it waits, and no longer once it ended (#790)', () => {
   assert.deepEqual(stageChecks([{ ...check('deploy', 'pending'), blocked: true }, { ...check('build', 'success'), blocked: true }]), [
     { name: 'build', state: 'success' }, { name: 'deploy', state: 'pending', blocked: true },

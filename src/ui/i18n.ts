@@ -4047,7 +4047,7 @@ const en = {
   'settings.stages.action.wait.hint': 'approval, CI, reviews, merge',
   'settings.stages.wait.approval.hint': 'you approve or send feedback on the task', // #1187: the conditions list's rows
   'settings.stages.wait.approval.off': 'unchecked: nobody has to approve',
-  'settings.stages.wait.ci.hint': 'the checks of the task\'s PR, read by gh on the latest commit',
+  'settings.stages.wait.ci.hint': 'the checks of the latest commit of the task\'s PR',
   'settings.stages.wait.ci.off': 'unchecked: CI does not count',
   'settings.stages.wait.reviews.hint': 'GitHub: the review decision the branch\'s rule gives · GitLab: the MR\'s approvals',
   'settings.stages.wait.reviews.off': 'unchecked: the reviews do not count',
@@ -8106,7 +8106,7 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.action.wait.hint': 'aprovação, CI, revisões, merge',
   'settings.stages.wait.approval.hint': 'você aprova ou manda feedback na tarefa',
   'settings.stages.wait.approval.off': 'desmarcada: ninguém precisa aprovar',
-  'settings.stages.wait.ci.hint': 'os checks do PR da tarefa, lidos pelo gh no último commit',
+  'settings.stages.wait.ci.hint': 'os checks do último commit do PR da tarefa',
   'settings.stages.wait.ci.off': 'desmarcada: o CI não conta',
   'settings.stages.wait.reviews.hint': 'GitHub: a decisão de revisão que a regra da branch dá · GitLab: as aprovações do MR',
   'settings.stages.wait.reviews.off': 'desmarcada: as revisões não contam',

@@ -152,8 +152,10 @@ export function considered(read: CiPrRead, ciChecks: CiChecks, patterns: readonl
     return { checks: required.flatMap((name) => { const found = read.checks.filter((c) => c.name === name); return found.length > 0 ? found : [missing(name)]; }), fellBack: false };
   }
   const found = read.checks.filter((c) => patterns.some((p) => matches(c.name, p)));
+  // #790: GitLab skips a job behind a failed one, which the list may not name: a named job that did not run counts the required ones that did not pass
+  const causes = found.some((c) => c.skipped === true) ? read.checks.filter((c) => c.optional !== true && c.state !== 'success' && !found.includes(c)) : [];
   const unmatched = patterns.filter((p) => !read.checks.some((c) => matches(c.name, p))).map(missing);
-  return { checks: [...found, ...unmatched], fellBack: false };
+  return { checks: [...found, ...causes, ...unmatched], fellBack: false };
 }
 
 // #914: the running block's order: finished first, then running, then queued

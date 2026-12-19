@@ -609,6 +609,7 @@ export interface CiCheck extends PrCheck {
   pr: string;
   runId?: number; // the Actions run, or on GitLab the pipeline a re-run retries (#790); absent: nothing to re-run
   optional?: true; // GitLab's allow_failure (#790)
+  skipped?: true; // #790: GitLab did not run it, most often behind a failed job: its success alone passes no wait that names it
   gitlab?: { project: string; pipeline: number; job?: number }; // #790: where its log is; no job: the pipeline's own failed jobs
 }
 /** One open PR's CI as one read saw it (#834): its last commit and that commit's checks; required: its base branch's required check names,
@@ -619,12 +620,13 @@ export interface CiPrRead {
   behind?: true; // #669: mergeStateStatus BEHIND
   unsigned?: string[]; // #669: short shas of commits without a verified signature, only when the base requires signatures; absent when none
   required?: string[]; checks: CiCheck[]; awaiting?: string[]; canPush?: boolean; noCi?: true; // noCi: #11
+  fork?: true; // #790: a GitLab MR from another project, its author's: its pipeline is never re-run without the user asking
   byJob?: true; // #790: a GitLab MR, where each check's `optional` says what is required, not `required`
 }
 /** A failed run to re-run (#834), by its host, its repository and its id: an Actions run, or a GitLab project's pipeline (#790). */
 export interface CiRerun { host: string; repo: string; runId: number }
 /** One considered check as the running block shows it (#914): completedAt only once it finished; url only an https link; queuedAt: a queued
- * check run's suite creation, what ciClock judges the queue from (#598); blocked: it waits on an earlier job, so no clock runs on it (#790). */
+ * check run's suite creation, what ciClock judges the queue from (#598); blocked: it waits on other jobs, so no clock runs on it (#790). */
 export interface StageCiCheck { name: string; state: PrCheck['state']; url?: string; startedAt?: string; queuedAt?: string; completedAt?: string; blocked?: true }
 
 /** The CI read of a wait in flight (#834): when it started (the queue's clock for a missing check, an awaiting, a no-PR or a noRerun wait (#598),
@@ -1364,7 +1366,7 @@ export interface PrThread { id: string; anchor: LineAnchor; outdated: boolean; r
 // check suite createdAt, only while queued, when the read asked it (#598)
 export interface PrCheck {
   name: string; state: 'success' | 'failure' | 'pending'; url?: string; at?: string; startedAt?: string; queuedAt?: string;
-  blocked?: true; // #790: a GitLab job waiting on an earlier one of its pipeline: no clock runs on it
+  blocked?: true; // #790: a GitLab job waiting on others, earlier in its pipeline or in its child's: no clock runs on it
 }
 /** The head commit's checks (#758): GitHub's rollup state, the latest completion, each check; awaiting: the workflows awaiting a maintainer's
  * approval (#854). */

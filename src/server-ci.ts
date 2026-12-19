@@ -1,6 +1,6 @@
 import { recordsOf, taskOfActivity } from './activities.js';
 import { ciQuery, cleanName, parseCi, parseReviews } from './ci-checks.js';
-import { firstLine, headerOf, linesOf, LOG_LINES, type LogBlock, logBlock, unavailable } from './ci-output.js';
+import { firstLine, GITLAB_LOGS_MAX, headerOf, linesOf, LOG_LINES, type LogBlock, logBlock, moreFailed, unavailable } from './ci-output.js';
 import type { GitlabApi } from './gitlab/api.js';
 import { gitlabLogBlocks } from './gitlab/job-logs.js';
 import { readMrsCi, retryPipeline } from './gitlab/pipelines.js';
@@ -206,12 +206,14 @@ export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = 
       logs.set(key, known);
       return known;
     };
-    const blocks = await Promise.all(failed.map(async (check) => {
+    const onGitlab = failed.filter((check) => !isOnGithub(check.pr));
+    const skipped = new Set(onGitlab.slice(GITLAB_LOGS_MAX)); // #790: each log is a request, and a pipeline may have hundreds
+    const blocks = await Promise.all(failed.filter((check) => !skipped.has(check)).map(async (check) => {
       if (!isOnGithub(check.pr)) return gitlabBlocks(check);
       const { runId } = check;
       return [await logBlock(headerOf(check), async () => (runId === undefined ? '' : jobTail(await logOf(prRepo(check.pr), runId), check.name)))];
     }));
-    return blocks.flat();
+    return [...blocks.flat(), ...(skipped.size > 0 ? [moreFailed(skipped.size)] : [])];
   }
 
   // Always ends in ciFailed, so the stage's collecting mark never outlives the fetch
