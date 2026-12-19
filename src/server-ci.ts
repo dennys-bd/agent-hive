@@ -1,7 +1,11 @@
 import { recordsOf, taskOfActivity } from './activities.js';
 import { ciQuery, cleanName, parseCi, parseReviews } from './ci-checks.js';
-import { firstLine, headerOf, linesOf, LOG_LINES, type LogBlock, logBlock } from './ci-output.js';
-import { type GitlabGraphqlAccess, readMrReviews } from './gitlab/pr-reviews.js';
+import { firstLine, headerOf, linesOf, LOG_LINES, type LogBlock, logBlock, unavailable } from './ci-output.js';
+import type { GitlabApi } from './gitlab/api.js';
+import { gitlabLogBlocks } from './gitlab/job-logs.js';
+import { readMrsCi, retryPipeline } from './gitlab/pipelines.js';
+import { readMrReviews } from './gitlab/pr-reviews.js';
+import type { MrReads } from './gitlab/pr-states.js';
 import type { Logger } from './log.js';
 import { inBackoff } from './polling.js';
 import { openPrUrls, prRepo } from './pull-requests.js';
@@ -9,17 +13,20 @@ import { GITHUB_HOST, parsePrLink } from './repo-host.js';
 import { OUTPUT_MAX } from './server-stage-commands.js';
 import { checksReviews, countedUrls, reviewsReadPassed } from './stage-reviews.js';
 import { stageOf, taskId } from './tasks.js';
-import type { Activity, CiCheck, CiPrRead, Effect, Exec, Gql, HiveEvent, PrReviewsRead, State } from './types.js';
+import type { Activity, CiCheck, CiPrRead, CiRerun, Effect, Exec, Gql, HiveEvent, PrReviewsRead, State } from './types.js';
 
 // The server side of a wait stage checking ci (#834, #1183) or reviews (#1184), out of server.ts, which is over 1100 lines: the reads of every waiting task's open PRs, the re-run
-// of failed Actions jobs and the fetch of the failed logs. Every gh call is an argv array with a timeout, so nothing hangs a wait.
+// of failed jobs and the fetch of the failed logs, on the host of each PR's link (#790). Every gh call is an argv array with a timeout, so nothing hangs a wait.
 
 export const GH_TIMEOUT_MS = 60_000;
 const GH_MAX_BUFFER = 20 * 1024 * 1024;
 
+/** A host's client as a wait reads, re-runs and collects through it, or none when the host has no account. */
+export type GitlabWaitAccess = (host: string) => Promise<Pick<GitlabApi, 'graphql' | 'get' | 'post' | 'text'> | undefined>;
+
 export interface CiDeps {
   gql: Gql; // the PR poll's: gh api graphql
-  gitlab: GitlabGraphqlAccess; // #1185: each GitLab host's stored account
+  gitlab: GitlabWaitAccess; // #1185, #790: each GitLab host's stored account
   exec: Exec;
   dispatch(event: HiveEvent): Promise<Effect[]>;
   log: Pick<Logger, 'error'>;
@@ -61,8 +68,10 @@ function waitingIn(state: State, now: number): Waiting[] {
   });
 }
 
-// What one read gave: no ci once GitHub's query failed, and the reviews of every PR that could be read
-interface Reads { ci?: CiPrRead[]; reviews: PrReviewsRead[] }
+// What one read gave: the CI and the reviews of every PR that could be read; one whose host failed is in neither
+interface Reads { ci: CiPrRead[]; reviews: PrReviewsRead[] }
+
+const unique = (urls: readonly string[]): string[] => [...new Set(urls)];
 
 // gh prints each failed line as `<job>\t<step>\t<text>`: the job's own lines, else the run's, the last LOG_LINES
 function jobTail(log: string, name: string): string {
@@ -81,47 +90,47 @@ function capped(blocks: LogBlock[]): string {
 export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = Date.now }: CiDeps): CiReader {
   const gh = async (args: string[]): Promise<string> => (await exec('gh', args, { timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER })).stdout;
 
-  // One query for every GitHub PR of `urls`. #1052: a GitLab PR's CI is not read until #790: it never reaches GitHub and its CI reads unread,
-  // which holds the wait. No GitHub PR: no query
+  // One query for every GitHub PR of `urls`, which a GitLab MR never reaches (#1052). No GitHub PR: no query
   async function askGithub(urls: string[]): Promise<Reads> {
-    const github = urls.filter(isOnGithub);
-    const others = urls.filter((url) => !isOnGithub(url));
-    const query = ciQuery(github);
+    const query = ciQuery(urls);
     try {
       const data = query === undefined ? {} : await gql(query);
-      return {
-        ci: [...parseCi(github, data), ...others.map((url): CiPrRead => ({ url, head: '', checks: [], unread: true }))],
-        reviews: parseReviews(github, data),
-      };
+      return { ci: parseCi(urls, data), reviews: parseReviews(urls, data) };
     } catch (err) {
       log.error(`ci read: ${errorMessage(err)}`);
-      return { reviews: [] };
+      return { ci: [], reviews: [] };
     }
   }
 
-  // #1185: each MR's reviews through its host's account. One that fails is logged and left out, so its condition stays as it was
-  async function askGitlab(mrs: string[]): Promise<PrReviewsRead[]> {
+  // #1185, #790: one read of each MR through its host's account. One that fails is logged and left out, so its condition stays as it was
+  async function askGitlab<T>(what: 'ci' | 'reviews', read: Promise<MrReads<T>>): Promise<T[]> {
     try {
-      const { reads, failures } = await readMrReviews(mrs, gitlab);
-      for (const line of failures) log.error(`reviews read gitlab ${line}`);
+      const { reads, failures } = await read;
+      for (const line of failures) log.error(`${what} read gitlab ${line}`);
       return reads;
     } catch (err) {
-      log.error(`reviews read gitlab: ${errorMessage(err)}`); // the store unreadable
+      log.error(`${what} read gitlab: ${errorMessage(err)}`); // the store unreadable
       return [];
     }
   }
 
-  // Both hosts side by side, in one answer: an event per host would miss the other's PRs, and a task with both would never pass
+  // Both hosts side by side, in one answer: an event per host would miss the other's PRs, and a task with both would never pass. An MR's CI is
+  // asked only for a wait that holds one (#790)
   async function ask(list: Waiting[]): Promise<Reads> {
-    const [github, mrs] = await Promise.all([askGithub([...new Set(list.flatMap((w) => w.urls))]), askGitlab([...new Set(list.flatMap((w) => w.mrs))])]);
-    return { ...github, reviews: [...github.reviews, ...mrs] };
+    const ciMrs = unique(list.flatMap((w) => (w.hasCi ? w.urls.filter((url) => !isOnGithub(url)) : [])));
+    const [github, ci, reviews] = await Promise.all([
+      askGithub(unique(list.flatMap((w) => w.urls)).filter(isOnGithub)),
+      askGitlab('ci', readMrsCi(ciMrs, gitlab)),
+      askGitlab('reviews', readMrReviews(unique(list.flatMap((w) => w.mrs)), gitlab)),
+    ]);
+    return { ci: [...github.ci, ...ci], reviews: [...github.reviews, ...reviews] };
   }
 
-  // The CI's event of one activity: a query that failed, or a PR the parse left out, reads nothing (never a false pass) and gives ciClock instead,
-  // so the timeout still counts
+  // The CI's event of one activity: a PR whose read failed, or that the parse left out, reads nothing (never a false pass) and gives ciClock
+  // instead, so the timeout still counts. A task with no open PR has nothing to read, so no host's failure holds it
   function ciEvent({ activityId, urls }: Waiting, answer: Reads, at: string): HiveEvent & { activityId: string } {
-    const prs = answer.ci?.filter((r) => urls.includes(r.url));
-    return prs?.length === urls.length ? { type: 'ciRead', activityId, at, prs } : { type: 'ciClock', activityId, at };
+    const prs = answer.ci.filter((r) => urls.includes(r.url));
+    return prs.length === urls.length ? { type: 'ciRead', activityId, at, prs } : { type: 'ciClock', activityId, at };
   }
 
   // #1184: a dispatch may await the next stage's worktree setup for minutes while the timer reads on. Each read is numbered, and an event of one
@@ -162,14 +171,33 @@ export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = 
     if (current) await read(waitingIn(current, now()).filter((w) => w.activityId === activityId));
   };
 
+  // A GitLab host's client for a re-run or a log; a host with no account is that run's or that block's failure (#790)
+  async function clientOf(host: string): Promise<NonNullable<Awaited<ReturnType<GitlabWaitAccess>>>> {
+    const api = await gitlab(host);
+    if (api === undefined) throw new Error(`${host}: no account`);
+    return api;
+  }
+
+  async function rerunOne({ host, repo, runId }: CiRerun): Promise<void> {
+    if (host === GITHUB_HOST) await gh(['run', 'rerun', String(runId), '--failed', '-R', repo]);
+    else await retryPipeline(await clientOf(host), repo, runId);
+  }
+
   // Each run once; a failure is logged and, past the re-run's grace, the next read sees the checks still failed on a head already re-run, so the stage fails
   async function rerun({ runs }: Extract<Effect, { type: 'ciRerun' }>): Promise<void> {
-    for (const { repo, runId } of runs) {
-      await gh(['run', 'rerun', String(runId), '--failed', '-R', repo]).catch((err: unknown) => log.error(`ci rerun ${runId}: ${firstLine(err)}`));
+    for (const run of runs) await rerunOne(run).catch((err: unknown) => log.error(`ci rerun ${run.runId}: ${firstLine(err)}`));
+  }
+
+  // A GitLab check's blocks (#790): a failed child pipeline has one per failed job
+  async function gitlabBlocks(check: CiCheck): Promise<LogBlock[]> {
+    try {
+      return await gitlabLogBlocks(await clientOf(parsePrLink(check.pr)?.host ?? ''), check);
+    } catch (err) {
+      return [{ header: headerOf(check), body: unavailable(err) }];
     }
   }
 
-  // One gh run view per run, shared by its failed jobs; a check with no Actions run is its header alone
+  // On GitHub one gh run view per run, shared by its failed jobs; a check with no Actions run is its header alone
   async function blocksOf(failed: CiCheck[]): Promise<LogBlock[]> {
     const logs = new Map<string, Promise<string>>();
     const logOf = (repo: string, runId: number): Promise<string> => {
@@ -178,10 +206,12 @@ export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = 
       logs.set(key, known);
       return known;
     };
-    return Promise.all(failed.map((check) => {
+    const blocks = await Promise.all(failed.map(async (check) => {
+      if (!isOnGithub(check.pr)) return gitlabBlocks(check);
       const { runId } = check;
-      return logBlock(headerOf(check), async () => (runId === undefined ? '' : jobTail(await logOf(prRepo(check.pr), runId), check.name)));
+      return [await logBlock(headerOf(check), async () => (runId === undefined ? '' : jobTail(await logOf(prRepo(check.pr), runId), check.name)))];
     }));
+    return blocks.flat();
   }
 
   // Always ends in ciFailed, so the stage's collecting mark never outlives the fetch

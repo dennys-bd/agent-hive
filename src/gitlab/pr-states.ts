@@ -82,7 +82,7 @@ const commitOf = (item: unknown): CommitRead[] => {
 };
 
 // The MR's commits as the GitHub read gives a PR's (#742): the count, the first RECENT_MAX listed and those of them dated after the MR opened.
-// No checks until #790
+// No checks: the facts of an MR carry none, since they would cost a read of its jobs on every poll (#790)
 async function activityOf(api: Pick<GitlabApi, 'get'>, { url, link }: MrEntry, openedAt: string | undefined): Promise<PrActivity> {
   const listed = await listAll(api, `${mrPath(link)}/commits?per_page=${RECENT_MAX}`);
   const recent = listed.slice(0, RECENT_MAX).flatMap(commitOf);

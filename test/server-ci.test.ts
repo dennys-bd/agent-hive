@@ -5,12 +5,14 @@ import { activityOf, resultOf } from '../src/activities.js';
 import { LOG_LINES } from '../src/ci-output.js';
 import { withGhEnv, type GhEnv } from '../src/github-account.js';
 import { initialState } from '../src/orchestrator.js';
-import { createCiReader, GH_TIMEOUT_MS } from '../src/server-ci.js';
+import { createCiReader, type GitlabWaitAccess, GH_TIMEOUT_MS } from '../src/server-ci.js';
 import { createServer, type HiveServer } from '../src/server.js';
 import { OUTPUT_MAX } from '../src/server-stage-commands.js';
 import { saveState } from '../src/state-store.js';
 import type { Activity, CiCheck, Exec, HiveEvent, Stage, StageCi, State, Task } from '../src/types.js';
+import { fakeGitlabApi } from './fake-gitlab.js';
 import { tempHive, withToplevel } from './fakes.js';
+import { job, mrCi, pipeline } from './fixtures/gitlab-ci.js';
 import { activityIdOf, savedActivityId, withWork } from './fixtures/work.js';
 import { send, settingsBody } from './review-server.js';
 import { SECRET } from './secret-client.js';
@@ -37,12 +39,13 @@ const rollup = (head: string, nodes: unknown[]) =>
   ({ baseRef: { refUpdateRule: null }, headCommit: { nodes: [{ commit: { oid: head, statusCheckRollup: { state: 'PENDING', contexts: { nodes } } } }] } });
 
 interface Harness { reader: ReturnType<typeof createCiReader>; queries: string[]; events: HiveEvent[]; calls: { args: string[]; timeout?: number }[]; errors: string[] }
+const noGitlab: GitlabWaitAccess = async () => { throw new Error('GitLab is asked nothing'); };
 // The reader over a gql, an exec and a dispatch that only record; `answer` is GitHub's, `logOf` gh's stdout for an argv
-function harness(state: State, answer: (query: string) => unknown = () => ({}), logOf: (args: string[]) => string = () => ''): Harness {
+function harness(state: State, answer: (query: string) => unknown = () => ({}), logOf: (args: string[]) => string = () => '', gitlab: GitlabWaitAccess = noGitlab): Harness {
   const h: Omit<Harness, 'reader'> = { queries: [], events: [], calls: [], errors: [] };
   const reader = createCiReader({
     gql: async (query) => { h.queries.push(query); return answer(query); },
-    gitlab: async () => { throw new Error('the read asks GitLab nothing'); },
+    gitlab,
     exec: async (_file, args, opts) => { h.calls.push({ args, timeout: opts?.timeout }); return { stdout: logOf(args) }; },
     dispatch: async (event) => { h.events.push(event); return []; },
     log: { error: (message: string) => { h.errors.push(message); } },
@@ -81,16 +84,67 @@ test('nothing waiting sends no query; a wait with no open PR sends none either a
   assert.deepEqual([bare.queries, bare.events], [[], [{ type: 'ciRead', activityId: activityIdOf('local:1'), at: new Date(NOW).toISOString(), prs: [] }]]);
 });
 
-test('a GitLab PR is never sent to GitHub: a wait with only an MR sends no query and reads it unread; beside a GitHub PR only the GitHub one is queried (#1052)', async () => {
-  const mr = 'https://gitlab.com/acme/app/-/merge_requests/3';
-  const only = harness(stateOf([[task(1), { ci: WAIT }, [mr]]]));
+const MR = 'https://gitlab.com/acme/app/-/merge_requests/3';
+const AT = new Date(NOW).toISOString();
+const mrOf = (status: string): unknown => mrCi(pipeline([job(1, 'build', status)]));
+// What each event says of each PR: its link and its checks' states
+const said = (events: HiveEvent[]): unknown[] => events.map((e) => (e.type === 'ciRead' ? e.prs.map((p) => [p.url, ...p.checks.map((c) => c.state)]) : e.type));
+
+test('a GitLab MR is read through its host\'s account and never sent to GitHub; beside a GitHub PR both arrive in one event (#790)', async () => {
+  const { api, calls } = fakeGitlabApi({ 'POST graphql': mrOf('SUCCESS') });
+  const only = harness(stateOf([[task(1), { ci: WAIT }, [MR]]]), undefined, undefined, async () => api);
   await only.reader.readAll();
-  assert.deepEqual([only.queries, only.events], [[], [{ type: 'ciRead', activityId: activityIdOf('local:1'), at: new Date(NOW).toISOString(), prs: [{ url: mr, head: '', checks: [], unread: true }] }]]);
-  const both = harness(stateOf([[task(1), { ci: WAIT }, [APP, mr]]]), () => ({ p0: rollup('h1', [run('build', 'SUCCESS')]) }));
+  assert.deepEqual([only.queries, said(only.events), calls.map((c) => c.body)], [[], [[[MR, 'success']]], [{ fullPath: 'acme/app', iid: '3', after: null }]]);
+  const both = harness(stateOf([[task(1), { ci: WAIT }, [APP, MR]]]), () => ({ p0: rollup('h1', [run('build', null)]) }), undefined, async () => api);
   await both.reader.readAll();
   assert.equal(both.queries.length, 1);
-  assert.ok(both.queries[0].includes(`p0: resource(url: "${APP}")`) && !both.queries[0].includes('merge_requests'), both.queries[0]);
-  assert.deepEqual(both.events.map((e) => (e.type === 'ciRead' ? e.prs.map((p) => [p.url, p.unread === true]) : e.type)), [[[APP, false], [mr, true]]]);
+  assert.equal(both.queries[0].includes('merge_requests'), false);
+  assert.deepEqual(said(both.events), [[[APP, 'pending'], [MR, 'success']]]);
+});
+
+test('two tasks on one MR read it once; a host that fails holds only its own tasks and is logged (#790)', async () => {
+  const { api, calls } = fakeGitlabApi({ 'POST graphql': mrOf('SUCCESS') });
+  const shared = harness(stateOf([[task(1), { ci: WAIT }, [MR]], [task(2), { ci: WAIT }, [MR]]]), undefined, undefined, async () => api);
+  await shared.reader.readAll();
+  assert.deepEqual([calls.length, readIds(shared.events).length], [1, 2]);
+  const tasks = stateOf([[task(1), { ci: WAIT }, [MR]], [task(2), { ci: WAIT }, [SITE]]]);
+  const cases: [GitlabWaitAccess, string][] = [
+    [async () => undefined, 'ci read gitlab gitlab.com: no account'],
+    [async () => fakeGitlabApi({ 'POST graphql': new Error('HTTP 502') }).api, 'ci read gitlab gitlab.com #3: HTTP 502'],
+    [async () => { throw new Error('the store is locked'); }, 'ci read gitlab: the store is locked'],
+  ];
+  for (const [gitlab, line] of cases) {
+    const h = harness(tasks, () => ({ p0: rollup('h2', [run('test', 'SUCCESS')]) }), undefined, gitlab);
+    await h.reader.readAll();
+    assert.deepEqual([said(h.events), h.errors], [['ciClock', [[SITE, 'success']]], [line]]);
+  }
+});
+
+test('GitHub failing holds neither an MR\'s task nor one with no open PR (#790)', async () => {
+  const { api } = fakeGitlabApi({ 'POST graphql': mrOf('SUCCESS') });
+  const state = stateOf([[task(1), { ci: WAIT }, [APP]], [task(2), { ci: WAIT }, [MR]], [task(3), { ci: WAIT }, []]]);
+  const h = harness(state, () => { throw new Error('gh api graphql: HTTP 502'); }, undefined, async () => api);
+  await h.reader.readAll();
+  assert.deepEqual([said(h.events), h.events.every((e) => 'at' in e && e.at === AT)], [['ciClock', [[MR, 'success']], []], true]);
+});
+
+test('ciRerun retries a GitLab pipeline through its host\'s account and a GitHub run through gh; a refusal and a host with no account are logged (#790)', async () => {
+  const { api, calls } = fakeGitlabApi({ 'POST projects/acme%2Finfra/pipelines/950/retry': {}, 'POST projects/acme%2Fapp/pipelines/900/retry': new Error('gitlab api: HTTP 403') });
+  const h = harness(stateOf([]), undefined, undefined, async (host) => (host === 'gitlab.com' ? api : undefined));
+  const gitlab = { host: 'gitlab.com', repo: 'acme/app', runId: 900 };
+  await h.reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [gitlab, { ...gitlab, host: 'git.example.com' }, { ...gitlab, repo: 'acme/infra', runId: 950 }, { host: 'github.com', repo: 'acme/app', runId: 11 }] });
+  assert.deepEqual([calls.length, h.calls.map((c) => c.args[2])], [2, ['11']]);
+  assert.deepEqual(h.errors, ['ci rerun 900: gitlab api: HTTP 403', 'ci rerun 900: git.example.com: no account']);
+});
+
+test('ciCollect takes each failed check\'s log from its own host; a GitLab log that fails says so in its block (#790)', async () => {
+  const { api } = fakeGitlabApi({ 'TEXT projects/acme%2Fapp/jobs/1/trace': 'boom\n' });
+  const h = harness(stateOf([]), undefined, () => 'build\tstep\tbroken', async () => api);
+  const onGitlab = (name: string, id: number): CiCheck => ({ name, pr: MR, state: 'failure', runId: 900, gitlab: { project: 'acme/app', pipeline: 900, job: id } });
+  await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed: [{ name: 'build', pr: APP, state: 'failure', runId: 11 }, onGitlab('test', 1), onGitlab('lint', 2)] });
+  assert.deepEqual(h.events.map((e) => (e.type === 'ciFailed' ? e.output.split('\n\n') : e.type)), [[
+    'build · #7\nbuild\tstep\tbroken', 'test · #3\nboom', 'lint · #3\nlog unavailable: no answer for TEXT projects/acme%2Fapp/jobs/2/trace',
+  ]]);
 });
 
 test('a task with one PR merged and one open reads only the open one; a merged PR drops out of the read (#304)', async () => {
