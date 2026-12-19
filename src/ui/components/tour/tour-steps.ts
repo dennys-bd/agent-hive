@@ -5,12 +5,15 @@ import type { DevToolsInfo, SettingsInfo, State } from '../../../types';
 import type { MessageKey } from '@/i18n';
 import { TOUR_STEPS, type TourProgress, type TourStep } from '../../../view-state';
 
-/** What the steps that advance by doing read: counted from the config and the State; isActivityOpen is App's, a task's activity picked. */
-export interface TourFacts { workspaces: number; sources: number; startedTasks: number; isActivityOpen: boolean }
+/** What the steps read: counted from the config and the State; isActivityOpen is App's, a task's activity picked. `flows` and `firstStage` (#368)
+ *  say whether the flow step still picks, and where a first task starts. */
+export interface TourFacts { workspaces: number; sources: number; flows: number; firstStage: string; startedTasks: number; isActivityOpen: boolean }
 
 export const factsOf = (info: SettingsInfo, state: State | undefined, isActivityOpen: boolean): TourFacts => ({
   workspaces: info.config?.comb.workspaces.length ?? 0,
   sources: info.config?.comb.sources.length ?? 0,
+  flows: info.config?.comb.flows.length ?? 0,
+  firstStage: info.config?.comb.flows[0]?.stages[0]?.name ?? '',
   startedTasks: state?.activities.filter((activity) => activity.kind === 'task').length ?? 0,
   isActivityOpen,
 });
@@ -40,6 +43,10 @@ export const stepsFor = (devTools: DevToolsInfo, mode: TourMode): TourStep[] => 
 /** The step the tour shows: the first of `steps` not seen, and in a first tour whose action has not happened. */
 export const currentStep = (progress: TourProgress, steps: readonly TourStep[], facts: TourFacts): TourStep | undefined =>
   steps.find((step) => !progress.seen.includes(step) && (progress.done || DONE_WHEN[step]?.(facts) !== true));
+
+/** Whether the flow step picks a template (#368): in a first tour, while the Comb has the one flow the boot wrote and no task started in it. Any
+ *  other time it only shows the flow: replacing one in use is Settings', which asks where its tasks go. */
+export const picksFlow = (facts: TourFacts, mode: TourMode): boolean => mode === 'first' && facts.flows === 1 && facts.startedTasks === 0;
 
 /** Finished or skipped: every step seen, the ones this machine does not show included. */
 export const FINISHED: TourProgress = { seen: TOUR_STEPS, done: true };

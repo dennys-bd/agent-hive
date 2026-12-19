@@ -138,7 +138,7 @@ export function App() {
       </FullScreenContext.Provider>
       {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
-      {!settingsOpen && isViewStateLoaded() && <Tour facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} replay={replay} onReplay={setReplay} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
+      {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} replay={replay} onReplay={setReplay} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       <Toaster theme={setup.theme} />
       <DecompositionHost />
       <ReportHost />
