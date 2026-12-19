@@ -52,6 +52,7 @@ test('UI Design adds the verdict and the brief to Spec, opens the designer and c
   assert.deepEqual([back?.to, back?.session], ['Spec', { continueOf: 'Spec' }]);
   assert.match(back!.prompt!, /\{result\.design\}/);
   assert.doesNotMatch(back!.prompt!, /designHandoff/);
+  assert.match(back!.prompt!, /adjust the scope to it, move a bounded task to architectural when it grew \(never the other way\)/);
   assert.match(back!.prompt!, /"ui-design" and a new "designBrief" again only for a question this design itself opened/);
   assert.deepEqual(stage(build('delivery'), 'Spec').verdicts, ['bounded', 'plan'], 'off: Spec knows nothing of it');
   assert.doesNotMatch(stage(build('delivery'), 'Spec').prompt!, /designBrief|ui-design|Open points/);
