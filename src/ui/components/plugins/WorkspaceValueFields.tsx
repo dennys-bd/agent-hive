@@ -1,15 +1,16 @@
 import { type ReactNode, useEffect, useRef } from 'react';
-import type { VariableKind } from '../../../template';
 import { InfoTip } from '@/components/InfoTip';
 import { ChoiceSelect } from '@/components/plugins/ChoiceSelect';
-import { type Draft, defaultShown, effectiveShown, type Raws, valuesOf } from '@/components/plugins/variable-draft';
+import { NumberValue } from '@/components/plugins/NumberValue';
+import { type Draft, defaultShown, effectiveShown, type Raws, rangeOf, valuesOf } from '@/components/plugins/variable-draft';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { t } from '@/i18n';
 
-interface DraftValueProps { kind: VariableKind; values: readonly string[]; raw: string; label: string; emptyLabel: string; isDisabled?: boolean; onChange(raw: string): void }
-interface LinesProps { draft: Draft; workspaces: readonly string[]; raws: Raws; suffix?: string; emptyOf(workspace: string): string; onChange(workspace: string, raw: string): void }
+interface DraftValueProps { draft: Draft; raw: string; saved?: string; label: string; emptyLabel: string; isDisabled?: boolean; onChange(raw: string): void } // saved: a config value's, which may be one the kind refuses
+interface LinesProps { draft: Draft; workspaces: readonly string[]; raws: Raws; saved?: Raws; suffix?: string; emptyOf(workspace: string): string; onChange(workspace: string, raw: string): void }
+interface SharedProps extends SectionProps { saved: Draft }
 interface SectionProps { draft: Draft; workspaces: readonly string[]; update(patch: Partial<Draft>): void }
 interface OverrideProps extends SectionProps { canRemove: boolean; shouldFocus: boolean }
 
@@ -20,9 +21,12 @@ export function Field({ label, children }: { label: ReactNode; children: ReactNo
   return <div className="flex min-w-0 flex-col gap-1"><span className="text-muted-foreground">{label}</span>{children}</div>;
 }
 
-/** A text is an input whose empty shows the empty label as its placeholder; a list or yes/no is the shared select. */
-export function DraftValue({ kind, values, raw, label, emptyLabel, isDisabled = false, onChange }: DraftValueProps) {
-  if (kind !== 'text') return <ChoiceSelect kind={kind} values={values} raw={raw} label={label} emptyLabel={emptyLabel} isDisabled={isDisabled} className="h-7 w-full" onChange={onChange} />;
+/** A text is an input whose empty shows the empty label as its placeholder; a list or yes/no is the shared select, an integer a
+ * number field (#1221). */
+export function DraftValue({ draft, raw, saved, label, emptyLabel, isDisabled = false, onChange }: DraftValueProps) {
+  const { kind } = draft;
+  if (kind === 'integer') return <NumberValue raw={raw} range={rangeOf(draft)} label={label} emptyLabel={emptyLabel} isDisabled={isDisabled} isUntouched={raw === saved} onChange={onChange} />;
+  if (kind !== 'text') return <ChoiceSelect kind={kind} values={valuesOf(draft)} raw={raw} label={label} emptyLabel={emptyLabel} isDisabled={isDisabled} className="h-7 w-full" onChange={onChange} />;
   return <Input aria-label={label} value={raw} placeholder={emptyLabel} disabled={isDisabled} onChange={(event) => onChange(event.target.value)} className={MONO_INPUT} />;
 }
 
@@ -32,13 +36,12 @@ const TitleWithTip = ({ title, note }: { title: string; note: string }) => (
 );
 
 // One line per configured workspace, in config order: square and name in an 88px column, then its control
-function WorkspaceLines({ draft, workspaces, raws, suffix, emptyOf, onChange }: LinesProps) {
-  const values = valuesOf(draft);
+function WorkspaceLines({ draft, workspaces, raws, saved, suffix, emptyOf, onChange }: LinesProps) {
   return workspaces.map((w) => (
     <div key={w} className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-1.5">
       <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground"><WorkspaceSquare name={w} /><span className="truncate">{w}</span></span>
       <DraftValue
-        kind={draft.kind} values={values} raw={raws[w] ?? ''} label={suffix === undefined ? w : `${w} · ${suffix}`} emptyLabel={emptyOf(w)}
+        draft={draft} raw={raws[w] ?? ''} saved={saved?.[w]} label={suffix === undefined ? w : `${w} · ${suffix}`} emptyLabel={emptyOf(w)}
         onChange={(raw) => onChange(w, raw)}
       />
     </div>
@@ -46,13 +49,13 @@ function WorkspaceLines({ draft, workspaces, raws, suffix, emptyOf, onChange }: 
 }
 
 /** #621, decision 2: each workspace's own value, which every skill declaring the name reads; empty falls back to the default. */
-export function SharedSection({ draft, workspaces, update }: SectionProps) {
+export function SharedSection({ draft, saved, workspaces, update }: SharedProps) {
   const title = t('plugins.variables.form.perWorkspace');
   return (
     <fieldset aria-label={title} className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
       <span className="text-muted-foreground"><TitleWithTip title={title} note={t('plugins.variables.form.workspaceHint', { name: draft.name.trim() })} /></span>
       <WorkspaceLines
-        draft={draft} workspaces={workspaces} raws={draft.shared} emptyOf={() => defaultShown(draft)}
+        draft={draft} workspaces={workspaces} raws={draft.shared} saved={saved.shared} emptyOf={() => defaultShown(draft)}
         onChange={(w, raw) => update({ shared: { ...draft.shared, [w]: raw } })}
       />
     </fieldset>

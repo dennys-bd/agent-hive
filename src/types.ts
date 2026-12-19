@@ -1616,7 +1616,7 @@ export const BENCHMARK_PR_IN_NEW: BenchmarkPrIn = 'worktree';
 /** Where the code lives (#179): a named git repo on this machine. A Comb has one or more; the name is the key tasks and the source use. */
 /** A template variable's value (#310): a text's or a list's string, a boolean's true or false, or null. Here since #621: a workspace's config
  * holds its values. */
-export type VariableValue = string | boolean | null;
+export type VariableValue = string | number | boolean | null; // a number is a safe integer (#1221)
 
 export interface Workspace {
   name: string; // WORKSPACE_NAME: safe in a URL segment and a select value; unique in the Comb
@@ -1660,7 +1660,7 @@ export type OperationId =
   // #911: back from a page; #910: the flow canvas's zoom; #921: the tarefas entries by position
   | 'treeNewFile' | 'treeNewFolder' | 'treeRename' | 'treeDelete' | 'treeReveal' | 'treeOpenTerminal' | 'treeCopyPath' | 'treeCopyRelativePath' | 'treeCopyCheckoutPath' // #818, #131
   | 'searchInFiles' | 'replaceInFiles' | 'searchMatchCase' | 'searchWholeWord' | 'searchRegex' | 'searchReplaceAll' // #868
-  | 'confirm' | 'feedbackQueue' | 'switchStartMode' | 'searchSettings' | 'searchPlugins' | 'askAgent' | 'viewBenchmark' | 'benchmarkSearch'; // #689, #313, #331, #458
+  | 'confirm' | 'feedbackQueue' | 'switchStartMode' | 'searchSettings' | 'searchPlugins' | 'askAgent' | 'toggleEditorMode' | 'viewBenchmark' | 'benchmarkSearch'; // #689, #313, #331, #1233, #458
 /** Only the user's changes (#449): a normalized Electron accelerator rebinds, null turns off, a missing id is the registry's default. */
 export type Shortcuts = Partial<Record<OperationId, string | null>>;
 

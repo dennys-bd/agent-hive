@@ -2432,9 +2432,10 @@ const en = {
   'shortcuts.searchOperations': 'search commands', // #584
   'shortcuts.searchTasks': 'search tasks', // #542
   'shortcuts.searchSettings': 'search settings', // #689
-  'shortcuts.searchPlugins': 'search plugins', // #313
+  'shortcuts.searchPlugins': 'search plugins or the open item', // #313, #1233
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
+  'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
   'shortcuts.newTerminal': 'new terminal',
   'shortcuts.splitSame': 'split with the same type', // #536
   'shortcuts.newSession': 'new session of the default agent',
@@ -2831,6 +2832,7 @@ const en = {
   'plugins.chain.failed': 'could not change the text',
   'plugins.chain.op.is': 'is',
   'plugins.chain.op.isNot': 'is not',
+  'plugins.chain.op.greaterThan': 'is greater than',
   'plugins.chain.op.contains': 'contains',
   'plugins.chain.op.hasValue': 'has a value',
   'plugins.chain.op.isBlank': 'is blank',
@@ -2893,6 +2895,17 @@ const en = {
   'plugins.mode.label': 'mode',
   'plugins.mode.visual': 'visual',
   'plugins.mode.text': 'text',
+  // #1233: the note over a find with matches in hidden lines: a base, the current match's part, at most one ending
+  'plugins.find.some.one': '{n} match in a hidden line',
+  'plugins.find.some.other': '{n} matches in hidden lines',
+  'plugins.find.all.one': 'the only match is in a hidden line',
+  'plugins.find.all.other': 'all {n} matches are in hidden lines',
+  'plugins.find.current.one': ', the current one',
+  'plugins.find.current.other': ', including the current one',
+  'plugins.find.replace.one': ' · replace all changes it',
+  'plugins.find.replace.other': ' · replace all changes them',
+  'plugins.find.preview': ' · the preview leaves condition lines out',
+  'plugins.find.showText': 'show in text mode',
   'plugins.margin.label': 'annotations',
   'plugins.margin.switch': 'annotations margin',
   'plugins.margin.count': '· {count}',
@@ -2983,6 +2996,13 @@ const en = {
   'plugins.variables.lint.required': 'missing · no value in {workspaces}',
   'plugins.variables.lint.unused': 'defined, never used',
   'plugins.variables.lint.value': 'not one of {values} · {workspaces}',
+  // #1221: an integer variable, its range in words
+  'plugins.variables.lint.integer': 'must be {accepted} · {workspaces}',
+  'plugins.variables.integer.mustBe': 'must be {accepted}',
+  'plugins.variables.integer.any': 'a whole number',
+  'plugins.variables.integer.between': 'a whole number from {min} to {max}',
+  'plugins.variables.integer.min': 'a whole number, {min} or more',
+  'plugins.variables.integer.max': 'a whole number, {max} or less',
   'plugins.variables.source.override': 'override',
   'plugins.variables.source.workspace': 'workspace value',
   'plugins.variables.source.global': 'global value',
@@ -3001,6 +3021,9 @@ const en = {
   'plugins.variables.form.text': 'text',
   'plugins.variables.form.list': 'list',
   'plugins.variables.form.boolean': 'yes/no',
+  'plugins.variables.form.integer': 'number',
+  'plugins.variables.form.min': 'minimum',
+  'plugins.variables.form.max': 'maximum',
   'plugins.variables.form.values': 'values, one per line',
   'plugins.variables.form.required': 'required',
   'plugins.variables.form.global': 'global value',
@@ -3012,6 +3035,7 @@ const en = {
   'plugins.variables.form.removeOverrides': 'remove',
   'plugins.variables.form.overrideHint': 'overrides the workspace value in this skill only and creates a version of it. empty uses the workspace value, in italics.',
   'plugins.variables.form.noValues': 'a list needs at least one value',
+  'plugins.variables.form.noInteger': 'a number needs a default, or to be required',
   'plugins.variables.form.create': 'create',
   'plugins.variables.form.save': 'save',
   'plugins.variables.form.cancel': 'cancel',
@@ -6469,9 +6493,10 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchOperations': 'buscar comandos', // #584
   'shortcuts.searchTasks': 'buscar tarefas', // #542
   'shortcuts.searchSettings': 'buscar configuração', // #689
-  'shortcuts.searchPlugins': 'buscar nos plugins', // #313
+  'shortcuts.searchPlugins': 'buscar nos plugins ou no item aberto', // #313, #1233
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
+  'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
   'shortcuts.newTerminal': 'novo terminal',
   'shortcuts.splitSame': 'dividir com o mesmo tipo', // #536
   'shortcuts.newSession': 'nova sessão do agente padrão',
@@ -6867,6 +6892,7 @@ const pt: Record<MessageKey, string> = {
   'plugins.chain.failed': 'não foi possível mudar o texto',
   'plugins.chain.op.is': 'é',
   'plugins.chain.op.isNot': 'não é',
+  'plugins.chain.op.greaterThan': 'é maior que',
   'plugins.chain.op.contains': 'contém',
   'plugins.chain.op.hasValue': 'tem valor',
   'plugins.chain.op.isBlank': 'está vazia',
@@ -6929,6 +6955,17 @@ const pt: Record<MessageKey, string> = {
   'plugins.mode.label': 'modo',
   'plugins.mode.visual': 'visual',
   'plugins.mode.text': 'texto',
+  // #1233: the note over a find with matches in hidden lines: a base, the current match's part, at most one ending
+  'plugins.find.some.one': '{n} resultado em uma linha escondida',
+  'plugins.find.some.other': '{n} resultados em linhas escondidas',
+  'plugins.find.all.one': 'o único resultado está em uma linha escondida',
+  'plugins.find.all.other': 'os {n} resultados estão em linhas escondidas',
+  'plugins.find.current.one': ', o atual',
+  'plugins.find.current.other': ', incluindo o atual',
+  'plugins.find.replace.one': ' · substituir tudo a altera',
+  'plugins.find.replace.other': ' · substituir tudo as altera',
+  'plugins.find.preview': ' · o preview não mostra as linhas de condição',
+  'plugins.find.showText': 'ver no modo texto',
   'plugins.margin.label': 'anotações',
   'plugins.margin.switch': 'margem das anotações',
   'plugins.margin.count': '· {count}',
@@ -7019,6 +7056,13 @@ const pt: Record<MessageKey, string> = {
   'plugins.variables.lint.required': 'falta · sem valor em {workspaces}',
   'plugins.variables.lint.unused': 'definida e nunca usada',
   'plugins.variables.lint.value': 'fora de {values} · {workspaces}',
+  // #1221: an integer variable, its range in words
+  'plugins.variables.lint.integer': 'precisa ser {accepted} · {workspaces}',
+  'plugins.variables.integer.mustBe': 'precisa ser {accepted}',
+  'plugins.variables.integer.any': 'um número inteiro',
+  'plugins.variables.integer.between': 'um número inteiro de {min} a {max}',
+  'plugins.variables.integer.min': 'um número inteiro, {min} ou mais',
+  'plugins.variables.integer.max': 'um número inteiro, {max} ou menos',
   'plugins.variables.source.override': 'sobrescrita',
   'plugins.variables.source.workspace': 'valor do workspace',
   'plugins.variables.source.global': 'valor global',
@@ -7037,6 +7081,9 @@ const pt: Record<MessageKey, string> = {
   'plugins.variables.form.text': 'texto',
   'plugins.variables.form.list': 'lista',
   'plugins.variables.form.boolean': 'sim/não',
+  'plugins.variables.form.integer': 'número',
+  'plugins.variables.form.min': 'mínimo',
+  'plugins.variables.form.max': 'máximo',
   'plugins.variables.form.values': 'valores, um por linha',
   'plugins.variables.form.required': 'obrigatória',
   'plugins.variables.form.global': 'valor global',
@@ -7048,6 +7095,7 @@ const pt: Record<MessageKey, string> = {
   'plugins.variables.form.removeOverrides': 'remover',
   'plugins.variables.form.overrideHint': 'sobrescreve o valor do workspace só nesta skill e cria uma versão dela. vazio usa o valor do workspace, em itálico.',
   'plugins.variables.form.noValues': 'uma lista precisa de pelo menos um valor',
+  'plugins.variables.form.noInteger': 'um número precisa de um padrão ou ser obrigatório',
   'plugins.variables.form.create': 'criar',
   'plugins.variables.form.save': 'salvar',
   'plugins.variables.form.cancel': 'cancelar',

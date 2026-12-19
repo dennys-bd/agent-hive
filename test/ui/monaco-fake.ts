@@ -48,6 +48,12 @@ export class FakeModel {
   getLineContent(line: number): string { return this.value.split(LINE_BREAK)[line - 1] ?? ''; }
   getLineMaxColumn(line: number): number { return (this.value.split(LINE_BREAK)[line - 1] ?? '').length + 1; }
   getEOL(): string { return '\n'; }
+  /** A case-insensitive search, one match a line at most (#1233). */
+  findMatches(query: string, _scope?: unknown, isRegex = false): { range: { startLineNumber: number; endLineNumber: number } }[] {
+    if (query === '') return [];
+    const isMatch = (line: string): boolean => (isRegex ? new RegExp(query, 'i').test(line) : line.toLowerCase().includes(query.toLowerCase()));
+    return this.value.split(LINE_BREAK).flatMap((line, i) => (isMatch(line) ? [{ range: { startLineNumber: i + 1, endLineNumber: i + 1 } }] : []));
+  }
   pushEditOperations(_before: unknown, edits: { text: string }[]): null {
     this.set(edits[0].text);
     return null;
@@ -71,6 +77,27 @@ export class FakeModel {
 // Monaco's EditorOption.lineHeight, and the line height the fake editor answers for it
 const LINE_HEIGHT_OPTION = 75;
 export const FAKE_LINE_HEIGHT = 18;
+
+const WORD_SEPARATORS_OPTION = 132; // Monaco's EditorOption.wordSeparators
+interface FindChange { isRevealed: boolean; isReplaceRevealed: boolean }
+/** Monaco's find controller (#1233): its state, what start was called with, and `set`, what the widget does to the state. */
+export class FakeFind {
+  starts: { seedSearchStringFromSelection: string; shouldFocus: number }[] = [];
+  private listeners: ((change: FindChange) => void)[] = [];
+  private readonly state = {
+    searchString: '', isRegex: false, matchCase: false, wholeWord: false, searchScope: null, matchesPosition: 0, isRevealed: false, isReplaceRevealed: false, loop: true,
+    onFindReplaceStateChange: (listener: (change: FindChange) => void): { dispose(): void } => {
+      this.listeners = [...this.listeners, listener];
+      return { dispose: () => { this.listeners = this.listeners.filter((l) => l !== listener); } };
+    },
+  };
+  getState(): typeof this.state { return this.state; }
+  async start(options: { seedSearchStringFromSelection: string; shouldFocus: number }): Promise<void> { this.starts = [...this.starts, options]; }
+  set(change: Partial<{ searchString: string; isRegex: boolean; matchesPosition: number; isRevealed: boolean; isReplaceRevealed: boolean }>): void {
+    Object.assign(this.state, change);
+    for (const listener of this.listeners) listener({ isRevealed: 'isRevealed' in change, isReplaceRevealed: 'isReplaceRevealed' in change });
+  }
+}
 
 export class FakeEditor {
   static all: FakeEditor[] = [];
@@ -115,9 +142,20 @@ export class FakeEditor {
     this.moving = [...this.moving, listener];
     return { dispose: () => { this.moving = this.moving.filter((l) => l !== listener); } };
   }
+  readonly find = new FakeFind(); // #1233
+  centred?: number; // the last range revealed in the centre, its first line
+  getContribution(id: string): FakeFind | null { return id === 'editor.contrib.findController' ? this.find : null; }
+  revealRangeInCenter({ startLineNumber }: { startLineNumber: number }): void { this.centred = startLineNumber; }
+  ran: string[] = []; // #1233: the actions run, by id
+  getAction(id: string): { run(): Promise<void> } { return { run: async () => { this.ran = [...this.ran, id]; } }; }
   revealPositionInCenter(_position: Position): void {}
   focus(): void {}
-  updateOptions({ fontFamily, readOnly }: { fontFamily?: string; readOnly?: boolean }): void { if (fontFamily !== undefined) this.fontFamily = fontFamily; if (readOnly !== undefined) this.readOnly = readOnly; }
+  glyphMargin = false; // #1233: the real one gives the column no width until it is asked for
+  updateOptions({ fontFamily, readOnly, glyphMargin }: { fontFamily?: string; readOnly?: boolean; glyphMargin?: boolean }): void {
+    if (fontFamily !== undefined) this.fontFamily = fontFamily;
+    if (readOnly !== undefined) this.readOnly = readOnly;
+    if (glyphMargin !== undefined) this.glyphMargin = glyphMargin;
+  }
   setHiddenAreas(ranges: { startLineNumber: number; endLineNumber: number }[]): void { this.hiddenAreas = ranges.map(({ startLineNumber, endLineNumber }) => ({ startLineNumber, endLineNumber })); }
   revealLineInCenter(_line: number): void {}
   getTopForLineNumber(line: number): number { return (line - 1) * FAKE_LINE_HEIGHT; }
@@ -125,7 +163,10 @@ export class FakeEditor {
   onDidScrollChange(_listener: unknown): { dispose(): void } { return { dispose: () => undefined }; }
   getModel(): FakeModel { return this.model; }
   getRawOptions(): { fontFamily: string } { return { fontFamily: this.fontFamily }; }
-  getOption(id: number): number | undefined { return id === LINE_HEIGHT_OPTION ? FAKE_LINE_HEIGHT : undefined; }
+  getOption(id: number): number | string | undefined {
+    if (id === WORD_SEPARATORS_OPTION) return ' ';
+    return id === LINE_HEIGHT_OPTION ? FAKE_LINE_HEIGHT : undefined;
+  }
   createDecorationsCollection(initial: FakeDecoration[] = []): { set(list: FakeDecoration[]): void; clear(): void } {
     const collection = { list: initial };
     this.marks = [...this.marks, collection];
@@ -229,7 +270,7 @@ export const monacoModule = {
       createModel: (text: string, language?: string) => new FakeModel(text, language ?? 'plaintext'),
       create: (host: HTMLElement, { model, fontFamily }: { model: FakeModel; fontFamily?: string }) => new FakeEditor(host, model, () => undefined, fontFamily ?? ''),
       MouseTargetType: { GUTTER_GLYPH_MARGIN, GUTTER_LINE_DECORATIONS },
-      EditorOption: { lineHeight: LINE_HEIGHT_OPTION },
+      EditorOption: { lineHeight: LINE_HEIGHT_OPTION, wordSeparators: WORD_SEPARATORS_OPTION },
       setModelMarkers: (model: FakeModel, owner: string, list: unknown[]) => { markers.push({ model, owner, list }); },
       setModelLanguage: (model: FakeModel, language: string) => { model.language = language; }, // an untitled buffer saved as a file (#818)
       registerEditorOpener: () => ({ dispose: () => undefined }),

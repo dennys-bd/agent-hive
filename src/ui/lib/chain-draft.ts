@@ -3,9 +3,10 @@
 import { type ChainSpec, type Condition, type ConditionOp, type ConditionTerm, conditionProblem } from '../../template-condition.js';
 import type { ChainBlock } from '../../template-preview.js';
 import type { ParsedTemplate, TemplateVariable, VariableKind } from '../../template.js';
+import { numberOf } from './integer-variable.js';
 
 export type DraftOp = ConditionOp | 'isOneOf';
-export interface DraftTerm { variable?: string; op?: DraftOp; values: string[] } // values: one for is / isNot / contains, several for isOneOf
+export interface DraftTerm { variable?: string; op?: DraftOp; values: string[] } // values: one for is / isNot / greaterThan / contains, several for isOneOf
 export interface DraftBlock { connective: 'and' | 'or'; terms: DraftTerm[] }
 export interface Draft { blocks: DraftBlock[]; else: boolean } // blocks[0] is the if
 /** A variable the form offers (decision 8): the header's, and the built-in workspace as a list of the configured workspaces. */
@@ -18,8 +19,9 @@ const OPS: Record<VariableKind, readonly DraftOp[]> = {
   text: ['is', 'isNot', 'contains', 'hasValue', 'isBlank'],
   list: ['is', 'isNot', 'isOneOf'],
   boolean: ['hasValue', 'isNo'],
+  integer: ['is', 'isNot', 'greaterThan'], // #1221: no "has a value", which holds for 0 too
 };
-const SINGLE: readonly DraftOp[] = ['is', 'isNot', 'contains'];
+const SINGLE: readonly DraftOp[] = ['is', 'isNot', 'greaterThan', 'contains'];
 
 export const opsFor = (kind: VariableKind): readonly DraftOp[] => OPS[kind];
 /** "is one of…" writes or, so a condition of several terms offers it only as an or (decision 5). */
@@ -63,12 +65,13 @@ export const updateTerm = (block: DraftBlock, index: number, change: (term: Draf
 
 const kindOf = (variables: Variables, name: string | undefined): VariableKind | undefined => variables.find((v) => v.name === name)?.kind;
 
-// A term the form can show as it is, or null: an undeclared variable, an operator its kind lacks, a non-text value or a list value it does not
-// declare would be rewritten
+// A term the form can show as it is, or null: an undeclared variable, an operator its kind lacks, a value of another kind (an integer's is a
+// number, any other's a text) or a list value it does not declare would be rewritten
 function termOf(term: ConditionTerm, variables: Variables): DraftTerm | null {
   const variable = variables.find((v) => v.name === term.variable);
   if (variable === undefined || !OPS[variable.kind].includes(term.op)) return null;
   if (!SINGLE.includes(term.op)) return { variable: term.variable, op: term.op, values: [] };
+  if (variable.kind === 'integer') return typeof term.value === 'number' ? { variable: term.variable, op: term.op, values: [String(term.value)] } : null;
   if (typeof term.value !== 'string') return null;
   // a list's select shows only its declared values: an undeclared one would be rewritten unseen
   return variable.kind === 'list' && !variable.values.includes(term.value) ? null : { variable: term.variable, op: term.op, values: [term.value] };
@@ -104,7 +107,9 @@ function termsOf({ variable, op, values }: DraftTerm, variables: Variables): Con
   if (variable === undefined || kind === undefined || op === undefined || !OPS[kind].includes(op)) return null;
   if (op === 'isOneOf') return values.length > 0 ? values.map((value): ConditionTerm => ({ variable, op: 'is', value })) : null;
   if (!SINGLE.includes(op)) return [{ variable, op }];
-  return values.length === 1 && values[0] !== '' ? [{ variable, op, value: values[0] }] : null;
+  // a number goes into the marker bare: quoted, it would never equal the variable's
+  const value = kind === 'integer' ? numberOf(values[0] ?? '') : values[0];
+  return values.length === 1 && value !== undefined && value !== '' ? [{ variable, op, value }] : null;
 }
 
 function conditionOf(block: DraftBlock, variables: Variables): Condition | null {

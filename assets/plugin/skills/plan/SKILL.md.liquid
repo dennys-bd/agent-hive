@@ -8,7 +8,7 @@ variables:
   chatLanguage: { default: null }
   featureFlags: { values: [none, always], default: none }
   testCommand: { default: null }
-  planReview: { type: boolean, default: true }
+  reviewRounds: { type: integer, min: 0, default: 2 }
   humanApproval: { type: boolean, default: false }
 basedOn:
   - { name: "ecc:planner", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/agents/planner.md }
@@ -242,10 +242,10 @@ after it, answer what is still open yourself and record each answer as
 When the invoking prompt says not to ask the user, there are no rounds:
 answer every question yourself and record each answer as `assumed`.{% if humanApproval %} "Approval"
 is skipped too.{% else %} There
-is no approval gate at the end: once the plan is written{% if planReview %} and reviewed{% endif %},
+is no approval gate at the end: once the plan is written{% if reviewRounds > 0 %} and reviewed{% endif %},
 commit it and finish.{% endif %}
 
-{% if planReview -%}
+{% if reviewRounds > 0 -%}
 ## Review
 
 Dispatch `hive:plan-reviewer` with the plan's path, the spec's path and
@@ -253,8 +253,9 @@ Dispatch `hive:plan-reviewer` with the plan's path, the spec's path and
 yourself: change only what the Issue names and what that change makes
 stale (the task's rows in `## File map` and `## Index`, the names later
 tasks consume). Then run "Self-review" again, add what you fixed to
-`## Self-review notes`, and dispatch the reviewer again. Two rounds
-at most: Issues still open after the second are named at "End". Its
+`## Self-review notes`, and dispatch the reviewer again while a
+round is left. A round is one dispatch. Rounds at most: {{ reviewRounds }}.
+Issues still open after the last round are named at "End". Its
 Recommendations are advisory. Never self-approve: the review is its own
 pass in its own context.
 
@@ -265,7 +266,7 @@ pass in its own context.
 One gate, in chat: the plan is not committed until the user approves it.
 
 1. Show the plan's path, its approach in two or three sentences and its
-   `## Index`{% if planReview %}, with the review Issues left open, if any{% endif %}.
+   `## Index`{% if reviewRounds > 0 %}, with the review Issues left open, if any{% endif %}.
 2. Ask: approve as is, or change something. Then wait.
 3. On a change, apply it, run "Self-review" again, show what changed, and
    ask again, until approved.
@@ -286,12 +287,12 @@ tracks (git ignores it) leaves the file written and uncommitted: say so.
 
 ## End
 
-State the plan's path{% if planReview %} and the review Issues left open, if any{% endif %}. The run's
+State the plan's path{% if reviewRounds > 0 %} and the review Issues left open, if any{% endif %}. The run's
 result is `plan`, the file's path relative to the worktree, left out on
 the bounded path. `/hive:build` finds the plan from it or from the
 branch; it does not need this session.
 
-{% if planReview -%}
+{% if reviewRounds > 0 -%}
 ## Subagents
 
 A subagent named for this stage in the repository's agent instructions

@@ -7,7 +7,7 @@ variables:
   docsLanguage: { default: English }
   chatLanguage: { default: null }
   decompositionLabel: { default: decomposed }
-  decompositionReview: { type: boolean, default: true }
+  reviewRounds: { type: integer, min: 0, default: 2 }
   decompositionPauses: { type: boolean, default: true }
   humanApproval: { type: boolean, default: false }
 ---
@@ -54,7 +54,7 @@ instructions at `{{ specsDir }}` (its agent instructions file or its
 `README.md`) when there is one; the repository's agent instructions file;
 then this skill, which fills what those leave open. The file's shape is
 in `reference/decomposition.md` at this plugin's root
-(`../../reference/decomposition.md` from this skill's directory){% if decompositionReview %}, the
+(`../../reference/decomposition.md` from this skill's directory){% if reviewRounds > 0 %}, the
 text the reviewer reads too{% endif %}: it is what the Hive reads the file by, and no
 rule relaxes it.
 
@@ -306,9 +306,9 @@ file" of `reference/decomposition.md` gives, with its contracts, blockers
 and `Touches:` as "Contracts and blockers" and "Files touched" there say.
 Its `Label:` line is `Label: {{ decompositionLabel }}` (the Hive reads
 `none` as no label). Before ending a run, read the file back and check it
-as "Check before you end" there says{% if decompositionReview %}, then have it reviewed{% endif %}.
+as "Check before you end" there says{% if reviewRounds > 0 %}, then have it reviewed{% endif %}.
 
-{% if decompositionReview -%}
+{% if reviewRounds > 0 -%}
 ## Review
 
 Once the check passes, dispatch the reviewer with the file's path:
@@ -316,8 +316,9 @@ Once the check passes, dispatch the reviewer with the file's path:
 and the repository and answers findings, blocking or advisory, each at a
 node's id, and a verdict; it never edits the file. Apply each blocking
 finding: rewrite the file and its diagram, run the loop again from the
-node it changed, check the file again, and dispatch the reviewer again.
-Two rounds at most. What stays blocking after them {% if decompositionPauses %}goes to a pause with
+node it changed, check the file again, and dispatch the reviewer again
+while a round is left. A round is one dispatch. Rounds at most: {{ reviewRounds }}.
+What stays blocking after the last round {% if decompositionPauses %}goes to a pause with
 the advisory findings (see "Pauses"), and the user decides; a finding
 you reject goes there too, with why{% else %}is named at "End" with
 the advisory findings, and so is a finding you reject, with why{% endif %}. The review runs before every end,
@@ -337,7 +338,7 @@ approve, and the goal goes on through the flow as a task of its own.
 
 In the Hive, the user approves by pressing `create issues`, or sends
 feedback. Feedback resumes this session: revise the file and its diagram,
-run the loop again from the node the feedback changed, check{% if decompositionReview %} and review{% endif %}
+run the loop again from the node the feedback changed, check{% if reviewRounds > 0 %} and review{% endif %}
 the file, commit it, and end again.
 
 {% if humanApproval -%}
@@ -348,9 +349,9 @@ the user approves the tree. A goal that is a leaf has no tree to approve.
 
 1. Show the file's path, its size (nodes, leaves and blockers), the pairs
    of leaves that overlap and the paths they share{% if decompositionPauses %}{% else %}, the decisions marked
-   `(assumed)`{% endif %}{% if decompositionReview %}, and the review's findings left open{% endif %}.
+   `(assumed)`{% endif %}{% if reviewRounds > 0 %}, and the review's findings left open{% endif %}.
 2. Ask: approve as is, or change something. Then wait.
-3. On a change, run the loop again from the node it touches, check{% if decompositionReview %} and
+3. On a change, run the loop again from the node it touches, check{% if reviewRounds > 0 %} and
    review{% endif %} the file, commit it, show what changed, and ask again, until
    approved.
 
@@ -361,7 +362,7 @@ There is no gate when the invoking prompt says not to ask.
 
 State the path of the file and its size: the number of nodes, of leaves
 and of blockers, and the overlaps kept{% if decompositionPauses %}{% else %}, each pair with the paths it shares;
-the decisions marked `(assumed)`{% if decompositionReview %}; the review's findings left open{% endif %}{% endif %}; and, when git ignores
+the decisions marked `(assumed)`{% if reviewRounds > 0 %}; the review's findings left open{% endif %}{% endif %}; and, when git ignores
 `{{ specsDir }}`, that the file is left uncommitted. The run's result is
 `decomposition`: the file's path relative to the worktree
 (`{{ specsDir }}/<YYYY-MM-DD>-<slug>-decomposition.md`), which the Hive

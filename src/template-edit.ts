@@ -12,7 +12,9 @@ export type EditResult = { ok: true; text: string; parsed: ParsedTemplate; map: 
 
 export interface VariableDeclaration {
   name: string;
-  type?: 'boolean';
+  type?: 'boolean' | 'integer';
+  min?: number; // integer only, as max (#1221)
+  max?: number;
   values?: string[];
   default?: VariableValue;
   required?: boolean;

@@ -258,6 +258,14 @@ test('a workspace value a declaration cannot take is red on the declaration, nam
   assert.deepEqual(brief(lintTemplate(template(overridden, ['{{ flags }}']), input)), []);
 });
 
+test('an integer out of its range is the red value finding, naming the range (#1221)', () => {
+  const header = ['variables:', '  rounds: { type: integer, min: 0, max: 5, default: 2 }'];
+  const input = { ...INPUT, workspaces: [at('hive', { rounds: 6 }), at('hive-site', { rounds: 0 })] };
+  assert.deepEqual(lintTemplate(template(header, ['{{ rounds }}']), input), [{
+    line: 4, severity: 'red', check: 'value', title: 'invalid rounds · hive', body: '"rounds": the workspace value of hive must be an integer from 0 to 5.', workspaces: ['hive'], variable: 'rounds',
+  }]);
+});
+
 test('two templates that give a name different values are no finding while the workspace value is in both (#621, decision 6)', () => {
   const called: LintItem = { origin: 'hive', kind: 'skill', name: 'stacked-branch', variables: parseTemplate('---\nvariables:\n  flags: { values: [b, c], default: c }\n---\n{{ flags }}\n').variables };
   const input = { ...INPUT, catalogue: [called], workspaces: [at('hive', { flags: 'b' })] };

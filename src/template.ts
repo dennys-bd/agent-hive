@@ -5,17 +5,20 @@ import { Liquid, LiquidError } from 'liquidjs';
 import { type Document, isMap, isNode, isScalar, LineCounter, type Pair, parseDocument, type YAMLError } from 'yaml';
 import type { BuiltIns, VariableValue, Workspace } from './types.js';
 import { GITLAB_HOST } from './repo-host.js';
+import { declarationProblem, valueProblem, type ValueRule } from './template-declaration.js';
 import { hasTier, readTier, type TemplateTier } from './template-tier.js';
 
 // #621: the config holds it now; template-edit.ts and the editor still import it from here
 export type { BuiltIns, VariableValue };
 
-export type VariableKind = 'text' | 'list' | 'boolean';
+export type VariableKind = 'text' | 'list' | 'boolean' | 'integer';
 
 export interface TemplateVariable {
   name: string;
   kind: VariableKind;
   values?: string[]; // list only
+  min?: number; // integer only, as max: each end of the range may be open (#1221)
+  max?: number;
   default: VariableValue; // null when absent
   required: boolean;
   workspaces: Record<string, VariableValue>;
@@ -62,7 +65,6 @@ export const BUILT_INS = ['workspace', 'fork', 'baseBranch', 'nestedRepos', 'git
 const isBuiltIn = (name: string): boolean => (BUILT_INS as readonly string[]).includes(name);
 /** A render no workspace owns (#742, decision 7): no fork, no base branch, no nested repo; gitlab.com is GitLab for every render (#1044). */
 export const NO_BUILT_INS: BuiltIns = { fork: null, baseBranch: null, nestedRepos: [], gitlabHosts: [GITLAB_HOST] };
-const DECLARATION_KEYS = ['type', 'values', 'default', 'required', 'workspaces'];
 const BASED_ON_KEYS = ['name', 'repo', 'ref', 'license', 'url'];
 const YAML_POSITION = / at line \d+, column \d+:?$/;
 const LIQUID_MARK = /\{\{|\{%/;
@@ -85,8 +87,6 @@ const engine = new Liquid({
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-const isValueList = (value: unknown): boolean =>
-  Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string') && new Set(value).size === value.length;
 const firstLine = (text: string): string => text.split('\n')[0];
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -128,24 +128,13 @@ function headerData(doc: Document.Parsed): Record<string, unknown> | string {
   }
 }
 
-function valueProblem(kind: VariableKind, values: string[], value: unknown): string | undefined {
-  if (value === null) return undefined;
-  if (kind === 'boolean') return typeof value === 'boolean' ? undefined : 'must be true or false';
-  if (kind === 'list') return typeof value === 'string' && values.includes(value) ? undefined : `must be one of ${values.join(', ')}`;
-  return typeof value === 'string' ? undefined : 'must be text';
-}
-
-function declarationProblem(raw: Record<string, unknown>): string | undefined {
-  const unknownKey = Object.keys(raw).find((key) => !DECLARATION_KEYS.includes(key));
-  if (unknownKey !== undefined) return `unknown key "${unknownKey}" (known: ${DECLARATION_KEYS.join(', ')})`;
-  if (raw.type !== undefined && raw.type !== 'boolean') return 'type may only be boolean';
-  if (raw.type === 'boolean' && raw.values !== undefined) return 'a boolean has no values';
-  if (raw.values !== undefined && !isValueList(raw.values)) return 'values must be a non-empty list of distinct strings';
-  if (raw.required !== undefined && typeof raw.required !== 'boolean') return 'required must be true or false';
-  // required means each workspace sets it: a default would make it never missing
-  if (raw.required === true && Object.hasOwn(raw, 'default')) return 'a required variable has no default';
-  if (raw.workspaces !== undefined && !isRecord(raw.workspaces)) return 'workspaces must map a workspace to its value';
-  return undefined;
+const numberAt = (raw: Record<string, unknown>, key: 'min' | 'max'): Pick<ValueRule, 'min' | 'max'> =>
+  typeof raw[key] === 'number' ? { [key]: raw[key] } : {};
+// The kind a declaration's keys give, with what its values are checked against
+function ruleOf(raw: Record<string, unknown>): ValueRule {
+  if (raw.type === 'integer') return { kind: 'integer', ...numberAt(raw, 'min'), ...numberAt(raw, 'max') };
+  if (raw.type === 'boolean') return { kind: 'boolean' };
+  return Array.isArray(raw.values) ? { kind: 'list', values: raw.values.map(String) } : { kind: 'text' };
 }
 
 // One declaration answers its first problem; every declaration of the header is still read.
@@ -156,22 +145,20 @@ function readVariable(name: string, line: number, raw: unknown): TemplateVariabl
   if (!isRecord(raw)) return fail('a declaration is a mapping');
   const problem = declarationProblem(raw);
   if (problem !== undefined) return fail(problem);
-  const kind: VariableKind = raw.type === 'boolean' ? 'boolean' : Array.isArray(raw.values) ? 'list' : 'text';
-  const values = Array.isArray(raw.values) ? raw.values.map(String) : [];
+  const rule = ruleOf(raw);
   const fallback = raw.default ?? null; // an absent default is null: falsy in an if
   const workspaces = isRecord(raw.workspaces) ? raw.workspaces : {};
   const checked: [string, unknown][] = [
-    ['default', fallback],
+    ...(rule.kind === 'integer' && raw.required === true ? [] : [['default', fallback] satisfies [string, unknown]]), // required has none to check
     ...Object.entries(workspaces).map(([workspace, value]): [string, unknown] => [`workspaces.${workspace}`, value]),
   ];
   for (const [where, value] of checked) {
-    const wrong = valueProblem(kind, values, value);
+    const wrong = valueProblem(rule, value);
     if (wrong !== undefined) return fail(`${where} ${wrong}`);
   }
   return {
     name,
-    kind,
-    ...(kind === 'list' ? { values } : {}),
+    ...rule,
     default: fallback as VariableValue,
     required: raw.required === true,
     workspaces: workspaces as Record<string, VariableValue>,
@@ -295,7 +282,9 @@ export function valueFor(variable: TemplateVariable, workspace: RenderWorkspace)
 export function workspaceValueProblem(variable: TemplateVariable, workspace: RenderWorkspace): string | undefined {
   const source = valueSource(variable, workspace);
   if (source !== 'workspace' && source !== 'global') return undefined;
-  return valueProblem(variable.kind, variable.values ?? [], valueFor(variable, workspace));
+  const value = valueFor(variable, workspace);
+  // a required variable's null is already reported as missing
+  return value === null && variable.required ? undefined : valueProblem(variable, value);
 }
 
 const contextFor = (variables: TemplateVariable[], workspace: RenderWorkspace): Record<string, unknown> => ({

@@ -5,7 +5,7 @@ import { buildMap } from '../../src/template-map';
 import { chainsOf } from '../../src/template-preview';
 import { addTerm, appendLine, type Draft, draftOf, type DraftTerm, formVariables, offeredOps, opsFor, rawMarkers, specOf, withConnective } from '@/lib/chain-draft';
 
-const HEADER = ['---', 'variables:', '  delivery: { values: [pr, stacked, x], default: pr }', '  quick: { type: boolean }', '  testCommand: { default: null }', '---'];
+const HEADER = ['---', 'variables:', '  delivery: { values: [pr, stacked, x], default: pr }', '  quick: { type: boolean }', '  testCommand: { default: null }', '  rounds: { type: integer, min: 0, default: 2 }', '---'];
 // A body under the header: its chains and the form's variables
 function read(body: string[]) {
   const parsed = parseTemplate([...HEADER, ...body, ''].join('\n'));
@@ -27,6 +27,7 @@ test('a chain read into the form and written back gives its markers again: list,
     ['{% if quick and delivery == "stacked" %}', '{% elsif quick == false and testCommand != "x" %}', '{% endif %}'],
     ['{% if delivery == "pr" or delivery == "stacked" %}', '{% endif %}'],
     ['{% if workspace == "hive-site" %}', '{% endif %}'],
+    ['{% if quick or rounds > 0 %}', '{% elsif rounds == 2 %}', '{% elsif rounds != -1 %}', '{% endif %}'], // #1221
   ]) expect(rewritten(markers), markers[0]).toEqual(markers);
 });
 
@@ -38,7 +39,7 @@ test('an or run of is on a list variable folds into one "is one of…" at its fi
 });
 
 test('a condition the form cannot show reads as null: parentheses, a mixed and/or, an undeclared variable, an operator its kind does not offer, a list value it does not declare (#322, decision 14)', () => {
-  for (const marker of ['{% if (quick) %}', '{% if quick and delivery == "pr" or testCommand %}', '{% if ghost %}', '{% if delivery contains "p" %}', '{% if quick == "yes" %}', '{% if delivery == "old" %}', '{% if delivery == "pr" or delivery == "old" %}']) {
+  for (const marker of ['{% if (quick) %}', '{% if quick and delivery == "pr" or testCommand %}', '{% if ghost %}', '{% if delivery contains "p" %}', '{% if quick == "yes" %}', '{% if rounds %}', '{% if rounds == "2" %}', '{% if rounds == blank %}', '{% if rounds >= 1 %}', '{% if testCommand == 2 %}', '{% if delivery == "old" %}', '{% if delivery == "pr" or delivery == "old" %}']) {
     const { chains: [chain], variables } = read([marker, '{% endif %}']);
     expect(chain && draftOf(chain, variables), marker).toBeNull();
   }
@@ -52,13 +53,15 @@ test('an incomplete or refused draft writes nothing: no variable, no operator, n
     draftWith({ variable: 'delivery', values: [] }),
     draftWith({ variable: 'delivery', op: 'is', values: [] }),
     draftWith({ variable: 'testCommand', op: 'is', values: [''] }),
+    draftWith({ variable: 'rounds', op: 'greaterThan', values: [''] }),
+    draftWith({ variable: 'rounds', op: 'is', values: ['1.5'] }),
     draftWith({ variable: 'testCommand', op: 'contains', values: ['{{ x }}'] }),
     draftWith({ variable: 'delivery', op: 'isOneOf', values: ['pr', 'x'] }, { variable: 'quick', op: 'hasValue', values: [] }),
   ]) expect(specOf(draft, variables)).toBeNull();
 });
 
 test('the operators per kind; "is one of…" only alone or in an or; the raw markers; the line after the body (#322, decisions 4–6, 10, 14)', () => {
-  expect([opsFor('text'), opsFor('list'), opsFor('boolean')]).toEqual([['is', 'isNot', 'contains', 'hasValue', 'isBlank'], ['is', 'isNot', 'isOneOf'], ['hasValue', 'isNo']]);
+  expect([opsFor('text'), opsFor('list'), opsFor('boolean'), opsFor('integer')]).toEqual([['is', 'isNot', 'contains', 'hasValue', 'isBlank'], ['is', 'isNot', 'isOneOf'], ['hasValue', 'isNo'], ['is', 'isNot', 'greaterThan']]);
   const oneOf = { connective: 'and' as const, terms: [{ variable: 'delivery', op: 'isOneOf' as const, values: ['pr', 'x'] }] };
   expect(addTerm(oneOf).connective).toBe('or');
   expect(withConnective(addTerm(oneOf), 'and').terms).toEqual([{ variable: 'delivery', values: [] }, { values: [] }]);

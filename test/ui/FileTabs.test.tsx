@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { FileTabs, type FileTabsProps } from '@/components/plugins/FileTabs';
 import { setLanguage } from '@/i18n';
+import { setShortcuts } from '@/lib/shortcut-bindings';
 
 const FILES = ['SKILL.md.liquid', 'slicing.md'];
 beforeEach(() => setLanguage('pt'));
@@ -71,4 +72,16 @@ test('the margin switch: none without margin; open it reads anotações, checked
   setLanguage('en');
   rerender(tabs({ isOpen: false, count: 3, onToggle }));
   expect(screen.getByRole('switch', { name: 'annotations margin' })).toHaveTextContent('annotations· 3');
+});
+
+test("the mode buttons' title names the switch and its key as bound now, and no key while it is off (#1233)", () => {
+  const tabs = () => <FileTabs files={FILES} open="SKILL.md.liquid" isDirty={() => false} onOpen={vi.fn()} mode="visual" onMode={vi.fn()} />;
+  const { rerender } = render(tabs());
+  const button = screen.getByRole('button', { name: 'texto' });
+  expect([button.title, button.getAttribute('aria-keyshortcuts')]).toEqual(['alternar visual e texto · Ctrl+Alt+Shift+T', 'Control+Alt+Shift+T']);
+  try {
+    setShortcuts({ toggleEditorMode: null });
+    rerender(tabs());
+    expect([button.title, button.getAttribute('aria-keyshortcuts')]).toEqual(['alternar visual e texto', null]);
+  } finally { setShortcuts({}); }
 });

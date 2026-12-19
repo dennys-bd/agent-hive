@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { applyProposal, type AssistAnswer, proposalHunk } from '../../src/assist';
 import { setLanguage } from '@/i18n';
+import { resetViewState } from '@/lib/view-state';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
 import { type AssistBody, BUILD_TEXT, CATALOGUE, type ItemsServer, json, readOf, type SaveBody, SPEC_TEXT, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
@@ -47,6 +48,7 @@ function ask(request: string, input: () => HTMLInputElement = field): void {
 beforeEach(() => {
   setLanguage('pt');
   resetMonacoFakes();
+  resetViewState({ pluginsView: { isMarginOpen: true } }); // #1233: the margin starts closed; these cases read its column
 });
 afterEach(() => vi.unstubAllGlobals());
 

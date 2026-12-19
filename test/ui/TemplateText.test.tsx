@@ -115,6 +115,7 @@ test('with the margin closed the column is gone and each annotated line gets a d
   expect(screen.queryByRole('group', { name: 'anotações' })).not.toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'condições' })).not.toBeInTheDocument();
   await waitFor(() => expect(glyphs(view)).toEqual([[2, 'template-glyph-yellow'], [3, 'template-glyph-red']]));
+  expect(view.glyphMargin).toBe(true); // #1233: without its column the dots have no width
   view.clickGlyph(3);
   expect(onDot).toHaveBeenCalledWith(list[1]); // the line's first in list order
   view.clickGlyph(1); // no dot there
