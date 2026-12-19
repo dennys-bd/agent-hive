@@ -3714,6 +3714,36 @@ test('setStages sends a stopped task of a deleted stage to the stage that pulls 
   assert.equal(task(reduce(first, { type: 'setStages', ...chained([STAGES[1], STAGES[2]]) }).state, 2)?.stage, 'dev', 'spec was first: the first surviving stage after it');
 });
 
+test('setStages sends a deleted stage\'s tasks to the stage the save chose, over the column and the nearest one, and the next polls leave them there, started or not (#368)', () => {
+  const red = signaled(base(1), 'red').state;
+  const fresh = polled(red, [listed(1, 'Ready'), listed(2, 'Ready')]).state; // both in dev
+  const parked = withLive(fresh, 1, { worktree: WORKTREE }); // 1 started, 2 never did
+  const next = chained([STAGES[0], { name: 'build', from: { board: ['Ready'] }, prompt: 'x' }, STAGES[2]]);
+  const { state } = reduce(parked, { type: 'setStages', ...next, moves: { dev: 'review' } });
+  assert.deepEqual([1, 2].map((n) => [task(state, n)?.stage, task(state, n)?.placedByHand]), [['review', true], ['review', true]]);
+  const later = polled(polled(state, [listed(1, 'Ready'), listed(2, 'Ready')]).state, [listed(1, 'Ready'), listed(2, 'Ready')]).state;
+  assert.deepEqual([1, 2].map((n) => task(later, n)?.stage), ['review', 'review'], 'Ready is build\'s column now');
+  assert.equal(task(reduce(parked, { type: 'setStages', ...next }).state, 2)?.placedByHand, undefined, 'no choice, no mark');
+});
+
+test('a running task, a held wait and an evaluation in a stage the save moves halt in the chosen one with stage gone (#368)', () => {
+  const next = { ...chained([STAGES[0], STAGES[2]]), moves: { dev: 'review' } };
+  const running = withLive(polled(base(1), [listed(1, 'Ready')]).state, 1, { worktree: WORKTREE }); // 1 runs dev
+  const placed = reduce(running, { type: 'setStages', ...next }).state;
+  assert.deepEqual([task(placed, 1)?.stage, work(placed, 1)?.stageGone], ['review', 'dev']);
+  const ended = stopped(placed, running.workers[0].runId!).state;
+  assert.deepEqual([task(ended, 1)?.stage, work(ended, 1)?.error], ['review', `${STAGE_GONE}dev`]);
+
+  const parked = withLive(polled(signaled(base(1), 'red').state, [listed(1, 'Ready')]).state, 1, { worktree: WORKTREE });
+  const evaluating = withLive(parked, 1, { evaluate: { stage: 'dev', runId: 'r1', workerId: 'w1', startedAt: '2026-01-01T00:00:00.000Z', phase: 'reviewing' } });
+  const judged = reduce(evaluating, { type: 'setStages', ...next }).state;
+  assert.deepEqual([task(judged, 1)?.stage, work(judged, 1)?.error, work(judged, 1)?.evaluate], ['review', `${STAGE_GONE}dev`, undefined]);
+
+  const waiting = withLive(parked, 1, { wait: { stage: 'dev', since: '2026-01-01T00:00:00.000Z', passed: [] } });
+  const freed = reduce(waiting, { type: 'setStages', ...next }).state;
+  assert.deepEqual([task(freed, 1)?.stage, work(freed, 1)?.error, holds(freed, 1, 'wait')], ['review', `${STAGE_GONE}dev`, false]);
+});
+
 test('a running task moved into an action or a wait stage by a deletion fires no entry, wait or action while its worker runs (#861)', () => {
   const running = withLive(polled(base(1), [listed(1)]).state, 1, { worktree: WORKTREE }); // 1 runs spec, with something to clean
   const intos: LegacyStage[] = [{ name: 'clean', from: { board: ['Backlog'] }, action: 'deleteActivity' }, { name: 'wait', from: { board: ['Backlog'] }, action: 'wait', conditions: ['approval'] }];

@@ -40,3 +40,12 @@ test('destinationOf never returns a stage of another flow: not its neighbour, no
   assert.equal(destinationOf(at(''), 'fix', old, [feature]), undefined, 'bug gone: no destination, whatever feature holds');
   assert.equal(destinationOf(at(''), 'triage', old, [feature, { ...triaged[1], name: 'hotfix' }])?.name, 'fix');
 });
+
+test('destinationOf: a chosen move wins over the column and the nearest stage, two old stages may go to one, and it reaches a flow that keeps no old stage (#368)', () => {
+  const next = main([{ name: 'spec', from: {} }, { name: 'build', from: { board: ['Doing'] } }, { name: 'done', from: {} }]);
+  const moves = { dev: 'done', qa: 'done' };
+  assert.deepEqual(named([destinationOf(at('Doing', 'board'), 'dev', main(OLD), next, moves), destinationOf(at(''), 'qa', main(OLD), next, moves)]), ['done', 'done']);
+  assert.equal(destinationOf(at(''), 'review', main(OLD), next, moves)?.name, 'spec', 'a stage with no move follows the old rule');
+  assert.equal(destinationOf(at(''), 'dev', main(OLD), main([{ name: 'triage', from: {} }]), { dev: 'triage' })?.name, 'triage', 'every old stage replaced');
+  assert.equal(destinationOf(at(''), 'dev', main(OLD), next, { dev: 'ghost' })?.name, 'spec', 'a destination the new flows lack is no choice');
+});
