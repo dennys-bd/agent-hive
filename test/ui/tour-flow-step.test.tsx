@@ -4,7 +4,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Tour } from '@/components/tour/Tour';
 import { factsOf, FINISHED, reached } from '@/components/tour/tour-steps';
-import { type FlowBase, useFlowPick } from '@/hooks/use-flow-pick';
+import { type FlowPickState, useFlowPick } from '@/hooks/use-flow-pick';
 import { resetRepositories } from '@/hooks/use-repositories';
 import { setLanguage, t } from '@/i18n';
 import { toast } from '@/lib/toast';
@@ -53,11 +53,11 @@ afterEach(() => { vi.unstubAllGlobals(); resetViewState(); });
 // App's side: the saved config, read again after each save as GET /settings/info answers it
 function Host({ config, state, isSettingsOpen = false }: { config: Config; state?: State; isSettingsOpen?: boolean }) {
   const [saved, setSaved] = useState(config);
-  const flowBase = useRef<FlowBase>(undefined);
+  const flowPick = useRef<FlowPickState>(undefined);
   const info: SettingsInfo = { configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config: saved };
   const reload = async (): Promise<void> => { const last = posts.at(-1)!; setSaved(parseConfig({ ...saved, comb: { ...saved.comb, flows: last.flows, sources: last.sources } })); };
   const devTools = { info: undefined, known: { supported: false as const }, refresh: async () => undefined };
-  return isSettingsOpen ? null : <Tour flowBase={flowBase} info={info} facts={factsOf(info, state, false)} agents={[]} tools={[]} onChecked={reload} devTools={devTools} />;
+  return isSettingsOpen ? null : <Tour flowPick={flowPick} info={info} facts={factsOf(info, state, false)} agents={[]} tools={[]} onChecked={reload} devTools={devTools} />;
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const card = (n: number) => screen.queryByRole('dialog', { name: t('tour.step', { n, total: 7 }) });
@@ -188,6 +188,31 @@ test.each([false, true])('trying a template and coming back leaves the columns, 
   expect([posts[1].sources![0].switchAt, posts[1].sources![0].taskProps.defaults.entry]).toEqual(['Spec', { flow: 'delivery' }]);
 });
 
+test('opening Settings keeps the choices saved in the dialog, and the next save takes the default agent and the prefix changed there (#368)', async () => {
+  const infoOf = (config: Config): SettingsInfo => ({ configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config });
+  const savedBy = (config: Config): Config => { const last = posts.at(-1)!; return parseConfig({ ...config, comb: { ...config.comb, flows: last.flows, sources: last.sources } }); };
+  const kept = { current: undefined };
+  const open = (config: Config) => renderHook(({ info }) => useFlowPick(info, async () => undefined, kept), { initialProps: { info: infoOf(config) } });
+  const first = open(withSource());
+  await waitFor(() => expect(first.result.current.isBusy).toBe(false));
+  act(() => { const { rows, options, choices } = first.result.current; choices.setSource('delivery', rows[0].id, { ...options.sources[rows[0].id], columns: { spec: { from: ['Ready'] }, plan: { from: ['Waiting'] } } }); });
+  await act(async () => { await first.result.current.apply(); });
+  expect(posts).toHaveLength(1);
+  const saved = savedBy(withSource());
+  first.rerender({ info: infoOf(saved) });
+  first.unmount();
+  const second = open({ ...saved, defaultAgent: 'codex', comb: { ...saved.comb, prefix: 'OTHER' } });
+  await waitFor(() => expect(second.result.current.isBusy).toBe(false));
+  await act(async () => { await second.result.current.apply(); });
+  expect(posts).toHaveLength(1);
+  act(() => { second.result.current.choices.setSwitches({ evaluate: true }); });
+  await act(async () => { await second.result.current.apply(); });
+  expect(posts[1].prefix).toBe('OTHER');
+  const stages = posts[1].flows![0].stages;
+  expect(stages.find((s) => s.name === 'Plan')?.from).toEqual({ board: ['Waiting'] });
+  expect(stages.find((s) => s.judge)?.judge?.agent).toBe('codex');
+});
+
 test('a source added elsewhere while the step is open is kept by the next pick (#368)', async () => {
   const infoOf = (config: Config): SettingsInfo => ({ configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }], config });
   const { result, rerender } = renderHook(({ info }) => useFlowPick(info, async () => undefined), { initialProps: { info: infoOf(parseConfig(STARTING)) } });
@@ -203,14 +228,14 @@ test('a change made elsewhere keeps the last valid columns of an unfinished choi
   act(() => { result.current.choices.setSwitches({ ci: false }); });
   act(() => { const { rows, options, choices } = result.current; choices.setSource('delivery', rows[0].id, { ...options.sources[rows[0].id], columns: {} }); });
   expect(result.current.isValid).toBe(false);
-  rerender({ info: infoOf({ ...withSource(), comb: { ...withSource().comb, prefix: 'OTHER' } }) });
+  rerender({ info: infoOf({ ...withSource(), comb: { ...withSource().comb, sources: [{ ...withSource().comb.sources[0], switchAt: 'Plan' }] } }) });
   await act(async () => { expect(await result.current.apply()).toBeUndefined(); });
-  expect([posts[0].prefix, posts[0].flows![0].stages[0].from, posts[0].flows![0].stages.some((s) => s.name === 'CI')]).toEqual(['OTHER', { board: ['Ready', 'Waiting'] }, false]);
+  expect([posts[0].sources![0].switchAt, posts[0].flows![0].stages[0].from, posts[0].flows![0].stages.some((s) => s.name === 'CI')]).toEqual(['Plan', { board: ['Ready', 'Waiting'] }, false]);
 });
 
-test('an invalid delay is never the last valid one, even while Done hides it, and does not hold a pick on the card (#368)', async () => {
+test('an invalid delay is never the last valid one, even while Done hides it, and does not hold a pick on the card, Settings opened in between (#368)', async () => {
   const user = userEvent.setup();
-  render(<Host config={parseConfig(STARTING)} />);
+  const { rerender } = render(<Host config={parseConfig(STARTING)} />);
   await openDialog(user);
   await user.click(screen.getByRole('switch', { name: 'CI' }));
   const after = screen.getByLabelText(t('template.done.after'));
@@ -222,6 +247,8 @@ test('an invalid delay is never the last valid one, even while Done hides it, an
   await user.keyboard('{Escape}');
   await waitFor(() => expect(posts).toHaveLength(1));
   expect([posts[0].flows![0].stages.some((s) => s.name === 'CI'), posts[0].flows![0].stages.at(-1)!.after]).toEqual([false, '5d']);
+  rerender(<Host config={parseConfig(STARTING)} isSettingsOpen />);
+  rerender(<Host config={parseConfig(STARTING)} />);
   await ready();
   await user.click(button(/^exploratory/));
   await waitFor(() => expect(posts).toHaveLength(2));

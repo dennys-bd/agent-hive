@@ -12,7 +12,7 @@ import { ToolsStep } from '@/components/tour/ToolsStep';
 import { TourCard, TourFoot } from '@/components/tour/TourCard';
 import { currentStep, FINISHED, modeOf, passed, picksFlow, reached, replayStep, stepsFor, TOUR_COPY, type TourFacts, type TourMode } from '@/components/tour/tour-steps';
 import type { DevTools } from '@/hooks/use-dev-tools';
-import type { FlowBase } from '@/hooks/use-flow-pick';
+import type { FlowPickState } from '@/hooks/use-flow-pick';
 import { type MessageKey, t } from '@/i18n';
 import { readTour, writeTour } from '@/lib/tour-state';
 
@@ -28,7 +28,7 @@ interface TourProps {
   facts: TourFacts; agents: readonly AgentAvailability[]; tools: readonly ToolAvailability[]; onChecked(): Promise<unknown>;
   devTools: DevTools;
   replay?: TourStep; // the replay's step while one runs (#937): App's, since this unmounts under Settings
-  flowBase?: RefObject<FlowBase | undefined>; // #368: what the flow step started from; App's, for the same reason
+  flowPick?: RefObject<FlowPickState | undefined>; // #368: what the flow step holds; App's, for the same reason
   onReplay?(step: TourStep | undefined): void; // where the replay goes next; undefined ends it
   onShown?(): void; // a step is on screen: no tip in the same opening (#937)
   children?: ReactNode; // what shows while no step does
@@ -92,7 +92,7 @@ function useTour({ facts, devTools, replay, onReplay }: Pick<TourProps, 'facts' 
   return { step, steps, mode, finish, next };
 }
 
-export function Tour({ info, agents, tools, onChecked, onShown, children, flowBase, ...tour }: TourProps) {
+export function Tour({ info, agents, tools, onChecked, onShown, children, flowPick, ...tour }: TourProps) {
   const { devTools, facts } = tour;
   const { step, steps, mode, finish, next } = useTour(tour);
   const rect = useAnchor(step);
@@ -102,7 +102,7 @@ export function Tour({ info, agents, tools, onChecked, onShown, children, flowBa
   const copy = TOUR_COPY[step];
   const label = mode === 'new' ? t('tour.new') : t('tour.step', { n: steps.indexOf(step) + 1, total: steps.length });
   const style = placeOf(step, rect, mode, facts);
-  if (step === 'flow' && picksFlow(facts, mode)) return <FlowStep info={info} base={flowBase} label={label} style={style} onSaved={onChecked} onSkip={finish} onNext={next} />;
+  if (step === 'flow' && picksFlow(facts, mode)) return <FlowStep info={info} kept={flowPick} label={label} style={style} onSaved={onChecked} onSkip={finish} onNext={next} />;
   const nextKey = nextLabel(step, mode);
   const foot = <TourFoot label={label} skip={mode === 'new' ? undefined : t(copy.skip ?? 'tour.skip')} next={nextKey && t(nextKey)} onSkip={finish} onNext={next} />;
   if (step === 'devtools') return devTools.known?.supported ? <DevToolsCard info={devTools.known} refresh={devTools.refresh} foot={foot} /> : null;

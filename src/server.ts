@@ -1082,7 +1082,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     if (!isDeepStrictEqual(live.state.accounts, config.accounts)) await dispatch({ type: 'setAccounts', accounts: config.accounts });
     // setStages, setBudget, setUsageRules and setWorkspaces run fill, whose effects (deleteActivity, sourceAction, spawn) can take a
     // while: POST /settings answers once the config is written and reduced, not after those effects settle (#476). renameSources,
-    // setDeleteActivity, setShutdownIdle, setApprovalMinutes, setRateLimitWait, setDefaultAgent and setSources emit no effects, so they stay awaited. queueSave only
+    // setDeleteActivity, setApprovalMinutes, setRateLimitWait, setDefaultAgent and setSources emit no effects, so they stay awaited. queueSave only
     // serializes the config write and the reductions themselves, never the effects a reduction fires: those stay pinned to
     // the runtime live held when dispatch reduced them, so a later save's own runtime swap cannot redirect them (#476).
     // Before setStages: its fill can delete an activity under deleteActivity's choices, and records the default agent (#925) on the runs it starts
