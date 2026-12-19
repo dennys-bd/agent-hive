@@ -7,11 +7,12 @@ import {
 import type { ReadModel, SyncKind } from '../../src/read-model/db.js';
 import type { GitlabRoundDeps, GitlabSync } from '../../src/read-model/gitlab-round.js';
 import type { PullKey, ReviewRow } from '../../src/read-model/rows.js';
-import { approvalsOf } from '../../src/read-model/views.js';
+import { approvalsOf, prDataOf } from '../../src/read-model/views.js';
 import { SourceRateLimitError } from '../../src/source-errors.js';
 import type { MergeMethod } from '../../src/types.js';
+import { job, mrCi, pipeline } from '../fixtures/gitlab-ci.js';
 import {
-  closesPath, fakeGitlab, GL_HOST, GL_PROJECT_PATH, GL_REPO, GL_SETTINGS, GL_SOURCE, mrDetailNode, mrId, mrNotesAnswer, mrPageAnswer, noteId, noteNode, notesOf, NOW,
+  closesPath, fakeGitlab, type GitlabCiAnswers, GL_HOST, GL_PROJECT_PATH, GL_REPO, GL_SETTINGS, GL_SOURCE, mrDetailNode, mrId, mrNotesAnswer, mrPageAnswer, noteId, noteNode, notesOf, NOW,
   T1, T2, T3, tempModel,
 } from './fixtures.js';
 
@@ -120,8 +121,8 @@ const REST: Record<string, unknown> = {
 };
 const RETRY_AT = '2026-10-12T13:00:00.000Z';
 
-function syncOn(db: ReadModel, answers: unknown[], rest: Record<string, unknown> = REST): { sync: GitlabSync; calls: { query: string; variables: Record<string, unknown> }[]; gets: string[] } {
-  const { api, calls, gets } = fakeGitlab(answers, rest);
+function syncOn(db: ReadModel, answers: unknown[], rest: Record<string, unknown> = REST, ci: GitlabCiAnswers = {}): { sync: GitlabSync; calls: { query: string; variables: Record<string, unknown> }[]; gets: string[] } {
+  const { api, calls, gets } = fakeGitlab(answers, rest, ci);
   return { sync: { db, api, source: GL_SOURCE, host: GL_HOST, now: NOW, isStopped: () => false, log: quiet }, calls, gets };
 }
 
@@ -143,8 +144,37 @@ test('a refetch stores the MR\'s rows, page fields, closes, methods, comments an
   assert.deepEqual(page.repo?.methods, ['merge', 'squash']);
   assert.deepEqual(page.comments.map((c) => [c.nodeId, c.url]), [[noteId(1), `${MR_URL}#note_1`]]);
   assert.deepEqual(page.reviews.map((r) => [r.nodeId, r.state]), [[noteId(2), 'CHANGES_REQUESTED']]);
-  assert.deepEqual(page.checks, [], 'the refetch never writes checks (#790)');
+  assert.deepEqual(page.checks, [], 'its pipeline has no job');
   assert.deepEqual(await refetchGitlabPr(syncOn(db, [mrPageAnswer(mr)]).sync, GL_REPO, 7), { outcome: 'unchanged', kinds: [] });
+});
+
+const jobs = (...nodes: unknown[]): unknown => mrCi(pipeline(nodes));
+const withPipeline = (status: string): unknown => mrPageAnswer(mrDetailNode(7, T2, { headPipeline: { status } }));
+
+test('a refetch stores the head\'s jobs with the page, and the page\'s state is the pipeline\'s: an allowed failure is listed under a success (#790)', async (t) => {
+  const db = await tempModel(t);
+  const ran = job(1, 'build', 'SUCCESS', { startedAt: T1, finishedAt: T2 });
+  const { sync } = syncOn(db, [withPipeline('SUCCESS')], REST, { jobs: [jobs(ran, job(2, 'lint', 'FAILED', { allowFailure: true }))] });
+  assert.deepEqual((await refetchGitlabPr(sync, GL_REPO, 7)).kinds, ['issues', 'repo', 'pulls']);
+  const page = db.prPage(GL_SOURCE, GL_REPO, 7);
+  assert.ok(page !== undefined);
+  assert.deepEqual(prDataOf(page, 'ana', GL_HOST).checks, {
+    state: 'success', at: T2, items: [
+      { name: 'build', state: 'success', url: 'https://gitlab.com/acme/app/-/jobs/1', at: T2, startedAt: T1 }, { name: 'lint', state: 'failure', url: 'https://gitlab.com/acme/app/-/jobs/2' },
+    ],
+  });
+  assert.equal(prDataOf(page, 'ana', 'github.com').checks?.state, 'failure', 'on GitHub, the worst item\'s');
+});
+
+test('a failed job read keeps the stored jobs and the page, is logged, and leaves the pipeline unsaid so the next round reads them (#790)', async (t) => {
+  const db = await tempModel(t);
+  await refetchGitlabPr(syncOn(db, [withPipeline('RUNNING')], REST, { jobs: [jobs(job(1, 'build', 'RUNNING'))] }).sync, GL_REPO, 7);
+  const errors: string[] = [];
+  const { sync } = syncOn(db, [mrPageAnswer(mrDetailNode(7, T3, { title: 'renamed', headPipeline: { status: 'SUCCESS' } }))], REST, { jobs: [new Error('gitlab api: HTTP 502')] });
+  await refetchGitlabPr({ ...sync, log: { ...quiet, error: (line: string): void => { errors.push(line); } } }, GL_REPO, 7);
+  const page = db.prPage(GL_SOURCE, GL_REPO, 7);
+  assert.deepEqual([page?.issue.title, page?.checks.map((c) => c.state), page?.pull?.checks], ['renamed', ['pending'], null]);
+  assert.deepEqual(errors, ['read model: the jobs of gitlab.com/acme/platform/app!7 were not read: gitlab api: HTTP 502']);
 });
 
 test('a note GitLab no longer lists is removed; an approver without a note gets an approval and an approval reset on push a dismissal (#1056)', async (t) => {

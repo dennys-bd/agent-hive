@@ -11,8 +11,8 @@ import { EMPTY_REPORT, joined, mergeReports, PartialSyncError, SyncStopped, type
 export const MAX_PAGES = 1000; // as listAll's (#1047): 100 000 MRs; past it the endCursor is looping, not listing
 const ONE_PAGE: SyncReport = { kinds: [], requests: { 200: 1, 304: 0 } };
 
-/** One GitLab repository's read (#1055): the model, the host, its account's rows and client, the clock, the stop and the debug log. */
-export interface GitlabSync extends GitlabReadAccess { db: ReadModel; host: string; now(): Date; isStopped(): boolean; log: Pick<Logger, 'debug'> }
+/** One GitLab repository's read (#1055): the model, the host, its account's rows and client, the clock, the stop and the log. */
+export interface GitlabSync extends GitlabReadAccess { db: ReadModel; host: string; now(): Date; isStopped(): boolean; log: Pick<Logger, 'debug' | 'error'> }
 
 /** What the GitLab part of a round needs (#1055): the loop's model, event, log, clock and stop, and a host's account. */
 export interface GitlabRoundDeps {

@@ -10,9 +10,10 @@ import { type PrRouteDeps, registerPrRoutes } from '../src/server-pr.js';
 import type { RepoReadModel } from '../src/server-repos.js';
 import type { CombConfig, Exec, PrChanges, PrData, PrReviewFile, State, Task, Workspace } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
+import { job, mrCi, pipeline } from './fixtures/gitlab-ci.js';
 import { withWork } from './fixtures/work.js';
 import { until } from './pr-server.js';
-import { closesPath, fakeGitlab, type GitlabCall, GL_HEAD, GL_PROJECT_PATH, GL_SETTINGS, GL_SOURCE, mrDetailNode, mrPageAnswer, NOW, T2, tempModel } from './read-model/fixtures.js';
+import { closesPath, fakeGitlab, type GitlabCall, type GitlabCiAnswers, GL_HEAD, GL_PROJECT_PATH, GL_SETTINGS, GL_SOURCE, mrDetailNode, mrPageAnswer, NOW, T2, tempModel } from './read-model/fixtures.js';
 
 // acme/platform/app on gitlab.com, the lab workspace's origin, read under ana's account through a real loop and a fake GitLab
 const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
@@ -43,13 +44,13 @@ const UNREACHABLE = [503, { error: 'could not reach GitLab' }];
 const mrPage = (): unknown => mrPageAnswer(mrDetailNode(7, T2));
 
 /** rest: more REST answers by path; account false: no GitLab account for the changes; get: a GitLab get in front of the fake's; review: the
- * PR review file the route reads and writes; state: the live state (no task by default); exec: the machine's (the origin's URL by default). */
-interface ServeOptions { rest?: Record<string, unknown>; account?: false; get?: (path: string, fallback: GitlabApi['get']) => Promise<GitlabAnswer>; review?: PrReviewFile; state?: State; exec?: Exec }
+ * PR review file the route reads and writes; state: the live state (no task by default); ci: the job reads' answers (#790); exec: the machine's (the origin's URL by default). */
+interface ServeOptions { rest?: Record<string, unknown>; account?: false; get?: (path: string, fallback: GitlabApi['get']) => Promise<GitlabAnswer>; review?: PrReviewFile; state?: State; exec?: Exec; ci?: GitlabCiAnswers }
 interface Served { base: string; calls: GitlabCall[]; gets: string[]; review(): PrReviewFile }
 
 async function serve(t: TestContext, answers: unknown[], options: ServeOptions = {}): Promise<Served> {
   const db = await tempModel(t);
-  const fake = fakeGitlab(answers, { ...REST, ...options.rest });
+  const fake = fakeGitlab(answers, { ...REST, ...options.rest }, options.ci);
   const { get: before } = options;
   const api: GitlabApi = before === undefined ? fake.api : { ...fake.api, get: (path) => before(path, fake.api.get) };
   const loop = createReadModelLoop({
@@ -79,7 +80,7 @@ async function get(url: string): Promise<[number, unknown]> {
 }
 const changesOf = (base: string, query = ''): Promise<[number, unknown]> => get(`${base}${PAGE}/changes${query}`);
 
-test('GET an MR\'s page answers its PrData from GitLab with no checks on its host\'s link; …/checks answers none; a second open within the cooldown reads the model only (#1056)', async (t) => {
+test('GET an MR\'s page answers its PrData from GitLab, with no checks while its pipeline has no job, on its host\'s link; …/checks answers none; a second open within the cooldown reads the model only (#1056)', async (t) => {
   const { base, calls } = await serve(t, [mrPageAnswer(mrDetailNode(7, T2))]);
   const [status, body] = await get(`${base}${PAGE}`);
   assert.equal(status, 200);
@@ -96,6 +97,14 @@ test('GET an MR\'s page answers its PrData from GitLab with no checks on its hos
   assert.deepEqual(await get(`${base}${PAGE}/checks`), [200, { mergeState: 'clean', updatedAt: T2 }]);
   assert.equal((await get(`${base}${PAGE}`))[0], 200);
   assert.equal(calls.length, 1, 'the second open is within REFETCH_COOLDOWN_MS: no GitLab call');
+});
+
+test('GET an MR\'s page and its …/checks answer its pipeline\'s jobs (#790)', async (t) => {
+  const page = mrPageAnswer(mrDetailNode(7, T2, { headPipeline: { status: 'FAILED' } }));
+  const { base } = await serve(t, [page], { ci: { jobs: [mrCi(pipeline([job(1, 'build', 'FAILED')]))] } });
+  const checks = { state: 'failure', items: [{ name: 'build', state: 'failure', url: 'https://gitlab.com/acme/app/-/jobs/1' }] };
+  assert.deepEqual(((await get(`${base}${PAGE}`))[1] as PrData).checks, checks);
+  assert.deepEqual(await get(`${base}${PAGE}/checks`), [200, { mergeState: 'clean', updatedAt: T2, checks }]);
 });
 
 const MR_URL = 'https://gitlab.com/acme/platform/app/-/merge_requests/7';

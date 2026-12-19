@@ -311,7 +311,7 @@ function registerDraftEdits(app: Express, deps: PrRouteDeps): void {
   });
 }
 
-// The checks the open page reloads on a readModel event (#758, #187): from the model, no GitHub call. A GitLab MR has none until #790 (#1056)
+// The checks the open page reloads on a readModel event (#758, #187): from the model, no call to the host
 function registerChecksRoute(app: Express, deps: PrRouteDeps): void {
   app.get(`${PR_ROUTE}/checks`, async (req: Request, res: Response) => {
     const found = await prTarget(deps, req, res, { gitlab: true });

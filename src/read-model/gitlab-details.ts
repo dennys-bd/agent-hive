@@ -4,15 +4,16 @@ import { isRateLimited } from '../source-errors.js';
 import type { MergeMethod, PrClosingIssue } from '../types.js';
 import type { ReadModel, SyncKind } from './db.js';
 import { MR_FIELDS, type MrRows, mrRowsOf, nextOf, nodesOf, projectOf, repoRowOf, usernameOf } from './gitlab-normalize.js';
+import { readCheckRows } from './gitlab-pulls.js';
 import { type GitlabRoundDeps, type GitlabSync, MAX_PAGES, storeMr } from './gitlab-round.js';
 import type { RefetchOutcome } from './loop.js';
 import { countOf, flagOf, type Json, listOf, objectOf, textOf, WireError } from './normalize.js';
-import type { CommentRow, PullKey, PullPage, RepoRow, ReviewRow } from './rows.js';
+import type { CheckRow, CommentRow, PullKey, PullPage, RepoRow, ReviewRow } from './rows.js';
 import { SyncStopped } from './sync.js';
 import { lastOpinionsOf } from './views.js';
 
 // A PR page's own read of a GitLab MR (#1056): one GraphQL query for its fields, reviewers, approvers and first 100 notes, the notes past
-// them by their cursor, and two REST reads for the merge settings and the closing issues
+// them by their cursor, two REST reads for the merge settings and the closing issues, and the head's jobs (#790)
 
 const NOTES = `notes(first: 100, after: $after) {
       pageInfo { hasNextPage endCursor }
@@ -170,8 +171,8 @@ export function closesOf(host: string, entries: readonly unknown[]): PrClosingIs
   });
 }
 
-/** Everything one refetch read (#1056), before anything is stored. */
-interface MrReads { read: MrPageRead; notes: MrNote[]; methods: MergeMethod[]; closes: PrClosingIssue[] }
+/** Everything one refetch read (#1056), before anything is stored; no checks: their read failed (#790). */
+interface MrReads { read: MrPageRead; notes: MrNote[]; methods: MergeMethod[]; closes: PrClosingIssue[]; checks?: CheckRow[] }
 
 const projectRoute = (repository: string): string => `projects/${projectPath(repository)}`;
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -191,6 +192,16 @@ async function restOfNotes(sync: GitlabSync, repository: string, number: number,
   return notes;
 }
 
+// The head's jobs. A failure is logged and costs only them: the page is worth showing without
+async function checksRead(sync: GitlabSync, repository: string, number: number): Promise<CheckRow[] | undefined> {
+  try {
+    return await readCheckRows(sync, repository, number);
+  } catch (err) {
+    sync.log[isRateLimited(err) ? 'debug' : 'error'](`read model: the jobs of ${sync.host}/${repository}!${number} were not read: ${reasonOf(err)}`);
+    return undefined;
+  }
+}
+
 // The note reviews, then the approvals reconciled against every stored review of the MR, the ones just written included
 function storeReviews(db: ReadModel, mr: MrRows, notes: readonly MrNote[], approvedBy: readonly string[]): boolean[] {
   const fromNotes = noteReviewsOf(mr.key, notes).map((row) => db.upsertReview(row, 'sync'));
@@ -207,16 +218,22 @@ function storeComments(db: ReadModel, key: PullKey, rows: readonly CommentRow[])
   return gone.length > 0 || written.some(Boolean);
 }
 
-// One transaction: the repos row with the methods, the MR's list rows as the round writes them, the page, the closes, the reviews and the
-// comments. Every writer runs: the array is built whole before some()
+// One transaction: the repos row with the methods, the MR's list rows as the round writes them, the page, the closes, the checks, the
+// reviews and the comments. Every writer runs: the array is built whole before some(). Jobs not read leave the stored ones, and no pipeline
+// beside them, so the next round finds them due (#790)
 function storeMrPage(sync: GitlabSync, repository: string, reads: MrReads): SyncKind[] {
   const { db } = sync;
-  const { mr, repo, page, approvedBy } = reads.read;
+  const { repo, page, approvedBy } = reads.read;
+  const { checks } = reads;
+  const mr: MrRows = checks === undefined ? { ...reads.read.mr, poll: { ...reads.read.mr.poll, checks: null } } : reads.read.mr;
   const url = buildPrLink({ host: sync.host, repository, number: mr.key.number });
   return db.transaction((): SyncKind[] => {
     const repoWritten = db.setRepo({ ...repo, methods: reads.methods });
     const stored = storeMr(db, mr);
-    const pull = [db.setPullPage(mr.key, page), db.setPullCloses(mr.key, reads.closes), ...storeReviews(db, mr, reads.notes, approvedBy)].some(Boolean);
+    const pull = [
+      db.setPullPage(mr.key, page), db.setPullCloses(mr.key, reads.closes), checks !== undefined && db.setPullChecks(mr.key, checks),
+      ...storeReviews(db, mr, reads.notes, approvedBy),
+    ].some(Boolean);
     const comments = storeComments(db, mr.key, commentsOf(mr.key, url, reads.notes));
     return [
       ...(stored.issue ? ['issues' as const] : []), ...(repoWritten ? ['repo' as const] : []), ...(stored.pull || pull ? ['pulls' as const] : []),
@@ -232,9 +249,9 @@ function removeMr(sync: GitlabSync, repository: string, number: number): { outco
   return { outcome: 'gone', kinds: ['issues'] };
 }
 
-/** One MR's page from GitLab (#1056): the page query, the notes past its first 100, the project's merge settings and the closing issues,
- * then everything in one transaction. gone: the project has no such MR, and its rows are removed. skipped: a state the Hive does not know,
- * nothing stored. A failed read throws before any write. */
+/** One MR's page from GitLab (#1056): the page query, the notes past its first 100, the project's merge settings, the closing issues
+ * and the head's jobs (#790), then everything in one transaction. gone: the project has no such MR, and its rows are removed. skipped: a state the Hive does not know,
+ * nothing stored. A failed read throws before any write, but the jobs', which the page does without. */
 export async function refetchGitlabPr(sync: GitlabSync, repository: string, number: number): Promise<{ outcome: Exclude<RefetchOutcome, 'failed'>; kinds: SyncKind[] }> {
   const answer = await sync.api.graphql(GITLAB_MR_PAGE_QUERY, { fullPath: repository, iid: String(number), after: null });
   const read = mrPageRowsOf(sync.host, sync.source, repository, answer.body);
@@ -246,7 +263,7 @@ export async function refetchGitlabPr(sync: GitlabSync, repository: string, numb
   const notes = await restOfNotes(sync, repository, number, read);
   const methods = methodsOf((await sync.api.get(projectRoute(repository))).body);
   const closes = closesOf(sync.host, await listAll(sync.api, `${projectRoute(repository)}/merge_requests/${number}/closes_issues?per_page=100`));
-  const kinds = storeMrPage(sync, repository, { read, notes, methods, closes });
+  const kinds = storeMrPage(sync, repository, { read, notes, methods, closes, checks: await checksRead(sync, repository, number) });
   return { outcome: kinds.length > 0 ? 'changed' : 'unchanged', kinds };
 }
 
