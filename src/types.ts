@@ -2223,6 +2223,9 @@ export interface SettingsBody {
   /** Saved stage name → new name (#861). The form sends it only when a stage was renamed; an API caller that omits it renames nothing. Never
    * written to hive.config.json. */
   stageRenames?: Record<string, string>;
+  /** Saved stage name → the new stage its tasks go to (#368), for a stage this save removes. The form sends it only when the user replaced a
+   * flow's stages; an API caller that omits it leaves them to destinationOf. Never written to hive.config.json. */
+  stageMoves?: Record<string, string>;
 }
 
 export interface SettingsResult {

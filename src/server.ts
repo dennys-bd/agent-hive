@@ -1069,7 +1069,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     pollInBackground(refreshPlanLimits);
   }
 
-  async function reconfigure(config: Config, sources: Map<string, Source>, renames: Record<string, string>, stageRenames: Record<string, string>): Promise<void> {
+  async function reconfigure(config: Config, sources: Map<string, Source>, renames: Record<string, string>, stageRenames: Record<string, string>, moves: Record<string, string>): Promise<void> {
     if (!live) throw new Error('Hive não configurado: use configure()');
     const runtime = await activate(config, sources);
     live = { runtime, state: live.state };
@@ -1080,11 +1080,15 @@ export function createServer(deps: ServerDeps): HiveServer {
     if (Object.keys(stageRenames).length > 0) await dispatch({ type: 'renameStages', renames: stageRenames }); // #861: before setStages, so no renamed stage reads as deleted
     // #957: awaited before the fills below, so none reads the old account's windows. It fills only when it dropped them, and then can spawn
     if (!isDeepStrictEqual(live.state.accounts, config.accounts)) await dispatch({ type: 'setAccounts', accounts: config.accounts });
-    // setBudget, setUsageRules, setStages and setWorkspaces run fill, whose effects (deleteActivity, sourceAction, spawn) can take a
+    // setStages, setBudget, setUsageRules and setWorkspaces run fill, whose effects (deleteActivity, sourceAction, spawn) can take a
     // while: POST /settings answers once the config is written and reduced, not after those effects settle (#476). renameSources,
     // setDeleteActivity, setShutdownIdle, setApprovalMinutes, setRateLimitWait, setDefaultAgent and setSources emit no effects, so they stay awaited. queueSave only
     // serializes the config write and the reductions themselves, never the effects a reduction fires: those stay pinned to
     // the runtime live held when dispatch reduced them, so a later save's own runtime swap cannot redirect them (#476).
+    // Before setStages, whose fill records the default agent on the runs it starts (#925)
+    if (live.state.defaultAgent !== config.defaultAgent) await dispatch({ type: 'setDefaultAgent', agent: config.defaultAgent });
+    // #368: before every other fill, so a budget or a rule this save loosens starts no agent in a stage that is about to go
+    if (!isDeepStrictEqual(live.state.flows, config.comb.flows)) dispatchInBackground({ type: 'setStages', flows: config.comb.flows, ...(Object.keys(moves).length > 0 && { moves }) }); // #134, #564: they travel together
     if (!isDeepStrictEqual(live.state.budget, config.budget)) dispatchInBackground({ type: 'setBudget', budget: config.budget });
     if (!isDeepStrictEqual(live.state.usageRules, config.usageRules)) {
       dispatchInBackground({ type: 'setUsageRules', usageRules: config.usageRules });
@@ -1094,8 +1098,6 @@ export function createServer(deps: ServerDeps): HiveServer {
     if (live.state.shutdownIdleMinutes !== config.shutdownIdleMinutes) await dispatch({ type: 'setShutdownIdle', minutes: config.shutdownIdleMinutes });
     if (live.state.approvalMinutes !== config.approvalMinutes) await dispatch({ type: 'setApprovalMinutes', minutes: config.approvalMinutes });
     if (live.state.rateLimitWaitMinutes !== config.rateLimitWaitMinutes) await dispatch({ type: 'setRateLimitWait', minutes: config.rateLimitWaitMinutes }); // #805
-    if (live.state.defaultAgent !== config.defaultAgent) await dispatch({ type: 'setDefaultAgent', agent: config.defaultAgent }); // #925
-    if (!isDeepStrictEqual(live.state.flows, config.comb.flows)) dispatchInBackground({ type: 'setStages', flows: config.comb.flows }); // #134, #564: they travel together
     await dispatch({ type: 'setSources', sources: config.comb.sources.map((b) => b.name) }); // every save (#180): a removed source's tasks go missing at the next poll
     dispatchInBackground({ type: 'setWorkspaces', ...workspaceScope(config) }); // every save (#179): a new default or workspace can place a waiting task
     pollInBackground();
@@ -1357,7 +1359,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       return;
     }
     const current = live && { config: live.runtime.config, state: live.state };
-    const refusal = (await workspacesRefusal(config, machineFor, current)) ?? (await nestedRefusal(config, machineFor, current?.config)) ?? (await forkRefusal(config, machineFor, current?.config)) ?? setupRefusal(config, machineFor) ?? renamesRefusal(body.renames, config, current) ?? hiveSourceRefusal(config, current?.state, config.language ?? effectiveLanguage()) ?? strandedRefusal(config, current?.state, movedStages(body.stageRenames)) ?? (await accountsRefusal(body.accounts, deps.credentialsEnv, current?.config.accounts)); // all before any write (#278, #299, #653, #1045, #565, #952, #964); #932: each workspace on its machine
+    const refusal = (await workspacesRefusal(config, machineFor, current)) ?? (await nestedRefusal(config, machineFor, current?.config)) ?? (await forkRefusal(config, machineFor, current?.config)) ?? setupRefusal(config, machineFor) ?? renamesRefusal(body.renames, config, current) ?? hiveSourceRefusal(config, current?.state, config.language ?? effectiveLanguage()) ?? strandedRefusal(config, current?.state, movedStages(body.stageRenames), body.stageMoves) ?? (await accountsRefusal(body.accounts, deps.credentialsEnv, current?.config.accounts)); // all before any write (#278, #299, #653, #1045, #565, #952, #964); #932: each workspace on its machine
     if (refusal) {
       res.status(refusal.status).json({ error: refusal.message, code: refusal.code, machine: refusal.machine, reason: refusal.reason }); // #932: an unavailable machine's id and why; absent fields drop out
       return;
@@ -1376,7 +1378,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     try {
       await writeConfigFile(home, config);
       log.info('settings saved');
-      await (live ? reconfigure(config, sources, body.renames ?? {}, movedStages(body.stageRenames)) : configure(config, sources)); // a first setup has no tasks to carry (#278)
+      await (live ? reconfigure(config, sources, body.renames ?? {}, movedStages(body.stageRenames), body.stageMoves ?? {}) : configure(config, sources)); // a first setup has no tasks to carry (#278)
     } catch (err) {
       switched.undo();
       res.status(HTTP_SERVER_ERROR).json({ error: errorMessage(err) });
