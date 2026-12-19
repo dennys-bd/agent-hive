@@ -222,6 +222,23 @@ test('parseCi reads a signatures rule from the base\'s rulesets too, which refUp
   assert.equal(parseCi([A], { p0: ruled(['PULL_REQUEST', 'DELETION', 7]) })[0].unsigned, undefined);
 });
 
+test('required on a GitLab MR is every job without allow_failure, with no fallback: an optional failure fails only all, a read of optional jobs alone passes, one with no job holds unless it runs no CI (#790)', () => {
+  const mr = (checks: CiCheck[], extra: Partial<CiPrRead> = {}): CiPrRead => read(checks, { byJob: true, ...extra });
+  const lint: CiCheck = { ...check('lint', 'failure'), optional: true };
+  const [required, all] = [{ ciChecks: 'required' as const }, { ciChecks: 'all' as const }];
+  assert.deepEqual(ciVerdict([mr([check('build', 'success'), lint])], required), { kind: 'passed', fellBack: false });
+  assert.equal(ciVerdict([mr([check('build', 'success'), lint])], all).kind, 'failed');
+  assert.deepEqual(ciVerdict([mr([lint])], required), { kind: 'passed', fellBack: false });
+  assert.equal(ciVerdict([mr([check('build', 'failure'), lint])], required).kind, 'failed');
+  assert.deepEqual([ciVerdict([mr([])], required).kind, ciVerdict([mr([], { noCi: true })], required).kind], ['pending', 'passed']);
+});
+
+test('a blocked job is listed as blocked while it waits, and no longer once it ended (#790)', () => {
+  assert.deepEqual(stageChecks([{ ...check('deploy', 'pending'), blocked: true }, { ...check('build', 'success'), blocked: true }]), [
+    { name: 'build', state: 'success' }, { name: 'deploy', state: 'pending', blocked: true },
+  ]);
+});
+
 test('an unread read (a GitLab PR, #1052) counts no check and never passes: beside a passed PR the verdict is pending and names it; a failure elsewhere still fails', () => {
   const mr = 'https://gitlab.com/acme/app/-/merge_requests/3';
   const unread: CiPrRead = { url: mr, head: '', checks: [], unread: true };

@@ -622,11 +622,11 @@ export interface CiPrRead {
   byJob?: true; // #790: a GitLab MR, where each check's `optional` says what is required, not `required`
   unread?: true; // #1052: a GitLab PR, whose CI is not read until #790: no checks, the wait holds and names it
 }
-/** A failed Actions run to re-run (#834), by its repository (owner/name) and id. */
-export interface CiRerun { repo: string; runId: number }
+/** A failed run to re-run (#834), by its host, its repository and its id: an Actions run, or a GitLab project's pipeline (#790). */
+export interface CiRerun { host: string; repo: string; runId: number }
 /** One considered check as the running block shows it (#914): completedAt only once it finished; url only an https link; queuedAt: a queued
- * check run's suite creation, what ciClock judges the queue from (#598). */
-export interface StageCiCheck { name: string; state: PrCheck['state']; url?: string; startedAt?: string; queuedAt?: string; completedAt?: string }
+ * check run's suite creation, what ciClock judges the queue from (#598); blocked: it waits on an earlier job, so no clock runs on it (#790). */
+export interface StageCiCheck { name: string; state: PrCheck['state']; url?: string; startedAt?: string; queuedAt?: string; completedAt?: string; blocked?: true }
 
 /** The CI read of a wait in flight (#834): when it started (the queue's clock for a missing check, an awaiting, a no-PR or a noRerun wait (#598),
  * and the fact log's duration), the head commits whose failures were re-run, the last read's count for the card, and the flags that keep a

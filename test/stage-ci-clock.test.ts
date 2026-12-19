@@ -69,7 +69,7 @@ test('after a push the new checks bring their own start: the wait stays open whe
 test('a failure long after the wait\'s start still re-runs once under rerunOnce: the re-run\'s checks get fresh clocks (#598)', () => {
   const s = polled({ rerunOnce: true, timeout: '30m' }).state;
   const late = read(s, [pr([check('build', 'failure', { runId: 11, startedAt: plus(s, 100), at: plus(s, 110) })])], plus(s, 120));
-  assert.deepEqual(effectOf(late.effects, 'ciRerun')?.runs, [{ repo: 'o/r', runId: 11 }]);
+  assert.deepEqual(effectOf(late.effects, 'ciRerun')?.runs, [{ host: 'github.com', repo: 'o/r', runId: 11 }]);
   assert.equal(effectOf(late.effects, 'ciCollect'), undefined);
 });
 
@@ -81,19 +81,46 @@ test('a failure read as pending after its re-run is queued, not running from its
   assert.deepEqual([live(stale)?.stopped, live(stale)?.ci?.checks], [undefined, [{ name: 'build', state: 'pending' }]]);
 });
 
-test('ciClock judges the last read\'s checks; with no checks yet it fails only a no-PR wait past queueTimeout (#598)', () => {
+test('ciClock judges the last read\'s checks, and a no-PR wait past queueTimeout (#598)', () => {
   const s = polled({ timeout: '30m', queueTimeout: '1h' }).state;
   const clock = (state: State, minutes: number): Reduced => reduce(state, { type: 'ciClock', activityId: live(state)?.id ?? 'none', at: plus(s, minutes) });
   const running = read(s, [pr([check('test', 'pending', { startedAt: plus(s, 0) })])], plus(s, 1)).state;
   assert.equal(clock(running, 29).state, running);
   const ended = clock(running, 31);
   assert.deepEqual([ended.effects, errorOf(ended.state), outputOf(ended.state)], [[], 'CI failed: test (ran over 30m)', 'CI timed out · test (ran over 30m)']);
-  assert.equal(clock(s, 48 * 60).state, s, 'no read yet and no PR known: nothing to judge');
   assert.equal(errorOf(clock(read(s, [], plus(s, 1)).state, 61).state), 'CI failed: no open PR (queued over 1h)');
   const ticked = { type: 'ciClock', activityId: live(running)?.id ?? '', at: plus(s, 31) } as const;
   assert.ok(deriveFacts(running, reduce(running, ticked).state, ticked, Date.now()).some((r) => r.event === 'ci.ended' && r.verdict === 'failed'));
   assert.equal(describeEvent({ type: 'ciClock', activityId: 'abcdef123456', at: 'x' }), 'ciClock activity=abcdef12');
   reduce(deepFreeze(running), ticked);
+});
+
+test('a wait no read ever answered ends on queueTimeout from its start, saying so; never with no queueTimeout, after a read or once passed (#790)', () => {
+  const clock = (state: State, minutes: number): Reduced => reduce(state, { type: 'ciClock', activityId: live(state)?.id ?? 'none', at: plus(state, minutes) });
+  const s = polled({ timeout: '10m', queueTimeout: '1h' }).state;
+  assert.equal(clock(s, 59).state, s);
+  const ended = clock(s, 61);
+  assert.deepEqual([errorOf(ended.state), outputOf(ended.state)], ['CI failed: CI could not be read (queued over 1h)', 'CI timed out · CI could not be read (queued over 1h)']);
+  const unlimited = polled({ timeout: '10m' }).state;
+  assert.equal(clock(unlimited, 48 * 60).state, unlimited);
+  const seen = read(s, [pr([check('build', 'pending', { startedAt: plus(s, 60) })])], plus(s, 60)).state;
+  assert.equal(clock(seen, 62).state, seen, 'a read answered once: its checks are judged');
+  const retried = polled({ queueTimeout: '1h', rerunOnce: true }).state;
+  const rerun = read(retried, [pr([check('build', 'failure', { runId: 1 })])], plus(retried, 60)).state;
+  const booted = { ...rerun, activities: rerun.activities.map(({ ci, ...a }) => ({ ...a, ...(ci === undefined ? {} : { ci: { ...ci, checks: undefined } }) })) };
+  assert.equal(clock(booted, 62).state, booted, 'a boot keeps no checks, but the re-run says the CI was read');
+  const both = polled({ conditions: ['approval', 'ci'], queueTimeout: '1h' }).state;
+  const passed = read(both, [pr([check('build', 'success')])], plus(both, 1)).state;
+  assert.deepEqual(live(passed)?.wait?.passed, ['ci']);
+  assert.equal(clock(passed, 48 * 60).state, passed);
+});
+
+test('a job waiting on an earlier stage runs no clock; a queued one and a manual one that blocks count queueTimeout (#790)', () => {
+  const s = polled({ timeout: '10m', queueTimeout: '1h' }).state;
+  const late = (extra: Parameters<typeof check>[2]): string | undefined => errorOf(read(s, [pr([check('deploy', 'pending', extra)])], plus(s, 61)).state);
+  assert.equal(late({ blocked: true }), undefined);
+  assert.equal(late({ queuedAt: plus(s, 0) }), 'CI failed: deploy (queued over 1h)');
+  assert.equal(late({}), 'CI failed: deploy (queued over 1h)', 'a manual job: from the wait\'s start');
 });
 
 test('an open PR that reports no check yet ends on queueTimeout from the wait\'s start, as no checks; ciClock judges it from the last read (#598)', () => {

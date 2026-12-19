@@ -43,7 +43,7 @@ test('every check a success merges passed into the record, drops the wait and mo
 test('with rerunOnce a failure re-runs its Actions runs, each once, and keeps waiting; the same head failing again fetches the logs (#834)', () => {
   const s = polled({ rerunOnce: true }).state;
   const first = read(s, [pr([check('build', 'failure', { runId: 11 }), check('test', 'failure', { runId: 11 }), check('lint', 'pending')])]);
-  assert.deepEqual(effectOf(first.effects, 'ciRerun'), { type: 'ciRerun', activityId: live(s)?.id, runs: [{ repo: 'o/r', runId: 11 }] });
+  assert.deepEqual(effectOf(first.effects, 'ciRerun'), { type: 'ciRerun', activityId: live(s)?.id, runs: [{ host: 'github.com', repo: 'o/r', runId: 11 }] });
   assert.deepEqual([live(first.state)?.ci?.reran, live(first.state)?.stopped, first.state.tasks[0].stage], [['h1'], undefined, 'ci']);
   const again = read(first.state, [pr([check('build', 'failure', { runId: 12, at: LATER })])]);
   assert.equal(effectOf(again.effects, 'ciRerun'), undefined);
@@ -65,10 +65,38 @@ test('after a re-run, a failure GitHub has not flipped to pending yet reads as p
   assert.ok(effectOf(refused.effects, 'ciCollect'), 'a re-run that never started fails once the grace is over');
 });
 
+const MR = 'https://gitlab.com/acme/app/-/merge_requests/3';
+// A failed check of an MR (#790), in the pipeline `pipeline` of `project`, as its run to retry
+const onGitlab = (name: string, pipeline: number, project = 'acme/app', url = MR): CiCheck => ({ name, pr: url, state: 'failure', runId: pipeline, gitlab: { project, pipeline, job: 1 } });
+const mr = (checks: CiCheck[], extra: Partial<CiPrRead> = {}, url = MR): CiPrRead => ({ url, head: 'h1', byJob: true, checks, ...extra });
+
+test('two failed jobs of one GitLab pipeline ask one re-run, a failed bridge another in its child\'s project, and equal ids on two hosts two (#790)', () => {
+  const runsOf = (...prs: CiPrRead[]) => effectOf(read(polled({ rerunOnce: true }).state, prs).effects, 'ciRerun')?.runs;
+  const own = { host: 'gitlab.com', repo: 'acme/app', runId: 900 };
+  assert.deepEqual(runsOf(mr([onGitlab('build', 900), onGitlab('test', 900), onGitlab('deploy', 950, 'acme/infra')])), [own, { host: 'gitlab.com', repo: 'acme/infra', runId: 950 }]);
+  const other = 'https://git.example.com/acme/app/-/merge_requests/3';
+  assert.deepEqual(runsOf(mr([onGitlab('build', 900)]), mr([onGitlab('build', 900, 'acme/app', other)], {}, other)), [own, { ...own, host: 'git.example.com' }]);
+});
+
+test('a failed external status beside a failed job cannot be re-run: the logs are fetched; without the right to retry the wait holds (#790)', () => {
+  const s = polled({ rerunOnce: true }).state;
+  const { effects } = read(s, [mr([onGitlab('build', 900), { name: 'jenkins', pr: MR, state: 'failure' }])]);
+  assert.deepEqual([effectOf(effects, 'ciRerun'), effectOf(effects, 'ciCollect')?.failed.length], [undefined, 2]);
+  assert.equal(live(read(s, [mr([onGitlab('build', 900)], { canPush: false })]).state)?.ci?.noRerun, true);
+});
+
+test('a GitHub PR and a GitLab MR pass the wait only when both pass (#790)', () => {
+  const ok = { name: 'build', pr: MR, state: 'success' as const };
+  const s = polled().state;
+  assert.equal(read(s, [pr([check('build', 'success')]), mr([{ ...ok, state: 'pending' }])]).state.tasks[0].stage, 'ci');
+  assert.equal(read(s, [pr([check('build', 'pending')]), mr([ok])]).state.tasks[0].stage, 'ci');
+  assert.equal(read(s, [pr([check('build', 'success')]), mr([ok])]).state.tasks[0].stage, 'review');
+});
+
 test('a new head after a re-run gets its own re-run (#834)', () => {
   const first = read(polled({ rerunOnce: true }).state, [pr([check('build', 'failure', { runId: 11 })])]).state;
   const pushed = read(first, [pr([check('build', 'failure', { runId: 21 })], 'h2')]);
-  assert.deepEqual(effectOf(pushed.effects, 'ciRerun')?.runs, [{ repo: 'o/r', runId: 21 }]);
+  assert.deepEqual(effectOf(pushed.effects, 'ciRerun')?.runs, [{ host: 'github.com', repo: 'o/r', runId: 21 }]);
   assert.deepEqual(live(pushed.state)?.ci?.reran, ['h1', 'h2']);
 });
 
@@ -148,7 +176,7 @@ test('the log names a read by its PRs\' numbers and a failure by its checks\' na
   assert.equal(describeEvent({ type: 'ciRead', activityId: 'abcdef123456', at: 'x', prs: [] }), 'ciRead activity=abcdef12 prs=-');
   const failed = describeEvent({ type: 'ciFailed', activityId: 'abcdef123456', names: ['build', 'test'], output: 'secret log' });
   assert.equal(failed, 'ciFailed activity=abcdef12 failed=build,test');
-  assert.equal(describeEffect({ type: 'ciRerun', activityId: 'abcdef123456', runs: [{ repo: 'o/r', runId: 11 }] }), 'ciRerun activity=abcdef12 runs=11');
+  assert.equal(describeEffect({ type: 'ciRerun', activityId: 'abcdef123456', runs: [{ host: 'github.com', repo: 'o/r', runId: 11 }] }), 'ciRerun activity=abcdef12 runs=11');
   assert.equal(describeEffect({ type: 'ciCollect', activityId: 'abcdef123456', failed: [check('build', 'failure')] }), 'ciCollect activity=abcdef12 failed=build');
   assert.equal(describeEffect({ type: 'ciRead', activityId: 'abcdef123456' }), 'ciRead activity=abcdef12');
 });

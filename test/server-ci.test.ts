@@ -123,7 +123,7 @@ test('a query that fails logs and only ticks each wait\'s clock; a PR the answer
 
 test('ciRerun runs gh run rerun --failed per run, an argv array with a 60 s timeout; a failure is logged and the next run still goes (#834)', async () => {
   const h = harness(stateOf([]), undefined, (args) => { if (args[2] === '11') throw new Error('gh run: not found\nmore'); return ''; });
-  await h.reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ repo: 'acme/app', runId: 11 }, { repo: 'acme/site', runId: 12 }] });
+  await h.reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ host: 'github.com', repo: 'acme/app', runId: 11 }, { host: 'github.com', repo: 'acme/site', runId: 12 }] });
   assert.deepEqual(h.calls, [
     { args: ['run', 'rerun', '11', '--failed', '-R', 'acme/app'], timeout: GH_TIMEOUT_MS }, { args: ['run', 'rerun', '12', '--failed', '-R', 'acme/site'], timeout: GH_TIMEOUT_MS },
   ]);
@@ -236,7 +236,7 @@ async function rerunTokens(ghEnv: GhEnv): Promise<(string | undefined)[]> {
   const tokens: (string | undefined)[] = [];
   const exec: Exec = async (_file, _args, opts) => { tokens.push(opts?.env?.GH_TOKEN); return { stdout: '' }; };
   const reader = createCiReader({ gql: async () => ({}), gitlab: async () => undefined, exec: withGhEnv(exec, ghEnv), dispatch: async () => [], log: { error: () => undefined }, state: () => stateOf([]), now: () => NOW });
-  await reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ repo: 'acme/app', runId: 11 }] });
+  await reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ host: 'github.com', repo: 'acme/app', runId: 11 }] });
   return tokens;
 }
 
