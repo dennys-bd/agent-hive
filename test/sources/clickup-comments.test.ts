@@ -370,6 +370,42 @@ const cases: Array<[string, unknown, string]> = [
   ['a table without cells', [{ type: 'table-embed', 'table-embed': { rows: [] } }], '\\[table-embed\\]'],
   ['a table that is null', [{ type: 'table-embed', 'table-embed': null }], '\\[table-embed\\]'],
   [
+    'siblings after a skipped indent stay siblings',
+    [...line('a', { list: 'bullet' }), ...line('b', { list: 'bullet', indent: 2 }), ...line('c', { list: 'bullet', indent: 2 })],
+    '- a\n  - b\n  - c',
+  ],
+  ['a shallower item after a skipped indent', [...ordered('a'), ...ordered('b', 3), ...ordered('c', 2)], '1. a\n   1. b\n   2. c'],
+  // an empty `- ` under a text line would read as a setext underline and make the parent a heading
+  [
+    'an empty item holds a space entity',
+    [...line('a', { list: 'bullet' }), nl({ list: 'bullet', indent: 1 }), nl({ list: 'unchecked' })],
+    '- a\n  - &nbsp;\n- [ ] &nbsp;',
+  ],
+  [
+    'typed segments with an empty text',
+    [{ type: 'image', text: '', image: { url: 'https://e.com/a.png' } }, { type: 'tag', text: '', user: { username: 'Ana' } }, { type: 'widget', text: '' }],
+    '![](https://e.com/a.png)@Ana\\[widget\\]',
+  ],
+  ['a mention whose text has a break is one mention', [{ type: 'tag', text: 'a\nb', user: { username: 'Ana' } }], '@Ana'],
+  [
+    'embeds in a code line keep their label',
+    [{ text: 'ping ' }, { type: 'tag', user: { username: 'Ana' } }, { type: 'image', attributes: { alt: 'pic' } }, { type: 'widget' }, nl({ 'code-block': 'js' })],
+    '```js\nping @Anapic[widget]\n```',
+  ],
+  [
+    'embeds in a cell',
+    [tableSeg(1, 2, { '1:1': cellOf({ insert: { image: 'https://e.com/a.png' } }), '1:2': cellOf({ insert: { widget: {} } }) })],
+    '| ![](https://e.com/a.png) | \\[widget\\] |\n| --- | --- |',
+  ],
+  [
+    'a table beside text is a block of its own',
+    [{ text: 'before' }, tableSeg(1, 1, { '1:1': cellOf({ insert: 'h' }) }), { text: 'after\n' }],
+    'before\n\n| h |\n| --- |\n\nafter',
+  ],
+  ['a bare URL is not escaped', [{ text: 'see https://e.com/~ana/_next/a and ~x~' }], 'see https://e.com/~ana/_next/a and \\~x\\~'],
+  ['a URL with brackets keeps them escaped', [{ text: 'https://e.com/](x)' }], 'https://e.com/\\](x)'],
+  ['lines that would read as a table', [{ text: 'a\n:--\n| --- |' }], 'a\\\n\\:--\\\n\\| --- |'],
+  [
     'malformed segments',
     [null, 5, 'x', { text: 5 }, { text: 'ok', attributes: 'bad' }, nl({ header: 'x', list: 5, 'code-block': false })],
     'ok',

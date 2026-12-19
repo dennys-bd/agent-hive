@@ -9,19 +9,27 @@ interface Group { key: string; lines: Line[] }
 
 const LIST_KINDS = new Set(['bullet', 'ordered', 'checked', 'unchecked']);
 const TABLE_EMBED = 'table-embed';
+const WHOLE = new Set<unknown>(['image', 'tag']);
 const MAX_HEADER = 6;
+/** An empty item right under a text line would read as a setext underline and turn that line into a heading. */
+const EMPTY_ITEM = '&nbsp;';
 
 const isRec = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
 const has = (value: unknown): boolean => value !== undefined && value !== null && value !== false;
 const attrsOf = (seg: Rec): Rec => (isRec(seg.attributes) ? seg.attributes : {});
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 // the app reads GFM, where `~` opens a strikethrough
-const escapeGfm = (text: string): string => escapeText(text).replace(/~/g, '\\~');
+const escapeMarks = (text: string): string => escapeText(text).replace(/~/g, '\\~');
 
-/** A line that would read as a setext underline is escaped on top of the block starts adf.ts handles. */
+/** A bare URL is left as it is, since the app links it by itself and a backslash would become part of the address. The run ends at
+ * any character that could close a link or open a mark, and `split` puts the URLs at the odd places. */
+const escapeGfm = (text: string): string =>
+  text.split(/(\bhttps?:\/\/[^\s<>\\`*[\]]+)/).map((part, index) => (index % 2 === 1 ? part : escapeMarks(part))).join('');
+
+/** What GFM adds to the block starts adf.ts handles: a setext underline and a table's row or delimiter. */
 function escapeStart(text: string): string {
   const line = escapeLineStarts(text);
-  return line.startsWith('=') ? `\\${line}` : line;
+  return /^(=|\||:-)/.test(line) ? `\\${line}` : line;
 }
 
 export function commentToMarkdown(segments: unknown): string {
@@ -29,25 +37,35 @@ export function commentToMarkdown(segments: unknown): string {
   return grouped(toLines(segments)).map(renderGroup).filter((block) => block !== '').join('\n\n');
 }
 
-/** The "\n" ends the line before it and its attributes are the line's; a last line with no "\n" is plain. */
+/** An embed, or a segment with no text, is one piece; an empty text with no type holds nothing. */
+const isWhole = (seg: Rec): boolean => WHOLE.has(seg.type) || typeof seg.text !== 'string' || (seg.text === '' && typeof seg.type === 'string');
+
+/** The "\n" ends the line before it and its attributes are the line's; a last line with no "\n" is plain. A table is a line of its
+ * own, and the "\n" right after it only ends it. */
 function toLines(segments: unknown[]): Line[] {
   const lines: Line[] = [];
   let current: Rec[] = [];
+  let endsTable = false;
+  const push = (attrs: Rec): void => {
+    if (!endsTable || current.length > 0) lines.push({ segs: current, attrs });
+    current = [];
+    endsTable = false;
+  };
   for (const seg of segments) {
     if (!isRec(seg)) continue;
-    if (typeof seg.text !== 'string') {
-      current.push(seg);
-      continue;
+    if (seg.type === TABLE_EMBED) {
+      if (current.length > 0) push({});
+      lines.push({ segs: [seg], attrs: {} });
+      endsTable = true;
+    } else if (isWhole(seg)) current.push(seg);
+    else {
+      String(seg.text).replace(/\r/g, '').split('\n').forEach((part, index) => {
+        if (index > 0) push(attrsOf(seg));
+        if (part !== '') current.push({ ...seg, text: part });
+      });
     }
-    seg.text.replace(/\r/g, '').split('\n').forEach((part, index) => {
-      if (index > 0) {
-        lines.push({ segs: current, attrs: attrsOf(seg) });
-        current = [];
-      }
-      if (part !== '') current.push({ ...seg, text: part });
-    });
   }
-  if (current.length > 0) lines.push({ segs: current, attrs: {} });
+  if (current.length > 0) push({});
   return lines;
 }
 
@@ -95,8 +113,15 @@ function renderGroup({ key, lines }: Group): string {
   return paragraphs(lines);
 }
 
-/** Code is raw: no marks, no escaping. */
-const rawText = (segs: Rec[]): string => segs.map((seg) => (typeof seg.text === 'string' ? seg.text : '')).join('');
+/** Code is raw: no marks, no escaping; an embed in it reads as its label. */
+const rawText = (segs: Rec[]): string => segs.map(label).join('');
+
+function label(seg: Rec): string {
+  if (seg.type === 'tag') return `@${mentionName(seg)}`;
+  if (seg.type === 'image') return altOf(seg) || '[image]';
+  if (typeof seg.text === 'string' && seg.text !== '') return seg.text;
+  return typeof seg.type === 'string' ? `[${seg.type}]` : '';
+}
 
 /** Neighbouring non-blank lines get a hard break; blank lines stay, except at the two ends, and nothing breaks before one. */
 function paragraphs(lines: Line[]): string {
@@ -116,21 +141,23 @@ function heading(line: Line): string {
   return `${'#'.repeat(headerLevel(line.attrs) ?? 1)} ${body}`.trimEnd();
 }
 
-/** Items nest by indent, padded to the parent's content offset; an indent that skips a level is clamped, and ordered items are numbered per level. */
+/** Items nest by indent, padded to the parent's content offset, and ordered items are numbered per level. The levels are the source's
+ * indents still open, so an indent that skips a level nests once and its siblings stay siblings. */
 function list(lines: Line[]): string {
-  const offsets: number[] = [];
-  const counters: number[] = [];
-  return lines.map((line) => {
-    const level = Math.min(indentOf(line.attrs), offsets.length);
-    const kind = listKind(line.attrs);
-    const number = kind === 'ordered' ? (counters[level] ?? 0) + 1 : 0;
+  const open: Array<{ indent: number; offset: number; number: number }> = [];
+  return lines.map(({ segs, attrs }) => {
+    const indent = indentOf(attrs);
+    let previous = 0;
+    for (let top = open.at(-1); top && top.indent >= indent; top = open.at(-1)) {
+      previous = top.number;
+      open.pop();
+    }
+    const pad = ' '.repeat(open.reduce((sum, level) => sum + level.offset, 0));
+    const kind = listKind(attrs);
+    const number = kind === 'ordered' ? previous + 1 : 0;
     const marker = kind === 'ordered' ? `${number}. ` : kind === 'checked' ? '- [x] ' : kind === 'unchecked' ? '- [ ] ' : '- ';
-    const pad = ' '.repeat(offsets.slice(0, level).reduce((sum, width) => sum + width, 0));
-    offsets.length = level;
-    offsets.push(kind === 'ordered' ? marker.length : 2);
-    counters.length = level;
-    counters.push(number);
-    return `${pad}${marker}${escapeStart(inline(line.segs))}`;
+    open.push({ indent, number, offset: kind === 'ordered' ? marker.length : 2 });
+    return `${pad}${marker}${escapeStart(inline(segs)).trimEnd() || EMPTY_ITEM}`;
   }).join('\n');
 }
 
@@ -149,9 +176,16 @@ function table(seg: Rec): string {
 function cell(cells: Rec, key: string): string {
   const value = Object.hasOwn(cells, key) ? cells[key] : undefined;
   const content = isRec(value) && Array.isArray(value.content) ? value.content : [];
-  const segments = content.flatMap((item): Rec[] => (isRec(item) && typeof item.insert === 'string' ? [{ text: item.insert, attributes: item.attributes }] : []));
+  const segments = content.filter(isRec).map(insertToSegment);
   const text = toLines(segments).map((line) => inline(line.segs).trim()).filter((line) => line !== '').join(' ');
   return text.replace(/\|/g, '\\|');
+}
+
+/** A cell holds Quill inserts: a string, or an embed as an object keyed by its type. */
+function insertToSegment({ insert, attributes }: Rec): Rec {
+  if (!isRec(insert)) return { text: insert, attributes };
+  const type = Object.keys(insert)[0];
+  return type === undefined ? {} : { type, [type]: insert[type], attributes };
 }
 
 /** A `!` right before a link would read back as an image, so it is escaped there. */
@@ -163,22 +197,28 @@ function inline(segs: Rec[]): string {
 function inlineSeg(seg: Rec): string {
   if (seg.type === 'image') return image(seg);
   if (seg.type === 'tag') return mention(seg);
-  if (typeof seg.text === 'string') return textRun(seg.text, attrsOf(seg));
+  if (typeof seg.text === 'string' && seg.text !== '') return textRun(seg.text, attrsOf(seg));
   return typeof seg.type === 'string' ? escapeGfm(`[${seg.type}]`) : '';
 }
 
+function altOf(seg: Rec): string {
+  const { alt } = attrsOf(seg);
+  return typeof alt === 'string' ? oneLine(alt) : '';
+}
+
 function image(seg: Rec): string {
-  const alt = typeof attrsOf(seg).alt === 'string' ? oneLine(attrsOf(seg).alt as string) : '';
-  const url = isRec(seg.image) ? safeHref(seg.image.url) : undefined;
+  const alt = altOf(seg);
+  const url = safeHref(isRec(seg.image) ? seg.image.url : seg.image);
   if (url === undefined) return alt === '' ? '[image]' : escapeGfm(alt);
   return `![${escapeGfm(alt)}](${url})`;
 }
 
+const mention = (seg: Rec): string => `@${escapeGfm(mentionName(seg))}`;
+
 /** The name comes from the user, then from the segment's text; a leading `@` is not doubled. */
-function mention(seg: Rec): string {
+function mentionName(seg: Rec): string {
   const names = [isRec(seg.user) ? seg.user.username : undefined, seg.text];
-  const name = names.map((value) => (typeof value === 'string' ? oneLine(value).replace(/^@+/, '') : '')).find((value) => value !== '');
-  return `@${escapeGfm(name ?? 'unknown')}`;
+  return names.map((value) => (typeof value === 'string' ? oneLine(value).replace(/^@+/, '') : '')).find((value) => value !== '') ?? 'unknown';
 }
 
 /** Marks nest link, strikethrough, bold, italic; code replaces bold and italic. The edge spaces stay outside, since a delimiter beside a space neither opens nor closes. */
