@@ -605,7 +605,12 @@ export const SPAWN_FAILED = 'start failed: ';
 export const DISCARD_FAILED = 'discard_failed';
 /** One CI check on a PR's last commit as a wait checking ci reads it (#834): #758's PrCheck (success, failure or pending; url: its page), with the
  * PR it was read on and, for a check run, the Actions run behind it: what a re-run and the log fetch name. */
-export interface CiCheck extends PrCheck { pr: string; runId?: number }
+export interface CiCheck extends PrCheck {
+  pr: string;
+  runId?: number; // the Actions run, or on GitLab the pipeline a re-run retries (#790); absent: nothing to re-run
+  optional?: true; // GitLab's allow_failure (#790)
+  gitlab?: { project: string; pipeline: number; job?: number }; // #790: where its log is; no job: the pipeline's own failed jobs
+}
 /** One open PR's CI as one read saw it (#834): its last commit and that commit's checks; required: its base branch's required check names,
  * absent when the branch protects none; awaiting: workflows awaiting a maintainer's approval; canPush false: the login may not re-run there (#854);
  * behind and unsigned: merge blocks a push clears (#669). */
@@ -614,6 +619,7 @@ export interface CiPrRead {
   behind?: true; // #669: mergeStateStatus BEHIND
   unsigned?: string[]; // #669: short shas of commits without a verified signature, only when the base requires signatures; absent when none
   required?: string[]; checks: CiCheck[]; awaiting?: string[]; canPush?: boolean; noCi?: true; // noCi: #11
+  byJob?: true; // #790: a GitLab MR, where each check's `optional` says what is required, not `required`
   unread?: true; // #1052: a GitLab PR, whose CI is not read until #790: no checks, the wait holds and names it
 }
 /** A failed Actions run to re-run (#834), by its repository (owner/name) and id. */
@@ -1358,7 +1364,10 @@ export interface PrThread { id: string; anchor: LineAnchor; outdated: boolean; r
  * it completed (a status context: when it was set). */
 // startedAt: a CheckRun's startedAt once IN_PROGRESS or COMPLETED, or a pending StatusContext's createdAt (#914); queuedAt: a queued check run's
 // check suite createdAt, only while queued, when the read asked it (#598)
-export interface PrCheck { name: string; state: 'success' | 'failure' | 'pending'; url?: string; at?: string; startedAt?: string; queuedAt?: string }
+export interface PrCheck {
+  name: string; state: 'success' | 'failure' | 'pending'; url?: string; at?: string; startedAt?: string; queuedAt?: string;
+  blocked?: true; // #790: a GitLab job waiting on an earlier one of its pipeline: no clock runs on it
+}
 /** The head commit's checks (#758): GitHub's rollup state, the latest completion, each check; awaiting: the workflows awaiting a maintainer's
  * approval (#854). */
 export interface PrChecks { state: PrCheck['state']; at?: string; items: PrCheck[]; awaiting?: string[] }
