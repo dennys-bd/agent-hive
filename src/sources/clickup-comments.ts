@@ -16,7 +16,7 @@ const has = (value: unknown): boolean => value !== undefined && value !== null &
 const attrsOf = (seg: Rec): Rec => (isRec(seg.attributes) ? seg.attributes : {});
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 // the app reads GFM, where `~` opens a strikethrough
-const escape = (text: string): string => escapeText(text).replace(/~/g, '\\~');
+const escapeGfm = (text: string): string => escapeText(text).replace(/~/g, '\\~');
 
 /** A line that would read as a setext underline is escaped on top of the block starts adf.ts handles. */
 function escapeStart(text: string): string {
@@ -137,7 +137,7 @@ function list(lines: Line[]): string {
 function table(seg: Rec): string {
   const embed = seg[TABLE_EMBED];
   if (!isRec(embed) || !Array.isArray(embed.rows) || !Array.isArray(embed.columns) || !isRec(embed.cells) || embed.rows.length === 0 || embed.columns.length === 0) {
-    return escape(`[${TABLE_EMBED}]`);
+    return escapeGfm(`[${TABLE_EMBED}]`);
   }
   const { cells, columns, rows } = embed as { cells: Rec; columns: unknown[]; rows: unknown[] };
   const grid = rows.map((_, row) => columns.map((__, column) => cell(cells, `${row + 1}:${column + 1}`)));
@@ -164,30 +164,30 @@ function inlineSeg(seg: Rec): string {
   if (seg.type === 'image') return image(seg);
   if (seg.type === 'tag') return mention(seg);
   if (typeof seg.text === 'string') return textRun(seg.text, attrsOf(seg));
-  return typeof seg.type === 'string' ? escape(`[${seg.type}]`) : '';
+  return typeof seg.type === 'string' ? escapeGfm(`[${seg.type}]`) : '';
 }
 
 function image(seg: Rec): string {
   const alt = typeof attrsOf(seg).alt === 'string' ? oneLine(attrsOf(seg).alt as string) : '';
   const url = isRec(seg.image) ? safeHref(seg.image.url) : undefined;
-  if (url === undefined) return alt === '' ? '[image]' : escape(alt);
-  return `![${escape(alt)}](${url})`;
+  if (url === undefined) return alt === '' ? '[image]' : escapeGfm(alt);
+  return `![${escapeGfm(alt)}](${url})`;
 }
 
 /** The name comes from the user, then from the segment's text; a leading `@` is not doubled. */
 function mention(seg: Rec): string {
   const names = [isRec(seg.user) ? seg.user.username : undefined, seg.text];
   const name = names.map((value) => (typeof value === 'string' ? oneLine(value).replace(/^@+/, '') : '')).find((value) => value !== '');
-  return `@${escape(name ?? 'unknown')}`;
+  return `@${escapeGfm(name ?? 'unknown')}`;
 }
 
 /** Marks nest link, strikethrough, bold, italic; code replaces bold and italic. The edge spaces stay outside, since a delimiter beside a space neither opens nor closes. */
 function textRun(text: string, attrs: Rec): string {
   const start = text.length - text.trimStart().length;
   const end = text.trimEnd().length;
-  if (start >= end) return escape(text);
+  if (start >= end) return escapeGfm(text);
   const core = text.slice(start, end);
-  let out = escape(core);
+  let out = escapeGfm(core);
   if (attrs.code === true) out = inlineCode(core);
   else {
     if (attrs.italic === true) out = `_${out}_`;
