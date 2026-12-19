@@ -49,7 +49,7 @@ test('⌘S writes the header back; a first {{ x }} saves as architect.md.liquid 
   const text = `${ARCH_TEXT}Run in {{ workspace }}.\n`;
   act(() => view().model.type(text));
   act(() => view().onSave());
-  expect(await screen.findByRole('status')).toHaveTextContent('renomeado para architect.md.liquid');
+  expect(await screen.findByText('renomeado para architect.md.liquid')).toHaveRole('status');
   expect(saves).toEqual([{ version: null, path: 'architect.md.liquid', text, from: 'architect.md' }]);
 });
 

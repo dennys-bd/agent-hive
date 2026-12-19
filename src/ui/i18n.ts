@@ -2340,9 +2340,10 @@ const en = {
   'shortcuts.searchOperations': 'search commands', // #584
   'shortcuts.searchTasks': 'search tasks', // #542
   'shortcuts.searchSettings': 'search settings', // #689
-  'shortcuts.searchPlugins': 'search plugins', // #313
+  'shortcuts.searchPlugins': 'search plugins or the open item', // #313, #1233
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
+  'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
   'shortcuts.newTerminal': 'new terminal',
   'shortcuts.splitSame': 'split with the same type', // #536
   'shortcuts.newSession': 'new session of the default agent',
@@ -2802,6 +2803,17 @@ const en = {
   'plugins.mode.label': 'mode',
   'plugins.mode.visual': 'visual',
   'plugins.mode.text': 'text',
+  // #1233: the note over a find with matches in hidden lines: a base, the current match's part, at most one ending
+  'plugins.find.some.one': '{n} match in a hidden line',
+  'plugins.find.some.other': '{n} matches in hidden lines',
+  'plugins.find.all.one': 'the only match is in a hidden line',
+  'plugins.find.all.other': 'all {n} matches are in hidden lines',
+  'plugins.find.current.one': ', the current one',
+  'plugins.find.current.other': ', including the current one',
+  'plugins.find.replace.one': ' · replace all changes it',
+  'plugins.find.replace.other': ' · replace all changes them',
+  'plugins.find.preview': ' · the preview leaves condition lines out',
+  'plugins.find.showText': 'show in text mode',
   'plugins.margin.label': 'annotations',
   'plugins.margin.switch': 'annotations margin',
   'plugins.margin.count': '· {count}',
@@ -6297,9 +6309,10 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchOperations': 'buscar comandos', // #584
   'shortcuts.searchTasks': 'buscar tarefas', // #542
   'shortcuts.searchSettings': 'buscar configuração', // #689
-  'shortcuts.searchPlugins': 'buscar nos plugins', // #313
+  'shortcuts.searchPlugins': 'buscar nos plugins ou no item aberto', // #313, #1233
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
+  'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
   'shortcuts.newTerminal': 'novo terminal',
   'shortcuts.splitSame': 'dividir com o mesmo tipo', // #536
   'shortcuts.newSession': 'nova sessão do agente padrão',
@@ -6758,6 +6771,17 @@ const pt: Record<MessageKey, string> = {
   'plugins.mode.label': 'modo',
   'plugins.mode.visual': 'visual',
   'plugins.mode.text': 'texto',
+  // #1233: the note over a find with matches in hidden lines: a base, the current match's part, at most one ending
+  'plugins.find.some.one': '{n} resultado em uma linha escondida',
+  'plugins.find.some.other': '{n} resultados em linhas escondidas',
+  'plugins.find.all.one': 'o único resultado está em uma linha escondida',
+  'plugins.find.all.other': 'os {n} resultados estão em linhas escondidas',
+  'plugins.find.current.one': ', o atual',
+  'plugins.find.current.other': ', incluindo o atual',
+  'plugins.find.replace.one': ' · substituir tudo a altera',
+  'plugins.find.replace.other': ' · substituir tudo as altera',
+  'plugins.find.preview': ' · o preview não mostra as linhas de condição',
+  'plugins.find.showText': 'ver no modo texto',
   'plugins.margin.label': 'anotações',
   'plugins.margin.switch': 'margem das anotações',
   'plugins.margin.count': '· {count}',

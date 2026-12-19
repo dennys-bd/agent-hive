@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
+import { resetViewState } from '@/lib/view-state';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
 import { CATALOGUE, type ItemsServer, readOf, stubItems } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
@@ -65,6 +66,7 @@ async function ok(user: UserEvent, dialog: HTMLElement): Promise<void> {
 beforeEach(() => {
   setLanguage('pt');
   resetMonacoFakes();
+  resetViewState({ pluginsView: { isMarginOpen: true } }); // #1233: the margin starts closed; these cases read its column
 });
 afterEach(() => vi.unstubAllGlobals());
 

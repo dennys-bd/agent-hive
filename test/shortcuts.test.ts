@@ -128,7 +128,7 @@ test('the registry is the map: the nine scopes in order, every row in its scope,
   assert.deepEqual(rows('files'), ['treeNewFile', 'treeNewFolder', 'treeRename', 'treeDelete', 'treeReveal', 'treeOpenTerminal', 'treeCopyPath', 'treeCopyRelativePath', 'treeCopyCheckoutPath', 'fixed:treeCut', 'fixed:treeCopy', 'fixed:treePaste']);
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
   assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
-  assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent']);
+  assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent', 'toggleEditorMode']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
   assert.deepEqual(rows('dialogs'), ['confirm', 'feedbackQueue', 'switchStartMode', 'fixed:cancel']);
   assert.deepEqual(rows('settings'), ['searchSettings']);
@@ -341,6 +341,13 @@ test('askAgent is CmdOrCtrl+I on both platforms in the plugins scope, out of the
   assert.deepEqual([shortcutDef('askAgent').scope, shortcutDef('askAgent').inTerminal, shortcutDef('askAgent').label], ['plugins', false, 'shortcuts.askAgent']);
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
   assert.deepEqual(collisions({ askAgent: 'CmdOrCtrl+J' }, MAC), [['toggleConsole', 'askAgent']], 'a global key reaches the plugins view');
+});
+
+test('toggleEditorMode is Cmd+Alt+T on macOS and Ctrl+Alt+Shift+T elsewhere, in the plugins scope, out of the terminal, colliding with no default (#1233)', () => {
+  assert.deepEqual(pair('toggleEditorMode'), ['CmdOrCtrl+Alt+T', 'CmdOrCtrl+Alt+Shift+T']);
+  assert.deepEqual([shortcutDef('toggleEditorMode').scope, shortcutDef('toggleEditorMode').inTerminal], ['plugins', false]);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+  assert.deepEqual(collisions({ toggleEditorMode: 'CmdOrCtrl+I' }, MAC), [['askAgent', 'toggleEditorMode']]);
 });
 
 test('isReserved: the Edit and app menus\' keys and the fixed Cmd+, and Shift+Enter, in their canonical form; no shortcut\'s default (#906)', () => {
