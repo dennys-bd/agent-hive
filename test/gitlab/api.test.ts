@@ -236,6 +236,26 @@ test('no error message holds the token, whatever the failure', async () => {
   for (const run of [() => api.get('a'), () => api.get('a'), () => api.get('a'), () => api.get('a'), () => api.graphql('q', {})]) await refusing(run());
 });
 
+test('text answers the end of a plain-text body with the same headers, whatever its length; an empty body is empty (#790)', async () => {
+  const long = `first line\n${'x'.repeat(400_000)}\nlast line\n`;
+  const { doFetch, calls } = fakeFetch(respond(200, {}, 'one\ntwo\n'), respond(200, {}, long), respond(200));
+  const api = apiOver(doFetch);
+  assert.equal(await api.text('projects/7/jobs/1/trace'), 'one\ntwo\n');
+  const tail = await api.text('projects/7/jobs/2/trace');
+  assert.equal(tail.length, 256 * 1024);
+  assert.ok(tail.endsWith('x\nlast line\n'));
+  assert.equal(await api.text('projects/7/jobs/3/trace'), '');
+  assert.deepEqual([calls[0].url, calls[0].init.method, calls[0].init.redirect, calls[0].headers.Authorization], [`https://${HOST}/api/v4/projects/7/jobs/1/trace`, 'GET', 'manual', `Bearer ${TOKEN}`]);
+});
+
+test('text refuses as every call does: a redirect, a 401, a 429 and a 404, none quoting the token (#790)', async () => {
+  const { doFetch } = fakeFetch(respond(302, { Location: 'https://elsewhere.test/log' }), respond(401, {}, TOKEN), respond(429, {}, TOKEN), respond(404, {}, JSON.stringify({ message: `404 ${TOKEN}` })));
+  const api = apiOver(doFetch);
+  const refusals: Error[] = [];
+  for (let i = 0; i < 4; i += 1) refusals.push(await refusing(api.text('projects/7/jobs/1/trace')));
+  assert.deepEqual(refusals.map((err) => err.constructor), [GitlabHttpError, SourceNotConnectedError, SourceRateLimitError, GitlabHttpError]);
+});
+
 test('listAll throws past its page ceiling rather than loop on a Link that points back at itself', async () => {
   const api = { get: async () => ({ body: [1], next: 'projects?page=1' }) };
   await assert.rejects(listAll(api, 'projects?page=1'), /gitlab api: more than \d+ pages/);

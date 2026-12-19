@@ -1,9 +1,10 @@
 import { recordsOf, taskOfActivity } from './activities.js';
-import { ciQuery, cleanName, cleanText, parseCi, parseReviews } from './ci-checks.js';
+import { ciQuery, cleanName, parseCi, parseReviews } from './ci-checks.js';
+import { firstLine, headerOf, linesOf, LOG_LINES, type LogBlock, logBlock } from './ci-output.js';
 import { type GitlabGraphqlAccess, readMrReviews } from './gitlab/pr-reviews.js';
 import type { Logger } from './log.js';
 import { inBackoff } from './polling.js';
-import { openPrUrls, prNumber, prRepo } from './pull-requests.js';
+import { openPrUrls, prRepo } from './pull-requests.js';
 import { GITHUB_HOST, parsePrLink } from './repo-host.js';
 import { OUTPUT_MAX } from './server-stage-commands.js';
 import { checksReviews, countedUrls, reviewsReadPassed } from './stage-reviews.js';
@@ -14,7 +15,6 @@ import type { Activity, CiCheck, CiPrRead, Effect, Exec, Gql, HiveEvent, PrRevie
 // of failed Actions jobs and the fetch of the failed logs. Every gh call is an argv array with a timeout, so nothing hangs a wait.
 
 export const GH_TIMEOUT_MS = 60_000;
-export const LOG_LINES = 80; // the tail of each failed job's log the output keeps
 const GH_MAX_BUFFER = 20 * 1024 * 1024;
 
 export interface CiDeps {
@@ -35,7 +35,6 @@ export interface CiReader {
 }
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const firstLine = (err: unknown): string => errorMessage(err).split('\n')[0] ?? '';
 
 // urls: the task's open PRs, on any host; mrs: the GitLab ones whose reviews the wait counts (#1185)
 interface Waiting { activityId: string; urls: string[]; mrs: string[]; hasCi: boolean; hasReviews: boolean }
@@ -67,23 +66,17 @@ interface Reads { ci?: CiPrRead[]; reviews: PrReviewsRead[] }
 
 // gh prints each failed line as `<job>\t<step>\t<text>`: the job's own lines, else the run's, the last LOG_LINES
 function jobTail(log: string, name: string): string {
-  const lines = cleanText(log).split('\n').filter((line) => line !== '');
+  const lines = linesOf(log);
   const own = lines.filter((line) => line.split('\t')[0] === name);
   return (own.length > 0 ? own : lines).slice(-LOG_LINES).join('\n');
 }
 
-interface Block { header: string; body: string }
-
 // Every block keeps its header and the tail of its body inside an even share of OUTPUT_MAX, so the whole fits a later prompt
-function capped(blocks: Block[]): string {
+function capped(blocks: LogBlock[]): string {
   const share = Math.floor(OUTPUT_MAX / Math.max(1, blocks.length)) - 2;
   const text = blocks.map(({ header, body }) => (body === '' ? header : `${header}\n${body.slice(-Math.max(0, share - header.length - 1))}`)).join('\n\n');
   return text.slice(-OUTPUT_MAX);
 }
-
-// A failed check's header: its name, its PR, its page (#758's url) when GitHub gave one
-const headerOf = (check: CiCheck): string =>
-  cleanName(`${check.name} · #${prNumber(check.pr)}${check.url === undefined ? '' : ` · ${check.url}`}`);
 
 export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = Date.now }: CiDeps): CiReader {
   const gh = async (args: string[]): Promise<string> => (await exec('gh', args, { timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER })).stdout;
@@ -177,7 +170,7 @@ export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = 
   }
 
   // One gh run view per run, shared by its failed jobs; a check with no Actions run is its header alone
-  async function blocksOf(failed: CiCheck[]): Promise<Block[]> {
+  async function blocksOf(failed: CiCheck[]): Promise<LogBlock[]> {
     const logs = new Map<string, Promise<string>>();
     const logOf = (repo: string, runId: number): Promise<string> => {
       const key = `${repo}#${runId}`;
@@ -185,14 +178,9 @@ export function createCiReader({ gql, gitlab, exec, dispatch, log, state, now = 
       logs.set(key, known);
       return known;
     };
-    return Promise.all(failed.map(async (check): Promise<Block> => {
-      const header = headerOf(check);
-      if (check.runId === undefined) return { header, body: '' };
-      try {
-        return { header, body: jobTail(await logOf(prRepo(check.pr), check.runId), check.name) };
-      } catch (err) {
-        return { header, body: `log unavailable: ${firstLine(err)}` };
-      }
+    return Promise.all(failed.map((check) => {
+      const { runId } = check;
+      return logBlock(headerOf(check), async () => (runId === undefined ? '' : jobTail(await logOf(prRepo(check.pr), runId), check.name)));
     }));
   }
 

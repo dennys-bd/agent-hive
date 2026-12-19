@@ -305,7 +305,7 @@ export function fakeGitlab(answers: unknown[], rest: Record<string, unknown> = {
     throw new Error('fake gitlab: only graphql and get are answered');
   };
   const api: GitlabApi = {
-    post: refuse, put: refuse, delete: refuse,
+    post: refuse, put: refuse, delete: refuse, text: refuse,
     get: async (path) => {
       gets.push(path);
       if (!Object.hasOwn(rest, path)) throw new Error(`fake gitlab: no answer for ${path}`);

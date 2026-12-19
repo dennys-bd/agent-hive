@@ -5,6 +5,8 @@ import { isObject } from '../pr-checks.js';
 
 const API_ROOT = '/api/v4/';
 const FETCH_TIMEOUT_MS = 10_000; // no retry: the next round is the retry
+const TEXT_TIMEOUT_MS = 60_000; // a job's log, read to its end (#790)
+const TEXT_TAIL_BYTES = 256 * 1024; // what a log's reader keeps of it: a trace may hold hundreds of megabytes
 const MS_PER_SECOND = 1000;
 const DEFAULT_RETRY_WAIT_MS = 60_000; // a 429 with no usable Retry-After
 const MAX_RETRY_WAIT_MS = 24 * 60 * 60 * 1000; // past it a Date overflows: a toISOString RangeError would replace the rate-limit error
@@ -41,6 +43,7 @@ export interface GitlabApi {
   put: (path: string, body: unknown) => Promise<GitlabAnswer>;
   delete: (path: string) => Promise<GitlabAnswer>;
   graphql: (query: string, variables: Record<string, unknown>) => Promise<GitlabAnswer>;
+  text: (path: string) => Promise<string>; // the end of a plain-text answer (#790): a job's log
 }
 
 /** `group/sub/project` as the one path segment GitLab's API takes for a project. */
@@ -121,6 +124,14 @@ async function refusalWords(res: Response, token: string): Promise<string | unde
   return words ? words.slice(0, WORDS_MAX) : undefined;
 }
 
+// The body's last bytes, dropping the rest as it streams in, so a long log never fills the memory. A character cut at the start reads as U+FFFD
+async function tailOf(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  let kept = Buffer.alloc(0);
+  for (let part = await reader?.read(); part !== undefined && !part.done; part = await reader?.read()) kept = Buffer.concat([kept, part.value]).subarray(-TEXT_TAIL_BYTES);
+  return kept.toString('utf8');
+}
+
 /** The only code that sends a GitLab token: a header on `https://<host>`, never a URL, a log line or an error. redirect 'manual' so a
  * redirect is an error and the token never follows it; no If-None-Match, since GitLab counts a 304 against its limit too. */
 export function gitlabApi(deps: GitlabApiDeps): GitlabApi {
@@ -129,11 +140,12 @@ export function gitlabApi(deps: GitlabApiDeps): GitlabApi {
   const doFetch = deps.fetch ?? globalThis.fetch;
   const now = deps.now ?? Date.now;
 
-  async function send(method: string, url: string, body?: unknown): Promise<{ answer: GitlabAnswer; token: string }> {
+  // The call and its refusals; the body is the caller's to read
+  async function request(method: string, url: string, body: unknown, timeoutMs: number): Promise<{ res: Response; token: string }> {
     const token = await deps.token();
     if (!TOKEN_CHARS.test(token)) throw new Error('gitlab: malformed token');
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) };
-    const res = await doFetch(url, { method, headers, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const res = await doFetch(url, { method, headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const ok = res.status >= 200 && res.status < 300;
     const limited = res.status === HTTP_UNAUTHORIZED || res.status === HTTP_TOO_MANY_REQUESTS;
     if (limited) await res.body?.cancel(); // their body is never read; cancelling frees the connection
@@ -142,6 +154,11 @@ export function gitlabApi(deps: GitlabApiDeps): GitlabApi {
     }
     if (res.status === HTTP_TOO_MANY_REQUESTS) throw new SourceRateLimitError(retryAtOf(header(res.headers, 'retry-after'), now()));
     if (!ok) throw new GitlabHttpError(res.status, await refusalWords(res, token));
+    return { res, token };
+  }
+
+  async function send(method: string, url: string, body?: unknown): Promise<{ answer: GitlabAnswer; token: string }> {
+    const { res, token } = await request(method, url, body, FETCH_TIMEOUT_MS);
     const text = await res.text(); // read before nextOf can throw, so the connection is freed either way
     const next = nextOf(header(res.headers, 'link'), host);
     const quota = quotaOf(res.headers, now());
@@ -160,6 +177,7 @@ export function gitlabApi(deps: GitlabApiDeps): GitlabApi {
       if (failure !== undefined) throw failure;
       return answer;
     },
+    text: async (path) => tailOf((await request('GET', `https://${host}${API_ROOT}${path}`, undefined, TEXT_TIMEOUT_MS)).res),
   };
 }
 
