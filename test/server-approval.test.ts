@@ -83,13 +83,16 @@ test('approve takes a pending decomposition plain in a stage that creates no tas
 const PR = 'https://github.com/acme/app/pull/7';
 const MERGES: Stage[] = STAGES.map((s) => (s.name === 'Brainstorm' ? { ...s, onApprove: ['merge'] } : s));
 const OPEN: TaskPr[] = [{ url: PR, state: 'open' }];
+const heads = { [PR]: 'a'.repeat(40) };
 const send = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 test('approve on a stage that merges answers once the merge has started, at the method sent; a malformed methods is 400 and starts nothing (#1240)', async (t) => {
   const s = await routes(t, { since: SINCE, verdict: 'spike' }, { stages: MERGES, prs: OPEN });
   assert.equal((await send(`${s.base}/approve`, { methods: { 'acme/app': 'fast' } })).status, 400);
   assert.deepEqual(s.events, []);
-  const ok = await send(`${s.base}/approve`, { methods: { 'acme/app': 'merge' } });
+  const unseen = await send(`${s.base}/approve`, { methods: { 'acme/app': 'merge' } });
+  assert.deepEqual([unseen.status, await unseen.json(), s.events], [409, { error: 'o PR #7 tem commits que a lista não mostrou' }, []]);
+  const ok = await send(`${s.base}/approve`, { methods: { 'acme/app': 'merge' }, heads });
   assert.deepEqual([ok.status, await ok.json()], [200, { ok: true }]);
   assert.deepEqual(s.events[0], { type: 'approvalMerge', activityId: activityIdOf(TASK.item.itemId), since: SINCE, merge: { state: 'running', prs: [{ url: PR, method: 'merge', head: 'a'.repeat(40), state: 'queued' }] } });
 });
@@ -114,13 +117,13 @@ test('approve on a wait that merges is 409 naming the conditions still to pass, 
   const res = await send(`${held.base}/approve`, {});
   assert.deepEqual([res.status, await res.json(), held.events], [409, { error: 'falta passar: ci' }, []]);
   const ready = await routes(t, { since: SINCE }, at(['reviews', 'ci']));
-  assert.equal((await send(`${ready.base}/approve`, {})).status, 200);
+  assert.equal((await send(`${ready.base}/approve`, { heads })).status, 200);
   assert.equal(ready.events[0]?.type, 'approvalMerge');
 });
 
 test('GET …/approval/merge lists the PRs an approval would merge with their methods; 409 on a task awaiting nothing (#1240)', async (t) => {
   const s = await routes(t, { since: SINCE }, { stages: MERGES, prs: OPEN });
-  assert.deepEqual(await (await fetch(`${s.base}/approval/merge`)).json(), { prs: [{ url: PR, methods: ['squash', 'merge'] }] });
+  assert.deepEqual(await (await fetch(`${s.base}/approval/merge`)).json(), { prs: [{ url: PR, methods: ['squash', 'merge'], head: 'a'.repeat(40) }] });
   const none = await routes(t, { since: SINCE }, { stages: MERGES, work: { approval: undefined } });
   assert.equal((await fetch(`${none.base}/approval/merge`)).status, 409);
 });

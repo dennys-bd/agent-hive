@@ -1,14 +1,14 @@
 import { activityOf, prsOf, taskOfActivity } from './activities.js';
 import { approvalEnd } from './approval-end.js';
 import type { Logger } from './log.js';
-import { type MergeAsk, type MergeMethods, type MergeOutcome, type MergeRead, mergeStep } from './merge-step.js';
+import { type MergeAsk, type MergeOutcome, type MergePress, type MergeRead, mergeStep } from './merge-step.js';
 import { approvalMerges, approvalPrs, isApprovalMerging, MERGING_MESSAGE, pendingConditions } from './on-approve.js';
-import { MERGE_METHODS } from './pr-github.js';
+import { MERGE_METHODS, PrNotFound } from './pr-github.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { GITHUB_HOST, parsePrLink } from './repo-host.js';
 import { githubFailure, type MergeHostDeps } from './server-pr.js';
-import { githubMethods, mergeOnGithub, readGithubMerge } from './server-pr-github.js';
-import { gitlabMethods, mergeOnGitlab, readGitlabMerge } from './server-pr-gitlab.js';
+import { githubShown, mergeOnGithub, readGithubMerge } from './server-pr-github.js';
+import { gitlabShown, mergeOnGitlab, readGitlabMerge } from './server-pr-gitlab.js';
 import type { Refusal } from './server-tasks.js';
 import { taskId } from './tasks.js';
 import type { Activity, ApprovalMerge, ApprovalMergePr, Config, HiveEvent, MergeMethod, MergeRefusal, State, Task } from './types.js';
@@ -21,7 +21,7 @@ const HTTP_CONFLICT = 409;
 /** A PR's host as an approval reads and merges through it, by the PR's link. */
 export interface MergeHosts {
   read(url: string): Promise<MergeRead>;
-  methods(url: string): Promise<readonly MergeMethod[]>;
+  shown(url: string): Promise<Pick<MergeRead, 'head' | 'methods'>>;
   merge(url: string, ask: MergeAsk): Promise<MergeOutcome>;
 }
 
@@ -35,13 +35,15 @@ export interface ApprovalMergerDeps {
 
 export interface ApprovalMerger {
   /** Ends the approval the activity awaits: the merge first, when its stage merges and a PR is open. It answers once the merge has started, or why
-   * it could not. */
-  finish(activityId: string, methods?: MergeMethods): Promise<Refusal | undefined>;
+   * it could not: a PR whose commit the press does not name among them. */
+  finish(activityId: string, press?: MergePress): Promise<Refusal | undefined>;
   /** Every running merge, one step on: the server's tick. */
   readAll(): Promise<void>;
-  /** The PRs an approval would merge, in order, each with the methods its repository allows; none for one that could not be read. */
-  rows(task: Task): Promise<{ url: string; methods: readonly MergeMethod[] }[]>;
+  /** The PRs an approval would merge, in order, each with its commit and the methods its repository allows; neither for one that could not be read. */
+  rows(task: Task): Promise<{ url: string; methods: readonly MergeMethod[]; head?: string }[]>;
 }
+
+const NOTHING_SHOWN: MergePress = { methods: {}, heads: {} };
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -58,7 +60,7 @@ export function mergeHosts(deps: MergeHostDeps): MergeHosts {
   };
   return {
     read: (url) => on(url, () => readGithubMerge(deps, url), (link) => readGitlabMerge(deps, link, url)),
-    methods: (url) => on(url, () => githubMethods(deps, url), (link) => gitlabMethods(deps, link)),
+    shown: (url) => on(url, () => githubShown(deps, url), (link) => gitlabShown(deps, link)),
     merge: (url, ask) => on(url, () => mergeOnGithub(deps, url, ask), (link) => mergeOnGitlab(deps, link, url, ask)),
   };
 }
@@ -88,7 +90,7 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     const task = current && taskOfActivity(current, activityId);
     if (!current || !settings || !task) return;
     for (const event of approvalEnd(current, task, activityId, settings)) await dispatch(event);
-    const stuck = runningIn(state(), activityId); // the stage lost its way on during the run: the approval is the user's again, and approving says why
+    const stuck = state()?.cleanStop === undefined ? runningIn(state(), activityId) : undefined; // a quit takes no transition: the next boot ends it. Else the stage lost its way on during the run: the approval is the user's again, and approving says why
     if (stuck === undefined) return;
     log.warn('approval merge: merged, but the stage has no transition to take');
     await drop(stuck);
@@ -117,10 +119,22 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     const current = state();
     const task = current && taskOfActivity(current, activity.id);
     if (!task || base === undefined) return false;
-    const ended = prsOf(current, taskId(task)).filter((p) => p.state !== 'open' && p.url !== pr.url && prRepo(p.url) === prRepo(pr.url));
-    const reads = await Promise.all(ended.map((p) => hosts.read(p.url)));
-    return reads.some((read) => read.branch === base);
+    const others = prsOf(current, taskId(task)).filter((p) => p.url !== pr.url && prRepo(p.url) === prRepo(pr.url));
+    if (others.every((p) => p.state === 'open')) return false;
+    const reads = await Promise.all(others.map((p) => hosts.read(p.url).catch((err: unknown) => {
+      if (err instanceof PrNotFound) return undefined; // deleted on its host: no branch to be based on
+      throw err;
+    })));
+    const onBase = reads.filter((read) => read?.branch === base);
+    return onBase.length > 0 && onBase.every((read) => read?.state !== 'open'); // an open one on that branch carries the code on
   }
+
+  // A wait's condition taken back while the run is under way, as CI by a push to another of the task's PRs: the run waits for it again
+  const isReopened = ({ activity }: Running): boolean => {
+    const current = state();
+    const task = current && taskOfActivity(current, activity.id);
+    return current !== undefined && task !== undefined && pendingConditions(current, task).length > 0;
+  };
 
   // The host's merge, then its answer. One that failed is read again, since the host may have merged it all the same; a read that fails too
   // leaves the PR merging, and the next tick reads it before anything is sent
@@ -154,7 +168,7 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
       return prs.length > 0;
     }
     if (isStale && pr.state === 'checks') return refuse(now, pr, 'staleBase');
-    if (step === 'wait' || isStale) { // stale: one tick for a host that retargets it by itself when the branch is deleted
+    if (step === 'wait' || isStale || isReopened(now)) { // stale: one tick for a host that retargets it by itself when the branch is deleted
       if (pr.state !== 'checks') await write(now, pr, { state: 'checks' });
       return false;
     }
@@ -181,8 +195,9 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     }
   }
 
-  // Every PR read before anything is stored: an unreadable one fails the press with the host's error
-  async function start(activityId: string, since: string, urls: readonly string[], methods: MergeMethods): Promise<Refusal | undefined> {
+  // Every PR read before anything is stored: an unreadable one fails the press with the host's error, and so does one whose commit the page did not
+  // show, pushed or added to the task since
+  async function start(activityId: string, since: string, urls: readonly string[], { methods, heads }: MergePress): Promise<Refusal | undefined> {
     let prs: ApprovalMergePr[];
     try {
       prs = await Promise.all(urls.map(async (url) => queued(url, await hosts.read(url), Object.hasOwn(methods, prRepo(url)) ? methods[prRepo(url)] : undefined)));
@@ -190,12 +205,14 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
       log.warn(`approval merge: ${errorMessage(err).replace(/\s+/g, ' ')}`);
       return githubFailure(err);
     }
+    const unseen = prs.find((pr) => heads[pr.url] !== pr.head);
+    if (unseen !== undefined) return { status: HTTP_CONFLICT, message: `o PR #${prNumber(unseen.url)} tem commits que a lista não mostrou` };
     await dispatch({ type: 'approvalMerge', activityId, since, merge: { state: 'running', prs } });
     void advance(activityId); // never rejects: the press is answered, the run goes on
     return undefined;
   }
 
-  async function finish(activityId: string, methods: MergeMethods = {}): Promise<Refusal | undefined> {
+  async function finish(activityId: string, press: MergePress = NOTHING_SHOWN): Promise<Refusal | undefined> {
     const current = state();
     const task = current && taskOfActivity(current, activityId);
     const activity = task && activityOf(current, taskId(task));
@@ -206,7 +223,7 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     if (pendingConditions(current, task).length > 0) return undefined; // a decomposition just written in a wait: its tasks stay and the approval awaits the rest
     starting.add(activityId);
     try {
-      return await start(activityId, activity.approval.since, urls, methods);
+      return await start(activityId, activity.approval.since, urls, press);
     } finally {
       starting.delete(activityId);
     }
@@ -219,13 +236,15 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
   const rows = (task: Task): ReturnType<ApprovalMerger['rows']> => {
     const current = state();
     const prs = current === undefined ? [] : approvalPrs(current, task);
-    return Promise.all(prs.map(async ({ url }) => ({
-      url,
-      methods: await hosts.methods(url).catch((err: unknown) => {
+    return Promise.all(prs.map(async ({ url }) => {
+      try {
+        const { head, methods } = await hosts.shown(url);
+        return { url, methods, head };
+      } catch (err) {
         log.warn(`approval merge pr #${prNumber(url)}: ${errorMessage(err).replace(/\s+/g, ' ')}`);
-        return [];
-      }),
-    })));
+        return { url, methods: [] };
+      }
+    }));
   };
 
   return { finish, readAll, rows };

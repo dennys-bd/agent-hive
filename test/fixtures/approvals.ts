@@ -5,7 +5,7 @@ const unasked = async (): Promise<never> => { throw new Error('no host was expec
 
 /** The end of an approval (#1240) over a test's own state and dispatch. hosts: absent, a merge that asks one fails the test's press. */
 export const approvalsOf = (
-  state: () => State, comb: unknown, dispatch: (event: HiveEvent) => Promise<unknown>, hosts: MergeHosts = { read: unasked, methods: unasked, merge: unasked },
+  state: () => State, comb: unknown, dispatch: (event: HiveEvent) => Promise<unknown>, hosts: MergeHosts = { read: unasked, shown: unasked, merge: unasked },
 ): ApprovalMerger => createApprovalMerger({ hosts, state, config: () => ({ comb: comb as CombConfig }), dispatch, log: { error: () => undefined, warn: () => undefined } });
 
 /** Hosts where every PR is open, ready and merges (#1240): `merged` records the links, in order. */
@@ -14,6 +14,6 @@ export function readyHosts(): { hosts: MergeHosts; merged: string[] } {
   const read: MergeHosts['read'] = async (url) => ({ state: merged.includes(url) ? 'merged' : 'open', head: 'a'.repeat(40), canPush: true, methods: ['squash', 'merge'], mergeState: 'clean' });
   return {
     merged,
-    hosts: { read, methods: async () => ['squash', 'merge'], merge: async (url) => { merged.push(url); return { kind: 'merged', publish: async () => undefined }; } },
+    hosts: { read, shown: read, merge: async (url) => { merged.push(url); return { kind: 'merged', publish: async () => undefined }; } },
   };
 }

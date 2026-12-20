@@ -1,5 +1,6 @@
 import { ciVerdict } from './ci-checks.js';
 import { isMergeable, isMergeMethod } from './pr-github.js';
+import { isOid } from './pr-bodies.js';
 import type { Refusal } from './server-tasks.js';
 import type { CiPrRead, MergeMethod, MergeRefusal, PrMergeState, PrState } from './types.js';
 
@@ -49,12 +50,23 @@ export function mergeStep(read: MergeRead, head: string): 'merge' | 'wait' | Mer
  * repository left out, or a method it refuses, takes the first it allows. */
 export type MergeMethods = Readonly<Record<string, MergeMethod>>;
 
-export const METHODS_MESSAGE = 'methods precisa ter um método (merge, squash ou rebase) por repositório';
+/** What the press of an approval that merges says (#1240): the methods, and the commit of each PR, by its link, as the page showed it. Only those
+ * commits are merged: a PR with another head, or none here, refuses the press. */
+export interface MergePress { methods: MergeMethods; heads: Readonly<Record<string, string>> }
 
-/** The `methods` of a body (#1240): undefined when it is not a record of merge methods. */
-export function methodsOfBody(body: unknown): MergeMethods | undefined {
-  const methods = ((body ?? {}) as { methods?: unknown }).methods ?? {};
-  if (typeof methods !== 'object' || Array.isArray(methods)) return undefined;
-  const entries = Object.entries(methods);
-  return entries.every((entry): entry is [string, MergeMethod] => isMergeMethod(entry[1])) ? Object.fromEntries(entries) : undefined;
+export const PRESS_MESSAGE = 'methods precisa ter um método (merge, squash ou rebase) por repositório, e heads um commit por PR';
+
+// A record whose every value passes `is`, empty when left out; undefined for anything else
+function recordOf<T>(value: unknown, is: (entry: unknown) => entry is T): Record<string, T> | undefined {
+  const record = value ?? {};
+  if (typeof record !== 'object' || Array.isArray(record)) return undefined;
+  const entries = Object.entries(record);
+  return entries.every((entry): entry is [string, T] => is(entry[1])) ? Object.fromEntries(entries) : undefined;
+}
+
+/** The press a body holds (#1240): undefined when its methods or its heads are not what they must be. */
+export function pressOfBody(body: unknown): MergePress | undefined {
+  const { methods: asked, heads: shown } = (body ?? {}) as { methods?: unknown; heads?: unknown };
+  const [methods, heads] = [recordOf(asked, isMergeMethod), recordOf(shown, isOid)];
+  return methods === undefined || heads === undefined ? undefined : { methods, heads };
 }

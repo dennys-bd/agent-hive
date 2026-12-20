@@ -77,7 +77,7 @@ async function isIgnored(exec: Exec, toplevel: string, path: string): Promise<bo
 }
 
 /** What the delivery needs (#936): git in the file's checkout, the Hive's login, the route's record, and a GitLab host's account (#1053). */
-export interface DeliverDeps extends WriteDeps { exec: Exec; gitlabAccess: GitlabAccess; opened?(url: string): Promise<void> } // opened (#1240): the PR opened or adopted, when the stage merges
+export interface DeliverDeps extends WriteDeps { exec: Exec; gitlabAccess: GitlabAccess; opened?(url: string, head?: string): Promise<void> } // opened (#1240): the PR opened or adopted, when the stage merges; head: ownHead's
 
 /** What a delivery's PR and commit say (#783, decision 15): the GitHub write's name the root issue, the hive write's the goal's ref and title. */
 export interface DeliveryWords { title: string; body: string; commit: string }
@@ -108,7 +108,7 @@ export const refusalOf = ({ checkout, docs, onDefault }: Delivery, recorded: Rea
 async function isOnDefaultBranch(exec: Exec, { toplevel, path }: FileCheckout, defaultBranch: string): Promise<boolean> {
   const git = async (...args: string[]): Promise<string> => (await exec('git', ['-C', toplevel, ...args])).stdout.trim();
   try {
-    await git('fetch', 'origin', defaultBranch);
+    await git('fetch', 'origin', '--end-of-options', defaultBranch); // the host's word: never an option
     const [delivered, own] = [await git('rev-parse', '--verify', `origin/${defaultBranch}:${path}`), await git('hash-object', '--', path)];
     return own !== '' && own === delivered;
   } catch {
@@ -226,6 +226,18 @@ async function mergeRequestNumber(deps: DeliverDeps, t: DeliverTarget): Promise<
   return (await openMergeRequest(api, t.checkout.repository, mr)).iid;
 }
 
+// The commit the delivery pushed (#1240), only when the branch changes nothing but the file: what the person pressed for. With anything else on it, or
+// no answer from git, it is none, and the PR waits for a press that showed it
+async function ownHead(exec: Exec, { toplevel, path }: FileCheckout, base: string): Promise<string | undefined> {
+  const git = async (...args: string[]): Promise<string> => (await exec('git', ['-C', toplevel, ...args])).stdout;
+  try {
+    const changed = (await git('diff', '--name-only', '--no-renames', '--no-relative', '-z', `origin/${base}...HEAD`)).split('\0').filter((name) => name !== '');
+    return changed.length === 1 && changed[0] === path ? (await git('rev-parse', 'HEAD')).trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The delivery (#936), after the issues and links: undefined once the PR is recorded, or when `pr` already was; else the first error, and
  * nothing is recorded. A file its default branch already holds (#1240) has nothing to deliver. */
 export async function deliverDecomposition(deps: DeliverDeps, t: DeliverTarget, recorded: Readonly<Record<string, number>>): Promise<string | undefined> {
@@ -235,7 +247,7 @@ export async function deliverDecomposition(deps: DeliverDeps, t: DeliverTarget, 
     await deps.exec('git', ['-C', t.checkout.toplevel, 'push', '-u', 'origin', t.checkout.branch]);
     const { host, repository } = t.checkout;
     const number = host === GITHUB_HOST ? await pullRequestNumber(deps, t) : await mergeRequestNumber(deps, t); // #1053: an MR's iid, as a PR's number
-    await deps.opened?.(buildPrLink({ host, repository, number })); // before its record: a retry past the record opens nothing
+    if (deps.opened !== undefined) await deps.opened(buildPrLink({ host, repository, number }), await ownHead(deps.exec, t.checkout, t.base)); // before its record: a retry past the record opens nothing
     await deps.record(PR_KEY, number);
     return undefined;
   } catch (err) {

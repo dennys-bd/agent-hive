@@ -63,6 +63,8 @@ async function routes(t: TestContext, setup: Setup = {}) {
       return { stdout: `${worktree}\n` };
     }
     if (args.includes('check-ignore')) throw Object.assign(new Error('Command failed: git check-ignore'), { code: 1, stderr: '' });
+    if (args.includes('--name-only')) return { stdout: 'decomposition.md\0' }; // #1240
+    if (args.includes('rev-parse') && args.includes('HEAD')) return { stdout: `${'a'.repeat(40)}\n` };
     if (args.includes('--show-current')) return { stdout: `${setup.branch ?? 'hive/7-site'}\n` };
     if (args.includes('get-url')) return { stdout: `${args[1] === worktree ? setup.docsOrigin ?? DOCS_ORIGIN : ''}\n` };
     return { stdout: '' };

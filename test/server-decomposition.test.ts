@@ -45,6 +45,7 @@ interface Setup {
   task?: Task; result?: Record<string, unknown>; awaiting?: boolean; text?: string; origin?: string; fail?: string; sources?: SourceConfig[];
   machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; merges?: true; hostFails?: true; prs?: TaskPr[]; // #1240 // #936: the file's checkout as git answers it
   docsOrigin?: string; gitlab?: GitlabAccess; // #1053: the file's checkout's origin, and the GitLab accounts
+  alsoCode?: true; // #1240: the branch carries code beside the decomposition
   waitsCi?: true; // #1240: the goal's stage is a wait on approval and ci, its ci still to pass
 }
 
@@ -79,6 +80,8 @@ async function routes(t: TestContext, setup: Setup = {}) {
     }
     if (setup.onDefault === true && (args.includes('hash-object') || args.includes('--verify'))) return { stdout: 'b1\n' }; // #1240: the default branch holds the file
     if (args.includes('--show-current')) return { stdout: `${setup.branch ?? 'hive/7-site'}\n` };
+    if (args.includes('--name-only')) return { stdout: ['decomposition.md', ...(setup.alsoCode === true ? ['src/a.ts'] : [])].map((name) => `${name}\0`).join('') }; // #1240: what the branch changes
+    if (args.includes('rev-parse') && args.includes('HEAD')) return { stdout: `${'a'.repeat(40)}\n` };
     if (args.includes('--porcelain')) return { stdout: setup.dirty === true ? ' M decomposition.md\n' : '' };
     if (args.includes('get-url')) return { stdout: `${args[1] === worktree ? setup.docsOrigin ?? DOCS_ORIGIN : setup.origin ?? ''}\n` };
     return { stdout: '' };
@@ -248,7 +251,7 @@ test('POST commits a hand edit in the file\'s checkout, pushes its branch and op
   const plain = dirty.git.map((args) => (literal(args) ? args.slice(1) : args));
   assert.deepEqual(plain.map((args) => args.slice(2)), [
     ['rev-parse', '--show-toplevel'], ['remote', 'get-url', 'origin'], ['branch', '--show-current'], ['check-ignore', '-q', '--', 'decomposition.md'],
-    ['fetch', 'origin', 'trunk'], ['rev-parse', '--verify', 'origin/trunk:decomposition.md'], ['hash-object', '--', 'decomposition.md'],
+    ['fetch', 'origin', '--end-of-options', 'trunk'], ['rev-parse', '--verify', 'origin/trunk:decomposition.md'], ['hash-object', '--', 'decomposition.md'],
     ['status', '--porcelain', '--', 'decomposition.md'], ['add', '--', 'decomposition.md'], ['commit', '-m', 'docs: decomposition for #7', '--', 'decomposition.md'],
     ['push', '-u', 'origin', 'hive/7-site'],
   ]);
@@ -421,13 +424,21 @@ test('a stage that also merges: the issues, the decomposition\'s PR on the task,
   const [DOCS_PR, OTHER] = ['https://github.com/acme/docs/pull/300', 'https://github.com/acme/site/pull/9'];
   for (const [task, last] of [[GOAL, ['markEpic', 'approve']], [LOCAL, ['closeTask']]] as const) {
     const s = await routes(t, { merges: true, task, origin: 'git@github.com:acme/site.git', prs: [{ url: OTHER, state: 'open' }] });
-    assert.equal((await post(s.url, { ...CHOICE, methods: { 'acme/site': 'merge' } })).status, 200);
+    assert.equal((await post(s.url, { ...CHOICE, methods: { 'acme/site': 'merge' }, heads: { [OTHER]: 'a'.repeat(40) } })).status, 200);
     await until(async () => s.events.at(-1)?.type === last.at(-1));
     const steps = stepsOf(s.events);
     assert.ok(steps.indexOf('decompositionPr') < steps.indexOf('pr=300'), 'on the task before its record, so a retry never loses it');
     assert.deepEqual(s.merged, [DOCS_PR, OTHER], 'the decomposition\'s first');
     assert.deepEqual(steps.filter((step) => step !== 'approvalMerge' && step !== 'prStates').slice(-last.length), [...last]);
   }
+});
+
+test('a decomposition\'s branch that carries anything else is never merged by the press that opened its PR: it stays open on the task (#1240)', async (t) => {
+  const s = await routes(t, { merges: true, alsoCode: true });
+  const res = await post(s.url, CHOICE);
+  assert.deepEqual([res.status, await res.json()], [409, { error: 'o PR #300 tem commits que a lista não mostrou', code: 'merge' }]);
+  const steps = stepsOf(s.events);
+  assert.deepEqual([steps.includes('decompositionPr'), steps.includes('approvalMerge'), steps.includes('approve'), s.merged], [true, false, false, []]);
 });
 
 test('in a wait with its CI still to pass, the tasks are created and the decomposition\'s PR opened, and nothing is merged: the approval stays (#1240)', async (t) => {

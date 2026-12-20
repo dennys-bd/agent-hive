@@ -14,6 +14,7 @@ import { t, tPlural } from '@/i18n';
 import { getJson } from '@/lib/api';
 import { approveTask } from '@/lib/approve';
 import { type DialogMerge, dialogMerge, dialogMergeRows, mergeRepositories } from '@/lib/decomposition-merge';
+import { shownHeads } from '@/lib/approval-prs';
 import { rememberedMethods } from '@/lib/merge-method';
 import { pressed } from '@/lib/shortcut-bindings';
 
@@ -253,16 +254,16 @@ function usePreview(activityId: string) {
   return { preview, choice, setChoice, readFailure };
 }
 
-// #1240: what the stage merges over the chosen target's delivery, the methods the press sends, and where the merge is. The dialog closes by
+// #1240: what the stage merges over the chosen target's delivery, what the press sends, and where the merge is. The dialog closes by
 // itself once the approval it began has ended
 function useDialogMerge(activityId: string, state: State | undefined, write: DecompositionWrite, delivery: DeliveryRow | undefined) {
   const at = dialogMerge(state, activityId, write);
   const rows = dialogMergeRows(state, at.task, delivery);
   const { isOver } = at;
   useEffect(() => { if (isOver) closeDecomposition(activityId); }, [isOver, activityId]);
-  const methods = rows && rememberedMethods(mergeRepositories(rows));
+  const asked = () => rows && { methods: rememberedMethods(mergeRepositories(rows)), heads: shownHeads(activityId, rows.urls) }; // at the press: the read may end after this render
   const approve = (): void => { if (state !== undefined && at.task !== undefined) approveTask(at.task, state, activityId); };
-  return { at, rows, methods, approve };
+  return { at, rows, asked, approve };
 }
 
 // The error under the dialog: the merge's refusal (#1240), else a failed read first (#916), since it is why nothing can be created, else the write's
@@ -280,7 +281,7 @@ function DecompositionDialog({ activityId, state }: { activityId: string; state?
   const run = useDecompositionWrite(activityId);
   const { preview, choice, setChoice, readFailure } = usePreview(activityId);
   const hive = choice.source === HIVE_SOURCE ? preview?.hive : undefined; // #784: the hive chosen, and offered
-  const { at, rows, methods, approve } = useDialogMerge(activityId, state, run, hive === undefined ? preview?.delivery : hive.delivery);
+  const { at, rows, asked, approve } = useDialogMerge(activityId, state, run, hive === undefined ? preview?.delivery : hive.delivery);
   const { phase } = at;
   const isIdle = phase === 'idle';
   const isRead = preview !== undefined;
@@ -293,7 +294,7 @@ function DecompositionDialog({ activityId, state }: { activityId: string; state?
   const created = preview && { n: hive === undefined ? preview.issues : hive.tasks, isHive };
   const isBusy = run.isRunning || phase === 'merging';
   const canWrite = preview !== undefined && !isBusy && isIdle && isWritable(preview, choice);
-  const write = (): void => { void writeDecomposition(activityId, choice, isMerge ? methods : undefined); };
+  const write = (): void => { void writeDecomposition(activityId, choice, isMerge ? asked() : undefined); };
   const close = (): void => closeDecomposition(activityId);
   const confirm = phase === 'refused' ? approve : canWrite ? write : undefined;
   // the confirm shortcut, as every other dialog's (#585); only while the primary is enabled

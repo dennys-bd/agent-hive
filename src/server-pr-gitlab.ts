@@ -206,9 +206,12 @@ export async function readGitlabMerge(deps: Pick<PrRouteDeps, 'gitlab'>, link: P
   return { ...guard, mergeState: ci.conflicting === true ? 'conflicts' : own, ...(ci.base === undefined ? {} : { base: ci.base }), ...(checks === undefined ? {} : { checks }) };
 }
 
-/** The methods an MR's project allows now (#1240). */
-export const gitlabMethods = async (deps: Pick<PrRouteDeps, 'gitlab'>, { host, repository }: PrLink): Promise<MergeMethod[]> =>
-  projectMethods(await accountOf(deps, host), repository);
+/** What the approval's list shows of an MR now (#1240): its commit and the methods its project allows. */
+export async function gitlabShown(deps: Pick<PrRouteDeps, 'gitlab'>, { host, repository, number }: PrLink): Promise<Pick<MergeRead, 'head' | 'methods'>> {
+  const api = await accountOf(deps, host);
+  const [{ sha }, methods] = await Promise.all([mergeGuard(api, repository, number), projectMethods(api, repository)]);
+  return { head: sha, methods };
+}
 
 /** POST …/merge on a GitLab MR (#1061). */
 export async function gitlabMerge(deps: PrRouteDeps, res: Response, found: PrTarget, ask: MergeAsk): Promise<void> {

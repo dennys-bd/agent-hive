@@ -5,6 +5,8 @@ import { StatusBox } from '@/components/DetailSections';
 import { Flow } from '@/components/Flow';
 import { closeDecomposition } from '@/hooks/use-decomposition-write';
 import { setLanguage } from '@/i18n';
+import { MergeToastHost } from '@/components/MergeToastHost';
+import { forgetApprovalPrs } from '@/lib/approval-prs';
 import { approveLabel } from '@/lib/approve';
 import { MERGE_METHOD_KEY, rememberedMethods } from '@/lib/merge-method';
 import { operationsFor } from '@/lib/operations';
@@ -20,12 +22,13 @@ const MERGING = runOf('running', { state: 'merging' });
 const CHECKS = runOf('running', { state: 'checks' });
 const CONFLICT = runOf('refused', { state: 'refused', refusal: 'conflict', base: 'main' });
 const BLOCKED: Awaiting = { wait: { conditions: ['approval', 'ci', 'reviews', 'merge'], passed: ['reviews'] } };
-const rows = { prs: [{ url: APP_PR, methods: ['merge', 'squash'] }, { url: DOCS_PR, methods: ['merge'] }] };
+const heads = { [APP_PR]: 'a'.repeat(40), [DOCS_PR]: 'b'.repeat(40) };
+const rows = { prs: [{ url: APP_PR, methods: ['merge', 'squash'], head: heads[APP_PR] }, { url: DOCS_PR, methods: ['merge'], head: heads[DOCS_PR] }] };
 const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
   new Response(JSON.stringify(String(input).endsWith('/approval/merge') ? rows : { ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }));
 const posts = (): [string, unknown][] => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [String(url), init?.body === undefined ? undefined : JSON.parse(String(init.body))]);
 
-beforeEach(() => { setLanguage('pt'); localStorage.clear(); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
+beforeEach(() => { setLanguage('pt'); localStorage.clear(); forgetApprovalPrs(); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
 afterEach(() => { act(() => closeDecomposition(ACTIVITY_ID)); vi.unstubAllGlobals(); });
 
 const box = (setup: Awaiting = {}) => {
@@ -55,7 +58,7 @@ test('the status box lists what approving merges, in order, with the method last
   expect(screen.getByRole('status')).toHaveTextContent('ao aprovar, mergeia nesta ordem');
   await waitFor(() => expect(list()).toEqual(['#517appsquash', '#88docsmerge commit']));
   await user.click(button('aprovar e mergear'));
-  expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: { 'acme/app': 'squash' } }]]);
+  expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: { 'acme/app': 'squash' }, heads }]]);
 });
 
 test('a list whose methods cannot be read shows its PRs and still approves; a stage that does not merge shows none (#1240)', async () => {
@@ -138,12 +141,32 @@ const flow = (setup: Awaiting) => {
   return { ...view, card: screen.getByText('#1 Task 1').closest('li')! };
 };
 
+test('the card, with no list, sends the commits its window read when the approval began, and reads them again after a refused press (#1240)', async () => {
+  const user = userEvent.setup();
+  const state = awaitingState({});
+  const reads = (): number => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/approval/merge')).length;
+  const both = () => <><Flow state={state} flow={firstFlow(state)} /><MergeToastHost state={state} /></>;
+  const { rerender } = render(both());
+  await waitFor(() => expect(reads()).toBe(1));
+  rerender(both());
+  expect(reads()).toBe(1);
+  fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ error: 'moved' }), { status: 409, headers: { 'content-type': 'application/json' } }));
+  await user.click(button('aprovar e mergear'));
+  expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: {}, heads }]]);
+  await waitFor(() => expect(reads()).toBe(2));
+});
+
+test('PRs of more than one owner show their whole repository (#1240)', () => {
+  box({ prs: openPr(APP_PR, 'https://github.com/evil/app/pull/9') });
+  expect(list()).toEqual(['#517acme/app', '#9evil/app']);
+});
+
 test('the card says mergear, its whole action in its name; off with the reason when blocked; abrir and the run\'s word while it merges (#1240)', async () => {
   const user = userEvent.setup();
   const { unmount } = flow({});
   expect(button('aprovar e mergear')).toHaveTextContent(/^mergear$/);
   await user.click(button('aprovar e mergear'));
-  expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: {} }]]);
+  expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: {}, heads: {} }]]);
   unmount();
   const blocked = flow(BLOCKED);
   expect(button('aprovar e mergear')).toHaveAttribute('title', 'falta passar: CI');

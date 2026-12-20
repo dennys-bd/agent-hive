@@ -27,13 +27,16 @@ function RowState({ method, state }: Row) {
   return method === undefined ? null : t(METHOD[method]);
 }
 
-function PrRow({ row }: { row: Row }) {
+// Two repositories of one name are told apart by their owner, which shows once the PRs have more than one
+const ownerOf = (url: string): string => prRepo(url).split('/').slice(0, -1).join('/');
+
+function PrRow({ row, isMixed }: { row: Row; isMixed: boolean }) {
   const openPr = useOpenPr();
   const repository = prRepo(row.url);
   return (
     <li className="flex min-w-0 items-center gap-2">
       <button type="button" onClick={() => openPr?.(row.url)} className="p-0 font-medium tabular-nums underline decoration-muted-foreground underline-offset-2 hover:decoration-current">#{prNumber(row.url)}</button>
-      <span title={repository} className="min-w-0 flex-1 truncate text-muted-foreground">{repoName(repository)}</span>
+      <span title={repository} className="min-w-0 flex-1 truncate text-muted-foreground">{isMixed ? repository : repoName(repository)}</span>
       <span className="inline-flex flex-none items-center gap-1 text-muted-foreground"><RowState {...row} /></span>
     </li>
   );
@@ -62,6 +65,7 @@ export function ApprovalMergeList({ task, state, activity }: { task: Task; state
   const isPrAhead = creates && recordedIssues(resultOf(state, task.item.itemId))[PR_KEY] === undefined; // its PR opens with the tasks
   const rows: Row[] = run?.prs.map(({ url, method, state: at }) => ({ url, method, state: at })) ?? open?.map((url) => ({ url, method: methods[url] })) ?? [];
   if (rows.length === 0 && !isPrAhead) return null;
+  const isMixed = new Set(rows.map((row) => ownerOf(row.url))).size > 1;
   const order = creates ? (createsTasks(task, state, hiveSource) ? 'approval.merge.afterTasks' : 'approval.merge.afterIssues') : 'approval.merge.order';
   return (
     <>
@@ -69,7 +73,7 @@ export function ApprovalMergeList({ task, state, activity }: { task: Task; state
         <span role="status" className="text-muted-foreground">{run === undefined ? t(order) : mergeHeading(run)}</span>
         <ol aria-label={t('approval.merge.list')} className="flex flex-col gap-0.5">
           {isPrAhead && <li className="flex items-center gap-2"><span className="flex-1">{t('approval.merge.decompositionPr')}</span><span className="text-muted-foreground">{t('approval.merge.openedOnCreate')}</span></li>}
-          {rows.map((row) => <PrRow key={row.url} row={row} />)}
+          {rows.map((row) => <PrRow key={row.url} row={row} isMixed={isMixed} />)}
         </ol>
       </div>
       <Refusal activity={activity} />

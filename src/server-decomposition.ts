@@ -10,7 +10,7 @@ import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget
 import { isWritable, keyOfUrl, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition } from './decomposition-write-source.js';
 import { type ApprovalMerger, afterWrite } from './approval-merge.js';
 import { resolveActivityPath } from './ide.js';
-import { METHODS_MESSAGE, methodsOfBody } from './merge-step.js';
+import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
 import type { Logger } from './log.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
 import { issueOfLink } from './repos/issue-task.js';
@@ -241,12 +241,13 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
   const address = delivery === undefined ? {} : { address: fileAddress(delivery.checkout.host, delivery.checkout.repository, delivery.docs.defaultBranch, delivery.checkout.path) };
   const written = await writeSourceDecomposition({ source: chosen.source, record }, d, { goal: target, column: chosen.column, ...address }, recorded);
   if ('error' in written) return { status: written.status, message: written.error };
-  const delivered = delivery === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...mergesToo(deps, current, goal) }, {
+  const merge = mergesToo(deps, current, goal, body); // #1240
+  const delivered = delivery === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {
     checkout: delivery.checkout, repositoryId: delivery.docs.id, base: delivery.docs.defaultBranch, onDefault: delivery.onDefault, ...sourceDeliveryWords(goal.key, goal.task.item.title, checkoutKind(delivery.checkout)),
   }, recorded);
   if (delivered !== undefined) return { status: HTTP_BAD_GATEWAY, message: delivered };
   await record(DONE_KEY, written.root);
-  return afterWrite(await deps.approvals.finish(activityId, methodsOfBody(body))) ?? { ok: true };
+  return afterWrite(await deps.approvals.finish(activityId, merge.press())) ?? { ok: true };
 }
 
 // #783: a hive body takes writeHive's path; the rest is the GitHub target, unchanged.
@@ -260,7 +261,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   if ('status' in goal) return refuse(res, goal);
   const tree = pendingTree(goal);
   if ('status' in tree) return refuse(res, tree);
-  if (methodsOfBody(body) === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: METHODS_MESSAGE }); // #1240: before anything is written
+  if (pressOfBody(body) === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: PRESS_MESSAGE }); // #1240: before anything is written
   if (isHiveChoice(body)) return answer(res, await writeHive(deps, current, goal, tree, activityId, body)); // #783: the hive target's own path
   if (goal.key !== undefined) return answer(res, await writeSource(deps, current, { ...goal, key: goal.key }, tree, activityId, body)); // #832: a Jira goal's tree goes into its own source
   const repository = githubRepository(goal);
@@ -287,12 +288,13 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   };
   const written = await writeDecomposition({ gql: deps.gql, record, sleep: deps.sleep }, tree, target, recorded);
   if ('error' in written) return refuseWrite(deps.log, goal.task.item.id, written, res);
-  const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...mergesToo(deps, current, goal) }, {
+  const merge = mergesToo(deps, current, goal, body); // #1240
+  const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {
     checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, onDefault: shipped.onDefault, ...githubDeliveryWords(repository, written.root, checkoutKind(shipped.checkout)),
   }, recorded);
   if (delivered !== undefined) return refuse(res, { status: HTTP_BAD_GATEWAY, message: delivered });
   await record(DONE_KEY, written.root);
-  const held = afterWrite(await deps.approvals.finish(activityId, methodsOfBody(body)));
+  const held = afterWrite(await deps.approvals.finish(activityId, merge.press()));
   if (held !== undefined) return refuse(res, held, held.code); // #1240: the issues are created and stay; approving goes on from here
   res.json({ ok: true });
 }

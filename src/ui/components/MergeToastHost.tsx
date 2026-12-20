@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { taskOfActivity } from '../../activities';
 import type { State } from '../../types';
 import { t } from '@/i18n';
+import { useApprovalPrs } from '@/hooks/use-approval-prs';
 import { forgetMerge, type MergePress, pressedMerges, pressMerge } from '@/lib/merge-press';
 import { refusalWords, type RefusalWords } from '@/lib/merge-words';
 import { toast } from '@/lib/toast';
@@ -23,6 +24,7 @@ function tell(taskId: string, words: RefusalWords, { ref, created }: MergePress,
 /** Tells, in the window that pressed (#1240), that an approval's merge was refused, unless its status box or dialog says it on screen. `openTask`
  * is absent in a detached window, which shows one activity and has nowhere to go. */
 export function MergeToastHost({ state, openTask }: { state: State | undefined; openTask?(taskId: string): void }) {
+  useApprovalPrs(state); // each window that can press has this host
   useEffect(() => {
     if (state === undefined) return;
     for (const [activityId, press] of pressedMerges()) {

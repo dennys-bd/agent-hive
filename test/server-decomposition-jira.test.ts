@@ -67,6 +67,8 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
   const exec: Exec = async (_file, args) => {
     if (args.includes('--show-toplevel')) return { stdout: `${worktree}\n` };
     if (args.includes('check-ignore')) throw Object.assign(new Error('Command failed: git check-ignore'), { code: 1, stderr: '' });
+    if (args.includes('--name-only')) return { stdout: 'decomposition.md\0' }; // #1240
+    if (args.includes('rev-parse') && args.includes('HEAD')) return { stdout: `${'a'.repeat(40)}\n` };
     if (args.includes('--show-current')) return { stdout: 'hive/abc-1-site\n' };
     if (args.includes('get-url')) return { stdout: `${args[1] === worktree ? docsOrigin : ''}\n` };
     return { stdout: '' };

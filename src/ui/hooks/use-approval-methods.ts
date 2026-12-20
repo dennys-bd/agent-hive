@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { MergeMethod } from '../../types';
-import { getJson } from '@/lib/api';
+import { readApprovalPrs } from '@/lib/approval-prs';
 import { pickMethod } from '@/lib/merge-method';
 
 /** The method each of `urls` would merge with (#1240), read from the approval's own list; undefined asks nothing. A failed read leaves the rows
@@ -11,7 +11,7 @@ export function useApprovalMethods(activityId: string, urls: readonly string[] |
   useEffect(() => {
     if (key === '') return;
     let isCurrent = true;
-    void getJson<{ prs: { url: string; methods: MergeMethod[] }[] }>(`/activities/${encodeURIComponent(activityId)}/approval/merge`).then(({ prs }) => {
+    void readApprovalPrs(activityId).then((prs) => {
       if (isCurrent) setMethods(Object.fromEntries(prs.flatMap(({ url, methods: allowed }) => { const method = pickMethod(url, allowed); return method === undefined ? [] : [[url, method]]; })));
     }, () => undefined);
     return () => { isCurrent = false; };

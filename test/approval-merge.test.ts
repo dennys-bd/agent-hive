@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activityOf, prsOf } from '../src/activities.js';
 import { type ApprovalMerger, createApprovalMerger, type MergeHosts } from '../src/approval-merge.js';
-import { methodsOfBody, type MergeOutcome, type MergeRead } from '../src/merge-step.js';
+import { type MergeOutcome, type MergePress, type MergeRead, pressOfBody } from '../src/merge-step.js';
 import { initialState, reduce } from '../src/orchestrator.js';
 import type { ApprovalMerge, CombConfig, HiveEvent, Item, Stage, State, Task, TaskPr, Transition, WaitCondition } from '../src/types.js';
 import { GITHUB_ENTRY } from './fakes.js';
@@ -20,6 +20,7 @@ const DOCS = 'https://github.com/acme/docs/pull/4';
 const HEAD = 'a'.repeat(40);
 const READY: MergeRead = { state: 'open', head: HEAD, canPush: true, methods: ['merge', 'squash'], mergeState: 'clean' };
 const WAITING: MergeRead = { ...READY, mergeState: 'blocked', checks: 'pending' };
+const SEEN: MergePress = { methods: {}, heads: { [ONE]: HEAD, [TWO]: HEAD, [DOCS]: HEAD } }; // what the page showed
 const ITEM: Item = { itemId: ID, id: '1', title: 'Goal', body: '', url: 'https://github.com/acme/app/issues/1', source: 'board' };
 const TRANSITIONS: Transition[] = [{ from: 'Split', to: 'Build', when: 'approved' }, { from: 'Split', to: 'Build', when: 'feedback' }];
 const BOARD = { ...GITHUB_ENTRY, name: 'board', epics: 'show' };
@@ -35,7 +36,7 @@ function stateOf({ onApprove = ['merge'], prs = open(ONE, TWO), result = {}, ite
   return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...flowed(stages, noExit ? [] : TRANSITIONS), tasks: [task] }, item.itemId, { approval, ...(passed === undefined ? {} : { wait: { stage: 'Split', since: SINCE, passed } }) }, { prs, result });
 }
 
-interface Fake { merger: ApprovalMerger; events: HiveEvent[]; calls: string[]; reads: Record<string, MergeRead | Error>; state(): State; send(event: HiveEvent): void }
+interface Fake { merger: ApprovalMerger; events: HiveEvent[]; calls: string[]; reads: Record<string, MergeRead | Error>; state(): State; reopen(): void; send(event: HiveEvent): void }
 /** reads: what each PR answers now, changed by the test; a merge makes its PR read merged unless `onMerge` answers instead. */
 function fake(setup: Setup = {}, onMerge?: (url: string, f: Fake) => MergeOutcome | undefined): Fake {
   let live = stateOf(setup);
@@ -47,7 +48,7 @@ function fake(setup: Setup = {}, onMerge?: (url: string, f: Fake) => MergeOutcom
     return answer;
   };
   const hosts: MergeHosts = {
-    read, methods: async (url) => (await read(url)).methods,
+    read, shown: async (url) => read(url),
     merge: async (url, { method, head }) => {
       f.calls.push(`merge ${url.split('/').at(-1)} ${method} ${head === HEAD}`);
       const answered = onMerge?.(url, f);
@@ -57,7 +58,8 @@ function fake(setup: Setup = {}, onMerge?: (url: string, f: Fake) => MergeOutcom
     },
   };
   const merger = createApprovalMerger({ hosts, state: () => live, config: () => CONFIG, dispatch: async (event) => send(event), log: { error: () => undefined, warn: () => undefined } });
-  const f: Fake = { merger, events: [], calls: [], reads: {}, state: () => live, send };
+  const f: Fake = { merger, events: [], calls: [], reads: {}, state: () => live, send,
+    reopen: () => { live = { ...live, activities: live.activities.map((a) => (a.wait === undefined ? a : { ...a, wait: { ...a.wait, passed: [] } })) }; } };
   return f;
 }
 const approvalOf = (f: Fake): ApprovalMerge | undefined => activityOf(f.state(), ID)?.approval?.merge;
@@ -68,7 +70,7 @@ const settled = (f: Fake, check: () => boolean): Promise<void> => until(async ()
 
 test('approving merges the PRs in order at the heads read, with the method sent for each repository, then moves the task (#1240)', async () => {
   const f = fake({ prs: open(ONE, DOCS) });
-  assert.equal(await f.merger.finish(ACTIVITY, { 'acme/docs': 'merge', 'acme/app': 'rebase' }), undefined);
+  assert.equal(await f.merger.finish(ACTIVITY, { ...SEEN, methods: { 'acme/docs': 'merge', 'acme/app': 'rebase' } }), undefined);
   await settled(f, () => stage(f) === 'Build');
   assert.deepEqual(merges(f), ['merge 11 squash true', 'merge 4 merge true'], 'a method the repository refuses takes the first it allows');
   assert.ok(f.calls.includes('publish 11') && f.calls.includes('publish 4'));
@@ -78,29 +80,50 @@ test('approving merges the PRs in order at the heads read, with the method sent 
 test('with no open PR, or in a stage that does not merge, approving only moves the task (#1240)', async () => {
   for (const setup of [{ prs: [] }, { prs: [{ url: ONE, state: 'merged' as const }] }, { onApprove: [] }]) {
     const f = fake(setup);
-    assert.equal(await f.merger.finish(ACTIVITY), undefined);
+    assert.equal(await f.merger.finish(ACTIVITY, SEEN), undefined);
     assert.deepEqual([stage(f), f.calls, f.events.map((e) => e.type)], ['Build', [], ['approve']]);
   }
 });
 
 test('in a wait whose other conditions are still to pass nothing merges and the approval stays, whatever ends it; once they pass it merges (#1240)', async () => {
   const held = fake({ passed: [] });
-  assert.equal(await held.merger.finish(ACTIVITY), undefined);
+  assert.equal(await held.merger.finish(ACTIVITY, SEEN), undefined);
   assert.deepEqual([held.calls, held.events, approvalOf(held)], [[], [], undefined]);
   const free = fake({ passed: ['ci'] });
-  assert.equal(await free.merger.finish(ACTIVITY), undefined);
+  assert.equal(await free.merger.finish(ACTIVITY, SEEN), undefined);
   await settled(free, () => merges(free).length === 2);
 });
 
 test('an unreadable PR fails the press and starts nothing; a second press while one merges is refused (#1240)', async () => {
   const f = fake();
   f.reads[TWO] = new Error('gh: HTTP 500');
-  assert.deepEqual(await f.merger.finish(ACTIVITY), { status: 502, message: 'gh: HTTP 500' });
+  assert.deepEqual(await f.merger.finish(ACTIVITY, SEEN), { status: 502, message: 'gh: HTTP 500' });
   assert.deepEqual([f.events, stage(f)], [[], 'Split']);
   f.reads[TWO] = WAITING;
   f.reads[ONE] = WAITING;
-  assert.equal(await f.merger.finish(ACTIVITY), undefined);
-  assert.equal((await f.merger.finish(ACTIVITY))?.status, 409);
+  assert.equal(await f.merger.finish(ACTIVITY, SEEN), undefined);
+  assert.equal((await f.merger.finish(ACTIVITY, SEEN))?.status, 409);
+});
+
+test('only the commits the page showed are merged: a push or a PR added since starts nothing and names the PR (#1240)', async () => {
+  const other = { ...SEEN.heads, [TWO]: 'b'.repeat(40) };
+  for (const heads of [other, { [ONE]: HEAD }, {}]) {
+    const f = fake();
+    const refusal = await f.merger.finish(ACTIVITY, { methods: {}, heads });
+    const pr = Object.keys(heads).length === 0 ? 11 : 12;
+    assert.deepEqual([refusal, f.events, merges(f)], [{ status: 409, message: `o PR #${pr} tem commits que a lista não mostrou` }, [], []]);
+  }
+});
+
+test('a wait whose CI goes back while the run is under way merges nothing until it passes again (#1240)', async () => {
+  const f = fake({ passed: ['ci'], prs: open(ONE) });
+  f.reads[ONE] = WAITING;
+  await f.merger.finish(ACTIVITY, SEEN);
+  await settled(f, () => lines(f)[0] === 'checks');
+  f.reads[ONE] = READY;
+  f.reopen();
+  await f.merger.readAll();
+  assert.deepEqual([merges(f), lines(f)], [[], ['checks']]);
 });
 
 test('each refusal stops the run with its reason and keeps what merged; approving again merges only what is left (#1240)', async () => {
@@ -111,11 +134,11 @@ test('each refusal stops the run with its reason and keeps what merged; approvin
   for (const [read, refusal, base] of cases) {
     const f = fake({ prs: open(ONE, TWO, DOCS) });
     f.reads[TWO] = { ...READY, ...read };
-    await f.merger.finish(ACTIVITY);
+    await f.merger.finish(ACTIVITY, SEEN);
     await settled(f, () => approvalOf(f)?.state === 'refused');
     assert.deepEqual([lines(f), approvalOf(f)?.prs[1]?.base, stage(f)], [['merged', refusal, 'queued'], base, 'Split']);
     f.reads[TWO] = READY;
-    await f.merger.finish(ACTIVITY);
+    await f.merger.finish(ACTIVITY, SEEN);
     await settled(f, () => stage(f) === 'Build');
     assert.deepEqual(merges(f).map((call) => call.split(' ')[1]), ['11', '12', '4']);
   }
@@ -124,7 +147,7 @@ test('each refusal stops the run with its reason and keeps what merged; approvin
 test('a required check still running holds the run; the tick after it passes merges and moves the task, and one that fails refuses (#1240)', async () => {
   const f = fake({ prs: open(ONE) });
   f.reads[ONE] = WAITING;
-  await f.merger.finish(ACTIVITY);
+  await f.merger.finish(ACTIVITY, SEEN);
   await settled(f, () => lines(f)[0] === 'checks');
   await f.merger.readAll();
   assert.deepEqual([merges(f), f.events.filter((e) => e.type === 'approvalMerge').length], [[], 2], 'a tick that changes nothing writes nothing');
@@ -133,7 +156,7 @@ test('a required check still running holds the run; the tick after it passes mer
   assert.deepEqual([stage(f), merges(f)], ['Build', ['merge 11 squash true']]);
   const failed = fake({ prs: open(ONE) });
   failed.reads[ONE] = WAITING;
-  await failed.merger.finish(ACTIVITY);
+  await failed.merger.finish(ACTIVITY, SEEN);
   await settled(failed, () => lines(failed)[0] === 'checks');
   failed.reads[ONE] = { ...WAITING, checks: 'failed' };
   await failed.merger.readAll();
@@ -144,7 +167,7 @@ test('a required check still running holds the run; the tick after it passes mer
 test('a head pushed after the approval is never merged (#1240)', async () => {
   const f = fake({ prs: open(ONE) });
   f.reads[ONE] = WAITING;
-  await f.merger.finish(ACTIVITY);
+  await f.merger.finish(ACTIVITY, SEEN);
   await settled(f, () => lines(f)[0] === 'checks');
   f.reads[ONE] = { ...READY, head: 'b'.repeat(40) };
   await f.merger.readAll();
@@ -161,13 +184,13 @@ test('a run found merging after a restart reads the PR first, so one the host me
 test('a merge call that fails is read again: merged all the same goes on, still open is refused, unreadable waits for the next tick (#1240)', async () => {
   const failure: MergeOutcome = { kind: 'failed', err: new Error('socket hang up'), what: 'write' };
   const took = fake({ prs: open(ONE) }, (url, f) => { f.reads[url] = { ...READY, state: 'merged' }; return failure; });
-  await took.merger.finish(ACTIVITY);
+  await took.merger.finish(ACTIVITY, SEEN);
   await settled(took, () => stage(took) === 'Build');
   const refused = fake({ prs: open(ONE) }, () => failure);
-  await refused.merger.finish(ACTIVITY);
+  await refused.merger.finish(ACTIVITY, SEEN);
   await settled(refused, () => lines(refused)[0] === 'other');
   const lost = fake({ prs: open(ONE) }, (url, f) => { f.reads[url] = new Error('offline'); return failure; });
-  await lost.merger.finish(ACTIVITY);
+  await lost.merger.finish(ACTIVITY, SEEN);
   await settled(lost, () => lost.calls.length === 4);
   assert.deepEqual(lines(lost), ['merging']);
 });
@@ -176,7 +199,7 @@ test('a PR merged on its host counts, and a closed one leaves the list (#1240)',
   const f = fake({ prs: open(ONE, TWO) });
   f.reads[ONE] = { ...READY, state: 'merged' };
   f.reads[TWO] = { ...READY, state: 'closed' };
-  await f.merger.finish(ACTIVITY);
+  await f.merger.finish(ACTIVITY, SEEN);
   await settled(f, () => stage(f) === 'Build');
   assert.deepEqual([merges(f), prsOf(f.state(), ID).map((pr) => pr.state)], [[], ['merged', 'closed']]);
 });
@@ -184,7 +207,7 @@ test('a PR merged on its host counts, and a closed one leaves the list (#1240)',
 test('the only PR closed on its host leaves the approval awaiting, with nothing merged (#1240)', async () => {
   const f = fake({ prs: open(ONE) });
   f.reads[ONE] = { ...READY, state: 'closed' };
-  await f.merger.finish(ACTIVITY);
+  await f.merger.finish(ACTIVITY, SEEN);
   await settled(f, () => prsOf(f.state(), ID)[0]?.state === 'closed' && approvalOf(f) === undefined);
   assert.deepEqual([stage(f), activityOf(f.state(), ID)?.approval], ['Split', { since: SINCE }]);
 });
@@ -201,26 +224,31 @@ test('a PR on the branch of one already merged waits one tick for its host to re
     return f;
   };
   const retargeted = stacked();
-  await retargeted.merger.finish(ACTIVITY);
+  await retargeted.merger.finish(ACTIVITY, SEEN);
   await settled(retargeted, () => lines(retargeted)[1] === 'checks');
   retargeted.reads[TWO] = { ...second, base: 'main' };
   await retargeted.merger.readAll();
   assert.deepEqual([merges(retargeted).length, stage(retargeted)], [2, 'Build']);
   const left = stacked();
-  await left.merger.finish(ACTIVITY);
+  await left.merger.finish(ACTIVITY, SEEN);
   await settled(left, () => lines(left)[1] === 'checks');
   await left.merger.readAll();
   assert.deepEqual([lines(left), merges(left).length, stage(left)], [['merged', 'staleBase'], 1, 'Split']);
   const open2 = fake({ prs: open(ONE, TWO) });
   Object.assign(open2.reads, { [ONE]: { ...first, base: 'slice-2' }, [TWO]: { ...second, base: 'main' } });
-  await open2.merger.finish(ACTIVITY);
+  await open2.merger.finish(ACTIVITY, SEEN);
   await settled(open2, () => stage(open2) === 'Build');
   assert.equal(merges(open2).length, 2, 'a slice goes into its integration PR while that one is open');
+  const reopened = fake({ prs: [{ url: DOCS.replace('docs', 'app'), state: 'closed' }, ...open(ONE, TWO)] });
+  Object.assign(reopened.reads, { [DOCS.replace('docs', 'app')]: { ...first, state: 'closed', branch: 'feature' }, [ONE]: { ...first, base: 'feature' }, [TWO]: { ...second, base: 'main', branch: 'feature' } });
+  await reopened.merger.finish(ACTIVITY, SEEN);
+  await settled(reopened, () => stage(reopened) === 'Build');
+  assert.equal(merges(reopened).length, 2, 'the branch has an open PR too, which carries the code on');
 });
 
 test('a stage whose approved transition went away while the run waited gets its approval back, and no tick tries again (#1240)', async () => {
   const f = fake({ prs: open(ONE), noExit: true });
-  await f.merger.finish(ACTIVITY);
+  await f.merger.finish(ACTIVITY, SEEN);
   await settled(f, () => merges(f).length === 1 && approvalOf(f) === undefined);
   const count = f.events.length;
   await f.merger.readAll();
@@ -232,7 +260,7 @@ test('a move, a feedback and the task gone stop the run before its next PR (#124
   for (const event of stops) {
     const f = fake({ prs: open(ONE, TWO) });
     f.reads[TWO] = WAITING;
-    await f.merger.finish(ACTIVITY);
+    await f.merger.finish(ACTIVITY, SEEN);
     await settled(f, () => lines(f)[1] === 'checks');
     f.send(event);
     f.reads[TWO] = READY;
@@ -240,7 +268,7 @@ test('a move, a feedback and the task gone stop the run before its next PR (#124
     assert.deepEqual([merges(f), stage(f)], [['merge 11 squash true'], 'Build'], event.type);
   }
   const moved = fake({ prs: open(ONE, TWO) }, (_url, f) => { f.send(stops[0]!); return undefined; });
-  await moved.merger.finish(ACTIVITY);
+  await moved.merger.finish(ACTIVITY, SEEN);
   await settled(moved, () => prsOf(moved.state(), ID)[0]?.state === 'merged');
   await moved.merger.readAll();
   assert.deepEqual(merges(moved), ['merge 11 squash true'], 'moved while the host merged the first');
@@ -257,7 +285,7 @@ test('the stage ends as its decomposition asks, after a refusal too: an epic sta
   ];
   for (const [setup, types] of cases) {
     const f = fake({ ...setup, prs: [] });
-    await f.merger.finish(ACTIVITY);
+    await f.merger.finish(ACTIVITY, SEEN);
     assert.deepEqual(f.events.map((e) => e.type), types, JSON.stringify(setup));
   }
 });
@@ -265,10 +293,12 @@ test('the stage ends as its decomposition asks, after a refusal too: an epic sta
 test('rows are the PRs in merge order with the methods each repository allows, none for one that could not be read (#1240)', async () => {
   const f = fake({ prs: open(ONE, DOCS) });
   f.reads[DOCS] = new Error('offline');
-  assert.deepEqual(await f.merger.rows(f.state().tasks[0]!), [{ url: ONE, methods: ['merge', 'squash'] }, { url: DOCS, methods: [] }]);
+  assert.deepEqual(await f.merger.rows(f.state().tasks[0]!), [{ url: ONE, methods: ['merge', 'squash'], head: HEAD }, { url: DOCS, methods: [] }]);
 });
 
-test('a body\'s methods are a record of merge methods, none when left out (#1240)', () => {
-  assert.deepEqual([methodsOfBody(undefined), methodsOfBody({}), methodsOfBody({ methods: { 'acme/app': 'squash' } })], [{}, {}, { 'acme/app': 'squash' }]);
-  for (const methods of [[], 'squash', 7, { 'acme/app': 'fast' }]) assert.equal(methodsOfBody({ methods }), undefined, JSON.stringify(methods));
+test('a body\'s methods are a record of merge methods and its heads one of commits, none when left out (#1240)', () => {
+  const none = { methods: {}, heads: {} };
+  assert.deepEqual([pressOfBody(undefined), pressOfBody({}), pressOfBody({ methods: { 'acme/app': 'squash' }, heads: { [ONE]: HEAD } })], [none, none, { methods: { 'acme/app': 'squash' }, heads: { [ONE]: HEAD } }]);
+  for (const methods of [[], 'squash', 7, { 'acme/app': 'fast' }]) assert.equal(pressOfBody({ methods }), undefined, JSON.stringify(methods));
+  for (const heads of [[], HEAD, { [ONE]: 'main' }, { [ONE]: 7 }]) assert.equal(pressOfBody({ heads }), undefined, JSON.stringify(heads));
 });

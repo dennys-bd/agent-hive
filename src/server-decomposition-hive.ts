@@ -6,7 +6,7 @@ import { taskWorkspace } from './config.js';
 import { HIVE_OFF_MESSAGE, ORIGIN_TAKEN_MESSAGE } from './create-task.js';
 import { DONE_KEY, PR_KEY, decompositionTarget, fileAddress, recordedIssues, rootBody } from './decomposition.js';
 import { checkoutKind, checkoutPreview, deliverDecomposition, type DeliverDeps, type Delivery, type DeliveryRead, type DeliveryReadDeps, hiveDeliveryWords, messageOf, NoGitlabAccountError, OffGithubError, readDelivery, refusalOf } from './decomposition-deliver.js';
-import { methodsOfBody } from './merge-step.js';
+import { type MergePress, pressOfBody } from './merge-step.js';
 import { approvalMerges } from './on-approve.js';
 import { entryStage, hiveEntries, type HiveWriteTarget, originTaken, suggestedEntry, writeHiveDecomposition } from './decomposition-write-hive.js';
 import type { DecompositionRouteDeps, Goal, Live } from './server-decomposition.js';
@@ -24,9 +24,20 @@ const isHiveGoal = (goal: Goal): boolean => goal.task.item.source === undefined;
 export const deliveryDeps = (deps: Pick<DecompositionRouteDeps, 'gql' | 'gitlabAccess'>, current: Live): DeliveryReadDeps =>
   ({ gql: deps.gql, gitlabHosts: current.runtime.config.gitlabHosts, gitlabAccess: deps.gitlabAccess });
 
-/** #1240: in a stage that merges, the decomposition's PR joins the task's, so the approval merges it with them. */
-export const mergesToo = (deps: Pick<DecompositionRouteDeps, 'dispatch'>, current: Live, goal: Goal): Pick<DeliverDeps, 'opened'> =>
-  (approvalMerges(current.state, goal.task) ? { opened: async (url) => { await deps.dispatch({ type: 'decompositionPr', taskId: goal.task.item.itemId, url }); } } : {});
+/** #1240: in a stage that merges, the decomposition's PR joins the task's, so the approval merges it with them: `press` is the body's, with the
+ * commit this write delivered beside the ones the page showed. */
+export function mergesToo(deps: Pick<DecompositionRouteDeps, 'dispatch'>, current: Live, goal: Goal, body: unknown): { deliver: Pick<DeliverDeps, 'opened'>; press(): MergePress | undefined } {
+  const own = new Map<string, string>();
+  const opened: DeliverDeps['opened'] = async (url, head) => {
+    if (head !== undefined) own.set(url, head);
+    await deps.dispatch({ type: 'decompositionPr', taskId: goal.task.item.itemId, url });
+  };
+  const press = (): MergePress | undefined => {
+    const asked = pressOfBody(body);
+    return asked && { ...asked, heads: { ...asked.heads, ...Object.fromEntries(own) } };
+  };
+  return { deliver: approvalMerges(current.state, goal.task) ? { opened } : {}, press };
+}
 
 /** #1053: no account for the checkout's GitLab host is the user's to fix: a 409 before any write, on every target. Any other read error is
  * rethrown, to the route's 502 as before. */
@@ -137,12 +148,13 @@ export async function writeHive(deps: DecompositionRouteDeps, current: Live, goa
     if (decompositionTarget(goal.result) === undefined) await deps.dispatch({ type: 'decompositionTarget', taskId, target: HIVE_SOURCE });
     const written = await writeHiveDecomposition({ dispatch: deps.dispatch, latest: deps.latest, record }, d, targetOf(current, goal, d, checked.stage, shipped), recorded);
     if ('error' in written) return failed(deps, goal, written.error);
-    const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...mergesToo(deps, current, goal) }, {
+    const merge = mergesToo(deps, current, goal, body); // #1240
+    const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {
       checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, onDefault: shipped.onDefault, ...hiveDeliveryWords(refOf(goal), goal.task.item.title, checkoutKind(shipped.checkout), linkOf(goal)),
     }, recorded);
     if (delivered !== undefined) return failed(deps, goal, delivered);
     await record(DONE_KEY, Number(written.root.slice(LOCAL_ITEM.length)));
-    return afterWrite(await deps.approvals.finish(activityId, methodsOfBody(body))) ?? { ok: true };
+    return afterWrite(await deps.approvals.finish(activityId, merge.press())) ?? { ok: true };
   } catch (err) {
     return failed(deps, goal, errorMessage(err));
   }

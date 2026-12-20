@@ -5,7 +5,7 @@ import { answerable, approvable } from './transitions.js';
 import { taskWorkspace } from './config.js';
 import { workspaceBase } from './fork.js';
 import { PROMPT_MESSAGE, promptText } from './merge-prompt.js';
-import { METHODS_MESSAGE, methodsOfBody } from './merge-step.js';
+import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
 import { createsPending, isApprovalMerging, isMergingNow, MERGING_MESSAGE, pendingConditions } from './on-approve.js';
 import { withoutControls } from './pty-paste.js';
 import type { TaskRouteDeps, Refusal } from './server-tasks.js';
@@ -104,8 +104,8 @@ export function registerApprovalRoutes(app: Express, { requireLive, dispatch, ap
     const id = activityParam(req);
     const held = heldApproval(id, task, state, runtime.config);
     if (held !== undefined) return refuse(res, held);
-    const methods = methodsOfBody(req.body);
-    answer(res, methods === undefined ? { status: HTTP_BAD_REQUEST, message: METHODS_MESSAGE } : await approvals.finish(id, methods));
+    const press = pressOfBody(req.body);
+    answer(res, press === undefined ? { status: HTTP_BAD_REQUEST, message: PRESS_MESSAGE } : await approvals.finish(id, press));
   }, 'approved');
   on('post', 'feedback', false, async (req, res, { state, runtime }, { task }) => {
     const id = activityParam(req);

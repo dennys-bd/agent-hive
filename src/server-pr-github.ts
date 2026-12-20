@@ -22,7 +22,7 @@ import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
 import type { Refusal } from './server-tasks.js';
-import { type MergeMethod, PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX } from './types.js';
+import { PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX } from './types.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
@@ -242,8 +242,11 @@ export async function readGithubMerge({ gql }: Pick<PrRouteDeps, 'gql'>, url: st
   return { ...guard, mergeState: status, ...(ci.base === undefined ? {} : { base: ci.base }), ...(checks === undefined ? {} : { checks }) };
 }
 
-/** The methods a GitHub PR's repository allows now (#1240). */
-export const githubMethods = async ({ gql }: Pick<PrRouteDeps, 'gql'>, url: string): Promise<MergeMethod[]> => parseGuard(await gql(PR_GUARD_QUERY, { url })).methods;
+/** What the approval's list shows of a GitHub PR now (#1240): its commit and the methods its repository allows. */
+export async function githubShown({ gql }: Pick<PrRouteDeps, 'gql'>, url: string): Promise<Pick<MergeRead, 'head' | 'methods'>> {
+  const { head, methods } = parseGuard(await gql(PR_GUARD_QUERY, { url }));
+  return { head, methods };
+}
 
 // mergear (#592): a method the repository allows, at the head the page showed; #592's rule on a task's PR. A PR without a task only merges (#758).
 // A GitLab MR merges on GitLab (#1061)

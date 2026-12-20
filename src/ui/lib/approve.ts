@@ -7,6 +7,7 @@ import type { State, Task } from '../../types';
 import { act } from '@/components/actions';
 import { openDecomposition } from '@/hooks/use-decomposition-write';
 import { t } from '@/i18n';
+import { readApprovalPrs, shownHeads } from '@/lib/approval-prs';
 import { rememberedMethods } from '@/lib/merge-method';
 import { pressMerge } from '@/lib/merge-press';
 import { taskRef } from '@/lib/operations-activity';
@@ -32,11 +33,16 @@ export function approveReason(task: Task, state: State): string | undefined {
   return pending.length === 0 ? undefined : t('approval.stillToPass', { conditions: listOf(pending.map((c) => t(`wait.cond.${c}`)), t('settings.formatters.and')) });
 }
 
-/** POST …/approve: with a merge, the method this viewer last picked in each repository. */
+/** POST …/approve: with a merge, the method this viewer last picked in each repository and the commits this window read. A refused press reads them
+ * again: its toast says what changed, and the next press goes with what is there now. */
 export function approveTask(task: Task, state: State, activityId: string): void {
-  const repositories = approvalMerges(state, task) ? approvalPrs(state, task).map((pr) => prRepo(pr.url)) : [];
-  if (repositories.length > 0) pressMerge(activityId, { ref: taskRef(task), before: activityOf(state, task.item.itemId)?.approval?.merge });
-  void act(`/activities/${encodeURIComponent(activityId)}/approve`, repositories.length === 0 ? undefined : { methods: rememberedMethods(repositories) });
+  const urls = approvalMerges(state, task) ? approvalPrs(state, task).map((pr) => pr.url) : [];
+  const path = `/activities/${encodeURIComponent(activityId)}/approve`;
+  if (urls.length === 0) return void act(path);
+  pressMerge(activityId, { ref: taskRef(task), before: activityOf(state, task.item.itemId)?.approval?.merge });
+  void act<unknown>(path, { methods: rememberedMethods(urls.map(prRepo)), heads: shownHeads(activityId, urls) }).then((answer) => {
+    if (answer === undefined) readApprovalPrs(activityId).catch(() => undefined);
+  });
 }
 
 /** What pressing approve does now: approves, or opens the create dialog; undefined while the approval is not the user's to answer or is off. */

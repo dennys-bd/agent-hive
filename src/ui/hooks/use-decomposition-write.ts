@@ -11,6 +11,8 @@ import type { MergeMethod, TaskEntry } from '../../types';
 /** What the dialog posts (#865): a GitHub source and its column, or the hive and the entry its tasks start at (#784, decision 7): entry absent =
  * not chosen yet, null = outside the flow. Posted as is, so the hive's is { source: 'hive', entry }. */
 export interface DecompositionChoice { source?: string; column?: string; entry?: TaskEntry }
+/** What a press that merges sends (#1240): a method per repository, and the commit of each PR the window read. */
+export interface MergeAsked { methods: Readonly<Record<string, MergeMethod>>; heads: Readonly<Record<string, string>> }
 /** hasCreated (#1240): the write ended and the stage also merges, so the dialog stays on the merge; with an error, the merge never started. */
 export interface DecompositionWrite { isOpen: boolean; isRunning: boolean; error?: string; ref: string; choice?: DecompositionChoice; hasCreated?: boolean }
 
@@ -84,16 +86,16 @@ export function closeDecomposition(activityId: string): void {
 }
 
 /** POST /activities/:id/decomposition (#865), owned here so it outlives the dialog (#781). Never rejects. A second start while one runs posts
- * nothing; a success closes the dialog and shows nothing; a failure is kept as text, and toasted when the dialog is closed by then. `methods`
- * (#1240) only when the stage also merges: they go with the choice, and a success leaves the dialog on the merge. */
-export async function writeDecomposition(activityId: string, choice: DecompositionChoice, methods?: Readonly<Record<string, MergeMethod>>): Promise<void> {
+ * nothing; a success closes the dialog and shows nothing; a failure is kept as text, and toasted when the dialog is closed by then. `merge`
+ * (#1240) only when the stage also merges: it goes with the choice, and a success leaves the dialog on the merge. */
+export async function writeDecomposition(activityId: string, choice: DecompositionChoice, merge?: MergeAsked): Promise<void> {
   if (writeOf(activityId).isRunning) return;
   // the choice is kept so a reopened dialog shows, and a second press resumes, the write it started (a default would send it elsewhere)
   update(activityId, { isRunning: true, error: undefined, choice, hasCreated: false });
-  const isMerge = methods !== undefined;
+  const isMerge = merge !== undefined;
   if (isMerge) pressMerge(activityId, { ref: writeOf(activityId).ref, created: isHive(choice) ? 'tasks' : 'issues' });
   try {
-    await postJson(`/activities/${encodeURIComponent(activityId)}/decomposition`, isMerge ? { ...choice, methods } : choice);
+    await postJson(`/activities/${encodeURIComponent(activityId)}/decomposition`, isMerge ? { ...choice, ...merge } : choice);
     update(activityId, isMerge ? { isRunning: false, hasCreated: true } : { isRunning: false, isOpen: false });
   } catch (err) {
     const error = failureText(err, isHive(choice), isMerge);

@@ -29,7 +29,7 @@ let preview: DecompositionPreview = PREVIEW;
 let answer: () => Response | Promise<Response> = () => json({ ok: true });
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   if (init?.method === 'POST') return answer();
-  return json(String(input).endsWith('/approval/merge') ? { prs: [{ url: APP_PR, methods: ['merge', 'squash'] }] } : preview);
+  return json(String(input).endsWith('/approval/merge') ? { prs: [{ url: APP_PR, methods: ['merge', 'squash'], head: 'a'.repeat(40) }] } : preview);
 });
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [String(url), JSON.parse(String(init?.body))]);
 const button = (name: string): HTMLElement => screen.getByRole('button', { name });
@@ -54,7 +54,7 @@ test('the dialog says it merges, what and in which order, and posts the methods 
   const { user } = await open();
   await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('merge PR da decomposição (squash), depois #517 (merge commit)'));
   await user.click(button('criar issues e mergear'));
-  expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/decomposition`, { source: 'board', column: 'Ready', methods: { 'acme/docs': 'squash', 'acme/app': 'merge' } }]]);
+  expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/decomposition`, { source: 'board', column: 'Ready', methods: { 'acme/docs': 'squash', 'acme/app': 'merge' }, heads: { [APP_PR]: 'a'.repeat(40) } }]]);
 });
 
 test('in a wait with conditions still to pass the dialog only creates, says no merge, and closes once created (#1240)', async () => {
@@ -163,6 +163,6 @@ test('a write that fails names the button as the dialog does (#1240)', async () 
   answer = () => json({ error: 'x', code: 'transient' }, 502);
   openDecomposition(ACTIVITY_ID, '#1');
   closeDecomposition(ACTIVITY_ID);
-  await writeDecomposition(ACTIVITY_ID, { source: 'board', column: 'Ready' }, {});
+  await writeDecomposition(ACTIVITY_ID, { source: 'board', column: 'Ready' }, { methods: {}, heads: {} });
   expect(vi.mocked(toast.error).mock.calls[0]![1]?.description).toContain('clique em "criar issues e mergear" de novo');
 });
