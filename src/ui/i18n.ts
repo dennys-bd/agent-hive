@@ -1027,6 +1027,7 @@ const en = {
   'design.send.all.one': 'send {n} draft', 'design.send.all.other': 'send {n} drafts',
   'design.send.to': 'to {session} · the session in focus', 'design.send.picked': 'to {session} · picked',
   'design.send.new': 'no session in focus · opens a new {agent} session in {activity}',
+  'design.send.designer': 'to {session} · the latest designer session', 'design.send.newDesigner': 'no designer session · opens a new one in {activity}', // #1266
   'pr.merge': 'merge', 'pr.merging': 'merging…', 'pr.mergeMethod': 'merge method',
   'pr.method.squash': 'squash', 'pr.method.merge': 'merge commit', 'pr.method.rebase': 'rebase',
   'pr.blocker.conflicts': 'in conflict', 'pr.blocker.blocked': 'blocked by the repository rules', 'pr.blocker.draft': 'draft',
@@ -5215,6 +5216,7 @@ const pt: Record<MessageKey, string> = {
   'design.send.all.one': 'enviar {n} rascunho', 'design.send.all.other': 'enviar {n} rascunhos',
   'design.send.to': 'para {session} · a sessão em foco', 'design.send.picked': 'para {session} · escolhida',
   'design.send.new': 'nenhuma sessão em foco · abre uma sessão nova de {agent} em {activity}',
+  'design.send.designer': 'para {session} · a última sessão de designer', 'design.send.newDesigner': 'nenhuma sessão de designer · abre uma nova em {activity}',
   'pr.merge': 'mergear', 'pr.merging': 'mergeando…', 'pr.mergeMethod': 'método de merge',
   'pr.method.squash': 'squash', 'pr.method.merge': 'merge commit', 'pr.method.rebase': 'rebase',
   'pr.blocker.conflicts': 'em conflito', 'pr.blocker.blocked': 'bloqueado pelas regras do repositório', 'pr.blocker.draft': 'rascunho',

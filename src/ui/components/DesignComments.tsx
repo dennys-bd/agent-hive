@@ -192,13 +192,17 @@ function PanelHeader({ tab, open, resolved, onTab, onHide }: { tab: CommentTab; 
   );
 }
 
-// The recipient line (#113): the session in focus, the user's pick, or the new session enviar opens, of the default agent. #1267: what the
-// session is reads in the foreground, its id and the rest muted, and the tooltip holds the whole identity
+// The sentence of a recipient that has a name: the user's pick, the latest designer session, or the session in focus
+const NAMED_LINE = { picked: 'design.send.picked', designer: 'design.send.designer', focus: 'design.send.to' } as const;
+
+// The recipient line (#113, #1266): where enviar sends and why, recipientOf's how. #1267: what the session is reads in the foreground, its id
+// and the rest muted, and the tooltip holds the whole identity
 function RecipientLine({ model: { recipient, sessions, activity } }: { model: DesignCommentsModel }) {
   const agent = useContext(DefaultAgentContext);
   const muted = 'min-w-0 truncate text-muted-foreground';
   if (recipient.how === 'new') return <span className={muted}>{t('design.send.new', { agent: agentName(agent), activity: referenceOf(activity) })}</span>;
-  const key = recipient.how === 'picked' ? 'design.send.picked' : 'design.send.to';
+  if (recipient.how === 'newDesigner') return <span className={muted}>{t('design.send.newDesigner', { activity: referenceOf(activity) })}</span>;
+  const key = NAMED_LINE[recipient.how];
   const who = sessions.find((s) => s.id === recipient.session);
   if (who === undefined) return <span className={muted}>{t(key, { session: sessionName(recipient.session, sessions) })}</span>;
   const [before, after] = t(key).split('{session}');

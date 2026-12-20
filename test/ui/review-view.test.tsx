@@ -33,3 +33,8 @@ test('reviewSessions carries each session\'s title and specialized agent (#1267)
   const designer: Session = { id: 'S9', startedAt: 'T', stages: [], lastUsedAt: 'T', agent: 'claude', name: 'landing', launch: { specializedAgent: 'hive:designer' } };
   expect(reviewSessions({ records: [{ sessions: [designer] }], sessions: [] })).toEqual([{ id: 'S9', lastUsedAt: 'T', status: 'empty', agent: 'claude', name: 'landing', specializedAgent: 'hive:designer' }]);
 });
+
+test('reviewSessions says which session ran in a removed worktree (#1266)', () => {
+  const moved: Session = { id: 'S8', startedAt: 'T', stages: [], lastUsedAt: 'T', agent: 'claude', repo: true };
+  expect(reviewSessions({ records: [{ sessions: [moved] }], sessions: [] })).toEqual([{ id: 'S8', lastUsedAt: 'T', status: 'empty', agent: 'claude', repo: true }]);
+});

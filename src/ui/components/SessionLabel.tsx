@@ -1,11 +1,10 @@
 import type { ComponentType } from 'react';
 import { fullIdentity, idOrTitle, type SessionIdentity, shortName } from '../../session-name';
-import { type AgentId, NEW_SESSION } from '../../types';
+import { type AgentId, isNewSession } from '../../types';
 import { ClaudeIcon } from '@/components/ClaudeIcon';
 import { CodexIcon } from '@/components/CodexIcon';
 import { CopilotIcon } from '@/components/CopilotIcon';
-import { useSessionIdentity } from '@/components/review-context';
-import { t } from '@/i18n';
+import { newSessionName, useSessionIdentity } from '@/components/review-context';
 
 /** Each agent's own mark (#516, #591): the footer's usage group (#223) and every place a review names a session. Partial, so an agent added
  * without a logo still reads, by its name. */
@@ -66,7 +65,7 @@ export function SessionName({ who, tail, isPicker = false, isTight = false, titl
  * pane the caller has the identity, and draws SessionName itself. */
 export function SessionLabel({ id }: { id: string }) {
   const who = useSessionIdentity(id);
-  return id === NEW_SESSION ? <>{t('review.newSession')}</> : <SessionName who={who} isPicker />;
+  return isNewSession(id) ? <>{newSessionName(id)}</> : <SessionName who={who} isPicker />;
 }
 
 /** A mention chip (#591), drawn by a field's backdrop over its own text (chipText): @, the icon of the agent session `id` ran (#925) over the
@@ -76,7 +75,7 @@ export function SessionLabel({ id }: { id: string }) {
 export function SessionChip({ id, text }: { id: string; text: string }) {
   const who = useSessionIdentity(id);
   return (
-    <span data-slot="mention-chip" title={id === NEW_SESSION ? undefined : fullIdentity(who)} className="rounded-sm bg-ring/15 text-ring ring-2 ring-ring/15">
+    <span data-slot="mention-chip" title={isNewSession(id) ? undefined : fullIdentity(who)} className="rounded-sm bg-ring/15 text-ring ring-2 ring-ring/15">
       {text.slice(0, 1)}<span className="relative">{text.slice(1, 2)}<AgentIcon agent={who.agent} className="absolute inset-0 m-auto size-[1em]" /></span>{text.slice(2)}
     </span>
   );

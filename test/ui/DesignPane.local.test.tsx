@@ -68,6 +68,18 @@ test('a comment on an element of a part carries the part from the activity, the 
   }]));
 });
 
+test('enviar agora on a local pane with no designer session asks for a new one (#1266)', async () => {
+  const user = userEvent.setup();
+  hive.answers['GET /launch-options?workspace=hive'] = { claude: { specializedAgents: [{ name: 'hive:designer', description: 'draws' }] } };
+  await pane();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'sessão' })).toHaveTextContent('nenhuma sessão de designer · abre uma nova em hive'));
+  await user.click(screen.getByRole('button', { name: 'comentar' }));
+  fromBridge({ type: 'anchor', anchor: ELEMENT });
+  await user.type(screen.getByRole('textbox', { name: 'comentar' }), 'now');
+  await user.click(screen.getByRole('button', { name: 'enviar agora' }));
+  await waitFor(() => expect(posted('/threads')).toEqual([{ anchor: { ...ELEMENT, path: PATH, viewport: 'natural', theme: 'dark', tweaks: {} }, text: 'now', to: ['new:hive:designer'] }]));
+});
+
 test('⌘⇧↵ on a local pane submits the file\'s drafts to the workspace\'s review: to a new session, then to the local session in focus (#345)', async () => {
   await pane();
   const region = screen.getByRole('region', { name: LABEL });

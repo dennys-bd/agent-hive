@@ -6,7 +6,7 @@ import { showCommentsPanel } from '@/hooks/use-design-pins';
 import { setLanguage } from '@/i18n';
 import { rememberFocus } from '@/lib/session-focus';
 import { FRAME_NAME, fromBridge, mintFrame, PATH, RECT, REVIEW } from './design-review';
-import { activityOf, callsTo, fakeHive, type FakeHive, SESSION, withSessions } from './diff-harness';
+import { activityOf, callsTo, fakeHive, type FakeHive, SESSION, SESSIONS, withSessions } from './diff-harness';
 
 const ELEMENT = { kind: 'element', selector: 'main > h1:nth-of-type(1)', text: 'Welcome', rect: RECT };
 const AREA = { kind: 'area', rect: { x: 40, y: 60, width: 320.4, height: 179.6 } };
@@ -27,8 +27,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function pane(): Promise<void> {
-  render(<DesignPane activity={activityOf(withSessions())} path={PATH} label="#1 Task 1 · Design Landing.hv.html" active />);
+async function pane(activity = activityOf(withSessions())): Promise<void> {
+  render(<DesignPane activity={activity} path={PATH} label="#1 Task 1 · Design Landing.hv.html" active />);
   await screen.findByTitle(FRAME_NAME);
   await screen.findByText('a draft');
 }
@@ -140,4 +140,18 @@ test('a comment made on tweaks saves the pane\'s settled tweaks in its anchor (#
   await user.type(field(), 'here{Enter}');
   await waitFor(() => expect(composer()).toBeNull());
   expect(posted('/drafts')).toEqual([{ anchor: { ...ELEMENT, ...ON_PATH, tweaks: { layout: 'list' } }, text: 'here', session: SESSION }]);
+});
+
+test('enviar agora goes to the latest designer session, with another one in focus (#1266)', async () => {
+  const user = userEvent.setup();
+  const designer = { ...SESSIONS[0], id: '750fe5b0-0000-4000-8000-000000000002', launch: { specializedAgent: 'hive:designer' } };
+  hive.answers['GET /launch-options?workspace=hive'] = { claude: { specializedAgents: [{ name: 'hive:designer', description: 'draws' }] } };
+  await pane(activityOf({ records: [{ id: 'a-I1', taskIds: ['I1'], sessions: [...SESSIONS, designer] }] }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'sessão' })).toHaveTextContent('a última sessão de designer'));
+  await user.click(toggle());
+  anchor(ELEMENT);
+  await user.type(field(), 'now');
+  await user.click(screen.getByRole('button', { name: 'enviar agora' }));
+  await waitFor(() => expect(composer()).toBeNull());
+  expect(posted('/threads')).toEqual([{ anchor: { ...ELEMENT, ...ON_PATH }, text: 'now', to: [designer.id] }]);
 });

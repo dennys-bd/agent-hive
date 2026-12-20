@@ -481,18 +481,21 @@ test('the design comments\' copy reads as the handoff writes it, in both languag
     'design.status.draft', 'design.status.agent', 'design.status.replied', 'design.status.agentDone', 'design.status.you', 'design.status.confirmed',
     'design.action.delete', 'design.action.send', 'design.action.resolve', 'design.action.reply', 'design.action.reopen', 'design.action.confirm',
     'design.send.all.one', 'design.send.all.other', 'design.send.to', 'design.send.picked', 'design.send.new',
+    'design.send.designer', 'design.send.newDesigner',
   ] as const;
   assert.deepEqual(keys.map((key) => MESSAGES.en[key]), [
     'comments', 'show or hide the comments', 'hide', 'open · {n}', 'resolved · {n}', 'area · {w}×{h}', 'esc cancels',
     'draft', 'with the agent · {session}', 'the agent replied', 'the agent marked it resolved', 'resolved by you', 'resolved by the agent · you confirmed',
     'delete', 'send', 'resolve', 'reply', 'reopen', 'confirm',
     'send {n} draft', 'send {n} drafts', 'to {session} · the session in focus', 'to {session} · picked', 'no session in focus · opens a new {agent} session in {activity}',
+    'to {session} · the latest designer session', 'no designer session · opens a new one in {activity}',
   ]);
   assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), [
     'comentários', 'mostrar ou esconder os comentários', 'esconder', 'abertos · {n}', 'resolvidos · {n}', 'área · {w}×{h}', 'esc cancela',
     'rascunho', 'com o agente · {session}', 'o agente respondeu', 'o agente marcou como resolvido', 'resolvido por você', 'resolvido pelo agente · você confirmou',
     'excluir', 'enviar', 'resolver', 'responder', 'reabrir', 'confirmar',
     'enviar {n} rascunho', 'enviar {n} rascunhos', 'para {session} · a sessão em foco', 'para {session} · escolhida', 'nenhuma sessão em foco · abre uma sessão nova de {agent} em {activity}',
+    'para {session} · a última sessão de designer', 'nenhuma sessão de designer · abre uma nova em {activity}',
   ]);
 });
 

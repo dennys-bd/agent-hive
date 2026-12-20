@@ -3,7 +3,7 @@ import { setLanguage } from '@/i18n';
 import { fileComments, isOnState, nextPin, recipientOf, targetOf, threadState } from '@/lib/design-comments';
 import { EMPTY_REVIEW } from '@/lib/review-view';
 import { parseTweaks } from '../../src/design-tweaks';
-import { NEW_SESSION } from '../../src/types';
+import { NEW_DESIGN_SESSION, NEW_SESSION } from '../../src/types';
 import { area, AT, PATH, REVIEW } from './design-review';
 import { SESSION } from './diff-harness';
 
@@ -29,13 +29,36 @@ test('each item\'s state: draft, with the agent, replied, agent-resolved, resolv
   expect(fileComments({ ...EMPTY_REVIEW, threads: [failed] }, PATH).open[0]).toMatchObject({ state: 'agent', session: NEW_SESSION });
 });
 
-test('the recipient: the pick while it is the task\'s, else the session in focus while it is, else a new session (#113)', () => {
-  const sessions = [{ id: SESSION }];
-  expect(recipientOf(SESSION, undefined, sessions)).toEqual({ session: SESSION, how: 'focus' });
-  expect(recipientOf('gone', undefined, sessions)).toEqual({ session: NEW_SESSION, how: 'new' });
-  expect(recipientOf(undefined, undefined, sessions)).toEqual({ session: NEW_SESSION, how: 'new' });
-  expect(recipientOf(SESSION, NEW_SESSION, sessions)).toEqual({ session: NEW_SESSION, how: 'picked' });
-  expect(recipientOf(undefined, 'gone', sessions)).toEqual({ session: NEW_SESSION, how: 'new' });
+// Two designer sessions, the latest first in the list, and a plain one used after both
+const sessionOf = (id: string, lastUsedAt: string, extra: { specializedAgent?: string; repo?: true } = {}) => ({ id, lastUsedAt, ...extra });
+const PLAIN = sessionOf('plain', 'T9');
+const LATEST = sessionOf('latest', 'T5', { specializedAgent: 'hive:designer' });
+const OLDER = sessionOf('older', 'T2', { specializedAgent: 'hive:designer' });
+
+test('the default recipient with the agent available: the latest designer session, whatever is in focus and in any order, never one of a removed worktree; else a new one of it (#1266)', () => {
+  for (const sessions of [[LATEST, PLAIN, OLDER], [OLDER, PLAIN, LATEST]]) {
+    expect(recipientOf({ focused: 'plain', hasDesigner: true, sessions })).toEqual({ session: 'latest', how: 'designer' });
+  }
+  expect(recipientOf({ focused: 'plain', hasDesigner: true, sessions: [{ ...LATEST, repo: true }, OLDER, PLAIN] })).toEqual({ session: 'older', how: 'designer' });
+  expect(recipientOf({ focused: 'plain', hasDesigner: true, sessions: [{ ...LATEST, repo: true }, PLAIN] })).toEqual({ session: NEW_DESIGN_SESSION, how: 'newDesigner' });
+  expect(recipientOf({ hasDesigner: true, sessions: [] })).toEqual({ session: NEW_DESIGN_SESSION, how: 'newDesigner' });
+});
+
+test('the pick wins over the default, a session or either new one; a session that is gone falls to the default (#113, #1266)', () => {
+  const sessions = [LATEST, PLAIN, OLDER];
+  for (const picked of ['plain', 'older', NEW_SESSION, NEW_DESIGN_SESSION]) {
+    expect(recipientOf({ focused: 'latest', picked, hasDesigner: true, sessions })).toEqual({ session: picked, how: 'picked' });
+  }
+  expect(recipientOf({ focused: 'plain', picked: 'gone', hasDesigner: true, sessions })).toEqual({ session: 'latest', how: 'designer' });
+});
+
+test('without the agent the recipient is the session in focus while it is listed, else a new plain one, a designer session listed or not; a picked new designer session falls to that rule (#113, #1266)', () => {
+  const sessions = [LATEST, PLAIN];
+  expect(recipientOf({ focused: 'plain', hasDesigner: false, sessions })).toEqual({ session: 'plain', how: 'focus' });
+  expect(recipientOf({ focused: 'gone', hasDesigner: false, sessions })).toEqual({ session: NEW_SESSION, how: 'new' });
+  expect(recipientOf({ hasDesigner: false, sessions })).toEqual({ session: NEW_SESSION, how: 'new' });
+  expect(recipientOf({ focused: 'plain', picked: NEW_SESSION, hasDesigner: false, sessions })).toEqual({ session: NEW_SESSION, how: 'picked' });
+  expect(recipientOf({ focused: 'plain', picked: NEW_DESIGN_SESSION, hasDesigner: false, sessions })).toEqual({ session: 'plain', how: 'focus' });
 });
 
 test('targetOf heads an element by its selector and an area by its rounded size; nextPin is the file\'s highest pin plus one (#114)', () => {

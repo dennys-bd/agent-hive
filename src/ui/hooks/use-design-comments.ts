@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
-import type { ReviewFile } from '../../types';
+import { DESIGN_AGENT, type ReviewFile } from '../../types';
+import { DefaultAgentContext } from '@/components/NewRunButton';
 import { submitReview } from '@/components/review-actions';
 import { sessionName } from '@/components/review-context';
+import { useLaunchOptions } from '@/hooks/use-launch-options';
 import { useReview } from '@/hooks/use-review';
 import { t } from '@/i18n';
 import { type Activity, activityKey, activityTitle, reviewKeyOf } from '@/lib/activities';
@@ -20,6 +22,7 @@ export interface DesignCommentsModel {
   /** The one request in flight (#113): undefined at once while another runs; else its answer, the file read again after */
   run(start: () => Promise<unknown>): Promise<unknown>;
   recipient: Recipient; pick(session: string): void; refresh(): void;
+  hasDesigner: boolean; // #1266: a session opened here can be DESIGN_AGENT
 }
 
 // The sessions a comment may go to: a task's records' (#113); a local activity's record's, each with the status of the run holding it now,
@@ -27,15 +30,24 @@ export interface DesignCommentsModel {
 const sessionsOf = (activity: Activity): ReviewSession[] =>
   reviewSessions(activity.kind === 'task' ? activity : { records: [activity.record], sessions: activity.kept });
 
+// Whether a new session of the activity can be the designer (#1266): the agent it would run lists it in the activity's workspace. False while
+// the list loads and when it fails, so the line never promises an agent that may not exist
+function useHasDesigner(activity: Activity): boolean {
+  const agent = useContext(DefaultAgentContext);
+  const options = useLaunchOptions(activity.kind === 'local' ? activity.workspace : activity.activity.workspace);
+  return options?.[agent]?.specializedAgents.some((a) => a.name === DESIGN_AGENT) ?? false;
+}
+
 /** A design file's comments in the activity's review (#113, #345), read as the diff pane reads it (#591): on mount, on each review event,
- *  after each action. The recipient is the user's pick for the mounted pane, else the activity's last session in focus, else a new session. */
+ *  after each action. The recipient is the user's pick for the mounted pane, else recipientOf's default (#1266). */
 export function useDesignComments(activity: Activity, path: string): DesignCommentsModel {
   const reviewKey = reviewKeyOf(activity);
   const { review = EMPTY_REVIEW, refresh } = useReview(reviewKey);
   const sessions = sessionsOf(activity);
   const focused = useFocusedSession(activityKey(activity));
   const [picked, setPicked] = useState<string>();
-  const recipient = recipientOf(focused, picked, sessions);
+  const hasDesigner = useHasDesigner(activity);
+  const recipient = recipientOf({ focused, picked, hasDesigner, sessions });
   const comments = fileComments(review, path);
   const drafts = comments.open.filter((c) => c.kind === 'draft').length;
   const [isBusy, setBusy] = useState(false);
@@ -63,5 +75,5 @@ export function useDesignComments(activity: Activity, path: string): DesignComme
       for (const s of answer?.unsaved ?? []) toast.error(t('review.notSavedTo', { session: sessionName(s, sessions) }));
     }));
   };
-  return { reviewKey, label: activityTitle(activity), activity, review, sessions, ...comments, drafts, recipient, pick: setPicked, isBusy, sendAll, run, refresh };
+  return { reviewKey, label: activityTitle(activity), activity, review, sessions, ...comments, drafts, recipient, hasDesigner, pick: setPicked, isBusy, sendAll, run, refresh };
 }

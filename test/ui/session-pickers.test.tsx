@@ -5,9 +5,11 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { MentionField } from '@/components/MentionField';
 import { ReviewContext, type ReviewPane } from '@/components/review-context';
 import { SessionPicker } from '@/components/SessionPicker';
+import { SessionChip, SessionLabel } from '@/components/SessionLabel';
 import { setLanguage } from '@/i18n';
 import { EMPTY_REVIEW } from '@/lib/review-view';
 import { taskReview } from '@/lib/review-events';
+import { NEW_DESIGN_SESSION } from '../../src/types';
 
 vi.mock('@/lib/caret', () => ({ caretRect: vi.fn(() => ({ left: 140, top: 220, height: 20 })) })); // jsdom lays nothing out
 
@@ -43,4 +45,10 @@ test.each([['@designer', 'designer 750fe5b0'], ['@claude', 'designer 750fe5b0'],
   const rows = screen.getAllByRole('option').map((row) => row.textContent ?? '');
   expect(rows).toHaveLength(2); // the session, then nova sessão
   expect(rows[0]).toContain(name);
+});
+
+test('a new designer session is named by its agent, and its chip holds no identity (#1266)', () => {
+  render(<ReviewContext.Provider value={PANE}><p><SessionLabel id={NEW_DESIGN_SESSION} /></p><SessionChip id={NEW_DESIGN_SESSION} text={'@\u2003·nova'} /></ReviewContext.Provider>);
+  expect(screen.getByText('nova sessão designer')).toBeInTheDocument();
+  expect(document.querySelector('[data-slot="mention-chip"]')).not.toHaveAttribute('title');
 });
