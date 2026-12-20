@@ -48,6 +48,16 @@ export function missingConditions(state: Work, task: Task): WaitCondition[] {
 /** Those conditions while a PR is open (#1240): what keeps the approval from merging now. */
 export const pendingConditions = (state: Work, task: Task): WaitCondition[] => (approvalPrs(state, task).length === 0 ? [] : missingConditions(state, task));
 
+/** What outside the user holds the task's wait (#1268): the stage's conditions, in its order, but the approval, the passed ones and a merge the
+ * approval itself makes. None outside a wait, and none while tasks are still to be created: their PR only opens with that write. */
+export function heldConditions(state: Work, task: Task): WaitCondition[] {
+  const stage = stageOf(state.stages, task.stage);
+  const wait = activityOf(state, task.item.itemId)?.wait;
+  if (wait === undefined || stage?.action !== 'wait' || createsPending(state, task)) return [];
+  const merges = approvalMerges(state, task);
+  return (stage.conditions ?? []).filter((c) => c !== 'approval' && !wait.passed.includes(c) && !(c === 'merge' && merges));
+}
+
 /** What every route answers while an approval merges (#1240). */
 export const MERGING_MESSAGE = 'a aprovação está mergeando os PRs da tarefa';
 

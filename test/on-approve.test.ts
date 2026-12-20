@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalMerges, approvalPrs, approveActions, createsPending, currentMerge, mergeOrder, missingConditions, pendingConditions } from '../src/on-approve.js';
+import { approvalMerges, approvalPrs, approveActions, createsPending, currentMerge, heldConditions, mergeOrder, missingConditions, pendingConditions } from '../src/on-approve.js';
 import { initialState } from '../src/orchestrator.js';
-import type { ApprovalMerge, ApprovalMergePr, Stage, State, Task, TaskPr } from '../src/types.js';
+import type { ApprovalMerge, ApprovalMergePr, Stage, State, Task, TaskPr, WaitCondition } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
@@ -55,4 +55,22 @@ test('currentMerge is the first PR not merged, with its place; none once every o
   const merge: ApprovalMerge = { state: 'running', prs: [pr(1, 'merged'), pr(2, 'checks'), pr(3, 'queued')] };
   assert.deepEqual(currentMerge(merge), { pr: merge.prs[1], n: 2, m: 3 });
   assert.equal(currentMerge({ state: 'running', prs: [pr(1, 'merged')] }), undefined);
+});
+
+test('what outside the user holds a wait: its conditions in order but the approval, the passed ones and a merge the approval makes (#1268)', () => {
+  const wait: Stage = { name: 'Split', from: {}, action: 'wait', conditions: ['approval', 'ci', 'reviews', 'merge'] };
+  const at = (...passed: WaitCondition[]) => ({ wait: { stage: 'Split', since: '2026-12-20T10:00:00.000Z', passed } });
+  assert.deepEqual(heldConditions(stateOf(wait, {}, [], at()), TASK), ['ci', 'reviews', 'merge'], 'with no PR open too');
+  assert.deepEqual(heldConditions(stateOf(wait, {}, [pr('app', 1)], at('ci')), TASK), ['reviews', 'merge']);
+  assert.deepEqual(heldConditions(stateOf(wait, {}, [], at('ci', 'reviews', 'merge')), TASK), [], 'only the approval is left');
+  assert.deepEqual(heldConditions(stateOf({ ...wait, onApprove: ['merge'] }, {}, [pr('app', 1)], at('ci', 'reviews')), TASK), [], 'the approval makes the merge');
+});
+
+test('nothing holds outside a wait, in a wait whose stage is gone, and while tasks are still to be created (#1268)', () => {
+  const wait: Stage = { name: 'Split', from: {}, action: 'wait', conditions: ['approval', 'ci'], onApprove: ['createTasks', 'merge'] };
+  const work = { wait: { stage: 'Split', since: '2026-12-20T10:00:00.000Z', passed: [] } };
+  assert.deepEqual(heldConditions(stateOf(wait), TASK), []);
+  assert.deepEqual(heldConditions({ ...stateOf(wait, {}, [], work), stages: [] }, TASK), []);
+  assert.deepEqual(heldConditions(stateOf(wait, PENDING, [], work), TASK), [], 'their PR only opens with that write');
+  assert.deepEqual(heldConditions(stateOf(wait, { ...PENDING, decompositionIssues: { done: 3 } }, [], work), TASK), ['ci']);
 });

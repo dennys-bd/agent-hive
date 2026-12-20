@@ -127,3 +127,19 @@ test('GET …/approval/merge lists the PRs an approval would merge with their me
   const none = await routes(t, { since: SINCE }, { stages: MERGES, work: { approval: undefined } });
   assert.equal((await fetch(`${none.base}/approval/merge`)).status, 409);
 });
+
+test('approve and feedback on a plain wait are 409 naming what still holds it, and both answer once it passes (#1268)', async (t) => {
+  const stages: Stage[] = [{ name: 'Brainstorm', from: {}, action: 'wait', conditions: ['approval', 'ci', 'merge'] }, ...STAGES.slice(1)];
+  const at = (passed: WaitCondition[]): Setup => ({ stages, prs: OPEN, comb: { sources: [], workspaces: [] }, work: { wait: { stage: 'Brainstorm', since: SINCE, passed } } });
+  const presses = [['approve', {}], ['feedback', { text: 'no', start: false }]] as const;
+  const held = await routes(t, { since: SINCE }, at(['ci']));
+  for (const [path, body] of presses) {
+    const res = await send(`${held.base}/${path}`, body);
+    assert.deepEqual([res.status, await res.json(), held.events], [409, { error: 'falta passar: merge' }, []], path);
+  }
+  for (const [path, body] of presses) {
+    const ready = await routes(t, { since: SINCE }, at(['ci', 'merge']));
+    assert.equal((await send(`${ready.base}/${path}`, body)).status, 200, path);
+    assert.deepEqual(ready.events.map((e) => e.type), [path]);
+  }
+});
