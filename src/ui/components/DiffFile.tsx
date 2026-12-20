@@ -1,9 +1,9 @@
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DiffLine, FileDiff, LineAnchor } from '../../types';
 import { CommentBox } from '@/components/CommentBox';
 import { Conversation } from '@/components/Conversation';
-import { DiffCols, type HunkView, HunkRows } from '@/components/DiffLines';
+import { DIFF_X, DiffCols, type HunkView, HunkRows } from '@/components/DiffLines';
 import { BOX } from '@/components/review-context';
 import { type CommentTarget, useReviewSurface } from '@/components/review-surface';
 import { Button } from '@/components/ui/button';
@@ -106,6 +106,62 @@ function FileHeader({ file, collapsed, isReviewed, onToggle, onReviewed }: FileH
   );
 }
 
+const LINE_PX = 16; // a wheel in line units (deltaMode 1) is about one line of the 12px code
+const overflowOf = (card: HTMLElement): number => Math.max(0, ...Array.from(card.querySelectorAll<HTMLElement>('[data-slot="code-text"]'))
+  .map((span) => span.offsetWidth - (span.parentElement?.clientWidth ?? 0)));
+
+// A wheel that is mostly sideways, or shift + wheel, moves the card's code; vertical and cmd/ctrl wheels pass untouched (#1277)
+function sidewaysDelta(event: WheelEvent): number {
+  if (event.ctrlKey || event.metaKey) return 0;
+  const { deltaX, deltaY } = event;
+  const delta = event.shiftKey ? deltaX || deltaY : Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : 0;
+  return event.deltaMode === 1 ? delta * LINE_PX : delta;
+}
+
+/** The sideways scroll of one file's long lines (#1277): the widest overflow of its code, measured after layout and when the card resizes,
+ * and the scroller's position written straight to a CSS variable on this card, so a scroll event renders nothing. */
+function useCodeScroll(card: RefObject<HTMLElement | null>, table: RefObject<HTMLTableElement | null>, watch: readonly unknown[]) {
+  const [overflow, setOverflow] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const x = useRef(0);
+  const moveTo = (next: number): void => {
+    x.current = next;
+    card.current?.style.setProperty(DIFF_X, `${next}px`);
+  };
+  const measure = (): void => {
+    if (!watch[1]) moveTo(0); // collapsed: the scroller is gone and comes back at 0
+    const next = card.current ? overflowOf(card.current) : 0;
+    setOverflow(next);
+    if (x.current > next) moveTo(next); // the overflow shrank (or went): never leave the code scrolled past its end
+    if (scroller.current && scroller.current.scrollLeft !== x.current) scroller.current.scrollLeft = x.current;
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measure is rebuilt each render and reads only refs; `watch` is what changes the lines
+  useLayoutEffect(measure, watch);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a stale measure still reads the same refs
+  useEffect(() => {
+    const el = card.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the listener reads refs only; it is bound again when the table appears
+  useEffect(() => {
+    const el = table.current;
+    if (!el) return undefined;
+    const onWheel = (event: WheelEvent): void => {
+      const delta = sidewaysDelta(event);
+      if (delta === 0 || !scroller.current) return;
+      event.preventDefault();
+      scroller.current.scrollLeft += delta;
+      moveTo(scroller.current.scrollLeft);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [watch[1]]);
+  return { overflow, scroller, onScroll: (event: { currentTarget: HTMLDivElement }) => moveTo(event.currentTarget.scrollLeft) };
+}
+
 interface DiffFileProps {
   file: FileDiff; id: string; layout: DiffLayout; collapsed: boolean; isReviewed: boolean; onToggle(): void; onReviewed(): void;
   lines: LineSelect; target?: CommentTarget; onCloseBox(): void;
@@ -114,6 +170,10 @@ interface DiffFileProps {
 /** One file of a review pane as a card (#591, #592, #853): its 40px header, then at its top what lost its lines and GitHub's file conversations, then its hunks unless collapsed or binary. */
 export function DiffFile({ file, id, layout, collapsed, isReviewed, onToggle, onReviewed, lines, target, onCloseBox }: DiffFileProps) {
   const surface = useReviewSurface();
+  const card = useRef<HTMLElement>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const hasTable = !collapsed && !file.binary;
+  const code = useCodeScroll(card, table, [layout, hasTable, file.hunks]);
   const conversations = surface.conversations(file);
   const top = conversations.filter((c) => c.outdated || c.fileLevel === true);
   const placed = conversations.filter((c) => !top.includes(c));
@@ -134,14 +194,20 @@ export function DiffFile({ file, id, layout, collapsed, isReviewed, onToggle, on
     );
   };
   return (
-    <section id={id} aria-label={file.path} className="shrink-0 overflow-clip rounded-lg border">
+    <section ref={card} id={id} aria-label={file.path} className="shrink-0 overflow-clip rounded-lg border">
       <FileHeader file={file} collapsed={collapsed} isReviewed={isReviewed} onToggle={onToggle} onReviewed={onReviewed} />
       {!collapsed && top.map((c) => <div key={c.id} className="px-2"><Conversation conversation={c} isOutdated={c.outdated} /></div>)}
-      {!collapsed && !file.binary && (
-        <table className="w-full table-fixed border-collapse font-mono text-xs leading-[22px]">
+      {hasTable && (
+        <table ref={table} className="w-full table-fixed border-collapse font-mono text-xs leading-[22px]">
           <DiffCols layout={layout} />
           <tbody>{file.hunks.map((hunk, index) => <HunkRows key={hunk.header} hunk={hunk} layout={layout} view={hunkView(file, index, layout, lines, below, !surface.readOnly)} />)}</tbody>
         </table>
+      )}
+      {hasTable && code.overflow > 0 && (
+        // -bottom-4 is the header's -top-4 mirrored (#910); z-[2] is under the header's z-10 and over the + (z-[1]). Its 12px leave the OS bar room to be seen and grabbed
+        <div data-slot="code-scroller" className="sticky -bottom-4 z-[2] h-3 overflow-x-auto" onScroll={code.onScroll} ref={code.scroller}>
+          <div className="h-px" style={{ width: `calc(100% + ${code.overflow}px)` }} />
+        </div>
       )}
     </section>
   );

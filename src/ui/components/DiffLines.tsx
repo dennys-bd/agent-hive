@@ -13,9 +13,14 @@ const BODY: Record<DiffLine['kind'], string> = { context: '', add: 'bg-working/1
 const SIGN_TEXT: Record<DiffLine['kind'], string> = { context: 'text-muted-foreground', add: 'text-working', del: 'text-destructive' };
 const NUMBER = 'relative select-none pl-2 pr-2.5 text-right align-top text-[11px]';
 const SIGN_CELL = 'select-none text-center align-top';
-const CODE = 'whitespace-pre pr-3';
-// A half's code is clipped at its column, so a long line never runs over the other half; unified lets it overflow into the pane's scroll
-const HALF_CODE = `${CODE} overflow-hidden`;
+// The cell clips its text at its column, so a long line never runs over the other half or past the card (#1277); the text moves inside it
+const CODE = 'overflow-clip whitespace-pre';
+/** The card's own scroll offset (#1277): set on the file's card by its scrollbar, read by every code span of that card, both halves alike. */
+export const DIFF_X = '--diff-x';
+// The right padding is in the span so it counts in the measured width: the last character can be scrolled clear of the cell's edge
+const Code = ({ text }: { text: string }) => (
+  <span data-slot="code-text" className="inline-block pr-3" style={{ transform: `translateX(calc(-1 * var(${DIFF_X}, 0px)))` }}>{text}</span>
+);
 // Centred on the gutter's right border, where the 30% tint turns to the body's 12%: the new number cell's unified, the half's number cell
 // side by side, so it sits at one x on every line. Above the next cell, whose tint would paint over its right half.
 const MARK = 'absolute right-0 z-[1] translate-x-1/2';
@@ -91,7 +96,7 @@ function UnifiedRow({ line, index, view }: { line: DiffLine; index: number; view
         {hasUnifiedBar(view?.range, index) && <Bar />}{view && view.canComment !== false && <Gutter line={line} side={side} index={index} view={view} />}{line.new ?? ''}
       </td>
       <td className={`${SIGN_CELL} ${BODY[kind]} ${SIGN_TEXT[kind]}`}>{SIGN[kind]}</td>
-      <td className={`${CODE} ${BODY[kind]}`}>{line.text}</td>
+      <td className={`${CODE} ${BODY[kind]}`}><Code text={line.text} /></td>
     </tr>
   );
 }
@@ -109,7 +114,7 @@ function Half({ line, side, index, view, hasGutter, isBarred }: HalfProps) {
         {line?.[side] ?? ''}
       </td>
       <td className={`${SIGN_CELL} ${BODY[kind]} ${SIGN_TEXT[kind]}`} {...handlers}>{line === undefined ? '' : SIGN[kind]}</td>
-      <td className={`${HALF_CODE} ${BODY[kind]}`} {...handlers}>{line?.text ?? ''}</td>
+      <td className={`${CODE} ${BODY[kind]}`} {...handlers}><Code text={line?.text ?? ''} /></td>
     </>
   );
 }
