@@ -123,10 +123,11 @@ const CREDENTIALS: Credentials = {
   claude: { 'work-max': { token: token() } },
   gitlab: { 'gitlab.com': { token: token(), username: 'ana.gl' } },
   jira: { 'acme.atlassian.net': { email: 'ana@example.com', token: token(), accountId: 'acc-1', displayName: 'Ana Lima' } },
+  clickup: { '9000000001': { token: token(), userId: '81000001', name: 'Ana Click' } },
 };
 
-test('accountNames: GitHub logins, Claude account names, GitLab usernames, a Jira site\'s email and display name; never a token (#736)', () => {
-  assert.deepEqual(accountNames(CREDENTIALS), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima']);
+test('accountNames: GitHub logins, Claude account names, GitLab usernames, a Jira site\'s email and display name, ClickUp names; never a token (#736, #1242)', () => {
+  assert.deepEqual(accountNames(CREDENTIALS), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'Ana Click']);
   assert.deepEqual(accountNames({}), []);
 });
 
@@ -145,7 +146,7 @@ test('liveNames: the comb\'s, the state\'s, the repositories\', the accounts\', 
   const base = { machineFor: () => fakeMachine({ exec }), credentialsEnv: env, ghLogin: async () => 'ana-machine', machine: () => ({ user: 'ana', machines: ['ana-mbp.local', 'ana-mbp'] }) };
   const of = (names: ReportName[], kind: ReportName['kind']): string[] => names.filter((n) => n.kind === kind).map((n) => n.value);
   const live = await liveNames({ ...base, live: () => ({ config: { comb: COMB, gitlabHosts: ['git.example.com'] }, state: STATE }) });
-  assert.deepEqual(of(live, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'ana-machine', 'acme']);
+  assert.deepEqual(of(live, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'Ana Click', 'ana-machine', 'acme']);
   assert.deepEqual(of(live, 'repo'), ['acme/widgets']);
   assert.deepEqual(of(live, 'host'), ['git.example.com', 'gitlab.com', 'acme.atlassian.net']);
   assert.deepEqual(of(live, 'workspace'), ['hive', 'board']);
@@ -155,5 +156,5 @@ test('liveNames: the comb\'s, the state\'s, the repositories\', the accounts\', 
   assert.deepEqual(of(setup, 'workspace'), []);
   assert.deepEqual(of(setup, 'repo'), []);
   assert.deepEqual(of(setup, 'host'), ['gitlab.com', 'acme.atlassian.net']);
-  assert.deepEqual(of(setup, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'ana-machine']);
+  assert.deepEqual(of(setup, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'Ana Click', 'ana-machine']);
 });

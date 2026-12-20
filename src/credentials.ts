@@ -63,6 +63,20 @@ function gitlabEntries(raw: unknown): Record<string, GitlabCredential> | undefin
   );
 }
 
+export type ClickupCredential = NonNullable<Credentials['clickup']>[string];
+
+// #1242: a token by team id; an entry with a non-string field is dropped, as a malformed jira is: the token goes bare into the header.
+function clickupEntries(raw: unknown): Record<string, ClickupCredential> | undefined {
+  if (!isRecord(raw)) return undefined;
+  return Object.fromEntries(
+    Object.entries(raw).flatMap(([team, e]) =>
+      isRecord(e) && typeof e.token === 'string' && typeof e.userId === 'string' && typeof e.name === 'string'
+        ? [[team, { token: e.token, userId: e.userId, name: e.name }]]
+        : [],
+    ),
+  );
+}
+
 /**
  * What is stored, `{}` when nothing is. A missing, unreadable or corrupt file reads as "not logged in", never as a
  * boot failure. A `github` or `claude` map keeps each well-formed entry (as `mcp` and `jira` do), and: every other
@@ -75,15 +89,16 @@ export async function readCredentials(env?: NodeJS.ProcessEnv): Promise<Credenti
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    const { github, mcp, jira, claude, gitlab, ...rest } = parsed as { github?: unknown; mcp?: unknown; jira?: unknown; claude?: unknown; gitlab?: unknown } & Record<string, unknown>;
+    const { github, mcp, jira, claude, gitlab, clickup, ...rest } = parsed as Record<string, unknown>;
     const values = mcpValues(mcp);
     const sites = jiraEntries(jira);
     const logins = tokenEntries(github);
     const accounts = tokenEntries(claude);
     const hosts = gitlabEntries(gitlab);
+    const teams = clickupEntries(clickup);
     return {
       ...rest, ...(logins ? { github: logins } : {}), ...(values ? { mcp: values } : {}), ...(sites ? { jira: sites } : {}), ...(accounts ? { claude: accounts } : {}),
-      ...(hosts ? { gitlab: hosts } : {}),
+      ...(hosts ? { gitlab: hosts } : {}), ...(teams ? { clickup: teams } : {}),
     } as Credentials;
   } catch {
     return {};
@@ -212,4 +227,23 @@ export async function removeGitlabCredential(host: string, env?: NodeJS.ProcessE
     return { ...current, gitlab: left };
   }, env);
   return removed;
+}
+
+export async function clickupCredential(team: string, env?: NodeJS.ProcessEnv): Promise<ClickupCredential | undefined> {
+  const { clickup } = await readCredentials(env);
+  return clickup !== undefined && Object.hasOwn(clickup, team) ? clickup[team] : undefined;
+}
+
+/** #1242: a second save of a team replaces its whole entry: the reconnect with another token or user. */
+export async function saveClickupCredential(team: string, cred: ClickupCredential, env?: NodeJS.ProcessEnv): Promise<void> {
+  await updateCredentials((current) => ({ ...current, clickup: { ...current.clickup, [team]: cred } }), env);
+}
+
+export async function removeClickupCredential(team: string, env?: NodeJS.ProcessEnv): Promise<void> {
+  // nothing to remove, nothing written: an unreadable file reads as {} and a rewrite would drop every other login
+  await updateCredentials((current) => {
+    if (current.clickup === undefined || !Object.hasOwn(current.clickup, team)) return undefined;
+    const { [team]: _gone, ...left } = current.clickup;
+    return { ...current, clickup: left };
+  }, env);
 }
