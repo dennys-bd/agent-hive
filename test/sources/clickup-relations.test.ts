@@ -196,6 +196,25 @@ test('a change that already holds sends nothing and answers the blockers (#1255)
   }
 });
 
+test('a change made in ClickUp meanwhile sends nothing, but its row learns of it (#1255)', async () => {
+  const store = await storeWith(task('a', 1), task('b', 1));
+  await run({ 'GET /v2/task/a': [waitsOn('a', 'b')] }, add('CU-b'), store);
+  assert.deepEqual(dependenciesIn(store, 'a'), [{ taskId: 'a', dependsOn: 'b' }]);
+  await run({ 'GET /v2/task/a': [task('a', 1)] }, remove('CU-b'), store);
+  assert.deepEqual(dependenciesIn(store, 'a'), []);
+});
+
+test('a newer write that lands while the ref is looked up stays (#1255)', async () => {
+  const store = await storeWith(task('a', 1), task('b', 1));
+  const call = async (path: string): Promise<unknown> => {
+    if (path.startsWith('/v2/task/a?')) return waitsOn('a', 'x');
+    writeItem(store.db, clickupItemOf(SOURCE, KEY, waitsOn('a', 'b', 'x')), 'write');
+    return task('x', 1);
+  };
+  await relate({ call, team: TEAM, store, entryOf: () => undefined }, 'a', add('CU-x'));
+  assert.deepEqual(dependenciesIn(store, 'a'), [{ taskId: 'a', dependsOn: 'b' }, { taskId: 'a', dependsOn: 'x' }]);
+});
+
 test('a circular dependency is refused as one, any other refusal propagates, and nothing is read after either (#1255)', async () => {
   const store = await storeWith(task('a', 1), task('b', 1));
   const refusedWith = (answer: Error) => run({ 'GET /v2/task/a': [task('a', 1)], 'POST /v2/task/a/dependency': [answer] }, add('CU-b'), store);

@@ -5,7 +5,7 @@ import { SourceRateLimitError } from '../../src/source-errors.js';
 import { ClickupHttpError } from '../../src/sources/clickup-fetch.js';
 import { type OutsideStore, type OutsideTask, putOutside, readOutside, storedOutside } from '../../src/sources/clickup-outside.js';
 import type { ClickupTask } from '../../src/sources/clickup-queries.js';
-import { passScope } from '../../src/sources/clickup-sync.js';
+import { passScope, syncScope } from '../../src/sources/clickup-sync.js';
 import { dependency, fakeClickup, iso, page, task, TASKS, TEAM } from './clickup-fakes.js';
 
 const SOURCE = `clickup:${TEAM}:7`;
@@ -103,6 +103,39 @@ test('an entry a write stored while the pass read is kept (#1255)', async () => 
   };
   await pass(db, 10, during, { x: task('x', 1) });
   assert.deepEqual(storedOutside(storeOf(db)).get('x'), written);
+});
+
+test('a failed read never passes for later than what a write stored while it waited (#1255)', async () => {
+  const db = await memory();
+  await pass(db, 10, [waitsOn('a', 'x')], { x: task('x', 1) });
+  let minute = 20;
+  const written = entryOf({ title: 'Written', readAt: iso(22) });
+  const { call } = fakeClickup({ '/v2/list/901': [LIST], [TASKS]: [page([waitsOn('a', 'x')])], '/v2/task/x': [() => {
+    putOutside(storeOf(db), 'x', written);
+    minute = 25;
+    return new ClickupHttpError(500);
+  }] });
+  await passScope({ call, db, source: SOURCE, team: TEAM, scope: { kind: 'list', id: '901' }, now: () => clock(minute)() });
+  assert.deepEqual(storedOutside(storeOf(db)).get('x'), written);
+});
+
+test('the pass stores its tasks before it reads the outside ones, so a slow read never lets it undo a later write (#1255)', async () => {
+  const db = await memory();
+  let stored: unknown;
+  await pass(db, 10, [waitsOn('a', 'x')], { x: () => {
+    stored = db.items.items(SOURCE, ['a'])[0]?.item.nodeId;
+    return task('x', 1);
+  } });
+  assert.equal(stored, 'a');
+});
+
+test('a task a round removes as archived no longer holds the ones that wait on it, with no read of its own (#1255)', async () => {
+  const db = await memory();
+  await pass(db, 10, [waitsOn('a', 'b'), task('b', 1, DONE)]);
+  const { call, paths } = fakeClickup({ [TASKS]: [page([]), page([task('b', 2, { ...DONE, archived: true }), task('z', 2, { archived: true })])] });
+  assert.deepEqual(await syncScope({ call, db, source: SOURCE, team: TEAM, scope: { kind: 'list', id: '901' }, now: clock(20) }), { changed: true });
+  assert.equal(paths.length, 2);
+  assert.deepEqual([...storedOutside(storeOf(db))], [['b', entryOf({ key: 'CU-b', title: 'Task b', isDone: true, updatedAt: iso(2), readAt: iso(20) })]], 'only the ones that had a row');
 });
 
 test('a snapshot that does not parse is empty, and an entry of another shape is none (#1255)', async () => {

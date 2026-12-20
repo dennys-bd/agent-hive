@@ -140,7 +140,7 @@ async function send({ call }: RelationsContext, { action, kind }: BlockerChange,
   }
 }
 
-// A re-read over the row the task has, in that row's scope, and whether it is this one's. With no row it gets none: a task of an archived List
+// A live read over the row the task has, in that row's scope, and whether it is this one's. With no row it gets none: a task of an archived List
 // still answers, and storing it would bring back what the pass removed (#1247)
 function keepRow(store: RowsStore | undefined, id: string, task: ClickupTask | undefined): boolean {
   const scope = store?.db.items.items(store.source, [id])[0]?.item.scope;
@@ -179,6 +179,8 @@ export async function relate(ctx: RelationsContext, itemId: string, change: Bloc
   const name = nameOf(ctx, change.ref);
   const task = await readTask(ctx.call, itemId).catch((err: unknown) => { throw isNotFound(err) ? new ItemNotOnSourceError(itemId) : err; });
   const own = idOf(task);
+  // ClickUp may have what the row has not: a change made there, or one whose re-read failed. Before the lookup, so a later write is never undone
+  keepRow(ctx.store, own, task);
   const dependencies = dependenciesOf(task);
   const { id: other, live } = await findOther(ctx, { id: own, key: textOf(task.custom_id) ?? shownId(own) }, dependencies, change, name);
   if (other === own) throw new SelfBlockerError();

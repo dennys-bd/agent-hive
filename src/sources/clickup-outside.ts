@@ -89,10 +89,11 @@ export function putOutside(store: OutsideStore, id: string, entry: OutsideTask):
   write(store, before, new Map([...before, [id, entry]]));
 }
 
-/** The pass's reads (#1255): the tasks with no row in the scope (ownIds) that hold one of `rows` still to be done. The never read first, then the
- * ones read longest ago. It never fails the pass: a limit or a lost login stops the reads, and the next round meets it by itself. */
-export async function readWaited(deps: OutsideStore & { call: ClickupCall; now: () => number }, rows: readonly SourceItem[], ownIds: ReadonlySet<string>): Promise<OutsideTasks> {
+/** The pass's reads (#1255): the tasks with no row in the scope that hold one of its `rows` still to be done. The never read first, then the ones
+ * read longest ago. It never fails the pass: a limit or a lost login stops the reads, and the next round meets it by itself. */
+export async function readWaited(deps: OutsideStore & { call: ClickupCall; now: () => number }, rows: readonly SourceItem[]): Promise<OutsideTasks> {
   const stored = storedOutside(deps);
+  const ownIds = new Set(rows.map((row) => row.nodeId));
   const waited = rows.filter((row) => !isDoneType(row.data.statusType))
     .flatMap((row) => dependenciesAt(row.data.dependencies).filter((d) => d.taskId === row.nodeId).map((d) => d.dependsOn));
   const readAt = (id: string): string => stored.get(id)?.readAt ?? '';
@@ -100,17 +101,18 @@ export async function readWaited(deps: OutsideStore & { call: ClickupCall; now: 
   const read = new Map<string, OutsideTask>();
   for (const id of due) {
     const before = stored.get(id);
+    const began = new Date(deps.now()).toISOString(); // before the read, as readOutside's: what a write stores meanwhile is later
     try {
       read.set(id, (await readOutside(deps.call, id, before, deps.now)).entry);
     } catch (err) {
       if (isRateLimited(err) || isNotConnected(err)) break;
-      if (before !== undefined) read.set(id, { ...before, readAt: new Date(deps.now()).toISOString() }); // last in line, so it never starves the others
+      if (before !== undefined) read.set(id, { ...before, readAt: began }); // last in line, so it never starves the others
     }
   }
   return read;
 }
 
-/** Stores the pass's reads over what is stored now, inside its transaction: an entry a write made meanwhile is later, and stays. `rows` are the
+/** Stores the pass's reads over what is stored now, in one transaction: an entry a write made meanwhile is later, and stays. `rows` are the
  * scope's after the pass; an entry none of them names, or whose task has a row of its own, goes. Whether what shows changed. */
 export function mergeOutside(store: OutsideStore, read: OutsideTasks, rows: readonly SourceItem[]): boolean {
   const before = storedOutside(store);
