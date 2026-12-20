@@ -37,13 +37,14 @@ function numberOf(value: unknown): string | undefined {
 function scalarsOf({ type, value, type_config: config }: Json): string[] {
   if (value === undefined || value === null) return [];
   const options = recordsOf(recordOf(config)?.options);
+  const text = typeof value === 'object' ? undefined : String(value); // an object can refuse the conversion, and would stop the whole round
   switch (type) {
     case 'number': case 'currency': return present(numberOf(value));
     case 'date': return present(isoOfMs(value));
     // a task answers the option's orderindex, a write takes its id: both are read
-    case 'drop_down': return present(textOf(options.find((o) => o.id === value || (typeof o.orderindex === 'number' && String(o.orderindex) === String(value)))?.name));
+    case 'drop_down': return present(textOf(options.find((o) => o.id === value || (typeof o.orderindex === 'number' && String(o.orderindex) === text))?.name));
     case 'labels': return (Array.isArray(value) ? value : []).flatMap((id) => present(textOf(options.find((o) => o.id === id)?.label)));
-    case 'checkbox': return ['true', 'false'].filter((v) => v === String(value));
+    case 'checkbox': return ['true', 'false'].filter((v) => v === text);
     case 'users': return recordsOf(value).flatMap((user) => present(memberName(user)));
     default: return present(textOf(value)?.slice(0, MAX_TEXT));
   }

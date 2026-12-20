@@ -55,8 +55,9 @@ test('each custom field type gives its kind and its value', () => {
 
 test('an unknown type, an unset field and a value of the wrong shape give no row, and the task is stored', () => {
   for (const [type, value] of [['automatic_progress', { percent: 5 }], ['constructor', 'x'], ['text', null], ['text', ''], ['number', 'many'], ['number', ''], ['date', 'soon'],
-    ['drop_down', 9], ['drop_down', undefined], ['labels', 'l1'], ['checkbox', 'maybe'], ['users', 'Ana']] as const) {
-    assert.deepEqual(customOf(type, value), [], `${type} ${String(value)}`);
+    ['drop_down', 9], ['drop_down', undefined], ['labels', 'l1'], ['checkbox', 'maybe'], ['users', 'Ana'],
+    ['drop_down', { toString: 1 }], ['checkbox', { toString: 1 }]] as const) {
+    assert.deepEqual(customOf(type, value, { options: [{ id: 'o1', name: 'S', orderindex: 0 }] }), [], `${type} ${JSON.stringify(value)}`);
   }
   assert.equal(rowsOf({ custom_fields: 'x', tags: null, assignees: {}, dependencies: [{ task_id: 'abc1' }], linked_tasks: [3] }).item.nodeId, 'abc1');
 });
