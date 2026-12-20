@@ -5,7 +5,7 @@ import { resultOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
 import { taskWorkspace } from './config.js';
 import { DONE_KEY, PR_KEY, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues } from './decomposition.js';
-import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, deliveryRefusal, githubDeliveryWords, readDelivery, sourceDeliveryWords } from './decomposition-deliver.js';
+import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
 import { isWritable, keyOfUrl, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition } from './decomposition-write-source.js';
 import { resolveActivityPath } from './ide.js';
@@ -222,7 +222,7 @@ async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal
   if (recorded[PR_KEY] !== undefined) return {};
   const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
   if ('error' in read) return accountRefusal(read.error); // #1053: no GitLab account is a 409; any other read error is thrown, a 502
-  const refusal = deliveryRefusal(read.delivery.checkout, read.delivery.docs.defaultBranch, recorded);
+  const refusal = refusalOf(read.delivery, recorded);
   if (refusal !== undefined) return { status: HTTP_CONFLICT, message: refusal };
   return read.delivery.checkout.ignored ? {} : { delivery: read.delivery };
 }
@@ -248,7 +248,7 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
   const written = await writeSourceDecomposition({ source: chosen.source, record }, d, { goal: target, column: chosen.column, ...address }, recorded);
   if ('error' in written) return { status: written.status, message: written.error };
   const delivered = delivery === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess }, {
-    checkout: delivery.checkout, repositoryId: delivery.docs.id, base: delivery.docs.defaultBranch, ...sourceDeliveryWords(goal.key, goal.task.item.title, checkoutKind(delivery.checkout)),
+    checkout: delivery.checkout, repositoryId: delivery.docs.id, base: delivery.docs.defaultBranch, onDefault: delivery.onDefault, ...sourceDeliveryWords(goal.key, goal.task.item.title, checkoutKind(delivery.checkout)),
   }, recorded);
   if (delivered !== undefined) return { status: HTTP_BAD_GATEWAY, message: delivered };
   await record(DONE_KEY, written.root);
@@ -282,7 +282,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file) : undefined;
   if (read !== undefined && 'error' in read) return refuse(res, accountRefusal(read.error)); // #1053: no GitLab account is a 409; any other read error is thrown, the 502 with its words as before
   const delivery = read?.delivery;
-  const refusal = delivery === undefined ? undefined : deliveryRefusal(delivery.checkout, delivery.docs.defaultBranch, recorded); // before any issue: a refused delivery writes nothing
+  const refusal = delivery === undefined ? undefined : refusalOf(delivery, recorded); // before any issue: a refused delivery writes nothing
   if (refusal !== undefined) return refuse(res, { status: HTTP_CONFLICT, message: refusal });
   // #741: a file git ignores stays local: no Design: link points at it and nothing is committed, pushed or opened as a PR
   const shipped = delivery?.checkout.ignored === true ? undefined : delivery;
@@ -296,7 +296,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   const written = await writeDecomposition({ gql: deps.gql, record, sleep: deps.sleep }, tree, target, recorded);
   if ('error' in written) return refuseWrite(deps.log, goal.task.item.id, written, res);
   const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess }, {
-    checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, ...githubDeliveryWords(repository, written.root, checkoutKind(shipped.checkout)),
+    checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, onDefault: shipped.onDefault, ...githubDeliveryWords(repository, written.root, checkoutKind(shipped.checkout)),
   }, recorded);
   if (delivered !== undefined) return refuse(res, { status: HTTP_BAD_GATEWAY, message: delivered });
   await record(DONE_KEY, written.root);

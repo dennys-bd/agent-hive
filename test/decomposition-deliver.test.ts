@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkoutPreview, deliverDecomposition, type DeliverTarget, deliveryRefusal, fileCheckout, githubDeliveryWords, hiveDeliveryWords, NoGitlabAccountError, OffGithubError, readDelivery, sourceDeliveryWords } from '../src/decomposition-deliver.js';
+import { checkoutPreview, deliverDecomposition, type DeliverTarget, deliveryRefusal, fileCheckout, githubDeliveryWords, hiveDeliveryWords, NoGitlabAccountError, OffGithubError, readDelivery, refusalOf, sourceDeliveryWords } from '../src/decomposition-deliver.js';
 import type { GitlabApi } from '../src/gitlab/api.js';
 import type { GitlabAccess } from '../src/gitlab/merge-requests.js';
 import { fakeGitlabApi } from './fake-gitlab.js';
@@ -316,4 +316,38 @@ test('on GitLab the body says merge request and links the GitHub goal in full; t
   assert.equal(hiveDeliveryWords('HIVE-1', 'Site for XPTO', 'gitlab').body, `The decomposition of HIVE-1. Its tasks are in the Hive; ${tail}`);
   assert.equal(hiveDeliveryWords('acme/site#7', 'Site for XPTO', 'github', 'https://github.com/acme/site/issues/7').body, 'The decomposition of acme/site#7. Its tasks are in the Hive; each one\'s `Design:` link opens this file on the default branch once this PR merges.');
   assert.equal(sourceDeliveryWords('ABC-1', 'Site for XPTO', 'gitlab').body, `The decomposition of ABC-1. Its issues are in Jira already; ${tail}`);
+});
+
+// git as the delivered check meets it (#1240): the file's blob as `own`, the default branch's as `delivered`; undefined: git refuses that command
+function blobGit({ own = 'b1', delivered, fetches = true, branch = 'hive/7-site' }: { own?: string; delivered?: string; fetches?: boolean; branch?: string }) {
+  const { machine, calls } = checkoutGit({ ...FULL, branch });
+  const exec: Exec = async (file, args, opts) => {
+    if (args.includes('fetch') && fetches) return { stdout: '' };
+    if (args.includes('hash-object')) return { stdout: `${own}\n` };
+    if (args.includes('--verify') && delivered !== undefined) return { stdout: `${delivered}\n` };
+    if (args.includes('fetch') || args.includes('--verify')) throw new Error('Command failed: git');
+    return machine.exec(file, args, opts);
+  };
+  return { calls, machine: fakeMachine({ exec }) };
+}
+
+test('readDelivery marks a file the default branch already holds as it is; a change, a failed fetch or no such path there is delivered as before (#1240)', async () => {
+  const { gql } = fakeGqlJson(() => ({ repository: { id: 'RD', defaultBranchRef: { name: 'main' } } }));
+  const onDefault = async (git: Parameters<typeof blobGit>[0]): Promise<unknown> => {
+    const read = await readDelivery(blobGit(git).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB }, FILE);
+    return 'delivery' in read ? read.delivery.onDefault : read.error;
+  };
+  assert.equal(await onDefault({ delivered: 'b1' }), true);
+  for (const git of [{ delivered: 'b2' }, { delivered: 'b1', fetches: false }, {}]) assert.equal(await onDefault(git), undefined, JSON.stringify(git));
+});
+
+test('a file already on the default branch is refused nowhere, shows that branch and delivers nothing (#1240)', async () => {
+  const delivery = { checkout: { ...TARGET.checkout, branch: 'main' }, docs: { id: 'RD', defaultBranch: 'main' }, onDefault: true as const };
+  assert.equal(refusalOf(delivery, {}), undefined);
+  assert.deepEqual(checkoutPreview({ ...delivery, checkout: TARGET.checkout }, {}), { delivery: { repository: 'acme/docs', path: PATH, branch: 'main', onDefault: true } });
+  const { calls, exec } = deliverGit(true);
+  const { calls: asked, gql } = github();
+  const { recorded, record } = recorder();
+  assert.equal(await deliverDecomposition({ exec, gql, record, gitlabAccess: NO_GITLAB }, { ...TARGET, onDefault: true }, {}), undefined);
+  assert.deepEqual([calls, asked, recorded], [[], [], []]);
 });

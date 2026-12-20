@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { taskWorkspace } from './config.js';
 import { HIVE_OFF_MESSAGE, ORIGIN_TAKEN_MESSAGE } from './create-task.js';
 import { DONE_KEY, PR_KEY, decompositionTarget, fileAddress, recordedIssues, rootBody } from './decomposition.js';
-import { checkoutKind, checkoutPreview, deliverDecomposition, type Delivery, type DeliveryRead, type DeliveryReadDeps, deliveryRefusal, hiveDeliveryWords, messageOf, NoGitlabAccountError, OffGithubError, readDelivery } from './decomposition-deliver.js';
+import { checkoutKind, checkoutPreview, deliverDecomposition, type Delivery, type DeliveryRead, type DeliveryReadDeps, hiveDeliveryWords, messageOf, NoGitlabAccountError, OffGithubError, readDelivery, refusalOf } from './decomposition-deliver.js';
 import { entryStage, hiveEntries, type HiveWriteTarget, originTaken, suggestedEntry, writeHiveDecomposition } from './decomposition-write-hive.js';
 import type { DecompositionRouteDeps, Goal, Live } from './server-decomposition.js';
 import type { Refusal } from './server-tasks.js';
@@ -83,7 +83,7 @@ async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal
     if (read.error instanceof OffGithubError) return undefined;
     return accountRefusal(read.error);
   }
-  const refusal = deliveryRefusal(read.delivery.checkout, read.delivery.docs.defaultBranch, recorded);
+  const refusal = refusalOf(read.delivery, recorded);
   if (refusal !== undefined) return { status: HTTP_CONFLICT, message: refusal };
   return read.delivery.checkout.ignored ? undefined : read.delivery;
 }
@@ -131,7 +131,7 @@ export async function writeHive(deps: DecompositionRouteDeps, current: Live, goa
     const written = await writeHiveDecomposition({ dispatch: deps.dispatch, latest: deps.latest, record }, d, targetOf(current, goal, d, checked.stage, shipped), recorded);
     if ('error' in written) return failed(deps, goal, written.error);
     const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess }, {
-      checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, ...hiveDeliveryWords(refOf(goal), goal.task.item.title, checkoutKind(shipped.checkout), linkOf(goal)),
+      checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, onDefault: shipped.onDefault, ...hiveDeliveryWords(refOf(goal), goal.task.item.title, checkoutKind(shipped.checkout), linkOf(goal)),
     }, recorded);
     if (delivered !== undefined) return failed(deps, goal, delivered);
     await record(DONE_KEY, Number(written.root.slice(LOCAL_ITEM.length)));

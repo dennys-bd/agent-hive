@@ -41,7 +41,7 @@ const DOCS_ORIGIN = 'git@github.com:acme/docs.git';
 
 interface Setup {
   task?: Task; result?: Record<string, unknown>; awaiting?: boolean; text?: string; origin?: string; fail?: string; sources?: SourceConfig[];
-  machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; // #936: the file's checkout as git answers it
+  machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; // #936: the file's checkout as git answers it
   docsOrigin?: string; gitlab?: GitlabAccess; // #1053: the file's checkout's origin, and the GitLab accounts
 }
 
@@ -72,6 +72,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
       if (setup.ignored === true) return { stdout: '' };
       throw Object.assign(new Error('Command failed: git check-ignore'), { code: 1, stderr: '' });
     }
+    if (setup.onDefault === true && (args.includes('hash-object') || args.includes('--verify'))) return { stdout: 'b1\n' }; // #1240: the default branch holds the file
     if (args.includes('--show-current')) return { stdout: `${setup.branch ?? 'hive/7-site'}\n` };
     if (args.includes('--porcelain')) return { stdout: setup.dirty === true ? ' M decomposition.md\n' : '' };
     if (args.includes('get-url')) return { stdout: `${args[1] === worktree ? setup.docsOrigin ?? DOCS_ORIGIN : setup.origin ?? ''}\n` };
@@ -236,10 +237,11 @@ test('POST commits a hand edit in the file\'s checkout, pushes its branch and op
   const dirty = await routes(t, { dirty: true });
   assert.equal((await post(dirty.url, CHOICE)).status, 200);
   const literal = (args: string[]): boolean => args[0] === '--literal-pathspecs';
-  assert.deepEqual(dirty.git.filter((args) => args.includes('--')).map(literal), [false, true, true, true], 'status, add and commit read the path literally; check-ignore refuses the flag (#544)');
+  assert.deepEqual(dirty.git.filter((args) => args.includes('--')).map(literal), [false, false, true, true, true], 'status, add and commit read the path literally; check-ignore refuses the flag (#544) and hash-object takes a file, not a pathspec (#1240)');
   const plain = dirty.git.map((args) => (literal(args) ? args.slice(1) : args));
   assert.deepEqual(plain.map((args) => args.slice(2)), [
     ['rev-parse', '--show-toplevel'], ['remote', 'get-url', 'origin'], ['branch', '--show-current'], ['check-ignore', '-q', '--', 'decomposition.md'],
+    ['fetch', 'origin', 'trunk'], ['rev-parse', '--verify', 'origin/trunk:decomposition.md'], ['hash-object', '--', 'decomposition.md'],
     ['status', '--porcelain', '--', 'decomposition.md'], ['add', '--', 'decomposition.md'], ['commit', '-m', 'docs: decomposition for #7', '--', 'decomposition.md'],
     ['push', '-u', 'origin', 'hive/7-site'],
   ]);
@@ -396,4 +398,14 @@ test('a file in a GitLab checkout with no account: GET shows the refusal naming 
   const res = await post(url, CHOICE);
   assert.deepEqual([res.status, await res.json()], [409, { error: NO_ACCOUNT }]);
   assert.deepEqual([events, calls.some((c) => c.query === CREATE_ISSUE), git.some((a) => a.includes('push'))], [[], false, false]);
+});
+
+test('a file already on the default branch is written with its Design: links and no PR, even from a checkout on that branch (#1240)', async (t) => {
+  const { url, events, calls, git } = await routes(t, { onDefault: true, branch: 'trunk' });
+  assert.deepEqual(((await (await fetch(url)).json()) as DecompositionPreview).delivery, { repository: 'acme/docs', path: 'decomposition.md', branch: 'trunk', onDefault: true });
+  assert.equal((await post(url, CHOICE)).status, 200);
+  assert.deepEqual(stepsOf(events).slice(-2), ['markEpic', 'approve']);
+  assert.equal(stepsOf(events).some((step) => step.startsWith('pr=')), false);
+  assert.equal(git.some((args) => args.includes('push') || args.includes('commit')), false);
+  assert.match(JSON.stringify(calls.filter((c) => c.query === CREATE_ISSUE)), /acme\/docs\/blob\/trunk\/decomposition\.md/);
 });

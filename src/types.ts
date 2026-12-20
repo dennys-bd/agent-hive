@@ -1884,7 +1884,7 @@ export interface DecompositionSource { name: string; statuses: string[]; column?
  * problems; repository is absent for a local goal whose workspace has no GitHub origin; warnings are the overlaps (#936), which never block. */
 export interface DecompositionPreview {
   title?: string; issues: number; blockers: number; suggestions: number; problems: DecompositionProblem[]; warnings: DecompositionProblem[]; repository?: string;
-  delivery?: { repository: string; branch: string; path: string; local?: true }; // #936: where the file is pushed: its checkout's repository, branch and path in it; #741: local when git ignores it, so no PR
+  delivery?: { repository: string; branch: string; path: string; local?: true; onDefault?: true }; // #1240: onDefault: `branch`, the default one, already holds the file, so no PR; #936: where the file is pushed: its checkout's repository, branch and path in it; #741: local when git ignores it, so no PR
   deliveryRefusal?: string; // #936: why it cannot be (default branch, not .md, no checkout): the dialog disables create issues
   sources: DecompositionSource[];
   hive?: DecompositionHive; // #783: only while comb.hiveSource is on
@@ -1896,7 +1896,7 @@ export interface DecompositionPreview {
  * file's checkout is missing or off GitHub (decision 5), and why a GitHub goal's root task cannot be created (decision 9). */
 export interface DecompositionHive {
   entries: TaskEntry[]; entry?: TaskEntry; tasks: number; preselected?: true;
-  delivery?: { path: string; repository?: string; branch?: string; local?: true };
+  delivery?: { path: string; repository?: string; branch?: string; local?: true; onDefault?: true };
   deliveryRefusal?: string; refusal?: string;
 }
 

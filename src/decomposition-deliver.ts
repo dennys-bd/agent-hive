@@ -13,7 +13,7 @@ import { issueUrl } from './repos/issue-task.js';
 import { originRef } from './repos/repositories.js';
 import type { GqlJson } from './sources/github-gql.js';
 import { CREATE_PULL_REQUEST, type CreatePullRequestData, OPEN_PULL_REQUEST, type OpenPullRequestData } from './sources/github-queries.js';
-import type { Exec } from './types.js';
+import type { DecompositionPreview, Exec } from './types.js';
 import { toWire } from './wire-path.js';
 
 /** The file's checkout (#936): its toplevel, its origin's host (#1053) and repository there (owner/name on GitHub, the project's full path on
@@ -83,7 +83,7 @@ export interface DeliverDeps extends WriteDeps { exec: Exec; gitlabAccess: Gitla
 export interface DeliveryWords { title: string; body: string; commit: string }
 
 /** Where the PR goes (#936): the file's checkout, its repository's node id and default branch, and its words. */
-export interface DeliverTarget extends DeliveryWords { checkout: FileCheckout; repositoryId: string; base: string }
+export interface DeliverTarget extends DeliveryWords { checkout: FileCheckout; repositoryId: string; base: string; onDefault?: true } // onDefault: Delivery's
 
 /** Why the file cannot be delivered (#936), or undefined: its checkout sits on the repository's default branch (the Hive never pushes it) or the
  * file is not a .md. Nothing is pushed once `pr` is recorded, nor for a file git ignores, which stays local (#741): neither is ever refused.
@@ -96,8 +96,25 @@ export function deliveryRefusal(checkout: FileCheckout, defaultBranch: string, r
   return undefined;
 }
 
-/** Where the file is delivered (#936): its checkout and the default branch of that checkout's repository. */
-export interface Delivery { checkout: FileCheckout; docs: { id: string; defaultBranch: string } }
+/** Where the file is delivered (#936): its checkout and the default branch of that checkout's repository. onDefault (#1240): that branch already
+ * holds the file as it is, so nothing is left to commit, push or open. */
+export interface Delivery { checkout: FileCheckout; docs: { id: string; defaultBranch: string }; onDefault?: true }
+
+/** deliveryRefusal of a delivery read (#1240): none for a file its default branch already holds, a checkout on that branch included. */
+export const refusalOf = ({ checkout, docs, onDefault }: Delivery, recorded: Readonly<Record<string, number>>): string | undefined =>
+  (onDefault === true ? undefined : deliveryRefusal(checkout, docs.defaultBranch, recorded));
+
+// #1240: the file's blob against the default branch's, fetched now. A failed fetch, or no such path there, is not delivered: the write goes on as before
+async function isOnDefaultBranch(exec: Exec, { toplevel, path }: FileCheckout, defaultBranch: string): Promise<boolean> {
+  const git = async (...args: string[]): Promise<string> => (await exec('git', ['-C', toplevel, ...args])).stdout.trim();
+  try {
+    await git('fetch', 'origin', defaultBranch);
+    const [delivered, own] = [await git('rev-parse', '--verify', `origin/${defaultBranch}:${path}`), await git('hash-object', '--', path)];
+    return own !== '' && own === delivered;
+  } catch {
+    return false;
+  }
+}
 
 /** The delivery, or the error that stopped reading it (#783): read once per request and handed to both targets, each reading the error its own way. */
 export type DeliveryRead = { delivery: Delivery } | { error: unknown };
@@ -118,17 +135,20 @@ export async function readDelivery(machine: DeliveryMachine, deps: DeliveryReadD
     const docs = checkout.host === GITHUB_HOST
       ? await readRepository(deps.gql, checkout.repository)
       : await readProject(await gitlabOf(deps.gitlabAccess, checkout.host), checkout.repository);
-    return { delivery: { checkout, docs } };
+    const onDefault = !checkout.ignored && (await isOnDefaultBranch(machine.exec, checkout, docs.defaultBranch));
+    return { delivery: { checkout, docs, ...(onDefault ? { onDefault } : {}) } };
   } catch (error) {
     return { error };
   }
 }
 
-/** What the dialog shows of a delivery (#936): the checkout's repository, branch and path, local when git ignores the file (#741), and why it cannot go. */
-export function checkoutPreview({ checkout, docs }: Delivery, recorded: Readonly<Record<string, number>>): { delivery: { repository: string; branch: string; path: string; local?: true }; deliveryRefusal?: string } {
-  const refusal = deliveryRefusal(checkout, docs.defaultBranch, recorded);
-  const local = checkout.ignored ? { local: true as const } : {};
-  return { delivery: { repository: checkout.repository, branch: checkout.branch, path: checkout.path, ...local }, ...(refusal === undefined ? {} : { deliveryRefusal: refusal }) };
+/** What the dialog shows of a delivery (#936): the checkout's repository, branch and path, local when git ignores the file (#741), and why it
+ * cannot go. A file already delivered (#1240) names the default branch, where it is. */
+export function checkoutPreview(delivery: Delivery, recorded: Readonly<Record<string, number>>): Pick<DecompositionPreview, 'delivery' | 'deliveryRefusal'> {
+  const { checkout, docs, onDefault } = delivery;
+  const refusal = refusalOf(delivery, recorded);
+  const where = onDefault === true ? { branch: docs.defaultBranch, onDefault } : { branch: checkout.branch };
+  return { delivery: { repository: checkout.repository, path: checkout.path, ...where, ...(checkout.ignored ? { local: true as const } : {}) }, ...(refusal === undefined ? {} : { deliveryRefusal: refusal }) };
 }
 
 // git's own words: Node's message carries the command, an absolute path included. A remote's URL may carry its credentials: userinfo is
@@ -207,9 +227,9 @@ async function mergeRequestNumber(deps: DeliverDeps, t: DeliverTarget): Promise<
 }
 
 /** The delivery (#936), after the issues and links: undefined once the PR is recorded, or when `pr` already was; else the first error, and
- * nothing is recorded. */
+ * nothing is recorded. A file its default branch already holds (#1240) has nothing to deliver. */
 export async function deliverDecomposition(deps: DeliverDeps, t: DeliverTarget, recorded: Readonly<Record<string, number>>): Promise<string | undefined> {
-  if (recorded[PR_KEY] !== undefined) return undefined;
+  if (recorded[PR_KEY] !== undefined || t.onDefault === true) return undefined;
   try {
     await commitFile(deps.exec, t.checkout, t.commit);
     await deps.exec('git', ['-C', t.checkout.toplevel, 'push', '-u', 'origin', t.checkout.branch]);
