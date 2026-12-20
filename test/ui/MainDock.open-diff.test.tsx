@@ -47,11 +47,11 @@ test('a running task\'s diff opens as a tab of its activity\'s center, beside it
   click('A');
   expect(screen.getByRole('region', { name: 'Atividades' })).toBeVisible();
   expect(within(screen.getByRole('tablist', { name: 'abas' })).getAllByRole('tab').map((tab) => [tab.textContent, tab.getAttribute('aria-selected')]))
-    .toEqual([['Claude', 'false'], ['diff da worktree', 'true']]);
+    .toEqual([['claude', 'false'], ['diff da worktree', 'true']]);
   expect(screen.getByRole('region', { name: '#1 Task A · diff da worktree' })).toBeVisible();
   expect(screen.queryByRole('main')).not.toBeInTheDocument();
   // The diff is no session: its tab has no status dot, the run's keeps its own (#591)
   const dot = (name: string): Element | null => screen.getByRole('tab', { name }).querySelector('[aria-hidden="true"]');
   expect(dot('diff da worktree')).toBeNull();
-  expect(dot('Claude')).toHaveClass('rounded-full');
+  expect(dot('claude')).toHaveClass('rounded-full');
 });

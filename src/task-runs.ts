@@ -1,10 +1,11 @@
-import { AGENTS, ranAgent } from './agents.js';
+import { ranAgent } from './agents.js';
 import { activityOf, keptTerminalsIn, localActivityId } from './activities.js';
-import { withLaunch } from './launch-pick.js';
+import { stageRunLaunch, withLaunch } from './launch-pick.js';
 import { localSessionsOf } from './local-sessions.js';
 import { canOpenSession, inAction, taskId, stageOf, isBlocked, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions } from './tasks.js';
+import { idOrTitle, type SessionIdentity, tabName } from './session-name.js';
 import { hiveAction, runsAgent } from './stage-agent.js';
-import type { Activity, AgentId, LaunchPick, RunPick, Task, TaskBase, Session, DiffScope, SessionPolicy, Terminal, Worker, SpawnRun, State } from './types.js';
+import type { Activity, AgentId, LaunchPick, RunPick, Stage, Task, TaskBase, Session, DiffScope, SessionPolicy, Terminal, Worker, SpawnRun, State } from './types.js';
 
 /** What a task offers (#283), the one place the UI and the routes read it: nothing, its running stage, Start, or an object: Continue when
  * `continue` is true, Restart when `restart` is; with `continue: false` the UI offers Start beside Restart (#812). `live` names the run that
@@ -162,24 +163,45 @@ export function ownBranch(activity: Pick<Activity, 'branch'>, template: string):
 export const taskBranch = (activity: Pick<Activity, 'branch'> | undefined, template: string): string =>
   (activity === undefined ? undefined : ownBranch(activity, template)) ?? template;
 
-const RUN_LABEL = 8; // characters of a session id a run's name shows while its session has no name (#283)
 const TERMINAL = 'Terminal';
 
 /** One live run on a task (#283): what the pickers list and the terminal panel and an activity open (#251, #457): its label, what runs in
- * it (#489: its agent · the session's name or id, the agent alone before the id is known, Terminal or Terminal <n> for a plain terminal, a run command's name, #300),
- * and its kind. */
-export interface LiveRun { ptyId: string; label: string; kind: RunKind; session?: string; terminalId?: string; agent?: AgentId; launch?: LaunchPick } // agent: what an agent run runs (#925), absent on a terminal; session: a worker run's name or short id, once known; terminalId: a captured session's run lives in this terminal's pty (#696); launch: a free run's picks, which its pane header names (#257)
+ * it (#1267: its specialized agent or agent · the session's title or id, the name alone before the id is known, Terminal or Terminal <n> for a
+ * plain terminal, a run command's name, #300), and its kind. */
+export interface LiveRun {
+  ptyId: string; label: string; kind: RunKind;
+  session?: string; // a worker run's title or short id, once known
+  terminalId?: string; // a captured session's run lives in this terminal's pty (#696)
+  agent?: AgentId; // what an agent run runs (#925), absent on a terminal
+  launch?: LaunchPick; // a free run's picks, whose model its pane header names (#257): the picks alone, never the session's
+  identity?: SessionIdentity; // #1267: what names the session it runs; absent on a plain terminal
+}
 
 /** A session as a run names it (#489, #590): its /rename title, else the head of its id. */
-export const sessionLabel = ({ id, name }: Pick<Session, 'id' | 'name'>): string => name ?? id.slice(0, RUN_LABEL);
+export const sessionLabel = (session: Pick<Session, 'id' | 'name'>): string => idOrTitle(session) ?? session.id;
 
-// A run of session `id` (#489): its agent's label · its name or short id once known, the label alone before (#925: the run's own agent); the
-// UI names a sleeping run the same way (#672)
-export function namedRun(ptyId: string, id: string | undefined, sessions: Session[], kind: RunKind, agent: AgentId): LiveRun {
-  const name = id === undefined ? undefined : sessionLabel(sessions.find((s) => s.id === id) ?? { id });
-  const who = AGENTS[agent].label;
-  const run: LiveRun = { ptyId, label: name === undefined ? who : `${who} · ${name}`, kind, agent };
-  return name === undefined ? run : { ...run, session: name };
+/** What names the session a run holds (#1267): the kept session's specialized agent first, since a resume or an in-place continuation keeps
+ * running as it, else what the run was launched with. */
+export function heldIdentity(id: string | undefined, sessions: Session[], agent: AgentId, launch?: LaunchPick): SessionIdentity {
+  const kept = id === undefined ? undefined : sessions.find((s) => s.id === id);
+  const specializedAgent = kept?.launch?.specializedAgent ?? launch?.specializedAgent;
+  return {
+    agent,
+    ...(specializedAgent === undefined ? {} : { specializedAgent }),
+    ...(id === undefined ? {} : { id }),
+    ...(kept?.name === undefined ? {} : { name: kept.name }),
+  };
+}
+
+/** An agent run's identity (#1267); a literal built without one (a test's) reads by its agent and session. */
+export const runIdentity = (run: LiveRun): SessionIdentity =>
+  run.identity ?? { agent: ranAgent(run), ...(run.session === undefined ? {} : { name: run.session }) };
+
+// A run of session `id` (#489, #1267): named by its identity, with the run's own agent (#925); the UI names a sleeping run the same way (#672)
+export function namedRun(ptyId: string, id: string | undefined, sessions: Session[], kind: RunKind, agent: AgentId, launch?: LaunchPick): LiveRun {
+  const identity = heldIdentity(id, sessions, agent, launch);
+  const session = idOrTitle(identity);
+  return { ptyId, label: tabName(identity), kind, agent, identity, ...(session === undefined ? {} : { session }) };
 }
 
 // What a run takes from its worker: a captured session's run (#696) names the terminal it lives in, what its line opens; a free run opened
@@ -189,11 +211,13 @@ const fromWorker = (run: LiveRun, worker: Worker): LiveRun => ({
 });
 
 // A worker's run: the stage run learns its session id late (the activity's sessionId has it from the spawn). A /rename names it once a turn
-// end read it (#489).
-function workerRun(activity: Activity | undefined, worker: Worker, sessions: Session[]): LiveRun[] {
+// end read it (#489). With no id at all yet (Codex before its first SessionStart) a stage run is named by what its stage launches (#1267);
+// with one, never: a process that went on in place into another stage keeps the type it runs as.
+function workerRun(activity: Activity | undefined, worker: Worker, sessions: Session[], stages: Stage[] = []): LiveRun[] {
   if (!worker.runId) return [];
   const id = worker.sessionId ?? (worker.freeSession ? undefined : activity?.sessionId);
-  return [fromWorker(namedRun(worker.runId, id, sessions, worker.freeSession ? 'session' : 'stage', ranAgent(worker)), worker)];
+  const launch = worker.freeSession || id !== undefined ? worker.launch : stageRunLaunch(stageOf(stages, worker.stage), worker.launch);
+  return [fromWorker(namedRun(worker.runId, id, sessions, worker.freeSession ? 'session' : 'stage', ranAgent(worker), launch), worker)];
 }
 
 /** A terminal's name (#489): a run command's own (#300); a plain one is Terminal, numbered in the order they opened once its activity keeps
@@ -205,20 +229,18 @@ export function terminalLabel(terminal: Terminal, plain: Terminal[]): string {
 }
 
 // #347: a plain terminal running a live captured session reads as that session's run, whatever activity holds the session (a session id is
-// in one record only, so every record is looked in); Terminal N again once the run ends
+// in one record only, so every record is looked in); Terminal N again once the run ends. It stays a terminal, with no agent of its own
 function terminalRun(state: Pick<State, 'workers' | 'activityRecords'>, terminal: Terminal, plain: Terminal[]): LiveRun {
   const worker = state.workers.find((w) => w.terminalId === terminal.terminalId && w.status !== 'empty');
-  const runId = worker?.runId;
-  const label = worker === undefined || runId === undefined
-    ? terminalLabel(terminal, plain)
-    : namedRun(runId, worker.sessionId, state.activityRecords.flatMap((r) => r.sessions), 'session', ranAgent(worker)).label;
-  return { ptyId: terminal.terminalId, label, kind: 'terminal' };
+  if (worker?.runId === undefined) return { ptyId: terminal.terminalId, label: terminalLabel(terminal, plain), kind: 'terminal' };
+  const { label, identity } = namedRun(worker.runId, worker.sessionId, state.activityRecords.flatMap((r) => r.sessions), 'session', ranAgent(worker), worker.launch);
+  return { ptyId: terminal.terminalId, label, kind: 'terminal', identity };
 }
 
 /** Every live run on the task (#283): its workers (the stage run and each session), then its terminals. `commands: false` leaves out the
  * command terminals (#353): the generic Stop and the Terminal picker never list them, their own item stops them. Restart and the delete activity's
  * blocker still count them. */
-export function liveRuns(task: Task, state: Pick<State, 'workers' | 'terminals' | 'activities' | 'activityRecords'>, { commands = true }: { commands?: boolean } = {}): LiveRun[] {
+export function liveRuns(task: Task, state: Pick<State, 'workers' | 'terminals' | 'activities' | 'activityRecords'> & Partial<Pick<State, 'stages'>>, { commands = true }: { commands?: boolean } = {}): LiveRun[] {
   const own = terminalsOf(state, task);
   const activity = activityOf(state, taskId(task));
   const plain = activity === undefined ? [] : keptTerminalsIn(state.terminals, activity.id); // #696: numbered among the kept ones
@@ -226,14 +248,14 @@ export function liveRuns(task: Task, state: Pick<State, 'workers' | 'terminals' 
     .filter((t) => commands || t.command === undefined)
     .map((t) => terminalRun(state, t, plain));
   const sessions = sessionsOf(state, taskId(task));
-  return [...workersOf(state, task).flatMap((w) => workerRun(activity, w, sessions)), ...terminals];
+  return [...workersOf(state, task).flatMap((w) => workerRun(activity, w, sessions, state.stages)), ...terminals];
 }
 
 /** Every live run of a workspace's local activity (#590), as liveRuns lists a task's: its claude sessions, named by the kept session they run,
  * then its terminals. */
 export function localRuns(workspace: string, state: Pick<State, 'workers' | 'terminals' | 'activityRecords'>): LiveRun[] {
   const kept = localSessionsOf(state, workspace);
-  const sessions = state.workers.flatMap((w) => (w.status !== 'empty' && w.activityId === localActivityId(workspace) && w.runId !== undefined ? [fromWorker(namedRun(w.runId, w.sessionId, kept, 'session', ranAgent(w)), w)] : []));
+  const sessions = state.workers.flatMap((w) => (w.status !== 'empty' && w.activityId === localActivityId(workspace) && w.runId !== undefined ? [fromWorker(namedRun(w.runId, w.sessionId, kept, 'session', ranAgent(w), w.launch), w)] : []));
   const shells = keptTerminalsIn(state.terminals, localActivityId(workspace)); // #696: numbered among the kept ones
   const live = shells.filter((t) => t.asleep === undefined);
   return [...sessions, ...live.map((t) => terminalRun(state, t, shells))];

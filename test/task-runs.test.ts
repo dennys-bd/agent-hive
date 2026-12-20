@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as runs from '../src/task-runs.js';
-import { namedRun, capturable, taskBranch, commandsOf, liveCommand, localRuns, ownBranch, sessionLabel } from '../src/task-runs.js';
+import { namedRun, runIdentity, capturable, taskBranch, commandsOf, liveCommand, localRuns, ownBranch, sessionLabel } from '../src/task-runs.js';
 import { localActivityId } from '../src/activities.js';
-import type { Activity, ActivityRecord, Checkpoint, Task, Session, Terminal, Stage, Worker, State } from '../src/types.js';
+import type { Activity, ActivityRecord, Checkpoint, LaunchPick, Task, Session, Terminal, Stage, Worker, State } from '../src/types.js';
 
 const SPEC: Stage = { name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive:spec {url}' };
 const DEV: Stage = { name: 'dev', from: { board: ['Ready'] }, prompt: '/hive:build {url}', session: 'continue' };
@@ -36,7 +36,7 @@ const reviewedSession = (c: Fixture, stages: Stage[]) => runs.reviewedSession(c,
 const feedbackSession = (c: Fixture, stage?: string) => runs.feedbackSession(c, recorded(c), stage);
 const startMode = (c: Fixture, state: Pick<State, 'stages' | 'workers'>) => runs.startMode(c, { ...state, ...recorded(c) });
 const openFeedbackSession = (c: Fixture, state: Pick<State, 'stages' | 'workers'>) => runs.openFeedbackSession(c, { ...state, ...recorded(c) });
-const liveRuns = (c: Fixture, state: Pick<State, 'workers' | 'terminals'>, opts?: { commands?: boolean }) => runs.liveRuns(c, { ...state, ...recorded(c) }, opts);
+const liveRuns = (c: Fixture, state: Pick<State, 'workers' | 'terminals'> & Partial<Pick<State, 'stages'>>, opts?: { commands?: boolean }) => runs.liveRuns(c, { ...state, ...recorded(c) }, opts);
 
 test('stageSession: the latest session whose stages hold the stage; undefined when the stage never ran (#283)', () => {
   const three = task('dev', { sessions: [session('a-session-0001', ['spec', 'dev']), session('b-session-0002', ['review']), session('c-session-0003', ['dev'])] });
@@ -102,7 +102,7 @@ test('ownBranch trusts a task branch only when it is the template or <template>-
   assert.equal(taskBranch({ branch: 'main' }, template), template);
 });
 
-test('liveRuns lists every live run on the task for the pickers and the terminal panel, named by what runs in it: the stage run and each free session as Claude · the first 8 characters of their session id, a plain terminal as Terminal, with its kind (#283, #489)', () => {
+test('liveRuns lists every live run on the task for the pickers and the terminal panel, named by what runs in it: the stage run and each free session as claude · the first 8 characters of their session id, a plain terminal as Terminal, with its kind (#283, #489)', () => {
   const c = task('dev', { workerId: 's1', sessionId: 'aaaaaaaa-0000-4000-8000-000000000001' });
   const workers: Worker[] = [
     { id: 's1', status: 'working', runId: 'w1111111-0000-4000-8000-000000000001', activityId: 'a-1' },
@@ -112,8 +112,8 @@ test('liveRuns lists every live run on the task for the pickers and the terminal
   ];
   const terminals = [{ terminalId: 'w4444444-0000-4000-8000-000000000004', activityId: 'a-1', startedAt: AT, cwd: '/repo' }];
   assert.deepEqual(liveRuns(c, { workers, terminals }), [
-    { ptyId: 'w1111111-0000-4000-8000-000000000001', label: 'Claude · aaaaaaaa', kind: 'stage', agent: 'claude', session: 'aaaaaaaa' },
-    { ptyId: 'w2222222-0000-4000-8000-000000000002', label: 'Claude · bbbbbbbb', kind: 'session', agent: 'claude', session: 'bbbbbbbb' },
+    { ptyId: 'w1111111-0000-4000-8000-000000000001', label: 'claude · aaaaaaaa', kind: 'stage', agent: 'claude', session: 'aaaaaaaa', identity: { agent: 'claude', id: 'aaaaaaaa-0000-4000-8000-000000000001' } },
+    { ptyId: 'w2222222-0000-4000-8000-000000000002', label: 'claude · bbbbbbbb', kind: 'session', agent: 'claude', session: 'bbbbbbbb', identity: { agent: 'claude', id: 'bbbbbbbb-0000-4000-8000-000000000002' } },
     { ptyId: 'w4444444-0000-4000-8000-000000000004', label: 'Terminal', kind: 'terminal' },
   ]);
 });
@@ -137,15 +137,15 @@ test('liveRuns with commands: false leaves the run commands\' terminals out, the
   assert.deepEqual(liveRuns(c, { workers, terminals }).map((r) => r.ptyId), ['w1111111-0000-4000-8000-000000000001', 'w5555555-0000-4000-8000-000000000005', 'w6666666-0000-4000-8000-000000000006']);
 });
 
-test('liveRuns names an agent run Claude alone before its session id is known, then Claude · <name> once its listed session has one, else the id\'s first 8 characters (#489)', () => {
+test('liveRuns names an agent run claude alone before its session id is known, then claude · <name> once its listed session has one, else the id\'s first 8 characters (#489)', () => {
   const stage: Worker = { id: 's1', status: 'working', runId: 'w1111111-0000-4000-8000-000000000001', activityId: 'a-1' };
   const freeSession: Worker = { id: 's2', status: 'working', runId: 'w2222222-0000-4000-8000-000000000002', activityId: 'a-1', freeSession: true };
   const labels = (c: Task, workers: Worker[]): string[] => liveRuns(c, { workers, terminals: [] }).map((r) => r.label);
-  assert.deepEqual(labels(task('dev', { workerId: 's1' }), [stage, freeSession]), ['Claude', 'Claude'], 'a stage run before its spawn wrote task.sessionId, a session before SessionStart');
+  assert.deepEqual(labels(task('dev', { workerId: 's1' }), [stage, freeSession]), ['claude', 'claude'], 'a stage run before its spawn wrote task.sessionId, a session before SessionStart');
   const id = 'aaaaaaaa-0000-4000-8000-000000000001';
   const named = task('dev', { workerId: 's1', sessionId: id, sessions: [{ ...session(id, ['dev']), name: 'fix the login' }] });
   const other: Worker = { ...freeSession, sessionId: 'bbbbbbbb-0000-4000-8000-000000000002' };
-  assert.deepEqual(labels(named, [stage, other]), ['Claude · fix the login', 'Claude · bbbbbbbb'], 'only the session the name belongs to reads it');
+  assert.deepEqual(labels(named, [stage, other]), ['claude · fix the login', 'claude · bbbbbbbb'], 'only the session the name belongs to reads it');
 });
 
 test('liveRuns numbers a task\'s plain terminals Terminal 1, Terminal 2 in the order they opened when it has several; a run command neither counts nor changes its name, another task\'s terminal does not count (#489)', () => {
@@ -264,8 +264,8 @@ test('localRuns lists a workspace\'s local claude sessions, named by their kept 
   const terminals: Terminal[] = [{ terminalId: 'P1', activityId: localActivityId('hive'), startedAt: AT, cwd: '/repo' }, { terminalId: 'P2', activityId: localActivityId('hive'), startedAt: AT, cwd: '/repo' }, { terminalId: 'C1', activityId: 'a-1', startedAt: AT, cwd: '/repo' }];
   const activityRecords: ActivityRecord[] = [{ id: localActivityId('hive'), taskIds: [], sessions: [{ id, startedAt: AT, stages: [], agent: 'claude' as const, lastUsedAt: AT, name: 'fix login' }] }];
   assert.deepEqual(localRuns('hive', { workers, terminals, activityRecords }), [
-    { ptyId: 'W1', label: 'Claude · fix login', kind: 'session', agent: 'claude', session: 'fix login' },
-    { ptyId: 'W2', label: 'Claude', kind: 'session', agent: 'claude' },
+    { ptyId: 'W1', label: 'claude · fix login', kind: 'session', agent: 'claude', session: 'fix login', identity: { agent: 'claude', id, name: 'fix login' } },
+    { ptyId: 'W2', label: 'claude', kind: 'session', agent: 'claude', identity: { agent: 'claude' } },
     { ptyId: 'P1', label: 'Terminal 1', kind: 'terminal' },
     { ptyId: 'P2', label: 'Terminal 2', kind: 'terminal' },
   ]);
@@ -321,8 +321,8 @@ test('canDiff offers the checkpoint scope only with a checkpoint and the worktre
 });
 
 test('namedRun labels a run with its own agent and carries it, before and after its session is known (#925)', () => {
-  assert.deepEqual(namedRun('W1', 'aaaaaaaa-0000-4000-8000-000000000001', [], 'session', 'claude'), { ptyId: 'W1', label: 'Claude · aaaaaaaa', kind: 'session', agent: 'claude', session: 'aaaaaaaa' });
-  assert.deepEqual(namedRun('W2', undefined, [], 'stage', 'claude'), { ptyId: 'W2', label: 'Claude', kind: 'stage', agent: 'claude' });
+  assert.deepEqual(namedRun('W1', 'aaaaaaaa-0000-4000-8000-000000000001', [], 'session', 'claude'), { ptyId: 'W1', label: 'claude · aaaaaaaa', kind: 'session', agent: 'claude', identity: { agent: 'claude', id: 'aaaaaaaa-0000-4000-8000-000000000001' }, session: 'aaaaaaaa' });
+  assert.deepEqual(namedRun('W2', undefined, [], 'stage', 'claude'), { ptyId: 'W2', label: 'claude', kind: 'stage', agent: 'claude', identity: { agent: 'claude' } });
 });
 
 test('a plain terminal running a live captured session takes that run\'s label, whatever activity holds the session; Terminal N again once it ends (#347)', () => {
@@ -337,8 +337,8 @@ test('a plain terminal running a live captured session takes that run\'s label, 
   const workers = [captured('W1', 'T1', 'a-1', id), captured('W2', 'P1', 'a-2')]; // P1 runs another task's session, its id not known yet
   const c = task('dev', { sessions: [{ ...session(id, []), name: 'fix login' }] });
   const terminalLabels = (list: Worker[]): string[] => liveRuns(c, { workers: list, terminals }).filter((r) => r.kind === 'terminal').map((r) => r.label);
-  assert.deepEqual(terminalLabels(workers), ['Claude · fix login', 'Terminal 2']);
-  assert.deepEqual(localRuns('hive', { workers, terminals, activityRecords: [] }).map((r) => r.label), ['Claude']);
+  assert.deepEqual(terminalLabels(workers), ['claude · fix login', 'Terminal 2']);
+  assert.deepEqual(localRuns('hive', { workers, terminals, activityRecords: [] }).map((r) => r.label), ['claude']);
   assert.deepEqual(terminalLabels([]), ['Terminal 1', 'Terminal 2'], 'its exit released the worker');
 });
 
@@ -348,4 +348,58 @@ test('startMode reads a skill stage as a prompt stage: none while blocked, start
   assert.equal(startMode(task('plan', { item: { ...task('plan').item, blockedBy: ['9'] } }), state), 'none', 'an agent stage waits for its blockers');
   assert.equal(startMode(task('plan'), state), 'start');
   assert.deepEqual(startMode(task('plan', { sessions: [session('p-session-0001', ['plan'])], stopped: true }), state), { continue: true, restart: false });
+});
+
+// #1267: a run is named by its specialized agent
+const A1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+const tddStages: Stage[] = [{ ...SPEC, specializedAgent: 'hive:planner' }, { ...DEV, specializedAgent: 'hive:tdd' }];
+const stageWorker = (extra: Partial<Worker> = {}): Worker => ({ id: 's1', status: 'working', runId: 'W1', activityId: 'a-1', agent: 'claude', stage: 'dev', ...extra });
+const launched = (id: string, launch?: LaunchPick): Session => ({ ...session(id, ['dev']), ...(launch === undefined ? {} : { launch }) });
+const typeOf = (c: Fixture, worker: Worker, stages: Stage[] = tddStages) => {
+  const [run] = liveRuns(c, { workers: [worker], terminals: [], stages });
+  return [run?.label, run?.identity?.specializedAgent];
+};
+
+test('a stage run takes its kept session\'s specialized agent, and run.launch still holds only the manual picks (#1267)', () => {
+  const c = task('dev', { workerId: 's1', sessionId: A1, sessions: [launched(A1, { specializedAgent: 'hive:tdd' })] });
+  const [run] = liveRuns(c, { workers: [stageWorker()], terminals: [], stages: tddStages });
+  assert.deepEqual(run, { ptyId: 'W1', label: 'tdd · aaaaaaaa', kind: 'stage', agent: 'claude', session: 'aaaaaaaa', identity: { agent: 'claude', specializedAgent: 'hive:tdd', id: A1 } });
+  const [picked] = liveRuns(c, { workers: [stageWorker({ launch: { model: 'opus' } })], terminals: [], stages: tddStages });
+  assert.deepEqual(picked?.launch, { model: 'opus' });
+});
+
+test('a manual pick wins over the stage\'s agent (#1267)', () => {
+  const worker = stageWorker({ agent: 'codex', launch: { specializedAgent: 'hive:designer' } });
+  assert.deepEqual(typeOf(task('dev', { workerId: 's1' }), worker), ['designer', 'hive:designer'], 'before its session is known');
+  assert.deepEqual(typeOf(task('dev', { workerId: 's1', sessionId: A1 }), worker), ['designer · aaaaaaaa', 'hive:designer'], 'its session not kept yet');
+});
+
+test('a session keeps its type when it resumes or goes on in place in a stage with another agent, or none (#1267)', () => {
+  const c = task('dev', { workerId: 's1', sessionId: A1, sessions: [launched(A1, { specializedAgent: 'hive:planner' })] });
+  assert.deepEqual(typeOf(c, stageWorker()), ['planner · aaaaaaaa', 'hive:planner'], 'the stage names hive:tdd');
+  assert.deepEqual(typeOf(c, stageWorker(), [SPEC, DEV]), ['planner · aaaaaaaa', 'hive:planner'], 'the stage names none');
+  const plain = task('dev', { workerId: 's1', sessionId: A1, sessions: [launched(A1)] });
+  assert.deepEqual(typeOf(plain, stageWorker()), ['claude · aaaaaaaa', undefined], 'a plain session that went on into a stage with an agent');
+});
+
+test('a Codex stage run has its stage\'s agent before its first SessionStart and the same after; without stages it waits for its session (#1267)', () => {
+  const codex = stageWorker({ agent: 'codex' });
+  assert.deepEqual(typeOf(task('dev', { workerId: 's1' }), codex), ['tdd', 'hive:tdd']);
+  const kept = { ...launched(A1, { specializedAgent: 'hive:tdd' }), agent: 'codex' as const };
+  assert.deepEqual(typeOf(task('dev', { workerId: 's1', sessions: [kept] }), { ...codex, sessionId: A1 }), ['tdd · aaaaaaaa', 'hive:tdd']);
+  const [bare] = liveRuns(task('dev', { workerId: 's1' }), { workers: [codex], terminals: [] });
+  assert.equal(bare?.label, 'codex');
+});
+
+test('a terminal running a captured session names its type and stays a terminal with no agent (#1267)', () => {
+  const c = task('dev', { sessions: [launched(A1, { specializedAgent: 'hive:designer' })] });
+  const terminals: Terminal[] = [{ terminalId: 'T1', activityId: 'a-1', startedAt: AT, cwd: '/repo' }];
+  const worker: Worker = { id: 'W1', status: 'working', activityId: 'a-1', freeSession: true, runId: 'W1', terminalId: 'T1', agent: 'claude', sessionId: A1 };
+  const terminal = liveRuns(c, { workers: [worker], terminals }).find((r) => r.kind === 'terminal');
+  assert.deepEqual(terminal, { ptyId: 'T1', label: 'designer · aaaaaaaa', kind: 'terminal', identity: { agent: 'claude', specializedAgent: 'hive:designer', id: A1 } });
+});
+
+test('runIdentity reads a run\'s identity, and a literal without one by its agent and session (#1267)', () => {
+  assert.deepEqual(runIdentity(namedRun('W1', A1, [], 'session', 'codex')), { agent: 'codex', id: A1 });
+  assert.deepEqual(runIdentity({ ptyId: 'W1', label: 'x', kind: 'session', agent: 'codex', session: 'fix login' }), { agent: 'codex', name: 'fix login' });
 });
