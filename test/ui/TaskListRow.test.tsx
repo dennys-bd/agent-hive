@@ -79,6 +79,7 @@ test('a merge between its press and its end keeps the review colour and no butto
     [{ state: 'running', prs: prs({}) }, 'mergeando…', 'text-review', 'bg-review', false],
     [{ state: 'running', prs: prs({ state: 'merging' }) }, 'mergeando…', 'text-review', 'bg-review', false],
     [{ state: 'running', prs: prs({ state: 'checks' }) }, 'aguardando checks', 'text-external', 'bg-external', true],
+    [{ state: 'refused', prs: prs({ state: 'refused', refusal: 'conflict', base: 'main' }) }, 'merge recusado', 'text-destructive', 'bg-destructive', true],
   ];
   for (const [merge, word, text, dot, hasButton] of cases) {
     const flows: Flow[] = [{ name: 'feature', stages: [{ ...stage('spec'), approval: true, onApprove: ['merge'] }], transitions: [] }];

@@ -1,12 +1,12 @@
 import { GitPullRequestIcon } from 'lucide-react';
 import { createContext, type MouseEvent, useContext, useRef, useState } from 'react';
 import { activityOf, prsOf, workIdOf } from '../../activities';
-import { currentMerge, isApprovalMerging } from '../../on-approve';
+import { isApprovalMerging, isMergeUnderway } from '../../on-approve';
 import { prGroups, repoName } from '../../pull-requests';
 import { liveRuns, startMode } from '../../task-runs';
 import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow, isBlocked } from '../../tasks';
 import { parentOf } from '../../task-tree';
-import type { Activity, Task, State } from '../../types';
+import type { Task, State } from '../../types';
 import { act, actThen, focusRun } from '@/components/actions';
 import { taskAutoBadge } from '@/lib/auto-badge';
 import { type TaskDragHandlers, dragHint } from '@/components/task-drag';
@@ -61,14 +61,7 @@ function workerlessAction(task: Task, state: ActionState, workerless: boolean): 
   return workerless && placed && !live?.stopped && live?.error === undefined ? undefined : 'retry';
 }
 
-/** The moment between an approval's press and its end that is not a wait for checks (#1289): the merge is queued or taking a PR, or between two of them.
- * The card and the row keep the review colour and no button; a wait for checks is external and keeps abrir. */
-export const isMergeUnderway = (activity: Pick<Activity, 'approval'> | undefined): boolean => {
-  const merge = activity?.approval?.merge;
-  return merge !== undefined && isApprovalMerging(activity) && currentMerge(merge)?.pr.state !== 'checks';
-};
-
-/** Which button the task shows (#542), by priority: out of tries → abrir, to its details (#913); an approval no live session holds back → aprovar (#829); a live session (aguardando você
+/** Which button the task shows (#542), by priority: out of tries → abrir, to its details (#913); an approval no live session holds back → aprovar (#829), none while its merge runs (#1289), abrir to its details while that waits for checks (#1240); a live session (aguardando você
  * among them, an approval pending or not) → abrir; the stage already ran and stopped → continuar; a delete-activity stage → excluir, while
  * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait stage holding no wait → none while the wait will start by itself, else tentar de novo (#304), and iniciar while the handoff its end asked for is queued (#1191); it can start →
  * iniciar. Outside the flow (#577, #578): none while canOpenSession refuses or on a show epic, abrir to the details with an activity (no stage to

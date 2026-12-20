@@ -66,6 +66,12 @@ type Merging = Pick<Activity, 'approval'> | undefined;
 /** Whether the activity's approval is merging (#1240): between its press and its end, a wait for checks included. */
 export const isApprovalMerging = (activity: Merging): boolean => activity?.approval?.merge?.state === 'running';
 
+/** Whether that merge runs without waiting for checks (#1289): a PR still queued counts, so it holds from the press on and between two PRs. */
+export const isMergeUnderway = (activity: Merging): boolean => {
+  const merge = activity?.approval?.merge;
+  return merge?.state === 'running' && currentMerge(merge)?.pr.state !== 'checks';
+};
+
 /** Whether something outside the user still holds the task's approval (#1268): it takes no answer yet. One already merging was answered, and its
  * feedback withdraws it, so a CI taken back under the merge holds nothing. */
 export const isApprovalHeld = (state: Work, task: Task): boolean =>

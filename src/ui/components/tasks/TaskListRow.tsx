@@ -1,6 +1,7 @@
+import { isMergeUnderway } from '../../../on-approve.js';
 import { resolveWorkspace, sourceOf, taskLabel } from '../../../tasks.js';
 import type { State, Task } from '../../../types.js';
-import { isMergeUnderway, ListingLine, openOnClick, TaskButton, useOpenActivity } from '@/components/FlowTask';
+import { ListingLine, openOnClick, TaskButton, useOpenActivity } from '@/components/FlowTask';
 import { TaskMenu } from '@/components/TaskMenu';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { useTaskNavKeys } from '@/hooks/use-task-keys';
