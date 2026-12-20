@@ -16,18 +16,18 @@ import { appendMessage, markAgentResolved } from './review-store.js';
 import { workerReview } from './mcp-review.js';
 import { type Answer, livePtyId, type McpDeps, OK, recorded, refuse, reply, UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
 import { registerOptionalTools } from './mcp-optional.js';
-import { SOURCE_ACTIONS, type Stage, type SourceConfig, type CloseReason, REVIEW_TEXT_MAX, type ReviewMessage, type State, type Task, type Worker } from './types.js';
+import { SOURCE_ACTIONS, type Stage, type SourceConfig, type CloseReason, QUESTION_MAX, REVIEW_TEXT_MAX, type ReviewMessage, type State, type Task, type Worker } from './types.js';
 
 const SERVER_INFO = { name: 'hive', version: '1.0.0' }; // Claude Code names the tools mcp__hive__<tool>
 const RESULT_MAX_BYTES = 64 * 1024; // serialized, UTF-8
-const QUESTION_MAX = 2000; // characters, after the trim
 const HTTP_METHOD_NOT_ALLOWED = 405;
 const HTTP_SERVER_ERROR = 500;
 const JSONRPC_SERVER_ERROR = -32000;
 const JSONRPC_INTERNAL_ERROR = -32603;
 export { UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
 export type { McpDeps } from './mcp-kit.js';
-export const ASK_REPLY = 'ok: now ask it in chat and end your turn';
+// #1284: the last thing the worker reads before it asks: an answer that named the chat first sent Codex there with its form at hand
+export const ASK_REPLY = 'ok: now ask the user. With a structured question tool that waits for the answer, call it now; only without one, ask in chat and end your turn';
 const RESULT_OBJECT_MESSAGE = 'result must be a JSON object';
 const RESULT_SIZE_MESSAGE = `result, merged with the task's, is over ${RESULT_MAX_BYTES / 1024} KB serialized`;
 const URL_MESSAGE = `url must be a pull request link: ${PR_LINK_SHAPES}`;
@@ -141,7 +141,7 @@ function registerStageTools(server: McpServer, deps: McpDeps, header: string | u
 // hive_ask: the worker's question for the user.
 function registerAskTool(server: McpServer, deps: McpDeps, header: string | undefined): void {
   server.registerTool('hive_ask', {
-    description: 'Tell the Hive you need the user: pass the question, then ask it in chat and end your turn without hive_done.',
+    description: 'Tell the Hive you need the user: pass the question, then ask the user. The call itself shows them nothing to answer.',
     inputSchema: { question: z.string() },
   }, async ({ question }) => recorded(deps, header, 'hive_ask', async () => {
     const ptyId = livePtyId(deps, header);

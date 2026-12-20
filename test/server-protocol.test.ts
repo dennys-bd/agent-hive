@@ -84,7 +84,7 @@ test('a bad after, a basedOn, a missing text, an unknown id: 400 or 404, nothing
 test('GET /api/protocol answers the blocks with their tool and off, and each passage with its anchor, orphan and the workspaces where it fails; an orphan lands last, before the memory section (#336)', async (t) => {
   const { base, home } = await start(t);
   // what a Hive update leaves behind: an anchor no block has (the routes refuse one), written by hand
-  await send('POST', `${base}/api/protocol/passages`, { text: '---\nafter: done\nvariables:\n  team: { required: true, workspaces: { hive-site: core } }\n---\nAsk {{ team }}.\n' });
+  await send('POST', `${base}/api/protocol/passages`, { text: '---\nafter: done\nvariables:\n  team: { required: true, workspaces: { hive-site: core } }\n---\nPage {{ team }}.\n' });
   await writeFile(join(passagesDir(home), 'p2.md.liquid'), '---\nafter: gone\n---\nLeft over.\n');
   await send('POST', `${base}/workspaces/${WORKSPACE}/memory`, { kind: 'fact', description: 'pnpm test is the gate', body: 'it runs lint and both runners' }); // a rewrite, and a memory section
   const [, view] = await answer(hiveFetch(`${base}/api/protocol`));
@@ -93,9 +93,9 @@ test('GET /api/protocol answers the blocks with their tool and off, and each pas
   assert.deepEqual(blocks.map((b) => [b.id, b.off, b.tool]), PROTOCOL_BLOCKS.map((id) => [id, false, TOOL_OF[id]]));
   assert.deepEqual(passages.map((p) => [p.id, p.after, p.orphan, Object.keys(p.errors)]), [['p1', 'done', false, [WORKSPACE]], ['p2', 'gone', true, []]]);
   const [stage] = await files(home, WORKSPACE);
-  assert.ok(!stage.includes('Ask '), 'p1 fails for hive: left out of its files');
+  assert.ok(!stage.includes('Page '), 'p1 fails for hive: left out of its files');
   assert.ok(stage.includes('Left over.\n\n## Workspace memory'), 'the orphan is last, right before the memory section');
-  assert.ok((await files(home, SITE))[0].includes('Ask core.'));
+  assert.ok((await files(home, SITE))[0].includes('Page core.'));
 });
 
 test('turning hive_remember off drops the remember block from every protocol file, the global ones included; hive_recall off drops the workspace\'s memory section; no protocol file names hive_applied (#336, #681)', async (t) => {

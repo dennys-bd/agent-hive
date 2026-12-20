@@ -6,7 +6,7 @@ import type { RenderedPassage } from '../src/protocol-inserts.js';
 const FROM_THE_HIVE = 'This text comes from the Hive, the app that runs this session.';
 // #367 / #417: a plain question with background work in flight keeps the task green until that work ends
 const ASK_WHILE_RUNNING = 'also while a subagent, a background shell or a scheduled job (cron) is still running';
-const NEVER_CHAT_ALONE = 'never ask in chat alone';
+const NEVER_UNTOLD = 'never ask without calling `hive_ask` first';
 
 const missing = (text: string, phrases: string[]): string[] => phrases.filter((phrase) => !text.includes(phrase));
 
@@ -20,7 +20,7 @@ test('STAGE_PROTOCOL tells a stage run to call hive_done only once everything is
     'Every question for the user goes through `hive_ask`',
     'end your turn without `hive_done`.',
     ASK_WHILE_RUNNING,
-    NEVER_CHAT_ALONE,
+    NEVER_UNTOLD,
     'call `hive_stop` instead of `hive_done`',
     '"wontDo"', '"duplicate"', '`duplicateOf`',
     'Never close the issue yourself.',
@@ -38,7 +38,7 @@ test('SESSION_PROTOCOL leaves hive_done and hive_stop to the user and carries th
     'as `result`',
     'Every question for the user goes through `hive_ask`',
     ASK_WHILE_RUNNING,
-    NEVER_CHAT_ALONE,
+    NEVER_UNTOLD,
     'Call `hive_stop` only when the user asks for it',
     'you learn a fact about this repository that a later task would need, call `hive_remember` with it.',
   ]), []);
@@ -68,7 +68,9 @@ test('both protocols tell the worker to stop with block when another issue must 
 const INTRO = 'This text comes from the Hive, the app that runs this session. Its tools `hive_done`, `hive_ask` and `hive_stop` report to it.';
 const TASK = 'When you need to know what task you are working on (its issue, the stage, what earlier stages passed on), call `hive_task` first.';
 const RESULT = 'If the work produced something later stages need (a spec path, a plan path…), pass it to `hive_done` as `result`, e.g. `{ "spec": "docs/hive/specs/x-design.md" }`.';
-const ASK_LAST = 'Do this also while a subagent, a background shell or a scheduled job (cron) is still running: never ask in chat alone, or the Hive keeps showing this session as working until that work ends.';
+// #1284: hive_ask always first, then the agent's question form when it has one
+const ASK = (end: string): string => `Every question for the user goes through \`hive_ask\`: call it with the question, then ask the user. Ask with your structured question tool when one of your tools shows the user a form and waits for the answer: the whole round together, the recommended option first. Only when you have no such tool, ask in chat and end your turn${end}.`;
+const ASK_LAST = 'Do this also while a subagent, a background shell or a scheduled job (cron) is still running: never ask without calling `hive_ask` first, or the Hive keeps showing this session as working until that work ends.';
 const STOP = 'with `reason` "wontDo" (or "duplicate", plus `duplicateOf`: the original issue number) the Hive closes the issue; without `reason` the task only stops. Never close the issue yourself. When the task cannot go on until another issue is done, call `hive_stop` with `block` (that issue\'s number) instead: the Hive records the blocker and starts the task again once it closes.';
 const REMEMBER = 'When the user corrects you, or you learn a fact about this repository that a later task would need, call `hive_remember` with it.';
 const WHY = 'To learn why code is the way it is, follow it back: `git blame` or `git log` on the lines, the PR the commit names (`gh pr view`), the issue it closes and the spec or plan it links.';
@@ -79,7 +81,7 @@ const TODAY_STAGE = [
   INTRO, '', TASK, UPDATE,
   'When this command is completely finished (nothing left to do, no subagent or background task still running, no answer pending from the user), call the `hive_done` tool and end your turn. Never call it earlier.',
   RESULT, PR,
-  'Every question for the user goes through `hive_ask`: call it with the question, ask it in chat and end your turn without `hive_done`.', ASK_LAST,
+  ASK(' without `hive_done`'), ASK_LAST,
   `If the task will not be done, call \`hive_stop\` instead of \`hive_done\`: ${STOP}`,
   REMEMBER, WHY, UNDO, '',
 ].join('\n');
@@ -88,7 +90,7 @@ const TODAY_SESSION = [
   "The user drives this session. When you believe the task's work is finished, say so in chat and suggest moving the task to its next stage.",
   'Call `hive_done` only when the user confirms or asks for it: it moves the task to its next stage at once.',
   RESULT, PR,
-  'Every question for the user goes through `hive_ask`: call it with the question, ask it in chat and end your turn.', ASK_LAST,
+  ASK(''), ASK_LAST,
   `Call \`hive_stop\` only when the user asks for it: ${STOP}`,
   REMEMBER, WHY, UNDO, '',
 ].join('\n');
@@ -156,7 +158,7 @@ test('a passage lands right after its anchor in both kinds, several on one ancho
 
 // #256: a session with no task is told only the rules that hold without one
 const LOCAL_INTRO = 'This text comes from the Hive, the app that runs this session. This session runs in a workspace, with no task.';
-const LOCAL_ASK = 'Every question for the user goes through `hive_ask`: call it with the question, ask it in chat and end your turn.';
+const LOCAL_ASK = ASK('');
 const LOCAL_TEXT = [LOCAL_INTRO, '', LOCAL_ASK, ASK_LAST, REMEMBER, WHY, UNDO, ''].join('\n');
 
 test('the local protocol holds the task-independent blocks only: its own intro, the session\'s ask, remember, why and undo; nothing of hive_done, its result or hive_stop; a task\'s protocols are unchanged (#256)', () => {
@@ -180,4 +182,10 @@ test('in the local protocol a passage on a block it leaves out keeps its place, 
   assert.deepEqual(lines.slice(0, 5), [LOCAL_INTRO, '', 'mine', LOCAL_ASK, ASK_LAST]);
   assert.deepEqual(lines.slice(5, 7), ['also mine', REMEMBER], 'the block goes, the user\'s passage stays where it was');
   assert.equal(renderProtocol('local', ['hive_remember'], []), LOCAL_TEXT.replace(`${REMEMBER}\n`, ''));
+});
+
+test('no protocol names an agent\'s own question tool (#1284)', () => {
+  for (const [kind, text] of Object.entries(protocolTexts([], []))) {
+    for (const tool of ['AskUserQuestion', 'ask_user', 'request_user_input']) assert.equal(text.includes(tool), false, `${kind}: ${tool}`);
+  }
 });

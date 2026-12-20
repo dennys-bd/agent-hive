@@ -19,12 +19,12 @@ test('hookCommand posts stdin to the hive with the worker header and never fails
   assert.match(statusCommand(4242), / --noproxy '\*' /);
 });
 
-test('renderHooksSettings registers every lifecycle event, Bash matcher only on PostToolUse', () => {
+test('renderHooksSettings registers every lifecycle event, a matcher only on PostToolUse: Bash and the question form (#1284)', () => {
   const settings = renderHooksSettings(4242, false);
   assert.deepEqual(Object.keys(settings.hooks).sort(), [...HOOK_EVENTS].sort());
   assert.equal(HOOK_EVENTS.length, 8);
   const post = settings.hooks.PostToolUse[0] as { matcher?: string; hooks: { type: string; command: string }[] };
-  assert.equal(post.matcher, 'Bash');
+  assert.equal(post.matcher, 'Bash|AskUserQuestion');
   const stop = settings.hooks.Stop[0] as { matcher?: string; hooks: { type: string; command: string }[] };
   assert.equal(stop.matcher, undefined);
   assert.equal(stop.hooks[0].type, 'command');

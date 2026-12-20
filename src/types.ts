@@ -53,6 +53,8 @@ export interface WorkerEvent {
 }
 /** The longest progress line hive_update takes (F5F62API-3): the task's footer is one line, with room for the fraction. */
 export const PROGRESS_TEXT_MAX = 120;
+/** The longest question hive_ask takes, after the trim; a question form's text is cut at it (#1284). */
+export const QUESTION_MAX = 2000;
 /** A run's latest progress (F5F62API-3): the worker's own line, an optional done/total pair, and when the server took it (ISO). */
 export interface WorkerProgress { text: string; done?: number; total?: number; at: string }
 /** The wait of a run whose turn ended on an API error (#805): the Hive types `continue` at `until`. */
@@ -1891,6 +1893,8 @@ export interface HookPayload {
   session_id?: string; // Claude Code sends it on every hook; the reducer keeps it from SessionStart
   reason?: string; // SessionEnd only: "clear" is not an exit (#655)
   source?: string; // SessionStart only: "clear" replaces the run's session id (#655)
+  agent_id?: unknown; // a subagent's hook carries it (#1284); Claude Code's also carries the parent's session_id, so isChildSession cannot tell it
+  form?: string; // #1284: set only by a runner, on its agent's question form's PreToolUse and PostToolUse: the questions' text, '' when it has none
   // Stop only (#367): the worker's own work in flight that will wake it (Claude Code's background tasks, and its ScheduleWakeup / loop
   // crons). Arrays in Claude Code; unknown here, since the body is not checked on the way in and only the lengths are read.
   background_tasks?: unknown;

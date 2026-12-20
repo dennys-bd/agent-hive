@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { hookCommand, STOP_HOOK_TIMEOUT_S } from '../hooks-settings.js';
 import { isRecord } from '../rate-limits.js';
 import type { HookPayload } from '../types.js';
+import { markForm, messageText } from './question-form.js';
 
 /** Every hook event the Hive registers for Copilot (#874). No PermissionRequest: it fires under auto-approval too (spike §2). No SessionEnd:
  * the pty's exit ends the run, and /clear sends one for a live worker (spike §3). */
@@ -56,11 +57,14 @@ function withToolFields(raw: HookPayload & Record<string, unknown>): HookPayload
   return { ...raw, ...(name === undefined ? {} : { tool_name: name }), ...(input === undefined ? {} : { tool_input: input }) };
 }
 
+// #1284: its question form, as Claude's hook format names it (measured on 1.0.128) and as its native one does
+const FORM_TOOLS: readonly string[] = ['AskUserQuestion', 'ask_user'];
+
 /** Copilot's hook as the reducer reads Claude's (#874). Every field is read as unknown: nothing in a forged body throws. */
 export function hookPayload(raw: HookPayload): HookPayload | undefined {
   if (DROPPED.includes(raw.hook_event_name)) return undefined;
   if (!isRecord(raw)) return raw;
   // a subagent's own prompt and Stop carry its id as session_id plus agent_id (spike §2): its prompt would turn the worker green
   if (typeof raw.agent_id === 'string' && raw.agent_id !== '') return undefined;
-  return withToolFields(raw);
+  return markForm(withToolFields(raw), FORM_TOOLS, messageText);
 }

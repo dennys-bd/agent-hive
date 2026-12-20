@@ -13,6 +13,7 @@ export const HOOK_EVENTS: readonly string[] = [
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'SessionEnd', // StopFailure: #805, fire-and-forget
 ];
 const MCP_TOOLS_ALLOW = 'mcp__hive__*'; // Claude Code names the tools mcp__<server>__<tool>; allowed so no call stops at a permission prompt
+export const CLAUDE_FORM_TOOL = 'AskUserQuestion'; // #1284: Claude Code's question form, as its hooks name it
 // #1261: Claude Code's built-in plan sidebar (checked on 2.1.353), which a server-side rollout turns on. It answers a prompt that holds "plan" with a
 // note asking for a draft and for nothing else until the user replies, so a plan stage would stop there. Renamed upstream, this id has no effect
 const PLAN_SIDEBAR_PLUGIN = 'cc-plugin-plan@builtin';
@@ -38,7 +39,8 @@ export function renderHooksSettings(port: number, planSidebar: boolean): HooksSe
   const hooks = Object.fromEntries(
     HOOK_EVENTS.map((event) => [
       event,
-      [{ ...(event === 'PostToolUse' ? { matcher: 'Bash' } : {}), hooks: [event === 'Stop' ? stop : { type: 'command', command }] }],
+      // Bash: the PR safety net (#207). The question form: its end is the only hook that tells the user answered (#1284)
+      [{ ...(event === 'PostToolUse' ? { matcher: `Bash|${CLAUDE_FORM_TOOL}` } : {}), hooks: [event === 'Stop' ? stop : { type: 'command', command }] }],
     ]),
   );
   // --settings precedence replaces the user's own status line inside the workers; the reply keeps the tab useful

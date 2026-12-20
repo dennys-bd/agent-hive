@@ -1,6 +1,7 @@
 import { addTokens } from './agents/jsonl.js';
 import { since, type StartedRun } from './fact-derive.js';
 import { LIST_MAX, rawText, ZERO_TOKENS, type Correlation, type RecordInput, type RunUsage, type StageOutcome, type Tokens } from './facts.js';
+import { answersForm, hasOpenForm } from './question-wait.js';
 import type { AgentId, HookPayload, Worker } from './types.js';
 import type { TurnUsage } from './usage.js';
 
@@ -56,12 +57,17 @@ function waitKind(worker: Worker): 'ask' | 'elicitation' | undefined {
 // Which ask a flush wrote: its waitingSince. An ask without one is never remembered, or it would swallow every later ask without one too
 const askKey = (worker: Worker): string | undefined => worker.waitingSince;
 
+// The ask or elicitation the worker waits on, answered; nothing when there is none, or when a flush already wrote it unresolved
+function questionAnswered(track: PtyTrack, worker: Worker, ids: Correlation, now: number): RecordInput[] {
+  const kind = waitKind(worker);
+  if (kind === undefined || (askKey(worker) !== undefined && track.askFlushed === askKey(worker))) return [];
+  return [{ event: 'question.answered', level: 'info', ...ids, kind, outcome: 'answered', duration_ms: since(worker.waitingSince, now) }];
+}
+
 function onPrompt(track: PtyTrack, worker: Worker, ids: Correlation, now: number): Applied {
   if (track.expected > 0) return { track: { ...track, expected: track.expected - 1 }, records: [] }; // the Hive's own prompt
   const denied = answered(track, 'denied', ids, now);
-  const kind = waitKind(worker);
-  if (kind && askKey(worker) !== undefined && track.askFlushed === askKey(worker)) return denied; // already written unresolved
-  if (kind) return { track: denied.track, records: [...denied.records, { event: 'question.answered', level: 'info', ...ids, kind, outcome: 'answered', duration_ms: since(worker.waitingSince, now) }] };
+  if (waitKind(worker)) return { track: denied.track, records: [...denied.records, ...questionAnswered(track, worker, ids, now)] };
   if (worker.freeSession) return denied; // the user's own session: every prompt there is theirs, none a takeover
   return { track: { ...denied.track, takeovers: [...denied.track.takeovers, now] }, records: denied.records };
 }
@@ -88,12 +94,21 @@ function onStop(track: PtyTrack, ids: Correlation, now: number, usage?: TurnUsag
   return { track: { ...denied.track, takeovers: [] }, records: [...denied.records, ...takeovers] };
 }
 
+// A tool ended. The question form's end is the user's answer (#1284), which fires no prompt
+function onToolEnd(track: PtyTrack, p: HookPayload, worker: Worker, ids: Correlation, now: number): Applied {
+  const ended = onTool(track, p, ids, now, false);
+  return answersForm(worker, p) ? { track: ended.track, records: [...ended.records, ...questionAnswered(track, worker, ids, now)] } : ended;
+}
+
+// #1284: Claude Code sends a permission prompt over its own question form; that wait is the question's
+const opensPermission = (p: HookPayload, worker: Worker): boolean => p.notification_type === PERMISSION && !hasOpenForm(worker);
+
 function applyHook(track: PtyTrack, p: HookPayload, worker: Worker, ids: Correlation, now: number, usage?: TurnUsage): Applied {
   switch (p.hook_event_name) {
     case 'UserPromptSubmit': return onPrompt(track, worker, ids, now);
-    case 'Notification': return { track: p.notification_type === PERMISSION ? { ...track, permission: { tool: track.lastTool ?? 'tool', since: now } } : track, records: [] };
+    case 'Notification': return { track: opensPermission(p, worker) ? { ...track, permission: { tool: track.lastTool ?? 'tool', since: now } } : track, records: [] };
     case 'PreToolUse': return onTool(track, p, ids, now, true);
-    case 'PostToolUse': return onTool(track, p, ids, now, false);
+    case 'PostToolUse': return onToolEnd(track, p, worker, ids, now);
     case 'Stop': return onStop(track, ids, now, usage);
     case 'SessionEnd': return { track: withUsage(track, usage), records: [] };
     default: return { track, records: [] };

@@ -52,6 +52,14 @@ test('every event of a turn reaches the reducer as Copilot sent it, the same obj
   for (const [name, payload] of Object.entries(TURN)) assert.equal(hookPayload(payload), payload, name);
 });
 
+test('Copilot\'s question form is marked with its message, under the name either hook format gives it (#1284)', () => {
+  const tool_input = { message: 'Pick your preferred color', requestedSchema: { properties: {} } };
+  for (const tool_name of ['AskUserQuestion', 'ask_user']) {
+    for (const event of ['PreToolUse', 'PostToolUse']) assert.equal(hookPayload(copilotHook(event, { tool_name, tool_input }))?.form, 'Pick your preferred color', `${tool_name} ${event}`);
+  }
+  assert.equal(hookPayload(copilotHook('PreToolUse', { toolName: 'ask_user', toolArgs: JSON.stringify(tool_input) }))?.form, 'Pick your preferred color', 'native fields');
+});
+
 test('native toolName and toolArgs fill tool_name and tool_input when missing: a JSON string parsed, an object kept, a malformed string dropped (#874)', () => {
   const native = (toolArgs: unknown): HookPayload | undefined => hookPayload(copilotHook('PostToolUse', { toolName: 'bash', toolArgs }));
   const parsed = native('{"command":"gh pr create --fill"}');

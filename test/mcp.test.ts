@@ -98,6 +98,14 @@ test('hive_pr and hive_ask dispatch pr and ask for the live worker (#99)', async
   assert.deepEqual([worker0(server).status, worker0(server).question, worker0(server).lastEvent], ['waiting', 'Which base?', { kind: 'ask' }]);
 });
 
+test('hive_ask sends the worker to its question form, and to the chat only without one; neither text names an agent\'s tool (#1284)', async (t) => {
+  const { base, ptyId } = await start(t);
+  const client = await connect(t, base, ptyId);
+  assert.equal(ASK_REPLY, 'ok: now ask the user. With a structured question tool that waits for the answer, call it now; only without one, ask in chat and end your turn');
+  const description = (await client.listTools()).tools.find((tool) => tool.name === 'hive_ask')?.description;
+  assert.equal(description, 'Tell the Hive you need the user: pass the question, then ask the user. The call itself shows them nothing to answer.');
+});
+
 test('hive_pr records an MR on gitlab.com and on a GitLab host of Settings with no preload; an MR on any other host is refused naming both shapes (#1052)', async (t) => {
   const preloaded: string[] = [];
   const preloadPr = async (url: string): Promise<void> => { preloaded.push(url); };
