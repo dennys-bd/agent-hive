@@ -128,6 +128,7 @@ import { EDITOR_FILE_ROUTE, editorBodyTooLarge } from './server-editor.js';
 import { registerRuleRoutes } from './server-rules.js';
 import { createClaudeAdd, setupTokenEnv } from './claude-account.js';
 import { registerClaudeAccountRoutes } from './server-claude-accounts.js';
+import { registerClickupRoutes } from './server-clickup.js';
 import { registerGitlabAccountRoutes } from './server-gitlab-accounts.js';
 import { type JiraRouteDeps, registerJiraRoutes } from './server-jira.js';
 import { jiraColumns, jiraFilterOptions, registerJiraSettingsRoutes } from './server-jira-settings.js';
@@ -1349,6 +1350,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   registerJiraRoutes(app, jiraDeps); // #817: next to the GitHub login, outside requireLive: the first Jira source is created in setup mode
   registerJiraSettingsRoutes(app, jiraDeps); // #821: the same, for what the form reads before the source is saved
+  registerClickupRoutes(app, { log, env: deps.credentialsEnv }); // #1243: beside Jira's, outside requireLive for the same reason
   // #955: outside requireLive, next to Jira's: Settings shows the card in setup mode too. A remove waits on the save chain
   registerClaudeAccountRoutes(app, { add: claudeAdd, credentialsEnv: deps.credentialsEnv, savedAccounts: () => live?.runtime.config.accounts, queueSave, log });
   // #1048: beside Claude's, outside requireLive for the same reason; the GitLab hosts are the saved config's, none before the first save

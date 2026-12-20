@@ -253,6 +253,18 @@ export interface JiraSiteStatus {
 export const JIRA_CONNECT_ERRORS = ['invalid-site', 'refused', 'unreachable'] as const;
 export type JiraConnectError = (typeof JIRA_CONNECT_ERRORS)[number];
 
+/** What GET /settings/clickup/teams answers per team (#1243), ClickUp's name for its own workspace: never the token. */
+export interface ClickupTeamStatus {
+  team: string;
+  teamName: string; // ClickUp's current one when connected, else the stored one
+  name: string; // the user's, as stored
+  state: 'connected' | 'refused' | 'no-access' | 'unreachable'; // no-access: the token works but no longer reaches this team
+}
+
+/** A ClickUp connect refusal's code (#1243): the UI maps each to its own copy. */
+export const CLICKUP_CONNECT_ERRORS = ['refused', 'no-team', 'unreachable'] as const;
+export type ClickupConnectError = (typeof CLICKUP_CONNECT_ERRORS)[number];
+
 /** #955: why a Claude account route refused; #965 maps each to copy. */
 export type ClaudeAccountError = 'name-empty' | 'name-too-long' | 'name-taken' | 'add-pending' | 'unknown' | 'selected';
 /** #955: the longest name a Claude account takes, in characters: nameRefusal refuses past it and #965's refusal copy says it. */
