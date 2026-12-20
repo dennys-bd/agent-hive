@@ -298,7 +298,7 @@ const en = {
   'blockers.unknownRef': 'no issue or task with that id',
   'blockers.crossSource': 'a blocker must come from the same source',
   'blockers.self': 'a task cannot block itself',
-  'blockers.cycle': 'the other task is already blocked by this one',
+  'blockers.cycle': 'the two tasks would wait on each other, directly or through others',
   'blockers.refused': 'the source refused the change',
   'blockers.badRequest': 'write {forms} or a task id',
   'blockers.badRefHive': 'write a task id', // #810: a hive task reads only a task id
@@ -4491,7 +4491,7 @@ const pt: Record<MessageKey, string> = {
   'blockers.unknownRef': 'nenhuma issue ou tarefa com esse id',
   'blockers.crossSource': 'o bloqueio precisa ser da mesma source',
   'blockers.self': 'uma tarefa não pode bloquear a si mesma',
-  'blockers.cycle': 'a outra tarefa já está bloqueada por esta',
+  'blockers.cycle': 'as duas tarefas ficariam esperando uma pela outra, direto ou por meio de outras',
   'blockers.refused': 'a source recusou a mudança',
   'blockers.badRequest': 'escreva {forms} ou o id de uma tarefa',
   'blockers.badRefHive': 'escreva o id de uma tarefa',

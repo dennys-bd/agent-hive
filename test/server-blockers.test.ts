@@ -5,7 +5,7 @@ import express from 'express';
 import { initialState, reduce } from '../src/orchestrator.js';
 import { ItemNotOnSourceError } from '../src/field-values.js';
 import { blockingTypesOf, canRelateItem, refsOf, registerBlockerRoutes, relateItem } from '../src/server-blockers.js';
-import { BadBlockerRefError, BadRelationTypeError, BlockerRefNotFoundError, RelationRereadError, SelfBlockerError } from '../src/blocker-errors.js';
+import { BadBlockerRefError, BadRelationTypeError, BlockerRefNotFoundError, CircularBlockerError, RelationRereadError, SelfBlockerError } from '../src/blocker-errors.js';
 import type { BlockerChange, HiveEvent, ItemBlockers, Relation, RelationChange, Source, SourceConfig, SourceItem, State, Task } from '../src/types.js';
 import { namespaced } from '../src/source.js';
 import { SourceRateLimitError } from '../src/source-errors.js';
@@ -88,7 +88,7 @@ test('a source\'s item goes through relate with its namespaced id; an entry is d
 test('the source path refuses with a code and never answers GitHub\'s words, which go to the log; inside the quota backoff it is a 429 (#56)', async (t) => {
   const thrown: Record<string, Error> = {
     bad: new BadBlockerRefError('x', '12, #12, owner/repo#12'), gone: new BlockerRefNotFoundError('99'), self: new SelfBlockerError(), other: new ItemNotOnSourceError('PVTI_9'),
-    raw: new Error('Resource not accessible by integration'),
+    circle: new CircularBlockerError(), raw: new Error('Resource not accessible by integration'),
   };
   const relate: NonNullable<RelateSource['relate']> = async (_itemId, change) => { throw thrown[change.ref]; };
   const h = routes(t, { work: { relate }, bare: {}, low: { relate } }, [], { syncs: { low: { quota: LOW } } });
@@ -100,6 +100,8 @@ test('the source path refuses with a code and never answers GitHub\'s words, whi
   assert.deepEqual(await code('work', 'work:PVTI_1', 'gone'), [404, 'blockers.unknownRef']);
   assert.deepEqual(await code('work', 'work:PVTI_1', 'self'), [400, 'blockers.self']);
   assert.deepEqual(await code('work', 'work:PVTI_1', 'other'), [404, 'blockers.unknownItem']);
+  assert.deepEqual(await post(h.base, 'work', 'work:PVTI_1', add('circle')),
+    [409, { error: 'the two items would wait on each other, directly or through others', code: 'blockers.cycle' }]);
   const [status, body] = await post(h.base, 'work', 'work:PVTI_1', add('raw'));
   assert.deepEqual([status, (body as { code?: unknown }).code], [502, 'blockers.refused']);
   assert.equal(JSON.stringify(body).includes('Resource not accessible'), false, 'GitHub\'s words stay out of the answer');

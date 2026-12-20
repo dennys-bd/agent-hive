@@ -17,9 +17,13 @@ const WORK: SourceConfig = {
   name: 'work', qualifyId: false, type: 'github', owner: 'acme', number: 6, filter: [],
   taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'show', epicFollows: 'aheadThenBehind', switchAt: 'fila', epicDeleteActivity: false,
 };
+const SPRINT: SourceConfig = {
+  name: 'sprint', qualifyId: false, type: 'clickup', team: '9001', scope: { space: '701', folders: [], list: '901' }, createList: '901', filter: [],
+  taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'run', epicFollows: 'behind', switchAt: 'fila', subtasks: true,
+};
 // The Dashboard's comb.sources (#810): the section reads its task's source type from them
 const show = (task: Task, state: State) =>
-  render(<CreateTargetsContext.Provider value={{ ...HIVE_ONLY, configs: [WORK] }}><BlockersSection task={task} state={state} /></CreateTargetsContext.Provider>);
+  render(<CreateTargetsContext.Provider value={{ ...HIVE_ONLY, configs: [WORK, SPRINT] }}><BlockersSection task={task} state={state} /></CreateTargetsContext.Provider>);
 
 const NONE: ItemBlockers = { blockedBy: [], blocking: [] };
 const RELATIONS: ItemBlockers = {
@@ -87,11 +91,11 @@ test('a GitHub item and a hive task show the section; a source item with no rela
 
 test('a refusal shows the code\'s copy inline and no toast; any other failure reads Erro inesperado; the next edit clears it (#57)', async () => {
   const user = userEvent.setup();
-  edit.mockRejectedValueOnce(Object.assign(new Error('the other item is already blocked by this one'), { status: 409, code: 'blockers.cycle' }));
+  edit.mockRejectedValueOnce(Object.assign(new Error('the two items would wait on each other, directly or through others'), { status: 409, code: 'blockers.cycle' }));
   edit.mockRejectedValueOnce(new Error('Failed to fetch'));
   show(TASK, stateOf(TASK));
   await user.click(screen.getByRole('button', { name: 'remover #451' }));
-  expect(await within(section()).findByRole('alert')).toHaveTextContent('a outra tarefa já está bloqueada por esta');
+  expect(await within(section()).findByRole('alert')).toHaveTextContent('as duas tarefas ficariam esperando uma pela outra, direto ou por meio de outras');
   await user.click(screen.getByRole('button', { name: 'remover #503' }));
   expect(await within(section()).findByText('Erro inesperado')).toHaveClass('text-destructive');
   await user.click(screen.getByRole('button', { name: 'remover #451' }));
@@ -162,4 +166,28 @@ test('relacionamentos is a details closed by default; its summary reads the line
   const summary = details.querySelector('summary')!;
   expect(summary).toHaveTextContent('bloqueada por #503 · bloqueia other/lib#98');
   expect(document.getElementById(summary.getAttribute('aria-describedby')!)).toHaveTextContent(NOTE);
+});
+
+test('a ClickUp task adds a blocker by CU-<id>, by custom id and by URL, and removes one by the id it shows (#1255)', async () => {
+  const user = userEvent.setup();
+  const held: Task = {
+    item: {
+      itemId: 'sprint:86abc', id: 'CU-86abc', title: 'Pager', body: '', url: 'https://app.clickup.com/t/86abc', source: 'sprint',
+      blockers: { blockedBy: [{ id: 'CU-86old', title: 'Old pager', state: 'open' }], blocking: [] },
+    },
+    stage: 'dev', boardColumn: '', auto: false,
+  };
+  show(held, stateOf(held));
+  expect(cells()).toEqual([['bloqueada por', 'CU-86old', 'Old pager', 'aberta']]);
+  const refs = ['CU-86new', 'WEB-7', 'https://app.clickup.com/t/86new'];
+  for (const ref of refs) {
+    await user.click(screen.getByRole('button', { name: '+ adicionar' }));
+    await user.keyboard(`${ref}{Enter}`);
+    await screen.findByRole('button', { name: '+ adicionar' });
+  }
+  await user.click(screen.getByRole('button', { name: 'remover CU-86old' }));
+  expect(edit.mock.calls).toEqual([
+    ...refs.map((ref) => ['sprint', 'sprint:86abc', { action: 'add', kind: 'blockedBy', ref }]),
+    ['sprint', 'sprint:86abc', { action: 'remove', kind: 'blockedBy', ref: 'CU-86old' }],
+  ]);
 });
