@@ -1,6 +1,7 @@
 import { activityOf } from '../../activities';
 import { stageSession } from '../../task-runs';
-import { SESSION_ID_CHARS, SHORT_SHA, inFlow, sessionsOf } from '../../tasks';
+import { identityOf, plainName } from '../../session-name';
+import { SHORT_SHA, inFlow, sessionsOf } from '../../tasks';
 import type { Stage, State, Task } from '../../types';
 import { t, tPlural } from '@/i18n';
 
@@ -20,7 +21,7 @@ export function discardText(task: Task, work: RestartWork, { mode, commits, file
   return [
     ...(mode === 'reset' ? [tPlural('restart.commits', commits, { n: commits })] : []),
     tPlural('diff.files', files, { n: files }),
-    ...(session ? [t('restart.session', { id: session.id.slice(0, SESSION_ID_CHARS) })] : []),
+    ...(session ? [t('restart.session', { id: plainName(identityOf(session)) })] : []), // #1267
   ].join(' · ');
 }
 

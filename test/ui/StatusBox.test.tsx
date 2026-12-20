@@ -43,7 +43,7 @@ test('a stopped task\'s status box reads the time since the stop and offers cont
   await waitFor(() => expect(started).toHaveBeenCalledWith('I1'));
   await user.click(within(status).getByRole('button', { name: 'reiniciar etapa…' }));
   const dialog = await screen.findByRole('dialog', { name: 'Reiniciar etapa dev' });
-  expect(await within(dialog).findByText('1 commit · 2 arquivos · sessão aaaaaaaa')).toBeInTheDocument();
+  expect(await within(dialog).findByText('1 commit · 2 arquivos · sessão claude aaaaaaaa')).toBeInTheDocument();
 });
 
 test('only continuar without restart offered; neither with the user\'s session on the stage\'s session or a terminal on the task; no time without stoppedAt; no continuar after a free run in the stage (#580, #812)', () => {
@@ -126,4 +126,12 @@ test('a stopped task with an open PR reads PR aberto on the neutral box, its tim
   expect(region).toHaveClass('border-empty');
   expect(within(region).getByText('PR aberto')).toHaveClass('text-external');
   expect(within(region).getByText('etapa dev · 5m')).toBeInTheDocument();
+});
+
+test('under Atividades a working line names its session\'s agent and specialized agent before its id and tokens (#1267)', () => {
+  const working: Worker = { id: 'w1', status: 'working', activityId: ACTIVITY, runId: 'W1', sessionId: SESSION, agent: 'claude', tokens: 8400 };
+  const kept = { id: ACTIVITY, taskIds: ['I1'], sessions: [{ ...sessions[0], launch: { specializedAgent: 'hive:tdd' } }] };
+  const { stopped: _stopped, stoppedAt: _stoppedAt, ...running } = stopped;
+  render(<StatusBox task={bareTask(running)} state={state(running, { workers: [working], activityRecords: [kept] })} isActivity />);
+  expect(screen.getByText('claude tdd · aaaaaaaa · 8.4k tokens')).toBeInTheDocument();
 });

@@ -33,7 +33,7 @@ test('reiniciar etapa… opens the restart dialog with the server\'s preview; th
   fireEvent.contextMenu(screen.getByText('#1 Task 1').closest('li')!);
   fireEvent.click(await screen.findByRole('menuitem', { name: 'reiniciar etapa…' }));
   const dialog = await screen.findByRole('dialog', { name: 'Reiniciar etapa dev' });
-  await within(dialog).findByText('1 commit · 2 arquivos · sessão aaaaaaaa');
+  await within(dialog).findByText('1 commit · 2 arquivos · sessão claude aaaaaaaa');
   expect(fetchMock).toHaveBeenCalledWith('/activities/a-I1/restart');
   await user.click(within(dialog).getByRole('button', { name: 'descartar e reiniciar' }));
   await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/restart', expect.objectContaining({ method: 'POST' })));

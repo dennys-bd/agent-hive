@@ -1,9 +1,10 @@
 import { XIcon } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { type MouseEvent, type ReactNode, useState } from 'react';
-import { agentName } from '../../agents';
+import { agentName, ranAgent } from '../../agents';
+import { agentWords, fullIdentity, identityOf } from '../../session-name';
 import { isApprovalMerging } from '../../on-approve';
-import { liveRuns, openFeedbackSession, startMode } from '../../task-runs';
+import { heldIdentity, liveRuns, openFeedbackSession, startMode } from '../../task-runs';
 import { activityOf, prsOf, recordWithSession, workIdOf } from '../../activities';
 import { taskTotals } from '../../record-kit';
 import { parentOf } from '../../task-tree';
@@ -16,6 +17,7 @@ import { baseText } from '@/components/ForkSyncNotice';
 import { act, actThen, attachRun } from '@/components/actions';
 import { ApprovalActions, ApprovalVerdict } from '@/components/ApprovalActions';
 import { CommandsLine } from '@/components/CommandsProgress';
+import { SessionName } from '@/components/SessionLabel';
 import { Confirm } from '@/components/Confirm';
 import { RestartDialog } from '@/components/RestartDialog';
 import { type OpenPr, useOpenFile, useOpenIssue, useOpenPr, useOpenRun, useOpenStarted } from '@/components/terminal-tabs';
@@ -54,12 +56,14 @@ export function statusWord(task: Task, state: TaskStateInput, now: number): stri
 export const statusTone = (task: Task, state: TaskStateInput): string =>
   (taskState(task, state) === 'approval' ? STATUS_TEXT.approval : stateWord(task, state).className);
 
-// Under Atividades, each live session of the task: its short id, how long it has run and its tokens so far
+// Under Atividades, each live session of the task: what it is (#1267), its short id, how long it has run and its tokens so far
 function RunLines({ task, state }: { task: Task; state: Work }) {
   const now = Date.now();
+  const sessions = sessionsOf(state, task.item.itemId);
   return workersOf(state, task).filter((worker) => worker.sessionId !== undefined).map((worker) => {
+    const who = heldIdentity(worker.sessionId, sessions, ranAgent(worker), worker.launch);
     const age = worker.startedAt === undefined ? [] : [t('detail.ago', { time: compact(now - Date.parse(worker.startedAt)) })];
-    const parts = [worker.sessionId?.slice(0, SESSION_ID_CHARS), ...age, `${fmt(worker.tokens ?? 0)} tokens`];
+    const parts = [agentWords(who), worker.sessionId?.slice(0, SESSION_ID_CHARS), ...age, `${fmt(worker.tokens ?? 0)} tokens`];
     return <p key={worker.id} className={`${MUTED} text-xs`}>{parts.join(' · ')}</p>;
   });
 }
@@ -290,7 +294,33 @@ export function MetaGrid({ task, state, isActivity, onOpenTask, hasPrs = true }:
   );
 }
 
-// The task's Claude sessions (#236), oldest first: the short id, the stages it ran in and when the Hive last put it to work. Each one a worker
+// '' = a task saved before the list had dates; a free session is named first, before any stage a feedback run gave it (#812)
+const historyOf = (s: Session, locale: string): string =>
+  [s.free ? t('detail.freeSession') : '', s.stages.join(' → '), s.lastUsedAt === '' ? '' : clock(s.lastUsedAt, locale), s.repo ? t('detail.repoSession') : ''].filter(Boolean).join(' · ');
+
+interface SessionRowProps { session: Session; history: string; isOffered: boolean; onOpen(): void; onClear(): void }
+
+// One session (#1267): its name first, then its stages and time, which are cut first; the tooltip says the whole line
+function SessionRow({ session, history, isOffered, onOpen, onClear }: SessionRowProps) {
+  const who = identityOf(session);
+  const whole = [fullIdentity(who), history].filter(Boolean).join(' · ');
+  return (
+    <li title={whole} className="flex items-center gap-2">
+      <SessionName who={who} title={whole} />
+      <span className={`min-w-0 flex-1 truncate ${MUTED}`}>{history}</span>
+      {isOffered
+        ? (
+          <>
+            <Button type="button" variant="link" size="xs" className="h-auto p-0 text-review" onClick={onOpen}>{t('detail.openSession')}</Button>
+            <Button type="button" variant="link" size="xs" className={`h-auto p-0 ${MUTED}`} onClick={onClear}>{t('detail.clearSession')}</Button>
+          </>
+        )
+        : <span className={`whitespace-nowrap ${MUTED}`}>{t('detail.sessionHeld')}</span>}
+    </li>
+  );
+}
+
+// The task's agent sessions (#236), oldest first: what each is (#1267), the stages it ran in and when the Hive last put it to work. Each one a worker
 // may resume gets abrir (#208), whose run attaches at once (#249), and limpar (#304), one click, no confirm; one a live run holds reads aberta.
 export function SessionsList({ task, state, locale }: { task: Task; state: Work; locale: string }) {
   const openRun = useOpenRun();
@@ -303,26 +333,12 @@ export function SessionsList({ task, state, locale }: { task: Task; state: Work;
   const open = (id: string): void => {
     act<OpenResult>(route(id, 'open'), { size: shownSize() }).then((result) => { if (result) attachRun(result, task, 'session', openRun); });
   };
-  // '' = a task saved before the list had dates; a free session is named first, before any stage a feedback run gave it (#812)
-  const history = (s: Session): string =>
-    [s.free ? t('detail.freeSession') : '', s.stages.join(' → '), s.lastUsedAt === '' ? '' : clock(s.lastUsedAt, locale), s.repo ? t('detail.repoSession') : ''].filter(Boolean).join(' · ');
   return (
     <section aria-label={t('detail.sessions')} className="flex flex-col gap-1.5 text-xs">
       <h3 className={MUTED}>{t('detail.sessions')}</h3>
       <ul className="flex flex-col gap-1.5">
         {sessions.map((s) => (
-          <li key={s.id} className="flex items-baseline gap-2">
-            <span className="font-mono">{s.id.slice(0, SESSION_ID_CHARS)}</span>
-            <span className={`min-w-0 flex-1 truncate ${MUTED}`}>{history(s)}</span>
-            {offered.has(s.id)
-              ? (
-                <>
-                  <Button type="button" variant="link" size="xs" className="h-auto p-0 text-review" onClick={() => open(s.id)}>{t('detail.openSession')}</Button>
-                  <Button type="button" variant="link" size="xs" className={`h-auto p-0 ${MUTED}`} onClick={() => void act(route(s.id, 'clear'))}>{t('detail.clearSession')}</Button>
-                </>
-              )
-              : <span className={`whitespace-nowrap ${MUTED}`}>{t('detail.sessionHeld')}</span>}
-          </li>
+          <SessionRow key={s.id} session={s} history={historyOf(s, locale)} isOffered={offered.has(s.id)} onOpen={() => open(s.id)} onClear={() => void act(route(s.id, 'clear'))} />
         ))}
       </ul>
     </section>

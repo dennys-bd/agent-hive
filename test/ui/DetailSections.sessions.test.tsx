@@ -17,6 +17,15 @@ test('the session list names a free session sessão livre, before the stages a f
   const time = new Date(USED).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const items = within(screen.getByRole('region', { name: 'sessões' })).getAllByRole('listitem').map((li) => li.textContent);
   expect(items).toEqual([
-    `aaaaaaaaspec → dev · ${time}abrirlimpar`, `bbbbbbbbsessão livre · ${time}abrirlimpar`, `ccccccccsessão livre · spec · ${time}abrirlimpar`,
+    `claude aaaaaaaaspec → dev · ${time}abrirlimpar`, `claude bbbbbbbbsessão livre · ${time}abrirlimpar`, `claude ccccccccsessão livre · spec · ${time}abrirlimpar`,
   ]);
+});
+
+test('a row leads with its specialized agent and title, and its tooltip says the whole line (#1267)', () => {
+  const designer: Session = { ...ran, name: 'landing', launch: { specializedAgent: 'hive:designer' } };
+  render(<SessionsList task={task} state={{ workers: [], activities: [], activityRecords: [{ id: 'a-I1', taskIds: ['I1'], sessions: [designer] }] }} locale="pt-BR" />);
+  const time = new Date(USED).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const row = screen.getByRole('listitem');
+  expect(row).toHaveTextContent(`designer landingspec → dev · ${time}abrirlimpar`);
+  expect(row).toHaveAttribute('title', `claude · hive:designer · aaaaaaaa · landing · spec → dev · ${time}`);
 });

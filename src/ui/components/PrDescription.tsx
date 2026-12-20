@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { prHostName } from '../../repo-host';
+import type { SessionIdentity } from '../../session-name';
 import type { PrData } from '../../types';
 import { Editable, fieldSaver, useEditable } from '@/components/Editable';
 import { IssueMarkdown } from '@/components/IssueMarkdown';
 import { AssigneeCell } from '@/components/ProjectRow';
+import { SessionName } from '@/components/SessionLabel';
 import { Button } from '@/components/ui/button';
 import { prPath } from '@/hooks/use-pr';
 import { t, tPlural } from '@/i18n';
@@ -74,23 +76,27 @@ function CollapsibleBody({ text, isOpen, onToggle }: { text: string; isOpen: boo
   );
 }
 
-// opened · via session f9f0456a · 2 days (#62, handoff 6): the session only when the Hive recorded the one that opened the PR, its id in mono
-function OpenedLine({ createdAt, sessionId }: { createdAt: string; sessionId?: string }) {
+interface OpenedLineProps { createdAt: string; sessionId?: string; opener?: SessionIdentity }
+
+// opened · via session designer f9f0456a · 2 days (#62, handoff 6, #1267): the session only when the Hive recorded the one that opened the PR;
+// its id alone, in mono, once no record keeps that session
+function OpenedLine({ createdAt, sessionId, opener }: OpenedLineProps) {
   const [before, after] = t('pr.description.viaSession').split('{id}');
+  const session = opener === undefined ? <span className="font-mono">{sessionId?.slice(0, SESSION_SHOWN)}</span> : <SessionName who={opener} className="max-w-full align-bottom" />;
   return (
     <span className={MUTED}>
       {t('pr.description.opened')}
-      {sessionId !== undefined && <>{` · ${before}`}<span className="font-mono">{sessionId.slice(0, SESSION_SHOWN)}</span>{after}</>}
+      {sessionId !== undefined && <>{` · ${before}`}{session}{after}</>}
       {` · ${relativeTime(createdAt)}`}
     </span>
   );
 }
 
-export interface PrDescriptionProps { pr: PrData; sessionId?: string; onChanged(): Promise<void> }
+export interface PrDescriptionProps { pr: PrData; sessionId?: string; opener?: SessionIdentity; onChanged(): Promise<void> }
 
 /** description (#758, #62, handoff 6): a bordered panel. Its header holds the author's avatar and login, the opened line and, on a PR the page
  * may edit, edit; the body below is clipped while long and swaps for the edit form while editing. An empty body says so. */
-export function PrDescription({ pr, sessionId, onChanged }: PrDescriptionProps) {
+export function PrDescription({ pr, sessionId, opener, onChanged }: PrDescriptionProps) {
   const [isOpen, setIsOpen] = useState(false); // here, not in the body: a save remounts the body and must not collapse it again
   const editing = useEditable({ label: t('pr.description'), value: pr.body, updatedAt: pr.updatedAt, isMultiline: true, changed: changedText(pr), onSave: saverOf(pr, onChanged)('body') });
   const isEditing = editing.isEditing && canEditPr(pr); // a merge or a lost permission read by a poll closes the form a draft left open
@@ -102,7 +108,7 @@ export function PrDescription({ pr, sessionId, onChanged }: PrDescriptionProps) 
       <header className="flex items-center gap-2 border-b px-4 py-2.5 text-xs">
         <AssigneeCell logins={[pr.author]} />
         <span className="font-medium">{pr.author}</span>
-        <OpenedLine createdAt={pr.createdAt} sessionId={sessionId} />
+        <OpenedLine createdAt={pr.createdAt} sessionId={sessionId} opener={opener} />
         <span className="flex-1" />
         {canEditPr(pr) && !isEditing && <Button type="button" size="xs" variant="outline" onClick={editing.edit}>{t('issue.edit')}</Button>}
       </header>

@@ -35,7 +35,7 @@ test('the dialog in reset mode shows the commits, files and session it discards,
   const dialog = await screen.findByRole('dialog', { name: 'Reiniciar etapa dev' });
   expect(within(dialog).getByText('#480 A hung daemon is taken for a stale one')).toBeInTheDocument();
   expect(within(dialog).getByText('o trabalho desta etapa é descartado e ela executa de novo com uma sessão nova.')).toBeInTheDocument();
-  expect(await within(dialog).findByText('4 commits · 12 arquivos · sessão a42d1861')).toBeInTheDocument();
+  expect(await within(dialog).findByText('4 commits · 12 arquivos · sessão claude a42d1861')).toBeInTheDocument();
   expect(within(dialog).getByText('3f1c9e2')).toHaveClass('font-mono');
   expect(within(dialog).getByText(/· fim da etapa plan$/)).toBeInTheDocument();
   expect(within(dialog).getByText('resultados de backlog e plan')).toBeInTheDocument();
@@ -51,7 +51,7 @@ test('the branch mode leaves the commits out and says the published branch stays
   fetchMock.mockImplementationOnce(async () => reply({ mode: 'branch', branch: 'hive/480-x', newBranch: 'hive/480-x-r2', commits: 2, files: 1 }));
   fetchMock.mockImplementationOnce(async () => reply({ error: 'fatal: boom' }, 409));
   render(<RestartDialog task={task} state={work()} onClose={onClose} />);
-  expect(await screen.findByText('1 arquivo · sessão a42d1861')).toBeInTheDocument();
+  expect(await screen.findByText('1 arquivo · sessão claude a42d1861')).toBeInTheDocument();
   expect(screen.getByText('O branch hive/480-x já foi publicado e fica como está; a etapa recomeça no novo branch hive/480-x-r2.')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'descartar e reiniciar' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('fatal: boom');
