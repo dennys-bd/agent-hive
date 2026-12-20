@@ -58,12 +58,13 @@ export const osFacts = (platform: NodeJS.Platform): OsFacts => ({ platform, rele
 /** package.json's version (#736, decision 4), read on each POST /report. */
 export const appVersion = async (): Promise<string> => (await readManifest()).version;
 
-/** Every stored account's name (#736, decision 5): GitHub logins, Claude account names, GitLab usernames, a Jira site's email and display name. */
-export const accountNames = ({ github, claude, gitlab, jira }: Credentials): string[] => [
+/** Every stored account's name (#736, decision 5): GitHub logins, Claude account names, GitLab usernames, a Jira site's email and display name, ClickUp users' names (#1242). */
+export const accountNames = ({ github, claude, gitlab, jira, clickup }: Credentials): string[] => [
   ...Object.keys(github ?? {}),
   ...Object.keys(claude ?? {}),
   ...Object.values(gitlab ?? {}).map((account) => account.username),
   ...Object.values(jira ?? {}).flatMap((site) => [site.email, ...(site.displayName === undefined ? [] : [site.displayName])]),
+  ...Object.values(clickup ?? {}).map((account) => account.name),
 ];
 
 // userInfo throws for a uid with no passwd entry (a container's): there is no name to mask then
