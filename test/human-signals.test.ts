@@ -37,6 +37,26 @@ test('a prompt while the worker waits on its hive_ask or an elicitation is quest
   assert.deepEqual(signals.onHook(PTY, hook('Stop'), free, IDS, T0 + 1000), []);
 });
 
+// #1284: the worker as it stands while its question form is open
+const inForm: Worker = { ...working, status: 'waiting', question: 'Which base?', lastEvent: { kind: 'ask', detail: 'form' }, waitingSince: new Date(T0).toISOString() };
+const FORM: Partial<HookPayload> = { tool_name: 'AskUserQuestion', form: 'Which base?' };
+
+test('a question form answered is question.answered from waitingSince, and the agent\'s own prompt over the form is no permission (#1284)', () => {
+  const signals = createHumanSignals();
+  signals.onHook(PTY, hook('PreToolUse', FORM), working, IDS, T0);
+  assert.deepEqual(signals.onHook(PTY, hook('Notification', { notification_type: 'permission_prompt' }), inForm, IDS, T0 + 6000), []);
+  assert.deepEqual(signals.onHook(PTY, hook('PostToolUse', FORM), inForm, IDS, T0 + 30_000),
+    [{ event: 'question.answered', level: 'info', ...IDS, kind: 'ask', outcome: 'answered', duration_ms: 30_000 }]);
+  assert.deepEqual(signals.onHook(PTY, hook('PostToolUse', { tool_name: 'Bash' }), inForm, IDS, T0 + 31_000), [], 'another tool\'s end answers nothing');
+});
+
+test('a form\'s answer after a flush wrote its wait unresolved is not written again (#1284)', () => {
+  const signals = createHumanSignals();
+  signals.onHook(PTY, hook('PreToolUse', FORM), working, IDS, T0);
+  assert.deepEqual(signals.flush(PTY, inForm, IDS, T0 + 1000), [{ event: 'question.answered', level: 'info', ...IDS, kind: 'ask', outcome: 'unresolved', duration_ms: 1000 }]);
+  assert.deepEqual(signals.onHook(PTY, hook('PostToolUse', FORM), inForm, IDS, T0 + 2000), []);
+});
+
 test('a permission prompt then a tool use is granted; then a Stop denies the next one; both name the tool (#742)', () => {
   const signals = createHumanSignals();
   signals.onHook(PTY, hook('PreToolUse', { tool_name: 'Bash' }), working, IDS, T0);
