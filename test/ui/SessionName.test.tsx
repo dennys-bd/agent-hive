@@ -25,6 +25,13 @@ test('only a tight name lets its id ask for no room, so a menu sized by its cont
   expect(screen.getByText('750fe5b0')).not.toHaveClass('w-0');
 });
 
+test('the id asks for no more room than its text has, or a box sized by its content would hide it (#1267)', () => {
+  const { rerender } = render(<SessionName who={DESIGNER} />);
+  expect(screen.getByText('750fe5b0').style.flexBasis).toBe('8ch'); // jsdom lays nothing out: the wrap itself is checked in a browser
+  rerender(<SessionName who={{ ...DESIGNER, name: 'redraw the whole sidebar' }} />);
+  expect(screen.getByText('redraw the whole sidebar').style.flexBasis).toBe('9ch');
+});
+
 test('the mark, the short name and the id, the whole identity in the tooltip; a title takes the id\'s place (#1267)', () => {
   const { container, rerender } = render(<SessionName who={DESIGNER} />);
   expect(container).toHaveTextContent(/^designer 750fe5b0$/);

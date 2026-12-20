@@ -24,9 +24,14 @@ export function AgentIcon({ agent, className = MARK }: { agent: AgentId; classNa
   return Icon === undefined ? null : <Icon className={`${className} ${AGENT_COLOR[agent] ?? ''}`} />;
 }
 
-// One 18px line of a box that wraps: the id or title wants 9ch, so when that no longer fits it wraps whole to a second line the box hides, and
-// the name, which never shrinks together with it, then ends in an ellipsis on its own
+// One 18px line of a box that wraps: the id or title wants REST_CH, so when that no longer fits it wraps whole to a second line the box hides,
+// and the name, which never shrinks together with it, then ends in an ellipsis on its own
 const NAME_LINE = 'flex h-[18px] min-w-0 flex-auto flex-wrap gap-x-1.5 overflow-hidden leading-[18px]';
+
+// Never more than the text has: a box sized by its content is only as wide as the text, so a wider basis would wrap an 8-character id away
+// with room to spare
+const REST_CH = 9;
+const restBasis = (rest: string): string => `${Math.min(REST_CH, rest.length)}ch`;
 
 interface SessionNameProps {
   who: SessionIdentity;
@@ -49,7 +54,7 @@ export function SessionName({ who, tail, isPicker = false, isTight = false, titl
         {rest !== undefined && (
           <>
             {' '}
-            <span className={`min-w-0 flex-[1_1_9ch] truncate ${isTight ? 'w-0' : ''} ${known === undefined ? '' : 'font-mono'} ${isPicker ? 'text-muted-foreground' : ''}`}>{rest}</span>
+            <span style={{ flexBasis: restBasis(rest) }} className={`min-w-0 shrink grow truncate ${isTight ? 'w-0' : ''} ${known === undefined ? '' : 'font-mono'} ${isPicker ? 'text-muted-foreground' : ''}`}>{rest}</span>
           </>
         )}
       </span>
