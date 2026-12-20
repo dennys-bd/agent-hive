@@ -215,8 +215,9 @@ export interface Credentials {
   claude?: Record<string, { token: string }>;
   /** A GitLab account by bare host (#1048). expiresAt: GitLab's expires_at (YYYY-MM-DD), absent when the token never expires. */
   gitlab?: Record<string, { token: string; username: string; expiresAt?: string }>;
-  /** A ClickUp personal token by team id (#1242), ClickUp's name for its own workspace, with the user it belongs to. */
-  clickup?: Record<string, { token: string; userId: string; name: string }>;
+  /** A ClickUp personal token by team id (#1242), ClickUp's name for its own workspace, with the user it belongs to. teamName: #1243, so a row
+   * still names its team when ClickUp refuses the token or does not answer. */
+  clickup?: Record<string, { token: string; userId: string; name: string; teamName: string }>;
 }
 
 /** What GET /settings/accounts/gitlab answers per host (#1048): never the token. */

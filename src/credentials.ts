@@ -70,8 +70,8 @@ function clickupEntries(raw: unknown): Record<string, ClickupCredential> | undef
   if (!isRecord(raw)) return undefined;
   return Object.fromEntries(
     Object.entries(raw).flatMap(([team, e]) =>
-      isRecord(e) && typeof e.token === 'string' && typeof e.userId === 'string' && typeof e.name === 'string'
-        ? [[team, { token: e.token, userId: e.userId, name: e.name }]]
+      isRecord(e) && typeof e.token === 'string' && typeof e.userId === 'string' && typeof e.name === 'string' && typeof e.teamName === 'string'
+        ? [[team, { token: e.token, userId: e.userId, name: e.name, teamName: e.teamName }]]
         : [],
     ),
   );
@@ -234,9 +234,16 @@ export async function clickupCredential(team: string, env?: NodeJS.ProcessEnv): 
   return clickup !== undefined && Object.hasOwn(clickup, team) ? clickup[team] : undefined;
 }
 
-/** #1242: a second save of a team replaces its whole entry: the reconnect with another token or user. */
-export async function saveClickupCredential(team: string, cred: ClickupCredential, env?: NodeJS.ProcessEnv): Promise<void> {
-  await updateCredentials((current) => ({ ...current, clickup: { ...current.clickup, [team]: cred } }), env);
+/** #1243: what `change` answers for the stored teams, in one write: a token is stored under every team it reaches, or under none. Undefined
+ * writes nothing. */
+export async function updateClickupCredentials(
+  change: (stored: Record<string, ClickupCredential>) => Record<string, ClickupCredential> | undefined,
+  env?: NodeJS.ProcessEnv,
+): Promise<void> {
+  await updateCredentials((current) => {
+    const clickup = change(current.clickup ?? {});
+    return clickup === undefined ? undefined : { ...current, clickup };
+  }, env);
 }
 
 export async function removeClickupCredential(team: string, env?: NodeJS.ProcessEnv): Promise<void> {

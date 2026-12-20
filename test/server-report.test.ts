@@ -123,7 +123,7 @@ const CREDENTIALS: Credentials = {
   claude: { 'work-max': { token: token() } },
   gitlab: { 'gitlab.com': { token: token(), username: 'ana.gl' } },
   jira: { 'acme.atlassian.net': { email: 'ana@example.com', token: token(), accountId: 'acc-1', displayName: 'Ana Lima' } },
-  clickup: { '9000000001': { token: token(), userId: '81000001', name: 'Ana Click' } },
+  clickup: { '9000000001': { token: token(), userId: '81000001', name: 'Ana Click', teamName: 'Acme' } },
 };
 
 test('accountNames: GitHub logins, Claude account names, GitLab usernames, a Jira site\'s email and display name, ClickUp names; never a token (#736, #1242)', () => {
