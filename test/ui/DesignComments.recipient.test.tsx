@@ -193,3 +193,15 @@ test('a default is never turned into a pick: the next one finds the session by i
   view.rerender(<Panel activity={onTask(PLAIN, DESIGNER)} />);
   expect(line()).toHaveTextContent('para claude designer 750fe5b0 · a última sessão de designer');
 });
+
+test('a resend to a picked new session follows it too, so the next send does not open another (#1266)', async () => {
+  const user = userEvent.setup();
+  const [withAgent, ...rest] = REVIEW.threads;
+  hive.review = { ...REVIEW, threads: [{ ...withAgent, participants: [], messages: [{ ...withAgent.messages[0], failed: true, pending: ['new'] }] }, ...rest] };
+  hive.answers['POST /tasks/I1/review/threads/T4/messages/m4/retry'] = { thread: 'T4', message: 'm4', failed: [], reached: [OLDER.id] };
+  render(<Panel activity={onTask(PLAIN, OLDER, DESIGNER)} />);
+  await says('a última sessão de designer');
+  await pick(user, 'nova sessão ›');
+  await user.click(screen.getByRole('button', { name: 'reenviar' }));
+  await says('para claude designer 0d1e2f3a · escolhida');
+});

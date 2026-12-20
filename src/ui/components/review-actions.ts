@@ -18,8 +18,8 @@ export const sendComment = (key: ReviewKey, body: { anchor: ThreadAnchor | Unpin
 export const segment = (value: string): string => encodeURIComponent(value);
 export const replyTo = (key: ReviewKey, thread: string, body: { text: string; mentions?: string[] }): Promise<unknown> =>
   act(reviewRoute(key, `/threads/${segment(thread)}/messages`), body);
-export const retryMessage = (key: ReviewKey, thread: string, message: string): Promise<unknown> =>
-  act(reviewRoute(key, `/threads/${segment(thread)}/messages/${segment(message)}/retry`));
+export const retryMessage = (key: ReviewKey, thread: string, message: string): Promise<SendAnswer | undefined> =>
+  act<SendAnswer>(reviewRoute(key, `/threads/${segment(thread)}/messages/${segment(message)}/retry`));
 export const resolveThread = (key: ReviewKey, thread: string, resolved: boolean): Promise<unknown> =>
   act(reviewRoute(key, `/threads/${segment(thread)}/resolve`), { resolved });
 

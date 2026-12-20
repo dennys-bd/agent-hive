@@ -56,6 +56,14 @@ async function sendDraft(model: DesignCommentsModel, item: DesignComment): Promi
   return dropDraft(model.reviewKey, item.id);
 }
 
+// reenviar (#591): a picked new session it opens becomes the pick, as a first send's does (#1266). A design message has one recipient
+async function resend(model: DesignCommentsModel, thread: string, message: ReviewMessage): Promise<unknown> {
+  const answer = await retryMessage(model.reviewKey, thread, message.id);
+  const [asked] = message.pending ?? [];
+  if (asked !== undefined) model.landed(asked, answer?.reached);
+  return answer;
+}
+
 // reabrir (#113): resolve false drops resolved and the agent's mark, so the thread reads com o agente; a note then goes to its reply target
 async function reopen(key: ReviewKey, thread: string, note: string): Promise<unknown> {
   const done = await resolveThread(key, thread, false);
@@ -158,7 +166,7 @@ function CommentItem({ item, model, isSelected, isFromPin, isRemoved, box, onSel
   const row = useRef<HTMLLIElement>(null);
   // A pin's click selects an item the list may hold out of view (#114); an item's own click is in view already
   useEffect(() => { if (isSelected && isFromPin) row.current?.scrollIntoView({ block: 'nearest' }); }, [isSelected, isFromPin]);
-  const markOf = (message: ReviewMessage): ReactNode => (message.failed && !isBusy ? <Undelivered onRetry={() => void run(() => retryMessage(model.reviewKey, item.id, message.id))} /> : null);
+  const markOf = (message: ReviewMessage): ReactNode => (message.failed && !isBusy ? <Undelivered onRetry={() => void run(() => resend(model, item.id, message))} /> : null);
   const [first, ...later] = item.messages;
   // The box closes only once the server took the request: a refusal (undefined) keeps it open with the typed text
   const submit = async (text: string): Promise<void> => {
