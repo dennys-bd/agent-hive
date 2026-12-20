@@ -28,6 +28,7 @@ export function deleteActivityMessage(task: Task, state: Pick<State, 'deleteActi
 function sourceName(url: string): string {
   const host = new URL(url).hostname;
   if (host === 'github.com') return 'GitHub';
+  if (host === 'app.clickup.com') return 'ClickUp';
   return host.endsWith('.atlassian.net') ? 'Jira' : host;
 }
 
