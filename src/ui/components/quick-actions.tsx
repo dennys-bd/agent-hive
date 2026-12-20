@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { commandsOf } from '../../task-runs';
 import { t } from '@/i18n';
+import { CreateTargetsContext } from '@/lib/create-targets';
 import { toast } from '@/lib/toast';
 import { runCommand } from '@/components/actions';
 import { openLocalRun } from '@/components/local-runs';
@@ -35,9 +36,12 @@ function useOperationDialog(search?: SearchHost): { open(dialog: OperationDialog
   return { open, element };
 }
 
+// What the search reads off its contexts: the agents, and whether the hive takes tasks (#1240)
+interface SearchReads { agents: readonly AgentAvailability[]; hiveSource: boolean }
+
 // `shown` is the activity the center shows: the one the activity operations act on. agents: the ones boot found (#931)
-const searchContext = (host: SearchHost, focus: FocusTarget | undefined, dialog: (next: OperationDialog) => void, agents: readonly AgentAvailability[]): OperationContext => ({
-  state: host.state, effective: host.effective, focus, activity: host.shown, isShown: host.shown !== undefined, shownRun: host.shownRun, agents, nav: { ...host.nav, dialog },
+const searchContext = (host: SearchHost, focus: FocusTarget | undefined, dialog: (next: OperationDialog) => void, { agents, hiveSource }: SearchReads): OperationContext => ({
+  state: host.state, hiveSource, effective: host.effective, focus, activity: host.shown, isShown: host.shown !== undefined, shownRun: host.shownRun, agents, nav: { ...host.nav, dialog },
 });
 
 interface QuickArgs {
@@ -65,9 +69,9 @@ function runCommandKey(host: SearchHost, openCommands: (task: Task, focus?: Focu
 }
 
 // The search while open (#584), on the run-command key's page when it opened it (#585)
-function searchDialog(open: Open | undefined, search: SearchHost | undefined, agents: readonly AgentAvailability[], onOperation: (dialog: OperationDialog) => void, onClose: () => void): ReactNode {
+function searchDialog(open: Open | undefined, search: SearchHost | undefined, reads: SearchReads, onOperation: (dialog: OperationDialog) => void, onClose: () => void): ReactNode {
   if (open?.kind !== 'search' || search === undefined) return null;
-  const ctx = searchContext(search, open.focus, onOperation, agents);
+  const ctx = searchContext(search, open.focus, onOperation, reads);
   return <SearchDialog key={open.scope} scope={open.scope} returnTo={open.returnTo} ctx={ctx} page={open.commands && commandsPage(open.commands, ctx)} activities={search.activities} onClose={onClose} />;
 }
 
@@ -100,6 +104,7 @@ export function useQuickActions({ workspaces, current, openRun, newActivity, has
   const [open, setOpen] = useState<Open>();
   const operation = useOperationDialog(search);
   const agents = useContext(AgentsContext);
+  const { hiveSource } = useContext(CreateTargetsContext);
   const close = useCallback(() => setOpen(undefined), []);
   const onPick = useCallback((workspace: string) => {
     rememberWorkspace(workspace);
@@ -137,7 +142,7 @@ export function useQuickActions({ workspaces, current, openRun, newActivity, has
   useEffect(() => (hasKeys ? onQuickKey((action) => latest.current[action]()) : undefined), [hasKeys]);
   const dialogs = (
     <>
-      {searchDialog(open, search, agents, operation.open, close)}
+      {searchDialog(open, search, { agents, hiveSource }, operation.open, close)}
       <WorkspacePicker open={open?.kind === 'picker'} workspaces={workspaces} onPick={onPick} onClose={close} />
       <ShortcutMapDialog open={open?.kind === 'shortcutMap'} onClose={close} onEditShortcuts={editShortcuts(close, search?.openShortcuts)} />
       {operation.element}

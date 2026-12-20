@@ -8,11 +8,10 @@ import { RunModeHost } from '@/components/benchmark/run-mode/RunModeHost';
 import { setLanguage, t } from '@/i18n';
 import { readView, resetViewState } from '@/lib/view-state';
 import type { RunHive } from '@/components/benchmark/run-mode/run-hive';
-import type { Task } from '../../src/types';
+import { AWAITED, awaitingState } from './approval-state';
 import { frozen, RUN, stubRunFetch, writes } from './run-hive-fixtures';
 
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
-const TASK: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true };
 const AWAITING = { id: 'a-I1', approval: { since: '2026-10-22T10:00:00.000Z' } };
 const APPROVED = 'POST /activities/a-I1/approve';
 
@@ -22,7 +21,7 @@ afterEach(() => { resetRunHive(); vi.unstubAllGlobals(); vi.mocked(toast.error).
 async function boot(run: RunHive = RUN) {
   const calls = stubRunFetch(run);
   await bootRunHive();
-  render(<><ApprovalActions task={TASK} activity={AWAITING} /><RunModeHost /></>);
+  render(<><ApprovalActions task={AWAITED} state={awaitingState({ onApprove: [] })} activity={AWAITING} /><RunModeHost /></>);
   return calls;
 }
 const approve = (): HTMLElement => screen.getByRole('button', { name: 'aprovar' });
@@ -79,7 +78,7 @@ test('a normal Hive renders no host and asks nothing (#469)', async () => {
   const user = userEvent.setup();
   const calls = stubRunFetch(undefined);
   await bootRunHive();
-  render(<><ApprovalActions task={TASK} activity={AWAITING} /><RunModeHost /></>);
+  render(<><ApprovalActions task={AWAITED} state={awaitingState({ onApprove: [] })} activity={AWAITING} /><RunModeHost /></>);
   await user.click(approve());
   await waitFor(() => expect(writes(calls)).toEqual([APPROVED]));
   expect(screen.queryByRole('dialog')).toBeNull();

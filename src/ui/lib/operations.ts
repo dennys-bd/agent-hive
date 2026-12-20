@@ -1,6 +1,5 @@
 // The Hive's operations (#584): what the Hive does, started from the UI or by a key, listed in the search's comandos. Each one's run calls what
 // its button or key calls today, so the search adds no behaviour. A shortcut is only the key bound to an operation; many have none.
-import { activityOf } from '../../activities';
 import type { LiveRun } from '../../task-runs';
 import { shortcutDef } from '../../shortcut-registry';
 import type { AgentAvailability, Task, EffectiveLimits, OperationId, State } from '../../types';
@@ -9,10 +8,10 @@ import type { OpenDiff, OpenPr, OpenRun, OpenStarted } from '@/components/termin
 import type { OpenConsole } from '@/hooks/use-console';
 import { t } from '@/i18n';
 import type { Activity, TaskActivity } from '@/lib/activities';
+import { approveAction, approveLabel, takesFeedback } from '@/lib/approve';
 import { isMarkdownPath } from '@/lib/doc-links';
 import { activityOperations, taskRef } from '@/lib/operations-activity';
 import { GLOBAL_OPERATIONS } from '@/lib/operations-global';
-import { answerableActivity } from '@/lib/task-state';
 import { clearTerminal } from '@/lib/xterm-setup';
 import { baseName } from '../../base-name';
 
@@ -54,6 +53,7 @@ export interface OperationContext {
   isShown?: boolean; // that activity is the one the center shows: dividir splits its focused group
   shownRun?: string; // the run its focused group shows, a split tab's focused pane (#641): the split-terminal keys act on it
   agents?: readonly AgentAvailability[]; // #931: the agents boot found, which nova sessão › disables by; absent reads as every one
+  hiveSource?: boolean; // #1240: whether the hive takes tasks, which approving a decomposition reads; absent reads as on, as createTargetsOf does
   nav: SearchNav;
 }
 
@@ -104,13 +104,12 @@ function focusOperations(focus: FocusTarget): Operation[] {
   }
   // Read from the State at each use: the copy the search took on opening may be stale by the time a row is picked
   const live = (c: OperationContext): Task => c.state.tasks.find((x) => x.item.itemId === focus.task.item.itemId) ?? focus.task;
-  const awaits = (c: OperationContext): boolean => answerableActivity(live(c), c.state) !== undefined; // #829: none while a session of it is live
+  const approve = (c: OperationContext): (() => void) | undefined => approveAction(live(c), c.state, c.hiveSource !== false); // #829, #1240: none while a session of it is live, or the press would do nothing
   const pathOf = (c: OperationContext): string => `/tasks/${encodeURIComponent(live(c).item.itemId)}`;
-  const workOf = (c: OperationContext): string => `/activities/${encodeURIComponent(activityOf(c.state, focus.task.item.itemId)?.id ?? '')}`; // #629
   const on = { group: 'focus' as const, target: () => taskRef(focus.task) };
   return [
-    { ...on, id: 'focus.feedback', label: () => t('task.sendFeedback'), available: awaits, run: (c) => c.nav.dialog({ kind: 'feedback', task: live(c) }) },
-    { ...on, id: 'focus.approve', label: () => t('approval.approve'), available: awaits, run: (c) => void act(`${workOf(c)}/approve`) },
+    { ...on, id: 'focus.feedback', label: () => t('task.sendFeedback'), available: (c) => takesFeedback(live(c), c.state), run: (c) => c.nav.dialog({ kind: 'feedback', task: live(c) }) },
+    { ...on, id: 'focus.approve', label: (c) => approveLabel(live(c), c.state, c.hiveSource !== false), available: (c) => approve(c) !== undefined, run: (c) => approve(c)?.() },
     { ...on, id: 'focus.autoStart', label: () => t('detail.menu.autoStart'), available: () => true, checked: (c) => live(c).auto, run: (c) => void act(`${pathOf(c)}/auto`, { auto: !live(c).auto }) },
   ];
 }

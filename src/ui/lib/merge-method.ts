@@ -1,6 +1,6 @@
 // The merge method a viewer last picked, per repository (#592): hive.mergeMethod, a map owner/repo → method. A viewer's habit, like
 // hive.diffLayout, never a setting.
-import { MERGE_METHODS } from '../../pr-github.js';
+import { isMergeMethod, MERGE_METHODS } from '../../pr-github.js';
 import type { MergeMethod } from '../../types.js';
 
 export const MERGE_METHOD_KEY = 'hive.mergeMethod';
@@ -27,4 +27,14 @@ export function pickMethod(url: string, allowed: readonly MergeMethod[], storage
 
 export function rememberMethod(url: string, method: MergeMethod, storage: Storage = localStorage): void {
   storage.setItem(MERGE_METHOD_KEY, JSON.stringify({ ...stored(storage), [repoOf(url)]: method }));
+}
+
+/** The methods an approval that merges posts (#1240): the one remembered for each of `repositories`; the server takes the first a repository allows
+ * for one left out or no longer allowed, as pickMethod does. */
+export function rememberedMethods(repositories: readonly string[], storage: Storage = localStorage): Record<string, MergeMethod> {
+  const kept = stored(storage);
+  return Object.fromEntries([...new Set(repositories)].flatMap((repository): [string, MergeMethod][] => {
+    const method = kept[repository.split('/').slice(0, 2).join('/')]; // repoOf's key
+    return isMergeMethod(method) ? [[repository, method]] : [];
+  }));
 }

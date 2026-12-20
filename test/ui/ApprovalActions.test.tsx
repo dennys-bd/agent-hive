@@ -4,15 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApprovalActions, FeedbackBox, requestFeedback, takeFeedbackRequest } from '@/components/ApprovalActions';
 import { setLanguage } from '@/i18n';
 import { setShortcuts } from '@/lib/shortcut-bindings';
-import type { Task, TaskApproval } from '../../src/types';
+import type { TaskApproval } from '../../src/types';
+import { AWAITED, awaitingState } from './approval-state';
 
 // The feedback box's keys (#446), through the box itself (the task menu's dialog is the same FeedbackBox: TaskMenu.feedback.test.tsx).
 // jsdom's platform is not macOS: CmdOrCtrl is Ctrl.
 const START = '{Control>}{Enter}{/Control}';
 const QUEUE = '{Control>}{Shift>}{Enter}{/Shift}{/Control}';
-const TASK: Task = {
-  item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: 'https://github.com/acme/r/issues/1' }, stage: 'dev', boardColumn: 'Ready', auto: true,
-};
 // The task's live activity (#629), handed to the box by its caller: its approval, and the id its routes post under
 const HELD = { id: 'a-I1', approval: { since: '2026-09-27T10:00:00.000Z', until: '2026-09-27T10:05:00.000Z' } satisfies TaskApproval };
 const NO_SESSION = { id: 'a-I1', approval: { since: '2026-09-27T10:00:00.000Z' } satisfies TaskApproval };
@@ -91,7 +89,7 @@ const isBefore = (a: HTMLElement, b: HTMLElement): boolean => (a.compareDocument
 
 test('the status box shows aprovar and, under it, the feedback box at once, with its hint, without taking the focus; Escape only leaves the field; no estender without a held session (#268, #685)', async () => {
   const user = userEvent.setup();
-  render(<ApprovalActions task={TASK} activity={NO_SESSION} />);
+  render(<ApprovalActions task={AWAITED} state={awaitingState({ onApprove: [] })} activity={NO_SESSION} />);
   expect(box()).not.toHaveFocus();
   expect(isBefore(screen.getByRole('button', { name: 'aprovar' }), box())).toBe(true);
   expect(screen.queryByRole('button', { name: 'enviar feedback…' })).toBeNull();
@@ -110,7 +108,7 @@ test('the status box shows aprovar and, under it, the feedback box at once, with
 
 test('a held session shows its time left, aprovar and estender above a box with only enviar and no hint (#268, #685)', async () => {
   const user = userEvent.setup();
-  render(<ApprovalActions task={TASK} activity={HELD} />);
+  render(<ApprovalActions task={AWAITED} state={awaitingState({ onApprove: [], approval: HELD.approval })} activity={HELD} />);
   expect(screen.getByText(/^resta/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'estender' }));
   expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/approval/extend', expect.objectContaining({ method: 'POST' }));
@@ -121,11 +119,11 @@ test('a held session shows its time left, aprovar and estender above a box with 
 
 test('a feedback request from the flow\'s F key puts the cursor in the box, whether it comes before or after the band mounts (#585, #685)', () => {
   requestFeedback('I1');
-  const { unmount } = render(<ApprovalActions task={TASK} activity={NO_SESSION} />);
+  const { unmount } = render(<ApprovalActions task={AWAITED} state={awaitingState({ onApprove: [] })} activity={NO_SESSION} />);
   expect(box()).toHaveFocus();
   expect(takeFeedbackRequest('I1')).toBe(false); // the band took it
   unmount();
-  render(<ApprovalActions task={TASK} activity={NO_SESSION} />);
+  render(<ApprovalActions task={AWAITED} state={awaitingState({ onApprove: [] })} activity={NO_SESSION} />);
   expect(box()).not.toHaveFocus();
   act(() => requestFeedback('I1'));
   expect(box()).toHaveFocus();

@@ -21,12 +21,13 @@ import { TakeToFlowDialog } from '@/components/tasks/TakeToFlowDialog';
 import { useOpenDiff, useOpenPr, useOpenStarted } from '@/components/terminal-tabs';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { useOpenConsole } from '@/hooks/use-console';
-import { openDecomposition } from '@/hooks/use-decomposition-write';
 import { useTaskMenuKeys } from '@/hooks/use-task-keys';
 import { type MessageKey, t } from '@/i18n';
 import { activitiesOf } from '@/lib/activities';
-import { taskRef } from '@/lib/operations-activity';
-import { answerableActivity } from '@/lib/task-state';
+import { approveAction, approveLabel, approveReason, takesFeedback } from '@/lib/approve';
+import { CreateTargetsContext } from '@/lib/create-targets';
+import { mergeHeading } from '@/lib/merge-words';
+import { answerableActivity, approveCase } from '@/lib/task-state';
 
 const DESTRUCTIVE = 'text-destructive focus:text-destructive';
 const NOTE = 'px-2 py-1.5 text-muted-foreground text-xs';
@@ -85,17 +86,22 @@ export function DiffItems({ task, state, kit = CONTEXT_KIT }: { task: Task; stat
   );
 }
 
-/** aprovar and enviar feedback…, then a separator, only while the approval is the user's to answer (#268, #829): every awaiting task takes
- * feedback, a wait on approval included (#685), and none while a session of it is live, where the user answers. The task's and the activity's menus
- * render it, each with its kit. */
+/** The approval's item and enviar feedback…, then a separator, only while the approval is the user's to answer (#268, #829): every awaiting task
+ * takes feedback, a wait on approval included (#685), and none while a session of it is live, where the user answers. The first says what the press
+ * does (#1240): create, merge, what is still to pass, or how far a merge is. The task's and the activity's menus render it, each with its kit. */
 export function ApprovalItems({ task, state, kit, onFeedback }: { task: Task; state: State; kit: MenuKit; onFeedback(): void }) {
+  const { hiveSource } = useContext(CreateTargetsContext); // #784: State does not carry it
   const live = answerableActivity(task, state); // the approval and its route are the live activity's (#629)
   if (!live) return null;
   const { Item, Separator } = kit;
+  const which = approveCase(task, state, hiveSource);
+  const press = approveAction(task, state, hiveSource);
+  const merge = live.approval?.merge;
+  const label = which === 'merging' && merge !== undefined ? `${mergeHeading(merge)}…` : `${approveLabel(task, state, hiveSource)}${which === 'create' ? '…' : ''}`;
   return (
     <>
-      <Item onSelect={() => act(`/activities/${encodeURIComponent(live.id)}/approve`)}>{t('approval.approve')}</Item>
-      <Item onSelect={onFeedback}>{t('task.sendFeedback')}</Item>
+      <Item disabled={press === undefined} onSelect={() => press?.()}><Reasoned label={label} reason={which === 'blocked' ? approveReason(task, state) : undefined} /></Item>
+      <Item disabled={!takesFeedback(task, state)} onSelect={onFeedback}>{t('task.sendFeedback')}</Item>
       <Separator />
     </>
   );
@@ -236,7 +242,7 @@ export function TaskMenu({ task, state, children }: { task: Task; state: State; 
   const close = (): void => setDialog(undefined);
   const live = activityOf(state, task.item.itemId);
   // the letters (#585); F is the face's: it opens the details. A's confirm is the window's one dialog (#781)
-  const onKeyDown = useTaskMenuKeys(task, state, { start: setDialog, decomposition: () => { if (live) openDecomposition(live.id, taskRef(task)); } });
+  const onKeyDown = useTaskMenuKeys(task, state, { start: setDialog });
   return (
     <>
       <ContextMenu>

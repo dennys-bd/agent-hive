@@ -246,6 +246,20 @@ const en = {
   'approval.startNow': 'start now',
   'approval.queue': 'in order',
   'approval.hint': 'start now resumes the task\'s session. in order, it waits for a free worker.',
+  'approval.approveMerge': 'approve and merge', 'approval.merge': 'merge', 'approval.stillToPass': 'still to pass: {conditions}', // #1240: an approval that merges
+  'approval.merge.merging': 'merging…', 'approval.merge.checks': 'waiting for checks', 'approval.merge.checksButton': 'waiting for checks…', 'approval.merge.word.refused': 'merge refused',
+  'approval.merge.order': 'on approval, merges in this order', 'approval.merge.afterIssues': 'after creating the issues, merges in this order', 'approval.merge.afterTasks': 'after creating the tasks, merges in this order',
+  'approval.merge.mergingOf': 'merging {n} of {m}', 'approval.merge.checksOf': 'waiting for the checks of #{pr} · {k} of {m}', 'approval.merge.stopped': 'merge stopped',
+  'approval.merge.list': 'PRs the approval merges', 'approval.merge.decompositionPr': 'decomposition PR', 'approval.merge.openedOnCreate': 'opened on create',
+  'approval.merge.merged': 'merged', 'approval.merge.notMerged': 'not merged',
+  'approval.merge.already.one': '{list} is already merged and stays so.', 'approval.merge.already.other': '{list} are already merged and stay so.',
+  'approval.refusal': 'the merge of #{pr} was refused: {reason}.',
+  'approval.refusal.conflict': 'in conflict with {base}', 'approval.refusal.checks': 'a required check failed', 'approval.refusal.permission': 'no write permission on {repo}',
+  'approval.refusal.headMoved': 'the PR got new commits', 'approval.refusal.other': '{host} refused the merge',
+  'approval.recover.conflict.one': 'resolve the conflict and approve again: only {list} is left.', 'approval.recover.conflict.other': 'resolve the conflict and approve again: only {list} are left.',
+  'approval.recover.checks': 'fix it and approve again.', 'approval.recover.permission': 'ask a maintainer to merge it.',
+  'approval.recover.headMoved': 'check the commits and approve again.', 'approval.recover.other': 'open the PR to see why, then approve again.',
+  'search.key.run': 'run',
   'crash.lead': 'The Hive did not close properly. These tasks were running and were stopped:',
   'crash.close': 'close',
   'detail.noBody': 'no description',
@@ -4379,6 +4393,20 @@ const pt: Record<MessageKey, string> = {
   'approval.startNow': 'começar agora',
   'approval.queue': 'na ordem',
   'approval.hint': 'começar agora retoma a sessão da tarefa. na ordem, a tarefa espera um worker livre.',
+  'approval.approveMerge': 'aprovar e mergear', 'approval.merge': 'mergear', 'approval.stillToPass': 'falta passar: {conditions}', // #1240
+  'approval.merge.merging': 'mergeando…', 'approval.merge.checks': 'aguardando checks', 'approval.merge.checksButton': 'aguardando checks…', 'approval.merge.word.refused': 'merge recusado',
+  'approval.merge.order': 'ao aprovar, mergeia nesta ordem', 'approval.merge.afterIssues': 'depois de criar as issues, mergeia nesta ordem', 'approval.merge.afterTasks': 'depois de criar as tarefas, mergeia nesta ordem',
+  'approval.merge.mergingOf': 'mergeando {n} de {m}', 'approval.merge.checksOf': 'aguardando os checks de #{pr} · {k} de {m}', 'approval.merge.stopped': 'merge parado',
+  'approval.merge.list': 'PRs que a aprovação mergeia', 'approval.merge.decompositionPr': 'PR da decomposição', 'approval.merge.openedOnCreate': 'aberto ao criar',
+  'approval.merge.merged': 'mergeado', 'approval.merge.notMerged': 'não mergeado',
+  'approval.merge.already.one': '{list} já foi mergeado e continua assim.', 'approval.merge.already.other': '{list} já foram mergeados e continuam assim.',
+  'approval.refusal': 'o merge de #{pr} foi recusado: {reason}.',
+  'approval.refusal.conflict': 'em conflito com {base}', 'approval.refusal.checks': 'um check obrigatório falhou', 'approval.refusal.permission': 'sem permissão de escrita em {repo}',
+  'approval.refusal.headMoved': 'o PR recebeu commits novos', 'approval.refusal.other': 'o {host} recusou o merge',
+  'approval.recover.conflict.one': 'resolva o conflito e aprove de novo: só falta {list}.', 'approval.recover.conflict.other': 'resolva o conflito e aprove de novo: só faltam {list}.',
+  'approval.recover.checks': 'corrija e aprove de novo.', 'approval.recover.permission': 'peça o merge a um mantenedor.',
+  'approval.recover.headMoved': 'confira os commits e aprove de novo.', 'approval.recover.other': 'abra o PR para ver o motivo e aprove de novo.',
+  'search.key.run': 'executar',
   'crash.lead': 'A Hive não fechou direito. Estas tarefas estavam executando e ficaram paradas:',
   'crash.close': 'fechar',
   'detail.noBody': 'sem descrição',
@@ -8306,7 +8334,7 @@ export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[statu
 
 /** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */
-export type PluralFamily = 'checkpoints.summary' | 'settings.stages.wait.tries' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'template.target.tasks' | 'template.target.renamed' | 'template.move.count' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done' | 'settings.telemetry.history.count';
+export type PluralFamily = 'approval.merge.already' | 'approval.recover.conflict' | 'checkpoints.summary' | 'settings.stages.wait.tries' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'template.target.tasks' | 'template.target.renamed' | 'template.move.count' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done' | 'settings.telemetry.history.count';
 
 /** Picks the `.one` / `.other` variant of `family` by `count`, then fills it like `t`. */
 export function tPlural(family: PluralFamily, count: number, vars?: Record<string, string | number>): string {

@@ -1,6 +1,7 @@
 import { GitPullRequestIcon } from 'lucide-react';
 import { createContext, type MouseEvent, useContext, useRef, useState } from 'react';
 import { activityOf, prsOf, workIdOf } from '../../activities';
+import { isApprovalMerging } from '../../on-approve';
 import { prGroups, repoName } from '../../pull-requests';
 import { liveRuns, startMode } from '../../task-runs';
 import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow, isBlocked } from '../../tasks';
@@ -9,6 +10,7 @@ import type { Task, State, Status } from '../../types';
 import { act, actThen, focusRun } from '@/components/actions';
 import { taskAutoBadge } from '@/lib/auto-badge';
 import { type TaskDragHandlers, dragHint } from '@/components/task-drag';
+import { ApproveButton } from '@/components/ApproveButton';
 import { TaskMenu } from '@/components/TaskMenu';
 import { ciProgress, ciTone } from '@/components/CiProgress';
 import { WaitConditions, pendingList, waitConditions } from '@/components/WaitConditions';
@@ -23,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { useTaskNavKeys } from '@/hooks/use-task-keys';
 import { type MessageKey, statusText, t } from '@/i18n';
 import { childSegments, countOf } from '@/lib/tree-view';
+import { mergeWord } from '@/lib/merge-words';
 import { viaTries } from '@/lib/tries';
 import { STATUS_BORDER, STATUS_TEXT, type TaskState } from '@/lib/status';
 import { answerableActivity, backoffUntil, isExhausted, isLive, semaphoreWait, taskState } from '@/lib/task-state';
@@ -66,7 +69,8 @@ function workerlessAction(task: Task, state: ActionState, workerless: boolean): 
  * continue), else iniciar. None for a blocked one and one with nothing to run. */
 export function taskAction(task: Task, state: ActionState, workerless = true): TaskAction | undefined {
   if (isExhausted(task, state)) return 'details';
-  if (answerableActivity(task, state) !== undefined) return 'approve';
+  const answerable = answerableActivity(task, state);
+  if (answerable !== undefined) return isApprovalMerging(answerable) ? 'details' : 'approve'; // #1240: a merge under way is followed in the details
   if (workersOf(state, task).length > 0) return 'open';
   if (activityOf(state, task.item.itemId)?.wait !== undefined) return 'details'; // #1189: a wait in flight has nothing to start; abrir shows its details
   // #577, #578: startMode has no stage to read outside the flow. /continue refuses a stageless task, so one with an activity opens its details;
@@ -86,8 +90,8 @@ export function taskAction(task: Task, state: ActionState, workerless = true): T
 }
 
 // details and open both read abrir on purpose (#913): the first opens the details panel, where continuar stays, the second the session
-const ACTION_LABEL: Record<TaskAction, MessageKey> = {
-  details: 'task.open', approve: 'approval.approve', open: 'task.open', continue: 'task.continue', delete: 'activity.delete.button', start: 'task.start',
+const ACTION_LABEL: Record<Exclude<TaskAction, 'approve'>, MessageKey> = { // approve says its own (ApproveButton, #1240)
+  details: 'task.open', open: 'task.open', continue: 'task.continue', delete: 'activity.delete.button', start: 'task.start',
   retry: 'task.retry',
 };
 
@@ -157,6 +161,8 @@ export function taskStatus(task: Task, state: State): TaskStatus {
   if (error !== undefined && isExhausted(task, state)) return { tone: 'destructive', text: taskError(error) }; // #913: halted, worse than a question
   if (isStartFailure(error) && workersOf(state, task).length === 0) return { tone: 'destructive', text: taskError(error) }; // #945: a failed start, red; a live worker's status wins
   const current = taskState(task, state);
+  const merge = mergeWord(answerableActivity(task, state)?.approval?.merge); // #1240: merging, waiting for checks, or refused, over any wait's words
+  if (merge !== undefined) return { tone: current === 'new' ? undefined : current, text: merge };
   const held = waitFoot(task, state, current); // #1189: a wait's own words, before any progress of its CI
   if (held !== undefined) return held;
   const live = activityOf(state, task.item.itemId); // the run fields are the live activity's (#629)
@@ -249,9 +255,8 @@ export function TaskButton({ task, state, onOpen, variant = 'default' }: TaskBut
   const id = encodeURIComponent(task.item.itemId);
   const work = `/activities/${encodeURIComponent(workIdOf(state, task.item.itemId) ?? '')}`; // the live activity, else a deleted one's record a continue resumes from (#629)
   const started = (): void => opener?.(task.item.itemId); // a run is coming: its task goes to the center once it shows (#457)
-  const press: Record<TaskAction, () => void> = {
+  const press: Record<Exclude<TaskAction, 'approve'>, () => void> = {
     details: () => onOpen?.(task.item.itemId),
-    approve: () => void act(`${work}/approve`),
     open: () => openActivity?.(),
     continue: () => void actThen(`${work}/continue`, started, { size: shownSize() }),
     delete: () => void act(`/tasks/${id}/start`), // the stage's own git: no run to show
@@ -260,7 +265,8 @@ export function TaskButton({ task, state, onOpen, variant = 'default' }: TaskBut
   };
   return (
     <>
-      {action && (
+      {action === 'approve' && <ApproveButton task={task} state={state} isShort size="xs" variant={variant} />}
+      {action !== undefined && action !== 'approve' && (
         <Button type="button" size="xs" variant={action === 'delete' ? 'destructive' : variant} onClick={press[action]}>{t(ACTION_LABEL[action])}</Button>
       )}
       {isStarting && <StartDialog state={state} taskId={task.item.itemId} initialMode="stages" onStarted={started} onClose={() => setIsStarting(false)} />}
