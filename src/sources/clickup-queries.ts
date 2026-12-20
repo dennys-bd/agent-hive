@@ -13,7 +13,8 @@ export interface ClickupComment { id: string; author: string | null; created: st
 /** Both orders come newest first. updatedSince is inclusive in practice (findings §2); archived answers only the archived tasks. */
 export interface TaskQuery { orderBy: 'created' | 'updated'; updatedSince?: number; archived?: boolean }
 
-const ID = /^[A-Za-z0-9_-]+$/;
+/** What a ClickUp id looks like: the config parser checks the ids it keeps by it too (#1247). */
+export const ID = /^[A-Za-z0-9_-]+$/;
 const MS = /^-?\d{1,14}$/; // up to the year 5138: a longer one would not fit an ISO date of four digits, which the store compares as text
 const SCOPE_FILTER = { space: 'space_ids[]', folder: 'project_ids[]', list: 'list_ids[]' } as const; // a Folder was a project once, in ClickUp's API too
 const MARKDOWN = 'include_markdown_description=true';
@@ -72,6 +73,19 @@ export async function readTask(call: ClickupCall, id: string): Promise<ClickupTa
 /** One task by its custom id. An unknown one answers 401 OAUTH_027, with a valid token (findings §7). */
 export async function readTaskByCustomId(call: ClickupCall, team: string, customId: string): Promise<ClickupTask> {
   return recordAt(await call(`/v2/task/${idPart(customId)}?${MARKDOWN}&custom_task_ids=true&team_id=${idPart(team)}`), 'clickup task');
+}
+
+/** Moves a task to a status by its name, which ClickUp matches without regard to case. One its List lacks answers ITEM_114 (findings §3). */
+export async function putStatus(call: ClickupCall, id: string, status: string): Promise<void> {
+  await call(`/v2/task/${idPart(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
+}
+
+/** The token's own user, named as a task's assignees are, so `@me` finds them. */
+export async function readUser(call: ClickupCall): Promise<{ id: string; name?: string }> {
+  const user = recordAt(recordAt(await call('/v2/user'), 'clickup user').user, 'clickup user');
+  const id = typeof user.id === 'number' ? String(user.id) : textAt(user, 'id', 'clickup user');
+  const name = memberName(user);
+  return { id, ...(name === undefined ? {} : { name }) };
 }
 
 function commentOf(value: unknown): ClickupComment {

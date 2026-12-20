@@ -1,4 +1,4 @@
-import { HexagonIcon, type LucideIcon, MoreHorizontalIcon, SquareKanbanIcon, TicketIcon } from 'lucide-react';
+import { HexagonIcon, ListTodoIcon, type LucideIcon, MoreHorizontalIcon, SquareKanbanIcon, TicketIcon } from 'lucide-react';
 import { useEffect } from 'react';
 import { toast } from '@/lib/toast';
 import { fixedShortcut } from '../../shortcut-registry';
@@ -25,7 +25,7 @@ export interface FlowSourcesProps { nav: SourcesNav; tasks: Task[]; selected?: s
 
 const ROW = 'flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-accent/50 data-[selected]:bg-muted';
 const ICON = 'size-4 shrink-0 text-muted-foreground';
-const TYPE_ICON: Record<SourceConfig['type'], LucideIcon> = { github: SquareKanbanIcon, jira: TicketIcon }; // lucide has no GitHub brand icon (decision 12)
+const TYPE_ICON: Record<SourceConfig['type'], LucideIcon> = { github: SquareKanbanIcon, jira: TicketIcon, clickup: ListTodoIcon }; // lucide has no GitHub brand icon (decision 12)
 
 // The config keeps only the owner and the number; whether the owner is a user or an org lives in the project's own url, which the settings
 // list answers

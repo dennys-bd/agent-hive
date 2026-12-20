@@ -10,8 +10,8 @@ import { parseConfig } from '../src/config.js';
 import { MAIN_FLOW } from '../src/flows.js';
 import type { FieldWrite, Gql, Item, ProjectView, SourceItemRead, Source, SourceConfig, SourceSpec, TaskFilter, TaskRule } from '../src/types.js';
 import { SourceNotConnectedError } from '../src/source-errors.js';
-import type { JiraCredential } from '../src/credentials.js';
-import { EPICS, JIRA_ENTRY, SOURCE, STAGES, FILTER, FIXED, chained, combConfig, fakeGql, fakeLog, goneItem, move } from './fakes.js';
+import type { ClickupCredential, JiraCredential } from '../src/credentials.js';
+import { CLICKUP_ENTRY, EPICS, JIRA_ENTRY, SOURCE, STAGES, FILTER, FIXED, chained, combConfig, fakeGql, fakeLog, goneItem, move } from './fakes.js';
 
 const GITHUB_SOURCE = { type: 'github', owner: 'acme', number: 6, filter: FILTER };
 /** The SourceSpec the server would build from a Comb with the GitHub source and `extra` on top (source, columns or a top-level key). */
@@ -1005,4 +1005,21 @@ test('at boot a source whose login is missing is kept and its poll rejects not c
   assert.ok(kept);
   await assert.rejects(kept.listItems(), missing);
   await assert.rejects(resolveSources(new Map([['tickets', source]])), { message: 'source tickets: jira:acme.example is not connected' });
+});
+
+test('createSource builds a clickup adapter over its team\'s call and login; with no store it lists nothing (#1247)', async () => {
+  const paths: string[] = [];
+  const list = { id: '901', name: 'Sprint', space: { id: '701' }, statuses: [{ status: 'to do', type: 'open', orderindex: 0 }] };
+  const login: ClickupCredential = { token: 'fake-token-1247', userId: '7', name: 'Ana Lima', teamName: 'Acme' };
+  const spec: SourceSpec = { source: CLICKUP_ENTRY, stages: [], transitions: [] };
+  const renewed: string[][] = [];
+  const source = createSource(spec, { clickup: {
+    call: async (path) => { paths.push(path); return path === '/v2/user' ? { user: { id: 7, username: 'Ana L.' } } : list; },
+    credential: async (team) => (team === '9001' ? login : undefined), renewName: async (...args) => { renewed.push(args); },
+  } });
+  assert.deepEqual(await source.settingsOptions(), ['to do']);
+  await source.resolveFields();
+  assert.deepEqual(paths, ['/v2/list/901', '/v2/list/901', '/v2/user']);
+  assert.deepEqual(renewed, [['9001', '7', 'Ana L.']]);
+  assert.deepEqual(await source.listItems(), []);
 });

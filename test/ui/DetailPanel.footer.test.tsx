@@ -101,6 +101,12 @@ test('⋯ on a GitHub task lists abrir issue no GitHub, copiar link da tarefa, c
   expect(items.map((item) => item.textContent)).toEqual(['abrir issue no GitHub', 'copiar link da tarefa', 'copiar branch', 'começar sozinho', 'excluir atividade']);
 });
 
+test('⋯ on a ClickUp task names ClickUp, not its host (#1247)', async () => {
+  const user = userEvent.setup();
+  render(panel(undefined, movedWork({ ...state, tasks: [{ ...WORKTREE, item: { ...WORKTREE.item, url: 'https://app.clickup.com/t/86abc' } }] })));
+  expect(within(await menu(user)).getByRole('menuitem', { name: 'abrir issue no ClickUp' })).toBeInTheDocument();
+});
+
 test('copiar branch writes the task\'s branch to the clipboard', async () => {
   const user = userEvent.setup();
   const writeText = vi.fn(async () => {});

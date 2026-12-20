@@ -34,3 +34,21 @@ export function fakeClickup(answers: Record<string, unknown[]>): { call: Clickup
   };
   return { call, paths };
 }
+
+/** The same fake for a caller that writes (#1247): keyed by `METHOD path`, the query left out, with the JSON bodies sent. */
+export function fakeClickupApi(answers: Record<string, unknown[]> = {}): { call: ClickupCall; sent: string[]; bodies: unknown[] } {
+  const queues = new Map(Object.entries(answers).map(([key, queue]) => [key, [...queue]]));
+  const sent: string[] = [];
+  const bodies: unknown[] = [];
+  const call: ClickupCall = async (path, init = {}) => {
+    const key = `${init.method ?? 'GET'} ${path.split('?')[0]}`;
+    sent.push(key);
+    if (typeof init.body === 'string') bodies.push(JSON.parse(init.body));
+    const queue = queues.get(key);
+    if (queue === undefined || queue.length === 0) throw new Error(`unexpected ${key}`);
+    const answer = queue.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { call, sent, bodies };
+}

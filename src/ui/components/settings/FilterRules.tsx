@@ -14,10 +14,10 @@ const PLAIN_FIELDS: Record<PlainField, { label: MessageKey; options: Exclude<key
   milestone: { label: 'settings.filter.field.milestone', options: 'milestones' },
   repository: { label: 'settings.filter.field.repository', options: 'repositories' },
 };
-// #822: the parser refuses these on a Jira source (#820): an issue has neither
-const NOT_JIRA: readonly PlainField[] = ['milestone', 'repository'];
+// #822, #1247: the parser refuses these on a Jira or a ClickUp source: neither's items have them
+const GITHUB_ONLY: readonly PlainField[] = ['milestone', 'repository'];
 const plainFields = (type: SourceFields['type']): PlainField[] =>
-  (Object.keys(PLAIN_FIELDS) as PlainField[]).filter((f) => type !== 'jira' || !NOT_JIRA.includes(f));
+  (Object.keys(PLAIN_FIELDS) as PlainField[]).filter((f) => type === 'github' || !GITHUB_ONLY.includes(f));
 const OP_LABEL: Record<FilterOp, MessageKey> = { any: 'settings.filter.op.any', none: 'settings.filter.op.none' };
 // #441: a yes/no criterion; "é qualquer um de" with nothing to pick would make no sense
 const BLOCKED_OP_LABEL: Record<FilterOp, MessageKey> = { any: 'settings.filter.op.is', none: 'settings.filter.op.isNot' };

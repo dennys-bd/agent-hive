@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { readsRef, REF_GRAMMARS, TASK_ID, type RefGrammar } from '../src/blocker-refs.js';
 import { namespaced } from '../src/source.js';
 import type { ItemBlockers, Source, SourceConfig } from '../src/types.js';
-import { EPICS, FILTER, FIXED, goneItem } from './fakes.js';
+import { CLICKUP_ENTRY, EPICS, FILTER, FIXED, goneItem } from './fakes.js';
+import { clickupRefs } from '../src/sources/clickup-refs.js';
 import { githubRefs } from '../src/sources/github-refs.js';
 import { jiraRefs } from '../src/sources/jira-refs.js';
 
@@ -75,4 +76,27 @@ test('Jira\'s grammar reads a key as it is and nothing else, and calls no ref sh
   for (const [text, ref] of cases) assert.equal(jiraRefs.refOf(text), ref, JSON.stringify(text));
   assert.deepEqual(['ABC-12', '12'].map((id) => jiraRefs.isShort(id)), [false, false]);
   assert.equal(jiraRefs.forms, 'ABC-12');
+});
+
+test('ClickUp\'s grammar reads CU-<id>, a custom id and a task url, and calls no ref short (#1247)', () => {
+  assert.equal(REF_GRAMMARS.clickup, clickupRefs);
+  const url = 'https://app.clickup.com/t';
+  const read = ['CU-86abc', 'ABC-12', `${url}/86abc`, `${url}/86abc/`, `${url}/9001/ABC-12`, `${url}/9001/ABC-12/`];
+  for (const text of read) assert.equal(clickupRefs.refOf(` ${text} `), text);
+  const refused = ['', '86abc', '#12', '12', 'acme/r#12', 'CU-', 'CU-a b', 'http://app.clickup.com/t/86abc', 'https://clickup.example/t/86abc', `${url}/86abc?x=1`, `${url}/9001/ABC-12/x`];
+  for (const text of refused) assert.equal(clickupRefs.refOf(text), undefined, JSON.stringify(text));
+  assert.deepEqual([...read, '12'].map((id) => clickupRefs.isShort(id)), [false, false, false, false, false, false, false]);
+  assert.equal(clickupRefs.forms, 'CU-86abc, ABC-12, a ClickUp task URL');
+});
+
+test('namespaced passes every ClickUp ref unchanged, with qualifyId and without, even under prefix CU (#1247)', async () => {
+  const refs = ['CU-86abc', 'ABC-12', 'https://app.clickup.com/t/86abc'];
+  const blockers: ItemBlockers = { blockedBy: refs.map((id) => ({ id, title: 'T', state: 'open' as const })), blocking: [] };
+  for (const entry of [CLICKUP_ENTRY, { ...CLICKUP_ENTRY, qualifyId: true, prefix: 'CU' }]) {
+    const asked: string[] = [];
+    const source = namespaced(entry, relating(blockers, asked));
+    assert.deepEqual((await source.listItems())[0].item.blockers, blockers);
+    for (const ref of refs) await source.relate?.('sprint:PVTI_1', { action: 'add', kind: 'blockedBy', ref });
+    assert.deepEqual(asked, refs.map((ref) => `PVTI_1 ${ref}`));
+  }
 });

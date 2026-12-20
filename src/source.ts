@@ -5,7 +5,10 @@ import { createGithubSource } from './sources/github.js';
 import { RelationRereadError } from './blocker-errors.js';
 import { REF_GRAMMARS, type RefGrammar } from './blocker-refs.js';
 import { citedColumns, type Citation } from './tasks.js';
-import { jiraCredential, renewJiraName, type JiraCredential } from './credentials.js';
+import { type ClickupCredential, clickupCredential, jiraCredential, renewClickupName, renewJiraName, type JiraCredential } from './credentials.js';
+import { clickupFetch } from './sources/clickup-fetch.js';
+import type { ClickupCall } from './sources/clickup-queries.js';
+import { type ClickupSourceConfig, createClickupSource } from './sources/clickup.js';
 import { isNotConnected } from './source-errors.js';
 import { jiraFetch } from './sources/jira-fetch.js';
 import { createJiraSource, type JiraSourceConfig } from './sources/jira.js';
@@ -25,11 +28,19 @@ export interface JiraDeps {
   renewName?: (site: string, name: string) => Promise<void>;
 }
 
+/** #1247: what a test fakes of a clickup source; each part defaults to the real one: clickupFetch, the stored login, the name rewrite. */
+export interface ClickupDeps {
+  call?: ClickupCall;
+  credential?: (team: string) => Promise<ClickupCredential | undefined>;
+  renewName?: (team: string, userId: string, name: string) => Promise<void>;
+}
+
 export interface SourceDeps {
   gql?: Gql; // GraphQL runner, injectable for tests; the default is the transport `auth.github` names
   log?: Logger; // every GraphQL call is logged at debug
   ghToken?: GhToken; // #503: cli's credential, held once per daemon; absent, cli GraphQL stays on gh
   jira?: JiraDeps; // #820: a jira source's transport, login and name rewrite; absent, the real ones
+  clickup?: ClickupDeps; // #1247: a clickup source's transport, login and name rewrite; absent, the real ones
   items?: ItemStore; // #190: the read model a GitHub adapter stores its items in; absent (headless, setup mode, most tests): the wire as before
 }
 
@@ -49,6 +60,8 @@ export function createSource(spec: SourceSpec, deps: SourceDeps): Source {
     }
     case 'jira':
       return jiraAdapter(source, cited, deps);
+    case 'clickup':
+      return clickupAdapter(source, cited, deps);
   }
 }
 
@@ -60,6 +73,19 @@ function jiraAdapter(source: JiraSourceConfig, cited: Citation[], deps: SourceDe
   const renew = deps.jira?.renewName ?? ((site: string, name: string) => renewJiraName(site, name));
   return createJiraSource(source, cited, {
     call, agile, credential: () => credential(source.site), renewName: (name) => renew(source.site, name), ...(deps.items === undefined ? {} : { items: deps.items }),
+    ...(deps.log === undefined ? {} : { log: deps.log }),
+  });
+}
+
+// One transport per team, the credential read on every call, so a reconnect is picked up with no new adapter
+function clickupAdapter(source: ClickupSourceConfig, cited: Citation[], deps: SourceDeps): Source {
+  const { team } = source;
+  const stored = deps.clickup?.credential ?? ((id: string) => clickupCredential(id));
+  const credential = (): Promise<ClickupCredential | undefined> => stored(team);
+  const call = deps.clickup?.call ?? ((path: string, init: RequestInit = {}) => clickupFetch(path, init, { team, credential }));
+  const renew = deps.clickup?.renewName ?? ((id: string, userId: string, name: string) => renewClickupName(id, userId, name));
+  return createClickupSource(source, cited, {
+    call, credential, renewName: (userId, name) => renew(team, userId, name), ...(deps.items === undefined ? {} : { items: deps.items }),
     ...(deps.log === undefined ? {} : { log: deps.log }),
   });
 }

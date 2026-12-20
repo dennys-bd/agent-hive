@@ -108,7 +108,7 @@ type FieldsGroupProps = Pick<SourceDetailProps, 'source' | 'githubProjects' | 'n
 
 /** name, type, then the type's own fields, side by side in the design's one grid row (#524); GitHub ends on the connection line. */
 function FieldsGroup({ id, source, options, githubProjects, needsToken, auth, filterOptions, onChange, onLoadProjects, onLoadColumns, onLoadJira, onOpenList }: FieldsGroupProps) {
-  const isGithub = source.type === 'github';
+  const isJira = source.type === 'jira'; // #1247: a ClickUp source's own fields are 3.4's
   return (
     <SettingsGroup title="settings.source.fields" anchor={settingAnchor('settings.source.fields', source.id)}>
       <div className="grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.4fr)_minmax(0,1fr)] items-end gap-3">
@@ -121,11 +121,10 @@ function FieldsGroup({ id, source, options, githubProjects, needsToken, auth, fi
           {/* read-only (#514): a source keeps the type it was added with */}
           <Input id={`${id}-type`} disabled value={t(TYPE_LABEL[source.type])} />
         </div>
-        {isGithub
-          ? <GithubFields id={id} source={source} githubProjects={githubProjects} needsToken={needsToken} onChange={onChange} onLoadProjects={onLoadProjects} onLoadColumns={onLoadColumns} />
-          : <JiraFields id={id} source={source} options={options} onChange={onChange} onLoadJira={onLoadJira} />}
+        {source.type === 'github' && <GithubFields id={id} source={source} githubProjects={githubProjects} needsToken={needsToken} onChange={onChange} onLoadProjects={onLoadProjects} onLoadColumns={onLoadColumns} />}
+        {isJira && <JiraFields id={id} source={source} options={options} onChange={onChange} onLoadJira={onLoadJira} />}
       </div>
-      {!isGithub && <JiraNotices options={options} onOpenList={onOpenList} />}
+      {isJira && <JiraNotices options={options} onOpenList={onOpenList} />}
       <QualifyRow id={id} source={source} onChange={onChange} />
       {source.type === 'github' && <RepositoryRow id={id} source={source} linked={filterOptions?.linkedRepositories ?? []} onChange={onChange} />}
       {source.type === 'github' && (
@@ -204,7 +203,7 @@ function EpicsBlock({ id, source, stages, onChange }: EpicsProps) {
       </div>
       <FollowsRow id={id} source={source} stages={stages} onChange={onChange} />
       {source.type === 'github' && <DeleteActivityRow id={id} source={source} onChange={onChange} />}
-      <p className="text-muted-foreground text-xs">{t(source.type === 'github' ? 'settings.source.epicsHint' : 'settings.source.jira.epicsHint')}</p>
+      {source.type !== 'clickup' && <p className="text-muted-foreground text-xs">{t(source.type === 'github' ? 'settings.source.epicsHint' : 'settings.source.jira.epicsHint')}</p>}
     </div>
   );
 }
@@ -260,12 +259,14 @@ export function sourceEntries(source: SourceDraft): SettingEntry[] {
   const view = { section: 'flow', source: source.id } as const;
   const path = ['settings.section.flow', 'settings.sources', named(source.name, 'settings.source.unnamed')] as const;
   const github = source.type === 'github';
+  const jira = source.type === 'jira';
   const labels: readonly MessageKey[] = [
     'settings.source.fields', 'settings.sources.name', 'settings.sourceType',
-    ...(github ? (['settings.owner', 'settings.project', 'settings.source.repository'] as const) : (['settings.source.jira.site', 'settings.source.jira.project'] as const)),
+    ...(github ? (['settings.owner', 'settings.project', 'settings.source.repository'] as const) : []),
+    ...(jira ? (['settings.source.jira.site', 'settings.source.jira.project'] as const) : []),
     'settings.sources.qualifyId',
     ...(source.qualifyId ? (['settings.sources.prefix'] as const) : []),
-    ...(github ? [] : JIRA_KEY_LABELS),
+    ...(jira ? JIRA_KEY_LABELS : []),
     'settings.source.filter', 'settings.epics', 'settings.epicFollows',
     ...(github ? (['settings.epicDeleteActivity'] as const) : []),
     ...(source.epicFollows === 'aheadThenBehind' ? (['settings.switchAt'] as const) : []),

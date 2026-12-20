@@ -21,7 +21,7 @@ import type { Activity, Config, Source, SourceConfig, SourceSpec, State, Task, I
 import { FEEDBACK_MAX, type MemoryFile } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, MCP_DEFAULTS } from '../src/types.js';
 import type { LegacyStage } from '../src/config-migrate.js';
-import { AUTH, STAGES, bodyFlows, fakeFacts, fakeSourceFactory, GITHUB_ENTRY, fakeLog, fakeSpawn, WORKSPACE, workspacesAt, tempHive, withToplevel } from './fakes.js';
+import { AUTH, CLICKUP_ENTRY, STAGES, bodyFlows, fakeFacts, fakeSourceFactory, GITHUB_ENTRY, fakeLog, fakeSpawn, WORKSPACE, workspacesAt, tempHive, withToplevel } from './fakes.js';
 import type { RecordInput } from '../src/facts.js';
 import { SECRET_HEADER } from '../src/secret.js';
 import { reviewEventDuring, send } from './review-server.js';
@@ -641,4 +641,14 @@ test('mcp.off with the three benchmark tools leaves them out of tools/list; the 
   const names = (await client.listTools()).tools.map((tool) => tool.name);
   assert.deepEqual(names.filter((name) => name.startsWith('benchmark_')), []);
   assert.ok(names.includes('hive_remember'));
+});
+
+test('hive_create_task and POST /tasks refuse a ClickUp source, saying it takes no new task yet (#1247)', async (t) => {
+  const stages: LegacyStage[] = [{ ...STAGES[0], from: { ...STAGES[0].from, sprint: ['Ready'] } }, { name: 'later', from: {} }];
+  const { base, ptyId } = await start(t, [GITHUB_ENTRY, { ...CLICKUP_ENTRY, qualifyId: true }], {}, stages);
+  const client = await connect(t, base, ptyId);
+  const message = 'source sprint cannot create tasks: a ClickUp source takes no new task yet';
+  assert.deepEqual(await call(client, 'hive_create_task', { title: 'Nope', source: 'sprint' }), { text: message, isError: true });
+  const res = await hiveFetch(`${base}/tasks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify({ title: 'Nope', stage: 'fila', source: 'sprint' }) });
+  assert.deepEqual([res.status, await res.json()], [400, { error: message }]);
 });

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setLanguage, t } from '../src/ui/i18n.js';
 import { jiraDefaults, sourceOwner, sourceSummary, TYPE_LABEL, needsGithubToken, NEW_SOURCE_TYPES, newSourceDraft, newSourceProblem } from '../src/ui/lib/flow-sources.js';
-import { GITHUB_ENTRY, JIRA_ENTRY } from './fakes.js';
+import { CLICKUP_ENTRY, GITHUB_ENTRY, JIRA_ENTRY } from './fakes.js';
+import { clickupDraft } from '../src/ui/lib/settings-clickup.js';
 import { EMPTY_JIRA, jiraDraft } from '../src/ui/lib/settings-jira.js';
 import { emptySource } from '../src/ui/lib/settings-form.js';
 import type { JiraIssueType, JiraLinkType } from '../src/sources/jira-queries.js';
@@ -105,4 +106,15 @@ test('newSourceProblem refuses a jira row with no site or no project; newSourceD
   const row = newSourceDraft(picked, 'f1');
   assert.deepEqual({ ...row, id: 'x' }, { ...emptySource('hive', 'f1'), id: 'x', type: 'jira', name: 'agent-hive', jira });
   assert.deepEqual(row.jira.tree, { epics: true, subtasks: true });
+});
+
+test('a clickup source has its label, its team as its owner part and in its summary, and its type copy in both languages (#1247)', () => {
+  assert.equal(TYPE_LABEL.clickup, 'settings.sources.type.clickup');
+  assert.equal(sourceOwner(CLICKUP_ENTRY), '9001');
+  for (const language of ['en', 'pt'] as const) {
+    setLanguage(language);
+    assert.deepEqual([t('settings.sources.type.clickup'), t('flow.source.type.clickup'), t('tasks.header.source.clickup')], ['ClickUp', 'clickup', 'clickup'], language);
+  }
+  const row = { ...emptySource('hive', 'f1'), name: 'sprint', type: 'clickup' as const, clickup: clickupDraft(CLICKUP_ENTRY) };
+  assert.equal(sourceSummary(row, SCOPE).split(' · ')[0], '9001');
 });

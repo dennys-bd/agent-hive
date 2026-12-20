@@ -8,7 +8,7 @@ import { setLanguage, t, tPlural } from '@/i18n';
 import type { SettingsSection } from '@/lib/settings-sections';
 import { draftFrom } from '@/lib/settings-form';
 import { fmt } from '@/lib/usage';
-import type { FilterOptions, SettingsInfo, State, Task } from '../../src/types';
+import type { FilterOptions, SettingsInfo, SourceConfig, State, Task } from '../../src/types';
 import { flatten } from '../../src/flows';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 
@@ -870,4 +870,15 @@ test('a Jira project read a newer pick overtook lands no options and shows no er
   for (const release of late) release();
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('Settings opens with a ClickUp source and reads nothing for its row (#1247)', async () => {
+  const sprint: SourceConfig = {
+    name: 'sprint', qualifyId: false, type: 'clickup', team: '9001', scope: { space: '701', folders: [] }, createList: '901', filter: [],
+    taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'show', epicFollows: 'behind', switchAt: 'fila', subtasks: true,
+  };
+  render(<Settings info={{ ...info, config: { ...CONFIG, comb: { ...CONFIG.comb, sources: [...CONFIG.comb.sources, sprint] } } }} onSaved={vi.fn()} />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/settings/source-columns?type=github&owner=acme&number=1&auth=cli'));
+  const urls = fetchMock.mock.calls.map(([url]) => String(url));
+  expect(urls.filter((url) => url.startsWith('/settings/projects') || url.startsWith('/settings/source-columns'))).toHaveLength(2);
 });

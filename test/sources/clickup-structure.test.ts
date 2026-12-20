@@ -4,7 +4,7 @@ import { WireError } from '../../src/read-model/normalize.js';
 import { SourceRateLimitError } from '../../src/source-errors.js';
 import { ClickupHttpError } from '../../src/sources/clickup-fetch.js';
 import type { ClickupScope } from '../../src/sources/clickup-queries.js';
-import { readFolderlessLists, readFolders, readListFields, readListStatuses, readMembers, readScope, readScopeStatuses, readSpaces, readTags } from '../../src/sources/clickup-structure.js';
+import { isInScope, readFolderlessLists, readFolders, readListFields, readListStatuses, readMembers, readScope, readScopeLists, readScopeStatuses, readSpaces, readTags } from '../../src/sources/clickup-structure.js';
 import { fakeClickup, TEAM } from './clickup-fakes.js';
 
 const status = (name: string, type: string, orderindex: number) => ({ status: name, type, orderindex });
@@ -114,4 +114,29 @@ test('an answer of the wrong shape and a team the token does not reach throw a w
   await assert.rejects(readFolders(call, '701'), WireError);
   await assert.rejects(readListStatuses(call, '901'), WireError);
   await assert.rejects(readMembers(call, TEAM), WireError);
+});
+
+test('the Lists of a scope come with its statuses, for the same requests (#1247)', async () => {
+  const none = fakeClickup({});
+  assert.deepEqual(await readScopeLists(none.call, { kind: 'list', id: '901' }, live(SPACE_STATUSES)), { listIds: ['901'], statuses: SPACE_STATUSES });
+  const folder = fakeClickup({ '/v2/space/701/folder': [FOLDERS] });
+  assert.deepEqual((await readScopeLists(folder.call, FOLDER, live([]))).listIds, ['3', '1']);
+  assert.equal(folder.paths.length, 1);
+  const space = fakeClickup({ '/v2/space/701/folder': [FOLDERS], '/v2/space/701/list': [LOOSE], '/v2/list/5': [{ id: '5', statuses: DEFAULTS }] });
+  assert.deepEqual((await readScopeLists(space.call, SPACE, live(SPACE_STATUSES))).listIds, ['3', '1', '2', '4', '5']);
+  assert.deepEqual(space.paths, ['/v2/space/701/folder', '/v2/space/701/list', '/v2/list/5']);
+});
+
+test('a task is in its own List, Folder and Space; only a Folder that is not its own costs a request (#1247)', async () => {
+  const at = { listId: '901', folderId: '802', spaceId: '701' };
+  const none = fakeClickup({});
+  assert.deepEqual([
+    await isInScope(none.call, { kind: 'list', id: '901' }, at), await isInScope(none.call, { kind: 'list', id: '902' }, at),
+    await isInScope(none.call, SPACE, at), await isInScope(none.call, { kind: 'space', id: '702' }, at),
+    await isInScope(none.call, { kind: 'folder', id: '802' }, at), await isInScope(none.call, FOLDER, { ...at, folderId: null }),
+  ], [true, false, true, false, true, false]);
+  const { call, paths } = fakeClickup({ '/v2/space/701/folder': [FOLDERS, FOLDERS] });
+  assert.equal(await isInScope(call, FOLDER, at), true, 'a subfolder of the scope');
+  assert.equal(await isInScope(call, FOLDER, { ...at, folderId: '803' }), false);
+  assert.equal(paths.length, 2);
 });

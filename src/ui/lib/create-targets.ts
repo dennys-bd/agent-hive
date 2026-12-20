@@ -24,7 +24,13 @@ export interface Preselected { destination: 'hive' | 'github'; source?: string; 
 export const HIVE_ONLY: CreateTargets = { hiveSource: true, createIn: HIVE_SOURCE, sources: [] };
 
 // What names the source in the dialog, from its config: a GitHub repository, or a Jira project with its default issue type (#831)
-const placeOfConfig = (s: SourceConfig): Partial<CreateSource> => (s.type === 'jira' ? { project: s.project, issueType: s.issueType } : s.repository === undefined ? {} : { repository: s.repository });
+function placeOfConfig(s: SourceConfig): Partial<CreateSource> {
+  switch (s.type) {
+    case 'github': return s.repository === undefined ? {} : { repository: s.repository };
+    case 'jira': return { project: s.project, issueType: s.issueType };
+    case 'clickup': return {}; // #1247: it takes no new task yet; 4.7 names its place
+  }
+}
 
 export const createTargetsOf = (nav: { sources: readonly SourceConfig[]; hiveSource?: boolean; createIn?: string }, can: CanCreate = canCreate): CreateTargets => ({
   hiveSource: nav.hiveSource !== false, createIn: nav.createIn ?? HIVE_SOURCE, configs: nav.sources,
@@ -70,6 +76,11 @@ export const ISSUE_COPY: Record<SourceFields['type'], IssueCopy> = {
   jira: {
     in: 'create.inJira', hinted: 'create.hintedJira', place: 'create.project', placeHint: 'create.projectHint', view: 'create.viewOnJira', refPrefix: '',
     retry: 'create.issueFailedJira', refused: 'create.issueRefusedJira', placed: 'create.issuePlacedJira',
+  },
+  // #1247: the Record asks for it; 4.7 first shows it
+  clickup: {
+    in: 'create.inClickup', hinted: 'create.hintedClickup', place: 'create.place', placeHint: 'create.placeHint', view: 'create.viewOnClickup', refPrefix: '',
+    retry: 'create.issueFailedClickup', refused: 'create.issueRefusedClickup', placed: 'create.issuePlacedClickup',
   },
 };
 const NEUTRAL: Pick<IssueCopy, 'in' | 'place' | 'placeHint'> = { in: 'create.inSource', place: 'create.place', placeHint: 'create.placeHint' };

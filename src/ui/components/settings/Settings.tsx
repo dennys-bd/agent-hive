@@ -159,6 +159,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
 
   const loadProjects = useCallback(async (row: SourceDraft) => {
     if (row.type === 'jira') { loadJira(draft, row, 'site'); return; }
+    if (row.type === 'clickup') return; // #1247: its routes are #1248's
     const url = projectsUrl(draft.auth, row);
     if (!url) { setError(t('settings.error.owner')); return; }
     const owner = row.owner.trim();

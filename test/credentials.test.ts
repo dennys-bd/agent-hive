@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { claudeCredential, clickupCredential, credentialsPath, githubLoginsStored, gitlabCredential, jiraCredential, readCredentials, removeClaudeCredential, removeClickupCredential, removeGithubCredential, removeGitlabCredential, removeJiraCredential, renewJiraName, saveClaudeCredential, saveGithubCredential, saveGitlabCredential, saveJiraCredential, updateClickupCredentials, writeCredentials } from '../src/credentials.js';
+import { claudeCredential, clickupCredential, credentialsPath, githubLoginsStored, gitlabCredential, jiraCredential, readCredentials, removeClaudeCredential, removeClickupCredential, removeGithubCredential, removeGitlabCredential, removeJiraCredential, renewClickupName, renewJiraName, saveClaudeCredential, saveGithubCredential, saveGitlabCredential, saveJiraCredential, updateClickupCredentials, writeCredentials } from '../src/credentials.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
 
@@ -310,4 +310,16 @@ test('a stored clickup map keeps each well-formed team and drops a malformed ent
     await writeFile(path, JSON.stringify({ github: GH, clickup }));
     assert.deepEqual(await readCredentials(env), { github: GH });
   }
+});
+
+test('renewClickupName writes only for the same user under another name, and gives a team with no login none (#1247)', async (t) => {
+  const env = await configHome(t);
+  await updateClickupCredentials(() => ({ '9001': CLICKUP_ANA }), env);
+  const before = await readFile(credentialsPath(env), 'utf8');
+  await renewClickupName('9001', CLICKUP_ANA.userId, 'Ana Lima', env);
+  await renewClickupName('9001', CLICKUP_BOB.userId, 'Bob Reis', env);
+  await renewClickupName('9002', CLICKUP_ANA.userId, 'Ana L.', env);
+  assert.equal(await readFile(credentialsPath(env), 'utf8'), before);
+  await renewClickupName('9001', CLICKUP_ANA.userId, 'Ana L.', env);
+  assert.deepEqual(await clickupCredential('9001', env), { ...CLICKUP_ANA, name: 'Ana L.' });
 });

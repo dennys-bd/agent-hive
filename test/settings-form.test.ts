@@ -12,7 +12,7 @@ import { emptyRule, type RuleDraft } from '../src/ui/lib/settings-rules.js';
 import type { Stage, Transition, SourceConfig, SourceTaskProps, Config, FilterRule, Command, SettingsInfo, SettingsBody } from '../src/types.js';
 import { flatten, MAIN_FLOW } from '../src/flows.js';
 import { AGENT_TIERS_DEFAULT, APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CONSOLE_LINES_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../src/types.js';
-import { FIXED, JIRA_ENTRY } from './fakes.js';
+import { CLICKUP_ENTRY, FIXED, JIRA_ENTRY } from './fakes.js';
 import { mainFlows } from './fixtures/main-flow.js';
 
 // #30: not a new source's keys, so draftFrom visibly reads them; switchAt on STAGES' second stage
@@ -891,4 +891,24 @@ test('a save never sends a workspace\'s variables: the server keeps the saved on
   const body = toSettingsBody(draftFrom(undefined));
   assert.equal(body.workspaces.length, 1, 'the proposed row');
   assert.equal(body.workspaces.some((w) => 'variables' in w), false);
+});
+
+const CLICKUP_SAVED: SourceConfig = { ...CLICKUP_ENTRY, switchAt: 'dev' };
+
+test('a saved clickup source goes back unchanged, its shared keys stay editable, and Settings reads nothing for it (#1247)', () => {
+  const draft = draftFrom(info(withSources([GITHUB_SOURCE, CLICKUP_SAVED])));
+  const row = draft.sources[1];
+  assert.deepEqual(row.clickup, { team: '9001', scope: { space: '701', folders: ['801'], list: '901' }, createList: '901', subtasks: true });
+  assert.deepEqual(toSettingsBody(draft).sources, [GITHUB_SOURCE, CLICKUP_SAVED]);
+  const edited = { ...draft, sources: draft.sources.map((s) => (s.id === row.id ? { ...s, epics: 'hide' as const } : s)) };
+  assert.deepEqual(toSettingsBody(edited).sources?.[1], { ...CLICKUP_SAVED, epics: 'hide' });
+  assert.deepEqual([sourceColumnsUrl(draft, row), filterOptionsUrl(draft, row)], [undefined, undefined]);
+  assert.equal(draft.sources[0].clickup, undefined);
+});
+
+test('parseConfig accepts the body a clickup source goes back as (#1247)', () => {
+  const stages = STAGES.map((s) => (s.name === 'spec' ? { ...s, from: { ...s.from, sprint: ['To Do'] } } : s));
+  const config: Config = { ...CONFIG, comb: { ...CONFIG.comb, sources: [GITHUB_SOURCE, CLICKUP_SAVED], flows: mainFlows(stages, TRANSITIONS) } };
+  const { sources } = toSettingsBody(draftFrom(info(config)));
+  assert.deepEqual(parseConfig({ ...config, comb: { ...config.comb, sources } }).comb.sources, config.comb.sources);
 });

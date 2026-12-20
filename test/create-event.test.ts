@@ -4,7 +4,7 @@ import { initialState, isUuid, reduce } from '../src/orchestrator.js';
 import { createEvent, createTask, ISSUE_TYPE_MESSAGE, NO_ISSUE_TYPES_MESSAGE, parentMessage, HIVE_ISSUE_FIELDS_MESSAGE, LABELS_MESSAGE, STATUS_MESSAGE, STATUS_OR_STAGE_MESSAGE, HIVE_OFF_MESSAGE, NO_WORKSPACE_YET_MESSAGE, NO_STAGE_ON_SOURCE_MESSAGE, notInFlowNotice, offProjectNotice, noColumnMessage, noCreateMessage, PR_HIVE_ONLY_MESSAGE, PR_TAKEN_MESSAGE, PR_URL_MESSAGE, UNKNOWN_SOURCE_MESSAGE, UNKNOWN_STAGE_MESSAGE, WORKSPACE_ON_SOURCE_MESSAGE, type CreateDeps } from '../src/create-task.js';
 import { CreateRefusedError, IssuePlacementError } from '../src/source-create.js';
 import { taskOfPr } from '../src/activities.js';
-import { GITHUB_ENTRY, JIRA_ENTRY } from './fakes.js';
+import { CLICKUP_ENTRY, GITHUB_ENTRY, JIRA_ENTRY } from './fakes.js';
 import type { HiveEvent, Source, SourceConfig, State, Task } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
 
@@ -297,4 +297,11 @@ test('a failed create names the source\'s type in hive.log: Jira for a jira sour
 test('a jira source passes the create gate, and its noCreateMessage has only the neutral words (#831)', async () => {
   assert.deepEqual(await createTask(fakeDeps(JIRA_COMB).deps, { title: 'x', source: 'tickets', status: 'To Do' }), { id: 'ABC-7', itemId: 'tickets:10007', ref: JIRA_REF, stage: 'fila' });
   assert.equal(noCreateMessage({ name: 'tickets', type: 'jira' }), 'source tickets cannot create tasks');
+});
+
+test('a create aimed at a clickup source is refused, saying why (#1247)', async () => {
+  const run = fakeDeps({ ...COMB, sources: [...COMB.sources, CLICKUP_ENTRY] });
+  assert.deepEqual(await createTask(run.deps, { title: 'x', stage: 'fila', source: 'sprint' }),
+    { status: 400, message: 'source sprint cannot create tasks: a ClickUp source takes no new task yet' });
+  assert.deepEqual(run.made, []);
 });

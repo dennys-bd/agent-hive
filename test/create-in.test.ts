@@ -25,3 +25,9 @@ test('only a jira source has issue types, and each type is named in a log line (
   assert.deepEqual([hasIssueTypes('jira'), hasIssueTypes('github'), hasIssueTypes('tracker')], [true, false, false]);
   assert.deepEqual([sourceTypeName('github'), sourceTypeName('jira'), sourceTypeName(undefined), sourceTypeName('tracker')], ['GitHub', 'Jira', 'the source', 'the source']);
 });
+
+test('a clickup source takes no new task yet, so createIn may not name it; it has no issue types and its own name (#1247)', () => {
+  assert.equal(canCreate({ type: 'clickup' }), false);
+  assert.equal(createInProblem({ hiveSource: true, createIn: 'sprint', sources: [{ name: 'sprint', type: 'clickup' }] }), 'settings.error.createIn.cannotCreate');
+  assert.deepEqual([hasIssueTypes('clickup'), sourceTypeName('clickup')], [false, 'ClickUp']);
+});

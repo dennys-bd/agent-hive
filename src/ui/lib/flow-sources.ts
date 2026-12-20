@@ -9,9 +9,17 @@ import { entryLabel, type FlowScope, PROP_LABEL, propMode } from './setup-source
 /** The types the dialog offers (#514, #822). */
 export const NEW_SOURCE_TYPES = ['github', 'jira'] as const satisfies readonly SourceFields['type'][];
 /** The type badge / read-only type field label; a Record, so a new source type fails tsc until it has one. */
-export const TYPE_LABEL: Record<SourceFields['type'], MessageKey> = { github: 'settings.sources.type.github', jira: 'settings.sources.type.jira' };
-/** Who a source belongs to, as its row and header show it (#820): GitHub's owner, a Jira source's site. */
-export const sourceOwner = (source: SourceFields): string => (source.type === 'github' ? source.owner : source.site);
+export const TYPE_LABEL: Record<SourceFields['type'], MessageKey> = {
+  github: 'settings.sources.type.github', jira: 'settings.sources.type.jira', clickup: 'settings.sources.type.clickup',
+};
+/** Who a source belongs to, as its row and header show it (#820): GitHub's owner, a Jira source's site, a ClickUp source's team id (#1247). */
+export function sourceOwner(source: SourceFields): string {
+  switch (source.type) {
+    case 'github': return source.owner;
+    case 'jira': return source.site;
+    case 'clickup': return source.team;
+  }
+}
 export interface NewSourceFields { type: SourceFields['type']; owner: string; number: string; jira: JiraDraft; name: string; workspace: string }
 /** What the dialog hands the Settings page: the row, and the owner's projects it loaded, so the detail's select shows them at once. */
 export interface NewSource { source: SourceDraft; projects: ProjectSummary[] }
@@ -69,6 +77,7 @@ function ruleText(rule: FilterRule): string {
 // The project part (#514): the loaded title once it joins the row, else the number alone.
 function projectPart(source: SourceDraft, title?: string): string {
   if (source.type === 'jira') return source.jira.project === '' ? t('settings.sources.noProject') : source.jira.project; // #822: its key
+  if (source.clickup !== undefined) return source.clickup.team; // #1247: its id, until 3.4 shows names
   if (source.number === '') return t('settings.sources.noProject');
   return title === undefined ? `#${source.number}` : `#${source.number} ${title}`;
 }
