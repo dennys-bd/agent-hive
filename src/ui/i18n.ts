@@ -1458,7 +1458,7 @@ const en = {
   'settings.connections.signIn': 'sign in with GitHub',
   'settings.connections.useCli': 'use gh CLI',
   'settings.connections.jira.failed': 'Unexpected error', // #817: a failed listing, connect or disconnect; the reason is in hive.log
-  'settings.connections.empty': 'no connections yet · GitHub shows up here with its first source',
+  'settings.connections.empty': 'no connections yet · connect Jira or ClickUp with + connection · GitHub shows up here with its first source',
   'settings.connections.jira': 'Jira',
   'settings.connections.jira.badge': 'API token',
   'settings.connections.jira.connected': 'connected as {name}',
@@ -5641,7 +5641,7 @@ const pt: Record<MessageKey, string> = {
   'settings.connections.signIn': 'entrar com GitHub',
   'settings.connections.useCli': 'usar gh CLI',
   'settings.connections.jira.failed': 'Erro inesperado',
-  'settings.connections.empty': 'nenhuma conexão ainda · o GitHub aparece aqui com a primeira source dele',
+  'settings.connections.empty': 'nenhuma conexão ainda · conecte o Jira ou o ClickUp em + conexão · o GitHub aparece aqui com a primeira source dele',
   'settings.connections.jira': 'Jira',
   'settings.connections.jira.badge': 'token de API',
   'settings.connections.jira.connected': 'conectado como {name}',

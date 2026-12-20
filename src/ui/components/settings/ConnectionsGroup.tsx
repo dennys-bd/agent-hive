@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { type Ref, useEffect, useRef, useState } from 'react';
+import { ClickupConnectForm } from '@/components/settings/ClickupConnectForm';
+import { ClickupConnections } from '@/components/settings/ClickupConnections';
+import { JiraConnectForm } from '@/components/settings/JiraConnectForm';
 import { JiraConnections } from '@/components/settings/JiraConnections';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useClickupTeams } from '@/hooks/use-clickup-teams';
 import { useJiraSites } from '@/hooks/use-jira-sites';
-import { t } from '@/i18n';
+import { type MessageKey, t } from '@/i18n';
 import { settingAnchor } from '@/lib/settings-search';
 import type { GithubAuth, GithubAuthStatus } from '../../../types';
 
@@ -59,20 +64,64 @@ export const scrollToConnections = (): void => { requestAnimationFrame(() => doc
 
 export interface ConnectionsGroupProps { githubRow?: GithubRowProps } // GitHub's row only when a GitHub source exists (#817)
 
-/** conexões (#524): one row per service the Hive can reach. The card always renders (#817): GitHub's row only when a GitHub source exists,
- * then one row per connected Jira site. `+ conexão` opens the Jira form, the only service that connects from here. */
+type Service = 'jira' | 'clickup'; // what connects from here; GitHub's row has its own sign-in
+const SERVICES: readonly { id: Service; label: MessageKey }[] = [{ id: 'jira', label: 'settings.connections.jira' }, { id: 'clickup', label: 'settings.connections.clickup' }];
+
+interface AddConnectionProps { openForm: Service | undefined; buttonRef: Ref<HTMLButtonElement>; onChoose(service: Service): void }
+
+// The form opens once the menu is gone (#1243): the menu's focus hand-back would take the focus from the form's first field. Choosing the
+// service whose form is already open keeps the default, the focus on the button
+function AddConnection({ openForm, buttonRef, onChoose }: AddConnectionProps) {
+  const chosen = useRef<Service>(undefined);
+  const onCloseAutoFocus = (event: Event): void => {
+    const service = chosen.current;
+    chosen.current = undefined;
+    if (service === undefined || service === openForm) return;
+    event.preventDefault();
+    onChoose(service);
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button ref={buttonRef} type="button" variant="ghost" size="sm">{t('settings.connections.add')}</Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
+        {SERVICES.map(({ id, label }) => <DropdownMenuItem key={id} onSelect={() => { chosen.current = id; }}>{t(label)}</DropdownMenuItem>)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// The one open new-connection form, and the focus back on `+ conexão` once none is. close takes the form's own service: a connect that ends
+// after the user moved to the other service must not close that one's form
+function useNewForm() {
+  const [openForm, setOpenForm] = useState<Service>();
+  const addRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && openForm === undefined) addRef.current?.focus();
+    wasOpen.current = openForm !== undefined;
+  }, [openForm]);
+  const close = (service: Service): void => setOpenForm((open) => (open === service ? undefined : open));
+  return { openForm, addRef, choose: setOpenForm, close };
+}
+
+/** conexões (#524): one row per service the Hive can reach. The card always renders (#817): GitHub's row only when a GitHub source exists, then
+ * one row per connected Jira site and ClickUp workspace (#1243), then the open new-connection form. */
 export function ConnectionsGroup({ githubRow }: ConnectionsGroupProps) {
   const jira = useJiraSites();
-  const [isFormOpen, setFormOpen] = useState(false);
-  const isEmpty = githubRow === undefined && jira.sites?.length === 0 && !isFormOpen;
+  const clickup = useClickupTeams();
+  const { openForm, addRef, choose, close } = useNewForm();
+  const isEmpty = githubRow === undefined && jira.sites?.length === 0 && clickup.teams?.length === 0 && openForm === undefined;
   return (
     <SettingsGroup
       title="settings.connections" hint="settings.connections.hint" flush
-      action={<Button type="button" variant="ghost" size="sm" onClick={() => setFormOpen(true)}>{t('settings.connections.add')}</Button>}
+      action={<AddConnection openForm={openForm} buttonRef={addRef} onChoose={choose} />}
     >
       {isEmpty && <p className="border-t px-5 py-3 text-muted-foreground text-xs">{t('settings.connections.empty')}</p>}
       {githubRow && <GithubRow {...githubRow} />}
-      <JiraConnections jira={jira} isFormOpen={isFormOpen} onFormOpen={setFormOpen} />
+      <JiraConnections jira={jira} />
+      <ClickupConnections clickup={clickup} />
+      {openForm === 'jira' && <JiraConnectForm onSubmit={jira.connect} onClose={() => close('jira')} />}
+      {openForm === 'clickup' && <ClickupConnectForm onSubmit={clickup.connect} onClose={() => close('clickup')} />}
     </SettingsGroup>
   );
 }

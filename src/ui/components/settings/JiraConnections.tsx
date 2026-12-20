@@ -37,11 +37,9 @@ function SiteRow({ status, onReconnect, onDisconnect }: SiteRowProps) {
   );
 }
 
-interface JiraConnectionsProps { jira: JiraSites; isFormOpen: boolean; onFormOpen(open: boolean): void }
-
-/** The Jira part of Settings › connections (#817): one row per site, the connect form at the card's foot, a reconnect form in place of its
- * row, and a dialog before a disconnect. */
-export function JiraConnections({ jira, isFormOpen, onFormOpen }: JiraConnectionsProps) {
+/** The Jira part of Settings › connections (#817): one row per site, a reconnect form in place of its row, and a dialog before a disconnect. The
+ * new-site form is the card's, after every row (#1243). */
+export function JiraConnections({ jira }: { jira: JiraSites }) {
   const [reconnecting, setReconnecting] = useState<string>();
   const [leaving, setLeaving] = useState<string>();
   const closeReconnect = (): void => setReconnecting(undefined);
@@ -50,7 +48,6 @@ export function JiraConnections({ jira, isFormOpen, onFormOpen }: JiraConnection
       {(jira.sites ?? []).map((status) => status.site === reconnecting
         ? <JiraConnectForm key={status.site} site={status.site} onSubmit={jira.connect} onClose={closeReconnect} />
         : <SiteRow key={status.site} status={status} onReconnect={() => setReconnecting(status.site)} onDisconnect={() => setLeaving(status.site)} />)}
-      {isFormOpen && <JiraConnectForm onSubmit={jira.connect} onClose={() => onFormOpen(false)} />}
       {leaving !== undefined && (
         <DialogBase
           open onOpenChange={(open) => { if (!open) setLeaving(undefined); }} title={t('settings.connections.jira.offTitle', { site: leaving })}
