@@ -61,12 +61,12 @@ test('after maskPaths, no absolute or home path and no name survives, on POSIX a
 
 test('maskTokens hides every provider\'s token shape, and leaves ordinary words (#761)', () => {
   const tail = randomBytes(20).toString('hex'); // built at runtime: no token shape is a literal here
-  for (const prefix of ['ghp_', 'gho_', 'github_pat_', 'glpat-', 'sk-ant-oat01-', 'sk-proj-', 'ATATT3x']) {
+  for (const prefix of ['ghp_', 'gho_', 'github_pat_', 'glpat-', 'sk-ant-oat01-', 'sk-proj-', 'ATATT3x', 'pk_81000001_']) {
     assert.equal(maskTokens(`Bearer ${prefix}${tail}, then`), 'Bearer <token>, then', prefix);
   }
-  for (const prefix of ['ghp_', 'sk-ant-', 'glsoat-', 'glagent-']) {
+  for (const prefix of ['ghp_', 'sk-ant-', 'glsoat-', 'glagent-', 'pk_81000001_']) {
     for (const before of ['[31m', 'x_', '%3D']) assert.equal(maskTokens(`${before}${prefix}${tail}`), `${before}<token>`, before + prefix); // coloured or URL-encoded output
   }
   for (const scheme of ['Bearer', 'Basic', 'bearer']) assert.equal(maskTokens(`${scheme} eyJ${tail}/+==`), `${scheme} <token>`);
-  for (const text of ['Basic authentication-is-required', 'hive/12-ask-for-a-longer-name', 'task-for-a-longer-branch', 'sk-short', 'the desk-lamp is on', tail]) assert.equal(maskTokens(text), text);
+  for (const text of ['Basic authentication-is-required', 'hive/12-ask-for-a-longer-name', 'task-for-a-longer-branch', 'sk-short', 'the desk-lamp is on', 'pk_a_primary_key_of_the_table', tail]) assert.equal(maskTokens(text), text);
 });

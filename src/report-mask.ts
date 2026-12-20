@@ -52,6 +52,7 @@ export function reportNames(config: NamedComb, state: NamedState, known: KnownNa
 const TOKEN = new RegExp([
   /(?:gh[opusr]_|github_pat_|gl(?:pat|oas|soat|rt|rtr|dt|cbt|ptt|ft|imt|agent|ffct)-|AT[ACS]TT)[\w.=-]{16,}/,
   /(?:(?<![A-Za-z\d])|(?<=\[[\d;]*m|%[\dA-F]{2}))sk-[\w.=-]{16,}/,
+  /pk_\d+_\w{16,}/, // ClickUp's (#1242), sent with no scheme: the user id's digits tell it from a pk_ name
   /(?<=\b(?:[Bb]earer|[Bb]asic) )(?=\S*\d)[\w.+/=~-]{16,}/,
 ].map(({ source }) => source).join('|'), 'g');
 
