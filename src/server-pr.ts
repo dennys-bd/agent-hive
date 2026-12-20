@@ -7,6 +7,7 @@ import { workspaceBase } from './fork.js';
 import { GitlabUnreachable } from './gitlab/changes.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
 import { approvalMerges } from './on-approve.js';
+import type { MergeOutcome } from './merge-step.js';
 import { prTextOf } from './pr-bodies.js';
 import { PrNotFound } from './pr-github.js';
 import { conflictedFiles } from './pr-conflicts.js';
@@ -74,6 +75,9 @@ export interface PrRouteDeps extends Pick<TaskRouteDeps, 'requireLive' | 'dispat
   gitlab: GitlabAccess; // #1058: a GitLab host's account, which reads an MR's changes
   readModel?: RepoReadModel; // #187: the page's reads and the writes' answers; absent (setup mode, a failed open): the reads answer 503
 }
+
+/** What a merge on a PR's host takes (#1240): an approval's merge has no request, so it carries no more than this. */
+export type MergeHostDeps = Pick<PrRouteDeps, 'gql' | 'gqlJson' | 'gitlab' | 'log' | 'readModel' | 'notifyPrReview'>;
 
 /** A failed GitHub read or write as its answer (#592): no PR, a moving head, an oversized diff, or GitHub's own message as a 502. gh prints
  * no token, so the message carries none. */
@@ -158,6 +162,17 @@ export async function countMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireL
   const isCounted = found.task !== undefined && prsOf(found.state, found.task.item.itemId).some((pr) => pr.url === found.url && pr.state === 'merged');
   if (found.task !== undefined && !isCounted) await markMerged(deps, res, found.url, found.task);
   deps.notifyPrReview(found.url);
+  res.json({ ok: true });
+}
+
+/** A host's merge as the PR page's answer (#592, #1061): refused or failed, its refusal; else #592's rule on a task's PR (a PR with no task only
+ * merges), the new PR published and ok. */
+export async function answerMerge(deps: PrRouteDeps, res: Response, found: PrTarget, outcome: MergeOutcome): Promise<void> {
+  if (outcome.kind === 'already') return countMerged(deps, res, found);
+  if (outcome.kind === 'refused') return refuse(res, outcome.refusal);
+  if (outcome.kind === 'failed') return githubRefusal(deps, res, outcome.err, `pr #${found.number}`, outcome.what, found.ref.host);
+  if (found.task !== undefined) await markMerged(deps, res, found.url, found.task);
+  await outcome.publish();
   res.json({ ok: true });
 }
 

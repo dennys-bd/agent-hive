@@ -140,7 +140,8 @@ export function closesOf(connection: unknown): PrClosingIssue[] {
 
 /** Why mergear is off (#592), the tooltip's reason: GitHub's own verdict, never re-derived. */
 export type MergeBlocker = 'merged' | 'closed' | 'draft' | 'conflicts' | 'blocked' | 'behind' | 'unknown';
-const isMergeable = (state: PrMergeState): state is 'clean' | 'hooks' | 'unstable' => state === 'clean' || state === 'hooks' || state === 'unstable';
+/** The states a host merges in as they are. */
+export const isMergeable = (state: PrMergeState): state is 'clean' | 'hooks' | 'unstable' => state === 'clean' || state === 'hooks' || state === 'unstable';
 
 /** undefined when GitHub lets it merge: an open PR, not a draft, clean, with hooks or unstable (#592). */
 export function mergeBlocker(view: Pick<PrData, 'state' | 'isDraft' | 'mergeState'>): MergeBlocker | undefined {

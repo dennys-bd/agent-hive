@@ -5,21 +5,24 @@ import {
   COMMENT_MUTATION, EDIT_MUTATION, isMergeMethod, isReviewEvent, MERGE_MUTATION, mergeVariables, parseGuard, parseThreads, PR_GUARD_QUERY, PR_THREADS_QUERY,
   PrNotFound, type PrGuard, REPLY_MUTATION, RESOLVE_MUTATION, REVIEW_MUTATION, reviewVariables, UNRESOLVE_MUTATION,
 } from './pr-github.js';
-import { isObject } from './pr-checks.js';
+import { heldChecks, type MergeAsk, type MergeOutcome, type MergeRead } from './merge-step.js';
+import { isObject, mergeState } from './pr-checks.js';
 import { commentFromGql, pullFromGql, reviewFromGql } from './read-model/normalize.js';
 import type { WriteAnswer } from './read-model/write-answer.js';
-import { prNumber, prRepo } from './pull-requests.js';
+import { aliasOf, prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
 import {
-  CHANGED_MESSAGE, clearSentDrafts, countMerged, githubRefusal, markMerged, MERGE_NO_PERMISSION, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE, PR_ROUTE,
+  answerMerge, CHANGED_MESSAGE, clearSentDrafts, githubRefusal, MERGE_NO_PERMISSION, type MergeHostDeps, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE, PR_ROUTE,
   type PrRouteDeps, type PrTarget, prTarget, readPrFile, RERUN_NO_PERMISSION, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
 } from './server-pr.js';
 import { gitlabComment, gitlabEdit, gitlabLineComment, gitlabMerge, gitlabReply, gitlabRerun, gitlabResolve, gitlabReview } from './server-pr-gitlab.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { badRequest, refuse } from './server-review.js';
 import { type AnswerOf, BODY_MAX, editOf, storeWriteAnswer, TITLE_MAX } from './server-repos.js';
-import { PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX } from './types.js';
+import type { Refusal } from './server-tasks.js';
+import { type MergeMethod, PR_BODY_MAX, type PrReviewEventInput, REVIEW_TEXT_MAX } from './types.js';
 
+const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_FORBIDDEN = 403;
@@ -35,10 +38,9 @@ const SUBMITTING_MESSAGE = 'a revisão já está sendo enviada';
 
 const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
 
-// The PR as GitHub answers it on this request, open, and at `head` when one is given: never comment on, nor merge, code the page did not
-// show. The merge route also takes a merged PR (#849), which it counts as its own. A lean read (#187): the guards' fields only. Undefined once
-// the refusal is out
-async function openPr(deps: PrRouteDeps, res: Response, url: string, head?: string, { allowMerged = false }: { allowMerged?: boolean } = {}): Promise<PrGuard | undefined> {
+// The PR as GitHub answers it on this request, open, and at `head` when one is given: never comment on code the page did not show. A lean read
+// (#187): the guards' fields only. Undefined once the refusal is out
+async function openPr(deps: PrRouteDeps, res: Response, url: string, head?: string): Promise<PrGuard | undefined> {
   let view: PrGuard;
   try {
     view = parseGuard(await deps.gql(PR_GUARD_QUERY, { url }));
@@ -46,11 +48,15 @@ async function openPr(deps: PrRouteDeps, res: Response, url: string, head?: stri
     githubRefusal(deps, res, err, `pr #${prNumber(url)}`);
     return undefined;
   }
-  if (allowMerged && view.state === 'merged') return view;
-  if (view.state !== 'open') refuse(res, { status: HTTP_CONFLICT, message: NOT_OPEN_MESSAGE });
-  else if (head !== undefined && head !== view.head) refuse(res, { status: HTTP_CONFLICT, message: STALE_MESSAGE });
-  else return view;
+  const refusal = closedOrMoved(view, head);
+  if (refusal === undefined) return view;
+  refuse(res, refusal);
   return undefined;
+}
+
+function closedOrMoved(view: PrGuard, head: string | undefined): Refusal | undefined {
+  if (view.state !== 'open') return { status: HTTP_CONFLICT, message: NOT_OPEN_MESSAGE };
+  return head !== undefined && head !== view.head ? { status: HTTP_CONFLICT, message: STALE_MESSAGE } : undefined;
 }
 
 // A mutation through gh: its data, or undefined once GitHub's refusal is out as the 502 with its message as it came (a missing scope, a merge
@@ -191,6 +197,52 @@ function registerThreadRoutes(app: Express, deps: PrRouteDeps): void {
   });
 }
 
+// What the guard alone refuses a merge for: never code the page did not show, nor what GitHub would refuse after the read (#854)
+function mergeRefusal(view: PrGuard, { method, head }: MergeAsk): Refusal | undefined {
+  const refusal = closedOrMoved(view, head);
+  if (refusal !== undefined) return refusal;
+  if (!view.canPush) return { status: HTTP_FORBIDDEN, message: MERGE_NO_PERMISSION };
+  return view.methods.includes(method) ? undefined : { status: HTTP_BAD_REQUEST, message: METHOD_MESSAGE };
+}
+
+/** A merge on GitHub (#592, #1240): the guard read now, then the merge at the head asked. A PR GitHub already merged is 'already' (#849). */
+export async function mergeOnGithub(deps: MergeHostDeps, url: string, ask: MergeAsk): Promise<MergeOutcome> {
+  let what: 'read' | 'write' = 'read';
+  try {
+    const view = parseGuard(await deps.gql(PR_GUARD_QUERY, { url }));
+    if (view.state === 'merged') return { kind: 'already' };
+    const refusal = mergeRefusal(view, ask);
+    if (refusal !== undefined) return { kind: 'refused', refusal };
+    what = 'write';
+    const data = await deps.gqlJson(MERGE_MUTATION, mergeVariables(view.id, ask.head, ask.method));
+    deps.log.info(`pr #${prNumber(url)} merged from the Hive (${ask.method})`);
+    const publish = async (): Promise<void> => {
+      await storeWriteAnswer(deps, prRepo(url), prAnswer(url, at(data, 'mergePullRequest', 'pullRequest')));
+      deps.notifyPrReview(url);
+    };
+    return { kind: 'merged', publish };
+  } catch (err) {
+    return { kind: 'failed', err, what };
+  }
+}
+
+/** A GitHub PR as an approval's merge decides on it (#1240): the guard, then its merge state and checks in one answer. A check it cannot read throws,
+ * so the approval asks again rather than decide without it. */
+export async function readGithubMerge({ gql }: Pick<PrRouteDeps, 'gql'>, url: string): Promise<MergeRead> {
+  const { state, head, canPush, methods } = parseGuard(await gql(PR_GUARD_QUERY, { url }));
+  const guard = { state, head, canPush, methods };
+  if (state !== 'open') return { ...guard, mergeState: 'unknown' };
+  const data = await gql(ciQuery([url]) ?? '');
+  const [ci] = parseCi([url], data);
+  if (ci === undefined) throw new Error('not a readable checks answer');
+  const status = ci.conflicting === true ? 'conflicts' : mergeState(aliasOf(data, 0)?.mergeStateStatus);
+  const checks = status === 'blocked' ? heldChecks(ci) : undefined;
+  return { ...guard, mergeState: status, ...(ci.base === undefined ? {} : { base: ci.base }), ...(checks === undefined ? {} : { checks }) };
+}
+
+/** The methods a GitHub PR's repository allows now (#1240). */
+export const githubMethods = async ({ gql }: Pick<PrRouteDeps, 'gql'>, url: string): Promise<MergeMethod[]> => parseGuard(await gql(PR_GUARD_QUERY, { url })).methods;
+
 // mergear (#592): a method the repository allows, at the head the page showed; #592's rule on a task's PR. A PR without a task only merges (#758).
 // A GitLab MR merges on GitLab (#1061)
 function registerMergeRoute(app: Express, deps: PrRouteDeps): void {
@@ -200,16 +252,7 @@ function registerMergeRoute(app: Express, deps: PrRouteDeps): void {
     const { method, head } = bodyOf(req);
     if (!isMergeMethod(method) || !isOid(head)) return badRequest(res, MERGE_MESSAGE);
     if (found.ref.host !== GITHUB_HOST) return gitlabMerge(deps, res, found, { method, head });
-    const view = await openPr(deps, res, found.url, head, { allowMerged: true });
-    if (!view) return;
-    if (view.state === 'merged') return countMerged(deps, res, found);
-    if (!view.canPush) return refuse(res, { status: HTTP_FORBIDDEN, message: MERGE_NO_PERMISSION }); // #854: GitHub would refuse it after the read
-    if (!view.methods.includes(method)) return badRequest(res, METHOD_MESSAGE);
-    const sent = await mutate(deps, res, found.url, MERGE_MUTATION, mergeVariables(view.id, head, method));
-    if (!sent) return;
-    deps.log.info(`pr #${prNumber(found.url)} merged from the Hive (${method})`);
-    if (found.task !== undefined) await markMerged(deps, res, found.url, found.task);
-    await doneWith(deps, res, found.url, prAnswer(found.url, at(sent.data, 'mergePullRequest', 'pullRequest')));
+    await answerMerge(deps, res, found, await mergeOnGithub(deps, found.url, { method, head }));
   });
 }
 
