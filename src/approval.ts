@@ -3,6 +3,8 @@ import { askHandoff, needsHandoff } from './handoff.js';
 import { taskId, stageOf } from './tasks.js';
 import { advance, type EndOf, keepsRun, take, withoutHandover } from './transit.js';
 import { answerable, approvable, approvalEnd, approvalExit, exitOf } from './transitions.js';
+import { createsPending } from './on-approve.js';
+import { runsAgent } from './stage-agent.js';
 import { activityOf, slugOf, taskOfWorker, withActivity } from './activities.js';
 import { continueInPlace, dropWorker, releaseWorker, none, patchedWorker, type Reduced, releaseRun, withTask } from './reducer-kit.js';
 import { APPROVAL_HOLD_MAX_MIN, END, type Activity, type Task, type TaskApproval, type Stage, type Transition, type Worker, type State } from './types.js';
@@ -71,6 +73,25 @@ export function awaitApproval(state: State, ptyId: string, task: Task, verdict?:
   const until = iso(now + state.approvalMinutes * MINUTE_MS);
   const workers = state.workers.map((s) => (s.id === worker.id ? patchedWorker(s, { status: 'approval', question: undefined }) : s));
   return { state: withActivity(withTask({ ...state, workers }, task), { ...live, approval: { ...approval, until } }), effects: [{ type: 'hold', ptyId, until }] };
+}
+
+// #1240: back in a stage that creates tasks, with its decomposition still to write and its file there (the worktree), there is nothing for an agent
+// to redo
+function returns(state: State, task: Task): boolean {
+  const stage = stageOf(state.stages, task.stage);
+  const live = activityOf(state, taskId(task));
+  if (stage === undefined || !runsAgent(stage) || !createsPending(state, task)) return false;
+  return live?.worktree !== undefined && !live.worktreeGone && live.workerId === undefined && approvable(state, task, {});
+}
+
+/** Every task a move by hand or its source took to such a stage since `before` (#1240): it awaits approval there, so the fill starts no run. Never
+ * called for a transition, whose handover the agent must read. Run after settleEntries, which drops the approval of the stage left behind. */
+export function returnToApproval(before: readonly Task[], state: State): State {
+  const was = new Map(before.map((t) => [taskId(t), t.stage]));
+  return state.tasks.filter((t) => was.has(taskId(t)) && was.get(taskId(t)) !== t.stage && returns(state, t)).reduce((acc, task) => {
+    const live = activityOf(acc, taskId(task));
+    return live === undefined ? acc : withActivity(acc, { ...live, approval: { since: iso(Date.now()) } });
+  }, state);
 }
 
 /** Whether a worker whose stage ended may go on in place into `next` (the orchestrator's canContinue), asked on the state as if freed. */

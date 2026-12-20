@@ -17,7 +17,7 @@ import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEF
 import { pruneUsage } from './usage.js';
 import { disableRule, dropExpiredDisables, enableRule, namedDisables } from './usage-rules.js';
 import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit, checkpointCaptured, capturedFirst, freeSessionDone, openLocalTerminal, openSession, openTerminal, quit, restart, restarting, restored, restoreFailed, restoring, continueStage, stageStarted, stop } from './runs.js';
-import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, typeFeedback } from './approval.js';
+import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, returnToApproval, typeFeedback } from './approval.js';
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
 import { advance, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
@@ -422,7 +422,7 @@ function moveToStage(state: State, { taskId: id, stage: name, drop }: Extract<Hi
   const written = write ? withColumnWrite(task, entry, new Date().toISOString()) : task; // #889: marked until a poll shows the new column
   const entered = withTask(state, { ...enter(written, target), placedByHand: true }); // #670: the hand wins over the entry property
   const tasks = drop ? moveTask(entered.tasks, id, drop.before) : entered.tasks; // `before` is in the target stage now: the route checked it
-  return { state: unrouted(settleEntries(state.tasks, { ...entered, tasks }), id), effects: write ? [{ type: 'setColumn', itemId: id, column: entry }] : [] }; // #134: a move by hand drops the tries and the arrow
+  return { state: returnToApproval(state.tasks, unrouted(settleEntries(state.tasks, { ...entered, tasks }), id)), effects: write ? [{ type: 'setColumn', itemId: id, column: entry }] : [] }; // #134: a move by hand drops the tries and the arrow
 }
 
 /** The Comb's sources by name (#180): a kept source keeps its status, a new one starts empty, a removed one goes. What setSources and the
@@ -456,10 +456,10 @@ function poll(state: State, { source, items: listed, reads, tree }: Extract<Hive
   const order = replaceSegment(state.sourceOrder, source, listed.map((c) => c.item.itemId)); // what resetOrder sorts by; never written back
   const polledAt = new Date().toISOString();
   const merged = withoutLeft(state, mergeTasks(state.tasks, state.flows, { source, items: listed, ...(reads === undefined ? {} : { reads }) }, sources, order, state, polledAt));
-  return runActions(settleEntries(state.tasks, {
+  return runActions(returnToApproval(state.tasks, settleEntries(state.tasks, {
     ...withSync(merged.state, source, ({ error: _error, backoffUntil: _backoffUntil, ...status }) => ({ ...status, polledAt })), sourceOrder: order, error: undefined,
     ...(tree === undefined ? {} : { trees: { ...state.trees, [source]: tree } }), // #1213: a failed member read keeps the last ones
-  }), merged.effects);
+  })), merged.effects);
 }
 
 // #568: the tasks a poll let go (never started, closed on its source, of a removed source) leave as dropTask drops them: their relations closed
@@ -478,7 +478,7 @@ function itemRead(state: State, { source, itemId, entry }: Extract<HiveEvent, { 
   const task = state.tasks.find((c) => taskId(c) === itemId && c.item.source === source);
   if (task === undefined) return state;
   const seen = seenOne(task, entry, state.flows, state, new Date().toISOString()); // #889: a re-read is held to the poll's stale-read rule
-  return seen === undefined || seen === task ? state : settleEntries(state.tasks, { ...state, tasks: state.tasks.map((c) => (c === task ? seen : c)) }); // #568: undefined only for an unlisted entry, which a re-read never is; the guard narrows the type
+  return seen === undefined || seen === task ? state : returnToApproval(state.tasks, settleEntries(state.tasks, { ...state, tasks: state.tasks.map((c) => (c === task ? seen : c)) })); // #568: undefined only for an unlisted entry, which a re-read never is; the guard narrows the type
 }
 
 // The tasks of a stage the save removed go where destinationOf says (#861, vanished-stages.ts): a stopped one enters its destination through
