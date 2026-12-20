@@ -155,3 +155,19 @@ test('enviar agora goes to the latest designer session, with another one in focu
   await waitFor(() => expect(composer()).toBeNull());
   expect(posted('/threads')).toEqual([{ anchor: { ...ELEMENT, ...ON_PATH }, text: 'now', to: [designer.id] }]);
 });
+
+test('enviar agora to a picked new session makes the session it opened the pick (#1266)', async () => {
+  const user = userEvent.setup();
+  const opened = { ...SESSIONS[0], id: '0d1e2f3a-0000-4000-8000-000000000003' };
+  hive.answers['POST /tasks/I1/review/threads'] = { thread: 'T7', failed: [], reached: [opened.id] };
+  await pane(activityOf({ records: [{ id: 'a-I1', taskIds: ['I1'], sessions: [...SESSIONS, opened] }] }));
+  screen.getByRole('button', { name: 'sessão' }).focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('menuitem', { name: 'nova sessão ›' }));
+  await user.click(toggle());
+  anchor(ELEMENT);
+  await user.type(field(), 'now');
+  await user.click(screen.getByRole('button', { name: 'enviar agora' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'sessão' })).toHaveTextContent('para claude 0d1e2f3a · escolhida'));
+  expect(posted('/threads')).toEqual([{ anchor: { ...ELEMENT, ...ON_PATH }, text: 'now', to: ['new'] }]);
+});

@@ -49,8 +49,11 @@ function wordOf(item: DesignComment, sessions: ReviewPane['sessions']): string {
 // enviar on a draft (#113): sent now as a conversation to the footer's recipient; the draft goes once the thread is stored, a refusal keeps
 // it. The server pins every new thread (#111), so the sent comment takes the file's next pin
 async function sendDraft(model: DesignCommentsModel, item: DesignComment): Promise<unknown> {
-  const sent = await sendComment(model.reviewKey, { anchor: item.anchor, text: item.text, to: [model.recipient.session] });
-  return sent === undefined ? undefined : dropDraft(model.reviewKey, item.id);
+  const to = model.recipient.session;
+  const sent = await sendComment(model.reviewKey, { anchor: item.anchor, text: item.text, to: [to] });
+  if (sent === undefined) return undefined;
+  model.landed(to, sent.reached);
+  return dropDraft(model.reviewKey, item.id);
 }
 
 // reabrir (#113): resolve false drops resolved and the agent's mark, so the thread reads com o agente; a note then goes to its reply target

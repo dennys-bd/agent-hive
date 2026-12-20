@@ -133,3 +133,63 @@ test('without the agent the list offers only a new plain session, the designer s
   await screen.findByText('a draft');
   expect(await openPicker(user)).toEqual(['designer 750fe5b0', 'claude 1a2b3c4d', 'nova sessão ›']);
 });
+
+const SUBMIT = '/tasks/I1/review/submit';
+const submittedTo = (): unknown[] => callsTo(hive, 'POST', SUBMIT).map((c) => (c.body as { to: string }).to);
+
+// The session each send reached is OLDER: neither the default nor the session in focus, so only a pick can name it
+test.each([['nova sessão ›', 'new'], ['nova sessão designer ›', NEW_DESIGN_SESSION]])('after sending to a picked %s, the pick is the session it opened and the next send goes there (#1266)', async (entry, to) => {
+  const user = userEvent.setup();
+  hive.answers[`POST ${SUBMIT}`] = { failed: [], reached: [OLDER.id] };
+  render(<Panel activity={onTask(PLAIN, OLDER, DESIGNER)} />);
+  await says('a última sessão de designer');
+  await pick(user, entry);
+  await user.click(sendAll());
+  await says('para claude designer 0d1e2f3a · escolhida');
+  await waitFor(() => expect(sendAll()).toBeEnabled());
+  await user.click(sendAll());
+  await waitFor(() => expect(submittedTo()).toEqual([to, OLDER.id]));
+});
+
+test('a draft\'s send to a picked new session follows it too (#1266)', async () => {
+  const user = userEvent.setup();
+  hive.answers['POST /tasks/I1/review/threads'] = { thread: 'T7', failed: [], reached: [OLDER.id] };
+  render(<Panel activity={onTask(PLAIN, OLDER, DESIGNER)} />);
+  await says('a última sessão de designer');
+  await pick(user, 'nova sessão ›');
+  await user.click(within(screen.getByText('a draft').closest('li') as HTMLElement).getByRole('button', { name: 'enviar' }));
+  await says('para claude designer 0d1e2f3a · escolhida');
+});
+
+test('a failed send, and a pick changed while the send runs, keep the pick (#1266)', async () => {
+  const user = userEvent.setup();
+  hive.answers[`POST ${SUBMIT}`] = { failed: ['new'], reached: [] };
+  render(<Panel activity={onTask(PLAIN, OLDER, DESIGNER)} />);
+  await says('a última sessão de designer');
+  await pick(user, 'nova sessão ›');
+  await user.click(sendAll());
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('não entregue a nova sessão'));
+  await waitFor(() => expect(sendAll()).toBeEnabled());
+  expect(line()).toHaveTextContent('para nova sessão · escolhida');
+  hive.answers[`POST ${SUBMIT}`] = { failed: [], reached: [OLDER.id] };
+  const held = holdRoute('POST', SUBMIT);
+  await user.click(sendAll());
+  await waitFor(() => expect(held.count()).toBe(1));
+  await pick(user, /1a2b3c4d/);
+  held.release();
+  await waitFor(() => expect(sendAll()).toBeEnabled());
+  expect(line()).toHaveTextContent('para claude 1a2b3c4d · escolhida');
+});
+
+test('a default is never turned into a pick: the next one finds the session by itself (#1266)', async () => {
+  const user = userEvent.setup();
+  hive.answers[`POST ${SUBMIT}`] = { failed: [], reached: [PLAIN.id] };
+  const view = render(<Panel activity={onTask(PLAIN)} />);
+  await says('nenhuma sessão de designer · abre uma nova em #1');
+  await user.click(sendAll());
+  await waitFor(() => expect(submittedTo()).toEqual([NEW_DESIGN_SESSION]));
+  await waitFor(() => expect(sendAll()).toBeEnabled());
+  expect(line()).toHaveTextContent('nenhuma sessão de designer · abre uma nova em #1');
+  view.rerender(<Panel activity={onTask(PLAIN, DESIGNER)} />);
+  expect(line()).toHaveTextContent('para claude designer 750fe5b0 · a última sessão de designer');
+});
