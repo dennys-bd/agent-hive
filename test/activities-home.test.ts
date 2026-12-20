@@ -33,14 +33,16 @@ test('recentActivities orders the tasks by their sessions\' last use, newest fir
   const inReview = { ...record('2', ['2026-09-28T09:00:00Z']), prs: [{ url: 'https://github.com/o/r/pull/2', state: 'open' as const }] };
   const activityRecords = [record('1', ['2026-09-27T10:00:00Z', '2026-09-28T08:00:00Z']), inReview, record('3', [''])];
   const rows = recentActivities({ tasks, workers: [worker('a', 'I1', 'working')], activities: [live('1')], activityRecords });
-  assert.deepEqual(rows.map((row) => [row.task.item.id, row.status, row.lastUsedAt]), [['2', 'review', '2026-09-28T09:00:00Z'], ['1', 'working', '2026-09-28T08:00:00Z']]);
+  assert.deepEqual(rows.map((row) => [row.task.item.id, row.status, row.lastUsedAt]), [['2', 'empty', '2026-09-28T09:00:00Z'], ['1', 'working', '2026-09-28T08:00:00Z']]);
+  assert.deepEqual(rows.map((row) => row.isPrOpen), [true, undefined]);
   assert.equal(recentActivities({ tasks, workers: [], activities: [], activityRecords }, 1).length, 1, 'at most the limit');
 });
 
-test('recentActivities reads the stages: a task queued in a stage that runs reads its open PR as new, not review (#15)', () => {
+test('recentActivities reads the stages: a task queued in a stage that runs is not an open PR to show (#15, #1268)', () => {
   const inReview = { ...record('2', ['2026-09-28T09:00:00Z']), prs: [{ url: 'https://github.com/o/r/pull/2', state: 'open' as const }] };
   const rows = recentActivities({ tasks: [task('2')], workers: [], activities: [], activityRecords: [inReview], stages: [{ name: 'dev', from: {}, prompt: 'p' }] });
-  assert.deepEqual(rows.map((row) => row.status), ['new']);
+  assert.deepEqual(rows.map((row) => row.status), ['empty']);
+  assert.equal(rows[0]?.isPrOpen, undefined);
 });
 
 test('relativeTime reads now, minutes, hours of today, yesterday and days (redesign 08)', () => {

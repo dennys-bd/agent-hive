@@ -1,7 +1,7 @@
 // The one press of an approval (#1240): its words and what it does, by the task's approveCase, for the status box, the menus, the card, the A key
 // and the search, so none says less than it does.
 import { activityOf } from '../../activities';
-import { approvalMerges, approvalPrs, pendingConditions } from '../../on-approve';
+import { approvalMerges, approvalPrs } from '../../on-approve';
 import { prRepo } from '../../pull-requests';
 import type { State, Task } from '../../types';
 import { act } from '@/components/actions';
@@ -11,7 +11,6 @@ import { readApprovalPrs, shownHeads } from '@/lib/approval-prs';
 import { rememberedMethods } from '@/lib/merge-method';
 import { pressMerge } from '@/lib/merge-press';
 import { taskRef } from '@/lib/operations-activity';
-import { listOf } from '@/lib/settings-languages';
 import { answerableActivity, type ApproveCase, approveCase, createsTasks } from '@/lib/task-state';
 
 /** What the approve button says in a case: the create button's words while tasks are to be created, the merge said before the press. */
@@ -23,15 +22,9 @@ export function approveLabel(task: Task, state: State, hiveSource: boolean): str
   return t(which === 'plain' ? 'approval.approve' : 'approval.approveMerge');
 }
 
-const OFF: readonly ApproveCase[] = ['blocked', 'merging', 'checks'];
-/** Whether the press would do nothing now: a wait's conditions still to pass, or a merge under way. */
+const OFF: readonly ApproveCase[] = ['merging', 'checks'];
+/** Whether the press would do nothing now: a merge is under way. */
 export const isApproveOff = (which: ApproveCase): boolean => OFF.includes(which);
-
-/** Why a blocked approval is off: the wait's conditions still to pass; none in any other case. */
-export function approveReason(task: Task, state: State): string | undefined {
-  const pending = pendingConditions(state, task);
-  return pending.length === 0 ? undefined : t('approval.stillToPass', { conditions: listOf(pending.map((c) => t(`wait.cond.${c}`)), t('settings.formatters.and')) });
-}
 
 /** POST …/approve: with a merge, the method this viewer last picked in each repository and the commits this window read. A refused press reads them
  * again: its toast says what changed, and the next press goes with what is there now. */

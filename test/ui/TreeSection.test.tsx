@@ -163,3 +163,10 @@ test('a member\'s row is a link to its issue that opens no details and lights no
   await user.click(within(section()).getByRole('button', { name: 'recolher #1 Task 1' }));
   expect(labels()).toEqual(['#1 Task 1']); // the section stays, the tree being whole behind it
 });
+
+test('a row of an idle task with an open PR reads PR aberto (#1268)', () => {
+  const base = state();
+  const pr = { id: 'r-2', taskIds: ['I2'], sessions: [], prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }] };
+  render(<Section s={{ ...base, activityRecords: [...base.activityRecords, pr] }} open="I1" />);
+  expect(within(rows()[1]).getByText('PR aberto')).toHaveClass('text-external');
+});

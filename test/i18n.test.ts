@@ -16,8 +16,8 @@ test('statusText and workerEventText follow the language: tool shows the detail,
   setLanguage('pt');
   assert.equal(statusText('empty'), 'vazio');
   assert.equal(statusText('waiting'), 'esperando você');
-  assert.equal(statusText('review'), 'aguardando review');
-  assert.equal(statusText('approval'), 'aguardando aprovação');
+  assert.equal(statusText('approval'), 'review');
+  assert.equal(statusText('external'), 'espera externa');
   assert.equal(workerEventText({ kind: 'starting' }), 'iniciando');
   assert.equal(workerEventText({ kind: 'tool', detail: 'Bash: pnpm test' }), 'Bash: pnpm test');
   assert.equal(workerEventText({ kind: 'waiting', detail: 'permission_prompt' }), 'aguardando: permission_prompt');
@@ -29,7 +29,8 @@ test('statusText and workerEventText follow the language: tool shows the detail,
   setLanguage('en');
   assert.equal(statusText('working'), 'working');
   assert.equal(statusText('waiting'), 'waiting for you');
-  assert.equal(statusText('approval'), 'awaiting approval');
+  assert.equal(statusText('approval'), 'review');
+  assert.equal(statusText('external'), 'external wait');
   assert.equal(workerEventText({ kind: 'prompt' }), 'prompt sent');
   assert.equal(workerEventText({ kind: 'tool', detail: 'Bash: pnpm test' }), 'Bash: pnpm test');
   assert.equal(workerEventText({ kind: 'waiting', detail: 'idle_prompt' }), 'waiting: idle_prompt');
@@ -321,10 +322,9 @@ test('the per-workspace commands editor reads as the handoff writes it, in both 
   }
 });
 
-test('a wait\'s CI card copy reads as the spec writes it, in both languages (#834)', () => {
-  const keys = ['stageCi.waiting', 'stageCi.waitingPr', 'stageCi.failed'] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando CI · {n}/{total}', 'aguardando PR', 'CI falhou: {list}']);
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for CI · {n}/{total}', 'waiting for PR', 'CI failed: {list}']);
+test('a failed CI\'s copy reads as the spec writes it, in both languages (#834)', () => {
+  assert.equal(MESSAGES.pt['stageCi.failed'], 'CI falhou: {list}');
+  assert.equal(MESSAGES.en['stageCi.failed'], 'CI failed: {list}');
 });
 
 test('the CI condition\'s Settings copy reads as the spec writes it, in both languages, and never says rodar (#834)', () => {
@@ -386,9 +386,9 @@ test('the decomposition dialog\'s hive variant reads in both languages (#784)', 
 });
 
 test('the running block\'s copy reads as the spec writes it, in both languages (#914)', () => {
-  const keys = ['running.ci', 'running.commands', 'running.stage', 'running.loop', 'running.silent', 'running.skipped', 'running.output', 'running.stop'] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando CI', 'executando checks', 'etapa {name}', 'volta {n}/{max}', 'sem saída há {n} min · {name}', 'pulado', 'ver saída', 'parar']);
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for CI', 'running checks', 'stage {name}', 'loop {n}/{max}', 'no output for {n} min · {name}', 'skipped', 'see output', 'stop']);
+  const keys = ['running.commands', 'running.stage', 'running.loop', 'running.silent', 'running.skipped', 'running.output', 'running.stop'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['executando checks', 'etapa {name}', 'volta {n}/{max}', 'sem saída há {n} min · {name}', 'pulado', 'ver saída', 'parar']);
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['running checks', 'stage {name}', 'loop {n}/{max}', 'no output for {n} min · {name}', 'skipped', 'see output', 'stop']);
 });
 
 test('the tries and exhausted blocks\' copy reads as the spec writes it, in both languages (#916)', () => {
@@ -962,10 +962,16 @@ test('the tier fields keep cheap and strong as is; the accessible name starts wi
 });
 
 test('the needs-you dots\' tooltips (#1128): one per status, in both languages', () => {
-  const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval', 'tasks.needsYou.review'] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} awaiting approval', '{n} in review, awaiting approval']);
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} aguardando aprovação', '{n} em review, aguardando aprovação']);
+  const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} in review']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} em review']);
   assert.equal(Object.hasOwn(MESSAGES.en, 'flow.node.waiting') || Object.hasOwn(MESSAGES.pt, 'flow.node.waiting'), false, 'the node reads tasks.needsYou now');
+});
+
+test('the copy of the conditions line, your turn and the approve reason is gone, in both languages (#1268)', () => {
+  for (const key of ['wait.foot.yourTurn', 'wait.foot.waiting', 'wait.foot.title', 'wait.conditions', 'wait.state.passed', 'wait.state.approval', 'tasks.needsYou.review', 'approval.stillToPass', 'stageCi.waiting', 'stageCi.waitingPr', 'running.ci', 'status.review']) {
+    assert.equal(key in MESSAGES.en || key in MESSAGES.pt, false, key);
+  }
 });
 
 test('the benchmark run card names the usage rule holding its run (#1151), in both languages', () => {
@@ -993,4 +999,10 @@ test('the flow chart\'s legends say when an arrow with one exit and with several
     'clique numa etapa ou numa seta para editar · tracejado = automática que volta a uma etapa anterior, com tentativas · contínua = sua, sem limite, ou outra automática · a seta por cima volta para a própria etapa · uma seta com várias saídas lista todas na pílula, cada uma com as suas tentativas: contínua quando uma delas é sua, tracejada quando todas são automáticas',
     'clique numa etapa para editá-la · tracejado = automática que volta, com tentativas, ou várias saídas, todas automáticas · etiqueta = veredito',
   ]);
+});
+
+test('the external wait\'s and the open PR\'s copy reads as the spec writes it, in both languages (#1268)', () => {
+  const keys = ['wait.foot.one', 'wait.foot.many', 'task.prOpen', 'start.stopsForApproval'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for {name}', 'waiting: {list}', 'PR open', '{stage} · awaits your approval']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando {name}', 'aguardando: {list}', 'PR aberto', '{stage} · aguarda sua aprovação']);
 });

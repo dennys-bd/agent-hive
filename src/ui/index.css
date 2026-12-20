@@ -39,7 +39,7 @@
   --color-working: var(--working);
   --color-waiting: var(--waiting);
   --color-review: var(--review);
-  --color-approval: var(--approval);
+  --color-external: var(--external);
   --color-backoff: var(--backoff);
   --color-git-modified: var(--git-modified);
   --color-git-added: var(--git-added);

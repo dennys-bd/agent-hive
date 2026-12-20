@@ -12,6 +12,7 @@ import { t, tPlural } from '@/i18n';
 import { ciLines, commandLines, evaluateLines, lineDuration, type RunningLine, type RunningMark, silence } from '@/lib/running-lines';
 import { stageStopPath } from '@/lib/stage-stop';
 import { viaTries } from '@/lib/tries';
+import { waitText } from '@/lib/wait-text';
 
 // The details panel's block while a stage runs with no agent (#914): a wait's CI, a commands stage or an evaluation (#877), one line per check, command or reviewer with its
 // time, the loop the task came through, a silent command's line, ver saída and parar. DetailPanel shows it in place of the status box.
@@ -20,13 +21,15 @@ const MUTED = 'text-muted-foreground';
 const GLYPH: Record<RunningMark, ReactNode> = { done: '✓', failed: '✕', running: <Spinner />, skipped: '', queued: '' };
 // Colour only for status: a failure destructive, the running line working; a queued or skipped line is muted whole
 const GLYPH_TONE: Record<RunningMark, string> = { done: '', failed: 'text-destructive', running: 'text-working', skipped: '', queued: '' };
+// #1268: in a wait the CI is someone else's work, so its running check takes the external light blue, and a passed one the green working has
+const WAIT_GLYPH_TONE: Record<RunningMark, string> = { ...GLYPH_TONE, done: 'text-working', running: 'text-external' };
 const isQuiet = (mark: RunningMark): boolean => mark === 'queued' || mark === 'skipped';
 
-function Line({ line, now }: { line: RunningLine; now: number }) {
+function Line({ line, now, isWait }: { line: RunningLine; now: number; isWait: boolean }) {
   const time = lineDuration(line, now);
   return (
     <li className={`flex items-center gap-2 ${isQuiet(line.mark) ? MUTED : ''}`}>
-      <span aria-hidden="true" className={`w-3 shrink-0 text-center ${GLYPH_TONE[line.mark]}`}>{GLYPH[line.mark]}</span>
+      <span aria-hidden="true" className={`w-3 shrink-0 text-center ${(isWait ? WAIT_GLYPH_TONE : GLYPH_TONE)[line.mark]}`}>{GLYPH[line.mark]}</span>
       <span className="min-w-0 flex-1 truncate font-mono">{line.name}</span>
       {line.mark === 'skipped' && <span>{t('running.skipped')}</span>}
       {time !== undefined && <span className={`tabular-nums ${MUTED}`}>{time}</span>}
@@ -34,10 +37,10 @@ function Line({ line, now }: { line: RunningLine; now: number }) {
   );
 }
 
-interface Shown { title: string; stage: string; lines: RunningLine[]; silent?: string }
+interface Shown { title: string; stage: string; lines: RunningLine[]; silent?: string; wait?: 'external' | 'destructive' } // wait (#1268): the title's tone in a wait
 
 // What the block shows: a commands stage's commands with a silent command's line, or a wait's checks; nothing while neither is in flight
-function shownOf(live: Activity | undefined, state: State, now: number): Shown | undefined {
+function shownOf(task: Task, live: Activity | undefined, state: State, now: number): Shown | undefined {
   const run = live?.commands;
   if (run !== undefined) {
     const names = stageOf(state.stages, run.stage)?.commands ?? [];
@@ -53,7 +56,9 @@ function shownOf(live: Activity | undefined, state: State, now: number): Shown |
     return { title, stage: judged.stage, lines: evaluateLines(judged, stage, t('settings.stages.evaluate.judge')) };
   }
   const ci = live?.ci;
-  return ci === undefined ? undefined : { title: t('running.ci'), stage: ci.stage, lines: ciLines(ci) };
+  if (ci === undefined) return undefined;
+  const { text, isFailed } = waitText(task, state);
+  return { title: text, stage: ci.stage, lines: ciLines(ci), wait: isFailed ? 'destructive' : 'external' };
 }
 
 // ver saída: a commands stage's execution in its console tab; an evaluation has none; a wait's running check on GitHub, the one that started first (the first spinner in
@@ -79,23 +84,25 @@ function RunningActions({ task, live, lines }: { task: Task; live: Activity; lin
   );
 }
 
-/** The running block (#914): the header, a line per check or command, volta n/max, the silence line and the actions, in the working tone; a
+/** The running block (#914): the header, a line per check or command, volta n/max, the silence line and the actions, in the working tone, or a wait's light blue (#1268); a
  * silent command does not change the tone. Nothing while the task's live activity holds none of `ci`, `commands` and `evaluate`. */
 export function RunningBlock({ task, state }: { task: Task; state: State }) {
   const live = activityOf(state, task.item.itemId);
   const now = Date.now();
-  const shown = shownOf(live, state, now);
+  const shown = shownOf(task, live, state, now);
   useTick(shown?.lines.some((line) => line.mark === 'running') === true);
   if (live === undefined || shown === undefined) return null;
   const tries = viaTries(state, live);
+  const isWait = shown.wait !== undefined;
+  const titleTone = shown.wait === 'destructive' ? 'text-destructive' : isWait ? 'text-external' : 'text-working';
   return (
-    <section aria-label={shown.title} className="flex flex-col gap-2 rounded-lg border border-working bg-working/12 p-2.5 text-xs">
+    <section aria-label={shown.title} className={`flex flex-col gap-2 rounded-lg border p-2.5 text-xs ${isWait ? 'border-external bg-external/12' : 'border-working bg-working/12'}`}>
       <div className="flex items-center gap-2">
-        <span className="font-medium text-working">{shown.title}</span>
+        <span className={`font-medium ${titleTone}`}>{shown.title}</span>
         <span className={`ml-auto ${MUTED}`}>{t('running.stage', { name: shown.stage })}</span>
       </div>
       {/* ponytail: two PRs reporting the same check name with no link share a key; React warns, nothing breaks */}
-      <ul className="flex flex-col gap-1">{shown.lines.map((line) => <Line key={`${line.name}${line.url ?? ''}`} line={line} now={now} />)}</ul>
+      <ul className="flex flex-col gap-1">{shown.lines.map((line) => <Line key={`${line.name}${line.url ?? ''}`} line={line} now={now} isWait={isWait} />)}</ul>
       {tries !== undefined && <p className={MUTED}>{t('running.loop', { n: tries.n, max: tries.max })}</p>}
       {shown.silent !== undefined && <p className={MUTED}>{shown.silent}</p>}
       <RunningActions task={task} live={live} lines={shown.lines} />

@@ -90,7 +90,7 @@ test('Nova atividade opens on the closed task field; Enter opens the search, eac
   await screen.findByRole('combobox', { name: 'origin/main' });
   expect(screen.getByRole('switch', { name: 'executar no local, sem worktree' })).not.toBeChecked();
   expect(screen.getByText('backlog → dev → in review')).toBeInTheDocument();
-  expect(screen.getByText('in review · aguardando aprovação')).toBeInTheDocument();
+  expect(screen.getByText('in review · aguarda sua aprovação')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: /executar etapas/ }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(posts()).toEqual([['/tasks/I9/start', { base: null, local: false }]]);

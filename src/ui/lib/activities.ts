@@ -6,7 +6,8 @@ import { activityOf, keptTerminalsIn, localActivityId, recordOf, recordsOf, work
 import type { Activity as LiveActivity, ActivityRecord, Task, TaskPr, Session, SleepCause, SleptRun, Terminal, Worker, State, Status } from '../../types';
 import { type CenterLayout, groupsOf } from '@/lib/center-layout';
 import { localReview, type ReviewKey, taskReview } from '@/lib/review-events';
-import { isLive, taskState } from '@/lib/task-state';
+import { isLive, isPrOpen, taskState } from '@/lib/task-state';
+import type { TaskState } from '@/lib/status';
 
 /** A run that ended with its session kept (#672): its tab stays, sleeping, until it closes or the session continues. `run` names it as its
  * live run was named. A sleeping terminal is one too (#696), with no session. */
@@ -30,13 +31,14 @@ export interface TaskActivitySession { session?: Session; run?: LiveRun; status:
 /** A task's activity (#457): its live activity and that activity's record (#629), every record of the task oldest first, its live runs in
  * liveRuns order (the stage run first), its sessions (#614: every kept one, then the live runs not kept yet), its status, the oldest and the
  * newest start of its workers, and whether one of its workers runs as automation (a worker that is not a free session, #459). The status is
- * its task's state (#663), review and approval included once no session works; `empty` with none (a task running terminals only, or nothing,
+ * its task's state (#663), approval and the external wait included once no session works; `empty` with none (a task running terminals only, or nothing,
  * #647). */
 export interface TaskActivity {
   kind: 'task'; activity: LiveActivity; record: ActivityRecord; records: ActivityRecord[]; task: Task; runs: LiveRun[]; sessions: TaskActivitySession[];
   slept?: SleepingRun[]; // #672: absent reads as none
   terminals?: KeptTerminal[]; sleeping?: boolean; // #696: activitiesOf sets both; a test's literal may leave them out
-  status: Status; startedAt?: string; lastStartedAt?: string; worker: boolean;
+  status: Exclude<TaskState, 'new'>; isPrOpen?: true; // #1268: stopped with an open PR, which its row says in place of stopped
+  startedAt?: string; lastStartedAt?: string; worker: boolean;
 }
 
 /** A kept local session as the sidebar and the local menu list it (#590): the session, and the live run continuing it with that run's status;
@@ -157,6 +159,7 @@ function taskActivityOf(task: Task, state: Slice): TaskActivity | undefined {
   return {
     kind: 'task', activity, record, records: recordsOf(state, task.item.itemId), task, runs, slept,
     sessions: taskSessions(activity, runs, workers, kept), terminals, sleeping: isSleeping(runs, kept.length, terminals, slept), status: current === 'new' ? 'empty' : current, // a listed activity's task is never new: it has one
+    ...(isPrOpen(task, state) ? { isPrOpen: true as const } : {}),
     startedAt: oldest(starts), lastStartedAt: newest(starts), worker: workers.some((worker) => !worker.freeSession),
   };
 }

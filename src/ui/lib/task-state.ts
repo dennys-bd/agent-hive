@@ -1,16 +1,16 @@
 // The task's own status (#663): what the flow's task, the detail's status box, the home's recent rows and the Activities sidebar show. A
-// session at work says what is happening now; once none works or waits, the activity has ended its cycle and review and approval are the
-// task's, read from its records and its activity. Derived: nothing of it is stored. Relative .js imports: node --test loads it through home.ts.
+// session at work says what is happening now; once none works or waits, the task waits for something outside, or for the user, or for nobody
+// (#1268). Derived: nothing of it is stored. Relative .js imports: node --test loads it through home.ts.
 import { activityOf, prsOf } from '../../activities.js';
-import { approvalMerges, approvalPrs, createsPending, currentMerge, pendingConditions } from '../../on-approve.js';
+import { approvalMerges, approvalPrs, createsPending, currentMerge, heldConditions, isApprovalMerging } from '../../on-approve.js';
 import { hasOpenPr } from '../../pull-requests.js';
 import { inAction, isQueued, type WorkersState, workersOf } from '../../tasks.js';
 import { TRIES_OUT, type Activity, type Task, type State, type Worker } from '../../types.js';
 import { mergeWord } from './merge-words.js';
 import { mostUrgent, type TaskState } from './status.js';
 
-/** What taskState reads: the workers and activities, and the stages, whose queue keeps an open PR from reading review (#15). Without them no
- * task is queued, so a caller that holds none (a test, the terminal's harness) reads an open PR as review, as before. */
+/** What taskState reads: the workers and activities, and the stages, which say what holds a wait (#1268) and whether the task is queued (#15).
+ * Without them no task is queued and a wait names no condition. */
 export type TaskStateInput = WorkersState & Partial<Pick<State, 'stages' | 'semaphores'>>;
 
 /** Whether a run is at work (#663): working or waiting, or waiting out an API error, which still holds its run (#805). A held approval run is
@@ -34,10 +34,10 @@ export function semaphoreWait(task: Task, state: TaskStateInput): SemaphoreWait 
   return waits.reduce<SemaphoreWait | undefined>((best, wait) => (best === undefined || rank(wait) < rank(best) ? wait : best), undefined);
 }
 
-/** The task's status (#663): the most urgent of its sessions at work; else working while a commands or an evaluate stage is in flight
- * (#15: the card's n/m says which); else review while any of its records has an open PR and the task is not queued to run (#15: review
- * wins over approval, as approving the PR can release it); else approval while its live activity awaits one (a wait reads review with an open PR whether or not its approval is pending, #1228, else approval while one is pending, #1181, else working, #1189); else empty; else new while the
- * task has no live activity (#727). */
+/** The task's status (#663, #1268), the first that holds: the most urgent of its sessions at work; external while its approval merges, or while
+ * something outside holds its wait, an approval pending or not; approval once only the user is missing; external in any other wait; working
+ * while a commands or an evaluate stage is in flight (#15); new with no live activity (#727); else empty. An open PR decides no status
+ * (isPrOpen): it only keeps a task whose activity was deleted under it from reading new. */
 export function taskState(task: Task, state: TaskStateInput): TaskState {
   const lined = new Set(Object.values(state.semaphores ?? {}).flatMap(({ line }) => line.map((waiter) => waiter.ptyId)));
   // #805: a run in a semaphore's line is not moving, so it reads backoff; a question to the user still outranks it (RANK)
@@ -45,35 +45,38 @@ export function taskState(task: Task, state: TaskStateInput): TaskState {
     .map((worker) => (lined.has(ptyOf(worker)) && worker.status === 'working' ? { ...worker, status: 'backoff' as const } : worker)));
   if (live !== 'empty') return live;
   const activity = activityOf(state, task.item.itemId);
-  if (activity?.wait !== undefined) { // #1228: an open PR reads review even with an approval pending (answerableActivity keeps approve open); no PR, the approval is the user's turn (#1181), else the user has nothing to do (#1189)
-    if (hasOpenPr(prsOf(state, task.item.itemId))) return 'review';
-    return activity.approval ? 'approval' : 'working';
-  }
+  if (isApprovalMerging(activity)) return 'external'; // the merge is the host's
+  if (heldConditions({ ...state, stages: state.stages ?? [] }, task).length > 0) return 'external';
+  if (activity?.approval !== undefined) return 'approval';
+  if (activity?.wait !== undefined) return 'external'; // its stage is gone, or every condition passed and the stage is not left yet
   if (inAction(activity)) return 'working';
-  if (hasOpenPr(prsOf(state, task.item.itemId)) && !isQueued(task, state.stages ?? [], state)) return 'review';
-  if (activity?.approval) return 'approval';
-  return activity === undefined ? 'new' : 'empty'; // #727: new until the task has an activity
+  return activity === undefined && !hasOpenPr(prsOf(state, task.item.itemId)) ? 'new' : 'empty';
 }
 
-/** The task's live activity while its approval is the user's to answer (#829): it carries one and no session of the task is live, so the
- * task reads approval or review. A session working, waiting or backing off is where the user answers instead. Every door to aprovar and
- * enviar feedback… reads this one rule (the status box, both menus, the A and F keys, the search, the feedback dialog and the flow's button), so
- * none is left open. */
+/** Whether all there is to say of the task is its open PR (#1268): words only, never a status. Not on one queued to run, which waits for its
+ * turn (#15). */
+export const isPrOpen = (task: Task, state: TaskStateInput): boolean =>
+  taskState(task, state) === 'empty' && hasOpenPr(prsOf(state, task.item.itemId)) && !isQueued(task, state.stages ?? [], state);
+
+/** The task's live activity while its approval is the user's to answer (#829, #1268): the task reads approval, so no session of it is live and
+ * nothing outside holds its wait; or the approval is merging, and the doors say how far it is. Every door to aprovar and enviar feedback…
+ * reads this one rule (the status box, both menus, the A and F keys, the search, the feedback dialog and the flow's button), so none is left open. */
 export function answerableActivity(task: Task, state: TaskStateInput): Activity | undefined {
   const live = activityOf(state, task.item.itemId);
-  return live?.approval !== undefined && !isLive(taskState(task, state)) ? live : undefined;
+  if (live?.approval === undefined) return undefined;
+  const status = taskState(task, state);
+  return status === 'approval' || (status === 'external' && isApprovalMerging(live)) ? live : undefined;
 }
 
 type ApproveState = Pick<State, 'stages' | 'activities' | 'activityRecords' | 'syncs'>;
 
-/** What approving the task does now (#1240): plain ends the stage; merge merges its open PRs first; create opens the create dialog; blocked, off
- * until the wait's other conditions pass; merging and checks, a run under way; refused, one that stopped and goes on with the next press. */
-export type ApproveCase = 'plain' | 'merge' | 'create' | 'blocked' | 'merging' | 'checks' | 'refused';
+/** What approving the task does now (#1240): plain ends the stage; merge merges its open PRs first; create opens the create dialog; merging and
+ * checks, a run under way; refused, one that stopped and goes on with the next press. A wait something outside holds never gets here (#1268). */
+export type ApproveCase = 'plain' | 'merge' | 'create' | 'merging' | 'checks' | 'refused';
 export function approveCase(task: Task, state: ApproveState, hiveSource: boolean): ApproveCase {
   const merge = activityOf(state, task.item.itemId)?.approval?.merge;
   if (merge?.state === 'running') return currentMerge(merge)?.pr.state === 'checks' ? 'checks' : 'merging';
   if (createsIssues(task, state, hiveSource)) return 'create';
-  if (pendingConditions(state, task).length > 0) return 'blocked';
   if (!approvalMerges(state, task) || approvalPrs(state, task).length === 0) return 'plain';
   return merge === undefined ? 'merge' : 'refused';
 }

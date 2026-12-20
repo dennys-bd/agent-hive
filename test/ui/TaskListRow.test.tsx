@@ -55,3 +55,20 @@ test('a click on the row\'s free area opens the task in the details panel; the r
   expect(onOpen).toHaveBeenCalledWith('I1');
   expect(row('I1')).not.toHaveAttribute('draggable');
 });
+
+test('the status cell says what an external wait waits for, whose button stays, and an idle task\'s open PR in words alone (#1268)', () => {
+  const since = '2026-12-20T10:00:00.000Z';
+  const flows: Flow[] = [{ name: 'feature', stages: [{ name: 'wait', from: {}, action: 'wait', conditions: ['approval', 'ci'] }], transitions: [] }];
+  const held = task('1', 'wait', {}, { approval: { since }, wait: { stage: 'wait', since, passed: [] }, ci: { stage: 'wait', since, reran: [], done: 4, total: 6 } });
+  const base = state([held, task('2', 'wait', {}, { auto: false })]);
+  const pr = { id: 'r-2', taskIds: ['I2'], sessions: [], prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }] };
+  render(<Harness state={{ ...base, flows, ...flatten(flows), activityRecords: [...base.activityRecords, pr] }} />);
+  const wait = within(row('I1')).getByText('aguardando CI · 4/6');
+  expect(wait).toHaveClass('text-external');
+  expect(wait.previousElementSibling).toHaveClass('bg-external');
+  expect(within(row('I1')).getByRole('button', { name: 'abrir' })).toBeInTheDocument();
+  expect(within(row('I1')).queryByRole('button', { name: 'aprovar' })).not.toBeInTheDocument();
+  const open = within(row('I2')).getByText('PR aberto');
+  expect(open).toHaveClass('text-external');
+  expect(open.previousElementSibling).toBeNull();
+});

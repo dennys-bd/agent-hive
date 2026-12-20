@@ -201,7 +201,7 @@ test('loadState maps the legacy Portuguese statuses, empties a worker with an un
   ].map((w) => ({ ...w, activityId: OWNER }));
   await writeFile(join(dir, 'state.json'), JSON.stringify({ ...initialState(0), ...owned, workers }));
   const loaded = await loadState(dir);
-  assert.deepEqual(loaded.workers.map((s) => s.status), ['working', 'waiting', 'review', 'empty', 'empty', 'working', 'review', 'empty']);
+  assert.deepEqual(loaded.workers.map((s) => s.status), ['working', 'waiting', 'empty', 'empty', 'empty', 'working', 'empty', 'empty'], 'review is no status any more (#1268)');
   assert.deepEqual(loaded.workers[0], { id: 'a', status: 'working', runId: uuid(1), activityId: OWNER, agent: 'claude' }, 'the sentence is dropped, the rest is kept');
   assert.equal('lastEvent' in loaded.workers[1], false);
   assert.deepEqual(loaded.workers[4], { id: 'e', status: 'empty' }, 'unknown status: only the id survives');

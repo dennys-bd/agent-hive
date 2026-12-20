@@ -1,6 +1,7 @@
 // The only place UI text lives, the main process's included (#242). No DOM at import time, so node:test covers t / statusText / workerEventText;
 // the React components call t() and re-render when the language changes, the main process calls setLanguage when it reads the config.
-import type { Language, WorkerEvent, WorkerEventKind, Status } from '../types.js';
+import type { Language, WorkerEvent, WorkerEventKind } from '../types.js';
+import type { TaskState } from './lib/status.js';
 import { isMac, isWindows } from './lib/shortcut-bindings.js';
 
 const en = {
@@ -182,8 +183,8 @@ const en = {
   'status.new': 'new', // #727
   'status.working': 'working',
   'status.waiting': 'waiting for you',
-  'status.review': 'awaiting review',
-  'status.approval': 'awaiting approval',
+  'status.approval': 'review', // #1268: a pending approval, read as review in every language
+  'status.external': 'external wait', // #1268: CI, reviews or the merge hold the wait; the surfaces say which
   'status.backoff': 'backing off', // #805: an API error ended the turn; the Hive retries by itself, the time left follows on the task
   'worker.approvalLeft': '{time} left',
   'event.starting': 'starting',
@@ -246,7 +247,7 @@ const en = {
   'approval.startNow': 'start now',
   'approval.queue': 'in order',
   'approval.hint': 'start now resumes the task\'s session. in order, it waits for a free worker.',
-  'approval.approveMerge': 'approve and merge', 'approval.merge': 'merge', 'approval.stillToPass': 'still to pass: {conditions}', // #1240: an approval that merges
+  'approval.approveMerge': 'approve and merge', 'approval.merge': 'merge', // #1240: an approval that merges
   'approval.merge.merging': 'merging…', 'approval.merge.checks': 'waiting for checks', 'approval.merge.checksButton': 'waiting for checks…', 'approval.merge.word.refused': 'merge refused',
   'approval.merge.order': 'on approval, merges in this order', 'approval.merge.afterIssues': 'after creating the issues, merges in this order', 'approval.merge.afterTasks': 'after creating the tasks, merges in this order',
   'approval.merge.mergingOf': 'merging {n} of {m}', 'approval.merge.checksOf': 'waiting for the checks of #{pr} · {k} of {m}', 'approval.merge.stopped': 'merge stopped',
@@ -607,6 +608,7 @@ const en = {
   'start.agent': 'agent',
   'start.next': 'next',
   'start.stopsAt': 'stops at',
+  'start.stopsForApproval': '{stage} · awaits your approval', // #1268
   'run.label': 'run', // #290: the Start dialog's run (handoff design_handoff_iniciar)
   'run.customize': 'customize',
   'run.title': '{stage} run',
@@ -1977,8 +1979,6 @@ const en = {
   'stageCommands.running': 'running {name} · {n}/{total}', // #755: a commands stage's command, on the task and in its status box
   'stageCommands.viewOutput': 'view output', // #755: its locked console tab
   'stageCommands.failed': 'checks failed: {list}', // #755: the stage's failure: each failed command with its code
-  'stageCi.waiting': 'waiting for CI · {n}/{total}', // #834: a wait checking ci, on the task and in its status box: checks done of those counted
-  'stageCi.waitingPr': 'waiting for PR', // #834: the task has no open PR yet
   'stageCi.failed': 'CI failed: {list}', // #834: the failed checks, or the timeout
   'stageEvaluate.reviewing.one': 'reviewing · {n} reviewer', // #877: an evaluation's phase, on the task and in its running block
   'stageEvaluate.reviewing.other': 'reviewing · {n} reviewers', // #877
@@ -2002,7 +2002,6 @@ const en = {
   'settings.stages.evaluate.rubric.hint': 'one dimension per line · the judge reads the findings, scores each dimension, and every score must reach the threshold',
   'settings.stages.error.evaluate': 'stage {n}: every reviewer needs a focus, the threshold a whole number from 0 to 10 and the rubric at least one line',
   'settings.stages.evaluate.judge': 'judge', // #877: the judge's line in the running block
-  'running.ci': 'waiting for CI', // #914: the running block's header on a wait checking ci
   'running.commands': 'running checks', // #914: the running block's header on a commands stage
   'running.stage': 'stage {name}', // #914: the header's right side
   'running.loop': 'loop {n}/{max}', // #914: the task came through a transition with maxTries
@@ -2749,7 +2748,7 @@ const en = {
   'pr.merge.facts.checks': 'checks ok', 'pr.merge.facts.clean': 'no conflicts', 'pr.merge.nextStage': 'moves the task to its next stage',
   'pr.merge.conflicts': 'conflicts', 'pr.merge.conflictsN.one': 'conflicts in {n} file', 'pr.merge.conflictsN.other': 'conflicts in {n} files',
   'pr.merge.behind': '{base} moved {n} commits', 'pr.merge.resolve': 'resolve in the activity',
-  'pr.merge.resolveNote': 'sends the merge-from-{base} prompt: as feedback when the task awaits approval in a stage that takes it, else to the session you pick.',
+  'pr.merge.resolveNote': 'sends the merge-from-{base} prompt: as feedback when the task awaits approval in a stage that takes it, else, or while its wait is on CI, reviews or the merge, to the session you pick.',
   'pr.resolve.title': 'Resolve the conflict with {base}', 'pr.resolve.live': 'live', 'pr.resolve.send': 'send', // #379: the resolve dialog
   'pr.resolve.busy': 'the session is showing a prompt or has ended: pick another', 'pr.resolve.failed': 'Unexpected error',
   'pr.merge.button': '{method} and merge',
@@ -4094,8 +4093,7 @@ const en = {
   'tasks.list.outsideHint': 'no stages · no worker drives',
   'tasks.list.more': '+{n} tasks',
   'tasks.needsYou.waiting': '{n} awaiting you', // #1128: a needs-you dot's tooltip, one per status
-  'tasks.needsYou.approval': '{n} awaiting approval',
-  'tasks.needsYou.review': '{n} in review, awaiting approval',
+  'tasks.needsYou.approval': '{n} in review',
   'tasks.outside.started': 'started', // #578: the outside-the-flow grid's groups and their hints (handoff §7)
   'tasks.outside.startedHint': 'started · stay until you remove them or take them to a flow',
   'tasks.outside.new': 'new',
@@ -4136,22 +4134,19 @@ const en = {
   'settings.transitions.prompt.hint.changesRequested': 'use the stage\'s placeholders',
   'settings.transitions.prompt.hint.merged': 'use the stage\'s placeholders',
   'settings.stages.action.wait': 'wait', // #1181
-  'wait.conditions': 'wait conditions', // #1189: the card's conditions line, one item per condition of the wait stage
   'wait.cond.approval': 'approval',
   'wait.cond.ci': 'CI',
   'wait.cond.reviews': 'reviews',
   'wait.cond.merge': 'merge',
-  'wait.state.passed': 'passed',
-  'wait.state.approval': 'waiting for you',
   'wait.state.pending': 'pending',
   'wait.state.failed': 'failed',
   'wait.state.awaiting': 'awaits a maintainer',
   'wait.state.waitingPr': 'waiting for the PR',
   'wait.state.ci': '{n} of {total} checks done, {running} still running', // done = no longer pending: some may have failed
-  'wait.foot.yourTurn': 'your turn',
   'wait.foot.approvalTitle': 'awaiting your approval',
-  'wait.foot.waiting': 'waiting',
-  'wait.foot.title': 'waiting for {list}',
+  'wait.foot.one': 'waiting for {name}', // #1268: the one condition left, then more of them
+  'wait.foot.many': 'waiting: {list}',
+  'task.prOpen': 'PR open', // #1268: a task with an open PR and no state of its own
   'settings.stages.entries.invalid': '{name} is not a repository: use owner/name or group/subgroup/name', // #1187: what a wait's typed lists refuse
   'settings.stages.entries.repeated': '{name} is already in the list',
   'settings.stages.conditions': 'conditions', // #1187: a wait stage's list, its search entry and where a refused save lands
@@ -4372,8 +4367,8 @@ const pt: Record<MessageKey, string> = {
   'status.new': 'nova',
   'status.working': 'trabalhando',
   'status.waiting': 'esperando você',
-  'status.review': 'aguardando review',
-  'status.approval': 'aguardando aprovação',
+  'status.approval': 'review',
+  'status.external': 'espera externa',
   'status.backoff': 'aguardando',
   'worker.approvalLeft': 'resta {time}',
   'event.starting': 'iniciando',
@@ -4436,7 +4431,7 @@ const pt: Record<MessageKey, string> = {
   'approval.startNow': 'começar agora',
   'approval.queue': 'na ordem',
   'approval.hint': 'começar agora retoma a sessão da tarefa. na ordem, a tarefa espera um worker livre.',
-  'approval.approveMerge': 'aprovar e mergear', 'approval.merge': 'mergear', 'approval.stillToPass': 'falta passar: {conditions}', // #1240
+  'approval.approveMerge': 'aprovar e mergear', 'approval.merge': 'mergear', // #1240
   'approval.merge.merging': 'mergeando…', 'approval.merge.checks': 'aguardando checks', 'approval.merge.checksButton': 'aguardando checks…', 'approval.merge.word.refused': 'merge recusado',
   'approval.merge.order': 'ao aprovar, mergeia nesta ordem', 'approval.merge.afterIssues': 'depois de criar as issues, mergeia nesta ordem', 'approval.merge.afterTasks': 'depois de criar as tarefas, mergeia nesta ordem',
   'approval.merge.mergingOf': 'mergeando {n} de {m}', 'approval.merge.checksOf': 'aguardando os checks de #{pr} · {k} de {m}', 'approval.merge.stopped': 'merge parado',
@@ -4797,6 +4792,7 @@ const pt: Record<MessageKey, string> = {
   'start.agent': 'agente',
   'start.next': 'próximas',
   'start.stopsAt': 'para em',
+  'start.stopsForApproval': '{stage} · aguarda sua aprovação',
   'run.label': 'execução', // #290: the Start dialog's run (handoff design_handoff_iniciar)
   'run.customize': 'personalizar',
   'run.title': 'execução de {stage}',
@@ -6159,8 +6155,6 @@ const pt: Record<MessageKey, string> = {
   'stageCommands.running': 'executando {name} · {n}/{total}',
   'stageCommands.viewOutput': 'ver saída',
   'stageCommands.failed': 'checks falharam: {list}',
-  'stageCi.waiting': 'aguardando CI · {n}/{total}',
-  'stageCi.waitingPr': 'aguardando PR',
   'stageCi.failed': 'CI falhou: {list}',
   'stageEvaluate.reviewing.one': 'avaliando · {n} revisor',
   'stageEvaluate.reviewing.other': 'avaliando · {n} revisores',
@@ -6184,7 +6178,6 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.evaluate.rubric.hint': 'uma dimensão por linha · o juiz lê os achados, dá uma nota a cada dimensão e toda nota precisa chegar ao limiar',
   'settings.stages.error.evaluate': 'etapa {n}: todo revisor precisa de um foco, o limiar um número inteiro de 0 a 10 e a rubrica ao menos uma linha',
   'settings.stages.evaluate.judge': 'juiz',
-  'running.ci': 'aguardando CI',
   'running.commands': 'executando checks',
   'running.stage': 'etapa {name}',
   'running.loop': 'volta {n}/{max}',
@@ -6927,7 +6920,7 @@ const pt: Record<MessageKey, string> = {
   'pr.merge.facts.checks': 'checks ok', 'pr.merge.facts.clean': 'sem conflitos', 'pr.merge.nextStage': 'passa a tarefa para a próxima etapa',
   'pr.merge.conflicts': 'conflitos', 'pr.merge.conflictsN.one': 'conflitos em {n} arquivo', 'pr.merge.conflictsN.other': 'conflitos em {n} arquivos',
   'pr.merge.behind': '{base} avançou {n} commits', 'pr.merge.resolve': 'resolver na atividade',
-  'pr.merge.resolveNote': 'envia o prompt de merge de {base}: como feedback se a tarefa aguarda aprovação numa etapa que o aceita, senão para a sessão que você escolher.',
+  'pr.merge.resolveNote': 'envia o prompt de merge de {base}: como feedback se a tarefa aguarda aprovação numa etapa que o aceita, senão, ou enquanto a espera aguarda CI, revisões ou merge, para a sessão que você escolher.',
   'pr.resolve.title': 'Resolver o conflito com {base}', 'pr.resolve.live': 'ativa', 'pr.resolve.send': 'enviar',
   'pr.resolve.busy': 'a sessão está mostrando um prompt ou já terminou: escolha outra', 'pr.resolve.failed': 'Erro inesperado',
   'pr.merge.button': '{method} e merge',
@@ -8271,8 +8264,7 @@ const pt: Record<MessageKey, string> = {
   'tasks.list.outsideHint': 'sem etapas · nenhum worker conduz',
   'tasks.list.more': '+{n} tarefas',
   'tasks.needsYou.waiting': '{n} aguardando você',
-  'tasks.needsYou.approval': '{n} aguardando aprovação',
-  'tasks.needsYou.review': '{n} em review, aguardando aprovação',
+  'tasks.needsYou.approval': '{n} em review',
   'tasks.outside.started': 'com atividade',
   'tasks.outside.startedHint': 'iniciadas · ficam até você remover ou levar ao fluxo',
   'tasks.outside.new': 'novas',
@@ -8313,22 +8305,19 @@ const pt: Record<MessageKey, string> = {
   'settings.transitions.prompt.hint.changesRequested': 'use as variáveis da etapa',
   'settings.transitions.prompt.hint.merged': 'use as variáveis da etapa',
   'settings.stages.action.wait': 'aguardar',
-  'wait.conditions': 'condições da espera',
   'wait.cond.approval': 'aprovação',
   'wait.cond.ci': 'CI',
   'wait.cond.reviews': 'revisões',
   'wait.cond.merge': 'merge',
-  'wait.state.passed': 'passou',
-  'wait.state.approval': 'espera você',
   'wait.state.pending': 'pendente',
   'wait.state.failed': 'falhou',
   'wait.state.awaiting': 'aguarda um mantenedor',
   'wait.state.waitingPr': 'aguardando o PR',
   'wait.state.ci': '{n} de {total} checks concluídos, {running} ainda executando',
-  'wait.foot.yourTurn': 'sua vez',
   'wait.foot.approvalTitle': 'aguardando sua aprovação',
-  'wait.foot.waiting': 'aguardando',
-  'wait.foot.title': 'aguardando {list}',
+  'wait.foot.one': 'aguardando {name}',
+  'wait.foot.many': 'aguardando: {list}',
+  'task.prOpen': 'PR aberto',
   'settings.stages.entries.invalid': '{name} não é um repositório: use owner/nome ou grupo/subgrupo/nome',
   'settings.stages.entries.repeated': '{name} já está na lista',
   'settings.stages.conditions': 'condições',
@@ -8371,7 +8360,7 @@ const pt: Record<MessageKey, string> = {
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
 export const LOCALE: Record<Language, string> = { pt: 'pt-BR', en: 'en-US' };
 const PLACEHOLDER = /\{(\w+)\}/g;
-const STATUS_KEY: Record<Status | 'new', MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', review: 'status.review', approval: 'status.approval', backoff: 'status.backoff' };
+const STATUS_KEY: Record<TaskState, MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', approval: 'status.approval', external: 'status.external', backoff: 'status.backoff' };
 const EVENT_KEY: Record<Exclude<WorkerEventKind, 'tool'>, MessageKey> = {
   starting: 'event.starting', manualStart: 'event.manualStart', prompt: 'event.prompt', waiting: 'event.waiting', pr: 'event.pr', turn: 'event.turn',
   continuing: 'event.continuing', ask: 'event.ask', background: 'event.background', apiError: 'event.apiError',
@@ -8416,7 +8405,7 @@ export function tIn(language: Language, key: MessageKey, vars?: Record<string, s
 /** The text for `key` in the current language; `{name}` placeholders are filled from `vars` and left alone when there is none. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string { return tIn(current, key, vars); }
 
-export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[status]);
+export const statusText = (status: TaskState): string => t(STATUS_KEY[status]);
 
 /** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */

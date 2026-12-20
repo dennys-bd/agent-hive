@@ -57,7 +57,7 @@ test('precisam de você lists waiting sessions before approvals, each bordered i
   expect(first).toHaveTextContent('#1 Task 1claude · 5e6b7939esperando vocêabrir');
   expect(first).toHaveClass('border-waiting');
   expect(second).toHaveTextContent('revisar');
-  expect(second).toHaveClass('border-approval');
+  expect(second).toHaveClass('border-review');
   await user.click(within(second).getByRole('button', { name: 'revisar' }));
   expect(nav.openActivity).toHaveBeenCalledWith('I2');
 });
@@ -91,4 +91,12 @@ test('with no workspace yet, the home only offers adicionar workspace… (redesi
   expect(screen.queryByRole('button', { name: /nova atividade/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'adicionar workspace…' }));
   expect(nav.addWorkspace).toHaveBeenCalled();
+});
+
+test('a recent task with an open PR and nothing at work reads PR aberto in place of parada (#1268)', () => {
+  const kept = records(new Date().toISOString(), '1').map((record) => ({ ...record, prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }] }));
+  render(<Home {...work([task('1')], [], kept)} workspaces={['hive']} nav={navOf()} />);
+  const section = within(screen.getByRole('region', { name: 'recentes' }));
+  expect(section.getByText('PR aberto')).toHaveClass('text-external');
+  expect(section.queryByText('parada')).not.toBeInTheDocument();
 });

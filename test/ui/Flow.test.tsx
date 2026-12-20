@@ -723,16 +723,16 @@ test('a task awaiting approval shows the approval colour and aguardando aprovaç
   const ran = rec([{ id: 'a1b2c3d4-0000-4000-8000-000000000001', startedAt: since, stages: ['dev'], agent: 'claude' as const, lastUsedAt: since }]);
   const { rerender } = render(<Flow state={{ ...state([task('1', 'dev', { approval: { since } })], [worker('s1')]), activityRecords: ran }} flow={firstFlow({ ...state([task('1', 'dev', { approval: { since } })], [worker('s1')]), activityRecords: ran })} />);
   const tile = () => screen.getByText('#1 Task 1').closest('li')!;
-  expect(tile()).toHaveClass('border-approval');
-  expect(within(tile()).getByText(/aguardando aprovação/)).toBeInTheDocument();
+  expect(tile()).toHaveClass('border-review');
+  expect(within(tile()).getByText('review')).toBeInTheDocument();
   for (const name of [t('task.start'), t('task.continue'), t('task.restartStage')]) expect(within(tile()).queryByRole('button', { name })).not.toBeInTheDocument();
   const holding: Worker = { id: 's1', status: 'approval', activityId: activityIdOf('I1'), runId: 'W1' };
   rerender(<Flow state={{ ...state([task('1', 'dev', { approval: { since, until: '2026-09-25T10:10:00.000Z' }, workerId: 's1' })], [holding]), activityRecords: ran }} flow={firstFlow({ ...state([task('1', 'dev', { approval: { since, until: '2026-09-25T10:10:00.000Z' }, workerId: 's1' })], [holding]), activityRecords: ran })} />);
-  expect(tile()).toHaveClass('border-approval');
-  expect(within(tile()).getByText(/aguardando aprovação/)).toBeInTheDocument();
+  expect(tile()).toHaveClass('border-review');
+  expect(within(tile()).getByText('review')).toBeInTheDocument();
   expect(within(tile()).getByRole('button', { name: 'aprovar' })).toBeInTheDocument();
   rerender(<Flow state={{ ...state([task('1', 'dev')], [worker('s1')]), activityRecords: ran }} flow={firstFlow({ ...state([task('1', 'dev')], [worker('s1')]), activityRecords: ran })} />);
-  expect(tile()).not.toHaveClass('border-approval');
+  expect(tile()).not.toHaveClass('border-review');
 });
 
 test('a task running its worktree setup says so from task.setup: iniciando with no worker, then its step; with its stage worker, the status; nothing without it (#299, #351, #542)', () => {

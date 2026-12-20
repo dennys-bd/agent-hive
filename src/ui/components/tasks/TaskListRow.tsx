@@ -4,14 +4,13 @@ import { ListingLine, openOnClick, TaskButton, useOpenActivity } from '@/compone
 import { TaskMenu } from '@/components/TaskMenu';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { useTaskNavKeys } from '@/hooks/use-task-keys';
-import { statusText, t } from '@/i18n';
-import { STATUS_DOT, STATUS_TEXT } from '@/lib/status';
+import { t } from '@/i18n';
+import { stateWord } from '@/lib/state-word';
 import type { ListRow } from '@/lib/task-list';
 import { needsYou } from '@/lib/tasks-sidebar';
-import { taskState } from '@/lib/task-state';
 
-/** The list's columns (handoff §6): tarefa takes what is left; etapa, status, source and ação fixed. The header row shares it. */
-export const LIST_COLUMNS = 'minmax(0,1fr) 140px 160px 120px 96px';
+/** The list's columns (#1268's screen): tarefa takes what is left; etapa, status, source and ação fixed, status wide enough for what a wait waits for. The header row shares it. */
+export const LIST_COLUMNS = 'minmax(0,1fr) 110px 240px 130px 84px';
 const INDENT_PX = 20; // per tree level, the handoff's (§5 Hierarquia)
 
 export interface TaskListRowProps { row: ListRow; state: State; onOpen?(taskId: string): void }
@@ -31,13 +30,13 @@ function TitleCell({ row, state }: Pick<TaskListRowProps, 'row' | 'state'>) {
   );
 }
 
-// status (decision 8): the dot and the word in the status colour, new and empty muted
+// status (decision 8): the dot and the word in the status colour, new and empty muted; an open PR in words alone (#1268)
 function StatusCell({ task, state }: { task: Task; state: State }) {
-  const status = taskState(task, state);
+  const word = stateWord(task, state);
   return (
     <td className="flex min-w-0 items-center gap-1.5">
-      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${STATUS_DOT[status]}`} />
-      <span className={`truncate ${STATUS_TEXT[status]}`}>{statusText(status)}</span>
+      {word.dot !== undefined && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${word.dot}`} />}
+      <span className={`truncate ${word.className}`} title={word.title ?? word.text}>{word.text}</span>
     </td>
   );
 }

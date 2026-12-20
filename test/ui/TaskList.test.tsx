@@ -47,7 +47,7 @@ test('a group header counts its tasks and shows one ● N per status awaiting yo
   render(<Harness state={state([task('1', 'spec'), task('2', 'spec', {}, { approval: { since: '2026-11-05T10:00:00.000Z' } }), task('3', 'triage')], [waitingOn('I1')])} />);
   expect(header(/^feature/)).toHaveTextContent(/^feature2● 1● 1$/);
   expect(within(header(/^feature/)).getByTitle('1 aguardando você')).toHaveClass('text-waiting');
-  expect(within(header(/^feature/)).getByTitle('1 aguardando aprovação')).toHaveClass('text-approval');
+  expect(within(header(/^feature/)).getByTitle('1 em review')).toHaveClass('text-review');
   expect(header(/^bug/)).toHaveTextContent(/^bug1$/);
 });
 

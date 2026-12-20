@@ -17,7 +17,7 @@ const ROW = 'flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-
 const ICON = 'size-4 shrink-0 text-muted-foreground';
 // Decision 10 (#921): a keycap 16px high, at least 22px wide, a 1px border, radius 4, 11px system sans, muted, tabular numerals
 const CHIP = 'inline-flex h-4 min-w-[22px] shrink-0 items-center justify-center rounded-[4px] border px-1 font-sans text-[11px] text-muted-foreground tabular-nums tracking-widest';
-const NONE: EntryCount = { total: 0, needsYou: { waiting: 0, approval: 0, review: 0 } };
+const NONE: EntryCount = { total: 0, needsYou: { waiting: 0, approval: 0 } };
 
 interface EntryRow { id: string; icon: ReactNode; label: string; count: EntryCount; isSelected: boolean; onClick(): void }
 

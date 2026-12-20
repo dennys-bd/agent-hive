@@ -76,7 +76,7 @@ test('conflict: conflicts in N files, the base moved N commits, the merge off wi
   expect(box().getByText('src/')).toHaveClass('text-muted-foreground');
   expect(box().getByText('src/').parentElement).toHaveTextContent('src/a.ts');
   expect(box().getByText('README.md')).toBeInTheDocument();
-  expect(box().getByText('envia o prompt de merge de main: como feedback se a tarefa aguarda aprovação numa etapa que o aceita, senão para a sessão que você escolher.')).toBeInTheDocument();
+  expect(box().getByText('envia o prompt de merge de main: como feedback se a tarefa aguarda aprovação numa etapa que o aceita, senão, ou enquanto a espera aguarda CI, revisões ou merge, para a sessão que você escolher.')).toBeInTheDocument();
   unmount();
   renderBox(CONFLICT);
   expect(box().getByText('conflitos')).toBeInTheDocument();
@@ -104,6 +104,25 @@ test('resolve in the activity on any other task opens the resolve dialog, also w
   await user.click(box().getByRole('button', { name: 'resolver na atividade' }));
   await waitFor(() => expect(prCalls(hive, 'POST', '/activities/a-I1/feedback')).toHaveLength(1));
   expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+test('resolve in the activity on a wait something outside still holds opens the resolve dialog, since feedback is refused there; once it passes the prompt is feedback again (#1268)', async () => {
+  const user = userEvent.setup();
+  const since = '2026-09-30T09:00:00.000Z';
+  const stage = AWAITING.tasks[0].stage ?? '';
+  const waiting = (passed: 'merge'[]): State => ({
+    ...AWAITING,
+    stages: [{ name: stage, from: {}, action: 'wait', conditions: ['approval', 'merge'] }],
+    activities: [{ ...AWAITING.activities[0], wait: { stage, since, passed } }],
+  });
+  const held = renderBox(CONFLICT, waiting([]));
+  await user.click(box().getByRole('button', { name: 'resolver na atividade' }));
+  expect(await screen.findByRole('alertdialog', { name: 'Resolver o conflito com main' })).toBeInTheDocument();
+  expect(prCalls(hive, 'POST', '/activities/a-I1/feedback')).toHaveLength(0);
+  held.unmount();
+  renderBox(CONFLICT, waiting(['merge']));
+  await user.click(box().getByRole('button', { name: 'resolver na atividade' }));
+  await waitFor(() => expect(prCalls(hive, 'POST', '/activities/a-I1/feedback')).toHaveLength(1));
 });
 
 test('resolve in the activity sends its feedback once while the request runs: a second click waits (#758, #379)', async () => {

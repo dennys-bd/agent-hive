@@ -2,6 +2,7 @@ import { XIcon } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import { agentName } from '../../agents';
+import { isApprovalMerging } from '../../on-approve';
 import { liveRuns, openFeedbackSession, startMode } from '../../task-runs';
 import { activityOf, prsOf, recordWithSession, workIdOf } from '../../activities';
 import { taskTotals } from '../../record-kit';
@@ -10,7 +11,7 @@ import { continuable, SESSION_ID_CHARS, sessionsOf, taskLabel, workersOf } from 
 import { prGroups, prNumber, repoName, type PrGroup, type PrLine } from '../../pull-requests';
 import type { Task, TaskFile, TaskUsage, Session, OpenResult, State, UsagePart } from '../../types';
 import { inFlow } from '../../tasks';
-import type { TaskState } from '@/lib/status';
+import { STATUS_TEXT, type TaskState } from '@/lib/status';
 import { baseText } from '@/components/ForkSyncNotice';
 import { act, actThen, attachRun } from '@/components/actions';
 import { ApprovalActions, ApprovalVerdict } from '@/components/ApprovalActions';
@@ -23,7 +24,9 @@ import { statusText, t } from '@/i18n';
 import { postJson } from '@/lib/api';
 import { sessionPath } from '@/lib/copy-targets';
 import { isMarkdownPath } from '@/lib/doc-links';
-import { answerableActivity, backoffUntil, runningWord, type TaskStateInput, taskState } from '@/lib/task-state';
+import { stageStopPath } from '@/lib/stage-stop';
+import { stateWord } from '@/lib/state-word';
+import { answerableActivity, backoffUntil, isPrOpen, type TaskStateInput, taskState } from '@/lib/task-state';
 import { backoffLabel, clock, compact, fmt } from '@/lib/usage';
 import { shownSize } from '@/lib/xterm-setup';
 import { baseName } from '../../base-name';
@@ -34,22 +37,22 @@ const MUTED = 'text-muted-foreground';
 const STATUS_BOX: Record<TaskState, string> = {
   new: 'border-empty bg-empty/12',
   empty: 'border-empty bg-empty/12', working: 'border-working bg-working/12', waiting: 'border-waiting bg-waiting/12',
-  review: 'border-review bg-review/12', approval: 'border-approval bg-approval/12', backoff: 'border-backoff bg-backoff/12',
-};
-export const STATUS_WORD: Record<TaskState, string> = {
-  new: 'text-muted-foreground',
-  empty: 'text-muted-foreground', working: 'text-working', waiting: 'text-waiting', review: 'text-review', approval: 'text-approval', backoff: 'text-backoff',
+  approval: 'border-review bg-review/12', external: 'border-external bg-external/12', backoff: 'border-backoff bg-backoff/12',
 };
 
-/** The task's state in the status box's words (#663, #805): parada when stopped, backoff with its wait, else the status; the timeline's live
- * line reads the same one (#961), so the two never word it apart. */
+/** The task's state in the status box's words (#663, #805, #1268): parada when stopped with no open PR, backoff with its wait, else the word
+ * every surface outside the card reads, but review over a refused merge, whose list says what stopped (#1240); the timeline's live line reads
+ * the same one (#961), so the two never word it apart. */
 export function statusWord(task: Task, state: TaskStateInput, now: number): string {
   const status = taskState(task, state);
-  const running = runningWord(task, state); // #1240: the approval is merging, or waiting for checks to
-  if (running !== undefined) return running;
-  if (status === 'empty') return t('detail.stopped');
-  return status === 'backoff' ? backoffLabel(backoffUntil(task, state), now) : statusText(status);
+  if (status === 'backoff') return backoffLabel(backoffUntil(task, state), now);
+  if (status === 'approval') return statusText(status);
+  return status === 'empty' && !isPrOpen(task, state) ? t('detail.stopped') : stateWord(task, state).text;
 }
+
+/** That word's colour. */
+export const statusTone = (task: Task, state: TaskStateInput): string =>
+  (taskState(task, state) === 'approval' ? STATUS_TEXT.approval : stateWord(task, state).className);
 
 // Under Atividades, each live session of the task: its short id, how long it has run and its tokens so far
 function RunLines({ task, state }: { task: Task; state: Work }) {
@@ -88,6 +91,15 @@ function StoppedActions({ task, state }: { task: Task; state: State }) {
   );
 }
 
+// parar on a wait something outside holds (#1268): the card has no button there, and one held by CI and the approval may never move by itself.
+// Not while the approval merges: what is under way is the host's
+function StopWait({ task, state }: { task: Task; state: State }) {
+  const live = activityOf(state, task.item.itemId);
+  const path = live === undefined || isApprovalMerging(live) || taskState(task, state) !== 'external' ? undefined : stageStopPath(live);
+  if (path === undefined) return null;
+  return <Button type="button" size="xs" variant="outline" className="self-start" onClick={() => void act(path)}>{t('running.stop')}</Button>;
+}
+
 /** The status box (redesign 06): the status word and the stage, then under Atividades the running sessions, and while the approval is the
  * user's to answer its actions (#268, #829: never while a session of the task works, waits or backs off; the user answers there), keyed by
  * `since` so a new stage end mounts an empty feedback box; on a stopped task the time since the stop, continuar and reiniciar etapa… (#580). */
@@ -96,19 +108,21 @@ export function StatusBox({ task, state, isActivity }: { task: Task; state: Stat
   const live = activityOf(state, task.item.itemId);
   const answerable = answerableActivity(task, state);
   const word = statusWord(task, state, Date.now()); // #805
+  const { title } = stateWord(task, state);
   // Since the stop (#580): refreshed by each state broadcast, no timer of its own; a task stopped before stoppedAt existed reads as before
   const stoppedAt = live?.stoppedAt;
   const since = status === 'empty' && stoppedAt !== undefined ? [compact(Math.max(0, Date.now() - Date.parse(stoppedAt)))] : [];
   return (
     <section aria-label={word} className={`flex flex-col gap-2.5 rounded-lg border p-2.5 ${STATUS_BOX[status]}`}>
       <div className="flex items-center gap-2 text-xs">
-        <span className={`font-medium ${STATUS_WORD[status]}`}>{word}</span>
+        <span className={`font-medium ${statusTone(task, state)}`} title={title}>{word}</span>
         <span className={`ml-auto ${MUTED}`}>{[...(inFlow(task) ? [t('detail.stage', { stage: task.stage })] : []), ...since].join(' · ')}</span>
       </div>
       {answerable?.approval && <ApprovalVerdict key={`verdict:${task.item.itemId}:${answerable.approval.since}`} task={task} state={state} approval={answerable.approval} />} {/* #693: under the head, a new stage end mounts it closed; #763: a key of its own, never the actions' */}
       {isActivity && <RunLines task={task} state={state} />}
-      <CommandsLine task={task} state={state} /> {/* #755: a commands stage's progress or failure, with ver saída */}
+      <CommandsLine task={task} state={state} /> {/* #755: a commands stage's progress or failure, with ver saída; a wait's CI is the word above (#1268) */}
       {answerable && <ApprovalActions key={`actions:${task.item.itemId}:${answerable.approval?.since ?? ''}`} task={task} state={state} activity={answerable} openSession={openFeedbackSession(task, state) !== undefined} />}
+      <StopWait task={task} state={state} />
       <StoppedActions task={task} state={state} />
     </section>
   );

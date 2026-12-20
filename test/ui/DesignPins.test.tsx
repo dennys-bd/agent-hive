@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DesignPane } from '@/components/DesignPane';
 import { showCommentsPanel } from '@/hooks/use-design-pins';
-import { composerStyle, PIN_GAP, PIN_SIZE, pinStyle } from '@/components/DesignPins';
+import { composerStyle, PIN_GAP, PIN_SIZE, pinColours, pinStyle } from '@/components/DesignPins';
 import { setLanguage } from '@/i18n';
 import { FRAME_NAME, fromBridge, mintFrame, PATH, pinsAt, RECT, REVIEW, stubScrollIntoView, unstubScrollIntoView } from './design-review';
 import { activityOf, fakeHive, type FakeHive, withSessions } from './diff-harness';
@@ -78,4 +78,9 @@ test('a pin click selects its item and scrolls it into view; with the panel hidd
   expect(item).toHaveAttribute('aria-current', 'true');
   expect(pin(4)).toHaveAttribute('aria-current', 'true');
   expect(scrolled.mock.contexts).toContain(item);
+});
+
+test('a pin the agent marked done takes the light blue with the signal ink, and the one being edited keeps review (#1268)', () => {
+  expect(pinColours('agentDone', 'dark').className).toBe('bg-external text-(--signal-ink)');
+  expect(pinColours('edit', 'dark').className).toBe('bg-review text-white');
 });

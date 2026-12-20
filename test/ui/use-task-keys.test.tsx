@@ -76,6 +76,14 @@ test('F on a task in a wait on approval with no session at all opens its details
   expect(takeFeedbackRequest('I1')).toBe(true);
 });
 
+test('A and F do nothing while something outside holds the wait (#1268)', () => {
+  const onOpen = vi.fn();
+  const gated: State = { ...state([task('1', 'wait', { approval: { since }, wait: { stage: 'wait', since, passed: [] } })]), stages: [{ name: 'wait', from: { board: ['Ready'] }, action: 'wait', conditions: ['approval', 'ci'] }] };
+  render(<Flow state={gated} flow={firstFlow(gated)} onOpen={onOpen} />);
+  for (const key of ['a', 'f']) expect(fireEvent.keyDown(face('#1 Task 1'), { key })).toBe(true);
+  expect([onOpen.mock.calls.length, takeFeedbackRequest('I1'), posts()]).toEqual([0, false, []]);
+});
+
 test('a letter runs the task menu\'s own item: A approves, S flips auto, I opens run stages; a letter whose item is absent does nothing (#585)', async () => {
   const { rerender } = render(<Flow state={state([task('1', 'dev', { approval: { since } })])} flow={firstFlow(state([task('1', 'dev', { approval: { since } })]))} />);
   fireEvent.keyDown(face('#1 Task 1'), { key: 'a' });

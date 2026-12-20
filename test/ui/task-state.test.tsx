@@ -1,7 +1,7 @@
 // .tsx without JSX: vitest.config.ts only picks test/ui/**/*.test.tsx
 import { expect, test } from 'vitest';
-import { answerableActivity, semaphoreWait, taskState } from '@/lib/task-state';
-import type { Activity, PrState, SemaphoreState, Stage, StageWait, Task, Worker } from '../../src/types';
+import { answerableActivity, isPrOpen, semaphoreWait, taskState } from '@/lib/task-state';
+import type { Activity, PrState, SemaphoreState, Stage, Task, WaitCondition, Worker } from '../../src/types';
 import { activityIdOf, taskPairOf } from '../fixtures/work';
 
 const T0 = '2026-10-01T10:00:00.000Z';
@@ -15,10 +15,18 @@ const stateOf = (workers: Worker[], { approval = false, prs = [], stages = [], l
   return { workers, activities: [activity], activityRecords: [record], stages };
 };
 
-test('with no session at work, an open PR in the records is review, over an approval and over a held run (#663)', () => {
-  expect(taskState(TASK, stateOf([], { prs: ['open'] }))).toBe('review');
-  expect(taskState(TASK, stateOf([], { approval: true, prs: ['merged', 'open'] }))).toBe('review');
-  expect(taskState(TASK, stateOf([run('approval')], { approval: true, prs: ['open'] }))).toBe('review');
+const waits = (...conditions: WaitCondition[]): Stage[] => [{ name: 'review', from: {}, action: 'wait', conditions }];
+const held = (...passed: WaitCondition[]): Partial<Activity> => ({ wait: { stage: 'review', since: T0, passed } });
+
+test('an idle task with an open PR has no status, only an open PR; an approval under one is the user\'s, a held run or not (#663, #1268)', () => {
+  const idle = stateOf([], { prs: ['open'] });
+  expect([taskState(TASK, idle), isPrOpen(TASK, idle)]).toEqual(['empty', true]);
+  for (const workers of [[], [run('approval')]]) {
+    const awaiting = stateOf(workers, { approval: true, prs: ['merged', 'open'] });
+    expect([taskState(TASK, awaiting), isPrOpen(TASK, awaiting)]).toEqual(['approval', false]);
+  }
+  expect(isPrOpen(TASK, stateOf([], { prs: ['merged', 'closed'] }))).toBe(false);
+  expect(isPrOpen(TASK, stateOf([run('working')], { prs: ['open'] }))).toBe(false);
 });
 
 test('with no session at work and no open PR, an awaiting approval is approval, a held run or not; a merged or closed PR alone is empty (#663)', () => {
@@ -34,11 +42,11 @@ test('a session working or waiting wins over review and approval, the most urgen
   expect(taskState(TASK, stateOf([run('working'), run('waiting', 2), run('approval', 3)], { approval: true, prs: ['open'] }))).toBe('waiting');
 });
 
-test('answerableActivity: the live activity while it carries an approval and no session of the task is live, its status approval or review; undefined while a session works, waits or backs off, and without an approval (#829)', () => {
+test('answerableActivity: the live activity while it carries an approval and no session of the task is live, its status approval; undefined while a session works, waits or backs off, and without an approval (#829)', () => {
   const answerable = (workers: Worker[], extra: { approval?: boolean; prs?: PrState[] } = {}): boolean => answerableActivity(TASK, stateOf(workers, extra)) !== undefined;
   expect(answerableActivity(TASK, stateOf([], { approval: true }))?.id).toBe(activityIdOf('I1'));
   expect(answerable([run('approval')], { approval: true })).toBe(true); // a held run is idle until approve or feedback (#268)
-  expect(answerable([], { approval: true, prs: ['open'] })).toBe(true); // review: nothing runs, the stage's approval is still the user's
+  expect(answerable([], { approval: true, prs: ['open'] })).toBe(true); // approval: nothing runs, the stage's approval is still the user's
   expect(answerable([run('working')], { approval: true })).toBe(false);
   expect(answerable([run('waiting')], { approval: true })).toBe(false); // the user answers in the waiting session
   expect(answerable([run('backoff')], { approval: true })).toBe(false); // a run waiting out an API error still holds its run (#805)
@@ -46,28 +54,29 @@ test('answerableActivity: the live activity while it carries an approval and no 
   expect(answerable([], { prs: ['open'] })).toBe(false);
 });
 
-test('a task with no live activity and no session at work is new; a deleted activity\'s open PR still reads review (#727)', () => {
+test('a task with no live activity and no session at work is new; under a deleted activity\'s open PR it is not (#727, #1268)', () => {
   expect(taskState(TASK, { workers: [], activities: [], activityRecords: [], stages: [] })).toBe('new');
   const kept = { workers: [], activities: [], stages: [], activityRecords: [{ id: 'old', taskIds: ['I1'], sessions: [], prs: [{ url: 'https://github.com/o/r/pull/1', state: 'open' as const }] }] };
-  expect(taskState(TASK, kept)).toBe('review');
+  expect([taskState(TASK, kept), isPrOpen(TASK, kept)]).toEqual(['empty', true]);
   expect(taskState(TASK, stateOf([]))).toBe('empty'); // a live activity, nothing at work: stopped, not new
 });
 
 const RUNS: Stage = { name: 'review', from: {}, prompt: 'p' };
 const SHOWN: Stage = { name: 'review', from: {} };
 
-test('a commands stage in flight is working, never review, its open PR or not (#15)', () => {
+test('a commands stage in flight is working, its open PR or not (#15)', () => {
   const commands: Partial<Activity> = { commands: { stage: 'review', at: 0, ptyId: 'p1', runId: 'p1', failed: [], workerId: 's1', started: [] } };
   expect(taskState(TASK, stateOf([], { prs: ['open'], live: commands, stages: [SHOWN] }))).toBe('working');
 });
 
-test('a task queued to run with an open PR is not review: empty, or new without a live activity; out of the queue it is review again (#15)', () => {
-  expect(taskState(TASK, stateOf([], { prs: ['open'], stages: [RUNS] }))).toBe('empty');
-  expect(taskState(TASK, { workers: [], activities: [], activityRecords: stateOf([], { prs: ['open'] }).activityRecords, stages: [RUNS] })).toBe('new');
-  expect(taskState(TASK, stateOf([], { prs: ['open'], stages: [SHOWN] }))).toBe('review'); // a stage with nothing to run: the PR is the user's
-  expect(taskState({ ...TASK, auto: false }, stateOf([], { prs: ['open'], stages: [RUNS] }))).toBe('review'); // auto off: no worker takes it
-  expect(taskState(TASK, stateOf([], { prs: ['open'], stages: [RUNS], live: { stopped: true } }))).toBe('review');
-  expect(taskState(TASK, stateOf([], { approval: true, prs: ['open'], stages: [RUNS] }))).toBe('review'); // a held approval is not queued
+test('a task queued to run waits for its turn, so its open PR says nothing; out of the queue it does (#15, #1268)', () => {
+  const read = (task: Task, state: Parameters<typeof taskState>[1]) => [taskState(task, state), isPrOpen(task, state)];
+  expect(read(TASK, stateOf([], { prs: ['open'], stages: [RUNS] }))).toEqual(['empty', false]);
+  expect(read(TASK, { workers: [], activities: [], activityRecords: stateOf([], { prs: ['open'] }).activityRecords, stages: [RUNS] })).toEqual(['empty', false]);
+  expect(read(TASK, stateOf([], { prs: ['open'], stages: [SHOWN] }))).toEqual(['empty', true]); // a stage with nothing to run
+  expect(read({ ...TASK, auto: false }, stateOf([], { prs: ['open'], stages: [RUNS] }))).toEqual(['empty', true]); // auto off: no worker takes it
+  expect(read(TASK, stateOf([], { prs: ['open'], stages: [RUNS], live: { stopped: true } }))).toEqual(['empty', true]);
+  expect(read(TASK, stateOf([], { approval: true, prs: ['open'], stages: [RUNS] }))).toEqual(['approval', false]);
 });
 
 test('a task outside the flow reads its status from its activity as any task does (#566)', () => {
@@ -75,7 +84,8 @@ test('a task outside the flow reads its status from its activity as any task doe
   expect(taskState(outside, { workers: [], activities: [], activityRecords: [] })).toBe('new');
   expect(taskState(outside, stateOf([]))).toBe('empty');
   expect(taskState(outside, stateOf([run('working')]))).toBe('working');
-  expect(taskState(outside, stateOf([], { prs: ['open'] }))).toBe('review');
+  const idle = stateOf([], { prs: ['open'] });
+  expect([taskState(outside, idle), isPrOpen(outside, idle)]).toEqual(['empty', true]);
 });
 
 // #805: a worker whose pty stands in a Command Semaphore's line
@@ -102,27 +112,29 @@ test('a worker in a semaphore line reads backoff, but a question to the user sti
   expect(taskState(TASK, withSems([run('working'), run('waiting', 2)], line))).toBe('waiting');
 });
 
-test('a wait holding the user\'s approval reads approval and is answerable; a wait with none reads working (#1181)', () => {
-  const wait: StageWait = { stage: 'PR', since: T0, passed: [] };
-  expect(taskState(TASK, stateOf([], { approval: true, live: { wait } }))).toBe('approval');
-  expect(answerableActivity(TASK, stateOf([], { approval: true, live: { wait } }))?.wait).toEqual(wait);
-  expect(taskState(TASK, stateOf([], { live: { wait: { ...wait, passed: ['approval'] } } }))).toBe('working');
+test('a wait is the user\'s only once the approval is all it misses, with an open PR or not (#1181, #1228, #1268)', () => {
+  for (const prs of [[], ['open'], ['merged']] as PrState[][]) {
+    const alone = stateOf([], { approval: true, prs, stages: waits('approval'), live: held() });
+    expect([taskState(TASK, alone), answerableActivity(TASK, alone)?.id, isPrOpen(TASK, alone)]).toEqual(['approval', activityIdOf('I1'), false]);
+    const withCi = stateOf([], { approval: true, prs, stages: waits('approval', 'ci'), live: held() });
+    expect([taskState(TASK, withCi), answerableActivity(TASK, withCi), isPrOpen(TASK, withCi)]).toEqual(['external', undefined, false]);
+    expect(taskState(TASK, stateOf([], { approval: true, prs, stages: waits('approval', 'ci'), live: held('ci') }))).toBe('approval');
+  }
 });
 
-test('a wait with no pending approval reads review while one of the task\'s records has an open PR, else working (#1189); a pending approval reads review under an open PR, else approval (#1228)', () => {
-  const wait: StageWait = { stage: 'PR', since: T0, passed: ['approval'] };
-  expect(taskState(TASK, stateOf([], { live: { wait } }))).toBe('working');
-  expect(taskState(TASK, stateOf([], { live: { wait }, prs: ['open'] }))).toBe('review');
-  expect(taskState(TASK, stateOf([], { live: { wait }, prs: ['merged'] }))).toBe('working');
-  expect(taskState(TASK, stateOf([], { live: { wait: { ...wait, passed: [] } }, approval: true, prs: ['open'] }))).toBe('review');
-  expect(taskState(TASK, stateOf([run('waiting')], { live: { wait }, prs: ['open'] }))).toBe('waiting'); // a live session wins
+test('a wait with no approval pending is external, open PR or not, its stage gone or every condition passed too; a live session wins (#1189, #1268)', () => {
+  expect(taskState(TASK, stateOf([], { stages: waits('approval', 'ci'), live: held('approval') }))).toBe('external');
+  expect(taskState(TASK, stateOf([], { prs: ['open'], stages: waits('approval', 'ci'), live: held('approval') }))).toBe('external');
+  expect(taskState(TASK, stateOf([], { stages: waits('approval'), live: held('approval') }))).toBe('external');
+  expect(taskState(TASK, stateOf([], { live: held() }))).toBe('external');
+  expect(taskState(TASK, stateOf([run('waiting')], { stages: waits('ci'), live: held() }))).toBe('waiting');
 });
 
-test('a wait with a pending approval reads review under an open PR and stays answerable; with no PR or a merged one it reads approval (#1228)', () => {
-  const wait: StageWait = { stage: 'PR', since: T0, passed: [] };
-  const open = stateOf([], { approval: true, live: { wait }, prs: ['open'] });
-  expect(taskState(TASK, open)).toBe('review');
-  expect(answerableActivity(TASK, open)?.wait).toEqual(wait);
-  expect(taskState(TASK, stateOf([], { approval: true, live: { wait } }))).toBe('approval');
-  expect(taskState(TASK, stateOf([], { approval: true, live: { wait }, prs: ['merged'] }))).toBe('approval');
+test('while an approval merges the task is external and still answerable, to say how far it is; refused, it is the user\'s again, unless a condition pends (#1240, #1268)', () => {
+  const merge = (state: 'running' | 'refused'): Partial<Activity> => ({ approval: { since: T0, merge: { state, prs: [] } } });
+  const merging = stateOf([], { live: merge('running') });
+  expect([taskState(TASK, merging), answerableActivity(TASK, merging)?.id]).toEqual(['external', activityIdOf('I1')]);
+  expect(taskState(TASK, stateOf([], { live: merge('refused') }))).toBe('approval');
+  const again = stateOf([], { stages: waits('approval', 'ci'), live: { ...merge('refused'), ...held() } });
+  expect([taskState(TASK, again), answerableActivity(TASK, again)]).toEqual(['external', undefined]);
 });

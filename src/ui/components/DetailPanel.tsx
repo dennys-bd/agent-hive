@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { activityOf, resultOf, workIdOf } from '../../activities';
+import { heldConditions, isApprovalMerging } from '../../on-approve';
 import { issueOfLink } from '../../repos/issue-task';
 import { inAction, resolveWorkspace, sourceOf, taskLabel } from '../../tasks';
 import { FIXED_BINDINGS } from '../../shortcuts';
@@ -25,7 +26,7 @@ import { useTaskFiles } from '@/hooks/use-task-files';
 import { type CommentsState, useComments } from '@/hooks/use-comments';
 import type { CenterMode } from '@/hooks/use-activity';
 import { t } from '@/i18n';
-import { isExhausted } from '@/lib/task-state';
+import { isExhausted, taskState } from '@/lib/task-state';
 
 /** The task Detalhes shows. `fromActivity` (#457): picked through the Activities tab, so Detalhes follows it without opening its panel. */
 export interface Selection { taskId: string; fromActivity?: true }
@@ -75,12 +76,19 @@ function Comments({ comments, locale }: { comments: CommentsState; locale: strin
   );
 }
 
-// The one status block (#914, #916): out of tries, the exhausted block; a stage run with no agent in flight, the running block; else the
-// status box
+// #1268: a wait CI holds lists its checks once they are read; any other wait answers in the status box (#1181)
+function isWaitingChecks(task: Task, state: State): boolean {
+  const live = activityOf(state, task.item.itemId);
+  if (live?.wait === undefined || isApprovalMerging(live) || (live.ci?.checks ?? []).length === 0) return false;
+  return taskState(task, state) === 'external' && heldConditions(state, task).includes('ci');
+}
+
+// The one status block (#914, #916): out of tries, the exhausted block; a stage run with no agent in flight, or a wait's CI, the running block;
+// else the status box
 function StatusBlock({ task, state, locale, isActivity }: { task: Task; state: State; locale: string; isActivity: boolean }) {
   const live = activityOf(state, task.item.itemId);
   if (isExhausted(task, state)) return <ExhaustedBlock task={task} state={state} locale={locale} />;
-  if (inAction(live) && live?.wait === undefined) return <RunningBlock task={task} state={state} />; // #914, #877: any stage run with no agent; #1181: a wait answers in the status box
+  if ((inAction(live) && live?.wait === undefined) || isWaitingChecks(task, state)) return <RunningBlock task={task} state={state} />; // #914, #877: any stage run with no agent
   return <StatusBox task={task} state={state} isActivity={isActivity} />;
 }
 

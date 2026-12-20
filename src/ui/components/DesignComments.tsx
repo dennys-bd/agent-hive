@@ -31,12 +31,12 @@ interface Action { key: MessageKey; run(): void }
 type Run = DesignCommentsModel['run'];
 
 const SEND_KEY = 'CmdOrCtrl+Enter';
-const STATE_DOT: Record<CommentState, string> = { draft: STATUS_DOT.empty, agent: STATUS_DOT.working, replied: STATUS_DOT.waiting, agentDone: STATUS_DOT.approval, resolved: STATUS_DOT.empty };
-// The handoff's item backgrounds: --waiting and --approval at 8 %, the two states that wait on the user
-const STATE_TINT: Partial<Record<CommentState, string>> = { replied: 'bg-waiting/8', agentDone: 'bg-approval/8' };
+const STATE_DOT: Record<CommentState, string> = { draft: STATUS_DOT.empty, agent: STATUS_DOT.working, replied: STATUS_DOT.waiting, agentDone: STATUS_DOT.external, resolved: STATUS_DOT.empty };
+// The handoff's item backgrounds: --waiting and --external at 8 %, the two states that wait on the user
+const STATE_TINT: Partial<Record<CommentState, string>> = { replied: 'bg-waiting/8', agentDone: 'bg-external/8' };
 const SELECTED = 'bg-card shadow-[inset_2px_0_0_var(--foreground)]';
 const PIN_TEXT = 'text-white';
-const PIN_ON_WAITING = 'text-[#111418]'; // the handoff's pin text on --waiting
+const PIN_INK: Partial<Record<CommentState, string>> = { replied: 'text-[#111418]', agentDone: 'text-(--signal-ink)' }; // the handoff's pin text on --waiting; #1268: the light blue is too light for white
 const isQuiet = (state: CommentState): boolean => state === 'draft' || state === 'resolved'; // the --empty states read muted
 
 function wordOf(item: DesignComment, sessions: ReviewPane['sessions']): string {
@@ -74,7 +74,7 @@ function actionsOf(item: DesignComment, model: DesignCommentsModel, run: Run, op
 
 function Pin({ item }: { item: DesignComment }) {
   return (
-    <span className={`flex size-4 shrink-0 items-center justify-center rounded-full font-semibold text-[10px] ${STATE_DOT[item.state]} ${item.state === 'replied' ? PIN_ON_WAITING : PIN_TEXT}`}>
+    <span className={`flex size-4 shrink-0 items-center justify-center rounded-full font-semibold text-[10px] ${STATE_DOT[item.state]} ${PIN_INK[item.state] ?? PIN_TEXT}`}>
       {item.anchor.pin}
     </span>
   );

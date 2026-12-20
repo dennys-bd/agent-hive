@@ -132,8 +132,8 @@ test('the face (#134): the workspace square before the id, the workspace\'s name
   rerender(<Flow state={state(task(), [], { workspaces: ['hive', 'site'] })} flow={firstFlow(state(task(), [], { workspaces: ['hive', 'site'] }))} />);
   expect(within(screen.getByText('#1 Task 1')).queryByTitle('hive')).not.toBeInTheDocument();
   rerender(<Flow state={state(task({ auto: false, approval: { since } }))} flow={firstFlow(state(task({ auto: false, approval: { since } })))} />);
-  expect(tile()).toHaveClass('border-approval');
-  expect(within(tile()).getByText('aguardando aprovação')).toHaveClass('text-approval');
+  expect(tile()).toHaveClass('border-review');
+  expect(within(tile()).getByText('review')).toHaveClass('text-review');
 });
 
 test('a task that came through a transition with tries shows its verdict and n/max beside its status; one with no limit shows nothing (#134)', () => {
@@ -166,8 +166,8 @@ test('the task\'s auto badge is struck through only while the task is stopped; i
 test('a task awaiting approval that is blocked keeps the approval look and adds a muted line with its blocker; without a blocker there is no line (#595)', () => {
   const blocked = task({ approval: { since }, item: { ...task().item, blockedBy: ['#98'] } });
   const { rerender } = render(<Flow state={state(blocked)} flow={firstFlow(state(blocked))} />);
-  expect(tile()).toHaveClass('border-approval');
-  expect(within(tile()).getByText('aguardando aprovação')).toHaveClass('text-approval');
+  expect(tile()).toHaveClass('border-review');
+  expect(within(tile()).getByText('review')).toHaveClass('text-review');
   expect(within(tile()).getByRole('button', { name: 'aprovar' })).toBeInTheDocument();
   expect(within(tile()).getByText('⊘ bloqueada por #98')).toHaveClass('text-muted-foreground');
   setLanguage('en');
@@ -272,14 +272,15 @@ test('a task takes the focus on a click and names its task for the search (#584)
   expect(tile()).toHaveAttribute('data-task-id', 'I1');
 });
 
-test('a task with no session left and an open PR wears the review border and word; a session at work wins over it (#663)', () => {
+test('a task with no session left and an open PR says only PR aberto, with no border; a session at work wins over it (#663, #1268)', () => {
   const reviewed = [{ id: 'a-I1', taskIds: ['I1'], sessions: [], prs: [{ url: 'https://github.com/acme/r/pull/9', state: 'open' as const }] }]; // #629: the record's
   const { rerender } = render(<Flow state={state(task({ stage: 'review', stopped: true }), [], { activityRecords: reviewed })} flow={firstFlow(state(task({ stage: 'review', stopped: true }), [], { activityRecords: reviewed }))} />);
-  expect(tile()).toHaveClass('border-review');
-  expect(within(tile()).getByText('aguardando review')).toHaveClass('text-review');
+  expect(tile().className).not.toMatch(/border-(review|external|empty)/);
+  expect(within(tile()).getByText('PR aberto')).toHaveClass('text-external');
   rerender(<Flow state={state(task({ stage: 'review', workerId: 's1' }), [working()], { activityRecords: reviewed })} flow={firstFlow(state(task({ stage: 'review', workerId: 's1' }), [working()], { activityRecords: reviewed }))} />);
   expect(tile()).toHaveClass('border-working');
   expect(within(tile()).getByText('trabalhando')).toBeInTheDocument();
+  expect(within(tile()).queryByText('PR aberto')).not.toBeInTheDocument();
 });
 
 test('the PR line shows the own repository\'s stack and how much of it merged, then the PRs of other repositories; only with a slice PR or several repositories (#698)', () => {
@@ -324,20 +325,23 @@ test('a commands stage shows the command running after the setup\'s own line and
   expect(within(tile()).queryByRole('button', { name: 'ver saída' })).not.toBeInTheDocument();
 });
 
-test('a task waiting for CI reads aguardando PR, then aguardando CI · n/total in the working colour; its failure reads in the viewer\'s language, with no ver saída (#834)', () => {
+test('a task waiting for CI says so in light blue, with the count once checks run; its failure reads in the viewer\'s language, with no ver saída (#834, #1268)', () => {
   const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: false };
   const at = (work: Partial<Activity>): State => withWork(state(task({ stage: 'ci' }), [], { stages: [...stages, ciStage] }), 'I1', work);
   const wait = { stage: 'ci', since: '2026-10-07T10:00:00.000Z', reran: [] };
-  const { rerender } = render(<Flow state={at({ ci: { ...wait, waitingPr: true } })} flow={firstFlow(at({ ci: { ...wait, waitingPr: true } }))} />);
-  expect(within(tile()).getByText('aguardando PR')).toBeInTheDocument();
-  rerender(<Flow state={at({ ci: { ...wait, done: 2, total: 5 } })} flow={firstFlow(at({ ci: { ...wait, done: 2, total: 5 } }))} />);
-  expect(within(tile()).getByText('aguardando CI · 2/5')).toHaveClass('text-working');
+  const held = { wait: { stage: 'ci', since: wait.since, passed: [] } };
+  const noPr = at({ ...held, ci: { ...wait, waitingPr: true } });
+  const { rerender } = render(<Flow state={noPr} flow={firstFlow(noPr)} />);
+  expect(within(tile()).getByText('aguardando CI')).toHaveAttribute('title', 'CI: aguardando o PR');
+  const counted = at({ ...held, ci: { ...wait, done: 2, total: 5 } });
+  rerender(<Flow state={counted} flow={firstFlow(counted)} />);
+  expect(within(tile()).getByText('aguardando CI · 2/5')).toHaveClass('text-external');
   rerender(<Flow state={at({ stopped: true, error: 'CI failed: build, test' })} flow={firstFlow(at({ stopped: true, error: 'CI failed: build, test' }))} />);
   expect(within(tile()).getByText('CI falhou: build, test')).toBeInTheDocument();
   expect(within(tile()).queryByRole('button', { name: 'ver saída' })).not.toBeInTheDocument();
 });
 
-test('a failed sync adds sem sync · partiu da base da fork to the card, never its status, and a block to the panel; a wait whose workflows await a maintainer reads CI aguarda mantenedor in muted, one with no re-run CI falhou (#854)', () => {
+test('a failed sync adds sem sync · partiu da base da fork to the card, never its status, and a block to the panel; a wait whose workflows await a maintainer stays light blue, one with no re-run is red (#854, #1268)', () => {
   const sync = { result: 'diverged' as const, mode: 'github' as const, commits: 2, base: 'me:main', sha: 'a1b2c3d', at: '2026-10-08T10:00:00.000Z' };
   const failed = withWork(state(task()), 'I1', { sync });
   const { rerender } = render(<Flow state={failed} flow={firstFlow(failed)} />);
@@ -347,9 +351,12 @@ test('a failed sync adds sem sync · partiu da base da fork to the card, never i
   const ciStage: Stage = { name: 'ci', from: { board: ['CI'] }, action: 'wait', conditions: ['ci'], ciChecks: 'all', rerunOnce: true };
   const at = (work: Partial<Activity>): State => withWork(state(task({ stage: 'ci' }), [], { stages: [...stages, ciStage] }), 'I1', work);
   const wait = { stage: 'ci', since: '2026-10-07T10:00:00.000Z', reran: [] };
-  rerender(<Flow state={at({ ci: { ...wait, awaiting: 3 } })} flow={firstFlow(at({ ci: { ...wait, awaiting: 3 } }))} />);
-  expect(within(tile()).getByText('CI aguarda mantenedor')).toHaveClass('text-muted-foreground');
-  rerender(<Flow state={at({ ci: { ...wait, noRerun: true } })} flow={firstFlow(at({ ci: { ...wait, noRerun: true } }))} />);
+  const held = { wait: { stage: 'ci', since: wait.since, passed: [] } };
+  const awaiting = at({ ...held, ci: { ...wait, awaiting: 3 } });
+  rerender(<Flow state={awaiting} flow={firstFlow(awaiting)} />);
+  expect(within(tile()).getByText('aguardando CI')).toHaveClass('text-external');
+  const failedCi = at({ ...held, ci: { ...wait, noRerun: true } });
+  rerender(<Flow state={failedCi} flow={firstFlow(failedCi)} />);
   expect(within(tile()).getByText('CI falhou')).toHaveClass('text-destructive');
 });
 

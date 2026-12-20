@@ -5,14 +5,14 @@ import { sessionsOf } from '../../tasks.js';
 import type { Task, Worker, State } from '../../types.js';
 import { t } from '../i18n.js';
 import type { TaskState } from './status.js';
-import { taskState } from './task-state.js';
+import { isPrOpen, taskState } from './task-state.js';
 import { DAY_MS, HOUR_MS } from './usage.js';
 
 export type PendingStatus = 'waiting' | 'approval';
 /** A session that needs the user: waiting on them, or on their approval. */
 export interface PendingRow { task: Task; worker: Worker; status: PendingStatus }
-/** A task the Hive last put to work: its task state (#663; 'empty' with none) and when. */
-export interface RecentRow { task: Task; status: TaskState; lastUsedAt: string }
+/** A task the Hive last put to work: its task state (#663; 'empty' with none), whether all there is to say is its open PR (#1268), and when. */
+export interface RecentRow { task: Task; status: TaskState; isPrOpen?: true; lastUsedAt: string }
 
 export const RECENT_LIMIT = 5;
 const MINUTE_MS = 60_000;
@@ -34,7 +34,7 @@ export function pendingSessions(state: Pick<State, 'tasks' | 'workers' | 'activi
 export function recentActivities(state: Pick<State, 'tasks' | 'workers' | 'activities' | 'activityRecords'> & Partial<Pick<State, 'stages'>>, limit = RECENT_LIMIT): RecentRow[] {
   const rows = state.tasks.flatMap((task): RecentRow[] => {
     const last = sessionsOf(state, task.item.itemId).map((s) => s.lastUsedAt).filter((at) => at !== '').sort().at(-1);
-    return last === undefined ? [] : [{ task, status: taskState(task, state), lastUsedAt: last }];
+    return last === undefined ? [] : [{ task, status: taskState(task, state), ...(isPrOpen(task, state) ? { isPrOpen: true as const } : {}), lastUsedAt: last }];
   });
   return [...rows].sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt)).slice(0, limit);
 }

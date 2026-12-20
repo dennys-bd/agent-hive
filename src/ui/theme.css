@@ -29,8 +29,8 @@
   --sunken: #151a20;
   --working: #2e9e5b;
   --waiting: #e0b52a;
-  --review: #3b82f6;
-  --approval: #0ea5e9; /* #268: sky, apart from review's blue */
+  --review: #4b8cf7; /* #1268: dark blue, the user's approval */
+  --external: #7dd3fc; /* #268, #1268: light blue, something outside holds the task */
   --backoff: #f08a3c; /* #805: orange, a run waiting out an API error */
   --git-modified: #a8892a; /* #903: the files tree's git marks only, darker than the status colours they used to share */
   --git-added: #2a7a4a;
@@ -77,8 +77,8 @@
   --sunken: #eceff3;
   --working: #1a7f45;
   --waiting: #9a6700;
-  --review: #2563eb;
-  --approval: #0284c7; /* #268: a darker sky, apart from review's blue */
+  --review: #1e40af;
+  --external: #0077b3; /* #1268: apart from review in lightness too */
   --backoff: #c2410c; /* #805: a darker orange for white, as --waiting is */
   --git-modified: #7a5200; /* #903: the light status colours are already dark, so git goes darker still */
   --git-added: #145c33;

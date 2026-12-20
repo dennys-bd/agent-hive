@@ -20,7 +20,7 @@ const taskOf = (sessions: TaskActivity['sessions'], terminals: KeptTerminal[] = 
 beforeEach(() => setLanguage('pt'));
 
 test('urgencyIndex follows mostUrgent\'s rank and puts empty after every other status (#759)', () => {
-  expect((['waiting', 'approval', 'review', 'backoff', 'working', 'empty'] as const).map((status) => urgencyIndex(status))).toEqual([0, 1, 2, 3, 4, 5]);
+  expect((['waiting', 'approval', 'backoff', 'working', 'empty'] as const).map((status) => urgencyIndex(status))).toEqual([0, 1, 2, 3, 4]);
 });
 
 test('sessions sort by urgency, then the newest last use first, a live run not kept yet before the kept ones of its status (#759)', () => {

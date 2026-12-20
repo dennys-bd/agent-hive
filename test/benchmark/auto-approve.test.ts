@@ -53,3 +53,13 @@ test("gatesOf: a wait stage's pending approval is pressed by the run; on a manua
   assert.deepEqual(gatesOf(watch, state, []), [{ activityId: 'act-1', taskId: 'MON-1', key: 'T1', stage: 'PR', isDecomposition: false }]);
   assert.deepEqual(gatesOf(watch, state, ['PR']), []);
 });
+
+test('gatesOf: a wait still held by CI is not pressed, since the route refuses it and a refusal ends the round (#1268)', () => {
+  const watch = startWatch([watchTask(1)]);
+  const at = (passed: 'ci'[]): Snapshot => ({
+    ...snap([task(1, 'PR')], [], [{ ...approval, wait: { stage: 'PR', since: AT, passed } }]),
+    stages: [{ name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'ci'] }],
+  });
+  assert.deepEqual(gatesOf(watch, at([]), []), []);
+  assert.deepEqual(gatesOf(watch, at(['ci']), []).map((gate) => gate.stage), ['PR']);
+});

@@ -222,3 +222,17 @@ test('apagar órfãs includes a removed workspace\'s row whose task allows the r
   expect(await screen.findByText('removidas: hive-7-left')).toBeInTheDocument();
   expect(posts()).toEqual([['/activities/a-I7/delete', undefined]]);
 });
+
+test('a row says what an external wait waits for, and an idle task\'s open PR in place of stopped (#1268)', async () => {
+  rows = [REMOVABLE];
+  const wait = { stage: 'Plan', since: '2026-12-20T10:00:00.000Z', passed: [] };
+  const waiting = { ...STATE, stages: [{ name: 'Plan', from: {}, action: 'wait' as const, conditions: ['reviews' as const] }], activities: STATE.activities.map((a) => (a.id === activityIdOf('L2') ? { ...a, wait } : a)) };
+  const { unmount } = render(<WorktreesTab state={waiting} />);
+  await screen.findByText('HIVE-2 Detached');
+  expect(findRow(REMOVABLE)).toHaveTextContent('Plan · aguardando revisões');
+  unmount();
+  const pr = { id: 'r-2', taskIds: ['L2'], sessions: [], prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }] };
+  render(<WorktreesTab state={{ ...STATE, activityRecords: [...STATE.activityRecords, pr] }} />);
+  await screen.findByText('HIVE-2 Detached');
+  expect(findRow(REMOVABLE)).toHaveTextContent('Plan · PR aberto');
+});

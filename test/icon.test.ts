@@ -43,8 +43,7 @@ const TRAY_ICONS = [
 const DOT_COLORS = {
   working: [0x2e, 0x9e, 0x5b], // #2e9e5b
   waiting: [0xe0, 0xb5, 0x2a], // #e0b52a
-  review: [0x3b, 0x82, 0xf6], // #3b82f6
-  approval: [0x0e, 0xa5, 0xe9], // #0ea5e9 (#268)
+  approval: [0x4b, 0x8c, 0xf7], // #4b8cf7 (#268, #1268: read as review, in its colour)
   backoff: [0xf0, 0x8a, 0x3c], // #f08a3c (#805)
 } as const;
 const DOTS = Object.entries(DOT_COLORS).flatMap(([status, rgb]) => [

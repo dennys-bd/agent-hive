@@ -56,7 +56,7 @@ try render("assets/trayTemplate.svg", to: "assets/trayTemplate@2x.png", size: 32
 try render("assets/tray-windows.svg", to: "assets/tray-windows.png", size: 16, colorSpace: .sRGB)
 try render("assets/tray-windows.svg", to: "assets/tray-windows@2x.png", size: 32, colorSpace: .sRGB)
 
-for status in ["working", "waiting", "review", "approval", "backoff"] {
+for status in ["working", "waiting", "approval", "backoff"] {
     try render("assets/dot-\(status).svg", to: "assets/dot-\(status).png", size: 16, colorSpace: .sRGB)
     try render("assets/dot-\(status).svg", to: "assets/dot-\(status)@2x.png", size: 32, colorSpace: .sRGB)
 }

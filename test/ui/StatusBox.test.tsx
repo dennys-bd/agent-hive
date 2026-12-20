@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { StatusBox } from '@/components/DetailSections';
 import { StartedTaskContext } from '@/components/terminal-tabs';
 import { setLanguage } from '@/i18n';
-import type { Stage, State, Worker } from '../../src/types';
+import type { Stage, StageCi, State, Worker } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, bareTask, movedWork, type WithWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
@@ -86,13 +86,44 @@ test('a task awaiting approval offers aprovar and the feedback box only while no
   }
 });
 
-test('a wait checking ci reads its CI progress while the checks run, and none once CI passed, though it reads on (#1183)', () => {
-  const since = '2026-12-15T10:00:00.000Z';
-  const ci = { stage: 'dev', since, reran: [], done: 1, total: 2 };
-  const waiting = (passed: 'ci'[]): WithWork => ({ ...stopped, stopped: undefined, stoppedAt: undefined, approval: { since }, ci, wait: { stage: 'dev', since, passed } });
-  const { unmount } = box(waiting([]));
-  expect(screen.getByText('aguardando CI · 1/2')).toBeInTheDocument();
-  unmount();
-  box(waiting(['ci']));
-  expect(screen.queryByText(/aguardando CI/)).not.toBeInTheDocument();
+const since = '2026-12-15T10:00:00.000Z';
+const gate = flowed([{ name: 'dev', from: { board: ['Ready'] }, action: 'wait', conditions: ['approval', 'ci'] }], []);
+const gated = (passed: 'ci'[], extra: Partial<StageCi> = {}): WithWork => ({
+  ...stopped, stopped: undefined, stoppedAt: undefined, approval: { since }, ci: { stage: 'dev', since, reran: [], ...extra }, wait: { stage: 'dev', since, passed },
+});
+
+test('while something outside holds the wait the box says what, once, offers only parar, and is the user\'s when the approval is left (#1183, #1268)', async () => {
+  const user = userEvent.setup();
+  for (const [extra, word, tone] of [[{ done: 1, total: 2 }, 'aguardando CI · 1/2', 'text-external'], [{ noRerun: true }, 'CI falhou', 'text-destructive']] as const) {
+    const held = gated([], extra);
+    const { unmount } = box(held, state(held, gate));
+    const region = screen.getByRole('region', { name: word });
+    expect(region).toHaveClass('border-external');
+    expect(within(region).getByText(word)).toHaveClass(tone);
+    expect(within(region).queryByRole('button', { name: 'aprovar' })).not.toBeInTheDocument();
+    expect(within(region).queryByRole('textbox')).not.toBeInTheDocument();
+    await user.click(within(region).getByRole('button', { name: 'parar' }));
+    expect(fetchMock).toHaveBeenLastCalledWith(`/activities/${ACTIVITY}/wait/stop`, expect.objectContaining({ method: 'POST' }));
+    unmount();
+  }
+  const ready = gated(['ci']);
+  box(ready, state(ready, gate));
+  const review = within(screen.getByRole('region', { name: 'review' }));
+  expect(review.getByRole('button', { name: 'aprovar' })).toBeInTheDocument();
+  expect(review.queryByRole('button', { name: 'parar' })).not.toBeInTheDocument();
+});
+
+test('a merging approval has nothing to stop (#1240, #1268)', () => {
+  const merging: WithWork = { ...gated(['ci']), approval: { since, merge: { state: 'running', prs: [] } } };
+  box(merging, state(merging, gate));
+  expect(screen.queryByRole('button', { name: 'parar' })).not.toBeInTheDocument();
+});
+
+test('a stopped task with an open PR reads PR aberto on the neutral box, its time still at the right (#1268)', () => {
+  const prs = [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }];
+  box(stopped, state(stopped, { activityRecords: [{ id: ACTIVITY, taskIds: ['I1'], sessions, prs }] }));
+  const region = screen.getByRole('region', { name: 'PR aberto' });
+  expect(region).toHaveClass('border-empty');
+  expect(within(region).getByText('PR aberto')).toHaveClass('text-external');
+  expect(within(region).getByText('etapa dev · 5m')).toBeInTheDocument();
 });

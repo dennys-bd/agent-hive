@@ -47,8 +47,8 @@ test('the header shows the name, the count and one ● N per status awaiting the
   expect(within(header).getByText('3')).toBeInTheDocument();
   expect(within(header).getByTitle('1 aguardando você')).toHaveTextContent('● 1');
   expect(within(header).getByTitle('1 aguardando você')).toHaveClass('text-waiting');
-  expect(within(header).getByTitle('1 aguardando aprovação')).toHaveTextContent('● 1');
-  expect(within(header).getByTitle('1 aguardando aprovação')).toHaveClass('text-approval');
+  expect(within(header).getByTitle('1 em review')).toHaveTextContent('● 1');
+  expect(within(header).getByTitle('1 em review')).toHaveClass('text-review');
   expect(screen.getByText('claude · opus')).toHaveClass('truncate');
   expect(within(header).queryByText('auto')).not.toBeInTheDocument();
 });
@@ -80,22 +80,22 @@ test('the header counts the tasks out of tries in a destructive ● N beside the
   const header = screen.getByRole('heading', { level: 3, name: 'Build' }).parentElement as HTMLElement;
   expect(within(header).getByText('● 1')).toHaveClass('text-destructive');
   expect(within(header).getByText('● 1')).toHaveAttribute('title', '1 com tentativas esgotadas');
-  expect(within(header).getByText('● 2')).toHaveClass('text-approval'); // #1128: the two approvals' own dot
+  expect(within(header).getByText('● 2')).toHaveClass('text-review'); // #1128: the two approvals' own dot
   unmount();
   const calm = state([task('2', { approval: { since } })]);
   render(<Node s={calm} tasks={calm.tasks} />);
   expect(document.querySelector('.text-destructive')).toBeNull();
 });
 
-test('a review task whose approval is still the user\'s counts in its own ● N in the review colour; a review task with no approval does not (#1128)', () => {
+test('a task whose approval is still the user\'s under an open PR counts as an approval; an open PR alone does not (#1128, #1268)', () => {
   const since = '2026-10-09T10:00:00.000Z';
   const s = state([task('1', { approval: { since } }), task('2', { stopped: true })]);
   // #1125's shape: each task's record holds an open PR, so both read review
   const withPrs: State = { ...s, activityRecords: s.activityRecords.map((r) => ({ ...r, prs: [{ url: `https://github.com/acme/docs/pull/${r.taskIds[0].slice(1)}`, state: 'open' as const }] })) };
   render(<Node s={withPrs} tasks={withPrs.tasks} />);
   const header = screen.getByRole('heading', { level: 3, name: 'Build' }).parentElement as HTMLElement;
-  expect(within(header).getByTitle('1 em review, aguardando aprovação')).toHaveTextContent('● 1');
-  expect(within(header).getByTitle('1 em review, aguardando aprovação')).toHaveClass('text-review');
+  expect(within(header).getByTitle('1 em review')).toHaveTextContent('● 1');
+  expect(within(header).getByTitle('1 em review')).toHaveClass('text-review');
   expect(within(header).queryByText('● 2')).toBeNull();
 });
 

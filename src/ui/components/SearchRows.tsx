@@ -80,7 +80,7 @@ function ActivityBody({ activity, ranges, state }: { activity: TaskActivity; ran
     <>
       <Square task={task} workspaces={state.workspaces} sourceWorkspaces={state.sourceWorkspaces} />
       <Title text={taskLabel(task)} ranges={ranges} meta={meta} />
-      {activity.status !== 'empty' && <StatusWord status={activity.status} />}
+      {(activity.status !== 'empty' || activity.isPrOpen) && <StatusWord status={activity.status} isPrOpen={activity.isPrOpen} />}
     </>
   );
 }

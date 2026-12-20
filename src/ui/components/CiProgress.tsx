@@ -5,27 +5,9 @@ import { useOpenPr } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 
-// A wait checking ci on the task (#834, #1183): what the card's footer and the status box say while it waits. The failure is taskError's.
+// Who must act on a wait checking ci (#834, #854). What it waits for is waitText's (#1268), the failure taskError's.
 
 type Work = Pick<State, 'activities' | 'activityRecords'>;
-
-/** CI falhou when no re-run could be asked, CI aguarda mantenedor while workflows await approval (#854); else aguardando PR while the task has
- * no open PR, aguardando CI · done/total; undefined while it waits for nothing, and once a wait stage's CI passed (#1183), which reads on. */
-export function ciProgress(task: Task, state: Work): string | undefined {
-  const live = activityOf(state, task.item.itemId);
-  const ci = live?.ci;
-  if (ci === undefined || live?.wait?.passed.includes('ci')) return undefined;
-  if (ci.noRerun) return t('stageCi.noRerun');
-  if (ci.awaiting !== undefined) return t('stageCi.awaiting');
-  return ci.waitingPr ? t('stageCi.waitingPr') : t('stageCi.waiting', { n: ci.done ?? 0, total: ci.total ?? 0 });
-}
-
-/** ciProgress's tone on the card (#854): working while CI runs, muted while a maintainer must act, destructive with no re-run. */
-export function ciTone(task: Task, state: Work): 'working' | 'destructive' | undefined {
-  const ci = activityOf(state, task.item.itemId)?.ci;
-  if (ci?.noRerun) return 'destructive';
-  return ci?.awaiting === undefined ? 'working' : undefined;
-}
 
 /** The panel's notice under the status box (#854, handoff items 10, 11): who must act on a wait that waits for someone else. */
 export function CiNotice({ task, state }: { task: Task; state: Work }) {

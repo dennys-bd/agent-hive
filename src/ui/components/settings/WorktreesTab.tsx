@@ -6,14 +6,16 @@ import { activityDeletionUrl, refusalText, type Removal, DeleteActivity, UNEXPEC
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { statusText, t, tPlural } from '@/i18n';
+import { t, tPlural } from '@/i18n';
 import { getJson, postJson } from '@/lib/api';
 import { type SettingEntry, settingEntry } from '@/lib/settings-search';
-import { taskState } from '@/lib/task-state';
+import { stateWord } from '@/lib/state-word';
+import { isPrOpen, taskState } from '@/lib/task-state';
 import { taskId, isLive } from '../../../tasks';
 import type { State, WorktreeRow } from '../../../types';
 
-type Slice = Pick<State, 'tasks' | 'workers' | 'terminals' | 'activities' | 'activityRecords'>;
+// the stages say what holds a wait (#1268)
+type Slice = Pick<State, 'tasks' | 'workers' | 'terminals' | 'activities' | 'activityRecords'> & Partial<Pick<State, 'stages'>>;
 type Filter = 'all' | 'orphans';
 
 interface Outcome { removed: string[]; refused: { slug: string; reason: string }[] }
@@ -84,8 +86,8 @@ function RowStatus({ row, state }: { row: WorktreeRow; state?: Slice }) {
   if (row.orphan === 'deleteActivityFailed') return <OrphanStatus label={[t('worktrees.deleteActivityFailed'), ...nestedParts(row)].join(' · ')} title={row.task?.error === undefined ? undefined : taskError(row.task.error)} />;
   const task = state?.tasks.find((c) => taskId(c) === row.task?.id);
   if (!state || !task) return <span />;
-  const status = taskState(task, state); // the task's state, as every other surface shows it (#663)
-  const parts = [task.stage, status === 'empty' ? t('worktrees.stopped') : statusText(status), ...(isLive(task, state) ? [t('worktrees.sessionOpen')] : []), ...nestedParts(row)];
+  const isStopped = taskState(task, state) === 'empty' && !isPrOpen(task, state); // the task's state, as every other surface shows it (#663)
+  const parts = [task.stage, isStopped ? t('worktrees.stopped') : stateWord(task, state).text, ...(isLive(task, state) ? [t('worktrees.sessionOpen')] : []), ...nestedParts(row)];
   return <span className="text-muted-foreground text-xs">{parts.join(' · ')}</span>;
 }
 

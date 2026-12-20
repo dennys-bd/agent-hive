@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type BaseChoice, stackedOn } from '@/hooks/use-start-base';
-import { statusText, t } from '@/i18n';
+import { t } from '@/i18n';
 import { pressed } from '@/lib/shortcut-bindings';
 import { type Destination, type DestinationFlow, type StartMode, stagePath } from '@/lib/start-flow';
 
@@ -169,7 +169,7 @@ function Row({ label, value }: { label: string; value: string }) {
  * stops for the user. */
 export function StagesBox({ task, stages, run }: { task?: Task; stages: Stage[]; run?: ReactNode }) {
   const path = task === undefined ? undefined : stagePath(task.stage, stages);
-  const stop = path?.stop === undefined ? '—' : path.approval ? `${path.stop} · ${statusText('approval')}` : path.stop;
+  const stop = path?.stop === undefined ? '—' : path.approval ? t('start.stopsForApproval', { stage: path.stop }) : path.stop;
   return (
     <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-1 rounded-md border p-2.5 text-xs">
       {run}

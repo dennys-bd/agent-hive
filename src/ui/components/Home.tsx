@@ -98,7 +98,7 @@ function RecentItem({ row, state, workspaces, sourceWorkspaces, nav }: RowProps 
     >
       <Square task={task} workspaces={workspaces} sourceWorkspaces={sourceWorkspaces} />
       <span className="min-w-0 flex-1 truncate">{taskLabel(task)}</span>
-      <StatusWord status={row.status} />
+      <StatusWord status={row.status} isPrOpen={row.isPrOpen} />
       <span className={`w-16 shrink-0 text-right ${MUTED}`}>{relativeTime(row.lastUsedAt)}</span>
     </button>
   );

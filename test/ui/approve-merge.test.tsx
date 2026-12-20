@@ -42,7 +42,7 @@ const CASES: [Awaiting, ApproveCase, string][] = [
   [{ onApprove: [] }, 'plain', 'aprovar'], [{ prs: [] }, 'plain', 'aprovar'], [{}, 'merge', 'aprovar e mergear'],
   [{ onApprove: ['createTasks'], result: PENDING }, 'create', 'criar issues'], [{ onApprove: ['createTasks', 'merge'], result: PENDING }, 'create', 'criar issues'],
   [{ onApprove: [], result: PENDING }, 'plain', 'aprovar'], [{ onApprove: ['createTasks'], result: PENDING, syncs: {} }, 'create', 'criar tarefas'],
-  [BLOCKED, 'blocked', 'aprovar e mergear'], [{ merge: MERGING }, 'merging', 'mergeando…'], [{ merge: CHECKS }, 'checks', 'aguardando checks…'], [{ merge: CONFLICT }, 'refused', 'aprovar e mergear'],
+  [{ merge: MERGING }, 'merging', 'mergeando…'], [{ merge: CHECKS }, 'checks', 'aguardando checks…'], [{ merge: CONFLICT }, 'refused', 'aprovar e mergear'],
 ];
 test('each case has its name and the words of its button (#1240)', () => {
   for (const [setup, which, label] of CASES) {
@@ -127,12 +127,13 @@ test('a refusal says which PR, why, what stays merged and what to do, for each r
   expect(refused('other', 'https://gitlab.com/acme/docs/-/merge_requests/88')).toContain('o GitLab recusou o merge');
 });
 
-test('a wait\'s conditions still to pass turn the button off and say which, until they pass (#1240)', () => {
+test('while a condition of the wait is still to pass there is no approve and no feedback box; both come once it passes (#1268)', () => {
   const { show } = box(BLOCKED);
-  expect(button('aprovar e mergear')).toHaveAttribute('aria-disabled', 'true');
-  expect(button('aprovar e mergear')).toHaveAccessibleDescription('falta passar: CI');
+  expect(screen.queryByRole('button', { name: 'aprovar e mergear' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Feedback')).not.toBeInTheDocument();
   show({ wait: { conditions: ['approval', 'ci', 'merge'], passed: ['ci'] } });
   expect(button('aprovar e mergear')).not.toHaveAttribute('aria-disabled');
+  expect(screen.getByLabelText('Feedback')).toBeInTheDocument();
 });
 
 const flow = (setup: Awaiting) => {
@@ -171,7 +172,7 @@ test('PRs of more than one owner show their whole repository (#1240)', () => {
   expect(list()).toEqual(['#517acme/app', '#9evil/app']);
 });
 
-test('the card says mergear, its whole action in its name; off with the reason when blocked; abrir and the run\'s word while it merges (#1240)', async () => {
+test('the card says mergear, its whole action in its name; no button while a condition holds; abrir and the run\'s word while it merges (#1240)', async () => {
   const user = userEvent.setup();
   const { unmount } = flow({});
   expect(button('aprovar e mergear')).toHaveTextContent(/^mergear$/);
@@ -179,26 +180,29 @@ test('the card says mergear, its whole action in its name; off with the reason w
   expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: {}, heads: {} }]]);
   unmount();
   const blocked = flow(BLOCKED);
-  expect(button('aprovar e mergear')).toHaveAttribute('title', 'falta passar: CI');
-  expect(button('aprovar e mergear')).toHaveAttribute('aria-disabled', 'true');
+  expect(within(blocked.card).queryByRole('button')).not.toBeInTheDocument();
   blocked.unmount();
   for (const [merge, word] of [[MERGING, 'mergeando…'], [CHECKS, 'aguardando checks']] as const) {
     const { card, unmount: leave } = flow({ merge });
     expect(within(card).getByRole('button', { name: 'abrir' })).toBeInTheDocument();
-    expect(card).toHaveTextContent(word);
+    expect(within(card).getByText(word)).toHaveClass('text-external');
     leave();
   }
-  expect(flow({ merge: CONFLICT }).card).toHaveTextContent('merge recusado');
+  const refused = flow({ merge: CONFLICT }).card;
+  expect(within(refused).getByText('merge recusado')).toHaveClass('text-destructive');
+  expect(within(refused).getByRole('button', { name: 'aprovar e mergear' })).toBeInTheDocument();
 });
 
 test('A presses what the button does, and nothing while it is off (#1240)', () => {
-  for (const [setup, sent] of [[{}, 1], [{ onApprove: [] }, 1], [BLOCKED, 0], [{ merge: MERGING }, 0], [{ merge: CHECKS }, 0], [{ merge: CONFLICT }, 1]] as [Awaiting, number][]) {
+  for (const [setup, sent] of [[{}, 1], [{ onApprove: [] }, 1], [{ merge: MERGING }, 0], [{ merge: CHECKS }, 0], [{ merge: CONFLICT }, 1]] as [Awaiting, number][]) {
     fetchMock.mockClear();
     const { card, unmount } = flow(setup);
     fireEvent.keyDown(card, { key: 'a' });
     expect(posts(), JSON.stringify(setup)).toHaveLength(sent);
     unmount();
   }
+  const { card } = flow(BLOCKED);
+  expect([fireEvent.keyDown(card, { key: 'a' }), fireEvent.keyDown(card, { key: 'f' })]).toEqual([true, true]); // #1268: no item, the keys go on
 });
 
 test('the search lists the same press by its name, and no row while it is off (#1240)', () => {
@@ -209,7 +213,7 @@ test('the search lists the same press by its name, and no row while it is off (#
   };
   expect(labels({})).toEqual(['enviar feedback…', 'aprovar e mergear']);
   expect(labels({ onApprove: ['createTasks'], result: PENDING })).toEqual(['enviar feedback…', 'criar issues']);
-  expect([labels(BLOCKED), labels({ merge: MERGING }), labels({ merge: CHECKS })]).toEqual([['enviar feedback…'], [], ['enviar feedback…']]);
+  expect([labels(BLOCKED), labels({ merge: MERGING }), labels({ merge: CHECKS })]).toEqual([[], [], ['enviar feedback…']]);
 });
 
 test('rememberedMethods sends each repository\'s last pick, a GitLab subgroup\'s too, and drops what is no method (#1240)', () => {
