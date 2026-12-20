@@ -4,7 +4,6 @@ import { stageChannel } from '../../console';
 import { type SpawnFailureCode, spawnFailureCode } from '../../spawn-failure';
 import { stageOf } from '../../tasks';
 import { CHECKS_FAILED, CI_FAILED, EVALUATION_FAILED, EVALUATION_REJECTED, type ItemAction, NO_TRANSITION, SOURCE_ACTION_FAILED, SPAWN_FAILED, STAGE_GONE, TRIES_OUT, type State, type Task } from '../../types';
-import { ciProgress } from '@/components/CiProgress';
 import { Button } from '@/components/ui/button';
 import { useOpenStageOutput } from '@/hooks/use-console';
 import { type MessageKey, t, tPlural } from '@/i18n';
@@ -132,11 +131,11 @@ export function StageOutputButton({ task, state }: { task: Task; state: Work }) 
   );
 }
 
-/** The status box's line: a commands stage's progress, an evaluation's (#877) or a wait's CI (#834), the failure after either, with ver saída where there is output;
- * nothing otherwise. */
+/** The status box's line: a commands stage's progress or an evaluation's (#877), the failure after either or after a wait's CI, with ver saída
+ * where there is output; nothing otherwise. What a wait waits for is the box's own word (#1268). */
 export function CommandsLine({ task, state }: { task: Task; state: Work }) {
   const error = activityOf(state, task.item.itemId)?.error;
-  const text = commandsProgress(task, state) ?? evaluateProgress(task, state) ?? ciProgress(task, state) ?? (isStageFailure(error) ? taskError(error) : undefined);
+  const text = commandsProgress(task, state) ?? evaluateProgress(task, state) ?? (isStageFailure(error) ? taskError(error) : undefined);
   if (text === undefined) return null;
   return (
     <p className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs">

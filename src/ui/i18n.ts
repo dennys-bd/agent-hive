@@ -1955,8 +1955,6 @@ const en = {
   'stageCommands.running': 'running {name} · {n}/{total}', // #755: a commands stage's command, on the task and in its status box
   'stageCommands.viewOutput': 'view output', // #755: its locked console tab
   'stageCommands.failed': 'checks failed: {list}', // #755: the stage's failure: each failed command with its code
-  'stageCi.waiting': 'waiting for CI · {n}/{total}', // #834: a wait checking ci, on the task and in its status box: checks done of those counted
-  'stageCi.waitingPr': 'waiting for PR', // #834: the task has no open PR yet
   'stageCi.failed': 'CI failed: {list}', // #834: the failed checks, or the timeout
   'stageEvaluate.reviewing.one': 'reviewing · {n} reviewer', // #877: an evaluation's phase, on the task and in its running block
   'stageEvaluate.reviewing.other': 'reviewing · {n} reviewers', // #877
@@ -1980,7 +1978,6 @@ const en = {
   'settings.stages.evaluate.rubric.hint': 'one dimension per line · the judge reads the findings, scores each dimension, and every score must reach the threshold',
   'settings.stages.error.evaluate': 'stage {n}: every reviewer needs a focus, the threshold a whole number from 0 to 10 and the rubric at least one line',
   'settings.stages.evaluate.judge': 'judge', // #877: the judge's line in the running block
-  'running.ci': 'waiting for CI', // #914: the running block's header on a wait checking ci
   'running.commands': 'running checks', // #914: the running block's header on a commands stage
   'running.stage': 'stage {name}', // #914: the header's right side
   'running.loop': 'loop {n}/{max}', // #914: the task came through a transition with maxTries
@@ -6110,8 +6107,6 @@ const pt: Record<MessageKey, string> = {
   'stageCommands.running': 'executando {name} · {n}/{total}',
   'stageCommands.viewOutput': 'ver saída',
   'stageCommands.failed': 'checks falharam: {list}',
-  'stageCi.waiting': 'aguardando CI · {n}/{total}',
-  'stageCi.waitingPr': 'aguardando PR',
   'stageCi.failed': 'CI falhou: {list}',
   'stageEvaluate.reviewing.one': 'avaliando · {n} revisor',
   'stageEvaluate.reviewing.other': 'avaliando · {n} revisores',
@@ -6135,7 +6130,6 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.evaluate.rubric.hint': 'uma dimensão por linha · o juiz lê os achados, dá uma nota a cada dimensão e toda nota precisa chegar ao limiar',
   'settings.stages.error.evaluate': 'etapa {n}: todo revisor precisa de um foco, o limiar um número inteiro de 0 a 10 e a rubrica ao menos uma linha',
   'settings.stages.evaluate.judge': 'juiz',
-  'running.ci': 'aguardando CI',
   'running.commands': 'executando checks',
   'running.stage': 'etapa {name}',
   'running.loop': 'volta {n}/{max}',

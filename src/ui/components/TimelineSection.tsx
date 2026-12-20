@@ -4,11 +4,11 @@ import type { TaskTimeline, TimelineEvent } from '../../server-timeline.js';
 import { liveRuns } from '../../task-runs.js';
 import type { Checkpoint, State, Task } from '../../types.js';
 import { DetailSection, SUMMARY_LINE } from '@/components/DetailSection';
-import { STATUS_WORD, statusWord } from '@/components/DetailSections';
+import { statusWord } from '@/components/DetailSections';
 import { Button } from '@/components/ui/button';
 import { type TimelineRead, useTimeline } from '@/hooks/use-timeline';
 import { t } from '@/i18n';
-import { taskState } from '@/lib/task-state';
+import { stateWord } from '@/lib/state-word';
 import { eventText, groupByDay, matchCheckpoints, shortDate, summaryText, type StageEvent, type TextPart, workedOf, workedText } from '@/lib/timeline';
 import { clock, compact } from '@/lib/usage';
 
@@ -82,7 +82,7 @@ function LiveLine({ task, state, lastTs }: { task: Task; state: TimelineState; l
   return (
     <div className={ROW}>
       <span />
-      <span className={STATUS_WORD[taskState(task, state)]}>{[statusWord(task, state, now), ...ago].join(' · ')}</span>
+      <span className={stateWord(task, state).className}>{[statusWord(task, state, now), ...ago].join(' · ')}</span>
     </div>
   );
 }

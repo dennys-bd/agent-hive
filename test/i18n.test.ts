@@ -323,10 +323,9 @@ test('the per-workspace commands editor reads as the handoff writes it, in both 
   }
 });
 
-test('a wait\'s CI card copy reads as the spec writes it, in both languages (#834)', () => {
-  const keys = ['stageCi.waiting', 'stageCi.waitingPr', 'stageCi.failed'] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando CI · {n}/{total}', 'aguardando PR', 'CI falhou: {list}']);
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for CI · {n}/{total}', 'waiting for PR', 'CI failed: {list}']);
+test('a failed CI\'s copy reads as the spec writes it, in both languages (#834)', () => {
+  assert.equal(MESSAGES.pt['stageCi.failed'], 'CI falhou: {list}');
+  assert.equal(MESSAGES.en['stageCi.failed'], 'CI failed: {list}');
 });
 
 test('the CI condition\'s Settings copy reads as the spec writes it, in both languages, and never says rodar (#834)', () => {
@@ -388,9 +387,9 @@ test('the decomposition dialog\'s hive variant reads in both languages (#784)', 
 });
 
 test('the running block\'s copy reads as the spec writes it, in both languages (#914)', () => {
-  const keys = ['running.ci', 'running.commands', 'running.stage', 'running.loop', 'running.silent', 'running.skipped', 'running.output', 'running.stop'] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando CI', 'executando checks', 'etapa {name}', 'volta {n}/{max}', 'sem saída há {n} min · {name}', 'pulado', 'ver saída', 'parar']);
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for CI', 'running checks', 'stage {name}', 'loop {n}/{max}', 'no output for {n} min · {name}', 'skipped', 'see output', 'stop']);
+  const keys = ['running.commands', 'running.stage', 'running.loop', 'running.silent', 'running.skipped', 'running.output', 'running.stop'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['executando checks', 'etapa {name}', 'volta {n}/{max}', 'sem saída há {n} min · {name}', 'pulado', 'ver saída', 'parar']);
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['running checks', 'stage {name}', 'loop {n}/{max}', 'no output for {n} min · {name}', 'skipped', 'see output', 'stop']);
 });
 
 test('the tries and exhausted blocks\' copy reads as the spec writes it, in both languages (#916)', () => {
@@ -971,7 +970,7 @@ test('the needs-you dots\' tooltips (#1128): one per status, in both languages',
 });
 
 test('the copy of the conditions line, your turn and the approve reason is gone, in both languages (#1268)', () => {
-  for (const key of ['wait.foot.yourTurn', 'wait.foot.waiting', 'wait.foot.title', 'wait.conditions', 'wait.state.passed', 'wait.state.approval', 'tasks.needsYou.review', 'approval.stillToPass']) {
+  for (const key of ['wait.foot.yourTurn', 'wait.foot.waiting', 'wait.foot.title', 'wait.conditions', 'wait.state.passed', 'wait.state.approval', 'tasks.needsYou.review', 'approval.stillToPass', 'stageCi.waiting', 'stageCi.waitingPr', 'running.ci']) {
     assert.equal(key in MESSAGES.en || key in MESSAGES.pt, false, key);
   }
 });

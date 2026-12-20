@@ -43,10 +43,13 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-test('a wait checking ci with four checks, two passed, shows two ✓ with their durations, one spinner with its running duration and one muted queued line, in the working tone (#914)', () => {
+test('a wait checking ci with four checks, two passed, shows two ✓ with their durations, one spinner with its running duration and one muted queued line, in the external wait\'s light blue (#914, #1268)', () => {
   render(block(at('ci', { ci: WAIT, wait: HELD })));
-  const region = screen.getByRole('region', { name: 'aguardando CI' });
-  expect(region).toHaveClass('border-working', 'bg-working/12');
+  const region = screen.getByRole('region', { name: 'aguardando CI · 2/4' });
+  expect(region).toHaveClass('border-external', 'bg-external/12');
+  expect(within(region).getByText('aguardando CI · 2/4')).toHaveClass('text-external');
+  expect(within(region).getByTestId('spinner').parentElement).toHaveClass('text-external');
+  expect(within(region).getAllByText('✓')[0]).toHaveClass('text-working');
   expect(within(region).getByText('etapa ci')).toBeInTheDocument();
   expect(texts(region)).toEqual(['✓lint45s', '✓build1m 30s', '◌test3m 10s', 'e2e']);
   expect(within(region).getAllByRole('listitem')[3]).toHaveClass('text-muted-foreground');
@@ -114,4 +117,15 @@ test('an evaluation shows its reviewers then the judge under avaliando · 2 revi
   expect(texts(region)).toEqual(['◌claude · security5m 10s', '◌codex · spec5m 10s', 'juiz · claude']);
   await user.click(screen.getByRole('button', { name: 'parar' }));
   expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/evaluate/stop', expect.objectContaining({ method: 'POST' }));
+});
+
+test('a wait whose CI failed with no re-run keeps the light blue block under a red title; a commands stage keeps the working tone (#1268)', () => {
+  const { rerender } = render(block(at('ci', { ci: { ...WAIT, noRerun: true }, wait: HELD })));
+  const failed = screen.getByRole('region', { name: 'CI falhou' });
+  expect(failed).toHaveClass('border-external');
+  expect(within(failed).getByText('CI falhou')).toHaveClass('text-destructive');
+  rerender(block(at('checks', { commands: RUN })));
+  const commands = screen.getByRole('region', { name: 'executando checks' });
+  expect(commands).toHaveClass('border-working', 'bg-working/12');
+  expect(within(commands).getByText('executando checks')).toHaveClass('text-working');
 });

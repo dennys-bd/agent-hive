@@ -6,7 +6,7 @@ import { FileOpenerContext, type OpenFile } from '@/components/terminal-tabs';
 import type { CommentsState } from '@/hooks/use-comments';
 import { setLanguage } from '@/i18n';
 import { setShortcuts } from '@/lib/shortcut-bindings';
-import type { ActivityRecord, Stage, StageCommands, TaskFile, TaskPr, Shortcuts, Transition, Worker, State } from '../../src/types';
+import type { ActivityRecord, Stage, StageCiCheck, StageCommands, TaskFile, TaskPr, Shortcuts, Transition, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SPAWN_FAILED } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork, withTasks, movedWork, withWork } from '../fixtures/work';
 import { flowed } from '../fixtures/main-flow.js';
@@ -383,6 +383,25 @@ test('a task in a wait stage awaiting approval gets aprovar and the feedback box
   await user.type(within(band).getByLabelText('Feedback'), 'rename it');
   await user.click(within(band).getByRole('button', { name: 'na ordem' }));
   expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/feedback', posted({ text: 'rename it', start: false }));
+});
+
+test('a wait held by CI lists its checks with parar and neither aprovar nor the feedback box; with no check read yet it keeps the status box (#1268)', () => {
+  const since = new Date().toISOString();
+  const held = (checks: StageCiCheck[]): State => withTasks(
+    { ...IDLE, stages: [{ name: 'dev', from: { board: ['Ready'] }, action: 'wait', conditions: ['approval', 'ci'] }], activityRecords: rec() },
+    [{ ...STOPPED, approval: { since }, wait: { stage: 'dev', since, passed: [] }, ci: { stage: 'dev', since, reran: [], done: 1, total: 2, checks } }],
+  );
+  const { unmount } = render(<Panel state={held([{ name: 'lint', state: 'success' }, { name: 'e2e', state: 'pending' }])} initial={TASK} />);
+  const block = within(screen.getByRole('region', { name: 'aguardando CI · 1/2' }));
+  expect(block.getAllByRole('listitem')).toHaveLength(2);
+  expect(block.getByRole('button', { name: 'parar' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'aprovar' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Feedback')).not.toBeInTheDocument();
+  unmount();
+  render(<Panel state={held([])} initial={TASK} />);
+  const box = within(screen.getByRole('region', { name: 'aguardando CI · 1/2' }));
+  expect(box.queryByRole('listitem')).not.toBeInTheDocument();
+  expect(box.getByRole('button', { name: 'parar' })).toBeInTheDocument();
 });
 
 test('a task in a wait on approval whose previous stage ran gets the status box of a task with no held session: aprovar and the feedback box with começar agora and na ordem (HIVE-2, #685)', async () => {
