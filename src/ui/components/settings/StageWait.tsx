@@ -4,6 +4,7 @@ import { EntryList } from '@/components/settings/EntryList';
 import { REFUSAL } from '@/components/settings/FlowRow';
 import type { BlockProps } from '@/components/settings/StageBlocks';
 import { StageCi } from '@/components/settings/StageCi';
+import { StageOnApprove } from '@/components/settings/StageOnApprove';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -90,9 +91,10 @@ function NoExit({ id, condition, onAdd }: { id: string; condition: WaitCondition
   );
 }
 
-// The options of a condition that has some: the CI's, and the repositories the reviews leave out
+// The options of a condition that has some: what approving does (#1240), the CI's, and the repositories the reviews leave out
 function Options({ id, stage, condition, isSaveRefused, onUpdate }: Omit<WaitProps, 'exits'> & { condition: WaitCondition }) {
   if (condition === 'ci') return <div className="col-span-full col-start-2 mt-2"><StageCi id={id} stage={stage} isRefused={isSaveRefused} onUpdate={onUpdate} /></div>;
+  if (condition === 'approval') return <StageOnApprove id={id} stage={stage} onUpdate={onUpdate} className="col-span-full col-start-2 mt-2" />;
   if (condition !== 'reviews') return null;
   return (
     <EntryList

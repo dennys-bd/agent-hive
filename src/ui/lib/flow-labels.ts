@@ -1,5 +1,6 @@
+import { approveActions } from '../../on-approve.js';
 import { runsAgent } from '../../stage-agent.js';
-import { DEFAULT_AGENT, type Stage, type StageAction, type Transition, type Trigger, TRIGGERS, type WaitCondition } from '../../types.js';
+import { type ApproveAction, DEFAULT_AGENT, type Stage, type StageAction, type Transition, type Trigger, TRIGGERS, type WaitCondition } from '../../types.js';
 import { t, tPlural, type MessageKey } from '../i18n.js';
 import { listOf } from './settings-languages.js';
 
@@ -46,17 +47,22 @@ export const waitLine = (conditions: readonly WaitCondition[]): string => {
   return names.length === 0 ? t('settings.stages.meta.wait.none') : t('settings.stages.meta.wait', { conditions: listOf(names, t('settings.formatters.and')) });
 };
 
-/** Who runs a node, on one line (#134): the agent and its model, then the approval wait when it asks for one; the commands; a wait
+/** What approving a stage does, in a word (#1240). */
+export const APPROVE_WORD: Record<ApproveAction, MessageKey> = { createTasks: 'settings.stages.meta.createTasks', merge: 'settings.stages.meta.merge' };
+const joined = (...parts: string[]): string => parts.join(' · ');
+
+/** Who runs a node, on one line (#134): the agent and its model, then the approval wait when it asks for one and what approving does (#1240); the commands; a wait
  * stage's conditions; the delete activity; only-shows for a stage with nothing to run. */
 export function executorLine(stage: Stage): string {
   if (stage.action === 'commands') return (stage.commands ?? []).join(', ');
-  if (stage.action === 'wait') return waitLine(stage.conditions ?? []);
+  const does = approveActions(stage).map((action) => t(APPROVE_WORD[action]));
+  if (stage.action === 'wait') return joined(waitLine(stage.conditions ?? []), ...does);
   if (stage.action === 'evaluate') { // #877: who reads the work; the node's icon says it is an evaluation
     const n = stage.reviewers?.length ?? 0;
     return n === 0 ? t('settings.stages.meta.judge') : tPlural('settings.stages.meta.evaluate', n, { n });
   }
   if (stage.action === 'deleteActivity') return t('settings.stages.meta.deleteActivity');
   if (!runsAgent(stage)) return t('settings.stages.meta.show'); // #710: a skill stage names its agent and model as a prompt stage does
-  const who = [stage.agent ?? DEFAULT_AGENT, ...(stage.model === undefined ? [] : [stage.model])].join(' · ');
-  return stage.approval ? `${who} · ${t('settings.stages.meta.approval')}` : who;
+  const who = joined(stage.agent ?? DEFAULT_AGENT, ...(stage.model === undefined ? [] : [stage.model]));
+  return stage.approval ? joined(who, t('settings.stages.meta.approval'), ...does) : who;
 }

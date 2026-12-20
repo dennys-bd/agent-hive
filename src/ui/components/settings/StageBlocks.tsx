@@ -4,13 +4,14 @@ import { AgentField, ModelMenu, SkillMenu, SpecializedAgentMenu } from '@/compon
 import { MultiSelect } from '@/components/settings/MultiSelect';
 import { StageCommands } from '@/components/settings/StageCommands';
 import { StageEvaluate } from '@/components/settings/StageEvaluate';
+import { StageOnApprove } from '@/components/settings/StageOnApprove';
+import { StageSwitch } from '@/components/settings/StageSwitch';
 import { StageVerdicts } from '@/components/settings/StageVerdicts';
 import { StageWait, type WaitExits } from '@/components/settings/StageWait';
 import type { StageSource } from '@/components/settings/StageEditor';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { type MessageKey, t } from '@/i18n';
 import { settingAnchor } from '@/lib/settings-search';
@@ -162,6 +163,7 @@ function AgentSwitches({ id, stage, onUpdate }: BlockProps) {
   return (
     <>
       <StageSwitch id={`${id}-approval`} anchor={settingAnchor('settings.stages.approval', stage.id)} label={t('settings.stages.approval')} hint={t('settings.stages.approval.hint')} checked={stage.approval} onChange={(approval) => onUpdate({ approval })} />
+      {stage.approval && <StageOnApprove id={id} stage={stage} onUpdate={onUpdate} className="pl-11" />}
       {/* #692: a continued session already holds the previous stage's work, so the parser refuses a handoff there */}
       <StageSwitch
         id={`${id}-handoff`} anchor={settingAnchor('settings.stages.handoff', stage.id)} label={t('settings.stages.handoff')} checked={stage.handoff && handoffAllowed} disabled={!handoffAllowed}
@@ -173,19 +175,6 @@ function AgentSwitches({ id, stage, onUpdate }: BlockProps) {
         hint={t(hasRun ? 'settings.stages.clearSession.hint' : 'settings.stages.clearSession.noPrompt')} onChange={(clearSession) => onUpdate({ clearSession })}
       />
     </>
-  );
-}
-
-/** A stage's switch with its label, and its muted hint under it (#268, #692). */
-function StageSwitch({ id, anchor, label, hint, checked, disabled = false, onChange }: { id: string; anchor: string; label: string; hint: string; checked: boolean; disabled?: boolean; onChange(checked: boolean): void }) {
-  return (
-    <div id={anchor} className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
-        <Label htmlFor={id}>{label}</Label>
-      </div>
-      <p className="text-muted-foreground text-xs">{hint}</p>
-    </div>
   );
 }
 

@@ -2098,6 +2098,14 @@ const en = {
   'settings.stages.ci.note': 'running out of time = CI failed · with no open PR or no checks on the commit, the condition waits · name, link and the end of the log of what failed go into {result.ci.output}', // {result.ci.output} is literal: what a later prompt writes
   'settings.stages.approval': 'requires approval',
   'settings.stages.approval.hint': 'when it ends, the task waits: approve moves it to the next stage · feedback goes back to the worker',
+  'settings.stages.onApprove': 'on approval, before the next stage', 'settings.stages.onApprove.wait': 'on approval', // #1240: what approving does
+  'settings.stages.onApprove.createTasks': 'creates tasks',
+  'settings.stages.onApprove.createTasks.hint': "creates the decomposition's issues or tasks, if any are still to create: the approve button opens the create dialog",
+  'settings.stages.onApprove.merge': 'merges the PRs',
+  'settings.stages.onApprove.merge.hint': 'merges every open PR of the task, with the method last used in each repository',
+  'settings.stages.onApprove.both': "in this order: creates the tasks, opens the decomposition's PR, merges the PRs and moves on",
+  'settings.stages.onApprove.both.wait': "in this order: creates the tasks, opens the decomposition's PR and merges the PRs",
+  'settings.stages.meta.createTasks': 'creates tasks', 'settings.stages.meta.merge': 'merges', 'settings.stages.meta.createAndMerge': 'creates and merges',
   'settings.stages.handoff': 'asks for a handoff', // #692
   'settings.stages.handoff.hint': "before a task enters here, the previous stage's session writes a handoff; this stage's new session reads it first",
   'settings.stages.handoff.continue': 'a stage that continues the session already has its context: no handoff',
@@ -6213,6 +6221,14 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.ci.note': 'esgotar o tempo = CI falhou · sem PR aberto ou sem checks no commit, a condição espera · nome, link e o fim do log de quem falhou entram em {result.ci.output}',
   'settings.stages.approval': 'exige aprovação',
   'settings.stages.approval.hint': 'ao terminar, a tarefa espera: aprovar move para a próxima etapa · feedback volta para o worker',
+  'settings.stages.onApprove': 'ao aprovar, antes de passar de etapa', 'settings.stages.onApprove.wait': 'ao aprovar', // #1240
+  'settings.stages.onApprove.createTasks': 'cria tarefas',
+  'settings.stages.onApprove.createTasks.hint': 'cria as issues ou tarefas da decomposição, se houver uma por criar: o botão de aprovar abre o diálogo de criar',
+  'settings.stages.onApprove.merge': 'faz merge dos PRs',
+  'settings.stages.onApprove.merge.hint': 'mergeia todos os PRs abertos da tarefa, com o último método usado em cada repositório',
+  'settings.stages.onApprove.both': 'nesta ordem: cria as tarefas, abre o PR da decomposição, mergeia os PRs e passa de etapa',
+  'settings.stages.onApprove.both.wait': 'nesta ordem: cria as tarefas, abre o PR da decomposição e mergeia os PRs',
+  'settings.stages.meta.createTasks': 'cria tarefas', 'settings.stages.meta.merge': 'mergeia', 'settings.stages.meta.createAndMerge': 'cria e mergeia',
   'settings.stages.handoff': 'pede handoff', // #692
   'settings.stages.handoff.hint': 'antes de a tarefa entrar aqui, a sessão da etapa anterior escreve um handoff; a nova sessão desta etapa o lê primeiro',
   'settings.stages.handoff.continue': 'uma etapa que continua a sessão já tem o contexto: sem handoff',

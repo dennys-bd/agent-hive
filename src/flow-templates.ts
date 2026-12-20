@@ -77,7 +77,7 @@ function stageBody(id: TemplateId, stage: TemplateStage, options: TemplateOption
     case 'dev': return id === 'exploratory' ? { prompt: EXPLORATORY_DEV_PROMPT } : { prompt: DEV_PROMPT, session: 'continue' };
     case 'ci': return { action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false, timeout: '15m' };
     case 'evaluate': return evaluateBody(agent);
-    case 'review': return { action: 'wait', conditions: WAIT_CONDITIONS.filter((c) => c === 'approval' || (id === 'delivery' && ((c === 'reviews' && options.reviews) || (c === 'merge' && options.merge)))) };
+    case 'review': return { action: 'wait', conditions: WAIT_CONDITIONS.filter((c) => c === 'approval' || (id === 'delivery' && ((c === 'reviews' && options.reviews) || (c === 'merge' && options.merge)))), onApprove: [] }; // #1240: as the form saves a stage that asks for approval
     case 'done': return done === 'rest' ? {} : { action: 'deleteActivity', ...(after === '' ? {} : { after }) };
   }
 }

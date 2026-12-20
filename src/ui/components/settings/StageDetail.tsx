@@ -147,19 +147,21 @@ export function StageDetail(props: StageDetailProps) {
   );
 }
 
+const ON_APPROVE = ['settings.stages.onApprove.createTasks', 'settings.stages.onApprove.merge'] as const; // #1240: shown while the stage asks for an approval
+
 /** A stage's entries of the Settings search (#689): itself, then each block and field under the same conditions the detail renders them. */
 export function stageEntries(stage: StageDraft): SettingEntry[] {
   const view = { section: 'flow', stage: stage.id } as const;
   const path = ['settings.section.flow', 'settings.stages', named(stage.name, 'settings.stages.unnamed')] as const;
   // #710: a prompt or skill stage's run fields, then its prompt or its skill
-  const agentFields = ['settings.stages.agent', 'settings.stages.model', 'settings.stages.session', 'settings.stages.specializedAgent', stage.action === 'skill' ? 'settings.stages.skill' : 'settings.stages.prompt', 'settings.stages.approval', 'settings.stages.handoff', 'settings.stages.clearSession'] as const;
+  const agentFields = ['settings.stages.agent', 'settings.stages.model', 'settings.stages.session', 'settings.stages.specializedAgent', stage.action === 'skill' ? 'settings.stages.skill' : 'settings.stages.prompt', 'settings.stages.approval', ...(stage.approval ? ON_APPROVE : []), 'settings.stages.handoff', 'settings.stages.clearSession'] as const;
   const itself = { label: path[2], path: path.slice(0, 2), view, anchor: settingAnchor('settings.stages.name', stage.id) };
   return [
     itself,
     ...contextEntries([
       'settings.stages.name', 'settings.stages.enter', 'settings.stages.from', 'settings.stages.after', 'settings.stages.maxWorkers', 'settings.stages.onStart', 'settings.stages.run', 'settings.stages.action',
       ...(isAgentDraft(stage) ? agentFields : []),
-      ...(stage.action === 'wait' ? (['settings.stages.conditions'] as const) : []),
+      ...(stage.action === 'wait' ? (['settings.stages.conditions', ...(stage.conditions.includes('approval') ? ON_APPROVE : [])] as const) : []),
       ...(stage.action === 'evaluate' ? (['settings.stages.evaluate.reviewers', 'settings.stages.evaluate.judge', 'settings.stages.evaluate.threshold', 'settings.stages.evaluate.rubric'] as const) : []),
       'settings.stages.exits',
     ], view, path, stage.id),
