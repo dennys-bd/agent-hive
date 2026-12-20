@@ -8,6 +8,7 @@ import { collisions } from '../../shortcuts.js';
 import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
 import { type MessageKey, t } from '../i18n.js';
+import { type ClickupDraft, clickupDraft } from './settings-clickup.js';
 import { EMPTY_JIRA, type JiraDraft, isJiraChosen, jiraColumnsUrl, jiraDraft, jiraFilterOptionsUrl, jiraProblem } from './settings-jira.js';
 import { type EditorDraft, editorDraft, editorFrom, editorProblem } from './settings-format.js';
 import { type NestedRepoDraft, nestedPaths } from './settings-nested.js';
@@ -48,7 +49,7 @@ export interface SourceDraft {
   taskProps: SourceTaskPropsDraft; // #688: the defaults and the rules as edited
   epics: EpicsMode; epicFollows: EpicFollows; // #30
   epicDeleteActivity: boolean; // #856
-  jira: JiraDraft; // #822: a jira row's own keys as edited; a github row keeps EMPTY_JIRA and sends none of it
+  jira: JiraDraft; clickup?: ClickupDraft; // #822: a jira row's own keys as edited; a github row keeps EMPTY_JIRA and sends none of it. #1247: set only on a clickup row
   switchAt: string; // #30: a stage draft's id, '' = the default (switchAtStage); sent by name
 }
 export interface SettingsDraft {
@@ -95,7 +96,6 @@ const proposedRow = (path?: string): WorkspaceDraft => ({ ...emptyWorkspace(), .
 
 const isNonNegativeInt = (text: string): boolean => /^\d+$/.test(text.trim());
 
-
 // A new row's default workspace is `workspace` (#293, #688): the Comb's first, which is what a source with one workspace meant before; auto on;
 // a new source's epics keys, switchAt on the default (#30).
 export const emptySource = (workspace = '', flowId = ''): SourceDraft => ({
@@ -106,7 +106,7 @@ export const emptySource = (workspace = '', flowId = ''): SourceDraft => ({
 const sourceDraft = (b: SourceConfig): SourceDraft => ({
   ...emptySource(), name: b.name, savedName: b.name, qualifyId: b.qualifyId, prefix: b.prefix ?? '', type: b.type,
   filter: b.filter, epics: b.epics, epicFollows: b.epicFollows,
-  ...(b.type === 'github' ? { owner: b.owner, number: String(b.number), repository: b.repository ?? '', epicDeleteActivity: b.epicDeleteActivity } : { jira: jiraDraft(b) }),
+  ...(b.type === 'github' ? { owner: b.owner, number: String(b.number), repository: b.repository ?? '', epicDeleteActivity: b.epicDeleteActivity } : b.type === 'jira' ? { jira: jiraDraft(b) } : { clickup: clickupDraft(b) }),
 });
 
 // #846: the saved name as its row's id; hive, or a name no row has, stays as written for createInDraftProblem to name
@@ -296,6 +296,7 @@ export function sourceFrom(row: SourceDraft, scope: FlowScope): SourceConfig {
   const key = { name: row.name.trim(), qualifyId: row.qualifyId, ...optional('prefix', row.prefix) };
   const shared = { filter: row.filter, taskProps: taskPropsFrom(row.taskProps, scope), epics: row.epics, epicFollows: row.epicFollows, switchAt: switchAtName(row.switchAt, scope.stages) };
   if (row.type === 'jira') return { ...key, type: 'jira', ...row.jira, ...shared }; // #822: every key of the member, none defaulted
+  if (row.clickup !== undefined) return { ...key, type: 'clickup', ...row.clickup, ...shared }; // #1247: carried whole
   return { ...key, type: 'github', owner: row.owner.trim(), number: Number(row.number), ...optional('repository', row.repository), ...shared, epicDeleteActivity: row.epicDeleteActivity };
 }
 

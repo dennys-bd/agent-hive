@@ -1,11 +1,10 @@
 import type { SourceItems } from '../read-model/source-items.js';
 import { matchesRules } from '../task-filter.js';
 import type { Citation } from '../tasks.js';
-import type { ClickupSourceFields, Item, SourceConfig, SourceItem } from '../types.js';
+import type { Item, SourceConfig, SourceItem } from '../types.js';
 import { facetsOf, type StoredRow, textOf, withTaskProps } from './item-listing.js';
 
-// TEMPORARY: Task 5 makes this Extract<SourceConfig, { type: 'clickup' }>, the same type, once SourceFields has the member
-export type ClickupSourceConfig = ClickupSourceFields & Pick<SourceConfig, 'name' | 'qualifyId' | 'prefix'>;
+export type ClickupSourceConfig = Extract<SourceConfig, { type: 'clickup' }>;
 
 /** The columns the stages cite, by their lowercase name: ClickUp ignores a status's case, and the Hive compares columns exactly. */
 export type Columns = ReadonlyMap<string, string>;

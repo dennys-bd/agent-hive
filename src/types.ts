@@ -350,7 +350,8 @@ export type SourceFields =
     epics: EpicsMode; epicFollows: EpicFollows; switchAt: string; // no epicDeleteActivity: a Jira epic's is false (6.5)
     tree: JiraTree; blockingLinkTypes: string[]; // tree read by jira-tree.ts (#830); blockingLinkTypes parsed only, read by 6.3
     issueType: string; subtaskType: string; doneStatus: string; // each checked by the node that first reads it (5.5, 6.6)
-  };
+  }
+  | ClickupSourceFields; // #1247
 
 /** One external source of the Comb (#180): its fields under the key the columns, the item ids, the state and the UI use. */
 export type SourceConfig = SourceFields & {
@@ -441,6 +442,7 @@ export type ActionSourceType = SourceFields['type'] | 'hive';
 export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = {
   github: ['move', 'archive', 'remove', 'close', 'delete'],
   jira: ['move', 'close', 'delete', 'archive'], // #823: no remove, since Jira has no Project to take an item off
+  clickup: ['move'], // #1247: close, delete and archive are #1250's
   hive: ['close'], // #1086: the Hive is the hive source's store, so closing the task is all it writes; it never leaves, so on start too
 };
 

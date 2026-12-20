@@ -65,3 +65,14 @@ test('a jira source a predicate accepts carries its project and default issue ty
   expect(tickets).toEqual({ name: 'tickets', type: 'jira', project: 'ABC', issueType: 'Story' });
   expect([placeOf(tickets), placeOf(SOURCES[0]), placeOf(undefined)]).toEqual(['ABC', 'acme/app', undefined]);
 });
+
+const CLICKUP: SourceConfig = {
+  name: 'sprint', qualifyId: false, type: 'clickup', team: '9001', scope: { space: '701', folders: [] }, createList: '901', filter: [],
+  taskProps: { defaults: { workspace: 'hive', auto: true, entry: null }, rules: [] }, epics: 'run', epicFollows: 'behind', switchAt: 'fila', subtasks: true,
+};
+
+test('a clickup source is no create target yet, and one a predicate accepts names no place (#1247)', () => {
+  expect(createTargetsOf({ sources: [CLICKUP] }).sources).toEqual([]);
+  expect(createTargetsOf({ sources: [CLICKUP] }, () => true).sources).toEqual([{ name: 'sprint', type: 'clickup' }]);
+  expect(sharedCopy([{ name: 'sprint', type: 'clickup' }]).in).toBe('create.inClickup');
+});
