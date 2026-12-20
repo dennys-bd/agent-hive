@@ -20,6 +20,7 @@ import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit
 import { isMergingNow } from './on-approve.js';
 import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, returnToApproval, typeFeedback, withApprovalMerge } from './approval.js';
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
+import { answersForm, asked, formOpened, hasOpenQuestion, keepsQuestion } from './question-wait.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
 import { advance, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
 import { exitOf, transitionByKey } from './transitions.js';
@@ -589,8 +590,10 @@ function done(state: State, ptyId: string, result?: Record<string, unknown>, ver
 function markPr(state: State, ptyId: string, url: string, slice?: PrSlice): Reduced {
   const worker = liveWorker(state, ptyId);
   const task = worker && taskOfWorker(state, worker);
-  if (!task) return none(state);
-  return none(withPr(patch(state, ptyId, { question: undefined, lastEvent: { kind: 'pr' } }).state, task, url, slice, worker.sessionId));
+  if (!worker || !task) return none(state);
+  // #1284: a PR opened beside an open question answers nothing: the wait stays
+  const told = hasOpenQuestion(worker) ? state : patch(state, ptyId, { question: undefined, lastEvent: { kind: 'pr' } }).state;
+  return none(withPr(told, task, url, slice, worker.sessionId));
 }
 
 // The PR query's answer (#207): each task's PRs take the states read. No worker changes: the task state reads the records (#663)
@@ -598,10 +601,11 @@ function prStates(state: State, states: TaskPr[]): Reduced {
   return none({ ...state, activityRecords: withPrStates(state.activityRecords, states) });
 }
 
-// hive_ask: the worker's own question, yellow at once. The worker then asks it in chat and ends its turn; that Stop and Claude Code's idle
-// Notification keep it (applyHook), a prompt or a tool clears it.
+// hive_ask: the worker's own question, yellow at once. The worker then asks it, in its question form or in chat, ending its turn; that Stop and
+// the agent's Notifications keep it (applyHook). A prompt, the form's end (#1284) or, in chat, the worker's own next tool clears it.
 function ask(state: State, ptyId: string, question: string): Reduced {
-  return liveWorker(state, ptyId) ? patch(state, ptyId, { status: 'waiting', question, lastEvent: { kind: 'ask' } }) : none(state);
+  const worker = liveWorker(state, ptyId);
+  return worker ? patch(state, ptyId, asked(worker, question)) : none(state);
 }
 
 // The worker never started (a pty that would not spawn, a worktree git refused): as exit, and the task carries the message and leaves the
@@ -859,11 +863,11 @@ function describeTool(p: HookPayload): string {
 const TOOL_WAITS: readonly string[] = ['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog'];
 
 // #874: an approved tool's PostToolUse, or an answered elicitation's, ends the wait its prompt opened (Copilot's approval and ask_user fire
-// nothing else). Never the worker's own question (ask) or a turn's end (turn): a tool's end answers neither, and a subagent's tool never
+// nothing else). Of the worker's own question (ask), only the question form's end is the answer (#1284); a turn's end (turn) no tool answers, and a subagent's tool never
 // answers the worker's prompt. The PR safety net under hive_pr runs on the same payload either way
 function toolDone(state: State, ptyId: string, worker: Worker, p: HookPayload, gitlabHosts: readonly string[]): Reduced {
   const wait = worker.status === 'waiting' && worker.lastEvent?.kind === 'waiting' ? worker.lastEvent.detail : undefined;
-  const answered = wait !== undefined && TOOL_WAITS.includes(wait) && !isChildSession(worker, p);
+  const answered = answersForm(worker, p) || (wait !== undefined && TOOL_WAITS.includes(wait) && !isChildSession(worker, p)); // #1284: the question form's end too
   const moved = answered ? patch(state, ptyId, { status: 'working', question: undefined, lastEvent: { kind: 'tool', detail: describeTool(p) }, ...movedOn(worker, 'tool') }).state : state;
   const prUrl = extractPrUrl(String((p.tool_input as { command?: unknown } | undefined)?.command ?? ''), p.tool_response, gitlabHosts);
   return prUrl ? markPr(moved, ptyId, prUrl) : none(moved);
@@ -944,6 +948,13 @@ function sessionStart(state: State, ptyId: string, worker: Worker, p: HookPayloa
   return none(withActivity(started, { ...seen, worktree: p.cwd, branch }));
 }
 
+// A tool starts: the worker works. The question form (#1284) is the one tool that waits, and an open question outlives some others
+function toolStarted(state: State, ptyId: string, worker: Worker, p: HookPayload): Reduced {
+  if (p.form !== undefined) return patch(state, ptyId, { ...formOpened(worker, p.form), ...movedOn(worker, 'tool') });
+  if (keepsQuestion(worker, p)) return none(state);
+  return patch(state, ptyId, { status: 'working', question: undefined, lastEvent: { kind: 'tool', detail: describeTool(p) }, ...movedOn(worker, 'tool') }); // #799
+}
+
 function applyHook(initial: State, ptyId: string, p: HookPayload, gitlabHosts: readonly string[], branch?: string, tokens?: number, title?: string): Reduced {
   const worker = initial.workers.find((s) => s.runId === ptyId);
   if (!worker || worker.status === 'empty') return none(initial);
@@ -958,8 +969,7 @@ function applyHook(initial: State, ptyId: string, p: HookPayload, gitlabHosts: r
     case 'SessionStart': return sessionStart(state, ptyId, worker, p, branch);
     case 'UserPromptSubmit':
       return patch(state, ptyId, { status: 'working', question: undefined, lastEvent: { kind: 'prompt' }, ...movedOn(worker, 'prompt') }); // #799
-    case 'PreToolUse':
-      return patch(state, ptyId, { status: 'working', question: undefined, lastEvent: { kind: 'tool', detail: describeTool(p) }, ...movedOn(worker, 'tool') }); // #799
+    case 'PreToolUse': return toolStarted(state, ptyId, worker, p);
     case 'Notification': {
       const kind = String(p.notification_type ?? '');
       if (!WAITING_NOTIFICATIONS.includes(kind)) return none(state);
@@ -970,7 +980,7 @@ function applyHook(initial: State, ptyId: string, p: HookPayload, gitlabHosts: r
     case 'Stop': { // the end of the command only after hive_done; otherwise the worker is idle and the worker waits, unless its own work will wake it
       if (worker.done) return fill(endStage(state, ptyId, task)); // an approval stage waits for the user (#268); a handoff the next stage needs comes first (#692)
       // after hive_ask the worker ends its turn to wait for the answer: the question and the ask stay until a prompt or a tool (#99), background work or not (#367)
-      if (worker.lastEvent?.kind === 'ask') return patch(state, ptyId, { status: 'waiting' });
+      if (hasOpenQuestion(worker)) return patch(state, ptyId, { status: 'waiting', lastEvent: { kind: 'ask' } }); // #1284: a form still open here was refused or given up: a chat question from now on
       const pending = inFlight(p);
       // a subagent, a shell or a cron will wake the worker: not the user's turn, so green with the count; its next Stop decides again (#367)
       if (pending > 0) return patch(state, ptyId, { status: 'working', question: undefined, lastEvent: { kind: 'background', detail: String(pending) } });
