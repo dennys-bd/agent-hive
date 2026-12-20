@@ -93,10 +93,14 @@ function listItem(item: AdfNode, marker: string, depth: number): string {
 }
 
 function codeBlock(node: AdfNode): string {
-  const code = kids(node).map((child) => (typeof child.text === 'string' ? child.text : '')).join('');
+  return fenced(kids(node).map((child) => (typeof child.text === 'string' ? child.text : '')).join(''), node.attrs?.language);
+}
+
+/** A fence longer than any backtick run in the code; a language that is not a plain token is dropped. Shared with the ClickUp converter. */
+export function fenced(code: string, language: unknown): string {
   const fence = '`'.repeat(Math.max(2, longestRun(code)) + 1);
-  const language = typeof node.attrs?.language === 'string' && LANGUAGE.test(node.attrs.language) ? node.attrs.language : '';
-  return `${fence}${language}\n${code}\n${fence}`;
+  const info = typeof language === 'string' && LANGUAGE.test(language) ? language : '';
+  return `${fence}${info}\n${code}\n${fence}`;
 }
 
 function longestRun(text: string): number {
@@ -161,7 +165,7 @@ function emphasized(text: string, strong: boolean, em: boolean): string {
   return text.slice(0, start) + core + text.slice(end);
 }
 
-function inlineCode(text: string): string {
+export function inlineCode(text: string): string {
   const fence = '`'.repeat(longestRun(text) + 1);
   const pad = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ') && text.trim() !== '');
   return pad ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
@@ -204,7 +208,7 @@ function flatText(root: AdfNode): string {
 }
 
 /** Backslash-escapes what the parser would read as a mark; an underscore inside a word (snake_case) is left as it is. */
-function escapeText(text: string): string {
+export function escapeText(text: string): string {
   return text
     .replace(/[\\`*[\]]/g, '\\$&')
     .replace(/_/g, (match, at: number, all: string) => (isWordChar(all[at - 1]) && isWordChar(all[at + 1]) ? match : '\\_'));
@@ -214,7 +218,7 @@ const isWordChar = (char: string | undefined): boolean => char !== undefined && 
 
 /** A paragraph line that would open another block (`#`, `>`, `-`, `+`, `<`, `~~~`, `1. `) gets its opening escaped; its leading
  * spaces go, as the parser drops them anyway. */
-function escapeLineStarts(text: string): string {
+export function escapeLineStarts(text: string): string {
   return text
     .split('\n')
     .map((raw) => {
