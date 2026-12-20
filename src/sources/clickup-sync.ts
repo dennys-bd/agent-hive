@@ -3,6 +3,7 @@ import { WireError } from '../read-model/normalize.js';
 import type { SourceItem } from '../read-model/source-items.js';
 import { byText, clickupItemOf, fieldRowsOf } from './clickup-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, listTasks, scopeKey, textOf } from './clickup-queries.js';
+import { mergeOutside, readWaited } from './clickup-outside.js';
 import { readScope, readScopeStatuses } from './clickup-structure.js';
 import { type ItemRows, type ItemsDb, scopeItems, writeFields, writeItem, writeListing } from './item-sync.js';
 
@@ -114,9 +115,10 @@ async function listScope({ call, team, scope }: ClickupSyncDeps, storedIds: read
 
 /** The full pass (#1246): whole rows, since a dependency, a deletion and a lost List never move date_updated (findings §1, §2), and the statuses.
  * The first sync is one. The scope is read before its tasks: a lost one lists as empty. Only what was stored before the first request can be
- * removed, so a task the Hive creates meanwhile stays. A good cursor is left alone; a missing or unreadable one is set. */
+ * removed, so a task the Hive creates meanwhile stays. A good cursor is left alone; a missing or unreadable one is set. The tasks outside the
+ * scope that hold one of its own are read last (#1255), since nothing else tells when one is done. */
 export async function passScope(deps: ClickupSyncDeps): Promise<ClickupSyncResult> {
-  const { call, db, source, scope } = deps;
+  const { call, db, source, scope, now = Date.now } = deps;
   const key = scopeKey(scope);
   const storedIds = scopeItems(db, source, key).map((item) => item.nodeId);
   const read = await readScope(call, scope);
@@ -128,14 +130,19 @@ export async function passScope(deps: ClickupSyncDeps): Promise<ClickupSyncResul
   const fields = fieldRowsOf(statuses, tasks);
   const next = newestOf(deps, pages, null);
   const isTrusted = tasks.length > 0 || storedIds.length === 0; // an empty answer over stored rows would drop their custom fields too
+  const outside = { call, db, source, scope: key, now };
+  const left = new Set(gone);
+  const ownIds = new Set([...storedIds.filter((id) => !left.has(id)), ...rows.map((r) => r.item.nodeId)]);
+  const waited = await readWaited(outside, rows.map((r) => r.item), ownIds);
   const changed = db.transaction(() => {
     const wrote = rows.map((r) => writeItem(db, r)).includes(true);
     const removed = removeTasks(deps, gone);
     const fieldsChanged = isTrusted && writeFields(db, source, key, fields);
     const listed = writeListing(db, source, key, compareTasks);
     const found = writeLost(deps, null);
+    const outsideChanged = mergeOutside(outside, waited, scopeItems(db, source, key));
     if (next !== null && sinceOf(db.items.cursor(source, key)) === undefined) db.items.setCursor(source, key, next);
-    return wrote || removed || fieldsChanged || listed || found;
+    return wrote || removed || fieldsChanged || listed || found || outsideChanged;
   });
   return { changed };
 }

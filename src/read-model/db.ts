@@ -39,8 +39,9 @@ export type SyncKind = 'issues' | 'comments' | 'repo' | 'labels' | 'assignees' |
 export type PullPart = 'pr' | 'runs' | 'status' | 'suites' | 'reviews';
 /** A row of sync_scopes (#180): the two incremental scopes, the full listing's, whose synced_at spaces it, and an open PR's poll parts (#186),
  * whose cursor holds the part's own reading, so a 304 still has it. `lost` (#1246): the source's scope is gone, the reason in its cursor, null
- * once it answers again. kind is TEXT: no migration. */
-export type ScopeKind = SyncKind | 'reconcile' | 'lost' | `pull/${number}/${PullPart}`;
+ * once it answers again. `outside` (#1255): what a ClickUp scope knows of the tasks its dependencies name outside it, as JSON in its cursor.
+ * kind is TEXT: no migration. */
+export type ScopeKind = SyncKind | 'reconcile' | 'lost' | 'outside' | `pull/${number}/${PullPart}`;
 /** Which PR rows a list reads (#186): one login's on an original, and at most `limit`. */
 export interface PrFilter { author?: string; limit?: number }
 /** A scope's place in its sync: the `since` cursor, the first page's ETag, and the time of the last complete round. */
