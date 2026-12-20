@@ -1257,6 +1257,14 @@ export interface TaskTree {
   ignored: IgnoredEntries;
 }
 
+/** What ⌘P lists (#1264): the tree root's files, then each nested repository's, relative to the root, with their marks. `skipped`: the
+ *  nested repositories that could not be listed and whose files are missing from `files`, by their folder; empty when none. */
+export interface TreeFiles {
+  files: string[];
+  marks: Record<string, GitMark>;
+  skipped: string[];
+}
+
 /** The `tree` event on /events (#502): a leased root changed. `paths` relative to the root, `/`-separated; absent means anything. */
 export interface TreeChange { type: 'tree'; activityId: string; paths?: string[] }
 

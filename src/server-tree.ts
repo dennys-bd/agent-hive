@@ -8,7 +8,7 @@ import { revealCommand } from './platform-commands.js';
 import { UNKNOWN_WORKSPACE_MESSAGE } from './server-files.js';
 import { isLocal, pathFs, REMOTE_REFUSAL } from './machine-fs.js';
 import { treeFolder, treeItem } from './tree-paths.js';
-import { type FolderEntries, type IgnoredEntries, type TaskTree, type GitMark, type State, WSL_MACHINE_PREFIX } from './types.js';
+import { type FolderEntries, type IgnoredEntries, type TaskTree, type TreeFiles, type GitMark, type State, WSL_MACHINE_PREFIX } from './types.js';
 import { toWindowsPath } from './wsl/wsl-paths.js';
 import { toWire } from './wire-path.js';
 import { taskDir, wordsOf } from './worktree.js';
@@ -119,6 +119,31 @@ export async function taskTree(machine: Machine, worktree: string): Promise<Task
   const files = entries.filter((path) => !path.endsWith('/') && !deleted.has(path));
   const { empty, nested } = await emptyFolders(worktree, directories, files, (folder) => holdsGit(machine, folder), machine.paths);
   return { root: worktree, ...(branch === undefined ? {} : { branch }), files, marks: { ...marks, ...untrackedMarks(entries, untracked) }, folders: empty, ignored: ignoredOf(ignored, nested) };
+}
+
+// A nested repository's files and marks, by their path from the root: git's `/` on every platform
+const underRepo = (repo: string, { files, marks }: TaskTree): Pick<TreeFiles, 'files' | 'marks'> => ({
+  files: files.map((file) => `${repo}/${file}`),
+  marks: Object.fromEntries(Object.entries(marks).map(([path, mark]) => [`${repo}/${path}`, mark] as const)),
+});
+
+/** What ⌘P lists (#1264): the root's files, then each nested repository's in path order, as the content search covers them (#868). One that
+ *  cannot be read leaves the others in place and is warned by its folder, never with git's message. ponytail: each open of ⌘P runs four git
+ *  commands for the root and three per nested repository, and the root's files wait for the slowest; a streamed answer if that is ever felt */
+export async function treeFiles(machine: Machine, root: string, warn: (line: string) => void): Promise<TreeFiles> {
+  const [tree, repos] = await Promise.all([taskTree(machine, root), nestedRepos(machine, root)]);
+  const reads = await Promise.all(repos.map((repo) => taskTree(machine, machine.paths.join(root, repo)).then((nested) => underRepo(repo, nested), () => undefined)));
+  const failed = repos.filter((_, i) => reads[i] === undefined);
+  for (const repo of failed) warn(`quick open skipped the nested repository ${repo}`);
+  const nested = reads.filter((read) => read !== undefined);
+  return {
+    // Once each: git answers for a folder with an empty .git from the repository around it, so both reads list its files
+    files: [...new Set([...tree.files, ...nested.flatMap((read) => read.files)])],
+    // The root's last, so they win: in such a folder git status names the root's paths, which the prefix would give to the wrong files
+    marks: Object.fromEntries([...nested, tree].flatMap((read) => Object.entries(read.marks))),
+    // A broken repository the root does not ignore is a plain folder to git: the root's own listing has its files, so none is missing
+    skipped: failed.filter((repo) => !tree.files.some((file) => file.startsWith(`${repo}/`))),
+  };
 }
 
 // The tree's root, also POST /activities/:id/tree/move's (#594). A task's folder on disk: its worktree, or its workspace's checkout for a
@@ -236,9 +261,25 @@ function registerFolderRoute(app: Express, { requireLive, treeWatch, machineFor 
   });
 }
 
-/** GET /activities/:id/tree, what the files sidebar reads, POST /activities/:id/reveal and GET /activities/:id/tree/folder (HIVE-22). No value of the request picks the folder: it comes
+// GET /activities/:id/tree/files (#1264): what ⌘P lists. Its own route, since the sidebar reads /tree again on every change. No watch: ⌘P reads once
+function registerFilesRoute(app: Express, { requireLive, machineFor, log }: Pick<TaskRouteDeps, 'requireLive' | 'machineFor' | 'log'>): void {
+  app.get('/activities/:id/tree/files', async (req: Request, res: Response) => {
+    const current = requireLive(res);
+    if (!current) return;
+    const id = req.params.id as string;
+    const root = treeRoot(current.state, current.runtime.config, id, machineFor);
+    if (typeof root !== 'string') return refuse(res, root);
+    try {
+      res.json(await treeFiles(treeMachine(current.state, id, machineFor), root, (line) => log.warn(line)));
+    } catch (err) {
+      res.status(HTTP_SERVER_ERROR).json({ error: wordsOf(err) });
+    }
+  });
+}
+
+/** GET /activities/:id/tree, what the files sidebar reads, GET /activities/:id/tree/files, what ⌘P lists (#1264), POST /activities/:id/reveal and GET /activities/:id/tree/folder (HIVE-22). No value of the request picks the folder: it comes
  *  from the task's slug and workspace, or the local activity's workspace (#633). */
-export function registerTreeRoutes(app: Express, deps: Pick<TaskRouteDeps, 'exec' | 'requireLive' | 'treeWatch' | 'machineFor'>): void {
+export function registerTreeRoutes(app: Express, deps: Pick<TaskRouteDeps, 'exec' | 'requireLive' | 'treeWatch' | 'machineFor' | 'log'>): void {
   app.get('/activities/:id/tree', async (req: Request, res: Response) => {
     const current = deps.requireLive(res);
     if (!current) return;
@@ -255,4 +296,5 @@ export function registerTreeRoutes(app: Express, deps: Pick<TaskRouteDeps, 'exec
   });
   registerRevealRoute(app, deps);
   registerFolderRoute(app, deps);
+  registerFilesRoute(app, deps);
 }
