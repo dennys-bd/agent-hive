@@ -337,7 +337,7 @@ test('a task awaiting approval with a held session gets its status box: time lef
   const until = new Date(Date.now() + 5 * 60_000).toISOString();
   const held: State = movedWork({ ...state, workers: [{ ...worker, status: 'approval' }], tasks: [{ ...task, approval: { since: new Date().toISOString(), until } }] });
   render(<Panel state={held} initial={TASK} />);
-  const band = screen.getByRole('region', { name: 'aguardando aprovação' });
+  const band = screen.getByRole('region', { name: 'review' });
   expect(band).toHaveTextContent('etapa dev');
   expect(within(band).getByText(/resta \d+m/)).toBeInTheDocument();
   await user.click(within(band).getByRole('button', { name: 'estender' }));
@@ -359,7 +359,7 @@ test('a task awaiting approval with no session held gets aprovar and the feedbac
   expect(idle.queryByRole('button', { name: 'aprovar' })).not.toBeInTheDocument(); // continuar is #580's
   expect(idle.queryByLabelText('Feedback')).not.toBeInTheDocument();
   rerender(<Panel state={movedWork({ ...IDLE, tasks: [{ ...STOPPED, approval: { since: new Date().toISOString() } }] })} initial={TASK} />);
-  const band = screen.getByRole('region', { name: 'aguardando aprovação' });
+  const band = screen.getByRole('region', { name: 'review' });
   expect(within(band).queryByRole('button', { name: 'estender' })).not.toBeInTheDocument();
   expect(within(band).queryByRole('button', { name: 'enviar' })).not.toBeInTheDocument();
   await user.type(within(band).getByLabelText('Feedback'), 'add tests');
@@ -377,7 +377,7 @@ test('a task in a wait stage awaiting approval gets aprovar and the feedback box
     [{ ...STOPPED, approval: { since }, wait: { stage: 'dev', since, passed: [] } }],
   );
   render(<Panel state={waiting} initial={TASK} />);
-  const band = screen.getByRole('region', { name: 'aguardando aprovação' });
+  const band = screen.getByRole('region', { name: 'review' });
   await user.click(within(band).getByRole('button', { name: 'aprovar' }));
   expect(fetchMock).toHaveBeenLastCalledWith('/activities/a-I1/approve', posted());
   await user.type(within(band).getByLabelText('Feedback'), 'rename it');
@@ -394,7 +394,7 @@ test('a task in a wait on approval whose previous stage ran gets the status box 
     activityRecords: rec({ sessions: [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', startedAt: used, stages: ['spec'], agent: 'claude', lastUsedAt: used }] }),
   }, [{ ...STOPPED, approval: { since: used }, wait: { stage: 'dev', since: used, passed: [] } }]);
   render(<Panel state={reviewed} initial={TASK} />);
-  const band = screen.getByRole('region', { name: 'aguardando aprovação' });
+  const band = screen.getByRole('region', { name: 'review' });
   expect(within(band).queryByRole('button', { name: 'enviar feedback…' })).not.toBeInTheDocument();
   await user.type(within(band).getByLabelText('Feedback'), 'tighten the scope');
   await user.click(within(band).getByRole('button', { name: 'na ordem' }));
@@ -506,7 +506,7 @@ test('a task\'s error shows in full at the top of the body, above the approval b
   const { rerender } = render(<Panel state={failed} initial={TASK} />);
   const alert = screen.getByRole('alert');
   expect(alert.textContent).toBe(error); // the whole text, line break included, never truncated
-  expect(before(alert, screen.getByRole('region', { name: 'aguardando aprovação' }))).toBe(true);
+  expect(before(alert, screen.getByRole('region', { name: 'review' }))).toBe(true);
   const approval = failed.activities.find((a) => a.kind === 'task')?.approval; // #629: the activity's
   rerender(<Panel state={movedWork({ ...IDLE, tasks: [{ ...STOPPED, approval }] })} initial={TASK} />);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();

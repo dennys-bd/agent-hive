@@ -34,7 +34,7 @@ test('lists the stage\'s conditions in order: passed with a check mark in the wo
   const [approval, ciItem, reviews] = items();
   expect(within(tile()).getByRole('list', { name: 'wait conditions' })).toBeInTheDocument();
   expect([approval, ciItem, reviews].map((i) => i.textContent)).toEqual(['approval', 'CI 4/6', '✓ reviews']);
-  expect(approval).toHaveClass('text-approval');
+  expect(approval).toHaveClass('text-review');
   expect(approval).toHaveAttribute('aria-label', 'approval: waiting for you');
   expect(ciItem).toHaveClass('text-muted-foreground');
   expect(ciItem).toHaveAttribute('aria-label', 'CI: 4 of 6 checks done, 2 still running');
@@ -64,7 +64,7 @@ test('a pending approval is your turn with an approve button that posts to the a
   const user = userEvent.setup();
   show(at({ approval: { since }, ci: ci({ done: 1, total: 3 }) }));
   const yourTurn = within(tile()).getByText('your turn');
-  expect(yourTurn).toHaveClass('text-approval');
+  expect(yourTurn).toHaveClass('text-review');
   expect(yourTurn).toHaveAttribute('title', 'awaiting your approval');
   await user.click(within(tile()).getByRole('button', { name: 'approve' }));
   expect(fetchMock.mock.calls[0]?.[0]).toBe(`/activities/${activityIdOf('I1')}/approve`);

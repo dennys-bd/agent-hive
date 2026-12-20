@@ -18,8 +18,10 @@ test('mostUrgent ranks waiting > approval > review > backoff > working, whatever
 });
 
 test('STATUS_BORDER and STATUS_TINT carry one literal Tailwind class per status, so the scanner picks up every one', () => {
-  for (const status of ['empty', 'working', 'waiting', 'review', 'approval', 'backoff'] as const) {
+  for (const status of ['empty', 'working', 'waiting', 'review', 'backoff', 'external'] as const) {
     expect(STATUS_BORDER[status]).toBe(`border-${status}`);
     expect(STATUS_TINT[status]).toBe(`bg-${status}/20`);
   }
+  // #1268: a pending approval is read as review, in its colour
+  expect([STATUS_BORDER.approval, STATUS_TINT.approval]).toEqual(['border-review', 'bg-review/20']);
 });

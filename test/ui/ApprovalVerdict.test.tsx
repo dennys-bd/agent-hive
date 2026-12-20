@@ -31,7 +31,7 @@ const state = (task: WithWork, result?: Record<string, unknown>): State => moved
 const box = (approval: TaskApproval, result?: Record<string, unknown>) => {
   const task = awaiting(approval);
   render(<StatusBox task={bareTask(task)} state={state(task, result)} isActivity={false} />);
-  return screen.getByRole('region', { name: 'aguardando aprovação' });
+  return screen.getByRole('region', { name: 'review' });
 };
 beforeEach(() => setLanguage('pt'));
 afterEach(() => vi.restoreAllMocks());
@@ -102,7 +102,7 @@ test('switching the box between two tasks awaiting approval, back and forth, sho
   const { rerender } = render(<StatusBox task={bareTask(one)} state={both} isActivity={false} />);
   for (const [task, evidence] of [[two, 'evidence of 703'], [one, 'evidence of 702'], [two, 'evidence of 703']] as const) {
     rerender(<StatusBox task={bareTask(task)} state={both} isActivity={false} />);
-    const status = screen.getByRole('region', { name: 'aguardando aprovação' });
+    const status = screen.getByRole('region', { name: 'review' });
     expect(within(status).getAllByText('veredito')).toHaveLength(1);
     expect(within(status).getByText(evidence)).toBeInTheDocument();
     expect(within(status).queryAllByText(/^evidence of/)).toHaveLength(1);
@@ -110,5 +110,5 @@ test('switching the box between two tasks awaiting approval, back and forth, sho
   // A new stage end of the same task: its since changes, the box still holds one verdict
   const later = awaiting({ since: '2026-11-06T12:00:00.000Z', verdict: 'spike' });
   rerender(<StatusBox task={bareTask(later)} state={movedWork<State>({ ...both, tasks: [later, bareTask(two)] })} isActivity={false} />);
-  expect(within(screen.getByRole('region', { name: 'aguardando aprovação' })).getAllByText('veredito')).toHaveLength(1);
+  expect(within(screen.getByRole('region', { name: 'review' })).getAllByText('veredito')).toHaveLength(1);
 });

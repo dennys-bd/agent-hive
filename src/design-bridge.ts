@@ -110,13 +110,13 @@ function sizeReporter(post: (message: Record<string, unknown>) => void): { postS
 }
 
 /** The hover outline or the drag rectangle (handoff, "Comentar"). The design's own elements are never styled: that would leak into
- *  its look. #3b82f6 is the dark theme's --review and 12px its radius-xl: the frame has no Hive tokens. */
+ *  its look. #4b8cf7 is the dark theme's --review and 12px its radius-xl: the frame has no Hive tokens. */
 function bridgeOverlay(kind: 'outline' | 'area'): HTMLElement {
   const overlay = document.createElement('div');
   overlay.setAttribute('data-hive', kind);
   const look = kind === 'outline'
-    ? 'outline:2px solid #3b82f6;outline-offset:6px'
-    : 'border:1.5px dashed #3b82f6;background:rgb(59 130 246 / .06);border-radius:12px';
+    ? 'outline:2px solid #4b8cf7;outline-offset:6px'
+    : 'border:1.5px dashed #4b8cf7;background:rgb(75 140 247 / .06);border-radius:12px';
   overlay.style.cssText = `position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;display:none;${look}`;
   return overlay;
 }

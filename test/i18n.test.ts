@@ -17,7 +17,8 @@ test('statusText and workerEventText follow the language: tool shows the detail,
   assert.equal(statusText('empty'), 'vazio');
   assert.equal(statusText('waiting'), 'esperando você');
   assert.equal(statusText('review'), 'aguardando review');
-  assert.equal(statusText('approval'), 'aguardando aprovação');
+  assert.equal(statusText('approval'), 'review');
+  assert.equal(statusText('external'), 'espera externa');
   assert.equal(workerEventText({ kind: 'starting' }), 'iniciando');
   assert.equal(workerEventText({ kind: 'tool', detail: 'Bash: pnpm test' }), 'Bash: pnpm test');
   assert.equal(workerEventText({ kind: 'waiting', detail: 'permission_prompt' }), 'aguardando: permission_prompt');
@@ -29,7 +30,8 @@ test('statusText and workerEventText follow the language: tool shows the detail,
   setLanguage('en');
   assert.equal(statusText('working'), 'working');
   assert.equal(statusText('waiting'), 'waiting for you');
-  assert.equal(statusText('approval'), 'awaiting approval');
+  assert.equal(statusText('approval'), 'review');
+  assert.equal(statusText('external'), 'external wait');
   assert.equal(workerEventText({ kind: 'prompt' }), 'prompt sent');
   assert.equal(workerEventText({ kind: 'tool', detail: 'Bash: pnpm test' }), 'Bash: pnpm test');
   assert.equal(workerEventText({ kind: 'waiting', detail: 'idle_prompt' }), 'waiting: idle_prompt');
@@ -963,8 +965,8 @@ test('the tier fields keep cheap and strong as is; the accessible name starts wi
 
 test('the needs-you dots\' tooltips (#1128): one per status, in both languages', () => {
   const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval', 'tasks.needsYou.review'] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} awaiting approval', '{n} in review, awaiting approval']);
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} aguardando aprovação', '{n} em review, aguardando aprovação']);
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} in review', '{n} in review, awaiting approval']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} em review', '{n} em review, aguardando aprovação']);
   assert.equal(Object.hasOwn(MESSAGES.en, 'flow.node.waiting') || Object.hasOwn(MESSAGES.pt, 'flow.node.waiting'), false, 'the node reads tasks.needsYou now');
 });
 

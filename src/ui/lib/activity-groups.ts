@@ -3,10 +3,11 @@
 import { flatten, lastStageOf } from '../../flows.js';
 import { inFlow } from '../../tasks.js';
 import { runsAgent } from '../../stage-agent.js';
-import type { Flow, Task, Stage, Status } from '../../types';
+import type { Flow, Task, Stage } from '../../types';
 import { statusText, t } from '@/i18n';
 import type { TaskActivity } from '@/lib/activities';
 import { isLive } from '@/lib/task-state';
+import type { TaskState } from '@/lib/status';
 
 export type GroupMode = 'stage' | 'status' | 'none';
 export const GROUP_MODES: readonly GroupMode[] = ['stage', 'status', 'none'];
@@ -17,7 +18,7 @@ export interface ActivityGroup { key: string; name: string; items: TaskActivity[
 export const DONE_KEY = 'done';
 const FLAT_KEY = 'all';
 
-type StatusGroup = Exclude<Status, 'empty'> | 'stopped';
+type StatusGroup = Exclude<TaskState, 'empty' | 'new'> | 'stopped';
 // The handoff's order of urgency; review and approval are the task's state once no session works (#663)
 const STATUS_ORDER: StatusGroup[] = ['waiting', 'approval', 'backoff', 'working', 'review', 'stopped']; // #805: backoff before a run that moves
 const SUMMARY_STATUSES = ['waiting', 'approval', 'review'] as const; // the ones that can need the user, most urgent first

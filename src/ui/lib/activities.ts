@@ -7,6 +7,7 @@ import type { Activity as LiveActivity, ActivityRecord, Task, TaskPr, Session, S
 import { type CenterLayout, groupsOf } from '@/lib/center-layout';
 import { localReview, type ReviewKey, taskReview } from '@/lib/review-events';
 import { isLive, taskState } from '@/lib/task-state';
+import type { TaskState } from '@/lib/status';
 
 /** A run that ended with its session kept (#672): its tab stays, sleeping, until it closes or the session continues. `run` names it as its
  * live run was named. A sleeping terminal is one too (#696), with no session. */
@@ -36,7 +37,7 @@ export interface TaskActivity {
   kind: 'task'; activity: LiveActivity; record: ActivityRecord; records: ActivityRecord[]; task: Task; runs: LiveRun[]; sessions: TaskActivitySession[];
   slept?: SleepingRun[]; // #672: absent reads as none
   terminals?: KeptTerminal[]; sleeping?: boolean; // #696: activitiesOf sets both; a test's literal may leave them out
-  status: Status; startedAt?: string; lastStartedAt?: string; worker: boolean;
+  status: Exclude<TaskState, 'new'>; startedAt?: string; lastStartedAt?: string; worker: boolean;
 }
 
 /** A kept local session as the sidebar and the local menu list it (#590): the session, and the live run continuing it with that run's status;

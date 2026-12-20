@@ -53,7 +53,7 @@ test('by status: waiting, approval, working, review, stopped; the status is the 
     activity('4', 'done'), activity('5', 'dev', live('approval')), activity('6', 'dev', { status: 'working' }),
   ];
   expect(shape(groupActivities(list, 'status', FLOWS))).toEqual([
-    ['esperando você', ['3'], false], ['aguardando aprovação', ['5'], false], ['trabalhando', ['6'], false],
+    ['esperando você', ['3'], false], ['review', ['5'], false], ['trabalhando', ['6'], false],
     ['aguardando review', ['1'], false], ['parada', ['2'], false], ['finalizado', ['4'], true],
   ]);
 });
@@ -92,7 +92,7 @@ test('a collapsed workspace\'s summary: the count, then the waiting ones, else t
   const approval = activity('2', 'dev', live('approval'));
   const idle = activity('3', 'dev');
   expect(workspaceSummary([waiting, approval, idle])).toBe('3 · 1 esperando você');
-  expect(workspaceSummary([approval, approval, idle])).toBe('3 · 2 aguardando aprovação');
+  expect(workspaceSummary([approval, approval, idle])).toBe('3 · 2 review');
   expect(workspaceSummary([idle])).toBe('1');
   expect(workspaceSummary([])).toBe('');
 });
@@ -102,7 +102,7 @@ test('a collapsed workspace counts a review whose approval is still the user\'s,
   const plain = activity('2', 'review', { status: 'review' });
   const approval = activity('3', 'dev', { status: 'approval' });
   expect(workspaceSummary([held, plain])).toBe('2 · 1 aguardando review');
-  expect(workspaceSummary([held, approval])).toBe('2 · 1 aguardando aprovação');
+  expect(workspaceSummary([held, approval])).toBe('2 · 1 review');
   expect(workspaceSummary([plain])).toBe('1');
 });
 
@@ -116,7 +116,7 @@ test('by status: the task state groups a stopped activity, under review with an 
   const slice: Slice = { tasks: [], workers: [], terminals: [], workspaces: [], activities: [], activityRecords: [prs('1', 'open'), prs('3', 'open'), prs('4', 'merged'), prs('5', 'closed')] };
   const list = activitiesOf(withTasks(slice, [fixture('1'), fixture('2', approval), fixture('3', approval), fixture('4'), fixture('5')])).filter(isTask);
   expect(shape(groupActivities(list, 'status', FLOWS))).toEqual([
-    ['aguardando aprovação', ['2'], false], ['aguardando review', ['1', '3'], false], ['parada', ['4', '5'], false],
+    ['review', ['2'], false], ['aguardando review', ['1', '3'], false], ['parada', ['4', '5'], false],
   ]);
 });
 

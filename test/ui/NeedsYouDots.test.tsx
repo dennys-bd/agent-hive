@@ -9,9 +9,9 @@ const dotsOf = (container: HTMLElement): HTMLSpanElement[] => [...container.quer
 test('one ● N per status awaiting you, waiting, approval, review, each in its status colour with its tooltip and the caller\'s class (#1128)', () => {
   const { container } = render(<div><NeedsYouDots counts={{ waiting: 2, approval: 3, review: 1 }} className="text-xs" /></div>);
   const dots = dotsOf(container);
-  expect(dots.map((d) => [d.textContent, d.title])).toEqual([['● 2', '2 awaiting you'], ['● 3', '3 awaiting approval'], ['● 1', '1 in review, awaiting approval']]);
+  expect(dots.map((d) => [d.textContent, d.title])).toEqual([['● 2', '2 awaiting you'], ['● 3', '3 in review'], ['● 1', '1 in review, awaiting approval']]);
   expect(dots[0]).toHaveClass('text-waiting', 'tabular-nums', 'text-xs');
-  expect(dots[1]).toHaveClass('text-approval', 'tabular-nums', 'text-xs');
+  expect(dots[1]).toHaveClass('text-review', 'tabular-nums', 'text-xs');
   expect(dots[2]).toHaveClass('text-review', 'tabular-nums', 'text-xs');
 });
 

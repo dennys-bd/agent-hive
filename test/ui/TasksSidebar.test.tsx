@@ -18,8 +18,8 @@ const pressed = (): string[] => screen.getAllByRole('button').filter((b) => b.ge
 test('the tasks rows: todas em lista, one per flow in the state\'s order, sem fluxo, each with one ● N per status awaiting you in its colour, then its total (#572, #1128)', () => {
   render(<TasksEntries state={SIDEBAR_STATE} center={FIRST_CENTER} show={vi.fn()} />);
   expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['todas em lista● 1● 25Alt+0', 'build● 11Alt+1', 'ship● 12Alt+2', 'sem fluxo● 12Alt+3']);
-  expect(within(row(/^build/)).getByText('● 1')).toHaveClass('text-approval');
-  expect(within(row(/^build/)).getByText('● 1')).toHaveAttribute('title', '1 aguardando aprovação');
+  expect(within(row(/^build/)).getByText('● 1')).toHaveClass('text-review');
+  expect(within(row(/^build/)).getByText('● 1')).toHaveAttribute('title', '1 em review');
   expect(within(row(/^ship/)).getByText('● 1')).toHaveClass('text-waiting');
   expect(within(row(/^ship/)).getByText('● 1')).toHaveAttribute('title', '1 aguardando você');
 });

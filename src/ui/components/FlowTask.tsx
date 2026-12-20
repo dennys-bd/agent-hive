@@ -6,7 +6,7 @@ import { prGroups, repoName } from '../../pull-requests';
 import { liveRuns, startMode } from '../../task-runs';
 import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow, isBlocked } from '../../tasks';
 import { parentOf } from '../../task-tree';
-import type { Task, State, Status } from '../../types';
+import type { Task, State } from '../../types';
 import { act, actThen, focusRun } from '@/components/actions';
 import { taskAutoBadge } from '@/lib/auto-badge';
 import { type TaskDragHandlers, dragHint } from '@/components/task-drag';
@@ -95,12 +95,12 @@ const ACTION_LABEL: Record<Exclude<TaskAction, 'approve'>, MessageKey> = { // ap
   retry: 'task.retry',
 };
 
-export type Tone = Status | 'destructive';
+export type Tone = Exclude<TaskState, 'new'> | 'destructive';
 const TONE_BORDER: Record<Tone, string> = { ...STATUS_BORDER, destructive: 'border-destructive' };
 export const TONE_TEXT: Record<Tone, string> = { ...STATUS_TEXT, destructive: 'text-destructive' };
 // The selected task's ring (redesign 10): its status colour at 35%, ring's with none. Literal per tone, so Tailwind's scanner finds each
 const TONE_RING: Record<Tone, string> = {
-  empty: 'ring-ring/35', working: 'ring-working/35', waiting: 'ring-waiting/35', review: 'ring-review/35', approval: 'ring-approval/35', backoff: 'ring-backoff/35', destructive: 'ring-destructive/35',
+  empty: 'ring-ring/35', working: 'ring-working/35', waiting: 'ring-waiting/35', review: 'ring-review/35', approval: 'ring-review/35', external: 'ring-external/35', backoff: 'ring-backoff/35', destructive: 'ring-destructive/35',
 };
 
 export interface TaskStatus { tone?: Tone; text?: string; title?: string }

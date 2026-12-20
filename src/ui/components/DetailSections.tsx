@@ -34,11 +34,11 @@ const MUTED = 'text-muted-foreground';
 const STATUS_BOX: Record<TaskState, string> = {
   new: 'border-empty bg-empty/12',
   empty: 'border-empty bg-empty/12', working: 'border-working bg-working/12', waiting: 'border-waiting bg-waiting/12',
-  review: 'border-review bg-review/12', approval: 'border-approval bg-approval/12', backoff: 'border-backoff bg-backoff/12',
+  review: 'border-review bg-review/12', approval: 'border-review bg-review/12', external: 'border-external bg-external/12', backoff: 'border-backoff bg-backoff/12',
 };
 export const STATUS_WORD: Record<TaskState, string> = {
   new: 'text-muted-foreground',
-  empty: 'text-muted-foreground', working: 'text-working', waiting: 'text-waiting', review: 'text-review', approval: 'text-approval', backoff: 'text-backoff',
+  empty: 'text-muted-foreground', working: 'text-working', waiting: 'text-waiting', review: 'text-review', approval: 'text-review', external: 'text-external', backoff: 'text-backoff',
 };
 
 /** The task's state in the status box's words (#663, #805): parada when stopped, backoff with its wait, else the status; the timeline's live

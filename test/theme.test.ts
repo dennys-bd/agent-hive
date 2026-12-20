@@ -117,3 +117,18 @@ test('faint, soft and sunken take the design files\' values in both themes and a
   assert.match(INDEX, /\.template-proposal-old \{[^}]*var\(--diff-del\)[^}]*inset 3px 0 0 var\(--destructive\)/);
   assert.match(INDEX, /\.template-proposal-new \{[^}]*var\(--diff-add\)[^}]*inset 3px 0 0 var\(--working\)/);
 });
+
+test('--review and --external say who a task waits for, apart in both themes; the signal ink reads at 4.5:1 on --external (#1268)', () => {
+  assert.deepEqual([DARK.get('--review'), LIGHT.get('--review')], ['#4b8cf7', '#1e40af']);
+  assert.deepEqual([DARK.get('--external'), LIGHT.get('--external')], ['#7dd3fc', '#0077b3']);
+  assert.equal(DARK.has('--approval'), false, 'renamed to --external');
+  for (const [name, tokens] of [['dark', DARK], ['light', LIGHT]] as const) {
+    const color = (token: string): string => tokens.get(token) ?? assert.fail(`${name}: ${token} missing`);
+    for (const status of ['--review', '--external']) {
+      const page = contrast(color(status), color('--background'));
+      assert.ok(page >= UI_MIN, `${name}: ${status} on --background is ${page.toFixed(2)}:1`);
+    }
+    const ink = contrast(color('--signal-ink'), color('--external'));
+    assert.ok(ink >= TEXT_MIN, `${name}: --signal-ink on --external is ${ink.toFixed(2)}:1`);
+  }
+});

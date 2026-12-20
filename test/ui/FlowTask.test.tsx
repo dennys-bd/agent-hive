@@ -132,8 +132,8 @@ test('the face (#134): the workspace square before the id, the workspace\'s name
   rerender(<Flow state={state(task(), [], { workspaces: ['hive', 'site'] })} flow={firstFlow(state(task(), [], { workspaces: ['hive', 'site'] }))} />);
   expect(within(screen.getByText('#1 Task 1')).queryByTitle('hive')).not.toBeInTheDocument();
   rerender(<Flow state={state(task({ auto: false, approval: { since } }))} flow={firstFlow(state(task({ auto: false, approval: { since } })))} />);
-  expect(tile()).toHaveClass('border-approval');
-  expect(within(tile()).getByText('aguardando aprovação')).toHaveClass('text-approval');
+  expect(tile()).toHaveClass('border-review');
+  expect(within(tile()).getByText('review')).toHaveClass('text-review');
 });
 
 test('a task that came through a transition with tries shows its verdict and n/max beside its status; one with no limit shows nothing (#134)', () => {
@@ -166,8 +166,8 @@ test('the task\'s auto badge is struck through only while the task is stopped; i
 test('a task awaiting approval that is blocked keeps the approval look and adds a muted line with its blocker; without a blocker there is no line (#595)', () => {
   const blocked = task({ approval: { since }, item: { ...task().item, blockedBy: ['#98'] } });
   const { rerender } = render(<Flow state={state(blocked)} flow={firstFlow(state(blocked))} />);
-  expect(tile()).toHaveClass('border-approval');
-  expect(within(tile()).getByText('aguardando aprovação')).toHaveClass('text-approval');
+  expect(tile()).toHaveClass('border-review');
+  expect(within(tile()).getByText('review')).toHaveClass('text-review');
   expect(within(tile()).getByRole('button', { name: 'aprovar' })).toBeInTheDocument();
   expect(within(tile()).getByText('⊘ bloqueada por #98')).toHaveClass('text-muted-foreground');
   setLanguage('en');

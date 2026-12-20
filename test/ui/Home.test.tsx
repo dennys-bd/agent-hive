@@ -57,7 +57,7 @@ test('precisam de você lists waiting sessions before approvals, each bordered i
   expect(first).toHaveTextContent('#1 Task 1claude · 5e6b7939esperando vocêabrir');
   expect(first).toHaveClass('border-waiting');
   expect(second).toHaveTextContent('revisar');
-  expect(second).toHaveClass('border-approval');
+  expect(second).toHaveClass('border-review');
   await user.click(within(second).getByRole('button', { name: 'revisar' }));
   expect(nav.openActivity).toHaveBeenCalledWith('I2');
 });

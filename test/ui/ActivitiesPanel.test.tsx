@@ -298,7 +298,7 @@ test('an activity in review or awaiting approval with no session at work shows i
   const held: TaskActivity = { ...quiet(task('8', 'Task 8', 'hive')), status: 'approval' };
   render(<ActivitiesPanel {...props({ activities: [inReview, held, reviewing] })} />);
   expect(within(row('#7 Task 7')).getByText('aguardando review')).toHaveClass('text-review');
-  expect(within(row('#8 Task 8')).getByText('aguardando aprovação')).toHaveClass('text-approval');
+  expect(within(row('#8 Task 8')).getByText('review')).toHaveClass('text-review');
   expect(within(row('#3 Task 3')).queryByText('parada')).not.toBeInTheDocument();
   await openMenu(user, 'opções de hive');
   await user.click(screen.getByRole('menuitemcheckbox', { name: 'mostrar worktree' }));

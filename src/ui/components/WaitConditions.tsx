@@ -25,7 +25,7 @@ export function waitConditions(task: Task, state: Work): WaitItem[] | undefined 
     const name = t(NAME[condition]);
     const item = (text: string, stateText: string, className: string, isPassed = false): WaitItem => ({ condition, name, text, state: stateText, isPassed, className });
     if (wait.passed.includes(condition)) return item(`✓ ${name}`, t('wait.state.passed'), 'text-working', true);
-    if (condition === 'approval' && activity?.approval !== undefined) return item(name, t('wait.state.approval'), 'text-approval');
+    if (condition === 'approval' && activity?.approval !== undefined) return item(name, t('wait.state.approval'), 'text-review');
     const ci = condition === 'ci' ? activity?.ci : undefined;
     if (ci?.noRerun) return item(t('stageCi.noRerun'), t('wait.state.failed'), 'text-destructive');
     if (ci?.awaiting !== undefined) return item(name, t('wait.state.awaiting'), MUTED);

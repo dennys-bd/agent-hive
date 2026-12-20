@@ -1,6 +1,7 @@
 // The only place UI text lives, the main process's included (#242). No DOM at import time, so node:test covers t / statusText / workerEventText;
 // the React components call t() and re-render when the language changes, the main process calls setLanguage when it reads the config.
-import type { Language, WorkerEvent, WorkerEventKind, Status } from '../types.js';
+import type { Language, WorkerEvent, WorkerEventKind } from '../types.js';
+import type { TaskState } from './lib/status.js';
 import { isMac, isWindows } from './lib/shortcut-bindings.js';
 
 const en = {
@@ -183,7 +184,8 @@ const en = {
   'status.working': 'working',
   'status.waiting': 'waiting for you',
   'status.review': 'awaiting review',
-  'status.approval': 'awaiting approval',
+  'status.approval': 'review', // #1268: a pending approval, read as review in every language
+  'status.external': 'external wait', // #1268: CI, reviews or the merge hold the wait; the surfaces say which
   'status.backoff': 'backing off', // #805: an API error ended the turn; the Hive retries by itself, the time left follows on the task
   'worker.approvalLeft': '{time} left',
   'event.starting': 'starting',
@@ -607,6 +609,7 @@ const en = {
   'start.agent': 'agent',
   'start.next': 'next',
   'start.stopsAt': 'stops at',
+  'start.stopsForApproval': '{stage} · awaits your approval', // #1268
   'run.label': 'run', // #290: the Start dialog's run (handoff design_handoff_iniciar)
   'run.customize': 'customize',
   'run.title': '{stage} run',
@@ -4069,7 +4072,7 @@ const en = {
   'tasks.list.outsideHint': 'no stages · no worker drives',
   'tasks.list.more': '+{n} tasks',
   'tasks.needsYou.waiting': '{n} awaiting you', // #1128: a needs-you dot's tooltip, one per status
-  'tasks.needsYou.approval': '{n} awaiting approval',
+  'tasks.needsYou.approval': '{n} in review',
   'tasks.needsYou.review': '{n} in review, awaiting approval',
   'tasks.outside.started': 'started', // #578: the outside-the-flow grid's groups and their hints (handoff §7)
   'tasks.outside.startedHint': 'started · stay until you remove them or take them to a flow',
@@ -4348,7 +4351,8 @@ const pt: Record<MessageKey, string> = {
   'status.working': 'trabalhando',
   'status.waiting': 'esperando você',
   'status.review': 'aguardando review',
-  'status.approval': 'aguardando aprovação',
+  'status.approval': 'review',
+  'status.external': 'espera externa',
   'status.backoff': 'aguardando',
   'worker.approvalLeft': 'resta {time}',
   'event.starting': 'iniciando',
@@ -4772,6 +4776,7 @@ const pt: Record<MessageKey, string> = {
   'start.agent': 'agente',
   'start.next': 'próximas',
   'start.stopsAt': 'para em',
+  'start.stopsForApproval': '{stage} · aguarda sua aprovação',
   'run.label': 'execução', // #290: the Start dialog's run (handoff design_handoff_iniciar)
   'run.customize': 'personalizar',
   'run.title': 'execução de {stage}',
@@ -8221,7 +8226,7 @@ const pt: Record<MessageKey, string> = {
   'tasks.list.outsideHint': 'sem etapas · nenhum worker conduz',
   'tasks.list.more': '+{n} tarefas',
   'tasks.needsYou.waiting': '{n} aguardando você',
-  'tasks.needsYou.approval': '{n} aguardando aprovação',
+  'tasks.needsYou.approval': '{n} em review',
   'tasks.needsYou.review': '{n} em review, aguardando aprovação',
   'tasks.outside.started': 'com atividade',
   'tasks.outside.startedHint': 'iniciadas · ficam até você remover ou levar ao fluxo',
@@ -8321,7 +8326,7 @@ const pt: Record<MessageKey, string> = {
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
 export const LOCALE: Record<Language, string> = { pt: 'pt-BR', en: 'en-US' };
 const PLACEHOLDER = /\{(\w+)\}/g;
-const STATUS_KEY: Record<Status | 'new', MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', review: 'status.review', approval: 'status.approval', backoff: 'status.backoff' };
+const STATUS_KEY: Record<TaskState, MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', review: 'status.review', approval: 'status.approval', external: 'status.external', backoff: 'status.backoff' };
 const EVENT_KEY: Record<Exclude<WorkerEventKind, 'tool'>, MessageKey> = {
   starting: 'event.starting', manualStart: 'event.manualStart', prompt: 'event.prompt', waiting: 'event.waiting', pr: 'event.pr', turn: 'event.turn',
   continuing: 'event.continuing', ask: 'event.ask', background: 'event.background', apiError: 'event.apiError',
@@ -8366,7 +8371,7 @@ export function tIn(language: Language, key: MessageKey, vars?: Record<string, s
 /** The text for `key` in the current language; `{name}` placeholders are filled from `vars` and left alone when there is none. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string { return tIn(current, key, vars); }
 
-export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[status]);
+export const statusText = (status: TaskState): string => t(STATUS_KEY[status]);
 
 /** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */

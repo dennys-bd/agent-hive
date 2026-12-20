@@ -23,7 +23,7 @@ const DESIGN_THEME: Record<DesignTheme, { ink: string; background: string; card:
 };
 const TOKEN_PIN: Record<Exclude<PinState, 'draft' | 'resolved'>, string> = {
   edit: `${STATUS_DOT.review} text-white`, agent: `${STATUS_DOT.working} text-white`,
-  replied: `${STATUS_DOT.waiting} text-[#111418]`, agentDone: `${STATUS_DOT.approval} text-white`,
+  replied: `${STATUS_DOT.waiting} text-[#111418]`, agentDone: `${STATUS_DOT.external} text-(--signal-ink)`, // #1268: the light blue is too light for white
 };
 
 /** A pin's colours (#114, the handoff's table): the states that wait on someone in their status token, a draft in the design's ink, a

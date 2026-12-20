@@ -46,7 +46,7 @@ test('each state shows its word, colour and actions, by pin; the tabs count open
   expect(within(item('a question')).getByText(`claude abcdef12 · ${clockOf(new Date(AT(2)))}`)).toBeInTheDocument();
   expect(within(item('a question')).getByText('which colour?')).toBeInTheDocument();
   expect(actions('a question')).toEqual(['responder', 'resolver']);
-  expect(item('proposed')).toHaveClass('bg-approval/8');
+  expect(item('proposed')).toHaveClass('bg-external/8');
   expect(within(item('proposed')).getByText('o agente marcou como resolvido')).toBeInTheDocument();
   expect(actions('proposed')).toEqual(['reabrir', 'confirmar']);
   await user.click(screen.getByText('with the agent'));
