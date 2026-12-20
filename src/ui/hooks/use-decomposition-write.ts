@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { toast } from '@/lib/toast';
 import { t } from '@/i18n';
 import { postJson } from '@/lib/api';
+import { readApprovalPrs } from '@/lib/approval-prs';
 import { pressMerge } from '@/lib/merge-press';
 import { HIVE_SOURCE } from '../../tasks';
 import type { MergeMethod, TaskEntry } from '../../types';
@@ -100,6 +101,7 @@ export async function writeDecomposition(activityId: string, choice: Decompositi
   } catch (err) {
     const error = failureText(err, isHive(choice), isMerge);
     update(activityId, { isRunning: false, error, hasCreated: codeOf(err) === MERGE_CODE });
+    if (codeOf(err) === MERGE_CODE) readApprovalPrs(activityId).catch(() => undefined); // as approveTask: the next press sends what is there now
     if (!writeOf(activityId).isOpen) toastFailure(activityId, error);
   }
 }

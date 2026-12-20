@@ -172,7 +172,9 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
       return prs.length > 0;
     }
     if (isStale && pr.state === 'checks') return refuse(now, pr, 'staleBase');
-    if (step === 'wait' || isStale || isHeldByWait(now, pr)) { // stale: one tick for a host that retargets it by itself when the branch is deleted
+    // stale: one tick for a host that retargets it by itself when the branch is deleted. The wait holds only what would merge: a refusal is told at once,
+    // and a push must be, since no later CI pass is on the commit approved
+    if (step === 'wait' || isStale || (step === 'merge' && isHeldByWait(now, pr))) {
       if (pr.state !== 'checks') await write(now, pr, { state: 'checks' });
       return false;
     }

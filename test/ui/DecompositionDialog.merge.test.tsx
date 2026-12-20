@@ -123,7 +123,10 @@ test('a refusal stays in the dialog with what was created, and its primary appro
 test('a merge that could not start after the issues were created says so and offers the approval, not the creation (#1240)', async () => {
   const { user, show } = await open();
   answer = () => json({ error: 'GitHub is down', code: 'merge' }, 503);
+  const reads = (): number => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/approval/merge')).length;
+  const before = reads();
   await user.click(button('criar issues e mergear'));
+  await waitFor(() => expect(reads()).toBe(before + 1)); // the next press goes with the commits that are there now
   show(awaitingState(WRITTEN));
   expect(await screen.findByRole('alert')).toHaveTextContent('GitHub is down. abra o PR para ver o motivo e aprove de novo.');
   expect(button('aprovar e mergear')).toBeEnabled();

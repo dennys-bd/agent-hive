@@ -187,6 +187,17 @@ test('a head pushed after the approval is never merged (#1240)', async () => {
   assert.deepEqual([lines(f), merges(f)], [['headMoved'], []]);
 });
 
+test('in a wait whose CI passed on the pushed commit, the run is refused for the push, never left waiting (#1240)', async () => {
+  const f = fake({ passed: ['ci'], prs: open(ONE) });
+  f.reads[ONE] = WAITING;
+  await f.merger.finish(ACTIVITY, SEEN);
+  await settled(f, () => lines(f)[0] === 'checks');
+  f.reads[ONE] = { ...READY, head: 'b'.repeat(40) };
+  f.ciPassedOn('b'.repeat(40));
+  await f.merger.readAll();
+  assert.deepEqual([lines(f), merges(f)], [['headMoved'], []]);
+});
+
 test('a run found merging after a restart reads the PR first, so one the host merged is not merged twice (#1240)', async () => {
   const f = fake({ prs: open(ONE), merge: { state: 'running', prs: [{ url: ONE, method: 'squash', head: HEAD, state: 'merging' }] } });
   f.reads[ONE] = { ...READY, state: 'merged' };
