@@ -3,11 +3,12 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import type { BlockerRef, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
 import { isEcode, isNotFound, isOutOfReach } from './clickup-fetch.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
+import { findBlockers, otherIds, othersOf, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
 import { type ClickupScopeRead, isInScope, readScope, readScopeLists, readScopeStatuses } from './clickup-structure.js';
 import { type LostReason, lostReason, writeLost } from './clickup-sync.js';
@@ -71,6 +72,9 @@ async function renewName({ source, deps }: Context, cred: ClickupCredential): Pr
   await deps.renewName(me.id, me.name).catch((err: unknown) => deps.log?.warn(`clickup:${source.team}: user name not renewed (${errorMessage(err)})`));
 }
 
+const storeOf = (ctx: Context, cred: ClickupCredential): RowsStore | undefined =>
+  (ctx.deps.items === undefined ? undefined : { db: ctx.deps.items.db, source: rowsOf(ctx, cred), scope: scopeKey(ctx.scope) });
+
 // A lost scope resolves: a rejection at boot would open the settings form and stop every source. listItems shows it instead, from the stamp
 async function resolveFields(ctx: Context): Promise<void> {
   const { source, deps, scope } = ctx;
@@ -85,20 +89,20 @@ async function resolveFields(ctx: Context): Promise<void> {
 }
 
 async function listItems(ctx: Context): Promise<SourceItem[]> {
-  const { source, deps, scope, columns } = ctx;
+  const { source, scope, columns } = ctx;
   const cred = await account(ctx);
-  if (deps.items === undefined) return [];
-  const { db } = deps.items;
-  const lost = lostReason(db, rowsOf(ctx, cred), scopeKey(scope));
+  const store = storeOf(ctx, cred);
+  if (store === undefined) return [];
+  const lost = lostReason(store.db, store.source, store.scope);
   if (lost !== undefined) throw new Error(lostText(scope, lost));
-  return listedTasks(db.items, rowsOf(ctx, cred), scopeKey(scope), source, columns).filter((task) => isListed(task, source, columns, cred.name));
+  return listedTasks(store, source, columns).filter((task) => isListed(task, source, columns, cred.name));
 }
 
 // #191: boot hydrates every stored task and must never reject; the first poll applies the filter
 async function stored(ctx: Context): Promise<SourceItem[]> {
-  const { source, deps, scope, columns } = ctx;
-  const cred = await deps.credential();
-  return cred === undefined || deps.items === undefined ? [] : listedTasks(deps.items.db.items, rowsOf(ctx, cred), scopeKey(scope), source, columns);
+  const cred = await ctx.deps.credential();
+  const store = cred === undefined ? undefined : storeOf(ctx, cred);
+  return store === undefined ? [] : listedTasks(store, ctx.source, ctx.columns);
 }
 
 // Nothing is stored, unlike Jira's: a task of an archived List still answers 200 with archived false (findings §1), and storing it would bring
@@ -114,7 +118,7 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
     throw err;
   }
   const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
-  const entry = taskOf(rows, source, columns);
+  const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies])));
   if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: entry.item };
   return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
 }
@@ -148,6 +152,10 @@ async function comments(ctx: Context, itemId: string): Promise<TaskComment[]> {
   return (await readComments(ctx.deps.call, itemId)).map((c) => ({ author: c.author ?? FORMER_USER, createdAt: c.created, body: c.body, url: taskUrl(itemId) }));
 }
 
+async function found(ctx: Context, itemId: string, text: string): Promise<BlockerRef[]> {
+  return findBlockers(storeOf(ctx, await account(ctx)), itemId, text);
+}
+
 /** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it and read its comments. */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
@@ -161,5 +169,6 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     apply: async (_itemId, action) => { throw new Error(`"${action.type}" is not an action of a clickup source`); },
     settingsOptions: () => settingsOptions(ctx),
     comments: (itemId) => comments(ctx, itemId),
+    findBlockers: (itemId, text) => found(ctx, itemId, text),
   };
 }
