@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { activityOf, workIdOf } from '../../activities';
+import { identityOf } from '../../session-name';
 import { startMode, startsFresh } from '../../task-runs';
 import { canOpenSession, HIVE_SOURCE, inFlow, resolveWorkspace } from '../../tasks';
 import { DISCARD_FAILED, type Task, type OpenResult, type SetupRows, type State } from '../../types';
@@ -19,7 +20,7 @@ import { Label } from '@/components/ui/label';
 import { useLaunchOptions } from '@/hooks/use-launch-options';
 import { type Answer, sessionStatus, type SetupView, useSetupView } from '@/hooks/use-setup-view';
 import { type HeldTask, usePendingTask, useAutoStart } from '@/hooks/use-pending-task';
-import { isChanged, openBody, resumedLaunch, type RunPicks, type RunPickState, startBody, useRunPick } from '@/hooks/use-run-pick';
+import { isChanged, openBody, resumedLaunch, type RunPicks, type RunPickState, sessionOf, startBody, useRunPick } from '@/hooks/use-run-pick';
 import { baseBody, type BaseChoice, useStartBase } from '@/hooks/use-start-base';
 import { useStartDestination } from '@/hooks/use-start-destination';
 import { t } from '@/i18n';
@@ -252,6 +253,7 @@ function RunSection({ id, mode, task, state, run, workspace }: { id: string; mod
   const canCustomize = mode === 'stages' && isCustomizable(task, state);
   const isOpen = canCustomize && run.isCustomizing;
   const focus = useCustomizeFocus(isOpen);
+  const resumed = task && sessionOf(run.picks.session, task, state); // #1267: the summary names the session the run goes on with
   if (mode === 'free') return fields();
   // #893: open, the block goes above the box and the box drops its run row, which the block shows in full
   return (
@@ -259,7 +261,7 @@ function RunSection({ id, mode, task, state, run, workspace }: { id: string; mod
       {isOpen && task && inFlow(task) && (
         <RunCustomize stage={task.stage} isChanged={isChanged(run.picks, run.initial)} closeRef={focus.closeRef} onRestore={run.restore} onClose={() => run.setCustomizing(false)}>{fields(run.initial)}</RunCustomize>
       )}
-      <StagesBox task={task} stages={state.stages} run={isOpen ? undefined : <RunSummary picks={run.picks} stageModel={run.stageModel} isCustomizable={canCustomize} isOpen={false} onToggle={run.setCustomizing} buttonRef={focus.openRef} />} />
+      <StagesBox task={task} stages={state.stages} run={isOpen ? undefined : <RunSummary picks={run.picks} stageModel={run.stageModel} session={resumed && identityOf(resumed)} isCustomizable={canCustomize} isOpen={false} onToggle={run.setCustomizing} buttonRef={focus.openRef} />} />
     </div>
   );
 }

@@ -153,7 +153,7 @@ test('sessão livre shows the agent and the session and opens a new claude sessi
   await user.click(screen.getByRole('radio', { name: 'sessão livre' }));
   expect(screen.getByText('sem prompts automáticos. você conduz o trabalho na tarefa e move a etapa quando quiser.')).toBeInTheDocument();
   expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'agente' })).toHaveTextContent('claude');
-  expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'sessão' })).toHaveTextContent('nova');
+  expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: /^sessão/ })).toHaveTextContent('nova');
   await screen.findByRole('combobox', { name: 'origin/main' });
   await user.click(screen.getByRole('button', { name: /sessão livre/ }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -241,11 +241,11 @@ test('abrir sessão on a task with its worktree opens on sessão livre with no b
   const open = screen.getByRole('button', { name: /sessão livre/ });
   await waitFor(() => expect(open).toBeEnabled());
   expect(screen.queryByRole('combobox', { name: 'origin/main' })).not.toBeInTheDocument();
-  const session = screen.getByRole('combobox', { name: 'sessão' });
-  expect(session).toHaveTextContent('mesma da etapa anterior');
+  const session = screen.getByRole('combobox', { name: /^sessão/ });
+  expect(session).toHaveTextContent('claude etapa anterior');
   await user.click(session);
-  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['novacomeça sem contexto anterior', expect.stringMatching(/^mesma da etapa anteriorcontinua a sessão de dev · claude · dormindo há /), expect.stringMatching(/^bbbbbbbb · dev/)]);
-  await user.click(screen.getByRole('option', { name: /^bbbbbbbb/ }));
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['novacomeça sem contexto anterior', expect.stringMatching(/^mesma da etapa anteriorclaude ccccccccsessão de dev · dormindo há /), expect.stringMatching(/^claude bbbbbbbbdev · /)]);
+  await user.click(screen.getByRole('option', { name: /bbbbbbbb/ }));
   await user.click(open);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(posts()).toEqual([['/tasks/I4/open', { kind: 'claude', continueId: sessions[1].id }]]);
@@ -261,8 +261,8 @@ test('the session picker offers the last stage run\'s session as mesma da etapa 
   const landing = task('I4', 'SITE-4', 'Landing copy review', { stage: 'dev', worktree: '/wt/site-4' });
   render(<StartDialog state={withPointedWork({ ...state([landing]), activityRecords: [{ id: 'a-I4', taskIds: ['I4'], sessions }] })} taskId="I4" initialMode="free" onClose={vi.fn()} />);
   await waitFor(() => expect(screen.getByRole('button', { name: /sessão livre/ })).toBeEnabled());
-  await user.click(screen.getByRole('combobox', { name: 'sessão' }));
-  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['novacomeça sem contexto anterior', expect.stringMatching(/^mesma da etapa anteriorcontinua a sessão de dev · claude/), expect.stringMatching(/^bbbbbbbb · sessão livre · /)]);
+  await user.click(screen.getByRole('combobox', { name: /^sessão/ }));
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['novacomeça sem contexto anterior', expect.stringMatching(/^mesma da etapa anteriorclaude aaaaaaaasessão de dev · dormindo há /), expect.stringMatching(/^claude bbbbbbbbsessão livre · /)]);
 });
 
 test('executar etapas on a task whose activity was deleted posts continue to its newest record when the stage already ran, never a start (#283, #629)', async () => {
@@ -750,11 +750,11 @@ test('sessão livre always shows the five run fields; a resume shows its session
   render(<StartDialog state={onContinue} taskId="I4" initialMode="free" onClose={onClose} />);
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByRole('combobox', { name: 'agente' })).toHaveTextContent('claude');
-  expect(dialog.getByRole('combobox', { name: 'sessão' })).toHaveTextContent('mesma da etapa anterior');
+  expect(dialog.getByRole('combobox', { name: /^sessão/ })).toHaveTextContent('claude etapa anterior');
   expect(dialog.getByRole('combobox', { name: 'modelo' })).toHaveTextContent('opus');
   for (const name of ['modelo', 'agente especializado']) expect(dialog.getByRole('combobox', { name })).toBeDisabled();
   expect(dialog.getByRole('textbox', { name: 'argumentos' })).toBeDisabled();
-  await user.click(dialog.getByRole('combobox', { name: 'sessão' }));
+  await user.click(dialog.getByRole('combobox', { name: /^sessão/ }));
   await user.click(screen.getByRole('option', { name: /^nova/ }));
   expect(dialog.getByRole('combobox', { name: 'modelo' })).toBeEnabled();
   expect(dialog.getByRole('combobox', { name: 'modelo' })).toHaveTextContent('padrão do claude');
@@ -795,14 +795,15 @@ test('a stage with a model shows it as the stage\'s default; another agent drops
   const inDev = task('I9', 'SITE-9', 'Landing hero for teams', { stage: 'dev' });
   const continuing = withPointedWork({ ...state([inDev]), activityRecords: [{ id: 'a-I9', taskIds: ['I9'], sessions: ran }], stages: stages.map((s) => (s.name === 'dev' ? { ...s, session: 'continue' as const, model: 'opus' } : s)) });
   render(<StartDialog state={continuing} taskId="I9" onClose={vi.fn()} />);
-  expect(screen.getByText('claude · opus · sessão mesma da etapa anterior')).toBeInTheDocument();
+  expect(screen.getByText('claude · opus')).toBeInTheDocument();
+  expect(screen.getByText('continua').nextElementSibling).toHaveTextContent('claude aaaaaaaa');
   await user.click(screen.getByRole('button', { name: /personalizar/ }));
   const block = within(screen.getByRole('region', { name: 'execução de dev' }));
   expect(block.getByRole('combobox', { name: 'modelo' })).toHaveTextContent('padrão da etapa · opus');
-  expect(block.getByRole('combobox', { name: 'sessão' })).toHaveTextContent('mesma da etapa anterior');
+  expect(block.getByRole('combobox', { name: /^sessão/ })).toHaveTextContent('claude etapa anterior');
   await user.click(block.getByRole('combobox', { name: 'agente' }));
   await user.click(screen.getByRole('option', { name: 'codex' }));
-  expect(block.getByRole('combobox', { name: 'sessão' })).toHaveTextContent('nova');
+  expect(block.getByRole('combobox', { name: /^sessão/ })).toHaveTextContent('nova');
   expect(block.getByRole('combobox', { name: 'modelo' })).toHaveTextContent('padrão do codex');
   await user.click(block.getByRole('button', { name: 'personalizar ‹' }));
   expect(screen.getByText('codex · padrão do codex · sessão nova')).toBeInTheDocument(); // closing keeps the picks
@@ -955,4 +956,40 @@ test('a held source entry no flow enters through says why and cannot start: it k
   expect(screen.getByRole('radio', { name: 'executar etapas' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /executar etapas/ })).toBeDisabled();
   expect(posts()).toEqual([]);
+});
+
+test('the session picker names each session by its specialized agent, in its rows and closed (#1267)', async () => {
+  const user = userEvent.setup();
+  bases = { ...BASES, hasWorktree: true };
+  const sessions = [
+    { id: 'aaaaaaaa-0000-4000-8000-000000000001', startedAt: AT, stages: ['dev'], agent: 'claude' as const, lastUsedAt: AT, launch: { specializedAgent: 'hive:tdd' } },
+    { id: 'bbbbbbbb-0000-4000-8000-000000000002', startedAt: AT, stages: [], agent: 'claude' as const, lastUsedAt: AT, free: true as const, launch: { specializedAgent: 'hive:designer' } },
+  ];
+  const landing = task('I4', 'SITE-4', 'Landing copy review', { stage: 'dev', worktree: '/wt/site-4' });
+  render(<StartDialog state={withPointedWork({ ...state([landing]), activityRecords: [{ id: 'a-I4', taskIds: ['I4'], sessions }] })} taskId="I4" initialMode="free" onClose={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: /sessão livre/ })).toBeEnabled());
+  const field = screen.getByRole('combobox', { name: /^sessão/ });
+  await user.click(field);
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+    'novacomeça sem contexto anterior', expect.stringMatching(/^mesma da etapa anteriortdd aaaaaaaasessão de dev · dormindo há /), expect.stringMatching(/^designer bbbbbbbbsessão livre · /),
+  ]);
+  await user.click(screen.getByRole('option', { name: /designer/ }));
+  expect(field).toHaveTextContent(/^designer bbbbbbbb$/);
+  expect(field).toHaveAccessibleName('sessão designer bbbbbbbb');
+  await user.click(field);
+  await user.click(await screen.findByRole('option', { name: /^mesma da etapa anterior/ }));
+  expect(field).toHaveTextContent(/^tdd etapa anterior$/);
+  expect(within(field).getByTitle('claude · hive:tdd · aaaaaaaa')).toBeInTheDocument();
+});
+
+test('with a session picked the summary speaks of the run alone, and continua names the session, in full in the tooltip (#1267)', async () => {
+  const ran = [{ id: 'aaaaaaaa-0000-4000-8000-000000000001', startedAt: AT, stages: ['backlog'], agent: 'claude' as const, lastUsedAt: AT, launch: { specializedAgent: 'hive:designer' } }];
+  const inDev = task('I9', 'SITE-9', 'Landing hero for teams', { stage: 'dev' });
+  const continuing = withPointedWork({ ...state([inDev]), activityRecords: [{ id: 'a-I9', taskIds: ['I9'], sessions: ran }], stages: stages.map((s) => (s.name === 'dev' ? { ...s, session: 'continue' as const, model: 'opus' } : s)) });
+  render(<StartDialog state={continuing} taskId="I9" onClose={vi.fn()} />);
+  expect(screen.getByText('continua').nextElementSibling).toHaveTextContent('designer aaaaaaaa');
+  fireEvent.focus(screen.getByText('claude · opus'));
+  const tooltip = await screen.findByRole('tooltip');
+  expect(tooltip).toHaveTextContent('continuaclaude · hive:designer · aaaaaaaa');
+  expect(tooltip).not.toHaveTextContent('sessão');
 });

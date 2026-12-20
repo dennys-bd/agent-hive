@@ -76,7 +76,7 @@ test('the session menu\'s nova and the specialized menu\'s nenhum show their sec
   const user = userEvent.setup();
   render(<StartDialog state={state()} taskId="I9" initialMode="free" onClose={vi.fn()} />);
   const dialog = within(screen.getByRole('dialog'));
-  await user.click(dialog.getByRole('combobox', { name: 'sessão' }));
+  await user.click(dialog.getByRole('combobox', { name: /^sessão/ }));
   await user.click(await screen.findByRole('option', { name: /^nova.*começa sem contexto anterior$/ }));
   await user.click(dialog.getByRole('combobox', { name: 'agente especializado' }));
   expect(screen.getByRole('option', { name: /^nenhum.*o agente sem especialização$/ })).toBeInTheDocument();
