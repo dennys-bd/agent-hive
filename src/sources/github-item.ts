@@ -79,7 +79,7 @@ const STATE_REASONS: Record<CloseReason, string> = { wontDo: 'NOT_PLANNED', dupl
 
 // A close's variables (#314): the reason as GitHub's state reason; a duplicate's original is named by number in the issue's own repository
 // and resolved to its node id first. A bare close sends the issue alone, as before.
-export async function closeVariables(gql: Gql, issueId: string, url: string | undefined, { reason, duplicateOf }: CloseAction): Promise<Record<string, string>> {
+async function closeVariables(gql: Gql, issueId: string, url: string | undefined, { reason, duplicateOf }: CloseAction): Promise<Record<string, string>> {
   const stated: Record<string, string> = reason === undefined ? { issueId } : { issueId, stateReason: STATE_REASONS[reason] };
   if (duplicateOf === undefined) return stated;
   const repo = issueRepo(url ?? '');
@@ -89,6 +89,20 @@ export async function closeVariables(gql: Gql, issueId: string, url: string | un
   return { ...stated, duplicateIssueId: original };
 }
 
+/** #1282: a Project workflow can close the issue before the Hive's own close lands, and GitHub then refuses it. The issue is read live, never
+ * from the read model, which may be stale: closed already counts as done (with the reason it was closed with); any other outcome, a failed
+ * read included, rethrows the refusal. A bad duplicate original still fails first, outside the catch. */
+export async function closeIssue(gql: Gql, issueId: string, url: string | undefined, action: CloseAction): Promise<void> {
+  const variables = await closeVariables(gql, issueId, url, action);
+  try {
+    await gql(CLOSE_ISSUE, variables);
+  } catch (err) {
+    const ref = issueRef(url ?? '');
+    const state = ref && await gql(ISSUE_BY_NUMBER, { owner: ref.owner, name: ref.name, number: ref.number }).then((data) => (data as IssueByNumberData).repository?.issue?.state, () => undefined);
+    if (state !== 'CLOSED') throw err;
+  }
+}
+
 /** #568: an action on an item the last listing does not hold, a task a project read found off the Project. archive and remove are already
  * done (the item is off the Project); close and delete reach the issue by its url, one lookup. Rejects when the url names no issue. */
 export async function applyOffProject(gql: Gql, action: ItemAction, url: string): Promise<void> {
@@ -96,5 +110,5 @@ export async function applyOffProject(gql: Gql, action: ItemAction, url: string)
   const ref = issueRef(url);
   const issueId = ref && ((await gql(ISSUE_ID, { owner: ref.owner, name: ref.name, number: ref.number })) as IssueIdData).repository?.issue?.id;
   if (!issueId) throw new Error(`"${action.type}" off the Project found no issue: ${url === '' ? 'no url' : url}`);
-  await (action.type === 'close' ? gql(CLOSE_ISSUE, await closeVariables(gql, issueId, url, action)) : gql(DELETE_ISSUE, { issueId }));
+  await (action.type === 'close' ? closeIssue(gql, issueId, url, action) : gql(DELETE_ISSUE, { issueId }));
 }
