@@ -2454,6 +2454,16 @@ export interface PtyLaunch {
 
 export type LaunchPty = (launch: PtyLaunch, handlers: PtyHandlers, options?: SpawnOptions) => PtyHandle;
 
+/** Why this daemon never sends telemetry (#761), in the order they are checked; none of them is written back to the saved answer. */
+export type TelemetryBlock = 'do_not_track' | 'product_disabled' | 'ci' | 'no_key' | 'benchmark_run' | 'store_unavailable';
+/** pending: never answered, or answered for an older list. Only `enabled` records or sends. */
+export type TelemetryStatus = { state: 'pending' } | { state: 'enabled' } | { state: 'disabled'; reason: TelemetryBlock | 'user_opt_out' };
+/** unconfirmed: the request left and no final answer came, so the event may have arrived; rejected: refused for good. */
+export type TelemetryDelivery = 'pending' | 'sent' | 'unconfirmed' | 'rejected';
+export interface TelemetryEntry { createdAt: string; delivery: TelemetryDelivery; payload: string } // payload: the event's exact JSON, as sent
+export interface TelemetryInfo { status: TelemetryStatus; installId?: string; stored: number }
+export interface TelemetryPage { entries: TelemetryEntry[]; before?: number } // before: the next page's cursor, absent on the last
+
 // A workspace's memory (#797): short lessons the workers save with hive_remember and the user curates in Settings, injected under the protocol
 export const MEMORY_KINDS = ['pref', 'fact', 'avoid'] as const;
 export type MemoryKind = (typeof MEMORY_KINDS)[number];

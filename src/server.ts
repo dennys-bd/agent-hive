@@ -47,7 +47,7 @@ import { AGENTS, ALL_AGENTS, knownAgent, planLimitAgents, ranAgent } from './age
 import { agentCommand, agentDirs } from './agents/command.js';
 import { runners } from './agents/registry.js';
 import { createLogger, describeChanges, describeStages, describeEffect, describeEvent, type Logger } from './log.js';
-import { createFactLog, type FactLog } from './facts.js';
+import { createFactLog, type FactLog, type FactRecord } from './facts.js';
 import { createServerFacts, HOOKS_PREFIX, UI_HEADER, WRITE_METHODS } from './server-facts.js';
 import { canCloseTask, mountMcp } from './mcp.js';
 import { createDeliver, createDeliverLocal, type Deliver } from './review-deliver.js';
@@ -142,6 +142,8 @@ import { registerVariableRoutes } from './server-variables.js';
 import { registerViewStateRoutes } from './server-view-state.js';
 import type { DevTools } from './dev-tools.js';
 import { registerDevToolsRoutes } from './server-dev-tools.js';
+import { registerTelemetryRoutes } from './server-telemetry.js';
+import { NO_TELEMETRY, type Telemetry } from './telemetry.js';
 import { registerHoldingsRoute } from './server-holdings.js';
 import { registerWorktreeRoutes } from './server-worktrees.js';
 import { createTreeWatch, type TreeWatch } from './tree-watch.js';
@@ -233,6 +235,7 @@ export interface ServerDeps {
   /** What this machine has (#516, #657): detected on boot, again on POST /tools/check. Absent (tests): every agent available, no tool. */
   detected?: Detected;
   devTools?: DevTools; // #937: macOS's Developer Tools permission, built by bootHive for its home. Absent (tests, an embedded server): not supported
+  telemetry?: Telemetry; // #761: opt-in telemetry, built by bootHive for its home; the fact log hands it every record, and close() closes it. Absent (tests, an embedded server): blocked
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
   benchmarkSeams?: { evaluateRun?: BenchEvaluatorDeps['evaluateRun']; io?: BenchRunnerDeps['io'] }; // #1201: tests hold a run's evaluation or an experiment's loop open
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
@@ -352,10 +355,15 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #459: a run home's daemon renders from its experiment's pinned plugin, the main Hive from its own shipped one
   const shippedPlugin = renderSource(home, pluginSource());
   const pluginRender = createPluginRender({ home, pluginSource: shippedPlugin, log }); // #316: one plugin folder per workspace, which every agent run of it loads
+  const telemetry = deps.telemetry ?? NO_TELEMETRY;
+  const keep = (fact: FactRecord): void => {
+    deps.usage?.write(fact);
+    telemetry.record(fact);
+  };
   // run.spawned's server-side fields (#797, #803): the workspace memory and the language servers its launch read
   const memoryFields = runMemory(memory, () => live?.runtime.config);
   const lspFields = runLspServers(workerLsp, () => live?.runtime.config);
-  const wiring = createServerFacts(deps.facts ?? createFactLog(home, 'info', { log, ...(deps.usage === undefined ? {} : { keep: deps.usage.write }) }), log, Date.now, (state, worker) => ({ ...memoryFields(state, worker), ...lspFields(state, worker) })); // facts.jsonl (#742): activate sets its level with the log's
+  const wiring = createServerFacts(deps.facts ?? createFactLog(home, 'info', { log, keep }), log, Date.now, (state, worker) => ({ ...memoryFields(state, worker), ...lspFields(state, worker) })); // facts.jsonl (#742): activate sets its level with the log's
   const createdAt = Date.now(); // hive.booted's start (#742)
   const systemLanguage = deps.systemLanguage ?? 'en';
   const sourceFactory: SourceFactory = deps.sourceFactory ?? ((spec, items) => createSource(spec, { log, ghToken, ...(items === undefined ? {} : { items }) }));
@@ -1457,6 +1465,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerViewStateRoutes(app, { store: createViewStore(home, readViewState(home)), log });
   // GET /dev-tools and POST /dev-tools/open (#937): the permission the tour, its tip and Settings › app ask for
   registerDevToolsRoutes(app, { devTools: deps.devTools, log });
+  registerTelemetryRoutes(app, { telemetry, log }); // #761: outside requireLive, as the tour asks in setup mode too
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
   registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, log });
@@ -1730,6 +1739,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     await lsp.stopAll(); // #780: no language server outlives the Hive
     usage?.close(); // #271: after the quit's records, the last it keeps
     usage = undefined; // a second close() closes nothing twice
+    telemetry.close(); // #761: after the quit's records too; what it has not sent goes on the next start
     const server = httpServer;
     httpServer = undefined; // a second close() (Electron will-quit after a test's after hook, or vice versa) is a no-op
     if (!server) return;

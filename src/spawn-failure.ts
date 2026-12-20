@@ -22,6 +22,9 @@ const SPAWN_FAILURES: readonly [RegExp, SpawnFailureCode][] = [
   [/^(?:fatal|error): |^base: /, 'git_failed'], [/posix_spawn|^pty /, 'pty_failed'],
 ];
 
+/** Every code spawnFailureCode answers (#761): the closed set telemetry's schema checks. */
+export const SPAWN_FAILURE_CODES: readonly SpawnFailureCode[] = [...new Set<SpawnFailureCode>([...SPAWN_FAILURES.map(([, code]) => code), 'error'])];
+
 /** run.spawn_failed's code (#742): one of a closed set read from the message's first line, `error` for any other. */
 export const spawnFailureCode = (message: string): SpawnFailureCode => {
   const line = message.split('\n')[0] ?? '';

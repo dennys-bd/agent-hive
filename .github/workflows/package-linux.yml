@@ -14,6 +14,10 @@ on:
         description: run the pty and daemon checks on the package
         type: boolean
         default: false
+    secrets:
+      telemetry_key:
+        description: PostHog's project token (#761); without it the package never sends telemetry
+        required: false
 
 jobs:
   package-linux:
@@ -38,7 +42,9 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: echo "VERSION=${INPUT_VERSION:-$(node -p 'require("./package.json").version')}" >> "$GITHUB_ENV"
       # pnpm appends the argument to the script's last command, electron-builder, and ${version} in artifactName follows it
-      - run: pnpm package:linux -c.extraMetadata.version="$VERSION"
+      - run: pnpm package:linux -c.extraMetadata.version="$VERSION" ${TELEMETRY_KEY:+-c.extraMetadata.telemetryKey="$TELEMETRY_KEY"}
+        env:
+          TELEMETRY_KEY: ${{ secrets.telemetry_key }}
       - name: Only the AppImage and its feed are uploadable
         run: |
           # builder-debug.yml stays in release/ but is never uploaded; linux-unpacked/ is a folder, dropped by grep -v /
@@ -50,6 +56,10 @@ jobs:
           node -e 'const v = require(process.argv[1]).version; if (v !== process.env.VERSION) { console.log(`packaged version ${v}, expected ${process.env.VERSION}`); process.exit(1); }' "$PWD/release/linux-unpacked/resources/app/package.json"
           update="release/linux-unpacked/resources/app-update.yml"
           grep -q '^provider: github$' "$update" || { echo "no github provider in $update"; cat "$update" 2>/dev/null; exit 1; }
+      - name: The package carries the telemetry key only when one was given
+        env:
+          TELEMETRY_KEY: ${{ secrets.telemetry_key }}
+        run: node -e 'if ((require(process.argv[1]).telemetryKey ?? "") !== process.env.TELEMETRY_KEY) { console.log("the packaged telemetry key is not the one this job was given"); process.exit(1); }' "$PWD/release/linux-unpacked/resources/app/package.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux

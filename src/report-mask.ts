@@ -47,6 +47,17 @@ export function reportNames(config: NamedComb, state: NamedState, known: KnownNa
   ];
 }
 
+// GitHub, GitLab, Atlassian, then Anthropic and OpenAI, whose short `sk-` also ends words such as task-: it needs a start, which a colour code or a
+// URL escape is too. Last, what follows an Authorization scheme, with a digit so that prose is left
+const TOKEN = new RegExp([
+  /(?:gh[opusr]_|github_pat_|gl(?:pat|oas|soat|rt|rtr|dt|cbt|ptt|ft|imt|agent|ffct)-|AT[ACS]TT)[\w.=-]{16,}/,
+  /(?:(?<![A-Za-z\d])|(?<=\[[\d;]*m|%[\dA-F]{2}))sk-[\w.=-]{16,}/,
+  /(?<=\b(?:[Bb]earer|[Bb]asic) )(?=\S*\d)[\w.+/=~-]{16,}/,
+].map(({ source }) => source).join('|'), 'g');
+
+/** Every API token in `text` as `<token>` (#761). hive.log never holds one on purpose; a command's own output might. */
+export const maskTokens = (text: string): string => text.replace(TOKEN, '<token>');
+
 // Aliases numbered per kind in the order the report first shows them; the maps live for one maskNames call
 function aliasMaker(): (name: ReportName) => string {
   const aliases = new Map<string, string>();

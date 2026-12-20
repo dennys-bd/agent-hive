@@ -32,6 +32,7 @@ import { createServer, type HiveServer, type ServerDeps, type SourceFactory } fr
 import { loadState } from './state-store.js';
 import { hydrate } from './hydrate.js';
 import { openUsageStore } from './usage-store.js';
+import { bootTelemetry } from './telemetry-boot.js';
 import { createDevTools, type DevTools } from './dev-tools.js';
 import { createDevToolsStore } from './dev-tools-store.js';
 import { BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, MCP_DEFAULTS, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type Source, type SourceItem, type Config, type Exec, type Language } from './types.js';
@@ -53,7 +54,7 @@ export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launch
 }
 
 /** What both modes' createServer get: the options plus this boot's secret (#467). */
-type BootDeps = Omit<BootOptions, 'locale' | 'posixShell'> & Pick<ServerDeps, 'secret' | 'usage'> & { githubAccount: GithubAccount };
+type BootDeps = Omit<BootOptions, 'locale' | 'posixShell'> & Pick<ServerDeps, 'secret' | 'usage' | 'telemetry'> & { githubAccount: GithubAccount };
 
 export async function bootHive(home: string, options: BootOptions = {}): Promise<BootedHive> {
   const { posixShell: resolveShell = posixShell, ...rest } = options;
@@ -103,7 +104,8 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
   // writer appends to the moved file; under hive.lock, so no other daemon writes them meanwhile
   moveEventsFiles(home, log);
   const usage = await openUsageStore(home, log);
-  const deps: BootDeps = { ...given, detected, secret, usage, githubAccount: createGithubAccount({ machine: createGhToken() }) };
+  const telemetry = await bootTelemetry(home, log); // #761: in setup mode too; it never rejects
+  const deps: BootDeps = { ...given, detected, secret, usage, telemetry, githubAccount: createGithubAccount({ machine: createGhToken() }) };
   // #190: the model opens before the boot adapters, so each one stores its items there, a reused one included. #401: setup mode gets it too,
   // since the server wires it once: the first Settings save leaves setup mode in place, and its adapters and the read routes need it
   const readModel = await openModel(home, log);
@@ -116,6 +118,7 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
       readModel?.close();
     } finally {
       usage.close();
+      telemetry.close();
     }
     throw err;
   }

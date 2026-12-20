@@ -83,6 +83,10 @@ The `green` / `yellow` / `red` toggle sets the manual signal; usage rules can on
 
 Everything is set in Settings (Cmd+, or the menu bar icon), which writes `hive.config.json` in the Hive's home (`${XDG_CONFIG_HOME:-~/.config}/agent-hive/`).
 
+## Privacy
+
+The Hive sends nothing about your use unless you say yes, in the first-use tour or in Settings › app › telemetry. With a yes, an official build sends a closed list of events, such as how long a stage took and how it ended, straight to PostHog in the European Union: never prompts, code, names or paths. You can see each event there exactly as it was sent; from a clone, `hive telemetry show` prints them. The [privacy policy](PRIVACY.md) ([português](PRIVACY.pt-BR.md)) lists every field and how to have your data deleted.
+
 ## Contributing
 
 To run the Hive from a clone you need Node 24 and pnpm:

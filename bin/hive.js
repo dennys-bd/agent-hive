@@ -14,7 +14,8 @@ const mainJs = join(root, 'dist', 'src', 'main.js');
 const daemonJs = join(root, 'dist', 'src', 'daemon.js');
 const homeJs = join(root, 'dist', 'src', 'home.js');
 const loginJs = join(root, 'dist', 'src', 'login.js');
-// `hive`, `hive stop` or `hive login [provider]`: one Hive per home (#202), so there is no folder to name
+const telemetryJs = join(root, 'dist', 'src', 'telemetry-cli.js');
+// `hive`, `hive stop`, `hive login [provider]` or `hive telemetry show`: one Hive per home (#202), so there is no folder to name
 const [first, ...rest] = process.argv.slice(2);
 
 if (first === 'login') {
@@ -27,12 +28,13 @@ if (first === 'login') {
 }
 
 const isStop = first === 'stop';
-if ((first !== undefined && !isStop) || rest.length > 0) {
-  console.error('uso: hive | hive stop | hive login [provider]');
+const isTelemetry = first === 'telemetry' && rest.length === 1 && rest[0] === 'show';
+if (!isTelemetry && ((first !== undefined && !isStop) || rest.length > 0)) {
+  console.error('uso: hive | hive stop | hive login [provider] | hive telemetry show');
   process.exit(USAGE);
 }
 
-for (const built of [daemonJs, homeJs]) {
+for (const built of [daemonJs, homeJs, ...(isTelemetry ? [telemetryJs] : [])]) {
   if (!existsSync(built)) {
     console.error(`${built} não existe: rode \`pnpm build\` primeiro`);
     process.exit(MISSING_BUILD);
@@ -51,7 +53,8 @@ try {
 }
 const logPath = join(home, 'hive.log');
 
-if (isStop) await stop();
+if (isTelemetry) await telemetry();
+else if (isStop) await stop();
 else await start();
 
 async function stop() {
@@ -62,6 +65,11 @@ async function stop() {
     console.error(err.message);
     process.exit(1);
   }
+}
+
+async function telemetry() {
+  const { runTelemetry } = await import(pathToFileURL(telemetryJs).href);
+  process.exitCode = await runTelemetry(rest, home); // not exit(): a long history may still be on its way to a pipe
 }
 
 async function start() {
