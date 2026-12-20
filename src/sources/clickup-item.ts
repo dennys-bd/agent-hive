@@ -70,7 +70,7 @@ function valuesOf(task: ClickupTask): SourceItemValue[] {
 }
 
 // Both sides of a dependency answer the same row (findings §4): taskId waits on dependsOn. Sorted, so ClickUp's order never rewrites a row
-function dependenciesOf(task: ClickupTask): { taskId: string; dependsOn: string }[] {
+export function dependenciesOf(task: ClickupTask): { taskId: string; dependsOn: string }[] {
   return recordsOf(task.dependencies).flatMap((d) => {
     const [taskId, dependsOn] = [textOf(d.task_id), textOf(d.depends_on)];
     return taskId === undefined || dependsOn === undefined ? [] : [{ taskId, dependsOn }];

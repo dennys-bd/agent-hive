@@ -3,12 +3,12 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { BlockerRef, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import type { BlockerChange, BlockerRef, BlockerWrite, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
 import { isEcode, isNotFound, isOutOfReach } from './clickup-fetch.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
-import { findBlockers, otherIds, othersOf, type RowsStore } from './clickup-relations.js';
+import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
 import { type ClickupScopeRead, isInScope, readScope, readScopeLists, readScopeStatuses } from './clickup-structure.js';
 import { type LostReason, lostReason, writeLost } from './clickup-sync.js';
@@ -156,7 +156,25 @@ async function found(ctx: Context, itemId: string, text: string): Promise<Blocke
   return findBlockers(storeOf(ctx, await account(ctx)), itemId, text);
 }
 
-/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it and read its comments. */
+// What a write of a dependency runs on (#1255), under the account that makes it
+function relations(ctx: Context, cred: ClickupCredential): RelationsContext {
+  const { source, deps, scope, columns } = ctx;
+  const store = storeOf(ctx, cred);
+  return {
+    call: deps.call, team: source.team, ...(store === undefined ? {} : { store }),
+    entryOf: (read, otherOf) => {
+      const entry = taskOf(clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read), source, columns, otherOf);
+      return read.archived !== true && isListed(entry, source, columns, cred.name) ? entry : undefined;
+    },
+  };
+}
+
+async function related(ctx: Context, itemId: string, change: BlockerChange): Promise<BlockerWrite> {
+  return relate(relations(ctx, await account(ctx)), itemId, change);
+}
+
+/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, write its dependencies
+ * (#1255) and read its comments. */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
   return {
@@ -169,6 +187,7 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     apply: async (_itemId, action) => { throw new Error(`"${action.type}" is not an action of a clickup source`); },
     settingsOptions: () => settingsOptions(ctx),
     comments: (itemId) => comments(ctx, itemId),
+    relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
   };
 }

@@ -47,7 +47,7 @@ test('with no credential every read rejects not connected before any call, and s
   const source = adapter({ call: fake.call, db: await seeded([task('a', 1)]), cred: null });
   const runs: Promise<unknown>[] = [
     source.listItems(), source.resolveFields(), source.settingsOptions(), source.item('a', ''), source.setColumn('a', 'To Do'), source.comments?.('a') ?? Promise.resolve(),
-    source.findBlockers?.('a', 'x') ?? Promise.resolve(),
+    source.findBlockers?.('a', 'x') ?? Promise.resolve(), source.relate?.('a', { action: 'add', kind: 'blockedBy', ref: 'CU-b' }) ?? Promise.resolve(),
   ];
   for (const run of runs) await assert.rejects(run, (err: unknown) => isNotConnected(err) && err.source === `clickup:${TEAM}`);
   assert.deepEqual(await source.stored?.(), []);
@@ -237,4 +237,19 @@ test('one live read carries the task\'s blockers for no more than its own reques
   const read = await adapter({ call: fake.call, db: await seeded([task('b', 1)]) }).item('a', '');
   assert.deepEqual('entry' in read && read.entry.item.blockedBy, ['CU-b', 'CU-z']);
   assert.deepEqual(fake.sent, ['GET /v2/task/a']);
+});
+
+test('relate answers the task as listed now, and no entry for one that is not listed (#1255)', async () => {
+  const held = { dependencies: [dependency('a', 'b')] };
+  const write = async (db: ReadModel, extra: ClickupTask) => {
+    const { call } = fakeClickupApi({ 'GET /v2/task/a': [task('a', 1, extra), task('a', 1, { ...extra, ...held })], 'POST /v2/task/a/dependency': [{}], 'GET /v2/task/b': [task('b', 1), task('b', 1)] });
+    return adapter({ call, db }).relate?.('a', { action: 'add', kind: 'blockedBy', ref: 'CU-b' });
+  };
+  const listed = await write(await seeded([task('a', 1), task('b', 1)]), {});
+  assert.deepEqual([listed?.entry?.column, listed?.entry?.item.blockedBy], ['To Do', ['CU-b']]);
+  assert.deepEqual(listed?.entry?.item.blockers, listed?.blockers);
+  const uncited = await write(await seeded([task('a', 1, inStatus('done')), task('b', 1)]), inStatus('done'));
+  assert.deepEqual([uncited?.entry, uncited?.blockers.blockedBy.length], [undefined, 1]);
+  assert.equal((await write(await seeded([task('a', 1), task('b', 1)]), { archived: true }))?.entry, undefined);
+  assert.equal((await write(await seeded([]), {}))?.entry, undefined, 'a task with no row is not in the listing');
 });
