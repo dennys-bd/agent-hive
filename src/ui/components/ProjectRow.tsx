@@ -14,11 +14,11 @@ import { HiveStageMenu } from '@/components/HiveStageMenu';
 import { ProjectStatusSelect } from '@/components/ProjectStatusSelect';
 import { Button } from '@/components/ui/button';
 import type { FieldAnswer } from '@/hooks/use-item-fields';
-import { statusText, t } from '@/i18n';
+import { t } from '@/i18n';
 import type { SubIssueCount } from '@/lib/project-tree';
 import { type DateKey, DATES, type ProjectColumn } from '@/lib/project-columns';
-import { STATUS_TEXT } from '@/lib/status';
-import { taskState } from '@/lib/task-state';
+import { stateWord } from '@/lib/state-word';
+import { isPrOpen, taskState } from '@/lib/task-state';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 
 // A PR's checks as handoff 01 marks them, in the status colours their signal stands for
@@ -102,11 +102,12 @@ const ALL_DIGITS = /^\d+$/;
 export const isIssueNumber = (id: string): boolean => ALL_DIGITS.test(id);
 
 // The issue cell (handoff 01): the workspace square (the task's, else the issue's hint when the Comb has it), the tree mark, the number, the title
-// and, on a task, its session status in its colour; indented by its depth and, on a parent, followed by its sub-issue badge (#584)
+// and, on a task, its state, or its open PR, in its colour; indented by its depth and, on a parent, followed by its sub-issue badge (#584)
 function IssueCell({ item, task, state, tree }: { item: ProjectItem; task?: Task; state: State; tree: RowTree }) {
   const hint = item.workspaceHint !== undefined && state.workspaces.includes(item.workspaceHint) ? item.workspaceHint : undefined;
   const workspace = task ? resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks) : hint;
-  const status = task ? taskState(task, state) : 'empty';
+  const hasWord = task !== undefined && (taskState(task, state) !== 'empty' || isPrOpen(task, state));
+  const word = hasWord ? stateWord(task, state) : undefined;
   return (
     <span className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: tree.depth * TREE_INDENT }}>
       <WorkspaceSquare name={workspace} />
@@ -114,7 +115,7 @@ function IssueCell({ item, task, state, tree }: { item: ProjectItem; task?: Task
       <span className="shrink-0 font-medium">{isIssueNumber(item.id) ? `#${item.id}` : item.id}</span>
       <span className="min-w-0 truncate">{item.title}</span>
       {tree.parent?.count && <SubIssueBadge count={tree.parent.count} />}
-      {status !== 'empty' && <span className={`shrink-0 text-xs ${STATUS_TEXT[status]}`}>{statusText(status)}</span>}
+      {word !== undefined && <span className={`shrink-0 text-xs ${word.className}`} title={word.title}>{word.text}</span>}
     </span>
   );
 }

@@ -1,7 +1,8 @@
 import { XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { activityOf } from '../../activities';
-import type { Stage, State, Status, Task } from '../../types';
+import type { Stage, State, Task } from '../../types';
+import type { TaskState } from '@/lib/status';
 import { FlowTask } from '@/components/FlowTask';
 import { type DragRef, useStageDrag } from '@/components/task-drag';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,7 @@ interface FlowListPanelProps { stage: Stage; state: State; tasks: Task[]; order:
  * esc fecha · o grafo não muda; × and esc close it. Drag reorders inside the stage, as in the node. */
 export function FlowListPanel({ stage, state, tasks, order, drag, selectedId, onOpen, onClose }: FlowListPanelProps) {
   const [text, setText] = useState('');
-  const [status, setStatus] = useState<Status | 'all'>('all');
+  const [status, setStatus] = useState<TaskState | 'all'>('all');
   useEffect(() => {
     const close = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', close);
@@ -26,7 +27,7 @@ export function FlowListPanel({ stage, state, tasks, order, drag, selectedId, on
   }, [onClose]);
   const states = new Map(tasks.map((c) => [c.item.itemId, taskState(c, state)]));
   const present = [...new Set(states.values())];
-  const waiting = tasks.filter((c) => needsYou(c, state)).length; // the rule the stage column's header uses: a review holding an approval counts too
+  const waiting = tasks.filter((c) => needsYou(c, state)).length; // the rule the stage column's header uses: an external wait does not count
   const shown = tasks.filter((c) => matchesSearch(c, activityOf(state, c.item.itemId)?.branch ?? '', text) && (status === 'all' || states.get(c.item.itemId) === status));
   const { draggedId, dropBefore, taskDragProps } = useStageDrag(drag, stage, order, state);
   const filter = t('flow.list.filter', { stage: stage.name });
@@ -40,7 +41,7 @@ export function FlowListPanel({ stage, state, tasks, order, drag, selectedId, on
       </header>
       <div className="flex h-9 flex-none items-center gap-2 border-b px-3">
         <Input aria-label={filter} placeholder={filter} value={text} onChange={(e) => setText(e.target.value)} className="h-7 flex-1 text-xs" />
-        <Select value={status} onValueChange={(v) => setStatus(v as Status | 'all')}>
+        <Select value={status} onValueChange={(v) => setStatus(v as TaskState | 'all')}>
           <SelectTrigger aria-label={t('flow.list.status')} className="h-7 w-auto text-xs"><SelectValue>{status === 'all' ? t('flow.list.status') : statusText(status)}</SelectValue></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t('flow.list.status.all')}</SelectItem>

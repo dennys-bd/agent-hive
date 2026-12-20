@@ -92,3 +92,11 @@ test('with no workspace yet, the home only offers adicionar workspace… (redesi
   await user.click(screen.getByRole('button', { name: 'adicionar workspace…' }));
   expect(nav.addWorkspace).toHaveBeenCalled();
 });
+
+test('a recent task with an open PR and nothing at work reads PR aberto in place of parada (#1268)', () => {
+  const kept = records(new Date().toISOString(), '1').map((record) => ({ ...record, prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }] }));
+  render(<Home {...work([task('1')], [], kept)} workspaces={['hive']} nav={navOf()} />);
+  const section = within(screen.getByRole('region', { name: 'recentes' }));
+  expect(section.getByText('PR aberto')).toHaveClass('text-external');
+  expect(section.queryByText('parada')).not.toBeInTheDocument();
+});

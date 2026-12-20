@@ -292,24 +292,28 @@ test('excluir todas… confirms the list, deletes each activity in turn, skips t
   expect(vi.mocked(fetch).mock.calls.find(([url]) => String(url) === '/activities/a-4/delete')?.[1]?.body).toBeUndefined(); // never forced
 });
 
-test('an activity in review or awaiting approval with no session at work shows it on its status line, worktree shown or not; a stopped one shows nothing (#663, #696)', async () => {
+test('an activity in an external wait, in review or with an open PR and no session at work says so on its status line, worktree shown or not; a stopped one shows nothing (#663, #696, #1268)', async () => {
   const user = userEvent.setup();
-  const inReview: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive', 'review')), status: 'review' };
+  const outside: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive', 'review')), status: 'external' };
   const held: TaskActivity = { ...quiet(task('8', 'Task 8', 'hive')), status: 'approval' };
-  render(<ActivitiesPanel {...props({ activities: [inReview, held, reviewing] })} />);
-  expect(within(row('#7 Task 7')).getByText('aguardando review')).toHaveClass('text-review');
+  const open: TaskActivity = { ...quiet(task('9', 'Task 9', 'hive')), isPrOpen: true };
+  render(<ActivitiesPanel {...props({ activities: [outside, held, open, reviewing] })} />);
+  expect(within(row('#7 Task 7')).getByText('espera externa')).toHaveClass('text-external');
   expect(within(row('#8 Task 8')).getByText('review')).toHaveClass('text-review');
+  expect(within(row('#9 Task 9')).getByText('PR aberto')).toHaveClass('text-external');
   expect(within(row('#3 Task 3')).queryByText('parada')).not.toBeInTheDocument();
   await openMenu(user, 'opções de hive');
   await user.click(screen.getByRole('menuitemcheckbox', { name: 'mostrar worktree' }));
-  expect(within(row('#7 Task 7')).getByText('aguardando review')).toBeInTheDocument();
+  expect(within(row('#7 Task 7')).getByText('espera externa')).toBeInTheDocument();
 });
 
-test('the status line sits between the worktree line and the sessions: review in its colour, sleeping muted, both as status · sleeping, none without either (#696)', () => {
-  const both: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive')), status: 'review', sleeping: true };
+test('the status line sits between the worktree line and the sessions: its word in its colour, sleeping muted, both as status · sleeping, none without either (#696)', () => {
+  const both: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive')), status: 'approval', sleeping: true };
+  const openAsleep: TaskActivity = { ...quiet(task('9', 'Task 9', 'hive')), isPrOpen: true, sleeping: true };
   const asleepOnly: TaskActivity = { ...quiet(task('8', 'Task 8', 'hive')), sleeping: true };
-  render(<ActivitiesPanel {...props({ activities: [both, asleepOnly, idle] })} />);
-  expect(row('#7 Task 7')).toHaveTextContent(`${statusText('review')}·${t('session.sleeping')}`);
+  render(<ActivitiesPanel {...props({ activities: [both, openAsleep, asleepOnly, idle] })} />);
+  expect(row('#7 Task 7')).toHaveTextContent(`${statusText('approval')}·${t('session.sleeping')}`);
+  expect(row('#9 Task 9')).toHaveTextContent(`PR aberto·${t('session.sleeping')}`);
   expect(within(row('#8 Task 8')).getByText(t('session.sleeping'))).toHaveClass('text-muted-foreground');
   expect(row('#2 Task 2')).not.toHaveTextContent(t('session.sleeping'));
 });

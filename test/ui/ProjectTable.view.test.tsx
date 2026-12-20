@@ -162,6 +162,7 @@ test('a hive row: the stage menu as its status, the Workspace as plain text, its
   expect(three.queryByRole('button', { name: 'editar Workspace' })).not.toBeInTheDocument(); // decision 5: read-only
   expect(three.getByRole('button', { name: 'build · spec ›' })).toBeInTheDocument();
   expect(within(rowOf('HIVE-1')).getByText('#9')).toHaveClass('text-review');
+  expect(within(rowOf('HIVE-1')).getByText('PR aberto')).toHaveClass('text-external'); // #1268
   expect(within(rowOf('HIVE-2')).getByRole('button', { name: '—' })).toHaveAttribute('data-slot', 'field-cell');
   expect(within(rowOf('HIVE-2')).getByRole('button', { name: 'sem fluxo ›' })).toBeInTheDocument();
   await user.click(within(rowOf('HIVE-2')).getByText('Task 2'));

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { activityOf } from '../../../activities.js';
 import { resolveWorkspace } from '../../../tasks.js';
 import type { State, Task } from '../../../types.js';
-import { ListingLine, openOnClick, TaskButton, taskStatus, TaskTitle, TONE_TEXT, useOpenActivity } from '@/components/FlowTask';
+import { ListingLine, openOnClick, TaskButton, taskStatus, type TaskStatus, TaskTitle, TONE_TEXT, useOpenActivity } from '@/components/FlowTask';
 import { TaskMenu } from '@/components/TaskMenu';
 import { TakeToFlowDialog } from '@/components/tasks/TakeToFlowDialog';
 import { useTaskNavKeys } from '@/hooks/use-task-keys';
@@ -23,10 +23,11 @@ function PlaceLine({ task, state, isNew }: { task: Task; state: State; isNew: bo
 // Decision 10, the screen's .m-foot: the status in its tone (none on a new card, whose line already says nova), take to flow… as a muted link,
 // and the one button. The card's click-to-open skips any click inside a button, so neither opens the details
 function Footer({ task, state, isNew, onOpen, onTake }: { task: Task; state: State; isNew: boolean; onOpen?(taskId: string): void; onTake(): void }) {
-  const { tone, text } = isNew ? {} : taskStatus(task, state);
+  const { tone, text, title, isPrOpen }: TaskStatus = isNew ? {} : taskStatus(task, state);
+  const colour = isPrOpen ? 'text-external' : tone ? TONE_TEXT[tone] : 'text-muted-foreground';
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-xs">
-      {text !== undefined && <span className={`min-w-0 truncate ${tone ? TONE_TEXT[tone] : 'text-muted-foreground'}`} title={text}>{text}</span>}
+      {text !== undefined && <span className={`min-w-0 truncate ${colour}`} title={title ?? text}>{text}</span>}
       <span className="flex-1" />
       <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={onTake}>{t('tasks.menu.takeToFlow')}</button>
       <TaskButton task={task} state={state} onOpen={onOpen} />

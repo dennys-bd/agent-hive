@@ -1,0 +1,21 @@
+// What a task's state reads outside its card (#1268): the list, the tree, the project table, the worktrees and the details, so none words it apart.
+import type { Task } from '../../types.js';
+import { statusText, t } from '@/i18n';
+import { STATUS_DOT, STATUS_TEXT } from '@/lib/status';
+import { isPrOpen, runningWord, type TaskStateInput, taskState } from '@/lib/task-state';
+import { waitText } from '@/lib/wait-text';
+
+/** The word, its tooltip, its colour and its dot; no dot for an open PR, which is no state of its own. */
+export interface StateWord { text: string; title?: string; className: string; dot?: string }
+
+export function stateWord(task: Task, state: TaskStateInput): StateWord {
+  const status = taskState(task, state);
+  const running = runningWord(task, state); // #1240: the approval is merging, or waiting for checks to
+  if (running !== undefined) return { text: running, className: STATUS_TEXT.external, dot: STATUS_DOT.external };
+  if (status === 'external') {
+    const { text, title, isFailed } = waitText(task, state);
+    return { text, title, className: isFailed ? 'text-destructive' : STATUS_TEXT.external, dot: isFailed ? 'bg-destructive' : STATUS_DOT.external };
+  }
+  if (isPrOpen(task, state)) return { text: t('task.prOpen'), className: STATUS_TEXT.external };
+  return { text: statusText(status), className: STATUS_TEXT[status], dot: STATUS_DOT[status] };
+}

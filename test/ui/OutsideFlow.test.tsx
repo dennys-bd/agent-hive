@@ -106,3 +106,10 @@ test('levar ao fluxo… opens the take-to-flow dialog on the task and leaves the
   expect(await screen.findByRole('alertdialog', { name: 'Levar ao fluxo' })).toHaveTextContent('#1 Task 1');
   expect(onOpen).not.toHaveBeenCalled();
 });
+
+test('a started card with an open PR and nothing at work reads PR aberto in light blue (#1268)', () => {
+  const base = state([started('1')]);
+  const pr = { id: 'r-1', taskIds: ['I1'], sessions: [], prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }] };
+  show({ ...base, activityRecords: [...base.activityRecords, pr] });
+  expect(within(card('1')).getByText('PR aberto')).toHaveClass('text-external');
+});

@@ -316,3 +316,13 @@ test('arquivos names the nested repositories left out, with rows and beside noth
   await user.keyboard('{Tab}'); // arquivos → tudo
   expect(screen.queryByText(note)).not.toBeInTheDocument();
 });
+
+test('a recent activity with an open PR and nothing at work reads PR aberto (#1268)', () => {
+  const now = new Date(Date.now() - 30_000).toISOString();
+  const activityRecords = [recordFor('I1', {
+    sessions: [{ id: 's-1', startedAt: now, stages: ['dev'], agent: 'claude' as const, lastUsedAt: now }], prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }],
+  })];
+  const state = stateOf([task('1', 'Live', { worktree: '/w/1', auto: false })], { activityRecords });
+  renderSearch('all', ctxOf(state), state);
+  expect(within(screen.getByRole('group', { name: 'recentes' })).getByText('PR aberto')).toHaveClass('text-external');
+});

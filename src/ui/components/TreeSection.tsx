@@ -6,7 +6,7 @@ import { SEGMENT } from '@/components/TreeProgress';
 import { TreeHoverContext } from '@/components/tree-hover';
 import { statusText, t } from '@/i18n';
 import { readFlowView, toggleOutline } from '@/lib/flow-view';
-import { STATUS_TEXT } from '@/lib/status';
+import { stateWord } from '@/lib/state-word';
 import { isExhausted, taskState } from '@/lib/task-state';
 import { countOf, type TreeRow, type TreeSegment, type TreeView, treeView } from '@/lib/tree-view';
 
@@ -47,7 +47,7 @@ const memberLabel = (member: TreeMember): string => `#${member.id} ${member.titl
 function TaskLines({ task, state, isOpen, onOpenTask }: { task: Task; state: State; isOpen: boolean; onOpenTask(itemId: string): void }) {
   const { setHoveredId } = useContext(TreeHoverContext);
   const id = task.item.itemId;
-  const status = taskState(task, state);
+  const word = stateWord(task, state);
   return (
     <button
       type="button" aria-current={isOpen ? 'true' : undefined} className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
@@ -56,7 +56,7 @@ function TaskLines({ task, state, isOpen, onOpenTask }: { task: Task; state: Sta
       <span className="truncate text-[13px] leading-4">{taskLabel(task)}</span>
       <span className="flex min-w-0 items-center gap-2 text-xs">
         <span className={BADGE}>{task.stage}</span>
-        <span className={`min-w-0 truncate ${STATUS_TEXT[status]}`}>{statusText(status)}</span>
+        <span className={`min-w-0 truncate ${word.className}`} title={word.title}>{word.text}</span>
       </span>
     </button>
   );
