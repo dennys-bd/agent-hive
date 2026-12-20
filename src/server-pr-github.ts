@@ -231,8 +231,8 @@ export async function mergeOnGithub(deps: MergeHostDeps, url: string, ask: Merge
 /** A GitHub PR as an approval's merge decides on it (#1240): the guard, then its merge state and checks in one answer. A check it cannot read throws,
  * so the approval asks again rather than decide without it. */
 export async function readGithubMerge({ gql }: Pick<PrRouteDeps, 'gql'>, url: string): Promise<MergeRead> {
-  const { state, head, canPush, methods } = parseGuard(await gql(PR_GUARD_QUERY, { url }));
-  const guard = { state, head, canPush, methods };
+  const { state, head, canPush, methods, branch } = parseGuard(await gql(PR_GUARD_QUERY, { url }));
+  const guard = { state, head, canPush, methods, ...(branch === undefined ? {} : { branch }) };
   if (state !== 'open') return { ...guard, mergeState: 'unknown' };
   const data = await gql(ciQuery([url]) ?? '');
   const [ci] = parseCi([url], data);

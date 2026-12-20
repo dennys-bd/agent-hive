@@ -11,8 +11,9 @@ import { found } from './pr-writes.js';
 const HTTP_CONFLICT = 409;
 
 /** The MR as the merge's guard reads it: GitLab's state (`opened`, `merged`, `closed`, `locked`), its head, its draft flag, its
- * detailed_merge_status as REST writes it (lower case), and whether the account may merge it. */
-export interface MergeGuard { state: string; sha: string; draft: boolean; detailedMergeStatus: string; canMerge: boolean }
+ * detailed_merge_status as REST writes it (lower case), and whether the account may merge it. base and branch (#1240): its target branch, and its own
+ * unless it comes from a fork. */
+export interface MergeGuard { state: string; sha: string; draft: boolean; detailedMergeStatus: string; canMerge: boolean; base?: string; branch?: string }
 
 /** GitLab refused the merge's sha: the MR's head moved after the guard read it. */
 export class MrHeadMoved extends Error {
@@ -31,7 +32,9 @@ export async function mergeGuard(api: Pick<GitlabApi, 'get'>, path: string, iid:
   if (typeof state !== 'string' || typeof sha !== 'string' || typeof draft !== 'boolean' || typeof status !== 'string' || typeof canMerge !== 'boolean') {
     throw new Error('gitlab api: the merge request answer lacks a merge guard field');
   }
-  return { state, sha, draft, detailedMergeStatus: status, canMerge };
+  const { source_branch: branch, target_branch: base } = mr;
+  const isOwn = mr.source_project_id !== undefined && mr.source_project_id === mr.target_project_id;
+  return { state, sha, draft, detailedMergeStatus: status, canMerge, ...(typeof base === 'string' ? { base } : {}), ...(isOwn && typeof branch === 'string' ? { branch } : {}) };
 }
 
 /** The methods the project allows now (#1056's methodsOf): a stale stored value never decides a merge. */

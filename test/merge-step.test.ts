@@ -47,6 +47,11 @@ test('GitHub\'s read joins the guard, the merge state and the required checks ho
   assert.deepEqual(await github(ci('BLOCKED', [])), { ...base, mergeState: 'blocked', checks: 'pending' }, 'not reported yet');
   assert.deepEqual(await github(ci('BLOCKED', [check('COMPLETED', 'FAILURE')])), { ...base, mergeState: 'blocked', checks: 'failed' });
   assert.deepEqual(await github(ci('BLOCKED', [check('COMPLETED', 'SUCCESS')])), { ...base, mergeState: 'blocked' }, 'a review holds it');
+  assert.deepEqual(await github(ci('BLOCKED', [], [])), { ...base, mergeState: 'blocked' }, 'no check is required: a review holds it');
+  assert.deepEqual(await github(ci('BLOCKED', [check('COMPLETED', 'FAILURE')], [])), { ...base, mergeState: 'blocked' }, 'an optional failure is not the reason');
+  assert.deepEqual(await github(ci('BLOCKED', [], [], { baseRef: { refUpdateRule: null } })), { ...base, mergeState: 'blocked', checks: 'pending' }, 'a rule GitHub does not show: its checks may not be there yet');
+  assert.equal((await github(ci('CLEAN', []), guard({ headRefName: 'slice-1', isCrossRepository: false }))).branch, 'slice-1');
+  assert.equal((await github(ci('CLEAN', []), guard({ headRefName: 'main', isCrossRepository: true }))).branch, undefined, 'a fork\'s branch is no base here');
   assert.deepEqual(await github(ci('DIRTY', [])), { ...base, mergeState: 'conflicts' });
   assert.deepEqual(await github({}, guard({ state: 'MERGED' })), { state: 'merged', head: HEAD, canPush: true, methods: ['squash'], mergeState: 'unknown' });
   await assert.rejects(github(ci('BLOCKED', [{ __typename: 'Mystery' }])), { message: 'not a readable checks answer' });
@@ -69,6 +74,9 @@ test('GitLab\'s read takes the checks from the MR\'s jobs, and only when its one
     return [read.mergeState, read.checks];
   };
   assert.deepEqual(await gitlab('mergeable', []), { state: 'open', head: HEAD, canPush: true, methods: ['merge'], mergeState: 'clean' });
+  const ready = await gitlab('mergeable', [], { source_branch: 'slice-2', target_branch: 'slice-1', source_project_id: 3, target_project_id: 3 });
+  assert.deepEqual([ready.branch, ready.base], ['slice-2', 'slice-1']);
+  assert.equal((await gitlab('mergeable', [], { source_branch: 'main', target_branch: 'main', source_project_id: 9, target_project_id: 3 })).branch, undefined);
   assert.deepEqual(await of('ci_still_running', [running]), ['blocked', 'pending']);
   assert.deepEqual(await of('ci_still_running', [passed]), ['blocked', 'pending'], 'GitLab has not caught up with its jobs');
   assert.deepEqual(await of('ci_still_running', [failed]), ['blocked', 'failed']);

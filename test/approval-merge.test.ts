@@ -25,14 +25,14 @@ const TRANSITIONS: Transition[] = [{ from: 'Split', to: 'Build', when: 'approved
 const BOARD = { ...GITHUB_ENTRY, name: 'board', epics: 'show' };
 const CONFIG = { comb: { sources: [BOARD], hiveSource: true } as unknown as CombConfig };
 
-interface Setup { onApprove?: Stage['onApprove']; prs?: TaskPr[]; result?: Record<string, unknown>; item?: Item; merge?: ApprovalMerge; passed?: WaitCondition[] } // passed: the stage is a wait on approval, ci and merge, with these passed
+interface Setup { onApprove?: Stage['onApprove']; prs?: TaskPr[]; result?: Record<string, unknown>; item?: Item; merge?: ApprovalMerge; passed?: WaitCondition[]; noExit?: boolean } // passed: the stage is a wait on approval, ci and merge, with these passed
 const open = (...urls: string[]): TaskPr[] => urls.map((url) => ({ url, state: 'open' }));
-function stateOf({ onApprove = ['merge'], prs = open(ONE, TWO), result = {}, item = ITEM, merge, passed }: Setup): State {
+function stateOf({ onApprove = ['merge'], prs = open(ONE, TWO), result = {}, item = ITEM, merge, passed, noExit = false }: Setup): State {
   const asks: Partial<Stage> = passed === undefined ? { prompt: '/x', approval: true } : { action: 'wait', conditions: ['approval', 'ci', 'merge'] };
   const stages: Stage[] = [{ name: 'Split', from: { board: ['Splitting'] }, ...asks, onApprove }, { name: 'Build', from: { board: ['Building'] } }];
   const task: Task = { item, stage: 'Split', boardColumn: 'Splitting', auto: true, workspace: 'hive', ...(item.source === undefined ? { created: true as const } : {}) };
   const approval = { since: SINCE, ...(merge === undefined ? {} : { merge }) };
-  return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...flowed(stages, TRANSITIONS), tasks: [task] }, item.itemId, { approval, ...(passed === undefined ? {} : { wait: { stage: 'Split', since: SINCE, passed } }) }, { prs, result });
+  return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...flowed(stages, noExit ? [] : TRANSITIONS), tasks: [task] }, item.itemId, { approval, ...(passed === undefined ? {} : { wait: { stage: 'Split', since: SINCE, passed } }) }, { prs, result });
 }
 
 interface Fake { merger: ApprovalMerger; events: HiveEvent[]; calls: string[]; reads: Record<string, MergeRead | Error>; state(): State; send(event: HiveEvent): void }
@@ -179,6 +179,52 @@ test('a PR merged on its host counts, and a closed one leaves the list (#1240)',
   await f.merger.finish(ACTIVITY);
   await settled(f, () => stage(f) === 'Build');
   assert.deepEqual([merges(f), prsOf(f.state(), ID).map((pr) => pr.state)], [[], ['merged', 'closed']]);
+});
+
+test('the only PR closed on its host leaves the approval awaiting, with nothing merged (#1240)', async () => {
+  const f = fake({ prs: open(ONE) });
+  f.reads[ONE] = { ...READY, state: 'closed' };
+  await f.merger.finish(ACTIVITY);
+  await settled(f, () => prsOf(f.state(), ID)[0]?.state === 'closed' && approvalOf(f) === undefined);
+  assert.deepEqual([stage(f), activityOf(f.state(), ID)?.approval], ['Split', { since: SINCE }]);
+});
+
+test('a PR on the branch of one already merged waits one tick for its host to retarget it, then is refused: it never merges there (#1240)', async () => {
+  const first: MergeRead = { ...READY, base: 'main', branch: 'slice-1' };
+  const second: MergeRead = { ...READY, base: 'slice-1', branch: 'slice-2' };
+  const stacked = (): Fake => {
+    const f = fake({}, (url, own) => {
+      own.reads[url] = { ...own.reads[url]!, state: 'merged' };
+      return { kind: 'merged', publish: async () => undefined };
+    });
+    Object.assign(f.reads, { [ONE]: first, [TWO]: second });
+    return f;
+  };
+  const retargeted = stacked();
+  await retargeted.merger.finish(ACTIVITY);
+  await settled(retargeted, () => lines(retargeted)[1] === 'checks');
+  retargeted.reads[TWO] = { ...second, base: 'main' };
+  await retargeted.merger.readAll();
+  assert.deepEqual([merges(retargeted).length, stage(retargeted)], [2, 'Build']);
+  const left = stacked();
+  await left.merger.finish(ACTIVITY);
+  await settled(left, () => lines(left)[1] === 'checks');
+  await left.merger.readAll();
+  assert.deepEqual([lines(left), merges(left).length, stage(left)], [['merged', 'staleBase'], 1, 'Split']);
+  const open2 = fake({ prs: open(ONE, TWO) });
+  Object.assign(open2.reads, { [ONE]: { ...first, base: 'slice-2' }, [TWO]: { ...second, base: 'main' } });
+  await open2.merger.finish(ACTIVITY);
+  await settled(open2, () => stage(open2) === 'Build');
+  assert.equal(merges(open2).length, 2, 'a slice goes into its integration PR while that one is open');
+});
+
+test('a stage whose approved transition went away while the run waited gets its approval back, and no tick tries again (#1240)', async () => {
+  const f = fake({ prs: open(ONE), noExit: true });
+  await f.merger.finish(ACTIVITY);
+  await settled(f, () => merges(f).length === 1 && approvalOf(f) === undefined);
+  const count = f.events.length;
+  await f.merger.readAll();
+  assert.deepEqual([stage(f), f.events.length, activityOf(f.state(), ID)?.approval], ['Split', count, { since: SINCE }]);
 });
 
 test('a move, a feedback and the task gone stop the run before its next PR (#1240)', async () => {

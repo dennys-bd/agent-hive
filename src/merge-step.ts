@@ -5,10 +5,11 @@ import type { CiPrRead, MergeMethod, MergeRefusal, PrMergeState, PrState } from 
 
 // What an approval does next with one PR (#1240), from one read of it on its host: the same decision on GitHub and on GitLab. Pure.
 
-/** A PR as its host answers it now. checks: set only while required checks are what holds the merge. base: the branch a conflict names. */
+/** A PR as its host answers it now. checks: set only while required checks are what holds the merge. base: the branch it
+ * merges into. branch: its own, absent on one from a fork, where no other PR can be based. */
 export interface MergeRead {
   state: PrState; head: string; canPush: boolean; methods: readonly MergeMethod[]; mergeState: PrMergeState;
-  base?: string; checks?: 'pending' | 'failed';
+  base?: string; branch?: string; checks?: 'pending' | 'failed';
 }
 
 /** What a merge asks of a host: the method, and the head it was shown at. */
@@ -25,7 +26,10 @@ export type MergeOutcome =
 /** What the required checks say of a PR its host holds: still to end (one not reported yet and a workflow awaiting a maintainer included), failed, or
  * nothing, when they all passed. */
 // ponytail: a host that still answers blocked just after the last check passed reads as nothing, so the approval is refused and pressed again; wait one more read if it shows up
+// ponytail: a rule GitHub does not show this account (required absent) is taken to require checks, so a PR only its review holds, in a repository that ran
+// none on it, waits until somebody answers; read the ruleset itself if that shows up
 export function heldChecks(ci: CiPrRead): MergeRead['checks'] {
+  if (ci.required?.length === 0) return ci.checks.some((c) => c.state === 'pending') ? 'pending' : undefined; // none is required: a failed one holds nothing
   const { kind } = ciVerdict([ci], { ciChecks: 'required' });
   if (kind === 'passed') return undefined;
   return kind === 'failed' ? 'failed' : 'pending';

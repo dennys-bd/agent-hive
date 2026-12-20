@@ -28,7 +28,7 @@ export interface RefusalWords { pr: string; reason: string; merged?: string; rec
 function reasonOf({ url, refusal, base }: ApprovalMergePr): string {
   if (refusal === 'conflict') return t('approval.refusal.conflict', { base: base ?? 'base' });
   if (refusal === 'permission') return t('approval.refusal.permission', { repo: prRepo(url) });
-  return refusal === 'checks' || refusal === 'headMoved' ? t(`approval.refusal.${refusal}`) : t('approval.refusal.other', { host: prHostName(url) });
+  return refusal === 'checks' || refusal === 'headMoved' || refusal === 'staleBase' ? t(`approval.refusal.${refusal}`) : t('approval.refusal.other', { host: prHostName(url) });
 }
 
 /** The refused run's words; undefined while nothing was refused. */

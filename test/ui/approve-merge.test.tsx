@@ -112,13 +112,14 @@ test('a refusal says which PR, why, what stays merged and what to do, for each r
   expect(alert()).toBe('o merge de #88 foi recusado: em conflito com main. #517 já foi mergeado e continua assim. resolva o conflito e aprove de novo: só falta #88.');
   expect(screen.getByRole('status')).toHaveTextContent('merge parado');
   expect(list()[1]).toBe('#88docsnão mergeado');
-  const refused = (refusal: 'checks' | 'permission' | 'headMoved' | 'other', url = DOCS_PR): string | null => {
+  const refused = (refusal: 'checks' | 'permission' | 'headMoved' | 'staleBase' | 'other', url = DOCS_PR): string | null => {
     show({ merge: { state: 'refused', prs: [{ ...CONFLICT.prs[1], url, refusal }] } });
     return alert();
   };
   expect(refused('checks')).toBe('o merge de #88 foi recusado: um check obrigatório falhou. corrija e aprove de novo.');
   expect(refused('permission')).toBe('o merge de #88 foi recusado: sem permissão de escrita em acme/docs. peça o merge a um mantenedor.');
   expect(refused('headMoved')).toBe('o merge de #88 foi recusado: o PR recebeu commits novos. confira os commits e aprove de novo.');
+  expect(refused('staleBase')).toBe('o merge de #88 foi recusado: a base dele é a branch de um PR já mergeado ou fechado. mude a base do PR e aprove de novo.');
   expect(refused('other')).toContain('o GitHub recusou o merge');
   expect(refused('other', 'https://gitlab.com/acme/docs/-/merge_requests/88')).toContain('o GitLab recusou o merge');
 });

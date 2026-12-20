@@ -558,7 +558,7 @@ export interface TaskApproval {
   merge?: ApprovalMerge; // #1240: the merge this approval started; absent until it does
 }
 
-export const MERGE_REFUSALS = ['conflict', 'checks', 'permission', 'headMoved', 'other'] as const;
+export const MERGE_REFUSALS = ['conflict', 'checks', 'permission', 'headMoved', 'staleBase', 'other'] as const;
 export type MergeRefusal = (typeof MERGE_REFUSALS)[number];
 export const APPROVAL_PR_STATES = ['queued', 'checks', 'merging', 'merged', 'refused'] as const;
 /** One PR an approval merges (#1240): `head` is the one read at the press, so a commit pushed after it is never merged. */
@@ -1991,7 +1991,7 @@ export type HiveEvent =
   | { type: 'decompositionIssue'; taskId: string; id: string; number: number } // #865: one step of the decomposition's write; merged into the task's result.decompositionIssues. Keyed by task: one awaiting approval may have no live worker
   | { type: 'decompositionTarget'; taskId: string; target: string } // #783: the target of the goal's first press, merged into its result before any task exists, so local numbers are never read as issue numbers
   | { type: 'decompositionPr'; taskId: string; url: string } // #1240: the decomposition's PR, opened or adopted by a write whose stage merges: it joins the task's PRs
-  | { type: 'approvalMerge'; activityId: string; since: string; merge: ApprovalMerge } // #1240: where the approval's merge is; since: that approval's, so a later one is never written over
+  | { type: 'approvalMerge'; activityId: string; since: string; merge?: ApprovalMerge } // #1240: where the approval's merge is, absent to drop it; since: that approval's, so a later one is never written over
   | { type: 'markEpic'; taskId: string; epic: NonNullable<Item['epic']> } // #556: the decomposition's write made this task an epic; stamped before its approve, as the GitHub adapter stamps one
   | { type: 'forkSynced'; activityId: string; sync: ForkSyncResult } // #854: a fork synced (or failed to) before the activity's worktree was made
   | { type: 'sourceActionFailed'; taskId: string; message: string; leaving: boolean } // the source refused the stage's action (#286): the task keeps the adapter's message; leaving: the refused action was the leaving one (#515)

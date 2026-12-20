@@ -1,4 +1,4 @@
-import { activityOf, taskOfActivity } from './activities.js';
+import { activityOf, prsOf, taskOfActivity } from './activities.js';
 import { approvalEnd } from './approval-end.js';
 import type { Logger } from './log.js';
 import { type MergeAsk, type MergeMethods, type MergeOutcome, type MergeRead, mergeStep } from './merge-step.js';
@@ -81,11 +81,17 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
   const starting = new Set<string>(); // activities whose PRs are being read for a press, so a second one starts nothing
   const advancing = new Set<string>(); // one walk per activity: a tick never joins one under way
 
+  const drop = ({ activity, since }: Running): Promise<unknown> => dispatch({ type: 'approvalMerge', activityId: activity.id, since });
+
   async function endStage(activityId: string): Promise<void> {
     const [current, settings] = [state(), config()];
     const task = current && taskOfActivity(current, activityId);
     if (!current || !settings || !task) return;
     for (const event of approvalEnd(current, task, activityId, settings)) await dispatch(event);
+    const stuck = runningIn(state(), activityId); // the stage lost its way on during the run: the approval is the user's again, and approving says why
+    if (stuck === undefined) return;
+    log.warn('approval merge: merged, but the stage has no transition to take');
+    await drop(stuck);
   }
 
   // One PR's line, written on the approval that started the run; false once that approval is gone
@@ -104,6 +110,17 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     await dispatch({ type: 'prStates', states: [{ url: pr.url, state: 'merged' }] });
     return write(run, pr, { state: 'merged' });
   };
+
+  // Whether a PR would merge into the branch of one of the task's that already ended there: a stack's next slice, until its host or a person
+  // retargets it. The code would never reach the base, and a merged PR cannot be opened again
+  async function isOnEndedBranch({ activity }: Running, pr: ApprovalMergePr, base: string | undefined): Promise<boolean> {
+    const current = state();
+    const task = current && taskOfActivity(current, activity.id);
+    if (!task || base === undefined) return false;
+    const ended = prsOf(current, taskId(task)).filter((p) => p.state !== 'open' && p.url !== pr.url && prRepo(p.url) === prRepo(pr.url));
+    const reads = await Promise.all(ended.map((p) => hosts.read(p.url)));
+    return reads.some((read) => read.branch === base);
+  }
 
   // The host's merge, then its answer. One that failed is read again, since the host may have merged it all the same; a read that fails too
   // leaves the PR merging, and the next tick reads it before anything is sent
@@ -124,16 +141,20 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
   // One PR one step on; true while the walk goes on to the next step
   async function advanceOne(run: Running, pr: ApprovalMergePr): Promise<boolean> {
     const read = await hosts.read(pr.url);
+    const step = mergeStep(read, pr.head);
+    const isStale = read.state === 'open' && step === 'merge' && await isOnEndedBranch(run, pr, read.base);
     const now = runningIn(state(), run.activity.id, run.since); // a move, a delete or a feedback while the host answered ends it here
     if (now === undefined) return false;
     if (read.state === 'merged') return merged(now, pr);
     if (read.state === 'closed') {
       await dispatch({ type: 'prStates', states: [{ url: pr.url, state: 'closed' }] });
-      await dispatch({ type: 'approvalMerge', activityId: now.activity.id, since: now.since, merge: { ...now.merge, prs: now.merge.prs.filter((p) => p.url !== pr.url) } });
-      return true;
+      const prs = now.merge.prs.filter((p) => p.url !== pr.url);
+      if (prs.length === 0) await drop(now); // nothing merged, so nothing is approved: the task awaits again
+      else await dispatch({ type: 'approvalMerge', activityId: now.activity.id, since: now.since, merge: { ...now.merge, prs } });
+      return prs.length > 0;
     }
-    const step = mergeStep(read, pr.head);
-    if (step === 'wait') {
+    if (isStale && pr.state === 'checks') return refuse(now, pr, 'staleBase');
+    if (step === 'wait' || isStale) { // stale: one tick for a host that retargets it by itself when the branch is deleted
       if (pr.state !== 'checks') await write(now, pr, { state: 'checks' });
       return false;
     }

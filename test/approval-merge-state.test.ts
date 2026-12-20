@@ -30,6 +30,12 @@ test('approvalMerge writes where the merge is on the approval that started it, a
   assert.equal(activityOf(reduce(moved, merging(line('queued'))).state, ID)?.approval, undefined);
 });
 
+test('approvalMerge without a merge takes it off the approval, which awaits as before (#1240)', () => {
+  const dropped: HiveEvent = { type: 'approvalMerge', activityId: activityIdOf(ID), since: SINCE };
+  assert.deepEqual(activityOf(reduce(stateOf(line('checks')), dropped).state, ID)?.approval, { since: SINCE });
+  assert.match(describeEvent(dropped), /^approvalMerge activity=\S+ dropped$/);
+});
+
 test('a feedback while the host takes a merge changes nothing; while the run waits for checks it answers, and the merge goes with the approval (#1240)', () => {
   const feedback: HiveEvent = { type: 'feedback', activityId: activityIdOf(ID), text: 'no', start: false };
   const held = stateOf(line('merging'));

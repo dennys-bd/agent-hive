@@ -195,9 +195,9 @@ function checksHolding(status: string, ci: CiPrRead): MergeRead['checks'] {
  * the CI wait reads them. A `locked` one is a merge in flight: still open, its state unknown. */
 export async function readGitlabMerge(deps: Pick<PrRouteDeps, 'gitlab'>, link: PrLink, url: string): Promise<MergeRead> {
   const api = await accountOf(deps, link.host);
-  const { state, sha, draft, detailedMergeStatus: status, canMerge } = await mergeGuard(api, link.repository, link.number);
+  const { state, sha, draft, detailedMergeStatus: status, canMerge, ...branches } = await mergeGuard(api, link.repository, link.number);
   const known: PrState = state === MERGED || state === CLOSED ? state : 'open';
-  const guard = { state: known, head: sha, canPush: canMerge, methods: await projectMethods(api, link.repository) };
+  const guard = { state: known, head: sha, canPush: canMerge, methods: await projectMethods(api, link.repository), ...branches };
   if (state !== OPENED) return { ...guard, mergeState: 'unknown' };
   const own = draft ? 'draft' : mergeStateOfMr(status.toUpperCase());
   if (isMergeable(own)) return { ...guard, mergeState: own };

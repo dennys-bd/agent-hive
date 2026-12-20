@@ -94,10 +94,13 @@ export function returnToApproval(before: readonly Task[], state: State): State {
   }, state);
 }
 
-/** Where an approval's merge is (#1240), written on the approval it started from: answered, gone or another one meanwhile, nothing changes. */
+/** Where an approval's merge is (#1240), written on the approval it started from, or taken off it when there is none: answered, gone or another one
+ * meanwhile, nothing changes. */
 export function withApprovalMerge(state: State, { activityId, since, merge }: Extract<HiveEvent, { type: 'approvalMerge' }>): State {
   const live = state.activities.find((a) => a.id === activityId);
-  return live?.approval?.since === since ? withActivity(state, { ...live, approval: { ...live.approval, merge } }) : state;
+  if (live?.approval?.since !== since) return state;
+  const { merge: _merge, ...approval } = live.approval;
+  return withActivity(state, { ...live, approval: merge === undefined ? approval : { ...approval, merge } });
 }
 
 /** Whether a worker whose stage ended may go on in place into `next` (the orchestrator's canContinue), asked on the state as if freed. */
