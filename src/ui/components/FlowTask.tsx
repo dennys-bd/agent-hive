@@ -1,12 +1,12 @@
 import { GitPullRequestIcon } from 'lucide-react';
 import { createContext, type MouseEvent, useContext, useRef, useState } from 'react';
 import { activityOf, prsOf, workIdOf } from '../../activities';
-import { isApprovalMerging } from '../../on-approve';
+import { currentMerge, isApprovalMerging } from '../../on-approve';
 import { prGroups, repoName } from '../../pull-requests';
 import { liveRuns, startMode } from '../../task-runs';
 import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow, isBlocked } from '../../tasks';
 import { parentOf } from '../../task-tree';
-import type { Task, State } from '../../types';
+import type { Activity, Task, State } from '../../types';
 import { act, actThen, focusRun } from '@/components/actions';
 import { taskAutoBadge } from '@/lib/auto-badge';
 import { type TaskDragHandlers, dragHint } from '@/components/task-drag';
@@ -61,6 +61,13 @@ function workerlessAction(task: Task, state: ActionState, workerless: boolean): 
   return workerless && placed && !live?.stopped && live?.error === undefined ? undefined : 'retry';
 }
 
+/** The moment between an approval's press and its end that is not a wait for checks (#1289): the merge is queued or taking a PR, or between two of them.
+ * The card and the row keep the review colour and no button; a wait for checks is external and keeps abrir. */
+export const isMergeUnderway = (activity: Pick<Activity, 'approval'> | undefined): boolean => {
+  const merge = activity?.approval?.merge;
+  return merge !== undefined && isApprovalMerging(activity) && currentMerge(merge)?.pr.state !== 'checks';
+};
+
 /** Which button the task shows (#542), by priority: out of tries → abrir, to its details (#913); an approval no live session holds back → aprovar (#829); a live session (aguardando você
  * among them, an approval pending or not) → abrir; the stage already ran and stopped → continuar; a delete-activity stage → excluir, while
  * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait stage holding no wait → none while the wait will start by itself, else tentar de novo (#304), and iniciar while the handoff its end asked for is queued (#1191); it can start →
@@ -69,7 +76,10 @@ function workerlessAction(task: Task, state: ActionState, workerless: boolean): 
 export function taskAction(task: Task, state: ActionState, workerless = true): TaskAction | undefined {
   if (isExhausted(task, state)) return 'details';
   const answerable = answerableActivity(task, state);
-  if (answerable !== undefined) return isApprovalMerging(answerable) ? 'details' : 'approve'; // #1240: a merge under way is followed in the details
+  if (answerable !== undefined) {
+    if (isMergeUnderway(answerable)) return undefined; // #1289: the card keeps its colour and shows no button while the merge runs
+    return isApprovalMerging(answerable) ? 'details' : 'approve'; // #1240: a wait for checks is followed in the details
+  }
   if (workersOf(state, task).length > 0) return 'open';
   if (activityOf(state, task.item.itemId)?.wait !== undefined) return 'details'; // #1189: a wait in flight has nothing to start; abrir shows its details
   // #577, #578: startMode has no stage to read outside the flow. /continue refuses a stageless task, so one with an activity opens its details;
@@ -149,7 +159,7 @@ export function taskStatus(task: Task, state: State): TaskStatus {
   const current = taskState(task, state);
   const merge = answerableActivity(task, state)?.approval?.merge;
   const merging = mergeWord(merge); // #1240: merging, waiting for checks, or refused, over any wait's words
-  if (merging !== undefined) return { tone: merge?.state === 'refused' ? 'destructive' : 'external', text: merging };
+  if (merging !== undefined) return { tone: merge?.state === 'refused' ? 'destructive' : isMergeUnderway(answerableActivity(task, state)) ? 'approval' : 'external', text: merging }; // #1289
   if (current === 'external') {
     if (error !== undefined) return { text: taskError(error) }; // #1189: a refused onStart action leaves the wait running: its reason must show over it
     const { text, title, isFailed } = waitText(task, state);
@@ -271,7 +281,7 @@ export const openOnClick = (itemId: string, onOpen?: (taskId: string) => void) =
 };
 
 // #1268: nothing for the user to press while something outside holds the wait; the card's own click opens the details, whose stop ends it. A merge
-// the approval started keeps its abrir (#1240), and the list's row its button, as its screen draws it
+// the approval started keeps its abrir only while it waits for checks (#1240, #1289)
 const isHeldOutside = (task: Task, state: State): boolean =>
   taskState(task, state) === 'external' && !isApprovalMerging(activityOf(state, task.item.itemId));
 
@@ -328,6 +338,7 @@ export function FlowTask({ task, state, dragHandlers, isDimmed, isDropBefore, is
   const frame = isHighlighted ? 'border-foreground ring-2 ring-foreground/25' : `${tone ? TONE_BORDER[tone] : ''} ${ring}`;
   const openActivity = useOpenActivity(task, state);
   const onKeyDown = useTaskNavKeys(task, state, onOpen, openActivity); // #585
+  const isUnderway = isMergeUnderway(answerableActivity(task, state));
   const item = (
     <li
       {...dragHandlers}
@@ -349,10 +360,10 @@ export function FlowTask({ task, state, dragHandlers, isDimmed, isDropBefore, is
       <BlockedLine task={task} state={state} />
       <ListingLine task={task} />
       <SemaphoreLine task={task} state={state} />
-      <div className="flex min-w-0 items-center gap-1.5 text-xs">
+      <div className={`flex min-w-0 items-center gap-1.5 text-xs${isUnderway ? ' min-h-6' : ''}`}>{/* min-h-6: the height of the button it hides, so the card keeps its height (#1289) */}
         {task.auto && !isParent && task.item.epic === undefined && <span className={`shrink-0 rounded-sm border px-1 font-medium ${taskAutoBadge(task, state)}`}>{t('flow.auto')}</span>}
         <FooterStatus task={task} state={state} status={status} tries={tries} />
-        {!isHeldOutside(task, state) && <span className="ml-auto flex shrink-0 items-center gap-1.5"><TaskButton task={task} state={state} onOpen={onOpen} /></span>}
+        {!isHeldOutside(task, state) && !isUnderway && <span className="ml-auto flex shrink-0 items-center gap-1.5"><TaskButton task={task} state={state} onOpen={onOpen} /></span>}
       </div>
     </li>
   );
