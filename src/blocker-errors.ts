@@ -15,6 +15,10 @@ export class BlockerRefNotFoundError extends Error {
 export class SelfBlockerError extends Error {
   constructor() { super('an item cannot block itself'); }
 }
+/** The source refused the relation because the two items would wait on each other (#1255), directly or through others. */
+export class CircularBlockerError extends Error {
+  constructor() { super('the two items would wait on each other'); }
+}
 /** A relation change that names a blocking type (#829): those links are the blockers section's, so each link shows in one place only. */
 export class BadRelationTypeError extends Error {
   constructor(type: string) { super(`"${type}" is a blocking link type: the blockers section edits it`); }

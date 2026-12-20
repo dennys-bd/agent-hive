@@ -17,6 +17,9 @@ export const task = (id: string, updated: number, extra: ClickupTask = {}): Clic
 });
 export const page = (tasks: ClickupTask[], isLast = true) => ({ tasks, last_page: isLast });
 
+/** A dependency as both its tasks answer it: the first waits on the second. */
+export const dependency = (waiting: string, on: string) => ({ task_id: waiting, depends_on: on, type: 1 });
+
 export const queryOf = (path: string): URLSearchParams => new URL(path, 'https://clickup.example').searchParams;
 
 /** Each path (query left out) answers its queue in order. An Error is thrown, as the transport would; a function is called for its answer. */

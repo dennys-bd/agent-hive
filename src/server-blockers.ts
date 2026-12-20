@@ -3,7 +3,7 @@ import { ItemNotOnSourceError } from './field-values.js';
 import { blockerProblem, hiveCandidates } from './hive-blockers.js';
 import type { Logger } from './log.js';
 import { backoffAnswer, refusedInBackoff } from './server-project.js';
-import { BadBlockerRefError, BadRelationTypeError, BlockerRefNotFoundError, RelationRereadError, SelfBlockerError } from './blocker-errors.js';
+import { BadBlockerRefError, BadRelationTypeError, BlockerRefNotFoundError, CircularBlockerError, RelationRereadError, SelfBlockerError } from './blocker-errors.js';
 import { answeredRateLimit, rateLimitAnswer, type ReportRetry } from './source-errors.js';
 import { HIVE_SOURCE, itemSource } from './tasks.js';
 import type { BlockerChange, BlockerRef, BlockerWrite, HiveEvent, ItemBlockers, Relation, RelationChange, RelationWrite, Source, SourceConfig, SourceItem, State } from './types.js';
@@ -29,7 +29,7 @@ const REFUSALS: Record<Refusal, { status: number; error: string }> = {
   unknownRef: { status: HTTP_NOT_FOUND, error: 'no such item or task to relate' },
   crossSource: { status: HTTP_BAD_REQUEST, error: 'a relation joins two items of the same source' },
   self: { status: HTTP_BAD_REQUEST, error: 'an item cannot block itself' },
-  cycle: { status: HTTP_CONFLICT, error: 'the other item is already blocked by this one' },
+  cycle: { status: HTTP_CONFLICT, error: 'the two items would wait on each other, directly or through others' },
   refused: { status: HTTP_BAD_GATEWAY, error: 'the source refused the relation' },
   badRequest: { status: HTTP_BAD_REQUEST, error: 'the body must be { action: add | remove, kind: blockedBy | blocking, ref }' },
 };
@@ -37,7 +37,7 @@ const BAD_RELATION = 'the body must be { action: add | remove, type, direction: 
 const NO_BLOCKERS: ItemBlockers = { blockedBy: [], blocking: [] };
 // The adapter's refusals that are the request's own, each to its code; anything else is the source's (502)
 const KNOWN: [new (...args: never[]) => Error, Refusal][] = [
-  [BlockerRefNotFoundError, 'unknownRef'], [SelfBlockerError, 'self'], [ItemNotOnSourceError, 'unknownItem'],
+  [BlockerRefNotFoundError, 'unknownRef'], [SelfBlockerError, 'self'], [ItemNotOnSourceError, 'unknownItem'], [CircularBlockerError, 'cycle'],
 ];
 
 type RelateSource = Partial<Pick<Source, 'relate' | 'findBlockers' | 'linkTypes' | 'setRelation'>>;

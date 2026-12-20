@@ -122,13 +122,13 @@ test('the popover\'s add row has the field focused and no kind select; a typed #
 test('a refusal shows its blockers copy inside the popover, no toast, and the row stays; Escape closes only the popover (#61)', async () => {
   const user = userEvent.setup();
   const onOpenIssue = vi.fn();
-  showBlockedBy(BLOCKED, () => jsonRes({ error: 'the other item is already blocked by this one', code: 'blockers.cycle' }, 409));
+  showBlockedBy(BLOCKED, () => jsonRes({ error: 'the two items would wait on each other, directly or through others', code: 'blockers.cycle' }, 409));
   renderTable({ onOpenIssue, configs: [SOURCE] });
   await screen.findByText('3 de 3');
   await user.click(cell12());
   await user.keyboard('#40{Enter}');
   const popover = screen.getByRole('dialog', { name: 'bloqueada por' });
-  expect(await within(popover).findByRole('alert')).toHaveTextContent('a outra tarefa já está bloqueada por esta');
+  expect(await within(popover).findByRole('alert')).toHaveTextContent('as duas tarefas ficariam esperando uma pela outra, direto ou por meio de outras');
   expect(cell12()).toHaveTextContent('#274, #521 · fechada');
   expect(toast.error).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');

@@ -1,6 +1,6 @@
 import { WireError } from '../read-model/normalize.js';
 import type { SourceItem } from '../read-model/source-items.js';
-import { ClickupHttpError } from './clickup-fetch.js';
+import { isNotFound, isOutOfReach } from './clickup-fetch.js';
 import type { ClickupColumn } from '../types.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, idPart, memberName, recordOf, recordsOf, textOf } from './clickup-queries.js';
 import { arrayAt, type Json, recordAt, textAt } from './jira-queries.js';
@@ -23,8 +23,6 @@ export interface ClickupScopeLists { listIds: string[]; statuses: ClickupStatus[
 export interface ClickupFieldDef extends ClickupEntry { type: string; options: string[] | null }
 export type ClickupFieldOptions = Pick<ClickupFieldDef, 'name' | 'type' | 'options'>;
 
-const NOT_FOUND = 404;
-const OUT_OF_REACH = 'OAUTH_027'; // also the answer for an id that never existed, so it never counts as lost
 const CHECKBOX = ['true', 'false']; // the texts the sync stores
 const TYPES: readonly ClickupStatusType[] = ['open', 'custom', 'done', 'closed']; // a task's path through them, and the columns' order
 const byType = (a: ClickupStatus, b: ClickupStatus): number => TYPES.indexOf(a.type) - TYPES.indexOf(b.type);
@@ -60,7 +58,7 @@ export async function readScope(call: ClickupCall, scope: ClickupScope): Promise
   try {
     json = recordAt(await call(`/v2/${scope.kind}/${idPart(scope.id)}`), 'clickup scope');
   } catch (err) {
-    if (err instanceof ClickupHttpError && err.status === NOT_FOUND) return { state: 'deleted', name: '', spaceId: '', statuses: [] };
+    if (isNotFound(err)) return { state: 'deleted', name: '', spaceId: '', statuses: [] };
     throw err;
   }
   const folderName = scope.kind === 'list' ? folderNameOf(json) : undefined;
@@ -81,7 +79,7 @@ export async function readOwnScope(call: ClickupCall, scope: ClickupScope): Prom
   try {
     return await readScope(call, scope);
   } catch (err) {
-    if (err instanceof ClickupHttpError && err.ecode === OUT_OF_REACH) {
+    if (isOutOfReach(err)) {
       throw new Error(`${scopeName(scope)} cannot be reached: it does not exist, or the connected user has no access to it`);
     }
     throw err;

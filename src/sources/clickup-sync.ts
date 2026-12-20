@@ -3,6 +3,7 @@ import { WireError } from '../read-model/normalize.js';
 import type { SourceItem } from '../read-model/source-items.js';
 import { byText, clickupItemOf, fieldRowsOf } from './clickup-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, listTasks, scopeKey, textOf } from './clickup-queries.js';
+import { mergeOutside, outsideOf, putOutside, readWaited } from './clickup-outside.js';
 import { readScope, readScopeStatuses } from './clickup-structure.js';
 import { type ItemRows, type ItemsDb, scopeItems, writeFields, writeItem, writeListing } from './item-sync.js';
 
@@ -63,11 +64,19 @@ function sinceOf(cursor: string | null): number | undefined {
   return Number.isFinite(at) ? at : undefined;
 }
 
-// Only rows still under this scope: one another scope's sync took over meanwhile is that one's. Whether any went
-function removeTasks({ db, source, scope }: ClickupSyncDeps, ids: readonly string[]): boolean {
+// Only rows still under this scope: one another scope's sync took over meanwhile is that one's. The ids of the ones that went
+function removeTasks({ db, source, scope }: ClickupSyncDeps, ids: readonly string[]): string[] {
   const own = db.items.items(source, ids).filter((s) => s.item.scope === scopeKey(scope)).map((s) => s.item.nodeId);
   if (own.length > 0) db.items.removeItems(source, own);
-  return own.length > 0;
+  return own;
+}
+
+// An archived task leaves the rows, and a task that waits on it would hold again until a pass reads it (#1255): the answer already tells it
+function removeArchived(deps: ClickupSyncDeps, archived: ReadonlyMap<string, ClickupTask>, readAt: string): boolean {
+  const { db, source, scope } = deps;
+  const removed = removeTasks(deps, [...archived.keys()]);
+  for (const id of removed) putOutside({ db, source, scope: scopeKey(scope) }, id, outsideOf(id, { ...archived.get(id), archived: true }, readAt));
+  return removed.length > 0;
 }
 
 /** One round (#1246): what changed since the cursor, then what was archived since it. Everything is read and mapped first and written in one
@@ -75,18 +84,20 @@ function removeTasks({ db, source, scope }: ClickupSyncDeps, ids: readonly strin
  * archived in between. Its times never move the cursor, which would pass an edit the first read had not seen.
  * A task that leaves the answer between two pages can hide another one until the next pass. */
 export async function syncScope(deps: ClickupSyncDeps): Promise<ClickupSyncResult> {
-  const { call, db, source, team, scope } = deps;
+  const { call, db, source, team, scope, now = Date.now } = deps;
   const key = scopeKey(scope);
   const cursor = db.items.cursor(source, key);
   const updatedSince = sinceOf(cursor);
   if (updatedSince === undefined) return passScope(deps);
   const pages = await listTasks(call, team, scope, { orderBy: 'updated', updatedSince });
-  const archived = new Set((await listTasks(call, team, scope, { orderBy: 'updated', updatedSince, archived: true })).flat().map(idOf));
+  const readAt = new Date(now()).toISOString();
+  const archivedTasks = (await listTasks(call, team, scope, { orderBy: 'updated', updatedSince, archived: true })).flat();
+  const archived = new Map(archivedTasks.map((t): [string, ClickupTask] => [idOf(t), t]));
   const rows = rowsOf(deps, pages.flat()).filter((r) => !archived.has(r.item.nodeId));
   const next = newestOf(deps, pages, cursor);
   const changed = db.transaction(() => {
     const wrote = rows.map((r) => writeItem(db, r)).includes(true); // map, not some: every row is written
-    const removed = removeTasks(deps, [...archived]);
+    const removed = removeArchived(deps, archived, readAt);
     const listed = writeListing(db, source, key, compareTasks);
     if (next !== null && next !== cursor) db.items.setCursor(source, key, next);
     return wrote || removed || listed;
@@ -114,9 +125,11 @@ async function listScope({ call, team, scope }: ClickupSyncDeps, storedIds: read
 
 /** The full pass (#1246): whole rows, since a dependency, a deletion and a lost List never move date_updated (findings §1, §2), and the statuses.
  * The first sync is one. The scope is read before its tasks: a lost one lists as empty. Only what was stored before the first request can be
- * removed, so a task the Hive creates meanwhile stays. A good cursor is left alone; a missing or unreadable one is set. */
+ * removed, so a task the Hive creates meanwhile stays. A good cursor is left alone; a missing or unreadable one is set. The tasks outside the
+ * scope that hold one of its own are read last (#1255), since nothing else tells when one is done, and once the rows are stored: rows kept in
+ * memory over 20 slow reads would undo a dependency written meanwhile, which moves no date_updated. */
 export async function passScope(deps: ClickupSyncDeps): Promise<ClickupSyncResult> {
-  const { call, db, source, scope } = deps;
+  const { call, db, source, scope, now = Date.now } = deps;
   const key = scopeKey(scope);
   const storedIds = scopeItems(db, source, key).map((item) => item.nodeId);
   const read = await readScope(call, scope);
@@ -130,12 +143,15 @@ export async function passScope(deps: ClickupSyncDeps): Promise<ClickupSyncResul
   const isTrusted = tasks.length > 0 || storedIds.length === 0; // an empty answer over stored rows would drop their custom fields too
   const changed = db.transaction(() => {
     const wrote = rows.map((r) => writeItem(db, r)).includes(true);
-    const removed = removeTasks(deps, gone);
+    const removed = removeTasks(deps, gone).length > 0;
     const fieldsChanged = isTrusted && writeFields(db, source, key, fields);
     const listed = writeListing(db, source, key, compareTasks);
     const found = writeLost(deps, null);
     if (next !== null && sinceOf(db.items.cursor(source, key)) === undefined) db.items.setCursor(source, key, next);
     return wrote || removed || fieldsChanged || listed || found;
   });
-  return { changed };
+  const outside = { call, db, source, scope: key, now };
+  const waited = await readWaited(outside, scopeItems(db, source, key));
+  const outsideChanged = db.transaction(() => mergeOutside(outside, waited, scopeItems(db, source, key)));
+  return { changed: changed || outsideChanged };
 }

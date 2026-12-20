@@ -10,7 +10,7 @@ import { type ClickupSourceConfig, createClickupSource } from '../../src/sources
 import type { Citation } from '../../src/tasks.js';
 import type { FilterRule, Source, SourceItem, SourceTaskProps } from '../../src/types.js';
 import { CLICKUP_ENTRY, FIXED } from '../fakes.js';
-import { at, fakeClickup, fakeClickupApi, iso, page, task, TASKS, TEAM } from './clickup-fakes.js';
+import { at, dependency, fakeClickup, fakeClickupApi, iso, page, task, TASKS, TEAM } from './clickup-fakes.js';
 
 const ROWS = `clickup:${TEAM}:7`;
 const KEY = 'list:901';
@@ -47,6 +47,7 @@ test('with no credential every read rejects not connected before any call, and s
   const source = adapter({ call: fake.call, db: await seeded([task('a', 1)]), cred: null });
   const runs: Promise<unknown>[] = [
     source.listItems(), source.resolveFields(), source.settingsOptions(), source.item('a', ''), source.setColumn('a', 'To Do'), source.comments?.('a') ?? Promise.resolve(),
+    source.findBlockers?.('a', 'x') ?? Promise.resolve(), source.relate?.('a', { action: 'add', kind: 'blockedBy', ref: 'CU-b' }) ?? Promise.resolve(),
   ];
   for (const run of runs) await assert.rejects(run, (err: unknown) => isNotConnected(err) && err.source === `clickup:${TEAM}`);
   assert.deepEqual(await source.stored?.(), []);
@@ -63,7 +64,7 @@ test('listItems answers the cited, filtered tasks in listing order from the read
   const listed = await adapter({ call: fake.call, db, source: { filter, taskProps } }).listItems();
   assert.deepEqual(listed.map((t) => [t.item.id, t.column]), [['CU-a', 'To Do'], ['WEB-7', 'In Progress']]);
   assert.deepEqual(listed[0].item, {
-    itemId: 'a', id: 'CU-a', title: 'Task a', body: 'Body a', url: 'https://app.clickup.com/t/a', createdAt: iso(0),
+    itemId: 'a', id: 'CU-a', title: 'Task a', body: 'Body a', url: 'https://app.clickup.com/t/a', createdAt: iso(0), blockers: { blockedBy: [], blocking: [] },
     facets: { assignees: ['Ana Lima'], labels: ['api'], fields: { List: 'Sprint', Folder: 'Web' } }, workspaceHint: 'site', autoOnEntry: true, entry: { flow: 'main' },
   });
   assert.deepEqual(fake.sent, [], 'a listing makes no call to ClickUp');
@@ -214,4 +215,41 @@ test('comments come oldest first as Markdown, linked to the task (#1247)', async
     ['Ana Lima', iso(1), 'https://app.clickup.com/t/a'], ['Former user', iso(2), 'https://app.clickup.com/t/a'],
   ]);
   assert.match(comments[0].body, /\*\*text c1\*\*/);
+});
+
+test('a listed task is blocked while a stored blocker is open, and a blocked rule reads it, with no call (#1255)', async () => {
+  const waiting = task('a', 1, { dependencies: [dependency('a', 'b')] });
+  const blocked: FilterRule[] = [{ field: 'blocked', op: 'any' }];
+  const fake = fakeClickupApi();
+  const open = adapter({ call: fake.call, db: await seeded([waiting, task('b', 1)]), source: { filter: blocked } });
+  assert.deepEqual((await open.listItems()).map((t) => [t.item.id, t.item.blockedBy]), [['CU-a', ['CU-b']]]);
+  for (const type of ['done', 'closed']) {
+    const db = await seeded([waiting, task('b', 1, { status: { status: 'done', type } })]);
+    const [a] = await adapter({ call: fake.call, db }).listItems();
+    assert.deepEqual([a.item.blockedBy, a.item.blockers?.blockedBy[0]?.state], [undefined, 'closed'], type);
+  }
+  assert.deepEqual(await open.findBlockers?.('a', 'task'), [{ id: 'CU-b', title: 'Task b', state: 'open' }]);
+  assert.deepEqual(fake.sent, []);
+});
+
+test('one live read carries the task\'s blockers for no more than its own request (#1255)', async () => {
+  const fake = fakeClickupApi({ 'GET /v2/task/a': [task('a', 1, { dependencies: [dependency('a', 'b'), dependency('a', 'z')] })] });
+  const read = await adapter({ call: fake.call, db: await seeded([task('b', 1)]) }).item('a', '');
+  assert.deepEqual('entry' in read && read.entry.item.blockedBy, ['CU-b', 'CU-z']);
+  assert.deepEqual(fake.sent, ['GET /v2/task/a']);
+});
+
+test('relate answers the task as listed now, and no entry for one that is not listed (#1255)', async () => {
+  const held = { dependencies: [dependency('a', 'b')] };
+  const write = async (db: ReadModel, extra: ClickupTask) => {
+    const { call } = fakeClickupApi({ 'GET /v2/task/a': [task('a', 1, extra), task('a', 1, { ...extra, ...held })], 'POST /v2/task/a/dependency': [{}], 'GET /v2/task/b': [task('b', 1), task('b', 1)] });
+    return adapter({ call, db }).relate?.('a', { action: 'add', kind: 'blockedBy', ref: 'CU-b' });
+  };
+  const listed = await write(await seeded([task('a', 1), task('b', 1)]), {});
+  assert.deepEqual([listed?.entry?.column, listed?.entry?.item.blockedBy], ['To Do', ['CU-b']]);
+  assert.deepEqual(listed?.entry?.item.blockers, listed?.blockers);
+  const uncited = await write(await seeded([task('a', 1, inStatus('done')), task('b', 1)]), inStatus('done'));
+  assert.deepEqual([uncited?.entry, uncited?.blockers.blockedBy.length], [undefined, 1]);
+  assert.equal((await write(await seeded([task('a', 1), task('b', 1)]), { archived: true }))?.entry, undefined);
+  assert.equal((await write(await seeded([]), {}))?.entry, undefined, 'a task with no row is not in the listing');
 });

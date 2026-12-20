@@ -81,6 +81,20 @@ export async function putStatus(call: ClickupCall, id: string, status: string): 
   await call(`/v2/task/${idPart(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
 }
 
+/** The other end of a dependency written on a task: the one it waits on, or the one that waits on it (findings §4). */
+export type DependencyEnd = { depends_on: string } | { dependency_of: string };
+
+/** Adds a dependency. One that would close a circle answers DEPENDS_012. */
+export async function postDependency(call: ClickupCall, id: string, end: DependencyEnd): Promise<void> {
+  const body = Object.fromEntries(Object.entries(end).map(([key, other]: [string, string]) => [key, idPart(other)]));
+  await call(`/v2/task/${idPart(id)}/dependency`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Removes the dependency by which `id` waits on `dependsOn`, the one form that was probed: to remove what a task blocks, call it on the other. */
+export async function deleteDependency(call: ClickupCall, id: string, dependsOn: string): Promise<void> {
+  await call(`/v2/task/${idPart(id)}/dependency?depends_on=${idPart(dependsOn)}`, { method: 'DELETE' });
+}
+
 /** The token's own user, named as a task's assignees are, so `@me` finds them. */
 export async function readUser(call: ClickupCall): Promise<{ id: string; name?: string }> {
   const user = recordAt(recordAt(await call('/v2/user'), 'clickup user').user, 'clickup user');

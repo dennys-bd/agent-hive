@@ -7,7 +7,7 @@ import { readsRef, REF_GRAMMARS, TASK_ID, type RefGrammar } from '../src/blocker
 import { namespaced } from '../src/source.js';
 import type { ItemBlockers, Source, SourceConfig } from '../src/types.js';
 import { CLICKUP_ENTRY, EPICS, FILTER, FIXED, goneItem } from './fakes.js';
-import { clickupRefs } from '../src/sources/clickup-refs.js';
+import { clickupRefName, clickupRefs } from '../src/sources/clickup-refs.js';
 import { githubRefs } from '../src/sources/github-refs.js';
 import { jiraRefs } from '../src/sources/jira-refs.js';
 
@@ -87,6 +87,16 @@ test('ClickUp\'s grammar reads CU-<id>, a custom id and a task url, and calls no
   for (const text of refused) assert.equal(clickupRefs.refOf(text), undefined, JSON.stringify(text));
   assert.deepEqual([...read, '12'].map((id) => clickupRefs.isShort(id)), [false, false, false, false, false, false, false]);
   assert.equal(clickupRefs.forms, 'CU-86abc, ABC-12, a ClickUp task URL');
+});
+
+test('a ClickUp ref says which task it names: an internal id, a custom id, or both for CU- and digits (#1255)', () => {
+  const url = 'https://app.clickup.com/t';
+  const cases: [string, unknown][] = [
+    ['CU-86abc', { id: '86abc' }], [' CU-86abc ', { id: '86abc' }], ['ABC-12', { customId: 'ABC-12' }], ['CU-12', { customId: 'CU-12', id: '12' }],
+    [`${url}/86abc`, { id: '86abc' }], [`${url}/86abc/`, { id: '86abc' }], [`${url}/9001/ABC-12`, { customId: 'ABC-12', team: '9001' }],
+    ['86abc', undefined], ['', undefined], [`${url}/86abc?x=1`, undefined],
+  ];
+  for (const [text, name] of cases) assert.deepEqual(clickupRefName(text), name, JSON.stringify(text));
 });
 
 test('namespaced passes every ClickUp ref unchanged, with qualifyId and without, even under prefix CU (#1247)', async () => {
