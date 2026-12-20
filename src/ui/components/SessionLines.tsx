@@ -107,7 +107,7 @@ function LocalLine({ workspace, session, worker, shown }: LocalLineProps) {
   const ref = { activityId: localActivityId(workspace), sessionId: session.id }; // #629
   const clear = (): void => void act(`${sessionPath(ref)}/clear`);
   const sleep = (id: string): void => {
-    const input: SleepNoticeInput = { cause: 'manual', where: t('activities.local'), sessions: [{ ptyId: id, agent: session.agent, session: label }], onContinue: () => continueLocalRun(workspace, session.id, openRun) };
+    const input: SleepNoticeInput = { cause: 'manual', where: t('activities.local'), sessions: [{ ptyId: id, agent: session.agent, specializedAgent: session.launch?.specializedAgent, session: label }], onContinue: () => continueLocalRun(workspace, session.id, openRun) };
     void stopRun(id).then((isAsleep) => { if (isAsleep) showSleepNotice(input, settings); });
   };
   const last = ptyId === undefined

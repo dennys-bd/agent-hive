@@ -95,7 +95,7 @@ test('the ⌄ lists the agent sessions only, under sessões ativas · 2, em foco
   render(<SleepButton activity={activityWith([STAGE, SESSION], [SHELL])} focusedRun="W2" />);
   const items = await openMenu(user);
   expect(screen.getByText('sessões ativas · 2')).toBeInTheDocument();
-  expect(items.map((i) => i.textContent)).toEqual(['claudeaaaaaaaa', 'claudebbbbbbbbem foco', 'dormir todasCtrl+Alt+Shift+.']);
+  expect(items.map((i) => i.textContent)).toEqual(['claude aaaaaaaa', 'claude bbbbbbbbem foco', 'dormir todasCtrl+Alt+Shift+.']);
   expect(items[2]).not.toHaveClass('text-destructive');
   await user.click(items[0]);
   await waitFor(() => expect(posts()).toEqual(['/ptys/W1/stop']));
@@ -179,4 +179,14 @@ test('a task under evaluation: the bar\'s dormir posts the evaluation\'s stop ro
   render(<SleepButton activity={own} />);
   await user.click(screen.getByRole('button', { name: 'dormir' }));
   await waitFor(() => expect(posts()).toEqual([`/activities/${activityIdOf('I1')}/evaluate/stop`]));
+});
+
+test('the ⌄ and the dormir todas dialog name a session by its specialized agent (#1267)', async () => {
+  const user = userEvent.setup();
+  const designer: Worker = { ...SESSION, launch: { specializedAgent: 'hive:designer' } };
+  render(<SleepButton activity={activityWith([STAGE, designer], [SHELL])} focusedRun="W1" />);
+  expect((await openMenu(user))[1]).toHaveTextContent(/^claude designer bbbbbbbb$/);
+  await user.click(screen.getByRole('menuitem', { name: /^dormir todas/ }));
+  const rows = within(await screen.findByRole('dialog')).getAllByRole('listitem').map((row) => row.textContent);
+  expect(rows).toEqual([`claude aaaaaaaa${statusText('working')}`, `designer bbbbbbbb${statusText('waiting')}`, 'Terminal']);
 });

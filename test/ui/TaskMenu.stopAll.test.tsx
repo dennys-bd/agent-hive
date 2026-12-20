@@ -32,8 +32,8 @@ test('two live sessions turn dormir into a submenu listing each plus dormir toda
   render(<Flow state={state} flow={firstFlow(state)} />);
   fireEvent.contextMenu(screen.getByText('#1 Task 1').closest('li')!);
   await user.click(await screen.findByRole('menuitem', { name: 'dormir' }));
-  expect(await screen.findByRole('menuitem', { name: 'claude · aaaa1111' })).toBeInTheDocument();
-  expect(screen.getByRole('menuitem', { name: 'claude · bbbb2222' })).toBeInTheDocument();
+  expect(await screen.findByRole('menuitem', { name: 'claude aaaa1111' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'claude bbbb2222' })).toBeInTheDocument();
   const all = screen.getByRole('menuitem', { name: 'dormir todas' });
   expect(all.className).not.toContain('text-destructive');
   expect(all.previousElementSibling).toHaveAttribute('data-slot', 'context-menu-separator');

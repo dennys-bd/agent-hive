@@ -1,6 +1,6 @@
 import { XIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { agentName } from '../../agents';
+import { plainName } from '../../session-name';
 import type { AgentId } from '../../types';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
@@ -10,9 +10,12 @@ export const NOTICE_MS = 8000;
 /** Wide enough for the image's action row on one line; sonner's other toasts keep its 356px. */
 export const NOTICE_WIDTH = 440;
 
-/** Who a notice speaks of (#614, #925): the session's agent and the session as its run's tab names it, and a stage's session with its stage after it. */
-export function whoOf(agent: AgentId, session: string | undefined, stage: string | undefined): string {
-  const who = session === undefined ? agentName(agent) : `${agentName(agent)} ${session}`;
+/** A session a notice speaks of (#614, #1267): its agent, its specialized agent, and its title or short id as its run knows it. */
+export interface NoticeSession { agent: AgentId; specializedAgent?: string; session?: string }
+
+/** Who a notice speaks of (#614, #925): the session's agent, its specialized agent (#1267) and its title or id, and a stage's session with its stage after it. */
+export function whoOf({ agent, specializedAgent, session }: NoticeSession, stage: string | undefined): string {
+  const who = plainName({ agent, specializedAgent, name: session });
   return stage === undefined ? who : t('closeTabNotice.stage', { who, stage });
 }
 

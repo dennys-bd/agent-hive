@@ -102,7 +102,7 @@ export function showCloseTabNotice({ run, where, stage, onReopen, onSleep, openS
     };
     return (
       <CloseTabNotice
-        agent={ranAgent(run)} session={run.session} where={where} stage={stage} terminal={run.kind === 'terminal' ? run.label : undefined}
+        agent={ranAgent(run)} specializedAgent={run.identity?.specializedAgent} session={run.session} where={where} stage={stage} terminal={run.kind === 'terminal' ? run.label : undefined}
         onReopen={onReopen && then(onReopen)} onSleep={then(onSleep)} onSettings={openSettings && then(openSettings)}
         onDontWarn={saveNotice && ((checked) => saveNotice(key, !checked))} onClose={() => toast.dismiss(id)}
       />
