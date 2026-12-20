@@ -97,7 +97,8 @@ function useNewForm() {
   const addRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
-    if (wasOpen.current && openForm === undefined) addRef.current?.focus();
+    const isFree = document.activeElement === null || document.activeElement === document.body; // else the user already types in a row's form
+    if (wasOpen.current && openForm === undefined && isFree) addRef.current?.focus();
     wasOpen.current = openForm !== undefined;
   }, [openForm]);
   const close = (service: Service): void => setOpenForm((open) => (open === service ? undefined : open));

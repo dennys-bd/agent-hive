@@ -17,6 +17,7 @@ const BETA: ClickupTeamStatus = { team: '9002', teamName: 'Beta', name: 'Ana Lim
 let listed: JiraSiteStatus[];
 let teams: ClickupTeamStatus[];
 let refusal: JiraConnectError | undefined;
+let connecting: Promise<void> | undefined; // set: a ClickUp connect answers only once it resolves
 const clickupAnswer = (url: string, method?: string): Response => {
   if (method === 'POST') teams = [ACME, BETA];
   if (method === 'DELETE') {
@@ -27,7 +28,10 @@ const clickupAnswer = (url: string, method?: string): Response => {
 };
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const url = String(input);
-  if (url.startsWith('/settings/clickup/teams')) return clickupAnswer(url, init?.method);
+  if (url.startsWith('/settings/clickup/teams')) {
+    if (init?.method === 'POST') await connecting;
+    return clickupAnswer(url, init?.method);
+  }
   if (init?.method === 'POST') {
     if (refusal) return json({ error: refusal }, 400);
     listed = [{ site: SITE, state: 'connected', name: 'Ana' }];
@@ -40,7 +44,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Pr
   return json(listed);
 });
 
-beforeEach(() => { setLanguage('pt'); listed = []; teams = []; refusal = undefined; fetchMock.mockClear(); vi.mocked(toast.error).mockClear(); vi.stubGlobal('fetch', fetchMock); });
+beforeEach(() => { setLanguage('pt'); listed = []; teams = []; refusal = undefined; connecting = undefined; fetchMock.mockClear(); vi.mocked(toast.error).mockClear(); vi.stubGlobal('fetch', fetchMock); });
 afterEach(() => vi.unstubAllGlobals());
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -205,4 +209,53 @@ test('disconnecting a ClickUp workspace removes its row alone, and the last one 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   }
   expect(await screen.findByText(t('settings.connections.empty'))).toBeInTheDocument();
+});
+
+// Holds the next ClickUp connect; the answer lets it go
+const holdConnect = (): (() => void) => {
+  let release: () => void = () => {};
+  connecting = new Promise((resolve) => { release = resolve; });
+  return () => release();
+};
+
+test('a new connection that ends while a row is being reconnected leaves the focus where the user types (#1243)', async () => {
+  const user = userEvent.setup();
+  teams = [ACME];
+  const release = holdConnect();
+  render(<ConnectionsGroup />);
+  await screen.findByTestId('clickup-team');
+  await user.type(await openClickup(user), 'fake-clickup-token-1{Enter}');
+  await user.click(within(screen.getByTestId('clickup-team')).getByRole('button', { name: t(CLICKUP_KEYS.reconnect) }));
+  const [reconnect] = screen.getAllByLabelText(t(CLICKUP_KEYS.token));
+  expect(reconnect).toHaveFocus();
+  release();
+  await waitFor(() => expect(screen.getAllByLabelText(t(CLICKUP_KEYS.token))).toEqual([reconnect]));
+  expect(reconnect).toHaveFocus();
+});
+
+test('a reconnect that ends while the user fills a new form leaves the focus there (#1243)', async () => {
+  const user = userEvent.setup();
+  teams = [ACME];
+  const release = holdConnect();
+  render(<ConnectionsGroup />);
+  await user.click(within(await screen.findByTestId('clickup-team')).getByRole('button', { name: t(CLICKUP_KEYS.reconnect) }));
+  await user.type(screen.getByLabelText(t(CLICKUP_KEYS.token)), 'fake-clickup-token-1{Enter}');
+  const site = await openJira(user);
+  expect(site).toHaveFocus();
+  release();
+  expect(await screen.findAllByTestId('clickup-team')).toHaveLength(2);
+  await waitFor(() => expect(screen.queryByLabelText(t(CLICKUP_KEYS.token))).not.toBeInTheDocument());
+  expect(site).toHaveFocus();
+});
+
+test('a connect whose form the user left never closes the one they opened again (#1243)', async () => {
+  const user = userEvent.setup();
+  const release = holdConnect();
+  render(<ConnectionsGroup />);
+  await user.type(await openClickup(user), 'fake-clickup-token-1{Enter}');
+  await openJira(user);
+  await user.type(await openClickup(user), 'fake-clickup-token-2');
+  release();
+  expect(await screen.findAllByTestId('clickup-team')).toHaveLength(2);
+  expect(screen.getByLabelText(t(CLICKUP_KEYS.token))).toHaveValue('fake-clickup-token-2');
 });

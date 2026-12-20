@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useId, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Field } from '@/components/settings/JiraConnectForm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,6 +33,11 @@ export function ClickupConnectForm({ reconnecting, onSubmit, onClose }: ClickupC
   const [token, setToken] = useState('');
   const [isPending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<ClickupConnectOutcome>();
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => { isMounted.current = false; };
+  }, []);
   const refusal = outcome === undefined || outcome === 'connected' || outcome === 'failed' ? undefined : outcome;
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -40,6 +45,7 @@ export function ClickupConnectForm({ reconnecting, onSubmit, onClose }: ClickupC
     setPending(true);
     setOutcome(undefined);
     const result = await onSubmit(reconnecting === undefined ? { token } : { token, team: reconnecting.team });
+    if (!isMounted.current) return; // the user left this form meanwhile: onClose would close the one they opened again
     if (result === 'connected') return onClose(); // the listing reloaded; this form unmounts with its token
     setPending(false);
     setOutcome(result);

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { DialogBase } from '@/components/DialogBase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,12 @@ interface TeamRowProps { status: ClickupTeamStatus; isFocused: boolean /* its re
 
 function TeamRow({ status, isFocused, onReconnect, onDisconnect }: TeamRowProps) {
   const lineId = useId(); // the rows' buttons share their labels: the line tells them apart
+  const reconnectRef = useRef<HTMLButtonElement>(null);
+  // Only a free focus: a connect can end while the user already types in another form
+  useEffect(() => {
+    const isFree = document.activeElement === null || document.activeElement === document.body;
+    if (isFocused && isFree) reconnectRef.current?.focus();
+  }, [isFocused]);
   return (
     <div data-testid="clickup-team" className="grid grid-cols-[10rem_minmax(0,1fr)_auto] items-center gap-4 border-t px-5 py-3">
       <span className="font-medium text-sm">{t('settings.connections.clickup')}</span>
@@ -37,7 +43,7 @@ function TeamRow({ status, isFocused, onReconnect, onDisconnect }: TeamRowProps)
         <StatusLine id={lineId} status={status} />
       </div>
       <div className="flex items-center gap-1">
-        <Button type="button" variant="ghost" size="sm" autoFocus={isFocused} aria-describedby={lineId} onClick={onReconnect}>{t(CLICKUP_KEYS.reconnect)}</Button>
+        <Button ref={reconnectRef} type="button" variant="ghost" size="sm" aria-describedby={lineId} onClick={onReconnect}>{t(CLICKUP_KEYS.reconnect)}</Button>
         <Button type="button" variant="ghost" size="sm" aria-describedby={lineId} onClick={onDisconnect}>{t(CLICKUP_KEYS.disconnect)}</Button>
       </div>
     </div>
