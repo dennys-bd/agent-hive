@@ -4130,6 +4130,9 @@ const en = {
   'wait.foot.approvalTitle': 'awaiting your approval',
   'wait.foot.waiting': 'waiting',
   'wait.foot.title': 'waiting for {list}',
+  'wait.foot.one': 'waiting for {name}', // #1268: the one condition left, then more of them
+  'wait.foot.many': 'waiting: {list}',
+  'task.prOpen': 'PR open', // #1268: a task with an open PR and no state of its own
   'settings.stages.entries.invalid': '{name} is not a repository: use owner/name or group/subgroup/name', // #1187: what a wait's typed lists refuse
   'settings.stages.entries.repeated': '{name} is already in the list',
   'settings.stages.conditions': 'conditions', // #1187: a wait stage's list, its search entry and where a refused save lands
@@ -8284,6 +8287,9 @@ const pt: Record<MessageKey, string> = {
   'wait.foot.approvalTitle': 'aguardando sua aprovação',
   'wait.foot.waiting': 'aguardando',
   'wait.foot.title': 'aguardando {list}',
+  'wait.foot.one': 'aguardando {name}',
+  'wait.foot.many': 'aguardando: {list}',
+  'task.prOpen': 'PR aberto',
   'settings.stages.entries.invalid': '{name} não é um repositório: use owner/nome ou grupo/subgrupo/nome',
   'settings.stages.entries.repeated': '{name} já está na lista',
   'settings.stages.conditions': 'condições',

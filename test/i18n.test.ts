@@ -996,3 +996,9 @@ test('the flow chart\'s legends say when an arrow with one exit and with several
     'clique numa etapa para editá-la · tracejado = automática que volta, com tentativas, ou várias saídas, todas automáticas · etiqueta = veredito',
   ]);
 });
+
+test('the external wait\'s and the open PR\'s copy reads as the spec writes it, in both languages (#1268)', () => {
+  const keys = ['wait.foot.one', 'wait.foot.many', 'task.prOpen', 'start.stopsForApproval'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for {name}', 'waiting: {list}', 'PR open', '{stage} · awaits your approval']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando {name}', 'aguardando: {list}', 'PR aberto', '{stage} · aguarda sua aprovação']);
+});
