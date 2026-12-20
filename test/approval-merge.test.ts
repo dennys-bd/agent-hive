@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activityOf, prsOf } from '../src/activities.js';
-import { type ApprovalMerger, createApprovalMerger, type MergeHosts, methodsOfBody } from '../src/approval-merge.js';
-import type { MergeOutcome, MergeRead } from '../src/merge-step.js';
+import { type ApprovalMerger, createApprovalMerger, type MergeHosts } from '../src/approval-merge.js';
+import { methodsOfBody, type MergeOutcome, type MergeRead } from '../src/merge-step.js';
 import { initialState, reduce } from '../src/orchestrator.js';
 import type { ApprovalMerge, CombConfig, HiveEvent, Item, Stage, State, Task, TaskPr, Transition, WaitCondition } from '../src/types.js';
 import { GITHUB_ENTRY } from './fakes.js';

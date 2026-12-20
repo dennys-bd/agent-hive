@@ -10,6 +10,7 @@ import { registerPrGithubRoutes } from '../src/server-pr-github.js';
 import type { CombConfig, Exec, HiveEvent, Stage, State, Task, Workspace } from '../src/types.js';
 import { fakeGitlabApi, type GitlabCall } from './fake-gitlab.js';
 import { fakeMachine } from './fake-machine.js';
+import { approvalsOf } from './fixtures/approvals.js';
 import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
@@ -65,7 +66,7 @@ async function serve(t: TestContext, answers: Record<string, unknown>, { account
   const deps = {
     requireLive: () => ({ state: live, runtime: { config: { comb: COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec }), dispatch,
     log: { error: noop, debug: noop, info: (line: string) => infos.push(line), warn: (line: string) => warnings.push(line) }, readModel: { refetchGitlab },
-    notifyPrReview: (url: string) => events.push(`notify ${url}`), gitlab: async () => (account ? api : undefined),
+    approvals: approvalsOf(() => live, COMB, dispatch), notifyPrReview: (url: string) => events.push(`notify ${url}`), gitlab: async () => (account ? api : undefined),
   } as unknown as PrRouteDeps;
   const app = express();
   app.use(express.json());
@@ -167,4 +168,15 @@ test('a GitLab merge records the MR merged and keeps the approval where tasks ar
     assert.deepEqual(await merge(s, { method: 'merge', head: HEAD }), [200, { ok: true }]);
     assert.deepEqual(s.events, ['prStates', REFETCHED, NOTIFIED]);
   }
+});
+
+test('a merge by hand of a PR the task\'s approval is merging is 409, and nothing is asked of the host (#1240)', async (t) => {
+  const merge7 = (state: 'checks' | 'merged'): State => ({
+    ...AWAITING, activities: AWAITING.activities.map((a) => ({ ...a, approval: { since: '2026-10-05T09:00:00.000Z', merge: { state: 'running' as const, prs: [{ url: MR_URL, method: 'merge' as const, head: HEAD, state }] } } })),
+  });
+  const s = await serve(t, MERGEABLE, { state: merge7('checks') });
+  assert.deepEqual(await merge(s, { method: 'merge', head: HEAD }), [409, { error: 'a aprovação está mergeando os PRs da tarefa' }]);
+  assert.deepEqual([s.calls, s.events], [[], []]);
+  const past = await serve(t, MERGEABLE, { state: merge7('merged') });
+  assert.equal((await merge(past, { method: 'merge', head: HEAD }))[0], 200);
 });

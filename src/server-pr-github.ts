@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { activityOf } from './activities.js';
 import { ciQuery, parseCi } from './ci-checks.js';
 import { isNodeId, isOid, prBodyOf, prTextOf } from './pr-bodies.js';
 import {
@@ -6,6 +7,7 @@ import {
   PrNotFound, type PrGuard, REPLY_MUTATION, RESOLVE_MUTATION, REVIEW_MUTATION, reviewVariables, UNRESOLVE_MUTATION,
 } from './pr-github.js';
 import { heldChecks, type MergeAsk, type MergeOutcome, type MergeRead } from './merge-step.js';
+import { mergesPr, MERGING_MESSAGE } from './on-approve.js';
 import { isObject, mergeState } from './pr-checks.js';
 import { commentFromGql, pullFromGql, reviewFromGql } from './read-model/normalize.js';
 import type { WriteAnswer } from './read-model/write-answer.js';
@@ -251,6 +253,7 @@ function registerMergeRoute(app: Express, deps: PrRouteDeps): void {
     if (!found) return;
     const { method, head } = bodyOf(req);
     if (!isMergeMethod(method) || !isOid(head)) return badRequest(res, MERGE_MESSAGE);
+    if (found.task !== undefined && mergesPr(activityOf(found.state, found.task.item.itemId), found.url)) return refuse(res, { status: HTTP_CONFLICT, message: MERGING_MESSAGE }); // #1240
     if (found.ref.host !== GITHUB_HOST) return gitlabMerge(deps, res, found, { method, head });
     await answerMerge(deps, res, found, await mergeOnGithub(deps, found.url, { method, head }));
   });

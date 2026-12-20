@@ -4,13 +4,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { taskWorkspace } from './config.js';
 import { HIVE_OFF_MESSAGE, ORIGIN_TAKEN_MESSAGE } from './create-task.js';
 import { DONE_KEY, PR_KEY, decompositionTarget, fileAddress, recordedIssues, rootBody } from './decomposition.js';
-import { checkoutKind, checkoutPreview, deliverDecomposition, type Delivery, type DeliveryRead, type DeliveryReadDeps, hiveDeliveryWords, messageOf, NoGitlabAccountError, OffGithubError, readDelivery, refusalOf } from './decomposition-deliver.js';
+import { checkoutKind, checkoutPreview, deliverDecomposition, type DeliverDeps, type Delivery, type DeliveryRead, type DeliveryReadDeps, hiveDeliveryWords, messageOf, NoGitlabAccountError, OffGithubError, readDelivery, refusalOf } from './decomposition-deliver.js';
+import { methodsOfBody } from './merge-step.js';
+import { approvalMerges } from './on-approve.js';
 import { entryStage, hiveEntries, type HiveWriteTarget, originTaken, suggestedEntry, writeHiveDecomposition } from './decomposition-write-hive.js';
 import type { DecompositionRouteDeps, Goal, Live } from './server-decomposition.js';
 import type { Refusal } from './server-tasks.js';
 import { HIVE_SOURCE } from './tasks.js';
 import { issueUrl } from './repos/issue-task.js';
-import { HIVE_EPIC, type Decomposition, type DecompositionHive, type State } from './types.js';
+import type { Decomposition, DecompositionHive, State } from './types.js';
 
 // git's stderr over Node's message, which carries the command and an absolute path; userinfo removed (security review of #783)
 const errorMessage = messageOf;
@@ -20,6 +22,10 @@ const isHiveGoal = (goal: Goal): boolean => goal.task.item.source === undefined;
 /** #1053: what readDelivery takes: the Hive's GitHub login, the live config's GitLab hosts, read at this request, and each host's account. */
 export const deliveryDeps = (deps: Pick<DecompositionRouteDeps, 'gql' | 'gitlabAccess'>, current: Live): DeliveryReadDeps =>
   ({ gql: deps.gql, gitlabHosts: current.runtime.config.gitlabHosts, gitlabAccess: deps.gitlabAccess });
+
+/** #1240: in a stage that merges, the decomposition's PR joins the task's, so the approval merges it with them. */
+export const mergesToo = (deps: Pick<DecompositionRouteDeps, 'dispatch'>, current: Live, goal: Goal): Pick<DeliverDeps, 'opened'> =>
+  (approvalMerges(current.state, goal.task) ? { opened: async (url) => { await deps.dispatch({ type: 'decompositionPr', taskId: goal.task.item.itemId, url }); } } : {});
 
 /** #1053: no account for the checkout's GitLab host is the user's to fix: a 409 before any write, on every target. Any other read error is
  * rethrown, to the route's 502 as before. */
@@ -114,8 +120,8 @@ function failed(deps: DecompositionRouteDeps, goal: Goal, message: string): Hive
 }
 
 /** The hive write (#783): the checks and the delivery first, then the target recorded, the tree written, the file delivered and `done`
- * recorded with the root's local number; then a hive goal stamped the root epic (before the approve, #556: its approved stage spawns nothing
- * of its own) and every goal approved straight through the reducer, never closed (decisions 11, 13). A refused press records nothing; a
+ * recorded with the root's local number; then the stage's end (#1240, approval-end.ts): a hive goal stamped the root epic, every goal approved,
+ * never closed (decisions 11, 13). A refused press records nothing; a
  * failure leaves what was recorded for the next press. */
 export async function writeHive(deps: DecompositionRouteDeps, current: Live, goal: Goal, d: Decomposition, activityId: string, body: unknown): Promise<HiveAnswer> {
   const checked = checkHive(current, goal, body);
@@ -130,14 +136,12 @@ export async function writeHive(deps: DecompositionRouteDeps, current: Live, goa
     if (decompositionTarget(goal.result) === undefined) await deps.dispatch({ type: 'decompositionTarget', taskId, target: HIVE_SOURCE });
     const written = await writeHiveDecomposition({ dispatch: deps.dispatch, latest: deps.latest, record }, d, targetOf(current, goal, d, checked.stage, shipped), recorded);
     if ('error' in written) return failed(deps, goal, written.error);
-    const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess }, {
+    const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...mergesToo(deps, current, goal) }, {
       checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, onDefault: shipped.onDefault, ...hiveDeliveryWords(refOf(goal), goal.task.item.title, checkoutKind(shipped.checkout), linkOf(goal)),
     }, recorded);
     if (delivered !== undefined) return failed(deps, goal, delivered);
     await record(DONE_KEY, Number(written.root.slice(LOCAL_ITEM.length)));
-    if (isHiveGoal(goal)) await deps.dispatch({ type: 'markEpic', taskId, epic: HIVE_EPIC });
-    await deps.dispatch({ type: 'approve', activityId });
-    return { ok: true };
+    return (await deps.approvals.finish(activityId, methodsOfBody(body))) ?? { ok: true };
   } catch (err) {
     return failed(deps, goal, errorMessage(err));
   }

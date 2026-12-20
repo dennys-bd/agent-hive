@@ -5,19 +5,21 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import express from 'express';
 import { MachineError, type Machine } from '../src/machine.js';
-import { initialState } from '../src/orchestrator.js';
+import { initialState, reduce } from '../src/orchestrator.js';
 import { registerApprovalRoutes } from '../src/server-approval.js';
 import { registerDecompositionRoutes } from '../src/server-decomposition.js';
 import type { TaskRouteDeps } from '../src/server-tasks.js';
 import { ADD_PROJECT_ITEM, CREATE_ISSUE, CREATE_PULL_REQUEST, ISSUE_ID, PROJECT_FIELDS, REPOSITORY_BRANCH } from '../src/sources/github-queries.js';
 import { worktreePath } from '../src/worktree.js';
-import type { CombConfig, DecompositionPreview, Exec, HiveEvent, SourceConfig, Stage, State, Task, Transition } from '../src/types.js';
+import type { CombConfig, DecompositionPreview, Exec, HiveEvent, SourceConfig, Stage, State, Task, TaskPr, Transition } from '../src/types.js';
 import { HOST_PATHS, fakeMachine } from './fake-machine.js';
 import { fakeGqlJson, fakeLog, GITHUB_ENTRY } from './fakes.js';
 import type { GitlabAccess } from '../src/gitlab/merge-requests.js';
 import { fakeGitlabApi } from './fake-gitlab.js';
+import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { EXAMPLE } from './fixtures/decomposition.js';
+import { until } from './pr-server.js';
 import { tempDir } from './temp-dir.js';
 import { flowed, mainFlows } from './fixtures/main-flow.js';
 import { NO_POSIX_FAULTS } from './posix-only.js';
@@ -41,8 +43,9 @@ const DOCS_ORIGIN = 'git@github.com:acme/docs.git';
 
 interface Setup {
   task?: Task; result?: Record<string, unknown>; awaiting?: boolean; text?: string; origin?: string; fail?: string; sources?: SourceConfig[];
-  machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; // #936: the file's checkout as git answers it
+  machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; merges?: true; prs?: TaskPr[]; // #1240 // #936: the file's checkout as git answers it
   docsOrigin?: string; gitlab?: GitlabAccess; // #1053: the file's checkout's origin, and the GitLab accounts
+  waitsCi?: true; // #1240: the goal's stage is a wait on approval and ci, its ci still to pass
 }
 
 async function routes(t: TestContext, setup: Setup = {}) {
@@ -52,8 +55,10 @@ async function routes(t: TestContext, setup: Setup = {}) {
   await writeFile(join(worktree, 'decomposition.md'), setup.text ?? EXAMPLE);
   await writeFile(join(repo, 'outside.md'), EXAMPLE);
   const task = setup.task ?? GOAL;
-  const work = { slug: SLUG, ...(setup.awaiting === false ? {} : { approval: { since: SINCE } }) };
-  const state: State = withWork({ ...initialState(0), ...flowed(STAGES, APPROVED), tasks: [task] }, task.item.itemId, work, { result: setup.result ?? PENDING });
+  const work = { slug: SLUG, ...(setup.waitsCi === true ? { wait: { stage: 'goal', since: SINCE, passed: [] } } : {}), ...(setup.awaiting === false ? {} : { approval: { since: SINCE } }) };
+  const stages = STAGES.map((s) => (s.name === 'goal' && setup.merges === true ? { ...s, onApprove: ['createTasks' as const, 'merge' as const] } : s));
+  const inWait: Stage[] = stages.map((s) => (s.name === 'goal' ? { name: 'goal', from: s.from, action: 'wait', conditions: ['approval', 'ci'], onApprove: s.onApprove } : s));
+  let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(setup.waitsCi === true ? inWait : stages, APPROVED), tasks: [task] }, task.item.itemId, work, { result: setup.result ?? PENDING, prs: setup.prs ?? [] });
   const comb: CombConfig = {
     prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: setup.sources ?? [GITHUB_ENTRY], commands: [],
     flows: mainFlows(STAGES, APPROVED),
@@ -94,14 +99,16 @@ async function routes(t: TestContext, setup: Setup = {}) {
   });
   const app = express();
   app.use(express.json());
-  const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); return []; };
+  const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); state = reduce(state, event).state; return []; };
+  const { hosts, merged } = readyHosts();
+  const approvals = approvalsOf(() => state, comb, dispatch, hosts);
   const { log, lines } = fakeLog();
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, latest: () => state, exec, gql, log, machineFor: () => setup.machine ?? fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined) });
-  registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, exec, gql, log, machineFor: () => setup.machine ?? fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined) });
+  registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch, approvals });
   const server = app.listen(0);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(task.item.itemId))}`;
-  return { url: `${base}/decomposition`, base, events, calls, app, worktree, git, lines };
+  return { url: `${base}/decomposition`, base, state: () => state, merged, events, calls, app, worktree, git, lines };
 }
 
 const post = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -319,7 +326,7 @@ test('POST …/approve refuses 409 while a decomposition is not on GitHub, from 
   assert.deepEqual(pending.events, []);
   const written = await routes(t, { result: { ...PENDING, decompositionIssues: { done: 7 } } });
   assert.equal((await post(`${written.base}/approve`, {})).status, 200);
-  assert.deepEqual(written.events.map((e) => e.type), ['approve']);
+  assert.deepEqual(written.events.map((e) => e.type), ['markEpic', 'approve'], 'as its write would have ended it (#1240)');
 });
 
 test('with no GitHub source there is nowhere to write the tree: approve is plain (#865)', async (t) => {
@@ -408,4 +415,32 @@ test('a file already on the default branch is written with its Design: links and
   assert.equal(stepsOf(events).some((step) => step.startsWith('pr=')), false);
   assert.equal(git.some((args) => args.includes('push') || args.includes('commit')), false);
   assert.match(JSON.stringify(calls.filter((c) => c.query === CREATE_ISSUE)), /acme\/docs\/blob\/trunk\/decomposition\.md/);
+});
+
+test('a stage that also merges: the issues, the decomposition\'s PR on the task, then it and the task\'s other PR merged and the stage ended, for a GitHub goal and a local one (#1240)', async (t) => {
+  const [DOCS_PR, OTHER] = ['https://github.com/acme/docs/pull/300', 'https://github.com/acme/site/pull/9'];
+  for (const [task, last] of [[GOAL, ['markEpic', 'approve']], [LOCAL, ['closeTask']]] as const) {
+    const s = await routes(t, { merges: true, task, origin: 'git@github.com:acme/site.git', prs: [{ url: OTHER, state: 'open' }] });
+    assert.equal((await post(s.url, { ...CHOICE, methods: { 'acme/site': 'merge' } })).status, 200);
+    await until(async () => s.events.at(-1)?.type === last.at(-1));
+    const steps = stepsOf(s.events);
+    assert.ok(steps.indexOf('decompositionPr') < steps.indexOf('pr=300'), 'on the task before its record, so a retry never loses it');
+    assert.deepEqual(s.merged, [DOCS_PR, OTHER], 'the decomposition\'s first');
+    assert.deepEqual(steps.filter((step) => step !== 'approvalMerge' && step !== 'prStates').slice(-last.length), [...last]);
+  }
+});
+
+test('in a wait with its CI still to pass, the tasks are created and the decomposition\'s PR opened, and nothing is merged: the approval stays (#1240)', async (t) => {
+  const s = await routes(t, { merges: true, waitsCi: true });
+  assert.equal((await post(s.url, CHOICE)).status, 200);
+  const steps = stepsOf(s.events);
+  assert.deepEqual([steps.at(-1)?.startsWith('done='), steps.includes('decompositionPr'), steps.includes('approvalMerge'), steps.includes('approve'), s.merged], [true, true, false, false, []]);
+});
+
+test('a malformed methods is 400 before anything is written; without merge the decomposition\'s PR stays off the task (#1240)', async (t) => {
+  const bad = await routes(t, { merges: true });
+  assert.deepEqual([(await post(bad.url, { ...CHOICE, methods: 'squash' })).status, bad.events], [400, []]);
+  const plain = await routes(t);
+  assert.equal((await post(plain.url, CHOICE)).status, 200);
+  assert.deepEqual([plain.events.some((e) => e.type === 'decompositionPr'), plain.merged], [false, []]);
 });

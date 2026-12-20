@@ -6,6 +6,7 @@ import { DiffTooLarge } from './diff.js';
 import { workspaceBase } from './fork.js';
 import { GitlabUnreachable } from './gitlab/changes.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
+import type { ApprovalMerger } from './approval-merge.js';
 import { approvalMerges } from './on-approve.js';
 import type { MergeOutcome } from './merge-step.js';
 import { prTextOf } from './pr-bodies.js';
@@ -73,6 +74,7 @@ export interface PrRouteDeps extends Pick<TaskRouteDeps, 'requireLive' | 'dispat
   gqlJson: GqlJson; // the writes: gh api graphql --input -
   gh: GhExec; // the diff's gh api call
   gitlab: GitlabAccess; // #1058: a GitLab host's account, which reads an MR's changes
+  approvals: Pick<ApprovalMerger, 'finish'>; // #1240: how a merge that settles an approval ends it
   readModel?: RepoReadModel; // #187: the page's reads and the writes' answers; absent (setup mode, a failed open): the reads answer 503
 }
 
@@ -138,7 +140,7 @@ export async function prTarget(deps: Pick<PrRouteDeps, 'requireLive' | 'machineF
  * closes its last open PR (#261): only in a stage whose approval merges, with no task left to create (#1240); in any other the merge is recorded
  * and the task keeps awaiting. Read again after the event, since the merge may have moved the task (#1182), as may the poll or the user while it was
  * out: an approval of the stage it entered is not this one. Both hosts' merges run it (#1061). */
-export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive'>, res: Response, url: string, task: Task): Promise<void> {
+export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive' | 'approvals'>, res: Response, url: string, task: Task): Promise<void> {
   const id = task.item.itemId;
   const before = deps.requireLive(res);
   if (!before) return;
@@ -150,14 +152,14 @@ export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLi
   const now = live.state.tasks.find((t) => t.item.itemId === id);
   const settled = prsOf(live.state, id).every((pr) => pr.state !== 'open');
   if (now === undefined || awaiting?.approval?.since !== asked || now.stage !== task.stage || !settled) return;
-  if (approvalMerges(live.state, now) && !awaitsCreation(live.state, now, live.runtime.config)) await deps.dispatch({ type: 'approve', activityId: awaiting.id });
+  if (approvalMerges(live.state, now) && !awaitsCreation(live.state, now, live.runtime.config)) await deps.approvals.finish(awaiting.id); // no PR is left, so it only ends the stage
 }
 
 /** #849: a merge that finds the PR already merged (a second click, or a first merge whose follow-up failed) counts as this one: what the user
  * asked is true, so the task is approved as a merge from the Hive approves it, no merge goes out, and the answer is prReview and ok. One the
  * Hive already held merged as the route read it is counted already, and may have moved the task to an approval nobody answered: it approves nothing
  * (#1182). Both hosts' (#1061). */
-export async function countMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive' | 'log' | 'notifyPrReview'>, res: Response, found: PrTarget): Promise<void> {
+export async function countMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive' | 'approvals' | 'log' | 'notifyPrReview'>, res: Response, found: PrTarget): Promise<void> {
   deps.log.info(`pr #${prNumber(found.url)} already merged, counted as merged`);
   const isCounted = found.task !== undefined && prsOf(found.state, found.task.item.itemId).some((pr) => pr.url === found.url && pr.state === 'merged');
   if (found.task !== undefined && !isCounted) await markMerged(deps, res, found.url, found.task);

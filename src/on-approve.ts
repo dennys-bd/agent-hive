@@ -48,6 +48,9 @@ export function missingConditions(state: Work, task: Task): WaitCondition[] {
 /** Those conditions while a PR is open (#1240): what keeps the approval from merging now. */
 export const pendingConditions = (state: Work, task: Task): WaitCondition[] => (approvalPrs(state, task).length === 0 ? [] : missingConditions(state, task));
 
+/** What every route answers while an approval merges (#1240). */
+export const MERGING_MESSAGE = 'a aprovação está mergeando os PRs da tarefa';
+
 type Merging = Pick<Activity, 'approval'> | undefined;
 
 /** Whether the activity's approval is merging (#1240): between its press and its end, a wait for checks included. */
@@ -56,6 +59,10 @@ export const isApprovalMerging = (activity: Merging): boolean => activity?.appro
 /** Whether the host is taking a merge of it right now (#1240): the one moment its feedback must not answer. */
 export const isMergingNow = (activity: Merging): boolean =>
   isApprovalMerging(activity) && activity?.approval?.merge?.prs.some((pr) => pr.state === 'merging') === true;
+
+/** Whether the task's approval is merging that PR (#1240), so nothing else merges it meanwhile. */
+export const mergesPr = (activity: Merging, url: string): boolean =>
+  isApprovalMerging(activity) && activity?.approval?.merge?.prs.some((pr) => pr.url === url && pr.state !== 'merged') === true;
 
 /** The PR a run is on (#1240): the first not merged yet, with its place in the list; none once every one is. */
 export function currentMerge({ prs }: ApprovalMerge): { pr: ApprovalMergePr; n: number; m: number } | undefined {

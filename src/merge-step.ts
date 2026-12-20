@@ -1,5 +1,5 @@
 import { ciVerdict } from './ci-checks.js';
-import { isMergeable } from './pr-github.js';
+import { isMergeable, isMergeMethod } from './pr-github.js';
 import type { Refusal } from './server-tasks.js';
 import type { CiPrRead, MergeMethod, MergeRefusal, PrMergeState, PrState } from './types.js';
 
@@ -39,4 +39,18 @@ export function mergeStep(read: MergeRead, head: string): 'merge' | 'wait' | Mer
   if (isMergeable(read.mergeState)) return 'merge';
   if (read.mergeState === 'unknown' || read.checks === 'pending') return 'wait';
   return read.checks === 'failed' ? 'checks' : 'other';
+}
+
+/** The method picked per repository, as the page sends it (#1240): by its path, since the decomposition's PR has no link before it opens. A
+ * repository left out, or a method it refuses, takes the first it allows. */
+export type MergeMethods = Readonly<Record<string, MergeMethod>>;
+
+export const METHODS_MESSAGE = 'methods precisa ter um método (merge, squash ou rebase) por repositório';
+
+/** The `methods` of a body (#1240): undefined when it is not a record of merge methods. */
+export function methodsOfBody(body: unknown): MergeMethods | undefined {
+  const methods = ((body ?? {}) as { methods?: unknown }).methods ?? {};
+  if (typeof methods !== 'object' || Array.isArray(methods)) return undefined;
+  const entries = Object.entries(methods);
+  return entries.every((entry): entry is [string, MergeMethod] => isMergeMethod(entry[1])) ? Object.fromEntries(entries) : undefined;
 }

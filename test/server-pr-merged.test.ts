@@ -6,6 +6,7 @@ import { initialState, reduce } from '../src/orchestrator.js';
 import { countMerged, markMerged, type PrTarget } from '../src/server-pr.js';
 import type { ApproveAction, HiveEvent, Stage, State, Task, Transition } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
+import { approvalsOf } from './fixtures/approvals.js';
 import { withWork } from './fixtures/work.js';
 
 // markMerged over the real reducer (#1182): which approval the Hive's own merge answers once the merge itself can move the task.
@@ -29,9 +30,10 @@ type Deps = Parameters<typeof countMerged>[0];
 async function merge(state: State, task: Task = TASK, run = (deps: Deps): Promise<void> => markMerged(deps, {} as Response, PR, task)): Promise<{ state: State; events: HiveEvent['type'][] }> {
   let live = state;
   const events: HiveEvent['type'][] = [];
+  const comb = { sources: [], hiveSource: true };
+  const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event.type); live = reduce(live, event).state; return []; };
   const deps = {
-    requireLive: () => ({ state: live, runtime: { config: { comb: { sources: [], hiveSource: true } } } }),
-    dispatch: async (event: HiveEvent) => { events.push(event.type); live = reduce(live, event).state; return []; },
+    requireLive: () => ({ state: live, runtime: { config: { comb } } }), dispatch, approvals: approvalsOf(() => live, comb, dispatch),
     log: { info: () => {} }, notifyPrReview: () => {},
   } as unknown as Deps;
   await run(deps);
@@ -72,12 +74,12 @@ function splitting(onApprove: ApproveAction[], result: Record<string, unknown> =
   return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], ...flow, tasks: [TASK] }, ID, { approval: { since: SINCE } }, { prs: [{ url: PR, state: 'open' }], result });
 }
 
-test('a merge by hand keeps a task with tasks still to create awaiting, its PR recorded merged; once they are created it approves (#1240)', async () => {
+test('a merge by hand keeps a task with tasks still to create awaiting, its PR recorded merged; once they are created the merge ends the stage (#1240)', async () => {
   const pending = { decomposition: 'd.md' };
   const held = await merge(splitting(['createTasks', 'merge'], pending));
   assert.deepEqual([at(held.state), held.events, prsOf(held.state, ID)[0]?.state], [['PR', true], ['prStates'], 'merged']);
   const written = await merge(splitting(['createTasks', 'merge'], { ...pending, decompositionIssues: { done: 3 } }));
-  assert.deepEqual([at(written.state), written.events], [['Done', false], ['prStates', 'approve']]);
+  assert.deepEqual([at(written.state), written.events], [[undefined, false], ['prStates', 'closeTask']], 'a local goal with its tree on GitHub closes');
 });
 
 test('a merge by hand approves nothing in a stage whose approval does not merge, an approval stage or a wait (#1240)', async () => {

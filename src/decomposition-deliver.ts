@@ -8,7 +8,7 @@ import type { GitlabApi } from './gitlab/api.js';
 import { type GitlabAccess, openMergeRequest, readProject } from './gitlab/merge-requests.js';
 import { ownerName } from './repos/github-repos.js';
 import type { Machine } from './machine.js';
-import { GITHUB_HOST, type HostKind } from './repo-host.js';
+import { buildPrLink, GITHUB_HOST, type HostKind } from './repo-host.js';
 import { issueUrl } from './repos/issue-task.js';
 import { originRef } from './repos/repositories.js';
 import type { GqlJson } from './sources/github-gql.js';
@@ -77,7 +77,7 @@ async function isIgnored(exec: Exec, toplevel: string, path: string): Promise<bo
 }
 
 /** What the delivery needs (#936): git in the file's checkout, the Hive's login, the route's record, and a GitLab host's account (#1053). */
-export interface DeliverDeps extends WriteDeps { exec: Exec; gitlabAccess: GitlabAccess }
+export interface DeliverDeps extends WriteDeps { exec: Exec; gitlabAccess: GitlabAccess; opened?(url: string): Promise<void> } // opened (#1240): the PR opened or adopted, when the stage merges
 
 /** What a delivery's PR and commit say (#783, decision 15): the GitHub write's name the root issue, the hive write's the goal's ref and title. */
 export interface DeliveryWords { title: string; body: string; commit: string }
@@ -233,7 +233,10 @@ export async function deliverDecomposition(deps: DeliverDeps, t: DeliverTarget, 
   try {
     await commitFile(deps.exec, t.checkout, t.commit);
     await deps.exec('git', ['-C', t.checkout.toplevel, 'push', '-u', 'origin', t.checkout.branch]);
-    await deps.record(PR_KEY, t.checkout.host === GITHUB_HOST ? await pullRequestNumber(deps, t) : await mergeRequestNumber(deps, t)); // #1053: an MR's iid, as a PR's number
+    const { host, repository } = t.checkout;
+    const number = host === GITHUB_HOST ? await pullRequestNumber(deps, t) : await mergeRequestNumber(deps, t); // #1053: an MR's iid, as a PR's number
+    await deps.opened?.(buildPrLink({ host, repository, number })); // before its record: a retry past the record opens nothing
+    await deps.record(PR_KEY, number);
     return undefined;
   } catch (err) {
     return messageOf(err);

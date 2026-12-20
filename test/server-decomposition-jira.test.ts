@@ -5,15 +5,17 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import express from 'express';
 import { HOST_PATHS, fakeMachine } from './fake-machine.js';
-import { initialState } from '../src/orchestrator.js';
+import { initialState, reduce } from '../src/orchestrator.js';
 import { registerDecompositionRoutes } from '../src/server-decomposition.js';
 import { CREATE_PULL_REQUEST, PROJECT_FIELDS, REPOSITORY_BRANCH } from '../src/sources/github-queries.js';
 import { worktreePath } from '../src/worktree.js';
-import type { BlockerChange, CombConfig, DecompositionPreview, Exec, HiveEvent, Source, SourceConfig, State, Task } from '../src/types.js';
+import type { BlockerChange, CombConfig, DecompositionPreview, Exec, HiveEvent, Source, SourceConfig, Stage, State, Task, Transition } from '../src/types.js';
 import { fakeGqlJson, fakeLog, GITHUB_ENTRY, goneItem, JIRA_ENTRY } from './fakes.js';
+import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { EXAMPLE } from './fixtures/decomposition.js';
-import { mainFlows } from './fixtures/main-flow.js';
+import { flowed, mainFlows } from './fixtures/main-flow.js';
+import { until } from './pr-server.js';
 import { tempDir } from './temp-dir.js';
 
 // The decomposition's routes with a Jira goal (#832): its own source is a fake Source, git and GitHub (the file's delivery) are fakes, and
@@ -49,15 +51,17 @@ function fakeSource() {
   return { source, made, related, comments };
 }
 
-async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN) {
+async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN, onApprove: Stage['onApprove'] = ['createTasks']) {
+  const stages: Stage[] = [{ name: 'spec', from: { tickets: ['To Do'] }, prompt: '/hive:spec {url}' }, { name: 'goal', from: { tickets: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true, onApprove }];
+  const transitions: Transition[] = [{ from: 'goal', to: 'spec', when: 'approved' }];
   const repo = await realpath(await tempDir(t, 'hive-832-'));
   const worktree = worktreePath(HOST_PATHS, repo, SLUG);
   await mkdir(worktree, { recursive: true });
   await writeFile(join(worktree, 'decomposition.md'), EXAMPLE);
-  const state: State = withWork({ ...initialState(0), tasks: [GOAL] }, GOAL.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: PENDING });
+  let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(stages, transitions), tasks: [GOAL] }, GOAL.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: PENDING });
   const comb: CombConfig = {
     prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources, commands: [],
-    flows: mainFlows([{ name: 'spec', from: { tickets: ['To Do'] }, prompt: '/hive:spec {url}' }, { name: 'goal', from: { tickets: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true }]),
+    flows: mainFlows(stages, transitions),
     hiveSource: false, createIn: 'hive',
   };
   const exec: Exec = async (_file, args) => {
@@ -75,14 +79,15 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
   const jira = fakeSource();
   const live = new Map<string, Source>([['tickets', jira.source]]);
   const events: HiveEvent[] = [];
-  const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); return []; };
+  const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); state = reduce(state, event).state; return []; };
+  const { hosts, merged } = readyHosts();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, latest: () => state, exec, gql, log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, exec, gql, log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(GOAL.item.itemId))}/decomposition`;
-  return { url, events, calls, jira };
+  return { url, events, calls, jira, merged, state: () => state };
 }
 
 const post = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -137,4 +142,11 @@ test('POST on a Jira goal whose file sits in a GitLab checkout with no account r
   const res = await post(url, CHOICE);
   assert.deepEqual([res.status, await res.json()], [409, { error: 'no GitLab account for gitlab.com: connect one in Settings › Accounts' }]);
   assert.deepEqual([events, jira.made, jira.comments], [[], [], []]);
+});
+
+test('a Jira goal in a stage that also merges: its PR joins the task, merges, then the stage ends (#1240)', async (t) => {
+  const s = await routes(t, undefined, undefined, ['createTasks', 'merge']);
+  assert.equal((await post(s.url, CHOICE)).status, 200);
+  await until(async () => s.state().tasks[0]?.stage === 'spec');
+  assert.deepEqual([s.merged, stepsOf(s.events).filter((step) => step === 'decompositionPr' || step === 'approve')], [['https://github.com/acme/docs/pull/300'], ['decompositionPr', 'approve']]);
 });

@@ -1,9 +1,9 @@
 import { activityOf, taskOfActivity } from './activities.js';
 import { approvalEnd } from './approval-end.js';
 import type { Logger } from './log.js';
-import { type MergeAsk, type MergeOutcome, type MergeRead, mergeStep } from './merge-step.js';
-import { approvalMerges, approvalPrs, isApprovalMerging, pendingConditions } from './on-approve.js';
-import { isMergeMethod, MERGE_METHODS } from './pr-github.js';
+import { type MergeAsk, type MergeMethods, type MergeOutcome, type MergeRead, mergeStep } from './merge-step.js';
+import { approvalMerges, approvalPrs, isApprovalMerging, MERGING_MESSAGE, pendingConditions } from './on-approve.js';
+import { MERGE_METHODS } from './pr-github.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { GITHUB_HOST, parsePrLink } from './repo-host.js';
 import { githubFailure, type MergeHostDeps } from './server-pr.js';
@@ -17,11 +17,6 @@ import type { Activity, ApprovalMerge, ApprovalMergePr, Config, HiveEvent, Merge
 // progress is State's (approval.merge), so a run goes on from it after a restart; nothing here outlives a tick.
 
 const HTTP_CONFLICT = 409;
-export const MERGING_MESSAGE = 'a aprovação está mergeando os PRs da tarefa';
-
-/** The method picked per repository, as the page sends it (#1240): by its path, since the decomposition's PR has no link before it opens. A
- * repository left out, or a method it refuses, takes the first it allows. */
-export type MergeMethods = Readonly<Record<string, MergeMethod>>;
 
 /** A PR's host as an approval reads and merges through it, by the PR's link. */
 export interface MergeHosts {
@@ -49,14 +44,6 @@ export interface ApprovalMerger {
 }
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-/** The `methods` of a body (#1240): undefined when it is not a record of merge methods. */
-export function methodsOfBody(body: unknown): MergeMethods | undefined {
-  const methods = ((body ?? {}) as { methods?: unknown }).methods ?? {};
-  if (typeof methods !== 'object' || Array.isArray(methods)) return undefined;
-  const entries = Object.entries(methods);
-  return entries.every((entry): entry is [string, MergeMethod] => isMergeMethod(entry[1])) ? Object.fromEntries(entries) : undefined;
-}
 
 /** Each PR's host by its link: GitHub's through gh, a GitLab one's through its account. */
 export function mergeHosts(deps: MergeHostDeps): MergeHosts {
