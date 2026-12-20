@@ -19,7 +19,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
   drop_down: 'option', labels: 'option', checkbox: 'option', users: 'text',
 };
 
-const byText = (a: string, b: string): number => Number(a > b) - Number(a < b);
+export const byText = (a: string, b: string): number => Number(a > b) - Number(a < b);
 const present = (value: string | undefined): string[] => (value === undefined ? [] : [value]);
 
 /** The kind the sync stores a custom field's values under, or undefined when it stores none: an unknown type or a built-in field's name.

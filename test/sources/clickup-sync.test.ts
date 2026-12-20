@@ -122,6 +122,12 @@ test('over several pages a missing task is removed only when a second listing mi
   assert.equal(db.items.items(SOURCE, ['d'])[0]?.item.data.title, 'Renamed', 'the second listing is the later read');
 });
 
+test('a task that slid onto a page already read, leaving the last one empty, is not removed', async () => {
+  const db = await seeded([task('a', 1), task('b', 1)]);
+  await run(db, [page([task('a', 1)], false), page([], false), page([task('a', 1), task('b', 1)])]);
+  assert.deepEqual(listing(db), ['a', 'b']);
+});
+
 test('an empty listing, first or second, removes nothing, and an empty pass keeps the custom fields', async () => {
   const db = await seeded([task('a', 1, { custom_fields: [{ id: 'f1', name: 'Size', type: 'number', value: 3 }] }), task('b', 1)]);
   const before = snapshot(db);

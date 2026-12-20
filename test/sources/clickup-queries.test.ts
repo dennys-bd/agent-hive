@@ -27,7 +27,8 @@ test('the cursor and archived are sent only when asked, on every page', async ()
 
 test('an empty page ends the listing, and one that never ends is stopped', async () => {
   const { call, paths } = fakeClickup({ [TASKS]: [page([task('a', 1)], false), page([], false)] });
-  assert.equal((await listTasks(call, TEAM, LIST, { orderBy: 'created' })).length, 1);
+  const pages = await listTasks(call, TEAM, LIST, { orderBy: 'created' });
+  assert.deepEqual(pages.map((p) => p.length), [1, 0], 'the empty page is kept: the listing took two requests');
   assert.equal(paths.length, 2);
   await assert.rejects(listTasks(async () => page([task('a', 1)], false), TEAM, LIST, { orderBy: 'created' }), WireError);
 });

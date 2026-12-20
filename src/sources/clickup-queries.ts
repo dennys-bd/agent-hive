@@ -44,7 +44,7 @@ export function idPart(id: string): string {
 /** The read model's scope of a source: `list:901`. */
 export const scopeKey = (scope: ClickupScope): string => `${scope.kind}:${scope.id}`;
 
-/** Every task of a scope, subtasks and closed ones included, page by page: the round's cursor reads the first page alone. No page, no task.
+/** Every task of a scope, subtasks and closed ones included, page by page: the round's cursor reads the first page alone. No page when the scope has no task.
  * ponytail: no pacing. Some 9,000 tasks are a minute's 100 requests, and a 429 starts the read over; pace by x-ratelimit-remaining if a scope passes that. */
 export async function listTasks(call: ClickupCall, team: string, scope: ClickupScope, query: TaskQuery): Promise<ClickupTask[][]> {
   const rest = new URLSearchParams({
@@ -58,7 +58,7 @@ export async function listTasks(call: ClickupCall, team: string, scope: ClickupS
   for (let page = 0; page < MAX_PAGES; page++) {
     const body = recordAt(await call(`${path}&page=${page}`), 'clickup tasks');
     const tasks = arrayAt(body.tasks, 'clickup tasks').map((t) => recordAt(t, 'clickup task'));
-    if (tasks.length > 0) pages.push(tasks);
+    if (tasks.length > 0 || page > 0) pages.push(tasks); // an empty later page counts: a task may have slid off it, onto one already read
     if (body.last_page === true || tasks.length === 0) return pages;
   }
   throw new WireError('clickup tasks page count');

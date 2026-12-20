@@ -1,7 +1,7 @@
 import type { ReadModel } from '../read-model/db.js';
 import { WireError } from '../read-model/normalize.js';
 import type { SourceItem } from '../read-model/source-items.js';
-import { clickupItemOf, fieldRowsOf } from './clickup-item.js';
+import { byText, clickupItemOf, fieldRowsOf } from './clickup-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, listTasks, scopeKey, textOf } from './clickup-queries.js';
 import { readScope, readScopeStatuses } from './clickup-structure.js';
 import { type ItemRows, type ItemsDb, scopeItems, writeFields, writeItem, writeListing } from './item-sync.js';
@@ -20,7 +20,6 @@ export interface ClickupSyncDeps {
 export interface ClickupSyncResult { changed: boolean }
 
 const LOST = 'lost';
-const byText = (a: string, b: string): number => Number(a > b) - Number(a < b);
 const createdAt = (item: SourceItem): string => (typeof item.data.createdAt === 'string' ? item.data.createdAt : '');
 
 /** The listing's order: the tasks' creation. ClickUp's orderindex is not documented as comparable between Lists. */
