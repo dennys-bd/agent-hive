@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { SESSION_ID_CHARS } from '../../tasks';
-import { plainName, type SessionIdentity } from '../../session-name';
-import { type DiffScope, type LineAnchor, NEW_SESSION, type ReviewFile } from '../../types';
+import { plainName, type SessionIdentity, shortName } from '../../session-name';
+import { DEFAULT_AGENT, DESIGN_AGENT, type DiffScope, isNewSession, type LineAnchor, NEW_DESIGN_SESSION, type ReviewFile } from '../../types';
 import { DefaultAgentContext } from '@/components/NewRunButton';
 import type { CommentTarget } from '@/components/review-surface';
 import { t } from '@/i18n';
@@ -37,10 +37,15 @@ export function useSessionIdentity(id: string): SessionIdentity {
   return pane?.sessions.find((s) => s.id === id) ?? { agent: fallback, id };
 }
 
+/** A recipient that is not a session yet, as the pickers name it (#591, #1266): nova sessão, or nova sessão designer. shortName only reads the
+ * specialized agent here, so the agent it is given does not show. */
+export const newSessionName = (id: string): string =>
+  (id === NEW_DESIGN_SESSION ? t('review.newSessionOf', { agent: shortName({ agent: DEFAULT_AGENT, specializedAgent: DESIGN_AGENT }) }) : t('review.newSession'));
+
 /** A session as plain text (#591, #1267): its agent, its specialized agent and its title or id, where no icon can sit (an alert's sentence);
  * SessionLabel is the same session with the agent's icon. A session the list does not hold has no agent to name (#925). */
 export function sessionName(id: string, sessions: readonly (SessionIdentity & { id: string })[]): string {
-  if (id === NEW_SESSION) return t('review.newSession');
+  if (isNewSession(id)) return newSessionName(id);
   const session = sessions.find((s) => s.id === id);
   return session === undefined ? id.slice(0, SESSION_ID_CHARS) : plainName(session);
 }

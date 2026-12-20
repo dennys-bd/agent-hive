@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { localActivityId } from '../src/activities.js';
 import { initialState } from '../src/orchestrator.js';
 import { type DeliverDeps, deliver, deliverLocal } from '../src/review-deliver.js';
-import type { Task, Effect, HiveEvent, Worker, State } from '../src/types.js';
+import { DESIGN_AGENT, NEW_DESIGN_SESSION, type Task, type Effect, type HiveEvent, type Worker, type State } from '../src/types.js';
 import { activityIdOf, withLocal, withWork } from './fixtures/work.js';
 
 const S1 = 'aaaaaaaa-1111-4111-8111-111111111111';
@@ -134,4 +134,19 @@ test('deliverLocal never reaches a task\'s session or an unknown workspace, and 
   const prompting = fakeLocal([{ id: 'B', runId: 'W2', activityId: LOCAL, status: 'approval', sessionId: L1 }]);
   assert.equal((await deliverLocal(prompting.deps, 'hive', L1, 'hi')).ok, false);
   assert.deepEqual(prompting.written, []);
+});
+
+test('a new designer session is opened with that specialized agent, on a task and locally; one that does not start is a failure (#1266)', async () => {
+  const launch = { specializedAgent: DESIGN_AGENT };
+  const onTask = fake([], 20);
+  assert.deepEqual(await deliver(onTask.deps, 'local:1', NEW_DESIGN_SESSION, 'hi'), { ok: true, session: 'fresh-session-0001' });
+  assert.deepEqual(onTask.events, [{ type: 'openSession', activityId: activityIdOf('local:1'), launch }]);
+  assert.deepEqual(onTask.written, [['W9', PASTE('hi')]]);
+  const local = fakeLocal([], 20);
+  assert.deepEqual(await deliverLocal(local.deps, 'hive', NEW_DESIGN_SESSION, 'hi'), { ok: true, session: 'fresh-session-0001' });
+  assert.deepEqual(local.events, [{ type: 'newLocalSession', activityId: LOCAL, launch }]);
+  assert.deepEqual(local.written, [['W9', PASTE('hi')]]);
+  const slow = fake([]);
+  assert.equal((await deliver(slow.deps, 'local:1', NEW_DESIGN_SESSION, 'hi')).ok, false);
+  assert.deepEqual(slow.written, []);
 });

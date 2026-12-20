@@ -15,13 +15,18 @@ import { isMac } from '@/lib/shortcut-bindings';
 const ADD_KEY = 'Enter';
 const SEND_KEY = 'CmdOrCtrl+Enter';
 
+// This one comment sent to the footer's recipient; a picked new session becomes the one it opened (#1266)
+async function sendNow(model: DesignCommentsModel, anchor: UnpinnedDesignAnchor, text: string): Promise<unknown> {
+  const to = model.recipient.session;
+  const sent = await sendComment(model.reviewKey, { anchor, text, to: [to] });
+  model.landed(to, sent?.reached);
+  return sent;
+}
+
 /** adicionar and enviar agora (#114), through the panel's one request at a time: a draft for the footer's recipient, or this one comment
  *  sent to it. True once the server took it; a refusal is act's toast. */
 export async function saveComment(model: DesignCommentsModel, anchor: UnpinnedDesignAnchor, text: string, isSend: boolean): Promise<boolean> {
-  const { reviewKey, recipient } = model;
-  const done = await model.run(() => (isSend
-    ? sendComment(reviewKey, { anchor, text, to: [recipient.session] })
-    : saveDraft(reviewKey, { anchor, text, session: recipient.session })));
+  const done = await model.run(() => (isSend ? sendNow(model, anchor, text) : saveDraft(model.reviewKey, { anchor, text, session: model.recipient.session })));
   return done !== undefined;
 }
 
