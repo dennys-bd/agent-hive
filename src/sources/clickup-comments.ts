@@ -1,7 +1,7 @@
 // ClickUp comment segments to Markdown (#1244): the counterpart of adf.ts for ClickUp, whose comments are a Quill-style list of
 // segments. A line's block (header, list, quote, code) comes from the attributes of the "\n" that ends it. A comment is remote
 // input: every segment and attribute is checked before it is read, and nothing it holds reaches the Markdown unescaped.
-import { escapeLineStarts, escapeText, fenced, inlineCode, safeHref } from './adf.js';
+import { escapeLineStarts, escapeText, fenced, inlineCode, MAX_DEPTH, safeHref } from './adf.js';
 
 type Rec = Record<string, unknown>;
 interface Line { segs: Rec[]; attrs: Rec }
@@ -9,6 +9,10 @@ interface Group { key: string; lines: Line[] }
 
 const LIST_KINDS = new Set(['bullet', 'ordered', 'checked', 'unchecked']);
 const TABLE_EMBED = 'table-embed';
+const TRAILING = new Set('.,;:!?\'"*_~');
+/** A table lists its rows and columns apart from its cells, so a few bytes could ask for millions of empty ones. */
+const MAX_CELLS = 5000;
+const MAX_LANGUAGE = 32;
 const WHOLE = new Set<unknown>(['image', 'tag']);
 const MAX_HEADER = 6;
 /** An empty item right under a text line would read as a setext underline and turn that line into a heading. */
@@ -21,14 +25,26 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 // the app reads GFM, where `~` opens a strikethrough
 const escapeMarks = (text: string): string => escapeText(text).replace(/~/g, '\\~');
 
-/** A bare URL is left as it is, since the app links it by itself and a backslash would become part of the address. The run ends at
- * any character that could close a link or open a mark, and `split` puts the URLs at the odd places. */
+/** A bare URL goes in angle brackets: escaped, or with a hard break after it, the backslash would become part of the address. Not for
+ * a link's label or an image's alt, where a URL is only text. */
 const escapeGfm = (text: string): string =>
-  text.split(/(\bhttps?:\/\/[^\s<>\\`*[\]]+)/).map((part, index) => (index % 2 === 1 ? part : escapeMarks(part))).join('');
+  text.split(/(\bhttps?:\/\/[^\s<>\\`|[\]]+)/).map((part, index) => (index % 2 === 1 ? autolink(part) : escapeMarks(part))).join('');
+
+/** The punctuation that closes a sentence stays outside, and so does a `)` the URL never opened, as GFM reads a bare URL. */
+function autolink(run: string): string {
+  let end = run.length;
+  let unopened = run.split(')').length - run.split('(').length;
+  while (TRAILING.has(run[end - 1]) || (run[end - 1] === ')' && unopened > 0)) {
+    if (run[end - 1] === ')') unopened -= 1;
+    end -= 1;
+  }
+  return end > run.indexOf('//') + 2 ? `<${run.slice(0, end)}>${escapeMarks(run.slice(end))}` : escapeMarks(run);
+}
 
 /** What GFM adds to the block starts adf.ts handles: a setext underline and a table's row or delimiter. */
 function escapeStart(text: string): string {
-  const line = escapeLineStarts(text);
+  // adf.ts escapes a leading `<`, which here may open a bare URL's brackets
+  const line = /^<https?:\/\/[^\s<>]+>/.test(text) ? text : escapeLineStarts(text);
   return /^(=|\||:-)/.test(line) ? `\\${line}` : line;
 }
 
@@ -61,7 +77,7 @@ function toLines(segments: unknown[]): Line[] {
     else {
       String(seg.text).replace(/\r/g, '').split('\n').forEach((part, index) => {
         if (index > 0) push(attrsOf(seg));
-        if (part !== '') current.push({ ...seg, text: part });
+        if (part !== '') current.push({ type: seg.type, text: part, attributes: seg.attributes });
       });
     }
   }
@@ -72,13 +88,13 @@ function toLines(segments: unknown[]): Line[] {
 const headerLevel = (attrs: Rec): number | undefined =>
   typeof attrs.header === 'number' && Number.isInteger(attrs.header) && attrs.header >= 1 && attrs.header <= MAX_HEADER ? attrs.header : undefined;
 const listKind = (attrs: Rec): string | undefined => (typeof attrs.list === 'string' && LIST_KINDS.has(attrs.list) ? attrs.list : undefined);
-const indentOf = (attrs: Rec): number => (typeof attrs.indent === 'number' && Number.isInteger(attrs.indent) && attrs.indent > 0 ? attrs.indent : 0);
+const indentOf = (attrs: Rec): number => (typeof attrs.indent === 'number' && Number.isInteger(attrs.indent) && attrs.indent > 0 ? Math.min(attrs.indent, MAX_DEPTH) : 0);
 const isTable = (line: Line): boolean => line.segs.length === 1 && line.segs[0].type === TABLE_EMBED;
 
 function codeLanguage(attrs: Rec): string {
   const value = attrs['code-block'];
-  if (typeof value === 'string') return value;
-  return isRec(value) && typeof value['code-block'] === 'string' ? value['code-block'] : '';
+  const language = isRec(value) ? value['code-block'] : value;
+  return typeof language === 'string' && language.length <= MAX_LANGUAGE ? language : '';
 }
 
 /** Header and table lines are blocks of their own (the index keeps them apart); the rest merge with the lines beside them. */
@@ -120,7 +136,7 @@ function label(seg: Rec): string {
   if (seg.type === 'tag') return `@${mentionName(seg)}`;
   if (seg.type === 'image') return altOf(seg) || '[image]';
   if (typeof seg.text === 'string' && seg.text !== '') return seg.text;
-  return typeof seg.type === 'string' ? `[${seg.type}]` : '';
+  return typeof seg.type === 'string' ? `[${oneLine(seg.type)}]` : '';
 }
 
 /** Neighbouring non-blank lines get a hard break; blank lines stay, except at the two ends, and nothing breaks before one. */
@@ -163,8 +179,8 @@ function list(lines: Line[]): string {
 
 function table(seg: Rec): string {
   const embed = seg[TABLE_EMBED];
-  if (!isRec(embed) || !Array.isArray(embed.rows) || !Array.isArray(embed.columns) || !isRec(embed.cells) || embed.rows.length === 0 || embed.columns.length === 0) {
-    return escapeGfm(`[${TABLE_EMBED}]`);
+  if (!isRec(embed) || !Array.isArray(embed.rows) || !Array.isArray(embed.columns) || !isRec(embed.cells) || embed.rows.length === 0 || embed.columns.length === 0 || embed.rows.length * embed.columns.length > MAX_CELLS) {
+    return escapeMarks(`[${TABLE_EMBED}]`);
   }
   const { cells, columns, rows } = embed as { cells: Rec; columns: unknown[]; rows: unknown[] };
   const grid = rows.map((_, row) => columns.map((__, column) => cell(cells, `${row + 1}:${column + 1}`)));
@@ -183,7 +199,11 @@ function cell(cells: Rec, key: string): string {
 
 /** A cell holds Quill inserts: a string, or an embed as an object keyed by its type. */
 function insertToSegment({ insert, attributes }: Rec): Rec {
-  if (!isRec(insert)) return { text: insert, attributes };
+  if (!isRec(insert)) {
+    // GFM cannot hold `\|` in a cell's code: the pipe would end the cell, so that code reads as plain text
+    const splits = typeof insert === 'string' && insert.includes('\\|') && isRec(attributes) && attributes.code === true;
+    return { text: insert, attributes: splits ? { ...attributes, code: false } : attributes };
+  }
   const type = Object.keys(insert)[0];
   return type === undefined ? {} : { type, [type]: insert[type], attributes };
 }
@@ -198,7 +218,7 @@ function inlineSeg(seg: Rec): string {
   if (seg.type === 'image') return image(seg);
   if (seg.type === 'tag') return mention(seg);
   if (typeof seg.text === 'string' && seg.text !== '') return textRun(seg.text, attrsOf(seg));
-  return typeof seg.type === 'string' ? escapeGfm(`[${seg.type}]`) : '';
+  return escapeMarks(label(seg));
 }
 
 function altOf(seg: Rec): string {
@@ -209,11 +229,11 @@ function altOf(seg: Rec): string {
 function image(seg: Rec): string {
   const alt = altOf(seg);
   const url = safeHref(isRec(seg.image) ? seg.image.url : seg.image);
-  if (url === undefined) return alt === '' ? '[image]' : escapeGfm(alt);
-  return `![${escapeGfm(alt)}](${url})`;
+  if (url === undefined) return escapeGfm(alt === '' ? '[image]' : alt);
+  return `![${escapeMarks(alt)}](${url})`;
 }
 
-const mention = (seg: Rec): string => `@${escapeGfm(mentionName(seg))}`;
+const mention = (seg: Rec): string => `@${escapeMarks(mentionName(seg))}`;
 
 /** The name comes from the user, then from the segment's text; a leading `@` is not doubled. */
 function mentionName(seg: Rec): string {
@@ -227,14 +247,14 @@ function textRun(text: string, attrs: Rec): string {
   const end = text.trimEnd().length;
   if (start >= end) return escapeGfm(text);
   const core = text.slice(start, end);
-  let out = escapeGfm(core);
+  const href = safeHref(attrs.link);
+  let out = href === undefined ? escapeGfm(core) : escapeMarks(core);
   if (attrs.code === true) out = inlineCode(core);
   else {
     if (attrs.italic === true) out = `_${out}_`;
     if (attrs.bold === true) out = `**${out}**`;
   }
   if (attrs.strike === true) out = `~~${out}~~`;
-  const href = safeHref(attrs.link);
   if (href !== undefined) out = `[${out}](${href})`;
   return text.slice(0, start) + out + text.slice(end);
 }

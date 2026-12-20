@@ -4,264 +4,39 @@ import { commentToMarkdown } from '../../src/sources/clickup-comments.js';
 
 // the comment ClickUp answered for the Markdown below (the spike's probe 6), verbatim
 const FULL_COMMENT: unknown = [
-  {
-    "text": "Title",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "header": 1
-    }
-  },
-  {
-    "text": "\nplain ",
-    "attributes": {}
-  },
-  {
-    "text": "bold",
-    "attributes": {
-      "bold": true
-    }
-  },
-  {
-    "text": " ",
-    "attributes": {}
-  },
-  {
-    "text": "it",
-    "attributes": {
-      "italic": true
-    }
-  },
-  {
-    "text": " ",
-    "attributes": {}
-  },
-  {
-    "text": "no",
-    "attributes": {
-      "strike": true
-    }
-  },
-  {
-    "text": " ",
-    "attributes": {}
-  },
-  {
-    "text": "code",
-    "attributes": {
-      "code": true
-    }
-  },
-  {
-    "text": " ",
-    "attributes": {}
-  },
-  {
-    "text": "link",
-    "attributes": {
-      "link": "https://example.com"
-    }
-  },
-  {
-    "text": "\n\none",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "list": "bullet"
-    }
-  },
-  {
-    "text": "nested",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "list": "bullet",
-      "indent": 1
-    }
-  },
-  {
-    "text": "two",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "list": "bullet"
-    }
-  },
-  {
-    "text": "\nfirst",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "list": "ordered"
-    }
-  },
-  {
-    "text": "\ntodo",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "list": "unchecked"
-    }
-  },
-  {
-    "text": "done",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "list": "checked"
-    }
-  },
-  {
-    "text": "\nquote",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "blockquote": {}
-    }
-  },
-  {
-    "text": "\nconst a = 1;",
-    "attributes": {}
-  },
-  {
-    "text": "\n",
-    "attributes": {
-      "code-block": {
-        "code-block": "js"
-      }
-    }
-  },
-  {
-    "text": "\n",
-    "attributes": {}
-  },
-  {
-    "type": "table-embed",
-    "attributes": {},
-    "table-embed": {
-      "rows": [
-        {
-          "insert": {
-            "id": "row-2eqvjye"
-          }
-        },
-        {
-          "insert": {
-            "id": "row-59kg24g"
-          }
-        }
-      ],
-      "columns": [
-        {
-          "insert": {
-            "id": "column-6ny647d"
-          },
-          "attributes": {
-            "width": "238"
-          }
-        },
-        {
-          "insert": {
-            "id": "column-zezmbar"
-          },
-          "attributes": {
-            "width": "238"
-          }
-        }
-      ],
-      "cells": {
-        "1:1": {
-          "content": [
-            {
-              "insert": "a"
-            },
-            {
-              "insert": "\n"
-            }
-          ],
-          "attributes": {
-            "colspan": "1",
-            "rowspan": "1"
-          }
-        },
-        "1:2": {
-          "content": [
-            {
-              "insert": "b"
-            },
-            {
-              "insert": "\n"
-            }
-          ],
-          "attributes": {
-            "colspan": "1",
-            "rowspan": "1"
-          }
-        },
-        "2:1": {
-          "content": [
-            {
-              "insert": "1"
-            },
-            {
-              "insert": "\n"
-            }
-          ],
-          "attributes": {
-            "colspan": "1",
-            "rowspan": "1"
-          }
-        },
-        "2:2": {
-          "content": [
-            {
-              "insert": "2"
-            },
-            {
-              "insert": "\n"
-            }
-          ],
-          "attributes": {
-            "colspan": "1",
-            "rowspan": "1"
-          }
-        }
-      }
-    }
-  },
-  {
-    "text": "\n",
-    "attributes": {}
-  },
-  {
-    "type": "image",
-    "attributes": {
-      "alt": "img"
-    },
-    "image": {
-      "url": "https://example.com/a.png"
-    }
-  },
-  {
-    "text": "\n",
-    "attributes": {}
-  }
+  {"text": "Title", "attributes": {}},
+  {"text": "\n", "attributes": {"header": 1}},
+  {"text": "\nplain ", "attributes": {}},
+  {"text": "bold", "attributes": {"bold": true}},
+  {"text": " ", "attributes": {}},
+  {"text": "it", "attributes": {"italic": true}},
+  {"text": " ", "attributes": {}},
+  {"text": "no", "attributes": {"strike": true}},
+  {"text": " ", "attributes": {}},
+  {"text": "code", "attributes": {"code": true}},
+  {"text": " ", "attributes": {}},
+  {"text": "link", "attributes": {"link": "https://example.com"}},
+  {"text": "\n\none", "attributes": {}},
+  {"text": "\n", "attributes": {"list": "bullet"}},
+  {"text": "nested", "attributes": {}},
+  {"text": "\n", "attributes": {"list": "bullet", "indent": 1}},
+  {"text": "two", "attributes": {}},
+  {"text": "\n", "attributes": {"list": "bullet"}},
+  {"text": "\nfirst", "attributes": {}},
+  {"text": "\n", "attributes": {"list": "ordered"}},
+  {"text": "\ntodo", "attributes": {}},
+  {"text": "\n", "attributes": {"list": "unchecked"}},
+  {"text": "done", "attributes": {}},
+  {"text": "\n", "attributes": {"list": "checked"}},
+  {"text": "\nquote", "attributes": {}},
+  {"text": "\n", "attributes": {"blockquote": {}}},
+  {"text": "\nconst a = 1;", "attributes": {}},
+  {"text": "\n", "attributes": {"code-block": {"code-block": "js"}}},
+  {"text": "\n", "attributes": {}},
+  {"type": "table-embed", "attributes": {}, "table-embed": {"rows": [{"insert": {"id": "row-2eqvjye"}}, {"insert": {"id": "row-59kg24g"}}], "columns": [{"insert": {"id": "column-6ny647d"}, "attributes": {"width": "238"}}, {"insert": {"id": "column-zezmbar"}, "attributes": {"width": "238"}}], "cells": {"1:1": {"content": [{"insert": "a"}, {"insert": "\n"}], "attributes": {"colspan": "1", "rowspan": "1"}}, "1:2": {"content": [{"insert": "b"}, {"insert": "\n"}], "attributes": {"colspan": "1", "rowspan": "1"}}, "2:1": {"content": [{"insert": "1"}, {"insert": "\n"}], "attributes": {"colspan": "1", "rowspan": "1"}}, "2:2": {"content": [{"insert": "2"}, {"insert": "\n"}], "attributes": {"colspan": "1", "rowspan": "1"}}}}},
+  {"text": "\n", "attributes": {}},
+  {"type": "image", "attributes": {"alt": "img"}, "image": {"url": "https://example.com/a.png"}},
+  {"text": "\n", "attributes": {}},
 ];
 
 // probe 7: a mention without a name and an emoji
@@ -328,7 +103,15 @@ const cases: Array<[string, unknown, string]> = [
   ['a link with parentheses', [{ text: 'x', attributes: { link: 'https://e.com/a(b)' } }], '[x](https://e.com/a%28b%29)'],
   ['an unsafe link keeps its label', [{ text: 'x', attributes: { link: 'javascript:alert(1)' } }], 'x'],
   ['an unsafe image keeps its alt', [{ type: 'image', attributes: { alt: 'pic' }, image: { url: 'javascript:x' } }], 'pic'],
-  ['an image with nothing', [{ type: 'image' }], '[image]'],
+  ['an image with nothing', [{ type: 'image' }, { text: '(https://e.com)' }], '\\[image\\](<https://e.com>)'],
+  ['a type with a line break', [{ type: 'x\n\n- y' }], '\\[x - y\\]'],
+  // GFM has no way to write a backslash before a pipe inside code in a cell: the pipe would end the cell
+  [
+    'code with an escaped pipe in a cell is plain text',
+    [tableSeg(1, 1, { '1:1': cellOf({ insert: 'a\\|b', attributes: { code: true } }) })],
+    '| a\\\\\\|b |\n| --- |',
+  ],
+  ['a table past the cell limit', [tableSeg(200, 200, {})], '\\[table-embed\\]'],
   ['a header of level 3', line('t', { header: 3 }), '### t'],
   ['a header past level 6 is plain', line('t', { header: 7 }), 't'],
   ['a closing hash of a header', line('t #', { header: 1 }), '# t \\#'],
@@ -402,8 +185,16 @@ const cases: Array<[string, unknown, string]> = [
     [{ text: 'before' }, tableSeg(1, 1, { '1:1': cellOf({ insert: 'h' }) }), { text: 'after\n' }],
     'before\n\n| h |\n| --- |\n\nafter',
   ],
-  ['a bare URL is not escaped', [{ text: 'see https://e.com/~ana/_next/a and ~x~' }], 'see https://e.com/~ana/_next/a and \\~x\\~'],
-  ['a URL with brackets keeps them escaped', [{ text: 'https://e.com/](x)' }], 'https://e.com/\\](x)'],
+  ['a bare URL is not escaped', [{ text: 'see https://e.com/~ana/_next/a and ~x~' }], 'see <https://e.com/~ana/_next/a> and \\~x\\~'],
+  ['a bare URL before another line', [{ text: 'https://e.com/x\nnext' }], '<https://e.com/x>\\\nnext'],
+  ['punctuation stays outside a bare URL', [{ text: '(https://e.com/a_(b)). *https://e.com/x*!' }], '(<https://e.com/a_(b)>). \\*<https://e.com/x>\\*!'],
+  ['a bare URL before a link', [{ text: 'https://e.com/a' }, { text: 'l', attributes: { link: 'https://a.b' } }], '<https://e.com/a>[l](https://a.b)'],
+  [
+    'a URL as the label of its link',
+    [{ text: 'https://e.com/_n_/a', attributes: { link: 'https://e.com/_n_/a' } }],
+    '[https://e.com/\\_n\\_/a](https://e.com/_n_/a)',
+  ],
+  ['a URL with brackets keeps them escaped', [{ text: 'https://e.com/](x)' }], '<https://e.com/>\\](x)'],
   ['lines that would read as a table', [{ text: 'a\n:--\n| --- |' }], 'a\\\n\\:--\\\n\\| --- |'],
   [
     'malformed segments',
@@ -421,4 +212,10 @@ for (const [name, segments, expected] of cases) {
 test('commentToMarkdown: input that is not an array gives an empty string', () => {
   for (const input of [null, undefined, 'text', 7, {}, { text: 'a' }]) assert.equal(commentToMarkdown(input), '');
   assert.equal(commentToMarkdown([]), '');
+});
+
+test('commentToMarkdown: ever deeper indents stop nesting, so the padding cannot grow with the list', () => {
+  const items = Array.from({ length: 500 }, (_, indent) => line('x', { list: 'bullet', indent })).flat();
+  const widest = Math.max(...commentToMarkdown(items).split('\n').map((row) => row.length));
+  assert.ok(widest < 120, `the widest line has ${widest} characters`);
 });
