@@ -13,7 +13,7 @@ import { issueUrl } from './repos/issue-task.js';
 import { originRef } from './repos/repositories.js';
 import type { GqlJson } from './sources/github-gql.js';
 import { CREATE_PULL_REQUEST, type CreatePullRequestData, OPEN_PULL_REQUEST, type OpenPullRequestData } from './sources/github-queries.js';
-import type { DecompositionPreview, Exec } from './types.js';
+import { type DecompositionPreview, type Exec, isBranchName } from './types.js';
 import { toWire } from './wire-path.js';
 
 /** The file's checkout (#936): its toplevel, its origin's host (#1053) and repository there (owner/name on GitHub, the project's full path on
@@ -107,8 +107,9 @@ export const refusalOf = ({ checkout, docs, onDefault }: Delivery, recorded: Rea
 // #1240: the file's blob against the default branch's, fetched now. A failed fetch, or no such path there, is not delivered: the write goes on as before
 async function isOnDefaultBranch(exec: Exec, { toplevel, path }: FileCheckout, defaultBranch: string): Promise<boolean> {
   const git = async (...args: string[]): Promise<string> => (await exec('git', ['-C', toplevel, ...args])).stdout.trim();
+  if (!isBranchName(defaultBranch)) return false; // the host's word: never an option nor a refspec
   try {
-    await git('fetch', 'origin', '--end-of-options', defaultBranch); // the host's word: never an option
+    await git('fetch', 'origin', '--end-of-options', defaultBranch);
     const [delivered, own] = [await git('rev-parse', '--verify', `origin/${defaultBranch}:${path}`), await git('hash-object', '--', path)];
     return own !== '' && own === delivered;
   } catch {
@@ -231,7 +232,7 @@ async function mergeRequestNumber(deps: DeliverDeps, t: DeliverTarget): Promise<
 async function ownHead(exec: Exec, { toplevel, path }: FileCheckout, base: string): Promise<string | undefined> {
   const git = async (...args: string[]): Promise<string> => (await exec('git', ['-C', toplevel, ...args])).stdout;
   try {
-    const changed = (await git('diff', '--name-only', '--no-renames', '--no-relative', '-z', `origin/${base}...HEAD`)).split('\0').filter((name) => name !== '');
+    const changed = (await git('diff', '--name-only', '--no-renames', '--no-relative', '--ignore-submodules=none', '-z', `origin/${base}...HEAD`)).split('\0').filter((name) => name !== '');
     return changed.length === 1 && changed[0] === path ? (await git('rev-parse', 'HEAD')).trim() : undefined;
   } catch {
     return undefined;

@@ -33,10 +33,10 @@ function stateOf({ onApprove = ['merge'], prs = open(ONE, TWO), result = {}, ite
   const stages: Stage[] = [{ name: 'Split', from: { board: ['Splitting'] }, ...asks, onApprove }, { name: 'Build', from: { board: ['Building'] } }];
   const task: Task = { item, stage: 'Split', boardColumn: 'Splitting', auto: true, workspace: 'hive', ...(item.source === undefined ? { created: true as const } : {}) };
   const approval = { since: SINCE, ...(merge === undefined ? {} : { merge }) };
-  return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...flowed(stages, noExit ? [] : TRANSITIONS), tasks: [task] }, item.itemId, { approval, ...(passed === undefined ? {} : { wait: { stage: 'Split', since: SINCE, passed } }) }, { prs, result });
+  return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...flowed(stages, noExit ? [] : TRANSITIONS), tasks: [task] }, item.itemId, { approval, ...(passed === undefined ? {} : { wait: { stage: 'Split', since: SINCE, passed }, ci: { stage: 'Split', since: SINCE, reran: [], passedHeads: [HEAD] } }) }, { prs, result });
 }
 
-interface Fake { merger: ApprovalMerger; events: HiveEvent[]; calls: string[]; reads: Record<string, MergeRead | Error>; state(): State; reopen(): void; send(event: HiveEvent): void }
+interface Fake { merger: ApprovalMerger; events: HiveEvent[]; calls: string[]; reads: Record<string, MergeRead | Error>; state(): State; reopen(): void; ciPassedOn(head: string): void; send(event: HiveEvent): void }
 /** reads: what each PR answers now, changed by the test; a merge makes its PR read merged unless `onMerge` answers instead. */
 function fake(setup: Setup = {}, onMerge?: (url: string, f: Fake) => MergeOutcome | undefined): Fake {
   let live = stateOf(setup);
@@ -59,7 +59,8 @@ function fake(setup: Setup = {}, onMerge?: (url: string, f: Fake) => MergeOutcom
   };
   const merger = createApprovalMerger({ hosts, state: () => live, config: () => CONFIG, dispatch: async (event) => send(event), log: { error: () => undefined, warn: () => undefined } });
   const f: Fake = { merger, events: [], calls: [], reads: {}, state: () => live, send,
-    reopen: () => { live = { ...live, activities: live.activities.map((a) => (a.wait === undefined ? a : { ...a, wait: { ...a.wait, passed: [] } })) }; } };
+    reopen: () => { live = { ...live, activities: live.activities.map((a) => (a.wait === undefined ? a : { ...a, wait: { ...a.wait, passed: [] } })) }; },
+    ciPassedOn: (head) => { live = { ...live, activities: live.activities.map((a) => (a.ci === undefined ? a : { ...a, ci: { ...a.ci, passedHeads: [head] } })) }; } };
   return f;
 }
 const approvalOf = (f: Fake): ApprovalMerge | undefined => activityOf(f.state(), ID)?.approval?.merge;
@@ -124,6 +125,18 @@ test('a wait whose CI goes back while the run is under way merges nothing until 
   f.reopen();
   await f.merger.readAll();
   assert.deepEqual([merges(f), lines(f)], [[], ['checks']]);
+});
+
+test('a commit the wait\'s CI has not passed on waits for it, however the CI stood before the push (#1240)', async () => {
+  const f = fake({ passed: ['ci'], prs: open(ONE) });
+  f.ciPassedOn('b'.repeat(40));
+  await f.merger.finish(ACTIVITY, SEEN);
+  await settled(f, () => lines(f)[0] === 'checks');
+  await f.merger.readAll();
+  assert.deepEqual(merges(f), []);
+  f.ciPassedOn(HEAD);
+  await f.merger.readAll();
+  assert.equal(merges(f).length, 1);
 });
 
 test('each refusal stops the run with its reason and keeps what merged; approving again merges only what is left (#1240)', async () => {

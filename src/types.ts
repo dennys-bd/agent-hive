@@ -659,6 +659,7 @@ export interface StageCi {
   fellBack?: true; // required fell back to all and the fact log said so, once
   awaiting?: number; // #854: workflows awaiting a maintainer's approval at the last read, for the card; dropped by a read without any
   noRerun?: true; // #854: a failure rerunOnce could not re-run (no push rights): the wait holds for a new push or a maintainer
+  passedHeads?: string[]; // #1240: the commits the last pass was read on, which an approval that merges asks; not persisted, the next read writes them
   checks?: StageCiCheck[]; // #914: the last read's considered checks, ordered for the running block; not persisted, the next read writes them
 }
 /** How a wait's failed CI starts on its activity's error (#834), the failed checks after it: the card shows it in the viewer's language. */

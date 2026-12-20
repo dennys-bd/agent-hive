@@ -6,7 +6,7 @@ import { Flow } from '@/components/Flow';
 import { closeDecomposition } from '@/hooks/use-decomposition-write';
 import { setLanguage } from '@/i18n';
 import { MergeToastHost } from '@/components/MergeToastHost';
-import { forgetApprovalPrs } from '@/lib/approval-prs';
+import { forgetApprovalPrs, shownHeads } from '@/lib/approval-prs';
 import { approveLabel } from '@/lib/approve';
 import { MERGE_METHOD_KEY, rememberedMethods } from '@/lib/merge-method';
 import { operationsFor } from '@/lib/operations';
@@ -154,6 +154,16 @@ test('the card, with no list, sends the commits its window read when the approva
   await user.click(button('aprovar e mergear'));
   expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: {}, heads }]]);
   await waitFor(() => expect(reads()).toBe(2));
+});
+
+test('a PR that joins the task adds its commit and leaves the ones read when the approval began (#1240)', async () => {
+  const prs = (head: string) => ({ prs: [{ url: APP_PR, methods: ['merge'], head }, { url: DOCS_PR, methods: ['merge'], head: heads[DOCS_PR] }] });
+  const answer = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  fetchMock.mockImplementationOnce(answer({ prs: prs(heads[APP_PR]!).prs.slice(0, 1) })).mockImplementationOnce(answer(prs('c'.repeat(40))));
+  const { rerender } = render(<MergeToastHost state={awaitingState({ prs: openPr(APP_PR) })} />);
+  await waitFor(() => expect(shownHeads(ACTIVITY_ID, [APP_PR])).toEqual({ [APP_PR]: heads[APP_PR] }));
+  rerender(<MergeToastHost state={awaitingState({})} />);
+  await waitFor(() => expect(shownHeads(ACTIVITY_ID, [APP_PR, DOCS_PR])).toEqual(heads));
 });
 
 test('PRs of more than one owner show their whole repository (#1240)', () => {

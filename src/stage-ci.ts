@@ -39,12 +39,12 @@ const failCi = (state: State, { activity }: Wait, output: string, names: readonl
   settle(state, activity.id, 'ci', { trigger: 'ciFailed', cause: names.join(', '), error: `${CI_FAILED}${listed(names)}`, record: { ci: { verdict: 'failed', output } } });
 
 // passed: the verdict on the record, the last read's count and checks gone so no clock judges them, and the condition in. The same state once it
-// is in: a quiet wait reads a pass every 30 s (#1183)
-function passCi(state: State, wait: Wait): Reduced {
-  if (hasPassed(wait)) return none(state);
+// is in: a quiet wait reads a pass every 30 s (#1183). heads (#1240): the commits it was read on, written again when a push passes between two reads
+function passCi(state: State, wait: Wait, heads: string[]): Reduced {
   const { activity, ci, task } = wait;
+  if (hasPassed(wait)) return ci.passedHeads?.join() === heads.join() ? none(state) : none(withActivity(state, { ...activity, ci: { ...ci, passedHeads: heads } }));
   const { stage, since, reran, rerunAt, fellBack } = ci;
-  const quiet: StageCi = { stage, since, reran, ...(rerunAt === undefined ? {} : { rerunAt }), ...(fellBack === undefined ? {} : { fellBack }) };
+  const quiet: StageCi = { stage, since, reran, passedHeads: heads, ...(rerunAt === undefined ? {} : { rerunAt }), ...(fellBack === undefined ? {} : { fellBack }) };
   return settle(withResult(withActivity(state, { ...activity, ci: quiet }), task, { ci: { verdict: 'passed' } }), activity.id, 'ci', 'passed');
 }
 
@@ -207,7 +207,7 @@ export function ciRead(state: State, { activityId, at, prs }: Extract<HiveEvent,
   if (block) return failCi(state, wait, block.output, block.names);
   const verdict = ciVerdict(sinceRerun(wait.ci, prs, at), stage);
   const marked: StageCi = verdict.fellBack && !wait.ci.fellBack ? { ...wait.ci, fellBack: true } : wait.ci;
-  if (verdict.kind === 'passed' || isPastCi(state, wait, prs)) return passCi(state, { ...wait, ci: marked });
+  if (verdict.kind === 'passed' || isPastCi(state, wait, prs)) return passCi(state, { ...wait, ci: marked }, prs.map((pr) => pr.head));
   return unpassed(reopened(state, wait, marked, at), { stage, verdict, prs, at, task: wait.task });
 }
 

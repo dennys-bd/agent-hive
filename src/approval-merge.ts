@@ -10,7 +10,7 @@ import { githubFailure, type MergeHostDeps } from './server-pr.js';
 import { githubShown, mergeOnGithub, readGithubMerge } from './server-pr-github.js';
 import { gitlabShown, mergeOnGitlab, readGitlabMerge } from './server-pr-gitlab.js';
 import type { Refusal } from './server-tasks.js';
-import { taskId } from './tasks.js';
+import { stageOf, taskId } from './tasks.js';
 import type { Activity, ApprovalMerge, ApprovalMergePr, Config, HiveEvent, MergeMethod, MergeRefusal, State, Task } from './types.js';
 
 // The end of an approval the server starts (#1240): the task's open PRs merged in order when its stage asks for it, then the stage's end. The
@@ -129,11 +129,15 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     return onBase.length > 0 && onBase.every((read) => read?.state !== 'open'); // an open one on that branch carries the code on
   }
 
-  // A wait's condition taken back while the run is under way, as CI by a push to another of the task's PRs: the run waits for it again
-  const isReopened = ({ activity }: Running): boolean => {
+  // What a wait still asks of this PR: a condition taken back while the run is under way, as CI by a push to another of the task's PRs, or a CI pass
+  // on the commit being merged, since the one in may be an older commit's until the next read
+  const isHeldByWait = ({ activity }: Running, pr: ApprovalMergePr): boolean => {
     const current = state();
     const task = current && taskOfActivity(current, activity.id);
-    return current !== undefined && task !== undefined && pendingConditions(current, task).length > 0;
+    if (!current || !task) return false;
+    const stage = stageOf(current.stages, task.stage);
+    const asksCi = stage?.action === 'wait' && stage.conditions?.includes('ci') === true;
+    return pendingConditions(current, task).length > 0 || (asksCi && activity.ci?.passedHeads?.includes(pr.head) !== true);
   };
 
   // The host's merge, then its answer. One that failed is read again, since the host may have merged it all the same; a read that fails too
@@ -168,7 +172,7 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
       return prs.length > 0;
     }
     if (isStale && pr.state === 'checks') return refuse(now, pr, 'staleBase');
-    if (step === 'wait' || isStale || isReopened(now)) { // stale: one tick for a host that retargets it by itself when the branch is deleted
+    if (step === 'wait' || isStale || isHeldByWait(now, pr)) { // stale: one tick for a host that retargets it by itself when the branch is deleted
       if (pr.state !== 'checks') await write(now, pr, { state: 'checks' });
       return false;
     }

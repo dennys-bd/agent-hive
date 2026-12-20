@@ -36,9 +36,11 @@ test('a running read keeps the counts on activity.ci; a pass drops them, and the
   const running = read(waiting(), RUNNING).state;
   assert.deepEqual([live(running)?.ci?.done, live(running)?.ci?.total, live(running)?.wait?.passed], [1, 2, []]);
   const green = read(running, GREEN).state;
-  assert.deepEqual(Object.keys(live(green)?.ci ?? {}).sort(), ['reran', 'since', 'stage']);
+  assert.deepEqual(Object.keys(live(green)?.ci ?? {}).sort(), ['passedHeads', 'reran', 'since', 'stage']);
   const again = read(green, GREEN);
   assert.deepEqual([live(again.state) === live(green), again.effects], [true, []]);
+  const pushed = read(green, GREEN.map((r) => ({ ...r, head: 'pushed' }))).state;
+  assert.deepEqual([live(pushed)?.ci?.passedHeads, live(pushed)?.wait?.passed], [['pushed'], live(green)?.wait?.passed], 'a push that passed between two reads (#1240)');
 });
 
 test('a failed check fires ciFailed with the logs in {result.ci.output} and the pending approval gone (#1183)', () => {
