@@ -964,10 +964,16 @@ test('the tier fields keep cheap and strong as is; the accessible name starts wi
 });
 
 test('the needs-you dots\' tooltips (#1128): one per status, in both languages', () => {
-  const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval', 'tasks.needsYou.review'] as const;
-  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} in review', '{n} in review, awaiting approval']);
-  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} em review', '{n} em review, aguardando aprovação']);
+  const keys = ['tasks.needsYou.waiting', 'tasks.needsYou.approval'] as const;
+  assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['{n} awaiting you', '{n} in review']);
+  assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['{n} aguardando você', '{n} em review']);
   assert.equal(Object.hasOwn(MESSAGES.en, 'flow.node.waiting') || Object.hasOwn(MESSAGES.pt, 'flow.node.waiting'), false, 'the node reads tasks.needsYou now');
+});
+
+test('the copy of the conditions line, your turn and the approve reason is gone, in both languages (#1268)', () => {
+  for (const key of ['wait.foot.yourTurn', 'wait.foot.waiting', 'wait.foot.title', 'wait.conditions', 'wait.state.passed', 'wait.state.approval', 'tasks.needsYou.review', 'approval.stillToPass']) {
+    assert.equal(key in MESSAGES.en || key in MESSAGES.pt, false, key);
+  }
 });
 
 test('the benchmark run card names the usage rule holding its run (#1151), in both languages', () => {

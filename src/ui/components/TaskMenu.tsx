@@ -24,7 +24,7 @@ import { useOpenConsole } from '@/hooks/use-console';
 import { useTaskMenuKeys } from '@/hooks/use-task-keys';
 import { type MessageKey, t } from '@/i18n';
 import { activitiesOf } from '@/lib/activities';
-import { approveAction, approveLabel, approveReason, takesFeedback } from '@/lib/approve';
+import { approveAction, approveLabel, takesFeedback } from '@/lib/approve';
 import { CreateTargetsContext } from '@/lib/create-targets';
 import { mergeHeading } from '@/lib/merge-words';
 import { answerableActivity, approveCase } from '@/lib/task-state';
@@ -88,7 +88,7 @@ export function DiffItems({ task, state, kit = CONTEXT_KIT }: { task: Task; stat
 
 /** The approval's item and enviar feedback…, then a separator, only while the approval is the user's to answer (#268, #829): every awaiting task
  * takes feedback, a wait on approval included (#685), and none while a session of it is live, where the user answers. The first says what the press
- * does (#1240): create, merge, what is still to pass, or how far a merge is. The task's and the activity's menus render it, each with its kit. */
+ * does (#1240): create, merge, or how far a merge is. The task's and the activity's menus render it, each with its kit. */
 export function ApprovalItems({ task, state, kit, onFeedback }: { task: Task; state: State; kit: MenuKit; onFeedback(): void }) {
   const { hiveSource } = useContext(CreateTargetsContext); // #784: State does not carry it
   const live = answerableActivity(task, state); // the approval and its route are the live activity's (#629)
@@ -100,7 +100,7 @@ export function ApprovalItems({ task, state, kit, onFeedback }: { task: Task; st
   const label = which === 'merging' && merge !== undefined ? `${mergeHeading(merge)}…` : `${approveLabel(task, state, hiveSource)}${which === 'create' ? '…' : ''}`;
   return (
     <>
-      <Item disabled={press === undefined} onSelect={() => press?.()}><Reasoned label={label} reason={which === 'blocked' ? approveReason(task, state) : undefined} /></Item>
+      <Item disabled={press === undefined} onSelect={() => press?.()}>{label}</Item>
       <Item disabled={!takesFeedback(task, state)} onSelect={onFeedback}>{t('task.sendFeedback')}</Item>
       <Separator />
     </>

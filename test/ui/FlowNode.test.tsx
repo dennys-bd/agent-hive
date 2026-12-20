@@ -87,15 +87,15 @@ test('the header counts the tasks out of tries in a destructive ● N beside the
   expect(document.querySelector('.text-destructive')).toBeNull();
 });
 
-test('a review task whose approval is still the user\'s counts in its own ● N in the review colour; a review task with no approval does not (#1128)', () => {
+test('a task whose approval is still the user\'s under an open PR counts as an approval; an open PR alone does not (#1128, #1268)', () => {
   const since = '2026-10-09T10:00:00.000Z';
   const s = state([task('1', { approval: { since } }), task('2', { stopped: true })]);
   // #1125's shape: each task's record holds an open PR, so both read review
   const withPrs: State = { ...s, activityRecords: s.activityRecords.map((r) => ({ ...r, prs: [{ url: `https://github.com/acme/docs/pull/${r.taskIds[0].slice(1)}`, state: 'open' as const }] })) };
   render(<Node s={withPrs} tasks={withPrs.tasks} />);
   const header = screen.getByRole('heading', { level: 3, name: 'Build' }).parentElement as HTMLElement;
-  expect(within(header).getByTitle('1 em review, aguardando aprovação')).toHaveTextContent('● 1');
-  expect(within(header).getByTitle('1 em review, aguardando aprovação')).toHaveClass('text-review');
+  expect(within(header).getByTitle('1 em review')).toHaveTextContent('● 1');
+  expect(within(header).getByTitle('1 em review')).toHaveClass('text-review');
   expect(within(header).queryByText('● 2')).toBeNull();
 });
 

@@ -248,7 +248,7 @@ const en = {
   'approval.startNow': 'start now',
   'approval.queue': 'in order',
   'approval.hint': 'start now resumes the task\'s session. in order, it waits for a free worker.',
-  'approval.approveMerge': 'approve and merge', 'approval.merge': 'merge', 'approval.stillToPass': 'still to pass: {conditions}', // #1240: an approval that merges
+  'approval.approveMerge': 'approve and merge', 'approval.merge': 'merge', // #1240: an approval that merges
   'approval.merge.merging': 'merging…', 'approval.merge.checks': 'waiting for checks', 'approval.merge.checksButton': 'waiting for checks…', 'approval.merge.word.refused': 'merge refused',
   'approval.merge.order': 'on approval, merges in this order', 'approval.merge.afterIssues': 'after creating the issues, merges in this order', 'approval.merge.afterTasks': 'after creating the tasks, merges in this order',
   'approval.merge.mergingOf': 'merging {n} of {m}', 'approval.merge.checksOf': 'waiting for the checks of #{pr} · {k} of {m}', 'approval.merge.stopped': 'merge stopped',
@@ -4073,7 +4073,6 @@ const en = {
   'tasks.list.more': '+{n} tasks',
   'tasks.needsYou.waiting': '{n} awaiting you', // #1128: a needs-you dot's tooltip, one per status
   'tasks.needsYou.approval': '{n} in review',
-  'tasks.needsYou.review': '{n} in review, awaiting approval',
   'tasks.outside.started': 'started', // #578: the outside-the-flow grid's groups and their hints (handoff §7)
   'tasks.outside.startedHint': 'started · stay until you remove them or take them to a flow',
   'tasks.outside.new': 'new',
@@ -4114,22 +4113,16 @@ const en = {
   'settings.transitions.prompt.hint.changesRequested': 'use the stage\'s placeholders',
   'settings.transitions.prompt.hint.merged': 'use the stage\'s placeholders',
   'settings.stages.action.wait': 'wait', // #1181
-  'wait.conditions': 'wait conditions', // #1189: the card's conditions line, one item per condition of the wait stage
   'wait.cond.approval': 'approval',
   'wait.cond.ci': 'CI',
   'wait.cond.reviews': 'reviews',
   'wait.cond.merge': 'merge',
-  'wait.state.passed': 'passed',
-  'wait.state.approval': 'waiting for you',
   'wait.state.pending': 'pending',
   'wait.state.failed': 'failed',
   'wait.state.awaiting': 'awaits a maintainer',
   'wait.state.waitingPr': 'waiting for the PR',
   'wait.state.ci': '{n} of {total} checks done, {running} still running', // done = no longer pending: some may have failed
-  'wait.foot.yourTurn': 'your turn',
   'wait.foot.approvalTitle': 'awaiting your approval',
-  'wait.foot.waiting': 'waiting',
-  'wait.foot.title': 'waiting for {list}',
   'wait.foot.one': 'waiting for {name}', // #1268: the one condition left, then more of them
   'wait.foot.many': 'waiting: {list}',
   'task.prOpen': 'PR open', // #1268: a task with an open PR and no state of its own
@@ -4418,7 +4411,7 @@ const pt: Record<MessageKey, string> = {
   'approval.startNow': 'começar agora',
   'approval.queue': 'na ordem',
   'approval.hint': 'começar agora retoma a sessão da tarefa. na ordem, a tarefa espera um worker livre.',
-  'approval.approveMerge': 'aprovar e mergear', 'approval.merge': 'mergear', 'approval.stillToPass': 'falta passar: {conditions}', // #1240
+  'approval.approveMerge': 'aprovar e mergear', 'approval.merge': 'mergear', // #1240
   'approval.merge.merging': 'mergeando…', 'approval.merge.checks': 'aguardando checks', 'approval.merge.checksButton': 'aguardando checks…', 'approval.merge.word.refused': 'merge recusado',
   'approval.merge.order': 'ao aprovar, mergeia nesta ordem', 'approval.merge.afterIssues': 'depois de criar as issues, mergeia nesta ordem', 'approval.merge.afterTasks': 'depois de criar as tarefas, mergeia nesta ordem',
   'approval.merge.mergingOf': 'mergeando {n} de {m}', 'approval.merge.checksOf': 'aguardando os checks de #{pr} · {k} de {m}', 'approval.merge.stopped': 'merge parado',
@@ -8230,7 +8223,6 @@ const pt: Record<MessageKey, string> = {
   'tasks.list.more': '+{n} tarefas',
   'tasks.needsYou.waiting': '{n} aguardando você',
   'tasks.needsYou.approval': '{n} em review',
-  'tasks.needsYou.review': '{n} em review, aguardando aprovação',
   'tasks.outside.started': 'com atividade',
   'tasks.outside.startedHint': 'iniciadas · ficam até você remover ou levar ao fluxo',
   'tasks.outside.new': 'novas',
@@ -8271,22 +8263,16 @@ const pt: Record<MessageKey, string> = {
   'settings.transitions.prompt.hint.changesRequested': 'use as variáveis da etapa',
   'settings.transitions.prompt.hint.merged': 'use as variáveis da etapa',
   'settings.stages.action.wait': 'aguardar',
-  'wait.conditions': 'condições da espera',
   'wait.cond.approval': 'aprovação',
   'wait.cond.ci': 'CI',
   'wait.cond.reviews': 'revisões',
   'wait.cond.merge': 'merge',
-  'wait.state.passed': 'passou',
-  'wait.state.approval': 'espera você',
   'wait.state.pending': 'pendente',
   'wait.state.failed': 'falhou',
   'wait.state.awaiting': 'aguarda um mantenedor',
   'wait.state.waitingPr': 'aguardando o PR',
   'wait.state.ci': '{n} de {total} checks concluídos, {running} ainda executando',
-  'wait.foot.yourTurn': 'sua vez',
   'wait.foot.approvalTitle': 'aguardando sua aprovação',
-  'wait.foot.waiting': 'aguardando',
-  'wait.foot.title': 'aguardando {list}',
   'wait.foot.one': 'aguardando {name}',
   'wait.foot.many': 'aguardando: {list}',
   'task.prOpen': 'PR aberto',

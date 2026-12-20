@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'vitest';
 import { SECTION_MAX, SECTION_MIN, SIDEBAR_DEFAULTS, clampHeight, entryCounts, lastOpen, needsYou, needsYouCounts, needsYouState, readTasksSidebar, withResize, withToggle, writeTasksSidebar } from '@/lib/tasks-sidebar';
-import type { Activity, State, Task, TaskPr, Worker } from '../../src/types';
+import type { Activity, State, Task, TaskPr, WaitCondition, Worker } from '../../src/types';
 import { activityIdOf, withWork } from '../fixtures/work';
 import { readView, resetViewState } from '@/lib/view-state';
 import { SIDEBAR_STATE } from './sidebar-fixtures.js';
@@ -51,12 +51,12 @@ test('withResize clamps and withToggle flips, each returning a new view and leav
   expect(SIDEBAR_DEFAULTS).toEqual(before);
 });
 
-test('entryCounts: every task, each flow\'s, the ones in no flow; needsYou counts waiting, approval and review apart; sourcesOff is not read (#572, #1128)', () => {
-  const n = (waiting: number, approval: number, review: number) => ({ waiting, approval, review });
+test('entryCounts: every task, each flow\'s, the ones in no flow; needsYou counts waiting and approval apart; sourcesOff is not read (#572, #1128)', () => {
+  const n = (waiting: number, approval: number) => ({ waiting, approval });
   const expected = {
-    all: { total: 5, needsYou: n(1, 2, 0) },
-    flows: { build: { total: 1, needsYou: n(0, 1, 0) }, ship: { total: 2, needsYou: n(1, 0, 0) } },
-    outside: { total: 2, needsYou: n(0, 1, 0) },
+    all: { total: 5, needsYou: n(1, 2) },
+    flows: { build: { total: 1, needsYou: n(0, 1) }, ship: { total: 2, needsYou: n(1, 0) } },
+    outside: { total: 2, needsYou: n(0, 1) },
   };
   resetViewState();
   expect(entryCounts(SIDEBAR_STATE)).toEqual(expected);
@@ -73,27 +73,33 @@ const one = (work: Partial<Activity>, prs: TaskPr[] = [], status?: Worker['statu
   'I1', work, { prs },
 );
 
-test('needsYouState: a session asking is waiting, an approval with no open PR approval, an approval under an open PR review; an open PR alone or a working session asks nothing (#1128)', () => {
+test('needsYouState: a session asking is waiting, an approval approval, an open PR or not; an open PR alone or a working session asks nothing (#1128)', () => {
   expect(needsYouState(ONE, one({}, [], 'waiting'))).toBe('waiting');
   expect(needsYouState(ONE, one(APPROVAL))).toBe('approval');
-  expect(needsYouState(ONE, one(APPROVAL, OPEN))).toBe('review'); // #1125: review wins over approval in taskState, the approval is still the user's
-  expect(needsYouState(ONE, one({ stopped: true }, OPEN))).toBeUndefined(); // review waiting only for CI or the merge
+  expect(needsYouState(ONE, one(APPROVAL, OPEN))).toBe('approval');
+  expect(needsYouState(ONE, one({ stopped: true }, OPEN))).toBeUndefined(); 
   expect(needsYouState(ONE, one(APPROVAL, [], 'working'))).toBeUndefined(); // the session is where the user answers
   expect([needsYou(ONE, one(APPROVAL, OPEN)), needsYou(ONE, one({ stopped: true }, OPEN))]).toEqual([true, false]);
 });
 
 test('needsYouCounts counts each status apart; none on no task (#1128)', () => {
-  expect(needsYouCounts(SIDEBAR_STATE.tasks, SIDEBAR_STATE)).toEqual({ waiting: 1, approval: 2, review: 0 });
-  expect(needsYouCounts([ONE], one(APPROVAL, OPEN))).toEqual({ waiting: 0, approval: 0, review: 1 });
-  expect(needsYouCounts([], SIDEBAR_STATE)).toEqual({ waiting: 0, approval: 0, review: 0 });
+  expect(needsYouCounts(SIDEBAR_STATE.tasks, SIDEBAR_STATE)).toEqual({ waiting: 1, approval: 2 });
+  expect(needsYouCounts([ONE], one(APPROVAL, OPEN))).toEqual({ waiting: 0, approval: 1 });
+  expect(needsYouCounts([], SIDEBAR_STATE)).toEqual({ waiting: 0, approval: 0 });
 });
 
-test('a wait stage: a pending approval counts under approval while CI runs, open PR included; waiting only on CI, reviews or the merge counts for none (#1189)', () => {
+test('a wait counts only once the approval is all it misses, open PR or not; an external wait and a merging approval count for none (#1189, #1268)', () => {
   const since = '2026-12-09T10:00:00.000Z';
-  const holding = { wait: { stage: 'wait', since, passed: [] as never[] }, ...APPROVAL, ci: { stage: 'wait', since, reran: [], done: 1, total: 3 } };
-  const passed = { wait: { stage: 'wait', since, passed: ['approval' as const] }, ci: holding.ci };
-  expect(needsYouCounts([ONE], one(holding))).toEqual({ waiting: 0, approval: 1, review: 0 });
-  expect(needsYouCounts([ONE], one(holding, OPEN))).toEqual({ waiting: 0, approval: 0, review: 1 }); // #1228: the open PR reads review, the approval still answerable
-  expect(needsYouCounts([ONE], one(passed))).toEqual({ waiting: 0, approval: 0, review: 0 });
-  expect(needsYouCounts([ONE], one(passed, OPEN))).toEqual({ waiting: 0, approval: 0, review: 0 });
+  const waiting: Task = { ...ONE, stage: 'wait' };
+  const inWait = (work: Partial<Activity>, prs: TaskPr[] = []): State => {
+    const state = one(work, prs);
+    return { ...state, tasks: [waiting], stages: [...state.stages, { name: 'wait', from: {}, action: 'wait', conditions: ['approval', 'ci'] }] };
+  };
+  const at = (...passed: WaitCondition[]): Partial<Activity> => ({ wait: { stage: 'wait', since, passed } });
+  for (const prs of [[], OPEN]) {
+    expect(needsYouCounts([waiting], inWait({ ...APPROVAL, ...at() }, prs))).toEqual({ waiting: 0, approval: 0 });
+    expect(needsYouCounts([waiting], inWait({ ...APPROVAL, ...at('ci') }, prs))).toEqual({ waiting: 0, approval: 1 });
+    expect(needsYouCounts([waiting], inWait(at('approval'), prs))).toEqual({ waiting: 0, approval: 0 });
+  }
+  expect(needsYouCounts([ONE], one({ approval: { since, merge: { state: 'running', prs: [] } } }, OPEN))).toEqual({ waiting: 0, approval: 0 });
 });

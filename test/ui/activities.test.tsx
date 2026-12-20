@@ -178,6 +178,7 @@ test('an activity waiting for CI is listed with no run, so the waiting task show
   const waiting: WithWork = { ...task(1), ci: { stage: 'ci', since: T0, reran: [] }, wait: { stage: 'ci', since: T0, passed: [] } };
   const listed = activitiesOf(withPointedWork({ tasks: [waiting, task(2)], workers: [], terminals: [], workspaces: [], activities: [], activityRecords: [] })).filter(isTask);
   expect(ids(listed)).toEqual(['I1']);
+  expect(listed[0].status).toBe('external');
 });
 
 test('an activity whose only run slept before its first prompt sleeps: the run keeps no session yet (#931)', () => {
@@ -190,13 +191,15 @@ test('an activity whose only run slept before its first prompt sleeps: the run k
   expect([own?.sleeping, local?.sleeping]).toEqual([true, true]);
 });
 
-test('a task queued in its prompt stage, with a handover, an open PR, no worker and auto on, is not review once the stages are given; without them it still reads review (#264)', () => {
+test('a task queued in its prompt stage, with a handover, an open PR, no worker and auto on, has no open PR to show once the stages are given; without them it does (#264, #1268)', () => {
   const queued: WithWork = { ...task(1), worktree: '/w/1', handover: { prompt: 'CI failed' } };
   const record = { id: 'a-I1', taskIds: ['I1'], sessions: [], prs: [{ url: 'https://github.com/o/r/pull/7', state: 'open' as const }] };
   const slice = movedWork({ tasks: [queued], workers: [], terminals: [], workspaces: [], activities: [], activityRecords: [record] });
   const stages: Stage[] = [{ name: 'dev', from: { board: ['Ready'] }, prompt: '/hive-build {url}' }];
-  expect(activitiesOf(slice).filter(isTask).map((a) => a.status)).toEqual(['review']);
-  expect(activitiesOf({ ...slice, stages }).filter(isTask).map((a) => a.status)).toEqual(['empty']);
+  const [only] = activitiesOf(slice).filter(isTask);
+  expect([only.status, only.isPrOpen]).toEqual(['empty', true]);
+  const [queuedOnly] = activitiesOf({ ...slice, stages }).filter(isTask);
+  expect([queuedOnly.status, queuedOnly.isPrOpen]).toEqual(['empty', undefined]);
 });
 
 test('a kept terminal names the live captured run of its own activity running in it; another activity\'s run or a sleeping terminal names none (#347)', () => {

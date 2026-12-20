@@ -12,8 +12,6 @@ import { taskAutoBadge } from '@/lib/auto-badge';
 import { type TaskDragHandlers, dragHint } from '@/components/task-drag';
 import { ApproveButton } from '@/components/ApproveButton';
 import { TaskMenu } from '@/components/TaskMenu';
-import { ciProgress, ciTone } from '@/components/CiProgress';
-import { WaitConditions, pendingList, waitConditions } from '@/components/WaitConditions';
 import { SyncLine } from '@/components/ForkSyncNotice';
 import { commandsProgress, evaluateProgress, isStartFailure, StageOutputButton, taskError } from '@/components/CommandsProgress';
 import { inheritedIds } from '@/components/BlockersSection';
@@ -28,7 +26,8 @@ import { childSegments, countOf } from '@/lib/tree-view';
 import { mergeWord } from '@/lib/merge-words';
 import { viaTries } from '@/lib/tries';
 import { STATUS_BORDER, STATUS_TEXT, type TaskState } from '@/lib/status';
-import { answerableActivity, backoffUntil, isExhausted, isLive, semaphoreWait, taskState } from '@/lib/task-state';
+import { answerableActivity, backoffUntil, isExhausted, isPrOpen, semaphoreWait, taskState } from '@/lib/task-state';
+import { waitText } from '@/lib/wait-text';
 import { SemaphoreLine } from '@/components/SemaphoreLine';
 import { backoffLabel } from '@/lib/usage';
 import { progressLine } from '@/lib/progress-line';
@@ -103,7 +102,7 @@ const TONE_RING: Record<Tone, string> = {
   empty: 'ring-ring/35', working: 'ring-working/35', waiting: 'ring-waiting/35', review: 'ring-review/35', approval: 'ring-review/35', external: 'ring-external/35', backoff: 'ring-backoff/35', destructive: 'ring-destructive/35',
 };
 
-export interface TaskStatus { tone?: Tone; text?: string; title?: string }
+export interface TaskStatus { tone?: Tone; text?: string; title?: string; isPrOpen?: true } // isPrOpen (#1268): light blue words, no tone, so no border
 
 // #54: the blockers the ⊘ line names. An epic's blockedBy holds its open sub-issues too, and its footer already counts its children, so
 // those are left out; a sub-issue off the Project is not a task here and still shows, until #55's Item.blockers tells them apart
@@ -135,53 +134,42 @@ function waitingText(task: Task, state: State): string {
   return t('task.waitingChildren', { done, total });
 }
 
-// #1189: a wait with no live session of the task: your turn while its approval is pending, even with CI running (#1228: in review colour under an
-// open PR, titled awaiting review, since the state reads review there), else aguardando in the
-// task's own colour (review with an open PR, else working), the title naming what it still waits for. A live session keeps its own foot (#829)
-function waitFoot(task: Task, state: State, current: TaskState): TaskStatus | undefined {
-  const items = waitConditions(task, state);
-  if (items === undefined || workersOf(state, task).some((worker) => isLive(worker.status))) return undefined;
-  const live = activityOf(state, task.item.itemId);
-  if (live?.approval !== undefined) return { tone: current === 'new' ? undefined : current, text: t('wait.foot.yourTurn'), title: current === 'approval' ? t('wait.foot.approvalTitle') : statusText(current) };
-  const error = live?.error; // a refused onStart action leaves the wait running: its reason must show over aguardando
-  if (error !== undefined) return { text: taskError(error) };
-  const list = pendingList(items);
-  return { tone: current === 'new' ? undefined : current, text: t('wait.foot.waiting'), title: list === '' ? undefined : t('wait.foot.title', { list }) };
-}
-
 // What the footer says (#542): a show epic's wait for its children (#31: it never runs, so
-// no other state is its own), then out of tries (#913), then a failed start (#945), then the task's state (#663: its sessions' worst at work, else aguardando
-// review, else aguardando aprovação), the precedence the border always had (#229, #268, #279); in muted the worktree setup (#351), a spawn
-// error or the blocker. Nothing otherwise
+// no other state is its own), then out of tries (#913), then a failed start (#945), then how far the approval's merge is (#1240), then what an
+// external wait still waits for (#1268), then the task's state (#663: its sessions' worst at work, else review), the precedence the border always
+// had (#229, #268, #279); in muted the worktree setup (#351) or a spawn error; last, in words alone, its open PR. Nothing otherwise
 export function taskStatus(task: Task, state: State): TaskStatus {
-  const error = activityOf(state, task.item.itemId)?.error;
+  const live = activityOf(state, task.item.itemId); // the run fields are the live activity's (#629)
+  const error = live?.error;
   if (task.item.epic !== undefined) { // #31: a refused end action freezes the epic (followEpics skips it), so its error must show over the wait
     return error === undefined ? { text: waitingText(task, state) } : { tone: 'destructive', text: taskError(error) };
   }
   if (error !== undefined && isExhausted(task, state)) return { tone: 'destructive', text: taskError(error) }; // #913: halted, worse than a question
   if (isStartFailure(error) && workersOf(state, task).length === 0) return { tone: 'destructive', text: taskError(error) }; // #945: a failed start, red; a live worker's status wins
   const current = taskState(task, state);
-  const merge = mergeWord(answerableActivity(task, state)?.approval?.merge); // #1240: merging, waiting for checks, or refused, over any wait's words
-  if (merge !== undefined) return { tone: current === 'new' ? undefined : current, text: merge };
-  const held = waitFoot(task, state, current); // #1189: a wait's own words, before any progress of its CI
-  if (held !== undefined) return held;
-  const live = activityOf(state, task.item.itemId); // the run fields are the live activity's (#629)
+  const merge = answerableActivity(task, state)?.approval?.merge;
+  const merging = mergeWord(merge); // #1240: merging, waiting for checks, or refused, over any wait's words
+  if (merging !== undefined) return { tone: merge?.state === 'refused' ? 'destructive' : 'external', text: merging };
+  if (current === 'external') {
+    if (error !== undefined) return { text: taskError(error) }; // #1189: a refused onStart action leaves the wait running: its reason must show over it
+    const { text, title, isFailed } = waitText(task, state);
+    return { tone: isFailed ? 'destructive' : 'external', text, title };
+  }
   const byAction = current === 'working' && workersOf(state, task).length === 0 && inAction(live); // #15: working is the stage action's, its progress below says which
   const reported = current === 'working' && !byAction ? progressLine(workersOf(state, task), Date.now()) : undefined; // F5F62API-3: the worker's own line, only while it works
   if (reported) return { tone: 'working', ...reported };
-  if (current !== 'empty' && current !== 'new' && !byAction) return { tone: current, text: current === 'backoff' ? backoffLabel(backoffUntil(task, state), Date.now()) : statusText(current) }; // #805: with the time left
+  if (current !== 'empty' && current !== 'new' && !byAction) {
+    const text = current === 'backoff' ? backoffLabel(backoffUntil(task, state), Date.now()) : statusText(current); // #805: with the time left
+    return { tone: current, text, title: current === 'approval' && live?.wait !== undefined ? t('wait.foot.approvalTitle') : undefined };
+  }
   const setup = live?.setup;
   if (setup) return { text: setup.step === undefined ? t('event.starting') : t('task.setupStep', { detail: setup.step }) };
   const progress = commandsProgress(task, state) ?? evaluateProgress(task, state); // #755, #877: a held stage's line, after the setup's own
   if (progress !== undefined) return { text: progress };
-  const waiting = ciProgress(task, state); // #834: a wait's CI in the working colour: the task is at work, with no worker
-  if (waiting !== undefined) {
-    const tone = ciTone(task, state); // #854: muted while a maintainer must act, destructive with no re-run
-    return tone === undefined ? { text: waiting } : { tone, text: waiting };
-  }
-  if (live?.error !== undefined) return { text: taskError(live.error) }; // #755, #834: a stage action's failure in the viewer's language
+  if (error !== undefined) return { text: taskError(error) }; // #755, #834: a stage action's failure in the viewer's language
   if (byAction) return { tone: 'working', text: statusText('working') }; // an action whose progress has nothing to say yet
-  return current === 'new' ? { text: statusText('new') } : {}; // #727: new, muted; #54: a blocker has its own line, not the footer
+  if (current === 'new') return { text: statusText('new') }; // #727: new, muted; #54: a blocker has its own line, not the footer
+  return isPrOpen(task, state) ? { text: t('task.prOpen'), isPrOpen: true } : {};
 }
 
 // The title (#134, 1b): the workspace's colour square before the id, its name as the square's title, two lines at most. No square when no rule
@@ -282,6 +270,11 @@ export const openOnClick = (itemId: string, onOpen?: (taskId: string) => void) =
   onOpen(itemId);
 };
 
+// #1268: nothing for the user to press while something outside holds the wait; the card's own click opens the details, whose stop ends it. A merge
+// the approval started keeps its abrir (#1240), and the list's row its button, as its screen draws it
+const isHeldOutside = (task: Task, state: State): boolean =>
+  taskState(task, state) === 'external' && !isApprovalMerging(activityOf(state, task.item.itemId));
+
 interface FlowTaskProps {
   task: Task; state: State; dragHandlers: TaskDragHandlers; isDimmed: boolean; isDropBefore: boolean;
   isSelected: boolean; // the task the detail panel shows (redesign 10)
@@ -291,17 +284,26 @@ interface FlowTaskProps {
   isFaded?: boolean; // #35: outside the flow's focus
 }
 
+// #1268: what an external wait waits for wraps between its conditions instead of being cut, so a count never parts from its name
+const unbroken = (text: string): string => text.replaceAll(' · ', '\u00a0·\u00a0');
+
 // #719: the status and what follows it clip between the auto badge and the button, so the button never crosses the card's border at any
 // column width; clipped, the status and the tries show in full on hover
 function FooterStatus({ task, state, status, tries }: { task: Task; state: State; status: TaskStatus; tries: string | undefined }) {
   const groupRef = useRef<HTMLSpanElement>(null);
   const statusRef = useRef<HTMLSpanElement>(null); // an ellipsized status leaves the group unclipped, so it is measured on its own
   const waitFor = status.tone === 'backoff' && backoffUntil(task, state) === undefined ? semaphoreWait(task, state)?.semaphore : undefined; // only on the wait's own aguardando, never on a question's or an API backoff's word
+  const isWaiting = status.tone === 'external';
+  const colour = status.isPrOpen ? 'text-external' : status.tone ? TONE_TEXT[status.tone] : 'text-muted-foreground';
   const full = [status.text, tries].filter((part) => part !== undefined).join(' · ');
   return (
     <CutTitle text={full} cutRef={[groupRef, statusRef]}>
       <span ref={groupRef} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-        {status.text !== undefined && <span ref={statusRef} title={status.title ?? (waitFor === undefined ? undefined : t('semaphore.waitTitle', { sem: waitFor }))} className={`min-w-0 truncate ${status.tone ? TONE_TEXT[status.tone] : 'text-muted-foreground'}`}>{status.text}</span>}
+        {status.text !== undefined && (
+          <span ref={statusRef} title={status.title ?? (waitFor === undefined ? undefined : t('semaphore.waitTitle', { sem: waitFor }))} className={`min-w-0 ${isWaiting ? 'whitespace-normal' : 'truncate'} ${colour}`}>
+            {isWaiting ? unbroken(status.text) : status.text}
+          </span>
+        )}
         <DismissErrorButton task={task} state={state} />
         {tries !== undefined && <span className="shrink-0 text-muted-foreground">{tries}</span>}
         <StageOutputButton task={task} state={state} />
@@ -347,11 +349,10 @@ export function FlowTask({ task, state, dragHandlers, isDimmed, isDropBefore, is
       <BlockedLine task={task} state={state} />
       <ListingLine task={task} />
       <SemaphoreLine task={task} state={state} />
-      <WaitConditions task={task} state={state} />
       <div className="flex min-w-0 items-center gap-1.5 text-xs">
         {task.auto && !isParent && task.item.epic === undefined && <span className={`shrink-0 rounded-sm border px-1 font-medium ${taskAutoBadge(task, state)}`}>{t('flow.auto')}</span>}
         <FooterStatus task={task} state={state} status={status} tries={tries} />
-        <span className="ml-auto flex shrink-0 items-center gap-1.5"><TaskButton task={task} state={state} onOpen={onOpen} /></span>
+        {!isHeldOutside(task, state) && <span className="ml-auto flex shrink-0 items-center gap-1.5"><TaskButton task={task} state={state} onOpen={onOpen} /></span>}
       </div>
     </li>
   );

@@ -49,12 +49,12 @@ test('done: the last stage with no prompt or with delete activity; a last stage 
 
 test('by status: waiting, approval, working, review, stopped; the status is the activity\'s own, an activity with no working session is empty, and stopped; done last as finalizado (#586, #663)', () => {
   const list = [
-    activity('1', 'dev', live('review')), activity('2', 'dev'), activity('3', 'review', live('waiting')),
+    activity('1', 'dev', live('external')), activity('2', 'dev'), activity('3', 'review', live('waiting')),
     activity('4', 'done'), activity('5', 'dev', live('approval')), activity('6', 'dev', { status: 'working' }),
   ];
   expect(shape(groupActivities(list, 'status', FLOWS))).toEqual([
     ['esperando você', ['3'], false], ['review', ['5'], false], ['trabalhando', ['6'], false],
-    ['aguardando review', ['1'], false], ['parada', ['2'], false], ['finalizado', ['4'], true],
+    ['espera externa', ['1'], false], ['parada', ['2'], false], ['finalizado', ['4'], true],
   ]);
 });
 
@@ -97,18 +97,16 @@ test('a collapsed workspace\'s summary: the count, then the waiting ones, else t
   expect(workspaceSummary([])).toBe('');
 });
 
-test('a collapsed workspace counts a review whose approval is still the user\'s, after waiting and approval; a review with none is not counted (#1228)', () => {
-  const held: TaskActivity = { ...activity('1', 'review', { status: 'review' }), ...taskPairOf('I1', { approval: { since: T0 } }) };
-  const plain = activity('2', 'review', { status: 'review' });
-  const approval = activity('3', 'dev', { status: 'approval' });
-  expect(workspaceSummary([held, plain])).toBe('2 · 1 aguardando review');
-  expect(workspaceSummary([held, approval])).toBe('2 · 1 review');
-  expect(workspaceSummary([plain])).toBe('1');
+test('a collapsed workspace counts the approvals and no external wait (#1228, #1268)', () => {
+  const outside = activity('1', 'review', { status: 'external' });
+  const approval = activity('2', 'dev', { status: 'approval' });
+  expect(workspaceSummary([outside, approval])).toBe('2 · 1 review');
+  expect(workspaceSummary([outside])).toBe('1');
 });
 
 const T0 = '2026-10-01T10:00:00.000Z';
 
-test('by status: the task state groups a stopped activity, under review with an open PR (an approval too), under approval with no worker; a merged or closed PR alone is stopped (#586, #663)', () => {
+test('by status: the task state groups a stopped activity, an approval with an open PR or not is review; an open PR alone is stopped (#586, #663, #1268)', () => {
   const fixture = (id: string, extra: Partial<WithWork> = {}): WithWork => ({ ...task(id, 'dev'), worktree: `/w/${id}`, ...extra });
   // #629: the PRs are the activity's record's
   const prs = (id: string, state: PrState): ActivityRecord => ({ id: activityIdOf(`I${id}`), taskIds: [`I${id}`], sessions: [], prs: [{ url: `https://github.com/o/r/pull/${id}`, state }] });
@@ -116,7 +114,7 @@ test('by status: the task state groups a stopped activity, under review with an 
   const slice: Slice = { tasks: [], workers: [], terminals: [], workspaces: [], activities: [], activityRecords: [prs('1', 'open'), prs('3', 'open'), prs('4', 'merged'), prs('5', 'closed')] };
   const list = activitiesOf(withTasks(slice, [fixture('1'), fixture('2', approval), fixture('3', approval), fixture('4'), fixture('5')])).filter(isTask);
   expect(shape(groupActivities(list, 'status', FLOWS))).toEqual([
-    ['review', ['2'], false], ['aguardando review', ['1', '3'], false], ['parada', ['4', '5'], false],
+    ['review', ['2', '3'], false], ['parada', ['1', '4', '5'], false],
   ]);
 });
 

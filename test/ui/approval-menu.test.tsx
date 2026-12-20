@@ -9,7 +9,7 @@ import { firstFlow } from './flow-of.js';
 beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', vi.fn(async () => new Response('{"prs":[]}'))); });
 afterEach(() => vi.unstubAllGlobals());
 
-test('the menu says the same press: off with the reason, how far the merge is, criar issues…; feedback is off only while it merges (#1240)', async () => {
+test('the menu says the same press: how far the merge is, criar issues…; feedback is off only while it merges (#1240)', async () => {
   const flow = (setup: Awaiting) => <Flow state={awaitingState(setup)} flow={firstFlow(awaitingState(setup))} />;
   const { rerender } = render(flow({}));
   fireEvent.contextMenu(screen.getByText('#1 Task 1').closest('li')!);
@@ -21,7 +21,8 @@ test('the menu says the same press: off with the reason, how far the merge is, c
   const feedback = ['enviar feedback…', null];
   expect(items({})).toEqual([['aprovar e mergear', null], feedback]);
   expect(items({ onApprove: ['createTasks'], result: { decomposition: 'decomposition.md' } })).toEqual([['criar issues…', null], feedback]);
-  expect(items({ wait: { conditions: ['approval', 'ci', 'merge'], passed: [] } })).toEqual([['aprovar e mergearfalta passar: CI', 'true'], feedback]);
+  rerender(flow({ wait: { conditions: ['approval', 'ci', 'merge'], passed: [] } }));
+  expect(screen.queryByRole('menuitem', { name: /aprovar|feedback/ })).not.toBeInTheDocument(); // #1268: CI holds the wait
   expect(items({ merge: runOf('running', { state: 'checks' }) })).toEqual([['aguardando checks…', 'true'], feedback]);
   expect(items({ merge: runOf('running', { state: 'merging' }) })).toEqual([['mergeando 2 de 2…', 'true'], ['enviar feedback…', 'true']]);
 });
