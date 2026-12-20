@@ -6,7 +6,7 @@ import { taskWorkspace } from './config.js';
 import { workspaceBase } from './fork.js';
 import { PROMPT_MESSAGE, promptText } from './merge-prompt.js';
 import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
-import { createsPending, heldConditions, isApprovalMerging, isMergingNow, MERGING_MESSAGE } from './on-approve.js';
+import { createsPending, heldConditions, isApprovalHeld, isApprovalMerging, isMergingNow, MERGING_MESSAGE, pendingConditions } from './on-approve.js';
 import { withoutControls } from './pty-paste.js';
 import type { TaskRouteDeps, Refusal } from './server-tasks.js';
 import { type Config, type Task, type TaskApproval, FEEDBACK_MAX, type HiveEvent, type State, type Trigger } from './types.js';
@@ -70,8 +70,7 @@ export function awaitsCreation(state: State, task: Task, config: Pick<Config, 'c
 }
 
 // #1268: what outside the user still holds the wait refuses both answers
-function heldWait(state: State, task: Task): Refusal | undefined {
-  const held = heldConditions(state, task);
+function heldWait(state: State, task: Task, held = heldConditions(state, task)): Refusal | undefined {
   return held.length === 0 ? undefined : { status: HTTP_CONFLICT, message: `falta passar: ${held.join(', ')}` };
 }
 
@@ -80,7 +79,7 @@ function heldWait(state: State, task: Task): Refusal | undefined {
 function heldApproval(activityId: string, task: Task, state: State, config: Pick<Config, 'comb'>): Refusal | undefined {
   if (awaitsCreation(state, task, config)) return { status: HTTP_CONFLICT, message: DECOMPOSITION_MESSAGE };
   if (isApprovalMerging(state.activities.find((a) => a.id === activityId))) return { status: HTTP_CONFLICT, message: MERGING_MESSAGE };
-  return heldWait(state, task);
+  return heldWait(state, task) ?? heldWait(state, task, pendingConditions(state, task)); // pending: a decomposition with nowhere to go holds no wait, yet its PR's merge does
 }
 
 /** What the approval routes take (#268, #1240): the server's one end of an approval, and the PRs it would merge. */
@@ -115,7 +114,7 @@ export function registerApprovalRoutes(app: Express, { requireLive, dispatch, ap
   on('post', 'feedback', false, async (req, res, { state, runtime }, { task }) => {
     const id = activityParam(req);
     if (isMergingNow(state.activities.find((a) => a.id === id))) return refuse(res, { status: HTTP_CONFLICT, message: MERGING_MESSAGE }); // #1240
-    const held = heldWait(state, task);
+    const held = isApprovalHeld(state, task) ? heldWait(state, task) : undefined;
     if (held !== undefined) return refuse(res, held);
     const next = feedbackEvent(id, req.body, task, state, runtime.config);
     if (!('type' in next)) return refuse(res, next); // not 'status': benchmarkRunEnded carries one too

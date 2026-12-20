@@ -1,6 +1,8 @@
 // What a task's state reads outside its card (#1268): the list, the tree, the project table, the worktrees and the details, so none words it apart.
+import { activityOf } from '../../activities.js';
 import type { Task } from '../../types.js';
 import { statusText, t } from '@/i18n';
+import { mergeWord } from '@/lib/merge-words';
 import { STATUS_DOT, STATUS_TEXT } from '@/lib/status';
 import { isPrOpen, runningWord, type TaskStateInput, taskState } from '@/lib/task-state';
 import { waitText } from '@/lib/wait-text';
@@ -16,6 +18,8 @@ export function stateWord(task: Task, state: TaskStateInput): StateWord {
     const { text, title, isFailed } = waitText(task, state);
     return { text, title, className: isFailed ? 'text-destructive' : STATUS_TEXT.external, dot: isFailed ? 'bg-destructive' : STATUS_DOT.external };
   }
+  const merge = activityOf(state, task.item.itemId)?.approval?.merge;
+  if (status === 'approval' && merge?.state === 'refused') return { text: mergeWord(merge) ?? statusText(status), className: 'text-destructive', dot: 'bg-destructive' };
   if (isPrOpen(task, state)) return { text: t('task.prOpen'), className: STATUS_TEXT.external };
   return { text: statusText(status), className: STATUS_TEXT[status], dot: STATUS_DOT[status] };
 }

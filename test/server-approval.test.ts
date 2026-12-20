@@ -121,6 +121,21 @@ test('approve on a wait that merges is 409 naming the conditions still to pass, 
   assert.equal(ready.events[0]?.type, 'approvalMerge');
 });
 
+test('feedback withdraws an approval whose merge waits for checks, also when CI was taken back under it (#1240, #1268)', async (t) => {
+  const stages: Stage[] = [{ name: 'Brainstorm', from: {}, action: 'wait', conditions: ['approval', 'ci'], onApprove: ['merge'] }, ...STAGES.slice(1)];
+  const merge: TaskApproval['merge'] = { state: 'running', prs: [{ url: PR, method: 'squash', head: 'a'.repeat(40), state: 'checks' }] };
+  const s = await routes(t, { since: SINCE, merge }, { stages, prs: OPEN, comb: { sources: [], workspaces: [] }, work: { wait: { stage: 'Brainstorm', since: SINCE, passed: [] } } });
+  assert.equal((await send(`${s.base}/feedback`, { text: 'no', start: false })).status, 200);
+  assert.deepEqual(s.events.map((e) => e.type), ['feedback']);
+});
+
+test('approve on a wait that creates and merges with nowhere to write its decomposition is 409 naming what still holds the merge (#1268)', async (t) => {
+  const stages: Stage[] = [{ name: 'Brainstorm', from: {}, action: 'wait', conditions: ['approval', 'ci'], onApprove: ['createTasks', 'merge'] }, ...STAGES.slice(1)];
+  const s = await routes(t, { since: SINCE }, { stages, prs: OPEN, comb: { sources: [], hiveSource: false }, result: { decomposition: 'decomposition.md' }, work: { wait: { stage: 'Brainstorm', since: SINCE, passed: [] } } });
+  const res = await send(`${s.base}/approve`, { heads });
+  assert.deepEqual([res.status, await res.json(), s.events], [409, { error: 'falta passar: ci' }, []]);
+});
+
 test('GET …/approval/merge lists the PRs an approval would merge with their methods; 409 on a task awaiting nothing (#1240)', async (t) => {
   const s = await routes(t, { since: SINCE }, { stages: MERGES, prs: OPEN });
   assert.deepEqual(await (await fetch(`${s.base}/approval/merge`)).json(), { prs: [{ url: PR, methods: ['squash', 'merge'], head: 'a'.repeat(40) }] });

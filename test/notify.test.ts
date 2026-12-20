@@ -39,6 +39,26 @@ test('approval: a new approval.since notifies, the worker holding the Stop or re
   assert.deepEqual(keys(held, released), [], 'the hold released: the same gate');
 });
 
+test('approval: one whose wait something outside still holds notifies only once the last of it passes, when the task is the user\'s (#1268)', () => {
+  const at = (passed: ('ci' | 'merge')[]): State => state({
+    stages: [{ name: 'build', from: {}, action: 'wait', conditions: ['approval', 'ci', 'merge'] }],
+    activities: [{ ...ACTIVITY, approval: { since: SINCE }, wait: { stage: 'build', since: SINCE, passed } }, LOCAL],
+  });
+  assert.deepEqual(keys(state(), at([])), []);
+  assert.deepEqual(keys(at([]), at(['ci'])), []);
+  assert.deepEqual(keys(at(['ci']), at(['ci', 'merge'])), [`approval:a1:${SINCE}`]);
+  assert.deepEqual(keys(at(['ci', 'merge']), at(['ci', 'merge'])), []);
+});
+
+test('approval: CI taken back and passed again while the approval merges notifies nothing: it was answered (#1268)', () => {
+  const merge = { state: 'running' as const, prs: [{ url: pr(7).url, method: 'squash' as const, head: 'a'.repeat(40), state: 'checks' as const }] };
+  const at = (passed: 'ci'[]): State => state({
+    stages: [{ name: 'build', from: {}, action: 'wait', conditions: ['approval', 'ci'], onApprove: ['merge'] }],
+    activities: [{ ...ACTIVITY, approval: { since: SINCE, merge }, wait: { stage: 'build', since: SINCE, passed } }, LOCAL],
+  });
+  assert.deepEqual([keys(at(['ci']), at([])), keys(at([]), at(['ci']))], [[], []]);
+});
+
 test('approval: an approval holding a verdict names it in the body, as written; one without keeps the plain body (#693)', (ctx) => {
   ctx.after(() => setLanguage('en'));
   setLanguage('en');

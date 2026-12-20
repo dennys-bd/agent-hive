@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react';
 import { activityOf, prsOf } from '../../activities';
+import { isApprovalHeld } from '../../on-approve';
 import { mergeOrderBlocker, prRepo } from '../../pull-requests';
 import { prHostName } from '../../repo-host';
 import { answerable } from '../../transitions';
@@ -37,13 +38,13 @@ function Head({ tone, title, facts }: { tone: string; title: string; facts: stri
 
 // resolve in the activity (handoff 03, #379): on a task awaiting approval whose stage takes feedback, the merge-from-base prompt goes out as
 // started feedback by the feedback route's own rule (answerable), even while a session of the task is live, so the flow redoes its checks;
-// on any other task the dialog picks the session it goes to
+// on any other task the dialog picks the session it goes to, and so it does while something outside holds the wait (#1268), which refuses feedback
 function ResolveButton({ task, base, state }: { task: Task; base: string; state: State }) {
   const [isSending, setSending] = useState(false);
   const [isPicking, setPicking] = useState(false);
   const resolve = (): void => {
     const activity = activityOf(state, task.item.itemId);
-    if (activity?.approval === undefined || !answerable(state, task, 'feedback', activity.wait !== undefined)) {
+    if (activity?.approval === undefined || isApprovalHeld(state, task) || !answerable(state, task, 'feedback', activity.wait !== undefined)) {
       setPicking(true);
       return;
     }

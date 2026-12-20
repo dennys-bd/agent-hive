@@ -1,6 +1,7 @@
 // The macOS notifications' facts (#199): what changed between two /events payloads that needs the user. Pure and Electron-free, so
 // node:test covers it; notify-viewer.ts shows the result. Derived from State, not from facts.jsonl: its records carry no titles (#742).
 import { localWorkspaceOf, recordOf, taskOfActivity } from './activities.js';
+import { isApprovalHeld } from './on-approve.js';
 import { taskId, taskLabel } from './tasks.js';
 import { type Activity, type EventsPayload, NOTIFICATION_KINDS, type NotificationKind, type NotificationSettings, type State } from './types.js';
 import { type MessageKey, t } from './ui/i18n.js';
@@ -35,11 +36,11 @@ function waitingOf(prev: State, next: State): HiveNotification[] {
 }
 
 // A live activity whose `read` value is set and differs from prev's for the same id: a new approval gate, a new error. `body` writes its text
-function activityChanges(kind: NotificationKind, read: (a: Activity) => string | undefined, body = (_a: Activity): string => t(BODY[kind])): (prev: State, next: State) => HiveNotification[] {
+function activityChanges(kind: NotificationKind, read: (a: Activity, state: State) => string | undefined, body = (_a: Activity): string => t(BODY[kind])): (prev: State, next: State) => HiveNotification[] {
   return (prev, next) => next.activities.flatMap((activity) => {
-    const value = read(activity);
+    const value = read(activity, next);
     const before = prev.activities.find((a) => a.id === activity.id);
-    if (value === undefined || (before !== undefined && read(before) === value)) return [];
+    if (value === undefined || (before !== undefined && read(before, prev) === value)) return [];
     const subject = subjectOf(next, activity.id);
     return subject ? [make(kind, `${kind}:${activity.id}:${value}`, subject, body(activity))] : [];
   });
@@ -55,13 +56,20 @@ function prsOf(prev: State, next: State): HiveNotification[] {
   });
 }
 
-// #693: an approval that holds a verdict names it, as the agent wrote it; the key stays since's, so the same gate never notifies twice
+// #693: an approval that holds a verdict names it, as the agent wrote it; the key stays since's, so a standing gate never notifies twice
 const approvalBody = (a: Activity): string =>
   (a.approval?.verdict === undefined ? t(BODY.approval) : t('notify.approvalVerdict', { verdict: a.approval.verdict }));
 
+// #1268: an approval is the user's only once nothing outside holds its wait, so it notifies then, and again when a passed condition is taken
+// back and returns. One already merging was answered: a CI taken back under it must not ask again
+function approvalSince(activity: Activity, state: State): string | undefined {
+  const task = taskOfActivity(state, activity.id);
+  return task !== undefined && isApprovalHeld(state, task) ? undefined : activity.approval?.since;
+}
+
 const DERIVE: Record<NotificationKind, (prev: State, next: State) => HiveNotification[]> = {
   waiting: waitingOf,
-  approval: activityChanges('approval', (a) => a.approval?.since, approvalBody), // held (status approval) or released (#321)
+  approval: activityChanges('approval', approvalSince, approvalBody), // held (status approval) or released (#321)
   pr: prsOf,
   failed: activityChanges('failed', (a) => a.error), // a spawn, a run, a commands stage, a wait or a source action that failed
 };

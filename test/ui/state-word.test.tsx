@@ -1,5 +1,6 @@
 // .tsx without JSX: vitest.config.ts only picks test/ui/**/*.test.tsx
 import { beforeEach, expect, test } from 'vitest';
+import { statusTone, statusWord } from '@/components/DetailSections';
 import { setLanguage } from '@/i18n';
 import { stateWord } from '@/lib/state-word';
 import type { Activity, Stage, Task, TaskPr } from '../../src/types';
@@ -35,4 +36,10 @@ test('an approval left alone is review in dark blue; a merging one says how far 
 test('an idle task with an open PR says PR open, with no dot; with none it has its own state (#1268)', () => {
   expect(stateWord(TASK, stateOf({ stopped: true }, OPEN))).toEqual({ text: 'PR open', className: 'text-external' });
   expect(stateWord(TASK, stateOf({ stopped: true }))).toEqual({ text: 'empty', className: 'text-muted-foreground', dot: 'bg-empty' });
+});
+
+test('a refused merge is said in red, as the card says it; the status box keeps review, its list saying what stopped (#1240, #1268)', () => {
+  const refused = stateOf({ approval: { since, merge: { state: 'refused', prs: [{ url: 'https://github.com/acme/r/pull/1', method: 'squash', head: 'a'.repeat(40), state: 'refused', refusal: 'conflict' }] } } });
+  expect(stateWord(TASK, refused)).toEqual({ text: 'merge refused', className: 'text-destructive', dot: 'bg-destructive' });
+  expect([statusWord(TASK, refused, 0), statusTone(TASK, refused)]).toEqual(['review', 'text-review']);
 });

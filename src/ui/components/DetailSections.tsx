@@ -11,7 +11,7 @@ import { continuable, SESSION_ID_CHARS, sessionsOf, taskLabel, workersOf } from 
 import { prGroups, prNumber, repoName, type PrGroup, type PrLine } from '../../pull-requests';
 import type { Task, TaskFile, TaskUsage, Session, OpenResult, State, UsagePart } from '../../types';
 import { inFlow } from '../../tasks';
-import type { TaskState } from '@/lib/status';
+import { STATUS_TEXT, type TaskState } from '@/lib/status';
 import { baseText } from '@/components/ForkSyncNotice';
 import { act, actThen, attachRun } from '@/components/actions';
 import { ApprovalActions, ApprovalVerdict } from '@/components/ApprovalActions';
@@ -20,7 +20,7 @@ import { Confirm } from '@/components/Confirm';
 import { RestartDialog } from '@/components/RestartDialog';
 import { type OpenPr, useOpenFile, useOpenIssue, useOpenPr, useOpenRun, useOpenStarted } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
-import { t } from '@/i18n';
+import { statusText, t } from '@/i18n';
 import { postJson } from '@/lib/api';
 import { sessionPath } from '@/lib/copy-targets';
 import { isMarkdownPath } from '@/lib/doc-links';
@@ -41,12 +41,18 @@ const STATUS_BOX: Record<TaskState, string> = {
 };
 
 /** The task's state in the status box's words (#663, #805, #1268): parada when stopped with no open PR, backoff with its wait, else the word
- * every surface outside the card reads; the timeline's live line reads the same one (#961), so the two never word it apart. */
+ * every surface outside the card reads, but review over a refused merge, whose list says what stopped (#1240); the timeline's live line reads
+ * the same one (#961), so the two never word it apart. */
 export function statusWord(task: Task, state: TaskStateInput, now: number): string {
   const status = taskState(task, state);
   if (status === 'backoff') return backoffLabel(backoffUntil(task, state), now);
+  if (status === 'approval') return statusText(status);
   return status === 'empty' && !isPrOpen(task, state) ? t('detail.stopped') : stateWord(task, state).text;
 }
+
+/** That word's colour. */
+export const statusTone = (task: Task, state: TaskStateInput): string =>
+  (taskState(task, state) === 'approval' ? STATUS_TEXT.approval : stateWord(task, state).className);
 
 // Under Atividades, each live session of the task: its short id, how long it has run and its tokens so far
 function RunLines({ task, state }: { task: Task; state: Work }) {
@@ -102,14 +108,14 @@ export function StatusBox({ task, state, isActivity }: { task: Task; state: Stat
   const live = activityOf(state, task.item.itemId);
   const answerable = answerableActivity(task, state);
   const word = statusWord(task, state, Date.now()); // #805
-  const { className: tone, title } = stateWord(task, state);
+  const { title } = stateWord(task, state);
   // Since the stop (#580): refreshed by each state broadcast, no timer of its own; a task stopped before stoppedAt existed reads as before
   const stoppedAt = live?.stoppedAt;
   const since = status === 'empty' && stoppedAt !== undefined ? [compact(Math.max(0, Date.now() - Date.parse(stoppedAt)))] : [];
   return (
     <section aria-label={word} className={`flex flex-col gap-2.5 rounded-lg border p-2.5 ${STATUS_BOX[status]}`}>
       <div className="flex items-center gap-2 text-xs">
-        <span className={`font-medium ${tone}`} title={title}>{word}</span>
+        <span className={`font-medium ${statusTone(task, state)}`} title={title}>{word}</span>
         <span className={`ml-auto ${MUTED}`}>{[...(inFlow(task) ? [t('detail.stage', { stage: task.stage })] : []), ...since].join(' · ')}</span>
       </div>
       {answerable?.approval && <ApprovalVerdict key={`verdict:${task.item.itemId}:${answerable.approval.since}`} task={task} state={state} approval={answerable.approval} />} {/* #693: under the head, a new stage end mounts it closed; #763: a key of its own, never the actions' */}
