@@ -2,6 +2,7 @@ import { MAX_TEXT, STATUS } from '../field-values.js';
 import { WireError } from '../read-model/normalize.js';
 import type { SourceField, SourceItem, SourceItemValue } from '../read-model/source-items.js';
 import { type AdfNode, adfToMarkdown } from './adf.js';
+import { type ItemRows, valuesSigOf } from './item-sync.js';
 import { type JiraFieldDef, type JiraIssue, type JiraSchema, type JiraStatus, utcIso } from './jira-queries.js';
 
 /** One issue link as data.links keeps it (6.3 and 6.4 read it). linkId (#828): the link's own id, what DELETE /issueLink takes; id is the other
@@ -16,7 +17,6 @@ export type JiraLink = {
   title: string | null;
   statusCategory: string | null;
 };
-export interface JiraItemRows { item: SourceItem; values: SourceItemValue[] }
 
 type Json = Record<string, unknown>;
 // What data and the parent columns already hold: never a value row too, or one fact would live in two places that can disagree.
@@ -123,11 +123,8 @@ function dataOf(issue: JiraIssue): SourceItem['data'] {
   };
 }
 
-// A consistent comparator: a multi-valued field has several rows of one field, and the sort is stable for them
-const byField = (a: SourceItemValue, b: SourceItemValue): number => Number(a.field > b.field) - Number(a.field < b.field);
-
 /** One issue as its rows. Without an id, a key or updated it throws: the caller maps before its transaction, so a half-stored round never happens. */
-export function jiraItemOf(source: string, project: string, issue: JiraIssue, names: Record<string, string>, schema: Record<string, JiraSchema>): JiraItemRows {
+export function jiraItemOf(source: string, project: string, issue: JiraIssue, names: Record<string, string>, schema: Record<string, JiraSchema>): ItemRows {
   const id = textOf(issue.id);
   const key = textOf(issue.key);
   const updatedAt = utcIso(issue.fields.updated); // UTC: the replace rule compares updated_at as text
@@ -143,7 +140,7 @@ export function jiraItemOf(source: string, project: string, issue: JiraIssue, na
       scope: project,
       key,
       updatedAt,
-      valuesSig: JSON.stringify([...values].sort(byField)),
+      valuesSig: valuesSigOf(values),
       parentId: textOf(parent?.id) ?? null,
       parentKey: textOf(parent?.key) ?? null,
       parentTitle: textOf(recordOf(parent?.fields)?.summary) ?? null,

@@ -5,17 +5,18 @@ import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
 import type { FieldValue, FieldWrite, ItemAction, ItemField, ProjectView, ReadOptions, Source, SourceItem, SourceItemRead, SourceTree, TaskComment } from '../types.js';
 import { markdownToAdf } from './adf-parse.js';
+import { type ItemRows, writeItem, writeListing } from './item-sync.js';
 import { archiveIssue, deleteIssue, subtaskIds } from './jira-actions.js';
 import { createJiraIssue, jiraCreateDepth, readJiraCreateOptions } from './jira-create.js';
 import { JiraNotFoundError } from './jira-fetch.js';
 import { type JiraFieldsContext, jiraFieldsOf, jiraSetField } from './jira-fields.js';
-import { type JiraItemRows, jiraItemOf } from './jira-item.js';
+import { jiraItemOf } from './jira-item.js';
 import { isFiltered, isListed, type JiraSourceConfig, listedTasks, listedWithTree, projectOf, storedLabels, taskOf } from './jira-listing.js';
 import { setRelation } from './jira-links.js';
 import { jiraProject } from './jira-project.js';
 import { type JiraCall, type JiraIssueRead, postComment, postTransition, readComments, readIssue, readLinkTypes, readMyself, readStatuses, readTransitions } from './jira-queries.js';
 import { type CategoryOf, checkLinkTypes, findBlockers, linkedIds, NO_CATEGORIES, relate, type RelationsContext, storedCategories } from './jira-relations.js';
-import { reconcileProject, syncProject, writeIssue, writeListing } from './jira-sync.js';
+import { byIssueKey, reconcileProject, syncProject } from './jira-sync.js';
 import { inPlace, isHidden, treeLinks, withTree } from './jira-tree.js';
 
 export type { JiraSourceConfig } from './jira-listing.js';
@@ -49,10 +50,10 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     (db === undefined ? NO_CATEGORIES : storedCategories(db.items, rowsOf(cred), ids));
 
   // One issue's read stored as a write only when it is in the source's project: its scope would otherwise put it into this listing
-  function keep(cred: JiraCredential, read: JiraIssueRead): { rows: JiraItemRows; task: SourceItem; isOwn: boolean } {
+  function keep(cred: JiraCredential, read: JiraIssueRead): { rows: ItemRows; task: SourceItem; isOwn: boolean } {
     const rows = jiraItemOf(rowsOf(cred), source.project, read.issue, read.names, read.schema);
     const isOwn = projectOf(read.issue) === source.project;
-    if (isOwn && db !== undefined) db.transaction(() => writeIssue(db, rows, 'write'));
+    if (isOwn && db !== undefined) db.transaction(() => writeItem(db, rows, 'write'));
     // #830: its tree read over the stored listing with the issue in its place, so a single read's links equal the next listing's
     const listing = !isOwn || db === undefined ? [] : db.items.items(rowsOf(cred), db.items.listing(rowsOf(cred), source.project));
     const links = treeLinks(inPlace(listing, rows), source.tree);
@@ -134,7 +135,7 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
   async function placeNew(itemId: string, status: string): Promise<void> {
     await moveTo(itemId, status);
     const cred = await account();
-    if (db !== undefined) db.transaction(() => writeListing(db, rowsOf(cred), source.project));
+    if (db !== undefined) db.transaction(() => writeListing(db, rowsOf(cred), source.project, byIssueKey));
   }
 
   // #832: the stored row's level when the sync has it, so the check before a decomposition's write sends nothing; else one live read
