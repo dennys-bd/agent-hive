@@ -126,3 +126,16 @@ test('a resize of the card measures again', () => {
   act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver); });
   expect(scrollerOf(A.path)).not.toBeNull();
 });
+
+test('a card first shown collapsed keeps its offset through a resize once expanded, and collapsing it goes back to 0', () => {
+  const callbacks: ResizeObserverCallback[] = [];
+  vi.stubGlobal('ResizeObserver', class { constructor(cb: ResizeObserverCallback) { callbacks.push(cb); } observe() {} disconnect() {} });
+  const ui = (collapsed: boolean) => inSessionsPane(PANE, <DiffFile file={A} id="a" layout="unified" collapsed={collapsed} isReviewed={false} onToggle={vi.fn()} onReviewed={vi.fn()} lines={LINES} onCloseBox={vi.fn()} />);
+  const view = render(ui(true));
+  view.rerender(ui(false));
+  fireEvent.wheel(tableOf(A.path), { deltaX: 40 }); // the table came after the mount: the wheel is bound to it all the same
+  act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver); });
+  expect(offset(A.path)).toBe('40px');
+  view.rerender(ui(true));
+  expect(offset(A.path)).toBe('0px');
+});

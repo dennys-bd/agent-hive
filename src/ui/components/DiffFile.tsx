@@ -107,8 +107,9 @@ function FileHeader({ file, collapsed, isReviewed, onToggle, onReviewed }: FileH
 }
 
 const LINE_PX = 16; // a wheel in line units (deltaMode 1) is about one line of the 12px code
-const overflowOf = (card: HTMLElement): number => Math.max(0, ...Array.from(card.querySelectorAll<HTMLElement>('[data-slot="code-text"]'))
-  .map((span) => span.offsetWidth - (span.parentElement?.clientWidth ?? 0)));
+// A reduce, not Math.max(...widths): a generated file has more lines than a call takes arguments
+const overflowOf = (card: HTMLElement): number => Array.from(card.querySelectorAll<HTMLElement>('[data-slot="code-text"]'))
+  .reduce((widest, span) => Math.max(widest, span.offsetWidth - (span.parentElement?.clientWidth ?? 0)), 0);
 
 // A wheel that is mostly sideways, or shift + wheel, moves the card's code; vertical and cmd/ctrl wheels pass untouched (#1277)
 function sidewaysDelta(event: WheelEvent): number {
@@ -120,7 +121,7 @@ function sidewaysDelta(event: WheelEvent): number {
 
 /** The sideways scroll of one file's long lines (#1277): the widest overflow of its code, measured after layout and when the card resizes,
  * and the scroller's position written straight to a CSS variable on this card, so a scroll event renders nothing. */
-function useCodeScroll(card: RefObject<HTMLElement | null>, table: RefObject<HTMLTableElement | null>, watch: readonly unknown[]) {
+function useCodeScroll(card: RefObject<HTMLElement | null>, table: RefObject<HTMLTableElement | null>, hasTable: boolean, lines: readonly unknown[]) {
   const [overflow, setOverflow] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const x = useRef(0);
@@ -129,14 +130,13 @@ function useCodeScroll(card: RefObject<HTMLElement | null>, table: RefObject<HTM
     card.current?.style.setProperty(DIFF_X, `${next}px`);
   };
   const measure = (): void => {
-    if (!watch[1]) moveTo(0); // collapsed: the scroller is gone and comes back at 0
     const next = card.current ? overflowOf(card.current) : 0;
     setOverflow(next);
-    if (x.current > next) moveTo(next); // the overflow shrank (or went): never leave the code scrolled past its end
+    if (x.current > next) moveTo(next); // the overflow shrank, or went with the lines of a collapsed card: never leave the code scrolled past its end
     if (scroller.current && scroller.current.scrollLeft !== x.current) scroller.current.scrollLeft = x.current;
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measure is rebuilt each render and reads only refs; `watch` is what changes the lines
-  useLayoutEffect(measure, watch);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measure is rebuilt each render and reads only refs; `hasTable` and `lines` are what change the widths
+  useLayoutEffect(measure, [hasTable, ...lines]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a stale measure still reads the same refs
   useEffect(() => {
     const el = card.current;
@@ -158,7 +158,7 @@ function useCodeScroll(card: RefObject<HTMLElement | null>, table: RefObject<HTM
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [watch[1]]);
+  }, [hasTable]);
   return { overflow, scroller, onScroll: (event: { currentTarget: HTMLDivElement }) => moveTo(event.currentTarget.scrollLeft) };
 }
 
@@ -173,7 +173,7 @@ export function DiffFile({ file, id, layout, collapsed, isReviewed, onToggle, on
   const card = useRef<HTMLElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const hasTable = !collapsed && !file.binary;
-  const code = useCodeScroll(card, table, [layout, hasTable, file.hunks]);
+  const code = useCodeScroll(card, table, hasTable, [layout, file.hunks]);
   const conversations = surface.conversations(file);
   const top = conversations.filter((c) => c.outdated || c.fileLevel === true);
   const placed = conversations.filter((c) => !top.includes(c));
