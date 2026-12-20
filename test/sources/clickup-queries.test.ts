@@ -99,3 +99,12 @@ test('the connected user is an id and the name a task\'s assignees are stored un
   assert.deepEqual(await readUser(call), { id: '7' });
   await assert.rejects(readUser(call), WireError);
 });
+
+test('maxPages ends the listing with what was read (#1248)', async () => {
+  const { call, paths } = fakeClickup({ [TASKS]: [page([task('a', 2)], false), page([task('b', 1)], false), page([task('c', 0)])] });
+  const pages = await listTasks(call, TEAM, LIST, { orderBy: 'updated', maxPages: 2 });
+  assert.deepEqual(pages.map((p) => p.map((t) => t.id)), [['a'], ['b']]);
+  assert.equal(paths.length, 2);
+  const short = fakeClickup({ [TASKS]: [page([task('a', 1)])] });
+  assert.equal((await listTasks(short.call, TEAM, LIST, { orderBy: 'updated', maxPages: 2 })).length, 1, 'the last page still ends it first');
+});
