@@ -33,7 +33,7 @@ const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', u
 beforeEach(() => setLanguage('pt'));
 
 test('a session line names its session\'s agent and no Claude; an agent without an icon reads by its name alone (#925)', () => {
-  render(<SessionLine agent={AGENT} label="a1b2c3d4" status="working" isShown={false} onOpen={vi.fn()} />);
+  render(<SessionLine who={{ agent: AGENT, id: 'a1b2c3d4' }} status="working" isShown={false} onOpen={vi.fn()} />);
   const line = screen.getByRole('button', { name: /^othercli/ });
   expect(line.textContent).not.toMatch(/claude/i);
   expect(line.querySelector('svg')).toBeNull();

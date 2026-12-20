@@ -150,3 +150,10 @@ test('diff is disabled with no worktree to diff, and every new-run button while 
   rerender(view(taskActivity({}, { worktree: '/w/1', setup: { consoleId: 'C1', rows: [] } })));
   for (const button of within(newRun()).getAllByRole('button')) expect(button).toBeDisabled();
 });
+
+test('a row names its session by its specialized agent, the whole identity in its tooltip (#1267)', () => {
+  render(view(taskActivity({ sessions: [{ session: { ...asleep, launch: { specializedAgent: 'hive:designer' } }, status: 'empty' }] })));
+  const [row] = rowsOf('sessões · 1');
+  expect(row).toHaveTextContent(/^designera1b2c3d4 · dev · ontem/);
+  expect(row).toHaveAttribute('title', 'claude · hive:designer · a1b2c3d4');
+});
