@@ -39,7 +39,8 @@ const MCP: LaunchArg[] = [
   ['-c', 'mcp_servers.hive.default_tools_approval_mode="approve"'],
 ];
 const PROTOCOL_ARG: LaunchArg = ['-c', `developer_instructions=${JSON.stringify(PROTOCOL)}`];
-const STARTUP: LaunchArg[] = [['-c', 'check_for_update_on_startup=false'], ['-c', 'allow_login_shell=false'], ['-c', `projects={"${CWD}"={trust_level="trusted"}}`]];
+const FORM_FEATURE: LaunchArg = ['-c', 'features.default_mode_request_user_input=true']; // #1284
+const STARTUP: LaunchArg[] = [['-c', 'check_for_update_on_startup=false'], ['-c', 'allow_login_shell=false'], FORM_FEATURE, ['-c', `projects={"${CWD}"={trust_level="trusted"}}`]];
 // #934, #316: the skills as the render copied the run's folder into Codex's cache, then one role per agent of that folder
 const MARKETPLACE = marketplaceName(PLUGIN_FOLDER);
 const PLUGIN: LaunchArg = ['-c', `plugins.hive@${MARKETPLACE}.enabled=true`];
@@ -60,6 +61,12 @@ test('every Codex launch, resume and copy passes allow_login_shell=false, so its
   const flag: LaunchArg = ['-c', 'allow_login_shell=false'];
   const argvs = [codexRunner.launch(STAGE_RUN), codexRunner.launch({ ...STAGE_RUN, session: { id: ID, resume: true } }), codexRunner.copy(RUN, FROM, 'copy') ?? []];
   for (const argv of argvs) assert.ok(argv.some((arg) => isDeepStrictEqual(arg, flag)));
+});
+
+test('every Codex launch, resume and copy turns its question form on; a headless run, with nobody to answer, does not (#1284)', () => {
+  const argvs = [codexRunner.launch(STAGE_RUN), codexRunner.launch({ ...STAGE_RUN, session: { id: ID, resume: true } }), codexRunner.copy(RUN, FROM, 'copy') ?? []];
+  for (const argv of argvs) assert.ok(argv.some((arg) => isDeepStrictEqual(arg, FORM_FEATURE)));
+  assert.equal(codexRunner.headless({ dir: '/t', schema: '{}', schemaPath: '/t/schema.json', answerPath: '/t/answer.txt' }).some((word) => word.includes('default_mode_request_user_input')), false);
 });
 
 test('a resume is `resume <id>` followed by the same overrides (#927)', () => {

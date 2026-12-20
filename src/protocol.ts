@@ -14,9 +14,10 @@ const PR_LINE =
   'When you open a pull request for this task, or find one already open for its branch, call `hive_pr` with its URL, once per PR.';
 
 // #367 / #417: a question asked in chat alone while background work runs keeps the task green until that work ends, forever if it never does
+// #1284: hive_ask comes first in every case, since an agent may ask in text however good its form is; then the form, named by what it does
 const askLines = (end: string): string[] => [
-  `Every question for the user goes through \`hive_ask\`: call it with the question, ask it in chat and end your turn${end}.`,
-  'Do this also while a subagent, a background shell or a scheduled job (cron) is still running: never ask in chat alone, or the Hive keeps showing this session as working until that work ends.',
+  `Every question for the user goes through \`hive_ask\`: call it with the question, then ask the user. Ask with your structured question tool when one of your tools shows the user a form and waits for the answer: the whole round together, the recommended option first. Only when you have no such tool, ask in chat and end your turn${end}.`,
+  'Do this also while a subagent, a background shell or a scheduled job (cron) is still running: never ask without calling `hive_ask` first, or the Hive keeps showing this session as working until that work ends.',
 ];
 
 const STOP_RULES =

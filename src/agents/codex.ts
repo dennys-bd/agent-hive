@@ -85,6 +85,9 @@ export const overrides = (run: AgentRun): LaunchArg[] => [
   override('check_for_update_on_startup', 'false'), // the update screen takes the first keys: an Enter runs npm install -g (§13)
   // #800: its command shell skips the user's login profile, which put pyenv and nvm ahead of the command shims; the Hive's PATH keeps them first
   override('allow_login_shell', 'false'),
+  // #1284: its question form, refused in the default mode without this. Codex calls the feature "under development" (0.162.1); a key it does
+  // not know is ignored, so a rename costs the form alone
+  override('features.default_mode_request_user_input', 'true'),
   // nor the folder-trust screen, for a worktree Codex never saw. The path goes in the value: Codex splits a -c key on every '.', quoted or
   // not, and every worktree path holds .hive
   override('projects', `{${tomlString(run.cwd)}={trust_level=${tomlString('trusted')}}}`),
