@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commandShimSource } from '../src/command-shim.js';
 import type { Machine, MachineFs } from '../src/machine.js';
-import { distroPluginDir, prepareDistroHome } from '../src/wsl/distro-home.js';
+import { distroPluginDir, prepareDistroHome, syncDistroHooks } from '../src/wsl/distro-home.js';
 import { fakeMachine } from './fake-machine.js';
 
 // An in-memory disk, '/'-separated, recording what a caller did to it
@@ -94,6 +94,21 @@ test('the distro\'s hooks.json turns the plan sidebar off, and says nothing abou
   assert.deepEqual(enabledPlugins(), { 'cc-plugin-plan@builtin': false });
   await prepareDistroHome(distro, host, { ...opts, planSidebar: true });
   assert.equal(enabledPlugins(), undefined);
+});
+
+test('syncDistroHooks brings hooks.json alone up to date, and writes nothing when the value did not change (#1261)', async () => {
+  const { distro, host, distroDisk } = setup();
+  await prepareDistroHome(distro, host, opts);
+  const before = distroDisk.text(`${HOME}/hooks.json`);
+  distroDisk.ops.length = 0;
+  await syncDistroHooks(distro, opts.relayPort, false);
+  assert.deepEqual(distroDisk.ops.filter((o) => o.kind === 'write'), []);
+  await syncDistroHooks(distro, opts.relayPort, true);
+  assert.deepEqual(distroDisk.ops.filter((o) => o.kind === 'write').map((o) => o.path), [`${HOME}/hooks.json`]);
+  assert.equal(JSON.parse(distroDisk.text(`${HOME}/hooks.json`) ?? '{}').enabledPlugins, undefined);
+  assert.equal(distroDisk.files.get(`${HOME}/hooks.json`)?.mode, 0o600);
+  await Promise.all([syncDistroHooks(distro, opts.relayPort, true), syncDistroHooks(distro, opts.relayPort, false)]);
+  assert.equal(distroDisk.text(`${HOME}/hooks.json`), before, 'two runs at once: the later value is the one left');
 });
 
 test('a changed word set writes the new shim and deletes the stale one', async () => {

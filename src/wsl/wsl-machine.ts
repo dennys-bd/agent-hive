@@ -8,7 +8,7 @@ import type { PtyHost } from '../pty-host.js';
 import { answerRelay } from '../relay/relay-answer.js';
 import { createMuxMachine } from '../remote/machine-client.js';
 import { type Language, WSL_MACHINE_PREFIX } from '../types.js';
-import { distroPluginDir, prepareDistroHome } from './distro-home.js';
+import { distroPluginDir, prepareDistroHome, syncDistroHooks } from './distro-home.js';
 import { HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
 import { type HelperLink, startLink } from './helper-link.js';
 import type { HelperHello } from './helper-main.js';
@@ -62,9 +62,14 @@ async function joined({ id, deps, stable }: StartContext, link: HelperLink, hell
   const home = await prepareDistroHome(machine, deps.host, {
     relayPort: hello.relayPort, secretLine, shimWords: deps.shimWords(), language: deps.language(), planSidebar: deps.claudePlanSidebar(),
   });
+  // wsl-pty asks for it before each agent run and never for a terminal: where the run's settings file is synced too (#1261)
+  const pluginDir = async (workspace: string): Promise<string> => {
+    await syncDistroHooks(stable, hello.relayPort, deps.claudePlanSidebar());
+    return distroPluginDir(stable, deps.host, deps.plugins, workspace);
+  };
   const pty = createWslPty({
     command: deps.command, distro: deps.distro, machine: stable, ptys: deps.ptys, home, relayPort: hello.relayPort, secret: deps.secret,
-    pluginDir: (workspace) => distroPluginDir(stable, deps.host, deps.plugins, workspace), hostEnv: deps.env, hostCwd: deps.hostCwd,
+    pluginDir, hostEnv: deps.env, hostCwd: deps.hostCwd,
   });
   // the hello crosses a pipe: anything but 1 or 2 is no version the page can show
   const wslVersion = hello.wslVersion === 1 || hello.wslVersion === 2 ? hello.wslVersion : null;
