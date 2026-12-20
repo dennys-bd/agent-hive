@@ -46,7 +46,7 @@ const TRAY_ICON = trayAsset(trayIconFile(undefined, false, process.platform));
 // createFromPath never throws: a file that fails to load is an empty image, which dotFor leaves out of its line.
 const dotIcon = (status: Exclude<LivePty['status'], 'terminal'>): NativeImage =>
   nativeImage.createFromPath(fileURLToPath(new URL(`../../assets/dot-${status}.png`, import.meta.url)));
-const DOT_ICONS: Record<Exclude<LivePty['status'], 'terminal'>, NativeImage> = { working: dotIcon('working'), waiting: dotIcon('waiting'), review: dotIcon('review'), approval: dotIcon('approval'), backoff: dotIcon('backoff') }; // #805
+const DOT_ICONS: Record<Exclude<LivePty['status'], 'terminal'>, NativeImage> = { working: dotIcon('working'), waiting: dotIcon('waiting'), approval: dotIcon('approval'), backoff: dotIcon('backoff') }; // #805
 // the Quit and Restart dialogs' buttons (#193, #194): the verb first; Cancel is the default and what Esc picks
 const CONFIRM_BUTTON = 0;
 const CANCEL_BUTTON = 1;

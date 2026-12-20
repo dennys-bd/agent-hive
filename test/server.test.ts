@@ -672,7 +672,7 @@ test('GET /ptys answers what a stop would kill, by activity (#193, #1201), and t
     workers: [
       { id: 'A', status: 'working', runId: 'W1', activityId: activityIdOf('I1') },
       { id: 'B', status: 'waiting', runId: 'W2', activityId: activityIdOf('local:2') },
-      { id: 'C', status: 'review', runId: 'W3', activityId: activityIdOf('I3') }, // its task is gone: listed for Quit by its id, no menu line to open
+      { id: 'C', status: 'approval', runId: 'W3', activityId: activityIdOf('I3') }, // its task is gone: listed for Quit by its id, no menu line to open
       { id: 'D', status: 'working', runId: 'W4', activityId: activityIdOf('I1'), freeSession: true }, // /stop kills a free session too, and it gets its own line
       { id: 'E', status: 'empty' },
     ],

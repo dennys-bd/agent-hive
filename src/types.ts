@@ -42,7 +42,7 @@ export type NotificationSettings = Record<NotificationKind, boolean>;
 export const CLOSE_TAB_ACTIONS = ['keep', 'sleep'] as const;
 export type CloseTabAction = (typeof CLOSE_TAB_ACTIONS)[number];
 
-export type Status = 'empty' | 'working' | 'waiting' | 'review' | 'approval' | 'backoff';
+export type Status = 'empty' | 'working' | 'waiting' | 'approval' | 'backoff';
 export type WorkerEventKind = 'starting' | 'manualStart' | 'prompt' | 'tool' | 'waiting' | 'pr' | 'turn' | 'continuing' | 'ask' | 'background' | 'apiError';
 /** What the worker last did, as a key the UI turns into text; `detail` is the tool summary (`Bash: pnpm test`), the notification kind, how
  * many of the worker's own background tasks and crons were in flight at its Stop (#367), or the API error class (#805). The worktree setup's

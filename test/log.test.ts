@@ -312,10 +312,10 @@ test('describeChanges lists each worker whose status changed (position in the gr
   const prev: State = withWork({ ...initialState(0), signal: 'yellow', workers: [empty, other], tasks: [taskFor('30')] }, 'I30');
   const next: State = { ...prev, signal: 'green', workers: [working, other] };
   assert.deepEqual(describeChanges(prev, next), ['worker 1: empty → working #30 pty=1a2b3c4d']);
-  const reviewed: State = { ...next, workers: [{ ...working, status: 'review' }, other] };
-  assert.deepEqual(describeChanges(next, reviewed), ['worker 1: working → review #30 pty=1a2b3c4d']);
-  const freed: State = { ...reviewed, workers: [empty, other] };
-  assert.deepEqual(describeChanges(reviewed, freed), ['worker 1: review → empty #30 pty=1a2b3c4d'], 'an emptied worker names what it held');
+  const asking: State = { ...next, workers: [{ ...working, status: 'waiting' }, other] };
+  assert.deepEqual(describeChanges(next, asking), ['worker 1: working → waiting #30 pty=1a2b3c4d']);
+  const freed: State = { ...asking, workers: [empty, other] };
+  assert.deepEqual(describeChanges(asking, freed), ['worker 1: waiting → empty #30 pty=1a2b3c4d'], 'an emptied worker names what it held');
   assert.deepEqual(describeChanges(next, { ...next, tasks: [taskFor('30'), taskFor('1')], syncs: { board: { polledAt: '2026-09-17T12:00:00.000Z' } } }), []);
   assert.deepEqual(describeChanges(next, { ...next, workers: [working, other, { id: 'c0c0c0c0-4444-4444-8444-444444444444', status: 'empty' }] }), [], 'a worker added by setMax is not a transition');
   const added: Worker = { ...working, id: 'c0c0c0c0-4444-4444-8444-444444444444' };

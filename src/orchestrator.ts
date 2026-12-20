@@ -60,7 +60,7 @@ const MR_URL = /https:\/\/[^\s/]+\/[\w./-]+?\/-\/merge_requests\/\d+/;
 export const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/; // Claude Code uses uuids; anything else came from another local process
 export { isUuid, UUID } from './uuid.js'; // #347: their own module, so shim.ts reads a uuid without importing the reducer
 export const SIGNALS: readonly Signal[] = ['green', 'yellow', 'red'];
-export const STATUSES: readonly Status[] = ['empty', 'working', 'waiting', 'review', 'approval', 'backoff'];
+export const STATUSES: readonly Status[] = ['empty', 'working', 'waiting', 'approval', 'backoff'];
 
 export function initialState(maxConcurrent: number): State {
   return {

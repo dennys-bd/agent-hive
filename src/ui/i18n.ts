@@ -183,7 +183,6 @@ const en = {
   'status.new': 'new', // #727
   'status.working': 'working',
   'status.waiting': 'waiting for you',
-  'status.review': 'awaiting review',
   'status.approval': 'review', // #1268: a pending approval, read as review in every language
   'status.external': 'external wait', // #1268: CI, reviews or the merge hold the wait; the surfaces say which
   'status.backoff': 'backing off', // #805: an API error ended the turn; the Hive retries by itself, the time left follows on the task
@@ -4343,7 +4342,6 @@ const pt: Record<MessageKey, string> = {
   'status.new': 'nova',
   'status.working': 'trabalhando',
   'status.waiting': 'esperando você',
-  'status.review': 'aguardando review',
   'status.approval': 'review',
   'status.external': 'espera externa',
   'status.backoff': 'aguardando',
@@ -8312,7 +8310,7 @@ const pt: Record<MessageKey, string> = {
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
 export const LOCALE: Record<Language, string> = { pt: 'pt-BR', en: 'en-US' };
 const PLACEHOLDER = /\{(\w+)\}/g;
-const STATUS_KEY: Record<TaskState, MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', review: 'status.review', approval: 'status.approval', external: 'status.external', backoff: 'status.backoff' };
+const STATUS_KEY: Record<TaskState, MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', approval: 'status.approval', external: 'status.external', backoff: 'status.backoff' };
 const EVENT_KEY: Record<Exclude<WorkerEventKind, 'tool'>, MessageKey> = {
   starting: 'event.starting', manualStart: 'event.manualStart', prompt: 'event.prompt', waiting: 'event.waiting', pr: 'event.pr', turn: 'event.turn',
   continuing: 'event.continuing', ask: 'event.ask', background: 'event.background', apiError: 'event.apiError',

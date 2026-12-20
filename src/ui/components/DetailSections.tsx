@@ -37,7 +37,7 @@ const MUTED = 'text-muted-foreground';
 const STATUS_BOX: Record<TaskState, string> = {
   new: 'border-empty bg-empty/12',
   empty: 'border-empty bg-empty/12', working: 'border-working bg-working/12', waiting: 'border-waiting bg-waiting/12',
-  review: 'border-review bg-review/12', approval: 'border-review bg-review/12', external: 'border-external bg-external/12', backoff: 'border-backoff bg-backoff/12',
+  approval: 'border-review bg-review/12', external: 'border-external bg-external/12', backoff: 'border-backoff bg-backoff/12',
 };
 
 /** The task's state in the status box's words (#663, #805, #1268): parada when stopped with no open PR, backoff with its wait, else the word

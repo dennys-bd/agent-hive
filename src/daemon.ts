@@ -281,7 +281,7 @@ export async function livePtys(home: string): Promise<LivePty[]> {
   return ptys.map((p) => ({ ...p, label: p.label.replace(FORMAT_CHARS, '') }));
 }
 
-const LIVE_STATUSES: readonly unknown[] = ['working', 'waiting', 'review', 'approval', 'backoff', 'terminal'] satisfies LivePty['status'][];
+const LIVE_STATUSES: readonly unknown[] = ['working', 'waiting', 'approval', 'backoff', 'terminal'] satisfies LivePty['status'][];
 
 function isLivePty(value: unknown): value is LivePty {
   if (typeof value !== 'object' || value === null) return false;

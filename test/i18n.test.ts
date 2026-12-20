@@ -16,7 +16,6 @@ test('statusText and workerEventText follow the language: tool shows the detail,
   setLanguage('pt');
   assert.equal(statusText('empty'), 'vazio');
   assert.equal(statusText('waiting'), 'esperando você');
-  assert.equal(statusText('review'), 'aguardando review');
   assert.equal(statusText('approval'), 'review');
   assert.equal(statusText('external'), 'espera externa');
   assert.equal(workerEventText({ kind: 'starting' }), 'iniciando');
@@ -970,7 +969,7 @@ test('the needs-you dots\' tooltips (#1128): one per status, in both languages',
 });
 
 test('the copy of the conditions line, your turn and the approve reason is gone, in both languages (#1268)', () => {
-  for (const key of ['wait.foot.yourTurn', 'wait.foot.waiting', 'wait.foot.title', 'wait.conditions', 'wait.state.passed', 'wait.state.approval', 'tasks.needsYou.review', 'approval.stillToPass', 'stageCi.waiting', 'stageCi.waitingPr', 'running.ci']) {
+  for (const key of ['wait.foot.yourTurn', 'wait.foot.waiting', 'wait.foot.title', 'wait.conditions', 'wait.state.passed', 'wait.state.approval', 'tasks.needsYou.review', 'approval.stillToPass', 'stageCi.waiting', 'stageCi.waitingPr', 'running.ci', 'status.review']) {
     assert.equal(key in MESSAGES.en || key in MESSAGES.pt, false, key);
   }
 });

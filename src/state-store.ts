@@ -22,8 +22,9 @@ const isSample = (value: unknown): value is UsageSample =>
   typeof value === 'object' && value !== null
   && typeof (value as UsageSample).at === 'string' && Number.isFinite((value as UsageSample).tokens);
 
-// Files written before the status keys were neutral carry the Portuguese words and a lastEvent sentence.
-const LEGACY_STATUS: Record<string, Status> = { vazio: 'empty', trabalhando: 'working', esperando_voce: 'waiting', aguardando_review: 'review' };
+// Files written before the status keys were neutral carry the Portuguese words and a lastEvent sentence. A saved review loads as an unknown
+// status does, empty (#1268): a worker reads its task's state, never stores it
+const LEGACY_STATUS: Record<string, Status> = { vazio: 'empty', trabalhando: 'working', esperando_voce: 'waiting' };
 const EVENT_KINDS: readonly WorkerEventKind[] = ['starting', 'manualStart', 'prompt', 'tool', 'waiting', 'pr', 'turn', 'continuing', 'ask', 'background', 'apiError']; // an old 'setup' is dropped (#351)
 
 // #805: a run's wait only in the shape the reducer writes, its count only as a positive whole number; anything else drops that field, never

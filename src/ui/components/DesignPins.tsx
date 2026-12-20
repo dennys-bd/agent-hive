@@ -22,7 +22,7 @@ const DESIGN_THEME: Record<DesignTheme, { ink: string; background: string; card:
   light: { ink: '#1f2328', background: '#f5f6f8', card: '#ffffff', muted: '#5a6372' },
 };
 const TOKEN_PIN: Record<Exclude<PinState, 'draft' | 'resolved'>, string> = {
-  edit: `${STATUS_DOT.review} text-white`, agent: `${STATUS_DOT.working} text-white`,
+  edit: `${STATUS_DOT.approval} text-white`, agent: `${STATUS_DOT.working} text-white`,
   replied: `${STATUS_DOT.waiting} text-[#111418]`, agentDone: `${STATUS_DOT.external} text-(--signal-ink)`, // #1268: the light blue is too light for white
 };
 
