@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WireError } from '../../src/read-model/normalize.js';
-import { type ClickupScope, isoOfMs, listTasks, memberName, putStatus, readComments, readTask, readTaskByCustomId, readUser, scopeKey } from '../../src/sources/clickup-queries.js';
+import { type ClickupScope, deleteDependency, isoOfMs, listTasks, memberName, postDependency, putStatus, readComments, readTask, readTaskByCustomId, readUser, scopeKey } from '../../src/sources/clickup-queries.js';
 import { at, fakeClickup, iso, page, queryOf, task, TASKS, TEAM } from './clickup-fakes.js';
 
 const LIST: ClickupScope = { kind: 'list', id: '901' };
@@ -98,4 +98,20 @@ test('the connected user is an id and the name a task\'s assignees are stored un
   assert.deepEqual(await readUser(call), { id: '7', name: 'ana@example.com' });
   assert.deepEqual(await readUser(call), { id: '7' });
   await assert.rejects(readUser(call), WireError);
+});
+
+test('a dependency is written on one task naming the other, and an id that is not one is refused before the call (#1255)', async () => {
+  const sent: unknown[] = [];
+  const call = async (path: string, init?: RequestInit): Promise<unknown> => { sent.push([init?.method, path, init?.body]); return {}; };
+  await postDependency(call, 'a', { depends_on: 'b' });
+  await postDependency(call, 'a', { dependency_of: 'c' });
+  await deleteDependency(call, 'a', 'b');
+  assert.deepEqual(sent, [
+    ['POST', '/v2/task/a/dependency', '{"depends_on":"b"}'], ['POST', '/v2/task/a/dependency', '{"dependency_of":"c"}'],
+    ['DELETE', '/v2/task/a/dependency?depends_on=b', undefined],
+  ]);
+  for (const run of [() => postDependency(call, 'a/b', { depends_on: 'c' }), () => postDependency(call, 'a', { depends_on: 'b c' }), () => deleteDependency(call, 'a', 'b&c')]) {
+    await assert.rejects(run, /clickup id is not one/);
+  }
+  assert.equal(sent.length, 3);
 });

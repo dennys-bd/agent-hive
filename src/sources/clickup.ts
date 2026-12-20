@@ -4,7 +4,7 @@ import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
 import type { Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
-import { ClickupHttpError } from './clickup-fetch.js';
+import { isEcode, isNotFound, isOutOfReach } from './clickup-fetch.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
@@ -16,8 +16,6 @@ import { writeItem } from './item-sync.js';
 export type { ClickupSourceConfig } from './clickup-listing.js';
 
 const FORMER_USER = 'Former user'; // as on Jira: a deleted account leaves its comments
-const NOT_FOUND = 404;
-const OUT_OF_REACH = 'OAUTH_027'; // also the answer for an id that never existed, so it never counts as lost
 const NO_STATUS = 'ITEM_114';
 
 /** What a ClickUp adapter is built from (#1247): the team's call, its stored login, the name writer and the read model #1251 fills. */
@@ -32,7 +30,6 @@ export interface ClickupAdapterDeps {
 interface Context { source: ClickupSourceConfig; cited: Citation[]; deps: ClickupAdapterDeps; scope: ClickupScope; columns: Columns }
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const isEcode = (err: unknown, ecode: string): boolean => err instanceof ClickupHttpError && err.ecode === ecode;
 const scopeName = ({ kind, id }: ClickupScope): string => `ClickUp ${kind} ${id}`;
 const lostText = (scope: ClickupScope, reason: LostReason): string => `${scopeName(scope)} is ${reason}`;
 const rowsOf = ({ source }: Context, cred: ClickupCredential): string => `clickup:${source.team}:${cred.userId}`; // the key the sync writes under (#1246)
@@ -47,7 +44,7 @@ async function readOwnScope({ deps, scope }: Context): Promise<ClickupScopeRead>
   try {
     return await readScope(deps.call, scope);
   } catch (err) {
-    if (isEcode(err, OUT_OF_REACH)) throw new Error(`${scopeName(scope)} cannot be reached: it does not exist, or the connected user has no access to it`);
+    if (isOutOfReach(err)) throw new Error(`${scopeName(scope)} cannot be reached: it does not exist, or the connected user has no access to it`);
     throw err;
   }
 }
@@ -113,7 +110,7 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   try {
     read = await readTask(deps.call, itemId);
   } catch (err) {
-    if (err instanceof ClickupHttpError && err.status === NOT_FOUND) return { reason: 'gone' };
+    if (isNotFound(err)) return { reason: 'gone' };
     throw err;
   }
   const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);

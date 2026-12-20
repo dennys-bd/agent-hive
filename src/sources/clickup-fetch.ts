@@ -9,6 +9,8 @@ const MAX_RETRY_MS = 60 * 60_000;
 const MS_PER_SECOND = 1000;
 const UNAUTHORIZED = 401;
 const TOO_MANY_REQUESTS = 429;
+const NOT_FOUND = 404;
+const OUT_OF_REACH = 'OAUTH_027';
 // The codes of a token ClickUp refuses. Any other 401 can come with a valid token (OAUTH_027: a team it does not reach), so it never disconnects
 const REFUSED_TOKEN = new Set(['OAUTH_019', 'OAUTH_021', 'OAUTH_025', 'OAUTH_077']);
 const ECODE = /^[A-Z0-9_]{1,40}$/; // it enters the error's message, so the body cannot put free text there
@@ -25,6 +27,12 @@ export class ClickupHttpError extends Error {
     this.ecode = ecode;
   }
 }
+
+export const isEcode = (err: unknown, ecode: string): boolean => err instanceof ClickupHttpError && err.ecode === ecode;
+/** The task, or the Space, is deleted. */
+export const isNotFound = (err: unknown): boolean => err instanceof ClickupHttpError && err.status === NOT_FOUND;
+/** The connected user has no access to it. Also the answer for an id that never existed, so it never counts as lost. */
+export const isOutOfReach = (err: unknown): boolean => isEcode(err, OUT_OF_REACH);
 
 export interface ClickupFetchDeps {
   /** Where the token comes from: a team's stored one, or a candidate that is not stored yet. */
