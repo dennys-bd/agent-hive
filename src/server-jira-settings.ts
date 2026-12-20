@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { type JiraRouteDeps, normalizeJiraSite } from './server-jira.js';
-import { answeredRateLimit, isNotConnected, type ReportRetry } from './source-errors.js';
+import { answerSettingsError } from './source-errors.js';
 import { jiraFetch } from './sources/jira-fetch.js';
 import { storedKindOf } from './sources/jira-item.js';
 import {
@@ -13,10 +13,6 @@ import type { FilterOptions } from './types.js';
 // the first Jira source is created in setup mode
 const ROUTE = '/settings/jira';
 const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
-// The source is not saved, so there is no source to put in backoff: the 429 goes out and nothing is reported
-const NO_BACKOFF: ReportRetry = async () => {};
 
 type Read = (call: JiraCall) => Promise<unknown>;
 type ProjectRead = (call: JiraCall, project: string) => Promise<unknown>;
@@ -25,21 +21,13 @@ const errorMessage = (err: unknown): string => (err instanceof Error ? err.messa
 // The transport is the only code that calls Jira; its default provider reads the site's stored login
 const callFor = (site: string, { env, fetch }: JiraRouteDeps): JiraCall => (path, init) => jiraFetch(site, path, init, { env, fetch });
 
-/** Not connected (no login, or a 401) is 409, so the form tells it from a Jira it could not reach; a rate limit is the 429 every source
- * route answers; anything else, a WireError included, is 502, never a 500. */
-async function answerError(err: unknown, res: Response): Promise<void> {
-  if (isNotConnected(err)) return void res.status(HTTP_CONFLICT).json({ error: 'not-connected' });
-  if (await answeredRateLimit(err, 'jira', NO_BACKOFF, res)) return;
-  res.status(HTTP_BAD_GATEWAY).json({ error: errorMessage(err) });
-}
-
 // jiraFetch's messages never carry the credential, so the raw one goes to hive.log with the site, and no body field does
 async function answerRead(res: Response, site: string, deps: JiraRouteDeps, read: Read): Promise<void> {
   try {
     res.json(await read(callFor(site, deps)));
   } catch (err) {
     deps.log.warn(`jira settings ${site}: ${errorMessage(err)}`);
-    await answerError(err, res);
+    await answerSettingsError(err, 'jira', res);
   }
 }
 
