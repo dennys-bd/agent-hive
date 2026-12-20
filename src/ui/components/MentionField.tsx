@@ -1,12 +1,18 @@
 import { type ChangeEvent, type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
+import { agentWords } from '../../session-name';
+import { SESSION_ID_CHARS } from '../../tasks';
 import { NEW_SESSION } from '../../types';
 import { MentionList, optionId, type VirtualAnchor } from '@/components/MentionList';
-import { sessionName, useReviewPane } from '@/components/review-context';
+import { useReviewPane } from '@/components/review-context';
 import { SessionChip } from '@/components/SessionLabel';
 import { t } from '@/i18n';
 import { caretRect } from '@/lib/caret';
 import { type ChipText, chipText, matchesQuery, type MentionQuery, mentionAt, segmentsOf, stripMention, withChip } from '@/lib/mentions';
 import { pressed } from '@/lib/shortcut-bindings';
+import type { ReviewSession } from '@/lib/review-view';
+
+// What an @ finds a session by (#1267): its agent, its specialized agent, its title and its id, whichever of the last two its row shows
+const haystackOf = (s: ReviewSession): string => [agentWords(s), s.name, s.id.slice(0, SESSION_ID_CHARS)].filter((part) => part !== undefined).join(' ');
 
 interface MentionFieldProps {
   label: string; value: string; chips: string[]; participants?: string[]; autoFocus?: boolean;
@@ -119,7 +125,7 @@ export function MentionField({ label, value, chips, participants = [], autoFocus
   const { at, anchor } = useAtAnchor(field);
   const caretAfter = useCaretAfter(field);
   const texts = chipTextsOf(chips);
-  const options = query === undefined ? [] : [...pane.sessions.map((s) => s.id).filter((id) => matchesQuery(sessionName(id, pane.sessions), query.query)), NEW_SESSION];
+  const options = query === undefined ? [] : [...pane.sessions.filter((s) => matchesQuery(haystackOf(s), query.query)).map((s) => s.id), NEW_SESSION];
   // A chip whose text no longer reads whole in the field is gone
   const emit = (next: string): void => onChange(next, texts.filter((c) => next.includes(c.text)).map((c) => c.id));
   const pick = (id: string): void => {

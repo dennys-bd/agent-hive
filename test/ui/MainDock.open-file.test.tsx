@@ -71,7 +71,7 @@ test('a file of a listed activity opens as an editor pane tab of its center, onc
   expect(answers).toEqual([false]);
   click('spec');
   expect(within(screen.getByRole('tablist', { name: 'abas' })).getAllByRole('tab').map((tab) => [tab.textContent, tab.getAttribute('aria-selected')]))
-    .toEqual([['Claude', 'false'], ['spec.md', 'true']]);
+    .toEqual([['claude', 'false'], ['spec.md', 'true']]);
   expect(screen.getByRole('tab', { name: 'spec.md' })).toHaveAttribute('title', 'docs/spec.md');
   expect(screen.getByRole('region', { name: '#1 Task A · spec.md' })).toBeInTheDocument();
   await waitFor(() => expect(FakeEditor.all).toHaveLength(1));
@@ -118,7 +118,7 @@ test('a file opened as a preview takes a preview tab of its own beside its edito
   click('spec preview');
   click('spec preview');
   expect(within(screen.getByRole('tablist', { name: 'abas' })).getAllByRole('tab').map((tab) => [tab.textContent, tab.getAttribute('aria-selected')]))
-    .toEqual([['Claude', 'false'], ['spec.md', 'false'], ['Preview spec.md', 'true']]);
+    .toEqual([['claude', 'false'], ['spec.md', 'false'], ['Preview spec.md', 'true']]);
   expect(answers).toEqual([true, true, true]);
 });
 
@@ -126,7 +126,7 @@ test('the footer is handed the focused file tab\'s path, and no file once the ru
   render(<Home />);
   click('spec');
   await waitFor(() => expect(screen.getByTestId('footer')).toHaveTextContent(/ docs\/spec\.md$/));
-  fireEvent.click(screen.getByRole('tab', { name: 'Claude' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'claude' }));
   expect(screen.getByTestId('footer')).toHaveTextContent(/ -$/);
   expect(screen.getByTestId('footer')).not.toHaveTextContent(/^- /);
 });

@@ -2,7 +2,7 @@ import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef } fro
 import { continueTaskSession } from '@/components/actions';
 import { ButtonKeyHint } from '@/components/KeyHint';
 import { openLocalSession } from '@/components/local-runs';
-import { agentName } from '../../agents';
+import { fullIdentity, shortName } from '../../session-name';
 import { AgentIcon } from '@/components/SessionLabel';
 import { AgentsContext, DefaultAgentContext, newRunEntries, referenceOf, startEntry } from '@/components/NewRunButton';
 import { StatusWord } from '@/components/StatusWord';
@@ -20,13 +20,13 @@ const ACTION = buttonVariants({ variant: 'outline', size: 'xs' });
 const SESSION_ACTION: Record<HomeSession['action'], MessageKey> = { open: 'home.open', continue: 'session.continue' };
 
 interface ActivityHomeProps { activity: Activity; onOpenRun(ptyId: string): void }
-interface RowProps { mark: ReactNode; name: string; meta?: string; status?: ReactNode; action: string; onRun(): void }
+interface RowProps { mark: ReactNode; name: string; title?: string; meta?: string; status?: ReactNode; action: string; onRun(): void }
 
 // One row (#759): its mark in a fixed 14px slot (so names align, an agent with no logo included), its name, its meta, its status and its
 // action word drawn as an outline xs button. The row is the one button, so its click and ↵ act alike and no button sits inside another
-function ActivityHomeRow({ mark, name, meta, status, action, onRun }: RowProps) {
+function ActivityHomeRow({ mark, name, title, meta, status, action, onRun }: RowProps) {
   return (
-    <button type="button" data-home-row onClick={onRun} className={ROW}>
+    <button type="button" data-home-row title={title} onClick={onRun} className={ROW}>
       <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center justify-center">{mark}</span>
       <span className="shrink-0">{name}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs">{meta}</span>
@@ -84,7 +84,7 @@ function Rows({ activity, onOpenRun }: ActivityHomeProps) {
         <Block label={t('center.empty.sessions', { n: sessions.length })}>
           {sessions.map((row) => (
             <ActivityHomeRow
-              key={row.key} mark={<AgentIcon agent={row.agent} className="size-3.5" />} name={agentName(row.agent)} meta={row.meta.join(' · ')}
+              key={row.key} mark={<AgentIcon agent={row.who.agent} className="size-3.5" />} name={shortName(row.who)} title={fullIdentity(row.who)} meta={row.meta.join(' · ')}
               status={<StatusWord status={row.status} emptyWord="session.sleeping" />} action={t(SESSION_ACTION[row.action])} onRun={() => runSession(row)}
             />
           ))}

@@ -1,8 +1,9 @@
 // The design pane's comments (#113): a design file's drafts and conversations as its panel lists them, each in one of the handoff's five
 // states derived from #111's stored fields, and the session enviar sends them to. Pure.
 import { sameState, type TweakSchema } from '../../design-tweaks.js';
-import { type DesignAnchor, type DesignTarget, type DesignTweakValue, type DesignViewport, isDesignAnchor, NEW_SESSION, type ReviewFile, type ReviewMessage, type ReviewThread, type ThreadAnchor, type UnpinnedDesignAnchor } from '../../types.js';
+import { DESIGN_AGENT, type DesignAnchor, type DesignTarget, type DesignTweakValue, type DesignViewport, isDesignAnchor, NEW_DESIGN_SESSION, NEW_SESSION, type ReviewFile, type ReviewMessage, type ReviewThread, type ThreadAnchor, type UnpinnedDesignAnchor } from '../../types.js';
 import { t } from '../i18n.js';
+import { latestSession, type ReviewSession } from './review-view.js';
 
 export type CommentState = 'draft' | 'agent' | 'replied' | 'agentDone' | 'resolved';
 
@@ -69,14 +70,26 @@ export function fileComments(review: ReviewFile, path: string): { open: DesignCo
   return { open: [...drafts, ...threads.filter((c) => c.state !== 'resolved')].sort(byPin), resolved: threads.filter((c) => c.state === 'resolved').sort(byPin) };
 }
 
-/** Where enviar sends (#113): how tells the footer's line, the session in focus, the user's pick, or a new session. */
-export interface Recipient { session: string; how: 'focus' | 'picked' | 'new' }
+/** Where enviar sends (#113, #1266): how tells the footer's line, the user's pick, the latest designer session, a new one of it, the session
+ *  in focus, or a new plain session. */
+export interface Recipient { session: string; how: 'picked' | 'designer' | 'newDesigner' | 'focus' | 'new' }
 
-/** The user's pick while it is one of the activity's sessions or a new one; else the activity's last session in focus while it is one of
- *  them; else a new session (#113, #345). */
-export function recipientOf(focused: string | undefined, picked: string | undefined, sessions: readonly { id: string }[]): Recipient {
-  const isOffered = (id: string | undefined): id is string => id !== undefined && sessions.some((s) => s.id === id);
-  if (picked === NEW_SESSION || isOffered(picked)) return { session: picked, how: 'picked' };
-  if (isOffered(focused)) return { session: focused, how: 'focus' };
+/** hasDesigner: a session opened here can be DESIGN_AGENT, so it is the default (#1266). */
+export interface RecipientInput {
+  focused?: string; picked?: string; hasDesigner: boolean;
+  sessions: readonly Pick<ReviewSession, 'id' | 'lastUsedAt' | 'specializedAgent' | 'repo'>[];
+}
+
+/** The user's pick while it can still be offered. Else, with the designer available, its latest session whatever is in focus, or a new one of
+ *  it; without it, the activity's last session in focus while it is listed, else a new plain session (#113, #345, #1266). */
+export function recipientOf({ focused, picked, hasDesigner, sessions }: RecipientInput): Recipient {
+  const isListed = (id: string | undefined): id is string => id !== undefined && sessions.some((s) => s.id === id);
+  if (isListed(picked) || picked === NEW_SESSION || (hasDesigner && picked === NEW_DESIGN_SESSION)) return { session: picked, how: 'picked' };
+  if (hasDesigner) {
+    // delivery refuses a session of a removed worktree, so a default on one would always fail
+    const designer = latestSession(sessions.filter((s) => s.specializedAgent === DESIGN_AGENT && s.repo === undefined));
+    return designer === undefined ? { session: NEW_DESIGN_SESSION, how: 'newDesigner' } : { session: designer.id, how: 'designer' };
+  }
+  if (isListed(focused)) return { session: focused, how: 'focus' };
   return { session: NEW_SESSION, how: 'new' };
 }

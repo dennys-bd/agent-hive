@@ -1,3 +1,4 @@
+import { isMergeUnderway } from '../../../on-approve.js';
 import { resolveWorkspace, sourceOf, taskLabel } from '../../../tasks.js';
 import type { State, Task } from '../../../types.js';
 import { ListingLine, openOnClick, TaskButton, useOpenActivity } from '@/components/FlowTask';
@@ -6,6 +7,8 @@ import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { useTaskNavKeys } from '@/hooks/use-task-keys';
 import { t } from '@/i18n';
 import { stateWord } from '@/lib/state-word';
+import { STATUS_DOT, STATUS_TEXT } from '@/lib/status';
+import { answerableActivity } from '@/lib/task-state';
 import type { ListRow } from '@/lib/task-list';
 import { needsYou } from '@/lib/tasks-sidebar';
 
@@ -32,7 +35,9 @@ function TitleCell({ row, state }: Pick<TaskListRowProps, 'row' | 'state'>) {
 
 // status (decision 8): the dot and the word in the status colour, new and empty muted; an open PR in words alone (#1268)
 function StatusCell({ task, state }: { task: Task; state: State }) {
-  const word = stateWord(task, state);
+  const base = stateWord(task, state);
+  // #1289: a merge between its press and its end, a wait for checks apart, keeps the review colour
+  const word = isMergeUnderway(answerableActivity(task, state)) ? { ...base, className: STATUS_TEXT.approval, dot: STATUS_DOT.approval } : base;
   return (
     <td className="flex min-w-0 items-center gap-1.5">
       {word.dot !== undefined && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${word.dot}`} />}

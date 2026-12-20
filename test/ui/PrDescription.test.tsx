@@ -110,3 +110,9 @@ test('an open edit closes when the PR stops being editable: a merge or a lost pe
   expect(panel().queryByRole('textbox')).toBeNull();
   expect(panel().getByText('The description')).toBeInTheDocument();
 });
+
+test('a kept session that opened the PR reads by its specialized agent in the opened line (#1267)', () => {
+  render(<PrDescription pr={prData()} sessionId={SESSION} opener={{ agent: 'claude', specializedAgent: 'hive:designer', id: SESSION }} onChanged={vi.fn(async () => {})} />);
+  expect(region()).toHaveTextContent(`abriu · via sessão designer f9f0456a · ${relativeTime(AT)}`);
+  expect(panel().getByTitle('claude · hive:designer · f9f0456a')).toBeInTheDocument();
+});

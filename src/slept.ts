@@ -5,6 +5,7 @@ import { activityOfWorker, taskOfWorker } from './activities.js';
 import type { Reduced } from './reducer-kit.js';
 import { taskId } from './tasks.js';
 import { AGENTS, ranAgent } from './agents.js';
+import { withLaunch } from './launch-pick.js';
 import { type Effect, type HiveEvent, type SleepCause, type SleptRun, SLEPT_MAX, type State, type Worker } from './types.js';
 
 const isLiveRun = (state: State, ptyId: string): boolean => state.workers.some((s) => s.runId === ptyId && s.status !== 'empty');
@@ -39,7 +40,7 @@ function sleptOf(before: State, { state: after, effects }: Reduced, worker: Work
   const activity = activityOfWorker(before, worker);
   return {
     ptyId: runId, agent: ranAgent(worker), kind: worker.freeSession ? 'session' : 'stage', at: now,
-    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(sessionId === undefined ? withLaunch(worker.launch) : { sessionId }), // #1267: a kept session has its own launch; a fresh run's is lost with it
     ...(task === undefined ? {} : { taskId: taskId(task) }),
     ...(task !== undefined && !worker.freeSession ? { stage: task.stage } : {}),
     ...(activity?.kind === 'local' ? { workspace: activity.workspace } : {}),

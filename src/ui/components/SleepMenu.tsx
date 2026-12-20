@@ -1,12 +1,11 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
-import type { LiveRun } from '../../task-runs';
+import { type LiveRun, runIdentity } from '../../task-runs';
 import type { State, Task } from '../../types';
 import { whereOf } from '@/components/close-tab-notice';
 import { ButtonKeyHint } from '@/components/KeyHint';
 import { CONTEXT_KIT, type MenuKit } from '@/components/menu-kit';
-import { ranAgent } from '../../agents';
-import { agentName } from '@/components/NewRunButton';
 import { stopsByRoute, useSleep } from '@/components/sleep-notice';
+import { SessionName } from '@/components/SessionLabel';
 import { StatusWord } from '@/components/StatusWord';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -33,14 +32,13 @@ function useStrayAgents(terminals: readonly string[]): number {
   return count;
 }
 
-// One row (#672): an agent session with its short id in mono and its status in its status colour; a terminal by its label (#696)
+// One row (#672): an agent session by its name (#1267) and its status in its status colour; a terminal by its label (#696)
 function RunRow({ activity, run }: { activity: Activity; run: LiveRun }) {
   if (run.kind === 'terminal') return <li className="flex items-center gap-2"><span className="shrink-0">{run.label}</span></li>;
   return (
     <li className="flex items-center gap-2">
-      <span className="shrink-0">{agentName(ranAgent(run))}</span>
-      <span className="min-w-0 truncate font-mono text-muted-foreground">{run.session ?? ''}</span>
-      <span className="ml-auto"><StatusWord status={runStatus(activity, run.ptyId) ?? 'empty'} emptyWord="session.sleeping" /></span>
+      <SessionName who={runIdentity(run)} isPicker />
+      <span className="ml-auto shrink-0"><StatusWord status={runStatus(activity, run.ptyId) ?? 'empty'} emptyWord="session.sleeping" /></span>
     </li>
   );
 }
@@ -79,7 +77,7 @@ export function SleepAllConfirm({ activity, runs, onClose }: SleepAllConfirmProp
 interface SleepMenu { items: ReactNode; dialog: ReactNode }
 
 /** Right-click › dormir (#343, #672) of an activity, a task's or a local one's (#696): nothing with no live run; one agent session alone, a
- * plain item that sleeps it at once; terminals alone, dormir todas; else a submenu listing each session (labelled like RunPicker) plus dormir
+ * plain item that sleeps it at once; terminals alone, dormir todas; else a submenu listing each session (by its name, #1267) plus dormir
  * todas, which confirms in its dialog and sleeps the terminals too. Never in the destructive colour: sleeping loses nothing. A run command is
  * not listed: its own item stops it (#353). A wait (#1181) is a run of the stage with no pty: alone, the plain item ends it; beside runs,
  * dormir todas ends it with them. */
@@ -100,7 +98,7 @@ export function useActivitySleepMenu(activity: Activity | undefined, { kit = CON
       <Sub>
         <SubTrigger>{t('session.sleep')}</SubTrigger>
         <SubContent>
-          {agents.map((run) => <Item key={run.ptyId} onSelect={() => sleep.one(run)}>{run.label}</Item>)}
+          {agents.map((run) => <Item key={run.ptyId} onSelect={() => sleep.one(run)}><SessionName who={runIdentity(run)} isPicker /></Item>)}
           <Separator />
           {sleepAll}
         </SubContent>

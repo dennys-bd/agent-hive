@@ -82,3 +82,9 @@ test('a terminal\'s tab follows closeTerminalTab and its own notice switch, abse
   expect([sleepsOnClose(shell, SETTINGS), noticeKey(shell), noticeOn(shell, SETTINGS)]).toEqual([true, 'closeTerminalTabNotice', true]);
   expect([sleepsOnClose(shell, { ...SETTINGS, closeTerminalTab: 'keep' }), noticeOn(shell, { ...SETTINGS, closeTerminalTabNotice: false })]).toEqual([false, false]);
 });
+
+test('the notice takes the specialized agent from its run (#1267)', () => {
+  showCloseTabNotice(input({ run: { ...FREE, identity: { agent: 'claude', specializedAgent: 'hive:designer', id: '9e03b7c2' } } }));
+  renderNotice();
+  expect(screen.getByText(/^claude designer 9e03b7c2 continua em/)).toBeInTheDocument();
+});

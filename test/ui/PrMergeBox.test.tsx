@@ -97,7 +97,7 @@ test('resolve in the activity on any other task opens the resolve dialog, also w
   const first = renderBox(CONFLICT);
   await user.click(box().getByRole('button', { name: 'resolver na atividade' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Resolver o conflito com main' });
-  expect(within(dialog).getByRole('radio', { name: 'nova sessão' })).toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'nova sessão claude' })).toBeChecked();
   expect(hive.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
   first.unmount();
   renderBox(CONFLICT, AWAITING);

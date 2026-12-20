@@ -29,7 +29,7 @@ test('a sleeping task line reads dormindo; a click continues it through the task
     </RunOpenerContext.Provider>,
   );
   const line = screen.getByRole('button', { name: /^claude/ });
-  expect(line).toHaveTextContent(/^claudea1b2c3d4dormindo$/);
+  expect(line).toHaveTextContent(/^claude a1b2c3d4dormindo$/);
   expect(line).not.toHaveAttribute('aria-current');
   await user.click(line);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/activities/a-I1/sessions/${S}/open`, expect.objectContaining({ method: 'POST' })));
@@ -38,5 +38,5 @@ test('a sleeping task line reads dormindo; a click continues it through the task
 
 test('a stopped local line reads dormindo too (#614)', () => {
   render(<LocalSessionLines workspace="hive" sessions={[{ ...session, stages: [] }]} workers={[]} runs={[]} onOpenRun={vi.fn()} />);
-  expect(screen.getByRole('button', { name: /^claude/ })).toHaveTextContent(/^claudea1b2c3d4dormindo$/);
+  expect(screen.getByRole('button', { name: /^claude/ })).toHaveTextContent(/^claude a1b2c3d4dormindo$/);
 });

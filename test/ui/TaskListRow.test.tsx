@@ -6,7 +6,7 @@ import { useDisplayOptions } from '@/hooks/use-flow-view';
 import { setLanguage } from '@/i18n';
 import { resetViewState } from '@/lib/view-state';
 import { flatten } from '../../src/flows';
-import type { BaseOptions, Flow, Item, Stage, State, Worker } from '../../src/types';
+import type { ApprovalMerge, BaseOptions, Flow, Item, Stage, State, Worker } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
 
@@ -71,4 +71,24 @@ test('the status cell says what an external wait waits for, whose button stays, 
   const open = within(row('I2')).getByText('PR aberto');
   expect(open).toHaveClass('text-external');
   expect(open.previousElementSibling).toBeNull();
+});
+
+test('a merge between its press and its end keeps the review colour and no button; waiting for checks is external with abrir, refused red (#1289)', () => {
+  const prs = (second: Partial<ApprovalMerge['prs'][number]>) => [{ url: 'https://github.com/a/r/pull/1', method: 'squash' as const, head: 'a'.repeat(40), state: 'merged' as const }, { url: 'https://github.com/a/r/pull/2', method: 'merge' as const, head: 'a'.repeat(40), state: 'queued' as const, ...second }];
+  const cases: [ApprovalMerge, string, string, string, boolean][] = [
+    [{ state: 'running', prs: prs({}) }, 'mergeando…', 'text-review', 'bg-review', false],
+    [{ state: 'running', prs: prs({ state: 'merging' }) }, 'mergeando…', 'text-review', 'bg-review', false],
+    [{ state: 'running', prs: prs({ state: 'checks' }) }, 'aguardando checks', 'text-external', 'bg-external', true],
+    [{ state: 'refused', prs: prs({ state: 'refused', refusal: 'conflict', base: 'main' }) }, 'merge recusado', 'text-destructive', 'bg-destructive', true],
+  ];
+  for (const [merge, word, text, dot, hasButton] of cases) {
+    const flows: Flow[] = [{ name: 'feature', stages: [{ ...stage('spec'), approval: true, onApprove: ['merge'] }], transitions: [] }];
+    const base = state([task('1', 'spec', {}, { approval: { since: '2026-12-20T10:00:00.000Z', merge } })]);
+    const { unmount } = render(<Harness state={{ ...base, flows, ...flatten(flows) }} />);
+    const status = within(row('I1')).getByText(word);
+    expect(status).toHaveClass(text);
+    expect(status.previousElementSibling).toHaveClass(dot);
+    expect(within(row('I1')).queryByRole('button') !== null).toBe(hasButton);
+    unmount();
+  }
 });

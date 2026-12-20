@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDesignAnchor } from '../src/review-bodies.js';
+import { isLocalSession, isTaskSession, parseDesignAnchor } from '../src/review-bodies.js';
+import { NEW_DESIGN_SESSION, NEW_SESSION } from '../src/types.js';
 
 const AREA = { kind: 'area', path: 'agent/hive/designs/x/home.hv.html', viewport: 'desktop', theme: 'dark', rect: { x: 0, y: 0, width: 10, height: 10 } };
 
@@ -34,4 +35,14 @@ test('parseDesignAnchor keeps an element\'s part and slot, drops either alone wh
   }
   for (const bad of ['Title', '1st', 'a b', 's'.repeat(65), 3]) assert.deepEqual(parseDesignAnchor({ ...ELEMENT, part, slot: bad }), { ...ELEMENT, part }, String(bad));
   assert.deepEqual(parseDesignAnchor({ ...AREA, tweaks: {}, part, slot: 'title' }), { ...AREA, tweaks: {} });
+});
+
+test('a recipient may be a new session, plain or of hive:designer, for a task and for a local review; any other new:… is refused (#1266)', () => {
+  const state = { activityRecords: [] };
+  for (const id of [NEW_SESSION, NEW_DESIGN_SESSION]) {
+    assert.deepEqual([isTaskSession(state, 'local:1', id), isLocalSession(state, 'hive', id)], [true, true], id);
+  }
+  for (const id of ['new:hive:planner', 'new:', 'new:x', 'hive:designer']) {
+    assert.deepEqual([isTaskSession(state, 'local:1', id), isLocalSession(state, 'hive', id)], [false, false], id);
+  }
 });

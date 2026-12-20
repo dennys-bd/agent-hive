@@ -10,8 +10,9 @@ export interface ClickupScope { kind: 'space' | 'folder' | 'list'; id: string }
 export type ClickupTask = Json;
 /** created as UTC ISO, body as Markdown. Threaded replies are not read. */
 export interface ClickupComment { id: string; author: string | null; created: string; body: string }
-/** Both orders come newest first. updatedSince is inclusive in practice (findings §2); archived answers only the archived tasks. */
-export interface TaskQuery { orderBy: 'created' | 'updated'; updatedSince?: number; archived?: boolean }
+/** Both orders come newest first. updatedSince is inclusive in practice (findings §2); archived answers only the archived tasks. maxPages ends
+ * the read there, with what it has (#1248): Settings samples a scope, a sync reads it whole. */
+export interface TaskQuery { orderBy: 'created' | 'updated'; updatedSince?: number; archived?: boolean; maxPages?: number }
 
 /** What a ClickUp id looks like: the config parser checks the ids it keeps by it too (#1247). */
 export const ID = /^[A-Za-z0-9_-]+$/;
@@ -60,7 +61,7 @@ export async function listTasks(call: ClickupCall, team: string, scope: ClickupS
     const body = recordAt(await call(`${path}&page=${page}`), 'clickup tasks');
     const tasks = arrayAt(body.tasks, 'clickup tasks').map((t) => recordAt(t, 'clickup task'));
     if (tasks.length > 0 || page > 0) pages.push(tasks); // an empty later page counts: a task may have slid off it, onto one already read
-    if (body.last_page === true || tasks.length === 0) return pages;
+    if (body.last_page === true || tasks.length === 0 || page + 1 === query.maxPages) return pages;
   }
   throw new WireError('clickup tasks page count');
 }

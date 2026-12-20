@@ -63,12 +63,17 @@ test('a held approval run\'s header reads sleeping like its session line, not st
   expect(within(header()).queryByText('parada')).not.toBeInTheDocument();
 });
 
-test('a run opened with picks reads its own model over the stage\'s, then its specialized agent in mono (#257)', () => {
-  const picked: LiveRun = { ptyId: 'W2', label: 'Claude', kind: 'session', launch: { model: 'sonnet', specializedAgent: 'hive:designer' } };
-  const withPicked: Activity = { ...activity, runs: [picked], sessions: [{ run: picked, status: 'working' }] };
-  render(<PaneHeader item={{ kind: 'run', ptyId: 'W2' }} label="Claude" activity={withPicked} context={CONTEXT} />);
+test('a run opened with picks reads its own model over the stage\'s; a run\'s specialized agent, a stage\'s too, reads in mono and never brings a model (#257, #1267)', () => {
+  const identity = { agent: 'claude' as const, specializedAgent: 'hive:designer' };
+  const picked: LiveRun = { ptyId: 'W2', label: 'designer', kind: 'session', identity, launch: { model: 'sonnet', specializedAgent: 'hive:designer' } };
+  const stage: LiveRun = { ...STAGE, identity: { ...identity, specializedAgent: 'hive:tdd' } };
+  const withPicked: Activity = { ...activity, runs: [stage, picked], sessions: [{ run: picked, status: 'working' }] };
+  const { rerender } = render(<PaneHeader item={{ kind: 'run', ptyId: 'W2' }} label="designer" activity={withPicked} context={CONTEXT} />);
   expect(within(header()).getByText('sonnet · hive-1-task-1')).toBeInTheDocument();
   expect(within(header()).getByText('hive:designer')).toHaveClass('font-mono');
+  rerender(<PaneHeader item={{ kind: 'run', ptyId: 'W1' }} label="tdd · abcdef12" activity={withPicked} context={CONTEXT} />);
+  expect(within(header()).getByText('opus · hive-1-task-1')).toBeInTheDocument();
+  expect(within(header()).getByText('hive:tdd')).toHaveClass('font-mono');
 });
 
 test('a Windows worktree names the pane\'s folder by its last segment, a trailing separator too (#641)', () => {

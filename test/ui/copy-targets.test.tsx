@@ -45,3 +45,10 @@ test('a stage run\'s session is the task\'s before SessionStart; a session the t
   const local = { ...s, activityRecords: [ONE_RECORD, LOCAL_HIVE] };
   expect(copyLabels(local, { activityId: 'local:hive', sessionId: S }, { activityId: 'a-local:1' })).toMatchObject({ source: `claude ${S.slice(0, 8)}`, from: 'local', toRef: 'HIVE-1' });
 });
+
+test('the copy\'s subtitle says the specialized agent, and the name it suggests does not (#1267)', () => {
+  const [kept] = LOCAL_HIVE.sessions;
+  const typed = { ...LOCAL_HIVE, sessions: [{ ...kept, launch: { specializedAgent: 'hive:designer' } }] };
+  const s = { ...state([ONE]), activityRecords: [ONE_RECORD, typed] };
+  expect(copyLabels(s, { activityId: 'local:hive', sessionId: S }, { activityId: 'a-local:1' })).toMatchObject({ agent: 'claude designer', source: 'claude a1b2c3d4' });
+});

@@ -9,7 +9,7 @@ import { batchText, chipText, commentText } from '../src/review-message.js';
 import { addDraft, appendMessage, createReviewStore, reviewPath, settleMessage, startThread } from '../src/review-store.js';
 import type { LiveView } from '../src/server-tasks.js';
 import { registerReviewThreadRoutes, type ThreadRouteDeps } from '../src/server-review-threads.js';
-import type { Task, ReviewAnchor, ReviewFile } from '../src/types.js';
+import { isNewSession, NEW_DESIGN_SESSION, type Task, type ReviewAnchor, type ReviewFile } from '../src/types.js';
 import { withWork } from './fixtures/work.js';
 import { hiveFetch } from './secret-client.js';
 import { send, SESSION_A, SESSION_B, SESSION_OTHER, startReviews } from './review-server.js';
@@ -23,7 +23,7 @@ async function start(t: TestContext) {
   const failing = new Set<string>();
   const deliverReview: Deliver = async (_taskId, to, text) => {
     delivered.push({ to, text });
-    return failing.has(to) ? { ok: false, reason: 'boom' } : { ok: true, session: to === 'new' ? NEW_ID : to };
+    return failing.has(to) ? { ok: false, reason: 'boom' } : { ok: true, session: isNewSession(to) ? NEW_ID : to };
   };
   const hive = await startReviews(t, { deliverReview });
   const file = async (): Promise<ReviewFile> => JSON.parse(await readFile(reviewPath(hive.home, 'local:1'), 'utf8')) as ReviewFile;
@@ -89,7 +89,7 @@ test('submit sends each session its drafts in one message, turns them into conve
   await draft('three', SESSION_B);
   h.failing.add(SESSION_B);
   const res = await send(h.base, 'POST', '/tasks/local%3A1/review/submit');
-  assert.deepEqual([res.status, await res.json()], [200, { failed: [SESSION_B] }]);
+  assert.deepEqual([res.status, await res.json()], [200, { failed: [SESSION_B], reached: [SESSION_A] }]);
   assert.deepEqual(h.delivered.map((d) => d.to), [SESSION_A, SESSION_B]);
   const file = await h.file();
   assert.deepEqual(file.threads.map((th) => [th.messages[0].text, th.participants]), [['one', [SESSION_A]], ['two', [SESSION_A]]]);
@@ -173,7 +173,7 @@ test('a batch delivered whose conversations cannot be written is retried once, t
     log: { error: (line) => errors.push(line), info: () => undefined, debug: () => undefined, warn: () => undefined },
   });
   const res = await hiveFetch(`${base}/tasks/local%3A1/review/submit`, { method: 'POST' });
-  assert.deepEqual([res.status, await res.json()], [200, { failed: [], unsaved: [SESSION_A] }]);
+  assert.deepEqual([res.status, await res.json()], [200, { failed: [], reached: [SESSION_A], unsaved: [SESSION_A] }]);
   assert.equal(failures, 2, 'written twice, then given up');
   assert.equal(errors.length, 1);
   assert.ok(!errors[0].includes('secret words'));
@@ -196,7 +196,7 @@ test('submit leaves out the sessions named in skip, and refuses a skip that is n
   await send(h.base, 'POST', '/tasks/local%3A1/review/drafts', { anchor: ANCHOR, text: 'two', session: SESSION_B });
   assert.equal((await send(h.base, 'POST', '/tasks/local%3A1/review/submit', { skip: 'x' })).status, 400);
   assert.equal((await send(h.base, 'POST', '/tasks/local%3A1/review/submit', { skip: [SESSION_OTHER] })).status, 400);
-  assert.deepEqual(await (await send(h.base, 'POST', '/tasks/local%3A1/review/submit', { skip: [SESSION_B] })).json(), { failed: [] });
+  assert.deepEqual(await (await send(h.base, 'POST', '/tasks/local%3A1/review/submit', { skip: [SESSION_B] })).json(), { failed: [], reached: [SESSION_A] });
   assert.deepEqual([h.delivered.map((d) => d.to), (await h.file()).drafts.map((d) => d.text)], [[SESSION_A], ['two']]);
   const none = await send(h.base, 'POST', '/tasks/local%3A1/review/submit', { skip: [SESSION_B] });
   assert.deepEqual([none.status, await none.json()], [409, { error: 'nenhum rascunho para enviar' }]);
@@ -269,7 +269,7 @@ test('submit kind design sends only the design drafts, one message numbered by p
   await draft(ANCHOR, 'line');
   assert.equal((await send(h.base, 'POST', '/tasks/local%3A1/review/submit', { kind: 'pixels' })).status, 400);
   const res = await send(h.base, 'POST', '/tasks/local%3A1/review/submit', { kind: 'design' });
-  assert.deepEqual([res.status, await res.json(), h.delivered.length], [200, { failed: [] }, 1]);
+  assert.deepEqual([res.status, await res.json(), h.delivered.length], [200, { failed: [], reached: [SESSION_A] }, 1]);
   assert.deepEqual(h.delivered[0].text.match(/^Design comment \d+ on \S+/gm), [`Design comment 1 on ${DESIGN.path}`, `Design comment 2 on ${DESIGN.path}`]);
   const file = await h.file();
   assert.deepEqual([file.drafts.map((d) => d.text), file.threads.map((th) => pinOf(th.anchor))], [['line'], [1, 2]]);
@@ -308,7 +308,7 @@ test('submit with path sends only that design file\'s drafts; with to, every one
   }
   assert.equal(h.delivered.length, 0); // not deepEqual: it would narrow delivered to never[]
   const res = await submit({ kind: 'design', path: DESIGN.path, to: SESSION_B });
-  assert.deepEqual([res.status, await res.json()], [200, { failed: [] }]);
+  assert.deepEqual([res.status, await res.json()], [200, { failed: [], reached: [SESSION_B] }]);
   assert.deepEqual(h.delivered.map((d) => d.to), [SESSION_B], 'the drafts of two sessions in one message to to');
   assert.deepEqual(h.delivered[0].text.match(/^Design comment \d+ on \S+/gm), [`Design comment 1 on ${DESIGN.path}`, `Design comment 2 on ${DESIGN.path}`]);
   const file = await h.file();
@@ -318,4 +318,20 @@ test('submit with path sends only that design file\'s drafts; with to, every one
   assert.equal((await submit({ kind: 'design', path: OTHER.path, to: SESSION_A, skip: [SESSION_A] })).status, 409, 'skip applies to the to group');
   assert.equal((await submit({ kind: 'design', path: OTHER.path })).status, 200, 'without to: by each draft\'s session, as before');
   assert.deepEqual(h.delivered.at(-1)?.to, SESSION_A);
+});
+
+test('threads, messages, retry and submit answer the sessions reached, a new one by its id; a failed designer delivery stays owed to it, and a retry asks for it again (#1266)', async (t) => {
+  const h = await start(t);
+  const post = async (path: string, body?: unknown) =>
+    await (await send(h.base, 'POST', `/tasks/local%3A1/review${path}`, body)).json() as { thread: string; message: string; failed: string[]; reached: string[] };
+  h.failing.add(NEW_DESIGN_SESSION);
+  const first = await post('/threads', { anchor: DESIGN, text: 'bigger', to: [NEW_DESIGN_SESSION] });
+  assert.deepEqual([first.failed, first.reached], [[NEW_DESIGN_SESSION], []]);
+  assert.deepEqual((await h.file()).threads[0].messages[0].pending, [NEW_DESIGN_SESSION]);
+  h.failing.clear();
+  const again = await post(`/threads/${first.thread}/messages/${first.message}/retry`);
+  assert.deepEqual([again.failed, again.reached, h.delivered.at(-1)?.to], [[], [NEW_ID], NEW_DESIGN_SESSION]);
+  assert.deepEqual((await post(`/threads/${first.thread}/messages`, { text: 'and?' })).reached, [NEW_ID], 'a reply, to its conversation\'s session');
+  await post('/drafts', { anchor: DESIGN, text: 'two', session: NEW_DESIGN_SESSION });
+  assert.deepEqual(await post('/submit', { kind: 'design', to: NEW_DESIGN_SESSION }), { failed: [], reached: [NEW_ID] });
 });

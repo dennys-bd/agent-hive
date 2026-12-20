@@ -8,7 +8,7 @@ import type { FilterOp, FilterOptions, FilterRule, SourceFields } from '../../..
 type ValuedRule = Exclude<FilterRule, { field: 'blocked' }>; // #441: a blocked rule has no values to pick
 type PlainField = Exclude<ValuedRule['field'], 'projectField'>;
 
-const PLAIN_FIELDS: Record<PlainField, { label: MessageKey; options: Exclude<keyof FilterOptions, 'projectFields'> }> = {
+const PLAIN_FIELDS: Record<PlainField, { label: MessageKey; options: Exclude<keyof FilterOptions, 'projectFields' | 'fieldsIncomplete'> }> = {
   assignee: { label: 'settings.filter.field.assignee', options: 'assignees' },
   label: { label: 'settings.filter.field.label', options: 'labels' },
   milestone: { label: 'settings.filter.field.milestone', options: 'milestones' },

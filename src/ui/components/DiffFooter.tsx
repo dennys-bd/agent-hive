@@ -22,8 +22,8 @@ export function DiffFooter() {
       <span><span className="font-medium text-foreground">{surface.footer}</span>{` · ${tPlural('review.comments', counts.drafts, { n: counts.drafts })} · ${tPlural('review.openThreads', counts.open, { n: counts.open })}`}</span>
       {HINTS.map(([key, label]) => <span key={key} className="flex items-center gap-1.5"><Kbd>{key}</Kbd>{t(label)}</span>)}
       {submit?.errors.map((error) => <span key={error} role="alert" className="text-destructive">{error}</span>)}
-      <span className="ml-auto flex items-center gap-2">
-        {sessions !== undefined && <span className="flex items-center gap-1">{t('review.defaultSession')}<SessionPicker value={sessions.defaultSession} onChange={sessions.chooseDefault} /></span>}
+      <span className="ml-auto flex min-w-0 items-center gap-2">
+        {sessions !== undefined && <span className="flex min-w-0 items-center gap-1">{t('review.defaultSession')}<SessionPicker value={sessions.defaultSession} onChange={sessions.chooseDefault} /></span>}
         {submit && (
           <Button type="button" size="xs" disabled={!submit.canSubmit} onClick={submit.submit}>
             {t('review.submit')}<span aria-hidden="true" className="opacity-70">{displayBinding(SUBMIT_KEY, isMac())}</span>

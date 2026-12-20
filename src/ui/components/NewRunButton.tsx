@@ -7,7 +7,7 @@ import { act, attachRun } from '@/components/actions';
 import { KeyHint } from '@/components/KeyHint';
 import { openLocalRun } from '@/components/local-runs';
 import { NewSessionDialog } from '@/components/NewSessionDialog';
-import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
+import { AgentIcon } from '@/components/SessionLabel';
 import { type OpenDiff, type OpenRun, useOpenDiff, useOpenRun } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
 import {
@@ -149,7 +149,7 @@ const isTool = (entry: NewRunEntry): boolean => entry.kind === 'terminal' || ent
 function EntryIcon({ kind }: { kind: NewRunEntry['kind'] }) {
   if (kind === 'terminal') return <SquareTerminalIcon className={ICON} />;
   if (kind === 'diff') return <GitCompareIcon className={ICON} />;
-  return <AgentIcon agent={kind} className={`${ICON} ${AGENT_COLOR[kind] ?? ''}`} />;
+  return <AgentIcon agent={kind} className={ICON} />;
 }
 
 /** The activity center's + (#491, redesign 04, handoff §1 of #257): a 220px menu titled with the task's reference; the tools (a terminal, the

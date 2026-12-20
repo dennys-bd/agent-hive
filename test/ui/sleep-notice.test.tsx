@@ -71,3 +71,8 @@ test('a wait is stopped through its own route (#1181)', () => {
   const base = activity();
   expect(stopsByRoute({ ...base, activity: { ...base.activity, wait } } as Activity)).toBe(true);
 });
+
+test('sleepInput hands on the specialized agent of the session a run holds (#1267)', () => {
+  const run: LiveRun = { ...STAGE, identity: { agent: 'claude', specializedAgent: 'hive:tdd' } };
+  expect(sleepInput(activity(), [run], 'manual').sessions).toEqual([{ ptyId: 'W1', agent: 'claude', specializedAgent: 'hive:tdd', session: 'a1b2c3d4', stage: 'dev' }]);
+});

@@ -193,7 +193,7 @@ test('a workspace\'s local sessions list under its local entry with their name a
   const workers = [{ id: 's', status: 'waiting' as const, runId: 'W9', activityId: localActivityId('hive'), sessionId: live, freeSession: true as const }];
   render(<ActivitiesPanel {...props({ activities: [local, worker, idle], workers })} />);
   const lines = within(group('hive')).getAllByRole('button', { name: /^claude/ }).slice(0, 2); // the local ones come first: the activity's own sessions follow
-  expect(lines.map((l) => l.textContent)).toEqual(['claudeno mainesperando você', 'claudeb1b2c3d4dormindo']);
+  expect(lines.map((l) => l.textContent)).toEqual(['claude no mainesperando você', 'claude b1b2c3d4dormindo']);
   await user.click(lines[1]);
   await waitFor(() => expect(fetch).toHaveBeenCalledWith(`/activities/local%3Ahive/sessions/${stopped}/open`, expect.objectContaining({ method: 'POST' })));
 });

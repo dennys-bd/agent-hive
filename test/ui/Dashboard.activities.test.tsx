@@ -79,11 +79,11 @@ test('picking an activity shows its stage run alone in the center; once the task
   await user.click(row('#1 Task A'));
   expect(row('#1 Task A')).toHaveAttribute('aria-current', 'true');
   expect(screen.queryByRole('main')).not.toBeInTheDocument();
-  expect(centerTabs()).toEqual([['Claude · abcdef12', 'true']]); // the stage run alone: the task's terminal opens only on request (#458)
+  expect(centerTabs()).toEqual([['claude · abcdef12', 'true']]); // the stage run alone: the task's terminal opens only on request (#458)
   expect(FakeWebSocket.all.map((socket) => socket.path)).toEqual(['/ptys/W1/pty']);
   expect(screen.getByRole('region', { name: '#1 Task A · etapa' })).toBeVisible();
   expect(group('bottom')).toBeNull(); // the dock has no bottom side
-  await user.click(screen.getByRole('tab', { name: 'Claude · abcdef12' })); // a click stores the layout
+  await user.click(screen.getByRole('tab', { name: 'claude · abcdef12' })); // a click stores the layout
   expect(Object.keys(centerLayouts())).toEqual(['A']);
   rerender(<Home state={{ ...base, workers: [], terminals: [shellB] }} />);
   expect(home()).toBeInTheDocument();
@@ -116,13 +116,13 @@ test('Automação shows the board and keeps the pick; Atividades brings the same
   render(<Home state={base} />);
   showActivities();
   await user.click(row('#1 Task A'));
-  expect(centerTabs()).toEqual([['Claude · abcdef12', 'false'], ['Terminal', 'true']]);
+  expect(centerTabs()).toEqual([['claude · abcdef12', 'false'], ['Terminal', 'true']]);
   await user.click(view('tarefas'));
   expect(screen.getByRole('main')).toBeInTheDocument();
   expect(screen.queryByRole('tablist', { name: 'abas' })).not.toBeInTheDocument();
   showActivities();
   expect(row('#1 Task A')).toHaveAttribute('aria-current', 'true');
-  expect(centerTabs()).toEqual([['Claude · abcdef12', 'false'], ['Terminal', 'true']]);
+  expect(centerTabs()).toEqual([['claude · abcdef12', 'false'], ['Terminal', 'true']]);
 });
 
 test('closing the left panel and opening it again leaves the center as it is (#458, #452)', async () => {

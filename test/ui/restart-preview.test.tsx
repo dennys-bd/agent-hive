@@ -20,8 +20,8 @@ const work = (extra: Partial<WithWork> = {}, sessions: Session[] = SESSIONS) =>
 beforeEach(() => setLanguage('pt'));
 
 test('discardText: commits, files and the stage\'s session in reset mode; no commits in branch mode; no session when the stage has none (#580)', () => {
-  expect(discardText(task, work(), { mode: 'reset', commits: 4, files: 12 })).toBe('4 commits · 12 arquivos · sessão a42d1863');
-  expect(discardText(task, work(), { mode: 'branch', commits: 4, files: 1 })).toBe('1 arquivo · sessão a42d1863');
+  expect(discardText(task, work(), { mode: 'reset', commits: 4, files: 12 })).toBe('4 commits · 12 arquivos · sessão claude a42d1863');
+  expect(discardText(task, work(), { mode: 'branch', commits: 4, files: 1 })).toBe('1 arquivo · sessão claude a42d1863');
   expect(discardText(task, work({}, []), { mode: 'reset', commits: 1, files: 0 })).toBe('1 commit · 0 arquivos');
 });
 
@@ -37,4 +37,9 @@ test('keptStages: the other stages the sessions ran, in column order, a stage no
   expect(keptStages(task, work({}, [session(1, ['dev'])]), stages)).toEqual([]);
   expect([keptText(['plan']), keptText(['backlog', 'plan']), keptText(['backlog', 'plan', 'review'])])
     .toEqual(['resultados de plan', 'resultados de backlog e plan', 'resultados de backlog, plan e review']);
+});
+
+test('discardText names the stage\'s session by its specialized agent (#1267)', () => {
+  const typed = { ...session(3, ['dev']), launch: { specializedAgent: 'hive:tdd' } };
+  expect(discardText(task, work({}, [typed]), { mode: 'reset', commits: 4, files: 12 })).toBe('4 commits · 12 arquivos · sessão claude tdd a42d1863');
 });

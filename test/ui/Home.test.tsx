@@ -100,3 +100,10 @@ test('a recent task with an open PR and nothing at work reads PR aberto in place
   expect(section.getByText('PR aberto')).toHaveClass('text-external');
   expect(section.queryByText('parada')).not.toBeInTheDocument();
 });
+
+test('a pending row names its kept session by its specialized agent (#1267)', () => {
+  const at = '2026-01-15T10:00:00.000Z';
+  const kept: ActivityRecord = { id: 'a-I1', taskIds: ['I1'], sessions: [{ id: '5e6b7939-aaaa', startedAt: at, stages: ['dev'], agent: 'claude', lastUsedAt: at, launch: { specializedAgent: 'hive:designer' } }] };
+  render(<Home {...work([task('1')], [waiting], [kept])} workspaces={['hive']} nav={navOf(['I1'])} />);
+  expect(within(screen.getByRole('region', { name: 'precisam de você · 1' })).getByText('claude designer · 5e6b7939')).toBeInTheDocument();
+});

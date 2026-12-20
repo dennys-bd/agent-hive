@@ -1,9 +1,10 @@
 // What the Activities tab lists (#457, redesign 03): every workspace's local activity (#590), then every task with a live run or a worktree,
 // whether the automation or the user started it. Derived from the State the dashboard already receives; nothing of it is stored.
 import { type LiveRun, liveRuns, localRuns, namedRun, terminalLabel } from '../../task-runs';
+import { withLaunch } from '../../launch-pick';
 import { canOpenSession, inAction, sessionsOf, taskLabel } from '../../tasks';
 import { activityOf, keptTerminalsIn, localActivityId, recordOf, recordsOf, workersIn } from '../../activities';
-import type { Activity as LiveActivity, ActivityRecord, Task, TaskPr, Session, SleepCause, SleptRun, Terminal, Worker, State, Status } from '../../types';
+import type { Activity as LiveActivity, ActivityRecord, LaunchPick, Task, TaskPr, Session, SleepCause, SleptRun, Terminal, Worker, State, Status } from '../../types';
 import { type CenterLayout, groupsOf } from '@/lib/center-layout';
 import { localReview, type ReviewKey, taskReview } from '@/lib/review-events';
 import { isLive, isPrOpen, taskState } from '@/lib/task-state';
@@ -11,7 +12,7 @@ import type { TaskState } from '@/lib/status';
 
 /** A run that ended with its session kept (#672): its tab stays, sleeping, until it closes or the session continues. `run` names it as its
  * live run was named. A sleeping terminal is one too (#696), with no session. */
-export interface SleepingRun { run: LiveRun; sessionId?: string; cause?: SleepCause } // no sessionId: a sleeping terminal (#696), which wakes in its own id; or, with run.agent set, a session slept before its first prompt (#931), which wakes into a new one
+export interface SleepingRun { run: LiveRun; sessionId?: string; cause?: SleepCause; launch?: LaunchPick } // no sessionId: a sleeping terminal (#696), which wakes in its own id; or, with run.agent set, a session slept before its first prompt (#931), which wakes into a new one, opened with launch (#1267)
 
 /** A terminal an activity keeps (#696), live or sleeping: its label (Terminal, Terminal N, as its tab reads), its number once there are
  * several (what its line reads), whether it sleeps, and the live captured run of this activity running in it (#347), whose session line the
@@ -141,7 +142,9 @@ const sleepingTerminals = (terminals: KeptTerminal[]): SleepingRun[] =>
 
 // The sleeping runs of one activity (#672), named by the session they hold, as their live run was
 function sleepingIn(slept: readonly SleptRun[] | undefined, isOwn: (run: SleptRun) => boolean, sessions: Session[]): SleepingRun[] {
-  return (slept ?? []).filter(isOwn).map((s) => ({ run: namedRun(s.ptyId, s.sessionId, sessions, s.kind, s.agent), sessionId: s.sessionId, ...(s.cause === undefined ? {} : { cause: s.cause }) }));
+  return (slept ?? []).filter(isOwn).map((s) => ({
+    run: namedRun(s.ptyId, s.sessionId, sessions, s.kind, s.agent, s.launch), sessionId: s.sessionId, ...(s.cause === undefined ? {} : { cause: s.cause }), ...withLaunch(s.launch),
+  }));
 }
 
 function taskActivityOf(task: Task, state: Slice): TaskActivity | undefined {

@@ -105,3 +105,17 @@ test('a reply with a chip posts its text with the chip and the chip as its menti
   await user.keyboard('you?{Enter}');
   expect(callsTo(hive, 'POST', '/tasks/I1/review/threads/T1/messages')[0].body).toEqual({ text: 'and @\u2003·abcd you?', mentions: [SESSION] });
 });
+
+test('a designer\'s reply reads designer beside its mark, with the whole identity in the tooltip; while it answers, claude designer respondendo (#1267)', async () => {
+  const designer = { ...SESSIONS[0], launch: { specializedAgent: 'hive:designer' } };
+  const own = { records: [{ id: 'a-I1', taskIds: ['I1'], sessions: [designer] }] };
+  const working = activityOf({ ...own, sessions: [{ run: { ptyId: 'W1', label: 'designer', kind: 'session' }, status: 'working', session: designer }] });
+  hive.review = { ...hive.review, threads: [thread()] };
+  const { unmount } = renderPane(working);
+  expect(await within(await section()).findByRole('group', { name: 'conversa' })).toHaveTextContent('claude designer respondendo');
+  unmount();
+  hive.review = { ...hive.review, threads: [thread({ messages: [...thread().messages, { id: 'M2', author: { session: SESSION }, at: '2026-09-29T10:01:00.000Z', text: 'because' }] })] };
+  renderPane(activityOf(own));
+  const conversation = await within(await section()).findByRole('group', { name: 'conversa' });
+  expect(within(conversation).getByText('designer')).toHaveAttribute('title', 'claude · hive:designer · abcdef12');
+});

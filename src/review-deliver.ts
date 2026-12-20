@@ -3,7 +3,7 @@ import { activityOf, localActivityId, recordWithSession } from './activities.js'
 import { continuableLocal, localWorker } from './local-sessions.js';
 import { spawnedRun, worktreeSessions } from './tasks.js';
 import { bracketedPaste, withoutControls } from './pty-paste.js';
-import { type Effect, type HiveEvent, NEW_SESSION, type Worker, type State } from './types.js';
+import { DESIGN_AGENT, type Effect, type HiveEvent, isNewSession, type LaunchPick, NEW_DESIGN_SESSION, type Worker, type State } from './types.js';
 
 /** The longest a message waits for an opened session to come up (#591). */
 export const DELIVER_WAIT_MS = 30_000;
@@ -36,15 +36,18 @@ function paste(deps: DeliverDeps, ptyId: string, session: string, text: string):
   return deps.write(ptyId, bracketedPaste(withoutControls(text))) ? { ok: true, session } : GONE;
 }
 
+// What a new session is opened with (#1266): the design pane's agent when the recipient names it, nothing for a plain one
+const launchFor = (to: string): { launch?: LaunchPick } => (to === NEW_DESIGN_SESSION ? { launch: { specializedAgent: DESIGN_AGENT } } : {});
+
 // The session opened for the message, resumed or new, as openSession runs it (#283); undefined when the task cannot open it
 async function open(deps: DeliverDeps, taskId: string, to: string): Promise<string | undefined> {
   const state = deps.state();
   const task = state?.tasks.find((c) => c.item.itemId === taskId);
-  if (!task || !state || (to !== NEW_SESSION && !worktreeSessions(task, state).some((s) => s.id === to))) return undefined;
+  if (!task || !state || (!isNewSession(to) && !worktreeSessions(task, state).some((s) => s.id === to))) return undefined;
   // a new session in the live activity; a resumed one names its record, and the reducer opens it in the live one, born when none (#629)
-  const activityId = to === NEW_SESSION ? activityOf(state, taskId)?.id : recordWithSession(state, taskId, to)?.id;
+  const activityId = isNewSession(to) ? activityOf(state, taskId)?.id : recordWithSession(state, taskId, to)?.id;
   if (activityId === undefined) return undefined;
-  const run = spawnedRun(await deps.dispatch({ type: 'openSession', activityId, ...(to === NEW_SESSION ? {} : { continueId: to }) }));
+  const run = spawnedRun(await deps.dispatch({ type: 'openSession', activityId, ...(isNewSession(to) ? launchFor(to) : { continueId: to }) }));
   if (!run) return undefined;
   return deps.started(run.ptyId).then(() => run.ptyId, () => undefined);
 }
@@ -77,7 +80,7 @@ async function pasteOpened(deps: DeliverDeps, ptyId: string | undefined, text: s
 /** A text delivered to a session of the task (#591): pasted into the run that holds it, else into a run opened for it. Answers the session it
  * reached (a new one's id), or why not. */
 export async function deliver(deps: DeliverDeps, taskId: string, to: string, text: string): Promise<Delivery> {
-  const live = to === NEW_SESSION ? undefined : liveHolder(deps.state(), taskId, to);
+  const live = isNewSession(to) ? undefined : liveHolder(deps.state(), taskId, to);
   if (live?.runId) return paste(deps, live.runId, to, text);
   return pasteOpened(deps, await open(deps, taskId, to), text);
 }
@@ -89,9 +92,9 @@ export const createDeliver = (deps: DeliverDeps): Deliver => (taskId, to, text) 
 async function openLocal(deps: DeliverDeps, workspace: string, to: string): Promise<string | undefined> {
   const state = deps.state();
   if (!state?.workspaces.includes(workspace)) return undefined;
-  if (to !== NEW_SESSION && !continuableLocal(state, workspace).some((s) => s.id === to)) return undefined;
+  if (!isNewSession(to) && !continuableLocal(state, workspace).some((s) => s.id === to)) return undefined;
   const activityId = localActivityId(workspace);
-  const run = spawnedRun(await deps.dispatch(to === NEW_SESSION ? { type: 'newLocalSession', activityId } : { type: 'openLocalSession', activityId, sessionId: to }));
+  const run = spawnedRun(await deps.dispatch(isNewSession(to) ? { type: 'newLocalSession', activityId, ...launchFor(to) } : { type: 'openLocalSession', activityId, sessionId: to }));
   if (!run) return undefined;
   return deps.started(run.ptyId).then(() => run.ptyId, () => undefined);
 }
@@ -99,7 +102,7 @@ async function openLocal(deps: DeliverDeps, workspace: string, to: string): Prom
 /** A text delivered to a local session of the workspace (#344), as deliver does for a task: pasted into the live local run holding it, else
  * into one opened for it. Same prompt guard, same cleaning. */
 export async function deliverLocal(deps: DeliverDeps, workspace: string, to: string, text: string): Promise<Delivery> {
-  const live = to === NEW_SESSION ? undefined : localWorker(deps.state()?.workers ?? [], workspace, to);
+  const live = isNewSession(to) ? undefined : localWorker(deps.state()?.workers ?? [], workspace, to);
   if (live?.runId) return paste(deps, live.runId, to, text);
   return pasteOpened(deps, await openLocal(deps, workspace, to), text);
 }

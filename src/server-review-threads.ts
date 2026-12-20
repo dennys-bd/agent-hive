@@ -63,7 +63,9 @@ async function deliverAndSettle(res: Response, subject: ReviewSubject, thread: P
     // #925: each mention by its session's agent, as the subject read them for this request
     const textFor = (asked: string): string => commentText(thread.anchor, thread.id, message, asked, subject.agentOf, missed(found.thread, message.id, asked));
     const outcome = await deliverAll(subject.deliver, found.pending, textFor);
-    await writeReview(subject, res, (file) => settleMessage(file, thread.id, message.id, outcome), { thread: thread.id, message: message.id, failed: outcome.failed });
+    // reached (#1266): the page follows a new session it asked for to the one it got
+    const answer = { thread: thread.id, message: message.id, failed: outcome.failed, reached: outcome.delivered.map((d) => d.session) };
+    await writeReview(subject, res, (file) => settleMessage(file, thread.id, message.id, outcome), answer);
   } finally {
     delivering.delete(message.id);
   }
@@ -168,6 +170,7 @@ export function registerReviewThreadRoutes(app: Express, deps: ThreadRouteDeps):
 }
 
 type GroupResult = 'sent' | 'failed' | 'unsaved';
+interface GroupOutcome { result: GroupResult; reached?: string } // reached: the session that got the text, saved or not (#1266)
 
 // The delivered batch's conversations written, a second time on a failure (#591). Given up, the text already reached the session: the
 // drafts stay, logged by name only, since the error may quote the file
@@ -184,14 +187,14 @@ async function saveBatch(log: Log, subject: ReviewSubject, session: string, edit
 }
 
 // One session's drafts in one message (#591): delivered first, turned into conversations only once it arrived, so nothing is half-sent
-async function submitGroup(log: Log, subject: ReviewSubject, session: string, drafts: ReviewDraft[]): Promise<GroupResult> {
+async function submitGroup(log: Log, subject: ReviewSubject, session: string, drafts: ReviewDraft[]): Promise<GroupOutcome> {
   const items = drafts.map((draft) => ({ draft, threadId: randomUUID(), messageId: randomUUID() }));
   const delivery = await subject.deliver(session, batchText(items.map(({ draft, threadId }) => ({ anchor: draft.anchor, threadId, text: draft.text, ...draftMentions(draft) })), session, subject.agentOf));
-  if (!delivery.ok) return 'failed';
+  if (!delivery.ok) return { result: 'failed' };
   const saved = await saveBatch(log, subject, session, (file) => convertDrafts(file, items, delivery.session, new Date().toISOString()));
-  if (!saved) return 'unsaved';
+  if (!saved) return { result: 'unsaved', reached: delivery.session };
   subject.notify();
-  return 'sent';
+  return { result: 'sent', reached: delivery.session };
 }
 
 /** What a submit sends (#591, #111, #113): skip's sessions left out, kind's drafts, path's design file only, and every one to `to` when it comes. */
@@ -222,9 +225,10 @@ async function submitAll(log: Log, res: Response, subject: ReviewSubject, pick: 
   const sessions = pick.to === undefined ? [...new Set(drafts.map((d) => d.session))] : [pick.to];
   const groupOf = (session: string): ReviewDraft[] => (pick.to === undefined ? drafts.filter((d) => d.session === session) : drafts);
   try {
-    const results = await Promise.all(sessions.map((s) => submitGroup(log, subject, s, groupOf(s))));
-    const having = (result: GroupResult): string[] => sessions.filter((_s, i) => results[i] === result);
-    res.json({ failed: having('failed'), ...(having('unsaved').length > 0 ? { unsaved: having('unsaved') } : {}) });
+    const outcomes = await Promise.all(sessions.map((s) => submitGroup(log, subject, s, groupOf(s))));
+    const having = (result: GroupResult): string[] => sessions.filter((_s, i) => outcomes[i].result === result);
+    const reached = outcomes.flatMap((o) => (o.reached === undefined ? [] : [o.reached]));
+    res.json({ failed: having('failed'), reached, ...(having('unsaved').length > 0 ? { unsaved: having('unsaved') } : {}) });
   } catch (err) {
     refuse(res, { status: HTTP_SERVER_ERROR, message: errorMessage(err) });
   }

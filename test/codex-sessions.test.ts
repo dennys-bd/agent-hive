@@ -122,6 +122,16 @@ test('a codex session the Hive puts to sleep before its first prompt keeps a rec
   assert.deepEqual(reduce(state, { type: 'spawnFailed', ptyId, message: 'pty: boom' }).state.slept ?? [], []);
 });
 
+test('a codex session slept before its first prompt records what it was opened with; one that held its session does not (#1267)', () => {
+  const state = onDev();
+  const launch = { model: 'gpt-5', specializedAgent: 'hive:designer' };
+  const { state: next, effects } = reduce(state, { type: 'openSession', activityId: workId(state, ITEM.itemId), agent: 'codex', launch });
+  const ptyId = spawnOf(effects)?.worker.runId ?? '';
+  assert.deepEqual(ended(next, ptyId, 'manual').state.slept?.map(without), [{ ptyId, agent: 'codex', kind: 'session', taskId: ITEM.itemId, cause: 'manual', launch }]);
+  const held = ended(hooked(next, ptyId, CODEX_TURN.SessionStart), ptyId, 'manual').state;
+  assert.deepEqual(held.slept?.map(without), [{ ptyId, sessionId: CODEX_SESSION, agent: 'codex', kind: 'session', taskId: ITEM.itemId, cause: 'manual' }], 'its kept session has the launch');
+});
+
 test('a local codex session slept before its first prompt keeps a record of its workspace and no id, and adds no entry; forgetSlept drops it (#931)', () => {
   const { state, ptyId } = opened('local');
   const slept = ended(state, ptyId, 'manual').state;

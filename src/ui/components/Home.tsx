@@ -1,9 +1,11 @@
 import { ChevronDownIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { recordWithSession } from '../../activities';
-import { taskLabel, resolveWorkspace, continuable, SESSION_ID_CHARS } from '../../tasks';
+import { taskLabel, resolveWorkspace, continuable, sessionsOf } from '../../tasks';
 import type { Activity as LiveActivity, ActivityRecord, Task, Session, OpenResult, OperationId, Stage, State, Worker } from '../../types';
-import { agentName, ranAgent } from '../../agents';
+import { ranAgent } from '../../agents';
+import { agentWords, idOrTitle } from '../../session-name';
+import { heldIdentity } from '../../task-runs';
 import { displayBinding } from '../../shortcuts';
 import { act, attachRun } from '@/components/actions';
 import { useOpenRun } from '@/components/terminal-tabs';
@@ -59,13 +61,15 @@ function Header({ title, text, children }: { title: string; text: string; childr
 type RowProps = Omit<HomeProps, 'tasks' | 'workers' | 'liveActivities' | 'activityRecords'>;
 
 // A session that needs the user: abrir while it waits on them, revisar while its stage awaits approval; both open its activity
-function PendingItem({ row, workspaces, sourceWorkspaces, nav }: RowProps & { row: PendingRow }) {
-  const id = row.worker.sessionId?.slice(0, SESSION_ID_CHARS);
+function PendingItem({ row, state, workspaces, sourceWorkspaces, nav }: RowProps & { row: PendingRow; state: Work }) {
+  const { worker } = row;
+  const who = heldIdentity(worker.sessionId, sessionsOf(state, row.task.item.itemId), ranAgent(worker), worker.launch);
+  const id = idOrTitle(who);
   return (
     <div className={`flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-[13px] ${STATUS_BORDER[row.status]}`}>
       <Square task={row.task} workspaces={workspaces} sourceWorkspaces={sourceWorkspaces} />
       <span className="min-w-0 flex-1 truncate">{taskLabel(row.task)}</span>
-      {id !== undefined && <span className={MUTED}>{t('home.session', { agent: agentName(ranAgent(row.worker)), id })}</span>}
+      {id !== undefined && <span className={MUTED}>{t('home.session', { agent: agentWords(who), id })}</span>}
       <StatusWord status={row.status} />
       <Button type="button" size="xs" variant="outline" onClick={() => nav.openActivity(row.task.item.itemId)}>
         {t(row.status === 'waiting' ? 'home.open' : 'home.review')}
@@ -157,7 +161,7 @@ export function Home({ tasks, stages, workers, liveActivities, activityRecords, 
         {pending.length > 0 && (
           <section aria-label={t('home.pending', { n: pending.length })} className="flex flex-col gap-2">
             <h3 className={MUTED}>{t('home.pending', { n: pending.length })}</h3>
-            {pending.map((row) => <PendingItem key={row.worker.id} row={row} {...rest} />)}
+            {pending.map((row) => <PendingItem key={row.worker.id} row={row} state={work} {...rest} />)}
           </section>
         )}
         {recent.length > 0 && (

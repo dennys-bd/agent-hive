@@ -307,6 +307,7 @@ export interface FilterOptions {
   repositories: string[]; // owner/name
   projectFields: { name: string; options: string[] }[]; // single-select fields, Status excluded
   linkedRepositories?: string[]; // #846: the GitHub Project's linked repositories (owner/name), what a source's repository for new issues is picked from
+  fieldsIncomplete?: true; // #1248: a large ClickUp scope's projectFields come from its recent tasks, so one may be missing
 }
 
 /** Which GitHub tasks the Hive takes (#245): a list of rules, every one of which must pass; [] = no restriction. */
@@ -330,6 +331,10 @@ export type JiraTree = { epics: boolean; subtasks: boolean };
 /** What a ClickUp source reads (#1247): the ids from its Space down. folders: every Folder from the top one, [] for none; list absent = the
  * last Folder, or the Space. */
 export interface ClickupScopePath { space: string; folders: string[]; list?: string }
+/** A column of a ClickUp scope, as GET /settings/source-columns answers it (#1248): the type lets the form suggest one without reading its name. */
+export interface ClickupColumn { name: string; type: 'open' | 'custom' | 'done' | 'closed' }
+/** One entry of the ClickUp scope picker (#1248): a Space, a Folder or a List, with the path the config stores for it. */
+export interface ClickupScopeEntry { name: string; path: ClickupScopePath }
 /** The clickup member of SourceFields (#1247). team is ClickUp's own Workspace, createList where 4.7 creates; the epics keys and subtasks are
  * parsed only, read by 4.6. The parser refuses a milestone or repository rule: a task has neither. */
 export interface ClickupSourceFields {
@@ -900,6 +905,7 @@ export const SLEPT_MAX = 20;
 export interface SleptRun {
   ptyId: string; agent: AgentId; kind: 'session' | 'stage'; stage?: string; taskId?: string; workspace?: string; cause?: SleepCause;
   sessionId?: string; // #931: absent only on a session run the Hive put to sleep before its first SessionStart (Codex): it wakes into a new session
+  launch?: LaunchPick; // #1267: only on a run slept before its first SessionStart (no sessionId): what its wake opens with
   at: number; // epoch ms of the end
 }
 
@@ -1368,6 +1374,12 @@ export interface TaskDiff {
 export const REVIEW_TEXT_MAX = 10_000;
 /** A recipient that is not a session yet (#591): nova sessão, opened for the message. */
 export const NEW_SESSION = 'new';
+/** The agent the design pane's comments go to by default (#1266). */
+export const DESIGN_AGENT = 'hive:designer';
+/** A recipient that is a new session of DESIGN_AGENT (#1266), as NEW_SESSION is a new plain one. */
+export const NEW_DESIGN_SESSION = `${NEW_SESSION}:${DESIGN_AGENT}`;
+/** True for either recipient that is not a session yet. */
+export const isNewSession = (id: string): boolean => id === NEW_SESSION || id === NEW_DESIGN_SESSION;
 /** Lines on one side of a file's diff (#591, #592): what a comment anchors at, in either review pane. */
 export interface LineAnchor { path: string; side: 'old' | 'new'; start: number; end: number }
 /** Where a comment sits (#591): the new side unless every line was a deleted one; excerpt is those lines' text, what tells an outdated anchor. */

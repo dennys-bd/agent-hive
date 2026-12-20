@@ -105,3 +105,10 @@ test('a terminal running a live session of its activity is left out of the termi
   expect(homeTerminals(activity).map((terminal) => terminal.terminalId)).toEqual(['T2']);
   expect(homeSessions(activity, NOW).map((row) => row.target)).toEqual([{ kind: 'run', ptyId: 'T1' }]);
 });
+
+test('a row carries what names its session: the kept session\'s identity, else its run\'s (#1267)', () => {
+  const designer: Session = { ...session(1, at(6, 4, 46)), launch: { specializedAgent: 'hive:designer' } };
+  const starting: LiveRun = { ...run('W6'), identity: { agent: 'codex', specializedAgent: 'hive:tdd' } };
+  const rows = homeSessions(taskOf([{ session: designer, status: 'empty' }, { run: starting, status: 'working' }]), NOW);
+  expect(rows.map((row) => row.who)).toEqual([{ agent: 'codex', specializedAgent: 'hive:tdd' }, { agent: 'claude', specializedAgent: 'hive:designer', id: designer.id }]);
+});

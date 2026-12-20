@@ -36,6 +36,13 @@ test('a stop with a cause marks the worker ending, and its exit records the run 
   }
 });
 
+test('a run that held a session records no launch: its kept session has it (#1267)', () => {
+  const { state, ptyId } = running();
+  const picked = { ...state, workers: state.workers.map((w) => (w.runId === ptyId ? { ...w, launch: { specializedAgent: 'hive:designer' } } : w)) };
+  const stopped = reduce(picked, { type: 'stop', ptyId, cause: 'manual' }).state;
+  assert.equal('launch' in (reduce(stopped, { type: 'exit', ptyId }).state.slept?.[0] ?? {}), false);
+});
+
 test('an exit with no cause records the run with none, and a /exit\'s SessionEnd records it once (#672)', () => {
   const { state, ptyId } = running();
   const exited = reduce(state, { type: 'exit', ptyId }).state;

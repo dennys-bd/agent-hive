@@ -627,7 +627,9 @@ const en = {
   'run.model.stage': 'stage default · {model}',
   'run.session.previous': 'same as the previous stage',
   'run.session.newHint': 'starts with no previous context', // #893
-  'run.session.previousHint': 'continues the {stage} session · {agent} · asleep for {time}',
+  'run.continues': 'continues', // #1267: the summary's row that names the session a run resumes
+  'run.session.previousShort': 'previous stage',
+  'run.session.previousHint': '{stage} session · asleep for {time}',
   'run.session.other': 'another session of the activity…',
   'activities.new': 'new activity…', // redesign 03: the sidebar's + menus
   'activities.newHint': 'pick a task or create one',
@@ -1025,6 +1027,7 @@ const en = {
   'design.send.all.one': 'send {n} draft', 'design.send.all.other': 'send {n} drafts',
   'design.send.to': 'to {session} · the session in focus', 'design.send.picked': 'to {session} · picked',
   'design.send.new': 'no session in focus · opens a new {agent} session in {activity}',
+  'design.send.designer': 'to {session} · the latest designer session', 'design.send.newDesigner': 'no designer session · opens a new one in {activity}', // #1266
   'pr.merge': 'merge', 'pr.merging': 'merging…', 'pr.mergeMethod': 'merge method',
   'pr.method.squash': 'squash', 'pr.method.merge': 'merge commit', 'pr.method.rebase': 'rebase',
   'pr.blocker.conflicts': 'in conflict', 'pr.blocker.blocked': 'blocked by the repository rules', 'pr.blocker.draft': 'draft',
@@ -2094,7 +2097,7 @@ const en = {
   'session.continue': 'continue', // #672: a sleeping pane's click, and the sleep notice's button
   'session.pick': 'session',
   'session.new': 'new',
-  'session.row': '{id} · {stage} · {time}',
+  'session.row': '{stage} · {time}',
   'base.chooseWorkspace': 'choose a workspace',
   'base.group.default': 'default',
   'base.group.tasks': 'tasks',
@@ -4820,7 +4823,9 @@ const pt: Record<MessageKey, string> = {
   'run.model.stage': 'padrão da etapa · {model}',
   'run.session.previous': 'mesma da etapa anterior',
   'run.session.newHint': 'começa sem contexto anterior', // #893
-  'run.session.previousHint': 'continua a sessão de {stage} · {agent} · dormindo há {time}',
+  'run.continues': 'continua',
+  'run.session.previousShort': 'etapa anterior',
+  'run.session.previousHint': 'sessão de {stage} · dormindo há {time}',
   'run.session.other': 'outra sessão da atividade…',
   'activities.new': 'nova atividade…', // redesign 03: the sidebar's + menus
   'activities.newHint': 'escolha uma tarefa ou crie uma nova',
@@ -5211,6 +5216,7 @@ const pt: Record<MessageKey, string> = {
   'design.send.all.one': 'enviar {n} rascunho', 'design.send.all.other': 'enviar {n} rascunhos',
   'design.send.to': 'para {session} · a sessão em foco', 'design.send.picked': 'para {session} · escolhida',
   'design.send.new': 'nenhuma sessão em foco · abre uma sessão nova de {agent} em {activity}',
+  'design.send.designer': 'para {session} · a última sessão de designer', 'design.send.newDesigner': 'nenhuma sessão de designer · abre uma nova em {activity}',
   'pr.merge': 'mergear', 'pr.merging': 'mergeando…', 'pr.mergeMethod': 'método de merge',
   'pr.method.squash': 'squash', 'pr.method.merge': 'merge commit', 'pr.method.rebase': 'rebase',
   'pr.blocker.conflicts': 'em conflito', 'pr.blocker.blocked': 'bloqueado pelas regras do repositório', 'pr.blocker.draft': 'rascunho',
@@ -6277,7 +6283,7 @@ const pt: Record<MessageKey, string> = {
   'session.continue': 'continuar', // #672
   'session.pick': 'sessão',
   'session.new': 'nova',
-  'session.row': '{id} · {stage} · {time}',
+  'session.row': '{stage} · {time}',
   'base.chooseWorkspace': 'escolha um workspace',
   'base.group.default': 'padrão',
   'base.group.tasks': 'tarefas',

@@ -36,7 +36,7 @@ test('lists the live session first and marked, then the stopped ones newest firs
   expect(radios[0]).toBeChecked();
   expect(dialog.getByRole('radio', { name: /aaaaaaaa.*ativa/ })).toBe(radios[0]);
   expect(dialog.getByRole('radio', { name: /cccccccc/ })).toBe(radios[1]);
-  expect(dialog.getByRole('radio', { name: 'nova sessão' })).toBe(radios[3]);
+  expect(dialog.getByRole('radio', { name: 'nova sessão claude' })).toBe(radios[3]);
 });
 
 test('a live session: enviar focuses its run, posts /resolve with the session and the base, and closes (#379)', async () => {
@@ -76,8 +76,16 @@ test('a live session that turned busy or ended shows the busy error and the dial
   const { dialog, onClose } = renderDialog();
   await user.click(dialog.getByRole('button', { name: 'enviar' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('a sessão está mostrando um prompt ou já terminou: escolha outra');
-  await user.click(dialog.getByRole('radio', { name: 'nova sessão' }));
+  await user.click(dialog.getByRole('radio', { name: 'nova sessão claude' }));
   await user.click(dialog.getByRole('button', { name: 'enviar' }));
   await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent('Erro inesperado'));
   expect(onClose).not.toHaveBeenCalled();
+});
+
+test('each session is named by its specialized agent; a live one carries its green dot and ativa (#1267)', () => {
+  const [record] = SESSIONS.activityRecords;
+  const typed = { ...SESSIONS, activityRecords: [{ ...record, sessions: record.sessions.map((s) => (s.id === STOPPED ? s : { ...s, launch: { specializedAgent: s.id === LIVE ? 'hive:designer' : 'hive:tdd' } })) }] };
+  const { dialog } = renderDialog(typed);
+  expect(dialog.getAllByRole('radio').map((r) => r.closest('label')?.textContent)).toEqual(['designer aaaaaaaaativa', 'codex cccccccc', 'tdd bbbbbbbb', 'nova sessão claude']);
+  expect(dialog.getByTitle('claude · hive:designer · aaaaaaaa')).toBeInTheDocument();
 });

@@ -69,7 +69,9 @@ test('a task out of tries shows the destructive block: its title, the text namin
   expect(within(block).getByText('tentar de novo zera o contador e executa build.')).toBeInTheDocument();
   const tries = screen.getByRole('region', { name: 'tentativas · falhou 3/3' });
   expect(within(tries).getAllByText(/✕ lint$/).map((line) => line.textContent)).toEqual(['3/3 ✕ lint', '2/3 ✕ lint', '1/3 ✕ lint']);
-  expect(within(tries).getByText('build · 33333333')).toBeInTheDocument();
+  const [newest] = within(tries).getAllByRole('listitem');
+  expect(newest).toHaveTextContent('claude 33333333 · build');
+  expect(within(newest).getByTitle('claude · 33333333')).toBeInTheDocument();
 });
 
 test('tentar de novo posts retry; abrir sessão opens the newest try\'s session; mover para… lists the other stages and posts move-to (#916)', async () => {
@@ -137,4 +139,15 @@ test('dispensar, the exhausted block\'s fourth action, posts dismiss-error; it i
   unmount();
   render(exhausted(at({ ...HALTED, workerId: 'w1' })));
   expect(screen.getByRole('button', { name: 'dispensar' })).toBeDisabled();
+});
+
+test('a try names its kept session\'s specialized agent; one whose session no record holds reads its id and stage, with no mark (#1267)', () => {
+  const s = at(HALTED);
+  const [kept] = s.activityRecords;
+  const typed = { ...kept, sessions: kept.sessions.filter((x) => x.id !== S[1]).map((x) => ({ ...x, launch: { specializedAgent: 'hive:tdd' } })) };
+  render(exhausted({ ...s, activityRecords: [typed] }));
+  const [third, second] = within(screen.getByRole('region', { name: 'tentativas · falhou 3/3' })).getAllByRole('listitem');
+  expect(third).toHaveTextContent('tdd 33333333 · build');
+  expect(within(second).getByText('22222222 · build')).toBeInTheDocument();
+  expect(second.querySelector('svg')).toBeNull();
 });

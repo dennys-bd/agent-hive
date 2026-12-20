@@ -1,6 +1,6 @@
 import { agentName, liveDefaultAgent } from './agents.js';
 import { sessionsOf, SESSION_ID_CHARS } from './tasks.js';
-import { type AgentId, type DesignAnchor, DESIGN_VIEWPORT_PX, isDesignAnchor, NEW_SESSION, type ReviewAnchor, type ReviewMessage, type ReviewThread, type Session, type State, type ThreadAnchor } from './types.js';
+import { type AgentId, type DesignAnchor, DESIGN_VIEWPORT_PX, isDesignAnchor, isNewSession, NEW_SESSION, type ReviewAnchor, type ReviewMessage, type ReviewThread, type Session, type State, type ThreadAnchor } from './types.js';
 
 // What a session receives (#591): one builder for a comment sent now and for a batch, so both carry the anchor and the way back.
 
@@ -9,7 +9,7 @@ export const CHIP_ID_CHARS = 4;
 const ICON_ROOM = ' ';
 
 /** What a chip reads after its agent's mark: four characters of the id, or the new-session label. */
-export const chipId = (id: string, newLabel: string): string => (id === NEW_SESSION ? newLabel : id.slice(0, CHIP_ID_CHARS));
+export const chipId = (id: string, newLabel: string): string => (isNewSession(id) ? newLabel : id.slice(0, CHIP_ID_CHARS));
 
 /** A chip as the text holds it: @, the icon's room, ·, what chipId reads. Stored, a new session's reads "new" in every language; the field
  * shows its own label. */
@@ -28,7 +28,7 @@ export function agentsIn(state: Pick<State, 'defaultAgent'>, sessions: readonly 
 export const agentsOf = (state: Pick<State, 'activityRecords' | 'defaultAgent'>, taskId: string): AgentOf => agentsIn(state, sessionsOf(state, taskId));
 
 /** A mentioned session as the agent reads it: @ its own agent and the id's first 8 characters (#925). */
-export const mentionName = (id: string, agentOf: AgentOf): string => `@${agentName(agentOf(id))} ${id === NEW_SESSION ? 'new session' : id.slice(0, SESSION_ID_CHARS)}`;
+export const mentionName = (id: string, agentOf: AgentOf): string => `@${agentName(agentOf(id))} ${isNewSession(id) ? 'new session' : id.slice(0, SESSION_ID_CHARS)}`;
 
 /** The text with each of its mentions' chips written as the session's name, where it was. */
 export const withMentionNames = (text: string, mentions: readonly string[] | undefined, agentOf: AgentOf): string =>

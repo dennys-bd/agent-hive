@@ -1,11 +1,10 @@
 import { ChevronDownIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { LiveRun } from '../../task-runs';
+import { type LiveRun, runIdentity } from '../../task-runs';
+import { agentWords, idOrTitle, type SessionIdentity } from '../../session-name';
 import { useConfirmLoss } from '@/components/AgentLossConfirm';
 import { sleepTerminal } from '@/components/close-tab-notice';
 import { KeyHint } from '@/components/KeyHint';
-import { ranAgent } from '../../agents';
-import { agentName } from '@/components/NewRunButton';
 import { stopsByRoute, useSleep } from '@/components/sleep-notice';
 import { asksBeforeSleepAll, SleepAllConfirm } from '@/components/SleepMenu';
 import { Button } from '@/components/ui/button';
@@ -18,6 +17,11 @@ import { onShortcutKey } from '@/lib/dock-layout';
 
 interface SleepButtonProps { activity: Activity; focusedRun?: string } // its live runs leave a run command out (#353): a task's or a local activity's (#590)
 interface SessionsMenuProps { agents: LiveRun[]; focusedRun?: string; isDisabled: boolean; onSleep(run: LiveRun): void; onSleepAll(): void }
+
+// No mark in this menu, as drawn, so the agent is said in words (#1267)
+function SessionWords({ who }: { who: SessionIdentity }) {
+  return <><span className="shrink-0">{agentWords(who)}</span>{' '}<span className="min-w-0 truncate font-mono">{idOrTitle(who) ?? ''}</span></>;
+}
 
 // The ⌄ (1f): each live agent session named as the sidebar's session lines are, em foco on the focused one, then dormir todas with its key,
 // which sleeps the activity's terminals too (#696). Enabled while anything of the activity is live. Outline, as the button: sleeping loses
@@ -34,8 +38,7 @@ function SessionsMenu({ agents, focusedRun, isDisabled, onSleep, onSleepAll }: S
         <DropdownMenuLabel>{t('activity.stop.sessions', { n: agents.length })}</DropdownMenuLabel>
         {agents.map((run) => (
           <DropdownMenuItem key={run.ptyId} onSelect={() => onSleep(run)}>
-            <span className="shrink-0">{agentName(ranAgent(run))}</span>
-            <span className="min-w-0 truncate font-mono">{run.session ?? ''}</span>
+            <SessionWords who={runIdentity(run)} />
             {run.ptyId === focusedRun && <span className="ml-auto text-muted-foreground text-xs">{t('activity.stop.focused')}</span>}
           </DropdownMenuItem>
         ))}

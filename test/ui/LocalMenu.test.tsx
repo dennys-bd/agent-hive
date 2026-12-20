@@ -55,8 +55,8 @@ test('the local menu lists nova sessão and one entry per kept session, with no 
   const user = userEvent.setup();
   fetchMock.mockResolvedValueOnce(answer({ ok: true, ptyId: 'L2' }));
   await openMenu(user);
-  expect(names()).toEqual(['nova sessão', 'claude · fix login', 'claude · 3f2504e0', 'dormir']);
-  await openSub(user, 'claude · 3f2504e0');
+  expect(names()).toEqual(['nova sessão', 'claude fix login', 'claude 3f2504e0', 'dormir']);
+  await openSub(user, 'claude 3f2504e0');
   await choose(user, await screen.findByRole('menuitem', { name: 'continuar' }));
   expect(fetchMock).toHaveBeenCalledWith(`/activities/local%3Ahive/sessions/${IDLE}/open`, expect.objectContaining({ method: 'POST' }));
   await waitFor(() => expect(openRun).toHaveBeenCalledWith({ ptyId: 'L2', kind: 'session', project: 'hive', title: 'hive' }));
@@ -65,7 +65,7 @@ test('the local menu lists nova sessão and one entry per kept session, with no 
 test('a kept session whose run is live can neither continue nor be cleared (#590)', async () => {
   const user = userEvent.setup();
   await openMenu(user);
-  await openSub(user, 'claude · fix login');
+  await openSub(user, 'claude fix login');
   expect(await screen.findByRole('menuitem', { name: 'continuar' })).toHaveAttribute('data-disabled');
   expect(screen.getByRole('menuitem', { name: 'limpar' })).toHaveAttribute('data-disabled');
 });
@@ -73,7 +73,7 @@ test('a kept session whose run is live can neither continue nor be cleared (#590
 test('limpar, in the destructive colour, posts clear for that session only, as its sidebar line does (#587, #590)', async () => {
   const user = userEvent.setup();
   await openMenu(user);
-  await openSub(user, 'claude · 3f2504e0');
+  await openSub(user, 'claude 3f2504e0');
   const clear = await screen.findByRole('menuitem', { name: 'limpar' });
   expect(clear).toHaveClass('text-destructive');
   await choose(user, clear);
@@ -99,4 +99,14 @@ test('nova sessão lists terminal and every agent; codex opens a local codex ses
   expect(screen.getByRole('menuitem', { name: 'terminal' })).toBeInTheDocument();
   await choose(user, await screen.findByRole('menuitem', { name: 'codex' }));
   expect(fetchMock).toHaveBeenCalledWith('/activities/local%3Ahive/sessions', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"kind":"codex"') }));
+});
+
+test('a kept session\'s entry reads by its specialized agent (#1267)', async () => {
+  const user = userEvent.setup();
+  const [live, idle] = activity.kept;
+  const typed: LocalActivity = { ...activity, kept: [live, { ...idle, session: { ...idle.session, launch: { specializedAgent: 'hive:designer' } } }] };
+  render(<LocalMenuButton activity={typed} />);
+  screen.getByRole('button', { name: 'mais ações' }).focus();
+  await user.keyboard('{Enter}');
+  expect(await screen.findByRole('menuitem', { name: 'designer 3f2504e0' })).toBeInTheDocument();
 });
