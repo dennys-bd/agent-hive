@@ -3,7 +3,7 @@ import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useS
 import { agentName } from '../../agents';
 import { agentWords, fullIdentity, idOrTitle } from '../../session-name';
 import { displayBinding, matches } from '../../shortcuts';
-import { NEW_SESSION, type ReviewMessage } from '../../types';
+import { DESIGN_AGENT, NEW_DESIGN_SESSION, NEW_SESSION, type ReviewMessage } from '../../types';
 import { SUBMIT_KEY } from '@/components/DiffFooter';
 import { DefaultAgentContext, referenceOf } from '@/components/NewRunButton';
 import { dropDraft, replyTo, resolveThread, retryMessage, sendComment } from '@/components/review-actions';
@@ -209,15 +209,17 @@ function RecipientLine({ model: { recipient, sessions, activity } }: { model: De
   return <span title={fullIdentity(who)} className={muted}>{before}<span className="text-foreground">{agentWords(who)}</span>{` ${idOrTitle(who)}${after}`}</span>;
 }
 
-// The footer (#113): enviar {n} rascunhos ⌘⇧↵ across its width, over the recipient line, which opens the activity's sessions to pick another
+// The footer (#113): enviar {n} rascunhos ⌘⇧↵ across its width, over the recipient line, which opens the activity's sessions to pick another,
+// the designer's first (#1266)
 function SendFooter({ model }: { model: DesignCommentsModel }) {
+  const preferred = { agent: DESIGN_AGENT, ...(model.hasDesigner ? { newSession: NEW_DESIGN_SESSION } : {}) };
   return (
     <div className="shrink-0 border-t bg-card p-2.5">
       <Button type="button" size="sm" className="w-full" disabled={model.isBusy} onClick={model.sendAll}>
         {tPlural('design.send.all', model.drafts, { n: model.drafts })}<span aria-hidden="true" className="opacity-70">{displayBinding(SUBMIT_KEY, isMac())}</span>
       </Button>
       <div className="mt-1.5 flex justify-center">
-        <SessionPicker value={model.recipient.session} onChange={model.pick}><RecipientLine model={model} /></SessionPicker>
+        <SessionPicker value={model.recipient.session} onChange={model.pick} preferred={preferred}><RecipientLine model={model} /></SessionPicker>
       </div>
     </div>
   );

@@ -47,6 +47,18 @@ const line = (name = 'sessão'): HTMLElement => screen.getByRole('button', { nam
 const says = async (text: string, name?: string): Promise<void> => { await waitFor(() => expect(line(name)).toHaveTextContent(text)); };
 const sendAll = (): HTMLElement => screen.getByRole('button', { name: 'enviar 1 rascunho' });
 
+type User = ReturnType<typeof userEvent.setup>;
+// The picker's rows, opened by the keyboard (jsdom has no pointer capture for Radix's trigger)
+async function openPicker(user: User): Promise<string[]> {
+  line().focus();
+  await user.keyboard('{Enter}');
+  return (await screen.findAllByRole('menuitem')).map((row) => row.textContent ?? '');
+}
+async function pick(user: User, name: string | RegExp): Promise<void> {
+  await openPicker(user);
+  await user.click(screen.getByRole('menuitem', { name }));
+}
+
 test.each([
   ['pt', 'sessão', 'para claude designer 750fe5b0 · a última sessão de designer', 'nenhuma sessão de designer · abre uma nova em #1'],
   ['en', 'session', 'to claude designer 750fe5b0 · the latest designer session', 'no designer session · opens a new one in #1'],
@@ -99,4 +111,25 @@ test('a new designer session that could not be opened is named in the toast and 
   expect(screen.getByText('com o agente · nova sessão designer')).toBeInTheDocument();
   await user.click(sendAll());
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('não entregue a nova sessão designer'));
+});
+
+const OLDER: Session = { ...DESIGNER, id: '0d1e2f3a-0000-4000-8000-000000000003', lastUsedAt: 'T2' };
+
+test('the list puts the designer sessions first, each group in its order, and offers a new designer session above a plain one; a pick is named as one (#1266)', async () => {
+  const user = userEvent.setup();
+  render(<Panel activity={onTask(PLAIN, OLDER, DESIGNER)} />);
+  await says('a última sessão de designer');
+  expect(await openPicker(user)).toEqual(['designer 0d1e2f3a', 'designer 750fe5b0', 'claude 1a2b3c4d', 'nova sessão designer ›', 'nova sessão ›']);
+  await user.click(screen.getByRole('menuitem', { name: 'nova sessão designer ›' }));
+  await says('para nova sessão designer · escolhida');
+  await pick(user, /1a2b3c4d/);
+  await says('para claude 1a2b3c4d · escolhida');
+});
+
+test('without the agent the list offers only a new plain session, the designer sessions still first (#1266)', async () => {
+  const user = userEvent.setup();
+  hive.answers[`GET ${LAUNCH_OPTIONS}`] = { claude: { ...WITH_DESIGNER.claude, specializedAgents: [] } };
+  render(<Panel activity={onTask(PLAIN, DESIGNER)} />);
+  await screen.findByText('a draft');
+  expect(await openPicker(user)).toEqual(['designer 750fe5b0', 'claude 1a2b3c4d', 'nova sessão ›']);
 });
