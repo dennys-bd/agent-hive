@@ -54,3 +54,14 @@ test('a new session the server refuses releases the fresh tab and forgets nothin
   await vi.waitFor(() => expect(ops.releaseRun).toHaveBeenCalledWith('W1'));
   expect([ops.replaceRun.mock.calls, fetchMock.mock.calls.map(([, init]) => init?.method)]).toEqual([[], ['POST']]);
 });
+
+test('waking a session slept before its first prompt opens the new one with what it was opened with (#1267)', async () => {
+  const fetchMock = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => json(String(url).endsWith('/sessions') ? { ok: true, ptyId: 'W9' } : { ok: true }));
+  vi.stubGlobal('fetch', fetchMock);
+  const launch = { model: 'gpt-5', specializedAgent: 'hive:designer', args: ['--verbose'] };
+  const asDesigner = { ...FRESH, slept: FRESH.slept?.map((s) => ({ ...s, launch })) } as Activity;
+  const ops = { holdRun: vi.fn(), replaceRun: vi.fn(), releaseRun: vi.fn() };
+  continueSleeping(asDesigner, 'W1', ops);
+  await vi.waitFor(() => expect(ops.replaceRun).toHaveBeenCalledWith('W1', 'W9'));
+  expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ kind: 'codex', ...launch });
+});
