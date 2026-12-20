@@ -9,15 +9,14 @@ import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
 import { scopeOf } from './clickup-scope.js';
-import { type ClickupScopeRead, isInScope, readScope, readScopeLists, readScopeStatuses } from './clickup-structure.js';
-import { type LostReason, lostReason, writeLost } from './clickup-sync.js';
+import { type ClickupScopeRead, isInScope, lostText, readLiveScope, readOwnScope, readScopeLists, readScopeStatuses, scopeName } from './clickup-structure.js';
+import { lostReason, writeLost } from './clickup-sync.js';
 import { writeItem } from './item-sync.js';
 
 export type { ClickupSourceConfig } from './clickup-listing.js';
 
 const FORMER_USER = 'Former user'; // as on Jira: a deleted account leaves its comments
 const NOT_FOUND = 404;
-const OUT_OF_REACH = 'OAUTH_027'; // also the answer for an id that never existed, so it never counts as lost
 const NO_STATUS = 'ITEM_114';
 
 /** What a ClickUp adapter is built from (#1247): the team's call, its stored login, the name writer and the read model #1251 fills. */
@@ -33,23 +32,12 @@ interface Context { source: ClickupSourceConfig; cited: Citation[]; deps: Clicku
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const isEcode = (err: unknown, ecode: string): boolean => err instanceof ClickupHttpError && err.ecode === ecode;
-const scopeName = ({ kind, id }: ClickupScope): string => `ClickUp ${kind} ${id}`;
-const lostText = (scope: ClickupScope, reason: LostReason): string => `${scopeName(scope)} is ${reason}`;
 const rowsOf = ({ source }: Context, cred: ClickupCredential): string => `clickup:${source.team}:${cred.userId}`; // the key the sync writes under (#1246)
 
 async function account({ source, deps }: Context): Promise<ClickupCredential> {
   const cred = await deps.credential();
   if (cred === undefined) throw new SourceNotConnectedError(`clickup:${source.team}`);
   return cred;
-}
-
-async function readOwnScope({ deps, scope }: Context): Promise<ClickupScopeRead> {
-  try {
-    return await readScope(deps.call, scope);
-  } catch (err) {
-    if (isEcode(err, OUT_OF_REACH)) throw new Error(`${scopeName(scope)} cannot be reached: it does not exist, or the connected user has no access to it`);
-    throw err;
-  }
 }
 
 // The core compares columns exactly: a task moved under one spelling would come back under the other and be placed again
@@ -79,7 +67,7 @@ async function resolveFields(ctx: Context): Promise<void> {
   const { source, deps, scope } = ctx;
   const cred = await account(ctx);
   checkSpelling(ctx);
-  const read = await readOwnScope(ctx);
+  const read = await readOwnScope(deps.call, scope);
   const lost = read.state === 'live' ? null : read.state;
   if (deps.items !== undefined) writeLost({ db: deps.items.db, source: rowsOf(ctx, cred), scope }, lost);
   if (lost !== null) return deps.log?.warn(`clickup:${source.team}: ${lostText(scope, lost)}`);
@@ -140,8 +128,7 @@ async function setColumn(ctx: Context, itemId: string, column: string): Promise<
 
 async function settingsOptions(ctx: Context): Promise<string[]> {
   await account(ctx);
-  const read = await readOwnScope(ctx);
-  if (read.state !== 'live') throw new Error(lostText(ctx.scope, read.state));
+  const read = await readLiveScope(ctx.deps.call, ctx.scope);
   return (await readScopeStatuses(ctx.deps.call, ctx.scope, read)).map((s) => s.name);
 }
 

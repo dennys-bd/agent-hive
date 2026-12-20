@@ -330,6 +330,8 @@ export type JiraTree = { epics: boolean; subtasks: boolean };
 /** What a ClickUp source reads (#1247): the ids from its Space down. folders: every Folder from the top one, [] for none; list absent = the
  * last Folder, or the Space. */
 export interface ClickupScopePath { space: string; folders: string[]; list?: string }
+/** A column of a ClickUp scope, as GET /settings/source-columns answers it (#1248): the type lets the form suggest one without reading its name. */
+export interface ClickupColumn { name: string; type: 'open' | 'custom' | 'done' | 'closed' }
 /** The clickup member of SourceFields (#1247). team is ClickUp's own Workspace, createList where 4.7 creates; the epics keys and subtasks are
  * parsed only, read by 4.6. The parser refuses a milestone or repository rule: a task has neither. */
 export interface ClickupSourceFields {

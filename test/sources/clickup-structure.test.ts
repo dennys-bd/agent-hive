@@ -4,8 +4,11 @@ import { WireError } from '../../src/read-model/normalize.js';
 import { SourceRateLimitError } from '../../src/source-errors.js';
 import { ClickupHttpError } from '../../src/sources/clickup-fetch.js';
 import type { ClickupScope } from '../../src/sources/clickup-queries.js';
-import { isInScope, readFolderlessLists, readFolders, readListFields, readListStatuses, readMembers, readScope, readScopeLists, readScopeStatuses, readSpaces, readTags } from '../../src/sources/clickup-structure.js';
-import { fakeClickup, TEAM } from './clickup-fakes.js';
+import {
+  fieldsOfTask, isInScope, readFolderlessLists, readFolders, readListFields, readListStatuses, readLiveScope, readMembers, readOwnScope, readScope, readScopeLists,
+  readScopeParts, readScopeStatuses, readSpaces, readTags,
+} from '../../src/sources/clickup-structure.js';
+import { fakeClickup, task, TEAM } from './clickup-fakes.js';
 
 const status = (name: string, type: string, orderindex: number) => ({ status: name, type, orderindex });
 const DEFAULTS = [status('to do', 'open', 0), status('complete', 'closed', 1)];
@@ -139,4 +142,51 @@ test('a task is in its own List, Folder and Space; only a Folder that is not its
   assert.equal(await isInScope(call, FOLDER, at), true, 'a subfolder of the scope');
   assert.equal(await isInScope(call, FOLDER, { ...at, folderId: '803' }), false);
   assert.equal(paths.length, 2);
+});
+
+test('a List names the Folder it is in, and a folderless one none (#1248)', async () => {
+  const at = (folder: unknown) => ({ id: '901', name: 'Sprint', space: { id: '701' }, folder, statuses: [] });
+  const { call } = fakeClickup({ '/v2/list/901': [at({ id: '801', name: 'Web', hidden: false }), at({ id: '802', name: 'hidden', hidden: true }), at(undefined)] });
+  const scope: ClickupScope = { kind: 'list', id: '901' };
+  const reads = [await readScope(call, scope), await readScope(call, scope), await readScope(call, scope)];
+  assert.deepEqual(reads.map((r) => r.folderName), ['Web', undefined, undefined]);
+  assert.equal('folderName' in reads[1], false);
+});
+
+test('the parts of a scope are its Folders and its folderless Lists, with no status read (#1248)', async () => {
+  const space = fakeClickup({ '/v2/space/701/folder': [FOLDERS], '/v2/space/701/list': [LOOSE] });
+  const whole = await readScopeParts(space.call, SPACE, '701');
+  assert.deepEqual([whole.folders.map((f) => f.name), whole.folderless.map((l) => l.name)], [['Sub', 'Web', 'Other'], ['List 4', 'List 5']]);
+  assert.deepEqual(space.paths, ['/v2/space/701/folder', '/v2/space/701/list'], 'List 5 has statuses of its own, and they are not read');
+  const folder = fakeClickup({ '/v2/space/701/folder': [FOLDERS] });
+  const inside = await readScopeParts(folder.call, FOLDER, '701');
+  assert.deepEqual([inside.folders.map((f) => f.name), inside.folderless], [['Sub', 'Web'], []]);
+  assert.deepEqual(await readScopeParts(fakeClickup({}).call, { kind: 'list', id: '901' }, '701'), { folders: [], folderless: [] });
+});
+
+test('a scope out of reach is said in the Hive\'s words, and only a live one is read as live (#1248)', async () => {
+  const scope: ClickupScope = { kind: 'list', id: '901' };
+  const list901 = (extra: Record<string, unknown>) => ({ id: '901', name: 'Sprint', space: { id: '701' }, statuses: [], ...extra });
+  const failure = new ClickupHttpError(500);
+  const { call } = fakeClickup({ '/v2/list/901': [
+    new ClickupHttpError(401, 'OAUTH_027'), failure, list901({ deleted: true }), list901({ deleted: true }), list901({ archived: true }), list901({}),
+  ] });
+  await assert.rejects(readOwnScope(call, scope), { message: 'ClickUp list 901 cannot be reached: it does not exist, or the connected user has no access to it' });
+  await assert.rejects(readOwnScope(call, scope), (err) => err === failure);
+  assert.equal((await readOwnScope(call, scope)).state, 'deleted');
+  await assert.rejects(readLiveScope(call, scope), { message: 'ClickUp list 901 is deleted' });
+  await assert.rejects(readLiveScope(call, scope), { message: 'ClickUp list 901 is archived' });
+  assert.equal((await readLiveScope(call, scope)).name, 'Sprint');
+});
+
+test('a task names its fields, set or not, with their options; one of the wrong shape is skipped (#1248)', () => {
+  const fields = [
+    { id: 'f1', name: 'Size', type: 'drop_down', type_config: { options: [{ id: 'o1', name: 'S' }] } },
+    { id: 'f2', name: 'Done?', type: 'checkbox', type_config: {}, value: 'true' },
+    { id: 'f3', name: 'Notes', type: 'text' }, { id: 'f4', type: 'text' }, { id: 'f5', name: 'Odd' }, 'nope',
+  ];
+  assert.deepEqual(fieldsOfTask(task('a', 1, { custom_fields: fields })), [
+    { name: 'Size', type: 'drop_down', options: ['S'] }, { name: 'Done?', type: 'checkbox', options: ['true', 'false'] }, { name: 'Notes', type: 'text', options: null },
+  ]);
+  assert.deepEqual(fieldsOfTask(task('b', 1, { custom_fields: null })), []);
 });
