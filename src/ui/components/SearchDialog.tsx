@@ -5,8 +5,7 @@ import { ROW, SearchRowItem } from '@/components/SearchRows';
 import { type OpenFile, useOpenFile } from '@/components/terminal-tabs';
 import { Command, CommandGroup, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { useSearchFiles } from '@/hooks/use-search-files';
-import type { TreeState } from '@/hooks/use-task-tree';
+import { type SearchFilesState, useSearchFiles } from '@/hooks/use-search-files';
 import { type MessageKey, t } from '@/i18n';
 import { type Activity, activityKey } from '@/lib/activities';
 import { itemPage, type Operation, type OperationContext, operationsFor, viewOf } from '@/lib/operations';
@@ -94,8 +93,8 @@ function useSearchState(initial: Scope, first?: Page) {
 }
 type SearchState = ReturnType<typeof useSearchState>;
 
-// The open activity's paths and marks once its tree is read (#133); none while it loads, after a failure, or with no activity open
-const filesOf = (tree: TreeState | undefined): SearchFiles | undefined => (tree?.status === 'ready' ? { paths: tree.tree.files, marks: tree.tree.marks } : undefined);
+// The open activity's paths and marks once they are read (#133); none while they load, after a failure, or with no activity open
+const filesOf = (read: SearchFilesState | undefined): SearchFiles | undefined => (read?.status === 'ready' ? { paths: read.files.files, marks: read.files.marks } : undefined);
 
 // What the list shows: a page's operations, or the search's groups for the scope and the query
 function groupsOf(search: SearchState, ctx: OperationContext, activities: Activity[], files?: SearchFiles): SearchGroup[] {
@@ -169,10 +168,16 @@ function NoResult({ term, canCreate, onCreateTask, onNewActivity }: { term: stri
 }
 
 // The arquivos scope's note (#133): no activity open, so no tree to search, or its tree could not be read; none on a page or another scope
-function filesNote(search: SearchState, ctx: OperationContext, tree: TreeState | undefined): MessageKey | undefined {
+function filesNote(search: SearchState, ctx: OperationContext, tree: SearchFilesState | undefined): MessageKey | undefined {
   if (search.scope !== 'files' || search.page !== undefined) return undefined;
   if (ctx.activity === undefined) return 'search.files.noActivity';
   return tree?.status === 'error' ? 'search.files.failed' : undefined;
+}
+
+// The nested repositories whose files are missing from the list (#1264), above it so a full list never pushes it out of view; arquivos only
+function SkippedNote({ search, read }: { search: SearchState; read: SearchFilesState | undefined }) {
+  if (search.scope !== 'files' || search.page !== undefined || read?.status !== 'ready' || read.files.skipped.length === 0) return null;
+  return <p className="border-b px-3.5 py-2 text-muted-foreground text-xs">{t('search.files.skipped', { names: read.files.skipped.join(', ') })}</p>;
 }
 
 interface EmptyListProps extends NoResultCreates { note?: MessageKey; term: string; canCreate: boolean }
@@ -191,7 +196,7 @@ export function SearchDialog({ scope: initial, ctx, activities, returnTo, page: 
   const [selected, setSelected] = useState('');
   const before = useRef(returnTo === undefined ? document.activeElement : returnTo); // Radix gives the focus back to a trigger only, and this dialog has none
   const on = page?.ctx ?? ctx; // the context a row's operation runs in
-  const tree = useSearchFiles(ctx.activity?.activity.id); // #133: the open activity's tree, read once
+  const tree = useSearchFiles(ctx.activity?.activity.id); // #133: the open activity's files, read once
   const openFile = useOpenFile();
   const groups = groupsOf(search, ctx, activities, filesOf(tree));
   const rows = new Map(groups.flatMap((group) => group.rows.map((row) => [rowValue(group.id, row), row] as const)));
@@ -216,6 +221,7 @@ export function SearchDialog({ scope: initial, ctx, activities, returnTo, page: 
         <Command label={t('search.title')} shouldFilter={false} loop value={selected} onValueChange={setSelected} onKeyDown={onKeyDown} className="rounded-none">
           <SearchField value={query} crumb={page?.title} onChange={search.type} />
           {page === undefined && <ScopeBar scope={scope} onScope={search.setScope} />}
+          <SkippedNote search={search} read={tree} />
           <CommandList className="max-h-[420px] p-1.5">
             {groups.map((group) => (
               <CommandGroup key={group.id} heading={page?.title ?? t(GROUP_KEY[group.id])}>

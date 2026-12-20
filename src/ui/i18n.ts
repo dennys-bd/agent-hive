@@ -864,6 +864,7 @@ const en = {
   'search.key.reveal': 'reveal in tree',
   'search.files.noActivity': 'open an activity to search files',
   'search.files.failed': 'could not read the files',
+  'search.files.skipped': 'could not list the files of: {names}', // #1264
   'dock.close': 'Close panel',
   'dock.resize.left': 'resize the left panel',
   'dock.resize.right': 'resize the right panel',
@@ -4994,6 +4995,7 @@ const pt: Record<MessageKey, string> = {
   'search.key.reveal': 'revelar na árvore',
   'search.files.noActivity': 'abra uma atividade para buscar arquivos',
   'search.files.failed': 'não foi possível ler os arquivos',
+  'search.files.skipped': 'não foi possível listar os arquivos de: {names}', // #1264
   'dock.close': 'Fechar painel',
   'dock.resize.left': 'redimensionar o painel da esquerda',
   'dock.resize.right': 'redimensionar o painel da direita',

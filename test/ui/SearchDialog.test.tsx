@@ -10,7 +10,7 @@ import { onTreeSelect } from '@/lib/tree-place';
 import { onPanelKey } from '@/lib/dock-layout';
 import type { OperationContext } from '@/lib/operations';
 import type { Scope } from '@/lib/search';
-import type { Task, State, TaskTree } from '../../src/types';
+import type { Task, State, TreeFiles } from '../../src/types';
 import { ctxOf, recordFor, stateOf, task } from './search-fixtures';
 import { activityIdOf } from '../fixtures/work';
 
@@ -27,10 +27,10 @@ function renderSearch(scope: Scope = 'all', ctx: OperationContext = ctxOf(STATE)
 const field = (): HTMLElement => screen.getByRole('combobox', { name: 'busca' });
 const scopeShown = (): HTMLElement => screen.getByRole('button', { pressed: true });
 
-// #133: DAEMON's activity (a-I466) and its tree; a deleted path is in marks only (#903)
-const TREE: TaskTree = {
-  root: '/w/466', files: ['docs/daemon/notes.md', 'src/daemon.ts', 'src/port.ts'], marks: { 'src/port.ts': 'M', 'src/gone.ts': 'D' }, folders: [], ignored: { files: [], folders: [] },
-};
+// #133: DAEMON's activity (a-I466) and its files; a deleted path is in marks only (#903)
+const TREE: TreeFiles = { files: ['docs/daemon/notes.md', 'src/daemon.ts', 'src/port.ts'], marks: { 'src/port.ts': 'M', 'src/gone.ts': 'D' }, skipped: [] };
+// #1264: docs/ is a nested repository with a changed spec
+const NESTED: TreeFiles = { ...TREE, files: [...TREE.files, 'docs/specs/secret.md'], marks: { ...TREE.marks, 'docs/specs/secret.md': 'A' } };
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // The search on arquivos with DAEMON's activity open, its tree answered by `answer`, inside a dock's file opener
@@ -236,7 +236,7 @@ test('with an activity open, arquivos lists its changed files on an empty field;
   const changed = await screen.findByRole('option', { name: /src\/port\.ts/ });
   expect(within(changed).getByText('M')).toHaveClass('text-git-modified');
   expect(screen.getAllByRole('option')).toHaveLength(1);
-  expect(fetch).toHaveBeenCalledWith('/activities/a-I466/tree');
+  expect(fetch).toHaveBeenCalledWith('/activities/a-I466/tree/files');
   await user.keyboard('daemon');
   const group = screen.getByRole('group', { name: 'arquivos' });
   expect(within(group).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('src/daemon.ts'), expect.stringContaining('docs/daemon/notes.md')]);
@@ -291,4 +291,28 @@ test('a tree that cannot be read: arquivos says so; tudo lists no files (#133)',
   await user.keyboard('{Tab}daemon'); // arquivos → tudo
   expect(screen.getByRole('group', { name: 'atividades' })).toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'arquivos' })).not.toBeInTheDocument();
+});
+
+test('a nested repository\'s changed file shows with its mark on the empty field, after the root\'s, and ↵ opens it by its path from the root (#1264)', async () => {
+  const user = userEvent.setup();
+  const { openFile } = renderFiles(() => json(NESTED));
+  const nested = await screen.findByRole('option', { name: /docs\/specs\/secret\.md/ });
+  expect(within(nested).getByText('A')).toBeInTheDocument();
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('src/port.ts'), expect.stringContaining('docs/specs/secret.md')]);
+  expect(screen.queryByText(/não foi possível listar/)).not.toBeInTheDocument();
+  await user.keyboard('secret{Enter}');
+  expect(openFile).toHaveBeenCalledWith('I466', 'docs/specs/secret.md');
+});
+
+test('arquivos names the nested repositories left out, with rows and beside nothing found; tudo does not (#1264)', async () => {
+  const user = userEvent.setup();
+  renderFiles(() => json({ ...TREE, skipped: ['docs', 'vendor/lib'] }));
+  const note = 'não foi possível listar os arquivos de: docs, vendor/lib';
+  expect(await screen.findByText(note)).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /src\/port\.ts/ })).toBeInTheDocument();
+  await user.keyboard('zzz');
+  expect(screen.getByText('nada encontrado para "zzz"')).toBeInTheDocument();
+  expect(screen.getByText(note)).toBeInTheDocument();
+  await user.keyboard('{Tab}'); // arquivos → tudo
+  expect(screen.queryByText(note)).not.toBeInTheDocument();
 });
