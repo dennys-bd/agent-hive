@@ -52,7 +52,7 @@ function memoryDisk(initial: Record<string, string> = {}) {
 const HOME = '/home/u/.config/agent-hive/wsl';
 const SECRET = `x-hive-secret: ${'ab'.repeat(32)}`;
 const TEMPLATE = 'shim __HIVE_COMMAND__ __HIVE_LANGUAGE__ __HIVE_PLATFORM__\n';
-const opts = { relayPort: 5151, secretLine: SECRET, shimWords: ['pnpm', 'git'], language: 'en' as const };
+const opts = { relayPort: 5151, secretLine: SECRET, shimWords: ['pnpm', 'git'], language: 'en' as const, planSidebar: false };
 
 function setup(hostFiles: Record<string, string> = {}) {
   const distroDisk = memoryDisk();
@@ -85,6 +85,15 @@ test('a second prepareDistroHome with the same content writes nothing', async ()
   distroDisk.ops.length = 0;
   await prepareDistroHome(distro, host, opts);
   assert.deepEqual(distroDisk.ops.filter((o) => o.kind === 'write' || o.kind === 'rm'), []);
+});
+
+test('the distro\'s hooks.json turns the plan sidebar off, and says nothing about it once it is allowed (#1261)', async () => {
+  const { distro, host, distroDisk } = setup();
+  const enabledPlugins = (): unknown => JSON.parse(distroDisk.text(`${HOME}/hooks.json`) ?? '{}').enabledPlugins;
+  await prepareDistroHome(distro, host, opts);
+  assert.deepEqual(enabledPlugins(), { 'cc-plugin-plan@builtin': false });
+  await prepareDistroHome(distro, host, { ...opts, planSidebar: true });
+  assert.equal(enabledPlugins(), undefined);
 });
 
 test('a changed word set writes the new shim and deletes the stale one', async () => {

@@ -8,7 +8,7 @@ import type { Language } from '../types.js';
 // The Hive's folder inside a WSL distro (#943): hooks, the secret header, the command shims and the plugin copy, all written through the
 // distro's own fs, since the host cannot reach it with node:fs. Every call is safe to repeat: a file is written only when its text differs.
 
-export interface DistroHomeOptions { relayPort: number; secretLine: string; shimWords: readonly string[]; language: Language }
+export interface DistroHomeOptions { relayPort: number; secretLine: string; shimWords: readonly string[]; language: Language; planSidebar: boolean }
 export interface DistroHome { root: string; hooksPath: string; secretFile: string; commandShims: string }
 
 const HOME_PARTS = ['.config', 'agent-hive', 'wsl'];
@@ -71,7 +71,7 @@ export async function prepareDistroHome(distro: Machine, host: Machine, opts: Di
   const root = distroRoot(distro);
   const home: DistroHome = { root, hooksPath: paths.join(root, 'hooks.json'), secretFile: paths.join(root, 'hive.secret'), commandShims: paths.join(root, 'bin') };
   await ensureDir(distro, root, PRIVATE_DIR);
-  await putText(distro, home.hooksPath, `${JSON.stringify(renderHooksSettings(opts.relayPort), null, 2)}\n`, PRIVATE_FILE);
+  await putText(distro, home.hooksPath, `${JSON.stringify(renderHooksSettings(opts.relayPort, opts.planSidebar), null, 2)}\n`, PRIVATE_FILE);
   await putText(distro, home.secretFile, `${opts.secretLine}\n`, PRIVATE_FILE);
   await syncShims(distro, host, home.commandShims, opts.shimWords, opts.language);
   return home;

@@ -14,35 +14,51 @@ import { assertMode } from './posix-only.js';
 test('prepareHome writes hooks.json and prompts/ into the home, creating it for this user only, and nothing anywhere else', async (t) => {
   const parent = await tempDir(t, '');
   const home = join(parent, 'agent-hive'); // does not exist yet: a first boot creates it
-  const paths = await prepareHome(home, 4242, [runners.claude], []);
+  const paths = await prepareHome(home, 4242, [runners.claude], [], false);
   assert.deepEqual(paths, {
     hooksPath: join(home, 'hooks.json'), promptsDir: join(home, 'prompts'),
     protocol: { stage: join(home, 'protocol', 'stage.md'), session: join(home, 'protocol', 'session.md'), local: join(home, 'protocol', 'local.md') },
   });
-  assert.deepEqual(JSON.parse(await readFile(paths.hooksPath, 'utf8')), renderHooksSettings(4242));
+  assert.deepEqual(JSON.parse(await readFile(paths.hooksPath, 'utf8')), renderHooksSettings(4242, false));
   assert.deepEqual(await readdir(paths.promptsDir), []);
   await assertMode(t, home, 0o700, 'the home holds the log and the prompts'); // win32: no POSIX mode bits
   assert.deepEqual(await readdir(parent), ['agent-hive']);
-  await prepareHome(home, 4343, [runners.claude], []);
-  assert.deepEqual(JSON.parse(await readFile(paths.hooksPath, 'utf8')), renderHooksSettings(4343), 'rewritten for the port in use');
+  await prepareHome(home, 4343, [runners.claude], [], false);
+  assert.deepEqual(JSON.parse(await readFile(paths.hooksPath, 'utf8')), renderHooksSettings(4343, false), 'rewritten for the port in use');
 });
 
 test('prepareHome with no runner writes the shared files only: no hooks.json and no shim for an agent boot did not find (#924)', async (t) => {
   const home = join(await tempDir(t, ''), 'agent-hive');
-  await prepareHome(home, 4242, [], []);
+  await prepareHome(home, 4242, [], [], false);
   assert.deepEqual((await readdir(home)).sort(), ['prompts', 'protocol', 'shell'], 'no plugin/: every run loads its workspace\'s render (#317)');
+});
+
+test('prepareHome rewrites hooks.json when the plan sidebar is allowed or not again; Codex\'s and Copilot\'s files do not change with it (#1261)', async (t) => {
+  const home = join(await tempDir(t, ''), 'agent-hive');
+  const read = async (planSidebar: boolean): Promise<unknown> =>
+    JSON.parse(await readFile((await prepareHome(home, 4242, [runners.claude], [], planSidebar)).hooksPath, 'utf8'));
+  for (const planSidebar of [false, true, false]) assert.deepEqual(await read(planSidebar), renderHooksSettings(4242, planSidebar));
+
+  const others = join(await tempDir(t, ''), 'agent-hive');
+  const written = async (planSidebar: boolean): Promise<[string, string][]> => {
+    await prepareHome(others, 4242, [runners.codex, runners.copilot], [], planSidebar);
+    const entries = await readdir(others, { recursive: true, withFileTypes: true });
+    const files = entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort();
+    return Promise.all(files.map(async (file): Promise<[string, string]> => [file, await readFile(file, 'utf8')]));
+  };
+  assert.deepEqual(await written(true), await written(false));
 });
 
 test('prepareHome writes the stage and the session protocol into <home>/protocol, for this user only, returns their paths, and a later boot rewrites them (#167)', async (t) => {
   const home = join(await tempDir(t, ''), 'agent-hive');
-  const { protocol } = await prepareHome(home, 4242, [runners.claude], []);
+  const { protocol } = await prepareHome(home, 4242, [runners.claude], [], false);
   assert.deepEqual(protocol, { stage: join(home, PROTOCOL_DIR, 'stage.md'), session: join(home, PROTOCOL_DIR, 'session.md'), local: join(home, PROTOCOL_DIR, 'local.md') });
   assert.equal(await readFile(protocol.stage, 'utf8'), STAGE_PROTOCOL);
   assert.equal(await readFile(protocol.session, 'utf8'), SESSION_PROTOCOL);
   assert.equal(await readFile(protocol.local, 'utf8'), LOCAL_PROTOCOL);
   await assertMode(t, join(home, PROTOCOL_DIR), 0o700, 'created with the home\'s mode'); // win32: no POSIX mode bits
   await writeFile(protocol.stage, 'from a previous version');
-  await prepareHome(home, 4242, [runners.claude], []);
+  await prepareHome(home, 4242, [runners.claude], [], false);
   assert.equal(await readFile(protocol.stage, 'utf8'), STAGE_PROTOCOL, 'upgrading the Hive refreshes what every worker is told');
 });
 
@@ -72,7 +88,7 @@ test('writeWorkspaceProtocol writes, in <home>/protocol/workspaces/<workspace>/,
   const home = await tempDir(t, 'home-');
   const paths = workspaceProtocolPaths(home, 'stage.md'); // a workspace named after a global file: its own folder, no collision
   assert.deepEqual(paths, { stage: join(home, PROTOCOL_DIR, 'workspaces', 'stage.md', 'stage.md'), session: join(home, PROTOCOL_DIR, 'workspaces', 'stage.md', 'session.md'), local: join(home, PROTOCOL_DIR, 'workspaces', 'stage.md', 'local.md') });
-  await prepareHome(home, 4242, [runners.claude], []);
+  await prepareHome(home, 4242, [runners.claude], [], false);
   assert.deepEqual(await writeWorkspaceProtocol(home, 'stage.md', protocolTexts([], []), ''), paths);
   assert.deepEqual([await readFile(paths.stage, 'utf8'), await readFile(paths.session, 'utf8')], [STAGE_PROTOCOL, SESSION_PROTOCOL]);
   await assertMode(t, join(home, PROTOCOL_DIR, 'workspaces', 'stage.md'), 0o700, 'the home\'s mode'); // win32: no POSIX mode bits
@@ -94,7 +110,7 @@ test('prepareHome writes the global protocol files without the block of a tool t
   const home = join(await tempDir(t, ''), 'agent-hive');
   await mkdir(join(home, PROTOCOL_DIR, 'passages'), { recursive: true });
   await writeFile(join(home, PROTOCOL_DIR, 'passages', 'p1.md.liquid'), '---\nafter: ask\n---\nA passage.\n');
-  const { protocol } = await prepareHome(home, 4242, [], ['hive_remember']);
+  const { protocol } = await prepareHome(home, 4242, [], ['hive_remember'], false);
   assert.deepEqual([await readFile(protocol.stage, 'utf8'), await readFile(protocol.session, 'utf8')], [renderProtocol('stage', ['hive_remember'], []), renderProtocol('session', ['hive_remember'], [])]);
   assert.equal((await readFile(protocol.stage, 'utf8')).includes('hive_remember'), false);
 });
@@ -107,7 +123,7 @@ test('writeWorkspaceProtocol writes the texts it is given, the memory section un
 
 test('the global and every workspace\'s writer write local.md beside the other two, a turned-off tool\'s block left out, the workspace\'s memory section under it (#256)', async (t) => {
   const home = join(await tempDir(t, ''), 'agent-hive');
-  const { protocol } = await prepareHome(home, 4242, [], ['hive_remember']);
+  const { protocol } = await prepareHome(home, 4242, [], ['hive_remember'], false);
   assert.deepEqual([protocol.local, await readFile(protocol.local, 'utf8')], [join(home, PROTOCOL_DIR, 'local.md'), renderProtocol('local', ['hive_remember'], [])]);
   const paths = await writeWorkspaceProtocol(home, 'site', protocolTexts([], []), '## Workspace memory\n');
   assert.deepEqual(paths, workspaceProtocolPaths(home, 'site'));
@@ -118,7 +134,7 @@ test('the global and every workspace\'s writer write local.md beside the other t
 
 test('readProtocolText answers a protocol file\'s text and rejects one that cannot be read, so the run fails before any pty (#159, #927)', async (t) => {
   const home = await tempDir(t, 'home-');
-  const { protocol } = await prepareHome(home, 4242, [], []);
+  const { protocol } = await prepareHome(home, 4242, [], [], false);
   assert.equal(await readProtocolText(protocol.stage), await readFile(protocol.stage, 'utf8'));
   await assert.rejects(readProtocolText(join(home, 'gone.md')), { code: 'ENOENT' });
 });

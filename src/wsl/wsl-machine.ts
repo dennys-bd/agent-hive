@@ -34,6 +34,7 @@ export interface WslMachineDeps {
   secret: string; // this boot's: hive.secret's header line and the MCP config
   shimWords(): readonly string[];
   language(): Language;
+  claudePlanSidebar(): boolean; // #1261: the live config's
   plugins: Pick<PluginRender, 'dir'>;
   host: Machine;
   ptys: PtyHost; // the daemon's
@@ -58,7 +59,9 @@ async function joined({ id, deps, stable }: StartContext, link: HelperLink, hell
   answerRelay(link.mux, { port: deps.hivePort() });
   const machine = createMuxMachine(link.mux, { id, pty: stable.pty, info: hello.info });
   const secretLine = `x-hive-secret: ${deps.secret}`;
-  const home = await prepareDistroHome(machine, deps.host, { relayPort: hello.relayPort, secretLine, shimWords: deps.shimWords(), language: deps.language() });
+  const home = await prepareDistroHome(machine, deps.host, {
+    relayPort: hello.relayPort, secretLine, shimWords: deps.shimWords(), language: deps.language(), planSidebar: deps.claudePlanSidebar(),
+  });
   const pty = createWslPty({
     command: deps.command, distro: deps.distro, machine: stable, ptys: deps.ptys, home, relayPort: hello.relayPort, secret: deps.secret,
     pluginDir: (workspace) => distroPluginDir(stable, deps.host, deps.plugins, workspace), hostEnv: deps.env, hostCwd: deps.hostCwd,

@@ -44,7 +44,7 @@ async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?
       children.push({ args, child });
       return child;
     },
-    helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en',
+    helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
     plugins: { dir: () => distroHome }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
     lend: async () => TOKEN, log: (line) => logs.push(line), ...over,
   };

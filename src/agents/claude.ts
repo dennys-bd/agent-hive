@@ -107,7 +107,7 @@ export const claudeRunner: AgentRunner = {
   runFiles: () => [], // its protocol rides --append-system-prompt-file
   hookPayload: (raw) => raw, // the reducer's hook rules are Claude Code's own events (#928)
   // Arrows on purpose: registry.ts sits in import cycles with usage.ts and transcript.ts, and an arrow reads the binding at call time
-  prepareHome: (home, port) => prepareClaudeHome(home, port),
+  prepareHome: (home, port, planSidebar) => prepareClaudeHome(home, port, planSidebar),
   mcpConfig: (server) => claudeMcpConfig(server),
   lspPlugin: (servers) => claudeLspPlugin(servers),
   transcriptDir: (machine, cwd) => transcriptDir(machine, cwd),
