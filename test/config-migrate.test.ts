@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig, parseConfig } from '../src/config.js';
-import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateFlows, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
+import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateClaudePlanSidebar, migrateFlows, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
 import { combConfig, FILTER, LOCAL_STAGES } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
@@ -347,4 +347,15 @@ test('a file from before #1173 gets an empty top-level variables; a file with on
   const once = migrateGlobalVariables({ theme: 'system' });
   assert.deepEqual(migrateGlobalVariables(once), once);
   assert.deepEqual((migrateConfig({ theme: 'system' }) as { variables: unknown }).variables, {}, 'migrateConfig runs it');
+});
+
+test('a file from before #1261 gets claudePlanSidebar false; one that has it, a wrong value included, comes back as the same reference; migrateConfig runs it', () => {
+  const file = combConfig({ stages: LOCAL_STAGES });
+  const { claudePlanSidebar: _sidebar, ...bare } = file;
+  assert.deepEqual(migrateClaudePlanSidebar(bare), { ...bare, claudePlanSidebar: false });
+  assert.equal(migrateClaudePlanSidebar(file), file);
+  const wrong = { ...bare, claudePlanSidebar: 'x' };
+  assert.equal(migrateClaudePlanSidebar(wrong), wrong, "a wrong key is the parser's to name");
+  assert.equal(migrateClaudePlanSidebar('x'), 'x');
+  assert.equal(parseConfig(migrateConfig(bare)).claudePlanSidebar, false);
 });

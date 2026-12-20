@@ -184,3 +184,12 @@ test('configFrom saves the tier table a body sends and keeps the saved one when 
   const sent = { ...AGENT_TIERS_DEFAULT, codex: { cheap: 'gpt-5.6-terra', strong: null } };
   assert.deepEqual((await configFrom(home, { prefix: 'HIVE', agentTiers: sent })).agentTiers, sent);
 });
+
+test('configFrom saves the claudePlanSidebar a body sends, keeps the saved one when it sends none, and a file without it saves false (#1261)', async (t) => {
+  const home = await tempDir(t, 'home-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, claudePlanSidebar: true })));
+  assert.equal((await configFrom(home, { prefix: 'HIVE' })).claudePlanSidebar, true, 'an API caller that omits it');
+  assert.equal((await configFrom(home, { prefix: 'HIVE', claudePlanSidebar: false })).claudePlanSidebar, false, 'false is a value, not an absence');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, claudePlanSidebar: undefined })));
+  assert.equal((await configFrom(home, { prefix: 'HIVE' })).claudePlanSidebar, false);
+});
