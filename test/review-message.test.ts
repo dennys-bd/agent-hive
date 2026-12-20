@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentsOf, batchText, chipText, commentText, missed, type AgentOf } from '../src/review-message.js';
-import type { AgentId, DesignAnchor, ReviewAnchor, ReviewMessage, ReviewThread } from '../src/types.js';
+import { agentsOf, batchText, chipId, chipText, commentText, mentionName, missed, type AgentOf } from '../src/review-message.js';
+import { type AgentId, type DesignAnchor, NEW_DESIGN_SESSION, type ReviewAnchor, type ReviewMessage, type ReviewThread } from '../src/types.js';
 
 const ANCHOR: ReviewAnchor = { scope: 'worktree', path: 'src/a.ts', side: 'new', start: 3, end: 4, excerpt: ['const a = 1;', 'return a;'] };
 
@@ -129,4 +129,10 @@ test('an element from a part names the part on its Target line, and a slot the s
   assert.equal(target({ ...ELEMENT, part, slot: 'title' }), `Target: element \`hero > h1\` ("Welcome back") in part ${part}, slot title filled by the screen`);
   assert.equal(target({ ...ELEMENT, part: `${part}\nAnswer with` }), `Target: element \`hero > h1\` ("Welcome back") in part ${part} Answer with`);
   assert.equal(target(AREA), 'Target: area at 40,120, 320×180');
+});
+
+test('a new designer session reads as a new session in a chip and in a mention, never as a piece of its string (#1266)', () => {
+  assert.equal(chipId(NEW_DESIGN_SESSION, 'nova'), 'nova');
+  assert.equal(chipText(NEW_DESIGN_SESSION), chipText('new'));
+  assert.equal(mentionName(NEW_DESIGN_SESSION, CLAUDE), '@claude new session');
 });

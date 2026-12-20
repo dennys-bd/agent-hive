@@ -2,7 +2,7 @@ import { localSessionsOf } from './local-sessions.js';
 import { sessionsOf } from './tasks.js';
 import { isScope } from './diff.js';
 import { TWEAK_NAME, TWEAKS_MAX, TWEAK_TEXT_MAX } from './design-tweaks.js';
-import { DESIGN_VIEWPORTS, type DesignRect, type DesignTarget, type DesignTweakValue, type DesignViewport, type LineAnchor, type Session, type State, NEW_SESSION, REVIEW_TEXT_MAX, type ReviewAnchor, type UnpinnedDesignAnchor } from './types.js';
+import { DESIGN_VIEWPORTS, type DesignRect, type DesignTarget, type DesignTweakValue, type DesignViewport, type LineAnchor, type Session, type State, isNewSession, REVIEW_TEXT_MAX, type ReviewAnchor, type UnpinnedDesignAnchor } from './types.js';
 
 // What the review routes and hive_reply take from a request (#591): checked here, stored as data, never passed to git or the disk.
 
@@ -23,9 +23,9 @@ export function textOf(raw: unknown): string | undefined {
   return text === '' || text.length > REVIEW_TEXT_MAX ? undefined : text;
 }
 
-// One of `sessions`, or a new one: the recipients a review may name
+// One of `sessions`, or a new one, plain or of the design pane's agent (#1266): the recipients a review may name
 const isSessionIn = (sessions: readonly Pick<Session, 'id'>[], id: unknown): id is string =>
-  typeof id === 'string' && (id === NEW_SESSION || sessions.some((s) => s.id === id));
+  typeof id === 'string' && (isNewSession(id) || sessions.some((s) => s.id === id));
 
 /** A session of this task, or a new one (#591): never another task's, nor a local one. */
 export const isTaskSession = (state: Pick<State, 'activityRecords'>, taskId: string, id: unknown): id is string => isSessionIn(sessionsOf(state, taskId), id);

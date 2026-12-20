@@ -1369,6 +1369,12 @@ export interface TaskDiff {
 export const REVIEW_TEXT_MAX = 10_000;
 /** A recipient that is not a session yet (#591): nova sessão, opened for the message. */
 export const NEW_SESSION = 'new';
+/** The agent the design pane's comments go to by default (#1266). */
+export const DESIGN_AGENT = 'hive:designer';
+/** A recipient that is a new session of DESIGN_AGENT (#1266), as NEW_SESSION is a new plain one. */
+export const NEW_DESIGN_SESSION = `${NEW_SESSION}:${DESIGN_AGENT}`;
+/** True for either recipient that is not a session yet. */
+export const isNewSession = (id: string): boolean => id === NEW_SESSION || id === NEW_DESIGN_SESSION;
 /** Lines on one side of a file's diff (#591, #592): what a comment anchors at, in either review pane. */
 export interface LineAnchor { path: string; side: 'old' | 'new'; start: number; end: number }
 /** Where a comment sits (#591): the new side unless every line was a deleted one; excerpt is those lines' text, what tells an outdated anchor. */
