@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ClickupCredential } from '../../src/credentials.js';
+import { openReadModel, type ReadModel } from '../../src/read-model/db.js';
+import { isNotConnected, SourceRateLimitError } from '../../src/source-errors.js';
+import { ClickupHttpError } from '../../src/sources/clickup-fetch.js';
+import type { ClickupCall, ClickupTask } from '../../src/sources/clickup-queries.js';
+import { lostReason, passScope } from '../../src/sources/clickup-sync.js';
+import { type ClickupSourceConfig, createClickupSource } from '../../src/sources/clickup.js';
+import type { Citation } from '../../src/tasks.js';
+import type { FilterRule, Source, SourceItem, SourceTaskProps } from '../../src/types.js';
+import { CLICKUP_ENTRY, FIXED } from '../fakes.js';
+import { at, fakeClickup, fakeClickupApi, iso, page, task, TASKS, TEAM } from './clickup-fakes.js';
+
+const ROWS = `clickup:${TEAM}:7`;
+const KEY = 'list:901';
+const CRED: ClickupCredential = { token: 'fake-token-1247', userId: '7', name: 'Ana Lima', teamName: 'Acme' };
+const CITED: Citation[] = [{ column: 'To Do', by: 'fila' }, { column: 'In Progress', by: 'fila' }];
+const STATUSES = [{ status: 'to do', type: 'open', orderindex: 0 }, { status: 'in progress', type: 'custom', orderindex: 1 }, { status: 'done', type: 'closed', orderindex: 2 }];
+const LIST = { id: '901', name: 'Sprint', deleted: false, archived: false, space: { id: '701' }, statuses: STATUSES };
+const ME = { user: { id: 7, username: 'Ana Lima', email: 'ana@example.com' } };
+const ON_FOLDER = { scope: { space: '701', folders: ['801'] } };
+const limited = new SourceRateLimitError('2026-12-01T11:00:00.000Z');
+const inStatus = (status: string): ClickupTask => ({ status: { status, type: 'custom', orderindex: 0 } });
+
+/** The read model a pass over List 901 leaves. */
+async function seeded(tasks: ClickupTask[]): Promise<ReadModel> {
+  const { db } = await openReadModel(':memory:');
+  const { call } = fakeClickup({ '/v2/list/901': [LIST], [TASKS]: [page(tasks)] });
+  await passScope({ call, db, source: ROWS, team: TEAM, scope: { kind: 'list', id: '901' } });
+  return db;
+}
+const lose = (db: ReadModel, reason: 'archived' | 'deleted'): void => db.setScope(ROWS, KEY, 'lost', { cursor: reason, etag: null, syncedAt: iso(1) });
+
+interface Setup {
+  call?: ClickupCall; db?: ReadModel; cred?: ClickupCredential | null; source?: Partial<ClickupSourceConfig>; cited?: Citation[];
+  warned?: string[]; renewName?(userId: string, name: string): Promise<void>;
+}
+const adapter = ({ call = fakeClickupApi().call, db, cred = CRED, source = {}, cited = CITED, warned = [], renewName = async () => {} }: Setup): Source =>
+  createClickupSource({ ...CLICKUP_ENTRY, ...source }, cited, {
+    call, credential: async () => cred ?? undefined, renewName, log: { warn: (line) => { warned.push(line); } }, ...(db === undefined ? {} : { items: { db } }),
+  });
+const ids = (tasks: SourceItem[]): string[] => tasks.map((t) => t.item.id);
+
+test('with no credential every read rejects not connected before any call, and stored answers [] (#1247)', async () => {
+  const fake = fakeClickupApi();
+  const source = adapter({ call: fake.call, db: await seeded([task('a', 1)]), cred: null });
+  const runs: Promise<unknown>[] = [
+    source.listItems(), source.resolveFields(), source.settingsOptions(), source.item('a', ''), source.setColumn('a', 'To Do'), source.comments?.('a') ?? Promise.resolve(),
+  ];
+  for (const run of runs) await assert.rejects(run, (err: unknown) => isNotConnected(err) && err.source === `clickup:${TEAM}`);
+  assert.deepEqual(await source.stored?.(), []);
+  assert.deepEqual(fake.sent, []);
+});
+
+test('listItems answers the cited, filtered tasks in listing order from the read model alone (#1247)', async () => {
+  const db = await seeded([
+    task('b', 2, { custom_id: 'WEB-7', ...inStatus('in progress') }), task('a', 1), task('c', 3, inStatus('done')), task('d', 4, { tags: [{ name: 'other' }] }),
+  ]);
+  const fake = fakeClickupApi();
+  const filter: FilterRule[] = [{ field: 'label', op: 'any', values: ['api'] }];
+  const taskProps: SourceTaskProps = { ...FIXED, rules: [{ field: 'List', op: 'equals', value: 'Sprint', set: { workspace: 'site' } }] };
+  const listed = await adapter({ call: fake.call, db, source: { filter, taskProps } }).listItems();
+  assert.deepEqual(listed.map((t) => [t.item.id, t.column]), [['CU-a', 'To Do'], ['WEB-7', 'In Progress']]);
+  assert.deepEqual(listed[0].item, {
+    itemId: 'a', id: 'CU-a', title: 'Task a', body: 'Body a', url: 'https://app.clickup.com/t/a', createdAt: iso(0),
+    facets: { assignees: ['Ana Lima'], labels: ['api'], fields: { List: 'Sprint', Folder: 'Web' } }, workspaceHint: 'site', autoOnEntry: true, entry: { flow: 'main' },
+  });
+  assert.deepEqual(fake.sent, [], 'a listing makes no call to ClickUp');
+  assert.deepEqual(await adapter({}).listItems(), [], 'no store: nothing is listed');
+});
+
+test('@me is the name stored with the credential (#1247)', async () => {
+  const db = await seeded([task('a', 1), task('b', 2, { assignees: [{ id: 2, username: 'Bia Reis' }] })]);
+  const source = { filter: [{ field: 'assignee', op: 'any', values: ['@me'] }] as FilterRule[] };
+  assert.deepEqual(ids(await adapter({ db, source }).listItems()), ['CU-a']);
+  assert.deepEqual(ids(await adapter({ db, source, cred: { ...CRED, name: 'Bia Reis' } }).listItems()), ['CU-b']);
+});
+
+test('a lost scope rejects listItems naming it; stored still hydrates, without the filter (#1247)', async () => {
+  const db = await seeded([task('a', 1), task('c', 3, inStatus('done'))]);
+  const source = adapter({ db, source: { filter: [{ field: 'label', op: 'any', values: ['none of them'] }] } });
+  lose(db, 'archived');
+  await assert.rejects(source.listItems(), { message: 'ClickUp list 901 is archived' });
+  lose(db, 'deleted');
+  await assert.rejects(source.listItems(), { message: 'ClickUp list 901 is deleted' });
+  assert.deepEqual(ids((await source.stored?.()) ?? []), ['CU-a']);
+  assert.deepEqual(await adapter({}).stored?.(), []);
+});
+
+test('resolveFields refuses two spellings of one column before any call (#1247)', async () => {
+  const fake = fakeClickupApi();
+  const cited = [{ column: 'In Review', by: 'dev' }, { column: 'in review', by: 'pr' }];
+  await assert.rejects(adapter({ call: fake.call, cited }).resolveFields(), { message: '"In Review" and "in review" are the same ClickUp status: write it one way in every stage' });
+  assert.deepEqual(fake.sent, []);
+});
+
+test('resolveFields stamps a scope it finds lost and resolves; a live one clears the stamp (#1247)', async () => {
+  const db = await seeded([task('a', 1)]);
+  const fake = fakeClickupApi({ 'GET /v2/list/901': [{ ...LIST, archived: true }, LIST, { ...LIST, deleted: true }], 'GET /v2/user': [ME] });
+  const warned: string[] = [];
+  const source = adapter({ call: fake.call, db, warned });
+  await source.resolveFields();
+  assert.equal(lostReason(db, ROWS, KEY), 'archived');
+  assert.deepEqual(warned, [`clickup:${TEAM}: ClickUp list 901 is archived`]);
+  await source.resolveFields();
+  assert.equal(lostReason(db, ROWS, KEY), undefined);
+  assert.deepEqual(ids(await source.listItems()), ['CU-a']);
+  await adapter({ call: fake.call, warned }).resolveFields();
+  assert.equal(warned.length, 2, 'with no store a lost scope resolves too');
+});
+
+test('a scope out of reach rejects in the Hive\'s words, and a rate limit reaches the caller (#1247)', async () => {
+  const source = adapter({ call: fakeClickupApi({ 'GET /v2/list/901': [new ClickupHttpError(401, 'OAUTH_027'), limited] }).call });
+  await assert.rejects(source.resolveFields(), { message: 'ClickUp list 901 cannot be reached: it does not exist, or the connected user has no access to it' });
+  await assert.rejects(source.resolveFields(), (err) => err === limited);
+});
+
+test('resolveFields refuses a cited column the scope lacks, and a createList outside it (#1247)', async () => {
+  const cited = [...CITED, { column: 'Review', by: 'pr' }];
+  await assert.rejects(adapter({ call: fakeClickupApi({ 'GET /v2/list/901': [LIST] }).call, cited }).resolveFields(),
+    { message: '"Review" is not a status of ClickUp list 901: to do, in progress, done' });
+  const folder = fakeClickupApi({
+    'GET /v2/folder/801': [{ ...LIST, id: '801', name: 'Web' }],
+    'GET /v2/space/701/folder': [{ folders: [{ id: '801', name: 'Web', lists: [{ id: '901', name: 'Sprint', override_statuses: false, statuses: STATUSES }] }] }],
+  });
+  await assert.rejects(adapter({ call: folder.call, source: { ...ON_FOLDER, createList: '902' } }).resolveFields(), { message: 'createList 902 is not a list of ClickUp folder 801' });
+});
+
+test('resolveFields renews the name of the same user only, and a failed write is only logged (#1247)', async () => {
+  const answering = (user: unknown): ClickupCall => fakeClickupApi({ 'GET /v2/list/901': [LIST], 'GET /v2/user': [{ user }] }).call;
+  const cases: [unknown, string[]][] = [
+    [{ id: 7, username: 'Ana L.' }, ['7 Ana L.']], [{ id: 7, username: 'Ana Lima' }, []], [{ id: 9, username: 'Someone' }, []], [{ id: 7 }, []],
+  ];
+  for (const [user, expected] of cases) {
+    const renewed: string[] = [];
+    await adapter({ call: answering(user), renewName: async (userId, name) => { renewed.push(`${userId} ${name}`); } }).resolveFields();
+    assert.deepEqual(renewed, expected, JSON.stringify(user));
+  }
+  const warned: string[] = [];
+  await adapter({ call: answering({ id: 7, username: 'Ana L.' }), warned, renewName: async () => { throw new Error('EACCES'); } }).resolveFields();
+  assert.deepEqual(warned, [`clickup:${TEAM}: user name not renewed (EACCES)`]);
+});
+
+test('item says where one live task stands, and stores nothing (#1247)', async () => {
+  const { db } = await openReadModel(':memory:');
+  const filter: FilterRule[] = [{ field: 'label', op: 'any', values: ['api'] }];
+  const { call } = fakeClickupApi({ 'GET /v2/task/x': [
+    task('x', 1), task('x', 1, inStatus('done')), task('x', 1, { tags: [] }), task('x', 1, { archived: true }),
+    task('x', 1, { list: { id: '999', name: 'Other' } }), new ClickupHttpError(404, 'ITEM_013'), limited,
+  ] });
+  const source = adapter({ call, db, source: { filter } });
+  const answers: unknown[] = [];
+  for (let i = 0; i < 6; i++) {
+    const read = await source.item('x', '');
+    answers.push([read.reason, 'entry' in read ? read.entry.column : 'item' in read ? read.item.id : undefined]);
+  }
+  assert.deepEqual(answers, [['listing', 'To Do'], ['filter', 'done'], ['filter', 'To Do'], ['filter', 'To Do'], ['project', 'CU-x'], ['gone', undefined]]);
+  await assert.rejects(source.item('x', ''), (err) => err === limited);
+  assert.deepEqual(db.items.items(ROWS, ['x']), []);
+});
+
+test('a task of a subfolder is inside its Folder\'s scope for one more request, and one of the Folder itself for none (#1247)', async () => {
+  const folders = { folders: [{ id: '802', name: 'Sub', parent_folder: '801', lists: [] }, { id: '801', name: 'Web', lists: [] }] };
+  const fake = fakeClickupApi({ 'GET /v2/task/x': [task('x', 1), task('x', 1, { folder: { id: '802', name: 'Sub', hidden: false } })], 'GET /v2/space/701/folder': [folders] });
+  const source = adapter({ call: fake.call, source: ON_FOLDER });
+  assert.equal((await source.item('x', '')).reason, 'listing');
+  assert.deepEqual(fake.sent, ['GET /v2/task/x']);
+  assert.equal((await source.item('x', '')).reason, 'listing');
+  assert.deepEqual(fake.sent, ['GET /v2/task/x', 'GET /v2/task/x', 'GET /v2/space/701/folder']);
+});
+
+test('setColumn sends the status by name and stores the task as it reads back (#1247)', async () => {
+  const db = await seeded([task('a', 1)]);
+  const fake = fakeClickupApi({ 'PUT /v2/task/a': [{}], 'GET /v2/task/a': [task('a', 5, inStatus('in progress'))] });
+  const source = adapter({ call: fake.call, db });
+  await source.setColumn('a', 'In Progress');
+  assert.deepEqual([fake.sent, fake.bodies], [['PUT /v2/task/a', 'GET /v2/task/a'], [{ status: 'In Progress' }]]);
+  assert.deepEqual((await source.listItems()).map((t) => [t.item.id, t.column]), [['CU-a', 'In Progress']]);
+});
+
+test('a move of a task with no stored row stores nothing (#1247)', async () => {
+  const db = await seeded([task('a', 1)]);
+  await adapter({ call: fakeClickupApi({ 'PUT /v2/task/z': [{}], 'GET /v2/task/z': [task('z', 5)] }).call, db }).setColumn('z', 'To Do');
+  assert.deepEqual(db.items.items(ROWS, ['z']), []);
+});
+
+test('a status the task\'s List lacks rejects naming both, and nothing is read back; any other refusal propagates (#1247)', async () => {
+  const db = await seeded([task('a', 1, { custom_id: 'WEB-7' })]);
+  const refused = new ClickupHttpError(400, 'ITEM_114');
+  const fake = fakeClickupApi({ 'PUT /v2/task/a': [refused, limited], 'PUT /v2/task/z': [refused] });
+  const source = adapter({ call: fake.call, db });
+  await assert.rejects(source.setColumn('a', 'Review'), { message: 'WEB-7: its ClickUp list has no status "Review"' });
+  await assert.rejects(source.setColumn('z', 'Review'), { message: 'CU-z: its ClickUp list has no status "Review"' });
+  await assert.rejects(source.setColumn('a', 'Review'), (err) => err === limited);
+  assert.deepEqual(fake.sent, ['PUT /v2/task/a', 'PUT /v2/task/z', 'PUT /v2/task/a']);
+});
+
+test('apply refuses every action, naming it (#1247)', async () => {
+  await assert.rejects(adapter({}).apply('a', { type: 'archive' }, ''), { message: '"archive" is not an action of a clickup source' });
+});
+
+test('settingsOptions answers the scope\'s statuses in order, and a lost scope rejects as listItems does (#1247)', async () => {
+  const source = adapter({ call: fakeClickupApi({ 'GET /v2/list/901': [LIST, { ...LIST, archived: true }] }).call });
+  assert.deepEqual(await source.settingsOptions(), ['to do', 'in progress', 'done']);
+  await assert.rejects(source.settingsOptions(), { message: 'ClickUp list 901 is archived' });
+});
+
+test('comments come oldest first as Markdown, linked to the task (#1247)', async () => {
+  const comment = (id: string, minute: number, user: unknown) => ({ id, date: at(minute), user, comment: [{ text: `text ${id}`, attributes: { bold: true } }] });
+  const { call } = fakeClickupApi({ 'GET /v2/task/a/comment': [{ comments: [comment('c2', 2, null), comment('c1', 1, { username: 'Ana Lima' })] }, { comments: [] }] });
+  const comments = (await adapter({ call }).comments?.('a')) ?? [];
+  assert.deepEqual(comments.map((c) => [c.author, c.createdAt, c.url]), [
+    ['Ana Lima', iso(1), 'https://app.clickup.com/t/a'], ['Former user', iso(2), 'https://app.clickup.com/t/a'],
+  ]);
+  assert.match(comments[0].body, /\*\*text c1\*\*/);
+});

@@ -31,8 +31,12 @@ export function lostReason(db: Pick<ReadModel, 'scope'>, source: string, scope: 
   return reason === 'deleted' || reason === 'archived' ? reason : undefined;
 }
 
-// Written only when the reason changes, so synced_at is the time the scope was first found gone
-function writeLost({ db, source, scope, now = Date.now }: ClickupSyncDeps, reason: LostReason | null): boolean {
+/** What the stamp is written with: a resolve has no team or call to hand (#1247). */
+export interface LostStamp { db: Pick<ReadModel, 'scope' | 'setScope'>; source: string; scope: ClickupScope; now?: () => number }
+
+/** Stamps the scope as lost, or clears it with null; whether it changed. Written only when the reason changes, so synced_at is the time the
+ * scope was first found gone. A pass and resolveFields (#1247) both write it. */
+export function writeLost({ db, source, scope, now = Date.now }: LostStamp, reason: LostReason | null): boolean {
   if ((lostReason(db, source, scopeKey(scope)) ?? null) === reason) return false;
   db.setScope(source, scopeKey(scope), LOST, { cursor: reason, etag: null, syncedAt: new Date(now()).toISOString() });
   return true;

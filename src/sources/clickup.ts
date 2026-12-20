@@ -1,0 +1,168 @@
+import type { ClickupCredential } from '../credentials.js';
+import type { Logger } from '../log.js';
+import type { ReadModel } from '../read-model/db.js';
+import { SourceNotConnectedError } from '../source-errors.js';
+import type { Citation } from '../tasks.js';
+import type { Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import { ClickupHttpError } from './clickup-fetch.js';
+import { clickupItemOf } from './clickup-item.js';
+import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
+import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
+import { scopeOf } from './clickup-scope.js';
+import { type ClickupScopeRead, isInScope, readScope, readScopeLists, readScopeStatuses } from './clickup-structure.js';
+import { type LostReason, lostReason, writeLost } from './clickup-sync.js';
+import { writeItem } from './item-sync.js';
+
+export type { ClickupSourceConfig } from './clickup-listing.js';
+
+const FORMER_USER = 'Former user'; // as on Jira: a deleted account leaves its comments
+const NOT_FOUND = 404;
+const OUT_OF_REACH = 'OAUTH_027'; // also the answer for an id that never existed, so it never counts as lost
+const NO_STATUS = 'ITEM_114';
+
+/** What a ClickUp adapter is built from (#1247): the team's call, its stored login, the name writer and the read model #1251 fills. */
+export interface ClickupAdapterDeps {
+  call: ClickupCall;
+  credential(): Promise<ClickupCredential | undefined>;
+  renewName(userId: string, name: string): Promise<void>;
+  log?: Pick<Logger, 'warn'>;
+  items?: { db: Pick<ReadModel, 'items' | 'transaction' | 'scope' | 'setScope'> }; // absent (headless, setup mode): nothing is listed
+}
+
+interface Context { source: ClickupSourceConfig; cited: Citation[]; deps: ClickupAdapterDeps; scope: ClickupScope; columns: Columns }
+
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const isEcode = (err: unknown, ecode: string): boolean => err instanceof ClickupHttpError && err.ecode === ecode;
+const scopeName = ({ kind, id }: ClickupScope): string => `ClickUp ${kind} ${id}`;
+const lostText = (scope: ClickupScope, reason: LostReason): string => `${scopeName(scope)} is ${reason}`;
+const rowsOf = ({ source }: Context, cred: ClickupCredential): string => `clickup:${source.team}:${cred.userId}`; // the key the sync writes under (#1246)
+
+async function account({ source, deps }: Context): Promise<ClickupCredential> {
+  const cred = await deps.credential();
+  if (cred === undefined) throw new SourceNotConnectedError(`clickup:${source.team}`);
+  return cred;
+}
+
+async function readOwnScope({ deps, scope }: Context): Promise<ClickupScopeRead> {
+  try {
+    return await readScope(deps.call, scope);
+  } catch (err) {
+    if (isEcode(err, OUT_OF_REACH)) throw new Error(`${scopeName(scope)} cannot be reached: it does not exist, or the connected user has no access to it`);
+    throw err;
+  }
+}
+
+// The core compares columns exactly: a task moved under one spelling would come back under the other and be placed again
+function checkSpelling({ cited, columns }: Context): void {
+  const other = cited.find(({ column }) => columns.get(column.toLowerCase()) !== column)?.column;
+  if (other !== undefined) throw new Error(`"${other}" and "${columns.get(other.toLowerCase())}" are the same ClickUp status: write it one way in every stage`);
+}
+
+async function checkLists({ source, cited, deps, scope }: Context, read: ClickupScopeRead): Promise<void> {
+  const { listIds, statuses } = await readScopeLists(deps.call, scope, read);
+  const known = new Set(statuses.map((s) => s.name.toLowerCase()));
+  const missing = cited.find(({ column }) => !known.has(column.toLowerCase()));
+  if (missing !== undefined) throw new Error(`"${missing.column}" is not a status of ${scopeName(scope)}: ${statuses.map((s) => s.name).join(', ')}`);
+  if (!listIds.includes(source.createList)) throw new Error(`createList ${source.createList} is not a list of ${scopeName(scope)}`);
+}
+
+// Another user is reconnecting's business: the store key hangs on the user id. Best effort, since the name only serves @me: a credentials write
+// that fails must not mark a valid source as broken
+async function renewName({ source, deps }: Context, cred: ClickupCredential): Promise<void> {
+  const me = await readUser(deps.call);
+  if (me.id !== cred.userId || me.name === undefined || me.name === cred.name) return;
+  await deps.renewName(me.id, me.name).catch((err: unknown) => deps.log?.warn(`clickup:${source.team}: user name not renewed (${errorMessage(err)})`));
+}
+
+// A lost scope resolves: a rejection at boot would open the settings form and stop every source. listItems shows it instead, from the stamp
+async function resolveFields(ctx: Context): Promise<void> {
+  const { source, deps, scope } = ctx;
+  const cred = await account(ctx);
+  checkSpelling(ctx);
+  const read = await readOwnScope(ctx);
+  const lost = read.state === 'live' ? null : read.state;
+  if (deps.items !== undefined) writeLost({ db: deps.items.db, source: rowsOf(ctx, cred), scope }, lost);
+  if (lost !== null) return deps.log?.warn(`clickup:${source.team}: ${lostText(scope, lost)}`);
+  await checkLists(ctx, read);
+  await renewName(ctx, cred);
+}
+
+async function listItems(ctx: Context): Promise<SourceItem[]> {
+  const { source, deps, scope, columns } = ctx;
+  const cred = await account(ctx);
+  if (deps.items === undefined) return [];
+  const { db } = deps.items;
+  const lost = lostReason(db, rowsOf(ctx, cred), scopeKey(scope));
+  if (lost !== undefined) throw new Error(lostText(scope, lost));
+  return listedTasks(db.items, rowsOf(ctx, cred), scopeKey(scope), source, columns).filter((task) => isListed(task, source, columns, cred.name));
+}
+
+// #191: boot hydrates every stored task and must never reject; the first poll applies the filter
+async function stored(ctx: Context): Promise<SourceItem[]> {
+  const { source, deps, scope, columns } = ctx;
+  const cred = await deps.credential();
+  return cred === undefined || deps.items === undefined ? [] : listedTasks(deps.items.db.items, rowsOf(ctx, cred), scopeKey(scope), source, columns);
+}
+
+// Nothing is stored, unlike Jira's: a task of an archived List still answers 200 with archived false (findings §1), and storing it would bring
+// back a row the pass removed. A closed status is a status like any other, so `closed` is never answered
+async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
+  const { source, deps, scope, columns } = ctx;
+  const cred = await account(ctx);
+  let read: ClickupTask;
+  try {
+    read = await readTask(deps.call, itemId);
+  } catch (err) {
+    if (err instanceof ClickupHttpError && err.status === NOT_FOUND) return { reason: 'gone' };
+    throw err;
+  }
+  const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
+  const entry = taskOf(rows, source, columns);
+  if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: entry.item };
+  return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
+}
+
+// The re-read keeps a round read before the move from moving the task back. It is stored only over a row of this scope, as item's comment says
+async function setColumn(ctx: Context, itemId: string, column: string): Promise<void> {
+  const { deps, scope } = ctx;
+  const source = rowsOf(ctx, await account(ctx));
+  const db = deps.items?.db;
+  const storedRow = () => db?.items.items(source, [itemId])[0]?.item;
+  try {
+    await putStatus(deps.call, itemId, column);
+  } catch (err) {
+    if (isEcode(err, NO_STATUS)) throw new Error(`${storedRow()?.key ?? `CU-${itemId}`}: its ClickUp list has no status "${column}"`);
+    throw err;
+  }
+  const rows = clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId));
+  if (db !== undefined && storedRow()?.scope === scopeKey(scope)) db.transaction(() => writeItem(db, rows, 'write'));
+}
+
+async function settingsOptions(ctx: Context): Promise<string[]> {
+  await account(ctx);
+  const read = await readOwnScope(ctx);
+  if (read.state !== 'live') throw new Error(lostText(ctx.scope, read.state));
+  return (await readScopeStatuses(ctx.deps.call, ctx.scope, read)).map((s) => s.name);
+}
+
+// Read live each time the panel opens, never stored
+async function comments(ctx: Context, itemId: string): Promise<TaskComment[]> {
+  await account(ctx);
+  return (await readComments(ctx.deps.call, itemId)).map((c) => ({ author: c.author ?? FORMER_USER, createdAt: c.created, body: c.body, url: taskUrl(itemId) }));
+}
+
+/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it and read its comments. */
+export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
+  const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
+  return {
+    resolveFields: () => resolveFields(ctx),
+    listItems: () => listItems(ctx),
+    stored: () => stored(ctx),
+    item: (itemId) => item(ctx, itemId),
+    setColumn: (itemId, column) => setColumn(ctx, itemId, column),
+    // the parser already refuses them all: close, delete and archive are #1250's
+    apply: async (_itemId, action) => { throw new Error(`"${action.type}" is not an action of a clickup source`); },
+    settingsOptions: () => settingsOptions(ctx),
+    comments: (itemId) => comments(ctx, itemId),
+  };
+}
