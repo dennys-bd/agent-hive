@@ -182,15 +182,29 @@ test('the card says mergear, its whole action in its name; no button while a con
   const blocked = flow(BLOCKED);
   expect(within(blocked.card).queryByRole('button')).not.toBeInTheDocument();
   blocked.unmount();
-  for (const [merge, word] of [[MERGING, 'mergeando…'], [CHECKS, 'aguardando checks']] as const) {
-    const { card, unmount: leave } = flow({ merge });
-    expect(within(card).getByRole('button', { name: 'abrir' })).toBeInTheDocument();
-    expect(within(card).getByText(word)).toHaveClass('text-external');
-    leave();
-  }
+  const { card: checks, unmount: leave } = flow({ merge: CHECKS });
+  expect(within(checks).getByRole('button', { name: 'abrir' })).toBeInTheDocument();
+  expect(within(checks).getByText('aguardando checks')).toHaveClass('text-external');
+  expect(checks).toHaveClass('border-external');
+  leave();
   const refused = flow({ merge: CONFLICT }).card;
   expect(within(refused).getByText('merge recusado')).toHaveClass('text-destructive');
   expect(within(refused).getByRole('button', { name: 'aprovar e mergear' })).toBeInTheDocument();
+  expect(refused).toHaveClass('border-destructive');
+});
+
+test('the card keeps the review colour and shows no button from the press on, between one PR and the next too (#1289)', () => {
+  const footer = (card: HTMLElement) => card.lastElementChild!;
+  for (const [merge, word] of [[runOf('running', { state: 'queued' }), 'mergeando…'], [MERGING, 'mergeando…']] as const) {
+    const { card, unmount } = flow({ merge });
+    expect(card).toHaveClass('border-review');
+    expect(within(card).getByText(word)).toHaveClass('text-review');
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    expect(footer(card)).toHaveClass('min-h-6');
+    unmount();
+  }
+  const idle = flow({}).card;
+  expect(footer(idle)).not.toHaveClass('min-h-6');
 });
 
 test('A presses what the button does, and nothing while it is off (#1240)', () => {

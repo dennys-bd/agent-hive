@@ -2,7 +2,7 @@
 // session at work says what is happening now; once none works or waits, the task waits for something outside, or for the user, or for nobody
 // (#1268). Derived: nothing of it is stored. Relative .js imports: node --test loads it through home.ts.
 import { activityOf, prsOf } from '../../activities.js';
-import { approvalMerges, approvalPrs, createsPending, currentMerge, heldConditions, isApprovalMerging } from '../../on-approve.js';
+import { approvalMerges, approvalPrs, createsPending, heldConditions, isApprovalMerging, isMergeUnderway } from '../../on-approve.js';
 import { hasOpenPr } from '../../pull-requests.js';
 import { inAction, isQueued, type WorkersState, workersOf } from '../../tasks.js';
 import { TRIES_OUT, type Activity, type Task, type State, type Worker } from '../../types.js';
@@ -74,11 +74,11 @@ type ApproveState = Pick<State, 'stages' | 'activities' | 'activityRecords' | 's
  * checks, a run under way; refused, one that stopped and goes on with the next press. A wait something outside holds never gets here (#1268). */
 export type ApproveCase = 'plain' | 'merge' | 'create' | 'merging' | 'checks' | 'refused';
 export function approveCase(task: Task, state: ApproveState, hiveSource: boolean): ApproveCase {
-  const merge = activityOf(state, task.item.itemId)?.approval?.merge;
-  if (merge?.state === 'running') return currentMerge(merge)?.pr.state === 'checks' ? 'checks' : 'merging';
+  const activity = activityOf(state, task.item.itemId);
+  if (isApprovalMerging(activity)) return isMergeUnderway(activity) ? 'merging' : 'checks';
   if (createsIssues(task, state, hiveSource)) return 'create';
   if (!approvalMerges(state, task) || approvalPrs(state, task).length === 0) return 'plain';
-  return merge === undefined ? 'merge' : 'refused';
+  return activity?.approval?.merge === undefined ? 'merge' : 'refused';
 }
 
 /** Whether the task's approval goes through the create button (#865, #1240): its stage creates tasks, its decomposition is not written yet, and
