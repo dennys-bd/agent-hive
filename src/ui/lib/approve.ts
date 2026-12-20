@@ -1,5 +1,6 @@
 // The one press of an approval (#1240): its words and what it does, by the task's approveCase, for the status box, the menus, the card, the A key
 // and the search, so none says less than it does.
+import { activityOf } from '../../activities';
 import { approvalMerges, approvalPrs, pendingConditions } from '../../on-approve';
 import { prRepo } from '../../pull-requests';
 import type { State, Task } from '../../types';
@@ -7,6 +8,7 @@ import { act } from '@/components/actions';
 import { openDecomposition } from '@/hooks/use-decomposition-write';
 import { t } from '@/i18n';
 import { rememberedMethods } from '@/lib/merge-method';
+import { pressMerge } from '@/lib/merge-press';
 import { taskRef } from '@/lib/operations-activity';
 import { listOf } from '@/lib/settings-languages';
 import { answerableActivity, type ApproveCase, approveCase, createsTasks } from '@/lib/task-state';
@@ -33,6 +35,7 @@ export function approveReason(task: Task, state: State): string | undefined {
 /** POST …/approve: with a merge, the method this viewer last picked in each repository. */
 export function approveTask(task: Task, state: State, activityId: string): void {
   const repositories = approvalMerges(state, task) ? approvalPrs(state, task).map((pr) => prRepo(pr.url)) : [];
+  if (repositories.length > 0) pressMerge(activityId, { ref: taskRef(task), before: activityOf(state, task.item.itemId)?.approval?.merge });
   void act(`/activities/${encodeURIComponent(activityId)}/approve`, repositories.length === 0 ? undefined : { methods: rememberedMethods(repositories) });
 }
 

@@ -3,6 +3,7 @@
 // reviewer, no view or panel keys, no search, no dock.
 import { useCallback, useEffect, useRef } from 'react';
 import { DecompositionHost } from '@/components/DecompositionDialog';
+import { MergeToastHost } from '@/components/MergeToastHost';
 import { ReportHost } from '@/components/ReportDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { activityPane } from '@/components/PaneHeader';
@@ -118,7 +119,8 @@ export function DetachedWindow({ activity }: { activity: string }) {
         {state && <WindowPage state={state} activityKey={activity} fontFamily={terminalFontStack(info.config?.terminalFont ?? '')} />}
       </SetupProviders>
       <Toaster theme={setup.theme} />
-      <DecompositionHost />
+      <DecompositionHost state={state} />
+      <MergeToastHost state={state} />
       <ReportHost />
     </FullScreenContext.Provider>
   );

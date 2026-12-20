@@ -43,7 +43,7 @@ const DOCS_ORIGIN = 'git@github.com:acme/docs.git';
 
 interface Setup {
   task?: Task; result?: Record<string, unknown>; awaiting?: boolean; text?: string; origin?: string; fail?: string; sources?: SourceConfig[];
-  machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; merges?: true; prs?: TaskPr[]; // #1240 // #936: the file's checkout as git answers it
+  machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; merges?: true; hostFails?: true; prs?: TaskPr[]; // #1240 // #936: the file's checkout as git answers it
   docsOrigin?: string; gitlab?: GitlabAccess; // #1053: the file's checkout's origin, and the GitLab accounts
   waitsCi?: true; // #1240: the goal's stage is a wait on approval and ci, its ci still to pass
 }
@@ -101,7 +101,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   app.use(express.json());
   const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); state = reduce(state, event).state; return []; };
   const { hosts, merged } = readyHosts();
-  const approvals = approvalsOf(() => state, comb, dispatch, hosts);
+  const approvals = approvalsOf(() => state, comb, dispatch, setup.hostFails === true ? undefined : hosts);
   const { log, lines } = fakeLog();
   registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, exec, gql, log, machineFor: () => setup.machine ?? fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined) });
   registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch, approvals });
@@ -443,4 +443,14 @@ test('a malformed methods is 400 before anything is written; without merge the d
   const plain = await routes(t);
   assert.equal((await post(plain.url, CHOICE)).status, 200);
   assert.deepEqual([plain.events.some((e) => e.type === 'decompositionPr'), plain.merged], [false, []]);
+});
+
+test('a merge that cannot start after the write answers with code merge: everything is written and the task keeps awaiting (#1240)', async (t) => {
+  const s = await routes(t, { merges: true, hostFails: true });
+  const res = await post(s.url, CHOICE);
+  assert.equal(res.status, 502);
+  assert.equal(((await res.json()) as { code?: string }).code, 'merge');
+  const steps = stepsOf(s.events);
+  assert.equal(steps.at(-1)?.startsWith('done='), true);
+  assert.deepEqual([steps.includes('approve'), s.merged], [false, []]);
 });

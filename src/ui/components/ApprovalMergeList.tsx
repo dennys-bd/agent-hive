@@ -5,6 +5,7 @@ import { PR_KEY, recordedIssues } from '../../decomposition';
 import { approvalMerges, approvalPrs } from '../../on-approve';
 import { prNumber, prRepo, repoName } from '../../pull-requests';
 import type { Activity, ApprovalMergePr, MergeMethod, State, Task } from '../../types';
+import { approvalMark } from '@/components/MergeToastHost';
 import { useOpenPr } from '@/components/terminal-tabs';
 import { Spinner } from '@/components/ui/spinner';
 import { useApprovalMethods } from '@/hooks/use-approval-methods';
@@ -64,7 +65,7 @@ export function ApprovalMergeList({ task, state, activity }: { task: Task; state
   const order = creates ? (createsTasks(task, state, hiveSource) ? 'approval.merge.afterTasks' : 'approval.merge.afterIssues') : 'approval.merge.order';
   return (
     <>
-      <div className="flex flex-col gap-1 text-xs leading-[18px]">
+      <div {...approvalMark(activity.id)} className="flex flex-col gap-1 text-xs leading-[18px]">
         <span role="status" className="text-muted-foreground">{run === undefined ? t(order) : mergeHeading(run)}</span>
         <ol aria-label={t('approval.merge.list')} className="flex flex-col gap-0.5">
           {isPrAhead && <li className="flex items-center gap-2"><span className="flex-1">{t('approval.merge.decompositionPr')}</span><span className="text-muted-foreground">{t('approval.merge.openedOnCreate')}</span></li>}

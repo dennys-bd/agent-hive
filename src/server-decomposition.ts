@@ -8,7 +8,7 @@ import { DONE_KEY, PR_KEY, decompositionPending, decompositionTarget, fileAddres
 import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
 import { isWritable, keyOfUrl, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition } from './decomposition-write-source.js';
-import type { ApprovalMerger } from './approval-merge.js';
+import { type ApprovalMerger, afterWrite } from './approval-merge.js';
 import { resolveActivityPath } from './ide.js';
 import { METHODS_MESSAGE, methodsOfBody } from './merge-step.js';
 import type { Logger } from './log.js';
@@ -246,7 +246,7 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
   }, recorded);
   if (delivered !== undefined) return { status: HTTP_BAD_GATEWAY, message: delivered };
   await record(DONE_KEY, written.root);
-  return (await deps.approvals.finish(activityId, methodsOfBody(body))) ?? { ok: true };
+  return afterWrite(await deps.approvals.finish(activityId, methodsOfBody(body))) ?? { ok: true };
 }
 
 // #783: a hive body takes writeHive's path; the rest is the GitHub target, unchanged.
@@ -292,8 +292,8 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   }, recorded);
   if (delivered !== undefined) return refuse(res, { status: HTTP_BAD_GATEWAY, message: delivered });
   await record(DONE_KEY, written.root);
-  const held = await deps.approvals.finish(activityId, methodsOfBody(body));
-  if (held !== undefined) return refuse(res, held); // #1240: the issues are created and stay; approving goes on from here
+  const held = afterWrite(await deps.approvals.finish(activityId, methodsOfBody(body)));
+  if (held !== undefined) return refuse(res, held, held.code); // #1240: the issues are created and stay; approving goes on from here
   res.json({ ok: true });
 }
 

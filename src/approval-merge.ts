@@ -209,3 +209,6 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
 
   return { finish, readAll, rows };
 }
+
+/** A decomposition write's answer once everything is written (#1240): a merge that could not start says so by its code, since the tasks exist. */
+export const afterWrite = (held: Refusal | undefined): Refusal | undefined => (held === undefined ? undefined : { ...held, code: 'merge' });

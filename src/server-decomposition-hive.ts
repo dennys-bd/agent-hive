@@ -1,5 +1,6 @@
 // The hive target of the decomposition's routes (#783): what the preview answers of it and, below, the POST that writes the tree as hive
 // tasks. server-decomposition.ts imports this file; it imports only types back, so there is no runtime cycle.
+import { afterWrite } from './approval-merge.js';
 import { isDeepStrictEqual } from 'node:util';
 import { taskWorkspace } from './config.js';
 import { HIVE_OFF_MESSAGE, ORIGIN_TAKEN_MESSAGE } from './create-task.js';
@@ -141,7 +142,7 @@ export async function writeHive(deps: DecompositionRouteDeps, current: Live, goa
     }, recorded);
     if (delivered !== undefined) return failed(deps, goal, delivered);
     await record(DONE_KEY, Number(written.root.slice(LOCAL_ITEM.length)));
-    return (await deps.approvals.finish(activityId, methodsOfBody(body))) ?? { ok: true };
+    return afterWrite(await deps.approvals.finish(activityId, methodsOfBody(body))) ?? { ok: true };
   } catch (err) {
     return failed(deps, goal, errorMessage(err));
   }

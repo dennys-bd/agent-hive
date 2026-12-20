@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
+import { MergeToastHost } from '@/components/MergeToastHost';
 import { ReportHost } from '@/components/ReportDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { FullScreenContext, useFullScreen } from '@/hooks/use-full-screen';
@@ -45,6 +46,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsView, setSettingsView] = useState<SettingsView>(); // the footer's editar regras opens Settings on rules, a source's configurar on its detail page
   const [selected, setSelected] = useState<Selection>();
+  const openTask = useCallback((taskId: string) => setSelected({ taskId }), []);
   const [pending, setPending] = useState<Selection>(); // a menu bar request (#192) waiting for `state` to hold its task
   const devTools = useDevTools(); // #937: the macOS permission the tour and its tip ask for
   const telemetry = useTelemetry(); // #761: the answer the tour asks for and Settings changes
@@ -98,7 +100,7 @@ export function App() {
 
   const closeTab = closeTabSettings(info, reload, openSettings);
   // A task reference clicked in a panel tab (#588) opens that task's panel, as the menu bar's window:select does (#192, #283)
-  const taskRefs = taskRefsOf(info, (taskId) => setSelected({ taskId }));
+  const taskRefs = taskRefsOf(info, openTask);
 
   async function onSaved(): Promise<void> {
     const next = await reload();
@@ -144,7 +146,8 @@ export function App() {
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
       {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} telemetry={telemetry} replay={replay} onReplay={setReplay} flowPick={flowPick} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       <Toaster theme={setup.theme} />
-      <DecompositionHost />
+      <DecompositionHost state={state} />
+      <MergeToastHost state={state} openTask={openTask} />
       <ReportHost />
     </>
   );
