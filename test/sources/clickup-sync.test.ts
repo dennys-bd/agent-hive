@@ -79,7 +79,7 @@ test('a round\'s cursor is its first page\'s, whatever a later page answers', as
 test('a task in both answers of a round is archived, and an archived one stored under another scope stays', async () => {
   const db = await seeded([task('a', 1)]);
   writeItem(db, clickupItemOf(SOURCE, 'list:902', task('d', 1)));
-  await syncScope(round(db, page([task('b', 3)]), page([task('b', 4), task('d', 4)])).deps);
+  assert.deepEqual(await syncScope(round(db, page([task('b', 3)]), page([task('b', 4), task('d', 4)])).deps), { changed: false }, 'b is never written');
   assert.deepEqual(listing(db), ['a']);
   assert.deepEqual(db.items.items(SOURCE, ['b', 'd']).map((s) => s.item.nodeId), ['d']);
 });
@@ -122,8 +122,8 @@ test('over several pages a missing task is removed only when a second listing mi
   assert.equal(db.items.items(SOURCE, ['d'])[0]?.item.data.title, 'Renamed', 'the second listing is the later read');
 });
 
-test('an empty listing, first or second, removes nothing', async () => {
-  const db = await seeded([task('a', 1), task('b', 1)]);
+test('an empty listing, first or second, removes nothing, and an empty pass keeps the custom fields', async () => {
+  const db = await seeded([task('a', 1, { custom_fields: [{ id: 'f1', name: 'Size', type: 'number', value: 3 }] }), task('b', 1)]);
   const before = snapshot(db);
   assert.deepEqual(await run(db, [page([])]), { changed: false });
   assert.deepEqual(snapshot(db), before);
