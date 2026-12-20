@@ -34,6 +34,7 @@ import * as models from '@/lib/editor-models';
 import * as fileBase from '@/lib/file-base';
 import { STATUS_DOT } from '@/lib/status';
 import { baseName } from '../../base-name';
+import { fullIdentity } from '../../session-name';
 
 export interface CenterGroupProps {
   group: TabGroup; activity: Activity; groups: TabGroup[]; focused: string; ops: CenterOps; drag: CenterDrag; fileLinks: boolean;
@@ -85,6 +86,7 @@ const LINE_END = "after:hidden after:w-0.5 after:self-stretch after:content-['']
 // A tab (redesign 04): padded, a border on its right; the shown one on task with a 2px foreground line at its foot. It never shrinks: a full
 // strip scrolls sideways instead (#255)
 const TAB = 'relative flex shrink-0 items-center gap-1.5 whitespace-nowrap border-r px-3 text-xs';
+const RUN_TAB = 'max-w-[200px]'; // #1267: a long session title is cut at its end; the specialized agent comes first, so it stays
 const SHOWN_TAB = 'bg-card text-foreground shadow-[inset_0_-2px_0_var(--foreground)]';
 const MIDDLE_BUTTON = 1; // MouseEvent.button of the wheel button
 const RUN_INSET = 'pl-2.5 py-2'; // with PtyTab's own p-1, the handoff's 14px left of the xterm; none on the right, where its own scrollbar decides how close it comes
@@ -207,6 +209,8 @@ function CenterTab({ item, index, group, groups, activity, ops, drag, onClose, o
     if (event.button === MIDDLE_BUTTON) close();
   };
   const run = item.kind === 'run' ? activity.runs.find((r) => r.ptyId === item.ptyId) : undefined; // an agent's tab offers copiar para… (#587); a terminal's does not
+  const identity = item.kind === 'run' ? (run ?? sleepingOf(activity, item.ptyId)?.run)?.identity : undefined; // #1267: a captured session's terminal has one too
+  const tooltip = 'path' in item ? item.path : identity && fullIdentity(identity);
   const source = run !== undefined && run.kind !== 'terminal' ? copySourceOf(activity, run.ptyId) : undefined;
   const drop = drag.landing?.kind === 'strip' && drag.landing.group === group.id && drag.landing.target === key ? 'before' : undefined;
   const ref = useShownInView(isShown);
@@ -215,13 +219,13 @@ function CenterTab({ item, index, group, groups, activity, ops, drag, onClose, o
     <ContextMenu>
       <ContextMenuTrigger asChild>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a middle-click is a pointer shortcut for the tab's X, which stays the keyboard's way to close */}
-        <div ref={ref} data-tab-key={key} data-drop={drop} onMouseDown={onMouseDown} onAuxClick={onAuxClick} className={`${TAB} ${isShown ? SHOWN_TAB : 'text-muted-foreground'} ${LINE_BEFORE} ${drag.dragged === key ? 'opacity-50' : ''}`}>
+        <div ref={ref} data-tab-key={key} data-drop={drop} onMouseDown={onMouseDown} onAuxClick={onAuxClick} className={`${TAB} ${item.kind === 'run' ? RUN_TAB : ''} ${isShown ? SHOWN_TAB : 'text-muted-foreground'} ${LINE_BEFORE} ${drag.dragged === key ? 'opacity-50' : ''}`}>
           <button
-            type="button" role="tab" aria-selected={isShown} title={'path' in item ? item.path : undefined} className="flex items-center gap-1.5 rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            type="button" role="tab" aria-selected={isShown} title={tooltip} className="flex min-w-0 items-center gap-1.5 rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             onClick={() => { ops.select(group.id, index); if (isAsleep) onWake(key); }} {...drag.handlers(key, group.id)}
           >
             <TabDot item={item} activity={activity} />
-            <span className={tone}>{text}</span>
+            <span className={`min-w-0 truncate ${tone ?? ''}`}>{text}</span>
           </button>
           {item.kind === 'design' && <DesignCountPill reviewKey={reviewKeyOf(activity)} path={item.path} />}
           <Button type="button" size="icon-xs" variant="ghost" className="size-4" aria-label={`${t('center.close')} ${text}`} onClick={close}><XIcon /></Button>

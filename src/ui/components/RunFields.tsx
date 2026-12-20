@@ -1,13 +1,14 @@
 import { type ReactNode, useContext, useState } from 'react';
-import { agentName } from '../../agents';
+import { fullIdentity, identityOf } from '../../session-name';
 import { previousSession, worktreeSessions } from '../../tasks';
 import type { LaunchOptions, LaunchPick, Session, State, Task } from '../../types';
 import { AgentField, ModelMenu, SpecializedAgentMenu } from '@/components/LaunchMenus';
 import { AgentsContext } from '@/components/NewRunButton';
+import { SessionName } from '@/components/SessionLabel';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { NEW_SESSION, PREVIOUS_SESSION, type RunField, type RunPicks } from '@/hooks/use-run-pick';
+import { NEW_SESSION, PREVIOUS_SESSION, type RunField, type RunPicks, sessionOf } from '@/hooks/use-run-pick';
 import { t } from '@/i18n';
 import { AgentModelsContext } from '@/lib/agent-settings';
 import { runsLine } from '@/lib/new-session';
@@ -16,7 +17,7 @@ import { elapsed } from '@/lib/usage';
 type Menu = 'agent' | 'model' | 'specialized';
 const SHORT_ID = 8;
 
-/** How a session value reads in the field and in the summary (#290): nova, mesma da etapa anterior, or a session's short id. */
+/** How a session value with no session to name reads (#290): nova, mesma da etapa anterior, or a gone session's short id. */
 export const sessionText = (value: string): string =>
   (value === NEW_SESSION ? t('session.new') : value === PREVIOUS_SESSION ? t('run.session.previous') : value.slice(0, SHORT_ID));
 
@@ -24,12 +25,14 @@ export const sessionText = (value: string): string =>
 const stageOfRow = (s: Session): string => [s.free ? t('detail.freeSession') : undefined, s.stages.at(-1)].filter((p) => p !== undefined).join(' · ') || '—';
 const when = (iso: string): string => (iso === '' ? '—' : new Date(iso).toLocaleString());
 
+const labelOf = (id: string): string => `${id}-label`;
+
 // A field: its label (13px muted) with alterado at its right once it differs from the stage's; outside the label, so the control keeps its name
 function Field({ label, htmlFor, isChanged, isWide = false, children }: { label: string; htmlFor?: string; isChanged: boolean; isWide?: boolean; children: ReactNode }) {
   return (
     <div className={`flex min-w-0 flex-col gap-1 ${isWide ? 'col-span-2' : ''}`}>
       <div className="flex items-baseline justify-between gap-2">
-        <Label htmlFor={htmlFor} className="font-normal text-[13px] text-muted-foreground">{label}</Label>
+        <Label id={htmlFor && labelOf(htmlFor)} htmlFor={htmlFor} className="font-normal text-[13px] text-muted-foreground">{label}</Label>
         {isChanged && <span className="text-muted-foreground text-xs">{t('run.changed')}</span>}
       </div>
       {children}
@@ -37,31 +40,57 @@ function Field({ label, htmlFor, isChanged, isWide = false, children }: { label:
   );
 }
 
-// sessão (#290): new; the previous stage's session with its second line, disabled with none or when another agent recorded it (#925); then the
-// activity's other sessions the picked agent can resume, newest first. Radix has no submenu: they are a labelled group
+// The closed field (#1267): the picked session by its name. The previous stage's says so in its id's place, the id staying in the tooltip
+function PickedSession({ value, session }: { value: string; session?: Session }) {
+  if (session === undefined) return <>{sessionText(value)}</>;
+  const who = identityOf(session);
+  if (value !== PREVIOUS_SESSION) return <SessionName who={who} isPicker />;
+  return <SessionName who={{ agent: who.agent, specializedAgent: who.specializedAgent }} tail={t('run.session.previousShort')} title={fullIdentity(who)} isPicker />;
+}
+
+const ROW = 'flex min-w-0 max-w-[320px] flex-col'; // the menu may be wider than its trigger, a long title never widens it without end
+
+// mesma da etapa anterior's row: the session it stands for (#1267), then the stage it ran and how long it has slept
+function PreviousRow({ session }: { session?: Session }) {
+  return (
+    <span className={ROW}>
+      <span>{t('run.session.previous')}</span>
+      {session && <SessionName who={identityOf(session)} isPicker className="text-xs" />}
+      {session && <span className="truncate text-muted-foreground text-xs">{t('run.session.previousHint', { stage: session.stages.at(-1) ?? '—', time: elapsed(session.lastUsedAt) })}</span>}
+    </span>
+  );
+}
+
+// sessão (#290): new; the previous stage's session, disabled with none or when another agent recorded it (#925); then the activity's other
+// sessions the picked agent can resume, newest first, each by its name (#1267). Radix has no submenu: they are a labelled group
 function SessionField({ id, task, state, picks, onPick }: { id: string; task?: Task; state: State; picks: RunPicks; onPick(session: string): void }) {
   const previous = task === undefined ? undefined : previousSession(task, state);
   const others = task === undefined ? [] : [...worktreeSessions(task, state)].reverse().filter((s) => s.agent === picks.agent && s.id !== previous?.id);
   return (
     <Select value={picks.session} onValueChange={onPick}>
-      <SelectTrigger id={id} className="w-full"><SelectValue>{sessionText(picks.session)}</SelectValue></SelectTrigger>
+      {/* Named by its label and its value (#1267): the label alone would leave the picked session unsaid */}
+      <SelectTrigger id={id} aria-labelledby={`${labelOf(id)} ${id}-value`} className="w-full min-w-0">
+        <SelectValue><span id={`${id}-value`} className="flex min-w-0 items-center"><PickedSession value={picks.session} session={task && sessionOf(picks.session, task, state)} /></span></SelectValue>
+      </SelectTrigger>
       <SelectContent>
         <SelectItem value={NEW_SESSION}>
-          <span className="flex min-w-0 flex-col">
+          <span className={ROW}>
             <span>{t('session.new')}</span>
             <span className="truncate text-muted-foreground text-xs">{t('run.session.newHint')}</span>
           </span>
         </SelectItem>
-        <SelectItem value={PREVIOUS_SESSION} disabled={previous?.agent !== picks.agent}>
-          <span className="flex min-w-0 flex-col">
-            <span>{t('run.session.previous')}</span>
-            {previous && <span className="truncate text-muted-foreground text-xs">{t('run.session.previousHint', { stage: previous.stages.at(-1) ?? '—', agent: agentName(previous.agent), time: elapsed(previous.lastUsedAt) })}</span>}
-          </span>
-        </SelectItem>
+        <SelectItem value={PREVIOUS_SESSION} disabled={previous?.agent !== picks.agent}><PreviousRow session={previous} /></SelectItem>
         {others.length > 0 && (
           <SelectGroup>
             <SelectLabel>{t('run.session.other')}</SelectLabel>
-            {others.map((s) => <SelectItem key={s.id} value={s.id}>{t('session.row', { id: s.id.slice(0, SHORT_ID), stage: stageOfRow(s), time: when(s.startedAt) })}</SelectItem>)}
+            {others.map((s) => (
+              <SelectItem key={s.id} value={s.id}>
+                <span className={ROW}>
+                  <SessionName who={identityOf(s)} isPicker />
+                  <span className="truncate text-muted-foreground text-xs">{t('session.row', { stage: stageOfRow(s), time: when(s.startedAt) })}</span>
+                </span>
+              </SelectItem>
+            ))}
           </SelectGroup>
         )}
       </SelectContent>

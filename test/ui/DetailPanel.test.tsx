@@ -191,7 +191,7 @@ test('the sessions section lists the task\'s sessions, oldest first: short id, t
   const { unmount } = render(<Panel state={movedWork({ ...IDLE, activityRecords: listed })} initial={TASK} />);
   const time = new Date(used).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const items = within(screen.getByRole('region', { name: 'sessões' })).getAllByRole('listitem').map((li) => li.textContent);
-  expect(items).toEqual([`aaaaaaaaspec → plan → build · ${time}abrirlimpar`, `bbbbbbbbreview · ${time}abrirlimpar`]);
+  expect(items).toEqual([`claude aaaaaaaaspec → plan → build · ${time}abrirlimpar`, `claude bbbbbbbbreview · ${time}abrirlimpar`]);
   unmount();
   const { sessionId: _sessionId, ...never } = STOPPED;
   render(<Panel state={movedWork({ ...IDLE, tasks: [never], activityRecords: [] })} initial={TASK} />);
@@ -206,7 +206,7 @@ test('each session a worker may resume gets abrir, which posts that session\'s r
   const held: Worker = { id: 'm1', status: 'working', activityId: activityIdOf('I1'), runId: 'W2', freeSession: true, sessionId: b };
   render(<Panel state={movedWork({ ...IDLE, workers: [held], activityRecords: listed })} initial={TASK} />);
   const items = within(screen.getByRole('region', { name: 'sessões' })).getAllByRole('listitem');
-  expect(items[0]).toHaveTextContent(/^aaaaaaaaspec · .+ · repo principalabrirlimpar$/);
+  expect(items[0]).toHaveTextContent(/^claude aaaaaaaaspec · .+ · repo principalabrirlimpar$/);
   expect(within(items[1]).queryByRole('button', { name: 'abrir' })).not.toBeInTheDocument();
   expect(items[1]).toHaveTextContent(/aberta$/);
   await user.click(within(items[0]).getByRole('button', { name: 'abrir' }));

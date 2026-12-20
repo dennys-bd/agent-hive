@@ -1,16 +1,15 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { type LiveRun, sessionLabel } from '../../task-runs.js';
-import { SESSION_ID_CHARS } from '../../tasks.js';
+import { type LiveRun, runIdentity, sessionLabel } from '../../task-runs.js';
+import { identityOf, type SessionIdentity } from '../../session-name.js';
 import { localWorker } from '../../local-sessions.js';
 import { localActivityId } from '../../activities.js';
-import { agentName, ranAgent } from '../../agents.js';
-import type { AgentId, Session, Worker, Status } from '../../types.js';
+import type { Session, Worker, Status } from '../../types.js';
 import { act, continueTaskSession } from '@/components/actions';
 import { stopRun, useCloseTab } from '@/components/close-tab-notice';
 import { CopyToSub, useCopyHost } from '@/components/CopySession';
 import { continueLocalRun, openLocalSession } from '@/components/local-runs';
 import { CONTEXT_KIT } from '@/components/menu-kit';
-import { AgentIcon } from '@/components/SessionLabel';
+import { SessionName } from '@/components/SessionLabel';
 import { type SleepNoticeInput, showSleepNotice, useSleep } from '@/components/sleep-notice';
 import { StatusWord } from '@/components/StatusWord';
 import { useOpenRun } from '@/components/terminal-tabs';
@@ -21,20 +20,19 @@ import { type CopySource, keptRef, sessionPath } from '@/lib/copy-targets';
 
 const DESTRUCTIVE = 'text-destructive focus:text-destructive';
 
-interface SessionLineProps extends Omit<ComponentProps<'button'>, 'onClick'> { agent: AgentId; label: string; status: Status; isShown: boolean; onOpen(): void }
+interface SessionLineProps extends Omit<ComponentProps<'button'>, 'onClick'> { who: SessionIdentity; status: Status; isShown: boolean; onOpen(): void }
 
-/** One agent session under its activity or a workspace's local entry: its agent's mark and name (#925), the session's name or id and its status, sleeping
- * while no run holds it (#614). Terminals are not listed (redesign 03). The rest of the props reach the button, so a menu's trigger can wrap it. */
-export function SessionLine({ agent, label, status, isShown, onOpen, ...rest }: SessionLineProps) {
+/** One agent session under its activity or a workspace's local entry: its agent's mark, its specialized agent or its agent (#925, #1267), its
+ * title or id (iniciando before it has one) and its status, sleeping while no run holds it (#614). Terminals are not listed (redesign 03). The
+ * rest of the props reach the button, so a menu's trigger can wrap it. */
+export function SessionLine({ who, status, isShown, onOpen, ...rest }: SessionLineProps) {
   return (
     <button
       type="button" aria-current={isShown ? 'true' : undefined} onClick={onOpen} {...rest}
       className={`flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 py-[3px] text-left text-xs ${isShown ? 'bg-card text-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}
     >
-      <AgentIcon agent={agent} className="size-3.5 shrink-0" />
-      <span className="shrink-0">{agentName(agent)}</span>
-      <span className="min-w-0 flex-1 truncate font-mono">{label}</span>
-      <StatusWord status={status} emptyWord="session.sleeping" />
+      <SessionName who={who} tail={t('event.starting')} isTight className="flex-auto" />
+      <StatusWord status={status} emptyWord="session.sleeping" canShrink />
     </button>
   );
 }
@@ -73,7 +71,7 @@ function SleepingLine({ activity, session }: { activity: TaskActivity; session: 
   const clear = (): void => void act(`${sessionPath(ref)}/clear`);
   return (
     <LineMenu source={ref} last={<ContextMenuItem className={DESTRUCTIVE} onSelect={clear}>{t('detail.clearSession')}</ContextMenuItem>}>
-      <SessionLine agent={session.agent} label={sessionLabel(session)} status="empty" isShown={false} onOpen={() => continueTaskSession(activity.task, ref, openRun)} />
+      <SessionLine who={identityOf(session)} status="empty" isShown={false} onOpen={() => continueTaskSession(activity.task, ref, openRun)} />
     </LineMenu>
   );
 }
@@ -88,7 +86,7 @@ export function TaskSessionLine({ activity, entry, shown, onOpenRun }: TaskSessi
     const target = run.terminalId ?? run.ptyId; // #696: a captured session's run lives in its terminal's pty: its line opens the terminal
     return (
       <RunSessionMenu activity={activity} run={run}>
-        <SessionLine agent={ranAgent(run)} label={run.session ?? t('event.starting')} status={status} isShown={target === shown} onOpen={() => onOpenRun(target)} />
+        <SessionLine who={runIdentity(run)} status={status} isShown={target === shown} onOpen={() => onOpenRun(target)} />
       </RunSessionMenu>
     );
   }
@@ -102,14 +100,14 @@ interface LocalLineProps { workspace: string; session: Session; worker?: Worker;
 function LocalLine({ workspace, session, worker, shown }: LocalLineProps) {
   const openRun = useOpenRun();
   const settings = useCloseTab();
-  const label = session.name ?? session.id.slice(0, SESSION_ID_CHARS);
+  const label = sessionLabel(session);
   const ptyId = worker?.runId;
   const target = worker?.terminalId ?? ptyId; // #696: a captured session opens its terminal
   const onOpen = (): void => openLocalSession(workspace, session, worker, openRun);
   const ref = { activityId: localActivityId(workspace), sessionId: session.id }; // #629
   const clear = (): void => void act(`${sessionPath(ref)}/clear`);
   const sleep = (id: string): void => {
-    const input: SleepNoticeInput = { cause: 'manual', where: t('activities.local'), sessions: [{ ptyId: id, agent: session.agent, session: label }], onContinue: () => continueLocalRun(workspace, session.id, openRun) };
+    const input: SleepNoticeInput = { cause: 'manual', where: t('activities.local'), sessions: [{ ptyId: id, agent: session.agent, specializedAgent: session.launch?.specializedAgent, session: label }], onContinue: () => continueLocalRun(workspace, session.id, openRun) };
     void stopRun(id).then((isAsleep) => { if (isAsleep) showSleepNotice(input, settings); });
   };
   const last = ptyId === undefined
@@ -117,7 +115,7 @@ function LocalLine({ workspace, session, worker, shown }: LocalLineProps) {
     : <ContextMenuItem onSelect={() => sleep(ptyId)}>{t('session.sleep')}</ContextMenuItem>;
   return (
     <LineMenu source={ref} last={last}>
-      <SessionLine agent={session.agent} label={label} status={worker?.status ?? 'empty'} isShown={target !== undefined && target === shown} onOpen={onOpen} />
+      <SessionLine who={identityOf(session)} status={worker?.status ?? 'empty'} isShown={target !== undefined && target === shown} onOpen={onOpen} />
     </LineMenu>
   );
 }
@@ -126,7 +124,7 @@ function LocalLine({ workspace, session, worker, shown }: LocalLineProps) {
 // its run; copy and clear need the id. Recorded at its first SessionStart, it becomes a kept session's line; ended before, it leaves nothing
 function StartingLine({ entry, shown, onOpenRun }: { entry: ActivitySession; shown?: string; onOpenRun(ptyId: string): void }) {
   const target = entry.run.terminalId ?? entry.run.ptyId;
-  return <SessionLine agent={ranAgent(entry.run)} label={entry.run.session ?? t('event.starting')} status={entry.status} isShown={target === shown} onOpen={() => onOpenRun(target)} />;
+  return <SessionLine who={runIdentity(entry.run)} status={entry.status} isShown={target === shown} onOpen={() => onOpenRun(target)} />;
 }
 
 interface LocalSessionLinesProps {

@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode, type RefObject, useContext, useEffect, useRef } from 'react';
 import { agentName } from '../../agents';
+import { fullIdentity, type SessionIdentity } from '../../session-name';
 import { sessionText } from '@/components/RunFields';
-import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
+import { AgentIcon, SessionName } from '@/components/SessionLabel';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { RunPicks } from '@/hooks/use-run-pick';
 import { t } from '@/i18n';
@@ -11,22 +12,32 @@ import { AgentModelsContext } from '@/lib/agent-settings';
 const modelText = (picks: RunPicks, stageModel?: string, agentDefault?: string | null): string =>
   picks.model || stageModel || (agentDefault ? `${t('newSession.model.agentDefault')} · ${agentDefault}` : t('newSession.model.default', { agent: agentName(picks.agent) }));
 
-// The hover's lines: every pick in full, the specialized agent and the args in mono and never cut
-function RunDetails({ picks, stageModel, agentDefault }: { picks: RunPicks; stageModel?: string; agentDefault?: string | null }) {
+interface RunDetailsProps { picks: RunPicks; stageModel?: string; agentDefault?: string | null; session?: SessionIdentity }
+
+// The hover's lines: every pick in full, the specialized agent and the args in mono and never cut. A resumed session is not a pick of the new
+// run: it has its own line below a separator (#1267)
+function RunDetails({ picks, stageModel, agentDefault, session }: RunDetailsProps) {
   const args = picks.args.trim();
   const rows: [string, string, boolean][] = [
     [t('newSession.agent'), agentName(picks.agent), false],
     [t('newSession.model'), modelText(picks, stageModel, agentDefault), false],
-    [t('session.pick'), sessionText(picks.session), false],
+    ...(session === undefined ? [[t('session.pick'), sessionText(picks.session), false] as [string, string, boolean]] : []),
     [t('newSession.specializedAgent'), picks.specializedAgent || t('newSession.agents.none'), picks.specializedAgent !== ''],
     [t('newSession.args'), args || '—', args !== ''],
   ];
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
-      {rows.map(([label, value, isMono]) => (
-        <Fragment key={label}><dt className="text-muted-foreground">{label}</dt><dd className={isMono ? 'break-all font-mono' : ''}>{value}</dd></Fragment>
-      ))}
-    </dl>
+    <>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
+        {rows.map(([label, value, isMono]) => (
+          <Fragment key={label}><dt className="text-muted-foreground">{label}</dt><dd className={isMono ? 'break-all font-mono' : ''}>{value}</dd></Fragment>
+        ))}
+      </dl>
+      {session && (
+        <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 border-t pt-1.5 text-xs">
+          <dt className="text-muted-foreground">{t('run.continues')}</dt><dd className="break-words">{fullIdentity(session)}</dd>
+        </dl>
+      )}
+    </>
   );
 }
 
@@ -43,13 +54,18 @@ export function useCustomizeFocus(isOpen: boolean): { openRef: RefObject<HTMLBut
   return { openRef, closeRef };
 }
 
-interface RunSummaryProps { picks: RunPicks; stageModel?: string; isCustomizable: boolean; isOpen: boolean; onToggle(isOpen: boolean): void; buttonRef?: RefObject<HTMLButtonElement | null> }
+interface RunSummaryProps {
+  picks: RunPicks; stageModel?: string;
+  session?: SessionIdentity; // the session the run resumes (#1267), absent for a new one
+  isCustomizable: boolean; isOpen: boolean; onToggle(isOpen: boolean): void; buttonRef?: RefObject<HTMLButtonElement | null>;
+}
 
 /** executar etapas' first summary row (#290, handoff "Modo executar etapas"): what the run launches with, cut with an ellipsis and listed in full
- * on hover, and personalizar › on the right when the run is a start. Two cells of StagesBox's grid. */
-export function RunSummary({ picks, stageModel, isCustomizable, isOpen, onToggle, buttonRef }: RunSummaryProps) {
+ * on hover, and personalizar › on the right when the run is a start. Two cells of StagesBox's grid, and two more, continua and the session's
+ * name, when the run resumes one (#1267). */
+export function RunSummary({ picks, stageModel, session, isCustomizable, isOpen, onToggle, buttonRef }: RunSummaryProps) {
   const agentDefault = useContext(AgentModelsContext)[picks.agent];
-  const line = `${agentName(picks.agent)} · ${modelText(picks, stageModel, agentDefault)} · ${t('run.sessionIs', { session: sessionText(picks.session) })}`;
+  const line = [agentName(picks.agent), modelText(picks, stageModel, agentDefault), ...(session === undefined ? [t('run.sessionIs', { session: sessionText(picks.session) })] : [])].join(' · ');
   return (
     <>
       <span className="text-muted-foreground">{t('run.label')}</span>
@@ -57,15 +73,16 @@ export function RunSummary({ picks, stageModel, isCustomizable, isOpen, onToggle
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="flex min-w-0 flex-1 items-center gap-1.5"><AgentIcon agent={picks.agent} className={`size-3.5 shrink-0 ${AGENT_COLOR[picks.agent] ?? ''}`} /><span className="truncate">{line}</span></span>
+              <span className="flex min-w-0 flex-1 items-center gap-1.5"><AgentIcon agent={picks.agent} /><span className="truncate">{line}</span></span>
             </TooltipTrigger>
-            <TooltipContent className="w-[260px]"><RunDetails picks={picks} stageModel={stageModel} agentDefault={agentDefault} /></TooltipContent>
+            <TooltipContent className="w-[260px]"><RunDetails picks={picks} stageModel={stageModel} agentDefault={agentDefault} session={session} /></TooltipContent>
           </Tooltip>
         </TooltipProvider>
         {isCustomizable && (
           <button ref={buttonRef} type="button" aria-expanded={isOpen} onClick={() => onToggle(!isOpen)} className="shrink-0 text-muted-foreground hover:text-foreground">{t('run.customize')} ›</button>
         )}
       </span>
+      {session && <><span className="text-muted-foreground">{t('run.continues')}</span><SessionName who={session} /></>}
     </>
   );
 }

@@ -36,7 +36,7 @@ const reviewedSession = (c: Fixture, stages: Stage[]) => runs.reviewedSession(c,
 const feedbackSession = (c: Fixture, stage?: string) => runs.feedbackSession(c, recorded(c), stage);
 const startMode = (c: Fixture, state: Pick<State, 'stages' | 'workers'>) => runs.startMode(c, { ...state, ...recorded(c) });
 const openFeedbackSession = (c: Fixture, state: Pick<State, 'stages' | 'workers'>) => runs.openFeedbackSession(c, { ...state, ...recorded(c) });
-const liveRuns = (c: Fixture, state: Pick<State, 'workers' | 'terminals'>, opts?: { commands?: boolean }) => runs.liveRuns(c, { ...state, ...recorded(c) }, opts);
+const liveRuns = (c: Fixture, state: Pick<State, 'workers' | 'terminals'> & Partial<Pick<State, 'stages'>>, opts?: { commands?: boolean }) => runs.liveRuns(c, { ...state, ...recorded(c) }, opts);
 
 test('stageSession: the latest session whose stages hold the stage; undefined when the stage never ran (#283)', () => {
   const three = task('dev', { sessions: [session('a-session-0001', ['spec', 'dev']), session('b-session-0002', ['review']), session('c-session-0003', ['dev'])] });
@@ -102,7 +102,7 @@ test('ownBranch trusts a task branch only when it is the template or <template>-
   assert.equal(taskBranch({ branch: 'main' }, template), template);
 });
 
-test('liveRuns lists every live run on the task for the pickers and the terminal panel, named by what runs in it: the stage run and each free session as Claude · the first 8 characters of their session id, a plain terminal as Terminal, with its kind (#283, #489)', () => {
+test('liveRuns lists every live run on the task for the pickers and the terminal panel, named by what runs in it: the stage run and each free session as claude · the first 8 characters of their session id, a plain terminal as Terminal, with its kind (#283, #489)', () => {
   const c = task('dev', { workerId: 's1', sessionId: 'aaaaaaaa-0000-4000-8000-000000000001' });
   const workers: Worker[] = [
     { id: 's1', status: 'working', runId: 'w1111111-0000-4000-8000-000000000001', activityId: 'a-1' },
@@ -112,8 +112,8 @@ test('liveRuns lists every live run on the task for the pickers and the terminal
   ];
   const terminals = [{ terminalId: 'w4444444-0000-4000-8000-000000000004', activityId: 'a-1', startedAt: AT, cwd: '/repo' }];
   assert.deepEqual(liveRuns(c, { workers, terminals }), [
-    { ptyId: 'w1111111-0000-4000-8000-000000000001', label: 'Claude · aaaaaaaa', kind: 'stage', agent: 'claude', session: 'aaaaaaaa' },
-    { ptyId: 'w2222222-0000-4000-8000-000000000002', label: 'Claude · bbbbbbbb', kind: 'session', agent: 'claude', session: 'bbbbbbbb' },
+    { ptyId: 'w1111111-0000-4000-8000-000000000001', label: 'claude · aaaaaaaa', kind: 'stage', agent: 'claude', session: 'aaaaaaaa', identity: { agent: 'claude', id: 'aaaaaaaa-0000-4000-8000-000000000001' } },
+    { ptyId: 'w2222222-0000-4000-8000-000000000002', label: 'claude · bbbbbbbb', kind: 'session', agent: 'claude', session: 'bbbbbbbb', identity: { agent: 'claude', id: 'bbbbbbbb-0000-4000-8000-000000000002' } },
     { ptyId: 'w4444444-0000-4000-8000-000000000004', label: 'Terminal', kind: 'terminal' },
   ]);
 });
@@ -137,15 +137,15 @@ test('liveRuns with commands: false leaves the run commands\' terminals out, the
   assert.deepEqual(liveRuns(c, { workers, terminals }).map((r) => r.ptyId), ['w1111111-0000-4000-8000-000000000001', 'w5555555-0000-4000-8000-000000000005', 'w6666666-0000-4000-8000-000000000006']);
 });
 
-test('liveRuns names an agent run Claude alone before its session id is known, then Claude · <name> once its listed session has one, else the id\'s first 8 characters (#489)', () => {
+test('liveRuns names an agent run claude alone before its session id is known, then claude · <name> once its listed session has one, else the id\'s first 8 characters (#489)', () => {
   const stage: Worker = { id: 's1', status: 'working', runId: 'w1111111-0000-4000-8000-000000000001', activityId: 'a-1' };
   const freeSession: Worker = { id: 's2', status: 'working', runId: 'w2222222-0000-4000-8000-000000000002', activityId: 'a-1', freeSession: true };
   const labels = (c: Task, workers: Worker[]): string[] => liveRuns(c, { workers, terminals: [] }).map((r) => r.label);
-  assert.deepEqual(labels(task('dev', { workerId: 's1' }), [stage, freeSession]), ['Claude', 'Claude'], 'a stage run before its spawn wrote task.sessionId, a session before SessionStart');
+  assert.deepEqual(labels(task('dev', { workerId: 's1' }), [stage, freeSession]), ['claude', 'claude'], 'a stage run before its spawn wrote task.sessionId, a session before SessionStart');
   const id = 'aaaaaaaa-0000-4000-8000-000000000001';
   const named = task('dev', { workerId: 's1', sessionId: id, sessions: [{ ...session(id, ['dev']), name: 'fix the login' }] });
   const other: Worker = { ...freeSession, sessionId: 'bbbbbbbb-0000-4000-8000-000000000002' };
-  assert.deepEqual(labels(named, [stage, other]), ['Claude · fix the login', 'Claude · bbbbbbbb'], 'only the session the name belongs to reads it');
+  assert.deepEqual(labels(named, [stage, other]), ['claude · fix the login', 'claude · bbbbbbbb'], 'only the session the name belongs to reads it');
 });
 
 test('liveRuns numbers a task\'s plain terminals Terminal 1, Terminal 2 in the order they opened when it has several; a run command neither counts nor changes its name, another task\'s terminal does not count (#489)', () => {
@@ -264,8 +264,8 @@ test('localRuns lists a workspace\'s local claude sessions, named by their kept 
   const terminals: Terminal[] = [{ terminalId: 'P1', activityId: localActivityId('hive'), startedAt: AT, cwd: '/repo' }, { terminalId: 'P2', activityId: localActivityId('hive'), startedAt: AT, cwd: '/repo' }, { terminalId: 'C1', activityId: 'a-1', startedAt: AT, cwd: '/repo' }];
   const activityRecords: ActivityRecord[] = [{ id: localActivityId('hive'), taskIds: [], sessions: [{ id, startedAt: AT, stages: [], agent: 'claude' as const, lastUsedAt: AT, name: 'fix login' }] }];
   assert.deepEqual(localRuns('hive', { workers, terminals, activityRecords }), [
-    { ptyId: 'W1', label: 'Claude · fix login', kind: 'session', agent: 'claude', session: 'fix login' },
-    { ptyId: 'W2', label: 'Claude', kind: 'session', agent: 'claude' },
+    { ptyId: 'W1', label: 'claude · fix login', kind: 'session', agent: 'claude', session: 'fix login', identity: { agent: 'claude', id, name: 'fix login' } },
+    { ptyId: 'W2', label: 'claude', kind: 'session', agent: 'claude', identity: { agent: 'claude' } },
     { ptyId: 'P1', label: 'Terminal 1', kind: 'terminal' },
     { ptyId: 'P2', label: 'Terminal 2', kind: 'terminal' },
   ]);
@@ -321,8 +321,8 @@ test('canDiff offers the checkpoint scope only with a checkpoint and the worktre
 });
 
 test('namedRun labels a run with its own agent and carries it, before and after its session is known (#925)', () => {
-  assert.deepEqual(namedRun('W1', 'aaaaaaaa-0000-4000-8000-000000000001', [], 'session', 'claude'), { ptyId: 'W1', label: 'Claude · aaaaaaaa', kind: 'session', agent: 'claude', session: 'aaaaaaaa' });
-  assert.deepEqual(namedRun('W2', undefined, [], 'stage', 'claude'), { ptyId: 'W2', label: 'Claude', kind: 'stage', agent: 'claude' });
+  assert.deepEqual(namedRun('W1', 'aaaaaaaa-0000-4000-8000-000000000001', [], 'session', 'claude'), { ptyId: 'W1', label: 'claude · aaaaaaaa', kind: 'session', agent: 'claude', identity: { agent: 'claude', id: 'aaaaaaaa-0000-4000-8000-000000000001' }, session: 'aaaaaaaa' });
+  assert.deepEqual(namedRun('W2', undefined, [], 'stage', 'claude'), { ptyId: 'W2', label: 'claude', kind: 'stage', agent: 'claude', identity: { agent: 'claude' } });
 });
 
 test('a plain terminal running a live captured session takes that run\'s label, whatever activity holds the session; Terminal N again once it ends (#347)', () => {
@@ -337,8 +337,8 @@ test('a plain terminal running a live captured session takes that run\'s label, 
   const workers = [captured('W1', 'T1', 'a-1', id), captured('W2', 'P1', 'a-2')]; // P1 runs another task's session, its id not known yet
   const c = task('dev', { sessions: [{ ...session(id, []), name: 'fix login' }] });
   const terminalLabels = (list: Worker[]): string[] => liveRuns(c, { workers: list, terminals }).filter((r) => r.kind === 'terminal').map((r) => r.label);
-  assert.deepEqual(terminalLabels(workers), ['Claude · fix login', 'Terminal 2']);
-  assert.deepEqual(localRuns('hive', { workers, terminals, activityRecords: [] }).map((r) => r.label), ['Claude']);
+  assert.deepEqual(terminalLabels(workers), ['claude · fix login', 'Terminal 2']);
+  assert.deepEqual(localRuns('hive', { workers, terminals, activityRecords: [] }).map((r) => r.label), ['claude']);
   assert.deepEqual(terminalLabels([]), ['Terminal 1', 'Terminal 2'], 'its exit released the worker');
 });
 

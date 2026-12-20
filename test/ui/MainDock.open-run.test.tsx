@@ -71,7 +71,7 @@ test('a task\'s run opened from the UI selects its activity, shows the Atividade
   expect(screen.getByRole('region', { name: 'Atividades' })).toBeVisible();
   expect(screen.getByText('automação')).not.toBeVisible(); // Automação stays hidden: the left side shows Atividades
   expect(screen.queryByRole('main')).not.toBeInTheDocument();
-  expect(centerTabs()).toEqual([['Claude', 'false'], ['Terminal', 'true']]);
+  expect(centerTabs()).toEqual([['claude', 'false'], ['Terminal', 'true']]);
   expect(screen.getByRole('region', { name: '#1 Task A · terminal' })).toBeVisible();
   expect(calls).toEqual([{ taskId: 'A', fromActivity: true }]); // Detalhes follows without being forced open
 });
@@ -94,11 +94,11 @@ test('a new run on the activity already shown leaves its tabs as they are until 
   const { rerender } = render(<Home />);
   click('W2');
   click('W3');
-  expect(centerTabs()).toEqual([['Claude', 'false'], ['Terminal', 'true']]);
+  expect(centerTabs()).toEqual([['claude', 'false'], ['Terminal', 'true']]);
   rerender(<Home />);
-  expect(centerTabs()).toEqual([['Claude', 'false'], ['Terminal', 'true']]);
+  expect(centerTabs()).toEqual([['claude', 'false'], ['Terminal', 'true']]);
   rerender(<Home workers={[workerA, { id: 's2', status: 'working', activityId: activityIdOf('A'), runId: 'W3', freeSession: true }]} />); // a free session
-  expect(centerTabs()).toEqual([['Claude', 'false'], ['Terminal', 'false'], ['Claude', 'true']]);
+  expect(centerTabs()).toEqual([['claude', 'false'], ['Terminal', 'false'], ['claude', 'true']]);
 });
 
 test('a workspace\'s terminal opened from the UI goes to its local activity\'s center and selects no task, with no window of its own; a docked-back task run goes to its activity (#590, #554)', async () => {
@@ -131,7 +131,7 @@ test('a started task waits unselected until its run appears, then becomes the ac
   expect(calls).toEqual([]);
   rerender(<Home calls={calls} workers={[workerA, sessionC, stageC]} />);
   expect(screen.getByRole('region', { name: 'Atividades' })).toBeVisible();
-  expect(centerTabs()).toEqual([['Claude', 'true']]); // runs the user did not ask for open no tab (#458)
+  expect(centerTabs()).toEqual([['claude', 'true']]); // runs the user did not ask for open no tab (#458)
   expect(calls).toEqual([{ taskId: 'C', fromActivity: true }]);
 });
 
@@ -173,7 +173,7 @@ test('a session under an activity shows its run\'s tab in the activity\'s center
   fireEvent.click(screen.getByRole('button', { name: 'atividades' }));
   expect(within(screen.getByRole('navigation', { name: 'Atividades' })).queryByRole('button', { name: /Terminal/ })).not.toBeInTheDocument();
   fireEvent.click(session());
-  expect(centerTabs()).toEqual([['Claude', 'true']]);
+  expect(centerTabs()).toEqual([['claude', 'true']]);
   expect(session()).toHaveAttribute('aria-current', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'tarefas' }));
   expect(screen.getByRole('main')).toBeInTheDocument();
@@ -211,7 +211,7 @@ test('a deferred start whose run appears takes the center but leaves a closed le
   const { rerender } = render(<Home />);
   startC();
   rerender(<Home workers={[workerA, sessionC, stageC]} />);
-  expect(centerTabs()).toEqual([['Claude', 'true']]);
+  expect(centerTabs()).toEqual([['claude', 'true']]);
   expect(isLeftOpen()).toBe(false);
   expect(screen.getByRole('region', { name: 'Atividades' })).not.toBeVisible();
 });

@@ -4,10 +4,10 @@ import { useEffect, useRef } from 'react';
 import { toast } from '@/lib/toast';
 import type { LiveRun } from '../../task-runs';
 import { ranAgent } from '../../agents';
-import type { AgentId, SleepCause } from '../../types';
+import type { SleepCause } from '../../types';
 import { act } from '@/components/actions';
 import { type CloseTabSettings, type SleepNoticeKey, stopRun, useCloseTab, whereOf } from '@/components/close-tab-notice';
-import { NOTICE_MS, NOTICE_WIDTH } from '@/components/NoticeShell';
+import { NOTICE_MS, NOTICE_WIDTH, type NoticeSession } from '@/components/NoticeShell';
 import { continueSession, heldSession } from '@/components/sleeping-run';
 import { SleepNotice } from '@/components/SleepNotice';
 import { type OpenRun, useOpenRun } from '@/components/terminal-tabs';
@@ -18,8 +18,8 @@ import { stageStopPath } from '@/lib/stage-stop';
 /** The switch each cause of a sleep shows its notice under (#672). */
 export const SLEEP_NOTICE_KEY: Record<SleepCause, SleepNoticeKey> = { manual: 'sleepNotice', auto: 'sleepAutoNotice', idle: 'sleepIdleNotice', all: 'sleepAllNotice' };
 
-/** One session that slept, as the notice names it: its run, its name or short id, a stage run's stage. */
-export interface SleptSession { ptyId: string; agent: AgentId; session?: string; stage?: string }
+/** One session that slept, as the notice names it: its run, what names it (#1267), a stage run's stage. */
+export interface SleptSession extends NoticeSession { ptyId: string; stage?: string }
 
 /** What showSleepNotice shows (#672): why the sessions slept, who, where, and what continues them all. */
 export interface SleepNoticeInput { cause: SleepCause; sessions: SleptSession[]; where: string; onContinue?(): void }
@@ -31,7 +31,7 @@ export function sleepInput(activity: Activity, runs: LiveRun[], cause: SleepCaus
   const ids = runs.flatMap((run) => heldSession(activity, run.ptyId) ?? []);
   return {
     cause, where: whereOf(activity),
-    sessions: runs.map((run) => ({ ptyId: run.ptyId, agent: ranAgent(run), session: run.session, stage: stageOf(run) })),
+    sessions: runs.map((run) => ({ ptyId: run.ptyId, agent: ranAgent(run), specializedAgent: run.identity?.specializedAgent, session: run.session, stage: stageOf(run) })),
     ...(ids.length === 0 ? {} : { onContinue: () => { for (const id of ids) continueSession(activity, id, openRun); } }),
   };
 }

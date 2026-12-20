@@ -14,7 +14,7 @@ export function SessionPicker({ value, onChange, children }: { value: string; on
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="xs" variant="ghost" aria-label={t('review.session')}>{children ?? <SessionLabel id={value} />}<ChevronDownIcon /></Button>
+        <Button type="button" size="xs" variant="ghost" aria-label={t('review.session')} className="min-w-0 max-w-full shrink">{children ?? <SessionLabel id={value} />}<ChevronDownIcon /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start">
         <DropdownMenuLabel>{t('review.sessionsOf', { task: pane.task })}</DropdownMenuLabel>

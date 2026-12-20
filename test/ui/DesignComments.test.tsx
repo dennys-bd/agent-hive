@@ -117,13 +117,13 @@ test('the footer sends every draft of the file with kind, path and the recipient
   const send = await screen.findByRole('button', { name: 'enviar 1 rascunho' });
   expect(screen.getByText('nenhuma sessão em foco · abre uma sessão nova de claude em #1')).toBeInTheDocument();
   act(() => rememberFocus('I1', SESSION)); // last in the file: the store outlives each test
-  expect(screen.getByText('para claude abcdef12 · a sessão em foco')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'sessão' })).toHaveTextContent('para claude abcdef12 · a sessão em foco');
   await user.click(send);
   expect(posted('/submit')).toEqual([{ skip: [], kind: 'design', path: PATH, to: SESSION }]);
   screen.getByRole('button', { name: 'sessão' }).focus();
   await user.keyboard('{Enter}');
   await user.click(await screen.findByRole('menuitem', { name: /bbbbbbbb/ }));
-  expect(screen.getByText('para claude bbbbbbbb · escolhida')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'sessão' })).toHaveTextContent('para claude bbbbbbbb · escolhida');
   await user.click(screen.getByRole('radio', { name: 'resolvidos · 2' }));
   expect(screen.queryByRole('button', { name: 'enviar 1 rascunho' })).toBeNull();
 });
@@ -190,4 +190,14 @@ test('on a local activity the panel reads the workspace\'s review, retries, reso
   await user.keyboard('{Enter}');
   expect(await screen.findByText('sessões de hive')).toBeInTheDocument();
   expect(screen.getByRole('menuitem', { name: /cccccccc/ })).toBeInTheDocument();
+});
+
+test('a comment for a designer names it: the recipient line, with the type in the foreground, and the item\'s status (#1267)', async () => {
+  panel(activityOf({ records: [{ id: 'a-I1', taskIds: ['I1'], sessions: [{ ...SESSIONS[0], launch: { specializedAgent: 'hive:designer' } }] }] }));
+  await screen.findByText('with the agent');
+  expect(within(item('with the agent')).getByText('com o agente · claude designer abcdef12')).toBeInTheDocument();
+  act(() => rememberFocus('I1', SESSION));
+  const line = screen.getByRole('button', { name: 'sessão' });
+  expect(line).toHaveTextContent('para claude designer abcdef12 · a sessão em foco');
+  expect(within(line).getByText('claude designer')).toHaveClass('text-foreground');
 });

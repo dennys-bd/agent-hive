@@ -1,5 +1,5 @@
 // A sleeping run's continue (#672): its session in a new run, through the paths a sleeping line already uses, and the new run taking over its tab.
-import type { AgentId, OpenResult } from '../../types';
+import type { AgentId, LaunchPick, OpenResult } from '../../types';
 import { toast } from '@/lib/toast';
 import { continueTaskSession } from '@/components/actions';
 import { forgetRun } from '@/components/close-tab-notice';
@@ -26,7 +26,7 @@ export function continueSession(activity: Activity, sessionId: string, open?: Op
 export function continueSleeping(activity: Activity, ptyId: string, ops: Pick<CenterOps, 'holdRun' | 'replaceRun' | 'releaseRun'>): void {
   const sleeping = sleepingOf(activity, ptyId);
   if (sleeping === undefined) return;
-  const { sessionId, run: { agent } } = sleeping;
+  const { sessionId, launch, run: { agent } } = sleeping;
   if (sessionId === undefined && agent === undefined) {
     void wakeTerminal(ptyId);
     return;
@@ -35,12 +35,13 @@ export function continueSleeping(activity: Activity, ptyId: string, ops: Pick<Ce
   const take = (tab: { ptyId: string }): void => ops.replaceRun(ptyId, tab.ptyId);
   const release = (): void => ops.releaseRun(ptyId);
   if (sessionId !== undefined) continueSession(activity, sessionId, take, release);
-  else if (agent !== undefined) openFresh(activity, agent, ptyId, take, release);
+  else if (agent !== undefined) openFresh(activity, { agent, launch }, ptyId, take, release);
 }
 
-// #931: the new session first, so the tab is never left without a run; the old record and its ring go once the new run holds the tab
-function openFresh(activity: Activity, agent: AgentId, ptyId: string, take: (tab: { ptyId: string }) => void, release: () => void): void {
-  openNew(activity, agent, (tab) => { take(tab); forgetRun(ptyId); }, undefined, release);
+// #931: the new session first, so the tab is never left without a run; the old record and its ring go once the new run holds the tab. #1267: it
+// opens with what the old one was opened with, so a designer wakes as a designer
+function openFresh(activity: Activity, { agent, launch }: { agent: AgentId; launch?: LaunchPick }, ptyId: string, take: (tab: { ptyId: string }) => void, release: () => void): void {
+  openNew(activity, agent, (tab) => { take(tab); forgetRun(ptyId); }, undefined, release, launch);
 }
 
 /** The session a run holds (#614, #672): a sleeping run's own; a live one's from its activity's session lines, a local one's from the workspace's

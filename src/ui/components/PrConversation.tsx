@@ -1,6 +1,7 @@
 import { prsOf } from '../../activities';
 import { prRepo } from '../../pull-requests';
-import { taskId } from '../../tasks';
+import { identityOf, type SessionIdentity } from '../../session-name';
+import { sessionsOf, taskId } from '../../tasks';
 import type { State, Task } from '../../types';
 import { IssueCommentBox } from '@/components/IssueCommentBox';
 import { PrChecks } from '@/components/PrChecks';
@@ -37,9 +38,14 @@ export interface PrConversationProps { pr: PrView; task?: Task; state: State; on
   onMerged?(): void; // #69: a merge GitHub accepted leaves the page; absent, the PR is read again
 }
 
-// The Claude session that opened this PR (#62), as the task's records hold it: none for a PR with no task, or one recorded before #62
-const openerOf = (pr: PrView, state: State, task?: Task): string | undefined =>
-  task && prsOf(state, taskId(task)).find((p) => p.url === pr.url)?.sessionId;
+// The agent session that opened this PR (#62), as the task's records hold it: none for a PR with no task, or one recorded before #62. opener:
+// what names it (#1267), while a record still keeps the session
+function openerOf(pr: PrView, state: State, task?: Task): { sessionId?: string; opener?: SessionIdentity } {
+  if (task === undefined) return {};
+  const sessionId = prsOf(state, taskId(task)).find((p) => p.url === pr.url)?.sessionId;
+  const kept = sessionId === undefined ? undefined : sessionsOf(state, taskId(task)).find((s) => s.id === sessionId);
+  return { sessionId, opener: kept && identityOf(kept) };
+}
 
 /** conversation (#758, #62, handoff 6): 16px 24px, gap 16, beside the properties, with no visible scrollbar. A merged or closed PR says first
  * that it is read only. Then the PR line, the stack, the description, the timeline and, on an open PR, the comment box; then the checks and the
@@ -50,7 +56,7 @@ export function PrConversation({ pr, task, state, onChanged, onOpenPr, onOpenInD
       {pr.state !== 'open' && <p className="text-muted-foreground text-xs">{t('pr.readOnly', { state: t(`prs.state.${pr.state}`) })}</p>}
       <PrLine pr={pr} />
       {task && <PrStack pr={pr} task={task} state={state} onOpenPr={onOpenPr} />}
-      <PrDescription pr={pr} sessionId={openerOf(pr, state, task)} onChanged={onChanged} />
+      <PrDescription pr={pr} {...openerOf(pr, state, task)} onChanged={onChanged} />
       <PrTimeline pr={pr} onOpenInDiff={onOpenInDiff} />
       {pr.state === 'open' && (
         <div className="max-w-[680px]">

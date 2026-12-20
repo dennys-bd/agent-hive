@@ -4,7 +4,7 @@ import { agentName, isAvailable } from '../../../agents';
 import { AGENT_IDS, type AgentId } from '../../../types';
 import { ModelMenu } from '@/components/LaunchMenus';
 import { AgentsContext } from '@/components/NewRunButton';
-import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
+import { AgentIcon } from '@/components/SessionLabel';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { AssistPick } from '@/hooks/use-assist';
@@ -18,7 +18,7 @@ export interface AgentModelChipProps {
 }
 
 /** The agent's mark in its own colour, as the launch menus' agent select draws it; the rest of the chip stays neutral. */
-export const AgentMark = ({ agent }: { agent: AgentId }) => <AgentIcon agent={agent} className={`size-3.5 shrink-0 ${AGENT_COLOR[agent] ?? ''}`} />;
+export const AgentMark = ({ agent }: { agent: AgentId }) => <AgentIcon agent={agent} />;
 
 /** The agent and model chip (handoff 11k, #492): `<mark> agent · model` on accent, opening the available agents and the picked one's models.
  * GET /launch-options needs a workspace: its lists are read while the chip is open; another agent goes back to its CLI's default model. With none yet (#657) the model menu is disabled with the reason; the agents stay. */

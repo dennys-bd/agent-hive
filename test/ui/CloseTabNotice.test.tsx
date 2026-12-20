@@ -60,3 +60,8 @@ test('without reabrir, the link or the save, the notice leaves them out; the cou
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(container.querySelector('.close-tab-countdown')).toHaveAttribute('aria-hidden', 'true');
 });
+
+test('the body names the specialized agent after the agent, the stage after both (#1267)', () => {
+  render(<CloseTabNotice {...props({ specializedAgent: 'hive:designer', stage: 'dev' })} />);
+  expect(screen.getByText(/^claude designer 9e03b7c2 da etapa dev continua em #11 Task 11/)).toBeInTheDocument();
+});

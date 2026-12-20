@@ -1,10 +1,11 @@
 import { MoreHorizontalIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { sessionLabel } from '../../task-runs';
+import { identityOf } from '../../session-name';
 import { act } from '@/components/actions';
 import { continueLocalRun, openLocalRun } from '@/components/local-runs';
 import { CONTEXT_KIT, DROPDOWN_KIT, type MenuKit } from '@/components/menu-kit';
-import { agentName, useAgentPicks } from '@/components/NewRunButton';
+import { useAgentPicks } from '@/components/NewRunButton';
+import { SessionName } from '@/components/SessionLabel';
 import { useActivitySleepMenu } from '@/components/SleepMenu';
 import { useOpenRun } from '@/components/terminal-tabs';
 import { sessionPath } from '@/lib/copy-targets';
@@ -40,7 +41,7 @@ function useLocalMenu(activity: LocalActivity, kit: MenuKit): { items: ReactNode
       {activity.kept.length > 0 && <Separator />}
       {activity.kept.map(({ session, run }) => (
         <Sub key={session.id}>
-          <SubTrigger>{`${agentName(session.agent)} · ${sessionLabel(session)}`}</SubTrigger>
+          <SubTrigger><SessionName who={identityOf(session)} isPicker /></SubTrigger>
           <SubContent>
             <Item disabled={run !== undefined} onSelect={() => continueLocalRun(workspace, session.id, openRun)}>{t('task.continue')}</Item>
             <Item className={DESTRUCTIVE} disabled={run !== undefined} onSelect={() => clear(session.id)}>{t('detail.clearSession')}</Item>

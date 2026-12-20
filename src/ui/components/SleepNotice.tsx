@@ -1,10 +1,9 @@
-import type { AgentId } from '../../types';
-import { NoticeShell, whoOf } from '@/components/NoticeShell';
+import { NoticeShell, type NoticeSession, whoOf } from '@/components/NoticeShell';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 
 export interface SleepNoticeProps {
-  sessions: { agent: AgentId; session?: string; stage?: string }[]; // who slept: one, or each of a sleep all's
+  sessions: (NoticeSession & { stage?: string })[]; // who slept: one, or each of a sleep all's
   where: string; // the task's label, or local
   hasTab: boolean; // a single session's tab is still open on its transcript
   onContinue?(): void; onSettings?(): void; onDontWarn?(checked: boolean): Promise<boolean>; onClose(): void;
@@ -19,7 +18,7 @@ function listOf(names: string[]): string {
 /** The sleep notice (#672), in the close-tab notice's layout: the title, the body, continuar (continuar todas for several) and the settings'
  * link, não avisar de novo and the countdown bar. A pure view: showSleepNotice mounts it and binds the callbacks. */
 export function SleepNotice({ sessions, where, hasTab, onContinue, ...shell }: SleepNoticeProps) {
-  const names = sessions.map(({ agent, session, stage }) => whoOf(agent, session, stage));
+  const names = sessions.map((who) => whoOf(who, who.stage));
   const isMany = names.length > 1;
   const title = isMany ? t('sleepNotice.titleMany', { n: names.length }) : t('sleepNotice.title');
   const body = isMany

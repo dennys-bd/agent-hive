@@ -25,7 +25,7 @@ test('a run command alone makes no activity and a local activity\'s terminal nev
   expect(of([], [terminal('C1', 'I1', 'test'), localTerminal])).toEqual([]);
   const [only] = of([worker('s2', 'I2', { sessionId: 'abcdef123456' })], [terminal('C1', 'I1', 'test'), terminal('S2', 'I2')]);
   expect(only.task.item.itemId).toBe('I2');
-  expect(only.runs).toEqual([{ ptyId: 'W-s2', label: 'Claude · abcdef12', kind: 'stage', agent: 'claude', session: 'abcdef12' }, { ptyId: 'S2', label: 'Terminal', kind: 'terminal' }]);
+  expect(only.runs).toEqual([{ ptyId: 'W-s2', label: 'claude · abcdef12', kind: 'stage', agent: 'claude', session: 'abcdef12', identity: { agent: 'claude', id: 'abcdef123456' } }, { ptyId: 'S2', label: 'Terminal', kind: 'terminal' }]);
 });
 
 test('status is the most urgent of the task\'s workers, and empty for a task with terminals only (#457)', () => {
@@ -71,7 +71,7 @@ test('one local activity per workspace comes first, in the config\'s order, with
   const [hive, site] = [localPairOf('hive', [kept, other]), localPairOf('site')];
   const list = activitiesOf(withPointedWork({ tasks: TASKS, workers, terminals, workspaces: ['hive', 'site'], activities: [hive.activity, site.activity], activityRecords: [hive.record, site.record] }));
   expect(list.map(activityKey)).toEqual(['local/hive', 'local/site', 'I1']);
-  const run = { ptyId: 'L1', label: 'Claude · fix login', kind: 'session', agent: 'claude', session: 'fix login' };
+  const run = { ptyId: 'L1', label: 'claude · fix login', kind: 'session', agent: 'claude', session: 'fix login', identity: { agent: 'claude', id, name: 'fix login' } };
   expect(list[0]).toEqual({
     kind: 'local', ...hive, workspace: 'hive', runs: [run, { ptyId: 'P1', label: 'Terminal', kind: 'terminal' }], sessions: [{ run, status: 'waiting', sessionId: id }],
     kept: [{ session: kept, run, status: 'waiting' }, { session: other, status: 'empty' }], slept: [], // #672: none asleep
@@ -151,7 +151,7 @@ test('a task\'s and a workspace\'s sleeping runs are listed apart from their liv
   const pairs = localPairs(['hive']);
   const [local, own] = activitiesOf(withPointedWork({ tasks: [sleepy], workers: [], terminals: [], workspaces: ['hive'], ...pairs, slept }));
   expect(own?.runs).toEqual([]);
-  expect(own?.slept).toEqual([{ run: { ptyId: 'W2', label: 'Claude · abcdef12', kind: 'session', agent: 'claude', session: 'abcdef12' }, sessionId: S, cause: 'manual' }]);
+  expect(own?.slept).toEqual([{ run: { ptyId: 'W2', label: 'claude · abcdef12', kind: 'session', agent: 'claude', session: 'abcdef12', identity: { agent: 'claude', id: S } }, sessionId: S, cause: 'manual' }]);
   expect(local?.slept?.map((s) => s.run.ptyId)).toEqual(['W5']);
 });
 
@@ -211,4 +211,16 @@ test('a kept terminal names the live captured run of its own activity running in
   const [own] = of(workers, terminals);
   expect(own.terminals?.map((t) => t.runId)).toEqual(['W-c1', undefined, undefined]);
   expect(own.terminals?.map((t) => t.n)).toEqual([1, 2, 3]);
+});
+
+test('a sleeping run is named by its kept session\'s specialized agent, a fresh one by what it was opened with, which it carries for its wake (#1267)', () => {
+  const launch = { model: 'gpt-5', specializedAgent: 'hive:designer' };
+  const withSession: WithWork = { ...task(1), worktree: '/w/1' };
+  const slept: SleptRun[] = [
+    { ptyId: 'W2', sessionId: A, agent: 'claude', kind: 'session', taskId: 'I1', at: 1 },
+    { ptyId: 'W3', agent: 'codex', kind: 'session', taskId: 'I1', cause: 'manual', at: 2, launch },
+  ];
+  const activityRecords = [{ id: 'a-I1', taskIds: ['I1'], sessions: [kept(A, { launch: { specializedAgent: 'hive:tdd' } })] }];
+  const [own] = activitiesOf(withPointedWork({ tasks: [withSession], workers: [], terminals: [], workspaces: [], activities: [], activityRecords, slept })).filter(isTask);
+  expect(own?.slept?.map((s) => [s.run.label, s.run.identity?.specializedAgent, s.launch])).toEqual([['tdd · 11111111', 'hive:tdd', undefined], ['designer', 'hive:designer', launch]]);
 });

@@ -160,3 +160,10 @@ test('the header gets the PR\'s GitHub URL from the first frame, with /files whi
   await user.click(screen.getByRole('tab', { name: /^conversa/ }));
   expect(screen.getByText(`github ${PR}`)).toBeInTheDocument();
 });
+
+test('the PR\'s opener is found among the task\'s kept sessions (#1267)', async () => {
+  const id = 'f9f0456a-1b2c-4d5e-8f90-123456789abc';
+  const session = { id, startedAt: '', stages: ['dev'], agent: 'claude' as const, lastUsedAt: '', launch: { specializedAgent: 'hive:designer' } };
+  renderPage({ ...WITH_TASK, activityRecords: [{ ...WITH_TASK.activityRecords[0], sessions: [session], prs: [{ url: PR, state: 'open', sessionId: id }] }] });
+  expect(await screen.findByTitle('claude · hive:designer · f9f0456a')).toHaveTextContent('designer f9f0456a');
+});

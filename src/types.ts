@@ -900,6 +900,7 @@ export const SLEPT_MAX = 20;
 export interface SleptRun {
   ptyId: string; agent: AgentId; kind: 'session' | 'stage'; stage?: string; taskId?: string; workspace?: string; cause?: SleepCause;
   sessionId?: string; // #931: absent only on a session run the Hive put to sleep before its first SessionStart (Codex): it wakes into a new session
+  launch?: LaunchPick; // #1267: only on a run slept before its first SessionStart (no sessionId): what its wake opens with
   at: number; // epoch ms of the end
 }
 

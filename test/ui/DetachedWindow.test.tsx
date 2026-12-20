@@ -16,6 +16,7 @@ import * as models from '@/lib/editor-models';
 import { VIEW_WRITE_DELAY_MS } from '@/lib/view-state';
 import type { CenterTabRef } from '../../src/tab-carry';
 import { strips } from './center-harness';
+import { box } from './detached-state';
 import { arrive, type Bridge, fetchMock, ID, mount, resetDetachedTest, setUpDetachedTest } from './detached-harness';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
 import { FakeTerminal } from './xterm-fakes';
@@ -131,4 +132,13 @@ test('the strip\'s back button is disabled while the shown tab shares its buffer
   await arrive(bridge, { activity: 'I1', ref: FILE });
   await arrive(bridge, { activity: 'I1', ref: { kind: 'changes', path: 'src/a.ts' } });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Voltar para a janela principal' })).toBeDisabled());
+});
+
+test('a detached window\'s tab names its session by its specialized agent too (#1267)', async () => {
+  const { state } = box;
+  if (state === undefined) throw new Error('setUpDetachedTest sets the state');
+  box.state = { ...state, workers: state.workers.map((w) => ({ ...w, launch: { specializedAgent: 'hive:designer' } })) };
+  mount();
+  await arrive(bridge, { activity: 'I1', ref: { kind: 'run', ptyId: 'W1' } });
+  expect(await screen.findByRole('tab', { name: 'designer' })).toHaveAttribute('title', 'claude · hive:designer');
 });

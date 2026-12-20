@@ -52,3 +52,8 @@ test('each button calls back, the X closes, the checkbox reports its state; with
   render(<SleepNotice {...props({ onContinue: undefined })} />);
   expect(screen.queryByRole('button', { name: t('session.continue') })).not.toBeInTheDocument();
 });
+
+test('each session that slept is named with its specialized agent (#1267)', () => {
+  render(<SleepNotice {...props({ sessions: [{ agent: 'claude', specializedAgent: 'hive:designer', session: 'aaaaaaaa' }, { agent: 'codex', session: 'bbbbbbbb' }] })} />);
+  expect(screen.getByText(/^claude designer aaaaaaaa e codex bbbbbbbb dormiram em/)).toBeInTheDocument();
+});

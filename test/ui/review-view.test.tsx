@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { TaskActivity } from '@/lib/activities';
 import { anchorOf, defaultSessionOf, EMPTY_REVIEW, reviewSessions } from '@/lib/review-view';
-import type { Task, DiffLine } from '../../src/types';
+import type { Session, Task, DiffLine } from '../../src/types';
 import { taskPairOf } from '../fixtures/work';
 
 const AT = (h: number): string => `2026-09-29T${String(h).padStart(2, '0')}:00:00.000Z`;
@@ -27,4 +27,9 @@ test('anchorOf takes the new side unless every line is deleted, and the side\'s 
   expect(anchorOf('worktree', 'a.ts', lines)).toEqual({ scope: 'worktree', path: 'a.ts', side: 'new', start: 1, end: 2, excerpt: ['one', '2'] });
   expect(anchorOf('stage', 'a.ts', [lines[1]])).toEqual({ scope: 'stage', path: 'a.ts', side: 'old', start: 2, end: 2, excerpt: ['two'] });
   expect(anchorOf('stage', 'a.ts', [])).toBeUndefined();
+});
+
+test('reviewSessions carries each session\'s title and specialized agent (#1267)', () => {
+  const designer: Session = { id: 'S9', startedAt: 'T', stages: [], lastUsedAt: 'T', agent: 'claude', name: 'landing', launch: { specializedAgent: 'hive:designer' } };
+  expect(reviewSessions({ records: [{ sessions: [designer] }], sessions: [] })).toEqual([{ id: 'S9', lastUsedAt: 'T', status: 'empty', agent: 'claude', name: 'landing', specializedAgent: 'hive:designer' }]);
 });

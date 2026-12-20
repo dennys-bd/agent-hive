@@ -1,9 +1,11 @@
 import { activityOf, recordWithSession } from '../../activities';
-import { canDismissError, canMoveToStage, inFlow, SESSION_ID_CHARS } from '../../tasks';
+import { canDismissError, canMoveToStage, inFlow, SESSION_ID_CHARS, sessionsOf } from '../../tasks';
+import { identityOf } from '../../session-name';
 import { transitionKey } from '../../transitions';
-import type { State, Task, TryRecord } from '../../types';
+import type { Session, State, Task, TryRecord } from '../../types';
 import { act, continueTaskSession } from '@/components/actions';
 import { MoveItems } from '@/components/MoveItems';
+import { SessionName } from '@/components/SessionLabel';
 import { DROPDOWN_KIT } from '@/components/menu-kit';
 import { useOpenRun } from '@/components/terminal-tabs';
 import { Button } from '@/components/ui/button';
@@ -28,8 +30,23 @@ function useOpenTrySession(task: Task, state: State): OpenSession {
   return (sessionId) => continueTaskSession(task, { activityId: recordWithSession(state, id, sessionId)?.id ?? activityOf(state, id)?.id ?? '', sessionId }, openRun);
 }
 
-// One try (handoff, "Esgotou"): n/max ✕ cause and its clock time; its error's first line; the stage and the session it resumed, with ver saída
-function TryBox({ record, locale, open }: { record: TryRecord; locale: string; open: OpenSession }) {
+// A try's session and stage (#1267): the kept session by its name; one no record holds any more by its id alone, with no mark to give it
+function TrySession({ record, sessions }: { record: TryRecord; sessions: Session[] }) {
+  const { sessionId, stage } = record;
+  const kept = sessionId === undefined ? undefined : sessions.find((s) => s.id === sessionId);
+  if (kept === undefined) return <span className={`min-w-0 flex-1 truncate ${MUTED}`}>{[sessionId?.slice(0, SESSION_ID_CHARS), stage].filter(Boolean).join(' · ')}</span>;
+  return (
+    <span className={`flex min-w-0 flex-1 items-center gap-1 ${MUTED}`}>
+      <SessionName who={identityOf(kept)} />
+      <span className="shrink-0 whitespace-nowrap">{` · ${stage}`}</span>
+    </span>
+  );
+}
+
+interface TryBoxProps { record: TryRecord; sessions: Session[]; locale: string; open: OpenSession }
+
+// One try (handoff, "Esgotou"): n/max ✕ cause and its clock time; its error's first line; the session it resumed and the stage, with ver saída
+function TryBox({ record, sessions, locale, open }: TryBoxProps) {
   const { sessionId } = record;
   return (
     <li className="flex flex-col gap-1 rounded-md border p-2">
@@ -39,21 +56,23 @@ function TryBox({ record, locale, open }: { record: TryRecord; locale: string; o
       </div>
       {record.error !== '' && <p className={`truncate font-mono ${MUTED}`}>{record.error}</p>}
       <div className="flex items-center gap-2">
-        <span className={`min-w-0 flex-1 truncate ${MUTED}`}>{[record.stage, sessionId?.slice(0, SESSION_ID_CHARS)].filter(Boolean).join(' · ')}</span>
+        <TrySession record={record} sessions={sessions} />
         {sessionId !== undefined && (
-          <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => open(sessionId)}>{t('running.output')}</Button>
+          <Button type="button" variant="link" size="xs" className="h-auto shrink-0 p-0" onClick={() => open(sessionId)}>{t('running.output')}</Button>
         )}
       </div>
     </li>
   );
 }
 
-function TryBoxes({ shown, records, locale, open }: { shown: Exhausted; records: TryRecord[]; locale: string; open: OpenSession }) {
+interface TryBoxesProps { shown: Exhausted; records: TryRecord[]; sessions: Session[]; locale: string; open: OpenSession }
+
+function TryBoxes({ shown, records, sessions, locale, open }: TryBoxesProps) {
   const heading = t('tries.sectionOf', { trigger: shown.trigger, n: records.length, max: shown.max });
   return (
     <section aria-label={heading} className="flex flex-col gap-1.5 text-xs">
       <h3 className={MUTED}>{heading}</h3>
-      <ul className="flex flex-col gap-1.5">{records.map((r) => <TryBox key={keyOf(r)} record={r} locale={locale} open={open} />)}</ul>
+      <ul className="flex flex-col gap-1.5">{records.map((r) => <TryBox key={keyOf(r)} record={r} sessions={sessions} locale={locale} open={open} />)}</ul>
     </section>
   );
 }
@@ -112,7 +131,7 @@ export function ExhaustedBlock({ task, state, locale }: { task: Task; state: Sta
         <ExhaustedActions task={task} state={state} canRetry={shown !== undefined} sessionId={records.find((r) => r.sessionId !== undefined)?.sessionId} open={open} />
         {shown !== undefined && <p className={MUTED}>{t('tries.exhausted.note', { destination: shown.destination })}</p>}
       </section>
-      {shown !== undefined && records.length > 0 && <TryBoxes shown={shown} records={records} locale={locale} open={open} />}
+      {shown !== undefined && records.length > 0 && <TryBoxes shown={shown} records={records} sessions={sessionsOf(state, task.item.itemId)} locale={locale} open={open} />}
     </>
   );
 }

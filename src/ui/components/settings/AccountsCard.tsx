@@ -1,7 +1,7 @@
 import { XIcon } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import { type ReactNode, useId, useState } from 'react';
-import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
+import { AgentIcon } from '@/components/SessionLabel';
 import { type AddSlots, ClaudeAccountAdd, FailedLine, GithubLoginAdd, TextButton } from '@/components/settings/AccountAdd';
 import { scrollToConnections } from '@/components/settings/ConnectionsGroup';
 import { GitlabAccountsGroup } from '@/components/settings/GitlabAccountsGroup';
@@ -50,7 +50,7 @@ function GroupHeader({ provider, nameId, action, onOpenFlow }: { provider: Accou
   return (
     <div className="flex min-h-8 items-center gap-3">
       <span className="flex items-center gap-2">
-        {provider !== 'github' && <AgentIcon agent={provider} className={`size-4 shrink-0 ${AGENT_COLOR[provider] ?? ''}`} />}
+        {provider !== 'github' && <AgentIcon agent={provider} className="size-4 shrink-0" />}
         <span id={nameId} className="font-semibold text-sm">{groupName(provider)}</span>
       </span>
       {provider === 'copilot' && <span className="text-muted-foreground text-xs">{t('settings.accounts.copilot.hint')}</span>}

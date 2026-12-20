@@ -33,7 +33,7 @@ const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', u
 beforeEach(() => setLanguage('pt'));
 
 test('a session line names its session\'s agent and no Claude; an agent without an icon reads by its name alone (#925)', () => {
-  render(<SessionLine agent={AGENT} label="a1b2c3d4" status="working" isShown={false} onOpen={vi.fn()} />);
+  render(<SessionLine who={{ agent: AGENT, id: 'a1b2c3d4' }} status="working" isShown={false} onOpen={vi.fn()} />);
   const line = screen.getByRole('button', { name: /^othercli/ });
   expect(line.textContent).not.toMatch(/claude/i);
   expect(line.querySelector('svg')).toBeNull();
@@ -43,7 +43,7 @@ test('a run tab is labelled with the agent its worker runs, not Claude (#925)', 
   const { activity, record } = taskPairOf('I1', {}, { sessions: [{ id: S, startedAt: '', stages: [], lastUsedAt: '', agent: AGENT }] });
   const worker = { id: 'w', status: 'working' as const, runId: 'W1', activityId: activityIdOf('I1'), sessionId: S, freeSession: true as const, agent: AGENT };
   const [run] = liveRuns(task, { workers: [worker], terminals: [], activities: [activity], activityRecords: [record] });
-  expect(run).toMatchObject({ label: 'Othercli · a1b2c3d4', agent: OTHER });
+  expect(run).toMatchObject({ label: 'othercli · a1b2c3d4', agent: OTHER });
 });
 
 test('a sleep notice names the agent of the session that slept (#925)', () => {

@@ -627,7 +627,9 @@ const en = {
   'run.model.stage': 'stage default · {model}',
   'run.session.previous': 'same as the previous stage',
   'run.session.newHint': 'starts with no previous context', // #893
-  'run.session.previousHint': 'continues the {stage} session · {agent} · asleep for {time}',
+  'run.continues': 'continues', // #1267: the summary's row that names the session a run resumes
+  'run.session.previousShort': 'previous stage',
+  'run.session.previousHint': '{stage} session · asleep for {time}',
   'run.session.other': 'another session of the activity…',
   'activities.new': 'new activity…', // redesign 03: the sidebar's + menus
   'activities.newHint': 'pick a task or create one',
@@ -2094,7 +2096,7 @@ const en = {
   'session.continue': 'continue', // #672: a sleeping pane's click, and the sleep notice's button
   'session.pick': 'session',
   'session.new': 'new',
-  'session.row': '{id} · {stage} · {time}',
+  'session.row': '{stage} · {time}',
   'base.chooseWorkspace': 'choose a workspace',
   'base.group.default': 'default',
   'base.group.tasks': 'tasks',
@@ -4820,7 +4822,9 @@ const pt: Record<MessageKey, string> = {
   'run.model.stage': 'padrão da etapa · {model}',
   'run.session.previous': 'mesma da etapa anterior',
   'run.session.newHint': 'começa sem contexto anterior', // #893
-  'run.session.previousHint': 'continua a sessão de {stage} · {agent} · dormindo há {time}',
+  'run.continues': 'continua',
+  'run.session.previousShort': 'etapa anterior',
+  'run.session.previousHint': 'sessão de {stage} · dormindo há {time}',
   'run.session.other': 'outra sessão da atividade…',
   'activities.new': 'nova atividade…', // redesign 03: the sidebar's + menus
   'activities.newHint': 'escolha uma tarefa ou crie uma nova',
@@ -6277,7 +6281,7 @@ const pt: Record<MessageKey, string> = {
   'session.continue': 'continuar', // #672
   'session.pick': 'sessão',
   'session.new': 'nova',
-  'session.row': '{id} · {stage} · {time}',
+  'session.row': '{stage} · {time}',
   'base.chooseWorkspace': 'escolha um workspace',
   'base.group.default': 'padrão',
   'base.group.tasks': 'tarefas',

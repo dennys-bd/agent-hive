@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ModelMenu } from '@/components/LaunchMenus';
-import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
+import { AgentIcon } from '@/components/SessionLabel';
 import { AgentAdvanced } from '@/components/settings/AgentAdvanced';
 import { FIELD, FIELD_LABEL, MODEL_ROW_FIELD } from '@/components/settings/field-row';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
@@ -40,7 +40,7 @@ function AgentHeader({ agent, draft, isInstalled, onChange }: SectionProps & { i
   const id = `settings-agent-enabled-${agent}`;
   return (
     <div id={settingAnchor('settings.agents.enabled.of', agent)} className="flex items-center gap-2">
-      <AgentIcon agent={agent} className={`size-4 ${AGENT_COLOR[agent] ?? ''}`} />
+      <AgentIcon agent={agent} className="size-4" />
       <span className="font-semibold text-sm">{agentName(agent)}</span>
       <span className="text-muted-foreground text-xs">{statusOf(agent, draft, isInstalled)}</span>
       <span className="ml-auto flex items-center gap-3">

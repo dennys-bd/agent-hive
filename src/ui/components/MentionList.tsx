@@ -22,9 +22,9 @@ export const optionId = (listId: string, index: number): string => `${listId}-${
 // nesta conversa for a participant, else the session's status word and its dot
 function RowSide({ id, participants }: { id: string; participants: string[] }) {
   const pane = useReviewPane();
-  if (participants.includes(id)) return <span className="ml-auto text-muted-foreground">{t('review.inConversation')}</span>;
+  if (participants.includes(id)) return <span className="ml-auto shrink-0 text-muted-foreground">{t('review.inConversation')}</span>;
   const status = pane.sessions.find((s) => s.id === id)?.status;
-  return status === undefined ? null : <span className="ml-auto"><StatusWord status={status} /></span>;
+  return status === undefined ? null : <span className="ml-auto shrink-0"><StatusWord status={status} /></span>;
 }
 
 function Row({ id, participants }: { id: string; participants: string[] }) {
@@ -46,7 +46,7 @@ export function MentionList({ anchor, field, listId, options, active, participan
           side="bottom" align="start" sideOffset={2} collisionPadding={8} avoidCollisions
           onOpenAutoFocus={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}
           onInteractOutside={(e) => { if (e.target === field.current) e.preventDefault(); }}
-          className="z-50 w-72 rounded-md border bg-popover p-1 font-sans text-popover-foreground text-xs shadow-md outline-hidden"
+          className="z-50 w-[356px] rounded-md border bg-popover p-1 font-sans text-popover-foreground text-xs shadow-md outline-hidden"
         >
           <div role="listbox" id={listId} aria-label={title}>
             <div className="px-2 py-1 text-muted-foreground">{title}</div>
