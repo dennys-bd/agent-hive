@@ -14,6 +14,17 @@ test('a bare URL before another line keeps its address and the line break', () =
   expect(view.textContent).not.toContain('\\');
 });
 
+test('www and capitalised URLs, brackets and pipes keep their address', () => {
+  const view = html([{ text: 'www.e.com/~a\nHTTPS://e.com/b\nhttps://e.com/?f[a]=1\nhttps://e.com/a|b\nend' }]);
+  expect([...view.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+    'http://www.e.com/~a',
+    'HTTPS://e.com/b',
+    'https://e.com/?f%5Ba%5D=1',
+    'https://e.com/a%7Cb',
+  ]);
+  expect(view.querySelectorAll('br')).toHaveLength(4);
+});
+
 test('a URL as the label of its link shows as it was typed', () => {
   const view = html([{ text: 'https://e.com/_x_/~a~', attributes: { link: 'https://e.com/_x_/~a~' } }]);
   expect(view.textContent?.trim()).toBe('https://e.com/_x_/~a~');

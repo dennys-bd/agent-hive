@@ -111,6 +111,11 @@ const cases: Array<[string, unknown, string]> = [
     [tableSeg(1, 1, { '1:1': cellOf({ insert: 'a\\|b', attributes: { code: true } }) })],
     '| a\\\\\\|b |\n| --- |',
   ],
+  [
+    'a carriage return cannot hide the escaped pipe',
+    [tableSeg(1, 1, { '1:1': cellOf({ insert: 'a\\\r|b', attributes: { code: true } }) })],
+    '| a\\\\\\|b |\n| --- |',
+  ],
   ['a table past the cell limit', [tableSeg(200, 200, {})], '\\[table-embed\\]'],
   ['a header of level 3', line('t', { header: 3 }), '### t'],
   ['a header past level 6 is plain', line('t', { header: 7 }), 't'],
@@ -195,6 +200,15 @@ const cases: Array<[string, unknown, string]> = [
     '[https://e.com/\\_n\\_/a](https://e.com/_n_/a)',
   ],
   ['a URL with brackets keeps them escaped', [{ text: 'https://e.com/](x)' }], '<https://e.com/>\\](x)'],
+  ['an indented bare URL', [{ text: '  https://a.b' }], '<https://a.b>'],
+  ['a bare URL with a query in brackets and a pipe', [{ text: 'https://e.com/?f[a]=1&g=x|y z' }], '<https://e.com/?f[a]=1&g=x%7Cy> z'],
+  ['typed Markdown around two URLs', [{ text: '[https://a.b](https://c.d)' }], '\\[<https://a.b>\\](<https://c.d>)'],
+  [
+    'a bare URL in capitals, after an underscore and with www',
+    [{ text: 'HTTPS://e.com/a\n_https://e.com/b\nwww.e.com/~c.\nwww.' }],
+    '<HTTPS://e.com/a>\\\n\\_<https://e.com/b>\\\n[www.e.com/\\~c](http://www.e.com/~c).\\\nwww.',
+  ],
+  ['a typed autolink in a label', [{ text: '<https://a.b>', attributes: { link: 'https://c.d' } }], '[\\<https://a.b>](https://c.d)'],
   ['lines that would read as a table', [{ text: 'a\n:--\n| --- |' }], 'a\\\n\\:--\\\n\\| --- |'],
   [
     'malformed segments',

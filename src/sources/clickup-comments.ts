@@ -22,15 +22,19 @@ const isRec = (value: unknown): value is Rec => typeof value === 'object' && val
 const has = (value: unknown): boolean => value !== undefined && value !== null && value !== false;
 const attrsOf = (seg: Rec): Rec => (isRec(seg.attributes) ? seg.attributes : {});
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
-// the app reads GFM, where `~` opens a strikethrough
-const escapeMarks = (text: string): string => escapeText(text).replace(/~/g, '\\~');
+// the app reads GFM, where `~` opens a strikethrough; a typed `<https://…>` would be a link, even inside a link's label
+const escapeMarks = (text: string): string => escapeText(text).replace(/[~<]/g, '\\$&');
 
-/** A bare URL goes in angle brackets: escaped, or with a hard break after it, the backslash would become part of the address. Not for
+/** What GFM would link by itself: `http(s)://` or `www.`, in any case, up to a space, a backslash, a backtick, an angle bracket or a
+ * square bracket with no pair. */
+const BARE_URL = /((?:(?<![a-z])https?:\/\/|(?<![^\s*_~([\]])www\.)[^\s\p{Cc}<>\\`[\]]*(?:\[[^\s\p{Cc}<>\\`[\]]*\][^\s\p{Cc}<>\\`[\]]*)*)/iu;
+
+/** A bare URL is written as a link: escaped, or with a hard break after it, the backslash would become part of the address. Not for
  * a link's label or an image's alt, where a URL is only text. */
-const escapeGfm = (text: string): string =>
-  text.split(/(\bhttps?:\/\/[^\s<>\\`|[\]]+)/).map((part, index) => (index % 2 === 1 ? autolink(part) : escapeMarks(part))).join('');
+const escapeGfm = (text: string): string => text.split(BARE_URL).map((part, index) => (index % 2 === 1 ? autolink(part) : escapeMarks(part))).join('');
 
-/** The punctuation that closes a sentence stays outside, and so does a `)` the URL never opened, as GFM reads a bare URL. */
+/** The punctuation that closes a sentence stays outside, and so does a `)` the URL never opened, as GFM reads a bare URL. Angle
+ * brackets take no address without a scheme, so `www.` gets a whole link; a `|` would end a table's cell. */
 function autolink(run: string): string {
   let end = run.length;
   let unopened = run.split(')').length - run.split('(').length;
@@ -38,13 +42,17 @@ function autolink(run: string): string {
     if (run[end - 1] === ')') unopened -= 1;
     end -= 1;
   }
-  return end > run.indexOf('//') + 2 ? `<${run.slice(0, end)}>${escapeMarks(run.slice(end))}` : escapeMarks(run);
+  const url = run.slice(0, end);
+  const scheme = /^https?:\/\//i.exec(run)?.[0];
+  if (end <= (scheme ?? 'www.').length) return escapeMarks(run);
+  const address = url.replace(/\|/g, '%7C');
+  return (scheme ? `<${address}>` : `[${escapeMarks(url)}](${safeHref(`http://${address}`)})`) + escapeMarks(run.slice(end));
 }
 
 /** What GFM adds to the block starts adf.ts handles: a setext underline and a table's row or delimiter. */
 function escapeStart(text: string): string {
-  // adf.ts escapes a leading `<`, which here may open a bare URL's brackets
-  const line = /^<https?:\/\/[^\s<>]+>/.test(text) ? text : escapeLineStarts(text);
+  // adf.ts escapes a leading `<`, which here only ever opens a bare URL's brackets
+  const line = text.trimStart().startsWith('<') ? text.trimStart() : escapeLineStarts(text);
   return /^(=|\||:-)/.test(line) ? `\\${line}` : line;
 }
 
@@ -193,17 +201,17 @@ function cell(cells: Rec, key: string): string {
   const value = Object.hasOwn(cells, key) ? cells[key] : undefined;
   const content = isRec(value) && Array.isArray(value.content) ? value.content : [];
   const segments = content.filter(isRec).map(insertToSegment);
-  const text = toLines(segments).map((line) => inline(line.segs).trim()).filter((line) => line !== '').join(' ');
+  const text = toLines(segments).map((line) => inline(line.segs.map(withoutSplitCode)).trim()).filter((line) => line !== '').join(' ');
   return text.replace(/\|/g, '\\|');
 }
 
+/** GFM cannot hold `\|` in a cell's code: the pipe would end the cell, so that code reads as plain text. */
+const withoutSplitCode = (seg: Rec): Rec =>
+  typeof seg.text === 'string' && seg.text.includes('\\|') ? { ...seg, attributes: { ...attrsOf(seg), code: false } } : seg;
+
 /** A cell holds Quill inserts: a string, or an embed as an object keyed by its type. */
 function insertToSegment({ insert, attributes }: Rec): Rec {
-  if (!isRec(insert)) {
-    // GFM cannot hold `\|` in a cell's code: the pipe would end the cell, so that code reads as plain text
-    const splits = typeof insert === 'string' && insert.includes('\\|') && isRec(attributes) && attributes.code === true;
-    return { text: insert, attributes: splits ? { ...attributes, code: false } : attributes };
-  }
+  if (!isRec(insert)) return { text: insert, attributes };
   const type = Object.keys(insert)[0];
   return type === undefined ? {} : { type, [type]: insert[type], attributes };
 }
