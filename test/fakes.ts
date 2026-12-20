@@ -16,6 +16,7 @@ import { initialState } from '../src/orchestrator.js';
 import { saveState } from '../src/state-store.js';
 import type { Logger } from '../src/log.js';
 import type { KeepAwakeSpawn } from '../src/keep-awake.js';
+import type { ClickupSourceConfig } from '../src/sources/clickup-listing.js';
 import type { GqlJson } from '../src/sources/github-gql.js';
 import type { FactLog, RecordInput } from '../src/facts.js';
 import type { Pty, PtySpawnOptions, SpawnPty } from '../src/pty-host.js';
@@ -188,6 +189,12 @@ export const JIRA_ENTRY: Extract<SourceConfig, { type: 'jira' }> = {
   name: 'tickets', qualifyId: false, type: 'jira', site: 'acme.example', project: 'ABC', filter: [], taskProps: FIXED,
   epics: 'run', epicFollows: 'behind', switchAt: 'fila', tree: { epics: false, subtasks: false }, blockingLinkTypes: ['Blocks'],
   issueType: 'Story', subtaskType: 'Sub-task', doneStatus: 'Done',
+};
+
+/** A ClickUp source (#1247): every key its member requires, on one List of a Folder, switchAt on STAGES' one stage. Made-up ids. */
+export const CLICKUP_ENTRY: ClickupSourceConfig = {
+  name: 'sprint', qualifyId: false, type: 'clickup', team: '9001', scope: { space: '701', folders: ['801'], list: '901' }, createList: '901', filter: [], taskProps: FIXED,
+  epics: 'run', epicFollows: 'behind', switchAt: 'fila', subtasks: true,
 };
 
 /** A move to `column` (#286): what every onStart and most onFinish entries are. */

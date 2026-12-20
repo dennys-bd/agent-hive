@@ -325,6 +325,17 @@ export interface TaskRule { field: string; op: RuleOp; value: string; set: Parti
 export interface SourceTaskProps { defaults: TaskProps; rules: TaskRule[] }
 /** Which of a Jira project's levels the Hive reads as its tree (#820): epics as parents, sub-tasks as children. Read by jira-tree.ts (#830). */
 export type JiraTree = { epics: boolean; subtasks: boolean };
+/** What a ClickUp source reads (#1247): the ids from its Space down. folders: every Folder from the top one, [] for none; list absent = the
+ * last Folder, or the Space. */
+export interface ClickupScopePath { space: string; folders: string[]; list?: string }
+/** The clickup member of SourceFields (#1247). team is ClickUp's own Workspace, createList where 4.7 creates; the epics keys and subtasks are
+ * parsed only, read by 4.6. The parser refuses a milestone or repository rule: a task has neither. */
+export interface ClickupSourceFields {
+  type: 'clickup'; team: string; scope: ClickupScopePath; createList: string;
+  filter: TaskFilter; taskProps: SourceTaskProps;
+  epics: EpicsMode; epicFollows: EpicFollows; switchAt: string;
+  subtasks: boolean;
+}
 /** What an adapter reads of one source: its type's own fields and its task properties (#179, #688), one member per type under `type`. */
 export type SourceFields =
   | {
