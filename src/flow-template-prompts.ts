@@ -1,7 +1,7 @@
 // The texts the flow templates give their agents (#368). English and agent-neutral, like every prompt the Hive ships: they are copied into the
 // Comb when a template is applied, so a change here reaches only the flows created after it.
 
-export const SPEC_PROMPT = '/hive:spec {title}\n\n{body}';
+export const SPEC_PROMPT = '/hive:spec';
 export const PLAN_PROMPT = '/hive:plan {result.spec}';
 export const DEV_PROMPT = '/hive:build';
 
@@ -16,13 +16,13 @@ export const UI_DESIGN_PROMPT = `Draw the screens of this task. The brief:
 
 {result.designBrief}
 
-Work in rounds with the user. When the user says the screens are right, run the handoff. Then call hive_done with the result { "design": "<the handoff text>" }.`;
+When the user says the screens are right, run the handoff. Then call hive_done with the result { "design": "<the handoff text>" }.`;
 
 export const SCREENS_READY_PROMPT = `The screens are approved. Their handoff:
 
 {result.design}
 
-Tell the user what it settles or opens, adjust the scope to it, move a bounded task to architectural when it grew (never the other way), and ask only what is still open. End with "ui-design" and a new "designBrief" again only for a question this design itself opened, never for one it already answered; settle anything else with the user here. Then write the spec, or the \`Design:\` paragraph of a bounded change, with its acceptance criteria, and end with the verdict "bounded" or "plan".`;
+Tell the user what it settles or opens, then continue the spec. A bounded task that grew moves to architectural, never the other way. End with "ui-design" and a new "designBrief" again only for a question this design itself opened.`;
 
 export const EXPLORATORY_DEV_PROMPT = `You work on this task together with the user: you propose and implement, they decide.
 
