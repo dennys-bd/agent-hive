@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { claudeCredential, clickupCredential, credentialsPath, githubLoginsStored, gitlabCredential, jiraCredential, readCredentials, removeClaudeCredential, removeClickupCredential, removeGithubCredential, removeGitlabCredential, removeJiraCredential, renewJiraName, saveClaudeCredential, saveClickupCredential, saveGithubCredential, saveGitlabCredential, saveJiraCredential, writeCredentials } from '../src/credentials.js';
+import { claudeCredential, clickupCredential, credentialsPath, githubLoginsStored, gitlabCredential, jiraCredential, readCredentials, removeClaudeCredential, removeClickupCredential, removeGithubCredential, removeGitlabCredential, removeJiraCredential, renewJiraName, saveClaudeCredential, saveGithubCredential, saveGitlabCredential, saveJiraCredential, updateClickupCredentials, writeCredentials } from '../src/credentials.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
 
@@ -262,22 +262,32 @@ test('removeGitlabCredential keeps the other hosts and every other key and answe
   assert.equal(await readFile(credentialsPath(env), 'utf8'), 'not json', 'an unreadable file is never rewritten without its other logins');
 });
 
-const CLICKUP_ANA = { token: 'fake-clickup-token-1', userId: '81000001', name: 'Ana Lima' };
-const CLICKUP_BOB = { token: 'fake-clickup-token-2', userId: '81000002', name: 'Bob Reis' };
+const CLICKUP_ANA = { token: 'fake-clickup-token-1', userId: '81000001', name: 'Ana Lima', teamName: 'Acme' };
+const CLICKUP_BOB = { token: 'fake-clickup-token-2', userId: '81000002', name: 'Bob Reis', teamName: 'Beta' };
 
-test('a clickup credential round-trips by team, keeps every sibling key and is owner-only (#1242)', async (t) => {
+test('a clickup credential round-trips by team, several in one write, keeps every sibling key and is owner-only (#1242, #1243)', async (t) => {
   const env = await configHome(t);
   await writeCredentials({ github: GH, jira: { 'a.atlassian.net': ANA } }, env);
   assert.equal(await clickupCredential('9001', env), undefined);
-  await saveClickupCredential('9001', CLICKUP_ANA, env);
-  await saveClickupCredential('9002', CLICKUP_ANA, env);
-  await saveClickupCredential('9002', CLICKUP_BOB, env);
+  await updateClickupCredentials((stored) => {
+    assert.deepEqual(stored, {}, 'nothing stored reads as an empty map');
+    return { '9001': CLICKUP_ANA, '9002': CLICKUP_ANA };
+  }, env);
+  await updateClickupCredentials((stored) => ({ ...stored, '9002': CLICKUP_BOB }), env);
   assert.deepEqual(await clickupCredential('9001', env), CLICKUP_ANA);
   assert.deepEqual(await clickupCredential('9002', env), CLICKUP_BOB, 'a second save replaces the entry');
   assert.equal(await clickupCredential('toString', env), undefined, 'own entries only');
   await assertMode(t, credentialsPath(env), OWNER_ONLY_FILE);
   await removeClickupCredential('9001', env);
   assert.deepEqual(await readCredentials(env), { github: GH, jira: { 'a.atlassian.net': ANA }, clickup: { '9002': CLICKUP_BOB } });
+});
+
+test('a clickup change that answers undefined writes nothing (#1243)', async (t) => {
+  const env = await configHome(t);
+  await writeCredentials({}, env);
+  await writeFile(credentialsPath(env), 'not json');
+  await updateClickupCredentials(() => undefined, env);
+  assert.equal(await readFile(credentialsPath(env), 'utf8'), 'not json');
 });
 
 test('removing a clickup team that is not stored writes nothing (#1242)', async (t) => {
@@ -292,7 +302,8 @@ test('a stored clickup map keeps each well-formed team and drops a malformed ent
   const env = await configHome(t);
   await writeCredentials({}, env);
   const path = credentialsPath(env);
-  const bad = { b1: { ...CLICKUP_ANA, token: 7 }, b2: { ...CLICKUP_ANA, userId: 7 }, b3: { ...CLICKUP_ANA, name: null }, b4: 'x' };
+  const { teamName: _none, ...unnamed } = CLICKUP_ANA;
+  const bad = { b1: { ...CLICKUP_ANA, token: 7 }, b2: { ...CLICKUP_ANA, userId: 7 }, b3: { ...CLICKUP_ANA, name: null }, b4: 'x', b5: unnamed };
   await writeFile(path, JSON.stringify({ github: GH, clickup: { '9001': CLICKUP_ANA, ...bad } }));
   assert.deepEqual(await readCredentials(env), { github: GH, clickup: { '9001': CLICKUP_ANA } });
   for (const clickup of [['x'], 'x']) {

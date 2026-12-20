@@ -215,8 +215,9 @@ export interface Credentials {
   claude?: Record<string, { token: string }>;
   /** A GitLab account by bare host (#1048). expiresAt: GitLab's expires_at (YYYY-MM-DD), absent when the token never expires. */
   gitlab?: Record<string, { token: string; username: string; expiresAt?: string }>;
-  /** A ClickUp personal token by team id (#1242), ClickUp's name for its own workspace, with the user it belongs to. */
-  clickup?: Record<string, { token: string; userId: string; name: string }>;
+  /** A ClickUp personal token by team id (#1242), ClickUp's name for its own workspace, with the user it belongs to. teamName: #1243, so a row
+   * still names its team when ClickUp refuses the token or does not answer. */
+  clickup?: Record<string, { token: string; userId: string; name: string; teamName: string }>;
 }
 
 /** What GET /settings/accounts/gitlab answers per host (#1048): never the token. */
@@ -251,6 +252,18 @@ export interface JiraSiteStatus {
 /** A connect refusal's code (#817): the UI maps each to its own copy, the raw message stays in hive.log. */
 export const JIRA_CONNECT_ERRORS = ['invalid-site', 'refused', 'unreachable'] as const;
 export type JiraConnectError = (typeof JIRA_CONNECT_ERRORS)[number];
+
+/** What GET /settings/clickup/teams answers per team (#1243), ClickUp's name for its own workspace: never the token. */
+export interface ClickupTeamStatus {
+  team: string;
+  teamName: string; // ClickUp's current one when connected, else the stored one
+  name: string; // the user's, as stored
+  state: 'connected' | 'refused' | 'no-access' | 'unreachable'; // no-access: the token works but no longer reaches this team
+}
+
+/** A ClickUp connect refusal's code (#1243): the UI maps each to its own copy. */
+export const CLICKUP_CONNECT_ERRORS = ['refused', 'no-team', 'unreachable'] as const;
+export type ClickupConnectError = (typeof CLICKUP_CONNECT_ERRORS)[number];
 
 /** #955: why a Claude account route refused; #965 maps each to copy. */
 export type ClaudeAccountError = 'name-empty' | 'name-too-long' | 'name-taken' | 'add-pending' | 'unknown' | 'selected';
