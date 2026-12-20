@@ -2098,6 +2098,12 @@ const en = {
   'settings.agents.tier.of': '{tier} subagent of {agent}',
   'settings.agents.tier.session': "session's model",
   'settings.agents.tier.session.hint': "no model written · runs on the session's model",
+  // #1261: the claude card's advanced section
+  'settings.agents.advanced': 'advanced',
+  'settings.agents.planSidebar': 'allow the plan sidebar',
+  'settings.agents.planSidebar.changed': 'plan sidebar allowed',
+  'settings.agents.planSidebar.hint': 'off: it never opens, and /plan enters the normal plan mode · on: {agent} can interfere with /hive:plan and ignore its settings, such as stopping for approval even when that is off · applies to new sessions, in benchmarks too',
+  'settings.agents.planSidebar.keys': 'draft plan approval ok /plan',
   // #964: Settings › execution › accounts; Claude's and Copilot's groups are named through agentName, never a key (#925)
   'settings.accounts': 'accounts',
   'settings.accounts.hint': 'the account each new run starts on · this machine\'s login is what the agent and gh use when none is chosen',
@@ -6161,6 +6167,12 @@ const pt: Record<MessageKey, string> = {
   'settings.agents.tier.of': 'subagente {tier} do {agent}',
   'settings.agents.tier.session': 'modelo da sessão',
   'settings.agents.tier.session.hint': 'nenhum modelo gravado · roda no modelo da sessão',
+  // #1261
+  'settings.agents.advanced': 'avançado',
+  'settings.agents.planSidebar': 'permitir a barra lateral de plano',
+  'settings.agents.planSidebar.changed': 'barra lateral de plano permitida',
+  'settings.agents.planSidebar.hint': 'desligado: nunca abre, e /plan entra no modo de plano normal · ligado: o {agent} pode interferir no /hive:plan e ignorar as configurações dele, como parar para pedir aprovação mesmo com ela desligada · vale para sessões novas, também no benchmark',
+  'settings.agents.planSidebar.keys': 'rascunho de plano aprovação ok /plan',
   // #964
   'settings.accounts': 'contas',
   'settings.accounts.hint': 'em que conta cada execução nova roda · o login desta máquina é o que o agente e o gh usam sem conta escolhida',

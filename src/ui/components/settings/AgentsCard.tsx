@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ModelMenu } from '@/components/LaunchMenus';
 import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
+import { AgentAdvanced } from '@/components/settings/AgentAdvanced';
 import { FIELD, FIELD_LABEL, MODEL_ROW_FIELD } from '@/components/settings/field-row';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { Badge } from '@/components/ui/badge';
@@ -74,7 +75,7 @@ function TierFields({ agent, draft, options, onChange }: SectionProps & { option
   ));
 }
 
-// modelo · cheap · strong in one row, stacked under a 36rem card, then argumentos full width (#1129, #1139); at half opacity and inert while the agent is off, so nothing in them takes a click or the focus
+// modelo · cheap · strong in one row, stacked under a 36rem card, then argumentos full width (#1129, #1139) and claude's avançado (#1261); at half opacity and inert while the agent is off, so nothing in them takes a click or the focus
 function AgentFields({ agent, draft, options, onChange }: SectionProps & { options?: AgentLaunchOptions }) {
   const [isOpen, setOpen] = useState(false);
   const isOn = draft.agentEnabled[agent];
@@ -98,6 +99,7 @@ function AgentFields({ agent, draft, options, onChange }: SectionProps & { optio
           />
           <p className="text-muted-foreground text-xs">{t('settings.agentArgs.hint')}</p>
         </div>
+        {agent === 'claude' && <AgentAdvanced draft={draft} onChange={onChange} />}
       </div>
     </div>
   );
