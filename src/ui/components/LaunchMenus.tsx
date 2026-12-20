@@ -4,7 +4,7 @@ import { agentName, isAvailable, knownAgent } from '../../agents';
 import { CLAUDE_ALIASES, CLAUDE_VERSIONS } from '../../agents/claude-models';
 import { isLaunchModel } from '../../launch-pick';
 import { AGENT_IDS, type AgentAvailability, type AgentId, type AgentLaunchOptions, type LaunchOption } from '../../types';
-import { AGENT_COLOR, AgentIcon } from '@/components/SessionLabel';
+import { AgentIcon } from '@/components/SessionLabel';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -212,7 +212,7 @@ export function AgentField({ id, label, value, agents, defaultLabel, onChange, o
         {defaultLabel !== undefined && <SelectItem value={DEFAULT_ITEM}>{defaultLabel}</SelectItem>}
         {listed.map((agent) => (
           <SelectItem key={agent} value={agent} disabled={!isAvailable(agent, agents)}>
-            <AgentIcon agent={agent} className={`size-4 ${AGENT_COLOR[agent] ?? ''}`} />
+            <AgentIcon agent={agent} className="size-4" />
             {isAvailable(agent, agents) || !isOffered(agent) ? agentName(agent) : `${agentName(agent)} · ${t('settings.agent.offPath')}`}
           </SelectItem>
         ))}

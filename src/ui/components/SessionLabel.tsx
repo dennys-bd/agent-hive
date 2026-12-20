@@ -1,50 +1,78 @@
 import type { ComponentType } from 'react';
-import { agentName } from '../../agents';
-import { SESSION_ID_CHARS } from '../../tasks';
+import { fullIdentity, idOrTitle, type SessionIdentity, shortName } from '../../session-name';
 import { type AgentId, NEW_SESSION } from '../../types';
 import { ClaudeIcon } from '@/components/ClaudeIcon';
 import { CodexIcon } from '@/components/CodexIcon';
 import { CopilotIcon } from '@/components/CopilotIcon';
-import { useSessionAgent } from '@/components/review-context';
+import { useSessionIdentity } from '@/components/review-context';
 import { t } from '@/i18n';
 
 /** Each agent's own mark (#516, #591): the footer's usage group (#223) and every place a review names a session. Partial, so an agent added
  * without a logo still reads, by its name. */
 export const AGENT_ICON: Partial<Record<AgentId, ComponentType<{ className?: string }>>> = { claude: ClaudeIcon, codex: CodexIcon, copilot: CopilotIcon };
 
-/** Each agent's own colour (#669), on its mark only: the footer's usage group, the +'s agents and the new session dialog's agent select (#257).
+/** Each agent's own colour (#669), on its mark only, applied by AgentIcon; the footer draws AGENT_ICON itself.
  * Partial, so an agent without one keeps currentColor. */
 export const AGENT_COLOR: Partial<Record<AgentId, string>> = { claude: 'text-agent-claude', codex: 'text-agent-codex', copilot: 'text-agent-copilot' };
 
 const MARK = 'size-3.5 shrink-0';
 
-/** The agent's icon (#516, #925), or nothing for an agent without one: every place that shows it names the agent beside it. */
+/** The agent's icon in its own colour (#516, #925, #1267), or nothing for an agent without one: every place that shows it names the agent or
+ * the session beside it. */
 export function AgentIcon({ agent, className = MARK }: { agent: AgentId; className?: string }) {
   const Icon = AGENT_ICON[agent];
-  return Icon === undefined ? null : <Icon className={className} />;
+  return Icon === undefined ? null : <Icon className={`${className} ${AGENT_COLOR[agent] ?? ''}`} />;
 }
 
-/** A session as the review names it (#591, #925): its agent's icon and name, the id's first 8 characters in mono; nova sessão for a new one.
- * `agent`: the session's own, where the caller knows it outside a review pane (#379: the resolve dialog). */
-export function SessionLabel({ id, agent: known }: { id: string; agent?: AgentId }) {
-  const fromPane = useSessionAgent(id);
-  const agent = known ?? fromPane;
-  if (id === NEW_SESSION) return <>{t('review.newSession')}</>;
+// One 18px line of a box that wraps: the id or title wants 9ch, so when that no longer fits it wraps whole to a second line the box hides, and
+// the name, which never shrinks together with it, then ends in an ellipsis on its own
+const NAME_LINE = 'flex h-[18px] min-w-0 flex-auto flex-wrap gap-x-1.5 overflow-hidden leading-[18px]';
+
+interface SessionNameProps {
+  who: SessionIdentity;
+  tail?: string; // in the id's place while it is not known
+  isPicker?: boolean; // the name in the foreground, the rest muted: what a choice is made by
+  isTight?: boolean; // beside a word that shrinks too (the sidebar's status): the id asks for no room of its own, so it goes before that word is cut
+  title?: string; className?: string;
+}
+
+/** A session by its agent's mark (#1267): the mark, its specialized agent's short name or its agent's, then its title or id, which goes first
+ * when there is no room. Its tooltip holds the whole identity. */
+export function SessionName({ who, tail, isPicker = false, isTight = false, title = fullIdentity(who), className = '' }: SessionNameProps) {
+  const known = idOrTitle(who);
+  const rest = known ?? tail;
   return (
-    <span className="inline-flex min-w-0 items-center gap-1">
-      <AgentIcon agent={agent} />{agentName(agent)} <span className="font-mono">{id.slice(0, SESSION_ID_CHARS)}</span>
+    <span title={title} className={`inline-flex min-w-0 items-center gap-1.5 ${className}`}>
+      <AgentIcon agent={who.agent} />
+      <span className={NAME_LINE}>
+        <span className={`max-w-full flex-none truncate ${isPicker ? 'text-foreground' : ''}`}>{shortName(who)}</span>
+        {rest !== undefined && (
+          <>
+            {' '}
+            <span className={`min-w-0 flex-[1_1_9ch] truncate ${isTight ? 'w-0' : ''} ${known === undefined ? '' : 'font-mono'} ${isPicker ? 'text-muted-foreground' : ''}`}>{rest}</span>
+          </>
+        )}
+      </span>
     </span>
   );
 }
 
+/** A session a picker offers (#591, #925): its SessionName, found by id in the review pane; nova sessão for a new one. Outside a
+ * pane the caller has the identity, and draws SessionName itself. */
+export function SessionLabel({ id }: { id: string }) {
+  const who = useSessionIdentity(id);
+  return id === NEW_SESSION ? <>{t('review.newSession')}</> : <SessionName who={who} isPicker />;
+}
+
 /** A mention chip (#591), drawn by a field's backdrop over its own text (chipText): @, the icon of the agent session `id` ran (#925) over the
  * em space the text keeps for it, ·, four characters of the id; on ring at 15%. In the field's font and without padding, so it is exactly as
- * wide as that text and the caret after it stays true; the ring's shadow pads it without taking room. */
+ * wide as that text and the caret after it stays true; the ring's shadow pads it without taking room. It has no room for the specialized agent,
+ * so its tooltip says it (#1267); over a field it gets no pointer, so only a sent message's shows. */
 export function SessionChip({ id, text }: { id: string; text: string }) {
-  const agent = useSessionAgent(id);
+  const who = useSessionIdentity(id);
   return (
-    <span data-slot="mention-chip" className="rounded-sm bg-ring/15 text-ring ring-2 ring-ring/15">
-      {text.slice(0, 1)}<span className="relative">{text.slice(1, 2)}<AgentIcon agent={agent} className="absolute inset-0 m-auto size-[1em]" /></span>{text.slice(2)}
+    <span data-slot="mention-chip" title={id === NEW_SESSION ? undefined : fullIdentity(who)} className="rounded-sm bg-ring/15 text-ring ring-2 ring-ring/15">
+      {text.slice(0, 1)}<span className="relative">{text.slice(1, 2)}<AgentIcon agent={who.agent} className="absolute inset-0 m-auto size-[1em]" /></span>{text.slice(2)}
     </span>
   );
 }

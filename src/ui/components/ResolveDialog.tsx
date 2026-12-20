@@ -6,7 +6,7 @@ import { type AgentId, NEW_SESSION, type OpenResult, type State, type Task } fro
 import { attachRun, focusRun } from '@/components/actions';
 import { DialogBase } from '@/components/DialogBase';
 import { DefaultAgentContext } from '@/components/NewRunButton';
-import { SessionLabel } from '@/components/SessionLabel';
+import { SessionName } from '@/components/SessionLabel';
 import { type OpenRun, runTab, useOpenRun } from '@/components/terminal-tabs';
 import { t } from '@/i18n';
 import { postJson } from '@/lib/api';
@@ -81,7 +81,7 @@ export function ResolveDialog({ task, base, state, onClose }: ResolveDialogProps
         {targets.map((x) => (
           <label key={x.id} className="flex items-center gap-2 text-[13px]">
             <input type="radio" name="resolve-target" value={x.id} checked={x.id === picked} onChange={() => setPicked(x.id)} />
-            <SessionLabel id={x.id} agent={x.agent} />
+            {x.id === NEW_SESSION ? t('review.newSession') : <SessionName who={{ agent: x.agent, id: x.id }} isPicker />}
             {x.run !== undefined && <span className="text-xs text-muted-foreground"><span aria-hidden="true" className="text-working">●</span> {t('pr.resolve.live')}</span>}
           </label>
         ))}
