@@ -1,6 +1,8 @@
 import { useContext, useState } from 'react';
+import { agentName } from '../../agents';
 import { activityOf, workersIn } from '../../activities';
-import { type LiveRun, liveRuns } from '../../task-runs';
+import { identityOf, type SessionIdentity } from '../../session-name';
+import { type LiveRun, liveRuns, runIdentity } from '../../task-runs';
 import { worktreeSessions } from '../../tasks';
 import { type AgentId, NEW_SESSION, type OpenResult, type State, type Task } from '../../types';
 import { attachRun, focusRun } from '@/components/actions';
@@ -15,8 +17,9 @@ import { shownSize } from '@/lib/xterm-setup';
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
 
-/** Where the merge-from-base prompt may go (#379): a session a live run holds (`run` set), a stopped one to resume, or a new session. */
-export interface ResolveTarget { id: string; agent: AgentId; run?: LiveRun }
+/** Where the merge-from-base prompt may go (#379): a session a live run holds (`run` set), a stopped one to resume, or a new session. who: what
+ * names it (#1267); a new one has its agent alone. */
+export interface ResolveTarget { id: string; who: SessionIdentity; run?: LiveRun }
 
 /** The resolve dialog's list (#379): the sessions live runs of the task hold, then the stopped ones that resume in its worktree newest first,
  * then a new session of the default agent. worktreeSessions leaves the held ones out, so the live ones come from the activity's workers. */
@@ -24,10 +27,10 @@ export function resolveTargets(task: Task, state: State, agent: AgentId): Resolv
   const runs = liveRuns(task, state);
   const live = workersIn(state.workers, activityOf(state, task.item.itemId)?.id).flatMap((w): ResolveTarget[] => {
     const run = runs.find((r) => r.ptyId === w.runId);
-    return w.sessionId === undefined || run === undefined ? [] : [{ id: w.sessionId, agent: run.agent ?? agent, run }];
+    return w.sessionId === undefined || run === undefined ? [] : [{ id: w.sessionId, who: runIdentity(run), run }];
   });
-  const stopped = worktreeSessions(task, state).map((s): ResolveTarget => ({ id: s.id, agent: s.agent })).reverse();
-  return [...live, ...stopped, { id: NEW_SESSION, agent }];
+  const stopped = worktreeSessions(task, state).map((s): ResolveTarget => ({ id: s.id, who: identityOf(s) })).reverse();
+  return [...live, ...stopped, { id: NEW_SESSION, who: { agent } }];
 }
 
 const taskPath = (task: Task, route: string): string => `/tasks/${encodeURIComponent(task.item.itemId)}/${route}`;
@@ -41,7 +44,7 @@ async function sendTo(task: Task, target: ResolveTarget, base: string, openRun: 
     return;
   }
   const resume = target.id === NEW_SESSION ? {} : { continueId: target.id };
-  const result = await postJson<OpenResult>(taskPath(task, 'open'), { kind: target.agent, ...resume, prompt: 'mergeBase', promptBase: base, size: shownSize() });
+  const result = await postJson<OpenResult>(taskPath(task, 'open'), { kind: target.who.agent, ...resume, prompt: 'mergeBase', promptBase: base, size: shownSize() });
   attachRun(result, task, 'session', openRun);
 }
 
@@ -65,7 +68,7 @@ export function ResolveDialog({ task, base, state, onClose }: ResolveDialogProps
   const targets = resolveTargets(task, state, agent);
   const [picked, setPicked] = useState(targets[0]?.id ?? NEW_SESSION);
   const [error, setError] = useState<string>();
-  const target = targets.find((x) => x.id === picked) ?? { id: NEW_SESSION, agent };
+  const target = targets.find((x) => x.id === picked) ?? { id: NEW_SESSION, who: { agent } };
   const title = t('pr.resolve.title', { base });
   const confirm = (): Promise<void> => {
     setError(undefined);
@@ -77,12 +80,14 @@ export function ResolveDialog({ task, base, state, onClose }: ResolveDialogProps
   };
   return (
     <DialogBase open onOpenChange={(open) => { if (!open) onClose(); }} title={title} primary={{ label: t('pr.resolve.send'), onConfirm: confirm }} error={error}>
-      <fieldset aria-label={title} className="flex flex-col gap-1.5">
+      <fieldset aria-label={title} className="flex min-w-0 flex-col gap-1.5">
         {targets.map((x) => (
-          <label key={x.id} className="flex items-center gap-2 text-[13px]">
+          <label key={x.id} className="flex min-w-0 items-center gap-2 text-[13px]">
             <input type="radio" name="resolve-target" value={x.id} checked={x.id === picked} onChange={() => setPicked(x.id)} />
-            {x.id === NEW_SESSION ? t('review.newSession') : <SessionName who={{ agent: x.agent, id: x.id }} isPicker />}
-            {x.run !== undefined && <span className="text-xs text-muted-foreground"><span aria-hidden="true" className="text-working">●</span> {t('pr.resolve.live')}</span>}
+            {x.id === NEW_SESSION ? t('review.newSessionOf', { agent: agentName(x.who.agent) }) : <SessionName who={x.who} isPicker />}
+            {x.run !== undefined && (
+              <span className="ml-auto flex shrink-0 items-center gap-[5px] text-muted-foreground text-xs"><span aria-hidden="true" className="size-1.5 rounded-full bg-working" />{t('pr.resolve.live')}</span>
+            )}
           </label>
         ))}
       </fieldset>

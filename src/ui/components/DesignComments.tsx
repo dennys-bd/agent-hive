@@ -1,8 +1,9 @@
 import { XIcon } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { agentName } from '../../agents';
+import { agentWords, fullIdentity, idOrTitle } from '../../session-name';
 import { displayBinding, matches } from '../../shortcuts';
-import { type AgentId, NEW_SESSION, type ReviewMessage } from '../../types';
+import { NEW_SESSION, type ReviewMessage } from '../../types';
 import { SUBMIT_KEY } from '@/components/DiffFooter';
 import { DefaultAgentContext, referenceOf } from '@/components/NewRunButton';
 import { dropDraft, replyTo, resolveThread, retryMessage, sendComment } from '@/components/review-actions';
@@ -191,22 +192,28 @@ function PanelHeader({ tab, open, resolved, onTab, onHide }: { tab: CommentTab; 
   );
 }
 
-// The recipient line (#113): the session in focus, the user's pick, or the new session enviar opens, of the default agent
-function recipientLine({ recipient, sessions, activity }: DesignCommentsModel, agent: AgentId): string {
-  if (recipient.how === 'new') return t('design.send.new', { agent: agentName(agent), activity: referenceOf(activity) });
-  return t(recipient.how === 'picked' ? 'design.send.picked' : 'design.send.to', { session: sessionName(recipient.session, sessions) });
+// The recipient line (#113): the session in focus, the user's pick, or the new session enviar opens, of the default agent. #1267: what the
+// session is reads in the foreground, its id and the rest muted, and the tooltip holds the whole identity
+function RecipientLine({ model: { recipient, sessions, activity } }: { model: DesignCommentsModel }) {
+  const agent = useContext(DefaultAgentContext);
+  const muted = 'min-w-0 truncate text-muted-foreground';
+  if (recipient.how === 'new') return <span className={muted}>{t('design.send.new', { agent: agentName(agent), activity: referenceOf(activity) })}</span>;
+  const key = recipient.how === 'picked' ? 'design.send.picked' : 'design.send.to';
+  const who = sessions.find((s) => s.id === recipient.session);
+  if (who === undefined) return <span className={muted}>{t(key, { session: sessionName(recipient.session, sessions) })}</span>;
+  const [before, after] = t(key).split('{session}');
+  return <span title={fullIdentity(who)} className={muted}>{before}<span className="text-foreground">{agentWords(who)}</span>{` ${idOrTitle(who)}${after}`}</span>;
 }
 
 // The footer (#113): enviar {n} rascunhos ⌘⇧↵ across its width, over the recipient line, which opens the activity's sessions to pick another
 function SendFooter({ model }: { model: DesignCommentsModel }) {
-  const agent = useContext(DefaultAgentContext);
   return (
     <div className="shrink-0 border-t bg-card p-2.5">
       <Button type="button" size="sm" className="w-full" disabled={model.isBusy} onClick={model.sendAll}>
         {tPlural('design.send.all', model.drafts, { n: model.drafts })}<span aria-hidden="true" className="opacity-70">{displayBinding(SUBMIT_KEY, isMac())}</span>
       </Button>
       <div className="mt-1.5 flex justify-center">
-        <SessionPicker value={model.recipient.session} onChange={model.pick}><span className="text-muted-foreground">{recipientLine(model, agent)}</span></SessionPicker>
+        <SessionPicker value={model.recipient.session} onChange={model.pick}><RecipientLine model={model} /></SessionPicker>
       </div>
     </div>
   );

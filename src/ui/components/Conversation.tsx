@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useState } from 'react';
 import { SESSION_ID_CHARS } from '../../tasks';
 import { storedText } from '@/components/MentionField';
-import { agentName } from '../../agents';
+import { agentWords, fullIdentity, shortName } from '../../session-name';
 import { BOX, lineLabel, useSessionIdentity } from '@/components/review-context';
 import { useReviewSurface } from '@/components/review-surface';
 import { ReviewField } from '@/components/ReviewField';
@@ -13,21 +13,21 @@ import type { SurfaceConversation, SurfaceMessage } from '@/lib/surface';
 
 const time = (at: string): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-// A session's author line (#591, #925): its own agent's icon and name in 500, then the session's id and the time
+// A session's author line (#591, #925, #1267): its own agent's icon and its short name in 500, then the session's id and the time
 function SessionAuthor({ session, at }: { session: string; at: string }) {
-  const { agent } = useSessionIdentity(session);
+  const who = useSessionIdentity(session);
   return (
     <span className="flex items-center gap-1 text-xs">
-      <span className="inline-flex items-center gap-1 font-medium text-foreground"><AgentIcon agent={agent} />{agentName(agent)}</span>
+      <span title={fullIdentity(who)} className="inline-flex items-center gap-1 font-medium text-foreground"><AgentIcon agent={who.agent} />{shortName(who)}</span>
       <span className="text-muted-foreground">{`${session.slice(0, SESSION_ID_CHARS)} · ${time(at)}`}</span>
     </span>
   );
 }
 
-// A session answering now (#591): the agent it runs (#925)
+// A session answering now (#591): the agent it runs (#925) and its specialized agent, since no mark sits beside them (#1267)
 function Replying({ id }: { id: string }) {
-  const { agent } = useSessionIdentity(id);
-  return <span className="flex items-center gap-1"><span aria-hidden="true" className="size-1.5 rounded-full bg-working" />{t('review.replying', { agent: agentName(agent) })}</span>;
+  const who = useSessionIdentity(id);
+  return <span className="flex items-center gap-1"><span aria-hidden="true" className="size-1.5 rounded-full bg-working" />{t('review.replying', { agent: agentWords(who) })}</span>;
 }
 
 // Who wrote a message (#591, #592): você; the agent's icon and name in 500, then the session's id; or a GitHub login in 500. The time muted, a · between
