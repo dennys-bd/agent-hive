@@ -14,15 +14,15 @@ import { flowed } from './fixtures/main-flow.js';
 
 const SINCE = '2026-11-06T10:00:00.000Z';
 const TASK: Task = { item: { itemId: 'board:I1', id: '1', title: 'Pick the port', body: '', url: '' }, stage: 'Brainstorm', boardColumn: '', auto: true, workspace: 'hive' };
-const STAGES: Stage[] = [{ name: 'Brainstorm', from: {}, prompt: '/brainstorm', approval: true, verdicts: ['spike', 'task'] }, { name: 'Spike', from: {}, prompt: '/spike' }];
+const STAGES: Stage[] = [{ name: 'Brainstorm', from: {}, prompt: '/brainstorm', approval: true, onApprove: ['createTasks'], verdicts: ['spike', 'task'] }, { name: 'Spike', from: {}, prompt: '/spike' }];
 // #693: only a routed verdict leaves Brainstorm; no approved transition
 const ROUTED_ONLY: Transition[] = [{ from: 'Brainstorm', to: 'Spike', when: 'verdict', verdict: 'spike' }];
 
 // #784: the Comb the approve gate reads, and the result a pending decomposition sits in
-interface Setup { comb?: { sources: { name?: string; type: string }[]; hiveSource?: boolean }; result?: Record<string, unknown>; task?: Task }
+interface Setup { comb?: { sources: { name?: string; type: string }[]; hiveSource?: boolean }; result?: Record<string, unknown>; task?: Task; stages?: Stage[] }
 
-async function routes(t: TestContext, approval: TaskApproval, { comb = { sources: [] }, result, task = TASK }: Setup = {}) {
-  const state: State = withWork({ ...initialState(0), ...flowed(STAGES, ROUTED_ONLY), tasks: [task] }, task.item.itemId, { approval }, result === undefined ? {} : { result });
+async function routes(t: TestContext, approval: TaskApproval, { comb = { sources: [] }, result, task = TASK, stages = STAGES }: Setup = {}) {
+  const state: State = withWork({ ...initialState(0), ...flowed(stages, ROUTED_ONLY), tasks: [task] }, task.item.itemId, { approval }, result === undefined ? {} : { result });
   const events: HiveEvent[] = [];
   const app = express();
   app.use(express.json());
@@ -71,4 +71,10 @@ test('approve refuses 409 a pending decomposition of a Jira goal in a Comb with 
   assert.deepEqual([(await post(`${written.base}/approve`)).status, written.events.map((e) => e.type)], [200, ['approve']]);
   const other = await routes(t, approval, { comb, result: pending });
   assert.deepEqual([(await post(`${other.base}/approve`)).status, other.events.map((e) => e.type)], [200, ['approve']]);
+});
+
+test('approve takes a pending decomposition plain in a stage that creates no tasks (#1240)', async (t) => {
+  const stages = STAGES.map((s) => (s.name === 'Brainstorm' ? { ...s, onApprove: [] } : s));
+  const plain = await routes(t, { since: SINCE, verdict: 'spike' }, { comb: { sources: [], hiveSource: true }, result: { decomposition: 'decomposition.md' }, stages });
+  assert.deepEqual([(await post(`${plain.base}/approve`)).status, plain.events.map((e) => e.type)], [200, ['approve']]);
 });

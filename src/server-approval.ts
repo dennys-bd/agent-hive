@@ -1,11 +1,10 @@
 import type { Express, Request, Response } from 'express';
-import { resultOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
 import { answerable, approvable } from './transitions.js';
 import { taskWorkspace } from './config.js';
 import { workspaceBase } from './fork.js';
 import { PROMPT_MESSAGE, promptText } from './merge-prompt.js';
-import { decompositionPending } from './decomposition.js';
+import { createsPending } from './on-approve.js';
 import { withoutControls } from './pty-paste.js';
 import type { TaskRouteDeps, Refusal } from './server-tasks.js';
 import { type Config, type Task, type TaskApproval, FEEDBACK_MAX, type HiveEvent, type State, type Trigger } from './types.js';
@@ -59,15 +58,18 @@ function feedbackEvent(activityId: string, body: unknown, task: Task, _state: St
   return { type: 'feedback', activityId, text: trimmed, start };
 }
 
-// Aprovar (#268), unless the stage's decomposition still has to be written (#865): approving would end it with nothing written, from
-// whichever door the approve came (the detail, a menu, the flow's button, the search). #784: the hive is somewhere to write it too; #832: so
-// is a Jira goal's own source. With none of them there is nowhere, and the approve is plain
-function approveEvent(activityId: string, task: Task, state: State, config: Pick<Config, 'comb'>): HiveEvent | Refusal {
-  const ownJira = config.comb.sources.some((s) => s.name === task.item.source && s.type === 'jira');
-  const hasTarget = config.comb.hiveSource || ownJira || config.comb.sources.some((s) => s.type === 'github');
-  if (hasTarget && decompositionPending(resultOf(state, task.item.itemId))) return { status: HTTP_CONFLICT, message: DECOMPOSITION_MESSAGE };
-  return { type: 'approve', activityId };
+/** Whether the task's stage still has tasks to create before it ends (#1240): it creates them on approval, its decomposition is not written and
+ * there is somewhere to write it (#784: the hive too; #832: a Jira goal's own source). The one rule the approve route and a merge by hand share, so
+ * neither ends the stage with nothing written. With nowhere to write, the approve is plain. */
+export function awaitsCreation(state: State, task: Task, config: Pick<Config, 'comb'>): boolean {
+  const { hiveSource, sources } = config.comb;
+  const hasTarget = hiveSource || sources.some((s) => s.type === 'github' || (s.type === 'jira' && s.name === task.item.source));
+  return hasTarget && createsPending(state, task);
 }
+
+// Aprovar (#268), from whichever door it came (the detail, a menu, the flow's button, the search)
+const approveEvent = (activityId: string, task: Task, state: State, config: Pick<Config, 'comb'>): HiveEvent | Refusal =>
+  (awaitsCreation(state, task, config) ? { status: HTTP_CONFLICT, message: DECOMPOSITION_MESSAGE } : { type: 'approve', activityId });
 
 /** Aprovar, feedback and Estender on a task awaiting approval (#268): checked here, decided by the reducer (a held worker answers its Stop). */
 export function registerApprovalRoutes(app: Express, { requireLive, dispatch }: Pick<TaskRouteDeps, 'requireLive' | 'dispatch'>): void {

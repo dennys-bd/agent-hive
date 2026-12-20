@@ -6,6 +6,7 @@ import { DiffTooLarge } from './diff.js';
 import { workspaceBase } from './fork.js';
 import { GitlabUnreachable } from './gitlab/changes.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
+import { approvalMerges } from './on-approve.js';
 import { prTextOf } from './pr-bodies.js';
 import { PrNotFound } from './pr-github.js';
 import { conflictedFiles } from './pr-conflicts.js';
@@ -18,6 +19,7 @@ import { listRepositories, type RepoRef } from './repos/repositories.js';
 import { buildPrLink, GITHUB_HOST } from './repo-host.js';
 import { isHash, isPath, parseLineAnchor } from './review-bodies.js';
 import { GITLAB_NOT_READ_MESSAGE, readingOf, type Reading, type RepoReadModel } from './server-repos.js';
+import { awaitsCreation } from './server-approval.js';
 import { type ChangesReader, changesReaderOf, dropStale, GitHubUnreachable, HeadMoved } from './server-pr-changes.js';
 import { badRequest, errorMessage, refuse } from './server-review.js';
 import type { LiveView, Refusal, TaskRouteDeps } from './server-tasks.js';
@@ -128,10 +130,10 @@ export async function prTarget(deps: Pick<PrRouteDeps, 'requireLive' | 'machineF
   return { url, ref: listed.ref, number, state: listed.state, config: listed.config, ...(task === undefined ? {} : { task }) };
 }
 
-/** #207's event with no wait for the poll, then #268's approve on a task still awaiting the approval it awaited as the merge came in: the
- * Hive's own merge is the user's gesture of approval, once it merges the task's last open PR (#261). Read again after the event, since the
- * merge may have moved the task (#1182), as may the poll or the user while it was out: an approval of the stage it entered is not this one.
- * Both hosts' merges run it (#1061). */
+/** #207's event with no wait for the poll, then the approve of a task still awaiting the approval it awaited as the merge came in, once the merge
+ * closes its last open PR (#261): only in a stage whose approval merges, with no task left to create (#1240); in any other the merge is recorded
+ * and the task keeps awaiting. Read again after the event, since the merge may have moved the task (#1182), as may the poll or the user while it was
+ * out: an approval of the stage it entered is not this one. Both hosts' merges run it (#1061). */
 export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLive'>, res: Response, url: string, task: Task): Promise<void> {
   const id = task.item.itemId;
   const before = deps.requireLive(res);
@@ -141,9 +143,10 @@ export async function markMerged(deps: Pick<PrRouteDeps, 'dispatch' | 'requireLi
   const live = deps.requireLive(res);
   if (!live || asked === undefined) return;
   const awaiting = activityOf(live.state, id);
-  const isSameStage = live.state.tasks.find((t) => t.item.itemId === id)?.stage === task.stage;
+  const now = live.state.tasks.find((t) => t.item.itemId === id);
   const settled = prsOf(live.state, id).every((pr) => pr.state !== 'open');
-  if (awaiting?.approval?.since === asked && isSameStage && settled) await deps.dispatch({ type: 'approve', activityId: awaiting.id });
+  if (now === undefined || awaiting?.approval?.since !== asked || now.stage !== task.stage || !settled) return;
+  if (approvalMerges(live.state, now) && !awaitsCreation(live.state, now, live.runtime.config)) await deps.dispatch({ type: 'approve', activityId: awaiting.id });
 }
 
 /** #849: a merge that finds the PR already merged (a second click, or a first merge whose follow-up failed) counts as this one: what the user

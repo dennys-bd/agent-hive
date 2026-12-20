@@ -11,7 +11,7 @@ import { registerDecompositionRoutes } from '../src/server-decomposition.js';
 import type { TaskRouteDeps } from '../src/server-tasks.js';
 import { ADD_PROJECT_ITEM, CREATE_ISSUE, CREATE_PULL_REQUEST, ISSUE_ID, PROJECT_FIELDS, REPOSITORY_BRANCH } from '../src/sources/github-queries.js';
 import { worktreePath } from '../src/worktree.js';
-import type { CombConfig, DecompositionPreview, Exec, HiveEvent, SourceConfig, State, Task } from '../src/types.js';
+import type { CombConfig, DecompositionPreview, Exec, HiveEvent, SourceConfig, Stage, State, Task, Transition } from '../src/types.js';
 import { HOST_PATHS, fakeMachine } from './fake-machine.js';
 import { fakeGqlJson, fakeLog, GITHUB_ENTRY } from './fakes.js';
 import type { GitlabAccess } from '../src/gitlab/merge-requests.js';
@@ -19,7 +19,7 @@ import { fakeGitlabApi } from './fake-gitlab.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { EXAMPLE } from './fixtures/decomposition.js';
 import { tempDir } from './temp-dir.js';
-import { mainFlows } from './fixtures/main-flow.js';
+import { flowed, mainFlows } from './fixtures/main-flow.js';
 import { NO_POSIX_FAULTS } from './posix-only.js';
 
 // The decomposition's routes (#865) alone over a saved state: the goal's worktree holds decomposition.md, GitHub is a fake, and every
@@ -34,6 +34,8 @@ const GOAL: Task = {
 const LOCAL: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'Site for XPTO', body: '', url: '' }, stage: 'goal', boardColumn: '', auto: true, created: true, workspace: 'hive' };
 const FIELDS = { repositoryOwner: { projectV2: { id: 'PV1', field: { id: 'F1', options: [{ id: 'o1', name: 'Backlog' }, { id: 'o2', name: 'Goals' }] } } } };
 const PENDING = { decomposition: 'decomposition.md' };
+const STAGES: Stage[] = [{ name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive:spec {url}' }, { name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true, onApprove: ['createTasks'] }];
+const APPROVED: Transition[] = [{ from: 'goal', to: 'spec', when: 'approved' }];
 // #936: the worktree's checkout answers a separate docs repository, so the links and the PR go there while the issues go to acme/site
 const DOCS_ORIGIN = 'git@github.com:acme/docs.git';
 
@@ -51,10 +53,10 @@ async function routes(t: TestContext, setup: Setup = {}) {
   await writeFile(join(repo, 'outside.md'), EXAMPLE);
   const task = setup.task ?? GOAL;
   const work = { slug: SLUG, ...(setup.awaiting === false ? {} : { approval: { since: SINCE } }) };
-  const state: State = withWork({ ...initialState(0), tasks: [task] }, task.item.itemId, work, { result: setup.result ?? PENDING });
+  const state: State = withWork({ ...initialState(0), ...flowed(STAGES, APPROVED), tasks: [task] }, task.item.itemId, work, { result: setup.result ?? PENDING });
   const comb: CombConfig = {
     prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: setup.sources ?? [GITHUB_ENTRY], commands: [],
-    flows: mainFlows([{ name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive:spec {url}' }, { name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true }]),
+    flows: mainFlows(STAGES, APPROVED),
     hiveSource: false, createIn: 'hive', // #783: the GitHub target alone; the hive target is server-decomposition-hive.test.ts
   };
   const events: HiveEvent[] = [];

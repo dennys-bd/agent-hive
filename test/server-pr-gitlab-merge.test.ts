@@ -7,9 +7,10 @@ import { initialState, reduce } from '../src/orchestrator.js';
 import type { RefetchOutcome } from '../src/read-model/loop.js';
 import type { PrRouteDeps } from '../src/server-pr.js';
 import { registerPrGithubRoutes } from '../src/server-pr-github.js';
-import type { CombConfig, Exec, HiveEvent, State, Task, Workspace } from '../src/types.js';
+import type { CombConfig, Exec, HiveEvent, Stage, State, Task, Workspace } from '../src/types.js';
 import { fakeGitlabApi, type GitlabCall } from './fake-gitlab.js';
 import { fakeMachine } from './fake-machine.js';
+import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
 // acme/platform/app on gitlab.com, the lab workspace's origin; MR 7 merged through a fake GitLab under the host's account (#1061)
@@ -34,7 +35,11 @@ const noop = (): void => undefined;
 
 // Task 1 holds MR 7 open on its live record and awaits approval (#592)
 const TASK: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'Task 1', body: '', url: '' }, stage: 'fila', boardColumn: '', auto: true, created: true, workspace: 'lab' };
-const AWAITING: State = withWork({ ...initialState(0), localCount: 1, tasks: [TASK] }, 'local:1', { approval: { since: '2026-10-05T09:00:00.000Z' } }, { prs: [{ url: MR_URL, state: 'open' }] });
+const awaitingIn = (onApprove: Stage['onApprove'], result: Record<string, unknown> = {}): State => withWork(
+  { ...initialState(0), ...flowed([{ name: 'fila', from: {}, prompt: 'Task {id}', approval: true, onApprove }]), localCount: 1, tasks: [TASK] }, 'local:1',
+  { approval: { since: '2026-10-05T09:00:00.000Z' } }, { prs: [{ url: MR_URL, state: 'open' }], result },
+);
+const AWAITING = awaitingIn(['merge']);
 
 interface Served { base: string; calls: GitlabCall[]; events: string[]; warnings: string[]; infos: string[] }
 
@@ -154,4 +159,12 @@ test('a GitLab merge is refused: no account 503, a gone MR 404, GitLab\'s 405 on
   assert.deepEqual(await merge(refused, { method: 'merge', head: HEAD }), [502, { error: 'gitlab api: HTTP 405: 405 Method Not Allowed' }]);
   assert.deepEqual(refused.warnings, ['pr #7: GitLab refused the write: gitlab api: HTTP 405: 405 Method Not Allowed']);
   assert.deepEqual(refused.events, [], 'nothing marked, no approve, no prReview');
+});
+
+test('a GitLab merge records the MR merged and keeps the approval where tasks are still to create, and where the stage merges nothing (#1240)', async (t) => {
+  for (const state of [awaitingIn(['createTasks', 'merge'], { decomposition: 'd.md' }), awaitingIn([])]) {
+    const s = await serve(t, MERGEABLE, { state });
+    assert.deepEqual(await merge(s, { method: 'merge', head: HEAD }), [200, { ok: true }]);
+    assert.deepEqual(s.events, ['prStates', REFETCHED, NOTIFIED]);
+  }
 });
