@@ -7,7 +7,7 @@ import { createsPending } from './on-approve.js';
 import { runsAgent } from './stage-agent.js';
 import { activityOf, slugOf, taskOfWorker, withActivity } from './activities.js';
 import { continueInPlace, dropWorker, releaseWorker, none, patchedWorker, type Reduced, releaseRun, withTask } from './reducer-kit.js';
-import { APPROVAL_HOLD_MAX_MIN, END, type Activity, type Task, type TaskApproval, type Stage, type Transition, type Worker, type State } from './types.js';
+import { APPROVAL_HOLD_MAX_MIN, END, type Activity, type HiveEvent, type Task, type TaskApproval, type Stage, type Transition, type Worker, type State } from './types.js';
 
 // A stage that ended in an approval stage (#268): the task waits for the user's approve or feedback. Pure and immutable, like the reducer
 // that calls these; the server holds the Stop's HTTP answer (hold / release) and runs the rest.
@@ -92,6 +92,12 @@ export function returnToApproval(before: readonly Task[], state: State): State {
     const live = activityOf(acc, taskId(task));
     return live === undefined ? acc : withActivity(acc, { ...live, approval: { since: iso(Date.now()) } });
   }, state);
+}
+
+/** Where an approval's merge is (#1240), written on the approval it started from: answered, gone or another one meanwhile, nothing changes. */
+export function withApprovalMerge(state: State, { activityId, since, merge }: Extract<HiveEvent, { type: 'approvalMerge' }>): State {
+  const live = state.activities.find((a) => a.id === activityId);
+  return live?.approval?.since === since ? withActivity(state, { ...live, approval: { ...live.approval, merge } }) : state;
 }
 
 /** Whether a worker whose stage ended may go on in place into `next` (the orchestrator's canContinue), asked on the state as if freed. */

@@ -17,7 +17,8 @@ import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEF
 import { pruneUsage } from './usage.js';
 import { disableRule, dropExpiredDisables, enableRule, namedDisables } from './usage-rules.js';
 import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit, checkpointCaptured, capturedFirst, freeSessionDone, openLocalTerminal, openSession, openTerminal, quit, restart, restarting, restored, restoreFailed, restoring, continueStage, stageStarted, stop } from './runs.js';
-import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, returnToApproval, typeFeedback } from './approval.js';
+import { isMergingNow } from './on-approve.js';
+import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, returnToApproval, typeFeedback, withApprovalMerge } from './approval.js';
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
 import { advance, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
@@ -192,6 +193,8 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'stopEvaluate': return fill(haltEvaluate(state, event.activityId)); // #877: the freed worker may take another task
     case 'decompositionIssue': return none(decompositionIssue(state, event)); // #865: no fill, no effects: a step of the write, recorded on the task
     case 'decompositionTarget': return none(decompositionTargetSet(state, event)); // #783: no fill, no effects: a record on the task, as decompositionIssue
+    case 'decompositionPr': return none(withDecompositionPr(state, event)); // #1240: no fill, no effects, as decompositionIssue
+    case 'approvalMerge': return none(withApprovalMerge(state, event)); // #1240: no fill, no effects: the task keeps awaiting
     case 'markEpic': return none(withEpic(state, event.taskId, event.epic)); // #556: no fill, no effects: an epic frees nothing; the approve that follows ends its run, followEpics places it once its children are known
     case 'forkSynced': return none(withForkSync(state, event)); // #854: no fill: a record of how the worktree started, nothing freed
     case 'sourceActionFailed': return sourceActionFailed(state, event.taskId, event.message, event.leaving); // no fill: the error keeps the task out of it (#286)
@@ -396,6 +399,7 @@ function setupChanged(state: State, event: Extract<HiveEvent, { type: 'setupStar
 // feedback (#1181) only ever fires its transition: no session holds a wait, so nothing is typed in.
 function feedback(state: State, { activityId, text, start: now }: Extract<HiveEvent, { type: 'feedback' }>): Reduced {
   const id = liveTaskId(state, activityId);
+  if (isMergingNow(activityOf(state, id))) return none(state); // #1240: the host is taking a merge: the route refused it first
   const waited = answerWait(state, activityId, { kind: 'feedback', text });
   const answered = waited === undefined ? answerFeedback(state, id, text) ?? typeFeedback(state, id, text) : undefined;
   if (answered) return answered;
@@ -754,6 +758,12 @@ const isWrittenGoal = (state: State, task: Task): boolean => {
 function decompositionIssue(state: State, { taskId: id, id: key, number }: Extract<HiveEvent, { type: 'decompositionIssue' }>): State {
   const task = state.tasks.find((c) => taskId(c) === id);
   return task ? withDecompositionIssue(state, task, key, number) : state;
+}
+
+// #1240: the PR a decomposition's write opened, on the task's record like one its session reported
+function withDecompositionPr(state: State, { taskId: id, url }: Extract<HiveEvent, { type: 'decompositionPr' }>): State {
+  const task = state.tasks.find((c) => taskId(c) === id);
+  return task ? withPr(state, task, url) : state;
 }
 
 // #783: the target of a decomposition's first press, keyed by task as decompositionIssue is

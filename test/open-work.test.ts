@@ -31,6 +31,8 @@ const waiting = (conditions: WaitCondition[], passed: WaitCondition[] = []): { s
 });
 const CI: Partial<Activity> = { ci: { stage: 'ci', since: AT, reran: [] }, wait: { stage: 'ci', since: AT, passed: [] } };
 const WAIT: Partial<Activity> = { wait: { stage: 'review', since: AT, passed: [] } };
+const MERGING: Partial<Activity> = { approval: { since: AT, merge: { state: 'running', prs: [{ url: 'https://github.com/o/r/pull/7', method: 'squash', head: 'a'.repeat(40), state: 'checks' }] } } };
+const REFUSED: Partial<Activity> = { approval: { since: AT, merge: { ...MERGING.approval!.merge!, state: 'refused' } } };
 const CI_STAGES = chained([waitStage('ci', ['ci']), waitStage('review', ['approval'])]);
 
 test('a task\'s stage run, free session, terminal and command are one group, and a local activity\'s is titled by its workspace (#1201)', () => {
@@ -76,6 +78,12 @@ test('a wait holds the shutdown only while its ci is pending, and survives a qui
   assert.deepEqual([quit(shell), holds(shell)], [[{ title: '#1 Fix login', items: [{ kind: 'terminal' }] }], []]);
 });
 
+test('an approval\'s running merge holds the shutdown under its task\'s stage and survives a quit; a refused one holds nothing (#1240)', () => {
+  const merging = stateOf({}, MERGING);
+  assert.deepEqual([quit(merging), holds(merging)], [[], [{ title: '#1 Fix login', items: [{ kind: 'stage', name: 'dev' }] }]]);
+  assert.deepEqual(holds(stateOf({}, REFUSED)), []);
+});
+
 test('Quit names the experiments isInterrupted accepts, the shutdown the running and sleeping ones (#1201)', () => {
   const state = stateOf({ benchmark: { experiments: (['draft', 'running', 'sleeping', 'done', 'cancelled'] as const).map((status) => experiment({ id: status, name: status, status })) } });
   assert.deepEqual(stoppedByQuit(state, (e) => e.id === 'done').experiments, ['done']);
@@ -95,6 +103,7 @@ test('the shutdown\'s list is empty exactly when an armed tick shuts the compute
     'a stage run': stateOf({ workers: [worker('a')] }), 'a free session': stateOf({ workers: [worker('a', { freeSession: true })] }),
     'a commands stage': stateOf({ workers: [HELD] }, COMMANDS), 'an evaluate stage': stateOf({ workers: [HELD] }, EVALUATE),
     'a wait checking ci': stateOf(CI_STAGES, CI), 'a wait on approval': stateOf(CI_STAGES, WAIT), 'a wait on ci and approval': waiting(['approval', 'ci']).state,
+    'an approval merging': stateOf({}, MERGING), 'an approval\'s merge refused': stateOf({}, REFUSED),
     'the same with ci passed': waiting(['approval', 'ci'], ['ci']).state,
     'a draft': withStatus('draft'), 'a running experiment': withStatus('running'), 'a sleeping one': withStatus('sleeping'), 'a done one': withStatus('done'),
   };

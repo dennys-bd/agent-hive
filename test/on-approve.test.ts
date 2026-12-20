@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalMerges, approvalPrs, approveActions, createsPending, mergeOrder, missingConditions, pendingConditions } from '../src/on-approve.js';
+import { approvalMerges, approvalPrs, approveActions, createsPending, currentMerge, mergeOrder, missingConditions, pendingConditions } from '../src/on-approve.js';
 import { initialState } from '../src/orchestrator.js';
-import type { Stage, State, Task, TaskPr } from '../src/types.js';
+import type { ApprovalMerge, ApprovalMergePr, Stage, State, Task, TaskPr } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
@@ -48,4 +48,11 @@ test('a wait that merges names the conditions still to pass, while a PR is open 
   assert.deepEqual(pendingConditions(stateOf(wait, {}, [], work), TASK), []);
   assert.deepEqual(missingConditions(stateOf(wait, {}, [], work), TASK), ['ci'], 'before its PR opens too');
   assert.deepEqual(pendingConditions(stateOf({ ...wait, onApprove: [] }, {}, [pr('app', 1)], work), TASK), []);
+});
+
+test('currentMerge is the first PR not merged, with its place; none once every one is (#1240)', () => {
+  const pr = (n: number, state: ApprovalMergePr['state']): ApprovalMergePr => ({ url: `https://github.com/acme/app/pull/${n}`, method: 'squash', head: 'a', state });
+  const merge: ApprovalMerge = { state: 'running', prs: [pr(1, 'merged'), pr(2, 'checks'), pr(3, 'queued')] };
+  assert.deepEqual(currentMerge(merge), { pr: merge.prs[1], n: 2, m: 3 });
+  assert.equal(currentMerge({ state: 'running', prs: [pr(1, 'merged')] }), undefined);
 });

@@ -3,7 +3,7 @@ import { decompositionPending, PR_KEY, recordedIssues } from './decomposition.js
 import { openPrs, prGroups, prNumber } from './pull-requests.js';
 import { checksApproval } from './stage-agent.js';
 import { stageOf } from './tasks.js';
-import type { ApproveAction, Stage, State, Task, TaskPr, WaitCondition } from './types.js';
+import type { Activity, ApprovalMerge, ApprovalMergePr, ApproveAction, Stage, State, Task, TaskPr, WaitCondition } from './types.js';
 
 // What approving a task does in its stage (#1240): the stage's onApprove read against the task. Pure and free of node modules, since the page
 // reads it too. Whether there is somewhere to write a decomposition is the config's, so server-approval.ts and task-state.ts add it.
@@ -47,3 +47,18 @@ export function missingConditions(state: Work, task: Task): WaitCondition[] {
 
 /** Those conditions while a PR is open (#1240): what keeps the approval from merging now. */
 export const pendingConditions = (state: Work, task: Task): WaitCondition[] => (approvalPrs(state, task).length === 0 ? [] : missingConditions(state, task));
+
+type Merging = Pick<Activity, 'approval'> | undefined;
+
+/** Whether the activity's approval is merging (#1240): between its press and its end, a wait for checks included. */
+export const isApprovalMerging = (activity: Merging): boolean => activity?.approval?.merge?.state === 'running';
+
+/** Whether the host is taking a merge of it right now (#1240): the one moment its feedback must not answer. */
+export const isMergingNow = (activity: Merging): boolean =>
+  isApprovalMerging(activity) && activity?.approval?.merge?.prs.some((pr) => pr.state === 'merging') === true;
+
+/** The PR a run is on (#1240): the first not merged yet, with its place in the list; none once every one is. */
+export function currentMerge({ prs }: ApprovalMerge): { pr: ApprovalMergePr; n: number; m: number } | undefined {
+  const at = prs.findIndex((pr) => pr.state !== 'merged');
+  return at < 0 ? undefined : { pr: prs[at], n: at + 1, m: prs.length };
+}
