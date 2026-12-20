@@ -56,7 +56,7 @@ test('the local drafts are written, edited, removed and submitted to a local ses
   assert.equal((await send(h.base, 'DELETE', `${LOCAL}/drafts/${gone.id}`)).status, 200);
   assert.equal((await send(h.base, 'PUT', `${LOCAL}/default-session`, { session: SESSION_LOCAL })).status, 200);
   const res = await send(h.base, 'POST', `${LOCAL}/submit`, { kind: 'design', to: SESSION_LOCAL });
-  assert.deepEqual([res.status, await res.json()], [200, { failed: [] }]);
+  assert.deepEqual([res.status, await res.json()], [200, { failed: [], reached: [SESSION_LOCAL] }]);
   assert.deepEqual(h.delivered.map((d) => d.to), [SESSION_LOCAL]);
   assert.equal(h.delivered[0].text.match(/^Design comment \d+ on \S+ \(conversation [^)]+\):$/gm)?.length, 2);
   const file = await h.file();
