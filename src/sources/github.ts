@@ -8,7 +8,7 @@ import { cliGql } from './github-gql.js';
 import { facetsOf, filterOptionsFrom, matchesFilter, ME, splitBlocked, usesMe } from './github-filter.js';
 import type { Logger } from '../log.js';
 import {
-  ARCHIVE_ITEM, CLOSE_ISSUE, COMMENTS, DELETE_ISSUE, DELETE_ITEM, ITEMS, PROJECTS, PROJECT_FIELDS, SELECT_FIELDS,
+  ARCHIVE_ITEM, COMMENTS, DELETE_ISSUE, DELETE_ITEM, ITEMS, PROJECTS, PROJECT_FIELDS, SELECT_FIELDS,
   SET_OPTION, VIEWER, type CommentsData, type FieldsData, type GhIssueRelations, type GhItemNode, type GhOption,
   type ProjectsData, type SelectFieldsData, type ViewerData,
 } from './github-queries.js';
@@ -23,7 +23,7 @@ import { sourceLogin } from '../read-model/rows.js';
 import { readProject, storedProject, type ProjectRead } from './github-project.js';
 import { groupUnderEpics, inheritedBlockers, inPlace, statusOf, treeFields, treeLinks, type TreeLinks } from './github-tree.js';
 import { createTreeMembers } from './github-tree-members.js';
-import { applyOffProject, closeVariables, readOneItem } from './github-item.js';
+import { applyOffProject, closeIssue, readOneItem } from './github-item.js';
 
 export { groupUnderEpics, treeLinks, type TreeLinks } from './github-tree.js';
 
@@ -291,7 +291,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
       case 'remove': await gql(DELETE_ITEM, item); return;
       case 'close':
         if (issueId === undefined) throw new Error('"close" needs an issue, not a draft or a pull request');
-        await gql(CLOSE_ISSUE, await closeVariables(gql, issueId, content?.url, action));
+        await closeIssue(gql, issueId, content?.url, action);
         return;
       case 'delete': await (issueId === undefined ? gql(DELETE_ITEM, item) : gql(DELETE_ISSUE, { issueId })); return;
     }

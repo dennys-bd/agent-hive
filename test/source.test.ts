@@ -8,7 +8,7 @@ import { PROJECT_ITEM_LIMIT } from '../src/sources/github-pages.js';
 import { citedColumns, itemSource } from '../src/tasks.js';
 import { parseConfig } from '../src/config.js';
 import { MAIN_FLOW } from '../src/flows.js';
-import type { FieldWrite, Item, ProjectView, SourceItemRead, Source, SourceConfig, SourceSpec, TaskFilter, TaskRule } from '../src/types.js';
+import type { FieldWrite, Gql, Item, ProjectView, SourceItemRead, Source, SourceConfig, SourceSpec, TaskFilter, TaskRule } from '../src/types.js';
 import { SourceNotConnectedError } from '../src/source-errors.js';
 import type { JiraCredential } from '../src/credentials.js';
 import { EPICS, JIRA_ENTRY, SOURCE, STAGES, FILTER, FIXED, chained, combConfig, fakeGql, fakeLog, goneItem, move } from './fakes.js';
@@ -174,6 +174,26 @@ test('apply on an item the listing does not hold (#568): close and delete resolv
     ['issueId', { owner: 'acme', name: 'r', number: 9 }], ['closeIssue', { issueId: 'N9' }],
     ['issueId', { owner: 'acme', name: 'r', number: 9 }], ['deleteIssue', { issueId: 'N9' }],
   ]);
+});
+
+test('apply (#1282): a close GitHub refuses on an issue it has just closed resolves, on the Project and off it, bare or with a reason', async () => {
+  const closed = { repository: { issue: { number: 1, title: 'T', url: URL1, state: 'CLOSED' } } };
+  const base = { fields, items: page([linked(1)]), relations: {}, issueByNumber: closed, issueId: { repository: { issue: { id: 'N9' } } } };
+  for (const itemId of ['I1', 'PVTI_9']) {
+    for (const action of [{ type: 'close' }, { type: 'close', reason: 'wontDo' }] as const) {
+      const fake = fakeGql({ ...base, closeIssue: {} });
+      const gql: Gql = async (query, variables) => {
+        const result = await fake.gql(query, variables);
+        if (fake.calls[fake.calls.length - 1].name === 'closeIssue') throw new Error('Could not close the issue.');
+        return result;
+      };
+      const source = createSource(config, { gql });
+      await source.resolveFields();
+      await source.listItems();
+      await source.apply(itemId, action, URL1);
+      assert.equal(fake.calls.filter((c) => c.name === 'issueByNumber').length, 1, `${itemId} ${JSON.stringify(action)}: read once after the refusal`);
+    }
+  }
 });
 
 test('listItems returns the issues in any cited column with the column name, in source order', async () => {

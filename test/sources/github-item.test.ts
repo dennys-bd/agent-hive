@@ -4,7 +4,7 @@ import { openReadModel } from '../../src/read-model/db.js';
 import type { ItemStore } from '../../src/read-model/items.js';
 import type { RefetchOutcome } from '../../src/read-model/loop.js';
 import type { IssueRow } from '../../src/read-model/rows.js';
-import { readOneItem, type ItemReadContext } from '../../src/sources/github-item.js';
+import { closeIssue, readOneItem, type ItemReadContext } from '../../src/sources/github-item.js';
 import type { GhItemFieldsNode, GhItemNode } from '../../src/sources/github-queries.js';
 import { statusOf } from '../../src/sources/github-tree.js';
 import { parseConfig } from '../../src/config.js';
@@ -171,4 +171,42 @@ test('item answers closed with its column for a closed issue on the Project, wit
 
 test('item before resolveFields rejects, as fieldsOf does (#567)', async () => {
   await assert.rejects(createSource(specWith(), { gql: fakeGql({}).gql }).item('PVTI_1', URL1), /source not resolved/);
+});
+
+// #1282: a Project workflow can close the issue before the Hive's own close lands; GitHub then refuses it, and the issue is closed all the same
+const REFUSED = new Error('Could not close the issue.');
+const refusing = (live: Record<string, unknown>): ReturnType<typeof fakeGql> => {
+  const fake = fakeGql(live);
+  const gql: Gql = async (query, variables) => {
+    const result = fake.gql(query, variables);
+    if (fake.calls[fake.calls.length - 1].name === 'closeIssue') throw REFUSED;
+    return result;
+  };
+  return { calls: fake.calls, gql };
+};
+const live = (state: string | null) => ({ issueByNumber: { repository: { issue: state === null ? null : { number: 1, title: 'T', url: URL1, state } } }, closeIssue: {} });
+
+test('closeIssue (#1282): a close GitHub refuses on an issue that is closed already resolves, and it keeps the reason it was closed with', async () => {
+  const { gql, calls } = refusing(live('CLOSED'));
+  await closeIssue(gql, 'N1', URL1, { type: 'close', reason: 'wontDo' });
+  assert.deepEqual(names(calls), ['closeIssue', 'issueByNumber']);
+  assert.deepEqual(calls[0].variables, { issueId: 'N1', stateReason: 'NOT_PLANNED' });
+  assert.deepEqual(calls[1].variables, { owner: 'acme', name: 'r', number: 1 });
+});
+
+test('closeIssue (#1282): a refused close on an open or missing issue rejects with GitHub\'s own words', async () => {
+  for (const state of ['OPEN', null]) await assert.rejects(closeIssue(refusing(live(state)).gql, 'N1', URL1, { type: 'close' }), REFUSED);
+});
+
+test('closeIssue (#1282): a refused close whose re-read fails, or whose url names no issue, rejects with the original error', async () => {
+  await assert.rejects(closeIssue(refusing({ closeIssue: {} }).gql, 'N1', URL1, { type: 'close' }), REFUSED); // issueByNumber missing: the double rejects
+  const { gql, calls } = refusing(live('CLOSED'));
+  await assert.rejects(closeIssue(gql, 'N1', 'not a url', { type: 'close' }), REFUSED);
+  assert.deepEqual(names(calls), ['closeIssue'], 'no issue to read');
+});
+
+test('closeIssue (#1282): an accepted close makes no extra read', async () => {
+  const { gql, calls } = fakeGql({ closeIssue: {} });
+  await closeIssue(gql, 'N1', URL1, { type: 'close' });
+  assert.deepEqual(names(calls), ['closeIssue']);
 });
