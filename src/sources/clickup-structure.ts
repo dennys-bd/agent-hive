@@ -1,4 +1,5 @@
 import { WireError } from '../read-model/normalize.js';
+import type { SourceItem } from '../read-model/source-items.js';
 import { ClickupHttpError } from './clickup-fetch.js';
 import { type ClickupCall, type ClickupScope, idPart, memberName, recordOf, recordsOf, textOf } from './clickup-queries.js';
 import { arrayAt, type Json, recordAt, textAt } from './jira-queries.js';
@@ -13,6 +14,8 @@ export interface ClickupList extends ClickupEntry { overridesStatuses: boolean; 
 /** parentId: the Folder a subfolder is nested in; ClickUp answers them all in one flat list. */
 export interface ClickupFolder extends ClickupEntry { parentId: string | null; lists: ClickupList[] }
 export interface ClickupScopeRead { state: 'live' | 'deleted' | 'archived'; name: string; spaceId: string; statuses: ClickupStatus[] }
+/** A scope's Lists: their ids, and the union of their statuses. */
+export interface ClickupScopeLists { listIds: string[]; statuses: ClickupStatus[] }
 export interface ClickupFieldDef extends ClickupEntry { type: string; options: string[] | null }
 
 const NOT_FOUND = 404;
@@ -98,17 +101,30 @@ function unionOf(lists: readonly ClickupStatus[][]): ClickupStatus[] {
   return [...byName.values()].sort(byType);
 }
 
-/** The union of the statuses of a scope's Lists, Folders' first. `read` is readScope's answer, whose statuses a folderless List inherits. A List
- * costs a request of its own only when the answer that lists it leaves its statuses out and it does not inherit the Space's. */
-export async function readScopeStatuses(call: ClickupCall, scope: ClickupScope, read: ClickupScopeRead): Promise<ClickupStatus[]> {
-  if (scope.kind === 'list') return unionOf([read.statuses]);
+/** The Lists of a scope, Folders' first, with the union of their statuses. `read` is readScope's answer, whose statuses a folderless List
+ * inherits. A List costs a request of its own only when the answer that lists it leaves its statuses out and it does not inherit the Space's. */
+export async function readScopeLists(call: ClickupCall, scope: ClickupScope, read: ClickupScopeRead): Promise<ClickupScopeLists> {
+  if (scope.kind === 'list') return { listIds: [scope.id], statuses: unionOf([read.statuses]) };
   const folders = await readFolders(call, read.spaceId);
   const nested = (scope.kind === 'folder' ? under(folders, scope.id) : folders).flatMap((f) => f.lists);
   const folderless = scope.kind === 'folder' ? [] : await readFolderlessLists(call, read.spaceId);
   const statuses: ClickupStatus[][] = [];
   for (const list of nested) statuses.push(list.statuses ?? await readListStatuses(call, list.id));
   for (const list of folderless) statuses.push(list.statuses ?? (list.overridesStatuses ? await readListStatuses(call, list.id) : read.statuses));
-  return unionOf(statuses);
+  return { listIds: [...nested, ...folderless].map((list) => list.id), statuses: unionOf(statuses) };
+}
+
+export const readScopeStatuses = async (call: ClickupCall, scope: ClickupScope, read: ClickupScopeRead): Promise<ClickupStatus[]> =>
+  (await readScopeLists(call, scope, read)).statuses;
+
+/** Whether a task, as clickup-item.ts maps it, lives in the scope (#1247), by its home List. A Folder's scope includes its subfolders, so a
+ * task of another Folder costs one read of its Space's. One with no Folder is in none. */
+export async function isInScope(call: ClickupCall, scope: ClickupScope, { listId, folderId, spaceId }: SourceItem['data']): Promise<boolean> {
+  if (scope.kind === 'list') return listId === scope.id;
+  if (scope.kind === 'space') return spaceId === scope.id;
+  if (folderId === scope.id) return true;
+  if (typeof folderId !== 'string' || typeof spaceId !== 'string') return false;
+  return under(await readFolders(call, spaceId), scope.id).some((folder) => folder.id === folderId);
 }
 
 /** The team's members by the name a task's assignees are stored under. There is no read of one team: GET /team answers them all. */

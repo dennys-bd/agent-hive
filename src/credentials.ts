@@ -246,6 +246,14 @@ export async function updateClickupCredentials(
   }, env);
 }
 
+/** #1247: the user's name as /v2/user answers it. Written only while the team's login is still that user's and the name changed. */
+export async function renewClickupName(team: string, userId: string, name: string, env?: NodeJS.ProcessEnv): Promise<void> {
+  await updateClickupCredentials((stored) => {
+    const entry = Object.hasOwn(stored, team) ? stored[team] : undefined;
+    return entry === undefined || entry.userId !== userId || entry.name === name ? undefined : { ...stored, [team]: { ...entry, name } };
+  }, env);
+}
+
 export async function removeClickupCredential(team: string, env?: NodeJS.ProcessEnv): Promise<void> {
   // nothing to remove, nothing written: an unreadable file reads as {} and a rewrite would drop every other login
   await updateCredentials((current) => {

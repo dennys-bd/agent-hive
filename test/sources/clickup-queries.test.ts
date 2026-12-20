@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WireError } from '../../src/read-model/normalize.js';
-import { type ClickupScope, isoOfMs, listTasks, memberName, readComments, readTask, readTaskByCustomId, scopeKey } from '../../src/sources/clickup-queries.js';
+import { type ClickupScope, isoOfMs, listTasks, memberName, putStatus, readComments, readTask, readTaskByCustomId, readUser, scopeKey } from '../../src/sources/clickup-queries.js';
 import { at, fakeClickup, iso, page, queryOf, task, TASKS, TEAM } from './clickup-fakes.js';
 
 const LIST: ClickupScope = { kind: 'list', id: '901' };
@@ -79,4 +79,23 @@ test('a date is a string or a number of milliseconds, and a member is named by u
   assert.deepEqual([isoOfMs(at(1)), isoOfMs(Number(at(1))), isoOfMs('soon'), isoOfMs(null), isoOfMs('')], [iso(1), iso(1), undefined, undefined, undefined]);
   assert.deepEqual([memberName({ username: 'Ana Lima', email: 'ana@example.com' }), memberName({ username: null, email: 'ana@example.com' }), memberName({}), memberName(null)],
     ['Ana Lima', 'ana@example.com', undefined, undefined]);
+});
+
+test('a status is written by name on the task alone, and an id that is not one is refused before the call (#1247)', async () => {
+  const sent: unknown[] = [];
+  const call = async (path: string, init?: RequestInit): Promise<unknown> => { sent.push([init?.method, path, init?.body]); return {}; };
+  await putStatus(call, 'abc1', 'In Review');
+  assert.deepEqual(sent, [['PUT', '/v2/task/abc1', '{"status":"In Review"}']]);
+  await assert.rejects(putStatus(call, 'a/b', 'done'), /clickup id is not one/);
+  assert.equal(sent.length, 1);
+});
+
+test('the connected user is an id and the name a task\'s assignees are stored under (#1247)', async () => {
+  const { call } = fakeClickup({ '/v2/user': [
+    { user: { id: 7, username: 'Ana Lima', email: 'ana@example.com' } }, { user: { id: '7', username: null, email: 'ana@example.com' } }, { user: { id: 7 } }, { user: null },
+  ] });
+  assert.deepEqual(await readUser(call), { id: '7', name: 'Ana Lima' });
+  assert.deepEqual(await readUser(call), { id: '7', name: 'ana@example.com' });
+  assert.deepEqual(await readUser(call), { id: '7' });
+  await assert.rejects(readUser(call), WireError);
 });
