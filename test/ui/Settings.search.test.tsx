@@ -57,7 +57,7 @@ const byView = (entries: readonly SettingEntry[]): Map<string, SettingEntry[]> =
 
 test('every entry lands on an element once its view is open: a workspace, a source, a stage and a language included (#689)', () => {
   const draft = draftFrom(info);
-  const entries = settingsEntries(draft, SETTINGS_SECTIONS, TOURS);
+  const entries = settingsEntries(draft, SETTINGS_SECTIONS, info.agents, TOURS);
   expect(new Set(entries.map((e) => e.view.section))).toEqual(new Set(SETTINGS_SECTIONS));
   for (const key of ['source', 'stage', 'language'] as const) expect(entries.some((e) => e.view[key] !== undefined), key).toBe(true);
   for (const [view, list] of byView(entries)) {
@@ -134,4 +134,36 @@ test('the tour is found on every OS, the Developer Tools permission only where i
     expect(screen.queryAllByRole('option')).toHaveLength(found);
     unmount();
   }
+});
+
+test('the plan sidebar switch is found by its name and its synonyms, and a pick opens the advanced section and focuses it (#1261)', async () => {
+  const user = userEvent.setup();
+  for (const query of ['barra lateral de plano', 'rascunho de plano', 'plan sidebar']) {
+    const { unmount } = render(<Settings info={info} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    await pickFirst(user, query);
+    const control = await screen.findByLabelText(t('settings.agents.planSidebar'));
+    await waitFor(() => expect(control).toHaveFocus());
+    expect(control.closest('details')?.open, query).toBe(true);
+    unmount();
+  }
+}, 30_000);
+
+test('with claude disabled the pick still shows the switch, and the focus goes to claude\'s enabled switch, since an inert field takes none (#1261)', async () => {
+  const user = userEvent.setup();
+  if (info.config === undefined) throw new Error('the fixture has a config');
+  const disabled: SettingsInfo = { ...info, config: { ...info.config, defaultAgent: 'codex', agentEnabled: { claude: false, codex: true, copilot: false } } };
+  render(<Settings info={disabled} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  await pickFirst(user, 'barra lateral de plano');
+  const enabled = await screen.findByRole('switch', { name: t('settings.agents.enabled.of', { agent: 'claude' }) });
+  await waitFor(() => expect(enabled).toHaveFocus());
+  const block = document.getElementById(settingAnchor('settings.agents.planSidebar'));
+  expect(block).toHaveClass('setting-highlight');
+  expect(block?.closest('details')?.open).toBe(true);
+});
+
+test('a claude boot did not find has no plan sidebar in the search: its card shows no fields (#1261)', () => {
+  const missing = info.agents.map((a) => (a.agent === 'claude' ? { ...a, available: false } : a));
+  const anchors = (agents: SettingsInfo['agents']): string[] => settingsEntries(draftFrom(info), SETTINGS_SECTIONS, agents, TOURS).map((e) => e.anchor);
+  expect(anchors(info.agents)).toContain(settingAnchor('settings.agents.planSidebar'));
+  expect(anchors(missing)).not.toContain(settingAnchor('settings.agents.planSidebar'));
 });
