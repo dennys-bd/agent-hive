@@ -32,14 +32,17 @@ export const withAgents = (flow: BenchFlow, defaultAgent: Config['defaultAgent']
   ({ ...flow, stages: flow.stages.map((s) => frozenAgent(s, defaultAgent)) });
 
 // from/onStart talk to a source the run does not have. after is dropped too: a delayed deleteActivity ("Done · 5d") would hold every run
-// until its timeout, and so is maxWorkers: 0, which would pause the run for as long. approval stays: the run presses its own approvals (#1090)
+// until its timeout, and so is maxWorkers: 0, which would pause the run for as long. approval stays: the run presses its own approvals (#1090);
+// what it merges goes, since a run has no PR (#1240)
 function benchStage(stage: Stage, defaultAgent: Config['defaultAgent']): { stage: BenchStage; dropped: string[] } {
-  const { from, onStart, after, maxWorkers, ...rest } = stage;
+  const { from, onStart, after, maxWorkers, onApprove, ...rest } = stage;
   const dropped = [
     isFilled(from) ? `${stage.name}.from` : '', isFilled(onStart) ? `${stage.name}.onStart` : '',
     after === undefined ? '' : `${stage.name}.after`, maxWorkers === undefined ? '' : `${stage.name}.maxWorkers`,
+    onApprove?.includes('merge') === true ? `${stage.name}.onApprove: merge` : '',
   ].filter((d) => d !== '');
-  return { stage: frozenAgent(rest, defaultAgent), dropped };
+  const kept = onApprove === undefined ? rest : { ...rest, onApprove: onApprove.filter((action) => action !== 'merge') };
+  return { stage: frozenAgent(kept, defaultAgent), dropped };
 }
 
 // sources move a card the run does not have; approved and feedback stay, since the copy keeps its approvals (#1090)

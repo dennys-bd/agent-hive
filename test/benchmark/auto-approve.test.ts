@@ -7,9 +7,9 @@ import { NO_PRESS, snap, task, watchTask } from './fixtures.js';
 
 const AT = '2026-12-01T10:00:00.000Z';
 const approval = { approval: { since: AT } };
-// The i-th task's record holds a decomposition not written yet (#865): its gate goes through the decomposition, not the plain approve
+// The i-th task's record holds a decomposition not written yet (#865) and its stage creates tasks (#1240): its gate goes through the decomposition, not the plain approve
 const pendingAt = (s: Snapshot, i: number): Snapshot =>
-  ({ ...s, activityRecords: s.activityRecords.map((r, j) => (j === i ? { ...r, result: { decomposition: 'docs/decomposition.md' } } : r)) });
+  ({ ...s, stages: [{ name: s.tasks[i].stage ?? '', from: {}, approval: true, onApprove: ['createTasks'] }], activityRecords: s.activityRecords.map((r, j) => (j === i ? { ...r, result: { decomposition: 'docs/decomposition.md' } } : r)) });
 
 test('gatesOf: every watched task awaiting approval on a stage that is not manual, in seed order, the decomposition told apart (#1090)', () => {
   const watch = startWatch([watchTask(1), watchTask(2), watchTask(3), watchTask(4)]);
@@ -18,6 +18,7 @@ test('gatesOf: every watched task awaiting approval on a stage that is not manua
     { activityId: 'act-1', taskId: 'MON-1', key: 'T1', stage: 'Build', isDecomposition: false },
     { activityId: 'act-2', taskId: 'MON-2', key: 'T2', stage: 'decompose', isDecomposition: true },
   ]);
+  assert.equal(gatesOf(watch, { ...state, stages: [] }, ['Review'])[1].isDecomposition, false, 'a stage that does not create tasks is plainly approved (#1240)');
 });
 
 test("entryOf: the suggested entry, else the offered one on the run's entry stage, else none (#1090)", () => {

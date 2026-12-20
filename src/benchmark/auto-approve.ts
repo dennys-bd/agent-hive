@@ -1,7 +1,7 @@
 // #1090: a benchmark run presses its own gates, through the run daemon's own routes, as a person would press them: which watched tasks hold
 // one, where a decomposition's tree goes, and the presses. The watcher calls it between a read and that read's progress.
-import { activityOf, resultOf } from '../activities.js';
-import { decompositionPending } from '../decomposition.js';
+import { activityOf } from '../activities.js';
+import { createsPending } from '../on-approve.js';
 import type { DecompositionHive, Intervention, TaskEntry } from '../types.js';
 import type { Snapshot, WatchDeps, WatchState } from './watcher.js';
 
@@ -17,14 +17,14 @@ type PressDeps = Pick<WatchDeps, 'client' | 'now' | 'entryStage'>;
 
 const NO_ENTRY = 'no entry to write the decomposition in';
 
-/** Every watched task awaiting approval on a stage that is not manual, in seed order (decision 2). A pending decomposition goes through its
- *  own route, since the approve route refuses it (decision 3). */
+/** Every watched task awaiting approval on a stage that is not manual, in seed order (decision 2). Tasks still to create (#1240) go through their
+ *  own route, since the approve route refuses them (decision 3). */
 export function gatesOf(watch: WatchState, snapshot: Snapshot, manualStages: readonly string[]): Gate[] {
   return watch.tasks.flatMap(({ itemId, key }): Gate[] => {
     const task = snapshot.tasks.find((t) => t.item.itemId === itemId);
     const activity = activityOf(snapshot, itemId);
     if (task?.stage === undefined || activity?.approval === undefined || manualStages.includes(task.stage)) return [];
-    return [{ activityId: activity.id, taskId: task.item.id, key, stage: task.stage, isDecomposition: decompositionPending(resultOf(snapshot, itemId)) }];
+    return [{ activityId: activity.id, taskId: task.item.id, key, stage: task.stage, isDecomposition: createsPending(snapshot, task) }];
   });
 }
 

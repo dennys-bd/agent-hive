@@ -10,7 +10,7 @@ const UNREACHABLE_MAX = 4; // failed reads in a row before the run is an error: 
 /** #1151: the run's own rule floor, which the /events first frame carries beside the State (server.ts, effectiveLimits) */
 export type HeldLimits = Pick<EffectiveLimits, 'floor' | 'signalRules' | 'capRules'>;
 // #629: a task's error and stopped, and a worker's task, are read through its activity
-export type Snapshot = Pick<State, 'tasks' | 'workers' | 'activities' | 'activityRecords' | 'slept'> & { effective?: HeldLimits }; // slept is optional in State
+export type Snapshot = Pick<State, 'tasks' | 'stages' | 'workers' | 'activities' | 'activityRecords' | 'slept'> & { effective?: HeldLimits }; // slept is optional in State
 /** A task of the run (#473): its item id in the run's Hive, and the seed's key and title, which name it outside the run (no token in them). */
 export interface WatchTask { itemId: string; key: string; title: string; blockedBy: string[] }
 export interface StageEntry { stage: string; at: string }

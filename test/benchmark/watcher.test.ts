@@ -267,7 +267,7 @@ test("an adopted child's error ends the run, and delivered and total count the c
 
 const gated = { approval: { since: AT.toISOString() } };
 const pending = (s: Snapshot): Snapshot =>
-  ({ ...s, activityRecords: s.activityRecords.map((r, i) => (i === 0 ? { ...r, result: { decomposition: 'docs/decomposition.md' } } : r)) });
+  ({ ...s, stages: [{ name: 'decompose', from: {}, approval: true, onApprove: ['createTasks'] }], activityRecords: s.activityRecords.map((r, i) => (i === 0 ? { ...r, result: { decomposition: 'docs/decomposition.md' } } : r)) });
 
 test('watchRun approves a gate the run holds before it reports the progress, once, as an intervention by the run (#1090)', async () => {
   const c = client([snap([task(1, 'Build')], [], [gated]), snap([task(1, D)])]);
