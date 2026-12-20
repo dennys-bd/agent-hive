@@ -302,3 +302,34 @@ test("a Jira source's search entries name its site, project and keys, and no Git
   }
   for (const label of ['settings.owner', 'settings.epicDeleteActivity'] as const) expect(anchors).not.toContain(settingAnchor(label, JIRA_ROW.id));
 });
+
+const CLICKUP_ROW: SourceDraft = {
+  ...emptySource('hive'), name: 'sprint', type: 'clickup', epics: 'show',
+  clickup: { team: '9001', scope: { space: '701', folders: [] }, createList: '901', subtasks: true },
+};
+
+test('a ClickUp source shows what every type shares, no GitHub or Jira field, and no milestone or repository criterion (#1247)', async () => {
+  render(<Harness source={CLICKUP_ROW} onDraft={vi.fn()} onRemove={vi.fn()} />);
+  expect(screen.getByLabelText(t('settings.sources.name'))).toHaveValue('sprint');
+  expect(screen.getByLabelText(t('settings.sourceType'))).toHaveValue('ClickUp');
+  expect(screen.getByRole('switch', { name: t('settings.sources.qualifyId') })).toBeInTheDocument();
+  expect(screen.getByLabelText(t('settings.epics'))).toBeInTheDocument();
+  for (const name of [t('settings.source.filter'), t('settings.taskProps.title')]) expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { level: 2, name: t('settings.source.jira.keys') })).not.toBeInTheDocument();
+  for (const label of ['settings.owner', 'settings.project', 'settings.source.repository', 'settings.source.jira.site', 'settings.source.jira.project'] as const) {
+    expect(screen.queryByLabelText(t(label))).not.toBeInTheDocument();
+  }
+  for (const hint of ['settings.source.epicsHint', 'settings.source.jira.epicsHint'] as const) expect(screen.queryByText(t(hint))).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: t('settings.filter.add') }));
+  fireEvent.click(screen.getByRole('combobox', { name: t('settings.filter.field') }));
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent))
+    .toEqual([t('settings.filter.field.assignee'), t('settings.filter.field.label'), t('settings.filter.field.blocked')]);
+});
+
+test("a ClickUp source's search entries name no GitHub or Jira field (#1247)", () => {
+  const anchors = sourceEntries(CLICKUP_ROW).map((e) => e.anchor);
+  for (const label of ['settings.sources.name', 'settings.source.filter', 'settings.epics', 'settings.taskProps.title'] as const) expect(anchors).toContain(settingAnchor(label, CLICKUP_ROW.id));
+  for (const label of ['settings.owner', 'settings.project', 'settings.source.jira.site', 'settings.source.jira.project', 'settings.source.jira.doneStatus', 'settings.epicDeleteActivity'] as const) {
+    expect(anchors).not.toContain(settingAnchor(label, CLICKUP_ROW.id));
+  }
+});
