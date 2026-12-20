@@ -79,7 +79,7 @@ const STATE_REASONS: Record<CloseReason, string> = { wontDo: 'NOT_PLANNED', dupl
 
 // A close's variables (#314): the reason as GitHub's state reason; a duplicate's original is named by number in the issue's own repository
 // and resolved to its node id first. A bare close sends the issue alone, as before.
-export async function closeVariables(gql: Gql, issueId: string, url: string | undefined, { reason, duplicateOf }: CloseAction): Promise<Record<string, string>> {
+async function closeVariables(gql: Gql, issueId: string, url: string | undefined, { reason, duplicateOf }: CloseAction): Promise<Record<string, string>> {
   const stated: Record<string, string> = reason === undefined ? { issueId } : { issueId, stateReason: STATE_REASONS[reason] };
   if (duplicateOf === undefined) return stated;
   const repo = issueRepo(url ?? '');
