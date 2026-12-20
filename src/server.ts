@@ -128,7 +128,8 @@ import { EDITOR_FILE_ROUTE, editorBodyTooLarge } from './server-editor.js';
 import { registerRuleRoutes } from './server-rules.js';
 import { createClaudeAdd, setupTokenEnv } from './claude-account.js';
 import { registerClaudeAccountRoutes } from './server-claude-accounts.js';
-import { registerClickupRoutes } from './server-clickup.js';
+import { type ClickupRouteDeps, registerClickupRoutes } from './server-clickup.js';
+import { clickupColumns, clickupFilterOptions, registerClickupSettingsRoutes } from './server-clickup-settings.js';
 import { registerGitlabAccountRoutes } from './server-gitlab-accounts.js';
 import { type JiraRouteDeps, registerJiraRoutes } from './server-jira.js';
 import { jiraColumns, jiraFilterOptions, registerJiraSettingsRoutes } from './server-jira-settings.js';
@@ -1277,8 +1278,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
 
   const jiraDeps: JiraRouteDeps = { log, env: deps.credentialsEnv }; // #817, #821: one set of deps for every Jira settings route
+  const clickupDeps: ClickupRouteDeps = { log, env: deps.credentialsEnv }; // #1243, #1248: the same, for every ClickUp settings route
   app.get('/settings/source-columns', async (req: Request, res: Response) => {
     if (req.query.type === 'jira') return jiraColumns(req, res, jiraDeps); // #821: github, or no type, runs today's path below
+    if (req.query.type === 'clickup') return clickupColumns(req, res, clickupDeps); // #1248
     let spec: SourceSpec;
     try {
       // only the source and the transport matter here; the name cites no source column
@@ -1299,6 +1302,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #245: a source's filter options, which the form asks together with its columns: GitHub's below, Jira's for type=jira (#821). The number rides as text and must be one.
   app.get('/settings/filter-options', async (req: Request, res: Response) => {
     if (req.query.type === 'jira') return jiraFilterOptions(req, res, jiraDeps); // #821: github, or no type (today's callers), runs the path below
+    if (req.query.type === 'clickup') return clickupFilterOptions(req, res, clickupDeps); // #1248
     const { owner, number } = req.query;
     if (typeof owner !== 'string' || owner === '' || typeof number !== 'string' || !/^\d+$/.test(number)) {
       res.status(HTTP_BAD_REQUEST).json({ error: 'owner e number obrigatórios' });
@@ -1350,7 +1354,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   registerJiraRoutes(app, jiraDeps); // #817: next to the GitHub login, outside requireLive: the first Jira source is created in setup mode
   registerJiraSettingsRoutes(app, jiraDeps); // #821: the same, for what the form reads before the source is saved
-  registerClickupRoutes(app, { log, env: deps.credentialsEnv }); // #1243: beside Jira's, outside requireLive for the same reason
+  registerClickupRoutes(app, clickupDeps); // #1243: beside Jira's, outside requireLive for the same reason
+  registerClickupSettingsRoutes(app, clickupDeps); // #1248: the same, for what the form reads before the source is saved
   // #955: outside requireLive, next to Jira's: Settings shows the card in setup mode too. A remove waits on the save chain
   registerClaudeAccountRoutes(app, { add: claudeAdd, credentialsEnv: deps.credentialsEnv, savedAccounts: () => live?.runtime.config.accounts, queueSave, log });
   // #1048: beside Claude's, outside requireLive for the same reason; the GitLab hosts are the saved config's, none before the first save

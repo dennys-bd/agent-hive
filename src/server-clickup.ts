@@ -30,7 +30,7 @@ type Stored = Record<string, ClickupCredential>;
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
+export const isId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
 const byName = (a: ClickupTeamStatus, b: ClickupTeamStatus): number => a.teamName.localeCompare(b.teamName, 'en') || a.team.localeCompare(b.team, 'en');
 
 // Both bodies are untrusted: one that does not read is no answer at all
