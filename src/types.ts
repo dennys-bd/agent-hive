@@ -439,6 +439,10 @@ export type OnMissing = (typeof ON_MISSING)[number];
 export const CI_CHECKS = ['required', 'all', 'list'] as const;
 export type CiChecks = (typeof CI_CHECKS)[number];
 
+/** What approving a stage does before the task moves on (#1240), in the order they run. */
+export const APPROVE_ACTIONS = ['createTasks', 'merge'] as const;
+export type ApproveAction = (typeof APPROVE_ACTIONS)[number];
+
 /** One stage of the Hive's flow. The array order is the pipeline order, and it decides the fill: a task in a later stage wins a free worker
  * over one in an earlier stage, ties by the Hive's order (drag a task to change it, #316). The external source's columns keep the name "column" (#286). */
 export interface Stage {
@@ -469,6 +473,7 @@ export interface Stage {
   verdicts?: string[]; // #134: prompt stages only: the verdicts hive_done may give here, each routed by its own transition; commands and evaluate have FIXED_VERDICTS
   after?: string; // delay from the task's entry into the stage before its prompt or action may run: "30m", "12h", "5d"; absent = right away
   approval?: true; // a stage end here waits for the user's approve or feedback (#268); prompt stages only: the parser refuses it next to action
+  onApprove?: ApproveAction[]; // #1240: on a stage that asks for approval only, in APPROVE_ACTIONS order; absent or [] = approving only moves the task on
   handoff?: true; // #692: the previous stage's session writes a handoff before the task enters here; the parser refuses it next to action or session continue
   clearSession?: true; // #494: agent stages only (prompt or skill): the stage run's session leaves the task's list when a transition takes the task out
   maxWorkers?: number; // #475: the stage's own worker cap; 0 pauses its automation; absent = none. Starts by hand pass it, as they pass the global cap

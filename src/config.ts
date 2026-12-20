@@ -13,7 +13,7 @@ import { checkEntries, parseSourceTaskProps } from './task-props.js';
 import { migrateConfig } from './config-migrate.js';
 import { checkEnabledAgents, checkStageModels, parseAgentArgs, parseAgentEnabled, parseAgentModels, parseAgentTiers } from './config-agent-args.js';
 import { checkClearedResumes, checkResumedAgents, parseVerdicts } from './config-transitions.js';
-import { hiveActionRaw, refuseRetired, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
+import { hiveActionRaw, parseOnApprove, refuseRetired, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
 import { parseFork } from './fork.js';
 import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageWait, parseStageEvaluate, parseTimeout } from './run-commands.js';
 import { parseJiraSource } from './config-jira.js';
@@ -297,11 +297,12 @@ export function parseStage(raw: unknown, field: string, sources: SourceRef[]): S
   const ci = parseStageCi(raw, field); // #834: after the commands keys, so a commands key next to a wait names its own action
   const wait = parseStageWait(raw, field); // #1181: after the CI keys, which a wait checking ci takes too (#1183)
   const evaluate = parseStageEvaluate(raw, field); // #877: after the other actions' keys, so theirs name their own action
+  const onApprove = parseOnApprove(raw, field, wait); // #1240: after the wait's conditions, which say whether it asks for approval
   const verdicts = parseVerdicts(raw, field); // #134: after the action keys, so an action stage's own refusal names its action first
   return {
     name: requireString(raw.name, `${field}.name`), from,
     ...optionalString(raw.prompt, `${field}.prompt`), ...session, ...maxWorkers, ...optionalString(raw.model, `${field}.model`), ...agent, ...stageAgent,
-    ...onStart, ...action, ...commands, ...ci, ...wait, ...evaluate, ...verdicts, ...after, ...(raw.approval !== undefined && requireBoolean(raw.approval, `${field}.approval`) ? { approval: true as const } : {}),
+    ...onStart, ...action, ...commands, ...ci, ...wait, ...evaluate, ...verdicts, ...after, ...(raw.approval !== undefined && requireBoolean(raw.approval, `${field}.approval`) ? { approval: true as const } : {}), ...onApprove,
     ...(raw.handoff !== undefined && requireBoolean(raw.handoff, `${field}.handoff`) ? { handoff: true as const } : {}),
     ...(raw.clearSession !== undefined && requireBoolean(raw.clearSession, `${field}.clearSession`) ? { clearSession: true as const } : {}), // #494
   };
