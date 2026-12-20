@@ -1,0 +1,98 @@
+import { WireError } from '../read-model/normalize.js';
+import { commentToMarkdown } from './clickup-comments.js';
+import { arrayAt, type Json, MAX_PAGES, recordAt, textAt } from './jira-queries.js';
+
+/** One call to ClickUp's API, path from /v2 on. #1247 binds it from clickupFetch, so the team's credential stays in the transport. */
+export type ClickupCall = (path: string, init?: RequestInit) => Promise<unknown>;
+/** What a source reads: one Space, Folder or List, by ClickUp's id. */
+export interface ClickupScope { kind: 'space' | 'folder' | 'list'; id: string }
+/** A task as ClickUp answers it; the mapping (clickup-item.ts) checks every field it reads. */
+export type ClickupTask = Json;
+/** created as UTC ISO, body as Markdown. Threaded replies are not read. */
+export interface ClickupComment { id: string; author: string | null; created: string; body: string }
+/** Both orders come newest first. updatedSince is inclusive in practice (findings §2); archived answers only the archived tasks. */
+export interface TaskQuery { orderBy: 'created' | 'updated'; updatedSince?: number; archived?: boolean }
+
+const ID = /^[A-Za-z0-9_-]+$/;
+const MS = /^-?\d{1,14}$/; // up to the year 5138: a longer one would not fit an ISO date of four digits, which the store compares as text
+const SCOPE_FILTER = { space: 'space_ids[]', folder: 'project_ids[]', list: 'list_ids[]' } as const; // a Folder was a project once, in ClickUp's API too
+const MARKDOWN = 'include_markdown_description=true';
+
+// Lenient readers: a value of the wrong shape is no value, never a refusal
+export const recordOf = (value: unknown): Json | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : undefined);
+export const recordsOf = (value: unknown): Json[] => (Array.isArray(value) ? value.map(recordOf).filter((r): r is Json => r !== undefined) : []);
+export const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/** A ClickUp date, milliseconds as a string, as UTC ISO: the store compares dates as text. */
+export function isoOfMs(value: unknown): string | undefined {
+  const text = typeof value === 'number' ? String(value) : value;
+  return typeof text === 'string' && MS.test(text) ? new Date(Number(text)).toISOString() : undefined;
+}
+
+/** A member's name: an invited user has no username yet. Every reader names a member through here, so a filter option matches a stored value. */
+export function memberName(user: unknown): string | undefined {
+  const member = recordOf(user);
+  return textOf(member?.username) ?? textOf(member?.email);
+}
+
+/** An id from the config, a ref or an answer, checked before it enters a path or a query. */
+export function idPart(id: string): string {
+  if (!ID.test(id)) throw new Error('clickup id is not one');
+  return encodeURIComponent(id);
+}
+
+/** The read model's scope of a source: `list:901`. */
+export const scopeKey = (scope: ClickupScope): string => `${scope.kind}:${scope.id}`;
+
+/** Every task of a scope, subtasks and closed ones included, page by page: the round's cursor reads the first page alone. No page when the scope has no task.
+ * ponytail: no pacing. Some 9,000 tasks are a minute's 100 requests, and a 429 starts the read over; pace by x-ratelimit-remaining if a scope passes that. */
+export async function listTasks(call: ClickupCall, team: string, scope: ClickupScope, query: TaskQuery): Promise<ClickupTask[][]> {
+  const rest = new URLSearchParams({
+    subtasks: 'true', include_closed: 'true', order_by: query.orderBy,
+    ...(query.updatedSince === undefined ? {} : { date_updated_gt: String(query.updatedSince) }),
+    ...(query.archived === true ? { archived: 'true' } : {}),
+  });
+  // the filter is written apart: the probes sent its brackets as they are, and URLSearchParams would encode them
+  const path = `/v2/team/${idPart(team)}/task?${SCOPE_FILTER[scope.kind]}=${idPart(scope.id)}&${MARKDOWN}&${rest}`;
+  const pages: ClickupTask[][] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const body = recordAt(await call(`${path}&page=${page}`), 'clickup tasks');
+    const tasks = arrayAt(body.tasks, 'clickup tasks').map((t) => recordAt(t, 'clickup task'));
+    if (tasks.length > 0 || page > 0) pages.push(tasks); // an empty later page counts: a task may have slid off it, onto one already read
+    if (body.last_page === true || tasks.length === 0) return pages;
+  }
+  throw new WireError('clickup tasks page count');
+}
+
+/** One task by its internal id. An archived one is answered as it is. */
+export async function readTask(call: ClickupCall, id: string): Promise<ClickupTask> {
+  return recordAt(await call(`/v2/task/${idPart(id)}?${MARKDOWN}`), 'clickup task');
+}
+
+/** One task by its custom id. An unknown one answers 401 OAUTH_027, with a valid token (findings §7). */
+export async function readTaskByCustomId(call: ClickupCall, team: string, customId: string): Promise<ClickupTask> {
+  return recordAt(await call(`/v2/task/${idPart(customId)}?${MARKDOWN}&custom_task_ids=true&team_id=${idPart(team)}`), 'clickup task');
+}
+
+function commentOf(value: unknown): ClickupComment {
+  const c = recordAt(value, 'clickup comment');
+  const created = isoOfMs(c.date);
+  if (created === undefined) throw new WireError('clickup comment date');
+  return { id: textAt(c, 'id', 'clickup comment'), author: memberName(c.user) ?? null, created, body: commentToMarkdown(c.comment) };
+}
+
+/** Every comment of a task, oldest first. ClickUp answers 25 at a time, newest first, and takes the last one read as the next page's start. */
+export async function readComments(call: ClickupCall, taskId: string): Promise<ClickupComment[]> {
+  const path = `/v2/task/${idPart(taskId)}/comment`;
+  let read: ClickupComment[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const last = read.at(-1);
+    const start = last === undefined ? '' : `?start=${Date.parse(last.created)}&start_id=${idPart(last.id)}`;
+    const body = recordAt(await call(`${path}${start}`), 'clickup comments');
+    const seen = new Set(read.map((c) => c.id));
+    const fresh = arrayAt(body.comments, 'clickup comments').map(commentOf).filter((c) => !seen.has(c.id));
+    if (fresh.length === 0) return [...read].reverse();
+    read = [...read, ...fresh];
+  }
+  throw new WireError('clickup comments page count');
+}

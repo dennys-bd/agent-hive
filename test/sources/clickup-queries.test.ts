@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { WireError } from '../../src/read-model/normalize.js';
+import { type ClickupScope, isoOfMs, listTasks, memberName, readComments, readTask, readTaskByCustomId, scopeKey } from '../../src/sources/clickup-queries.js';
+import { at, fakeClickup, iso, page, queryOf, task, TASKS, TEAM } from './clickup-fakes.js';
+
+const LIST: ClickupScope = { kind: 'list', id: '901' };
+
+test('a scope filters by its own kind and is named by it', async () => {
+  for (const [kind, filter] of [['space', 'space_ids[]'], ['folder', 'project_ids[]'], ['list', 'list_ids[]']] as const) {
+    const { call, paths } = fakeClickup({ [TASKS]: [page([])] });
+    assert.deepEqual(await listTasks(call, TEAM, { kind, id: '55' }, { orderBy: 'created' }), []);
+    assert.deepEqual(Object.fromEntries(queryOf(paths[0])), {
+      [filter]: '55', subtasks: 'true', include_closed: 'true', include_markdown_description: 'true', order_by: 'created', page: '0',
+    });
+    assert.equal(scopeKey({ kind, id: '55' }), `${kind}:55`);
+  }
+});
+
+test('the cursor and archived are sent only when asked, on every page', async () => {
+  const { call, paths } = fakeClickup({ [TASKS]: [page([task('a', 2)], false), page([task('b', 1)])] });
+  const pages = await listTasks(call, TEAM, LIST, { orderBy: 'updated', updatedSince: Number(at(1)), archived: true });
+  assert.deepEqual(pages.map((p) => p.map((t) => t.id)), [['a'], ['b']]);
+  assert.deepEqual(paths.map((p) => ['page', 'order_by', 'date_updated_gt', 'archived'].map((k) => queryOf(p).get(k))),
+    [['0', 'updated', at(1), 'true'], ['1', 'updated', at(1), 'true']]);
+});
+
+test('an empty page ends the listing, and one that never ends is stopped', async () => {
+  const { call, paths } = fakeClickup({ [TASKS]: [page([task('a', 1)], false), page([], false)] });
+  const pages = await listTasks(call, TEAM, LIST, { orderBy: 'created' });
+  assert.deepEqual(pages.map((p) => p.length), [1, 0], 'the empty page is kept: the listing took two requests');
+  assert.equal(paths.length, 2);
+  await assert.rejects(listTasks(async () => page([task('a', 1)], false), TEAM, LIST, { orderBy: 'created' }), WireError);
+});
+
+test('an id that is not one is refused before any call', async () => {
+  const { call, paths } = fakeClickup({});
+  for (const bad of ['', 'a/b', '1&archived=true', '../user']) {
+    await assert.rejects(listTasks(call, bad, LIST, { orderBy: 'created' }), /clickup id is not one/);
+    await assert.rejects(listTasks(call, TEAM, { kind: 'list', id: bad }, { orderBy: 'created' }), /clickup id is not one/);
+    await assert.rejects(readTask(call, bad), /clickup id is not one/);
+    await assert.rejects(readTaskByCustomId(call, TEAM, bad), /clickup id is not one/);
+    await assert.rejects(readComments(call, bad), /clickup id is not one/);
+  }
+  assert.deepEqual(paths, []);
+});
+
+test('one task is read by its id, and by its custom id with the team', async () => {
+  const { call, paths } = fakeClickup({ '/v2/task/abc1': [task('abc1', 1)], '/v2/task/WEB-7': [task('abc1', 1)] });
+  assert.equal((await readTask(call, 'abc1')).id, 'abc1');
+  assert.equal((await readTaskByCustomId(call, TEAM, 'WEB-7')).id, 'abc1');
+  assert.deepEqual(paths.map((p) => Object.fromEntries(queryOf(p))), [
+    { include_markdown_description: 'true' }, { include_markdown_description: 'true', custom_task_ids: 'true', team_id: TEAM },
+  ]);
+});
+
+const comment = (id: string, minute: number, text: string) => ({ id, date: at(minute), user: { username: 'Ana Lima' }, comment: [{ text, attributes: { bold: true } }] });
+
+test('comments page from the last one read and come out oldest first, as Markdown', async () => {
+  const path = '/v2/task/abc1/comment';
+  const { call, paths } = fakeClickup({ [path]: [
+    { comments: [comment('c3', 3, 'three'), comment('c2', 2, 'two')] }, { comments: [comment('c1', 1, 'one')] }, { comments: [comment('c1', 1, 'one')] },
+  ] });
+  const read = await readComments(call, 'abc1');
+  assert.deepEqual(read.map((c) => [c.id, c.author, c.created]), [['c1', 'Ana Lima', iso(1)], ['c2', 'Ana Lima', iso(2)], ['c3', 'Ana Lima', iso(3)]]);
+  assert.match(read[0].body, /\*\*one\*\*/);
+  assert.deepEqual(paths.map((p) => Object.fromEntries(queryOf(p))), [{}, { start: at(2), start_id: 'c2' }, { start: at(1), start_id: 'c1' }]);
+});
+
+test('an answer of the wrong shape names the call and never quotes the answer', async () => {
+  const secret = 'the body of a task';
+  for (const answer of [undefined, secret, { tasks: secret }, { tasks: [secret] }]) {
+    await assert.rejects(listTasks(async () => answer, TEAM, LIST, { orderBy: 'created' }), (err: Error) => err instanceof WireError && !err.message.includes(secret));
+  }
+  await assert.rejects(readComments(async () => ({ comments: [{ id: 'c1', date: secret }] }), 'abc1'), (err: Error) => err instanceof WireError && !err.message.includes(secret));
+});
+
+test('a date is a string or a number of milliseconds, and a member is named by username, else email', () => {
+  assert.deepEqual([isoOfMs(at(1)), isoOfMs(Number(at(1))), isoOfMs('soon'), isoOfMs(null), isoOfMs('')], [iso(1), iso(1), undefined, undefined, undefined]);
+  assert.deepEqual([memberName({ username: 'Ana Lima', email: 'ana@example.com' }), memberName({ username: null, email: 'ana@example.com' }), memberName({}), memberName(null)],
+    ['Ana Lima', 'ana@example.com', undefined, undefined]);
+});

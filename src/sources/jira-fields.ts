@@ -1,10 +1,10 @@
 import { checkValue, STATUS } from '../field-values.js';
 import type { FieldValue, FieldWrite, ItemField, SourceItem } from '../types.js';
+import type { ItemRows } from './item-sync.js';
 import { bodyOf, type Choice, currentChoices, type Kind, kindOf, shownValue } from './jira-field-kinds.js';
 import type { JiraEditable, JiraEditRead, JiraSprint, JiraUser } from './jira-edit.js';
 import { putFields, readAssignableUsers, readEditable, readSprints } from './jira-edit.js';
 import { JiraBadRequestError, JiraHttpError, JiraNotFoundError } from './jira-fetch.js';
-import type { JiraItemRows } from './jira-item.js';
 import type { JiraSourceConfig } from './jira-listing.js';
 import { jiraProjectItem, outOf } from './jira-project-item.js';
 import { type JiraCall, type JiraFieldMeta, type JiraIssue, readTransitions } from './jira-queries.js';
@@ -14,7 +14,7 @@ export interface JiraFieldsContext {
   call: JiraCall;
   agile: JiraCall;
   source: JiraSourceConfig;
-  keep(read: JiraFieldMeta & { issue: JiraIssue }): { rows: JiraItemRows; task: SourceItem; isOwn: boolean }; // stored as a write, as readTask does
+  keep(read: JiraFieldMeta & { issue: JiraIssue }): { rows: ItemRows; task: SourceItem; isOwn: boolean }; // stored as a write, as readTask does
   setColumn(itemId: string, column: string): Promise<void>;
   labels(): string[]; // the labels on the source's stored issues, deduplicated and sorted
   isListed(task: SourceItem): boolean; // a cited column, and the filter passed

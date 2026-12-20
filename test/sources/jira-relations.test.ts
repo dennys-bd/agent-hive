@@ -4,7 +4,7 @@ import { BadBlockerRefError, BlockerRefNotFoundError, RelationRereadError, SelfB
 import { JiraNotFoundError } from '../../src/sources/jira-fetch.js';
 import { jiraItemOf, linksOf } from '../../src/sources/jira-item.js';
 import { blockersOf, openBlockers, storedLinks } from '../../src/sources/jira-relations.js';
-import { writeIssue } from '../../src/sources/jira-sync.js';
+import { writeItem } from '../../src/sources/item-sync.js';
 import type { JiraIssue } from '../../src/sources/jira-queries.js';
 import type { BlockerChange, Item, Source } from '../../src/types.js';
 import { adapter, DEPENDS, end, fakeJira, heldBy, inward, issue, NAMES, outward, type PostedLink, read, RELATES, ROWS, SCHEMA, seeded, type Setup } from './jira-fakes.js';
@@ -21,7 +21,7 @@ test('an inward Blocks link to an issue whose row is in progress is an open bloc
   ]);
   const abc1 = async () => (await adapter({ db }).listItems()).find((t) => t.item.id === 'ABC-1')?.item;
   assert.deepEqual(shown(await abc1()), [[{ id: 'ABC-2', title: 'Issue 2', state: 'open' }], ['ABC-2']]);
-  writeIssue(db, jiraItemOf(ROWS, 'ABC', issue(2, 'Done', { status: DONE, updated: '2026-11-16T11:00:00.000+0000' }), NAMES, SCHEMA));
+  writeItem(db, jiraItemOf(ROWS, 'ABC', issue(2, 'Done', { status: DONE, updated: '2026-11-16T11:00:00.000+0000' }), NAMES, SCHEMA));
   assert.deepEqual(shown(await abc1()), [[{ id: 'ABC-2', title: 'Issue 2', state: 'closed' }], undefined], 'the link still says new: the row decides');
 });
 
