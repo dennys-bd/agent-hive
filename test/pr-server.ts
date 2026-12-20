@@ -48,8 +48,8 @@ export function seedPr(db: ReadModel, n: number, extra: Partial<IssueRow> = {}):
   db.setPullPage(key, PR_PAGE_ROW);
 }
 
-// fila awaits approval (#268), so a merge there approves; feito is where the approved task goes
-const STAGES: Stage[] = [{ name: 'fila', from: {}, prompt: 'Task {id}', approval: true }, { name: 'feito', from: {} }];
+// fila awaits approval (#268) and merges on it (#1240), so a merge there approves; feito is where the approved task goes
+const STAGES: Stage[] = [{ name: 'fila', from: {}, prompt: 'Task {id}', approval: true, onApprove: ['merge'] }, { name: 'feito', from: {} }];
 
 /** A GitHub review thread as the PR query answers it (#592). */
 export const thread = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({

@@ -1,7 +1,7 @@
 // jsdom lacks what Radix (Popover, Select) and cmdk touch at runtime.
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach, beforeEach, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { resetChecks } from '@/lib/check-session';
 import { resetDiagnostics } from '@/lib/diagnostics-store';
@@ -12,6 +12,11 @@ import { resetViewState } from '@/lib/view-state';
 // vitest.config.ts has no `globals: true`, so Testing Library's own auto-cleanup (which looks for a
 // global afterEach) never registers: without this, one test's render leaks into the next in the same file.
 afterEach(() => { cleanup(); });
+
+// Radix's focus scope hands the focus back in a timer after its unmount: a file whose last test leaves a menu open would end first, and the timer
+// would throw in a jsdom already gone, failing the run with every test green. The real timer, whatever a test fakes
+const realSetTimeout = globalThis.setTimeout;
+afterAll(() => new Promise<void>((resolve) => { realSetTimeout(resolve, 0); }));
 
 // The view state (#484) is module state: a test's snapshot and pending posts never reach the next test
 afterEach(() => { resetViewState(); });

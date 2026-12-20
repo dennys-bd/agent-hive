@@ -233,7 +233,7 @@ export function SearchDialog({ scope: initial, ctx, activities, returnTo, page: 
             ))}
             {groups.length === 0 && !(scope === 'files' && tree?.status === 'loading') && <EmptyList note={filesNote(search, ctx, tree)} term={term} canCreate={page === undefined && scope === 'tasks'} onCreateTask={createTask} onNewActivity={newActivity} />}
           </CommandList>
-          <SearchFooter secondary={secondaryOf(current)} count={groups.reduce((n, g) => n + g.rows.length, 0)} />
+          <SearchFooter secondary={secondaryOf(current)} isCommand={current?.kind === 'operation'} count={groups.reduce((n, g) => n + g.rows.length, 0)} />
         </Command>
       </DialogContent>
     </Dialog>

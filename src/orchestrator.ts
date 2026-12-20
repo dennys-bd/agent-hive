@@ -17,7 +17,8 @@ import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEF
 import { pruneUsage } from './usage.js';
 import { disableRule, dropExpiredDisables, enableRule, namedDisables } from './usage-rules.js';
 import { boot, clearSessions, closeTerminals, createActivity, dismissCrash, exit, checkpointCaptured, capturedFirst, freeSessionDone, openLocalTerminal, openSession, openTerminal, quit, restart, restarting, restored, restoreFailed, restoring, continueStage, stageStarted, stop } from './runs.js';
-import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, typeFeedback } from './approval.js';
+import { isMergingNow } from './on-approve.js';
+import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extendApproval, returnToApproval, typeFeedback, withApprovalMerge } from './approval.js';
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
 import { advance, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
@@ -192,6 +193,8 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'stopEvaluate': return fill(haltEvaluate(state, event.activityId)); // #877: the freed worker may take another task
     case 'decompositionIssue': return none(decompositionIssue(state, event)); // #865: no fill, no effects: a step of the write, recorded on the task
     case 'decompositionTarget': return none(decompositionTargetSet(state, event)); // #783: no fill, no effects: a record on the task, as decompositionIssue
+    case 'decompositionPr': return none(withDecompositionPr(state, event)); // #1240: no fill, no effects, as decompositionIssue
+    case 'approvalMerge': return none(withApprovalMerge(state, event)); // #1240: no fill, no effects: the task keeps awaiting
     case 'markEpic': return none(withEpic(state, event.taskId, event.epic)); // #556: no fill, no effects: an epic frees nothing; the approve that follows ends its run, followEpics places it once its children are known
     case 'forkSynced': return none(withForkSync(state, event)); // #854: no fill: a record of how the worktree started, nothing freed
     case 'sourceActionFailed': return sourceActionFailed(state, event.taskId, event.message, event.leaving); // no fill: the error keeps the task out of it (#286)
@@ -396,6 +399,7 @@ function setupChanged(state: State, event: Extract<HiveEvent, { type: 'setupStar
 // feedback (#1181) only ever fires its transition: no session holds a wait, so nothing is typed in.
 function feedback(state: State, { activityId, text, start: now }: Extract<HiveEvent, { type: 'feedback' }>): Reduced {
   const id = liveTaskId(state, activityId);
+  if (isMergingNow(activityOf(state, id))) return none(state); // #1240: the host is taking a merge: the route refused it first
   const waited = answerWait(state, activityId, { kind: 'feedback', text });
   const answered = waited === undefined ? answerFeedback(state, id, text) ?? typeFeedback(state, id, text) : undefined;
   if (answered) return answered;
@@ -422,7 +426,7 @@ function moveToStage(state: State, { taskId: id, stage: name, drop }: Extract<Hi
   const written = write ? withColumnWrite(task, entry, new Date().toISOString()) : task; // #889: marked until a poll shows the new column
   const entered = withTask(state, { ...enter(written, target), placedByHand: true }); // #670: the hand wins over the entry property
   const tasks = drop ? moveTask(entered.tasks, id, drop.before) : entered.tasks; // `before` is in the target stage now: the route checked it
-  return { state: unrouted(settleEntries(state.tasks, { ...entered, tasks }), id), effects: write ? [{ type: 'setColumn', itemId: id, column: entry }] : [] }; // #134: a move by hand drops the tries and the arrow
+  return { state: returnToApproval(state.tasks, unrouted(settleEntries(state.tasks, { ...entered, tasks }), id)), effects: write ? [{ type: 'setColumn', itemId: id, column: entry }] : [] }; // #134: a move by hand drops the tries and the arrow
 }
 
 /** The Comb's sources by name (#180): a kept source keeps its status, a new one starts empty, a removed one goes. What setSources and the
@@ -456,10 +460,10 @@ function poll(state: State, { source, items: listed, reads, tree }: Extract<Hive
   const order = replaceSegment(state.sourceOrder, source, listed.map((c) => c.item.itemId)); // what resetOrder sorts by; never written back
   const polledAt = new Date().toISOString();
   const merged = withoutLeft(state, mergeTasks(state.tasks, state.flows, { source, items: listed, ...(reads === undefined ? {} : { reads }) }, sources, order, state, polledAt));
-  return runActions(settleEntries(state.tasks, {
+  return runActions(returnToApproval(state.tasks, settleEntries(state.tasks, {
     ...withSync(merged.state, source, ({ error: _error, backoffUntil: _backoffUntil, ...status }) => ({ ...status, polledAt })), sourceOrder: order, error: undefined,
     ...(tree === undefined ? {} : { trees: { ...state.trees, [source]: tree } }), // #1213: a failed member read keeps the last ones
-  }), merged.effects);
+  })), merged.effects);
 }
 
 // #568: the tasks a poll let go (never started, closed on its source, of a removed source) leave as dropTask drops them: their relations closed
@@ -478,7 +482,7 @@ function itemRead(state: State, { source, itemId, entry }: Extract<HiveEvent, { 
   const task = state.tasks.find((c) => taskId(c) === itemId && c.item.source === source);
   if (task === undefined) return state;
   const seen = seenOne(task, entry, state.flows, state, new Date().toISOString()); // #889: a re-read is held to the poll's stale-read rule
-  return seen === undefined || seen === task ? state : settleEntries(state.tasks, { ...state, tasks: state.tasks.map((c) => (c === task ? seen : c)) }); // #568: undefined only for an unlisted entry, which a re-read never is; the guard narrows the type
+  return seen === undefined || seen === task ? state : returnToApproval(state.tasks, settleEntries(state.tasks, { ...state, tasks: state.tasks.map((c) => (c === task ? seen : c)) })); // #568: undefined only for an unlisted entry, which a re-read never is; the guard narrows the type
 }
 
 // The tasks of a stage the save removed go where destinationOf says (#861, vanished-stages.ts): a stopped one enters its destination through
@@ -754,6 +758,12 @@ const isWrittenGoal = (state: State, task: Task): boolean => {
 function decompositionIssue(state: State, { taskId: id, id: key, number }: Extract<HiveEvent, { type: 'decompositionIssue' }>): State {
   const task = state.tasks.find((c) => taskId(c) === id);
   return task ? withDecompositionIssue(state, task, key, number) : state;
+}
+
+// #1240: the PR a decomposition's write opened, on the task's record like one its session reported
+function withDecompositionPr(state: State, { taskId: id, url }: Extract<HiveEvent, { type: 'decompositionPr' }>): State {
+  const task = state.tasks.find((c) => taskId(c) === id);
+  return task ? withPr(state, task, url) : state;
 }
 
 // #783: the target of a decomposition's first press, keyed by task as decompositionIssue is

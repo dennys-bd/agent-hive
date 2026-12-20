@@ -22,7 +22,7 @@ test('delivery runs Spec, Plan, Dev, CI, In Review and Done, each as the spec ta
     { name: 'Plan', from: {}, prompt: '/hive:plan {result.spec}', session: 'continue' },
     { name: 'Dev', from: {}, prompt: '/hive:build', session: 'continue' },
     { name: 'CI', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false, timeout: '15m' },
-    { name: 'In Review', from: {}, action: 'wait', conditions: ['approval'] },
+    { name: 'In Review', from: {}, action: 'wait', conditions: ['approval'], onApprove: [] },
     { name: 'Done', from: {}, action: 'deleteActivity', after: '12h' },
   ]);
 });

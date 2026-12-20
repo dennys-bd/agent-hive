@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig, parseConfig } from '../src/config.js';
-import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateClaudePlanSidebar, migrateFlows, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
+import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateFlows, migrateOnApprove, migrateClaudePlanSidebar, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
 import { combConfig, FILTER, LOCAL_STAGES } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
@@ -347,6 +347,21 @@ test('a file from before #1173 gets an empty top-level variables; a file with on
   const once = migrateGlobalVariables({ theme: 'system' });
   assert.deepEqual(migrateGlobalVariables(once), once);
   assert.deepEqual((migrateConfig({ theme: 'system' }) as { variables: unknown }).variables, {}, 'migrateConfig runs it');
+});
+
+test('migrateOnApprove gives a decomposition stage that asks for approval createTasks; a present key, other stages and malformed ones are left alone (#1240)', () => {
+  const file = (stages: unknown): unknown => ({ comb: { flows: [{ name: 'main', stages }] } });
+  const stage = { name: 'Split', from: {}, approval: true };
+  const prompt = { ...stage, prompt: 'Do it.\n/hive:decomposition {url}' };
+  const skill = { ...stage, action: 'skill', skill: 'decomposition' };
+  const once = migrateOnApprove(file([prompt, skill]));
+  assert.deepEqual(once, file([{ ...prompt, onApprove: ['createTasks'] }, { ...skill, onApprove: ['createTasks'] }]));
+  assert.equal(migrateOnApprove(once), once, 'idempotent');
+  const kept = [
+    { ...prompt, onApprove: [] }, { ...prompt, onApprove: 'x' }, { ...prompt, approval: undefined }, { ...stage, prompt: '/hive:decomposition-notes' }, { ...stage, prompt: 3 }, 'x',
+  ];
+  for (const raw of [file(kept), file('x'), { comb: 'x' }, 'x']) assert.equal(migrateOnApprove(raw), raw);
+  assert.deepEqual(migrateConfig(file([prompt])), migrateConfig(file([{ ...prompt, onApprove: ['createTasks'] }])), 'migrateConfig runs it');
 });
 
 test('a file from before #1261 gets claudePlanSidebar false; one that has it, a wrong value included, comes back as the same reference; migrateConfig runs it', () => {

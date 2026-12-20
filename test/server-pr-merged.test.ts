@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Response } from 'express';
-import { activityOf } from '../src/activities.js';
+import { activityOf, prsOf } from '../src/activities.js';
 import { initialState, reduce } from '../src/orchestrator.js';
 import { countMerged, markMerged, type PrTarget } from '../src/server-pr.js';
-import type { HiveEvent, Stage, State, Task, Transition } from '../src/types.js';
+import type { ApproveAction, HiveEvent, Stage, State, Task, Transition } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
+import { approvalsOf } from './fixtures/approvals.js';
 import { withWork } from './fixtures/work.js';
 
 // markMerged over the real reducer (#1182): which approval the Hive's own merge answers once the merge itself can move the task.
@@ -17,9 +18,10 @@ const TASK: Task = { item: { itemId: ID, id: 'HIVE-1', title: 'Task 1', body: ''
 const RELEASE: Stage = { name: 'Release', from: {}, action: 'wait', conditions: ['approval'] };
 const DONE: Stage = { name: 'Done', from: {} };
 
-// Task 1 waiting in PR on `conditions`, its one PR open
-function waiting(conditions: Stage['conditions'] & object, transitions: Transition[]): State {
-  const flow = flowed([{ name: 'PR', from: {}, action: 'wait', conditions }, RELEASE, DONE], [...transitions, { from: 'Release', to: 'Done', when: 'passed' }]);
+// Task 1 waiting in PR on `conditions`, its one PR open; an approval it checks merges (#1240) unless `onApprove` says otherwise
+function waiting(conditions: Stage['conditions'] & object, transitions: Transition[], onApprove: ApproveAction[] = ['merge']): State {
+  const asked = conditions.includes('approval') ? { onApprove } : {};
+  const flow = flowed([{ name: 'PR', from: {}, action: 'wait', conditions, ...asked }, RELEASE, DONE], [...transitions, { from: 'Release', to: 'Done', when: 'passed' }]);
   const work = { wait: { stage: 'PR', since: SINCE, passed: [] }, ...(conditions.includes('approval') ? { approval: { since: SINCE } } : {}) };
   return withWork({ ...initialState(1), signal: 'red', workspaces: ['hive'], ...flow, tasks: [TASK] }, ID, work, { prs: [{ url: PR, state: 'open' }] });
 }
@@ -28,9 +30,10 @@ type Deps = Parameters<typeof countMerged>[0];
 async function merge(state: State, task: Task = TASK, run = (deps: Deps): Promise<void> => markMerged(deps, {} as Response, PR, task)): Promise<{ state: State; events: HiveEvent['type'][] }> {
   let live = state;
   const events: HiveEvent['type'][] = [];
+  const comb = { sources: [], hiveSource: true };
+  const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event.type); live = reduce(live, event).state; return []; };
   const deps = {
-    requireLive: () => ({ state: live }),
-    dispatch: async (event: HiveEvent) => { events.push(event.type); live = reduce(live, event).state; return []; },
+    requireLive: () => ({ state: live, runtime: { config: { comb } } }), dispatch, approvals: approvalsOf(() => live, comb, dispatch),
     log: { info: () => {} }, notifyPrReview: () => {},
   } as unknown as Deps;
   await run(deps);
@@ -63,4 +66,25 @@ test('a merge click on a PR the Hive already holds merged approves nothing: the 
   const found = { url: PR, state: moved, task: moved.tasks[0] } as PrTarget;
   const { state, events } = await merge(moved, TASK, (deps) => countMerged(deps, { json: (body: unknown) => answers.push(body) } as unknown as Response, found));
   assert.deepEqual([at(state), events, answers], [['Release', true], [], [{ ok: true }]]);
+});
+
+// Task 1 awaiting approval in Split, its stage doing `onApprove`, its one PR open
+function splitting(onApprove: ApproveAction[], result: Record<string, unknown> = {}): State {
+  const flow = flowed([{ name: 'PR', from: {}, prompt: '/hive:decomposition', approval: true, onApprove }, DONE], [{ from: 'PR', to: 'Done', when: 'approved' }]);
+  return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], ...flow, tasks: [TASK] }, ID, { approval: { since: SINCE } }, { prs: [{ url: PR, state: 'open' }], result });
+}
+
+test('a merge by hand keeps a task with tasks still to create awaiting, its PR recorded merged; once they are created the merge ends the stage (#1240)', async () => {
+  const pending = { decomposition: 'd.md' };
+  const held = await merge(splitting(['createTasks', 'merge'], pending));
+  assert.deepEqual([at(held.state), held.events, prsOf(held.state, ID)[0]?.state], [['PR', true], ['prStates'], 'merged']);
+  const written = await merge(splitting(['createTasks', 'merge'], { ...pending, decompositionIssues: { done: 3 } }));
+  assert.deepEqual([at(written.state), written.events], [[undefined, false], ['prStates', 'closeTask']], 'a local goal with its tree on GitHub closes');
+});
+
+test('a merge by hand approves nothing in a stage whose approval does not merge, an approval stage or a wait (#1240)', async () => {
+  for (const state of [splitting([]), splitting(['createTasks']), waiting(['approval', 'merge'], [{ from: 'PR', to: 'Done', when: 'passed' }], [])]) {
+    const kept = await merge(state);
+    assert.deepEqual([at(kept.state), kept.events], [['PR', true], ['prStates']]);
+  }
 });

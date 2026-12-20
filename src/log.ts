@@ -234,6 +234,8 @@ export function describeEvent(event: HiveEvent): string {
     case 'evaluateBroken': return `evaluateBroken activity=${shortId(event.activityId)} run=${shortId(event.runId)}: ${event.message.split('\n')[0]}`; // #877: who broke and why, the first line only
     case 'decompositionIssue': return `decompositionIssue #${event.taskId} ${event.id}=#${event.number}`; // #865: never a title
     case 'decompositionTarget': return `decompositionTarget #${event.taskId} ${event.target}`; // #783: the task and the target only
+    case 'decompositionPr': return `decompositionPr #${event.taskId} #${prNumber(event.url)}`; // #1240: the number, never the link
+    case 'approvalMerge': return `approvalMerge activity=${shortId(event.activityId)} ${event.merge === undefined ? 'dropped' : `${event.merge.state} prs=${event.merge.prs.map((p) => `#${prNumber(p.url)}=${p.refusal ?? p.state}`).join(',')}`}`; // #1240
     case 'markEpic': return `markEpic #${event.taskId}`; // #556: the task id only, never a title
     case 'forkSynced': return `forkSynced activity=${shortId(event.activityId)} ${event.sync.mode} ${event.sync.result}`; // #854: never the reason, git's or gh's words
     case 'sourceActionFailed': return `sourceActionFailed #${event.taskId}: ${event.message}`;

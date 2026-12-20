@@ -64,7 +64,11 @@ export function stoppedByQuit(state: WorkState, isInterrupted: (experiment: Expe
 export function holdsShutdown(state: WorkState): OpenWork {
   const held = new Set(state.activities.map((a) => heldRun(a)?.workerId)); // listed by their activity's stage below
   const workers = state.workers.filter((w) => isOccupied(w) && !held.has(w.id)).map((w) => workerEntry(state, w));
-  const actions = stageEntries(state, (a) => (holdsDrain(a, state.stages) ? a.commands ?? a.evaluate ?? a.wait : undefined)); // drainForShutdown's rule (#1230)
+  const merging = (a: Activity): { stage: string } | undefined => { // #1240: an approval's merge names the task's stage, since it has none of its own
+    const stage = taskOfActivity(state, a.id)?.stage;
+    return stage === undefined ? undefined : { stage };
+  };
+  const actions = stageEntries(state, (a) => (holdsDrain(a, state.stages) ? a.commands ?? a.evaluate ?? a.wait ?? merging(a) : undefined)); // drainForShutdown's rule (#1230)
   return { groups: grouped([...workers, ...actions]), experiments: namesOf(state, isLocked) };
 }
 

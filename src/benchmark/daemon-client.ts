@@ -79,12 +79,12 @@ function limitsOf(value: unknown): HeldLimits | undefined {
   return { floor: value.floor as unknown as UsageLimits, signalRules: value.signalRules.filter(isRule), capRules: value.capRules.filter(isRule) };
 }
 
-// #629: a task's work (slug, error, stopped, usage, result) lives on the activities and their records, so the snapshot carries all four lists
+// #629: a task's work (slug, error, stopped, usage, result) lives on the activities and their records, so the snapshot carries all four lists; its stages say what an approval does (#1240)
 function snapshotOf(payload: Record<string, unknown>): Snapshot {
-  const { tasks, workers, activities, activityRecords, slept } = payload as Partial<Snapshot>;
+  const { tasks, stages, workers, activities, activityRecords, slept } = payload as Partial<Snapshot>;
   if (!Array.isArray(tasks) || !Array.isArray(workers) || !Array.isArray(activities) || !Array.isArray(activityRecords)) throw new Error('GET /events: the daemon is not configured');
   const effective = limitsOf(payload.effective);
-  return { tasks, workers, activities, activityRecords, ...(Array.isArray(slept) ? { slept } : {}), ...(effective === undefined ? {} : { effective }) };
+  return { tasks, stages: Array.isArray(stages) ? stages : [], workers, activities, activityRecords, ...(Array.isArray(slept) ? { slept } : {}), ...(effective === undefined ? {} : { effective }) };
 }
 
 /** One home's daemon over HTTP, at that home's port and secret: the two daemons of a pair never mix. No message carries the secret. */

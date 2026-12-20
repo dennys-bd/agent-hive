@@ -72,8 +72,8 @@ const methodsOf = (repository: unknown): MergeMethod[] =>
   METHOD_FLAGS.flatMap(([method, flag]) => (isObject(repository) && repository[flag] === true ? [method] : []));
 
 /** What a write checks before it goes out (#187): GitHub's current answer for the guards (open, head, own PR, push rights, methods). */
-export type PrGuard = Pick<PrData, 'id' | 'state' | 'head' | 'updatedAt' | 'author' | 'viewer' | 'canPush' | 'methods'>;
-export const PR_GUARD_QUERY = 'query($url: URI!) { viewer { login } resource(url: $url) { ... on PullRequest { id state headRefOid updatedAt author { login } '
+export type PrGuard = Pick<PrData, 'id' | 'state' | 'head' | 'updatedAt' | 'author' | 'viewer' | 'canPush' | 'methods'> & { branch?: string }; // branch: #1240, the PR's own, absent on one from a fork
+export const PR_GUARD_QUERY = 'query($url: URI!) { viewer { login } resource(url: $url) { ... on PullRequest { id state headRefOid headRefName isCrossRepository updatedAt author { login } '
   + 'baseRepository { viewerPermission } repository { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed } } } }';
 
 /** PR_GUARD_QUERY's answer (#187): a null resource is PrNotFound, anything that is no PR an error. */
@@ -87,6 +87,7 @@ export function parseGuard(data: unknown): PrGuard {
   return {
     id: text(pr.id, 'id'), state, head: text(pr.headRefOid, 'headRefOid'), updatedAt: text(pr.updatedAt, 'updatedAt'), author: loginOf(pr.author),
     viewer: isObject(answer.viewer) && typeof answer.viewer.login === 'string' ? answer.viewer.login : '', canPush: canPushOf(base.viewerPermission), methods: methodsOf(pr.repository),
+    ...(typeof pr.headRefName === 'string' && pr.isCrossRepository === false ? { branch: pr.headRefName } : {}),
   };
 }
 
@@ -140,7 +141,8 @@ export function closesOf(connection: unknown): PrClosingIssue[] {
 
 /** Why mergear is off (#592), the tooltip's reason: GitHub's own verdict, never re-derived. */
 export type MergeBlocker = 'merged' | 'closed' | 'draft' | 'conflicts' | 'blocked' | 'behind' | 'unknown';
-const isMergeable = (state: PrMergeState): state is 'clean' | 'hooks' | 'unstable' => state === 'clean' || state === 'hooks' || state === 'unstable';
+/** The states a host merges in as they are. */
+export const isMergeable = (state: PrMergeState): state is 'clean' | 'hooks' | 'unstable' => state === 'clean' || state === 'hooks' || state === 'unstable';
 
 /** undefined when GitHub lets it merge: an open PR, not a draft, clean, with hooks or unstable (#592). */
 export function mergeBlocker(view: Pick<PrData, 'state' | 'isDraft' | 'mergeState'>): MergeBlocker | undefined {

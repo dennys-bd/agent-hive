@@ -32,7 +32,7 @@ test('a wait node shows the clock and names its conditions, the whole line in it
   const stages = [stage('PR', { action: 'wait' })];
   render(<StageChart stages={stages} transitions={[]} flow={FLOW} comb={one(stages)} selection={{ kind: 'stage', id: stages[0].id }} defaultAgent="claude" onSelect={vi.fn()} />);
   expect(screen.getByRole('button', { name: /^PR/ }).querySelector('svg.lucide-clock')).not.toBeNull();
-  expect(screen.getByText('aguarda aprovação, CI e revisões')).toHaveAttribute('title', 'aguarda aprovação, CI e revisões');
+  expect(screen.getByText('aguarda aprovação, CI e revisões').parentElement).toHaveAttribute('title', 'aguarda aprovação, CI e revisões');
 });
 
 test('an evaluate node shows the scale icon (#877)', () => {

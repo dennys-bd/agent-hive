@@ -1,11 +1,12 @@
 import type { Express, Request, Response } from 'express';
-import { resultOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
+import type { ApprovalMerger } from './approval-merge.js';
 import { answerable, approvable } from './transitions.js';
 import { taskWorkspace } from './config.js';
 import { workspaceBase } from './fork.js';
 import { PROMPT_MESSAGE, promptText } from './merge-prompt.js';
-import { decompositionPending } from './decomposition.js';
+import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
+import { createsPending, isApprovalMerging, isMergingNow, MERGING_MESSAGE, pendingConditions } from './on-approve.js';
 import { withoutControls } from './pty-paste.js';
 import type { TaskRouteDeps, Refusal } from './server-tasks.js';
 import { type Config, type Task, type TaskApproval, FEEDBACK_MAX, type HiveEvent, type State, type Trigger } from './types.js';
@@ -59,34 +60,64 @@ function feedbackEvent(activityId: string, body: unknown, task: Task, _state: St
   return { type: 'feedback', activityId, text: trimmed, start };
 }
 
-// Aprovar (#268), unless the stage's decomposition still has to be written (#865): approving would end it with nothing written, from
-// whichever door the approve came (the detail, a menu, the flow's button, the search). #784: the hive is somewhere to write it too; #832: so
-// is a Jira goal's own source. With none of them there is nowhere, and the approve is plain
-function approveEvent(activityId: string, task: Task, state: State, config: Pick<Config, 'comb'>): HiveEvent | Refusal {
-  const ownJira = config.comb.sources.some((s) => s.name === task.item.source && s.type === 'jira');
-  const hasTarget = config.comb.hiveSource || ownJira || config.comb.sources.some((s) => s.type === 'github');
-  if (hasTarget && decompositionPending(resultOf(state, task.item.itemId))) return { status: HTTP_CONFLICT, message: DECOMPOSITION_MESSAGE };
-  return { type: 'approve', activityId };
+/** Whether the task's stage still has tasks to create before it ends (#1240): it creates them on approval, its decomposition is not written and
+ * there is somewhere to write it (#784: the hive too; #832: a Jira goal's own source). The one rule the approve route and a merge by hand share, so
+ * neither ends the stage with nothing written. With nowhere to write, the approve is plain. */
+export function awaitsCreation(state: State, task: Task, config: Pick<Config, 'comb'>): boolean {
+  const { hiveSource, sources } = config.comb;
+  const hasTarget = hiveSource || sources.some((s) => s.type === 'github' || (s.type === 'jira' && s.name === task.item.source));
+  return hasTarget && createsPending(state, task);
 }
 
-/** Aprovar, feedback and Estender on a task awaiting approval (#268): checked here, decided by the reducer (a held worker answers its Stop). */
-export function registerApprovalRoutes(app: Express, { requireLive, dispatch }: Pick<TaskRouteDeps, 'requireLive' | 'dispatch'>): void {
-  type Answer = (activityId: string, body: unknown, task: Task, state: State, config: Pick<Config, 'comb' | 'baseBranch'>) => HiveEvent | Refusal;
-  const route = (path: string, held: boolean, event: Answer, trigger?: UserTrigger): void => {
-    app.post(`/activities/:id/${path}`, async (req: Request, res: Response) => {
+// Why an approve that has somewhere to go waits (#268, #1240), from whichever door it came (the detail, a menu, the flow's button, the search): tasks
+// still to create, a merge under way, or a wait's conditions an approval that merges would skip
+function heldApproval(activityId: string, task: Task, state: State, config: Pick<Config, 'comb'>): Refusal | undefined {
+  if (awaitsCreation(state, task, config)) return { status: HTTP_CONFLICT, message: DECOMPOSITION_MESSAGE };
+  if (isApprovalMerging(state.activities.find((a) => a.id === activityId))) return { status: HTTP_CONFLICT, message: MERGING_MESSAGE };
+  const pending = pendingConditions(state, task);
+  return pending.length === 0 ? undefined : { status: HTTP_CONFLICT, message: `falta passar: ${pending.join(', ')}` };
+}
+
+/** What the approval routes take (#268, #1240): the server's one end of an approval, and the PRs it would merge. */
+export interface ApprovalRouteDeps extends Pick<TaskRouteDeps, 'requireLive' | 'dispatch'> { approvals: Pick<ApprovalMerger, 'finish' | 'rows'> }
+
+/** Aprovar, feedback and Estender on a task awaiting approval (#268): checked here, decided by the reducer (a held worker answers its Stop). An
+ * approve ends through approvals.finish, which merges first where the stage asks (#1240), and the list says what it would merge. */
+export function registerApprovalRoutes(app: Express, { requireLive, dispatch, approvals }: ApprovalRouteDeps): void {
+  type Live = NonNullable<ReturnType<typeof requireLive>>;
+  type Run = (req: Request, res: Response, live: Live, checked: Awaiting) => Promise<void>;
+  const on = (method: 'get' | 'post', path: string, held: boolean, run: Run, trigger?: UserTrigger): void => {
+    app[method](`/activities/:id/${path}`, async (req: Request, res: Response) => {
       const current = requireLive(res);
       if (!current) return;
-      const activityId = activityParam(req);
-      const checked = awaiting(current.state, activityId, held);
+      const checked = awaiting(current.state, activityParam(req), held);
       if ('status' in checked) return refuse(res, checked);
       if (trigger !== undefined && !hasExit(current.state, checked, trigger)) return refuse(res, { status: HTTP_CONFLICT, message: NO_EXIT_MESSAGE[trigger] });
-      const next = event(activityId, req.body, checked.task, current.state, current.runtime.config);
-      if (!('type' in next)) return refuse(res, next); // not 'status': benchmarkRunEnded carries one too
-      await dispatch(next);
-      res.json({ ok: true });
+      await run(req, res, current, checked);
     });
   };
-  route('approve', false, (activityId, _body, task, state, config) => approveEvent(activityId, task, state, config), 'approved');
-  route('feedback', false, feedbackEvent, 'feedback');
-  route('approval/extend', true, (activityId) => ({ type: 'extendApproval', activityId }));
+  const answer = (res: Response, refusal: Refusal | undefined): void => {
+    if (refusal === undefined) res.json({ ok: true });
+    else refuse(res, refusal);
+  };
+  on('post', 'approve', false, async (req, res, { state, runtime }, { task }) => {
+    const id = activityParam(req);
+    const held = heldApproval(id, task, state, runtime.config);
+    if (held !== undefined) return refuse(res, held);
+    const press = pressOfBody(req.body);
+    answer(res, press === undefined ? { status: HTTP_BAD_REQUEST, message: PRESS_MESSAGE } : await approvals.finish(id, press));
+  }, 'approved');
+  on('post', 'feedback', false, async (req, res, { state, runtime }, { task }) => {
+    const id = activityParam(req);
+    if (isMergingNow(state.activities.find((a) => a.id === id))) return refuse(res, { status: HTTP_CONFLICT, message: MERGING_MESSAGE }); // #1240
+    const next = feedbackEvent(id, req.body, task, state, runtime.config);
+    if (!('type' in next)) return refuse(res, next); // not 'status': benchmarkRunEnded carries one too
+    await dispatch(next);
+    res.json({ ok: true });
+  }, 'feedback');
+  on('post', 'approval/extend', true, async (req, res) => {
+    await dispatch({ type: 'extendApproval', activityId: activityParam(req) });
+    res.json({ ok: true });
+  });
+  on('get', 'approval/merge', false, async (_req, res, _live, { task }) => { res.json({ prs: await approvals.rows(task) }); });
 }

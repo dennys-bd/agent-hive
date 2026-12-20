@@ -1,6 +1,6 @@
 import { isSpecializedAgent } from './launch-pick.js';
-import { SKILL_NAME } from './stage-agent.js';
-import type { Stage } from './types.js';
+import { checksApproval, SKILL_NAME } from './stage-agent.js';
+import { APPROVE_ACTIONS, type ApproveAction, type Stage } from './types.js';
 
 // A stage's skill and specialized agent in hive.config.json (#710), out of config.ts, which is over 400 lines. The prefix is config.ts's
 // CONFIG_FILE written out, as config-transitions.ts does: config.ts imports this file.
@@ -36,4 +36,17 @@ export function parseStageAgent(raw: Record<string, unknown>, field: string): Pi
   if (!runsAgentRaw(raw)) fail(`${field}.specializedAgent`, 'needs a stage that runs an agent: a "prompt" or "action": "skill"');
   if (!isSpecializedAgent(raw.specializedAgent)) fail(`${field}.specializedAgent`, 'must be hive:<name>, lowercase letters, digits and hyphens');
   return { ...skill, specializedAgent: raw.specializedAgent };
+}
+
+const isApproveAction = (value: unknown): value is ApproveAction => APPROVE_ACTIONS.some((action) => action === value);
+
+/** onApprove (#1240): what approving the stage does first, each action once, kept in the order they run. Only a stage that asks for approval
+ * takes it: `approval: true`, or a wait checking approval. `conditions` is the wait's, already parsed. */
+export function parseOnApprove(raw: Record<string, unknown>, field: string, { conditions }: Pick<Stage, 'conditions'>): Pick<Stage, 'onApprove'> {
+  const value = raw.onApprove;
+  if (value === undefined) return {};
+  if (!Array.isArray(value) || !value.every(isApproveAction) || new Set(value).size !== value.length) fail(`${field}.onApprove`, `must be a list of: ${APPROVE_ACTIONS.join(', ')}, each once`);
+  const asksApproval = raw.approval === true || checksApproval({ ...(raw.action === 'wait' ? { action: 'wait' as const } : {}), ...(conditions === undefined ? {} : { conditions }) });
+  if (!asksApproval) fail(`${field}.onApprove`, 'needs "approval": true, or "action": "wait" with "approval" in "conditions"');
+  return { onApprove: APPROVE_ACTIONS.filter((action) => value.includes(action)) };
 }

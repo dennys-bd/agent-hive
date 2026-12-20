@@ -441,6 +441,10 @@ export type OnMissing = (typeof ON_MISSING)[number];
 export const CI_CHECKS = ['required', 'all', 'list'] as const;
 export type CiChecks = (typeof CI_CHECKS)[number];
 
+/** What approving a stage does before the task moves on (#1240), in the order they run. */
+export const APPROVE_ACTIONS = ['createTasks', 'merge'] as const;
+export type ApproveAction = (typeof APPROVE_ACTIONS)[number];
+
 /** One stage of the Hive's flow. The array order is the pipeline order, and it decides the fill: a task in a later stage wins a free worker
  * over one in an earlier stage, ties by the Hive's order (drag a task to change it, #316). The external source's columns keep the name "column" (#286). */
 export interface Stage {
@@ -471,6 +475,7 @@ export interface Stage {
   verdicts?: string[]; // #134: prompt stages only: the verdicts hive_done may give here, each routed by its own transition; commands and evaluate have FIXED_VERDICTS
   after?: string; // delay from the task's entry into the stage before its prompt or action may run: "30m", "12h", "5d"; absent = right away
   approval?: true; // a stage end here waits for the user's approve or feedback (#268); prompt stages only: the parser refuses it next to action
+  onApprove?: ApproveAction[]; // #1240: on a stage that asks for approval only, in APPROVE_ACTIONS order; absent or [] = approving only moves the task on
   handoff?: true; // #692: the previous stage's session writes a handoff before the task enters here; the parser refuses it next to action or session continue
   clearSession?: true; // #494: agent stages only (prompt or skill): the stage run's session leaves the task's list when a transition takes the task out
   maxWorkers?: number; // #475: the stage's own worker cap; 0 pauses its automation; absent = none. Starts by hand pass it, as they pass the global cap
@@ -552,7 +557,20 @@ export interface TaskApproval {
   until?: string; // ISO; the held Stop is released at this time
   sessionId?: string; // #812: the free session whose hive_done ended the stage; feedback and the handoff go to it
   verdict?: string; // #693: the verdict the stage ended with; approving fires its transition when it has one, else `approved`
+  merge?: ApprovalMerge; // #1240: the merge this approval started; absent until it does
 }
+
+export const MERGE_REFUSALS = ['conflict', 'checks', 'permission', 'headMoved', 'staleBase', 'other'] as const;
+export type MergeRefusal = (typeof MERGE_REFUSALS)[number];
+export const APPROVAL_PR_STATES = ['queued', 'checks', 'merging', 'merged', 'refused'] as const;
+/** One PR an approval merges (#1240): `head` is the one read at the press, so a commit pushed after it is never merged. */
+export interface ApprovalMergePr {
+  url: string; method: MergeMethod; head: string;
+  state: (typeof APPROVAL_PR_STATES)[number];
+  refusal?: MergeRefusal; base?: string; // base: the branch a conflict names
+}
+/** The merge an approval started (#1240), its PRs in merge order. */
+export interface ApprovalMerge { state: 'running' | 'refused'; prs: ApprovalMergePr[] }
 
 /** The longest feedback the Hive takes (#268), in characters: the route, the loader and the panel's box. */
 export const FEEDBACK_MAX = 10_000;
@@ -643,6 +661,7 @@ export interface StageCi {
   fellBack?: true; // required fell back to all and the fact log said so, once
   awaiting?: number; // #854: workflows awaiting a maintainer's approval at the last read, for the card; dropped by a read without any
   noRerun?: true; // #854: a failure rerunOnce could not re-run (no push rights): the wait holds for a new push or a maintainer
+  passedHeads?: string[]; // #1240: the commits the last pass was read on, which an approval that merges asks; not persisted, the next read writes them
   checks?: StageCiCheck[]; // #914: the last read's considered checks, ordered for the running block; not persisted, the next read writes them
 }
 /** How a wait's failed CI starts on its activity's error (#834), the failed checks after it: the card shows it in the viewer's language. */
@@ -1890,7 +1909,7 @@ export interface DecompositionSource { name: string; statuses: string[]; column?
  * problems; repository is absent for a local goal whose workspace has no GitHub origin; warnings are the overlaps (#936), which never block. */
 export interface DecompositionPreview {
   title?: string; issues: number; blockers: number; suggestions: number; problems: DecompositionProblem[]; warnings: DecompositionProblem[]; repository?: string;
-  delivery?: { repository: string; branch: string; path: string; local?: true }; // #936: where the file is pushed: its checkout's repository, branch and path in it; #741: local when git ignores it, so no PR
+  delivery?: { repository: string; branch: string; path: string; local?: true; onDefault?: true }; // #1240: onDefault: `branch`, the default one, already holds the file, so no PR; #936: where the file is pushed: its checkout's repository, branch and path in it; #741: local when git ignores it, so no PR
   deliveryRefusal?: string; // #936: why it cannot be (default branch, not .md, no checkout): the dialog disables create issues
   sources: DecompositionSource[];
   hive?: DecompositionHive; // #783: only while comb.hiveSource is on
@@ -1902,7 +1921,7 @@ export interface DecompositionPreview {
  * file's checkout is missing or off GitHub (decision 5), and why a GitHub goal's root task cannot be created (decision 9). */
 export interface DecompositionHive {
   entries: TaskEntry[]; entry?: TaskEntry; tasks: number; preselected?: true;
-  delivery?: { path: string; repository?: string; branch?: string; local?: true };
+  delivery?: { path: string; repository?: string; branch?: string; local?: true; onDefault?: true };
   deliveryRefusal?: string; refusal?: string;
 }
 
@@ -1983,6 +2002,8 @@ export type HiveEvent =
   | { type: 'stopEvaluate'; activityId: string } // #877: the task's Stop or a sleep reached an evaluation, which holds no pty: every run aborts, no verdict
   | { type: 'decompositionIssue'; taskId: string; id: string; number: number } // #865: one step of the decomposition's write; merged into the task's result.decompositionIssues. Keyed by task: one awaiting approval may have no live worker
   | { type: 'decompositionTarget'; taskId: string; target: string } // #783: the target of the goal's first press, merged into its result before any task exists, so local numbers are never read as issue numbers
+  | { type: 'decompositionPr'; taskId: string; url: string } // #1240: the decomposition's PR, opened or adopted by a write whose stage merges: it joins the task's PRs
+  | { type: 'approvalMerge'; activityId: string; since: string; merge?: ApprovalMerge } // #1240: where the approval's merge is, absent to drop it; since: that approval's, so a later one is never written over
   | { type: 'markEpic'; taskId: string; epic: NonNullable<Item['epic']> } // #556: the decomposition's write made this task an epic; stamped before its approve, as the GitHub adapter stamps one
   | { type: 'forkSynced'; activityId: string; sync: ForkSyncResult } // #854: a fork synced (or failed to) before the activity's worktree was made
   | { type: 'sourceActionFailed'; taskId: string; message: string; leaving: boolean } // the source refused the stage's action (#286): the task keeps the adapter's message; leaving: the refused action was the leaving one (#515)

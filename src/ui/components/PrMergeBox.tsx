@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { activityOf, prsOf } from '../../activities';
 import { mergeOrderBlocker, prRepo } from '../../pull-requests';
 import { prHostName } from '../../repo-host';
 import { answerable } from '../../transitions';
-import type { State, Task } from '../../types';
+import type { ApprovalMergePr, State, Task } from '../../types';
 import { act } from '@/components/actions';
 import { awaitsReview, MergeButton, mergeOffReason } from '@/components/MergeButton';
 import { ResolveDialog } from '@/components/ResolveDialog';
 import { Button } from '@/components/ui/button';
 import { t, tPlural } from '@/i18n';
+import { CreateTargetsContext } from '@/lib/create-targets';
+import { mergeNote } from '@/lib/merge-note';
 import { viewerRequestOf } from '@/lib/pr-reviewers';
 import type { PrView } from '@/lib/pr-view';
 
@@ -67,20 +69,37 @@ function ConflictFile({ path }: { path: string }) {
   );
 }
 
-interface BoxProps { pr: PrView; task?: Task; state: State; orderBlocker?: string; onSettled(): void; onMerged?(): void }
+// run (#1240): the approval's merge of this PR, with whether it still goes on
+interface Run { pr: ApprovalMergePr; isRunning: boolean }
+interface BoxProps { pr: PrView; task?: Task; state: State; orderBlocker?: string; run?: Run; onSettled(): void; onMerged?(): void }
+
+// The button's reason while the approval merges the task's PRs (#1240)
+const offReasonOf = (run: Run | undefined): string | undefined => (run?.isRunning === true ? t('pr.merge.byApprovalOff') : undefined);
+const METHOD = { merge: 'pr.method.merge', squash: 'pr.method.squash', rebase: 'pr.method.rebase' } as const;
+
+// The approval is merging this PR, or merged it (#1240): nothing to press
+function RunBox({ run: { pr, isRunning } }: { run: Run }) {
+  const isMerged = pr.state === 'merged';
+  return (
+    <>
+      <Head tone={isMerged ? MUTED : 'text-working'} title={t(isMerged ? 'approval.merge.merged' : 'approval.merge.merging')} facts={isMerged ? `${t(METHOD[pr.method])} · ${t('pr.merge.byApprovalNow')}` : t('pr.merge.byApproval')} />
+      {isRunning && !isMerged && <p className={`${MUTED} text-xs`}>{t('pr.merge.byApprovalOff')}</p>}
+    </>
+  );
+}
 
 // conflict (handoff 03): conflicts in N files and how far the base moved; resolve in the activity on a task's PR and the merge off in outline;
 // the conflicted files and the note
-function ConflictBox({ pr, task, state, orderBlocker, onSettled, onMerged }: BoxProps) {
+function ConflictBox({ pr, task, state, orderBlocker, run, onSettled, onMerged }: BoxProps) {
   const files = pr.conflicts ?? [];
   const title = files.length === 0 ? t('pr.merge.conflicts') : tPlural('pr.merge.conflictsN', files.length, { n: files.length });
   const behind = pr.behindBy !== undefined && pr.behindBy > 0 ? [t('pr.merge.behind', { base: pr.baseRef, n: pr.behindBy })] : [];
   return (
     <>
-      <Head tone="text-destructive" title={title} facts={factsOf(pr, behind)} />
+      <Head tone="text-destructive" title={title} facts={run?.pr.refusal === 'conflict' ? t('pr.merge.byApprovalConflict', { base: run.pr.base ?? pr.baseRef }) : factsOf(pr, behind)} />
       <div className="flex items-center gap-2">
         {task && <ResolveButton task={task} base={pr.baseRef} state={state} />}
-        <MergeButton pr={pr} orderBlocker={orderBlocker} variant="outline" onSettled={onSettled} onMerged={onMerged} />
+        <MergeButton pr={pr} orderBlocker={orderBlocker} variant="outline" offReason={offReasonOf(run)} onSettled={onSettled} onMerged={onMerged} />
       </div>
       {files.length > 0 && <ul className="flex flex-col gap-0.5">{files.map((path) => <ConflictFile key={path} path={path} />)}</ul>}
       {task && <p className={`${MUTED} text-xs`}>{t('pr.merge.resolveNote', { base: pr.baseRef })}</p>}
@@ -89,15 +108,17 @@ function ConflictBox({ pr, task, state, orderBlocker, onSettled, onMerged }: Box
 }
 
 // ready, or held by another blocker, GitHub's or the stack's order (#592, #698): the reason in words with the button off; ready, the facts,
-// the note on a task awaiting approval (the server's #592 rule), and the button
-function ReadyBox({ pr, task, state, orderBlocker, onSettled, onMerged }: BoxProps) {
+// what the merge does to a task awaiting approval (#1240), or that its approval is merging, and the button
+function ReadyBox({ pr, task, state, orderBlocker, run, onSettled, onMerged }: BoxProps) {
   const reason = mergeOffReason(pr, orderBlocker);
-  const isAwaiting = task !== undefined && activityOf(state, task.item.itemId)?.approval !== undefined;
+  const { hiveSource } = useContext(CreateTargetsContext);
+  const off = offReasonOf(run);
+  const note = off ?? (task === undefined ? undefined : mergeNote(task, state, pr.url, hiveSource));
   return (
     <>
       <Head tone={reason === undefined ? 'text-working' : 'text-waiting'} title={reason ?? t('pr.merge.ready')} facts={factsOf(pr, reason === undefined ? [t('pr.merge.facts.clean')] : [])} />
-      {reason === undefined && isAwaiting && <p className={`${MUTED} text-xs`}>{t('pr.merge.nextStage')}</p>}
-      <div className="flex"><MergeButton pr={pr} orderBlocker={orderBlocker} onSettled={onSettled} onMerged={onMerged} /></div>
+      {reason === undefined && note !== undefined && <p className={`${MUTED} text-xs`}>{note}</p>}
+      <div className="flex"><MergeButton pr={pr} orderBlocker={orderBlocker} offReason={off} onSettled={onSettled} onMerged={onMerged} /></div>
     </>
   );
 }
@@ -143,6 +164,7 @@ function NeutralBox({ pr, onSettled, onMerged }: BoxProps) {
 
 // Which box (#758, #854, #68): conflicts first; then a PR no task holds awaiting a review, before the push rights it does not depend on
 function Box(props: BoxProps) {
+  if (props.run?.pr.state === 'merged' || props.run?.pr.state === 'merging') return <RunBox run={props.run} />;
   if (props.pr.mergeState === 'conflicts') return <ConflictBox {...props} />;
   if (awaitsReview(props.pr, props.task)) return <NeutralBox {...props} />;
   return props.pr.canPush ? <ReadyBox {...props} /> : <NoPermissionBox {...props} />;
@@ -151,11 +173,14 @@ function Box(props: BoxProps) {
 export interface PrMergeBoxProps { pr: PrView; task?: Task; state: State; onSettled(): void; onMerged?(): void }
 
 /** The merge box (#758, handoff 03): ready, in conflict, awaiting a review on a PR no task holds (#68), or held by another blocker. The merge keeps #592's rule, which the server applies; a
- * merged or closed PR has no box. */
+ * merged or closed PR has no box, except one the task's approval just merged (#1240). */
 export function PrMergeBox({ pr, task, state, onSettled, onMerged }: PrMergeBoxProps) {
-  if (pr.state !== 'open') return null;
+  const merge = task === undefined ? undefined : activityOf(state, task.item.itemId)?.approval?.merge;
+  const merging = merge?.prs.find((p) => p.url === pr.url);
+  if (pr.state !== 'open' && merging?.state !== 'merged') return null;
+  const run = merge === undefined || merging === undefined ? undefined : { pr: merging, isRunning: merge.state === 'running' };
   const orderBlocker = task === undefined ? undefined : mergeOrderBlocker(prsOf(state, task.item.itemId), pr.url);
-  const props: BoxProps = { pr, task, state, orderBlocker, onSettled, onMerged };
+  const props: BoxProps = { pr, task, state, orderBlocker, run, onSettled, onMerged };
   return (
     <section aria-label={t('pr.merge')} className="flex max-w-[680px] flex-col gap-2.5 rounded-lg border p-3">
       <Box {...props} />

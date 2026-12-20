@@ -2,9 +2,9 @@ import { flatten } from '../../flows.js';
 import { destinationOf } from '../../stage-delete.js';
 import { type HiveAction, rubricLines, SCORE_MAX } from '../../stage-agent.js';
 import { DURATION, HIVE_SOURCE, inFlow, onSource } from '../../tasks.js';
-import { type ActionSourceType, type AgentId, type CiChecks, DEFAULT_AGENT, type EvaluateRow, SOURCE_ACTIONS, type SourceAction, type SourceFields, isLeaving, type ItemAction, LEAVING_ACTIONS, type Flow, type OnMissing, type Stage, type StageAction, type Task, type WaitCondition } from '../../types.js';
+import { type ActionSourceType, type AgentId, type ApproveAction, type CiChecks, DEFAULT_AGENT, type EvaluateRow, SOURCE_ACTIONS, type SourceAction, type SourceFields, isLeaving, type ItemAction, LEAVING_ACTIONS, type Flow, type OnMissing, type Stage, type StageAction, type Task, type WaitCondition } from '../../types.js';
 import { t, tPlural } from '../i18n.js';
-import { waitLine } from './flow-labels.js';
+import { APPROVE_WORD, waitLine } from './flow-labels.js';
 import type { FlowDraft } from './settings-flows.js';
 
 // Settings › fluxo's stage editor (#515): the draft ↔ Stage edges and the action-list rules the entra / executa / sai blocks offer, out of
@@ -25,7 +25,8 @@ import type { FlowDraft } from './settings-flows.js';
 // reviewers / judge / threshold / rubric (#877): an evaluate stage's rows, its threshold as typed and its rubric
 // flow (#565): its FlowDraft's id; the draft's lists stay flat
 // clearSession (#494): the stage forgets its run's session when a transition takes the task out; kept as typed, sent only on a stage that runs an agent
-export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; conditions: WaitCondition[]; reviewsExcept: string[]; refusedCheck: string; refusedRepository: string; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string; takes: string[] }
+// createsTasks / merges (#1240): what approving does, kept as picked while the stage asks for no approval, sent only when it does
+export interface StageDraft { id: string; flow: string; name: string; session: 'new' | 'continue'; model: string; agent: '' | AgentId; from: Record<string, string[]>; onStart: Record<string, SourceAction[]>; verdicts: string[]; prompt: string; skill: string; specializedAgent: string; action: '' | StageAction; after: string; approval: boolean; handoff: boolean; clearSession: boolean; maxWorkers: string; commands: string[]; stopOnFailure: boolean; onMissing: OnMissing; ciChecks: CiChecks; checks: string[]; rerunOnce: boolean; timeout: string; queueTimeout: string; conditions: WaitCondition[]; reviewsExcept: string[]; refusedCheck: string; refusedRepository: string; reviewers: EvaluateRowDraft[]; judge: EvaluateRowDraft; threshold: string; rubric: string; savedName?: string; takes: string[]; createsTasks: boolean; merges: boolean }
 /** One reviewer or the judge as the form edits it (#877): '' = absent model / specialized agent; focus unused on the judge. id: a React key, never sent. */
 export interface EvaluateRowDraft { id: string; agent: AgentId; model: string; specializedAgent: string; focus: string }
 /** What a stage's maps are keyed against: a source row's id and its name as typed. */
@@ -54,7 +55,7 @@ const capKey = (c: StageDraft): Partial<Stage> => (c.maxWorkers.trim() === '' ? 
 // #1187: what a new wait starts with, as the design draws it; merge starts off
 const NEW_WAIT: readonly WaitCondition[] = ['approval', 'ci', 'reviews'];
 
-export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', takes: [], session: 'new', model: '', agent: '', from: {}, onStart: {}, verdicts: [], conditions: [...NEW_WAIT], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '' });
+export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT): StageDraft => ({ id: crypto.randomUUID(), flow, name: '', takes: [], session: 'new', model: '', agent: '', from: {}, onStart: {}, verdicts: [], conditions: [...NEW_WAIT], reviewsExcept: [], refusedCheck: '', refusedRepository: '', prompt: '', skill: '', specializedAgent: '', action: '', after: '', approval: false, handoff: false, clearSession: false, maxWorkers: '', commands: [], stopOnFailure: true, onMissing: 'fail', ciChecks: 'required', checks: [], rerunOnce: false, timeout: '60m', queueTimeout: '30m', reviewers: [], judge: emptyRow(defaultAgent), threshold: '7', rubric: '', createsTasks: false, merges: false });
 
 /** A number field's text: 0 or absent = no limit = empty. */
 export const numberField = (n?: number): string => (n ? String(n) : '');
@@ -94,7 +95,12 @@ export const stageDraft = (c: Stage, rows: StageRow[], flow: string, defaultAgen
   reviewsExcept: c.reviewsExcept ?? [], refusedCheck: '', refusedRepository: '',
   reviewers: (c.reviewers ?? []).map(rowDraft), judge: c.judge === undefined ? emptyRow(defaultAgent) : rowDraft(c.judge),
   threshold: c.threshold === undefined ? '7' : String(c.threshold), rubric: c.rubric ?? '', // #877: the form starts on 7, as the handoff draws it
+  createsTasks: c.onApprove?.includes('createTasks') === true, merges: c.onApprove?.includes('merge') === true, // #1240
 });
+
+/** What approving the stage does (#1240), in APPROVE_ACTIONS order: none on a stage that asks for no approval. */
+export const draftApproveActions = (c: StageDraft): ApproveAction[] =>
+  (c.action === 'wait' ? c.conditions.includes('approval') : isAgentDraft(c) && c.approval) ? [...(c.createsTasks ? ['createTasks' as const] : []), ...(c.merges ? ['merge' as const] : [])] : [];
 
 const ciKeys = (c: StageDraft): Partial<Stage> =>
   ({ ciChecks: c.ciChecks, ...(c.ciChecks === 'list' ? { checks: c.checks } : {}), rerunOnce: c.rerunOnce, ...optional('timeout', c.timeout), ...optional('queueTimeout', c.queueTimeout) });
@@ -106,7 +112,9 @@ function actionKeys(c: StageDraft, action: HiveAction): Partial<Stage> {
   }
   if (action === 'commands') return { action, commands: c.commands, stopOnFailure: c.stopOnFailure, onMissing: c.onMissing };
   const isExcepting = action === 'wait' && c.conditions.includes('reviews') && c.reviewsExcept.length > 0; // #1184: the parser refuses an empty list
-  return { action, ...(action === 'wait' ? { conditions: c.conditions } : {}), ...(isExcepting ? { reviewsExcept: c.reviewsExcept } : {}), ...(readsCi(c) ? ciKeys(c) : {}) };
+  // #1240: written even when empty, so migrateOnApprove never turns back on what was turned off
+  const asks = action === 'wait' && c.conditions.includes('approval');
+  return { action, ...(action === 'wait' ? { conditions: c.conditions } : {}), ...(asks ? { onApprove: draftApproveActions(c) } : {}), ...(isExcepting ? { reviewsExcept: c.reviewsExcept } : {}), ...(readsCi(c) ? ciKeys(c) : {}) };
 }
 
 /** A draft map keyed by row id as the config's, keyed by the rows' trimmed names in row order (#180), the hive source's last (#1086); a removed
@@ -118,7 +126,7 @@ export const named = <T>(map: Record<string, T[]>, rows: readonly StageRow[]): R
 // verdicts (#134). runs: a prompt typed or a skill: only then a handoff or a specialized agent, which the parser refuses on a stage that runs nothing
 const agentKeys = (c: StageDraft, runs: boolean): Partial<Stage> => ({
   ...(c.session === 'continue' ? { session: 'continue' as const } : {}), ...optional('model', c.model), ...(c.agent === '' ? {} : { agent: c.agent }),
-  ...(c.approval ? { approval: true as const } : {}), ...capKey(c), // #475: a delete activity stage runs no worker, so it sends no cap
+  ...(c.approval ? { approval: true as const, onApprove: draftApproveActions(c) } : {}), ...capKey(c), // #475: a delete activity stage runs no worker, so it sends no cap
   ...(c.handoff && c.session !== 'continue' && runs ? { handoff: true as const } : {}), // #692: off under continue or with nothing to run
   ...(c.clearSession && runs ? { clearSession: true as const } : {}), // #494: a stage that runs nothing has no run's session to clear
   ...(runs ? optional('specializedAgent', c.specializedAgent) : {}),
@@ -174,6 +182,14 @@ export function canContinueSession(stages: readonly StageDraft[], index: number,
 /** The first agent stage left on continue with no session to resume (canContinueSession), or -1. */
 export const orphanContinue = (stages: readonly StageDraft[], defaultAgent: AgentId): number =>
   stages.findIndex((s, i) => isAgentDraft(s) && s.session === 'continue' && !canContinueSession(stages, i, defaultAgent));
+
+/** A stage chip's last line (#1240): what approving it does, or that it only waits for one; none on a stage nobody approves, or a wait whose
+ * conditions line already says it. */
+export function approveMeta(s: StageDraft): string | undefined {
+  const actions = draftApproveActions(s);
+  if (actions.length > 0) return t(actions.length > 1 ? 'settings.stages.meta.createAndMerge' : APPROVE_WORD[actions[0]]);
+  return isAgentDraft(s) && s.approval ? t('wait.cond.approval') : undefined;
+}
 
 /** A stage chip's second line (#515): what the stage does, or the agent it runs (#516) and the prompt's first word. */
 export function stageMeta(s: StageDraft, defaultAgent: AgentId): string {

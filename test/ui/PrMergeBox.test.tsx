@@ -31,12 +31,12 @@ test('ready: ● in working, ready to merge, the facts that hold, the note only 
   expect(box().getByText('pronto para merge')).toBeInTheDocument();
   expect(box().getByText('●')).toHaveClass('text-working');
   expect(box().getByText('1 aprovação · checks ok · sem conflitos')).toBeInTheDocument();
-  expect(box().getByText('passa a tarefa para a próxima etapa')).toBeInTheDocument();
+  expect(box().getByText('só mergeia: a tarefa continua aguardando sua aprovação')).toBeInTheDocument(); // #1240: its stage does not merge
   expect(box().getByRole('button', { name: 'squash e merge' })).toBeEnabled();
   unmount();
   renderBox(prData());
   expect(box().getByText('sem conflitos')).toBeInTheDocument();
-  expect(box().queryByText('passa a tarefa para a próxima etapa')).toBeNull();
+  expect(box().queryByText(/^(passa|só mergeia)/)).toBeNull();
 });
 
 test('the merge posts the method and the head the page showed, shows GitHub\'s refusal beside it, and reads the PR again, never leaving the page (#592, #758, #69)', async () => {
@@ -174,7 +174,7 @@ test('a PR no task holds that awaits review: ● aguarda review in muted, the fa
   expect(merge).toBeDisabled();
   expect(merge).toHaveAttribute('data-variant', 'outline');
   expect(merge.parentElement).toHaveAttribute('title', 'aguarda review');
-  expect(box().queryByText('passa a tarefa para a próxima etapa')).toBeNull();
+  expect(box().queryByText(/^(passa|só mergeia)/)).toBeNull();
   unmount();
   renderBox(prData({ decision: 'pending', canPush: false }), STATE);
   expect(box().getByText('aguarda review')).toBeInTheDocument();
@@ -186,7 +186,7 @@ test('without a task an approved mergeable PR keeps the ready box with no note, 
   const ready = renderBox(prData({ decision: 'approved', approvals: 1 }), STATE);
   expect(box().getByText('pronto para merge')).toBeInTheDocument();
   expect(box().getByRole('button', { name: 'squash e merge' })).toBeEnabled();
-  expect(box().queryByText('passa a tarefa para a próxima etapa')).toBeNull();
+  expect(box().queryByText(/^(passa|só mergeia)/)).toBeNull();
   ready.unmount();
   const conflict = renderBox(prData({ decision: 'pending', mergeState: 'conflicts' }), STATE);
   expect(box().getByText('conflitos')).toBeInTheDocument();

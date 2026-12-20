@@ -16,9 +16,9 @@ import { firstFlow } from './flow-of.js';
 
 // criar issues in place of aprovar (#865): the detail's button and the A key open the same confirm, and nothing is approved.
 const since = '2026-10-09T10:00:00.000Z';
-const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage: 'goal', boardColumn: 'Goals', auto: true };
+const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '', source: 'board' }, stage: 'goal', boardColumn: 'Goals', auto: true };
 const base: State = {
-  signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers: [], terminals: [], ...flowed([{ name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true }], [{ from: 'goal', to: 'end', when: 'approved' }]), tasks: [task], sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [], workspaces: ['hive'],
+  signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent: 1, workers: [], terminals: [], ...flowed([{ name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true, onApprove: ['createTasks'] }], [{ from: 'goal', to: 'end', when: 'approved' }]), tasks: [task], sourceOrder: [], localCount: 0, benchmark: { experiments: [] }, semaphores: {}, activities: [], activityRecords: [], usage: [], budget: {}, usageRules: [], disabledRules: [], workspaces: ['hive'],
   sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, trees: {}, syncs: { board: {} }, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT,
   approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
 };
@@ -42,19 +42,19 @@ test('A on a task whose decomposition is not on GitHub opens the host\'s create 
 test('the status box shows criar issues in place of aprovar and opens the host\'s dialog; without it, aprovar (#865, #781)', async () => {
   const user = userEvent.setup();
   const activity = { id: 'a-I1', approval: { since } };
-  const { unmount } = render(<><ApprovalActions task={task} activity={activity} createsIssues /><DecompositionHost /></>);
+  const { unmount } = render(<><ApprovalActions task={task} state={pending()} activity={activity} /><DecompositionHost /></>);
   expect(screen.queryByRole('button', { name: 'aprovar' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'criar issues' }));
   expect(await screen.findByRole('dialog', { name: 'Criar issues' })).toBeInTheDocument();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   unmount();
-  render(<ApprovalActions task={task} activity={activity} />);
+  render(<ApprovalActions task={task} state={withWork(base, 'I1', { approval: { since } })} activity={activity} />);
   expect(screen.getByRole('button', { name: 'aprovar' })).toBeInTheDocument();
 });
 
 test('neither mount point renders a dialog of its own: it opens the store\'s entry with the task\'s ref, and only the host shows it (#781)', async () => {
   const user = userEvent.setup();
-  render(<ApprovalActions task={task} activity={{ id: 'a-I1', approval: { since } }} createsIssues />);
+  render(<ApprovalActions task={task} state={pending()} activity={{ id: 'a-I1', approval: { since } }} />);
   await user.click(screen.getByRole('button', { name: 'criar issues' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(renderHook(() => useDecompositionWrite('a-I1')).result.current).toMatchObject({ isOpen: true, ref: '#1' });

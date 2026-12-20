@@ -358,14 +358,14 @@ test('the decomposition write\'s running state and failure toast read in both la
   setLanguage('pt');
   assert.equal(t('decomposition.creating'), 'criando issues…');
   assert.equal(t('decomposition.running'), 'pode fechar: a criação continua em segundo plano e as issues aparecem em tarefas ao terminar. se algo falhar, um aviso aparece.');
-  assert.equal(t('decomposition.recover'), 'As issues já criadas ficam: clique em "criar issues" de novo para continuar de onde parou.');
+  assert.equal(t('decomposition.recover'), 'As issues já criadas ficam: clique em "{button}" de novo para continuar de onde parou.');
   assert.equal(t('decomposition.failedTitle', { ref: '#678' }), 'A criação das issues de #678 parou');
   assert.equal(t('decomposition.failedTitle', { ref: 'HIVE-11' }), 'A criação das issues de HIVE-11 parou');
   assert.deepEqual([t('decomposition.reopen'), t('base.close')], ['reabrir', 'fechar']);
   setLanguage('en');
   assert.equal(t('decomposition.creating'), 'creating issues…');
   assert.equal(t('decomposition.failedTitle', { ref: '#678' }), 'Creating the issues of #678 stopped');
-  assert.equal(t('decomposition.recover'), 'The issues created so far are kept: press "create issues" again to continue from where it stopped.');
+  assert.equal(t('decomposition.recover'), 'The issues created so far are kept: press "{button}" again to continue from where it stopped.');
   assert.deepEqual([t('decomposition.reopen'), t('base.close')], ['reopen', 'close']);
 });
 
@@ -375,13 +375,13 @@ test('the decomposition dialog\'s hive variant reads in both languages (#784)', 
   assert.equal(`${tPlural('decomposition.tasks', 4, { n: 4 })}, ${tPlural('decomposition.blockers', 3, { n: 3 })}`, '4 tarefas, 3 bloqueios');
   assert.equal(tPlural('decomposition.tasks', 1, { n: 1 }), '1 tarefa');
   assert.equal(t('decomposition.runningHive'), 'pode fechar: a criação continua em segundo plano e as tarefas aparecem no fluxo ao terminar. se algo falhar, um aviso aparece.');
-  assert.equal(t('decomposition.hiveFailed'), 'As tarefas não foram todas criadas. As já criadas ficam: clique em "criar tarefas" de novo para continuar de onde parou.');
+  assert.equal(t('decomposition.hiveFailed'), 'As tarefas não foram todas criadas. As já criadas ficam: clique em "{button}" de novo para continuar de onde parou.');
   assert.equal(t('decomposition.failedTitleHive', { ref: 'HIVE-11' }), 'A criação das tarefas de HIVE-11 parou');
   setLanguage('en');
   assert.deepEqual([t('decomposition.titleHive'), t('decomposition.createHive'), t('decomposition.creatingHive'), t('decomposition.entry')], ['Create tasks', 'create tasks', 'creating tasks…', 'enters at']);
   assert.equal(tPlural('decomposition.tasks', 1, { n: 1 }), '1 task');
   assert.equal(t('decomposition.runningHive'), 'You can close this: the creation goes on in the background and the tasks appear in the flow when it ends. If something fails, a notice shows.');
-  assert.equal(t('decomposition.hiveFailed'), 'Not every task was created. The ones created so far are kept: press "create tasks" again to continue from where it stopped.');
+  assert.equal(t('decomposition.hiveFailed'), 'Not every task was created. The ones created so far are kept: press "{button}" again to continue from where it stopped.');
   assert.equal(t('decomposition.failedTitleHive', { ref: '#678' }), 'Creating the tasks of #678 stopped');
 });
 

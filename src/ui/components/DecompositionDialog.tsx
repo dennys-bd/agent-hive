@@ -1,15 +1,21 @@
 import { type KeyboardEvent, useEffect, useState } from 'react';
-import type { DecompositionHive, DecompositionPreview, DecompositionProblem, DecompositionSource, TaskEntry } from '../../types';
+import type { DecompositionHive, DecompositionPreview, DecompositionProblem, DecompositionSource, State, TaskEntry } from '../../types';
 import { HIVE_SOURCE } from '../../tasks';
+import { mergingLine, MergeRow, refusedLine } from '@/components/DecompositionMerge';
 import { ButtonKeyHint } from '@/components/KeyHint';
+import { approvalMark } from '@/components/MergeToastHost';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
-import { closeDecomposition, type DecompositionChoice, lastChoice, useDecompositionWrite, useOpenDecomposition, writeDecomposition } from '@/hooks/use-decomposition-write';
+import { closeDecomposition, createLabel, type DecompositionChoice, type DecompositionWrite, lastChoice, useDecompositionWrite, useOpenDecomposition, writeDecomposition } from '@/hooks/use-decomposition-write';
 import { t, tPlural } from '@/i18n';
 import { getJson } from '@/lib/api';
+import { approveTask } from '@/lib/approve';
+import { type DialogMerge, dialogMerge, dialogMergeRows, mergeRepositories } from '@/lib/decomposition-merge';
+import { shownHeads } from '@/lib/approval-prs';
+import { rememberedMethods } from '@/lib/merge-method';
 import { pressed } from '@/lib/shortcut-bindings';
 
 const MUTED = 'text-muted-foreground';
@@ -119,7 +125,7 @@ function Repository({ repository }: { repository?: string }) {
 type DeliveryRow = NonNullable<DecompositionHive['delivery']>;
 
 // Where the file is pushed (#936): the checkout's repository, branch and path, or why it cannot go; the user sees what is pushed before creating anything.
-// A file git ignores is pushed nowhere (#741): the row says it stays local, muted, since that is the workspace's choice and no error. #784: the
+// A file the default branch already holds opens no PR (#1240). A file git ignores is pushed nowhere (#741): the row says it stays local, muted, since that is the workspace's choice and no error. #784: the
 // hive's row may name no repository or branch, so the line joins what it has
 function Delivery({ delivery, refusal }: { delivery?: DeliveryRow; refusal?: string }) {
   const where = delivery && [delivery.repository, delivery.branch, delivery.path].filter((part) => part !== undefined).join(' · ');
@@ -127,6 +133,7 @@ function Delivery({ delivery, refusal }: { delivery?: DeliveryRow; refusal?: str
   return (
     <>
       {delivery?.local === true ? <p className={`${MUTED} text-sm`}>{`${t('decomposition.local')} · ${delivery.path}`}</p> : pushed}
+      {delivery?.onDefault === true && <p className={`${MUTED} text-sm`}>{t('decomposition.onDefault', { branch: delivery.branch ?? '' })}</p>}
       {refusal !== undefined && <p className="text-destructive text-sm">{refusal}</p>}
     </>
   );
@@ -175,7 +182,6 @@ function Sources({ preview, choice, isRunning, onChoice }: { preview: Decomposit
 // Whose words the dialog speaks (#784; #916): the chosen target's once the preview is read, before it the last recorded choice's, else neutral
 type Words = 'issues' | 'tasks' | 'neutral';
 const TITLE = { issues: 'decomposition.title', tasks: 'decomposition.titleHive', neutral: 'decomposition.titleNeutral' } as const;
-const CREATE = { issues: 'decomposition.create', tasks: 'decomposition.createHive', neutral: 'decomposition.createNeutral' } as const;
 
 function wordsOf(isRead: boolean, hive: DecompositionHive | undefined, last: DecompositionChoice | undefined): Words {
   if (hive !== undefined) return 'tasks';
@@ -207,38 +213,37 @@ const closeWithEsc = (onClose: () => void) => (
 // #781: while the write runs, fechar replaces cancelar, since closing leaves the write going rather than cancelling it, and the primary is busy
 // with no second press. esc is the key's own name, as SearchChrome's. #784: the hive's words under the hive. #916: a failed read leaves
 // nothing to create, so only fechar; while the preview loads the primary is disabled and has no hint, since its key does nothing yet
-function Footer({ isRunning, isRead, hasReadFailed, canWrite, words, onWrite, onClose }: { isRunning: boolean; isRead: boolean; hasReadFailed: boolean; canWrite: boolean; words: Words; onWrite(): void; onClose(): void }) {
-  if (isRunning) {
-    return (
-      <DialogFooter>
-        {closeWithEsc(onClose)}
-        <Button type="button" disabled><Spinner />{t(words === 'tasks' ? 'decomposition.creatingHive' : 'decomposition.creating')}</Button>
-      </DialogFooter>
-    );
+interface FooterProps {
+  isRunning: boolean; isRead: boolean; hasReadFailed: boolean; canWrite: boolean; words: Words; isMerge: boolean; phase: DialogMerge['phase'];
+  onWrite(): void; onApprove(): void; onClose(): void;
+}
+function Footer({ isRunning, isRead, hasReadFailed, canWrite, words, isMerge, phase, onWrite, onApprove, onClose }: FooterProps) {
+  // #1240: the merge goes on without the dialog, and after a refusal the primary is the approval again
+  if (phase === 'refused') return <DialogFooter>{closeWithEsc(onClose)}<Button type="button" onClick={onApprove}>{t('approval.approveMerge')}<ButtonKeyHint id="confirm" /></Button></DialogFooter>;
+  if (isRunning || phase === 'merging') {
+    const busy = phase === 'merging' ? 'approval.merge.merging' : words === 'tasks' ? 'decomposition.creatingHive' : 'decomposition.creating';
+    return <DialogFooter>{closeWithEsc(onClose)}<Button type="button" disabled><Spinner />{t(busy)}</Button></DialogFooter>;
   }
   if (hasReadFailed) return <DialogFooter>{closeWithEsc(onClose)}</DialogFooter>;
   return (
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onClose}>{t('base.cancel')}</Button>
-      <Button type="button" onClick={onWrite} disabled={!canWrite}>{t(CREATE[words])}{isRead && <ButtonKeyHint id="confirm" />}</Button>
+      <Button type="button" onClick={onWrite} disabled={!canWrite}>{createLabel(words, isMerge)}{isRead && <ButtonKeyHint id="confirm" />}</Button>
     </DialogFooter>
   );
 }
 
 // The one status region (#781), mounted from the open so a screen reader announces each change: the read while the preview loads (#916),
 // the write's note while it runs; sr-only while empty, so it takes no row
-function StatusLine({ isRunning, isLoading, isHive }: { isRunning: boolean; isLoading: boolean; isHive: boolean }) {
-  if (isRunning) return <p role="status" className={`${MUTED} text-sm`}>{t(isHive ? 'decomposition.runningHive' : 'decomposition.running')}</p>;
+function StatusLine({ isRunning, isLoading, isHive, isMerge, merging }: { isRunning: boolean; isLoading: boolean; isHive: boolean; isMerge: boolean; merging?: string }) {
+  if (merging !== undefined) return <p role="status" className={`${MUTED} text-sm`}>{merging}</p>; // #1240
+  if (isRunning) return <p role="status" className={`${MUTED} text-sm`}>{t(isMerge ? 'decomposition.runningMerge' : isHive ? 'decomposition.runningHive' : 'decomposition.running')}</p>;
   if (isLoading) return <p role="status" className={`${MUTED} flex items-center gap-2 text-sm`}><Spinner />{t('decomposition.reading')}</p>;
   return <p role="status" className="sr-only" />;
 }
 
-/** The decomposition's confirm (#865): what the tree writes, or its problems with their lines; the target repository; the GitHub source
- * (the first preselected) and the Status column (the first stage's, suggested). criar issues is disabled while there is a problem, no
- * repository or no choice. #784: the hive too, offered first while the preview carries it, with its own words, rows and entra em. The write lives in the store (#781), so it outlives this dialog: reopened while it runs, the dialog shows it running.
- * A failure stays here with GitHub's words (a transient one shows its own copy, #702), and a second press resumes the write. */
-function DecompositionDialog({ activityId }: { activityId: string }) {
-  const { isRunning, error: writeFailure } = useDecompositionWrite(activityId);
+// The preview and the choice over it (#865), read once on open
+function usePreview(activityId: string) {
   const [preview, setPreview] = useState<DecompositionPreview>();
   const [choice, setChoice] = useState<DecompositionChoice>({});
   const [readFailure, setReadFailure] = useState<string>();
@@ -246,44 +251,83 @@ function DecompositionDialog({ activityId }: { activityId: string }) {
     getJson<DecompositionPreview>(`/activities/${encodeURIComponent(activityId)}/decomposition`)
       .then((read) => { setPreview(read); setChoice(openingChoice(read, lastChoice(activityId))); }, (err: Error) => setReadFailure(err.message));
   }, [activityId]);
+  return { preview, choice, setChoice, readFailure };
+}
+
+// #1240: what the stage merges over the chosen target's delivery, what the press sends, and where the merge is. The dialog closes by
+// itself once the approval it began has ended
+function useDialogMerge(activityId: string, state: State | undefined, write: DecompositionWrite, delivery: DeliveryRow | undefined) {
+  const at = dialogMerge(state, activityId, write);
+  const rows = dialogMergeRows(state, at.task, delivery);
+  const { isOver } = at;
+  useEffect(() => { if (isOver) closeDecomposition(activityId); }, [isOver, activityId]);
+  const asked = () => rows && { methods: rememberedMethods(mergeRepositories(rows)), heads: shownHeads(activityId, rows.urls) }; // at the press: the read may end after this render
+  const approve = (): void => { if (state !== undefined && at.task !== undefined) approveTask(at.task, state, activityId); };
+  return { at, rows, asked, approve };
+}
+
+// The error under the dialog: the merge's refusal (#1240), else a failed read first (#916), since it is why nothing can be created, else the write's
+function errorOf(refused: string | undefined, phase: DialogMerge['phase'], readFailure: string | undefined, writeFailure: string | undefined): string | undefined {
+  if (phase === 'merging') return undefined;
+  if (phase === 'refused') return refused ?? writeFailure;
+  return readFailure === undefined ? writeFailure : t('decomposition.readFailed', { error: readFailure });
+}
+
+/** The decomposition's confirm (#865): what the tree writes, or its problems with their lines; the target repository; the GitHub source
+ * (the first preselected) and the Status column (the first stage's, suggested). criar issues is disabled while there is a problem, no
+ * repository or no choice. #784: the hive too, offered first while the preview carries it, with its own words, rows and entra em. The write lives in the store (#781), so it outlives this dialog: reopened while it runs, the dialog shows it running.
+ * A failure stays here with GitHub's words (a transient one shows its own copy, #702), and a second press resumes the write. */
+function DecompositionDialog({ activityId, state }: { activityId: string; state?: State }) {
+  const run = useDecompositionWrite(activityId);
+  const { preview, choice, setChoice, readFailure } = usePreview(activityId);
   const hive = choice.source === HIVE_SOURCE ? preview?.hive : undefined; // #784: the hive chosen, and offered
+  const { at, rows, asked, approve } = useDialogMerge(activityId, state, run, hive === undefined ? preview?.delivery : hive.delivery);
+  const { phase } = at;
+  const isIdle = phase === 'idle';
   const isRead = preview !== undefined;
-  const isLoading = !isRead && readFailure === undefined;
+  const isLoading = !isRead && readFailure === undefined && isIdle;
   // a running write's words come from its own choice until the preview loads (or when its read failed), so a hive write never reads issues
   const words = wordsOf(isRead, hive, lastChoice(activityId));
   const isHive = words === 'tasks';
-  const canWrite = preview !== undefined && !isRunning && isWritable(preview, choice);
-  const write = (): void => { void writeDecomposition(activityId, choice); };
+  // #1240: the stage merges, and there is or will be a PR; before the preview says which, the stage's word is enough
+  const isMerge = rows !== undefined && (!isRead || !isIdle || rows.opens !== undefined || rows.urls.length > 0);
+  const created = preview && { n: hive === undefined ? preview.issues : hive.tasks, isHive };
+  const isBusy = run.isRunning || phase === 'merging';
+  const canWrite = preview !== undefined && !isBusy && isIdle && isWritable(preview, choice);
+  const write = (): void => { void writeDecomposition(activityId, choice, isMerge ? asked() : undefined); };
   const close = (): void => closeDecomposition(activityId);
-  // the confirm shortcut, as every other dialog's (#585); only while criar issues is enabled
+  const confirm = phase === 'refused' ? approve : canWrite ? write : undefined;
+  // the confirm shortcut, as every other dialog's (#585); only while the primary is enabled
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (canWrite && pressed(e.nativeEvent, 'confirm')) { e.preventDefault(); write(); }
+    if (confirm !== undefined && pressed(e.nativeEvent, 'confirm')) { e.preventDefault(); confirm(); }
   };
-  // #916: a failed read first, since it is why nothing can be created; an older write's failure would hide that
-  const error = (readFailure === undefined ? undefined : t('decomposition.readFailed', { error: readFailure })) ?? writeFailure;
+  const error = errorOf(refusedLine(at, created), phase, readFailure, run.error);
+  const title = t(TITLE[words]);
   return (
     <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
-      <DialogContent aria-busy={isRunning || isLoading} onKeyDown={onKeyDown}>
+      <DialogContent {...approvalMark(activityId)} aria-busy={isBusy || isLoading} onKeyDown={onKeyDown}>
         <DialogHeader>
-          <DialogTitle>{t(TITLE[words])}</DialogTitle>
+          <DialogTitle>{isMerge && words !== 'neutral' ? t('decomposition.andMerge', { label: title }) : title}</DialogTitle>
           <DialogDescription>{preview?.title ?? ''}</DialogDescription>
         </DialogHeader>
         {preview && <Summary preview={preview} hive={hive} />}
         {preview && <Target preview={preview} hive={hive} />}
-        {preview && <Sources preview={preview} choice={choice} isRunning={isRunning} onChoice={setChoice} />}
-        <StatusLine isRunning={isRunning} isLoading={isLoading} isHive={isHive} />
+        {preview && rows && isIdle && <MergeRow activityId={activityId} {...rows} />}
+        {preview && isIdle && <Sources preview={preview} choice={choice} isRunning={run.isRunning} onChoice={setChoice} />}
+        <StatusLine isRunning={run.isRunning} isLoading={isLoading} isHive={isHive} isMerge={isMerge} merging={phase === 'merging' ? mergingLine(at, created) : undefined} />
         {isLoading && <LoadingSkeleton isHive={isHive} />}
-        {error && <p role="alert" className="text-destructive text-sm">{error}</p>}
-        <Footer isRunning={isRunning} isRead={isRead} hasReadFailed={readFailure !== undefined} canWrite={canWrite} words={words} onWrite={write} onClose={close} />
+        {error && <p role="alert" className={`text-sm ${phase === 'refused' ? '' : 'text-destructive'}`}>{error}</p>}
+        <Footer isRunning={run.isRunning} isRead={isRead} hasReadFailed={readFailure !== undefined} canWrite={canWrite} words={words} isMerge={isMerge} phase={phase} onWrite={write} onApprove={approve} onClose={close} />
       </DialogContent>
     </Dialog>
   );
 }
 
 /** The window's one decomposition dialog (#781), for the store's open activity: the approval's criar issues, the task menu's A and a toast's
- * reabrir all open it, so it shows with neither mount point on screen. Keyed by the activity, so another one's open mounts a fresh preview. */
-export function DecompositionHost() {
+ * reabrir all open it, so it shows with neither mount point on screen. Keyed by the activity, so another one's open mounts a fresh preview.
+ * `state` tells whether the stage also merges, and how that goes (#1240). */
+export function DecompositionHost({ state }: { state?: State }) {
   const activityId = useOpenDecomposition();
   if (activityId === undefined) return null;
-  return <DecompositionDialog key={activityId} activityId={activityId} />;
+  return <DecompositionDialog key={activityId} activityId={activityId} state={state} />;
 }

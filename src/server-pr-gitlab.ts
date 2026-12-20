@@ -8,16 +8,18 @@ import { readMrCi, retryPipeline } from './gitlab/pipelines.js';
 import { type MergeGuard, mergeGuard, mergeMr, MrHeadMoved, projectMethods } from './gitlab/pr-merge.js';
 import { type MrRefusalReason, type MrReviewAsk, MrReviewRefused, postLineComment, sendMrReview } from './gitlab/pr-review.js';
 import { discussionThread, editMr, type MrGuard, mrGuard, postNote, replyToThread, resolveThread, UnknownThread } from './gitlab/pr-writes.js';
-import { type MergeBlocker, mergeBlocker } from './pr-github.js';
+import { heldChecks, type MergeAsk, type MergeOutcome, type MergeRead } from './merge-step.js';
+import { isMergeable, type MergeBlocker, mergeBlocker } from './pr-github.js';
 import { mergeStateOfMr } from './read-model/gitlab-normalize.js';
+import type { PrLink } from './repo-host.js';
 import type { IssueEdit } from './repos/github-repos.js';
 import {
-  CHANGED_MESSAGE, clearSentDrafts, countMerged, githubRefusal, markMerged, MERGE_NO_PERMISSION, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE,
+  answerMerge, CHANGED_MESSAGE, clearSentDrafts, githubRefusal, MERGE_NO_PERMISSION, type MergeHostDeps, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE,
   type PrRouteDeps, type PrTarget, RERUN_NO_PERMISSION, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
 } from './server-pr.js';
 import { refuse } from './server-review.js';
 import type { Refusal } from './server-tasks.js';
-import type { LineAnchor, MergeMethod, PrDraft } from './types.js';
+import type { CiPrRead, LineAnchor, MergeMethod, PrDraft, PrState } from './types.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
@@ -27,6 +29,7 @@ const HTTP_BAD_GATEWAY = 502;
 const DOWNGRADED_MESSAGE = 'o GitLab publicou a revisão mas não marcou mudanças pedidas (registrou reviewed)';
 const OPENED = 'opened'; // `locked` is a merge in flight: no longer written to
 const MERGED = 'merged';
+const CLOSED = 'closed';
 const BLOCKED_MESSAGE = 'PR não pode ser mergeado';
 // The page's pr.blocker words in Portuguese (#592), the language of the routes' messages
 const BLOCKER_WORDS: Record<MergeBlocker, string> = {
@@ -50,7 +53,7 @@ function sameInstant(a: string, b: string): boolean {
 }
 
 // The host's account: none, or a store that could not be read, reaches no GitLab (#1058)
-async function accountOf(deps: PrRouteDeps, host: string): Promise<GitlabApi> {
+async function accountOf(deps: Pick<PrRouteDeps, 'gitlab'>, host: string): Promise<GitlabApi> {
   const api = await deps.gitlab(host).catch(() => undefined);
   if (api === undefined) throw new GitlabUnreachable();
   return api;
@@ -144,9 +147,6 @@ export async function gitlabRerun(deps: PrRouteDeps, res: Response, found: PrTar
   if (sent) await done(deps, res, found, { refetch: true, runs });
 }
 
-/** What a merge asks (#1061): the method and the head the page showed. */
-interface MergeAsk { method: MergeMethod; head: string }
-
 // What the guard alone refuses, before the project is read: an MR not open, a head the page did not show, no right to merge (#854's 403)
 function guardRefusal(guard: MergeGuard, head: string): Refusal | undefined {
   if (guard.state !== OPENED) return { status: HTTP_CONFLICT, message: NOT_OPEN_MESSAGE };
@@ -164,37 +164,59 @@ function mergeRefusal(guard: MergeGuard, method: MergeMethod, methods: readonly 
   return blocker === undefined ? undefined : { status: HTTP_CONFLICT, message: `${BLOCKED_MESSAGE}: ${BLOCKER_WORDS[blocker]}` };
 }
 
-// The account, the guard, the project's methods, then the merge with sha: head, so a push after the guard is GitLab's 409, answered as the
-// stale head. 'already' for an MR GitLab has merged (#849), 'refused' once the refusal is out
-async function mergeOnGitlab(deps: PrRouteDeps, res: Response, found: PrTarget, ask: MergeAsk): Promise<'merged' | 'already' | 'refused'> {
-  const { host, repository } = found.ref;
+/** A merge on GitLab (#1061, #1240): the account, the guard, the project's methods, then the merge with sha: head, so a push after the guard is
+ * GitLab's 409, answered as the stale head. 'already' for an MR GitLab has merged (#849). publish: the MR page's refetch past the cooldown. */
+export async function mergeOnGitlab(deps: MergeHostDeps, { host, repository, number }: PrLink, url: string, ask: MergeAsk): Promise<MergeOutcome> {
   try {
     const api = await accountOf(deps, host);
-    const guard = await mergeGuard(api, repository, found.number);
-    if (guard.state === MERGED) return 'already';
+    const guard = await mergeGuard(api, repository, number);
+    if (guard.state === MERGED) return { kind: 'already' };
     const refusal = guardRefusal(guard, ask.head) ?? mergeRefusal(guard, ask.method, await projectMethods(api, repository));
-    if (refusal !== undefined) {
-      refuse(res, refusal);
-      return 'refused';
-    }
-    await mergeMr(api, repository, found.number, { head: ask.head, squash: ask.method === 'squash' });
-    return 'merged';
+    if (refusal !== undefined) return { kind: 'refused', refusal };
+    await mergeMr(api, repository, number, { head: ask.head, squash: ask.method === 'squash' });
   } catch (err) {
-    if (err instanceof MrHeadMoved) refuse(res, { status: HTTP_CONFLICT, message: STALE_MESSAGE });
-    else githubRefusal(deps, res, err, `pr #${found.number}`, 'write', host);
-    return 'refused';
+    return err instanceof MrHeadMoved ? { kind: 'refused', refusal: { status: HTTP_CONFLICT, message: STALE_MESSAGE } } : { kind: 'failed', err, what: 'write' };
   }
+  deps.log.info(`pr #${number} merged from the Hive (${ask.method})`);
+  const publish = async (): Promise<void> => {
+    await deps.readModel?.refetchGitlab(host, repository, number, { again: true });
+    deps.notifyPrReview(url);
+  };
+  return { kind: 'merged', publish };
 }
 
-/** POST …/merge on a GitLab MR (#1061): the merge, then #592's rule on a task's MR (an MR with no task only merges), then the MR page's
- * refetch past the cooldown, prReview and ok. An MR already merged counts as this merge (#849). */
+// GitLab names its one reason, and only these two are its checks'. A pipeline it says is running is never read as done, whatever the jobs say
+function checksHolding(status: string, ci: CiPrRead): MergeRead['checks'] {
+  if (status === 'ci_still_running') return heldChecks(ci) ?? 'pending';
+  return status === 'ci_must_pass' ? heldChecks(ci) ?? 'failed' : undefined;
+}
+
+/** A GitLab MR as an approval's merge decides on it (#1240): the guard and the project's methods, then, on one GitLab would not merge now, its jobs as
+ * the CI wait reads them. A `locked` one is a merge in flight: still open, its state unknown. */
+export async function readGitlabMerge(deps: Pick<PrRouteDeps, 'gitlab'>, link: PrLink, url: string): Promise<MergeRead> {
+  const api = await accountOf(deps, link.host);
+  const { state, sha, draft, detailedMergeStatus: status, canMerge, ...branches } = await mergeGuard(api, link.repository, link.number);
+  const known: PrState = state === MERGED || state === CLOSED ? state : 'open';
+  const guard = { state: known, head: sha, canPush: canMerge, methods: await projectMethods(api, link.repository), ...branches };
+  if (state !== OPENED) return { ...guard, mergeState: 'unknown' };
+  const own = draft ? 'draft' : mergeStateOfMr(status.toUpperCase());
+  if (isMergeable(own)) return { ...guard, mergeState: own };
+  const ci = await readMrCi(api, { url, link });
+  const checks = checksHolding(status, ci);
+  return { ...guard, mergeState: ci.conflicting === true ? 'conflicts' : own, ...(ci.base === undefined ? {} : { base: ci.base }), ...(checks === undefined ? {} : { checks }) };
+}
+
+/** What the approval's list shows of an MR now (#1240): its commit and the methods its project allows. */
+export async function gitlabShown(deps: Pick<PrRouteDeps, 'gitlab'>, { host, repository, number }: PrLink): Promise<Pick<MergeRead, 'head' | 'methods'>> {
+  const api = await accountOf(deps, host);
+  const [{ sha }, methods] = await Promise.all([mergeGuard(api, repository, number), projectMethods(api, repository)]);
+  return { head: sha, methods };
+}
+
+/** POST …/merge on a GitLab MR (#1061). */
 export async function gitlabMerge(deps: PrRouteDeps, res: Response, found: PrTarget, ask: MergeAsk): Promise<void> {
-  const outcome = await mergeOnGitlab(deps, res, found, ask);
-  if (outcome === 'already') return countMerged(deps, res, found);
-  if (outcome === 'refused') return;
-  deps.log.info(`pr #${found.number} merged from the Hive (${ask.method})`);
-  if (found.task !== undefined) await markMerged(deps, res, found.url, found.task);
-  await done(deps, res, found, { refetch: true });
+  const link = { host: found.ref.host, repository: found.ref.repository, number: found.number };
+  await answerMerge(deps, res, found, await mergeOnGitlab(deps, link, found.url, ask));
 }
 
 /** POST …/comment on a GitLab MR (#1060): one line comment as a diff discussion at the head the page showed. As a reply, no refetch: the page

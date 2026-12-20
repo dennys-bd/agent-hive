@@ -1,11 +1,12 @@
 // The task's own status (#663): what the flow's task, the detail's status box, the home's recent rows and the Activities sidebar show. A
 // session at work says what is happening now; once none works or waits, the activity has ended its cycle and review and approval are the
 // task's, read from its records and its activity. Derived: nothing of it is stored. Relative .js imports: node --test loads it through home.ts.
-import { activityOf, prsOf, resultOf } from '../../activities.js';
-import { decompositionPending } from '../../decomposition.js';
+import { activityOf, prsOf } from '../../activities.js';
+import { approvalMerges, approvalPrs, createsPending, currentMerge, pendingConditions } from '../../on-approve.js';
 import { hasOpenPr } from '../../pull-requests.js';
 import { inAction, isQueued, type WorkersState, workersOf } from '../../tasks.js';
 import { TRIES_OUT, type Activity, type Task, type State, type Worker } from '../../types.js';
+import { mergeWord } from './merge-words.js';
 import { mostUrgent, type TaskState } from './status.js';
 
 /** What taskState reads: the workers and activities, and the stages, whose queue keeps an open PR from reading review (#15). Without them no
@@ -63,17 +64,36 @@ export function answerableActivity(task: Task, state: TaskStateInput): Activity 
   return live?.approval !== undefined && !isLive(taskState(task, state)) ? live : undefined;
 }
 
-/** Whether the task's approval goes through the create button (#865): its result holds a decomposition not written yet, and there is somewhere
- * to write it, a source or the hive (#784, decision 1), as the approve route's guard reads it. The detail's button and the A key read this one
- * rule. ponytail: every source is GitHub today and State names the sources, not their kind; read the kind here once another adapter lands. */
-export const createsIssues = (task: Task, state: Pick<State, 'activityRecords' | 'syncs'>, hiveSource: boolean): boolean =>
-  (hiveSource || Object.keys(state.syncs).length > 0) && decompositionPending(resultOf(state, task.item.itemId));
+type ApproveState = Pick<State, 'stages' | 'activities' | 'activityRecords' | 'syncs'>;
+
+/** What approving the task does now (#1240): plain ends the stage; merge merges its open PRs first; create opens the create dialog; blocked, off
+ * until the wait's other conditions pass; merging and checks, a run under way; refused, one that stopped and goes on with the next press. */
+export type ApproveCase = 'plain' | 'merge' | 'create' | 'blocked' | 'merging' | 'checks' | 'refused';
+export function approveCase(task: Task, state: ApproveState, hiveSource: boolean): ApproveCase {
+  const merge = activityOf(state, task.item.itemId)?.approval?.merge;
+  if (merge?.state === 'running') return currentMerge(merge)?.pr.state === 'checks' ? 'checks' : 'merging';
+  if (createsIssues(task, state, hiveSource)) return 'create';
+  if (pendingConditions(state, task).length > 0) return 'blocked';
+  if (!approvalMerges(state, task) || approvalPrs(state, task).length === 0) return 'plain';
+  return merge === undefined ? 'merge' : 'refused';
+}
+
+/** Whether the task's approval goes through the create button (#865, #1240): its stage creates tasks, its decomposition is not written yet, and
+ * there is somewhere to write it, a source or the hive (#784, decision 1), as the approve route's guard reads it. */
+export const createsIssues = (task: Task, state: ApproveState, hiveSource: boolean): boolean =>
+  (hiveSource || Object.keys(state.syncs).length > 0) && createsPending(state, task);
 
 /** Whether that button reads criar tarefas (#784, decision 3): the dialog will offer the hive first, by the rule of its preselection, a hive
  * goal or no source to write to. */
-export const createsTasks = (task: Task, state: Pick<State, 'activityRecords' | 'syncs'>, hiveSource: boolean): boolean =>
+export const createsTasks = (task: Task, state: ApproveState, hiveSource: boolean): boolean =>
   hiveSource && createsIssues(task, state, hiveSource) && (task.item.source === undefined || Object.keys(state.syncs).length === 0);
 
 /** Whether the task stopped out of tries (#913): its live activity halted with TRIES_OUT. The card and the node read it as destructive. */
 export const isExhausted = (task: Task, state: Pick<State, 'activities' | 'activityRecords'>): boolean =>
   activityOf(state, task.item.itemId)?.error?.startsWith(TRIES_OUT) ?? false;
+
+/** The status word of a task whose approval merges or waits for checks (#1240); undefined otherwise, a refusal included, which is the user's again. */
+export function runningWord(task: Task, state: TaskStateInput): string | undefined {
+  const merge = answerableActivity(task, state)?.approval?.merge;
+  return merge?.state === 'running' ? mergeWord(merge) : undefined;
+}

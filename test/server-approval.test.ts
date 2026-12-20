@@ -5,7 +5,8 @@ import express from 'express';
 import { initialState } from '../src/orchestrator.js';
 import { registerApprovalRoutes } from '../src/server-approval.js';
 import type { TaskRouteDeps } from '../src/server-tasks.js';
-import type { HiveEvent, Stage, State, Task, TaskApproval, Transition } from '../src/types.js';
+import type { Activity, ApprovalMergePr, HiveEvent, Stage, State, Task, TaskApproval, TaskPr, Transition, WaitCondition } from '../src/types.js';
+import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { flowed } from './fixtures/main-flow.js';
 
@@ -14,20 +15,20 @@ import { flowed } from './fixtures/main-flow.js';
 
 const SINCE = '2026-11-06T10:00:00.000Z';
 const TASK: Task = { item: { itemId: 'board:I1', id: '1', title: 'Pick the port', body: '', url: '' }, stage: 'Brainstorm', boardColumn: '', auto: true, workspace: 'hive' };
-const STAGES: Stage[] = [{ name: 'Brainstorm', from: {}, prompt: '/brainstorm', approval: true, verdicts: ['spike', 'task'] }, { name: 'Spike', from: {}, prompt: '/spike' }];
+const STAGES: Stage[] = [{ name: 'Brainstorm', from: {}, prompt: '/brainstorm', approval: true, onApprove: ['createTasks'], verdicts: ['spike', 'task'] }, { name: 'Spike', from: {}, prompt: '/spike' }];
 // #693: only a routed verdict leaves Brainstorm; no approved transition
 const ROUTED_ONLY: Transition[] = [{ from: 'Brainstorm', to: 'Spike', when: 'verdict', verdict: 'spike' }];
 
 // #784: the Comb the approve gate reads, and the result a pending decomposition sits in
-interface Setup { comb?: { sources: { name?: string; type: string }[]; hiveSource?: boolean }; result?: Record<string, unknown>; task?: Task }
+interface Setup { comb?: { sources: { name?: string; type: string }[]; hiveSource?: boolean; workspaces?: [] }; result?: Record<string, unknown>; task?: Task; stages?: Stage[]; work?: Partial<Activity>; prs?: TaskPr[] }
 
-async function routes(t: TestContext, approval: TaskApproval, { comb = { sources: [] }, result, task = TASK }: Setup = {}) {
-  const state: State = withWork({ ...initialState(0), ...flowed(STAGES, ROUTED_ONLY), tasks: [task] }, task.item.itemId, { approval }, result === undefined ? {} : { result });
+async function routes(t: TestContext, approval: TaskApproval, { comb = { sources: [] }, result, task = TASK, stages = STAGES, work = {}, prs = [] }: Setup = {}) {
+  const state: State = withWork({ ...initialState(0), ...flowed(stages, ROUTED_ONLY), tasks: [task] }, task.item.itemId, { approval, ...work }, { prs, ...(result === undefined ? {} : { result }) });
   const events: HiveEvent[] = [];
   const app = express();
   app.use(express.json());
   const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); return []; };
-  registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch });
+  registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch, approvals: approvalsOf(() => state, comb, dispatch, readyHosts().hosts) });
   const server = app.listen(0);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(task.item.itemId))}`;
@@ -68,7 +69,61 @@ test('approve refuses 409 a pending decomposition of a Jira goal in a Comb with 
   const refused = await post(`${held.base}/approve`);
   assert.deepEqual([refused.status, await refused.json(), held.events], [409, { error: 'a decomposição ainda não foi escrita: use o botão de criar' }, []]);
   const written = await routes(t, approval, { comb, result: { ...pending, decompositionIssues: { done: 10001 } }, task: JIRA_TASK });
-  assert.deepEqual([(await post(`${written.base}/approve`)).status, written.events.map((e) => e.type)], [200, ['approve']]);
+  assert.deepEqual([(await post(`${written.base}/approve`)).status, written.events.map((e) => e.type)], [200, ['markEpic', 'approve']], 'as its write would have ended it (#1240)');
   const other = await routes(t, approval, { comb, result: pending });
   assert.deepEqual([(await post(`${other.base}/approve`)).status, other.events.map((e) => e.type)], [200, ['approve']]);
+});
+
+test('approve takes a pending decomposition plain in a stage that creates no tasks (#1240)', async (t) => {
+  const stages = STAGES.map((s) => (s.name === 'Brainstorm' ? { ...s, onApprove: [] } : s));
+  const plain = await routes(t, { since: SINCE, verdict: 'spike' }, { comb: { sources: [], hiveSource: true }, result: { decomposition: 'decomposition.md' }, stages });
+  assert.deepEqual([(await post(`${plain.base}/approve`)).status, plain.events.map((e) => e.type)], [200, ['approve']]);
+});
+
+const PR = 'https://github.com/acme/app/pull/7';
+const MERGES: Stage[] = STAGES.map((s) => (s.name === 'Brainstorm' ? { ...s, onApprove: ['merge'] } : s));
+const OPEN: TaskPr[] = [{ url: PR, state: 'open' }];
+const heads = { [PR]: 'a'.repeat(40) };
+const send = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+test('approve on a stage that merges answers once the merge has started, at the method sent; a malformed methods is 400 and starts nothing (#1240)', async (t) => {
+  const s = await routes(t, { since: SINCE, verdict: 'spike' }, { stages: MERGES, prs: OPEN });
+  assert.equal((await send(`${s.base}/approve`, { methods: { 'acme/app': 'fast' } })).status, 400);
+  assert.deepEqual(s.events, []);
+  const unseen = await send(`${s.base}/approve`, { methods: { 'acme/app': 'merge' } });
+  assert.deepEqual([unseen.status, await unseen.json(), s.events], [409, { error: 'o PR #7 tem commits que a lista não mostrou' }, []]);
+  const ok = await send(`${s.base}/approve`, { methods: { 'acme/app': 'merge' }, heads });
+  assert.deepEqual([ok.status, await ok.json()], [200, { ok: true }]);
+  assert.deepEqual(s.events[0], { type: 'approvalMerge', activityId: activityIdOf(TASK.item.itemId), since: SINCE, merge: { state: 'running', prs: [{ url: PR, method: 'merge', head: 'a'.repeat(40), state: 'queued' }] } });
+});
+
+test('while an approval merges, approve is 409, and so is a feedback once the host is taking a merge (#1240)', async (t) => {
+  const merging = (state: ApprovalMergePr['state']): TaskApproval => ({ since: SINCE, verdict: 'spike', merge: { state: 'running', prs: [{ url: PR, method: 'squash', head: 'a'.repeat(40), state }] } });
+  const exits: Setup = { stages: MERGES, prs: OPEN, comb: { sources: [], workspaces: [] } };
+  const words = { error: 'a aprovação está mergeando os PRs da tarefa' };
+  const busy = await routes(t, merging('merging'), exits);
+  for (const [path, body] of [['approve', {}], ['feedback', { text: 'no', start: false }]] as const) {
+    const res = await send(`${busy.base}/${path}`, body);
+    assert.deepEqual([res.status, await res.json(), busy.events], [409, words, []], path);
+  }
+  const waiting = await routes(t, merging('checks'), exits);
+  assert.equal((await send(`${waiting.base}/feedback`, { text: 'no', start: false })).status, 200);
+});
+
+test('approve on a wait that merges is 409 naming the conditions still to pass, and starts the merge once they have (#1240)', async (t) => {
+  const stages: Stage[] = [{ name: 'Brainstorm', from: {}, action: 'wait', conditions: ['approval', 'ci', 'reviews', 'merge'], onApprove: ['merge'] }, ...STAGES.slice(1)];
+  const at = (passed: WaitCondition[]): Setup => ({ stages, prs: OPEN, work: { wait: { stage: 'Brainstorm', since: SINCE, passed } } });
+  const held = await routes(t, { since: SINCE }, at(['reviews']));
+  const res = await send(`${held.base}/approve`, {});
+  assert.deepEqual([res.status, await res.json(), held.events], [409, { error: 'falta passar: ci' }, []]);
+  const ready = await routes(t, { since: SINCE }, at(['reviews', 'ci']));
+  assert.equal((await send(`${ready.base}/approve`, { heads })).status, 200);
+  assert.equal(ready.events[0]?.type, 'approvalMerge');
+});
+
+test('GET …/approval/merge lists the PRs an approval would merge with their methods; 409 on a task awaiting nothing (#1240)', async (t) => {
+  const s = await routes(t, { since: SINCE }, { stages: MERGES, prs: OPEN });
+  assert.deepEqual(await (await fetch(`${s.base}/approval/merge`)).json(), { prs: [{ url: PR, methods: ['squash', 'merge'], head: 'a'.repeat(40) }] });
+  const none = await routes(t, { since: SINCE }, { stages: MERGES, work: { approval: undefined } });
+  assert.equal((await fetch(`${none.base}/approval/merge`)).status, 409);
 });

@@ -120,7 +120,7 @@ const activityId = (itemId: string): string => `act-${itemId.replace('local:', '
 export function snap(tasks: Task[], workers: Worker[] = [], acts: Partial<Activity>[] = []): Snapshot {
   const ids = tasks.map((t) => activityId(t.item.itemId));
   return {
-    tasks, workers,
+    tasks, stages: [], workers,
     activities: ids.map((id, i): Activity => ({ id, kind: 'task', workspace: 'agent-hive', slug: `hive-mon-${i + 1}-task-${i + 1}`, ...acts[i] })),
     activityRecords: ids.map((id, i) => ({ id, taskIds: [tasks[i].item.itemId], sessions: [] })),
   };

@@ -224,10 +224,10 @@ const en = {
   'decomposition.problems': 'Fix decomposition.md before creating the issues:',
   'decomposition.problem': 'line {line}: {message}',
   'decomposition.warnings': 'Nodes that touch the same files with no blocker between them (the issues are created anyway):', // #936
-  'decomposition.transient': 'GitHub did not answer. The issues created so far are kept: press "create issues" again to continue from where it stopped.', // #702: a write that gave up on a transient error; gh's words go to hive.log
+  'decomposition.transient': 'GitHub did not answer. The issues created so far are kept: press "{button}" again to continue from where it stopped.', // #702: a write that gave up on a transient error; gh's words go to hive.log
   'decomposition.creating': 'creating issues…', // #781: the busy primary while the write runs
   'decomposition.running': 'You can close this: the creation goes on in the background and the issues appear in tasks when it ends. If something fails, a notice shows.', // #781: the status note
-  'decomposition.recover': 'The issues created so far are kept: press "create issues" again to continue from where it stopped.', // #781: after GitHub's words on a 502 only
+  'decomposition.recover': 'The issues created so far are kept: press "{button}" again to continue from where it stopped.', // #781: after GitHub's words on a 502 only
   'decomposition.failedTitle': 'Creating the issues of {ref} stopped', // #781: the toast's title; ref is taskRef's, so no fixed #
   'decomposition.reopen': 'reopen', // #781: the toast's action
   'decomposition.titleHive': 'Create tasks', // #784: the dialog's title with the hive chosen
@@ -237,7 +237,7 @@ const en = {
   'decomposition.tasks.other': '{n} tasks',
   'decomposition.entry': 'enters at', // #784: the hive's second picker, in place of column
   'decomposition.runningHive': 'You can close this: the creation goes on in the background and the tasks appear in the flow when it ends. If something fails, a notice shows.', // #784: the status note under the hive
-  'decomposition.hiveFailed': 'Not every task was created. The ones created so far are kept: press "create tasks" again to continue from where it stopped.', // #784: a hive write's failure (code hive); the server's words go to hive.log
+  'decomposition.hiveFailed': 'Not every task was created. The ones created so far are kept: press "{button}" again to continue from where it stopped.', // #784: a hive write's failure (code hive); the server's words go to hive.log
   'decomposition.failedTitleHive': 'Creating the tasks of {ref} stopped', // #784: the toast's title under the hive
   'decomposition.titleNeutral': 'Decomposition', // #916: the title before the preview, with no recorded choice
   'decomposition.createNeutral': 'create', // #916: the disabled primary before the preview, with no recorded choice
@@ -246,6 +246,31 @@ const en = {
   'approval.startNow': 'start now',
   'approval.queue': 'in order',
   'approval.hint': 'start now resumes the task\'s session. in order, it waits for a free worker.',
+  'approval.approveMerge': 'approve and merge', 'approval.merge': 'merge', 'approval.stillToPass': 'still to pass: {conditions}', // #1240: an approval that merges
+  'approval.merge.merging': 'merging…', 'approval.merge.checks': 'waiting for checks', 'approval.merge.checksButton': 'waiting for checks…', 'approval.merge.word.refused': 'merge refused',
+  'approval.merge.order': 'on approval, merges in this order', 'approval.merge.afterIssues': 'after creating the issues, merges in this order', 'approval.merge.afterTasks': 'after creating the tasks, merges in this order',
+  'approval.merge.mergingOf': 'merging {n} of {m}', 'approval.merge.checksOf': 'waiting for the checks of #{pr} · {k} of {m}', 'approval.merge.stopped': 'merge stopped',
+  'approval.merge.list': 'PRs the approval merges', 'approval.merge.decompositionPr': 'decomposition PR', 'approval.merge.openedOnCreate': 'opened on create',
+  'approval.merge.merged': 'merged', 'approval.merge.notMerged': 'not merged',
+  'approval.merge.already.one': '{list} is already merged and stays so.', 'approval.merge.already.other': '{list} are already merged and stay so.',
+  'approval.refusal': 'the merge of #{pr} was refused: {reason}.',
+  'approval.refusal.conflict': 'in conflict with {base}', 'approval.refusal.checks': 'a required check failed', 'approval.refusal.permission': 'no write permission on {repo}',
+  'approval.refusal.headMoved': 'the PR got new commits', 'approval.refusal.staleBase': 'its base is the branch of a PR already merged or closed', 'approval.refusal.other': '{host} refused the merge',
+  'approval.recover.conflict.one': 'resolve the conflict and approve again: only {list} is left.', 'approval.recover.conflict.other': 'resolve the conflict and approve again: only {list} are left.',
+  'approval.recover.checks': 'fix it and approve again.', 'approval.recover.permission': 'ask a maintainer to merge it.',
+  'approval.recover.headMoved': 'check the commits and approve again.', 'approval.recover.staleBase': 'change the PR\'s base and approve again.', 'approval.recover.other': 'open the PR to see why, then approve again.',
+  'search.key.run': 'run',
+  'approval.toast.title': 'The merge of #{pr} was refused', 'approval.toast.issues': 'The issues of {ref} were created.', 'approval.toast.tasks': 'The tasks of {ref} were created.', 'approval.toast.open': 'open task', // #1240
+  'decomposition.andMerge': '{label} and merge', 'decomposition.mergeRow': 'merge', 'decomposition.mergeThen': ', then ', 'decomposition.onDefault': 'the file is already on {branch}: no PR is opened',
+  'decomposition.runningMerge': 'you can close this: the creation and the merge go on in the background. If something fails, a notice shows.',
+  'decomposition.createdIssues.one': '{n} issue created.', 'decomposition.createdIssues.other': '{n} issues created.', 'decomposition.createdTasks.one': '{n} task created.', 'decomposition.createdTasks.other': '{n} tasks created.',
+  'decomposition.mergingNote': 'merging #{pr}, {k} of {m}. You can close this: the merge goes on in the background.', 'decomposition.checksNote': 'waiting for the checks of #{pr} to merge it. You can close this: the merge goes on in the background.',
+  'decomposition.keptIssues.one': 'The issue was created.', 'decomposition.keptIssues.other': 'The {n} issues were created.', 'decomposition.keptTasks.one': 'The task was created.', 'decomposition.keptTasks.other': 'The {n} tasks were created.',
+  'decomposition.refused': 'The merge of #{pr} was refused: {reason}. The task keeps awaiting: {recovery}',
+  'pr.merge.followsOne': 'the task moves on once #{n} is merged too', 'pr.merge.followsOthers': 'the task moves on once the other {n} PRs are merged',
+  'pr.merge.onlyIssues': 'merges only: the task keeps awaiting, with issues still to create', 'pr.merge.onlyTasks': 'merges only: the task keeps awaiting, with tasks still to create', 'pr.merge.only': 'merges only: the task keeps awaiting your approval',
+  'pr.merge.byApproval': "by the task's approval", 'pr.merge.byApprovalNow': "now, by the task's approval", 'pr.merge.byApprovalOff': "the approval is merging the task's PRs",
+  'pr.merge.byApprovalConflict': "the task's approval stopped here: in conflict with {base}",
   'crash.lead': 'The Hive did not close properly. These tasks were running and were stopped:',
   'crash.close': 'close',
   'detail.noBody': 'no description',
@@ -2099,6 +2124,14 @@ const en = {
   'settings.stages.ci.note': 'running out of time = CI failed · with no open PR or no checks on the commit, the condition waits · name, link and the end of the log of what failed go into {result.ci.output}', // {result.ci.output} is literal: what a later prompt writes
   'settings.stages.approval': 'requires approval',
   'settings.stages.approval.hint': 'when it ends, the task waits: approve moves it to the next stage · feedback goes back to the worker',
+  'settings.stages.onApprove': 'on approval, before the next stage', 'settings.stages.onApprove.wait': 'on approval', // #1240: what approving does
+  'settings.stages.onApprove.createTasks': 'creates tasks',
+  'settings.stages.onApprove.createTasks.hint': "creates the decomposition's issues or tasks, if any are still to create: the approve button opens the create dialog",
+  'settings.stages.onApprove.merge': 'merges the PRs',
+  'settings.stages.onApprove.merge.hint': 'merges every open PR of the task, with the method last used in each repository',
+  'settings.stages.onApprove.both': "in this order: creates the tasks, opens the decomposition's PR, merges the PRs and moves on",
+  'settings.stages.onApprove.both.wait': "in this order: creates the tasks, opens the decomposition's PR and merges the PRs",
+  'settings.stages.meta.createTasks': 'creates tasks', 'settings.stages.meta.merge': 'merges', 'settings.stages.meta.createAndMerge': 'creates and merges',
   'settings.stages.handoff': 'asks for a handoff', // #692
   'settings.stages.handoff.hint': "before a task enters here, the previous stage's session writes a handoff; this stage's new session reads it first",
   'settings.stages.handoff.continue': 'a stage that continues the session already has its context: no handoff',
@@ -4356,10 +4389,10 @@ const pt: Record<MessageKey, string> = {
   'decomposition.problems': 'Corrija o decomposition.md antes de criar as issues:',
   'decomposition.problem': 'linha {line}: {message}',
   'decomposition.warnings': 'Nós que tocam os mesmos arquivos sem bloqueio entre eles (as issues são criadas mesmo assim):',
-  'decomposition.transient': 'O GitHub não respondeu. As issues já criadas ficam: clique em "criar issues" de novo para continuar de onde parou.',
+  'decomposition.transient': 'O GitHub não respondeu. As issues já criadas ficam: clique em "{button}" de novo para continuar de onde parou.',
   'decomposition.creating': 'criando issues…',
   'decomposition.running': 'pode fechar: a criação continua em segundo plano e as issues aparecem em tarefas ao terminar. se algo falhar, um aviso aparece.',
-  'decomposition.recover': 'As issues já criadas ficam: clique em "criar issues" de novo para continuar de onde parou.',
+  'decomposition.recover': 'As issues já criadas ficam: clique em "{button}" de novo para continuar de onde parou.',
   'decomposition.failedTitle': 'A criação das issues de {ref} parou',
   'decomposition.reopen': 'reabrir',
   'decomposition.titleHive': 'Criar tarefas',
@@ -4369,7 +4402,7 @@ const pt: Record<MessageKey, string> = {
   'decomposition.tasks.other': '{n} tarefas',
   'decomposition.entry': 'entra em',
   'decomposition.runningHive': 'pode fechar: a criação continua em segundo plano e as tarefas aparecem no fluxo ao terminar. se algo falhar, um aviso aparece.',
-  'decomposition.hiveFailed': 'As tarefas não foram todas criadas. As já criadas ficam: clique em "criar tarefas" de novo para continuar de onde parou.',
+  'decomposition.hiveFailed': 'As tarefas não foram todas criadas. As já criadas ficam: clique em "{button}" de novo para continuar de onde parou.',
   'decomposition.failedTitleHive': 'A criação das tarefas de {ref} parou',
   'decomposition.titleNeutral': 'Decomposição',
   'decomposition.createNeutral': 'criar',
@@ -4378,6 +4411,31 @@ const pt: Record<MessageKey, string> = {
   'approval.startNow': 'começar agora',
   'approval.queue': 'na ordem',
   'approval.hint': 'começar agora retoma a sessão da tarefa. na ordem, a tarefa espera um worker livre.',
+  'approval.approveMerge': 'aprovar e mergear', 'approval.merge': 'mergear', 'approval.stillToPass': 'falta passar: {conditions}', // #1240
+  'approval.merge.merging': 'mergeando…', 'approval.merge.checks': 'aguardando checks', 'approval.merge.checksButton': 'aguardando checks…', 'approval.merge.word.refused': 'merge recusado',
+  'approval.merge.order': 'ao aprovar, mergeia nesta ordem', 'approval.merge.afterIssues': 'depois de criar as issues, mergeia nesta ordem', 'approval.merge.afterTasks': 'depois de criar as tarefas, mergeia nesta ordem',
+  'approval.merge.mergingOf': 'mergeando {n} de {m}', 'approval.merge.checksOf': 'aguardando os checks de #{pr} · {k} de {m}', 'approval.merge.stopped': 'merge parado',
+  'approval.merge.list': 'PRs que a aprovação mergeia', 'approval.merge.decompositionPr': 'PR da decomposição', 'approval.merge.openedOnCreate': 'aberto ao criar',
+  'approval.merge.merged': 'mergeado', 'approval.merge.notMerged': 'não mergeado',
+  'approval.merge.already.one': '{list} já foi mergeado e continua assim.', 'approval.merge.already.other': '{list} já foram mergeados e continuam assim.',
+  'approval.refusal': 'o merge de #{pr} foi recusado: {reason}.',
+  'approval.refusal.conflict': 'em conflito com {base}', 'approval.refusal.checks': 'um check obrigatório falhou', 'approval.refusal.permission': 'sem permissão de escrita em {repo}',
+  'approval.refusal.headMoved': 'o PR recebeu commits novos', 'approval.refusal.staleBase': 'a base dele é a branch de um PR já mergeado ou fechado', 'approval.refusal.other': 'o {host} recusou o merge',
+  'approval.recover.conflict.one': 'resolva o conflito e aprove de novo: só falta {list}.', 'approval.recover.conflict.other': 'resolva o conflito e aprove de novo: só faltam {list}.',
+  'approval.recover.checks': 'corrija e aprove de novo.', 'approval.recover.permission': 'peça o merge a um mantenedor.',
+  'approval.recover.headMoved': 'confira os commits e aprove de novo.', 'approval.recover.staleBase': 'mude a base do PR e aprove de novo.', 'approval.recover.other': 'abra o PR para ver o motivo e aprove de novo.',
+  'search.key.run': 'executar',
+  'approval.toast.title': 'O merge de #{pr} foi recusado', 'approval.toast.issues': 'As issues de {ref} foram criadas.', 'approval.toast.tasks': 'As tarefas de {ref} foram criadas.', 'approval.toast.open': 'abrir tarefa', // #1240
+  'decomposition.andMerge': '{label} e mergear', 'decomposition.mergeRow': 'merge', 'decomposition.mergeThen': ', depois ', 'decomposition.onDefault': 'o arquivo já está em {branch}: nenhum PR é aberto',
+  'decomposition.runningMerge': 'pode fechar: a criação e o merge continuam em segundo plano. se algo falhar, um aviso aparece.',
+  'decomposition.createdIssues.one': '{n} issue criada.', 'decomposition.createdIssues.other': '{n} issues criadas.', 'decomposition.createdTasks.one': '{n} tarefa criada.', 'decomposition.createdTasks.other': '{n} tarefas criadas.',
+  'decomposition.mergingNote': 'mergeando #{pr}, {k} de {m}. pode fechar: o merge continua em segundo plano.', 'decomposition.checksNote': 'aguardando os checks de #{pr} para mergear. pode fechar: o merge continua em segundo plano.',
+  'decomposition.keptIssues.one': 'A issue foi criada.', 'decomposition.keptIssues.other': 'As {n} issues foram criadas.', 'decomposition.keptTasks.one': 'A tarefa foi criada.', 'decomposition.keptTasks.other': 'As {n} tarefas foram criadas.',
+  'decomposition.refused': 'O merge de #{pr} foi recusado: {reason}. A tarefa continua aguardando: {recovery}',
+  'pr.merge.followsOne': 'a tarefa segue quando #{n} também for mergeado', 'pr.merge.followsOthers': 'a tarefa segue quando os outros {n} PRs forem mergeados',
+  'pr.merge.onlyIssues': 'só mergeia: a tarefa continua aguardando, com issues por criar', 'pr.merge.onlyTasks': 'só mergeia: a tarefa continua aguardando, com tarefas por criar', 'pr.merge.only': 'só mergeia: a tarefa continua aguardando sua aprovação',
+  'pr.merge.byApproval': 'pela aprovação da tarefa', 'pr.merge.byApprovalNow': 'agora, pela aprovação da tarefa', 'pr.merge.byApprovalOff': 'a aprovação está mergeando os PRs da tarefa',
+  'pr.merge.byApprovalConflict': 'a aprovação da tarefa parou aqui: em conflito com {base}',
   'crash.lead': 'A Hive não fechou direito. Estas tarefas estavam executando e ficaram paradas:',
   'crash.close': 'fechar',
   'detail.noBody': 'sem descrição',
@@ -6221,6 +6279,14 @@ const pt: Record<MessageKey, string> = {
   'settings.stages.ci.note': 'esgotar o tempo = CI falhou · sem PR aberto ou sem checks no commit, a condição espera · nome, link e o fim do log de quem falhou entram em {result.ci.output}',
   'settings.stages.approval': 'exige aprovação',
   'settings.stages.approval.hint': 'ao terminar, a tarefa espera: aprovar move para a próxima etapa · feedback volta para o worker',
+  'settings.stages.onApprove': 'ao aprovar, antes de passar de etapa', 'settings.stages.onApprove.wait': 'ao aprovar', // #1240
+  'settings.stages.onApprove.createTasks': 'cria tarefas',
+  'settings.stages.onApprove.createTasks.hint': 'cria as issues ou tarefas da decomposição, se houver uma por criar: o botão de aprovar abre o diálogo de criar',
+  'settings.stages.onApprove.merge': 'faz merge dos PRs',
+  'settings.stages.onApprove.merge.hint': 'mergeia todos os PRs abertos da tarefa, com o último método usado em cada repositório',
+  'settings.stages.onApprove.both': 'nesta ordem: cria as tarefas, abre o PR da decomposição, mergeia os PRs e passa de etapa',
+  'settings.stages.onApprove.both.wait': 'nesta ordem: cria as tarefas, abre o PR da decomposição e mergeia os PRs',
+  'settings.stages.meta.createTasks': 'cria tarefas', 'settings.stages.meta.merge': 'mergeia', 'settings.stages.meta.createAndMerge': 'cria e mergeia',
   'settings.stages.handoff': 'pede handoff', // #692
   'settings.stages.handoff.hint': 'antes de a tarefa entrar aqui, a sessão da etapa anterior escreve um handoff; a nova sessão desta etapa o lê primeiro',
   'settings.stages.handoff.continue': 'uma etapa que continua a sessão já tem o contexto: sem handoff',
@@ -8304,7 +8370,7 @@ export const statusText = (status: Status | 'new'): string => t(STATUS_KEY[statu
 
 /** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */
-export type PluralFamily = 'checkpoints.summary' | 'settings.stages.wait.tries' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'template.target.tasks' | 'template.target.renamed' | 'template.move.count' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done' | 'settings.telemetry.history.count';
+export type PluralFamily = 'approval.merge.already' | 'approval.recover.conflict' | 'decomposition.createdIssues' | 'decomposition.createdTasks' | 'decomposition.keptIssues' | 'decomposition.keptTasks' | 'checkpoints.summary' | 'settings.stages.wait.tries' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'template.target.tasks' | 'template.target.renamed' | 'template.move.count' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done' | 'settings.telemetry.history.count';
 
 /** Picks the `.one` / `.other` variant of `family` by `count`, then fills it like `t`. */
 export function tPlural(family: PluralFamily, count: number, vars?: Record<string, string | number>): string {

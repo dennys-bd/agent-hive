@@ -46,11 +46,11 @@ function Hint({ keys, label }: { keys: string[]; label: string }) {
 }
 
 /** The footer (the handoff): the keys, ⌘↵ named after the selected row's secondary (none on an operation), → and tab; the count on the right. */
-export function SearchFooter({ secondary, count }: { secondary?: string; count: number }) {
+export function SearchFooter({ secondary, count, isCommand = false }: { secondary?: string; count: number; isCommand?: boolean }) {
   return (
     <div className="flex items-center gap-4 border-t px-3.5 py-2 text-muted-foreground text-xs">
       <Hint keys={['↑', '↓']} label={t('search.key.navigate')} />
-      <Hint keys={['↵']} label={t('search.key.open')} />
+      <Hint keys={['↵']} label={t(isCommand ? 'search.key.run' : 'search.key.open')} />
       {secondary && <Hint keys={[isMac() ? '⌘↵' : 'Ctrl+↵']} label={secondary} />}
       <Hint keys={['→']} label={t('search.key.actions')} />
       <Hint keys={['tab']} label={t('search.key.scope')} />

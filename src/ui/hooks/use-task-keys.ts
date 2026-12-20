@@ -11,7 +11,7 @@ import { requestFeedback } from '@/components/ApprovalActions';
 import type { StartMode } from '@/components/StartFields';
 import { CreateTargetsContext } from '@/lib/create-targets';
 import { isMac } from '@/lib/shortcut-bindings';
-import { answerableActivity, createsIssues } from '@/lib/task-state';
+import { approveAction, takesFeedback } from '@/lib/approve';
 
 type Direction = 'up' | 'down' | 'left' | 'right';
 export type TaskLetter = 'runStages' | 'freeSession' | 'approve' | 'feedback' | 'openActivity' | 'autoTask' | 'taskMenu';
@@ -63,7 +63,7 @@ export function neighbourTask(from: HTMLElement, direction: Direction): HTMLElem
 // F (#585): the details, with the cursor in the band's feedback box. Only while the approval is the user's to answer: the menu's own rule for
 // enviar feedback… (#268, #685, #829)
 function feedbackAction(task: Task, state: State, onOpen?: (taskId: string) => void): (() => void) | undefined {
-  if (onOpen === undefined || answerableActivity(task, state) === undefined) return undefined;
+  if (onOpen === undefined || !takesFeedback(task, state)) return undefined;
   return () => {
     requestFeedback(task.item.itemId);
     onOpen(task.item.itemId);
@@ -92,9 +92,8 @@ export function useTaskNavKeys(task: Task, state: State, onOpen?: (taskId: strin
   };
 }
 
-/** What the task menu's letters open (#585): the menu's own Start dialog; the decomposition's confirm (#865), A's while criar issues
- * replaces aprovar. */
-export interface TaskMenuOpeners { start(mode: StartMode): void; decomposition(): void }
+/** What the task menu's letters open (#585): the menu's own Start dialog. */
+export interface TaskMenuOpeners { start(mode: StartMode): void }
 
 // The right-click menu from the keyboard (#585): Radix's trigger opens on a contextmenu event, at its point
 function openMenuAt(target: HTMLElement): void {
@@ -108,12 +107,10 @@ export function useTaskMenuKeys(task: Task, state: State, open: TaskMenuOpeners)
   const { hiveSource } = useContext(CreateTargetsContext); // #784: State does not carry it
   const path = `/tasks/${encodeURIComponent(task.item.itemId)}`;
   const activity = activityOf(state, task.item.itemId);
-  const answerable = answerableActivity(task, state);
   const items: Partial<Record<TaskLetter, () => void>> = {
     runStages: canOpenSession(task, activity) ? () => open.start('stages') : undefined,
     freeSession: canOpenSession(task, activity) ? () => open.start('free') : undefined,
-    // #865: while the stage's decomposition is not written, A opens the create confirm, as the detail's button does; #784: the hive counts
-    approve: answerable === undefined ? undefined : createsIssues(task, state, hiveSource) ? () => open.decomposition() : () => void act(`/activities/${encodeURIComponent(answerable.id)}/approve`),
+    approve: approveAction(task, state, hiveSource), // #865, #1240: the same press as the detail's button; nothing while that one is off
     autoTask: () => void act(`${path}/auto`, { auto: !task.auto }),
   };
   return (e: ReactKeyboardEvent<HTMLElement>): void => {

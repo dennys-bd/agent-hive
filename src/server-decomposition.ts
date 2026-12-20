@@ -5,23 +5,25 @@ import { resultOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
 import { taskWorkspace } from './config.js';
 import { DONE_KEY, PR_KEY, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues } from './decomposition.js';
-import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, deliveryRefusal, githubDeliveryWords, readDelivery, sourceDeliveryWords } from './decomposition-deliver.js';
+import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
 import { isWritable, keyOfUrl, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition } from './decomposition-write-source.js';
+import { type ApprovalMerger, afterWrite } from './approval-merge.js';
 import { resolveActivityPath } from './ide.js';
+import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
 import type { Logger } from './log.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
 import { issueOfLink } from './repos/issue-task.js';
 import { originRepository } from './repos/repositories.js';
 import { GITHUB_HOST } from './repo-host.js';
 import { NOT_AWAITING_MESSAGE } from './server-approval.js';
-import { accountRefusal, deliveryDeps, type HiveAnswer, hivePreview, writeHive } from './server-decomposition-hive.js';
+import { accountRefusal, deliveryDeps, type HiveAnswer, hivePreview, mergesToo, writeHive } from './server-decomposition-hive.js';
 import { activityFolders, MISSING_FILE_MESSAGE } from './server-files.js';
 import type { Refusal } from './server-tasks.js';
 import type { GqlJson } from './sources/github-gql.js';
 import { fetchStatusField, type GithubSourceConfig } from './sources/github.js';
 import { HIVE_SOURCE } from './tasks.js';
-import type { Config, Decomposition, DecompositionPreview, DecompositionSource, Exec, Gql, HiveEvent, Item, Source, Stage, State, Task } from './types.js';
+import type { Config, Decomposition, DecompositionPreview, DecompositionSource, Exec, Gql, HiveEvent, Source, Stage, State, Task } from './types.js';
 import { flatten } from './flows.js';
 
 const HTTP_BAD_REQUEST = 400;
@@ -48,7 +50,8 @@ export interface DecompositionRouteDeps {
   machineFor: MachineFor; // #158: the activity's machine; the goal's file and git run on it
   requireLive(res: Response): { state: State; runtime: { config: Pick<Config, 'comb' | 'gitlabHosts'>; sources: ReadonlyMap<string, Source> } } | undefined; // #832: sources, a Jira goal's own source writes it; #1053: gitlabHosts, the file's checkout's host
 
-  dispatch(event: HiveEvent): Promise<unknown>; // each step's decompositionIssue, then markEpic (#556) and approve, or closeTask
+  dispatch(event: HiveEvent): Promise<unknown>; // each step's decompositionIssue, and decompositionPr (#1240)
+  approvals: Pick<ApprovalMerger, 'finish'>; // #1240: the stage's end, once everything is written: markEpic (#556), approve or closeTask, the merge first where the stage asks
   latest(): State | undefined; // #783: the state after each hive step's dispatch, which checks the step landed
   exec: Exec; // git remote get-url origin: a local goal's repository; the file's checkout, and the delivery's status, add, commit and push (#936)
   gql: GqlJson; // gh api graphql --input -: the Hive's own login, as the issue page's writes (#757)
@@ -85,15 +88,6 @@ const errorMessage = (err: unknown): string => (err instanceof Error ? err.messa
 // fetchStatusField takes the polling transport's shape; the Hive's login answers the same query through stdin
 const asGql = (gql: GqlJson): Gql => (query, variables) => gql(query, variables ?? {});
 const githubSources = (config: Pick<Config, 'comb'>): GithubSourceConfig[] => config.comb.sources.filter((s): s is GithubSourceConfig => s.type === 'github');
-
-// #556: the stamp an issue with children gets, read from the goal's own source of any type (#832): the next sync writes the same value, so
-// nothing flips. Under show and hide the goal never runs as a task; under run, or off the Comb's sources, none. A Jira epic's
-// deleteActivity is false (6.5)
-function epicOf(config: Pick<Config, 'comb'>, task: Task): Item['epic'] {
-  const source = config.comb.sources.find((s) => s.name === task.item.source);
-  if (source === undefined || source.epics === 'run') return undefined;
-  return { follows: source.epicFollows, switchAt: source.switchAt, deleteActivity: source.type === 'github' ? source.epicDeleteActivity : false };
-}
 
 // The file the result names, wherever it is (#936: a docsRepo outside the worktree included), resolved as the file routes resolve it (#258,
 // #697): absolute, or relative to the goal's worktree. Still under FILE_MAX, and a read failure keeps its fixed words
@@ -222,7 +216,7 @@ async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal
   if (recorded[PR_KEY] !== undefined) return {};
   const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
   if ('error' in read) return accountRefusal(read.error); // #1053: no GitLab account is a 409; any other read error is thrown, a 502
-  const refusal = deliveryRefusal(read.delivery.checkout, read.delivery.docs.defaultBranch, recorded);
+  const refusal = refusalOf(read.delivery, recorded);
   if (refusal !== undefined) return { status: HTTP_CONFLICT, message: refusal };
   return read.delivery.checkout.ignored ? {} : { delivery: read.delivery };
 }
@@ -230,8 +224,8 @@ async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal
 const hasBlockingType = (config: Pick<Config, 'comb'>, name: string | undefined): boolean =>
   config.comb.sources.some((s) => s.name === name && s.type === 'jira' && s.blockingLinkTypes.length > 0);
 
-// #832: a Jira goal's write, in the spec's order: the checks, the delivery's refusal, the tree through the source, the delivery, then done,
-// markEpic and the approve, straight to the reducer
+// #832: a Jira goal's write, in the spec's order: the checks, the delivery's refusal, the tree through the source, the delivery, then done
+// and the stage's end (#1240)
 async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Goal & { key: string }, d: Decomposition, activityId: string, body: unknown): Promise<SourceAnswer> {
   const chosen = await sourceChoice(current, goal, body);
   if ('status' in chosen) return chosen;
@@ -247,21 +241,19 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
   const address = delivery === undefined ? {} : { address: fileAddress(delivery.checkout.host, delivery.checkout.repository, delivery.docs.defaultBranch, delivery.checkout.path) };
   const written = await writeSourceDecomposition({ source: chosen.source, record }, d, { goal: target, column: chosen.column, ...address }, recorded);
   if ('error' in written) return { status: written.status, message: written.error };
-  const delivered = delivery === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess }, {
-    checkout: delivery.checkout, repositoryId: delivery.docs.id, base: delivery.docs.defaultBranch, ...sourceDeliveryWords(goal.key, goal.task.item.title, checkoutKind(delivery.checkout)),
+  const merge = mergesToo(deps, current, goal, body); // #1240
+  const delivered = delivery === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {
+    checkout: delivery.checkout, repositoryId: delivery.docs.id, base: delivery.docs.defaultBranch, onDefault: delivery.onDefault, ...sourceDeliveryWords(goal.key, goal.task.item.title, checkoutKind(delivery.checkout)),
   }, recorded);
   if (delivered !== undefined) return { status: HTTP_BAD_GATEWAY, message: delivered };
   await record(DONE_KEY, written.root);
-  const epic = epicOf(current.runtime.config, goal.task);
-  if (epic !== undefined) await deps.dispatch({ type: 'markEpic', taskId, epic });
-  await deps.dispatch({ type: 'approve', activityId });
-  return { ok: true };
+  return afterWrite(await deps.approvals.finish(activityId, merge.press())) ?? { ok: true };
 }
 
 // #783: a hive body takes writeHive's path; the rest is the GitHub target, unchanged.
 // The write and the stage's end: the file's checkout resolved first (#936), so a file the Hive cannot deliver writes nothing; each step
-// dispatched as decompositionIssue before the next; the file delivered and its PR recorded as pr, unless git ignores it (#741); `done` once everything is done; then, for a GitHub goal whose source
-// shows or hides epics, markEpic (#556); then approve for a GitHub goal or closeTask for a local one, straight to the reducer, past the approve route's guard. An error is a 502 with GitHub's words, and the steps done stay
+// dispatched as decompositionIssue before the next; the file delivered and its PR recorded as pr, unless git ignores it (#741); `done` once everything is done; then the stage's end
+// (#1240, approval-end.ts), past the approve route's guard. An error is a 502 with GitHub's words, and the steps done stay
 async function write(base: DecompositionRouteDeps, current: Live, activityId: string, body: unknown, res: Response): Promise<void> {
   const machine = goalMachine(base, current, activityId);
   const deps = { ...base, exec: machine.exec }; // the goal's git runs on its machine
@@ -269,6 +261,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   if ('status' in goal) return refuse(res, goal);
   const tree = pendingTree(goal);
   if ('status' in tree) return refuse(res, tree);
+  if (pressOfBody(body) === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: PRESS_MESSAGE }); // #1240: before anything is written
   if (isHiveChoice(body)) return answer(res, await writeHive(deps, current, goal, tree, activityId, body)); // #783: the hive target's own path
   if (goal.key !== undefined) return answer(res, await writeSource(deps, current, { ...goal, key: goal.key }, tree, activityId, body)); // #832: a Jira goal's tree goes into its own source
   const repository = githubRepository(goal);
@@ -282,7 +275,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file) : undefined;
   if (read !== undefined && 'error' in read) return refuse(res, accountRefusal(read.error)); // #1053: no GitLab account is a 409; any other read error is thrown, the 502 with its words as before
   const delivery = read?.delivery;
-  const refusal = delivery === undefined ? undefined : deliveryRefusal(delivery.checkout, delivery.docs.defaultBranch, recorded); // before any issue: a refused delivery writes nothing
+  const refusal = delivery === undefined ? undefined : refusalOf(delivery, recorded); // before any issue: a refused delivery writes nothing
   if (refusal !== undefined) return refuse(res, { status: HTTP_CONFLICT, message: refusal });
   // #741: a file git ignores stays local: no Design: link points at it and nothing is committed, pushed or opened as a PR
   const shipped = delivery?.checkout.ignored === true ? undefined : delivery;
@@ -295,15 +288,14 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   };
   const written = await writeDecomposition({ gql: deps.gql, record, sleep: deps.sleep }, tree, target, recorded);
   if ('error' in written) return refuseWrite(deps.log, goal.task.item.id, written, res);
-  const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess }, {
-    checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, ...githubDeliveryWords(repository, written.root, checkoutKind(shipped.checkout)),
+  const merge = mergesToo(deps, current, goal, body); // #1240
+  const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {
+    checkout: shipped.checkout, repositoryId: shipped.docs.id, base: shipped.docs.defaultBranch, onDefault: shipped.onDefault, ...githubDeliveryWords(repository, written.root, checkoutKind(shipped.checkout)),
   }, recorded);
   if (delivered !== undefined) return refuse(res, { status: HTTP_BAD_GATEWAY, message: delivered });
   await record(DONE_KEY, written.root);
-  // #556: stamped before the approve, so the approved stage spawns nothing of the goal's own and a held run ends instead of going on
-  const epic = goal.number === undefined ? undefined : epicOf(current.runtime.config, goal.task);
-  if (epic !== undefined) await deps.dispatch({ type: 'markEpic', taskId, epic });
-  await deps.dispatch(goal.number === undefined ? { type: 'closeTask', taskId } : { type: 'approve', activityId });
+  const held = afterWrite(await deps.approvals.finish(activityId, merge.press()));
+  if (held !== undefined) return refuse(res, held, held.code); // #1240: the issues are created and stay; approving goes on from here
   res.json({ ok: true });
 }
 

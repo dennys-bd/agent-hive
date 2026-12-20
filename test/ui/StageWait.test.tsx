@@ -120,7 +120,7 @@ test('every condition off says one is needed, described only then (#1187)', asyn
 test('feedback back to the same stage warns while approval is on (#1187)', async () => {
   const { user } = await setup({}, [exit('feedback', { to: PR.id })]);
   const warning = 'o feedback volta para a própria etapa: nenhum agente o lê, e a espera só começa de novo';
-  expect(list().getByRole('status')).toHaveTextContent(warning);
+  expect(list().getByText(warning)).toHaveAttribute('role', 'status');
   await user.click(condition('aprovação'));
   expect(list().queryByText(warning)).not.toBeInTheDocument();
 });
@@ -167,4 +167,20 @@ test('the Settings search lands on a wait\'s conditions, and lists none of an ag
   expect(anchors).toContain(settingAnchor('settings.stages.conditions', PR.id));
   expect(anchors).not.toContain(settingAnchor('settings.stages.approval', PR.id));
   for (const anchor of anchors) expect(document.getElementById(anchor), anchor).not.toBeNull();
+});
+
+test('what approving does sits in the approval condition\'s row while it is on, and the search finds it there (#1240)', async () => {
+  const { user, last } = await setup();
+  const group = within(list().getByRole('group', { name: 'ao aprovar' }));
+  await user.click(group.getByRole('switch', { name: 'cria tarefas' }));
+  await user.click(group.getByRole('switch', { name: 'faz merge dos PRs' }));
+  expect(group.getByRole('status')).toHaveTextContent('nesta ordem: cria as tarefas, abre o PR da decomposição e mergeia os PRs');
+  expect(last().stages[1]).toMatchObject({ createsTasks: true, merges: true });
+  expect(screen.getByRole('button', { name: /^PR(?! →)/ })).toHaveTextContent('cria e mergeia');
+  const anchor = settingAnchor('settings.stages.onApprove.merge', PR.id);
+  expect(document.getElementById(anchor)).not.toBeNull();
+  expect(stageEntries(last().stages[1]).map((e) => e.anchor)).toContain(anchor);
+  await user.click(condition('aprovação'));
+  expect(list().queryByRole('group', { name: 'ao aprovar' })).not.toBeInTheDocument();
+  expect(stageEntries(last().stages[1]).map((e) => e.anchor)).not.toContain(anchor);
 });

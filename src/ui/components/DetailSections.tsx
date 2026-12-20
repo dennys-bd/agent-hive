@@ -1,6 +1,6 @@
 import { XIcon } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { type MouseEvent, type ReactNode, useContext, useState } from 'react';
+import { type MouseEvent, type ReactNode, useState } from 'react';
 import { agentName } from '../../agents';
 import { liveRuns, openFeedbackSession, startMode } from '../../task-runs';
 import { activityOf, prsOf, recordWithSession, workIdOf } from '../../activities';
@@ -22,9 +22,8 @@ import { Button } from '@/components/ui/button';
 import { statusText, t } from '@/i18n';
 import { postJson } from '@/lib/api';
 import { sessionPath } from '@/lib/copy-targets';
-import { CreateTargetsContext } from '@/lib/create-targets';
 import { isMarkdownPath } from '@/lib/doc-links';
-import { answerableActivity, backoffUntil, createsIssues, createsTasks, type TaskStateInput, taskState } from '@/lib/task-state';
+import { answerableActivity, backoffUntil, runningWord, type TaskStateInput, taskState } from '@/lib/task-state';
 import { backoffLabel, clock, compact, fmt } from '@/lib/usage';
 import { shownSize } from '@/lib/xterm-setup';
 import { baseName } from '../../base-name';
@@ -46,6 +45,8 @@ export const STATUS_WORD: Record<TaskState, string> = {
  * line reads the same one (#961), so the two never word it apart. */
 export function statusWord(task: Task, state: TaskStateInput, now: number): string {
   const status = taskState(task, state);
+  const running = runningWord(task, state); // #1240: the approval is merging, or waiting for checks to
+  if (running !== undefined) return running;
   if (status === 'empty') return t('detail.stopped');
   return status === 'backoff' ? backoffLabel(backoffUntil(task, state), now) : statusText(status);
 }
@@ -94,7 +95,6 @@ export function StatusBox({ task, state, isActivity }: { task: Task; state: Stat
   const status = taskState(task, state); // the task's state (#663): parada with its since-time when empty
   const live = activityOf(state, task.item.itemId);
   const answerable = answerableActivity(task, state);
-  const { hiveSource } = useContext(CreateTargetsContext); // #784: State does not carry it
   const word = statusWord(task, state, Date.now()); // #805
   // Since the stop (#580): refreshed by each state broadcast, no timer of its own; a task stopped before stoppedAt existed reads as before
   const stoppedAt = live?.stoppedAt;
@@ -108,7 +108,7 @@ export function StatusBox({ task, state, isActivity }: { task: Task; state: Stat
       {answerable?.approval && <ApprovalVerdict key={`verdict:${task.item.itemId}:${answerable.approval.since}`} task={task} state={state} approval={answerable.approval} />} {/* #693: under the head, a new stage end mounts it closed; #763: a key of its own, never the actions' */}
       {isActivity && <RunLines task={task} state={state} />}
       <CommandsLine task={task} state={state} /> {/* #755: a commands stage's progress or failure, with ver saída */}
-      {answerable && <ApprovalActions key={`actions:${task.item.itemId}:${answerable.approval?.since ?? ''}`} task={task} activity={answerable} openSession={openFeedbackSession(task, state) !== undefined} createsIssues={createsIssues(task, state, hiveSource)} createsTasks={createsTasks(task, state, hiveSource)} />}
+      {answerable && <ApprovalActions key={`actions:${task.item.itemId}:${answerable.approval?.since ?? ''}`} task={task} state={state} activity={answerable} openSession={openFeedbackSession(task, state) !== undefined} />}
       <StoppedActions task={task} state={state} />
     </section>
   );

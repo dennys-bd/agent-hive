@@ -42,3 +42,12 @@ test("a wait stage's line names its conditions, in both languages (#1187)", () =
 test('a stop names every trigger in the viewer\'s language, an agent\'s own verdict as written (#1187)', () => {
   expect(['passed', 'ciFailed', 'changesRequested', 'merged', 'approved', 'verdict:failed', 'verdict:big'].map(exitLabel)).toEqual(['passou', 'CI falhou', 'mudanças pedidas', 'mergeado', 'aprovado', 'falhou', 'big']);
 });
+
+test('a stage asking for approval names what approving it does, in both languages (#1240)', () => {
+  const agent: Stage = { name: 'spec', from: {}, prompt: '/p', approval: true, onApprove: ['createTasks', 'merge'] };
+  const wait: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval'], onApprove: ['merge'] };
+  const lines = (): string[] => [agent, { ...agent, onApprove: [] }, wait].map(executorLine);
+  expect(lines()).toEqual(['claude · aguarda aprovação · cria tarefas · mergeia', 'claude · aguarda aprovação', 'aguarda aprovação · mergeia']);
+  setLanguage('en');
+  expect(lines()).toEqual(['claude · waits for approval · creates tasks · merges', 'claude · waits for approval', 'waits for approval · merges']);
+});

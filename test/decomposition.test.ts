@@ -7,6 +7,7 @@ import { initialState } from '../src/orchestrator.js';
 import type { DecompositionNode, DecompositionProblem, Task } from '../src/types.js';
 import { createsIssues, createsTasks } from '../src/ui/lib/task-state.js';
 import { EXAMPLE } from './fixtures/decomposition.js';
+import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
 // decomposition.md as the Hive reads it (#865): the goal, the root's design, the nodes in file order, every problem at its line, and the
@@ -222,13 +223,18 @@ test('the result says whether the write is pending: a decomposition path with no
   assert.deepEqual(recordedIssues({ decompositionIssues: [1] }), {});
 });
 
+// the goals' stage: approving it creates the tasks (#1240)
+const CREATING = flowed([{ name: 'goal', from: {}, prompt: '/hive:decomposition', approval: true, onApprove: ['createTasks'] }]);
+
 test('createsIssues: a decomposition not written yet with somewhere to write it, a source or the hive; not once written, nor with neither (#865, #784)', () => {
   const task: Task = { item: { itemId: 'board:I1', id: '1', title: 'Site', body: '', url: 'https://github.com/acme/site/issues/1', source: 'board' }, stage: 'goal', boardColumn: 'Goals', auto: true };
   const approval = { since: '2026-10-09T10:00:00.000Z' };
-  const pending = withWork({ ...initialState(0), tasks: [task], syncs: { board: {} } }, 'board:I1', { approval }, { result: { decomposition: 'decomposition.md' } });
+  const pending = withWork({ ...initialState(0), ...CREATING, tasks: [task], syncs: { board: {} } }, 'board:I1', { approval }, { result: { decomposition: 'decomposition.md' } });
   assert.equal(createsIssues(task, pending, false), true);
   assert.equal(createsIssues(task, { ...pending, syncs: {} }, false), false);
   assert.equal(createsIssues(task, { ...pending, syncs: {} }, true), true, 'the hive alone is somewhere to write it');
+  const plain = flowed([{ name: 'goal', from: {}, prompt: '/hive:decomposition', approval: true }]);
+  assert.equal(createsIssues(task, { ...pending, ...plain }, true), false, 'a stage that creates no tasks');
   const written = withWork(pending, 'board:I1', { approval }, { result: { decomposition: 'decomposition.md', decompositionIssues: { done: 1 } } });
   assert.equal(createsIssues(task, written, false), false);
   assert.equal(createsIssues(task, written, true), false);
@@ -239,7 +245,7 @@ test('createsTasks: the button reads criar tarefas for a hive goal and for a Com
   const hive: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'Site', body: '', url: '' }, stage: 'goal', boardColumn: '', auto: true, created: true };
   const approval = { since: '2026-10-09T10:00:00.000Z' };
   const result = { decomposition: 'decomposition.md' };
-  const synced = withWork(withWork({ ...initialState(0), tasks: [github, hive], syncs: { board: {} } }, 'board:I1', { approval }, { result }), 'local:1', { approval }, { result });
+  const synced = withWork(withWork({ ...initialState(0), ...CREATING, tasks: [github, hive], syncs: { board: {} } }, 'board:I1', { approval }, { result }), 'local:1', { approval }, { result });
   assert.equal(createsTasks(hive, synced, true), true, 'a hive goal');
   assert.equal(createsTasks(github, { ...synced, syncs: {} }, true), true, 'no sync: the hive is the only target');
   assert.equal(createsTasks(github, synced, true), false, 'a GitHub goal with a sync: its own source first');

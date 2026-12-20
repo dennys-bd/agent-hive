@@ -16,7 +16,9 @@ import { END, HIVE_EPIC, type CombConfig, type DecompositionPreview, type Effect
 import { HOST_PATHS, fakeMachine } from './fake-machine.js';
 import { fakeGqlJson, fakeLog, GITHUB_ENTRY } from './fakes.js';
 import { HIVE_TREE, hiveFlows } from './fixtures/decomposition.js';
+import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
+import { until } from './pr-server.js';
 import { tempDir } from './temp-dir.js';
 
 // The decomposition's routes with the hive target (#783), over the real reducer and no worker: every dispatch reduces the state the next
@@ -34,7 +36,7 @@ const COPY: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'Site for X
 const ENTRIES: TaskEntry[] = [null, { flow: 'main' }, { flow: 'main', stage: 'goal' }, { flow: 'main', stage: 'spec' }, { flow: 'other' }, { flow: 'other', stage: 'build' }];
 
 interface Setup {
-  task?: Task; others?: Task[]; result?: Record<string, unknown>; to?: string; hiveSource?: boolean; docsOrigin?: string; noCheckout?: boolean; branch?: string;
+  task?: Task; others?: Task[]; result?: Record<string, unknown>; to?: string; hiveSource?: boolean; merges?: true; docsOrigin?: string; noCheckout?: boolean; branch?: string;
   onEvent?(event: HiveEvent, state: State): State; // a change of the state right after a dispatch: a stage removed mid-write
 }
 
@@ -44,7 +46,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   await mkdir(worktree, { recursive: true });
   await writeFile(join(worktree, 'decomposition.md'), HIVE_TREE);
   const task = setup.task ?? HIVE_GOAL;
-  const flows = hiveFlows(setup.to);
+  const flows = hiveFlows(setup.to, setup.merges === true ? ['createTasks', 'merge'] : undefined);
   const tasks = [task, ...(setup.others ?? [])];
   const localCount = tasks.filter((c) => c.created === true).length; // the fixtures' local numbers are handed out already
   let state: State = withWork({ ...initialState(0), workspaces: ['hive'], flows, ...flatten(flows), tasks, localCount }, task.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: setup.result ?? PENDING });
@@ -61,6 +63,8 @@ async function routes(t: TestContext, setup: Setup = {}) {
       return { stdout: `${worktree}\n` };
     }
     if (args.includes('check-ignore')) throw Object.assign(new Error('Command failed: git check-ignore'), { code: 1, stderr: '' });
+    if (args.includes('--name-only')) return { stdout: 'decomposition.md\0' }; // #1240
+    if (args.includes('rev-parse') && args.includes('HEAD')) return { stdout: `${'a'.repeat(40)}\n` };
     if (args.includes('--show-current')) return { stdout: `${setup.branch ?? 'hive/7-site'}\n` };
     if (args.includes('get-url')) return { stdout: `${args[1] === worktree ? setup.docsOrigin ?? DOCS_ORIGIN : ''}\n` };
     return { stdout: '' };
@@ -78,13 +82,14 @@ async function routes(t: TestContext, setup: Setup = {}) {
     return reduced.effects;
   };
   const { log, lines } = fakeLog();
+  const { hosts, merged } = readyHosts();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, latest: () => state, exec, gql, log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, exec, gql, log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(task.item.itemId))}/decomposition`;
-  return { url, events, calls, git, lines, state: () => state, setState: (next: State) => { state = next; } };
+  return { url, events, calls, git, lines, merged, state: () => state, setState: (next: State) => { state = next; } };
 }
 
 const post = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -260,4 +265,11 @@ test('a file in a GitLab checkout with no account is refused under the hive too,
   const res = await post(url, hive(ENTRY));
   assert.deepEqual([res.status, await res.json()], [409, { error: noAccount }]);
   assert.deepEqual([events, git.some((a) => a.includes('push'))], [[], false], 'no target recorded, no task created');
+});
+
+test('a hive goal in a stage that also merges: its tasks, its PR merged, then the goal stamped and approved (#1240)', async (t) => {
+  const s = await routes(t, { merges: true });
+  assert.equal((await post(s.url, { source: 'hive', entry: { flow: 'main', stage: 'spec' } })).status, 200);
+  await until(async () => s.events.at(-1)?.type === 'approve');
+  assert.deepEqual([s.merged, s.events.at(-2)?.type], [['https://github.com/acme/docs/pull/300'], 'markEpic']);
 });

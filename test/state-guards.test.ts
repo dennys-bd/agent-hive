@@ -122,3 +122,15 @@ test('savedWork keeps a blocked session only as a uuid, since it reaches --resum
   assert.deepEqual(savedWork({ blockedSession: SESSION }), { blockedSession: SESSION });
   for (const bad of ['--settings', 42, '']) assert.deepEqual(savedWork({ blockedSession: bad }), {}, String(bad));
 });
+
+test('savedApproval keeps an approval\'s merge field by field, and drops the whole merge when a line of it cannot be read (#1240)', () => {
+  const since = '2026-12-19T10:00:00.000Z';
+  const pr = { url: 'https://github.com/o/r/pull/7', method: 'squash', head: 'a'.repeat(40), state: 'checks' };
+  const refused = { ...pr, url: 'https://gitlab.com/g/p/-/merge_requests/3', method: 'merge', state: 'refused', refusal: 'conflict', base: 'main' };
+  const merge = { state: 'refused', prs: [pr, refused] };
+  assert.deepEqual(savedApproval({ since, merge: { ...merge, extra: 1 } }), { approval: { since, merge } });
+  assert.deepEqual(savedApproval({ since, merge: { state: 'running', prs: [{ ...pr, refusal: 'tired', base: '--force' }] } }), { approval: { since, merge: { state: 'running', prs: [pr] } } });
+  for (const bad of [7, { ...merge, state: 'done' }, { ...merge, prs: [] }, { ...merge, prs: {} }, ...[{ url: 'x' }, { method: 'fast' }, { head: 'x' }, { state: 'tired' }].map((e) => ({ ...merge, prs: [pr, { ...pr, ...e }] }))]) {
+    assert.deepEqual(savedApproval({ since, merge: bad }), { approval: { since } }, JSON.stringify(bad));
+  }
+});

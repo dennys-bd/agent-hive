@@ -23,7 +23,7 @@ test('state() and payload() read the first /events frame, past a ping and across
   const json = JSON.stringify(state);
   const f = fakeFetch(() => new Response(stream(': ping\n\n', `data: ${json.slice(0, 10)}`, `${json.slice(10)}\n\n`)));
   const client = createDaemonClient('/home', { address: () => ADDRESS, fetch: f.fn });
-  assert.deepEqual(await client.state(), { tasks: state.tasks, workers: [], activities: [], activityRecords: [] });
+  assert.deepEqual(await client.state(), { tasks: state.tasks, stages: state.stages, workers: [], activities: [], activityRecords: [] });
   assert.deepEqual(await client.payload(), state);
   assert.equal(f.seen[0].url, 'http://127.0.0.1:4321/events');
   assert.equal((f.seen[0].init.headers as Record<string, string>)['x-hive-secret'], SECRET);
@@ -160,7 +160,7 @@ test("deleteActivity POSTs force true to the activity's delete route with the se
 });
 
 test('state() keeps the rule floor the first frame carries beside the State, and leaves it out when absent or malformed (#1151)', async () => {
-  const base = { tasks: [], workers: [], activities: [], activityRecords: [] };
+  const base = { tasks: [], stages: [], workers: [], activities: [], activityRecords: [] };
   const cap = { source: 'week', percent: 90, maxWorkers: 0 };
   const effective = { signal: 'green', maxWorkers: 0, floor: { signal: 'green', maxWorkers: 0 }, signalRules: [], capRules: [cap], disabledRules: [], stageCaps: {}, stageCapRules: {} };
   const read = (payload: object) => createDaemonClient('/home', { address: () => ADDRESS, fetch: fakeFetch(() => new Response(stream(`data: ${JSON.stringify(payload)}\n\n`))).fn }).state();

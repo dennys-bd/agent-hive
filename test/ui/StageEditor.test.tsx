@@ -378,3 +378,23 @@ test('with no source, ao começar keeps its heading and says there is none (#266
   expect(screen.queryByRole('table', { name: t('settings.stages.onStart') })).not.toBeInTheDocument();
   expect(screen.getByText(t('settings.sources.none'))).toBeInTheDocument();
 });
+
+test('what approving does shows under exige aprovação while it is on, says the order with both on, and keeps its picks while it is off (#1240)', async () => {
+  const { user, last } = setup([stage('split', { prompt: '/d' })]);
+  const heading = 'ao aprovar, antes de passar de etapa';
+  expect(screen.queryByRole('group', { name: heading })).not.toBeInTheDocument();
+  const approval = screen.getByRole('switch', { name: t('settings.stages.approval') });
+  await user.click(approval);
+  const group = within(screen.getByRole('group', { name: heading }));
+  expect(group.getByRole('switch', { name: 'cria tarefas' })).toHaveAccessibleDescription(/^cria as issues ou tarefas da decomposição/);
+  await user.click(group.getByRole('switch', { name: 'cria tarefas' }));
+  expect(group.getByRole('status')).toBeEmptyDOMElement();
+  await user.click(group.getByRole('switch', { name: 'faz merge dos PRs' }));
+  expect(group.getByRole('status')).toHaveTextContent('nesta ordem: cria as tarefas, abre o PR da decomposição, mergeia os PRs e passa de etapa');
+  expect(chip('split')).toHaveTextContent('cria e mergeia');
+  await user.click(approval);
+  expect(screen.queryByRole('group', { name: heading })).not.toBeInTheDocument();
+  expect(chip('split')).not.toHaveTextContent('cria e mergeia');
+  await user.click(approval);
+  expect(last()[0]).toMatchObject({ approval: true, createsTasks: true, merges: true });
+});

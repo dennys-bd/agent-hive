@@ -99,11 +99,11 @@ export const HIVE_TREE = [
   '## 2 Deploy', '### Scope', 'In: the CDN setup. Out: monitoring.', '', '### Acceptance criteria', '- the site answers on its domain',
 ].join('\n');
 
-const GOAL_STAGE: Stage = { name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true };
+const GOAL_STAGE: Stage = { name: 'goal', from: { board: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true, onApprove: ['createTasks'] };
 const SPEC: Stage = { name: 'spec', from: { board: ['Backlog'] }, prompt: '/hive:spec {url}' };
 const BUILD: Stage = { name: 'build', from: {}, prompt: '/hive:build {url}' };
 /** #783: main (goal, then spec) whose goal's approve leads to `to`, and other (build alone). */
-export const hiveFlows = (to = 'spec'): Flow[] => [
-  { name: 'main', stages: [GOAL_STAGE, SPEC], transitions: [{ from: 'goal', to, when: 'approved' }] },
+export const hiveFlows = (to = 'spec', onApprove = GOAL_STAGE.onApprove): Flow[] => [
+  { name: 'main', stages: [{ ...GOAL_STAGE, onApprove }, SPEC], transitions: [{ from: 'goal', to, when: 'approved' }] },
   { name: 'other', stages: [BUILD], transitions: [] },
 ];

@@ -1,5 +1,5 @@
 import { ArrowRightIcon } from 'lucide-react';
-import { type KeyboardEvent, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type Ref, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { resultOf } from '../../activities';
 import { approvalExit } from '../../transitions';
 import { type Activity, END, type State, type Task, type TaskApproval, FEEDBACK_MAX, type OperationId } from '../../types';
@@ -8,15 +8,17 @@ import { type Activity, END, type State, type Task, type TaskApproval, FEEDBACK_
 type ApprovalOf = Pick<Activity, 'id' | 'approval'>;
 import { displayBinding } from '../../shortcuts';
 import { act } from '@/components/actions';
+import { ApprovalMergeList } from '@/components/ApprovalMergeList';
+import { ApproveButton } from '@/components/ApproveButton';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { openDecomposition } from '@/hooks/use-decomposition-write';
 import { t } from '@/i18n';
 import { postJson } from '@/lib/api';
-import { taskRef } from '@/lib/operations-activity';
+import { CreateTargetsContext } from '@/lib/create-targets';
 import { binding, isMac, pressed } from '@/lib/shortcut-bindings';
 import { verdictLabel } from '@/lib/flow-labels';
+import { approveCase } from '@/lib/task-state';
 import { countdown } from '@/lib/usage';
 
 // The detail's buttons (redesign 06): 28px tall at 13px, the outline one a bare border with no fill and no shadow, as the handoff draws them
@@ -171,13 +173,14 @@ export function ApprovalVerdict({ task, state, approval }: { task: Task; state: 
   );
 }
 
-/** The detail's status box while the task awaits approval (#268, #685, redesign 06): with a held session the time it has left; aprovar, and
- * estender on a held session; under them the feedback box, always open, on every awaiting task, a wait on approval included. Keyed by `since` in
- * the panel, so a new stage end mounts an empty box. `activity` is the task's live one (#629). `createsIssues` (#865): the stage's
- * decomposition is not written yet, so its create button takes aprovar's place and opens the window's decomposition dialog (#781), which writes
- * it and ends the stage. `createsTasks` (#784): the dialog will offer the hive first, so the button says criar tarefas. */
-export function ApprovalActions({ task, activity, openSession = false, createsIssues = false, createsTasks = false }: { task: Task; activity?: ApprovalOf; openSession?: boolean; createsIssues?: boolean; createsTasks?: boolean }) {
+/** The detail's status box while the task awaits approval (#268, #685, redesign 06): what approving merges (#1240); with a held session the time
+ * it has left; the approve button, whose words and press follow the task's approveCase, and estender on a held session; under them the feedback
+ * box, always open, on every awaiting task, a wait on approval included. While it merges, the approval is no longer the user's to answer: the
+ * time, estender and the feedback box leave, hidden so the typed text is there again after a refusal. Keyed by `since` in the panel, so a new stage
+ * end mounts an empty box. `activity` is the task's live one (#629). */
+export function ApprovalActions({ task, state, activity, openSession = false }: { task: Task; state: State; activity?: ApprovalOf; openSession?: boolean }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const { hiveSource } = useContext(CreateTargetsContext); // #784: State does not carry it
   // A request from the F key (#585), taken on mount and whenever one arrives: the cursor goes into the box. In an effect, which runs once the
   // textarea is in the document; StrictMode's second run finds the request already taken
   const { itemId } = task.item;
@@ -189,18 +192,17 @@ export function ApprovalActions({ task, activity, openSession = false, createsIs
   }, [itemId]);
   const approval = activity?.approval;
   if (!activity || !approval) return null;
-  const url = (path: string): string => `/activities/${encodeURIComponent(activity.id)}/${path}`;
-  const { until } = approval;
+  const isMerging = approveCase(task, state, hiveSource) === 'merging';
+  const until = isMerging ? undefined : approval.until;
   return (
     <>
+      <ApprovalMergeList task={task} state={state} activity={activity} />
       {until !== undefined && <p className="text-muted-foreground text-xs">{t('worker.approvalLeft', { time: countdown(until, Date.now()) })}</p>}
       <div className="flex flex-wrap gap-2">
-        {createsIssues
-          ? <Button type="button" size="sm" className={DETAIL_BUTTON} onClick={() => openDecomposition(activity.id, taskRef(task))}>{t(createsTasks ? 'decomposition.createHive' : 'decomposition.create')}</Button>
-          : <Button type="button" size="sm" className={DETAIL_BUTTON} onClick={() => act(url('approve'))}>{t('approval.approve')}</Button>}
-        {until !== undefined && <Button type="button" size="sm" variant="outline" className={DETAIL_OUTLINE} onClick={() => act(url('approval/extend'))}>{t('approval.extend')}</Button>}
+        <ApproveButton task={task} state={state} size="sm" className={DETAIL_BUTTON} />
+        {until !== undefined && <Button type="button" size="sm" variant="outline" className={DETAIL_OUTLINE} onClick={() => act(`/activities/${encodeURIComponent(activity.id)}/approval/extend`)}>{t('approval.extend')}</Button>}
       </div>
-      <FeedbackBox activity={activity} openSession={openSession} inputRef={input} />
+      <div hidden={isMerging}><FeedbackBox activity={activity} openSession={openSession} inputRef={input} /></div>
     </>
   );
 }

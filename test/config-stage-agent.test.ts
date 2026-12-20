@@ -32,3 +32,21 @@ test('specializedAgent is hive:<name>, on a stage that runs an agent only (#710)
   refused({ specializedAgent: 'hive:planner' }, NEEDS_AGENT); // a show-only stage runs nothing
   for (const bad of ['planner', 'hive:Planner', 'other:planner', 'hive:a/b', 7]) refused({ ...SKILL, specializedAgent: bad }, 'specializedAgent" must be hive:<name>, lowercase letters, digits and hyphens');
 });
+
+const LIST = 'onApprove" must be a list of: createTasks, merge, each once';
+const ASKS = 'onApprove" needs "approval": true, or "action": "wait" with "approval" in "conditions"';
+
+test('onApprove parses on a stage that asks for approval, kept in the order it runs; [] is neither (#1240)', () => {
+  const approval = { prompt: '/x', approval: true };
+  assert.deepEqual(parsed({ ...approval, onApprove: ['merge', 'createTasks'] }).onApprove, ['createTasks', 'merge']);
+  assert.deepEqual(parsed({ ...approval, onApprove: [] }).onApprove, []);
+  assert.equal('onApprove' in parsed(approval), false);
+  assert.deepEqual(parsed({ ...SKILL, approval: true, onApprove: ['merge'] }).onApprove, ['merge']);
+  assert.deepEqual(parsed({ action: 'wait', conditions: ['approval', 'merge'], onApprove: ['merge'] }).onApprove, ['merge']);
+});
+
+test('onApprove refuses a repeat, an unknown action, another shape and a stage with no approval (#1240)', () => {
+  const approval = { prompt: '/x', approval: true };
+  for (const bad of [['merge', 'merge'], ['deploy'], 'merge', [1], null]) refused({ ...approval, onApprove: bad }, LIST);
+  for (const none of [{ prompt: '/x' }, { prompt: '/x', approval: false }, { action: 'wait', conditions: ['merge'] }, { action: 'deleteActivity' }]) refused({ ...none, onApprove: ['merge'] }, ASKS);
+});

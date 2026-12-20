@@ -329,3 +329,10 @@ test('runIssues refuses a manualApproval that is not true, which the run would r
     assert.deepEqual(runIssues(stage, 2), ['base.flow.stages[2].manualApproval: must be true or absent'], String(manualApproval));
   }
 });
+
+test('a stage copies without the merge its approval does, recorded as dropped; the tasks it creates stay (#1240)', () => {
+  const stages = BENCH_STAGES.map((s): Stage => (s.name === 'Build' ? { ...s, onApprove: ['createTasks', 'merge'] } : s));
+  const flow = flowOf(copyFlow(benchComb(stages), 'bench', NOW));
+  assert.deepEqual([flow.stages[2].onApprove, flow.dropped.includes('Build.onApprove: merge')], [['createTasks'], true]);
+  assert.ok(!('onApprove' in flow.stages[0]));
+});

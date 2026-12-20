@@ -80,6 +80,7 @@ import { cachedProbe, PROBE_TIMEOUT_MS, type Probe, probeServer } from './mcp-pr
 import { registerMcpRoutes } from './server-mcp.js';
 import { serversFor } from './mcp-settings.js';
 import type { RunMcpServer } from './agents/runner.js';
+import { createApprovalMerger, mergeHosts } from './approval-merge.js';
 import { createCiReader } from './server-ci.js';
 import { createEvaluateRunner } from './server-evaluate.js';
 import { createStageCommandRunner } from './server-stage-commands.js';
@@ -105,7 +106,7 @@ import { jiraRoundSources } from './read-model/jira-round.js';
 import { createReadModelLoop, readModelEvent, type ReadModelLoop, type RefetchOutcome } from './read-model/loop.js';
 import { githubRefs, gitlabOriginHost, listRepositories, type RepoRef } from './repos/repositories.js';
 import { GITHUB_HOST } from './repo-host.js';
-import { registerPrRoutes } from './server-pr.js';
+import { type MergeHostDeps, registerPrRoutes } from './server-pr.js';
 import { preloaderOf } from './server-pr-changes.js';
 import { registerPrGithubRoutes } from './server-pr-github.js';
 import { recordCheckpoint } from './server-checkpoints.js';
@@ -469,6 +470,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   const prGql = cliGql(gh);
   // #834: the CI of every task in a wait checking it, read on the timer apart from the poll, with the PR poll's transport
   const ci = createCiReader({ gql: prGql, gitlab: gitlabAccessOf, exec, dispatch, log, state: () => live?.state });
+  // #1240: the end of every approval, the merge of the task's PRs first where its stage asks; the read model is bound once the routes are
+  let mergeModel: MergeHostDeps['readModel'];
+  const approvals = createApprovalMerger({
+    hosts: mergeHosts({ gql: prGql, gqlJson: cliGqlJson(gh), gitlab: gitlabAccessOf, log, notifyPrReview, get readModel() { return mergeModel; } }),
+    state: () => live?.state, config: () => live?.runtime.config, dispatch, log,
+  });
   let live: Live | undefined; // hive mode: set by listen() once the port is bound (#466); setup mode: by the first POST /settings
   let semaphores: CommandSemaphores | undefined; // #798: the Command Semaphores at run time, created with the first config; never persisted
   // #798: every semaphore free, its empty entry published; dispatchInBackground reduces before its first await, so a turn reaches the State before the snapshot after it
@@ -991,7 +998,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     const now = Date.now();
     const due = [...runtime.sources.keys()].filter((name) => shouldPoll(state, name, now));
     if (runtime.sources.size === 0 || due.length > 0) await poll(due);
-    await ci.readAll(); // #834: every tick, whatever shouldPoll says: a task holding no worker can delay the poll up to 5 minutes
+    await Promise.all([ci.readAll(), approvals.readAll()]); // #1240: a running approval's merge one step on; #834: every tick, whatever shouldPoll says: a task holding no worker can delay the poll up to 5 minutes
   }
 
   // On the worker's own machine (#948): a distro's worktree path means nothing to the host's git, so a host read left its branch unknown
@@ -1519,8 +1526,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerRunRoutes(app, taskDeps);
   registerTerminalRoutes(app, { requireLive, live: () => live, running: pool.has, dispatch, started: pool.started, secret: deps.secret, home, recordStart: spawner.recordStart, lspDir: workerLsp.dir, plugin: pluginRender, externalMcp, machineFor, dropRunTmp: dropCapturedTmp, accountEnv: accountSeam, runAccounts }); // wake, forget (#696); the shim's register under /hooks/
   registerSemaphoreRoutes(app, { state: () => live?.state, semaphores: () => semaphores }); // #798: the shim's acquire and release under /hooks/, run now under /api/
-  registerApprovalRoutes(app, taskDeps); // POST /activities/:id/approve, /feedback, /approval/extend (#268)
-  registerDecompositionRoutes(app, { requireLive, dispatch, latest: () => live?.state, exec, gql: cliGqlJson(gh), log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
+  registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
+  registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, exec, gql: cliGqlJson(gh), log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
   registerConsoleRoutes(app, { requireLive, consoleStore }); // GET /console and /console/:id (#353)
   // Settings › editor's installs and the syntax packages' files (#780); a removed server's processes stop first
   registerEditorInstallRoutes(app, { home, installer: createInstaller({ home, onState: notifyEditorInstall, beforeSwap: (t) => (t.kind === 'server' ? lsp.stopServer(t.id) : Promise.resolve()) }), stopServer: (id) => lsp.stopServer(id) });
@@ -1561,7 +1568,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerRepoRoutes(app, { requireLive, machineFor, gql: cliGqlJson(gh), poll, log, ...repoModel });
   // The PR page (#592, #758): its read and review file, then its writes to GitHub; its reads answer from the read model and its writes upsert
   // their answer (#187), so it registers after the read loop
-  const prDeps = { requireLive, dispatch, log, exec, prReviews, notifyPrReview, gql: prGql, gqlJson: cliGqlJson(gh), gh, gitlab: gitlabAccessOf, ...repoModel, machineFor };
+  mergeModel = repoModel.readModel;
+  const prDeps = { requireLive, dispatch, approvals, log, exec, prReviews, notifyPrReview, gql: prGql, gqlJson: cliGqlJson(gh), gh, gitlab: gitlabAccessOf, ...repoModel, machineFor };
   const changesReader = registerPrRoutes(app, prDeps);
   // #497: hive_pr's preload, over the repositories the Hive lists now (a Settings change takes the next call)
   preloadPr ??= preloaderOf({

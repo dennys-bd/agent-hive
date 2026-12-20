@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setLanguage, t } from '../src/ui/i18n.js';
 import {
-  actionLabel, addableActions, HIVE_ROW, stageSources, badEvaluation, canContinueSession, deletionMoves, emptyRow, emptyStage, entryKey, entryKeys, entryLabel, flowTaskCount, fromKeys, stageDraft, stageNameClash, stageFrom, stageMeta, stageRenamesFrom, withAction, withEntry, withoutAction,
+  actionLabel, addableActions, approveMeta, type StageDraft, HIVE_ROW, stageSources, badEvaluation, canContinueSession, deletionMoves, emptyRow, emptyStage, entryKey, entryKeys, entryLabel, flowTaskCount, fromKeys, stageDraft, stageNameClash, stageFrom, stageMeta, stageRenamesFrom, withAction, withEntry, withoutAction,
 } from '../src/ui/lib/settings-stages.js';
 import { draftVerdicts } from '../src/ui/lib/settings-transitions.js';
 import type { Flow, SourceAction, Stage, Task } from '../src/types.js';
@@ -150,27 +150,27 @@ test('a wait on CI keeps its checks, its switch and its limit through the draft;
 });
 
 test('a wait stage keeps its conditions through the draft, so a Settings save sends it back whole; no other action sends conditions (#1181)', () => {
-  const stage: Stage = { name: 'PR', from: { work: ['Review'] }, action: 'wait', conditions: ['approval'] };
+  const stage: Stage = { name: 'PR', from: { work: ['Review'] }, action: 'wait', conditions: ['approval'], onApprove: [] };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
   const NEW_WAIT = ['approval', 'ci', 'reviews'];
   assert.deepEqual([emptyStage(FLOW).conditions, stageDraft({ name: 'b', from: {}, prompt: '/b' }, ROWS, FLOW).conditions], [NEW_WAIT, NEW_WAIT], 'a stage turned into a wait starts on the defaults (#1187)');
   const turned = stageFrom({ ...emptyStage(FLOW), name: 'PR', action: 'wait' }, ROWS);
-  assert.deepEqual(turned, { name: 'PR', from: {}, action: 'wait', conditions: NEW_WAIT, ciChecks: 'required', rerunOnce: false, timeout: '60m', queueTimeout: '30m' });
+  assert.deepEqual(turned, { name: 'PR', from: {}, action: 'wait', conditions: NEW_WAIT, onApprove: [], ciChecks: 'required', rerunOnce: false, timeout: '60m', queueTimeout: '30m' });
   assert.equal('refusedCheck' in stageFrom({ ...draft, refusedCheck: 'x', refusedRepository: 'y' }, ROWS), false, 'what a field refused is never sent (#1187)');
   assert.equal('conditions' in stageFrom({ ...draft, action: '', prompt: '/x' }, ROWS), false);
 });
 
 test('a wait stage checking ci keeps its CI keys through the draft, with and without limits; one that does not sends none (#1183)', () => {
-  const stage: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'ci'], ciChecks: 'list', checks: ['build'], rerunOnce: true, timeout: '30m', queueTimeout: '2h' };
+  const stage: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'ci'], onApprove: [], ciChecks: 'list', checks: ['build'], rerunOnce: true, timeout: '30m', queueTimeout: '2h' };
   assert.deepEqual(stageFrom(stageDraft(stage, ROWS, FLOW), ROWS), stage);
   const unlimited: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['ci'], ciChecks: 'required', rerunOnce: false };
   assert.deepEqual(stageFrom(stageDraft(unlimited, ROWS, FLOW), ROWS), unlimited);
-  assert.deepEqual(stageFrom({ ...stageDraft(stage, ROWS, FLOW), conditions: ['approval'] }, ROWS), { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] });
+  assert.deepEqual(stageFrom({ ...stageDraft(stage, ROWS, FLOW), conditions: ['approval'] }, ROWS), { name: 'PR', from: {}, action: 'wait', conditions: ['approval'], onApprove: [] });
 });
 
 test('a wait stage checking reviews keeps its reviewsExcept through the draft; one with none, or that checks no reviews, sends no key (#1184)', () => {
-  const stage: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'reviews'], reviewsExcept: ['acme/site', 'group/sub/app'] };
+  const stage: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['approval', 'reviews'], onApprove: [], reviewsExcept: ['acme/site', 'group/sub/app'] };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
   const bare: Stage = { name: 'PR', from: {}, action: 'wait', conditions: ['reviews'] };
@@ -190,7 +190,7 @@ test('a wait on CI keeps its queue limit through the draft; a new draft and a st
 });
 
 test('a wait sends none of an agent\'s keys left over; a prompt stage sends its verdicts when it has some (#134, #1187)', () => {
-  assert.deepEqual(stageFrom({ ...emptyStage(FLOW), name: 'PR', action: 'wait', conditions: ['approval'], approval: true, prompt: 'left over', model: 'opus' }, ROWS), { name: 'PR', from: {}, action: 'wait', conditions: ['approval'] });
+  assert.deepEqual(stageFrom({ ...emptyStage(FLOW), name: 'PR', action: 'wait', conditions: ['approval'], approval: true, prompt: 'left over', model: 'opus' }, ROWS), { name: 'PR', from: {}, action: 'wait', conditions: ['approval'], onApprove: [] });
   assert.deepEqual(stageFrom({ ...emptyStage(FLOW), name: 'Rev', prompt: '/r', verdicts: ['ok', 'redo'] }, ROWS).verdicts, ['ok', 'redo']);
   assert.equal('verdicts' in stageFrom({ ...emptyStage(FLOW), name: 'Rev', prompt: '/r' }, ROWS), false);
   assert.deepEqual(stageDraft({ name: 'B', from: {}, prompt: '/b', verdicts: ['ok'] }, ROWS, FLOW).verdicts, ['ok']);
@@ -220,7 +220,7 @@ test('deletionMoves keeps a deleted stage\'s tasks in its own flow (#565)', () =
 });
 
 test('a skill stage keeps its skill, its specialized agent and every prompt key through the draft, and sends no prompt (#710)', () => {
-  const stage: Stage = { name: 'plan', from: { work: ['Plan'] }, action: 'skill', skill: 'plan', agent: 'codex', model: 'gpt-5.6-terra', specializedAgent: 'hive:planner', session: 'continue', approval: true, verdicts: ['redo'], maxWorkers: 2 };
+  const stage: Stage = { name: 'plan', from: { work: ['Plan'] }, action: 'skill', skill: 'plan', agent: 'codex', model: 'gpt-5.6-terra', specializedAgent: 'hive:planner', session: 'continue', approval: true, onApprove: [], verdicts: ['redo'], maxWorkers: 2 };
   const draft = stageDraft(stage, ROWS, FLOW);
   assert.deepEqual([draft.action, draft.skill, draft.specializedAgent, draftVerdicts(draft)], ['skill', 'plan', 'hive:planner', ['redo']]);
   assert.deepEqual(stageFrom(draft, ROWS), stage);
@@ -302,4 +302,23 @@ test('the hive source takes close alone, on start too, read as close the task (#
   assert.equal(actionLabel(CLOSE, 'hive'), 'fechar a tarefa');
   setLanguage('en');
   assert.deepEqual([actionLabel(CLOSE, 'hive'), actionLabel(CLOSE, 'github')], ['close the task', 'complete']);
+});
+
+test('what approving does is sent with the approval, an empty list when both are off, and never without it; a saved one is read back (#1240)', () => {
+  const agent = { ...emptyStage(FLOW), name: 'split', prompt: '/p', createsTasks: true, merges: true };
+  const wait = { ...emptyStage(FLOW), name: 'PR', action: 'wait' as const, merges: true };
+  const sent = (draft: StageDraft): Stage['onApprove'] => stageFrom(draft, ROWS).onApprove;
+  assert.deepEqual([sent(agent), sent({ ...agent, approval: true }), sent({ ...agent, approval: true, createsTasks: false, merges: false })], [undefined, ['createTasks', 'merge'], []]);
+  assert.deepEqual([sent(wait), sent({ ...wait, merges: false }), sent({ ...wait, conditions: ['ci'] })], [['merge'], [], undefined]);
+  assert.deepEqual([sent({ ...agent, approval: true, action: 'commands', commands: ['lint'] }), sent({ ...agent, approval: true, action: 'deleteActivity' })], [undefined, undefined]);
+  const read = stageDraft({ name: 'split', from: {}, prompt: '/p', approval: true, onApprove: ['merge'] }, ROWS, FLOW);
+  assert.deepEqual([read.createsTasks, read.merges], [false, true]);
+});
+
+test('approveMeta names what approving does, or only the approval of an agent stage; nothing on a stage nobody approves (#1240)', () => {
+  setLanguage('pt');
+  const agent = { ...emptyStage(FLOW), prompt: '/p', approval: true };
+  const of = (extra: Partial<StageDraft>): string | undefined => approveMeta({ ...agent, ...extra });
+  assert.deepEqual([of({}), of({ createsTasks: true }), of({ merges: true }), of({ createsTasks: true, merges: true }), of({ approval: false, merges: true })], ['aprovação', 'cria tarefas', 'mergeia', 'cria e mergeia', undefined]);
+  assert.deepEqual([of({ action: 'wait' }), of({ action: 'wait', merges: true })], [undefined, 'mergeia'], 'a wait names its approval on the line above');
 });

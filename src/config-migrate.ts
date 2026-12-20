@@ -3,7 +3,7 @@
 // idempotent; malformed entries pass through untouched, so parseConfig still names their fault.
 
 import { MAIN_FLOW } from './flows.js';
-import { hasFixedVerdicts } from './stage-agent.js';
+import { agentPrompt, hasFixedVerdicts } from './stage-agent.js';
 import { AGENT_IDS, END, FILE_ICONS_DEFAULTS, type SourceAction, type Stage, type Transition } from './types.js';
 
 type Entry = Record<string, unknown>;
@@ -210,5 +210,28 @@ export function migrateFlows(raw: unknown): unknown {
   return { ...raw, comb: { ...rest, flows: [{ name: MAIN_FLOW, stages, transitions }] } };
 }
 
+// The decomposition skill by its command, never a longer name that starts with it
+const DECOMPOSITION_COMMAND = /\/hive:decomposition(?![\w-])/;
+
+// #1240: an approval stage that runs the decomposition; a malformed stage is the parser's to name
+const runsDecomposition = (stage: unknown): stage is Entry => {
+  if (!isRecord(stage) || stage.approval !== true || stage.onApprove !== undefined) return false;
+  const prompt = agentPrompt(stage as Pick<Stage, 'action' | 'prompt' | 'skill'>);
+  return typeof prompt === 'string' && DECOMPOSITION_COMMAND.test(prompt);
+};
+
+/** A pre-#1240 file's decomposition stage that asks for approval gets onApprove: createTasks, which approving it did before the key existed. A
+ * present key, [] included, is kept: the user turned it off. A file with nothing to add comes back as the same reference. Runs after
+ * migrateFlows. */
+export function migrateOnApprove(raw: unknown): unknown {
+  const comb = isRecord(raw) ? raw.comb : undefined;
+  if (!isRecord(raw) || !isRecord(comb) || !Array.isArray(comb.flows)) return raw;
+  const stagesOf = (flow: unknown): unknown[] => (isRecord(flow) && Array.isArray(flow.stages) ? flow.stages : []);
+  if (!comb.flows.some((flow) => stagesOf(flow).some(runsDecomposition))) return raw;
+  const flows = comb.flows.map((flow: unknown) =>
+    (isRecord(flow) && Array.isArray(flow.stages) ? { ...flow, stages: flow.stages.map((s: unknown) => (runsDecomposition(s) ? { ...s, onApprove: ['createTasks'] } : s)) } : flow));
+  return { ...raw, comb: { ...comb, flows } };
+}
+
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateClaudePlanSidebar(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateClaudePlanSidebar(migrateOnApprove(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))))))));

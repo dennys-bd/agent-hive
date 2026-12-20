@@ -7,7 +7,7 @@ import { t } from '@/i18n';
 import { type CrossingEdge, placeCrossings } from '@/lib/flow-crossings';
 import { layoutFlow, MARGIN } from '@/lib/flow-layout';
 import { enteringFlow, type FlowsDraft } from '@/lib/settings-flows';
-import { type StageDraft, stageMeta } from '@/lib/settings-stages';
+import { approveMeta, type StageDraft, stageMeta } from '@/lib/settings-stages';
 import { draftLabel, flowName, flowOfStage, isCrossFlow, routeName, stageNameIn, type TransitionDraft } from '@/lib/settings-transitions';
 
 /** What the editor shows (#134): a stage's or a transition's, by draft id. back (#887): the stage whose saídas opened the transition; a pick on the chart sets none. */
@@ -61,14 +61,17 @@ export function StageChart({ flow, comb, stages, transitions, selection, default
           if (s === undefined) return null;
           const Icon = actionIcon(s);
           const meta = stageMeta(s, defaultAgent);
+          const approve = approveMeta(s); // #1240: its own line, so the node's height holds the three
           const isSelected = selection.kind === 'stage' && selection.id === s.id;
           return (
             <button
               key={s.id} type="button" aria-pressed={isSelected} onClick={() => onSelect({ kind: 'stage', id: s.id })} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
-              className={`absolute flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left ${isSelected ? 'border-foreground bg-accent' : 'bg-card'}`}
+              className={`absolute flex flex-col items-start rounded-lg border px-3 text-left ${approve === undefined ? 'gap-1 py-2' : 'gap-0.5 py-1.5 leading-tight'} ${isSelected ? 'border-foreground bg-accent' : 'bg-card'}`}
             >
               <span className="flex max-w-full items-center gap-1.5 font-medium text-sm"><Icon aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">{s.name.trim() || t('settings.stages.unnamed')}</span></span>
-              <span title={meta} className="w-full truncate text-muted-foreground text-xs">{meta}</span>
+              <span title={approve === undefined ? meta : `${meta} · ${approve}`} className={`w-full text-muted-foreground text-xs ${approve === undefined ? '' : 'leading-tight'}`}>
+                <span className="block truncate">{meta}</span>{approve !== undefined && <span className="block truncate">{approve}</span>}
+              </span>
             </button>
           );
         })}
