@@ -905,3 +905,10 @@ test('a saved clickup source goes back unchanged, its shared keys stay editable,
   assert.deepEqual([sourceColumnsUrl(draft, row), filterOptionsUrl(draft, row)], [undefined, undefined]);
   assert.equal(draft.sources[0].clickup, undefined);
 });
+
+test('parseConfig accepts the body a clickup source goes back as (#1247)', () => {
+  const stages = STAGES.map((s) => (s.name === 'spec' ? { ...s, from: { ...s.from, sprint: ['To Do'] } } : s));
+  const config: Config = { ...CONFIG, comb: { ...CONFIG.comb, sources: [GITHUB_SOURCE, CLICKUP_SAVED], flows: mainFlows(stages, TRANSITIONS) } };
+  const { sources } = toSettingsBody(draftFrom(info(config)));
+  assert.deepEqual(parseConfig({ ...config, comb: { ...config.comb, sources } }).comb.sources, config.comb.sources);
+});

@@ -16,6 +16,7 @@ import { checkClearedResumes, checkResumedAgents, parseVerdicts } from './config
 import { hiveActionRaw, parseOnApprove, refuseRetired, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
 import { parseFork } from './fork.js';
 import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageWait, parseStageEvaluate, parseTimeout } from './run-commands.js';
+import { parseClickupSource, refuseNestedScopes } from './config-clickup.js';
 import { parseJiraSource } from './config-jira.js';
 import { parseEpicDeleteActivity, parseEpicKeys, refuseTopLevelEpics, requireSwitchAt } from './config-epics.js';
 import { parseShortcuts } from './shortcuts.js';
@@ -33,7 +34,7 @@ import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type Acco
 
 export const CONFIG_FILE = 'hive.config.json';
 
-export const SOURCE_TYPES: readonly SourceConfig['type'][] = ['github', 'jira'];
+export const SOURCE_TYPES: readonly SourceConfig['type'][] = ['github', 'jira', 'clickup'];
 export const SESSION_POLICIES: readonly SessionPolicy[] = ['new', 'continue'];
 export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'checkUpdates' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'variables' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
   logLevel: 'info',
@@ -141,6 +142,8 @@ export function parseSource(raw: unknown, field: string, workspaces: readonly st
       };
     case 'jira':
       return parseJiraSource(raw, field, workspaces, parseFilter);
+    case 'clickup':
+      return parseClickupSource(raw, field, workspaces, parseFilter);
     default:
       throw new Error(`${CONFIG_FILE}: "${field}.type" must be one of: ${SOURCE_TYPES.join(', ')}`);
   }
@@ -414,6 +417,7 @@ function parseSources(raw: unknown, workspaces: Workspace[]): SourceConfig[] {
   sources.forEach(({ name }, i) => {
     if (sources.findIndex((b) => b.name === name) !== i) throw new Error(`${CONFIG_FILE}: "comb.sources[${i}].name" must be unique`);
   });
+  refuseNestedScopes(sources);
   return sources;
 }
 
