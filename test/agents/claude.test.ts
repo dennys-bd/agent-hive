@@ -111,6 +111,13 @@ test('Claude\'s hooks reach the reducer as Claude Code sends them: the same payl
   for (const payload of payloads) assert.equal(runners.claude.hookPayload(payload), payload, payload.hook_event_name);
 });
 
+test('Claude\'s question form is marked with its questions, a subagent\'s tool is not (#1284)', () => {
+  const form = { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which base?', header: 'Base', options: [{ label: 'main' }] }] } };
+  for (const hook_event_name of ['PreToolUse', 'PostToolUse']) assert.equal(runners.claude.hookPayload({ hook_event_name, ...form })?.form, 'Which base?', hook_event_name);
+  const subagent: HookPayload = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, agent_id: 'a409fb34e7b386d22' };
+  assert.equal(runners.claude.hookPayload(subagent), subagent);
+});
+
 test('Claude owns a .jsonl directly in its transcript dir and, with a session id, only that session\'s; deleting a session lists <id>.jsonl and <id>/ (#929)', async () => {
   const machine = machineWith({ claudeConfigDir: '/cfg' });
   const own = join(transcriptDir(machine, '/repo'), `${ID}.jsonl`);

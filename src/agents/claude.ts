@@ -1,6 +1,7 @@
 // Claude Code behind the runner contract (#924): the argv every run of it gets, and the modules that know its home, its transcripts and its
 // plan limits. The argv is the one the Hive always passed, word for word: its own flags as [flag, value] pairs, every other word plain.
-import { claudeLspPlugin, claudeMcpConfig, prepareClaudeHome } from './claude-home.js';
+import { CLAUDE_FORM_TOOL, claudeLspPlugin, claudeMcpConfig, prepareClaudeHome } from './claude-home.js';
+import { markForm, questionsText } from './question-form.js';
 import { mcpConfigPattern } from '../hooks-settings.js';
 import { parseRateLimits, readPlanLimits } from './claude-limits.js';
 import { countMessages, ownsTranscript, readTranscript, sessionFiles, transcriptDir } from './claude-transcript.js';
@@ -105,7 +106,7 @@ export const claudeRunner: AgentRunner = {
   strayPattern: (ptyId) => mcpConfigPattern(ptyId), // its --mcp-config path holds the pty id (#696)
   runEnv: () => ({}), // the secret is in its MCP file (0600) and curl's header file
   runFiles: () => [], // its protocol rides --append-system-prompt-file
-  hookPayload: (raw) => raw, // the reducer's hook rules are Claude Code's own events (#928)
+  hookPayload: (raw) => markForm(raw, [CLAUDE_FORM_TOOL], questionsText), // the reducer's hook rules are Claude Code's own events (#928); only the form is marked (#1284)
   // Arrows on purpose: registry.ts sits in import cycles with usage.ts and transcript.ts, and an arrow reads the binding at call time
   prepareHome: (home, port, planSidebar) => prepareClaudeHome(home, port, planSidebar),
   mcpConfig: (server) => claudeMcpConfig(server),

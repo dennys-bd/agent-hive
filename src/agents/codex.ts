@@ -11,6 +11,7 @@ import { installShim } from '../shim.js';
 import type { HookPayload } from '../types.js';
 import { agentRoles, CODEX_PLUGIN, marketplaceName, roleFile, tomlString } from './codex-home.js';
 import { readCodexPlanLimits } from './codex-limits.js';
+import { markForm, questionsText } from './question-form.js';
 import { ownsRollout, readRollout, rolloutFiles } from './codex-transcript.js';
 import type { AgentRun, AgentRunner, HeadlessRun, LaunchArg, RunMcpServer } from './runner.js';
 
@@ -103,13 +104,16 @@ function permissionPrompt(raw: HookPayload): HookPayload {
   return { ...raw, hook_event_name: 'Notification', notification_type: PERMISSION_PROMPT, message };
 }
 
+// #1284: its question form. request_user_input_async is left out: it returns before the answer, so its hooks do not tell when it came
+const FORM_TOOLS: readonly string[] = ['request_user_input'];
+
 /** Codex's hook as the reducer reads Claude's (#928). Every field is read as unknown: nothing in a forged body throws. */
 function hookPayload(raw: HookPayload): HookPayload | undefined {
-  if (raw.hook_event_name === 'PermissionRequest') return permissionPrompt(raw); // a subagent's approval needs the user too
+  if (raw.hook_event_name === 'PermissionRequest') return permissionPrompt(markForm(raw, FORM_TOOLS, questionsText)); // a subagent's approval needs the user too
   // a subagent's hooks carry the parent's session_id (§11), so isChildSession cannot tell them; its turn ends on SubagentStop, never Stop
   if (isRecord(raw) && nonEmpty(raw.agent_id) !== undefined) return undefined;
   // the pty's exit ends the run (/hooks/exit); Codex sends SessionEnd reason=other on /clear (§8), which would free a live worker
-  return raw.hook_event_name === 'SessionEnd' ? undefined : raw;
+  return raw.hook_event_name === 'SessionEnd' ? undefined : markForm(raw, FORM_TOOLS, questionsText);
 }
 
 // #330: exec reads the prompt from stdin (-) and writes its last message, under the schema, to -o's file. A read-only sandbox, no rollout kept,

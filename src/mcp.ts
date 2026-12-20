@@ -16,11 +16,10 @@ import { appendMessage, markAgentResolved } from './review-store.js';
 import { workerReview } from './mcp-review.js';
 import { type Answer, livePtyId, type McpDeps, OK, recorded, refuse, reply, UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
 import { registerOptionalTools } from './mcp-optional.js';
-import { SOURCE_ACTIONS, type Stage, type SourceConfig, type CloseReason, REVIEW_TEXT_MAX, type ReviewMessage, type State, type Task, type Worker } from './types.js';
+import { SOURCE_ACTIONS, type Stage, type SourceConfig, type CloseReason, QUESTION_MAX, REVIEW_TEXT_MAX, type ReviewMessage, type State, type Task, type Worker } from './types.js';
 
 const SERVER_INFO = { name: 'hive', version: '1.0.0' }; // Claude Code names the tools mcp__hive__<tool>
 const RESULT_MAX_BYTES = 64 * 1024; // serialized, UTF-8
-const QUESTION_MAX = 2000; // characters, after the trim
 const HTTP_METHOD_NOT_ALLOWED = 405;
 const HTTP_SERVER_ERROR = 500;
 const JSONRPC_SERVER_ERROR = -32000;

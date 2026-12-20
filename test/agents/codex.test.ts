@@ -170,6 +170,15 @@ test('SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop reach the
   }
 });
 
+test('Codex\'s question form is marked with its questions; the one that returns before the answer is not (#1284)', () => {
+  const tool_input = { questions: [{ id: 'base', header: 'Base', question: 'Which base?', options: [] }] };
+  for (const event of ['PreToolUse', 'PostToolUse']) {
+    assert.equal(codexRunner.hookPayload(codexHook(event, { tool_name: 'request_user_input', tool_input }))?.form, 'Which base?', event);
+    const early = codexHook(event, { tool_name: 'request_user_input_async', tool_input });
+    assert.equal(codexRunner.hookPayload(early), early, `${event}: its hooks do not tell when it was answered`);
+  }
+});
+
 test('a forged body never throws: odd event names, tool inputs, tool names and agent ids are read as unknown (#928)', () => {
   const forged: HookPayload[] = [
     codexHook('Stop', { hook_event_name: 42 }),
