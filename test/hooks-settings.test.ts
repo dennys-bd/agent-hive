@@ -20,7 +20,7 @@ test('hookCommand posts stdin to the hive with the worker header and never fails
 });
 
 test('renderHooksSettings registers every lifecycle event, Bash matcher only on PostToolUse', () => {
-  const settings = renderHooksSettings(4242);
+  const settings = renderHooksSettings(4242, false);
   assert.deepEqual(Object.keys(settings.hooks).sort(), [...HOOK_EVENTS].sort());
   assert.equal(HOOK_EVENTS.length, 8);
   const post = settings.hooks.PostToolUse[0] as { matcher?: string; hooks: { type: string; command: string }[] };
@@ -32,8 +32,17 @@ test('renderHooksSettings registers every lifecycle event, Bash matcher only on 
   assert.deepEqual(settings.permissions, { allow: ['mcp__hive__*'] }, 'the hive tools never stop the worker at a permission prompt (#99)');
 });
 
+test('renderHooksSettings turns Claude Code\'s plan sidebar off unless it is allowed, and says nothing about it when it is; the rest is the same either way (#1261)', () => {
+  const off = renderHooksSettings(4242, false);
+  const on = renderHooksSettings(4242, true);
+  assert.deepEqual(off.enabledPlugins, { 'cc-plugin-plan@builtin': false });
+  assert.equal('enabledPlugins' in on, false, 'true would override a user who turned it off in Claude Code');
+  const { enabledPlugins: _plugins, ...rest } = off;
+  assert.deepEqual(rest, on);
+});
+
 test('the Stop hook waits as long as an approval can hold it: curl -m and the hook timeout at APPROVAL_HOLD_MAX_MIN minutes plus the usual 30 s; every other event keeps -m 30 and no timeout (#268)', () => {
-  const settings = renderHooksSettings(4242);
+  const settings = renderHooksSettings(4242, false);
   const entry = (event: string) => (settings.hooks[event][0] as { hooks: { command: string; timeout?: number }[] }).hooks[0];
   assert.equal(entry('Stop').timeout, 7230);
   assert.match(entry('Stop').command, /^curl -sf -m 7230 -X POST http:\/\/127\.0\.0\.1:4242\/hooks\/event /);
@@ -43,7 +52,7 @@ test('the Stop hook waits as long as an approval can hold it: curl -m and the ho
 });
 
 test('StopFailure is registered with the ordinary hook command and no long timeout: nothing is ever held on it (#805)', () => {
-  const entry = (renderHooksSettings(4242).hooks.StopFailure[0] as { hooks: { command: string; timeout?: number }[] }).hooks[0];
+  const entry = (renderHooksSettings(4242, false).hooks.StopFailure[0] as { hooks: { command: string; timeout?: number }[] }).hooks[0];
   assert.deepEqual([entry.command, entry.timeout], [hookCommand(4242), undefined]);
 });
 
@@ -53,7 +62,7 @@ test('statusCommand posts the status line JSON to /hooks/status, prints the repl
   assert.match(cmd, /-H "x-hive-pty: \$HIVE_PTY_ID"/);
   assert.match(cmd, /-d @-; exit 0$/);
   assert.doesNotMatch(cmd, />\/dev\/null/, 'the reply is the line the worker shows');
-  assert.deepEqual(renderHooksSettings(4242).statusLine, { type: 'command', command: cmd });
+  assert.deepEqual(renderHooksSettings(4242, false).statusLine, { type: 'command', command: cmd });
   assert.match(cmd, /-m 2 /, 'the status line stays snappy; the hook waits for the board writes (-m 30)');
 });
 
@@ -69,7 +78,7 @@ test('excludeFromGit adds .hive/ to the repo .git/info/exclude once, and does no
 });
 
 test('every hook and the status line send the secret as curl\'s header file, never by value nor by an expanded variable: hooks.json is shared by every worker, and curl\'s argv is readable by every account (#467)', () => {
-  const settings = renderHooksSettings(4242);
+  const settings = renderHooksSettings(4242, false);
   const commands = [
     ...HOOK_EVENTS.map((event) => (settings.hooks[event][0] as { hooks: { command: string }[] }).hooks[0].command),
     settings.statusLine.command,

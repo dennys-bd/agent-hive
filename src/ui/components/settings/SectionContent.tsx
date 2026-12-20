@@ -15,7 +15,7 @@ import { agentModelsFrom } from '@/lib/settings-agents';
 import type { SettingEntry } from '@/lib/settings-search';
 import type { SettingsSection } from '@/lib/settings-sections';
 import { type SourceDraft, emptyWorkspace, type SettingsDraft } from '@/lib/settings-form';
-import type { LanguageId, SettingsInfo, State } from '../../../types';
+import type { AgentAvailability, LanguageId, SettingsInfo, State } from '../../../types';
 
 interface SectionContentProps {
   section: SettingsSection; draft: SettingsDraft; info: SettingsInfo; state?: State; error?: string; source?: SourceDraft;
@@ -85,9 +85,9 @@ function body(section: SettingsSection, source: SourceDraft | undefined, { draft
 }
 
 /** Every entry of the Settings search (#689), in nav order: each section's module declares its own; a Record, so a new section fails tsc until it does. */
-export function settingsEntries(draft: SettingsDraft, offered: readonly SettingsSection[], tours?: ToursProps): SettingEntry[] {
+export function settingsEntries(draft: SettingsDraft, offered: readonly SettingsSection[], agents: readonly AgentAvailability[], tours?: ToursProps): SettingEntry[] {
   const bySection: Record<SettingsSection, () => SettingEntry[]> = {
-    workspaces: () => workspacesEntries(draft), flow: () => flowEntries(draft), execution: executionEntries, rules: rulesEntries,
+    workspaces: () => workspacesEntries(draft), flow: () => flowEntries(draft), execution: () => executionEntries(agents), rules: rulesEntries,
     app: () => appEntries(tours), editor: editorSectionEntries, shortcuts: shortcutsEntries, maintenance: maintenanceEntries,
   };
   return offered.flatMap((section) => bySection[section]());

@@ -144,3 +144,40 @@ test('a disabled agent keeps its cheap and strong menus, inert; an agent off PAT
   renderCard({}, [{ agent: 'claude', available: true }, { agent: 'codex', available: false }]);
   expect(within(section('codex')).queryByRole('combobox', { name: t('settings.agents.tier.of', { agent: 'codex', tier: 'cheap' }), hidden: true })).not.toBeInTheDocument();
 });
+
+const sidebarSwitch = (): HTMLElement => screen.getByLabelText(t('settings.agents.planSidebar'));
+
+test('claude alone has the advanced section, closed at first, its switch described by its hint; turning it on patches the draft (#1261)', () => {
+  const onChange = vi.fn();
+  renderCard({}, ALL_AGENTS, onChange);
+  expect(screen.getAllByText(t('settings.agents.advanced'))).toHaveLength(1);
+  const advanced = within(section('claude')).getByText(t('settings.agents.advanced')).closest('details');
+  expect(advanced).not.toBeNull();
+  expect(advanced?.open).toBe(false);
+  expect(advanced?.contains(sidebarSwitch())).toBe(true);
+  expect(sidebarSwitch()).not.toBeChecked();
+  const hint = document.getElementById(sidebarSwitch().getAttribute('aria-describedby') ?? '');
+  expect(hint).toHaveTextContent(t('settings.agents.planSidebar.hint', { agent: 'claude' }));
+  fireEvent.click(sidebarSwitch());
+  expect(onChange).toHaveBeenCalledWith({ claudePlanSidebar: true });
+});
+
+test('with the sidebar allowed the closed section says so in its summary, and the words go once it is open; off, it says nothing (#1261)', () => {
+  const off = renderCard();
+  expect(screen.queryByText(t('settings.agents.planSidebar.changed'))).not.toBeInTheDocument();
+  off.unmount();
+  renderCard({ claudePlanSidebar: true });
+  const changed = screen.getByText(t('settings.agents.planSidebar.changed'));
+  expect(changed.closest('summary')).not.toBeNull();
+  expect(changed).toHaveClass('group-open/advanced:hidden');
+  expect(sidebarSwitch()).toBeChecked();
+});
+
+test('a disabled claude keeps its advanced section inert with its value; a claude off PATH has none (#1261)', () => {
+  const off = renderCard({ claudePlanSidebar: true, defaultAgent: 'codex', agentEnabled: { claude: false, codex: true, copilot: false } });
+  expect(sidebarSwitch().closest('[inert]')).not.toBeNull();
+  expect(sidebarSwitch()).toBeChecked();
+  off.unmount();
+  renderCard({}, [{ agent: 'claude', available: false }, { agent: 'codex', available: true }]);
+  expect(screen.queryByText(t('settings.agents.advanced'))).not.toBeInTheDocument();
+});

@@ -33,6 +33,21 @@ test('/hive:plan holds the plan format and writes the plan in its own session: n
   assert.doesNotMatch(text, /neither questions nor a plan/, 'the stop for an empty planner answer went with the dispatch');
 });
 
+test('/hive:plan checks its plan by reading: it runs nothing and writes nothing beside the plan, and a fact only running code settles is a step of the task (#1261)', async () => {
+  const text = await skillText('plan');
+  const section = (heading: string): string => flat(text.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? assert.fail(`no ${heading}`));
+  for (const part of ['Check the plan by reading, never by running it', 'write no code outside the plan file', 'another one or a scratch folder', 'run no test, build, lint, type check or script', 'in any subagent it dispatches']) {
+    assert.ok(section('Plan').includes(part), part);
+  }
+  assert.ok(text.indexOf('Check the plan by reading') < text.indexOf('### 1. Read and analyse'), 'the rule comes before the work');
+  const step = /- \[ \] \*\*Step 1: Confirm[\s\S]*?````/.exec(text)?.[0] ?? assert.fail('no confirming step');
+  for (const line of [/^Run: /m, /^Expected: /m, /^If it differs: /m]) assert.match(step, line);
+  assert.ok(flat(text).includes("stays inside the task's files and Interfaces"), 'the alternative never reaches another task');
+  assert.ok(section('Self-review').includes('with fresh eyes, by reading'));
+  assert.ok(section('Self-review').includes('**Confirming steps**'));
+  assert.doesNotMatch(text, /\b(hooks?|sidebar|drafts?)\b/i, 'the skill stays general: what an agent adds to a prompt is not its business');
+});
+
 test('hive:planner is a role that follows /hive:plan: it names the skill and its rendered path, can commit and dispatch, and holds none of the plan format (#666, decisions 2, 3, 8, 11)', async () => {
   const text = await agentText('planner');
   for (const part of ['`hive:plan`', `${PLUGIN_ROOT}/skills/plan/SKILL.md`, 'zero context on this codebase', 'skip "Review"', 'the plan is unreviewed', '`assumed`']) assert.ok(flat(text).includes(part), part);

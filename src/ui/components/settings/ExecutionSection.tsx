@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { type MessageKey, t } from '@/i18n';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { cardEntries, type SettingEntry, settingAnchor, settingEntry } from '@/lib/settings-search';
-import { agentName } from '../../../agents';
+import { agentName, isAvailable } from '../../../agents';
 import { AGENT_IDS, type AccountsConfig, type AgentAvailability, type CleanExperimentScope, type DeleteActivityScope, TIER_CELLS } from '../../../types';
 
 // savedAccounts (#964): the saved config's selection, which the accounts card's stale row reads; absent before a first save. savedGitlabHosts
@@ -110,8 +110,8 @@ export function ExecutionSection({ draft, agents, launchWorkspace, savedAccounts
   );
 }
 
-/** Settings › execution's entries of the Settings search (#689). */
-export function searchEntries(): SettingEntry[] {
+/** Settings › execution's entries of the Settings search (#689). `agents`: what boot found, since a missing claude's card has no fields (#1261). */
+export function searchEntries(agents: readonly AgentAvailability[]): SettingEntry[] {
   return [
     settingEntry('settings.agents', 'execution'),
     ...AGENT_IDS.flatMap((agent) => (['settings.agents.model.of', 'settings.agentArgs', 'settings.agents.enabled.of'] as const).map((key): SettingEntry => ({
@@ -122,6 +122,10 @@ export function searchEntries(): SettingEntry[] {
       label: { key: 'settings.agents.tier.of', vars: { agent: agentName(agent), tier } }, path: ['settings.section.execution', 'settings.agents'],
       view: { section: 'execution' }, anchor: settingAnchor('settings.agents.tier.of', `${agent}-${tier}`),
     }))),
+    ...(isAvailable('claude', agents) ? [{ // #1261: AgentAdvanced's switch
+      label: 'settings.agents.planSidebar', path: ['settings.section.execution', 'settings.agents', { raw: agentName('claude') }, 'settings.agents.advanced'],
+      view: { section: 'execution' }, anchor: settingAnchor('settings.agents.planSidebar'), keys: 'settings.agents.planSidebar.keys',
+    } satisfies SettingEntry] : []),
     ...accountsEntries(), // #964
     settingEntry('settings.group.waiting', 'execution'),
     ...SESSION_SYNONYMS.map(([row, keys]) => settingEntry(`settings.sessions.${row}`, 'execution', 'settings.group.waiting', keys)),

@@ -102,7 +102,7 @@ test('the agents card holds one arguments field per agent, named after it, each 
 });
 
 test('the search lists the agents card and, per agent, its model, its cheap and strong models (#1129), its arguments and its switch (#482), and the accounts groups (#964)', () => {
-  const labels = searchEntries().map((e) => (typeof e.label === 'string' ? e.label : 'key' in e.label ? e.label.key : e.label.raw));
+  const labels = searchEntries(ALL_AGENTS).map((e) => (typeof e.label === 'string' ? e.label : 'key' in e.label ? e.label.key : e.label.raw));
   expect(labels).toEqual(expect.arrayContaining(['settings.agents', 'settings.agents.model.of', 'settings.agents.tier.of', 'settings.agentArgs', 'settings.agents.enabled.of', 'settings.accounts.github']));
   expect(labels.filter((label) => label === 'settings.agents.tier.of')).toHaveLength(AGENT_IDS.length * 2);
   expect(labels).not.toContain('settings.defaultAgent');
@@ -134,7 +134,7 @@ test('with the clean up sessions off its transcripts switch is greyed with the t
 });
 
 test("the clean up experiment card is in the search, with both languages' title and hint (#1110)", () => {
-  expect(searchEntries().some((entry) => entry.label === 'settings.cleanExperiment')).toBe(true);
+  expect(searchEntries(ALL_AGENTS).some((entry) => entry.label === 'settings.cleanExperiment')).toBe(true);
   const copy = { en: 'clean up experiment', pt: 'limpar experimento' } as const;
   for (const language of ['en', 'pt'] as const) {
     setLanguage(language);

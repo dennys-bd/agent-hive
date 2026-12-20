@@ -57,14 +57,14 @@ export async function writeWorkspaceProtocol(home: string, workspace: string, pr
 /** The home's runtime files for `port`: prompts/ (the spawn's prompt files), protocol/ (what the agent's protocol flag points at, #167), and each
  * runner's own (#924): Claude's hooks.json and shim, Codex's shim, and shell/ (the terminals' init files, #259). The plugin is not here: each
  * workspace's folder is the render's (#316), and no run loads another (#317). `runners` are the agents boot found; `off` the tools `mcp.off`
- * turns off (#336). */
+ * turns off (#336); `planSidebar` the config's claudePlanSidebar (#1261). */
 export async function prepareHome(
   home: string, port: number, runners: readonly Pick<AgentRunner, 'prepareHome'>[],
-  off: readonly OptionalTool[],
+  off: readonly OptionalTool[], planSidebar: boolean,
 ): Promise<{ hooksPath: string; promptsDir: string; protocol: ProtocolPaths }> {
   const promptsDir = join(home, PROMPTS_DIR);
   await mkdir(promptsDir, { recursive: true, mode: HOME_MODE }); // first: it creates the home with this user's mode
-  for (const runner of runners) await runner.prepareHome(home, port);
+  for (const runner of runners) await runner.prepareHome(home, port, planSidebar);
   await installShellInit(home, { platform: process.platform, sh: posixShell().shell }); // #259: after the runners' shims, which its functions call; #645: the profile's sh.exe
   const protocol = await writeProtocol(home, off);
   return { hooksPath: hooksPath(home), promptsDir, protocol };
