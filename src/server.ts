@@ -417,6 +417,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
+    claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
     shimWords: () => (live === undefined ? [] : shimWords(live.runtime.config, 'linux')), plugins: pluginRender, host: localMachine, ptys,
     hostCwd: home, lend: () => account.selected.token(), log: (line) => log.info(line),
   });
@@ -1047,7 +1048,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   async function activate(config: Config, sources: Map<string, Source>): Promise<Runtime> {
     if (boundPort === undefined) throw new Error('listen() precisa executar antes de configure()');
     const port = boundPort;
-    const { hooksPath, promptsDir, protocol } = await prepareHome(home, port, Object.values(runners), config.mcp.off); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
+    const { hooksPath, promptsDir, protocol } = await prepareHome(home, port, Object.values(runners), config.mcp.off, config.claudePlanSidebar); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
     activating = config; // #621: the protocol render reads this config's values
     try {
       await writeMemoryProtocols(memory, config, log); // #797: each workspace's protocol files, its memory under the protocol, before any run reads them

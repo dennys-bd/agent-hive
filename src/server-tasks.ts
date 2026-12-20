@@ -205,7 +205,7 @@ export function registerTaskRoutes(app: Express, deps: TaskRouteDeps): void {
   registerFileBaseRoutes(app, deps); // GET /activities/:id/file-base: what a file's changes compare against (#668)
   registerDiffRoutes(app, deps); // GET /activities/:id/diff (#270)
   registerReviewRoutes(app, deps); // GET /tasks/:id/review and the reviewed marks (#591)
-  registerTreeRoutes(app, deps); // GET /activities/:id/tree, POST /activities/:id/reveal (redesign 07), GET /activities/:id/tree/folder (HIVE-22)
+  registerTreeRoutes(app, deps); // GET /activities/:id/tree, POST /activities/:id/reveal (redesign 07), GET /activities/:id/tree/folder (HIVE-22), GET /activities/:id/tree/files (#1264)
   registerSearchRoutes(app, deps); // GET /activities/:id/search, the busca pane (#868)
   registerReplaceRoute(app, deps); // POST /activities/:id/search/replace (#868)
   registerTreeWatchRoutes(app, deps); // POST, DELETE /activities/:id/tree/watch: the files sidebar's lease (#502)

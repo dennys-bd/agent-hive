@@ -84,7 +84,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter((s) => s !== 'maintenance'); // worktrees only once configured (#181)
   // #937: the replay leaves Settings, so it asks before dropping edits, as leaving does; the card's restart refuses
   const tours = givenTours && { ...givenTours, hasUnsaved: changed.length > 0, onReplay: () => (changed.length > 0 ? setConfirm('replay') : givenTours.onReplay()) };
-  const entries = settingsEntries(draft, offered, tours);
+  const entries = settingsEntries(draft, offered, info.agents, tours);
 
   // Esc, ← back and Cancel all route here: no change leaves (or reverts) at once, a change asks first.
   function requestLeave(): void {

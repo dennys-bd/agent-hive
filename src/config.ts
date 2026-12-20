@@ -41,6 +41,7 @@ export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' 
   // #482: a first save without them; #873: copilot off until its hooks land (#608 node 2): a worker of it never leaves working before
   agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: AGENT_ENABLED_FIRST_SETUP,
   agentTiers: AGENT_TIERS_DEFAULT, // #1129: every cell null, so a first save writes no model for any tier
+  claudePlanSidebar: false, // #1261: a plan stage never stops for a draft the workspace did not ask for
   budget: {},
   usageRules: [],
   reviewer: REVIEWER_DEFAULTS, // #328: the one key with a default a first save writes
@@ -676,6 +677,7 @@ function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
     agentArgs: parseAgentArgs(raw.agentArgs), // #924: a file from before the key is migrated from claudeArgs
     agentModels: parseAgentModels(raw.agentModels), // #482: a file from before the key is migrated to null for every agent
     agentEnabled: parseAgentEnabled(raw.agentEnabled), // #482: … and to true
+    claudePlanSidebar: requireBoolean(raw.claudePlanSidebar, 'claudePlanSidebar'), // #1261: a file from before the key is migrated to false
     agentTiers: parseAgentTiers(raw.agentTiers), // #1129: a file from before the key is migrated to every cell null
     theme: requireTheme(raw.theme),
     terminalFont: requireTerminalFont(raw.terminalFont),

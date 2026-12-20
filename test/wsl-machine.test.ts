@@ -44,7 +44,7 @@ async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?
       children.push({ args, child });
       return child;
     },
-    helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en',
+    helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
     plugins: { dir: () => distroHome }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
     lend: async () => TOKEN, log: (line) => logs.push(line), ...over,
   };
@@ -226,6 +226,22 @@ test('a pty through the machine starts once the helper has, with GH_TOKEN in its
   assert.equal(own.options.env.GH_TOKEN, 'caller-945');
   assert.ok(![lent, own].some((p) => [p.file, ...p.args].some((arg) => arg.includes(TOKEN))));
   assert.equal(r.machine.pty.pid('P945'), undefined);
+  for (const pty of r.fakePty.ptys) pty.exit(0);
+});
+
+test('a plan sidebar switch changed after the helper started reaches the next agent run; a terminal does not sync it (#1261)', async (t) => {
+  let planSidebar = false;
+  const r = await rig(t, { claudePlanSidebar: () => planSidebar });
+  const isOff = async (): Promise<boolean> => 'enabledPlugins' in JSON.parse(await readFile(join(r.folder, 'hooks.json'), 'utf8'));
+  await r.machine.fs.stat(r.home);
+  assert.equal(await isOff(), true);
+  planSidebar = true;
+  await r.machine.pty.spawn(terminal('P1261', r.home), HANDLERS).started;
+  assert.equal(await isOff(), true, 'a terminal runs no agent');
+  const run = { withHive: true, external: [], extraArgs: [], session: { id: 'S1261', resume: false } };
+  await r.machine.pty.spawn({ ptyId: 'P1262', slug: 'hive-1261', workspace: 'w', cwd: r.home, agent: { id: 'claude', run } }, HANDLERS).started;
+  assert.equal(await isOff(), false);
+  assert.equal(spawnedWith(r, SPAWN_LINE).length, 1, 'the helper never restarted');
   for (const pty of r.fakePty.ptys) pty.exit(0);
 });
 

@@ -70,7 +70,7 @@ export async function startMachineRoutes(t: TestContext, platform: NodeJS.Platfo
   const requireLive = (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'];
   const machineFor = (): Machine => machine;
   const app = express();
-  registerTreeRoutes(app, { exec, requireLive, machineFor, treeWatch: { watchNested: async () => undefined } as unknown as TaskRouteDeps['treeWatch'] });
+  registerTreeRoutes(app, { exec, requireLive, machineFor, log: { warn: () => undefined } as unknown as TaskRouteDeps['log'], treeWatch: { watchNested: async () => undefined } as unknown as TaskRouteDeps['treeWatch'] });
   registerEditorRoutes(app, { requireLive, machineFor, consoleStore: {} as TaskRouteDeps['consoleStore'] });
   registerFileBaseRoutes(app, { requireLive, machineFor });
   const server = app.listen(0);

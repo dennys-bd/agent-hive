@@ -97,6 +97,18 @@ Write the plan in this session, from:
   `{{ featureFlags }}`; and the test command: the one named under
   "Rules", else the one the repository's agent instructions file names.
 
+Check the plan by reading, never by running it: the build stage runs the
+code. In this session and in any subagent it dispatches, write no code
+outside the plan file, not in this worktree, another one or a scratch
+folder, and run no test, build, lint, type check or script. Commands that
+only read (a search, `git log`, `git diff`) and the git commands this
+skill names are fine.
+
+The plan may depend on a fact that reading the change does not settle.
+Look for it in the code, the types, the tests and the docs first; when
+none answers, confirming it is a step of the task, as "Plan format"
+shows.
+
 ### 1. Read and analyse
 
 - Read the repository's agent instructions file, the spec, and the specs it says it extends
@@ -203,6 +215,20 @@ git commit -m "<message, in the repository's commit format>"
 
 The heading stays outside `<details>` so its anchor works. Keep the blank line after `<summary>` and the one before `</details>`: without them GitHub does not render the markdown inside. The full code stays in every step. Each step is one action of 2 to 5 minutes, as the five above are.
 
+A fact only running code settles gets a step of its own: the first step of the earliest task that depends on the answer, with its checkbox and its number like any other.
+
+````markdown
+- [ ] **Step 1: Confirm <the fact>**
+
+[what to confirm, and what in this task depends on it]
+
+Run: `<the exact command>`
+Expected: [the result the rest of the task assumes]
+If it differs: [what to write instead, code included]
+````
+
+What "If it differs" says stays inside the task's files and Interfaces. One that would change another task is an open question, asked as "Questions" says. A plan with no such fact has no such step.
+
 ## Task right-sizing
 
 A task is the smallest unit that carries its own test cycle and its own commit. Fold setup, configuration, scaffolding and documentation steps into the task whose deliverable needs them; split only where one task can end green and committed without its neighbour. Each task ends with an independently testable deliverable.
@@ -219,13 +245,14 @@ Every step must contain the actual content an engineer needs. These are plan fai
 
 ## Self-review
 
-After writing the complete plan, check it against the spec with fresh eyes:
+After writing the complete plan, check it against the spec with fresh eyes, by reading:
 
 1. **Spec coverage** — skim each section/requirement in the spec; point to the task that implements it; list any gap.
 2. **Placeholder scan** — search the plan for the patterns in "No placeholders"; fix them.
 3. **Type consistency** — do the types, method signatures and property names used in later tasks match what earlier tasks defined? A function called `clearLayers()` in Task 3 but `clearFullLayers()` in Task 7 is a bug.
 4. **Index** — every task appears once in `## Index`, every anchor matches its heading, and every body sits in `<details>`.
 5. **Header** — `**Spec:**` starts with the spec's path, `**Issue:**` is there when the task has an issue, and `## Global Constraints` names the test command.
+6. **Confirming steps** — every step that confirms a fact has the exact command, the expected result and what to write if it differs.
 
 Fix issues inline as you find them. Append a `## Self-review notes` section at the end of the plan recording what you checked, what you fixed and each question answered as `assumed`.
 

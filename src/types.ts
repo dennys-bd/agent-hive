@@ -215,6 +215,8 @@ export interface Credentials {
   claude?: Record<string, { token: string }>;
   /** A GitLab account by bare host (#1048). expiresAt: GitLab's expires_at (YYYY-MM-DD), absent when the token never expires. */
   gitlab?: Record<string, { token: string; username: string; expiresAt?: string }>;
+  /** A ClickUp personal token by team id (#1242), ClickUp's name for its own workspace, with the user it belongs to. */
+  clickup?: Record<string, { token: string; userId: string; name: string }>;
 }
 
 /** What GET /settings/accounts/gitlab answers per host (#1048): never the token. */
@@ -1276,6 +1278,14 @@ export interface TaskTree {
   ignored: IgnoredEntries;
 }
 
+/** What ⌘P lists (#1264): the tree root's files, then each nested repository's, relative to the root, with their marks. `skipped`: the
+ *  nested repositories that could not be listed and whose files are missing from `files`, by their folder; empty when none. */
+export interface TreeFiles {
+  files: string[];
+  marks: Record<string, GitMark>;
+  skipped: string[];
+}
+
 /** The `tree` event on /events (#502): a leased root changed. `paths` relative to the root, `/`-separated; absent means anything. */
 export interface TreeChange { type: 'tree'; activityId: string; paths?: string[] }
 
@@ -1718,6 +1728,7 @@ export interface Config {
   agentTiers: Record<AgentId, TierCells>; // #1129: the model `cheap` and `strong` map to, per agent; null = no model written (the session's model); required, every agent
   agentModels: Record<AgentId, string | null>; // #482: each agent's default model, passed by every run that names none; null = the CLI's own default, no model flag; required, every agent
   agentEnabled: Record<AgentId, boolean>; // #482: false = no menu offers the agent and a run that names it is refused; the default agent is always true; required, every agent
+  claudePlanSidebar: boolean; // #1261: false = the Hive turns Claude Code's plan sidebar off in the sessions it opens; true = it leaves it alone; required
   budget: Budget; // copied to State.budget by setBudget on configure / reconfigure
   usageRules: UsageRule[]; // copied to State.usageRules by setUsageRules on configure / reconfigure
   /** What closing the last main window does (#513, was #198's menuBar + stopOnClose): menuBar = the viewer stays in the menu bar and the
@@ -2228,6 +2239,8 @@ export interface SettingsBody {
   agentModels?: Record<AgentId, string | null>;
   agentTiers?: Record<AgentId, TierCells>;
   agentEnabled?: Record<AgentId, boolean>;
+  /** #1261: same rules as agentEnabled; a first setup without it gets false. */
+  claudePlanSidebar?: boolean;
   /** Same rules as onClose (#754). */
   fileIcons?: FileIcons;
   /** Same rules as onClose (#821). */

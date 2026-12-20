@@ -114,3 +114,10 @@ test('runStages keeps a wait stage and its conditions, without manualApproval (#
   const flow: BenchFlow = { ...SETUP.flow, stages: [...SETUP.flow.stages, { name: 'Hold', action: 'wait', conditions: ['approval'], manualApproval: true }] };
   assert.deepEqual(runStages(flow, 'claude').stages.find((s) => s.name === 'Hold'), { name: 'Hold', action: 'wait', conditions: ['approval'], from: {} });
 });
+
+test("runConfig carries the main config's plan sidebar switch, on and off: a run behaves as the user's own sessions do (#1261)", () => {
+  for (const claudePlanSidebar of [true, false]) {
+    const config = parseConfig(runConfig({ ...mainConfig(), claudePlanSidebar }, experiment(), arm('a1', 'A'), 'abcd1234', PATHS));
+    assert.equal(config.claudePlanSidebar, claudePlanSidebar);
+  }
+});

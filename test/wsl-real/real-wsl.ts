@@ -42,7 +42,7 @@ export interface RealWsl {
 function laneDeps(t: TestContext, hivePort: () => number): WslMachineDeps {
   return {
     command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), spawn: (file, args, opts) => spawn(file, args, opts),
-    env: process.env, helperFile: helperBundle(), node: 'node', hivePort, secret: SECRET, shimWords: () => [], language: () => 'en',
+    env: process.env, helperFile: helperBundle(), node: 'node', hivePort, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
     plugins: { dir: () => assert.fail('the lane machine runs no agent') }, host: fakeMachine(), ptys: createPtyHost(nodePtySpawn),
     hostCwd: tmpdir(), lend: async () => { throw new Error('no GitHub login on the lane'); }, log: (line) => t.diagnostic(line),
   };
