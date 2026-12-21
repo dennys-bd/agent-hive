@@ -2725,6 +2725,12 @@ const en = {
   'issue.labels.remove': 'remove {label}',
   'field.edit': 'edit {field}', // #686: a field editor's trigger, on the issue page and in the native view
   'field.clear': 'clear',
+  // #1253: the long text and date-and-time editors, and a checkbox's two words
+  'field.longText.hint': 'accepts Markdown', 'field.longText.clears': 'saving it empty clears the field',
+  'field.longText.count': '{n} of {max} characters', 'field.longText.tooLong': 'text too long: {n} of {max} characters', 'field.required': 'required field',
+  'field.datetime.date': '{field}, date', 'field.datetime.time': '{field}, time', 'field.datetime.noTime': 'no time',
+  'field.datetime.needsDate': 'choose the date', 'field.datetime.needsTime': 'complete the time',
+  'field.checkbox.true': 'yes', 'field.checkbox.false': 'no',
   'field.failed': '{field} not saved: {error}',
   'field.readOnly': 'read only',
   'repos.tab.prs': 'PRs', // #758: a repository's PR list
@@ -6909,6 +6915,11 @@ const pt: Record<MessageKey, string> = {
   'issue.labels.remove': 'remover {label}',
   'field.edit': 'editar {field}',
   'field.clear': 'limpar',
+  'field.longText.hint': 'aceita Markdown', 'field.longText.clears': 'salvar vazio limpa o campo',
+  'field.longText.count': '{n} de {max} caracteres', 'field.longText.tooLong': 'texto longo demais: {n} de {max} caracteres', 'field.required': 'campo obrigatório',
+  'field.datetime.date': '{field}, data', 'field.datetime.time': '{field}, hora', 'field.datetime.noTime': 'sem hora',
+  'field.datetime.needsDate': 'escolha a data', 'field.datetime.needsTime': 'complete a hora',
+  'field.checkbox.true': 'sim', 'field.checkbox.false': 'não',
   'field.failed': '{field} não salvo: {error}',
   'field.readOnly': 'somente leitura',
   'repos.tab.prs': 'PRs',

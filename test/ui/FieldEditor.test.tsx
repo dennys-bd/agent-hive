@@ -192,10 +192,7 @@ test('a required field shows no clear (#826)', async () => {
   expect(screen.queryByRole('menuitem', { name: 'limpar' })).not.toBeInTheDocument();
 });
 
-test('a longText and a datetime stay read-only text until their editors land (#826)', () => {
-  renderEditor({ name: 'Description', type: 'longText', value: 'Line one' });
-  renderEditor({ name: 'Due', type: 'datetime', value: '2026-11-17T10:00:00Z' });
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  expect(screen.getByText('Line one')).toBeInTheDocument();
-  expect(screen.getByText('2026-11-17T10:00:00Z')).toBeInTheDocument();
+test('a datetime opens its editor from the cell (#1253)', () => {
+  renderEditor({ name: 'Due', type: 'datetime', value: '2026-11-17' });
+  expect(trigger('Due')).toHaveTextContent('2026-11-17');
 });

@@ -3,12 +3,15 @@ import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { STATUS } from '../../field-values';
 import type { FieldValue, ItemField } from '../../types';
+import { DateTimeEditor } from '@/components/DateTimeEditor';
 import { FieldCell } from '@/components/FieldCell';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { type FieldAnswer, readFields, writeField } from '@/hooks/use-item-fields';
+import { useFieldWrite } from '@/hooks/use-field-write';
+import { type FieldAnswer, readFields } from '@/hooks/use-item-fields';
 import { t } from '@/i18n';
+import { shownOf } from '@/lib/field-datetime';
 
 const MUTED = 'text-muted-foreground';
 const MULTI_KINDS: ReadonlySet<ItemField['type']> = new Set(['assignees', 'labels', 'multiSelect', 'users']);
@@ -27,19 +30,6 @@ function FieldText({ value }: { value: FieldValue }) {
   return text === '' ? <span className={MUTED}>—</span> : <span className="truncate">{text}</span>;
 }
 
-// One editor's writes, one at a time (#686): disabled while in flight, so a field's own writes never overtake each other. A refusal is
-// writeField's toast, and the editor keeps showing the value it had: the field only changes with a write's answer
-function useWrite(itemId: string, field: ItemField, onWritten: (answer: FieldAnswer) => void): { isBusy: boolean; write(value: FieldValue): Promise<void> } {
-  const [isBusy, setIsBusy] = useState(false);
-  const write = async (value: FieldValue): Promise<void> => {
-    setIsBusy(true);
-    const answer = await writeField(itemId, field.name, value);
-    setIsBusy(false);
-    if (answer !== undefined) onWritten(answer);
-  };
-  return { isBusy, write };
-}
-
 // A choice's options: the field's own, else read when its menu opens (a table cell knows no milestones, issue types or assignable users)
 function useOptions(itemId: string, field: ItemField): { options?: string[]; load(): void } {
   const [read, setRead] = useState<string[]>();
@@ -55,7 +45,7 @@ function useOptions(itemId: string, field: ItemField): { options?: string[]; loa
 
 // A single-select, an iteration, a milestone or an issue type (ProjectStatusSelect's pattern): the options with the current one checked, limpar when set
 function ChoiceEditor({ itemId, field, display, onWritten }: EditorProps) {
-  const { isBusy, write } = useWrite(itemId, field, onWritten);
+  const { isBusy, write } = useFieldWrite(itemId, field, onWritten);
   const { options, load } = useOptions(itemId, field);
   return (
     <DropdownMenu onOpenChange={(isOpen) => { if (isOpen) load(); }}>
@@ -83,7 +73,7 @@ function ChoiceEditor({ itemId, field, display, onWritten }: EditorProps) {
 
 // The assignees and the labels (IssueLabelsPopover's pattern): a checkbox per value, the current ones first; a toggle writes the whole new set
 function MultiEditor({ itemId, field, display, onWritten }: EditorProps) {
-  const { isBusy, write } = useWrite(itemId, field, onWritten);
+  const { isBusy, write } = useFieldWrite(itemId, field, onWritten);
   const { options, load } = useOptions(itemId, field);
   const current = Array.isArray(field.value) ? field.value : [];
   const toggle = (value: string): void => void write(current.includes(value) ? current.filter((v) => v !== value) : [...current, value]);
@@ -117,7 +107,7 @@ const parsed = (type: ItemField['type'], draft: string): FieldValue => {
 function InputEditor({ itemId, field, display, onWritten }: EditorProps) {
   const [draft, setDraft] = useState<string>();
   const isClosed = useRef(true); // Enter's save unmounts the input: its blur must not save again
-  const { isBusy, write } = useWrite(itemId, field, onWritten);
+  const { isBusy, write } = useFieldWrite(itemId, field, onWritten);
   const close = (): void => {
     isClosed.current = true;
     setDraft(undefined);
@@ -157,8 +147,9 @@ function InputEditor({ itemId, field, display, onWritten }: EditorProps) {
 export function FieldEditor(props: FieldEditorProps) {
   const { field } = props;
   const editor: EditorProps = { ...props, display: props.display ?? <FieldText value={field.value} /> };
-  // longText and datetime are read-only text until the design handoff's editors land (docs/agent/hive/design/2026-11-17-jira-fields/), so neither falls into ChoiceEditor
-  if (field.readOnly || field.type === 'longText' || field.type === 'datetime') return <span className="min-w-0 truncate" title={t('field.readOnly')}>{editor.display}</span>;
+  // temporary: longText stays read-only text, never ChoiceEditor, until Task 11 routes it to LongTextEditor and removes this line
+  if (field.readOnly || field.type === 'longText') return <span className="min-w-0 truncate" title={t('field.readOnly')}>{editor.display}</span>;
+  if (field.type === 'datetime') return <DateTimeEditor {...editor} display={props.display ?? <FieldText value={shownOf(field.value)} />} />;
   if (MULTI_KINDS.has(field.type)) return <MultiEditor {...editor} />;
   if (field.type === 'text' || field.type === 'number' || field.type === 'date') return <InputEditor {...editor} />;
   return <ChoiceEditor {...editor} />;
