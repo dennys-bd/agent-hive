@@ -78,7 +78,7 @@ export function dependenciesOf(task: ClickupTask): { taskId: string; dependsOn: 
 }
 
 // A link names its two tasks, and which is which depends on who made it
-function linkedIdsOf(id: string, task: ClickupTask): string[] {
+export function linkedIdsOf(id: string, task: ClickupTask): string[] {
   const others = recordsOf(task.linked_tasks).flatMap((link) => present([link.task_id, link.link_id].map(textOf).find((other) => other !== undefined && other !== id)));
   return [...new Set(others)].sort(byText);
 }

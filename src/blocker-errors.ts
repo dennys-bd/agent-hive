@@ -19,9 +19,10 @@ export class SelfBlockerError extends Error {
 export class CircularBlockerError extends Error {
   constructor() { super('the two items would wait on each other'); }
 }
-/** A relation change that names a blocking type (#829): those links are the blockers section's, so each link shows in one place only. */
+/** A relation change with a type the source does not take: a blocking type (#829), whose links are the blockers section's, so each link shows in
+ * one place only; or, on ClickUp (#1257), any type but its links'. */
 export class BadRelationTypeError extends Error {
-  constructor(type: string) { super(`"${type}" is a blocking link type: the blockers section edits it`); }
+  constructor(type: string, why = 'a blocking link type: the blockers section edits it') { super(`"${type}" is ${why}`); }
 }
 /** The relation was written but its re-read failed (#56): the relations ride along when they were read, so the caller can still answer;
  * undefined when even they failed, since empty lists would show the relation just written as gone. Relations (#829): the relations a relation

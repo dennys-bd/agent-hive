@@ -95,6 +95,16 @@ export async function deleteDependency(call: ClickupCall, id: string, dependsOn:
   await call(`/v2/task/${idPart(id)}/dependency?depends_on=${idPart(dependsOn)}`, { method: 'DELETE' });
 }
 
+/** Links two tasks (#1257). A link has no direction: it shows on both tasks' linked_tasks. */
+export async function postLink(call: ClickupCall, id: string, other: string): Promise<void> {
+  await call(`/v2/task/${idPart(id)}/link/${idPart(other)}`, { method: 'POST' });
+}
+
+/** Removes the link between two tasks (#1257). */
+export async function deleteLink(call: ClickupCall, id: string, other: string): Promise<void> {
+  await call(`/v2/task/${idPart(id)}/link/${idPart(other)}`, { method: 'DELETE' });
+}
+
 /** The token's own user, named as a task's assignees are, so `@me` finds them. */
 export async function readUser(call: ClickupCall): Promise<{ id: string; name?: string }> {
   const user = recordAt(recordAt(await call('/v2/user'), 'clickup user').user, 'clickup user');

@@ -49,6 +49,7 @@ test('with no credential every read rejects not connected before any call, and s
   const runs: Promise<unknown>[] = [
     source.listItems(), source.resolveFields(), source.settingsOptions(), source.item('a', ''), source.setColumn('a', 'To Do'), source.comments?.('a') ?? Promise.resolve(),
     source.findBlockers?.('a', 'x') ?? Promise.resolve(), source.relate?.('a', { action: 'add', kind: 'blockedBy', ref: 'CU-b' }) ?? Promise.resolve(),
+    source.setRelation?.('a', { action: 'add', type: 'linked', direction: 'outward', ref: 'CU-b' }) ?? Promise.resolve(),
   ];
   for (const run of runs) await assert.rejects(run, (err: unknown) => isNotConnected(err) && err.source === `clickup:${TEAM}`);
   assert.deepEqual(await source.stored?.(), []);
@@ -65,11 +66,17 @@ test('listItems answers the cited, filtered tasks in listing order from the read
   const listed = await adapter({ call: fake.call, db, source: { filter, taskProps } }).listItems();
   assert.deepEqual(listed.map((t) => [t.item.id, t.column]), [['CU-a', 'To Do'], ['WEB-7', 'In Progress']]);
   assert.deepEqual(listed[0].item, {
-    itemId: 'a', id: 'CU-a', title: 'Task a', body: 'Body a', url: 'https://app.clickup.com/t/a', createdAt: iso(0), blockers: { blockedBy: [], blocking: [] },
+    itemId: 'a', id: 'CU-a', title: 'Task a', body: 'Body a', url: 'https://app.clickup.com/t/a', createdAt: iso(0), blockers: { blockedBy: [], blocking: [] }, relations: [],
     facets: { assignees: ['Ana Lima'], labels: ['api'], fields: { List: 'Sprint', Folder: 'Web' } }, workspaceHint: 'site', autoOnEntry: true, entry: { flow: 'main' },
   });
   assert.deepEqual(fake.sent, [], 'a listing makes no call to ClickUp');
   assert.deepEqual(await adapter({}).listItems(), [], 'no store: nothing is listed');
+});
+
+test('a listed task names its linked tasks from their rows, in one store read (#1257)', async () => {
+  const db = await seeded([task('a', 1, { linked_tasks: [{ task_id: 'a', link_id: 'b' }] }), task('b', 2, { custom_id: 'WEB-7' })]);
+  const [a] = await adapter({ db }).listItems();
+  assert.deepEqual(a.item.relations, [{ id: 'WEB-7', title: 'Task b', state: 'open', type: 'linked', direction: 'outward', phrase: 'linked to' }]);
 });
 
 test('@me is the name stored with the credential (#1247)', async () => {
@@ -307,6 +314,19 @@ test('relate answers the task as listed now, and no entry for one that is not li
   assert.deepEqual([uncited?.entry, uncited?.blockers.blockedBy.length], [undefined, 1]);
   assert.equal((await write(await seeded([task('a', 1), task('b', 1)]), { archived: true }))?.entry, undefined);
   assert.equal((await write(await seeded([]), {}))?.entry, undefined, 'a task with no row is not in the listing');
+});
+
+test('setRelation links two tasks and answers the task as listed now, each linked task named from the store; the source has no link types (#1257)', async () => {
+  const db = await seeded([task('a', 1, { linked_tasks: [{ task_id: 'a', link_id: 'c' }] }), task('b', 1), task('c', 1)]);
+  const both = [{ task_id: 'a', link_id: 'c' }, { task_id: 'a', link_id: 'b' }];
+  const { call } = fakeClickupApi({
+    'GET /v2/task/a': [task('a', 1, { linked_tasks: [both[0]] }), task('a', 1, { linked_tasks: both })], 'POST /v2/task/a/link/b': [{}], 'GET /v2/task/b': [task('b', 1)],
+  });
+  const source = adapter({ call, db });
+  const written = await source.setRelation?.('a', { action: 'add', type: 'linked', direction: 'outward', ref: 'CU-b' });
+  assert.deepEqual(written?.relations.map((r) => [r.id, r.title]), [['CU-b', 'Task b'], ['CU-c', 'Task c']]);
+  assert.deepEqual(written?.entry?.item.relations, written?.relations);
+  assert.equal(source.linkTypes, undefined);
 });
 
 test('item stores the live task over the row it has in this scope, and adds no row for a task with none (#1256)', async () => {

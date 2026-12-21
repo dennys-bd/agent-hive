@@ -1,6 +1,7 @@
 import { matchesRules } from '../task-filter.js';
 import type { Citation } from '../tasks.js';
 import type { Item, SourceConfig, SourceItem } from '../types.js';
+import { relationsOf } from './clickup-links.js';
 import { blockersOf, type OtherOf, otherIds, othersOf, type RowsStore } from './clickup-relations.js';
 import { openBlockers } from './jira-relations.js';
 import { facetsOf, type StoredRow, textOf, withTaskProps } from './item-listing.js';
@@ -14,7 +15,7 @@ export const columnsOf = (cited: readonly Citation[]): Columns => new Map(cited.
 export const taskUrl = (id: string): string => `https://app.clickup.com/t/${id}`;
 
 /** A stored task as the Hive's, its status in the config's spelling when a stage cites it. Its blockers on every task (#1255), empty lists
- * included, so the section shows; blockedBy only when one is open. Its tree and relations are node 4's. */
+ * included, so the section shows; blockedBy only when one is open. Its linked tasks as relations (#1257), [] included, so the section shows; its tree is node 4's. */
 export function taskOf(stored: StoredRow, source: Pick<ClickupSourceConfig, 'taskProps'>, columns: Columns, otherOf: OtherOf): SourceItem {
   const { item: row } = stored;
   const createdAt = textOf(row.data.createdAt);
@@ -24,6 +25,7 @@ export function taskOf(stored: StoredRow, source: Pick<ClickupSourceConfig, 'tas
   const item: Item = {
     itemId: row.nodeId, id: row.key, title: textOf(row.data.title), body: textOf(row.data.body), url: taskUrl(row.nodeId),
     facets: facetsOf(stored), ...(createdAt === '' ? {} : { createdAt }), blockers, ...(blockedBy.length > 0 ? { blockedBy } : {}),
+    relations: relationsOf(row.data.linkedIds, otherOf),
   };
   return { item: withTaskProps(item, stored, source.taskProps), column: columns.get(status.toLowerCase()) ?? status };
 }
@@ -35,7 +37,7 @@ const isCited = (task: SourceItem, columns: Columns): boolean => columns.has(tas
 export function listedTasks(store: RowsStore, source: Pick<ClickupSourceConfig, 'taskProps'>, columns: Columns): SourceItem[] {
   const { items } = store.db;
   const stored = items.items(store.source, items.listing(store.source, store.scope));
-  const otherOf = othersOf(store, otherIds(stored.map((s) => s.item.data.dependencies)));
+  const otherOf = othersOf(store, otherIds(stored.map((s) => s.item.data.dependencies), stored.map((s) => s.item.data.linkedIds)));
   return stored.map((s) => taskOf(s, source, columns, otherOf)).filter((task) => isCited(task, columns));
 }
 
