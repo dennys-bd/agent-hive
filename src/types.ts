@@ -2378,8 +2378,8 @@ export interface ProjectBuiltins { status?: number; labels?: number; assignees?:
 /** A pull request linked to a project item, as the source reads it (#756). */
 export interface ProjectPr { number: number; url: string; state: PrState; checks?: Signal; draft?: true } // draft: #757, read by the repository list
 
-/** One issue of a source's project, unfiltered (#756). `out` only when the source's filter or `epics: hide` keeps it from the Hive; an
- * uncited column is not `out`, the UI knows it from the stages. Field values are keyed by field name: number for number fields, `done/total`
+/** One issue of a source's project, unfiltered (#756). `out` only when the source's filter keeps it from the Hive (#1303: an epic always
+ * shows); an uncited column is not `out`, the UI knows it from the stages. Field values are keyed by field name: number for number fields, `done/total`
  * for progress, an ISO date for dates, else text. `body` is what a task created from it starts with. */
 export interface ProjectItem {
   itemId: string; // namespaced like Item.itemId
@@ -2394,7 +2394,7 @@ export interface ProjectItem {
   workspaceHint?: string; // from a task-props rule only, as on a listed task (#688)
   fields: Record<string, string | number>;
   pullRequests: ProjectPr[];
-  out?: 'filter' | 'epic';
+  out?: 'filter';
   createdAt?: string; // ISO, the issue's own dates (#756, addendum 2); closedAt only on a closed issue
   updatedAt?: string;
   closedAt?: string;

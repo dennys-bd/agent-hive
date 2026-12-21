@@ -144,7 +144,7 @@ export async function jiraSetField(ctx: JiraFieldsContext, id: string, name: str
   const { rows, task, isOwn } = after.kept;
   return {
     fields: after.fields.map((f) => f.field),
-    row: jiraProjectItem(rows, ctx.source, outOf(task, ctx.isFiltered(task), ctx.source)),
+    row: jiraProjectItem(rows, ctx.source, outOf(ctx.isFiltered(task))),
     ...(isOwn && ctx.isListed(task) ? { entry: task } : {}),
   };
 }

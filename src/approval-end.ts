@@ -8,7 +8,7 @@ import { HIVE_EPIC, type Config, type HiveEvent, type Item, type State, type Tas
 // How an approval ends a stage (#1240), read from the task and its result, so one resumed after a refused merge ends as its first press would have.
 
 // #556: the stamp an issue with children gets, read from the goal's own source of any type (#832): the next sync writes the same value, so
-// nothing flips. Under show and hide the goal never runs as a task; under run, or off the Comb's sources, none. A Jira epic's
+// nothing flips. Under show the goal never runs as a task; under run, or off the Comb's sources, none. A Jira epic's
 // deleteActivity is false (6.5)
 function epicOf(config: Pick<Config, 'comb'>, task: Task): Item['epic'] {
   const source = config.comb.sources.find((s) => s.name === task.item.source);

@@ -42,13 +42,13 @@ export interface JiraProjectContext {
 // Jira has no project field order to place them in, so status, labels and assignees come before every field column
 const BUILTINS: ProjectBuiltins = { status: 0, labels: 0, assignees: 0 };
 
-// Each issue's task with its tree, read over the whole listing as listedTasks does: epics: hide needs a parent's children to mark it.
+// Each issue's task with its tree, read over the whole listing as listedTasks does: the filter judges the task as the listing does.
 // No blocker is shown, so no category is read (#828), as jiraProjectItem does.
 function viewItems(ctx: JiraProjectContext, stored: readonly StoredSourceItem[]): ProjectItem[] {
   const links = treeLinks(stored, ctx.source.tree);
   return stored.map((s) => {
     const task = withTree(taskOf(s, ctx.source, NO_CATEGORIES), links.get(s.item.nodeId), ctx.source);
-    return jiraProjectItem(s, ctx.source, outOf(task, ctx.isFiltered(task), ctx.source));
+    return jiraProjectItem(s, ctx.source, outOf(ctx.isFiltered(task)));
   });
 }
 

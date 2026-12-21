@@ -63,32 +63,32 @@ test('project maps a page to the native view: the Status options in order, the f
   assert.deepEqual(calls.at(-1)?.variables, { login: 'acme', number: 6 });
 });
 
-test('project keeps the issues only, marks the ones the filter or epics: hide keeps from the Hive, reads no relations, and an issue in an uncited column is not out (#756)', async () => {
+test('project keeps the issues only, marks the ones the filter keeps from the Hive, reads no relations, and an issue in an uncited column or an epic is not out (#756, #1303)', async () => {
   const hive = { labels: { nodes: [{ name: 'hive' }] } };
   const nodes = [
     issue(1, hive, 'Ready'),
     issue(2, { labels: { nodes: [] } }), // the label rule keeps it out
-    issue(3, { ...hive, subIssuesSummary: { completed: 0, total: 2 } }), // an epic under epics: hide
+    issue(3, { ...hive, subIssuesSummary: { completed: 0, total: 2 } }), // an epic: never out
     issue(4, hive, 'Done'), // passes the filter, in a column no stage cites
     { id: 'PVTI_D', fieldValueByName: { name: 'Todo' }, content: { __typename: 'DraftIssue', title: 'draft' } },
     { id: 'PVTI_P', fieldValueByName: { name: 'Todo' }, content: { __typename: 'PullRequest', number: 9, url: 'https://github.com/acme/r/pull/9' } },
   ];
   // the blocked rule is not judged here: fakeGql rejects the relations query, so a call would fail the read
   const filter = [{ field: 'label', op: 'any', values: ['hive'] }, { field: 'blocked', op: 'none' }];
-  const source = createSource(specOf({ source: { ...GITHUB_SOURCE, epics: 'hide', filter } }), { gql: fakeGql({ fields: FIELDS, items: page(nodes) }).gql });
+  const source = createSource(specOf({ source: { ...GITHUB_SOURCE, epics: 'show', filter } }), { gql: fakeGql({ fields: FIELDS, items: page(nodes) }).gql });
   await source.resolveFields();
   const { items } = await source.project!();
-  assert.deepEqual(items.map((i) => [i.itemId, i.out]), [['PVTI_1', undefined], ['PVTI_2', 'filter'], ['PVTI_3', 'epic'], ['PVTI_4', undefined]]);
+  assert.deepEqual(items.map((i) => [i.itemId, i.out]), [['PVTI_1', undefined], ['PVTI_2', 'filter'], ['PVTI_3', undefined], ['PVTI_4', undefined]]);
 });
 
-test('project marks an epic out only under epics: hide; show and run list it (#30)', async () => {
+test('project never marks an epic out: show and run list it (#30, #1303)', async () => {
   const epic = issue(3, { subIssuesSummary: { completed: 0, total: 2 } }, 'Ready');
   const outs = async (epics: string) => {
     const source = createSource(specOf({ source: { ...GITHUB_SOURCE, epics } }), { gql: fakeGql({ fields: FIELDS, items: page([epic]) }).gql });
     await source.resolveFields();
     return (await source.project!()).items.map((i) => i.out);
   };
-  assert.deepEqual([await outs('hide'), await outs('show'), await outs('run')], [['epic'], [undefined], [undefined]]);
+  assert.deepEqual([await outs('show'), await outs('run')], [[undefined], [undefined]]);
 });
 
 test('project reads the PRs that close an issue: merged first, OPEN open, else closed; the checks rollup as a signal, none when absent or unknown (#756)', async () => {

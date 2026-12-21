@@ -39,8 +39,7 @@ test('with the epic toggle off the story is a root and keeps its subtask; with t
   assert.deepEqual(noSubtasks.map((t) => [t.id, t.parent, t.children]), [['ABC-1', undefined, ['10002']], ['ABC-2', '10001', undefined], ['ABC-3', undefined, undefined]]);
 });
 
-test('epics: hide drops every parent and keeps its children; show stamps each by epicFollows and switchAt, never deleting its activity (#830)', async () => {
-  assert.deepEqual((await listed(tree(), { tree: BOTH, epics: 'hide' })).map((t) => t.item.id), ['ABC-3']);
+test('show stamps each parent by epicFollows and switchAt, never deleting its activity; run keeps the children unstamped (#830)', async () => {
   const shown = links(await listed(tree(), { tree: BOTH, epics: 'show', epicFollows: 'ahead', switchAt: 'fila' }));
   const epic = { follows: 'ahead', switchAt: 'fila', deleteActivity: false };
   assert.deepEqual(shown.map((t) => [t.id, t.epic]), [['ABC-1', epic], ['ABC-2', epic], ['ABC-3', undefined]]);
@@ -80,18 +79,16 @@ test('item() answers the re-read issue with its tree from the stored listing (#8
   const answer = await adapter({ call: fakeJira({ 'GET /issue/10002': [read(reread)] }).call, db, source: { tree: BOTH } }).item('10002', '');
   assert.ok('entry' in answer);
   assert.deepEqual([answer.reason, answer.entry.column, answer.entry.item.parent, answer.entry.item.children], ['listing', 'In Progress', '10001', ['10003', '10004']]);
-  const hidden = await adapter({ call: fakeJira({ 'GET /issue/10002': [read(reread)] }).call, db, source: { tree: BOTH, epics: 'hide' } }).item('10002', '');
-  assert.equal(hidden.reason, 'filter', 'a parent epics: hide takes off is judged as filtered');
   const fresh = issue(5, 'To Do', { issuetype: SUBTASK, parent: under(2) }); // created after the last sync: appended to the listing
   const first = await adapter({ call: fakeJira({ 'GET /issue/10005': [read(fresh)] }).call, db: await seeded(tree()), source: { tree: BOTH } }).item('10005', '');
   assert.ok('entry' in first);
   assert.equal(first.entry.item.parent, '10002');
 });
 
-test('tree() gives the stored issues of a listed task\'s tree that listItems left out, done by their status category; hide gives an empty tree (#1213)', async () => {
+test('tree() gives the stored issues of a listed task\'s tree that listItems left out, done by their status category (#1213)', async () => {
   const filter = [{ field: 'label' as const, op: 'any' as const, values: ['api'] }];
   const issues = [...tree(), issue(5, 'To Do', { issuetype: SUBTASK, parent: under(2), labels: ['other'] }), issue(6, 'To Do', { issuetype: EPIC, labels: ['other'] })];
-  const membersUnder = async (epics: 'run' | 'show' | 'hide') => {
+  const membersUnder = async (epics: 'run' | 'show') => {
     const source = adapter({ db: await seeded(issues), source: { tree: BOTH, filter, epics } });
     assert.equal(source.tree?.(), undefined, 'nothing listed yet');
     await source.listItems();
@@ -103,7 +100,6 @@ test('tree() gives the stored issues of a listed task\'s tree that listItems lef
     { itemId: '10005', id: 'ABC-5', title: 'Issue 5', url: `${site}/ABC-5`, closed: false, reason: 'filter', status: 'To Do' },
   ];
   assert.deepEqual(await membersUnder('show'), { members, children: { 10001: ['10002'], 10002: ['10003', '10004', '10005'] } }, '6 is in no tree of a task');
-  assert.deepEqual(await membersUnder('hide'), { members: [], children: {} });
 });
 
 // #1258: the rules a source's tree reads by come from its caller; ClickUp counts every pair, at any depth

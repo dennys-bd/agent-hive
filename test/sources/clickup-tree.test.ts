@@ -46,8 +46,8 @@ test('with subtasks on, a task, its subtask and that subtask\'s subtask list as 
   ]);
 });
 
-test('with subtasks off every task and subtask is a root, and epics: hide takes nothing off (#1258)', async () => {
-  const tasks = listedTasks(await storeOf(three()), config({ subtasks: false, epics: 'hide' }), COLUMNS);
+test('with subtasks off every task and subtask is a root (#1258)', async () => {
+  const tasks = listedTasks(await storeOf(three()), config({ subtasks: false }), COLUMNS);
   assert.deepEqual(byId(links(tasks)), [
     { id: 'CU-a', parent: undefined, children: undefined, closedChildren: undefined, epic: undefined },
     { id: 'CU-b', parent: undefined, children: undefined, closedChildren: undefined, epic: undefined },
@@ -87,12 +87,6 @@ test('a parent in an uncited status is a closed member with reason listing when 
   assert.deepEqual(tree.members, [{ itemId: 'a', id: 'CU-a', title: 'Task a', url: 'https://app.clickup.com/t/a', closed: true, reason: 'listing', status: 'complete' }]);
 });
 
-test('epics: hide drops every task with children, keeps the rest as tasks and answers no members (#1258)', async () => {
-  const { tasks, tree } = listedWithTree(await storeOf(three()), config({ epics: 'hide' }), COLUMNS, undefined);
-  assert.deepEqual(tasks.map((t) => [t.item.id, t.item.parent]), [['CU-c', 'b']]);
-  assert.deepEqual(tree, { members: [], children: {} });
-});
-
 test('epics: show stamps every task with children, at any level, with epicFollows and switchAt (#1258)', async () => {
   const tasks = listedTasks(await storeOf(three()), config({ epics: 'show' }), COLUMNS);
   const stamp = { follows: CLICKUP_ENTRY.epicFollows, switchAt: CLICKUP_ENTRY.switchAt, deleteActivity: false };
@@ -117,12 +111,9 @@ test('tree() answers nothing before the first listing, then the members it left 
     members: [{ itemId: 'a', id: 'CU-a', title: 'Task a', url: 'https://app.clickup.com/t/a', closed: false, reason: 'filter', status: 'To Do' }],
     children: { a: ['b'] },
   });
-  const hidden = adapter(await storeOf([task('a', 1), task('b', 2, under('a'))]), undefined, { epics: 'hide' });
-  await hidden.listItems();
-  assert.deepEqual(hidden.tree?.(), { members: [], children: {} }, 'epics: hide answers no members');
 });
 
-test('item() of a subtask answers the links the listing gives it; a parent epics: hide takes off reads as filter (#1258)', async () => {
+test('item() of a subtask answers the links the listing gives it (#1258)', async () => {
   const store = await storeOf(three());
   const { call } = fakeClickupApi({ 'GET /v2/task/b': [task('b', 2, under('a')), task('b', 2, under('a'))] });
   const listed = (await adapter(store).listItems()).find((t) => t.item.itemId === 'b');
@@ -130,7 +121,6 @@ test('item() of a subtask answers the links the listing gives it; a parent epics
   assert.equal(read.reason, 'listing');
   assert.deepEqual('entry' in read ? read.entry.item : undefined, listed?.item);
   assert.deepEqual('entry' in read ? [read.entry.item.parent, read.entry.item.children] : undefined, ['a', ['c']]);
-  assert.equal((await adapter(store, call, { epics: 'hide' }).item('b', '')).reason, 'filter');
 });
 
 test('stored() carries the tree links at boot (#1258)', async () => {

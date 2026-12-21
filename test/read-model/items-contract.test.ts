@@ -64,7 +64,7 @@ const RELATIONS: RelationsData = {
   i3: { issue: null },
 };
 const FILTER = [{ field: 'label', op: 'any', values: ['hive'] }];
-const READ: ProjectRead = { login: 'acme', number: 6, notFound: 'gone', filter: [{ field: 'label', op: 'any', values: ['hive'] }], me: undefined, epics: 'show', taskProps: FIXED };
+const READ: ProjectRead = { login: 'acme', number: 6, notFound: 'gone', filter: [{ field: 'label', op: 'any', values: ['hive'] }], me: undefined, taskProps: FIXED };
 const config = parseConfig(combConfig({ source: { type: 'github', owner: 'acme', number: 6, epics: 'show', filter: FILTER } }));
 const SPEC = sourceSpec(config, config.comb.sources[0]);
 const page = (nodes: GhItemNode[]): unknown => ({ rateLimit: null, repositoryOwner: { projectV2: { fields: { nodes: RAW_FIELDS }, items: { pageInfo: { hasNextPage: false }, nodes } } } });

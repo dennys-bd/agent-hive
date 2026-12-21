@@ -6,7 +6,7 @@ import { facetsOf, type StoredRow, textOf, textsOf, withTaskProps } from './item
 import { relationsOf } from './jira-links.js';
 import { blockersOf, type CategoryOf, linkedIds, openBlockers, storedCategories, storedLinks } from './jira-relations.js';
 import type { JiraIssue } from './jira-queries.js';
-import { DONE, groupUnderParents, isHidden, treeLinks, withTree } from './jira-tree.js';
+import { DONE, groupUnderParents, treeLinks, withTree } from './jira-tree.js';
 
 export { issueReader } from './item-listing.js';
 
@@ -57,20 +57,18 @@ function storedTasks(items: Pick<SourceItems, 'listing' | 'items'>, rows: string
   return { stored, links, tasks: stored.map((s) => withTree(taskOf(s, source, categoryOf), links.get(s.item.nodeId), source)) };
 }
 
-const inColumns = (tasks: SourceItem[], source: ListedSource, columns: ReadonlySet<string>): SourceItem[] =>
-  groupUnderParents(tasks.filter((task) => columns.has(task.column))).filter((task) => !isHidden(task, source));
+const inColumns = (tasks: SourceItem[], columns: ReadonlySet<string>): SourceItem[] =>
+  groupUnderParents(tasks.filter((task) => columns.has(task.column)));
 
-/** The scope's listing in its stored order, each issue kept when its status is a cited column and it is no parent `epics: hide` takes off;
- * children follow their parent. */
+/** The scope's listing in its stored order, each issue kept when its status is a cited column; children follow their parent. */
 export const listedTasks = (items: Pick<SourceItems, 'listing' | 'items'>, rows: string, source: ListedSource, columns: ReadonlySet<string>): SourceItem[] =>
-  inColumns(storedTasks(items, rows, source).tasks, source, columns);
+  inColumns(storedTasks(items, rows, source).tasks, columns);
 
 /** A poll's listing, the filter applied, with the tree members it left out (#1213): the stored issues of a listed task's tree, done by their
- * status category. No read of Jira's: one archived or deleted there has left the store, and so the tree. Under `epics: hide`, none. */
+ * status category. No read of Jira's: one archived or deleted there has left the store, and so the tree. */
 export function listedWithTree(items: Pick<SourceItems, 'listing' | 'items'>, rows: string, source: ListedSource & Pick<JiraSourceConfig, 'filter'>, columns: ReadonlySet<string>, me: string | undefined): { tasks: SourceItem[]; tree: SourceTree } {
   const { stored, links, tasks: all } = storedTasks(items, rows, source);
-  const tasks = inColumns(all, source, columns).filter((task) => isListed(task, source, columns, me));
-  if (source.epics === 'hide') return { tasks, tree: { members: [], children: {} } };
+  const tasks = inColumns(all, columns).filter((task) => isListed(task, source, columns, me));
   const done = new Set(stored.filter((s) => s.item.data.statusCategory === DONE).map((s) => s.item.nodeId));
   const byId = new Map(all.map((task) => [task.item.itemId, task]));
   const memberOf = (itemId: string): TreeMember | undefined => {
