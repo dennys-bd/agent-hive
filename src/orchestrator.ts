@@ -1,5 +1,6 @@
 
 import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
+import { stampRead } from './fresh-blockers.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
 import { openRunOf, withBase, withLocal, withRunPick } from './task-runs.js';
@@ -143,6 +144,7 @@ function step(state: State, event: HiveEvent): Reduced {
   switch (event.type) {
     case 'boot': return dropCopiesAtBoot(state, boot(state)); // no fill: bootHive polls right after, and the source is the truth; opens on signals.onOpen, a saved red always red (#727), and that poll's fill resumes the tasks in flight (#224)
     case 'poll': return fill(poll(state, event)); // also where a dynamic red ages out: samples leave the window with time, a plan window passes its reset
+    case 'blockersRead': return fill(none(stampRead(event.entry === undefined ? state : itemRead(state, { ...event, type: 'itemRead', entry: event.entry }), event.source, event.itemId, new Date().toISOString()))); // #1256: a start read's entry as a re-read, then the stamp the fill's gate reads with the same Date.now() clock
     case 'itemRead': return afterCommands(state, none(itemRead(state, event))); // #686: a field write's re-read item; once its task changed, the due actions and the fill follow, as after a poll
     case 'blockerSet': return refillIfChanged(state, blockerSet(state, event)); // #56: a removed blocker may free a task a free worker can take
     case 'setMax': return fill(setMax(state, event.max));

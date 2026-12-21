@@ -1972,6 +1972,7 @@ export interface DecompositionHive {
 export type HiveEvent =
   | { type: 'boot' }
   | { type: 'poll'; source?: string; items: SourceItem[]; reads?: { itemId: string; read: SourceItemRead }[]; tree?: SourceTree } // source absent: a Comb with no sources (#132), merge nothing; tree (#1213): absent keeps the stored one; reads (#568): item() of each started task the listing lacks
+  | { type: 'blockersRead'; source: string; itemId: string; entry?: SourceItem } // #1256: a start read's answer; entry absent when the read failed, was not made, or found the task out of the listing
   | { type: 'itemRead'; source: string; itemId: string; entry?: SourceItem } // #686: one item re-read after a field write; entry absent when it is out of the source's listing
   | { type: 'blockerSet'; itemId: string; change: BlockerChange } // #56: a hive task's relation, written on both tasks; POST …/blockers checked it
   | { type: 'setMax'; max: number }
@@ -2172,6 +2173,7 @@ export type Effect =
   | { type: 'shutdown' } // no worker left while armed (#233): the server shuts the OS down
   | { type: 'hold'; ptyId: string; until: string } // keep the Stop's answer until `until`, or until a continue / release (#268)
   | { type: 'release'; ptyId: string } // answer a held Stop with no decision (#268)
+  | { type: 'readBlockers'; source: string; itemId: string } // #1256: read the task live before the fill starts it; the server answers blockersRead
   | { type: 'input'; ptyId: string; text: string }; // typed into a live run's pty: a free session's feedback, lead included (#483), or a retry's continue (#805)
 
 export interface SettingsInfo {
