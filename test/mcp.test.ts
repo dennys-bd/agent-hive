@@ -77,10 +77,10 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return { text: first?.type === 'text' ? first.text : '', isError: result.isError === true };
 }
 
-test('the fourteen tools are listed; hive_done with a live worker marks the worker and merges its result into the task (#99)', async (t) => {
+test('the sixteen tools are listed; hive_done with a live worker marks the worker and merges its result into the task (#99)', async (t) => {
   const { base, server, lines, ptyId } = await start(t);
   const client = await connect(t, base, ptyId);
-  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_forget', 'hive_pr', 'hive_recall', 'hive_remember', 'hive_reply', 'hive_revise', 'hive_stop', 'hive_task', 'hive_update']);
+  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_forget', 'hive_handoff', 'hive_pr', 'hive_recall', 'hive_remember', 'hive_reply', 'hive_revise', 'hive_stop', 'hive_task', 'hive_update']);
   assert.deepEqual(await call(client, 'hive_done', { result: { spec: 'docs/a.md', n: 1 } }), { text: 'ok', isError: false });
   assert.equal(worker0(server).done, true);
   await call(client, 'hive_done', { result: { n: 2 } });
@@ -134,6 +134,7 @@ test('an unknown or missing worker id gets a tool error from every tool and disp
     ['hive_stop', { reason: 'wontDo' }], ['hive_reply', { thread: 'T1', text: 'x' }],
     ['hive_remember', { kind: 'fact', description: 'x', body: 'y' }], ['hive_recall', { id: 'm-1' }], ['hive_task', {}], ['hive_update', { text: 'x' }],
     ['hive_revise', { id: 'm-1', body: 'x', why: 'w' }], ['hive_forget', { id: 'm-1', why: 'w' }],
+    ['hive_handoff', { kind: 'design' }],
   ];
   for (const ptyId of ['ghost', undefined]) {
     const client = await connect(t, base, ptyId);
@@ -436,7 +437,7 @@ test('hive_remember saves a lesson with its task and stage from a stage run and 
 });
 
 test('hive_remember refuses an unknown worker, a description or a body that does not fit, a secret and a lesson that would pass the workspace\'s memoryCap, and writes nothing for them (#797, #73)', async (t) => {
-  const { base, home, records, ptyId } = await start(t, [GITHUB_ENTRY], { memoryCap: 500, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+  const { base, home, records, ptyId } = await start(t, [GITHUB_ENTRY], { memoryCap: 500, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
   const client = await connect(t, base, ptyId);
   assert.deepEqual(await call(await connect(t, base, 'ghost'), 'hive_remember', { kind: 'fact', description: 'x', body: 'y' }), { text: UNKNOWN_WORKER_MESSAGE, isError: true });
   assert.deepEqual(await call(client, 'hive_remember', { kind: 'fact', description: 'two\nlines', body: 'y' }), { text: DESCRIPTION_MESSAGE, isError: true });
@@ -599,7 +600,7 @@ test('a tool turned off in mcp.off leaves tools/list and a call to it gets the S
   const off = await hiveFetch(`${base}/settings`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify({ ...BODY, workspaces: workspacesAt(repo), mcp: { off: ['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget'], servers: [] } }) });
   assert.equal(off.status, 200);
   const client = await connect(t, base, ptyId);
-  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_pr', 'hive_reply', 'hive_stop', 'hive_task', 'hive_update']);
+  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_handoff', 'hive_pr', 'hive_reply', 'hive_stop', 'hive_task', 'hive_update']);
   const answer = await call(client, 'hive_remember', { kind: 'fact', description: 'x', body: 'y' });
   assert.equal(answer.isError, true);
   assert.match(answer.text, /Tool hive_remember not found/);

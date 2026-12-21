@@ -5,22 +5,20 @@ import type { AgentAnnotation } from '../../src/reviewer';
 import { REVIEWER_DEFAULTS, type ReviewerConfig } from '../../src/types';
 import { setLanguage } from '@/i18n';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
-import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
+import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, VALUED, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
 import { ReviewerMenu } from '@/components/plugins/ReviewerMenu';
 import type { Annotations } from '@/hooks/use-annotations';
 import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
-// VARS_TEXT with e2eCommand valued in every workspace: one lint annotation, reviewDepth unused on line 6 (annotations.test.tsx's ONE_VARS)
-const ONE_VARS = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm e2e, hive-site: pnpm e2e,');
 const ON_RUN: AgentAnnotation = { line: 11, severity: 'yellow', title: 'the commands run in no stated order', body: 'say whether the tests wait for e2e', source: 'agent', kind: 'advice' };
 const ON_DEPTH: AgentAnnotation = { line: 6, severity: 'yellow', title: 'reviewDepth reads like a level', body: 'name its values', source: 'agent', kind: 'advice' };
 const SAVED: ReviewerConfig = { ...REVIEWER_DEFAULTS, when: 'demand', version: 'strict' };
 const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
 const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({
-  catalogue: CATALOGUE,
-  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
+  catalogue: CATALOGUE, lintInput: VALUED,
+  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
   save: echo, reviewer: SAVED, review: () => json({ annotations: [ON_RUN] }),
   ...extra,
 });
@@ -62,7 +60,7 @@ test('turned off: the trigger reads "reviewer off · 1 annotation", muted, with 
   expect(counter('revisor desligado · 1 anotação')).toBeEnabled();
   expect(screen.getByRole('button', { name: 'revisar agora' })).toBeDisabled();
   await user.keyboard('{Escape}');
-  act(() => view().model.type(`${ONE_VARS}More.\n`));
+  act(() => view().model.type(`${VARS_TEXT}More.\n`));
   act(() => view().onSave());
   await waitFor(() => expect(saves).toHaveLength(1));
   await act(async () => undefined); // the saved read lands, and the watch of the saved text runs
@@ -139,14 +137,14 @@ test("an agent annotation's card carries the agent mark, its title and body, and
   expect(within(card).getByRole('button', { name: 'dispensar' })).toBeEnabled();
   expect(within(card).queryByRole('button', { name: 'aplicar correção' })).not.toBeInTheDocument();
   const depth = within(screen.getByRole('list', { name: 'variáveis' })).getByRole('listitem', { name: 'reviewDepth' });
-  expect(depth).toHaveTextContent('definida e nunca usada');
+  expect(depth).toHaveTextContent('no cabeçalho e nunca usada');
   expect(depth).not.toHaveTextContent(ON_DEPTH.title);
 });
 
 test('without a scope (a non-markdown file) review now is disabled (#329)', async () => {
   const user = userEvent.setup();
   const review = { config: SAVED, running: false, canReview: false, now: vi.fn(), set: vi.fn() };
-  const annotations = { list: [], values: { variables: {}, globals: {}, builtIns: {} }, writeValue: vi.fn(), writeGlobal: vi.fn(async () => undefined), review, canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn() } satisfies Annotations;
+  const annotations = { list: [], values: { definitions: [], variables: {}, globals: {}, builtIns: {} }, review, canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn() } satisfies Annotations;
   render(<ReviewerMenu annotations={annotations} workspaces={[]} />);
   await user.click(screen.getByRole('button', { name: 'revisor · nenhuma anotação' }));
   expect(await screen.findByRole('button', { name: 'revisar agora' })).toBeDisabled();
@@ -155,8 +153,7 @@ test('without a scope (a non-markdown file) review now is disabled (#329)', asyn
 
 const annotationsOf = (severities: readonly ('red' | 'yellow')[]): Annotations => ({
   list: severities.map((severity, line): AgentAnnotation => ({ line, severity, title: `t${line}`, body: 'b', source: 'agent', kind: 'advice' })),
-  values: { variables: {}, globals: {}, builtIns: {} },
-  writeValue: vi.fn(), writeGlobal: vi.fn(async () => undefined),
+  values: { definitions: [], variables: {}, globals: {}, builtIns: {} },
   review: { config: SAVED, running: false, canReview: true, now: vi.fn(), set: vi.fn() },
   canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn(),
 });

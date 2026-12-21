@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { ChainSpec } from '../../src/template-condition';
-import { addVariable, type EditResult, insertChain, moveBlock, removeChain, setVariableValue } from '../../src/template-edit';
+import { type EditResult, insertChain, listVariable, moveBlock, removeChain, unlistVariable } from '../../src/template-edit';
 import { useItemEditor } from '@/hooks/use-item-editor';
 import { usePlugins } from '@/hooks/use-plugins';
 import type { MessageKey } from '@/i18n';
@@ -275,31 +275,28 @@ test('applyEdit writes the buffer and saves it when it was clean, only writes it
     return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text, 'scripts/slice.py': 'print(1)\n' }));
   } }));
   const { result } = await opened('hive:build');
-  const set = setVariableValue(BUILD_TEXT, 'delivery', 'agent-hive', 'stacked');
+  const set = listVariable(BUILD_TEXT, 'testCommand');
   if (!set.ok) throw new Error(set.error.message);
-  let answer: MessageKey | undefined = 'plugins.variables.error.invalid';
+  let answer: MessageKey | undefined = 'plugins.variables.none';
   act(() => { answer = result.current.editor.applyEdit(set); });
   expect(answer).toBeUndefined();
   await waitFor(() => expect(saves).toEqual([{ version: 'mine', path: 'SKILL.md.liquid', text: set.text }]));
   await waitFor(() => expect(result.current.editor.isDirty('SKILL.md.liquid')).toBe(false));
 
   act(() => result.current.editor.edit(`${set.text}typed\n`));
-  const again = setVariableValue(`${set.text}typed\n`, 'delivery', 'agent-hive', undefined);
+  const again = unlistVariable(`${set.text}typed\n`, 'testCommand');
   if (!again.ok) throw new Error(again.error.message);
   act(() => { result.current.editor.applyEdit(again); });
   expect([saves.length, result.current.editor.textOf('SKILL.md.liquid'), result.current.editor.isDirty('SKILL.md.liquid')]).toEqual([1, again.text, true]);
 
   expect([
-    result.current.editor.applyEdit(setVariableValue(BUILD_TEXT, 'nobody', 'agent-hive', 'x')),
-    result.current.editor.applyEdit(addVariable(BUILD_TEXT, { name: 'delivery' })),
-    result.current.editor.applyEdit(addVariable(BUILD_TEXT, { name: 'workspace' })),
-    result.current.editor.applyEdit(addVariable(BUILD_TEXT, { name: '2fast' })),
-    result.current.editor.applyEdit(setVariableValue(BUILD_TEXT, 'delivery', 'agent-hive', 'trunk')),
-  ]).toEqual(['plugins.variables.error.undeclared', 'plugins.variables.error.taken', 'plugins.variables.error.badName', 'plugins.variables.error.badName', 'plugins.variables.error.invalid']);
+    result.current.editor.applyEdit(listVariable(BUILD_TEXT, 'workspace')),
+    result.current.editor.applyEdit(listVariable(BUILD_TEXT, '2fast')),
+  ]).toEqual(['plugins.variables.error.invalid', 'plugins.variables.error.invalid']);
 });
 
 test("a Hive item with a version open reads its original once; the original open and a workspace item read none (#321, decision 10)", async () => {
-  const original = readOf('hive:build', null, { 'SKILL.md': '---\nvariables:\n  delivery: { default: x }\n---\n{{ delivery }}\n' });
+  const original = readOf('hive:build', null, { 'SKILL.md': '---\nvariables:\n  - delivery\n---\n{{ delivery }}\n' });
   const mock = stubItems(serverOf({ reads: { 'hive:build@mine': BUILD, 'hive:build@': original, 'hive:spec@': SPEC, 'hive-site:deploy@': DEPLOY } }));
   const { result } = await opened('hive:build');
   await waitFor(() => expect(result.current.editor.original).toEqual(original));
@@ -379,7 +376,7 @@ test('while locked, applyEdit without isSaveForced, edit, move and the chain edi
   const { result } = await opened('hive:build');
   act(() => result.current.editor.setLocked(true));
   expect(result.current.editor.isLocked).toBe(true);
-  const set = setVariableValue(BUILD_TEXT, 'delivery', 'agent-hive', 'stacked');
+  const set = listVariable(BUILD_TEXT, 'testCommand');
   if (!set.ok) throw new Error(set.error.message);
   const spec: ChainSpec = { branches: [{ connective: 'and', terms: [{ variable: 'delivery', op: 'is', value: 'single' }] }], else: false };
   act(() => {

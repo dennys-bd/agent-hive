@@ -20,7 +20,7 @@ vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }
 // The tour's flow step (#368) over the config a new home boots on: the pick, the dialog, and what each way out of it saves
 const STARTING = startingConfig();
 const [DELIVERY] = STARTING.comb.flows;
-const WORKSPACE = { name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' };
+const WORKSPACE = { name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' };
 const SOURCE = { ...GITHUB_ENTRY, switchAt: 'Spec', taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'delivery' } }, rules: [] } };
 const withSource = (): Config => parseConfig({
   ...STARTING, auth: { github: 'cli' }, comb: { ...STARTING.comb, workspaces: [WORKSPACE], sources: [SOURCE], flows: [{ ...DELIVERY, stages: DELIVERY.stages.map((s) => (s.name === 'Spec' ? { ...s, from: { board: ['Ready', 'Waiting'] } } : s)) }] },

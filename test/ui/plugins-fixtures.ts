@@ -52,7 +52,7 @@ export const BUILD_TEXT = [
   'name: build',
   'description: builds the plan',
   'variables:',
-  '  delivery: { values: [stacked, single], default: single, workspaces: { hive-site: stacked } }',
+  '  - delivery',
   '---',
   '# build',
   '',
@@ -106,8 +106,6 @@ export interface ItemsServer {
   reviewer?: ReviewerConfig; // #329: the saved `reviewer` key, which an ok POST /settings writes; set, the harness provides the setting
   postSettings?(body: SettingsPost): Response;
   launchOptions?: LaunchOptions;
-  putGlobal?(name: string, body: { value: unknown } | undefined): Response; // #1173: PUT (a body) or DELETE (none) /variables/:name
-  putVariable?(workspace: string, name: string, body: { value: unknown } | undefined): Response; // #621: PUT (a body) or DELETE (none) …/variables/:name
 }
 
 function answerDismissed(server: ItemsServer, id: string, url: URL, init?: RequestInit): Response {
@@ -147,19 +145,9 @@ function writeOf(server: ItemsServer, id: string, sub: string | undefined, versi
 export function stubItems(server: ItemsServer) {
   const mock = vi.fn(async (path: string, init?: RequestInit): Promise<Response> => {
     const url = new URL(path, 'http://hive');
-    if (url.pathname === '/api/lint-input') return json(server.lintInput ?? { catalogue: [], scripts: [], variables: {}, globals: {}, builtIns: {} });
+    if (url.pathname === '/api/lint-input') return json(server.lintInput ?? LINT_INPUT);
     if (url.pathname === '/settings') return answerSettings(server, init);
     if (url.pathname === '/launch-options') return json(server.launchOptions ?? {});
-    const variable = /^\/workspaces\/([^/]+)\/variables\/([^/]+)$/.exec(url.pathname); // #621
-    if (variable !== null) {
-      const body = init?.method === 'DELETE' ? undefined : (JSON.parse(String(init?.body)) as { value: unknown });
-      return server.putVariable?.(decodeURIComponent(variable[1] ?? ''), decodeURIComponent(variable[2] ?? ''), body) ?? notServed('variable');
-    }
-    const global = /^\/variables\/([^/]+)$/.exec(url.pathname); // #1173
-    if (global !== null) {
-      const body = init?.method === 'DELETE' ? undefined : (JSON.parse(String(init?.body)) as { value: unknown });
-      return server.putGlobal?.(decodeURIComponent(global[1] ?? ''), body) ?? notServed('global');
-    }
     const [, , , rawId, sub, version] = url.pathname.split('/'); // '', 'api', 'items', id, 'files' | 'versions' | 'assign' | 'dismissed', version
     if (rawId === undefined) return json({ items: server.catalogue });
     const id = decodeURIComponent(rawId);
@@ -180,10 +168,10 @@ export const VARS_TEXT = [
   '---',
   'name: build',
   'variables:',
-  '  delivery: { values: [stacked, single], default: single, workspaces: { hive-site: stacked } }',
-  '  e2eCommand: { required: true, workspaces: { hive-site: pnpm e2e, old-site: x } }',
-  '  reviewDepth: { default: full }',
-  '  testCommand: { default: null }',
+  '  - delivery',
+  '  - e2eCommand',
+  '  - reviewDepth',
+  '  - testCommand',
   'description: builds a slice',
   '---',
   '',
@@ -193,5 +181,19 @@ export const VARS_TEXT = [
   '{% endif %}',
   '',
 ].join('\n');
+/** The lint input beside VARS_TEXT and BUILD_TEXT (#1262): what Settings holds for the names they list. */
+export const LINT_INPUT: LintInputRead = {
+  catalogue: [], scripts: [],
+  definitions: [
+    { name: 'delivery', owner: 'hive', type: 'list', values: ['stacked', 'single'], default: 'single', required: false },
+    { name: 'testCommand', owner: 'hive', type: 'text', default: null, required: false },
+    { name: 'e2eCommand', owner: 'user', type: 'text', default: null, required: true },
+    { name: 'reviewDepth', owner: 'user', type: 'text', default: null, required: false },
+  ],
+  variables: { 'agent-hive': {}, 'hive-site': { delivery: 'stacked', e2eCommand: 'pnpm e2e' } }, globals: { reviewDepth: 'full' }, builtIns: {},
+};
 /** build's original for the pane: it declares delivery and testCommand, so the others are "yours". */
-export const VARS_ORIGINAL = '---\nname: build\nvariables:\n  delivery: { values: [stacked, single], default: single }\n  testCommand: { default: null }\n---\n{{ testCommand }} {{ delivery }}\n';
+export const VARS_ORIGINAL = '---\nname: build\nvariables:\n  - delivery\n  - testCommand\n---\n{{ testCommand }} {{ delivery }}\n';
+
+/** LINT_INPUT with e2eCommand valued in every workspace: VARS_TEXT has one annotation left, reviewDepth unused, on header line 6. */
+export const VALUED: LintInputRead = { ...LINT_INPUT, variables: { ...LINT_INPUT.variables, 'agent-hive': { e2eCommand: 'pnpm e2e' } } };

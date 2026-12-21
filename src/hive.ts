@@ -15,9 +15,7 @@ import { parseConfig, predatesComb, readConfig, unnamedWorkspacePath, workspaceS
 import { acquireLock, readDaemonPort, releaseLock, removeDaemonSecret, writeAtomically, writeDaemonPort, writeDaemonSecret } from './daemon-files.js';
 import { NEW_TOUR } from './view-state.js';
 import { readViewState, VIEW_STATE_FILE } from './view-store.js';
-import { pluginSource, PROMPTS_DIR } from './hooks-settings.js';
-import { renderSource } from './benchmark/run-home.js';
-import { migrateWorkspaceVariables } from './plugin-variables-migrate.js';
+import { PROMPTS_DIR } from './hooks-settings.js';
 import { languageFrom, systemLanguage } from './language.js';
 import { checkHome } from './home-acl.js';
 import { createLogger, type Logger } from './log.js';
@@ -90,11 +88,8 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
   });
   // #657: an empty home gets the starting config on disk, then boots as any configured home; hive.lock keeps a second boot off the write
   const present = raw === undefined ? await writeStartingConfig(home, log) : raw; // only a missing file: a file holding `null` is a broken file, for setup mode
-  // #621, decision 7: a workspace from before `variables` gets its values out of the custom store's templates, written to the file before the
-  // parse reads it; the plugin is the one this home's daemon renders from (#459)
-  const migrated = await migrateWorkspaceVariables(present, { home, pluginSource: renderSource(home, pluginSource()), log });
   // a config that cannot parse is refused before a store opens: win32 cannot remove an open usage.sqlite from the home (#655)
-  const parsed = parseOrFallback(migrated, log);
+  const parsed = parseOrFallback(present, log);
   // Which agent CLIs and tools this machine has (#516, #657): detected here, again on the tour's check again, read by everything at the time
   // of use. A test hands its own holder
   const detected = given.detected ?? (await detectOnBoot());

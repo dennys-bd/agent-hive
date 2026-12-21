@@ -5,15 +5,15 @@ import type { Express, Response } from 'express';
 import { z } from 'zod';
 import { agentRefusal, withDefaultModel } from './agents.js';
 import { applyProposal, ASSIST_SCHEMA, type AssistAnswer, assistPrompt, type AssistTarget, parseProposal, proposalHunk, targetOf } from './assist.js';
-import { isRefusal, mainFiles } from './custom-versions.js';
+import { isRefusal } from './custom-versions.js';
 import type { AccountEnvDeps } from './account-env.js';
 import { type HeadlessInput, type HeadlessResult, runHeadless } from './headless-run.js';
-import type { ItemSources } from './item-sources.js';
+import { HIVE_ORIGIN, type ItemSources } from './item-sources.js';
 import { isLaunchModel } from './launch-pick.js';
 import { readCatalogue, readItem } from './items-catalogue.js';
 import type { Logger } from './log.js';
 import { bodyOf, ITEMS_ERROR_MESSAGE } from './server-plugins.js';
-import { parseTemplate, type TemplateVariable } from './template.js';
+import { definitionsOf, type Variable } from './template-variables.js';
 import { AGENT_IDS, type AgentAvailability, type AgentId, type Config, type ItemRead } from './types.js';
 
 const HTTP_BAD_REQUEST = 400;
@@ -23,7 +23,7 @@ const HTTP_SERVER_ERROR = 500;
 const HTTP_BAD_GATEWAY = 502;
 const DETAIL_MAX = 2048; // what of an agent's raw output a log line keeps (decision 14); hive.log clips a line further
 
-type AssistConfig = Pick<Config, 'defaultAgent' | 'agentModels' | 'agentEnabled'> & { comb: { workspaces: ItemSources['workspaces'] } };
+type AssistConfig = Pick<Config, 'defaultAgent' | 'agentModels' | 'agentEnabled' | 'variableDefinitions'> & { comb: { workspaces: ItemSources['workspaces'] } };
 
 export type AssistCode = 'busy' | 'agent_unavailable' | 'bad_answer' | 'run_failed';
 // The page shows its own copy by code (#331); these only name the case for a reader of the raw answer
@@ -46,6 +46,7 @@ type AssistBody = z.infer<typeof ASSIST_BODY>;
 
 export interface AssistRouteDeps {
   requireLive(res: Response): { runtime: { config: AssistConfig } } | undefined;
+  hive: readonly Variable[]; // the plugin's own definitions (#1262)
   home: string;
   pluginSource: string;
   agents: () => readonly AgentAvailability[]; // #657: read at each request
@@ -70,13 +71,10 @@ export async function openFile(res: Response, sources: ItemSources, id: string, 
   return read;
 }
 
-// An item declares its variables in its main file's header: the body's text when that is the open file (unsaved edits count), else the
-// version's own; the template reviewer's route too (#328)
-export function variablesOf(read: ItemRead, body: Pick<AssistBody, 'path' | 'text'>): TemplateVariable[] {
-  const main = mainFiles(read.item.kind, read.item.name);
-  const text = main.includes(body.path) ? body.text : read.files.find((file) => main.includes(file.path))?.text;
-  return text === undefined ? [] : parseTemplate(text).variables;
-}
+// What a Hive item may read (#1262): every definition, listed in its header or not. A workspace's own skill is never rendered, so it has none;
+// the template reviewer's route too (#328)
+export const variablesOf = (read: ItemRead, hive: readonly Variable[], config: Pick<Config, 'variableDefinitions'>): Variable[] =>
+  (read.item.origin === HIVE_ORIGIN ? definitionsOf(hive, config.variableDefinitions) : []);
 
 // Every check before the run, in the contract's order of causes; undefined once one has answered
 async function prepare(res: Response, deps: AssistRouteDeps, sources: ItemSources, id: string, body: AssistBody, config: AssistConfig): Promise<Prepared | undefined> {
@@ -88,7 +86,7 @@ async function prepare(res: Response, deps: AssistRouteDeps, sources: ItemSource
   const refused = agentRefusal(agent, deps.agents(), config.agentEnabled);
   if (refused !== undefined) return void fail(res, HTTP_CONFLICT, refused, 'agent_unavailable');
   const catalogue = await readCatalogue(sources);
-  const prompt = assistPrompt({ request: body.request, path: body.path, kind: read.item.kind, text: body.text, target, variables: variablesOf(read, body), catalogue });
+  const prompt = assistPrompt({ request: body.request, path: body.path, kind: read.item.kind, text: body.text, target, variables: variablesOf(read, deps.hive, config), catalogue });
   return { ...withDefaultModel({ agent, ...(body.model === undefined ? {} : { model: body.model }) }, config), prompt, target, text: body.text }; // #482
 }
 

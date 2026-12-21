@@ -193,3 +193,20 @@ test('configFrom saves the claudePlanSidebar a body sends, keeps the saved one w
   await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, claudePlanSidebar: undefined })));
   assert.equal((await configFrom(home, { prefix: 'HIVE' })).claudePlanSidebar, false);
 });
+
+test('a save keeps each workspace\'s copyDocuments whatever the body says, and a new workspace starts off (#1262)', async (t) => {
+  const home = await tempDir(t, 'copy-');
+  const file = combConfig({ sources: [GITHUB_ENTRY] }) as { comb: { workspaces: Record<string, unknown>[] } };
+  const [hive] = file.comb.workspaces;
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify({ ...file, comb: { ...file.comb, workspaces: [{ ...hive, copyDocuments: true }] } }));
+  const sent = [{ ...hive, copyDocuments: false }, { ...hive, name: 'site', path: '/site', copyDocuments: true }] as unknown as Workspace[];
+  const config = await configFrom(home, { prefix: 'HIVE', workspaces: sent });
+  assert.deepEqual(config.comb.workspaces.map((w) => [w.name, w.copyDocuments]), [['hive', true], ['site', false]]);
+});
+
+test('a save keeps the saved variableDefinitions whatever the body says (#1262)', async (t) => {
+  const home = await tempDir(t, 'settings-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, variableDefinitions: { e2e: { type: 'text' } } })));
+  const body = { prefix: 'HIVE', variableDefinitions: {} } as Parameters<typeof configFrom>[1];
+  assert.deepEqual((await configFrom(home, body)).variableDefinitions, { e2e: { type: 'text' } });
+});

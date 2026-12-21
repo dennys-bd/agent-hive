@@ -159,7 +159,7 @@ test('POST /settings writes {} as the global variables first, then keeps the sav
 
 test('POST /settings refuses, writing nothing, two workspaces whose paths resolve to the same folder', async (t) => {
   const { base, home, repo } = await start(t);
-  const same: Workspace[] = [{ name: 'a', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, { name: 'b', path: `${repo}/`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }];
+  const same: Workspace[] = [{ name: 'a', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, { name: 'b', path: `${repo}/`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }];
   const res = await postSettings(base, { ...BODY, workspaces: same, sources: [{ ...GITHUB_ENTRY, taskProps: { defaults: { workspace: 'a', auto: true, entry: { flow: 'main' } }, rules: [] } }] });
   assert.equal(res.status, 400);
   assert.deepEqual(await json<{ error: string }>(res), { error: 'workspaces a and b point at the same folder' });
@@ -197,7 +197,7 @@ test('POST /settings writes the config with defaults and boots the runtime on th
   assert.equal(res.status, 200);
   assert.deepEqual(await json(res), { ok: true });
   const { prefix, sources, flows, commands, hiveSource, createIn, ...rest } = BODY;
-  assert.deepEqual(JSON.parse(await readFile(configFile(home), 'utf8')), { ...DEFAULT_CONFIG, ...rest, accounts: {}, variables: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, comb: { prefix, workspaces: workspacesAt(repo), sources, flows: [{ name: 'main', stages: chained(flatten(flows ?? []).stages).stages, transitions: chained(flatten(flows ?? []).stages).transitions }], commands, hiveSource, createIn } }, 'setup writes the one workspace: the folder the body named');
+  assert.deepEqual(JSON.parse(await readFile(configFile(home), 'utf8')), { ...DEFAULT_CONFIG, ...rest, accounts: {}, variables: {}, variableDefinitions: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, comb: { prefix, workspaces: workspacesAt(repo), sources, flows: [{ name: 'main', stages: chained(flatten(flows ?? []).stages).stages, transitions: chained(flatten(flows ?? []).stages).transitions }], commands, hiveSource, createIn } }, 'setup writes the one workspace: the folder the body named');
   await server.poll(); // the first poll runs in the background (#59); wait for it before reading tasks
   const state = server.getState();
   assert.equal(state?.workers.length, 0);
@@ -339,7 +339,7 @@ test('a variable saved while a poll is in flight never drops that poll\'s tasks:
   const base = `http://127.0.0.1:${port}`;
   workspaces.set(base, repo);
   assert.equal((await postSettings(base, BODY)).status, 200); // its poll hangs on the gate
-  const put = await hiveFetch(`${base}/workspaces/hive/variables/specsDir`, { method: 'PUT', headers: UI_HEADERS, body: JSON.stringify({ value: 'design/specs' }) });
+  const put = await hiveFetch(`${base}/api/variables/specsDir`, { method: 'PUT', headers: UI_HEADERS, body: JSON.stringify({ workspaces: { hive: 'design/specs' } }) });
   assert.equal(put.status, 200);
   release();
   for (let i = 0; i < 200 && server.getState()?.tasks.length !== 1; i += 1) await sleep(5);
@@ -1349,7 +1349,7 @@ test('the rate-limit wait reaches the state from the config: the first save boot
 test('POST /settings keeps each workspace\'s setup and timeout, and answers 400 naming the workspace and the line of the first setup line it cannot parse, saving nothing (#299)', async (t) => {
   const { base, home, repo } = await start(t);
   const saved = async (): Promise<Config> => JSON.parse(await readFile(configFile(home), 'utf8')) as Config;
-  const workspace = { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', setup: '# the worktree\nCOPY .env\nRUN pnpm install', setupTimeout: '10m' };
+  const workspace = { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', setup: '# the worktree\nCOPY .env\nRUN pnpm install', setupTimeout: '10m' };
   assert.equal((await postSettings(base, { ...BODY, workspaces: [workspace] })).status, 200);
   assert.deepEqual((await saved()).comb.workspaces, [workspace]);
   const bad = await postSettings(base, { ...BODY, workspaces: [{ ...workspace, setup: 'COPY .env\nRUN\nCOPY ../x' }] });
@@ -1361,7 +1361,7 @@ test('POST /settings keeps each workspace\'s setup and timeout, and answers 400 
 test('POST /settings keeps each workspace\'s teardown and its timeout, and answers 400 naming the workspace and the teardown line it cannot parse, saving nothing (#654)', async (t) => {
   const { base, home, repo } = await start(t);
   const saved = async (): Promise<Config> => JSON.parse(await readFile(configFile(home), 'utf8')) as Config;
-  const workspace = { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', teardown: 'RUN docker compose down\nDEL tmp/', teardownTimeout: '2m' };
+  const workspace = { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', teardown: 'RUN docker compose down\nDEL tmp/', teardownTimeout: '2m' };
   assert.equal((await postSettings(base, { ...BODY, workspaces: [workspace] })).status, 200);
   assert.deepEqual((await saved()).comb.workspaces, [workspace]);
   const bad = await postSettings(base, { ...BODY, workspaces: [{ ...workspace, teardown: 'RUN true\nCOPY a b c' }] });
@@ -1373,7 +1373,7 @@ test('POST /settings keeps each workspace\'s teardown and its timeout, and answe
 test('POST /settings keeps a workspace\'s benchmarkPrIn and answers 400 naming the key for any other value, saving nothing (#477)', async (t) => {
   const { base, home, repo } = await start(t);
   const saved = async (): Promise<Config> => JSON.parse(await readFile(configFile(home), 'utf8')) as Config;
-  const workspace = { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, color: 'oklch(0.72 0.12 25)', benchmarkPrIn: 'checkout', machine: 'local' };
+  const workspace = { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, color: 'oklch(0.72 0.12 25)', benchmarkPrIn: 'checkout', machine: 'local' };
   assert.equal((await postSettings(base, { ...BODY, workspaces: [workspace] })).status, 200);
   assert.deepEqual((await saved()).comb.workspaces, [workspace]);
   const bad = await postSettings(base, { ...BODY, workspaces: [{ ...workspace, benchmarkPrIn: 'elsewhere' }] });

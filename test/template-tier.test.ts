@@ -7,7 +7,7 @@ import { hasTier, tierChoice } from '../src/template-tier.js';
 // #1131: a subagent's tier: key, read with its line and dropped from every delivered header. The first given line is file line 3.
 const tiered = (...lines: string[]): string => ['---', 'name: x', ...lines, '---', 'Body.', ''].join('\n');
 const TIER_VALUES = 'tier must be one of cheap, default, strong';
-const AT: RenderWorkspace = { name: 'a', variables: {}, globals: {}, builtIns: NO_BUILT_INS };
+const AT: RenderWorkspace = { name: 'a', variables: {}, globals: {}, definitions: [], builtIns: NO_BUILT_INS };
 
 test('tier: cheap, default and strong parse with the key\'s line; no key is no tier (#1131)', () => {
   for (const value of ['cheap', 'default', 'strong'] as const) {
@@ -47,8 +47,8 @@ test('renderTemplate hands the model to the header, in the source\'s line ending
   assert.deepEqual(renderTemplate(parseTemplate(tiered('tier: fast')), AT, 'sonnet'), { ok: false, errors: [{ line: 3, message: TIER_VALUES }] });
 });
 
-// #1132: the picker's write and what it shows. The header holds a flow declaration, so the rewrite must keep yaml's own style.
-const HEADED = ['---', 'name: x', 'description: D', 'variables:', '  a: { default: one }', '---', 'Body {{ a }}.', ''];
+// #1132: the picker's write and what it shows. The header holds a list, so the rewrite must keep yaml's own style.
+const HEADED = ['---', 'name: x', 'description: D', 'variables:', '  - a', '---', 'Body {{ a }}.', ''];
 const headed = (...extra: string[]): string => [...HEADED.slice(0, 5), ...extra, ...HEADED.slice(5)].join('\n');
 const written = (text: string, tier: Parameters<typeof setTier>[1]): string => {
   const result = setTier(text, tier);

@@ -3,7 +3,7 @@
 // #981: a finding is a fix (the exact text to replace and its replacement) or an advice; the page imports spanAt to apply a fix.
 import { z } from 'zod';
 import { type AssistInput, catalogueBlock, fileLines, KIND_WORDS, numbered, parseAnswer, variablesBlock } from './assist.js';
-import type { TemplateVariable } from './template.js';
+import type { Variable } from './template-variables.js';
 import type { Severity } from './template-lint.js';
 import type { ItemKind } from './types.js';
 
@@ -22,7 +22,7 @@ export interface ReviewInput {
   kind: ItemKind;
   text: string; // the open file as the editor shows it, saved or not
   others: readonly { path: string; text: string }[]; // the item's other files: context, never annotated
-  variables: readonly TemplateVariable[];
+  variables: readonly Variable[];
   catalogue: AssistInput['catalogue'];
 }
 
@@ -72,7 +72,7 @@ export function reviewPrompt(input: ReviewInput): string {
     `## File to review\n${input.path}, a ${KIND_WORDS[input.kind]}. Annotate only this file, on the line numbers below.`,
     `## Text\n${numbered(input.text)}`,
     `## Other files of the item (context only)\n${othersBlock(input.others)}`,
-    `## Declared variables\n${variablesBlock(input.variables)}`,
+    `## Variables\n${variablesBlock(input.variables)}`,
     `## Catalogue\n${catalogueBlock(input.catalogue)}`,
   ].join('\n\n');
 }

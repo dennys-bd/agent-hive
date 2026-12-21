@@ -42,10 +42,11 @@ test('UI Design adds the verdict and the brief to Spec, opens the designer and c
   assert.deepEqual(names(flow), ['Spec', 'UI Design', 'Plan', 'Dev', 'CI', 'In Review', 'Done']);
   assert.deepEqual(stage(flow, 'Spec').verdicts, ['bounded', 'plan', 'ui-design']);
   assert.match(stage(flow, 'Spec').prompt!, /^\/hive:spec\n\nDecide whether this task needs its screens designed/);
-  for (const part of [/The default is no/, /a new screen or user flow/, /real alternatives/, /an ambiguity in the task/, /Architecture .* is settled in the spec/, /`Open points:`[\s\S]*`feasibility:`/, /"designBrief"/]) assert.match(stage(flow, 'Spec').prompt!, part);
+  for (const part of [/The default is no/, /a new screen or user flow/, /real alternatives/, /an ambiguity in the task/, /Architecture .* is settled in the spec/, /`Open points:`[\s\S]*`feasibility:`/, /save it with hive_handoff, kind "designBrief"[\s\S]*"ui-design"/]) assert.match(stage(flow, 'Spec').prompt!, part);
   const design = stage(flow, 'UI Design');
   assert.deepEqual([design.specializedAgent, design.clearSession], ['hive:designer', true]);
-  assert.match(design.prompt!, /\{result\.designBrief\}[\s\S]*"design": /);
+  assert.match(design.prompt!, /\{result\.designBrief\}[\s\S]*save it with hive_handoff, kind "design"[\s\S]*hive_done/);
+  for (const prompt of [stage(flow, 'Spec').prompt!, design.prompt!]) assert.doesNotMatch(prompt, /the result \{|"<the /, 'no shipped prompt describes a format (#1262)');
   assert.doesNotMatch(design.prompt!, /designHandoff/);
   assert.equal(route(flow, 'Spec', 'verdict', 'ui-design')?.to, 'UI Design');
   const back = route(flow, 'UI Design', 'done');
@@ -54,7 +55,7 @@ test('UI Design adds the verdict and the brief to Spec, opens the designer and c
   assert.doesNotMatch(back!.prompt!, /designHandoff/);
   assert.doesNotMatch(design.prompt!, /rounds/);
   assert.match(back!.prompt!, /then continue the spec\. A bounded task that grew moves to architectural, never the other way\./);
-  assert.match(back!.prompt!, /"ui-design" and a new "designBrief" again only for a question this design itself opened/);
+  assert.match(back!.prompt!, /"ui-design" and a new brief, kind "designBrief", again only for a question this design itself opened/);
   assert.deepEqual(stage(build('delivery'), 'Spec').verdicts, ['bounded', 'plan'], 'off: Spec knows nothing of it');
   assert.doesNotMatch(stage(build('delivery'), 'Spec').prompt!, /designBrief|ui-design|Open points/);
 });

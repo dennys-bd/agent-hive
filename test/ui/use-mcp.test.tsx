@@ -50,7 +50,7 @@ test("a tool switch shows at once and sends PUT with on; a 400 puts it back with
     await done;
   });
   expect(toolOn(result.current, 'hive_recall')).toBe(true);
-  expect(result.current.error).toBe('plugins.mcp.refused');
+  expect(result.current.error).toBe('settings.mcp.refused');
 });
 
 test("a server's switch sends PUT with the bare definition and shows checking until the re-read answers its state (#334)", async () => {
@@ -85,8 +85,8 @@ test('saveServer posts a new server, then its value; an edit PUTs; a refused val
     { method: 'PUT', path: '/api/mcp/servers/docs/value', body: { value: 'header-value' } },
   ]);
   await act(async () => { answer = await result.current.saveServer('docs', { server: NEW_SERVER, value: 'refused-value' }); });
-  expect(answer).toBe('plugins.mcp.valueNotSaved');
-  expect(result.current.error).toBe('plugins.mcp.valueNotSaved');
+  expect(answer).toBe('settings.mcp.valueNotSaved');
+  expect(result.current.error).toBe('settings.mcp.valueNotSaved');
   expect(calls.at(-2)).toEqual({ method: 'PUT', path: '/api/mcp/servers/docs', body: NEW_SERVER });
   await act(async () => { answer = await result.current.saveServer('docs', { server: NEW_SERVER, value: null }); });
   expect(calls.at(-1)).toEqual({ method: 'DELETE', path: '/api/mcp/servers/docs/value' });
@@ -96,7 +96,7 @@ test('saveServer posts a new server, then its value; an edit PUTs; a refused val
 });
 
 test("a refused write answers its status's copy, never the route's words; a refused definition sends no value (#334)", async () => {
-  for (const [status, key] of [[400, 'plugins.mcp.refused'], [404, 'plugins.mcp.gone'], [500, 'plugins.mcp.failed']] as const) {
+  for (const [status, key] of [[400, 'settings.mcp.refused'], [404, 'settings.mcp.gone'], [500, 'settings.mcp.failed']] as const) {
     const { calls } = stubMcp(undefined, () => json({ error: 'the route words' }, status));
     const { result, unmount } = renderHook(() => useMcp());
     await waitFor(() => expect(result.current.read).toBeDefined());

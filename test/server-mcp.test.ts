@@ -23,7 +23,7 @@ const BODY: Omit<SettingsBody, 'workspaces'> = {
 const DOCS = { name: 'docs', url: 'https://mcp.example.com/mcp', authHeader: 'Authorization', workspace: null, on: true };
 const UP = { name: 'up', command: 'npx', args: ['up-mcp'], workspace: WORKSPACE, on: true };
 const IDLE = { name: 'idle', command: 'npx', args: [], workspace: null, on: false };
-const LOCKED = ['hive_done', 'hive_ask', 'hive_stop', 'hive_pr', 'hive_reply'];
+const LOCKED = ['hive_done', 'hive_ask', 'hive_stop', 'hive_pr', 'hive_reply', 'hive_handoff'];
 
 interface Started { base: string; home: string; env: NodeJS.ProcessEnv; probed: string[] }
 
@@ -164,4 +164,11 @@ test('the MCP routes before a setup answer as every live route does, and write n
   assert.deepEqual(await answer(send('PUT', `${base}/api/mcp/tools/hive_remember`, { on: false })), [409, { error: 'Hive não configurado: salve as configurações primeiro' }]);
   assert.equal((await hiveFetch(`${base}/api/mcp`)).status, 409);
   await assert.rejects(readFile(configFile(home)), 'no file');
+});
+
+test('hive_handoff is locked: no switch turns it off (#1262)', async (t) => {
+  const { base } = await start(t);
+  const res = await hiveFetch(`${base}/api/mcp/tools/hive_handoff`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify({ on: false }) });
+  assert.equal(res.status, 400);
+  assert.match(String(((await res.json()) as { error: string }).error), /locked/);
 });
