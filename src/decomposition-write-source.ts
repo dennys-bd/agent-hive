@@ -28,10 +28,15 @@ export const blocksOf = (entry: SourceConfig | undefined): boolean =>
   entry?.type === 'clickup' || (entry?.type === 'jira' && entry.blockingLinkTypes.length > 0);
 /** What a step records (#1260): the adapter's own id after the source's name, as text, since ClickUp's has letters. */
 export const ownIdOf = (itemId: string): string => itemId.slice(itemId.indexOf(':') + 1);
+/** The text Item.id starts with under qualifyId (#180): stripped back off a shown id, since no ref grammar takes a qualified key (#1260). */
+export const qualifierOf = (entry: Pick<SourceConfig, 'name' | 'qualifyId' | 'prefix'> | undefined): string | undefined =>
+  entry?.qualifyId === true ? `${entry.prefix ?? entry.name}-` : undefined;
+export const unqualified = (shown: string, qualifier: string | undefined): string =>
+  qualifier !== undefined && shown.startsWith(qualifier) ? shown.slice(qualifier.length) : shown;
 
 /** The goal (#832): its namespaced itemId (`tickets:10001`) and the shown id its items name as their parent (`ABC-1`, `CU-86a1`, #1260). */
 export interface SourceGoal { itemId: string; key: string }
-export interface SourceWriteTarget { goal: SourceGoal; column: string; address?: string } // address: fileAddress; absent, no Design: link (#741)
+export interface SourceWriteTarget { goal: SourceGoal; column: string; address?: string; qualifier?: string } // address: fileAddress; absent, no Design: link (#741). qualifier: qualifierOf's, stripped off an id read back (#1260)
 export interface SourceWriteDeps { source: WriteSource; record(id: string, value: string): Promise<void> }
 /** The goal's own id once every step is done, else what was done and the source's words: 400 for a refusal, 502 otherwise. */
 export type SourceOutcome = { root: string } | { error: string; status: number };
@@ -74,8 +79,9 @@ async function keyOf(ctx: Ctx, itemId: string): Promise<string> {
   const known = ctx.keys.get(itemId);
   if (known !== undefined) return known;
   const read = await ctx.source.item(itemId, '');
-  const key = 'entry' in read ? read.entry.item.id : 'item' in read ? read.item.id : undefined;
-  if (key === undefined) throw new Error(`${itemId} is gone from the source`);
+  const shown = 'entry' in read ? read.entry.item.id : 'item' in read ? read.item.id : undefined;
+  if (shown === undefined) throw new Error(`${itemId} is gone from the source`);
+  const key = unqualified(shown, ctx.target.qualifier);
   ctx.keys.set(itemId, key);
   return key;
 }

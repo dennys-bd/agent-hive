@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { designComment, designLink, issueBody, parseDecomposition } from '../src/decomposition.js';
 import {
-  blocksOf, NO_BLOCKING_TYPE_MESSAGE, ownIdOf, sourceRefusal, tooDeepMessage, type WriteSource, writeSourceDecomposition, writesOwnSource,
+  blocksOf, NO_BLOCKING_TYPE_MESSAGE, ownIdOf, qualifierOf, sourceRefusal, tooDeepMessage, unqualified, type WriteSource, writeSourceDecomposition, writesOwnSource,
 } from '../src/decomposition-write-source.js';
 import { CreateRefusedError } from '../src/source-create.js';
 import type { BlockerChange, Decomposition } from '../src/types.js';
@@ -164,7 +164,7 @@ const CU_GOAL = { itemId: 'sprint:86a1', key: 'CU-86a1' };
 
 // A ClickUp-like source (#1260): alphanumeric ids (86b1, 86b2…) shown as CU-<id>, as clickup-create.ts answers them; item answers any task
 // by its shown id and keeps which it was asked for
-function clickupSource(depth = 7) {
+function clickupSource(depth = 7, qualifier = '') {
   const made: Fields[] = [];
   const related: [string, BlockerChange][] = [];
   const comments: string[] = [];
@@ -174,7 +174,7 @@ function clickupSource(depth = 7) {
     item: async (itemId) => {
       items.push(itemId);
       const own = ownIdOf(itemId);
-      return { reason: 'listing', entry: { column: 'to do', item: { itemId, id: `CU-${own}`, title: '', body: '', url: `https://app.clickup.com/t/${own}` } } };
+      return { reason: 'listing', entry: { column: 'to do', item: { itemId, id: `${qualifier}CU-${own}`, title: '', body: '', url: `https://app.clickup.com/t/${own}` } } };
     },
     createDepth: async () => depth,
     comment: async (_itemId, body) => { comments.push(body); },
@@ -227,4 +227,17 @@ test('writesOwnSource takes Jira and ClickUp; blocksOf is Jira\'s blocking link 
   assert.deepEqual([JIRA_ENTRY, CLICKUP_ENTRY, GITHUB_ENTRY, undefined].map((e) => writesOwnSource(e)), [true, true, false, false]);
   assert.deepEqual([JIRA_ENTRY, { ...JIRA_ENTRY, blockingLinkTypes: [] }, CLICKUP_ENTRY, GITHUB_ENTRY, undefined].map((e) => blocksOf(e)), [true, false, true, false, false]);
   assert.deepEqual([ownIdOf('sprint:86a1'), ownIdOf('tickets:10001')], ['86a1', '10001']);
+});
+
+test('under qualifyId a resumed write strips the shown prefix: an earlier task is named by the key its source takes back (#1260)', async () => {
+  const fake = clickupSource(7, 'SP-');
+  const recorded = { design: '86a1', '1': '86x1', '1.1': '86x2' };
+  await writeSourceDecomposition({ source: fake.source, record: recorder().record }, example(EXAMPLE), { goal: CU_GOAL, column: 'to do', qualifier: 'SP-' }, recorded);
+  assert.match(fake.made[0]?.body ?? '', /^Parent: CU-86x1$/m);
+  assert.deepEqual(fake.related.slice(0, 2), [['sprint:86b1', blockedBy('CU-86x2')], ['sprint:86b2', blockedBy('CU-86x1')]]);
+});
+
+test('qualifierOf is the prefix Item.id carries under qualifyId, and unqualified strips only that (#1260)', () => {
+  assert.deepEqual([qualifierOf(JIRA_ENTRY), qualifierOf({ ...JIRA_ENTRY, qualifyId: true }), qualifierOf({ ...JIRA_ENTRY, qualifyId: true, prefix: 'TIX' }), qualifierOf(undefined)], [undefined, 'tickets-', 'TIX-', undefined]);
+  assert.deepEqual([unqualified('TIX-ABC-1', 'TIX-'), unqualified('ABC-1', 'TIX-'), unqualified('TIX-ABC-1', undefined)], ['ABC-1', 'ABC-1', 'TIX-ABC-1']);
 });

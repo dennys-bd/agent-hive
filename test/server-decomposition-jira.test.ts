@@ -175,3 +175,12 @@ test('POST on a ClickUp goal writes the tree under its shown id, records each st
   const [pr] = calls.filter((c) => c.query === CREATE_PULL_REQUEST).map((c) => c.variables);
   assert.deepEqual([pr?.title, String(pr?.body).includes('Its tasks are in ClickUp already')], ['docs: decomposition for CU-86a1: Site for XPTO', true]);
 });
+
+test('POST on a goal of a source under qualifyId names it by its unqualified key, in the bodies and the PR (#1260)', async (t) => {
+  const qualified: Task = { ...GOAL, item: { ...GOAL.item, id: 'TIX-ABC-1' } };
+  const { url, calls, jira } = await routes(t, [{ ...JIRA_ENTRY, qualifyId: true, prefix: 'TIX' }], undefined, undefined, qualified);
+  assert.equal((await post(url, CHOICE)).status, 200);
+  assert.match(jira.made[0]?.body ?? '', /^Parent: ABC-1$/m);
+  const [pr] = calls.filter((c) => c.query === CREATE_PULL_REQUEST).map((c) => c.variables);
+  assert.equal(pr?.title, 'docs: decomposition for ABC-1: Site for XPTO');
+});

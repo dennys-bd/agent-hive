@@ -7,7 +7,7 @@ import { taskWorkspace } from './config.js';
 import { DONE_KEY, PR_KEY, type Recorded, type RecordedValue, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues, recordedNumbers } from './decomposition.js';
 import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
-import { blocksOf, isWritable, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition, writesOwnSource } from './decomposition-write-source.js';
+import { blocksOf, isWritable, qualifierOf, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition, writesOwnSource, unqualified } from './decomposition-write-source.js';
 import { type ApprovalMerger, afterWrite } from './approval-merge.js';
 import { resolveActivityPath } from './ide.js';
 import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
@@ -123,9 +123,10 @@ async function readGoal(deps: DecompositionRouteDeps, current: Live, activityId:
   if (!result.decomposition.endsWith('.md')) return { status: HTTP_CONFLICT, message: NOT_MD_MESSAGE };
   const read = await readDecompositionFile(current.runtime.config, target, result.decomposition, machine);
   if ('status' in read) return read;
-  // #832, #1260: a goal in its own source (Jira, ClickUp) is named by its shown id and has no issue number; its repository is still the
-  // workspace origin's, which the dialog shows
-  const key = writesOwnSource(ownEntry(current.runtime.config, target.task)) ? target.task.item.id : undefined;
+  // #832, #1260: a goal in its own source (Jira, ClickUp) is named by its shown id, unqualified, and has no issue number; its repository is
+  // still the workspace origin's, which the dialog shows
+  const own = ownEntry(current.runtime.config, target.task);
+  const key = writesOwnSource(own) ? unqualified(target.task.item.id, qualifierOf(own)) : undefined;
   const issue = key === undefined ? issueOfLink(target.task.item.url) : undefined;
   const repository = issue?.repository ?? (await originRepository({ exec: deps.exec }, taskWorkspace(current.runtime.config, target.task)?.path));
   return {
@@ -150,7 +151,7 @@ async function sourcesOf(config: Pick<Config, 'comb'>, gql: GqlJson, own?: strin
   }));
 }
 
-// #832: a Jira goal's issues go only into its own source, in one of its statuses, read as the create dialog reads them
+// #832, #1260: a goal's issues go only into its own source (Jira, ClickUp), in one of its statuses, read as the create dialog reads them
 async function ownSourceOf(current: Live, name: string): Promise<DecompositionSource[]> {
   const options = await current.runtime.sources.get(name)?.createOptions?.();
   if (options === undefined) return [];
@@ -240,7 +241,7 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
   const record = async (id: string, value: RecordedValue): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, value }); };
   const { delivery } = shipped;
   const address = delivery === undefined ? {} : { address: fileAddress(delivery.checkout.host, delivery.checkout.repository, delivery.docs.defaultBranch, delivery.checkout.path) };
-  const written = await writeSourceDecomposition({ source: chosen.source, record }, d, { goal: target, column: chosen.column, ...address }, recorded);
+  const written = await writeSourceDecomposition({ source: chosen.source, record }, d, { goal: target, column: chosen.column, ...address, qualifier: qualifierOf(own) }, recorded);
   if ('error' in written) return { status: written.status, message: written.error };
   const merge = mergesToo(deps, current, goal, body); // #1240
   const delivered = delivery === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {
