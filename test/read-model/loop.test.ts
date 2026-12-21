@@ -601,7 +601,7 @@ test('three kicks during one round run one more round, and stop() drops a pendin
   assert.equal(other.reads(), 1, 'the pending round never ran');
 });
 
-test('the ClickUp round runs after the others, and a failure in it stops none of them (#1251)', async (t) => {
+test('the loop runs the ClickUp round, and a failure in it is one error line, never a throw (#1251)', async (t) => {
   const db = await tempModel(t);
   const sprint = { name: 'sprint', team: '9001', scope: { space: '701', folders: ['801'], list: '901' } };
   const list = { id: '901', name: 'Sprint', deleted: false, archived: false, space: { id: '701' }, statuses: [{ status: 'to do', type: 'open', orderindex: 0 }] };

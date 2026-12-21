@@ -68,14 +68,17 @@ function stamp(deps: ClickupRoundDeps, sync: ClickupSyncDeps, key: string): void
 
 const isPassDue = (at: string | null | undefined, now: Date): boolean => !(now.getTime() - Date.parse(at ?? '') < CLICKUP_PASS_EVERY_MS);
 
-// A first sync (no cursor before it) is a pass already, since syncScope falls to passScope. A pass that fails after the sync stored rows still
-// names them, and the unwritten stamp keeps it due
+// A sync with no cursor before it is a pass already, since syncScope falls to passScope. An empty or lost scope never gets a cursor, so the
+// stamp alone spaces its passes: without it every round would pass it. A pass that fails after the sync stored rows still names them, and the
+// unwritten stamp keeps it due
 async function syncGroup(deps: ClickupRoundDeps, group: Group, sync: ClickupSyncDeps): Promise<void> {
   const first = deps.db.items.cursor(sync.source, group.key) === null;
+  const passDue = isPassDue(deps.db.scope(sync.source, group.key, 'pass')?.syncedAt, deps.now());
+  if (first && !passDue) return;
   let changed = (await syncScope(sync)).changed;
   try {
     if (first) stamp(deps, sync, group.key);
-    else if (isPassDue(deps.db.scope(sync.source, group.key, 'pass')?.syncedAt, deps.now())) {
+    else if (passDue) {
       changed = (await passScope(sync)).changed || changed;
       stamp(deps, sync, group.key);
     }

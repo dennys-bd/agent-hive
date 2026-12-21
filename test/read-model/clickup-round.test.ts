@@ -85,6 +85,24 @@ test('once the pass spacing has gone the round passes again and stamps it; a pas
   assert.deepEqual(round.errors, []);
 });
 
+test('an empty scope gets no cursor, so the stamp alone spaces its passes: none between them, one once they are due (#1251)', async (t) => {
+  const db = await tempModel(t);
+  await syncClickup(roundOn(db, () => fakeClickup({ [LIST_PATH]: [LIST], [TASKS]: [page([])] }).call).deps, [SPRINT]);
+  assert.equal(db.items.cursor(SOURCE, 'list:901'), null);
+  const idle = fakeClickup({});
+  const between = roundOn(db, () => idle.call);
+  between.at(1);
+  await syncClickup(between.deps, [SPRINT]);
+  assert.deepEqual(idle.paths, [], 'no pass before it is due');
+  const due = fakeClickup({ [LIST_PATH]: [LIST], [TASKS]: [page([])] });
+  const later = roundOn(db, () => due.call);
+  later.at(CLICKUP_PASS_EVERY_MS / MINUTE_MS);
+  await syncClickup(later.deps, [SPRINT]);
+  assert.equal(due.paths.filter((p) => p === LIST_PATH).length, 1);
+  assert.equal(stamped(db), new Date(START + CLICKUP_PASS_EVERY_MS).toISOString());
+  assert.deepEqual(later.errors, []);
+});
+
 test('two sources over one team and scope make one sync; another scope gets its own (#1251)', async (t) => {
   const db = await tempModel(t);
   const fake = fakeClickup({ [LIST_PATH]: [LIST], '/v2/list/902': [{ ...LIST, id: '902' }], [TASKS]: [page([task('a', 5)]), page([])] });
