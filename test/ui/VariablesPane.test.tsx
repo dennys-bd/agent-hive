@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
-import { CATALOGUE, type ItemsServer, LINT_INPUT, readOf, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
+import { CATALOGUE, type ItemsServer, json, LINT_INPUT, readOf, type SaveBody, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
@@ -33,7 +33,7 @@ test('the open file\'s header lists the cards, each with what the lint found, an
   expect(within(pane()).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual(['delivery', 'e2eCommand', 'reviewDepth', 'testCommand']);
   await waitFor(() => expect(within(row('e2eCommand')).getByText('falta · sem valor em agent-hive')).toHaveClass('text-destructive'));
   expect(within(row('reviewDepth')).getByText('no cabeçalho e nunca usada')).toHaveClass('text-waiting');
-  expect(within(row('delivery')).queryByRole('button')).not.toBeInTheDocument();
+  expect(within(row('delivery')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['tirar delivery do cabeçalho', 'editar delivery em configurações']);
   expect(screen.queryByRole('region', { name: 'embutidas' })).not.toBeInTheDocument();
 });
 
@@ -88,4 +88,17 @@ test('a file that is not markdown has no variables (#321, decision 3)', async ()
   fireEvent.click(screen.getByRole('tab', { name: 'slice.py' }));
   expect(await screen.findByText('nenhuma variável neste arquivo')).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'variáveis' })).not.toBeInTheDocument();
+});
+
+test('a name taken out of a clean text is saved at once, and "view as" turns both edits off (#1262)', async () => {
+  const user = userEvent.setup();
+  const saves: SaveBody[] = [];
+  stubItems(serverOf({ save: (_id, body) => { saves.push(body); return json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text })); } }));
+  render(<PluginsWindow />);
+  await open('build');
+  await user.click(within(row('reviewDepth')).getByRole('button', { name: 'tirar reviewDepth do cabeçalho' }));
+  await waitFor(() => expect(saves.map((save) => save.text)).toEqual([VARS_TEXT.replace('  - reviewDepth\n', '')]));
+  await user.click(screen.getByRole('radio', { name: 'hive-site' }));
+  expect(screen.getByRole('button', { name: '+ variável' })).toBeDisabled();
+  expect(within(row('delivery')).getByRole('button', { name: 'tirar delivery do cabeçalho' })).toBeDisabled();
 });

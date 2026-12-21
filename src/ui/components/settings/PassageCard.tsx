@@ -1,12 +1,14 @@
 import { PencilIcon } from 'lucide-react';
 import { type KeyboardEvent, useContext, useMemo } from 'react';
 import { renderPassages } from '../../../protocol-inserts';
-import { type RenderWorkspace, splitHeader, type TemplateError } from '../../../template';
+import { BUILT_INS, parseTemplate, type RenderWorkspace, splitHeader, type TemplateError } from '../../../template';
+import { namesRead } from '../../../template-variables';
 import { Confirm } from '@/components/Confirm';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { newDraft, newKey, type Protocol, type ProtocolPassageView, type SaveError } from '@/hooks/use-protocol';
 import { t } from '@/i18n';
+import { OpenSettingsContext } from '@/lib/open-settings';
 import { renderFor, WorkspaceValuesContext } from '@/lib/workspace-values';
 
 export interface PassageCardProps { protocol: Protocol; after: string; saved?: ProtocolPassageView; workspaces: readonly string[] }
@@ -49,6 +51,24 @@ function leftOutLines(saved: ProtocolPassageView | undefined): string[] {
   const { bodyLine } = splitHeader(saved.text);
   return Object.entries(saved.errors).flatMap(([workspace, errors]) =>
     errors.slice(0, 1).map((error) => t('settings.protocol.leftOutOf', { workspace, error: errorText(error, bodyLine) })));
+}
+
+const isBuiltIn = (name: string): boolean => (BUILT_INS as readonly string[]).includes(name);
+
+// #1262: a passage's header is not edited here, so its line names what the text reads, each leading to its form
+function PassageVariables({ text }: { text: string }) {
+  const openSettings = useContext(OpenSettingsContext);
+  const names = useMemo(() => [...namesRead(parseTemplate(text)).keys()].filter((name) => !isBuiltIn(name)), [text]);
+  if (names.length === 0) return null;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would bring a border and a legend; the group only names the variables
+    <div role="group" aria-label={t('settings.section.variables')} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+      <span aria-hidden="true">{t('settings.section.variables')}</span>
+      {names.map((name) => (
+        <Button key={name} type="button" size="xs" variant="outline" aria-label={`${t('variables.edit')} ${name}`} className="font-mono" onClick={() => openSettings({ section: 'variables', variable: name })}>{name}</Button>
+      ))}
+    </div>
+  );
 }
 
 function CardActions({ protocol, passageKey, isNew, isUnchanged, message, onSave }: ActionsProps) {
@@ -104,6 +124,7 @@ export function PassageCard({ protocol, after, saved, workspaces }: PassageCardP
       />
       {[...new Set(errors)].map((line) => <p key={line} role="alert" className="text-destructive">{line}</p>)}
       {saved?.orphan && <p className="text-waiting">{t('settings.protocol.orphan')}</p>}
+      <PassageVariables text={text} />
       <CardActions protocol={protocol} passageKey={passageKey} isNew={saved === undefined} isUnchanged={isUnchanged} message={message} onSave={save} />
     </article>
   );

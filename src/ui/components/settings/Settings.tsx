@@ -22,6 +22,7 @@ import { type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import { isFormSection, SETTINGS_SECTIONS, type SettingsView, unsavedKeys } from '@/lib/settings-sections';
 import { type SourceDraft, sourceColumnsUrl, draftFrom, filterOptionsUrl, projectsUrl, toSettingsBody, validateSettings, type SettingsDraft } from '@/lib/settings-form';
 import { deletionMessage, deletionMoves, flowTaskCount, type StageMove } from '@/lib/settings-stages';
+import { OpenSettingsContext } from '@/lib/open-settings';
 import { isRecording } from '@/lib/shortcut-bindings';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
 import type { FilterOptions, GithubAuthStatus, ProjectSummary, SettingsInfo, SettingsResult, State } from '../../../types';
@@ -85,7 +86,12 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
 
   const protocol = useProtocol(view.section === 'mcp'); // #1262: here, so a passage being written survives another section
   const variables = useVariables(view.section === 'variables'); // #1262: here for the same reason
-  const forms = useVariableForms(variables, opening?.variable);
+  const forms = useVariableForms(variables, opening?.variable, opening?.from);
+  // #1262: a passage's variable, from inside the page: the section changes, and each section's own unsaved text stays
+  const openWithin = (next: SettingsView): void => {
+    setView(next);
+    if (next.variable !== undefined) forms.show(next.variable);
+  };
   const isWriting = Object.keys(protocol.drafts).length > 0 || forms.isWriting;
   const changed = unsavedKeys(saved, draft);
   const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(isFormSection); // the others act on a live Hive (#181, #1262)
@@ -269,13 +275,14 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     <WorkspaceColorsContext.Provider value={colors}>
     <div ref={pageRef} data-settings-page="" className="fixed inset-0 z-40 flex flex-col bg-background text-foreground">
       <header className={`flex shrink-0 items-center gap-3 border-b pr-6 ${SETTINGS_CHROME}`}>
-        {onCancel && <Button type="button" variant="ghost" size="sm" className="[-webkit-app-region:no-drag]" disabled={saving} onClick={requestLeave}><ArrowLeftIcon />{t('settings.back')}</Button>}
+        {onCancel && <Button type="button" variant="ghost" size="sm" className="[-webkit-app-region:no-drag]" disabled={saving} onClick={requestLeave}><ArrowLeftIcon />{opening?.from?.template ?? t('settings.back')}</Button>}
         <span className="font-semibold text-lg leading-none">{t('settings.title')}</span>
       </header>
       <div className="flex min-h-0 flex-1">
         <SettingsNav offered={offered} current={view.section} entries={entries} onPick={(section) => setView({ section })} onPickEntry={pickEntry} />
         <main className="flex min-w-0 flex-1 flex-col">
           <div ref={scroller} className="flex-1 overflow-y-auto px-12 py-8">
+            <OpenSettingsContext.Provider value={openWithin}>
             <SectionContent
               key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
@@ -290,6 +297,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
                 onOpenSource: (id) => setView({ section: 'flow', source: id }), onAddSource: addSource, onOpenRules: () => setView({ section: 'rules' }),
               }}
             />
+            </OpenSettingsContext.Provider>
           </div>
           {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
         </main>

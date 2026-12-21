@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Variable } from '../../template-variables';
+import type { SettingsView } from '@/lib/settings-sections';
 import type { Variables } from '@/hooks/use-variables';
 import { type MessageKey, t } from '@/i18n';
 import { sendJson, WriteCancelled } from '@/lib/api';
@@ -11,6 +12,7 @@ export interface VariableForms {
   form?: { variable?: Variable; draft: VariableDraft; saved: VariableDraft }; // the open one
   kept?: VariableDraft; // a new variable left with changes
   refusal?: VariableRefused; isSaving: boolean;
+  into?: string; // #1262: the template whose header a new variable enters once created
   isWriting: boolean; // some form has changes, open or not
   closed?: { name?: string }; // a new object for every form closed: the row the focus goes to
   isUnsaved(name: string): boolean;
@@ -36,7 +38,8 @@ const isSame = (a: VariableDraft, b: VariableDraft): boolean => JSON.stringify(a
 
 /** The variables section's forms (#1262), held by Settings: one open at a time, and the changes of every form left open kept until they are
  * saved or cancelled. A form keeps its draft only while it differs from what is saved. */
-export function useVariableForms({ read, reload }: Variables, opening?: string): VariableForms {
+export function useVariableForms({ read, reload }: Variables, opening?: string, from?: SettingsView['from']): VariableForms {
+  const [origin, setOrigin] = useState(from?.list === undefined ? undefined : from); // until the new variable is created or cancelled
   const [open, setOpen] = useState(opening);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, VariableDraft>>(new Map());
   const [refusal, setRefusal] = useState<VariableRefused>();
@@ -49,14 +52,14 @@ export function useVariableForms({ read, reload }: Variables, opening?: string):
 
   const keep = (draft: VariableDraft | undefined): void => setDrafts((last) => new Map([...last].filter(([each]) => each !== key).concat(draft === undefined ? [] : [[key, draft]])));
   const show = (name: string | undefined): void => { setOpen(name); setRefusal(undefined); };
-  const write = async (name: string, failed: MessageKey, send: () => Promise<unknown>, next: string | undefined): Promise<void> => {
+  const write = async (name: string, failed: MessageKey, send: () => Promise<unknown>, next: string | undefined): Promise<boolean> => {
     setSaving(true);
     setRefusal(undefined);
     try {
       await send();
     } catch (err) {
       setRefusal(refusalOf(err, name, failed));
-      return;
+      return false;
     } finally {
       setSaving(false);
     }
@@ -65,18 +68,27 @@ export function useVariableForms({ read, reload }: Variables, opening?: string):
     show(undefined); // before the read: a variable just removed would open as a new one
     await reload();
     setClosed({ name: next });
+    return true;
   };
   const pathOf = (name: string): string => `/api/variables/${encodeURIComponent(name)}`;
   return {
-    form, refusal, isSaving, closed, isWriting: drafts.size > 0, kept: form !== undefined && key === NEW ? undefined : drafts.get(NEW),
+    form, refusal, isSaving, closed, into: origin?.template, isWriting: drafts.size > 0, kept: form !== undefined && key === NEW ? undefined : drafts.get(NEW),
     isUnsaved: (name) => drafts.has(name), show,
     change: (draft) => { setRefusal(undefined); keep(saved !== undefined && isSame(draft, saved) ? undefined : draft); },
-    cancel: () => { keep(undefined); show(undefined); setClosed({ name: variable?.name }); },
+    cancel: () => {
+      keep(undefined);
+      show(undefined);
+      setClosed({ name: variable?.name });
+      if (variable === undefined) setOrigin(undefined);
+    },
     save: async () => {
       if (form === undefined || read === undefined) return;
       const name = form.draft.name.trim();
       if (name === '') { setRefusal({ isName: true, text: t('variables.form.badName') }); return; } // no route has an empty name
-      await write(name, 'variables.form.notSaved', () => sendJson('PUT', pathOf(name), bodyOf(form.draft, variable, read)), name);
+      const isWritten = await write(name, 'variables.form.notSaved', () => sendJson('PUT', pathOf(name), bodyOf(form.draft, variable, read)), name);
+      if (!isWritten || variable !== undefined) return;
+      origin?.list?.(name);
+      setOrigin(undefined);
     },
     remove: async () => {
       if (variable === undefined || read === undefined) return;

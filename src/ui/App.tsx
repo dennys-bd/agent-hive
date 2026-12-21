@@ -21,6 +21,7 @@ import { useHiveState } from '@/hooks/use-hive-state';
 import type { FlowPickState } from '@/hooks/use-flow-pick';
 import { useSettingsInfo } from '@/hooks/use-settings-info';
 import { LOCALE } from '@/i18n';
+import { OpenSettingsContext } from '@/lib/open-settings';
 import type { SettingsView } from '@/lib/settings-sections';
 import { listenFrameKeys, runShortcut } from '@/lib/dock-layout';
 import { isViewStateLoaded } from '@/lib/view-state';
@@ -57,7 +58,8 @@ export function App() {
   const turnTipOff = useCallback(() => setIsTipOff(true), []);
   const isFullScreen = useFullScreen(); // #295: before any early return, so the setup form's Settings gets its insets too
 
-  const openLanguage = useCallback((language: LanguageId) => { setSettingsView({ section: 'editor', language }); setSettingsOpen(true); }, []);
+  const openSettings = useCallback((view: SettingsView): void => { setSettingsView(view); setSettingsOpen(true); }, []);
+  const openLanguage = useCallback((language: LanguageId) => openSettings({ section: 'editor', language }), [openSettings]);
   const setup = useAppSetup({ info, reload, state, connected, openLanguage });
   // The panel follows its task: gone from the Hive → closed. A task id is never reused by another task, so a stale selection can never open
   // on someone else's task.
@@ -96,7 +98,6 @@ export function App() {
   }), [info, reload]);
   if (settingsError) return <p className="p-4 pt-11 text-destructive">{settingsError}</p>;
   if (!info || !setup.language) return null;
-  const openSettings = (view: SettingsView): void => { setSettingsView(view); setSettingsOpen(true); };
   const sources = { sources: info.config?.comb.sources ?? [], hiveSource: info.config?.comb.hiveSource ?? true, createIn: info.config?.comb.createIn ?? HIVE_SOURCE, auth: info.config?.auth?.github ?? 'cli', onConfigure: (source: string) => openSettings({ section: 'flow', source }), onAdd: () => openSettings({ section: 'flow' }) } as const;
 
   const closeTab = closeTabSettings(info, reload, openSettings);
@@ -135,11 +136,13 @@ export function App() {
       <FullScreenContext.Provider value={isFullScreen}>
       <div className="contents" inert={settingsOpen}>
         <SetupProviders info={info} setup={setup} closeTab={closeTab} taskRefs={taskRefs}>
+          <OpenSettingsContext.Provider value={openSettings}>
           <ReviewerContext.Provider value={reviewer}>
             <SignalsContext.Provider value={signalsSettings}>
               <Dashboard state={state} effective={effective} selected={selected} locale={LOCALE[setup.language]} tick={tick} hasSource={(info.config?.comb.sources.length ?? 0) > 0} fileLinks fontFamily={terminalFontStack(info.config?.terminalFont ?? '')} sources={sources} onSelect={setSelected} onEditRules={() => openSettings({ section: 'rules' })} onAddWorkspace={() => openSettings({ section: 'workspaces' })} onOpenSettings={() => setSettingsOpen(true)} openShortcuts={() => openSettings({ section: 'shortcuts' })} onOpenFlowSettings={() => openSettings({ section: 'flow' })} onNewFlow={() => openSettings({ section: 'flow', newFlow: true })} sidebarsPerView={info.config?.sidebarsPerView} />
             </SignalsContext.Provider>
           </ReviewerContext.Provider>
+          </OpenSettingsContext.Provider>
         </SetupProviders>
       </div>
       </FullScreenContext.Provider>

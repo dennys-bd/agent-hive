@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
 import { ProtocolCard } from '@/components/settings/ProtocolCard';
 import { useProtocol } from '@/hooks/use-protocol';
+import { OpenSettingsContext } from '@/lib/open-settings';
 import { json, WORKSPACES } from './plugins-fixtures';
 import { PROTOCOL_READ, passageOf, stubProtocol, withPassages } from './protocol-fixtures';
 
@@ -187,4 +188,16 @@ test('apagar names the workspaces the saved passage is in, whatever the text typ
   await user.keyboard('{Escape}');
   await user.click(within(within(centre).getByRole('article', { name: 'p2' })).getByRole('button', { name: 'apagar' }));
   expect(await screen.findByText('Hoje ele não está no protocolo de nenhum workspace.')).toBeInTheDocument();
+});
+
+test('a passage names the variables its text reads, built-ins aside, and each opens its form (#1262)', async () => {
+  const user = userEvent.setup();
+  const onOpen = vi.fn();
+  stubProtocol({ read: () => withPassages(passageOf('p1', 'ask', 'In {{ workspace }} run {{ testCommand }}, then {{ previewHost }}.')) });
+  render(<OpenSettingsContext.Provider value={onOpen}><Window /></OpenSettingsContext.Provider>);
+  const passage = within(await screen.findByRole('article', { name: 'p1' }));
+  const chips = within(passage.getByRole('group', { name: 'variáveis' })).getAllByRole('button');
+  expect(chips.map((chip) => chip.textContent)).toEqual(['testCommand', 'previewHost']);
+  await user.click(chips[1]);
+  expect(onOpen).toHaveBeenCalledWith({ section: 'variables', variable: 'previewHost' });
 });

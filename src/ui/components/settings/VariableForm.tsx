@@ -140,7 +140,7 @@ function Definition({ form, uses, change }: PartProps & { uses: readonly Variabl
 }
 
 // The name: typed for a new variable, a title for a saved one, which no rename route changes
-function Top({ form: { draft, variable }, refused, change }: PartProps & { refused?: string }) {
+function Top({ form: { draft, variable }, refused, into, change }: PartProps & { refused?: string; into?: string }) {
   const errorId = useId();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (refused !== undefined) input.current?.focus(); }, [refused]);
@@ -149,6 +149,7 @@ function Top({ form: { draft, variable }, refused, change }: PartProps & { refus
     <div className="flex flex-wrap items-center gap-3">
       <Input ref={input} aria-label={t('variables.form.name')} aria-describedby={errorId} aria-invalid={refused !== undefined || undefined} value={draft.name} placeholder={t('variables.form.name')} spellCheck={false} className={`${INPUT} w-64`} onChange={(event) => change({ name: event.target.value })} />
       <span id={errorId} role="alert" className="text-destructive text-xs">{refused}</span>
+      {into !== undefined && <span className="text-muted-foreground text-xs">{t('variables.form.into', { template: into })}</span>}
     </div>
   );
 }
@@ -179,7 +180,7 @@ export function VariableForm({ forms, form, read, uses }: { forms: VariableForms
       ref={element} aria-label={variable === undefined ? t('variables.form.new') : t('variables.form.edit', { name: variable.name })} className="flex flex-col gap-4 px-5 py-4"
       onSubmit={(event) => { event.preventDefault(); if (!forms.isSaving && !isHeld(form.draft, form.saved)) void forms.save(); }}
     >
-      <Top form={form} refused={forms.refusal?.isName ? forms.refusal.text : undefined} change={change} />
+      <Top form={form} refused={forms.refusal?.isName ? forms.refusal.text : undefined} into={forms.into} change={change} />
       <div className="grid grid-cols-2 gap-8">
         <Values form={form} read={read} change={change} />
         <Definition form={form} uses={uses} change={change} />

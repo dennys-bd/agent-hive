@@ -1,9 +1,12 @@
+import { useContext, useEffect, useRef, useState } from 'react';
+import { listVariable, unlistVariable } from '../../../template-edit';
 import type { LintAnnotation } from '../../../template-lint';
 import { TierPicker } from '@/components/plugins/TierPicker';
 import { VariableList } from '@/components/plugins/VariableList';
 import { type Annotations, type EditorAnnotation, isAgent } from '@/hooks/use-annotations';
 import type { ItemEditor } from '@/hooks/use-item-editor';
-import { t } from '@/i18n';
+import { type MessageKey, t } from '@/i18n';
+import { OpenSettingsContext } from '@/lib/open-settings';
 import { isMarkdown } from '@/lib/template-view';
 
 interface PaneProps { editor: ItemEditor; annotations: Annotations; workspaces: readonly string[] }
@@ -16,14 +19,27 @@ const findingsOf = (list: readonly EditorAnnotation[], name: string): LintAnnota
   list.filter((a): a is LintAnnotation => !isAgent(a) && ROW_CHECKS.includes(a.check) && a.variable === name)
     .filter((a, index, all) => all.findIndex((other) => other.check === a.check) === index);
 
-// #1132: a specialist's tier sits above its variables, written through the item editor; a skill has none
+// #1132: a specialist's tier sits above its variables, written through the item editor; a skill has none. #1262: the column's two edits go the
+// same way, so a clean text saves at once and a dirty one waits for ⌘S
 function PaneBody({ editor, annotations, workspaces, path }: BodyProps) {
+  const openSettings = useContext(OpenSettingsContext);
+  const [error, setError] = useState<MessageKey>();
+  const list = (name: string): void => setError(editor.applyEdit(listVariable(editor.textOf(path), name)));
+  // Settings calls it after its own save, when this render is long past: the ref holds the last one's
+  const latest = useRef(list);
+  useEffect(() => { latest.current = list; });
+  const template = editor.item?.name ?? '';
+  const open = (name: string): void =>
+    openSettings({ section: 'variables', variable: name, from: { template, ...(name === '' ? { list: (created: string) => latest.current(created) } : {}) } });
   return (
     <>
       {editor.item?.kind === 'specialist' && <TierPicker editor={editor} path={path} />}
+      {error && <p role="alert" className="px-3 pt-3 text-destructive text-xs">{t(error)}</p>}
       <VariableList
         text={editor.textOf(path)} values={annotations.values} workspaces={workspaces} viewAs={editor.viewAs}
         findings={(name) => findingsOf(annotations.list, name)} onFinding={annotations.openAt}
+        isOff={editor.isReadOnly || editor.viewAs !== undefined || editor.isLocked}
+        onList={list} onUnlist={(name) => setError(editor.applyEdit(unlistVariable(editor.textOf(path), name)))} onOpen={open}
       />
     </>
   );
