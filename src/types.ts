@@ -806,6 +806,7 @@ export interface Task {
   autoByHand?: true; // #688: the user switched auto; the task properties never set it again
   auto: boolean; // a worker may pick it up on its own (#164, #573: was manual?: true, inverted); off, the fill never starts it and a delete-activity stage takes it only under nonAutoTasks (#496); every run by hand works on it as on any task
   workspace?: string; // a Comb workspace's name: chosen by hand, or frozen when the worktree was created (#179)
+  blockersReadAt?: string; // #1256: ISO time of the last start read (or its failed attempt) on a read-before-start source; the fill starts the task only while this is FRESH_READ_MS old or less
   columnWrite?: ColumnWrite; // set with every setColumn effect, cleared by the poll that confirms, overrides or outlives it (#889)
 }
 
@@ -984,6 +985,7 @@ export interface State {
   stages: Stage[]; // copied from the config's stages on boot and by setStages; the pipeline order (#286)
   transitions: Transition[]; // #134: copied from the config with the stages, on boot and by setStages
   workspaces: string[]; // the Comb's workspace names, from the config on boot and on every save (#179); what resolveWorkspace reads
+  readBeforeStart?: string[]; // #1256: names of the sources whose type reads a task live before it starts (READS_BEFORE_START), from the config on boot and on every save; optional so the State literals of the tests and an older state.json stay valid: absent reads as none
   sourceWorkspaces: Record<string, string>; // source name → its default workspace (#179, #180), from the config on boot and on every save
   workspaceColors: Record<string, string>; // #78: the Comb's workspace colours by name, from the config like workspaces; never from state.json
   workspaceMachines: Record<string, MachineId>; // #931: workspace name -> its machine, only for workspaces not on 'local'; from the config like workspaceColors; never from state.json
@@ -1988,7 +1990,7 @@ export type HiveEvent =
   | { type: 'setKeepAwake'; on: boolean } // the footer's keep-awake toggle, or the daemon clearing it after the holder failed (#226)
   | { type: 'tick' } // the server's poll timer while shutdown-when-done is armed (#233): the reducer's final step reads the clock
   | { type: 'setStages'; flows: Flow[]; moves?: Record<string, string> } // moves (#368): a stage this save removes → the new stage its tasks go to; absent = destinationOf's own rule. #134: the transitions travel with the stages; #564: in their flows, the reducer derives the flattened pair
-  | { type: 'setWorkspaces'; workspaces: string[]; sourceWorkspaces: Record<string, string>; commands: Record<string, string[]>; workspaceColors: Record<string, string>; workspaceMachines: Record<string, MachineId> } // like setStages: what the reducer resolves workspaces against (#179), and each workspace's command names (#300) and colour (#78), and machine (#931)
+  | { type: 'setWorkspaces'; workspaces: string[]; sourceWorkspaces: Record<string, string>; commands: Record<string, string[]>; workspaceColors: Record<string, string>; workspaceMachines: Record<string, MachineId>; readBeforeStart?: string[] } // like setStages: what the reducer resolves workspaces against (#179), and each workspace's command names (#300) and colour (#78), and machine (#931)
   | { type: 'setWorkspace'; taskId: string; workspace: string } // right-click › Workspace (#179)
   | { type: 'rateLimits'; agent: AgentId; ptyId?: string; rateLimits: RateLimits; replace?: boolean; account?: string } // account: the run's account for its agent's provider (#953), absent for the machine's login, the Hive's own reading and a pty with no entry; a Claude reading counts only on the selected account (#957). agent: whose plan (#929); no ptyId: the Hive's own reading; replace: the header's refresh, taken as read
   | { type: 'setAccounts'; accounts: AccountsConfig } // #957: from the config at boot and on a save that changed it
