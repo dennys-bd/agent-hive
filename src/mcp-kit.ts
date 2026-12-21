@@ -1,12 +1,14 @@
 // The answer and record helpers every tool module shares, out of mcp.ts for #333 so the optional tools can live apart.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { taskOfWorker } from './activities.js';
 import { correlationOf } from './fact-derive.js';
 import type { Drafter } from './benchmark/drafts.js';
 import type { FactLog, RecordInput, RefusalCode } from './facts.js';
 import type { MemoryStore } from './memory.js';
 import type { ReplyReviews } from './mcp-review.js';
+import { liveRecord } from './record-kit.js';
 import type { RelateOutcome } from './server-blockers.js';
-import type { BlockerChange, Config, Effect, Exec, HiveEvent, MemoryKind, Source, State } from './types.js';
+import type { BlockerChange, Config, Effect, Exec, HiveEvent, MemoryKind, Source, State, Task, Worker } from './types.js';
 
 export const OK = 'ok';
 export const UNKNOWN_WORKER_MESSAGE = 'unknown worker';
@@ -71,4 +73,33 @@ export async function recorded(deps: Pick<McpDeps, 'live' | 'facts'>, header: st
   const reason = answer[REFUSAL];
   written(reason ? { level: 'warn', outcome: 'refused', reason } : { level: 'info', outcome: 'ok', ...resultKeys(facts.keys) });
   return answer;
+}
+
+const RESULT_MAX_BYTES = 64 * 1024; // serialized, UTF-8
+const RESULT_OBJECT_MESSAGE = 'result must be a JSON object';
+const RESULT_SIZE_MESSAGE = `result, merged with the task's, is over ${RESULT_MAX_BYTES / 1024} KB serialized`;
+
+const isJsonObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Why a hive_done result is refused, or undefined: absent is fine, otherwise a JSON object that, merged into the task's current
+ * result, stays at most 64 KB serialized (a cap per call alone would let repeated calls grow the task without bound). */
+export function resultProblem(result: unknown, current: Record<string, unknown> | undefined): string | undefined {
+  if (result === undefined) return undefined;
+  if (!isJsonObject(result)) return RESULT_OBJECT_MESSAGE;
+  return Buffer.byteLength(JSON.stringify({ ...current, ...result }), 'utf8') > RESULT_MAX_BYTES ? RESULT_SIZE_MESSAGE : undefined;
+}
+
+// The worker and the task it holds (a stage run's or a free session's: its activity's first task, #629), from one live snapshot; none in a
+// local session. #339: hive_done's check and its message read the same stage
+export function workerTask(deps: Pick<McpDeps, 'live'>, ptyId: string): { state: State; worker: Worker; task: Task } | undefined {
+  const state = deps.live()?.state;
+  const worker = state?.workers.find((s) => s.runId === ptyId);
+  const task = state && worker ? taskOfWorker(state, worker) : undefined;
+  return state && worker && task ? { state, worker, task } : undefined;
+}
+
+// The result already in the live record of the task the worker runs (#629), for the merged size check.
+export function taskResult(deps: Pick<McpDeps, 'live'>, ptyId: string): Record<string, unknown> | undefined {
+  const held = workerTask(deps, ptyId);
+  return held && liveRecord(held.state, held.task)?.result;
 }
