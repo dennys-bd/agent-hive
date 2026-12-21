@@ -29,7 +29,7 @@ export const branchLabel = ({ marker, conditionText }: MapBranch): string =>
   marker === 'else' ? 'else' : `${marker === 'elsif' ? 'else if' : marker} ${conditionText}`;
 
 const valueWord = (value: ConditionValue | undefined): string => {
-  if (typeof value === 'boolean') return t(value ? 'plugins.variables.yes' : 'plugins.variables.no');
+  if (typeof value === 'boolean') return t(value ? 'variables.yes' : 'variables.no');
   return value === null || value === undefined ? 'null' : String(value);
 };
 const BARE_WORD: Partial<Record<ConditionTerm['op'], MessageKey>> = { hasValue: 'plugins.chain.op.hasValue', isBlank: 'plugins.chain.op.isBlank', isNo: 'plugins.chain.op.no' };

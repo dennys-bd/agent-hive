@@ -12,7 +12,7 @@ export const numberOf = (raw: string): number | undefined =>
 
 /** What an integer declaration accepts, in words. */
 export function acceptedWords({ min, max }: Range): string {
-  if (min !== undefined && max !== undefined) return t('plugins.variables.integer.between', { min, max });
-  if (min !== undefined) return t('plugins.variables.integer.min', { min });
-  return max === undefined ? t('plugins.variables.integer.any') : t('plugins.variables.integer.max', { max });
+  if (min !== undefined && max !== undefined) return t('variables.integer.between', { min, max });
+  if (min !== undefined) return t('variables.integer.min', { min });
+  return max === undefined ? t('variables.integer.any') : t('variables.integer.max', { max });
 }

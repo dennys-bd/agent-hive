@@ -243,7 +243,7 @@ test("the map's dot, the reviewer's next and a finding in the variables pane eac
   expect(openCard()).toBe('true');
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); // the menu: what is outside it is hidden from the roles while it is open
   close();
-  fireEvent.click(within(screen.getByRole('list', { name: 'variáveis' })).getByText('definida e nunca usada'));
+  fireEvent.click(within(screen.getByRole('list', { name: 'variáveis' })).getByText('no cabeçalho e nunca usada'));
   expect(openCard()).toBe('true');
 });
 

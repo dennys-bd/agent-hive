@@ -22,10 +22,11 @@ async function serve(t: TestContext, f: Fixture, stages: Stage[] = [], variables
   const store = createCustomStore({ home: f.home, pluginSource: f.pluginSource, workspaces: () => f.workspaces, onChange: () => undefined, log });
   const workspaces = f.workspaces.map((w) => ({ ...w, variables: variables[w.name] ?? {}, fork: null, nestedRepos: [], ...settings[w.name] }));
   registerPluginRoutes(app, {
-    requireLive: () => ({ runtime: { config: { baseBranch: 'main', gitlabHosts: ['git.example.com'], variables: {}, comb: { workspaces, flows: [{ stages }] } } } }),
+    requireLive: () => ({ runtime: { config: { baseBranch: 'main', gitlabHosts: ['git.example.com'], variables: {}, variableDefinitions: { mode: { type: 'list', values: ['a', 'b'] } }, comb: { workspaces, flows: [{ stages }] } } } }),
     store,
     home: f.home,
     pluginSource: f.pluginSource,
+    hive: [{ name: 'base', owner: 'hive', type: 'text', default: 'main', required: false }],
     log,
   });
   const server = app.listen(0, '127.0.0.1');
@@ -181,6 +182,10 @@ test("GET /api/lint-input answers each Hive item's variables (a user-created one
   ]);
   assert.deepEqual(read.scripts, ['scripts/check.mjs']);
   assert.deepEqual(read.variables, { 'agent-hive': { base: 'trunk' }, 'hive-site': {} }, '#621: each workspace\'s variables, by name');
+  assert.deepEqual(read.definitions, [
+    { name: 'base', owner: 'hive', type: 'text', default: 'main', required: false },
+    { name: 'mode', owner: 'user', type: 'list', values: ['a', 'b'], default: null, required: false },
+  ], '#1262: the Hive\'s and the user\'s, from where the render reads them');
 });
 
 test('the dismissed routes round-trip the keys per version, null the original; a malformed body is 400, an unknown id 404 with no folder made, an unknown version 404 (#327)', async (t) => {

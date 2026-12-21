@@ -1489,7 +1489,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerTelemetryRoutes(app, { telemetry, log }); // #761: outside requireLive, as the tour asks in setup mode too
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
-  registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, log });
+  registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, hive: hiveVariables, log });
   // #621: a workspace's variable values, saved one at a time from the plugins view on the POST /settings chain; only that workspace's plugin and protocol files re-render
   // One writer of hive.config.json for the routes that save one key at a time (#621, #1262): the file, then the live config
   const saveConfig = async (config: Config): Promise<void> => {

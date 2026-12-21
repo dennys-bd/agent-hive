@@ -6,7 +6,8 @@ import { checkOf, isAgent, useAnnotations } from '@/hooks/use-annotations';
 import { useItemEditor } from '@/hooks/use-item-editor';
 import { usePlugins } from '@/hooks/use-plugins';
 import { hasFix } from '@/lib/annotation-fix';
-import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, WORKSPACES } from './plugins-fixtures';
+import { VARIABLES_CHANGED } from '@/lib/workspace-values';
+import { CATALOGUE, type ItemsServer, json, LINT_INPUT, readOf, type SaveBody, stubItems, WORKSPACES } from './plugins-fixtures';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -172,4 +173,14 @@ test('after an edit took its span away, applying an agent fix writes nothing, ke
   expect(result.current.annotations.open?.title).toBe(stale.title);
   expect(result.current.editor.textOf('SKILL.md.liquid')).toBe(edited);
   expect(saves).toEqual([]);
+});
+
+test('a variable saved in Settings is read again by the editor, whose catalogue did not change (#1262)', async () => {
+  const server = serverOf(ONE);
+  stubItems(server);
+  const { result } = await opened();
+  await waitFor(() => expect(result.current.annotations.values.globals).toEqual({ reviewDepth: 'full' }));
+  server.lintInput = { ...LINT_INPUT, globals: { reviewDepth: 'light' } };
+  act(() => { window.dispatchEvent(new Event(VARIABLES_CHANGED)); });
+  await waitFor(() => expect(result.current.annotations.values.globals).toEqual({ reviewDepth: 'light' }));
 });

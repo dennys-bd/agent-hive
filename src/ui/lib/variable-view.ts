@@ -11,6 +11,8 @@ export type BuiltInName = (typeof BUILT_INS)[number];
 const MISSING = '—';
 const SOURCE: Record<ValueSource, MessageKey> = { workspace: 'variables.source.workspace', global: 'variables.source.global', default: 'variables.source.hive' };
 
+export const sourceWords = (source: ValueSource): string => t(SOURCE[source]);
+
 export const yesNo = (value: boolean): string => t(value ? 'variables.yes' : 'variables.no');
 export const valueWords = (value: VariableValue): string => {
   if (value === null) return t('variables.none');
@@ -39,7 +41,7 @@ export function valueLine(variable: Variable, levels: ValueLevels): ValueLine {
   const wrong = source === 'default' ? undefined : problemWords(variable, value);
   if (wrong !== undefined) return { text: valueWords(value), tone: 'bad', note: wrong };
   if (value === null && source === 'default') return { text: t('variables.none'), tone: 'none' };
-  return { text: valueWords(value), tone: value === null ? 'none' : 'set', note: t(SOURCE[source]) };
+  return { text: valueWords(value), tone: value === null ? 'none' : 'set', note: sourceWords(source) };
 }
 
 const userOf = ({ item, version }: VariableUse): string => {

@@ -3,7 +3,7 @@ import { isLintInput } from '@/hooks/use-annotations';
 import { getJson } from '@/lib/api';
 import type { WorkspaceRenders } from '@/lib/workspace-values';
 
-const NONE: WorkspaceRenders = { variables: {}, globals: {}, builtIns: {} };
+const NONE: WorkspaceRenders = { definitions: [], variables: {}, globals: {}, builtIns: {} };
 
 /** What each workspace's render reads (#1262), for a passage's card in Settings: the read the plugins view's lint makes. A failed one renders
  * with nothing, as there. */

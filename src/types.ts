@@ -2654,7 +2654,7 @@ export interface ForkBuiltIn { remote: string; pr: PrTarget; baseRemote: string 
 export interface BuiltIns { fork: ForkBuiltIn | null; baseBranch: string | null; nestedRepos: readonly string[]; gitlabHosts: readonly string[] }
 /** Each workspace's built-ins by its name (#742): what GET /api/lint-input answers beside `variables`. */
 export type WorkspaceBuiltIns = Record<string, BuiltIns>;
-export interface LintInputRead { catalogue: LintItem[]; scripts: string[]; variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns } // #1173: the config's global values, #621: each workspace's values, #742: its built-ins, by name
+export interface LintInputRead { catalogue: LintItem[]; scripts: string[]; definitions: Variable[]; /* #1262: the Hive's and the user's, which every render reads */ variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns } // #1173: the config's global values, #621: each workspace's values, #742: its built-ins, by name
 
 /** Where a variable is read (#1262): a Hive item, of one of its versions when `version` is there, or a protocol passage; the file's own lines. */
 export interface VariableUse { item?: string; version?: string; passage?: string; lines: number[] }

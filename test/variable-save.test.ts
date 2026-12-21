@@ -72,3 +72,8 @@ test('only the user\'s own variable can be removed (#1262)', () => {
   assert.equal(removalRefusal(saved, HIVE, 'nobody')?.code, 'unknown');
   assert.equal(removalRefusal(saved, HIVE, 'e2e'), undefined);
 });
+
+test('a name like __proto__ is an own entry, never the prototype (#1262)', () => {
+  const next = withVariable(config(), '__proto__', { create: true, definition: { type: 'text' }, global: 'x', workspaces: {} });
+  assert.deepEqual([Object.keys(next.variables), Object.keys(next.variableDefinitions), Object.getPrototypeOf(next.variables) === Object.prototype], [['__proto__'], ['__proto__'], true]);
+});

@@ -11,7 +11,8 @@ import { renderWorkspaceOf } from './fork.js';
 import { HIVE_ORIGIN, type ItemSources, itemId } from './item-sources.js';
 import { findItem, readCatalogueRead, readItem, readLintInput, type StageRef } from './items-catalogue.js';
 import type { Logger } from './log.js';
-import { type CatalogueItem, ITEM_KINDS, type LintInputRead, UPDATE_CHOICES, type VariableValue, type Workspace } from './types.js';
+import { definitionsOf, type Variable } from './template-variables.js';
+import { type CatalogueItem, ITEM_KINDS, type LintInputRead, UPDATE_CHOICES, type VariableDefinition, type VariableValue, type Workspace } from './types.js';
 
 const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
@@ -48,13 +49,14 @@ const MAX_KEY_LENGTH = 4096; // a key ends with its line's text, so it is as lon
 const DISMISSED = z.object({ version: z.string().nullable(), keys: z.array(z.string().max(MAX_KEY_LENGTH)).max(MAX_DISMISSED) });
 
 export interface PluginRouteDeps {
-  requireLive(res: Response): { runtime: { config: { baseBranch?: string; gitlabHosts: string[]; variables: Record<string, VariableValue>; comb: { workspaces: readonly Pick<Workspace, 'name' | 'path' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>[]; flows: readonly { stages: readonly StageRef[] }[] } } } } | undefined;
+  requireLive(res: Response): { runtime: { config: { baseBranch?: string; gitlabHosts: string[]; variables: Record<string, VariableValue>; variableDefinitions: Record<string, VariableDefinition>; comb: { workspaces: readonly Pick<Workspace, 'name' | 'path' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>[]; flows: readonly { stages: readonly StageRef[] }[] } } } } | undefined;
   store: CustomStore;
   home: string;
   pluginSource: string;
+  hive: readonly Variable[]; // the plugin's own definitions (#1262)
   log: Pick<Logger, 'error' | 'warn'>;
 }
-type Renders = Pick<LintInputRead, 'variables' | 'globals' | 'builtIns'>;
+type Renders = Pick<LintInputRead, 'definitions' | 'variables' | 'globals' | 'builtIns'>;
 type Handle = (req: Request, res: Response, sources: ItemSources, stages: readonly StageRef[], renders: Renders) => Promise<void>;
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -81,8 +83,11 @@ function route(deps: PluginRouteDeps, handle: Handle) {
     try {
       const { config } = current.runtime;
       const rendered = config.comb.workspaces.map((w) => renderWorkspaceOf(config, w));
-      // #621, #742: the lint input's values and built-ins, by workspace name, from the one helper the plugin render uses
-      const renders: Renders = { variables: Object.fromEntries(rendered.map((w) => [w.name, w.variables])), globals: config.variables, builtIns: Object.fromEntries(rendered.map((w) => [w.name, w.builtIns])) };
+      // #621, #742, #1262: what a render reads, by workspace name, from the one helper the plugin render uses
+      const renders: Renders = {
+        definitions: definitionsOf(deps.hive, config.variableDefinitions), globals: config.variables,
+        variables: Object.fromEntries(rendered.map((w) => [w.name, w.variables])), builtIns: Object.fromEntries(rendered.map((w) => [w.name, w.builtIns])),
+      };
       await handle(req, res, { home: deps.home, pluginSource: deps.pluginSource, workspaces: config.comb.workspaces }, config.comb.flows.flatMap((f) => f.stages), renders);
     } catch (err) {
       deps.log.error(`plugins: ${req.method} ${req.path} failed: ${errorMessage(err)}`);

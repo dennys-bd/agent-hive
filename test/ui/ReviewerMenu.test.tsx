@@ -139,14 +139,14 @@ test("an agent annotation's card carries the agent mark, its title and body, and
   expect(within(card).getByRole('button', { name: 'dispensar' })).toBeEnabled();
   expect(within(card).queryByRole('button', { name: 'aplicar correção' })).not.toBeInTheDocument();
   const depth = within(screen.getByRole('list', { name: 'variáveis' })).getByRole('listitem', { name: 'reviewDepth' });
-  expect(depth).toHaveTextContent('definida e nunca usada');
+  expect(depth).toHaveTextContent('no cabeçalho e nunca usada');
   expect(depth).not.toHaveTextContent(ON_DEPTH.title);
 });
 
 test('without a scope (a non-markdown file) review now is disabled (#329)', async () => {
   const user = userEvent.setup();
   const review = { config: SAVED, running: false, canReview: false, now: vi.fn(), set: vi.fn() };
-  const annotations = { list: [], values: { variables: {}, globals: {}, builtIns: {} }, writeValue: vi.fn(), writeGlobal: vi.fn(async () => undefined), review, canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn() } satisfies Annotations;
+  const annotations = { list: [], values: { definitions: [], variables: {}, globals: {}, builtIns: {} }, review, canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn() } satisfies Annotations;
   render(<ReviewerMenu annotations={annotations} workspaces={[]} />);
   await user.click(screen.getByRole('button', { name: 'revisor · nenhuma anotação' }));
   expect(await screen.findByRole('button', { name: 'revisar agora' })).toBeDisabled();
@@ -155,8 +155,7 @@ test('without a scope (a non-markdown file) review now is disabled (#329)', asyn
 
 const annotationsOf = (severities: readonly ('red' | 'yellow')[]): Annotations => ({
   list: severities.map((severity, line): AgentAnnotation => ({ line, severity, title: `t${line}`, body: 'b', source: 'agent', kind: 'advice' })),
-  values: { variables: {}, globals: {}, builtIns: {} },
-  writeValue: vi.fn(), writeGlobal: vi.fn(async () => undefined),
+  values: { definitions: [], variables: {}, globals: {}, builtIns: {} },
   review: { config: SAVED, running: false, canReview: true, now: vi.fn(), set: vi.fn() },
   canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn(),
 });

@@ -4,6 +4,7 @@ import type { Variables } from '@/hooks/use-variables';
 import { type MessageKey, t } from '@/i18n';
 import { sendJson, WriteCancelled } from '@/lib/api';
 import { bodyOf, draftOf, type VariableDraft } from '@/lib/variable-form';
+import { VARIABLES_CHANGED } from '@/lib/workspace-values';
 
 export interface VariableRefused { isName: boolean; text: string }
 export interface VariableForms {
@@ -59,6 +60,7 @@ export function useVariableForms({ read, reload }: Variables, opening?: string):
     } finally {
       setSaving(false);
     }
+    window.dispatchEvent(new Event(VARIABLES_CHANGED));
     keep(undefined);
     show(undefined); // before the read: a variable just removed would open as a new one
     await reload();

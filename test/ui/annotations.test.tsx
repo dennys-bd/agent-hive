@@ -98,14 +98,14 @@ test('the text, the map and the variables pane show the same annotation, and all
   const pane = screen.getByRole('list', { name: 'variáveis' });
   const dot = within(nav).getByRole('button', { name: 'anotações neste bloco' }); // a header line's annotation: on the first block
   expect(dot).toHaveAttribute('data-severity', 'yellow');
-  expect(within(within(pane).getByRole('listitem', { name: 'reviewDepth' })).getByText('definida e nunca usada')).toBeInTheDocument();
+  expect(within(within(pane).getByRole('listitem', { name: 'reviewDepth' })).getByText('no cabeçalho e nunca usada')).toBeInTheDocument();
   fireEvent.click(dot);
   const card = within(margin()).getByRole('article', { name: HEADLINE });
   const dismiss = within(card).getByRole('button', { name: 'dispensar' });
   await waitFor(() => expect(dismiss).toBeEnabled());
   fireEvent.click(dismiss);
   expect(within(nav).queryByRole('button', { name: 'anotações neste bloco' })).not.toBeInTheDocument();
-  expect(within(pane).queryByText('definida e nunca usada')).not.toBeInTheDocument();
+  expect(within(pane).queryByText('no cabeçalho e nunca usada')).not.toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'anotações' })).not.toBeInTheDocument();
   expect(view().decorations.some((d) => d.options.inlineClassName === 'template-annotation-yellow')).toBe(false);
   await waitFor(() => expect(server.dismissed).toEqual({ 'hive:build@mine': ['SKILL.md.liquid\0unused\0unused variable reviewDepth\0  reviewDepth: { default: full }'] }));
@@ -177,8 +177,7 @@ type Stub = Annotations & { passage?(request: string, line: number): void };
 function marginOf(extra: Partial<Stub> = {}, canFix = true): Stub {
   const annotations: Stub = {
     list: [LINT_FIX, LINT_ADVICE, AGENT_FIX, AGENT_ADVICE],
-    values: { variables: {}, globals: {}, builtIns: {} },
-    writeValue: vi.fn(), writeGlobal: vi.fn(async () => undefined),
+    values: { definitions: [], variables: {}, globals: {}, builtIns: {} },
     review: { config: { ...REVIEWER_DEFAULTS, when: 'demand' }, running: false, canReview: true, now: vi.fn(), set: vi.fn() },
     canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn(), passage: vi.fn(), ...extra,
   };

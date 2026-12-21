@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { Variable } from '../../../template-variables';
 import type { VariableKind, VariablesRead, VariableUse } from '../../../types';
 import { Confirm } from '@/components/Confirm';
-import { ChoiceSelect } from '@/components/plugins/ChoiceSelect';
+import { ChoiceSelect } from '@/components/settings/ChoiceSelect';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
