@@ -1,16 +1,13 @@
 import type { StoredSourceItem } from '../read-model/source-items.js';
-import type { ProjectItem, SourceItem } from '../types.js';
+import type { ProjectItem } from '../types.js';
 import { rowFieldsOf } from './item-listing.js';
 import { type JiraSourceConfig, taskOf } from './jira-listing.js';
 import { NO_CATEGORIES } from './jira-relations.js';
-import { isHidden } from './jira-tree.js';
 
 type Stored = Pick<StoredSourceItem, 'item' | 'values'>;
 
-/** Why the Hive does not take the issue (#827), in listItems' order: the filter's rules, then a parent `epics: hide` takes off. The task
- * must carry its tree (withTree), or no parent has children. */
-export const outOf = (task: SourceItem, isFiltered: boolean, source: Pick<JiraSourceConfig, 'epics'>): ProjectItem['out'] =>
-  isFiltered ? 'filter' : isHidden(task, source) ? 'epic' : undefined;
+/** Why the Hive does not take the issue (#827): only the filter's rules; an epic always shows (#1303). */
+export const outOf = (isFiltered: boolean): ProjectItem['out'] => (isFiltered ? 'filter' : undefined);
 
 /** A stored Jira issue as a project row (#826), its parent named by the parent's key: the field write's `row` now, and 6.2's view (#827). The id is the key; the itemId the adapter's own,
  * namespaced by source.ts as every row is. No pull requests and no blockers: the row shows none, so no blocker's category is read (#828). */

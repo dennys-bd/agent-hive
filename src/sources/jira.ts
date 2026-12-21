@@ -17,7 +17,7 @@ import { jiraProject } from './jira-project.js';
 import { type JiraCall, type JiraIssueRead, editComment, postComment, postTransition, readComments, readIssue, readLinkTypes, readMyself, readStatuses, readTransitions } from './jira-queries.js';
 import { type CategoryOf, checkLinkTypes, findBlockers, linkedIds, NO_CATEGORIES, relate, type RelationsContext, storedCategories } from './jira-relations.js';
 import { byIssueKey, reconcileProject, syncProject } from './jira-sync.js';
-import { inPlace, isHidden, treeLinks, withTree } from './jira-tree.js';
+import { inPlace, treeLinks, withTree } from './jira-tree.js';
 
 export type { JiraSourceConfig } from './jira-listing.js';
 
@@ -69,7 +69,7 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     call, blockingTypes: source.blockingLinkTypes, categories: (ids) => categoriesOf(cred, ids),
     keep: (read) => {
       const { task, isOwn } = keep(cred, read);
-      return { task, isListed: isOwn && isListed(task, source, columns, cred.displayName) && !isHidden(task, source) };
+      return { task, isListed: isOwn && isListed(task, source, columns, cred.displayName) };
     },
   });
 
@@ -111,8 +111,7 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     try {
       const { task, isOwn } = await readTask(cred, itemId);
       if (!isOwn) return { reason: 'project', item: task.item };
-      // a parent epics: hide takes off is judged as filtered, as on GitHub: it keeps its entry
-      return { reason: isListed(task, source, columns, cred.displayName) && !isHidden(task, source) ? 'listing' : 'filter', entry: task };
+      return { reason: isListed(task, source, columns, cred.displayName) ? 'listing' : 'filter', entry: task };
     } catch (err) {
       if (err instanceof JiraNotFoundError) return { reason: 'gone' };
       throw err;
@@ -196,7 +195,7 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     return {
       call, agile: deps.agile, source, keep: (read) => keep(cred, read), setColumn: moveTo,
       labels: () => (db === undefined ? [] : storedLabels(db.items, rowsOf(cred), source.project)),
-      isListed: (task) => isListed(task, source, columns, me) && !isHidden(task, source), isFiltered: (task) => isFiltered(task, source, me),
+      isListed: (task) => isListed(task, source, columns, me), isFiltered: (task) => isFiltered(task, source, me),
     };
   }
 

@@ -7,7 +7,7 @@ import { blockersOf, type OtherOf, otherIds, othersOf, type RowsStore } from './
 import { clickupLinks, clickupMembers } from './clickup-tree.js';
 import type { TreeLinks } from './github-tree.js';
 import { openBlockers } from './jira-relations.js';
-import { groupUnderParents, isHidden, withTree } from './jira-tree.js';
+import { groupUnderParents, withTree } from './jira-tree.js';
 import { facetsOf, type StoredRow, textOf, withTaskProps } from './item-listing.js';
 
 export type ClickupSourceConfig = Extract<SourceConfig, { type: 'clickup' }>;
@@ -63,19 +63,17 @@ function storedTasks(store: RowsStore, source: ListedSource, columns: Columns): 
   return { stored, links, tasks: stored.map((s) => withTree(taskOf(s, source, columns, otherOf), links.get(s.item.nodeId), source)) };
 }
 
-const inColumns = (tasks: readonly SourceItem[], source: ListedSource, columns: Columns): SourceItem[] =>
-  groupUnderParents(tasks.filter((task) => isCited(task, columns))).filter((task) => !isHidden(task, source));
+const inColumns = (tasks: readonly SourceItem[], columns: Columns): SourceItem[] =>
+  groupUnderParents(tasks.filter((task) => isCited(task, columns)));
 
-/** The scope's stored tasks in a cited column, in the listing's order, each child right after its parent in its column, without the parents
- * `epics: hide` takes off. */
+/** The scope's stored tasks in a cited column, in the listing's order, each child right after its parent in its column. */
 export const listedTasks = (store: RowsStore, source: ListedSource, columns: Columns): SourceItem[] =>
-  inColumns(storedTasks(store, source, columns).tasks, source, columns);
+  inColumns(storedTasks(store, source, columns).tasks, columns);
 
 /** A poll's listing, the filter applied, with the tree members it left out (#1213): the stored tasks of a listed task's tree. One archived or
- * deleted in ClickUp has left the store, and so the tree. Under `epics: hide`, none. */
+ * deleted in ClickUp has left the store, and so the tree. */
 export function listedWithTree(store: RowsStore, source: ListedSource & Pick<ClickupSourceConfig, 'filter'>, columns: Columns, me: string | undefined): { tasks: SourceItem[]; tree: SourceTree } {
   const { stored, links, tasks: all } = storedTasks(store, source, columns);
-  const tasks = inColumns(all, source, columns).filter((task) => isListed(task, source, columns, me));
-  if (source.epics === 'hide') return { tasks, tree: { members: [], children: {} } };
+  const tasks = inColumns(all, columns).filter((task) => isListed(task, source, columns, me));
   return { tasks, tree: clickupMembers({ stored, links, all, listed: tasks }, (task) => isFiltered(task, source, me)) };
 }

@@ -8,7 +8,7 @@ import { lostReason, passScope, syncScope } from './clickup-sync.js';
 import { lostText } from './clickup-structure.js';
 import { clickupLinks } from './clickup-tree.js';
 import { viewFields, viewStatuses } from './jira-project.js';
-import { isHidden, withTree } from './jira-tree.js';
+import { withTree } from './jira-tree.js';
 
 /** What the view reads (#1254): the read model under the account's rows key, the scope, the source and the name `@me` reads as. */
 export interface ClickupProjectContext {
@@ -44,10 +44,10 @@ export async function clickupProject(ctx: ClickupProjectContext, options: ReadOp
   const links = clickupLinks(stored, source);
   // The table nests a row under the row whose shown id its parent names; ClickUp stores the parent by its internal id
   const keyOf = new Map(stored.map((s) => [s.item.nodeId, s.item.key]));
-  // The tree is read over the whole listing, as listItems does: epics: hide needs a parent's children to mark it
+  // The tree is read over the whole listing, as listItems does: epics: show needs a parent's children to stamp it
   const items = stored.map((s): ProjectItem => {
     const entry = withTree(taskOf(s, source, columns, otherOf), links.get(s.item.nodeId), source);
-    const out = isFiltered(entry, source, me) ? 'filter' : isHidden(entry, source) ? 'epic' : undefined;
+    const out = isFiltered(entry, source, me) ? 'filter' : undefined;
     const parent = s.item.parentId === null ? undefined : keyOf.get(s.item.parentId);
     return { ...clickupProjectItem(s, entry, out), ...(parent === undefined ? {} : { parent }) };
   });

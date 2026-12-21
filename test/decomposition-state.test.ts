@@ -60,7 +60,7 @@ test('closeTask takes a local goal whose decomposition is written even while its
   assert.deepEqual(effects.flatMap((e) => (e.type === 'kill' ? [e.ptyId] : [])), [ptyId]);
 });
 
-// #556: the stamp the route sends for a goal whose source runs epics: show or hide
+// #556: the stamp the route sends for a goal whose source runs epics: show
 const EPIC: NonNullable<Item['epic']> = { follows: 'aheadThenBehind', switchAt: 'spec', deleteActivity: false };
 const goalOf = (state: State) => state.tasks.find((t) => t.item.itemId === ID);
 

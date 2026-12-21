@@ -17,7 +17,7 @@ import { mainFlows } from './fixtures/main-flow.js';
 
 // #30: not a new source's keys, so draftFrom visibly reads them; switchAt on STAGES' second stage
 const sentOf = (body: SettingsBody) => flatten(body.flows ?? []);
-const EPICS = { epics: 'hide', epicFollows: 'ahead', switchAt: 'dev', epicDeleteActivity: false } as const;
+const EPICS = { epics: 'run', epicFollows: 'ahead', switchAt: 'dev', epicDeleteActivity: false } as const;
 
 // A saved run command (#300), two env entries so the draft's lines keep their order
 const FRONT_LINE = 'pnpm run dev -- --port $PORT';
@@ -74,7 +74,7 @@ const CONFIG: Config = {
   reviewer: REVIEWER_DEFAULTS, mcp: MCP_DEFAULTS, accounts: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS,
 };
 const withSources = (sources: SourceConfig[]): Config => ({ ...CONFIG, comb: { ...CONFIG.comb, sources } });
-const GH_ROW = { name: 'work', savedName: 'work', qualifyId: false, prefix: '', type: 'github', owner: 'acme', number: '6', repository: '', filter: [], taskProps: { defaults: { workspace: 'hive', auto: true }, rules: [] }, epics: 'hide', epicFollows: 'ahead', epicDeleteActivity: false, switchAt: '', jira: EMPTY_JIRA };
+const GH_ROW = { name: 'work', savedName: 'work', qualifyId: false, prefix: '', type: 'github', owner: 'acme', number: '6', repository: '', filter: [], taskProps: { defaults: { workspace: 'hive', auto: true }, rules: [] }, epics: 'run', epicFollows: 'ahead', epicDeleteActivity: false, switchAt: '', jira: EMPTY_JIRA };
 const info = (config?: Config, configured = true): SettingsInfo => ({ configured, home: '/home', config, language: config?.language ?? 'en', tools: [], agents: [{ agent: 'claude', available: true }] });
 // id is generated per row (React key material, never sent to the server): every literal comparison strips it out.
 // #877: a stage draft's judge row carries a React id of its own
@@ -280,7 +280,7 @@ test('each source row carries its epics keys (#30): switchAt loaded as its stage
   const saved = draftFrom(info(CONFIG));
   const [work] = saved.sources;
   const dev = saved.stages[1];
-  assert.deepEqual([work.epics, work.epicFollows, work.switchAt], ['hide', 'ahead', dev.id]);
+  assert.deepEqual([work.epics, work.epicFollows, work.switchAt], ['run', 'ahead', dev.id]);
   assert.deepEqual(toSettingsBody(saved).sources?.[0], CONFIG.comb.sources[0], 'an untouched form saves what it loaded');
   const switchAt = (draft: SettingsDraft): string | undefined => toSettingsBody(draft).sources?.[0].switchAt;
   assert.equal(switchAt({ ...saved, stages: saved.stages.map((s) => (s.id === dev.id ? { ...s, name: 'develop' } : s)) }), 'develop', 'the rename carries it');
@@ -901,8 +901,8 @@ test('a saved clickup source goes back unchanged, its shared keys stay editable,
   const row = draft.sources[1];
   assert.deepEqual(row.clickup, { team: '9001', scope: { space: '701', folders: ['801'], list: '901' }, createList: '901', subtasks: true });
   assert.deepEqual(toSettingsBody(draft).sources, [GITHUB_SOURCE, CLICKUP_SAVED]);
-  const edited = { ...draft, sources: draft.sources.map((s) => (s.id === row.id ? { ...s, epics: 'hide' as const } : s)) };
-  assert.deepEqual(toSettingsBody(edited).sources?.[1], { ...CLICKUP_SAVED, epics: 'hide' });
+  const edited = { ...draft, sources: draft.sources.map((s) => (s.id === row.id ? { ...s, epics: 'show' as const } : s)) };
+  assert.deepEqual(toSettingsBody(edited).sources?.[1], { ...CLICKUP_SAVED, epics: 'show' });
   assert.deepEqual([sourceColumnsUrl(draft, row), filterOptionsUrl(draft, row)], [undefined, undefined]);
   assert.equal(draft.sources[0].clickup, undefined);
 });

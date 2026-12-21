@@ -358,8 +358,8 @@ test('the goal\'s file is read on its machine under FILE_MAX: a machine that ans
   assert.deepEqual([refused.status, await refused.json()], [413, { error: 'o decomposition.md passa de 256 KB' }]);
 });
 
-test('POST on a GitHub goal under epics show or hide stamps it an epic with its source\'s epicFollows and switchAt, after done and right before the approve (#556)', async (t) => {
-  for (const epics of ['show', 'hide'] as const) {
+test('POST on a GitHub goal under epics show stamps it an epic with its source\'s epicFollows and switchAt, after done and right before the approve (#556)', async (t) => {
+  for (const epics of ['show'] as const) {
     const { url, events } = await routes(t, { sources: [{ ...GITHUB_ENTRY, epics }] });
     assert.equal((await post(url, CHOICE)).status, 200, epics);
     assert.deepEqual(events.slice(-3), [

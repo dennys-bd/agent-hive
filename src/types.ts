@@ -1029,10 +1029,10 @@ export interface State {
   error?: string;
 }
 
-/** What the GitHub adapter does with an issue that has sub-issues (#30): run = a regular task the Hive runs; show = listed with its children, stamped
- * `item.epic`, never run, its stage computed from its children's (#31, src/epic-follow.ts); hide = dropped, only its sub-issues are tasks.
- * The parser and the source's select read EPICS_MODES. */
-export const EPICS_MODES = ['run', 'show', 'hide'] as const;
+/** What a source does with an issue that has children (#30, #1303): run = a regular task the Hive runs; show = "don't run" in the UI:
+ * listed with its children, stamped `item.epic`, never run, its stage computed from its children's (#31, src/epic-follow.ts).
+ * An epic always shows; the value keeps its #30 name. The parser and the source's select read EPICS_MODES. */
+export const EPICS_MODES = ['run', 'show'] as const;
 export type EpicsMode = (typeof EPICS_MODES)[number];
 /** Which child an epic's stage follows (#30, computed by #31): the furthest behind, the furthest ahead, or ahead up to switchAt and behind after. */
 export const EPIC_FOLLOWS = ['behind', 'ahead', 'aheadThenBehind'] as const;
@@ -2378,8 +2378,8 @@ export interface ProjectBuiltins { status?: number; labels?: number; assignees?:
 /** A pull request linked to a project item, as the source reads it (#756). */
 export interface ProjectPr { number: number; url: string; state: PrState; checks?: Signal; draft?: true } // draft: #757, read by the repository list
 
-/** One issue of a source's project, unfiltered (#756). `out` only when the source's filter or `epics: hide` keeps it from the Hive; an
- * uncited column is not `out`, the UI knows it from the stages. Field values are keyed by field name: number for number fields, `done/total`
+/** One issue of a source's project, unfiltered (#756). `out` only when the source's filter keeps it from the Hive (#1303: an epic always
+ * shows); an uncited column is not `out`, the UI knows it from the stages. Field values are keyed by field name: number for number fields, `done/total`
  * for progress, an ISO date for dates, else text. `body` is what a task created from it starts with. */
 export interface ProjectItem {
   itemId: string; // namespaced like Item.itemId
@@ -2394,7 +2394,7 @@ export interface ProjectItem {
   workspaceHint?: string; // from a task-props rule only, as on a listed task (#688)
   fields: Record<string, string | number>;
   pullRequests: ProjectPr[];
-  out?: 'filter' | 'epic';
+  out?: 'filter';
   createdAt?: string; // ISO, the issue's own dates (#756, addendum 2); closedAt only on a closed issue
   updatedAt?: string;
   closedAt?: string;

@@ -71,9 +71,6 @@ export function withTree(task: SourceItem, links: TreeLinks | undefined, source:
   return { ...task, item: { ...task.item, ...treeFields(links), ...epic } };
 }
 
-/** Whether `epics: hide` takes the task off the source: any task with children, which stay tasks. */
-export const isHidden = (task: SourceItem, source: Pick<Epics, 'epics'>): boolean => source.epics === 'hide' && (task.item.children ?? []).length > 0;
-
 /** The tasks with each parent's children right after it, depth first, as GitHub's groupUnderEpics: only a child in its parent's column follows it.
  * The rest keep their order; a cycle leaves its tasks rootless, so they come last, each once. */
 export function groupUnderParents(tasks: readonly SourceItem[]): SourceItem[] {

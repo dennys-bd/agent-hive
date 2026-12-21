@@ -132,10 +132,7 @@ test('an archived child never reaches a listed item\'s links; under show a membe
   }
 });
 
-test('hide reads no member and answers an empty tree; a tree of tasks alone answers one too (#1213)', async () => {
-  const hiding = await source({ items: page([listed(1, { subs: [2, 3] }), listed(2, { parent: 1 })]) }, { epics: 'hide' });
-  await hiding.adapter.listItems();
-  assert.deepEqual([hiding.adapter.tree?.(), hiding.count()], [{ members: [], children: {} }, 0]);
+test('a tree of tasks alone answers an empty tree (#1213)', async () => {
   const whole = await source({ items: page([listed(1, { subs: [2] }), listed(2, { parent: 1 })]) });
   await whole.adapter.listItems();
   assert.deepEqual([whole.adapter.tree?.(), whole.count()], [{ members: [], children: {} }, 0]);

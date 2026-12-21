@@ -26,7 +26,7 @@ import { compareTasks, lostReason, writeLost } from './clickup-sync.js';
 import { clickupLinks } from './clickup-tree.js';
 import type { StoredRow } from './item-listing.js';
 import { type ItemRows, writeItem, writeListing } from './item-sync.js';
-import { inPlace, isHidden, withTree } from './jira-tree.js';
+import { inPlace, withTree } from './jira-tree.js';
 
 export type { ClickupSourceConfig } from './clickup-listing.js';
 
@@ -146,7 +146,7 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: task.item };
   const entry = withLinks(ctx, store, rows, task);
   storeOverOwnRow(ctx, rowsKey, itemId, rows); // #1256: so the next round's listing does not bring back the row this read replaced
-  const isShown = read.archived !== true && isListed(entry, source, columns, cred.name) && !isHidden(entry, source);
+  const isShown = read.archived !== true && isListed(entry, source, columns, cred.name);
   return { reason: isShown ? 'listing' : 'filter', entry };
 }
 
@@ -222,12 +222,11 @@ function relations(ctx: Context, cred: ClickupCredential): RelationsContext {
   const store = storeOf(ctx, cred);
   return {
     call: deps.call, team: source.team, ...(store === undefined ? {} : { store }),
-    // #1258: a parent epics: hide takes off is no listed task, here as in the listing
     entryOf: (read, otherOf) => {
       const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
       const stored = othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds]));
       const entry = withLinks(ctx, store, rows, taskOf(rows, source, columns, (id) => otherOf(id) ?? stored(id)));
-      return read.archived !== true && isListed(entry, source, columns, cred.name) && !isHidden(entry, source) ? entry : undefined;
+      return read.archived !== true && isListed(entry, source, columns, cred.name) ? entry : undefined;
     },
   };
 }

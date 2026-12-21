@@ -48,7 +48,7 @@ function columnOf(fields: CreateFields): string {
   return fields.column;
 }
 
-// Read live: an epic under epics: hide is no task and is still a parent, and a gone one is a refusal with nothing written
+// Read live: a gone epic is a refusal with nothing written
 async function readParent(call: JiraCall, id: string): Promise<Parent> {
   // a malformed id would fail in issuePath as a plain error, a 502; it is the caller's input, so a 400 with nothing sent
   if (!isIssueRef(id)) throw new CreateRefusedError(`parent ${id} is not a Jira issue id or key`);

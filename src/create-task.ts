@@ -152,8 +152,8 @@ export const parentMessage = (name: string): string => `parent must be an issue 
 type Hierarchy = { issueType?: string; parent?: string };
 
 // #831: a type's name for a type with issue types, and the parent's itemId for a type whose tasks nest (#1259: ClickUp's nest with no
-// types). issueType is checked first, so both on a GitHub source answer its message. The parent need not be a task in the state (an epic
-// under epics: hide is none); the adapter reads it and the type live, so only the shape is checked here
+// types). issueType is checked first, so both on a GitHub source answer its message. The parent need not be a task in the state; the
+// adapter reads it and the type live, so only the shape is checked here
 function hierarchyOf(body: unknown, entry: Pick<SourceConfig, 'name' | 'type'>): Hierarchy | Refusal {
   const { issueType, parent } = (body ?? {}) as { issueType?: unknown; parent?: unknown };
   if (issueType === undefined && parent === undefined) return {};
