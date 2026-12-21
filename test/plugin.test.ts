@@ -221,7 +221,7 @@ test('a shipped template comes back byte for byte once a workspace value is set 
 
 const DECOMPOSITION_VALUES: Record<string, string> = { specsDir: 'design/specs', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', decompositionLabel: 'tree' };
 
-test('/hive:decomposition declares its own variables, interpolated where used, and reads no reference, no Hive tool but hive_task (#7) and no runner tool (#430)', async () => {
+test('/hive:decomposition declares its own variables, interpolated where used, and reads no reference, no Hive tool but hive_task and hive_handoff (#7) and no runner tool (#430)', async () => {
   const text = await skillText('decomposition');
   assert.doesNotMatch(text, /docsRepo|conventions\.md|CLAUDE\.md|AGENTS\.md|hiveLanguage/, 'no docsRepo (a nested docs repo is reached through specsDir), no reference, no agent instructions file by name');
   for (const tool of ['hive_done', 'hive_ask', 'hive_conventions', 'hive_stop', 'AskUserQuestion']) assert.ok(!text.includes(tool), `the skill names ${tool}: the protocol says when to call the Hive's tools`);
@@ -265,7 +265,7 @@ const BUILD_VALUES: Record<string, string> = {
   uiCheck: 'run pnpm start and capture each screen as docs/ui-check.md says', testCommand: 'pnpm test',
 };
 
-test('/hive:build declares its own variables, interpolated where used, and reads no reference: no docsRepo, no source, no Hive tool but hive_task (#7) and hive_update (F5F62API-3), no model, no slices and no agent instructions file by name (#431)', async () => {
+test('/hive:build declares its own variables, interpolated where used, and reads no reference: no docsRepo, no source, no Hive tool but hive_task and hive_handoff (#7) and hive_update (F5F62API-3), no model, no slices and no agent instructions file by name (#431)', async () => {
   const text = await skillText('build');
   assert.doesNotMatch(text, /docsRepo|conventions\.md|reference\/|CLAUDE\.md|AGENTS\.md|hiveLanguage/, 'no docsRepo (a nested docs repo is reached through the folders), no reference a user of the skill cannot see or edit, no agent instructions file by name');
   assert.doesNotMatch(text, /gh issue/, 'the task is read through the Hive, whatever its source');
@@ -291,14 +291,14 @@ test('/hive:build declares its own variables, interpolated where used, and reads
   const rendered = renderedFor(text);
   assert.doesNotMatch(rendered, /\{\{|\{%/, 'no Liquid is left');
   assert.doesNotMatch(rendered, /## Conventions/, 'no list of values: each is interpolated where it is used');
-  for (const part of ['Plan: under `docs/hive/plans`', 'else under `docs/hive/specs`', '`docs/hive/design/design-handoff.md`', 'Walkthrough: under `docs/hive/walkthroughs`', 'Write `docs/hive/walkthroughs/<YYYY-MM-DD>-<slug>.md`, in English']) assert.ok(rendered.includes(part), part);
+  for (const part of ['Plan: under `docs/hive/plans`', 'else under `docs/hive/specs`', 'Walkthrough: under `docs/hive/walkthroughs`', 'Write `docs/hive/walkthroughs/<YYYY-MM-DD>-<slug>.md`, in English']) assert.ok(rendered.includes(part), part);
   for (const part of ['Talk in', 'The test command, wherever', 'Run the app and capture']) assert.ok(!rendered.includes(part), `with no value, nothing says ${part}`);
 });
 
 test('/hive:build rendered with a value for each variable carries each where it is used; another workspace keeps the defaults (#431)', async () => {
   const text = valued(await skillText('build'), BUILD_VALUES);
   const mine = renderedFor(text);
-  for (const part of ['Plan: under `design/plans`', 'else under `design/specs`', '`design/screens/design-handoff.md`', 'Walkthrough: under `design/walkthroughs`', 'Write `design/walkthroughs/<YYYY-MM-DD>-<slug>.md`, in Spanish', 'Talk in Portuguese.',
+  for (const part of ['Plan: under `design/plans`', 'else under `design/specs`', 'Walkthrough: under `design/walkthroughs`', 'Write `design/walkthroughs/<YYYY-MM-DD>-<slug>.md`, in Spanish', 'Talk in Portuguese.',
     'The test command, wherever this skill says so, is `pnpm test`.', 'Run the app and capture its screens as this says: run pnpm start and capture each screen as docs/ui-check.md says.']) assert.ok(mine.includes(part), part);
   const other = renderedFor(text, 'b');
   assert.ok(!other.includes('Talk in') && other.includes('Write `docs/hive/walkthroughs/') && !other.includes('The test command, wherever'), 'b keeps the defaults');
@@ -331,7 +331,7 @@ test('/hive:pr takes build notes from the invoking prompt into the body when the
 // #432: plan interpolates each value where it is used, reads no reference and plans no slices: the build makes one diff and one PR
 const PLAN_VALUES: Record<string, string> = { specsDir: 'design/specs', plansDir: 'design/plans', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', featureFlags: 'always', testCommand: 'pnpm test' };
 
-test('/hive:plan declares its own variables, interpolated where used, and reads no reference: no docsRepo, no Hive tool but hive_task, no slices and no agent instructions file by name (#432)', async () => {
+test('/hive:plan declares its own variables, interpolated where used, and reads no reference: no docsRepo, no Hive tool but hive_task and hive_handoff, no slices and no agent instructions file by name (#432)', async () => {
   const text = await skillText('plan');
   assert.doesNotMatch(text, /docsRepo|conventions\.md|reference\/|CLAUDE\.md|AGENTS\.md|hiveLanguage|designsDir/, 'no docsRepo, no reference a user of the skill cannot see or edit, no agent instructions file by name; the design reaches the plan through the spec');
   assert.doesNotMatch(text, /gh issue/, 'the task is read through the Hive, whatever its source');
@@ -361,7 +361,7 @@ test('/hive:plan rendered with a value for each variable carries each where it i
 // #434: spec interpolates each value where it is used, reads no reference and no source of its own, and cuts no slices
 const SPEC_VALUES: Record<string, string> = { specsDir: 'design/specs', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', featureFlags: 'always', humanApproval: 'true' };
 
-test('/hive:spec declares its own variables, interpolated where used, and reads no reference: no docsRepo, no source, no Hive tool but hive_task, no runner tool, no slices and no agent instructions file by name (#434)', async () => {
+test('/hive:spec declares its own variables, interpolated where used, and reads no reference: no docsRepo, no source, no Hive tool but hive_task and hive_handoff, no runner tool, no slices and no agent instructions file by name (#434)', async () => {
   const text = await skillText('spec');
   assert.doesNotMatch(text, /docsRepo|conventions\.md|reference\/|CLAUDE\.md|AGENTS\.md|hiveLanguage/, 'no docsRepo, no reference a user of the skill cannot see or edit, no agent instructions file by name');
   assert.doesNotMatch(text, /gh issue|gh api|GH_REPO/, 'the task is read through the Hive, whatever its source');
@@ -531,7 +531,7 @@ test('hive:designer is a template: it declares its conventions, and a workspace 
   const delivered = parseTemplate(rendered);
   assert.deepEqual([Object.hasOwn(delivered.header, 'variables'), Object.hasOwn(delivered.header, 'basedOn')], [false, false]);
   assert.equal(delivered.header.name, 'designer');
-  for (const part of ['`docs/hive/design/<screen>.hv.html`', '`docs/hive/design/design-handoff.md`', 'in English (its headings too, except the first line']) assert.ok(rendered.includes(part), part);
+  for (const part of ['`docs/hive/design/<screen>.hv.html`', '`docs/hive/design/design-handoff.md`', 'in English: the Hive writes the headings']) assert.ok(rendered.includes(part), part);
   assert.doesNotMatch(rendered, /<YYYY-MM-DD>-<slug>/, 'one living folder, never dated per task (#743)');
   const body = rendered.replace(/^---\n[\s\S]*?\n---\n/, '');
   assert.doesNotMatch(body, /design.system/i, 'with designSystem unset, nothing about a design system is said (#439)');
@@ -542,7 +542,7 @@ test('hive:designer is a template: it declares its conventions, and a workspace 
 test('hive:designer rendered with a value for each convention carries each where it is used; another workspace keeps the defaults (#416, #439)', async () => {
   const text = valued(await agentText('designer'), DESIGNER_VALUES);
   const mine = renderedFor(text);
-  for (const part of ['`design/screens/<screen>.hv.html`', '`design/screens/design-handoff.md`', 'in Spanish (its headings too, except the first line', 'Talk in Portuguese.',
+  for (const part of ['`design/screens/<screen>.hv.html`', '`design/screens/design-handoff.md`', 'in Spanish: the Hive writes the headings', 'Talk in Portuguese.',
     'The design system, `docs/design-system.md`, then each file it names', "the design system's, `docs/design-system.md`, and, when a screen departs on purpose from the design system or a pattern the other screens set, why;", "the design system's path, `docs/design-system.md`,", 'writes `hv-tokens.css` from the token files']) {
     assert.ok(mine.includes(part), part);
   }
@@ -557,7 +557,8 @@ test('hive:designer works in rounds: a round ends with what changed, the commit 
     assert.ok(text.includes(part), part);
   }
   assert.doesNotMatch(text, /on every run/, 'nothing is written on every run');
-  assert.match(text, /```markdown\n## Design handoff: /, 'the handoff model is inline, its first line the one later stages look for');
+  assert.match(text, /save it with `hive_handoff`, kind `design`/, 'the Hive writes the format (#1262)');
+  assert.doesNotMatch(text, /## Design handoff:/, 'the designer describes no format');
   assert.match(text, /are the repository's rules, in its agent instructions file/, 'where and how the commit is made is the repository\'s');
   assert.ok(text.includes('## Existing screens first') && text.includes("wait for the user's answer before writing it"), 'a new file is proposed, never written on its own');
   assert.match(text, /When rules disagree, the most specific wins: what the user says in the round; the instructions at `\{\{ designsDir \}\}`;/, 'the repository and its designs folder win over the plugin\'s rules (#439)');
@@ -801,9 +802,10 @@ test('hive:system-designer has four modes, draws a proposal into the living diag
   const text = await agentText('system-designer');
   const prose = flat(text);
   for (const mode of ['create', 'update', 'sync', 'handoff']) assert.match(text, new RegExp(`^\\| ${mode} \\|`, 'm'), `${mode} is a mode`);
-  for (const part of ['## Existing work first', '## Sync', '## Handoff', '## System design handoff', '`{{ systemDesignsDir }}/system-design-handoff.md`',
+  for (const part of ['## Existing work first', '## Sync', '## Handoff', '`{{ systemDesignsDir }}/system-design-handoff.md`',
     'No mark tells a proposed part from a built one', "wait for the user's answer before writing it", '`proposal from request`', 'Only when the request asks for a file']) assert.ok(prose.includes(part), part);
-  assert.match(text, /```markdown\n## System design handoff: /, 'the handoff model is inline, its first line the one a later stage looks for');
+  assert.match(text, /save it with `hive_handoff`, kind `systemDesign`/, 'the Hive writes the format (#1262)');
+  assert.doesNotMatch(text, /## System design handoff:/, 'the system designer describes no format');
   assert.doesNotMatch(text, /^## Commit$/m, 'the commit is part of the handoff');
   assert.doesNotMatch(prose, /never shows a part you did not find in the code/, 'the code rule follows the mode');
   assert.ok(renderedFor(text).includes('`docs/hive/system-design/system-design-handoff.md`'), 'the handoff file sits in the living folder');
@@ -815,7 +817,7 @@ test('hive:designer keeps one living folder and hands off a text by default, des
   const text = await agentText('designer');
   const prose = flat(text);
   for (const part of ['One living folder, never dated per task', 'No mark tells a proposed screen from a built one', 'Only when the request asks for a file',
-    "Your answer ends with the design handoff's text", 'always `## Design handoff`: later stages find it by that line']) assert.ok(prose.includes(part), part);
+    'your answer ends with the fields']) assert.ok(prose.includes(part), part);
   assert.doesNotMatch(text, /gh issue|On the issue/, 'the designer posts nothing to the task\'s source: the calling session passes the design handoff on (#438)');
   assert.doesNotMatch(text, /<folder>\/handoff\.md|`handoff\.md`|<YYYY-MM-DD>-<slug>/, 'the dated folder and its handoff.md are gone');
 });
@@ -833,12 +835,5 @@ test('hive:design-reviewer takes the living folder and the round\'s screens, and
   assert.match(text, /```markdown\n## Design Review\n/, 'the output model is fenced, so its headings are not the agent\'s own');
   assert.ok(design.includes('exits 1 when it does not') && design.includes('exits 2 when it could not run'), 'design.md says what each exit of the check means');
   assert.doesNotMatch(await agentText('designer'), /[^`]the handoff[^`]|the design folder/, 'the designer names the design handoff and the designs folder as the glossary does');
-});
-
-test('/hive:build finds the design handoff in {result.design}, else in design-handoff.md when the branch added or changed it, else on the issue (#743)', async () => {
-  const rendered = renderedFor(await skillText('build'));
-  for (const part of ['`{result.design}`', '`docs/hive/design/design-handoff.md`', '--diff-filter=AM', '`## Design handoff`']) assert.ok(rendered.includes(part), part);
-  assert.ok(!rendered.includes('`handoff.md` under'), 'no handoff.md under a dated folder');
-  assert.match(rendered, /its key in the task's `result` \(`plan`, `spec`,\s+`walkthrough`\)/, 'the design handoff has its own order');
 });
 
