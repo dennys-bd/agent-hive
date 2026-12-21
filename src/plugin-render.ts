@@ -9,14 +9,14 @@ import { prepareCodexWorkspace, removeCodexWorkspace } from './agents/codex-home
 import { copilotPluginDir, prepareCopilotWorkspace, removeCopilotWorkspace } from './agents/copilot-plugin.js';
 import { mainFiles } from './custom-versions.js';
 import { renderWorkspaceOf } from './fork.js';
-import { HIVE_VARIABLES_FILE } from './hive-variables.js';
+import { HIVE_VARIABLES_FILE, readHiveVariables } from './hive-variables.js';
 import { HIVE_ORIGIN, listFiles, versionFiles } from './item-sources.js';
 import { readCatalogue } from './items-catalogue.js';
 import type { Logger } from './log.js';
 import { deliveredHeader, deliveredName, hasCapabilities, hasDeclarations, type ParsedTemplate, parseTemplate, type RenderResult, renderTemplate, type RenderWorkspace } from './template.js';
 import { PLUGIN_ROOT } from './template-refs.js';
 import { hasTier, TIER_ONLY_FOR_SUBAGENTS } from './template-tier.js';
-import type { AgentId, CatalogueItem, Tier, TierCells, VariableValue, Workspace } from './types.js';
+import type { AgentId, CatalogueItem, Tier, TierCells, VariableDefinition, VariableValue, Workspace } from './types.js';
 
 export const PLUGINS_DIR = 'plugins'; // <home>/plugins/<workspace>
 const DIR_MODE = 0o700; // under the home, this user's only
@@ -34,6 +34,7 @@ export interface RenderConfig {
   baseBranch?: string;
   gitlabHosts: string[];
   variables: Record<string, VariableValue>;
+  variableDefinitions: Record<string, VariableDefinition>; // #1262
   agentTiers: Record<AgentId, TierCells>;
   comb: { workspaces: readonly Pick<Workspace, 'name' | 'path' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>[] };
 }
@@ -272,7 +273,8 @@ async function sweep(ctx: Ctx, config: RenderConfig): Promise<void> {
 async function writeAll(ctx: Ctx, config: RenderConfig, only?: readonly string[]): Promise<void> {
   await mkdir(ctx.root, { recursive: true, mode: DIR_MODE });
   const items = await readCatalogue({ home: ctx.home, pluginSource: ctx.pluginSource, workspaces: config.comb.workspaces });
-  for (const workspace of config.comb.workspaces) if (only === undefined || only.includes(workspace.name)) await writeOne(ctx, items, renderWorkspaceOf(config, workspace), config.agentTiers);
+  const hive = readHiveVariables(ctx.pluginSource, ctx.log); // from the plugin this render reads: a run home's is its experiment's pinned one
+  for (const workspace of config.comb.workspaces) if (only === undefined || only.includes(workspace.name)) await writeOne(ctx, items, renderWorkspaceOf(config, workspace, hive), config.agentTiers);
   if (only === undefined) await sweep(ctx, config);
 }
 

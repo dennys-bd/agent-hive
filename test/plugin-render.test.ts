@@ -14,12 +14,11 @@ import { PLUGIN_ROOT } from '../src/template-refs.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
 import { tempDir } from './temp-dir.js';
 import { toWire } from '../src/wire-path.js';
+import { HIVE_VARIABLES } from './variables.js';
 
 // Each workspace's plugin folder (#316): the shipped plugin, the workspace's versions over it, every template rendered for it
-const X_TEMPLATE = [
-  '---', 'name: x', 'description: X', 'variables:', '  delivery:', '    values: [stacked, single]', '    default: single', '    workspaces:', '      a: stacked', '---',
-  '{% if delivery == "stacked" %}A{% else %}B{% endif %}', '',
-].join('\n');
+const X_TEMPLATE = ['---', 'name: x', 'description: X', 'variables:', '  - delivery', '---', '{% if delivery == "stacked" %}A{% else %}B{% endif %}', ''].join('\n');
+const DEFINED: RenderConfig['variableDefinitions'] = { delivery: { type: 'list', values: ['stacked', 'single'] } };
 const BROKEN_X = '---\nname: x\ndescription: X\n---\n{{ missing }}\n'; // its body starts on line 5; strictVariables refuses it there
 const Y_SKILL = '---\nname: y\ndescription: Y\n---\nY.\n';
 const DESIGNER = '---\nname: designer\ndescription: Designs.\n---\nYou design.\n';
@@ -36,7 +35,11 @@ async function rig(t: TestContext, shipped: Record<string, string> = SHIPPED): P
   return { home, source, codex, repo, logs, create };
 }
 
-const config = (repo: string, ...names: string[]): RenderConfig => ({ gitlabHosts: [], variables: {}, agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces: names.map((name) => ({ name, path: repo, variables: {}, fork: null, nestedRepos: [] })) } });
+// Workspace a takes X's A branch by its own value; every other one has none and takes the else
+const config = (repo: string, ...names: string[]): RenderConfig => ({
+  gitlabHosts: [], variables: {}, variableDefinitions: DEFINED, agentTiers: AGENT_TIERS_DEFAULT,
+  comb: { workspaces: names.map((name) => ({ name, path: repo, variables: name === 'a' ? { delivery: 'stacked' } : ({} as Record<string, string>), fork: null, nestedRepos: [] })) },
+});
 const version = (home: string, item: string, name: string, workspaces: string[], files: Record<string, string>, from: string | null = 'original') =>
   put(join(home, 'custom', 'hive', item, name), { 'version.json': JSON.stringify({ name, from, workspaces }), ...Object.fromEntries(Object.entries(files).map(([path, text]) => [`files/${path}`, text])) });
 const text = (r: Rig, workspace: string, path: string): Promise<string> => readFile(join(pluginRenderPath(r.home, workspace), path), 'utf8');
@@ -64,7 +67,7 @@ test('with no version and no user item, a workspace\'s folder is the shipped plu
   const rooted = (path: string, raw: string): string => (deliveredName(path).endsWith('.md') ? raw.split(PLUGIN_ROOT).join(pluginRenderPath(r.home, 'a')) : raw);
   const expected = Object.fromEntries(Object.entries(shipped).map(([path, bytes]) => {
     if (!isTemplate(path, decode(bytes))) return [path, Buffer.from(rooted(path, decode(bytes))).toString('base64')];
-    const result = renderTemplate(parseTemplate(decode(bytes)), { name: 'a', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
+    const result = renderTemplate(parseTemplate(decode(bytes)), { name: 'a', variables: {}, globals: {}, definitions: HIVE_VARIABLES, builtIns: NO_BUILT_INS });
     if (!result.ok) return assert.fail(`${path}: ${result.errors[0]?.message}`);
     return [deliveredName(path), Buffer.from(rooted(path, result.text)).toString('base64')];
   }));
@@ -248,17 +251,21 @@ test('the HIVE_PLUGIN_ROOT placeholder becomes the workspace\'s absolute folder 
   assert.ok(codexCopy.includes(`${dir}/scripts/check-hv.mjs`), 'Codex reads the same absolute path');
 });
 
-test('a workspace\'s value renders in its own folder where the template has no entry for it; an entry of the template still wins (#621, decision 3)', async (t) => {
-  const r = await rig(t);
-  await r.create().write({ gitlabHosts: [], variables: {}, agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces: [{ name: 'a', path: r.repo, variables: { delivery: 'single' }, fork: null, nestedRepos: [] }, { name: 'b', path: r.repo, variables: { delivery: 'stacked' }, fork: null, nestedRepos: [] }] } });
-  assert.ok((await text(r, 'a', 'skills/x/SKILL.md')).endsWith('\n---\nA\n'), 'a\'s own entry, stacked, over its value');
-  assert.ok((await text(r, 'b', 'skills/x/SKILL.md')).endsWith('\n---\nA\n'), 'b renders its value, where the default would give B');
+test('a workspace\'s value renders in its own folder, over the global one, and the plugin\'s own definitions reach every render (#621, #1262)', async (t) => {
+  const r = await rig(t, { ...SHIPPED, 'variables.yaml': 'mood: { type: text, default: calm }\n', 'skills/z/SKILL.md.liquid': '---\nname: z\ndescription: Z\n---\n{{ mood }}\n' });
+  const base = config(r.repo, 'a', 'b', 'c');
+  const own: Record<string, RenderConfig['variables']> = { a: { delivery: 'single' }, b: {}, c: { mood: 'bold' } };
+  await r.create().write({ ...base, variables: { delivery: 'stacked' }, comb: { workspaces: base.comb.workspaces.map((w) => ({ ...w, variables: own[w.name] })) } });
+  assert.deepEqual(r.logs, []);
+  const ends = async (name: string, skill: string): Promise<string | undefined> => (await text(r, name, `skills/${skill}/SKILL.md`)).split('\n').at(-2);
+  assert.deepEqual([await ends('a', 'x'), await ends('b', 'x')], ['B', 'A'], 'a\'s own value over the global one, which b reads');
+  assert.deepEqual([await ends('a', 'z'), await ends('c', 'z')], ['calm', 'bold']);
 });
 
 test('each workspace renders with its built-ins from the config: its fork, its base branch over the config\'s, its nested repos (#742)', async (t) => {
   const reads = '---\nname: x\ndescription: X\n---\n{% if fork %}{{ fork.remote }} {{ fork.pr }}{% else %}none{% endif %} {{ baseBranch }} {{ nestedRepos | join: "," }}\n';
   const r = await rig(t, { ...SHIPPED, 'skills/x/SKILL.md.liquid': reads });
-  await r.create().write({ baseBranch: 'main', gitlabHosts: [], variables: {}, agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces: [
+  await r.create().write({ baseBranch: 'main', gitlabHosts: [], variables: {}, variableDefinitions: {}, agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces: [
     { name: 'a', path: r.repo, variables: {}, fork: { remote: 'upstream', pr: 'ask', sync: 'github' }, nestedRepos: ['docs'], baseBranch: 'devtest' },
     { name: 'b', path: r.repo, variables: {}, fork: null, nestedRepos: [] },
   ] } });
@@ -268,7 +275,7 @@ test('each workspace renders with its built-ins from the config: its fork, its b
 
 test('a fork workspace\'s rendered /hive:pr reads its original\'s remote; a plain one has no fork rule (#742)', async (t) => {
   const r = await rig(t);
-  await r.create(pluginSource()).write({ gitlabHosts: [], variables: {}, agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces: [
+  await r.create(pluginSource()).write({ gitlabHosts: [], variables: {}, variableDefinitions: {}, agentTiers: AGENT_TIERS_DEFAULT, comb: { workspaces: [
     { name: 'a', path: r.repo, variables: {}, fork: { remote: 'upstream', pr: 'original' }, nestedRepos: [] },
     { name: 'b', path: r.repo, variables: {}, fork: null, nestedRepos: [] },
   ] } });

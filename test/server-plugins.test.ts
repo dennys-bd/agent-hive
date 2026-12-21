@@ -164,17 +164,17 @@ test('the update routes: GET previews, POST applies and answers the version read
 test("GET /api/lint-input answers each Hive item's variables (a user-created one's from its first version), each workspace skill with none, and the plugin's scripts (#327)", async (t) => {
   const f = await fixture(t);
   await put(f.pluginSource, {
-    'skills/build/SKILL.md': '---\nname: build\ndescription: Build it\nvariables:\n  base: { default: main }\n---\n{{ base }}\n',
+    'skills/build/SKILL.md': '---\nname: build\ndescription: Build it\nvariables:\n  - base\n---\n{{ base }}\n',
     'scripts/check.mjs': 'process.exit(0);\n',
   });
   const { base } = await serve(t, f, [], { 'agent-hive': { base: 'trunk' } });
   assert.equal((await call(base, 'POST', '/api/items', { kind: 'skill', name: 'own' }))[0], 201);
-  const own = '---\nname: own\ndescription: mine\nvariables:\n  mode: { default: a }\n---\n{{ mode }}\n';
+  const own = '---\nname: own\ndescription: mine\nvariables:\n  - mode\n---\n{{ mode }}\n';
   assert.equal((await call(base, 'PUT', `${at('hive:own')}/files`, { version: 'mine', path: 'SKILL.md', text: own }))[0], 200);
   const [status, body] = await call(base, 'GET', '/api/lint-input');
   const read = body as LintInputRead;
   assert.equal(status, 200);
-  assert.deepEqual(read.catalogue.map((i) => [i.origin, i.kind, i.name, i.variables.map((v) => v.name)]), [
+  assert.deepEqual(read.catalogue.map((i) => [i.origin, i.kind, i.name, i.variables]), [
     ['hive', 'specialist', 'architect', []],
     ['hive', 'skill', 'build', ['base']],
     ['hive', 'skill', 'own', ['mode']],

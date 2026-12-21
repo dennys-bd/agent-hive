@@ -349,18 +349,18 @@ export function createServer(deps: ServerDeps): HiveServer {
   const passages = createPassageStore(home); // #336: the user's protocol passages, rendered into every workspace's protocol files
   // #621, #742: a protocol render reads a workspace's values and built-ins from the config activate is writing, which live holds only once
   // activate returns, else from the live one
+  // #459: a run home's daemon renders from its experiment's pinned plugin, the main Hive from its own shipped one
+  const shippedPlugin = renderSource(home, pluginSource());
+  const hiveVariables = readHiveVariables(shippedPlugin, log); // #1262: the Hive's own definitions; the folder does not change while the server runs
   let activating: Config | undefined;
   const renderOf = (name: string): RenderWorkspace => {
     const config = activating ?? live?.runtime.config;
     const workspace = config && workspaceByName(config, name);
-    return config && workspace ? renderWorkspaceOf(config, workspace) : { name, variables: {}, globals: {}, builtIns: NO_BUILT_INS };
+    return config && workspace ? renderWorkspaceOf(config, workspace, hiveVariables) : { name, variables: {}, globals: {}, definitions: hiveVariables, builtIns: NO_BUILT_INS };
   };
   const protocolFor = protocolRenderer(passages, log, renderOf);
   const memory = createMemoryStore(home, (name) => live !== undefined && workspaceByName(live.runtime.config, name) !== undefined, log, protocolFor);
   const workerLsp = createWorkerLsp({ home, log }); // #803: one language-server plugin per workspace, for every claude run in it
-  // #459: a run home's daemon renders from its experiment's pinned plugin, the main Hive from its own shipped one
-  const shippedPlugin = renderSource(home, pluginSource());
-  const hiveVariables = readHiveVariables(shippedPlugin, log); // #1262: the Hive's own definitions; the folder does not change while the server runs
   const pluginRender = createPluginRender({ home, pluginSource: shippedPlugin, log }); // #316: one plugin folder per workspace, which every agent run of it loads
   const telemetry = deps.telemetry ?? NO_TELEMETRY;
   const keep = (fact: FactRecord): void => {
@@ -1503,14 +1503,14 @@ export function createServer(deps: ServerDeps): HiveServer {
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
   // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. the agents are the holder's, read at each request (#657)
-  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  registerAssistRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The template reviewer (#328): a headless run of hive:template-reviewer over an item's open file, answering its annotations; nothing is written
-  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  registerTemplateReviewRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The memory dialog's routes (#797): GET/POST /workspaces/:name/memory, GET …/stats, PUT/DELETE …/:id, saved at once; PUT …/cap (#115) on
   // the same chain and saveSettings as POST /settings
   registerMemoryRoutes(app, { requireLive, memory, facts: wiring.facts, log, home, queueSave, saveSettings });
   // The protocol routes (#336): blocks, passages and a workspace's render; a passage write rewrites the protocol files on the settings chain
-  registerProtocolRoutes(app, { requireLive, queueSave, passages, memory, protocolFor, log });
+  registerProtocolRoutes(app, { requireLive, hive: hiveVariables, queueSave, passages, memory, protocolFor, log });
 
   // create, start, bases, close, session, session exit, delete-activity, move, reset-order, auto, worktree, open, move-to, open-ref, files: same host/origin middleware ordering, registered here
   // The page attaches a run POST /open started at once (#249): the answer waits for its pty to exist.

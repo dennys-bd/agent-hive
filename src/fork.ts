@@ -3,6 +3,7 @@ import type { Machine } from './machine.js';
 import { githubRepository } from './task-refs.js';
 import { GITLAB_HOST, type RemoteRepository, remoteRepository } from './repo-host.js';
 import type { RenderWorkspace } from './template.js';
+import { definitionsOf, type Variable } from './template-variables.js';
 import { type CombConfig, type Config, FORK_SYNCS, type ForkSync, LOCAL_MACHINE, type ForkSyncAnswer, type ForkSyncResult, type GitRemote, PR_TARGETS, type PrTarget, type Workspace, type WorkspaceFork } from './types.js';
 
 // A workspace that is a fork (#854): its config parser. The prefix is config.ts's CONFIG_FILE, written out: importing it would make
@@ -68,14 +69,17 @@ const RENDERABLE_PATH = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
 
 /** A workspace as a template renders it (#742, decision 2): its name and values, and the built-ins read from its Settings and the general
  * ones (#1044: gitlab.com, then the config's GitLab hosts). One helper, so the plugin render, the protocol passages and the lint input fill
- * them the same way; the global values come from the config (#1173); nothing here reads git, so a render never goes stale. */
-export function renderWorkspaceOf(config: Pick<Config, 'baseBranch' | 'gitlabHosts' | 'variables'>, workspace: Pick<Workspace, 'name' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>): RenderWorkspace {
+ * them the same way; the global values come from the config (#1173); the definitions are the plugin's and the config's (#1262); nothing here reads git, so a render never goes stale. */
+export function renderWorkspaceOf(
+  config: Pick<Config, 'baseBranch' | 'gitlabHosts' | 'variables' | 'variableDefinitions'>, workspace: Pick<Workspace, 'name' | 'variables' | 'fork' | 'baseBranch' | 'nestedRepos'>, hive: readonly Variable[],
+): RenderWorkspace {
   const { fork } = workspace;
   const { branch } = workspaceBase(config, workspace);
   return {
     name: workspace.name,
     variables: workspace.variables,
     globals: config.variables,
+    definitions: definitionsOf(hive, config.variableDefinitions),
     builtIns: {
       fork: fork ? { remote: fork.remote, pr: fork.pr, baseRemote: baseRemote(workspace) } : null,
       baseBranch: branch ?? null,

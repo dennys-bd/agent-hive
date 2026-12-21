@@ -7,6 +7,7 @@ import { AFTER_MESSAGE } from '../src/protocol-inserts.js';
 import { renderProtocol } from '../src/protocol.js';
 import { NO_BUILT_INS, type RenderWorkspace } from '../src/template.js';
 import { tempDir } from './temp-dir.js';
+import { defined } from './variables.js';
 import { assertMode } from './posix-only.js';
 
 const A = '---\nafter: ask\n---\nfirst\n';
@@ -55,17 +56,17 @@ test('protocolRenderer renders the passages for the workspace into every kind, l
   const home = await tempDir(t, 'home-');
   const store = createPassageStore(home);
   await store.create(A);
-  await store.create('---\nafter: done\nvariables:\n  team: { required: true, workspaces: { a: core } }\n---\nAsk {{ team }}.\n');
+  await store.create('---\nafter: done\nvariables:\n  - team\n---\nAsk {{ team }}.\n');
   const logged: string[] = [];
   const logger = { error: (line: string): void => void logged.push(line) }; // before any assert narrows `logged`
-  const protocolFor = protocolRenderer(store, logger);
+  const protocolFor = protocolRenderer(store, logger, (name): RenderWorkspace => ({ name, variables: name === 'a' ? { team: 'core' } : {}, globals: {}, definitions: [defined('team', { required: true })], builtIns: NO_BUILT_INS }));
   const forA = await protocolFor('a', ['hive_remember']);
   const first = { id: 'p1', after: 'ask', orphan: false, text: 'first', errors: [] };
   assert.equal(forA.stage, renderProtocol('stage', ['hive_remember'], [first, { id: 'p2', after: 'done', orphan: false, text: 'Ask core.', errors: [] }]));
   assert.deepEqual(logged, []);
   const forB = await protocolFor('b', []);
   assert.deepEqual(forB, { stage: renderProtocol('stage', [], [first]), session: renderProtocol('session', [], [first]), local: renderProtocol('local', [], [first]) });
-  assert.deepEqual(logged, ['protocol b: p2:4 variable "team" is required and has no value for workspace "b"']);
+  assert.deepEqual(logged, ['protocol b: p2:6 variable "team" is required and has no value for workspace "b"']);
   const broken = protocolRenderer({ list: () => Promise.reject(new Error('EACCES')) }, logger);
   assert.equal((await broken('a', [])).stage, renderProtocol('stage', [], []));
   assert.match(logged.at(-1) ?? '', /^protocol: passages unreadable \(Error\)$/);
@@ -74,7 +75,7 @@ test('protocolRenderer renders the passages for the workspace into every kind, l
 test('protocolRenderer renders each passage with the workspace its renderOf answers, built-ins included (#742)', async (t) => {
   const store = createPassageStore(await tempDir(t, 'home-'));
   await store.create('---\nafter: done\n---\nBase {{ baseBranch }}.\n');
-  const renderOf = (name: string): RenderWorkspace => ({ name, variables: {}, globals: {}, builtIns: { ...NO_BUILT_INS, baseBranch: name === 'a' ? 'devtest' : null } });
+  const renderOf = (name: string): RenderWorkspace => ({ name, variables: {}, globals: {}, definitions: [], builtIns: { ...NO_BUILT_INS, baseBranch: name === 'a' ? 'devtest' : null } });
   const protocolFor = protocolRenderer(store, { error: () => undefined }, renderOf);
   const passage = (text: string) => ({ id: 'p1', after: 'done', orphan: false, text, errors: [] });
   assert.equal((await protocolFor('a', [])).stage, renderProtocol('stage', [], [passage('Base devtest.')]));

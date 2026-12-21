@@ -1004,9 +1004,9 @@ test("a workspace's teardown and teardownTimeout are parsed as setup and setupTi
   );
 });
 
-test('parseConfig refuses a workspace that still carries conventions, {} included, naming the workspace variables of the plugins view; one without it loads (#318, #621)', () => {
+test('parseConfig refuses a workspace that still carries conventions, {} included, naming the workspace variables in Settings; one without it loads (#318, #621)', () => {
   const at = (extra: Record<string, unknown>) => parseConfig(github({ workspaces: [{ ...TWO[0], ...extra }] })).comb.workspaces[0];
-  const refusal = { message: 'hive.config.json: "comb.workspaces[0].conventions" moved to the workspace\'s variables in the plugins view (#621): set each value once in its variables panel' };
+  const refusal = { message: 'hive.config.json: "comb.workspaces[0].conventions" moved to the workspace\'s variables in Settings (#621): set each value once there' };
   assert.throws(() => at({ conventions: { specsDir: 'docs/specs' } }), refusal);
   assert.throws(() => at({ conventions: {} }), refusal);
   assert.equal('conventions' in at({}), false);

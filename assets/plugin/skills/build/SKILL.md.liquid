@@ -2,18 +2,18 @@
 name: build
 description: 'Build stage for one task: TDD from the plan task by task, build-fix (a limited number of tries per failure), then the reviews of the whole diff that the workspace''s values turn on, the check against the spec''s Done, the UI check, the walkthrough and the PR. Autonomous, no questions; never moves the task in its source.'
 variables:
-  specsDir: { default: docs/hive/specs }
-  plansDir: { default: docs/hive/plans }
-  walkthroughsDir: { default: docs/hive/walkthroughs }
-  walkthrough: { type: boolean, default: true }
-  codeReview: { type: boolean, default: true }
-  securityReview: { type: boolean, default: true }
-  fixTries: { type: integer, min: 1, default: 3 }
-  designsDir: { default: docs/hive/design }
-  docsLanguage: { default: English }
-  chatLanguage: { default: null }
-  uiCheck: { default: null }
-  testCommand: { default: null }
+  - specsDir
+  - plansDir
+  - walkthroughsDir
+  - walkthrough
+  - codeReview
+  - securityReview
+  - fixTries
+  - designsDir
+  - docsLanguage
+  - chatLanguage
+  - uiCheck
+  - testCommand
 basedOn:
   - { name: "ecc:build-error-resolver", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/agents/build-error-resolver.md }
 ---

@@ -3,13 +3,13 @@
 name: decomposition
 description: 'Decomposition stage for one goal: read the goal, then build a tree layer by layer (each layer''s design first, then the split, stopping at nodes one agent finishes in one pass), and write the decomposition file where a spec goes, committed unless git ignores that folder, for the Hive to write to the goal''s source, and to open a PR for it when the file is committed. The workspace''s values decide whether it pauses for the user while it builds, has the tree reviewed and asks for approval at the end. Interactive; never writes to the source itself and never pushes.'
 variables:
-  specsDir: { default: docs/hive/specs }
-  docsLanguage: { default: English }
-  chatLanguage: { default: null }
-  decompositionLabel: { default: decomposed }
-  reviewRounds: { type: integer, min: 0, default: 2 }
-  decompositionPauses: { type: boolean, default: true }
-  humanApproval: { type: boolean, default: false }
+  - specsDir
+  - docsLanguage
+  - chatLanguage
+  - decompositionLabel
+  - reviewRounds
+  - decompositionPauses
+  - humanApproval
 ---
 
 # /hive:decomposition

@@ -1,9 +1,9 @@
 // The structural lint of a skill or agent template (#312, node 1.3 of #309): the annotations the editor shows on every change (4.1).
 // Pure and node-free like src/template.ts: it reads the parse and what the caller gives, never the disk, so the UI runs the same code.
-import { Liquid, type StaticAnalysis } from 'liquidjs';
-import { BUILT_INS, liquidError, type ParsedTemplate, type RenderWorkspace, renderTemplate, type TemplateVariable, valueFor, valueSource, workspaceValueProblem } from './template.js';
+import { BUILT_INS, liquidSyntaxError, type ParsedTemplate, type RenderWorkspace, renderTemplate } from './template.js';
 import { type TemplateRef, templateRefs } from './template-refs.js';
 import { TIER_ONLY_FOR_SUBAGENTS } from './template-tier.js';
+import { namesRead, savedValueProblem, usedVariables, valueFor, valueSource, type Variable } from './template-variables.js';
 import type { ItemKind } from './types.js';
 
 export type Severity = 'yellow' | 'red';
@@ -24,11 +24,12 @@ export interface LintItem {
   origin: string;
   kind: ItemKind;
   name: string;
-  variables: TemplateVariable[];
+  variables: string[]; // the names its text reads (#1262)
 }
 export interface LintInput {
   self: { origin: string; kind: ItemKind; name: string };
   catalogue: LintItem[];
+  definitions: readonly Variable[]; // #1262: the Hive's and the user's
   workspaces: readonly RenderWorkspace[]; // #621: each with its values
   scripts: string[];
 }
@@ -41,10 +42,6 @@ const TIER_BODY = 'A tier picks a subagent\'s model; a skill runs on its stage\'
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-// Parses and analyses, never renders. The strict settings of template.ts's engine make a parse error here the one a render meets;
-// templates: {} keeps a partial off the disk
-const engine = new Liquid({ strictVariables: true, strictFilters: true, ownPropertyOnly: true, templates: {} });
-
 type Extra = Pick<LintAnnotation, 'workspaces' | 'variable' | 'ref' | 'level'>;
 
 const finding = (line: number, severity: Severity, check: LintCheck, title: string, body: string, extra: Extra = {}): LintAnnotation => ({
@@ -55,70 +52,50 @@ const finding = (line: number, severity: Severity, check: LintCheck, title: stri
 const uniqueBy = <T>(list: T[], key: (item: T) => string): T[] =>
   list.filter((item, index) => list.findIndex((other) => key(other) === key(item)) === index);
 
-// Decision 3's order (#621): a required variable has no default (template.ts refuses one), so only the template's own entry or the
-// workspace's value counts, and an explicit null is no value
-const missingIn = (variable: TemplateVariable, workspaces: readonly RenderWorkspace[]): string[] =>
+type Used = ReturnType<typeof usedVariables>;
+
+// A required variable has no default (its definition takes none), so only the workspace's or the global value counts, and an explicit null is
+// no value
+const missingIn = (variable: Variable, workspaces: readonly RenderWorkspace[]): string[] =>
   (variable.required ? workspaces.filter((workspace) => valueFor(variable, workspace) === null).map((workspace) => workspace.name) : []);
 
-function analyse(parsed: ParsedTemplate): StaticAnalysis | LintAnnotation {
-  try {
-    // partials: false: a partial has nothing to load, and the render reports it
-    return engine.analyzeSync(engine.parse(parsed.body), { partials: false });
-  } catch (err) {
-    const { line, message } = liquidError(err, parsed.bodyLine);
-    return finding(line, 'red', 'parse', message, 'The body is not valid Liquid; its variables are checked once it parses.');
-  }
-}
-
-// The analysis walks every branch, where a render only walks the one it takes, so a use in an {% else %} counts
-function variableFindings(parsed: ParsedTemplate): LintAnnotation[] {
-  const analysis = analyse(parsed);
-  if (!('globals' in analysis)) return [analysis];
-  const declared = new Set(parsed.variables.map((variable) => variable.name));
-  const undeclared = Object.entries(analysis.globals)
-    .filter(([name]) => !(BUILT_INS as readonly string[]).includes(name) && !declared.has(name)) // #742: the four built-ins are always there
-    .flatMap(([name, uses]) =>
-      uses.map((use) =>
-        finding(parsed.bodyLine + use.location.row - 1, 'red', 'undeclared', `undeclared variable ${name}`, `"${name}" is used here but not declared under variables: in the header.`, { variable: name }),
-      ),
-    );
-  const unused = parsed.variables
-    .filter((variable) => !Object.hasOwn(analysis.globals, variable.name))
-    .map((variable) => finding(variable.line, 'yellow', 'unused', `unused variable ${variable.name}`, `"${variable.name}" is declared but the body never uses it.`, { variable: variable.name }));
-  return [...uniqueBy(undeclared, (annotation) => `${annotation.line} ${annotation.title}`), ...unused];
-}
-
-/** The file lines where the body uses a variable (#321, decision 17): the same analysis the unused check walks, so a use in an {% else %}
- * counts. 1-based, ascending, each line once; none when the body is not valid Liquid. */
-export function variableUses(parsed: ParsedTemplate, name: string): number[] {
-  const analysis = analyse(parsed);
-  if (!('globals' in analysis) || !Object.hasOwn(analysis.globals, name)) return [];
-  const lines = analysis.globals[name].map((use) => parsed.bodyLine + use.location.row - 1);
-  return [...new Set(lines)].sort((a, b) => a - b);
+// What the body reads against what Settings defines and what the header lists (#1262). Reading a name the header does not list is fine: the
+// list is what the item says it uses, not what it may
+function variableFindings(parsed: ParsedTemplate, read: ReadonlyMap<string, number[]>, definitions: readonly Variable[]): LintAnnotation[] {
+  const syntax = liquidSyntaxError(parsed);
+  if (syntax !== undefined) return [finding(syntax.line, 'red', 'parse', syntax.message, 'The body is not valid Liquid; its variables are checked once it parses.')];
+  const known = new Set<string>([...BUILT_INS, ...definitions.map((variable) => variable.name)]);
+  const undeclared = [...read].filter(([name]) => !known.has(name)).flatMap(([name, lines]) =>
+    lines.map((line) => finding(line, 'red', 'undeclared', `undeclared variable ${name}`, `"${name}" does not exist in Settings.`, { variable: name })));
+  const listed = parsed.variables.filter(({ name }) => !read.has(name)).map(({ name, line }) => (known.has(name)
+    ? finding(line, 'yellow', 'unused', `unused variable ${name}`, `"${name}" is in the header and never used.`, { variable: name })
+    : finding(line, 'yellow', 'undeclared', `undeclared variable ${name}`, `"${name}" is in the header and does not exist in Settings.`, { variable: name })));
+  return [...undeclared, ...listed];
 }
 
 // One annotation per variable, naming every workspace that misses it: the editor keys annotations by line
-function requiredFindings(parsed: ParsedTemplate, workspaces: readonly RenderWorkspace[]): LintAnnotation[] {
-  return parsed.variables.flatMap((variable) => {
+function requiredFindings(used: Used, workspaces: readonly RenderWorkspace[]): LintAnnotation[] {
+  return used.flatMap(({ variable, line }) => {
     const missing = missingIn(variable, workspaces);
     if (missing.length === 0) return [];
+    const { name } = variable;
     const names = missing.join(', ');
-    return [finding(variable.line, 'red', 'required', `missing ${variable.name} · ${names}`, `"${variable.name}" is required and has no value for ${names}.`, { workspaces: missing, variable: variable.name })];
+    return [finding(line, 'red', 'required', `missing ${name} · ${names}`, `"${name}" is required and has no value for ${names}.`, { workspaces: missing, variable: name })];
   });
 }
 
-// #621 decision 6, #1173: a workspace's or the global value this declaration cannot take. The render refuses each workspace that reads it, so it
+// #621 decision 6, #1173: a workspace's or the global value the definition cannot take. The render refuses each workspace that reads it, so it
 // is red as a missing value is; the body names the workspaces whose own value is wrong, and the global value once
-function valueFindings(parsed: ParsedTemplate, workspaces: readonly RenderWorkspace[]): LintAnnotation[] {
-  return parsed.variables.flatMap((variable) => {
-    const wrong = workspaces.filter((workspace) => workspaceValueProblem(variable, workspace) !== undefined);
+function valueFindings(used: Used, workspaces: readonly RenderWorkspace[]): LintAnnotation[] {
+  return used.flatMap(({ variable, line }) => {
+    const wrong = workspaces.filter((workspace) => savedValueProblem(variable, workspace) !== undefined);
     const [first] = wrong;
     if (first === undefined) return [];
     const names = wrong.map((workspace) => workspace.name).join(', ');
     const own = wrong.filter((workspace) => valueSource(variable, workspace) === 'workspace').map((workspace) => workspace.name);
     const whose = [...(own.length > 0 ? [`the workspace value of ${own.join(', ')}`] : []), ...(own.length < wrong.length ? ['the global value'] : [])].join(' and ');
-    const body = `"${variable.name}": ${whose} ${workspaceValueProblem(variable, first) ?? ''}.`; // a declaration's problem is the same for every value
-    return [finding(variable.line, 'red', 'value', `invalid ${variable.name} · ${names}`, body, { workspaces: wrong.map((workspace) => workspace.name), variable: variable.name })];
+    const body = `"${variable.name}": ${whose} ${savedValueProblem(variable, first) ?? ''}.`; // a definition's problem is the same for every value
+    return [finding(line, 'red', 'value', `invalid ${variable.name} · ${names}`, body, { workspaces: wrong.map((workspace) => workspace.name), variable: variable.name })];
   });
 }
 
@@ -133,10 +110,10 @@ function target(ref: TemplateRef, input: LintInput): LintItem | 'other' | undefi
   return isWorkspaceSkill ? 'other' : undefined;
 }
 
-// The called item's own value is read: a name declared in two skills is two variables
-function callFindings(ref: TemplateRef, item: LintItem, workspaces: readonly RenderWorkspace[]): { key: string; annotation: LintAnnotation }[] {
-  return item.variables.flatMap((variable) => {
-    const missing = missingIn(variable, workspaces);
+// The names the called item reads (#1262), whether its header lists them or not
+function callFindings(ref: TemplateRef, item: LintItem, input: LintInput): { key: string; annotation: LintAnnotation }[] {
+  return input.definitions.filter((variable) => item.variables.includes(variable.name)).flatMap((variable) => {
+    const missing = missingIn(variable, input.workspaces);
     if (missing.length === 0) return [];
     const names = missing.join(', ');
     const title = `missing ${variable.name} · ${ref.text} · ${names}`;
@@ -152,7 +129,7 @@ function referenceFindings(parsed: ParsedTemplate, input: LintInput): LintAnnota
     .map(({ ref }) =>
       finding(ref.line, 'yellow', 'reference', `unknown skill, agent or script ${ref.text}`, `${ref.text} is not a Hive skill or agent, a workspace's skill or one of the plugin's scripts.`, { ref: ref.text }),
     );
-  const calls = refs.flatMap(({ ref, reached }) => (typeof reached === 'object' ? callFindings(ref, reached, input.workspaces) : []));
+  const calls = refs.flatMap(({ ref, reached }) => (typeof reached === 'object' ? callFindings(ref, reached, input) : []));
   return [...uniqueBy(unknown, (annotation) => `${annotation.line} ${annotation.title}`), ...uniqueBy(calls, (call) => call.key).map((call) => call.annotation)];
 }
 
@@ -177,13 +154,11 @@ function renderWithin(parsed: ParsedTemplate, workspaces: readonly RenderWorkspa
 }
 
 // Catches what only a render shows (a partial, the render limit) without repeating a static finding or a workspace's same error
-function renderFindings(parsed: ParsedTemplate, workspaces: readonly RenderWorkspace[], statics: LintAnnotation[]): LintAnnotation[] {
+function renderFindings(parsed: ParsedTemplate, used: Used, workspaces: readonly RenderWorkspace[], statics: LintAnnotation[]): LintAnnotation[] {
   const redLines = new Set(statics.filter((annotation) => annotation.severity === 'red').map((annotation) => annotation.line));
-  // A workspace missing a required variable, or holding a value a declaration cannot take (#621), is already reported; its render would
-  // only say it again
-  const isReported = (variable: TemplateVariable, workspace: RenderWorkspace): boolean =>
-    missingIn(variable, [workspace]).length > 0 || workspaceValueProblem(variable, workspace) !== undefined;
-  const renderable = workspaces.filter((workspace) => parsed.variables.every((variable) => !isReported(variable, workspace)));
+  // A workspace missing a required variable, or holding a value a definition cannot take (#621), is already reported; its render would only
+  // say it again
+  const renderable = workspaces.filter((workspace) => used.every(({ variable }) => missingIn(variable, [workspace]).length === 0 && savedValueProblem(variable, workspace) === undefined));
   const errors = renderWithin(parsed, renderable).filter((error) => !redLines.has(error.line));
   const keyOf = (error: { line: number; message: string }): string => `${error.line}\n${error.message}`;
   return uniqueBy(errors, keyOf).map((first) => {
@@ -238,11 +213,13 @@ const tierFindings = (parsed: ParsedTemplate, input: LintInput): LintAnnotation[
   (input.self.kind === 'skill' && parsed.tier !== undefined ? [finding(parsed.tier.line, 'red', 'parse', TIER_ONLY_FOR_SUBAGENTS, TIER_BODY)] : []);
 
 export function lintTemplate(parsed: ParsedTemplate, input: LintInput): LintAnnotation[] {
-  // Every other check reads the header's variables, so a header that does not parse is answered alone
+  // Every other check reads the header's list, so a header that does not parse is answered alone
   if (parsed.errors.length > 0) return parsed.errors.map((error) => finding(error.line, 'red', 'parse', error.message, HEADER_BODY)).sort(byPosition);
+  const read = namesRead(parsed);
+  const used = usedVariables(read, input.definitions);
   const statics = [
-    ...variableFindings(parsed), ...requiredFindings(parsed, input.workspaces), ...valueFindings(parsed, input.workspaces), ...referenceFindings(parsed, input),
+    ...variableFindings(parsed, read, input.definitions), ...requiredFindings(used, input.workspaces), ...valueFindings(used, input.workspaces), ...referenceFindings(parsed, input),
     ...tierFindings(parsed, input),
   ];
-  return [...statics, ...renderFindings(parsed, input.workspaces, statics), ...headingFindings(parsed)].sort(byPosition);
+  return [...statics, ...renderFindings(parsed, used, input.workspaces, statics), ...headingFindings(parsed)].sort(byPosition);
 }

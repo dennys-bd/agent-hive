@@ -42,7 +42,7 @@ const VALUE_OF = z.union([z.string(), z.number().int(), z.boolean(), z.null()]);
 const BODY = z.object({ create: z.boolean().optional(), definition: z.custom<VariableDefinition>().optional(), global: VALUE_OF.optional(), workspaces: z.record(z.string(), VALUE_OF) });
 
 async function readAll(deps: VariableRouteDeps, config: Config): Promise<VariablesRead> {
-  const rendered = config.comb.workspaces.map((w) => renderWorkspaceOf(config, w));
+  const rendered = config.comb.workspaces.map((w) => renderWorkspaceOf(config, w, deps.hive));
   return {
     definitions: definitionsOf(deps.hive, config.variableDefinitions),
     uses: await readUses({ home: deps.home, pluginSource: deps.pluginSource, workspaces: config.comb.workspaces }, deps.passages),

@@ -82,7 +82,7 @@ function route(deps: PluginRouteDeps, handle: Handle) {
     if (!current) return;
     try {
       const { config } = current.runtime;
-      const rendered = config.comb.workspaces.map((w) => renderWorkspaceOf(config, w));
+      const rendered = config.comb.workspaces.map((w) => renderWorkspaceOf(config, w, deps.hive));
       // #621, #742, #1262: what a render reads, by workspace name, from the one helper the plugin render uses
       const renders: Renders = {
         definitions: definitionsOf(deps.hive, config.variableDefinitions), globals: config.variables,

@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { pluginSource } from '../src/hooks-settings.js';
 import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../src/template.js';
 import type { BuiltIns } from '../src/template.js';
+import { HIVE_VARIABLES } from './variables.js';
 
 // #1051: /hive:pr opens a merge request with glab on a checkout whose origin is on GitLab
 const skillText = (): Promise<string> => readFile(join(pluginSource(), 'skills', 'pr', 'SKILL.md.liquid'), 'utf8');
 const flat = (text: string): string => text.replace(/\s+/g, ' ');
 function rendered(text: string, builtIns: BuiltIns = NO_BUILT_INS): string {
-  const result = renderTemplate(parseTemplate(text), { name: 'a', variables: {}, globals: {}, builtIns });
+  const result = renderTemplate(parseTemplate(text), { name: 'a', variables: {}, globals: {}, definitions: HIVE_VARIABLES, builtIns });
   if (!result.ok) return assert.fail(`${result.errors[0]?.line}: ${result.errors[0]?.message}`);
   return flat(result.text);
 }

@@ -2,8 +2,8 @@ import { BUILT_INS, isVariableName } from './template.js';
 import { definitionProblem } from './template-declaration.js';
 import type { VariableDefinition, VariableValue } from './types.js';
 
-// The variable values: a workspace's (#621) or the global ones at the top level (#1173), out of config.ts, which is past 400 lines. Required, {} for none: the boot migration writes the key into a
-// file from before it (plugin-variables-migrate.ts); an older file gets the top-level key from config-migrate.ts. A name is one a template may declare; the value is checked against the templates that
+// The variable values: a workspace's (#621) or the global ones at the top level (#1173), out of config.ts, which is past 400 lines. Required, {} for none: config-migrate.ts gives the key to a
+// file from before it. A name is one a template may declare; the value is checked against the templates that
 // read it by the lint, not here (decision 6)
 const FILE = 'hive.config.json';
 

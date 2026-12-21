@@ -2,13 +2,13 @@
 name: spec
 description: 'Spec stage for one task: read the task (or take a free-text idea), check what must be feasible, ask the open questions in rounds, write the spec into the specs folder, and commit. The workspace''s values decide whether the approaches are weighed first, the user approves the design in chat and the spec is reviewed. A bounded change ends in a design paragraph and no file. Interactive.'
 variables:
-  specsDir: { default: docs/hive/specs }
-  docsLanguage: { default: English }
-  chatLanguage: { default: null }
-  featureFlags: { values: [none, always], default: none }
-  reviewRounds: { type: integer, min: 0, default: 2 }
-  architect: { type: boolean, default: true }
-  humanApproval: { type: boolean, default: false }
+  - specsDir
+  - docsLanguage
+  - chatLanguage
+  - featureFlags
+  - reviewRounds
+  - architect
+  - humanApproval
 basedOn:
   - { name: "superpowers:brainstorming", repo: obra/superpowers, ref: v6.4.1, license: MIT, url: https://github.com/obra/superpowers/blob/v6.4.1/skills/brainstorming/SKILL.md }
 ---

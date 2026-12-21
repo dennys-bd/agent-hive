@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../../src/template';
+import { parseTemplate, renderTemplate } from '../../src/template';
+import { renderFor } from '@/lib/workspace-values';
 import { moveBlock } from '../../src/template-edit';
 import { setLanguage, t } from '@/i18n';
 import { readView, resetViewState } from '@/lib/view-state';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
-import { BUILD_TEXT, CATALOGUE, type ItemsServer, json, readOf, type SaveBody, SPEC_TEXT, stubItems, VARS_ORIGINAL, VARS_TEXT, withVersion } from './plugins-fixtures';
+import { BUILD_TEXT, CATALOGUE, type ItemsServer, json, readOf, type SaveBody, SPEC_TEXT, stubItems, LINT_INPUT, VALUED, VARS_ORIGINAL, VARS_TEXT, withVersion } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
@@ -105,7 +106,7 @@ test('view as a workspace: read-only, the edit controls gone, the false branch d
   expect(within(nav()).getByText('senão').closest('.opacity-35')).not.toBeNull();
   const dimmed = new Set(view().decorations.filter((d) => d.options.inlineClassName === 'template-dim').map((d) => d.range.startLineNumber));
   const kept = view().model.getValue().split('\n').filter((_, i) => !dimmed.has(i + 1)).join('\n');
-  const rendered = renderTemplate(parseTemplate(BUILD_TEXT), { name: 'hive-site', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
+  const rendered = renderTemplate(parseTemplate(BUILD_TEXT), renderFor(LINT_INPUT, 'hive-site'));
   expect(rendered.ok && kept).toBe(rendered.ok && rendered.text);
 });
 
@@ -172,16 +173,15 @@ test('the caret raises its block on the map (#492)', async () => {
   expect(current()).toEqual(['16']);
 });
 
-// VARS_TEXT with e2eCommand valued everywhere: one annotation left, reviewDepth unused on header line 6, shown at line 10 in visual mode;
+// VARS_TEXT served with e2eCommand valued everywhere (VALUED): one annotation left, reviewDepth unused on header line 6, shown at line 10 in visual mode;
 // the chain's chip sits at line 12
-const ONE_VARS = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm e2e, hive-site: pnpm e2e,');
-const VARS_READS = { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) };
+const VARS_READS = { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) };
 const HEADLINE = 'variável não usada reviewDepth';
 const marginSwitch = (): HTMLElement => screen.getByRole('switch', { name: 'margem das anotações' });
 
 test('the margin starts closed, with a dot on the annotated line; a click on the dot opens it with that card open; the switch closes it; under ver como there is no switch (#980, #1233)', async () => {
   const user = userEvent.setup();
-  stubItems(serverOf({ reads: VARS_READS }));
+  stubItems(serverOf({ reads: VARS_READS, lintInput: VALUED }));
   render(<PluginsWindow />);
   await open('build');
   await waitFor(() => expect([marginSwitch().getAttribute('aria-checked'), marginSwitch().textContent]).toEqual(['false', 'anotações· 1']));
@@ -202,7 +202,7 @@ test('a margin reopened with a card still open places that card from the column 
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(150); // the open card, measured
   try {
     resetViewState(OPEN_MARGIN);
-    stubItems(serverOf({ reads: VARS_READS }));
+    stubItems(serverOf({ reads: VARS_READS, lintInput: VALUED }));
     render(<PluginsWindow />);
     await open('build');
     await waitFor(() => expect(marginSwitch()).toHaveAttribute('aria-checked', 'true'));
@@ -216,7 +216,7 @@ test('a margin reopened with a card still open places that card from the column 
 
 test("closing the margin closes an open chip's popover with it; it stays closed when the margin comes back (#980)", async () => {
   resetViewState(OPEN_MARGIN);
-  stubItems(serverOf({ reads: VARS_READS }));
+  stubItems(serverOf({ reads: VARS_READS, lintInput: VALUED }));
   render(<PluginsWindow />);
   await open('build');
   fireEvent.click(within(screen.getByRole('group', { name: 'condições' })).getAllByRole('button')[0]!);
@@ -227,7 +227,7 @@ test("closing the margin closes an open chip's popover with it; it stays closed 
 });
 
 test("the map's dot, the reviewer's next and a finding in the variables pane each open the closed margin with the card (#1233)", async () => {
-  stubItems(serverOf({ reads: VARS_READS }));
+  stubItems(serverOf({ reads: VARS_READS, lintInput: VALUED }));
   render(<PluginsWindow />);
   await open('build');
   const openCard = (): string | null => within(screen.getByRole('group', { name: 'anotações' })).getByRole('article', { name: HEADLINE }).getAttribute('data-open');

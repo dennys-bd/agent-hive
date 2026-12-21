@@ -357,7 +357,7 @@ function parseWorkspace(raw: unknown, field: string): Workspace {
   const machine = parseWorkspaceMachine(raw.machine, field); // #931: before the path, which is checked as its machine's
   const path = requireWorkspacePath(raw.path, machine, field);
   if (raw.format !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.format" moved to "editor" (#780): one config for every workspace`);
-  if (raw.conventions !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.conventions" moved to the workspace's variables in the plugins view (#621): set each value once in its variables panel`);
+  if (raw.conventions !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.conventions" moved to the workspace's variables in Settings (#621): set each value once there`);
   const baseBranch = raw.baseBranch === undefined || raw.baseBranch === '' ? {} : { baseBranch: requireBranch(raw.baseBranch, `${field}.baseBranch`) }; // #854: '' from the form drops it
   return {
     name, path, env: parseEnv(raw.env, `${field}.env`), fork: parseFork(raw.fork, `${field}.fork`), ...baseBranch, ...parseWorkspaceSetup(raw, field), // env required (#348), fork required (#854); commands live in comb.commands (#511)

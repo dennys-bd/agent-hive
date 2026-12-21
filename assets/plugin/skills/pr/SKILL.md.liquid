@@ -2,11 +2,11 @@
 name: pr
 description: 'Opens the pull requests for the current task: one code PR from the task''s branch to the base, plus one PR per nested repo with commits (the docs repository included). Fills the repository''s PR template, carries the walkthrough in every body, pushes with -u and creates the PRs with gh, or the merge requests with glab on a GitLab checkout. Runs on its own on any branch, and as the last stage of /hive:build.'
 variables:
-  specsDir: { default: docs/hive/specs }
-  plansDir: { default: docs/hive/plans }
-  walkthroughsDir: { default: docs/hive/walkthroughs }
-  docsLanguage: { default: English }
-  chatLanguage: { default: null }
+  - specsDir
+  - plansDir
+  - walkthroughsDir
+  - docsLanguage
+  - chatLanguage
 basedOn:
   - { name: "ecc:pr", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/commands/pr.md }
 ---

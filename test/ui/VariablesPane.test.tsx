@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
-import { CATALOGUE, type ItemsServer, readOf, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
+import { CATALOGUE, type ItemsServer, LINT_INPUT, readOf, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
@@ -47,12 +47,21 @@ test('a header that does not parse shows its line in place of the list (#321, de
 });
 
 test("a card's finding is the editor's annotation: a dismissed one is gone from it (#327)", async () => {
-  const key = 'SKILL.md.liquid\0unused\0unused variable reviewDepth\0  reviewDepth: { default: full }';
+  const key = 'SKILL.md.liquid\0unused\0unused variable reviewDepth\0  - reviewDepth';
   stubItems(serverOf({ dismissed: { 'hive:build@mine': [key] } }));
   render(<PluginsWindow />);
   await open('build');
   await waitFor(() => expect(within(row('reviewDepth')).queryByText('no cabeçalho e nunca usada')).not.toBeInTheDocument());
   expect(await within(row('e2eCommand')).findByText('falta · sem valor em agent-hive')).toBeInTheDocument();
+});
+
+test('a listed name Settings does not define says so once, however many lines read it (#1262)', async () => {
+  stubItems(serverOf({ lintInput: { ...LINT_INPUT, definitions: LINT_INPUT.definitions.filter((v) => v.name !== 'testCommand') } }));
+  render(<PluginsWindow />);
+  await open('build');
+  act(() => view().model.type(`${VARS_TEXT}Again: {{ testCommand }}.\n`));
+  await waitFor(() => expect(within(row('testCommand')).getAllByText('não existe em configurações')).toHaveLength(1));
+  expect(within(row('testCommand')).getByRole('button', { name: 'não existe em configurações' })).toHaveClass('text-destructive');
 });
 
 test('view as a workspace switches the editor to its preview and "template" switches back, with the list under the select (#321, decision 4)', async () => {

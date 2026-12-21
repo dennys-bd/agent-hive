@@ -79,3 +79,10 @@ export function namesRead(parsed: Pick<ParsedTemplate, 'body' | 'bodyLine'>): Ma
     return new Map();
   }
 }
+
+/** The defined variables a body reads, each with the first line that does: what a render needs a value for, and where its refusal points. */
+export const usedVariables = (read: ReadonlyMap<string, number[]>, definitions: readonly Variable[]): { variable: Variable; line: number }[] =>
+  definitions.flatMap((variable) => {
+    const line = read.get(variable.name)?.[0];
+    return line === undefined ? [] : [{ variable, line }];
+  });

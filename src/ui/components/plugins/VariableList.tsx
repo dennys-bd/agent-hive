@@ -33,6 +33,7 @@ function WorkspaceLine({ variable, values, workspace, isDimmed }: { variable: Va
 
 function findingWords(finding: LintAnnotation, { variable, values, workspaces }: CardProps): string {
   const named = finding.workspaces ?? [];
+  if (finding.check === 'undeclared') return t('plugins.variables.lint.undefined');
   if (finding.check === 'unused') return t('plugins.variables.lint.unused');
   if (finding.check === 'required') return named.length === workspaces.length ? t('plugins.variables.lint.requiredAll') : t('plugins.variables.lint.required', { workspaces: named.join(', ') });
   const [first] = named;
@@ -59,7 +60,6 @@ function Card(props: CardProps) {
       {variable && workspaces.map((workspace) => (
         <WorkspaceLine key={workspace} variable={variable} values={values} workspace={workspace} isDimmed={viewAs !== undefined && viewAs !== workspace} />
       ))}
-      {variable === undefined && <span className="text-destructive">{t('plugins.variables.lint.undefined')}</span>}
       {findings.map((finding) => (
         <button
           key={finding.check} type="button" title={t(finding.line < bodyLine ? 'plugins.variables.seeHeader' : 'plugins.variables.seeText')} onClick={() => onFinding(finding)}

@@ -5,22 +5,20 @@ import type { AgentAnnotation } from '../../src/reviewer';
 import { REVIEWER_DEFAULTS, type ReviewerConfig } from '../../src/types';
 import { setLanguage } from '@/i18n';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
-import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
+import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, VALUED, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
 import { ReviewerMenu } from '@/components/plugins/ReviewerMenu';
 import type { Annotations } from '@/hooks/use-annotations';
 import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
-// VARS_TEXT with e2eCommand valued in every workspace: one lint annotation, reviewDepth unused on line 6 (annotations.test.tsx's ONE_VARS)
-const ONE_VARS = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm e2e, hive-site: pnpm e2e,');
 const ON_RUN: AgentAnnotation = { line: 11, severity: 'yellow', title: 'the commands run in no stated order', body: 'say whether the tests wait for e2e', source: 'agent', kind: 'advice' };
 const ON_DEPTH: AgentAnnotation = { line: 6, severity: 'yellow', title: 'reviewDepth reads like a level', body: 'name its values', source: 'agent', kind: 'advice' };
 const SAVED: ReviewerConfig = { ...REVIEWER_DEFAULTS, when: 'demand', version: 'strict' };
 const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
 const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({
-  catalogue: CATALOGUE,
-  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
+  catalogue: CATALOGUE, lintInput: VALUED,
+  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
   save: echo, reviewer: SAVED, review: () => json({ annotations: [ON_RUN] }),
   ...extra,
 });
@@ -62,7 +60,7 @@ test('turned off: the trigger reads "reviewer off · 1 annotation", muted, with 
   expect(counter('revisor desligado · 1 anotação')).toBeEnabled();
   expect(screen.getByRole('button', { name: 'revisar agora' })).toBeDisabled();
   await user.keyboard('{Escape}');
-  act(() => view().model.type(`${ONE_VARS}More.\n`));
+  act(() => view().model.type(`${VARS_TEXT}More.\n`));
   act(() => view().onSave());
   await waitFor(() => expect(saves).toHaveLength(1));
   await act(async () => undefined); // the saved read lands, and the watch of the saved text runs

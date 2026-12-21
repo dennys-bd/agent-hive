@@ -1,7 +1,7 @@
 // Ask the agent (#330): the prompt, the check of the agent's answer, and the proposal as the new text and one diff hunk. Pure: the run is
 // headless-run.ts's, the route server-assist.ts's. Lines are whole lines, 1-based, as the editor numbers them.
 import { z } from 'zod';
-import type { TemplateVariable } from './template.js';
+import type { Variable } from './template-variables.js';
 import type { CatalogueItem, DiffHunk, DiffLine, ItemKind } from './types.js';
 
 export interface AssistTarget { start: number; end: number } // inclusive; end = start - 1 only for an empty file
@@ -14,7 +14,7 @@ export interface AssistInput {
   kind: ItemKind;
   text: string; // what the editor shows, saved or not
   target: AssistTarget;
-  variables: readonly TemplateVariable[];
+  variables: readonly Variable[];
   catalogue: readonly Pick<CatalogueItem, 'id' | 'kind' | 'name' | 'description'>[];
 }
 
@@ -36,7 +36,7 @@ const ASSIST_INSTRUCTIONS = [
   'by text, its lines joined with \\n and no trailing newline. to = from - 1 inserts text before line from. An empty text deletes the lines.',
   'Stay inside the lines the request may change: from >= its first line, to <= its last. Replace the fewest lines that do the request.',
   'Keep the Liquid valid: every {{ }} and {% %} closed, every block ended.',
-  'Use only the declared variables below, or the built-in `workspace`. Name only items of the catalogue below.',
+  'Use only the variables below, or the built-in `workspace`. Name only items of the catalogue below.',
 ].join('\n');
 
 /** A file's lines: a final newline ends the last line, it does not open an empty one. */
@@ -60,9 +60,8 @@ export function targetOf(text: string, selection?: { startLine: number; endLine:
 // #328: the template reviewer shows a file and its context the same way
 export const numbered = (text: string): string => fileLines(text).map((line, i) => `${i + 1}| ${line}`).join('\n') || '(empty file)';
 
-export const variablesBlock = (variables: readonly TemplateVariable[]): string =>
-  variables.length === 0 ? '(none)' : JSON.stringify(variables.map(({ name, kind, values, min, max, default: value, required, workspaces }) =>
-    ({ name, kind, values, min, max, default: value, required, workspaces })), null, 2);
+export const variablesBlock = (variables: readonly Variable[]): string =>
+  variables.length === 0 ? '(none)' : JSON.stringify(variables.map(({ name, type, values, min, max, default: value, required }) => ({ name, type, values, min, max, default: value, required })), null, 2);
 
 export const catalogueBlock = (items: AssistInput['catalogue']): string =>
   items.map((item) => `- ${item.id} (${KIND_WORDS[item.kind]} ${item.name}): ${item.description}`).join('\n') || '(none)';
@@ -74,7 +73,7 @@ export function assistPrompt(input: AssistInput): string {
     `## Request\n${input.request}`,
     `## File\n${input.path}, a ${KIND_WORDS[input.kind]}. Only lines ${input.target.start}..${input.target.end} may change.`,
     `## Text\n${numbered(input.text)}`,
-    `## Declared variables\n${variablesBlock(input.variables)}`,
+    `## Variables\n${variablesBlock(input.variables)}`,
     `## Catalogue\n${catalogueBlock(input.catalogue)}`,
   ].join('\n\n');
 }

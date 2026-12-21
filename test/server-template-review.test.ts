@@ -50,7 +50,8 @@ async function serve(t: TestContext, f: Fixture, run: Answer, agents = BOTH, age
   const calls: HeadlessInput[] = [];
   let reviewer = REVIEWER_DEFAULTS;
   registerTemplateReviewRoutes(app, {
-    requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, reviewer, comb: { workspaces: f.workspaces } } } }),
+    requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, reviewer, variableDefinitions: { lang: { type: 'text' as const } }, comb: { workspaces: f.workspaces } } } }),
+    hive: [{ name: 'rounds', owner: 'hive', type: 'integer', default: 2, required: false }],
     home: f.home, pluginSource: f.pluginSource, agents: () => agents, log, accountDeps: () => NO_ACCOUNTS,
     runHeadless: (input) => { calls.push(input); return run(input); },
   });
@@ -76,6 +77,7 @@ test("a template with two contradicting conditional blocks answers the run's ann
   assert.deepEqual([calls[0].agent, 'model' in calls[0], calls[0].schema], ['claude', false, REVIEW_SCHEMA], 'defaultAgent, the CLI\'s model');
   const { prompt } = calls[0];
   assert.ok(prompt.startsWith('You review the shipped way.\n\n'), 'the shipped reviewer\'s body comes first, without its header');
+  for (const name of ['"name": "rounds"', '"name": "lang"']) assert.ok(calls[0]?.prompt.includes(name), `${name}: the Hive's and the user's reach the prompt (#1262)`);
   for (const part of ['8| {% elsif lang == "ts" %}', '### scripts/run.sh\necho hi', 'hive:architect']) assert.ok(prompt.includes(part), part);
   use({ agent: 'codex', model: 'opus' });
   assert.equal((await review(base, BUILD, BODY))[0], 200);

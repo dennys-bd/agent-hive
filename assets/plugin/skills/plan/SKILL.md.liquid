@@ -2,14 +2,14 @@
 name: plan
 description: 'Plan stage for one task: read the task, find the spec from the argument, the task or the branch, write an indexed plan into the plans folder, and commit. Asks the user in rounds only when the spec left something open. The workspace''s values decide whether the plan is reviewed and whether the user approves it in chat.'
 variables:
-  specsDir: { default: docs/hive/specs }
-  plansDir: { default: docs/hive/plans }
-  docsLanguage: { default: English }
-  chatLanguage: { default: null }
-  featureFlags: { values: [none, always], default: none }
-  testCommand: { default: null }
-  reviewRounds: { type: integer, min: 0, default: 2 }
-  humanApproval: { type: boolean, default: false }
+  - specsDir
+  - plansDir
+  - docsLanguage
+  - chatLanguage
+  - featureFlags
+  - testCommand
+  - reviewRounds
+  - humanApproval
 basedOn:
   - { name: "ecc:planner", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/agents/planner.md }
   - { name: "superpowers:writing-plans", repo: obra/superpowers, ref: v6.4.1, license: MIT, url: https://github.com/obra/superpowers/blob/v6.4.1/skills/writing-plans/SKILL.md }

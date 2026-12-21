@@ -8,15 +8,27 @@ import { chainsOf } from '../../src/template-preview';
 import { ConditionPopover } from '@/components/plugins/ConditionPopover';
 import { setLanguage } from '@/i18n';
 import { formVariables } from '@/lib/chain-draft';
+import { type WorkspaceRenders, WorkspaceValuesContext } from '@/lib/workspace-values';
 
-const HEADER = ['---', 'variables:', '  delivery: { values: [pr, stacked], default: pr, workspaces: { hive-site: stacked } }', '  quick: { type: boolean }', '---'];
+const HEADER = ['---', 'variables:', '  - delivery', '  - quick', '---'];
+const VALUES: WorkspaceRenders = {
+  definitions: [
+    { name: 'delivery', owner: 'user', type: 'list', values: ['pr', 'stacked'], default: null, required: false },
+    { name: 'quick', owner: 'user', type: 'boolean', default: null, required: false },
+  ],
+  variables: { 'hive-site': { delivery: 'stacked' } }, globals: { delivery: 'pr' }, builtIns: {},
+};
 const WORKSPACES = ['agent-hive', 'hive-site'];
 function popoverOn(condition: string) {
   const text = [...HEADER, `{% if ${condition} %}`, 'A.', '{% else %}', 'B.', '{% endif %}', ''].join('\n');
   const parsed = parseTemplate(text);
   const [chain] = chainsOf(buildMap(parsed).blocks);
   const handlers = { onOk: vi.fn((): EditResult => removeChain(text, 6)), onRemove: vi.fn((): EditResult => removeChain(text, 6)), onClose: vi.fn(), onReveal: vi.fn() };
-  render(<ConditionPopover chain={chain!} parsed={parsed} variables={formVariables(parsed.variables, WORKSPACES)} workspaces={WORKSPACES} {...handlers} />);
+  render(
+    <WorkspaceValuesContext.Provider value={VALUES}>
+      <ConditionPopover chain={chain!} parsed={parsed} variables={formVariables(VALUES.definitions, WORKSPACES)} workspaces={WORKSPACES} {...handlers} />
+    </WorkspaceValuesContext.Provider>,
+  );
   return handlers;
 }
 

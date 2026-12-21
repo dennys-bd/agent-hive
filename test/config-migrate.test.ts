@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig, parseConfig } from '../src/config.js';
-import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateVariableDefinitions, migrateFlows, migrateOnApprove, migrateClaudePlanSidebar, migrateCopyDocuments, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
+import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateVariableDefinitions, migrateFlows, migrateOnApprove, migrateClaudePlanSidebar, migrateCopyDocuments, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, migrateWorkspaceValues, transitionsOf } from '../src/config-migrate.js';
 import { combConfig, FILTER, LOCAL_STAGES } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
@@ -391,4 +391,12 @@ test('a file from before #1262 gets empty variableDefinitions; one that has them
   const wrong = { variableDefinitions: 'x' };
   assert.equal(migrateVariableDefinitions(wrong), wrong);
   assert.deepEqual((migrateConfig({ theme: 'system' }) as { variableDefinitions: unknown }).variableDefinitions, {});
+});
+
+test('a workspace from before #621 gets empty variables; one that has them is kept, and a file with nothing to add comes back as it was (#1262)', () => {
+  const old = { comb: { prefix: 'HIVE', workspaces: [{ name: 'a' }, { name: 'b', variables: { x: 'y' } }] } };
+  assert.deepEqual(migrateWorkspaceValues(old), { comb: { prefix: 'HIVE', workspaces: [{ name: 'a', variables: {} }, { name: 'b', variables: { x: 'y' } }] } });
+  const whole = { comb: { workspaces: [{ name: 'b', variables: {} }] } };
+  assert.equal(migrateWorkspaceValues(whole), whole);
+  for (const odd of [undefined, {}, { comb: 3 }, { comb: { workspaces: 'x' } }]) assert.equal(migrateWorkspaceValues(odd), odd);
 });

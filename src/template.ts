@@ -1,27 +1,18 @@
-// Skill and agent templates (#310, node 1.1 of #309): the header, its variables and basedOn, the render for one workspace, the .liquid
+// Skill and agent templates (#310, node 1.1 of #309): the header, the names it lists and basedOn, the render for one workspace, the .liquid
 // name. Node-free on purpose: the server's per-workspace render and the UI's preview must run the same code, so the only imports are
 // liquidjs and yaml, which both ship browser builds.
 import { Liquid, LiquidError } from 'liquidjs';
-import { type Document, isMap, isNode, isScalar, LineCounter, type Pair, parseDocument, type YAMLError } from 'yaml';
+import { type Document, isMap, isNode, isScalar, isSeq, LineCounter, type Pair, parseDocument, type YAMLError } from 'yaml';
 import type { BuiltIns, VariableKind, VariableValue, Workspace } from './types.js';
 import { GITLAB_HOST } from './repo-host.js';
-import { declarationProblem, valueProblem, type ValueRule } from './template-declaration.js';
 import { hasTier, readTier, type TemplateTier } from './template-tier.js';
+import { namesRead, savedValueProblem, usedVariables, valueFor, valueSource, type Variable } from './template-variables.js';
 
 // #621: the config holds it now; template-edit.ts and the editor still import it from here
 export type { BuiltIns, VariableKind, VariableValue };
 
-export interface TemplateVariable {
-  name: string;
-  kind: VariableKind;
-  values?: string[]; // list only
-  min?: number; // integer only, as max: each end of the range may be open (#1221)
-  max?: number;
-  default: VariableValue; // null when absent
-  required: boolean;
-  workspaces: Record<string, VariableValue>;
-  line: number; // the declaration's key
-}
+/** A name the header lists (#1262): what the item says it uses. The render reads what the body reads, whether listed or not. */
+export interface ListedVariable { name: string; line: number }
 
 export interface BasedOn {
   name: string;
@@ -44,7 +35,7 @@ export interface ParsedTemplate {
   header: Record<string, unknown>;
   body: string;
   bodyLine: number;
-  variables: TemplateVariable[];
+  variables: ListedVariable[];
   basedOn?: BasedOn[]; // #338: one origin or a list in the header, always a list here
   tier?: TemplateTier; // #1131: a valid tier: key only; a bad value is an error instead
   errors: TemplateError[];
@@ -126,59 +117,24 @@ function headerData(doc: Document.Parsed): Record<string, unknown> | string {
   }
 }
 
-const numberAt = (raw: Record<string, unknown>, key: 'min' | 'max'): Pick<ValueRule, 'min' | 'max'> =>
-  typeof raw[key] === 'number' ? { [key]: raw[key] } : {};
-// The kind a declaration's keys give, with what its values are checked against
-function ruleOf(raw: Record<string, unknown>): ValueRule {
-  if (raw.type === 'integer') return { kind: 'integer', ...numberAt(raw, 'min'), ...numberAt(raw, 'max') };
-  if (raw.type === 'boolean') return { kind: 'boolean' };
-  return Array.isArray(raw.values) ? { kind: 'list', values: raw.values.map(String) } : { kind: 'text' };
+const LIST_MESSAGE = 'variables must be a list of names; a variable is defined in Settings';
+
+function nameProblem(name: string): string | undefined {
+  if (!VARIABLE_NAME.test(name)) return 'a name is a letter or _ followed by letters, digits or _';
+  return isBuiltIn(name) ? `${name} is built in and cannot be listed` : undefined;
 }
 
-// One declaration answers its first problem; every declaration of the header is still read.
-function readVariable(name: string, line: number, raw: unknown): TemplateVariable | TemplateError {
-  const fail = (problem: string): TemplateError => ({ line, variable: name, message: `variable "${name}": ${problem}` });
-  if (!VARIABLE_NAME.test(name)) return fail('a name is a letter or _ followed by letters, digits or _');
-  if (isBuiltIn(name)) return fail(`${name} is built in and cannot be declared`);
-  if (!isRecord(raw)) return fail('a declaration is a mapping');
-  const problem = declarationProblem(raw);
-  if (problem !== undefined) return fail(problem);
-  const rule = ruleOf(raw);
-  const fallback = raw.default ?? null; // an absent default is null: falsy in an if
-  const workspaces = isRecord(raw.workspaces) ? raw.workspaces : {};
-  const checked: [string, unknown][] = [
-    ...(rule.kind === 'integer' && raw.required === true ? [] : [['default', fallback] satisfies [string, unknown]]), // required has none to check
-    ...Object.entries(workspaces).map(([workspace, value]): [string, unknown] => [`workspaces.${workspace}`, value]),
-  ];
-  for (const [where, value] of checked) {
-    const wrong = valueProblem(rule, value);
-    if (wrong !== undefined) return fail(`${where} ${wrong}`);
-  }
-  return {
-    name,
-    ...rule,
-    default: fallback as VariableValue,
-    required: raw.required === true,
-    workspaces: workspaces as Record<string, VariableValue>,
-    line,
-  };
-}
-
-function readVariables(doc: Document.Parsed, raw: unknown, lineCounter: LineCounter): Pick<ParsedTemplate, 'variables' | 'errors'> {
+function readVariables(doc: Document.Parsed, lineCounter: LineCounter): Pick<ParsedTemplate, 'variables' | 'errors'> {
   const pair = topPair(doc, 'variables');
   if (pair === undefined) return { variables: [], errors: [] };
-  if (!isMap(pair.value)) {
-    return { variables: [], errors: [{ line: headerLine(lineCounter, pair.key), message: 'variables must be a mapping of declarations' }] };
-  }
-  const declared: Record<string, unknown> = isRecord(raw) ? raw : {};
-  const read = pair.value.items.map((item) => {
-    const name = String(isScalar(item.key) ? item.key.value : item.key);
-    return readVariable(name, headerLine(lineCounter, item.key), declared[name]);
+  if (!isSeq(pair.value)) return { variables: [], errors: [{ line: headerLine(lineCounter, pair.key), message: LIST_MESSAGE }] };
+  const listed = pair.value.items.map((item) => ({ line: headerLine(lineCounter, item), name: isScalar(item) && typeof item.value === 'string' ? item.value : undefined }));
+  const errors = listed.flatMap(({ name, line }, index): TemplateError[] => {
+    if (name === undefined) return [{ line, message: LIST_MESSAGE }];
+    const problem = nameProblem(name) ?? (listed.findIndex((other) => other.name === name) < index ? 'it is listed twice' : undefined);
+    return problem === undefined ? [] : [{ line, variable: name, message: `variable "${name}": ${problem}` }];
   });
-  return {
-    variables: read.filter((entry): entry is TemplateVariable => 'kind' in entry),
-    errors: read.filter((entry): entry is TemplateError => !('kind' in entry)),
-  };
+  return { variables: listed.filter((entry): entry is ListedVariable => entry.name !== undefined), errors };
 }
 
 const isOrigin = (raw: unknown): raw is BasedOn =>
@@ -233,7 +189,7 @@ export function parseTemplate(text: string): ParsedTemplate {
   if (doc.errors.length > 0) return { ...blank, errors: doc.errors.map(yamlError) };
   const data = headerData(doc);
   if (typeof data === 'string') return { ...blank, errors: [{ line: HEADER_FIRST_LINE, message: data }] };
-  const read = readVariables(doc, data.variables, lineCounter);
+  const read = readVariables(doc, lineCounter);
   const canProblem = hasCapabilities(data) ? capabilityProblem(data.can) : undefined;
   const canErrors = canProblem === undefined ? [] : [{ line: headerLine(lineCounter, topPair(doc, 'can')?.key), message: canProblem }];
   // #1131: a value outside the three refuses the file at the key's line, red in the lint as any parse error
@@ -253,55 +209,30 @@ export const hasDeclarations = (header: Record<string, unknown>): boolean =>
 // What makes a header delivered rather than kept byte for byte: declarations (#338), an agent's can: (#665), a tier (#1131)
 const rewritesHeader = (header: Record<string, unknown>): boolean => hasDeclarations(header) || hasCapabilities(header) || hasTier(header);
 
-/** The workspace a render is for (#621): its name, which is the `workspace` built-in, its values and the config's global values (#1173), and
- * the other built-ins read from its Settings (#742). src/fork.ts's renderWorkspaceOf builds it from the config; a render for no workspace
- * passes NO_BUILT_INS and `globals: {}`. */
-export type RenderWorkspace = Pick<Workspace, 'name' | 'variables'> & { globals: Record<string, VariableValue>; builtIns: BuiltIns };
-/** Where a variable's value comes from for a workspace (#621, decision 3; #1173 adds the global value). */
-export type ValueSource = 'override' | 'workspace' | 'global' | 'default';
+/** The workspace a render is for (#621): its name, which is the `workspace` built-in, its values and the config's global values (#1173), the
+ * definitions its templates may read (#1262), and the other built-ins read from its Settings (#742). src/fork.ts's renderWorkspaceOf builds it
+ * from the config; a render for no workspace passes NO_BUILT_INS and `globals: {}`. */
+export type RenderWorkspace = Pick<Workspace, 'name' | 'variables'> & { globals: Record<string, VariableValue>; definitions: readonly Variable[]; builtIns: BuiltIns };
 
-// #621 decision 3, #1173: first match wins, the template's own workspaces: entry, the workspace's value, the global value, the default; an
-// explicit null is a value at each step
-export function valueSource(variable: TemplateVariable, workspace: RenderWorkspace): ValueSource {
-  if (Object.hasOwn(variable.workspaces, workspace.name)) return 'override';
-  if (Object.hasOwn(workspace.variables, variable.name)) return 'workspace';
-  return Object.hasOwn(workspace.globals, variable.name) ? 'global' : 'default';
-}
-
-export function valueFor(variable: TemplateVariable, workspace: RenderWorkspace): VariableValue {
-  const source = valueSource(variable, workspace);
-  if (source === 'override') return variable.workspaces[workspace.name];
-  if (source === 'workspace') return workspace.variables[variable.name];
-  return source === 'global' ? workspace.globals[variable.name] : variable.default;
-}
-
-/** Why a value read from the config (the workspace's, #621 decision 6, or the global one, #1173) does not hold for this declaration, or
- * undefined. The parse already checked the default and the template's own entries. */
-export function workspaceValueProblem(variable: TemplateVariable, workspace: RenderWorkspace): string | undefined {
-  const source = valueSource(variable, workspace);
-  if (source !== 'workspace' && source !== 'global') return undefined;
-  const value = valueFor(variable, workspace);
-  // a required variable's null is already reported as missing
-  return value === null && variable.required ? undefined : valueProblem(variable, value);
-}
-
-const contextFor = (variables: TemplateVariable[], workspace: RenderWorkspace): Record<string, unknown> => ({
-  ...Object.fromEntries(variables.map((variable) => [variable.name, valueFor(variable, workspace)])),
+// Every definition, not only what the body reads: a fragment of the preview is rendered in the same context
+const contextFor = (workspace: RenderWorkspace): Record<string, unknown> => ({
+  ...Object.fromEntries(workspace.definitions.map((variable) => [variable.name, valueFor(variable, workspace)])),
   ...workspace.builtIns,
   workspace: workspace.name,
 });
 
-// What refuses a workspace's whole render before Liquid runs, each at its declaration's line: a required variable with no value, then a
-// workspace value the declaration cannot take (#621, decision 6), as the lint marks both red
-function valueErrors(parsed: ParsedTemplate, workspace: RenderWorkspace): TemplateError[] {
-  const missing = parsed.variables
-    .filter((variable) => variable.required && valueFor(variable, workspace) === null)
-    .map(({ name, line }) => ({ line, variable: name, message: `variable "${name}" is required and has no value for workspace "${workspace.name}"` }));
-  const invalid = parsed.variables.flatMap((variable) => {
-    const problem = workspaceValueProblem(variable, workspace);
+/** What refuses a workspace's whole render before Liquid runs, each at the first line that reads the variable: a required one with no value,
+ * then a saved value its definition cannot take (#621, decision 6), as the lint marks both red. The preview asks it whether a block is reached. */
+export function valueErrors(parsed: ParsedTemplate, workspace: RenderWorkspace): TemplateError[] {
+  const used = usedVariables(namesRead(parsed), workspace.definitions);
+  const missing = used
+    .filter(({ variable }) => variable.required && valueFor(variable, workspace) === null)
+    .map(({ variable: { name }, line }) => ({ line, variable: name, message: `variable "${name}" is required and has no value for workspace "${workspace.name}"` }));
+  const invalid = used.flatMap(({ variable, line }) => {
+    const problem = savedValueProblem(variable, workspace);
     if (problem === undefined) return [];
     const whose = valueSource(variable, workspace) === 'global' ? `the global value, read by workspace "${workspace.name}",` : `the value of workspace "${workspace.name}"`;
-    return [{ line: variable.line, variable: variable.name, message: `variable "${variable.name}": ${whose} ${problem}` }];
+    return [{ line, variable: variable.name, message: `variable "${variable.name}": ${whose} ${problem}` }];
   });
   return [...missing, ...invalid];
 }
@@ -346,7 +277,7 @@ export function renderTemplate(parsed: ParsedTemplate, workspace: RenderWorkspac
   const refused = valueErrors(parsed, workspace);
   if (refused.length > 0) return { ok: false, errors: refused };
   try {
-    const body: string = hasLiquid(parsed.body) ? engine.parseAndRenderSync(parsed.body, contextFor(parsed.variables, workspace)) : parsed.body;
+    const body: string = hasLiquid(parsed.body) ? engine.parseAndRenderSync(parsed.body, contextFor(workspace)) : parsed.body;
     return { ok: true, text: `${deliveredHeader(parsed, model)}${body}` };
   } catch (err) {
     return { ok: false, errors: [liquidError(err, parsed.bodyLine)] };
@@ -368,10 +299,10 @@ export function liquidSyntaxError(parsed: ParsedTemplate): TemplateError | undef
 /** A piece of a body rendered as renderTemplate renders the whole, in the workspace's context (#319): the preview renders line by line and
  * asks Liquid whether a condition holds through it. The piece itself when it holds no Liquid; undefined when Liquid refuses it alone (an
  * unclosed tag, an unknown variable). */
-export function renderFragment(parsed: ParsedTemplate, workspace: RenderWorkspace, text: string): string | undefined {
+export function renderFragment(workspace: RenderWorkspace, text: string): string | undefined {
   if (!hasLiquid(text)) return text;
   try {
-    return engine.parseAndRenderSync(text, contextFor(parsed.variables, workspace)) as string;
+    return engine.parseAndRenderSync(text, contextFor(workspace)) as string;
   } catch {
     return undefined;
   }

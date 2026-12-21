@@ -9,11 +9,12 @@ import { isMarkdown } from '@/lib/template-view';
 interface PaneProps { editor: ItemEditor; annotations: Annotations; workspaces: readonly string[] }
 interface BodyProps extends PaneProps { path: string }
 
-// #327: a row's lines are the editor's annotations on its variable, the pane's two checks only; a parse annotation never lands on a row,
-// nor an agent's (#329), which names no variable
-const ROW_CHECKS: readonly LintAnnotation['check'][] = ['required', 'unused', 'value']; // #621: a workspace value this template cannot take
+// #327, #1262: a card's lines are the editor's annotations on its variable, one per check: a name with no definition has one on every line that
+// reads it. A parse annotation never lands on a card, nor an agent's (#329), which names no variable
+const ROW_CHECKS: readonly LintAnnotation['check'][] = ['undeclared', 'required', 'unused', 'value'];
 const findingsOf = (list: readonly EditorAnnotation[], name: string): LintAnnotation[] =>
-  list.filter((a): a is LintAnnotation => !isAgent(a) && ROW_CHECKS.includes(a.check) && a.variable === name);
+  list.filter((a): a is LintAnnotation => !isAgent(a) && ROW_CHECKS.includes(a.check) && a.variable === name)
+    .filter((a, index, all) => all.findIndex((other) => other.check === a.check) === index);
 
 // #1132: a specialist's tier sits above its variables, written through the item editor; a skill has none
 function PaneBody({ editor, annotations, workspaces, path }: BodyProps) {

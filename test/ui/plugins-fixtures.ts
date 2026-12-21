@@ -52,7 +52,7 @@ export const BUILD_TEXT = [
   'name: build',
   'description: builds the plan',
   'variables:',
-  '  delivery: { values: [stacked, single], default: single, workspaces: { hive-site: stacked } }',
+  '  - delivery',
   '---',
   '# build',
   '',
@@ -168,10 +168,10 @@ export const VARS_TEXT = [
   '---',
   'name: build',
   'variables:',
-  '  delivery: { values: [stacked, single], default: single, workspaces: { hive-site: stacked } }',
-  '  e2eCommand: { required: true, workspaces: { hive-site: pnpm e2e, old-site: x } }',
-  '  reviewDepth: { default: full }',
-  '  testCommand: { default: null }',
+  '  - delivery',
+  '  - e2eCommand',
+  '  - reviewDepth',
+  '  - testCommand',
   'description: builds a slice',
   '---',
   '',
@@ -193,4 +193,7 @@ export const LINT_INPUT: LintInputRead = {
   variables: { 'agent-hive': {}, 'hive-site': { delivery: 'stacked', e2eCommand: 'pnpm e2e' } }, globals: { reviewDepth: 'full' }, builtIns: {},
 };
 /** build's original for the pane: it declares delivery and testCommand, so the others are "yours". */
-export const VARS_ORIGINAL = '---\nname: build\nvariables:\n  delivery: { values: [stacked, single], default: single }\n  testCommand: { default: null }\n---\n{{ testCommand }} {{ delivery }}\n';
+export const VARS_ORIGINAL = '---\nname: build\nvariables:\n  - delivery\n  - testCommand\n---\n{{ testCommand }} {{ delivery }}\n';
+
+/** LINT_INPUT with e2eCommand valued in every workspace: VARS_TEXT has one annotation left, reviewDepth unused, on header line 6. */
+export const VALUED: LintInputRead = { ...LINT_INPUT, variables: { ...LINT_INPUT.variables, 'agent-hive': { e2eCommand: 'pnpm e2e' } } };

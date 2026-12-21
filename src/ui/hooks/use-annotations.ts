@@ -84,7 +84,7 @@ function useLintInput(items: readonly CatalogueItem[] | undefined): LintInputRea
       const n = ++last;
       const answer = await getJson<unknown>('/api/lint-input').catch((err: unknown) => err);
       if (n !== last) return;
-      if (!isLintInput(answer)) console.error('annotations: the lint input did not load; linting with no catalogue and no scripts', answer);
+      if (!isLintInput(answer)) console.error('annotations: the lint input did not load; nothing is linted but the header', answer);
       setInput(isLintInput(answer) ? answer : EMPTY_INPUT);
     };
     const onChange = (): void => void read();
@@ -101,7 +101,10 @@ function useLint(item: CatalogueItem | undefined, text: string, input: LintInput
   const name = item?.name;
   return useMemo(() => {
     if (origin === undefined || kind === undefined || name === undefined) return NONE;
-    return lintTemplate(parseTemplate(text), { self: { origin, kind, name }, catalogue: input.catalogue, workspaces: workspaces.map((w) => renderFor(input, w)), scripts: input.scripts });
+    const parsed = parseTemplate(text);
+    // #1262: before the input is read, or when it failed, no name is known: every variable would read as missing from Settings
+    if (input === EMPTY_INPUT && parsed.errors.length === 0) return NONE;
+    return lintTemplate(parsed, { self: { origin, kind, name }, catalogue: input.catalogue, definitions: input.definitions, workspaces: workspaces.map((w) => renderFor(input, w)), scripts: input.scripts });
   }, [origin, kind, name, text, input, workspaces]);
 }
 

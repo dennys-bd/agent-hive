@@ -143,6 +143,15 @@ export const migrateGlobalVariables = (raw: unknown): unknown => (isRecord(raw) 
 /** #1262: the user's variable definitions; a file from before the key has none. */
 export const migrateVariableDefinitions = (raw: unknown): unknown => (isRecord(raw) && raw.variableDefinitions === undefined ? { ...raw, variableDefinitions: {} } : raw);
 
+/** #621: a workspace's variable values; one from before the key has none. */
+export function migrateWorkspaceValues(raw: unknown): unknown {
+  const comb = isRecord(raw) ? raw.comb : undefined;
+  if (!isRecord(raw) || !isRecord(comb) || !Array.isArray(comb.workspaces)) return raw;
+  const isOld = (w: unknown): w is Record<string, unknown> => isRecord(w) && w.variables === undefined;
+  if (!comb.workspaces.some(isOld)) return raw;
+  return { ...raw, comb: { ...comb, workspaces: comb.workspaces.map((w: unknown) => (isOld(w) ? { ...w, variables: {} } : w)) } };
+}
+
 /** #1261: a file from before the key gets false, the default: the Hive's Claude sessions open without the plan sidebar. A present key, a wrong one
  * included, comes back as the same reference for the parser. */
 export const migrateClaudePlanSidebar = (raw: unknown): unknown => (isRecord(raw) && raw.claudePlanSidebar === undefined ? { ...raw, claudePlanSidebar: false } : raw);
@@ -245,4 +254,4 @@ export function migrateOnApprove(raw: unknown): unknown {
 }
 
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateVariableDefinitions(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateWorkspaceValues(migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateVariableDefinitions(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))))))))));

@@ -45,8 +45,8 @@ test('a finding reads in words and opens its line, named after where it is: the 
   expect(onFinding).toHaveBeenCalledWith(found.e2eCommand);
 });
 
-test('a name Settings does not define has no owner and no value, and says so (#1262)', () => {
-  show({ values: { ...LINT_INPUT, definitions: [] } });
+test('a name Settings does not define has no owner and no value, and its finding says so (#1262)', () => {
+  show({ values: { ...LINT_INPUT, definitions: [] }, findings: (name) => (name === 'delivery' ? [finding('undeclared', 12)] : []) });
   expect(row('delivery')).toHaveTextContent(/^deliverydoes not exist in Settings$/);
 });
 
