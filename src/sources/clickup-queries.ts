@@ -81,6 +81,19 @@ export async function putStatus(call: ClickupCall, id: string, status: string): 
   await call(`/v2/task/${idPart(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
 }
 
+/** A new task as POST /list/{id}/task takes it. A status the List lacks answers CRTSK_001, a parent at the 7th level ITEM_224 (findings §3,
+ * §5); a tag the Space lacks is created by ClickUp. */
+export interface ClickupTaskBody { name: string; markdown_content?: string; tags: string[]; status: string; parent?: string }
+/** The ids a create answers: the internal one keys everything, the custom one is what the Hive shows when the Space has them. */
+export interface ClickupNewTask { id: string; customId: string | null }
+
+/** Creates a task in a List, under `parent` when the body names one (the parent's own List: ClickUp puts a subtask there). */
+export async function postTask(call: ClickupCall, listId: string, body: ClickupTaskBody): Promise<ClickupNewTask> {
+  const sent = body.parent === undefined ? body : { ...body, parent: idPart(body.parent) };
+  const made = recordAt(await call(`/v2/list/${idPart(listId)}/task`, { method: 'POST', body: JSON.stringify(sent) }), 'clickup task');
+  return { id: textAt(made, 'id', 'clickup task'), customId: textOf(made.custom_id) ?? null };
+}
+
 /** The other end of a dependency written on a task: the one it waits on, or the one that waits on it (findings §4). */
 export type DependencyEnd = { depends_on: string } | { dependency_of: string };
 
@@ -124,4 +137,9 @@ export async function readComments(call: ClickupCall, taskId: string): Promise<C
     read = [...read, ...fresh];
   }
   throw new WireError('clickup comments page count');
+}
+
+/** A comment written as Markdown, which ClickUp turns into its segments; nobody is notified, as the spike's comments were not. */
+export async function postComment(call: ClickupCall, taskId: string, markdown: string): Promise<void> {
+  await call(`/v2/task/${idPart(taskId)}/comment`, { method: 'POST', body: JSON.stringify({ comment_markdown: markdown, notify_all: false }) });
 }
