@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WireError } from '../../src/read-model/normalize.js';
-import { type ClickupScope, deleteDependency, isoOfMs, listTasks, memberName, postDependency, putStatus, readComments, readTask, readTaskByCustomId, readUser, scopeKey } from '../../src/sources/clickup-queries.js';
-import { at, fakeClickup, iso, page, queryOf, task, TASKS, TEAM } from './clickup-fakes.js';
+import { addTag, type ClickupScope, clearCustomField, deleteDependency, isoOfMs, listTasks, memberName, postDependency, putStatus, putTask, readComments, readTask, readTaskByCustomId, readUser, removeTag, scopeKey, setCustomField } from '../../src/sources/clickup-queries.js';
+import { at, fakeClickup, fakeClickupApi, iso, page, queryOf, task, TASKS, TEAM } from './clickup-fakes.js';
 
 const LIST: ClickupScope = { kind: 'list', id: '901' };
 
@@ -123,4 +123,33 @@ test('maxPages ends the listing with what was read (#1248)', async () => {
   assert.equal(paths.length, 2);
   const short = fakeClickup({ [TASKS]: [page([task('a', 1)])] });
   assert.equal((await listTasks(short.call, TEAM, LIST, { orderBy: 'updated', maxPages: 2 })).length, 1, 'the last page still ends it first');
+});
+
+test('the writes send their method, path and body; a tag name is encoded (#1253)', async () => {
+  const fake = fakeClickupApi({
+    'PUT /v2/task/a': [{}], 'POST /v2/task/a/field/f-1': [{}], 'DELETE /v2/task/a/field/f-1': [{}],
+    'POST /v2/task/a/tag/hp%20case%20%C3%A9': [{}], 'DELETE /v2/task/a/tag/api': [{}],
+  });
+  await putTask(fake.call, 'a', { priority: null });
+  await setCustomField(fake.call, 'a', 'f-1', { value: 5, value_options: { time: false } });
+  await clearCustomField(fake.call, 'a', 'f-1');
+  await addTag(fake.call, 'a', 'hp case é');
+  await removeTag(fake.call, 'a', 'api');
+  assert.deepEqual(fake.sent, ['PUT /v2/task/a', 'POST /v2/task/a/field/f-1', 'DELETE /v2/task/a/field/f-1', 'POST /v2/task/a/tag/hp%20case%20%C3%A9', 'DELETE /v2/task/a/tag/api']);
+  assert.deepEqual(fake.bodies, [{ priority: null }, { value: 5, value_options: { time: false } }]);
+  await assert.rejects(clearCustomField(fake.call, 'a', 'f/1'), { message: 'clickup id is not one' });
+});
+
+test('readUser answers the timezone when ClickUp gives one (#1253)', async () => {
+  const fake = fakeClickupApi({ 'GET /v2/user': [{ user: { id: 7, username: 'Ana Lima', timezone: 'America/Sao_Paulo' } }] });
+  assert.deepEqual(await readUser(fake.call), { id: '7', name: 'Ana Lima', timezone: 'America/Sao_Paulo' });
+});
+
+test('addTag and removeTag refuse "." and ".." and a name with "/" before any call (#1253)', async () => {
+  const fake = fakeClickupApi({});
+  for (const tag of ['.', '..', 'a/b']) {
+    await assert.rejects(removeTag(fake.call, 'a', tag), { message: `the tag "${tag}" cannot be changed through ClickUp's API` });
+    await assert.rejects(addTag(fake.call, 'a', tag), { message: `the tag "${tag}" cannot be changed through ClickUp's API` });
+  }
+  assert.deepEqual(fake.sent, []);
 });

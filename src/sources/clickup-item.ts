@@ -11,9 +11,10 @@ type Kind = SourceItemValue['kind'];
 const LIST = 'List';
 const FOLDER = 'Folder';
 const PRIORITY = 'Priority';
-const BUILT_IN: readonly string[] = [LIST, FOLDER, PRIORITY];
+const DUE = 'Due date'; // #1253: stored so a rule or a filter reads it
+const BUILT_IN: readonly (readonly [string, Kind])[] = [[LIST, 'option'], [FOLDER, 'option'], [PRIORITY, 'option'], [DUE, 'date']];
 // A custom field of one of these names would be joined with the built-in one's value, so it is not stored
-const TAKEN: ReadonlySet<string> = new Set([STATUS, ...BUILT_IN]);
+const TAKEN: ReadonlySet<string> = new Set([STATUS, ...BUILT_IN.map(([name]) => name)]);
 const KINDS: Readonly<Record<string, Kind>> = {
   short_text: 'text', text: 'text', email: 'text', phone: 'text', url: 'text', number: 'number', currency: 'number', date: 'date',
   drop_down: 'option', labels: 'option', checkbox: 'option', users: 'text',
@@ -35,6 +36,7 @@ function numberOf(value: unknown): string | undefined {
 
 // A field's values as text, in ClickUp's order. An unset field has no value, and one of the wrong shape gives none: never a refusal
 function scalarsOf({ type, value, type_config: config }: Json): string[] {
+  if (type === 'checkbox') return [value === true || value === 'true' ? 'true' : 'false']; // false reads back as unset (probed 2026-12-20)
   if (value === undefined || value === null) return [];
   const options = recordsOf(recordOf(config)?.options);
   const text = typeof value === 'object' ? undefined : String(value); // an object can refuse the conversion, and would stop the whole round
@@ -44,7 +46,6 @@ function scalarsOf({ type, value, type_config: config }: Json): string[] {
     // a task answers the option's orderindex, a write takes its id: both are read
     case 'drop_down': return present(textOf(options.find((o) => o.id === value || (typeof o.orderindex === 'number' && String(o.orderindex) === text))?.name));
     case 'labels': return (Array.isArray(value) ? value : []).flatMap((id) => present(textOf(options.find((o) => o.id === id)?.label)));
-    case 'checkbox': return ['true', 'false'].filter((v) => v === text);
     case 'users': return recordsOf(value).flatMap((user) => present(memberName(user)));
     default: return present(textOf(value)?.slice(0, MAX_TEXT));
   }
@@ -57,8 +58,9 @@ function folderOf(task: ClickupTask): Json | undefined {
 }
 
 function valuesOf(task: ClickupTask): SourceItemValue[] {
-  const builtIn: [string, string | undefined][] = [
-    [LIST, textOf(recordOf(task.list)?.name)], [FOLDER, textOf(folderOf(task)?.name)], [PRIORITY, textOf(recordOf(task.priority)?.priority)],
+  const builtIn: [string, Kind, string | undefined][] = [
+    [LIST, 'option', textOf(recordOf(task.list)?.name)], [FOLDER, 'option', textOf(folderOf(task)?.name)],
+    [PRIORITY, 'option', textOf(recordOf(task.priority)?.priority)], [DUE, 'date', isoOfMs(task.due_date)],
   ];
   const custom = recordsOf(task.custom_fields).flatMap((json): SourceItemValue[] => {
     const [field, type] = [textOf(json.name), textOf(json.type)];
@@ -66,7 +68,7 @@ function valuesOf(task: ClickupTask): SourceItemValue[] {
     const kind = storedKindOf({ name: field, type });
     return kind === undefined ? [] : scalarsOf(json).map((value) => ({ field, kind, value }));
   });
-  return [...builtIn.flatMap(([field, value]): SourceItemValue[] => (value === undefined ? [] : [{ field, kind: 'option', value }])), ...custom];
+  return [...builtIn.flatMap(([field, kind, value]): SourceItemValue[] => (value === undefined ? [] : [{ field, kind, value }])), ...custom];
 }
 
 // Both sides of a dependency answer the same row (findings §4): taskId waits on dependsOn. Sorted, so ClickUp's order never rewrites a row
@@ -123,7 +125,7 @@ export function fieldRowsOf(statuses: readonly ClickupStatus[], tasks: readonly 
   }
   return [
     { name: STATUS, kind: 'option', options: statuses.map((s) => s.name) },
-    ...BUILT_IN.map((name): SourceField => ({ name, kind: 'option', options: null })),
+    ...BUILT_IN.map(([name, kind]): SourceField => ({ name, kind, options: null })),
     ...[...custom].map(([name, kind]): SourceField => ({ name, kind, options: null })),
   ];
 }

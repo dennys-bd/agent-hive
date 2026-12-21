@@ -316,6 +316,65 @@ test('relate answers the task as listed now, and no entry for one that is not li
   assert.equal((await write(await seeded([]), {}))?.entry, undefined, 'a task with no row is not in the listing');
 });
 
+const POINTS = { id: 'f-1', name: 'Points', type: 'number', type_config: {}, value: '3' };
+const NO_MEMBERS = { teams: [{ id: TEAM, members: [] }] };
+
+test('a field write stores the task, so the filter and the stored values read it: a custom field, Priority, the due date (#1253)', async () => {
+  const before = task('a', 1, { custom_fields: [POINTS] });
+  const db = await seeded([before]);
+  const after = task('a', 2, { custom_fields: [{ ...POINTS, value: '5' }], priority: { id: '2', priority: 'high' }, due_date: String(Date.UTC(2026, 11, 25, 15)), due_date_time: false });
+  const fake = fakeClickupApi({
+    'GET /v2/task/a': [before, after], 'GET /v2/list/901': [LIST], 'GET /v2/team': [NO_MEMBERS], 'GET /v2/space/701/tag': [{ tags: [] }],
+    'GET /v2/user': [ME], 'POST /v2/task/a/field/f-1': [{}],
+  });
+  const filter: FilterRule[] = [{ field: 'projectField', name: 'Points', op: 'any', values: ['5'] }];
+  const source = adapter({ call: fake.call, db, source: { filter } });
+  await source.fieldsOf?.('a', { fresh: true });
+  const written = await source.setField?.('a', 'Points', 5);
+  assert.equal(fake.sent.length, 7, 'the fresh read (4), the timezone (1), the write and the re-read');
+  assert.equal(written?.entry?.item.id, 'CU-a', 'the filter passes on the new value');
+  assert.equal(written?.row.out, undefined);
+  assert.deepEqual(written?.row.fields, { List: 'Sprint', Folder: 'Web', Priority: 'high', 'Due date': '2026-12-25T15:00:00.000Z', Points: 5 });
+  const stored = db.items.items(ROWS, ['a'])[0].values.filter((v) => ['Points', 'Priority', 'Due date'].includes(v.field)).map((v) => [v.field, v.value]);
+  assert.deepEqual(stored, [['Due date', '2026-12-25T15:00:00.000Z'], ['Points', '5'], ['Priority', 'high']]);
+});
+
+test('the timezone resolveFields read is not read again, and a write off the filter answers no entry (#1253)', async () => {
+  const t = task('a', 1, { custom_fields: [POINTS] });
+  const db = await seeded([t]);
+  const fake = fakeClickupApi({
+    // resolveFields' read of the List, then the field read's statuses
+    'GET /v2/list/901': [LIST, LIST], 'GET /v2/user': [{ user: { ...ME.user, timezone: 'Asia/Kolkata' } }],
+    'GET /v2/task/a': [t, t], 'GET /v2/team': [NO_MEMBERS], 'GET /v2/space/701/tag': [{ tags: [] }], 'PUT /v2/task/a': [{}],
+  });
+  const filter: FilterRule[] = [{ field: 'projectField', name: 'Points', op: 'any', values: ['5'] }];
+  const source = adapter({ call: fake.call, db, source: { filter } });
+  await source.resolveFields();
+  const written = await source.setField?.('a', 'Priority', 'low');
+  assert.equal(fake.sent.filter((s) => s === 'GET /v2/user').length, 1);
+  assert.equal(written?.entry, undefined);
+  assert.equal(written?.row.out, 'filter');
+});
+
+test('a Status write moves as setColumn does, with its error for a status the List lacks (#1253)', async () => {
+  const t = task('a', 1);
+  const db = await seeded([t]);
+  const fake = fakeClickupApi({
+    'GET /v2/task/a': [t], 'GET /v2/list/901': [LIST], 'GET /v2/team': [NO_MEMBERS], 'GET /v2/space/701/tag': [{ tags: [] }], 'GET /v2/user': [ME],
+    'PUT /v2/task/a': [new ClickupHttpError(400, 'ITEM_114')],
+  });
+  await assert.rejects(adapter({ call: fake.call, db }).setField?.('a', 'Status', 'done') ?? Promise.resolve(), { message: 'CU-a: its ClickUp list has no status "done"' });
+});
+
+test('with no credential fieldsOf and setField reject not connected before any call (#1253)', async () => {
+  const fake = fakeClickupApi();
+  const source = adapter({ call: fake.call, cred: null });
+  for (const run of [source.fieldsOf?.('a'), source.setField?.('a', 'Priority', 'low')]) {
+    await assert.rejects(run ?? Promise.resolve(), (err: unknown) => isNotConnected(err));
+  }
+  assert.deepEqual(fake.sent, []);
+});
+
 test('setRelation links two tasks and answers the task as listed now, each linked task named from the store; the source has no link types (#1257)', async () => {
   const db = await seeded([task('a', 1, { linked_tasks: [{ task_id: 'a', link_id: 'c' }] }), task('b', 1), task('c', 1)]);
   const both = [{ task_id: 'a', link_id: 'c' }, { task_id: 'a', link_id: 'b' }];

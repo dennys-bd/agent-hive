@@ -76,9 +76,46 @@ export async function readTaskByCustomId(call: ClickupCall, team: string, custom
   return recordAt(await call(`/v2/task/${idPart(customId)}?${MARKDOWN}&custom_task_ids=true&team_id=${idPart(team)}`), 'clickup task');
 }
 
+/** A task's own fields: status, priority, due date, assignees. Custom fields and tags have endpoints of their own. */
+export async function putTask(call: ClickupCall, id: string, body: Record<string, unknown>): Promise<void> {
+  await call(`/v2/task/${idPart(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
 /** Moves a task to a status by its name, which ClickUp matches without regard to case. One its List lacks answers ITEM_114 (findings §3). */
-export async function putStatus(call: ClickupCall, id: string, status: string): Promise<void> {
-  await call(`/v2/task/${idPart(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
+export const putStatus = (call: ClickupCall, id: string, status: string): Promise<void> => putTask(call, id, { status });
+
+/** What a custom field write sends (#1253): a date says whether it carries a time. */
+export interface CustomFieldBody { value: unknown; value_options?: { time: boolean } }
+const fieldPath = (taskId: string, fieldId: string): string => `/v2/task/${idPart(taskId)}/field/${idPart(fieldId)}`;
+
+/** Each call is one of the Free plan's 60 custom field uses. */
+export async function setCustomField(call: ClickupCall, taskId: string, fieldId: string, body: CustomFieldBody): Promise<void> {
+  await call(fieldPath(taskId, fieldId), { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function clearCustomField(call: ClickupCall, taskId: string, fieldId: string): Promise<void> {
+  await call(fieldPath(taskId, fieldId), { method: 'DELETE' });
+}
+
+/**
+ * Whether ClickUp's API can add or remove a tag of this name. One with "/" answers 404 however it is encoded (probed 2026-12-20);
+ * "." and ".." stay dot segments even encoded, so the URL would collapse onto the task itself (DELETE /v2/task/{id} deletes it).
+ */
+export const isTagWritable = (tag: string): boolean => !tag.includes('/') && tag !== '.' && tag !== '..';
+
+function tagPath(taskId: string, tag: string): string {
+  // the callers refuse such a name first: this keeps a missed one from ever reaching another endpoint
+  if (!isTagWritable(tag)) throw new Error(`the tag "${tag}" cannot be changed through ClickUp's API`);
+  return `/v2/task/${idPart(taskId)}/tag/${encodeURIComponent(tag)}`;
+}
+
+/** Adds a tag; one the Space lacks is created in it. */
+export async function addTag(call: ClickupCall, taskId: string, tag: string): Promise<void> {
+  await call(tagPath(taskId, tag), { method: 'POST' });
+}
+
+export async function removeTag(call: ClickupCall, taskId: string, tag: string): Promise<void> {
+  await call(tagPath(taskId, tag), { method: 'DELETE' });
 }
 
 /** The other end of a dependency written on a task: the one it waits on, or the one that waits on it (findings §4). */
@@ -105,12 +142,13 @@ export async function deleteLink(call: ClickupCall, id: string, other: string): 
   await call(`/v2/task/${idPart(id)}/link/${idPart(other)}`, { method: 'DELETE' });
 }
 
-/** The token's own user, named as a task's assignees are, so `@me` finds them. */
-export async function readUser(call: ClickupCall): Promise<{ id: string; name?: string }> {
+/** The token's own user, named as a task's assignees are, so `@me` finds them; the timezone dates without a time are kept in (#1253). */
+export async function readUser(call: ClickupCall): Promise<{ id: string; name?: string; timezone?: string }> {
   const user = recordAt(recordAt(await call('/v2/user'), 'clickup user').user, 'clickup user');
   const id = typeof user.id === 'number' ? String(user.id) : textAt(user, 'id', 'clickup user');
   const name = memberName(user);
-  return { id, ...(name === undefined ? {} : { name }) };
+  const timezone = textOf(user.timezone);
+  return { id, ...(name === undefined ? {} : { name }), ...(timezone === undefined ? {} : { timezone }) };
 }
 
 function commentOf(value: unknown): ClickupComment {

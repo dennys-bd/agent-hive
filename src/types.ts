@@ -2400,6 +2400,7 @@ export interface ItemField {
   readOnly?: true; // repository, progress, parentIssue, other
   isOpen?: true; // #826: a value outside options is accepted (a Jira label is free text)
   isRequired?: true; // #826: never cleared, neither null nor []
+  isTimeOptional?: true; // #1253: a datetime that also takes a day alone (YYYY-MM-DD), as ClickUp's dates do
 }
 
 /** What a field write answers (#686): the item re-read after it. `entry` is absent when the item is out of the source's listing. */
