@@ -27,13 +27,14 @@ test('unsavedSections names each section with a change once, in the nav order (#
   assert.deepEqual(unsavedSections([]), []);
 });
 
-test('mcp follows execution and, as maintenance, is no form section (#1262)', () => {
-  assert.equal(SETTINGS_SECTIONS.indexOf('mcp'), SETTINGS_SECTIONS.indexOf('execution') + 1);
-  assert.deepEqual(SETTINGS_SECTIONS.filter((s) => !isFormSection(s)), ['mcp', 'maintenance']);
+test('mcp and variables follow execution and, as maintenance, are no form sections (#1262)', () => {
+  const at = SETTINGS_SECTIONS.indexOf('execution');
+  assert.deepEqual(SETTINGS_SECTIONS.slice(at, at + 4), ['execution', 'mcp', 'variables', 'rules']);
+  assert.deepEqual(SETTINGS_SECTIONS.filter((s) => !isFormSection(s)), ['mcp', 'variables', 'maintenance']);
 });
 
 test('the editor section (#749, #780) follows app in the nav and owns the editor draft key', () => {
-  assert.deepEqual(SETTINGS_SECTIONS.slice(5, 8), ['app', 'editor', 'shortcuts']);
+  assert.deepEqual(SETTINGS_SECTIONS.slice(6, 9), ['app', 'editor', 'shortcuts']);
   assert.deepEqual(unsavedSections(['editor', 'theme']), ['app', 'editor']);
 });
 

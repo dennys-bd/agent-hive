@@ -3,11 +3,11 @@
 import type { LanguageId } from '../../types.js';
 import type { SettingsDraft } from './settings-form.js';
 
-export const SETTINGS_SECTIONS = ['workspaces', 'flow', 'execution', 'mcp', 'rules', 'app', 'editor', 'shortcuts', 'maintenance'] as const;
+export const SETTINGS_SECTIONS = ['workspaces', 'flow', 'execution', 'mcp', 'variables', 'rules', 'app', 'editor', 'shortcuts', 'maintenance'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
-// Maintenance's actions run at once (#181) and mcp's controls save themselves (#1262): no draft field lives there, so no save bar, and both
+// Maintenance's actions run at once (#181) and mcp's and variables' controls save themselves (#1262): no draft field lives there, so no save bar, and both
 // need a configured Hive
-const OWN_SAVE = ['mcp', 'maintenance'] as const;
+const OWN_SAVE = ['mcp', 'variables', 'maintenance'] as const;
 export type FormSection = Exclude<SettingsSection, (typeof OWN_SAVE)[number]>;
 export const isFormSection = (section: SettingsSection): section is FormSection => !(OWN_SAVE as readonly SettingsSection[]).includes(section);
 /** Where the page is (#514): a section, and inside flow optionally one source's detail, by row id; language (#780): editor opens on it. */

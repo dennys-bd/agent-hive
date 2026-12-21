@@ -10,6 +10,7 @@ import type { ToursProps } from '@/components/settings/ToursGroup';
 import { Button } from '@/components/ui/button';
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
 import { useProtocol } from '@/hooks/use-protocol';
+import { useVariables } from '@/hooks/use-variables';
 import { t } from '@/i18n';
 import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
@@ -82,12 +83,13 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   }
 
   const protocol = useProtocol(view.section === 'mcp'); // #1262: here, so a passage being written survives another section
+  const variables = useVariables(view.section === 'variables'); // #1262: here for the same reason
   const isWriting = Object.keys(protocol.drafts).length > 0;
   const changed = unsavedKeys(saved, draft);
   const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(isFormSection); // the others act on a live Hive (#181, #1262)
   // #937: the replay leaves Settings, so it asks before dropping edits, as leaving does; the card's restart refuses
   const tours = givenTours && { ...givenTours, hasUnsaved: changed.length > 0 || isWriting, onReplay: () => (changed.length > 0 || isWriting ? setConfirm('replay') : givenTours.onReplay()) };
-  const entries = settingsEntries(draft, offered, info.agents, tours);
+  const entries = settingsEntries(draft, offered, info.agents, tours, variables.read?.definitions.map((v) => v.name));
 
   // Esc, ← back and Cancel all route here: no change leaves (or reverts) at once, a change asks first.
   function requestLeave(): void {
@@ -273,7 +275,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
         <main className="flex min-w-0 flex-1 flex-col">
           <div ref={scroller} className="flex-1 overflow-y-auto px-12 py-8">
             <SectionContent
-              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
+              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} onSection={(section) => setView({ section })} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none

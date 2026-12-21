@@ -7,10 +7,12 @@ import { McpSection, searchEntries as mcpEntries } from '@/components/settings/M
 import { RulesTab, searchEntries as rulesEntries } from '@/components/settings/RulesTab';
 import type { ToursProps } from '@/components/settings/ToursGroup';
 import { ShortcutsTab, searchEntries as shortcutsEntries } from '@/components/settings/ShortcutsTab';
+import { VariablesSection, searchEntries as variablesEntries } from '@/components/settings/VariablesSection';
 import { WorkspacesSection, searchEntries as workspacesEntries } from '@/components/settings/WorkspacesSection';
 import { WorktreesTab, searchEntries as maintenanceEntries } from '@/components/settings/WorktreesTab';
 import { Button } from '@/components/ui/button';
 import type { Protocol } from '@/hooks/use-protocol';
+import type { Variables } from '@/hooks/use-variables';
 import { LOCALE, t } from '@/i18n';
 import { AgentModelsContext, offeredAgents } from '@/lib/agent-settings';
 import { agentModelsFrom } from '@/lib/settings-agents';
@@ -20,7 +22,7 @@ import { type SourceDraft, emptyWorkspace, type SettingsDraft } from '@/lib/sett
 import type { AgentAvailability, LanguageId, SettingsInfo, State } from '../../../types';
 
 interface SectionContentProps {
-  section: SettingsSection; protocol: Protocol; draft: SettingsDraft; info: SettingsInfo; state?: State; error?: string; source?: SourceDraft;
+  section: SettingsSection; protocol: Protocol; variables: Variables; onSection(section: SettingsSection): void; draft: SettingsDraft; info: SettingsInfo; state?: State; error?: string; source?: SourceDraft;
   flow: FlowProps; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void; onCapSaved(workspace: string, cap: number): void;
   onOpenWorkspaces(): void; // #803: the semaphores card's link to workspaces › commands
   onOpenRules(): void; // #804: the commands card's link to rules › Command Semaphores
@@ -73,12 +75,13 @@ function headingAction(section: SettingsSection, { draft, onChange }: Pick<Secti
 }
 
 // One component per section (#510); #511–#516 swap these one by one. flow carries what only the flow section needs (#514).
-function body(section: SettingsSection, source: SourceDraft | undefined, { draft, info, state, protocol, flow, language, onLanguage, onChange, onCapSaved, onOpenWorkspaces, onOpenRules, tours }: Omit<SectionContentProps, 'section' | 'error' | 'source'>): ReactNode {
+function body(section: SettingsSection, source: SourceDraft | undefined, { draft, info, state, protocol, variables, onSection, flow, language, onLanguage, onChange, onCapSaved, onOpenWorkspaces, onOpenRules, tours }: Omit<SectionContentProps, 'section' | 'error' | 'source'>): ReactNode {
   switch (section) {
     case 'workspaces': return <WorkspacesSection draft={draft} state={state} savedNames={(info.config?.comb.workspaces ?? []).map((w) => w.name)} onChange={onChange} onCapSaved={onCapSaved} onOpenRules={onOpenRules} />;
     case 'flow': return <FlowSection draft={draft} source={source} flow={flow} agents={offeredAgents(info.agents, draft.agentEnabled)} launchWorkspace={info.config?.comb.workspaces[0]?.name} onChange={onChange} />;
     case 'execution': return <ExecutionSection draft={draft} agents={info.agents} launchWorkspace={info.config?.comb.workspaces[0]?.name} savedAccounts={info.config?.accounts} savedGitlabHosts={info.config?.gitlabHosts} onChange={onChange} onOpenFlow={() => flow.onOpenSource(undefined)} />;
     case 'mcp': return <McpSection workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} protocol={protocol} />;
+    case 'variables': return <VariablesSection variables={variables} workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} onSection={onSection} />;
     case 'rules': return <RulesTab draft={draft} state={state} locale={LOCALE[info.language]} onChange={onChange} onOpenWorkspaces={onOpenWorkspaces} />;
     case 'app': return <AppSection draft={draft} onChange={onChange} tours={tours} />;
     case 'editor': return <EditorSection draft={draft} language={language} onLanguage={onLanguage} onChange={onChange} />;
@@ -88,9 +91,9 @@ function body(section: SettingsSection, source: SourceDraft | undefined, { draft
 }
 
 /** Every entry of the Settings search (#689), in nav order: each section's module declares its own; a Record, so a new section fails tsc until it does. */
-export function settingsEntries(draft: SettingsDraft, offered: readonly SettingsSection[], agents: readonly AgentAvailability[], tours?: ToursProps): SettingEntry[] {
+export function settingsEntries(draft: SettingsDraft, offered: readonly SettingsSection[], agents: readonly AgentAvailability[], tours?: ToursProps, variableNames: readonly string[] = []): SettingEntry[] {
   const bySection: Record<SettingsSection, () => SettingEntry[]> = {
-    workspaces: () => workspacesEntries(draft), flow: () => flowEntries(draft), execution: () => executionEntries(agents), mcp: mcpEntries, rules: rulesEntries,
+    workspaces: () => workspacesEntries(draft), flow: () => flowEntries(draft), execution: () => executionEntries(agents), mcp: mcpEntries, variables: () => variablesEntries(variableNames), rules: rulesEntries,
     app: () => appEntries(tours), editor: editorSectionEntries, shortcuts: shortcutsEntries, maintenance: maintenanceEntries,
   };
   return offered.flatMap((section) => bySection[section]());

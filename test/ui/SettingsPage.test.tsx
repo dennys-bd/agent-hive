@@ -6,19 +6,10 @@ import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t } from '@/i18n';
 import type { SettingsSection } from '@/lib/settings-sections';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
-import type { SettingsInfo, Stage } from '../../src/types';
-import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
+import type { Stage } from '../../src/types';
+import { SETTINGS_INFO as info } from './settings-info';
 
 
-const info: SettingsInfo = {
-  configured: true, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }],
-  config: {
-    auth: { github: 'cli' },
-    comb: { prefix: 'HIVE', hiveSource: true, createIn: 'hive', workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: [{ name: 'board', qualifyId: false, type: 'github', owner: 'acme', number: 1, filter: [], taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'show', epicFollows: 'aheadThenBehind', epicDeleteActivity: false, switchAt: 'fila' }], flows: [{ name: 'main', stages: [{ name: 'fila', from: { board: ['Ready'] } }], transitions: [] }], commands: [] },
-    logLevel: 'info', agentArgs: { claude: [], codex: [], copilot: [] }, agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: AGENT_TIERS_DEFAULT, claudePlanSidebar: false, budget: {}, usageRules: [], commandSemaphores: [], accounts: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS,
-    onClose: 'menuBar', deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, defaultAgent: 'claude', theme: 'system', terminalFont: '', consoleLines: 5000, trustedDomains: [], gitlabHosts: [], variables: {}, variableDefinitions: {}, shortcuts: {}, fileIcons: { set: 'material', scope: 'all', muted: false }, sidebarsPerView: { left: true, right: true, rightTab: true }, notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true, signals: SIGNALS_DEFAULTS, editor: EDITOR_DEFAULTS, reviewer: REVIEWER_DEFAULTS, mcp: MCP_DEFAULTS,
-  },
-};
 
 const jsonResponse = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
@@ -42,7 +33,7 @@ test('the nav\'s order, the current item and the pinned maintenance item (#510)'
   await settled();
   const nav = screen.getByRole('navigation', { name: t('settings.nav') });
   const buttons = within(nav).getAllByRole('button');
-  expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['workspaces', 'fluxo', 'execução', 'mcp e protocolo', 'regras', 'app', 'editor', 'atalhos', 'manutenção']);
+  expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['workspaces', 'fluxo', 'execução', 'mcp e protocolo', 'variáveis', 'regras', 'app', 'editor', 'atalhos', 'manutenção']);
   expect(within(nav).getByRole('button', { name: 'fluxo' })).toHaveAccessibleDescription(t('settings.section.flow.hint'));
   expect(within(nav).getByRole('button', { name: 'execução' })).toHaveAccessibleDescription('agentes, contas, branches'); // #516, #964
   expect(within(nav).getByRole('button', { name: 'workspaces' })).toHaveAttribute('aria-current', 'page');
@@ -208,7 +199,7 @@ test('the nav lists every section while the search holds text; a query with no s
   const box = () => screen.getByRole('combobox', { name: t('settings.search') });
 
   await user.type(box(), 'execucao');
-  expect(within(nav).getAllByRole('button')).toHaveLength(9);
+  expect(within(nav).getAllByRole('button')).toHaveLength(10);
 
   await user.clear(box());
   await user.type(box(), 'zzz');
