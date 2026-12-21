@@ -172,7 +172,12 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     void clickup.loadTeams();
     const { team, scope } = row.clickup;
     if (team !== '') void clickup.loadSpaces(team);
-    if (!isClickupChosen(row.clickup)) { setOptions((o) => without(o, row.id)); setFilterOptions((o) => without(o, row.id)); return; }
+    if (!isClickupChosen(row.clickup)) {
+      clickup.guard(row.id); // a columns read the old scope started no longer lands
+      clickup.clearRow(row.id);
+      setOptions((o) => without(o, row.id)); setFilterOptions((o) => without(o, row.id));
+      return;
+    }
     void clickup.loadTree(team, scope.space);
     void loadColumns(draft, row, clickup.guard(row.id));
   }, [draft, clickup, loadColumns]);

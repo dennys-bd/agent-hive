@@ -13,7 +13,7 @@ export function NewClickupSourceFields({ id, source, scoped, onPickScope, onOpen
   const { teams, loadTeams } = useClickupScopes();
   const connected = connectedTeams(teams);
   const only = connected.length === 1 ? connected[0].team : undefined;
-  useEffect(() => { void loadTeams(); }, [loadTeams]);
+  useEffect(() => { void loadTeams(true); }, [loadTeams]); // fresh: a workspace connected since the dialog last opened shows
   // biome-ignore lint/correctness/useExhaustiveDependencies: pre-picks the one connected workspace when the listing answers; the draft is read fresh then
   useEffect(() => { if (only !== undefined && source.clickup.team === '') source.pickTeam(only); }, [only]);
   if (teams !== undefined && connected.length === 0) return <ClickupNoTeam onOpenConnections={onOpenConnections} />;

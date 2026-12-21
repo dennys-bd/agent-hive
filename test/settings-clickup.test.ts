@@ -97,6 +97,7 @@ test('clickupSummary is the ClickUp workspace and path once the Spaces are read 
   assert.equal(clickupSummary(draft, 'Acme', SPACES, TREE), 'Acme · Produto / Sprints');
   assert.equal(clickupSummary(draft, undefined, SPACES, TREE), '9001 · Produto / Sprints');
   assert.equal(clickupSummary(draft, 'Acme', [], []), undefined);
+  assert.equal(clickupSummary({ ...draft, scope: { space: '', folders: [] } }, 'Acme', SPACES, TREE), 'Acme'); // a new team, no scope yet
 });
 
 test('every new error and refusal string exists in both languages (#1249)', () => {

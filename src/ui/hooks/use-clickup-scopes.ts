@@ -15,13 +15,14 @@ export interface ClickupScopes {
   reading: Record<string, boolean>; // by team: a Spaces or tree read in flight
   teamErrors: Record<string, SourceReadError>; // by team: the last Spaces or tree read's failure, until another read starts
   rowErrors: Record<string, SourceReadError>; // by source row id: its columns or filter options read's failure
-  loadTeams(): Promise<void>;
+  loadTeams(fresh?: boolean): Promise<void>; // fresh: read again, as the Connections card on the same page may have connected or disconnected one
   loadSpaces(team: string): Promise<void>;
   loadTree(team: string, space: string): Promise<void>;
   loadAll(team: string, spaces: readonly string[]): Promise<void>; // the search's one read of every Space not yet read
   guard(rowId: string): () => boolean; // false once a newer scope read of the row started
   setColumns(rowId: string, columns: ClickupColumn[]): void; // clears the row's error
   failRow(rowId: string, err: unknown): void;
+  clearRow(rowId: string): void; // a row left without a scope keeps no columns or failure of the old one
 }
 
 const TEAMS_URL = '/settings/clickup/teams';
@@ -35,13 +36,13 @@ const nothing = (): Promise<void> => Promise.resolve();
 // No provider: an empty store that reads nothing, so a component renders on its own in a test
 export const NO_CLICKUP_SCOPES: ClickupScopes = {
   spaces: {}, trees: {}, columns: {}, reading: {}, teamErrors: {}, rowErrors: {},
-  loadTeams: nothing, loadSpaces: nothing, loadTree: nothing, loadAll: nothing, guard: () => () => true, setColumns: () => undefined, failRow: () => undefined,
+  loadTeams: nothing, loadSpaces: nothing, loadTree: nothing, loadAll: nothing, guard: () => () => true, setColumns: () => undefined, failRow: () => undefined, clearRow: () => undefined,
 };
 export const ClickupScopesContext = createContext<ClickupScopes>(NO_CLICKUP_SCOPES);
 export const useClickupScopes = (): ClickupScopes => useContext(ClickupScopesContext);
 
 // Each row's typed columns and read failure; the guard is Jira's project guard (use-jira-source-options), by row
-function useRowState(): Pick<ClickupScopes, 'columns' | 'rowErrors' | 'guard' | 'setColumns' | 'failRow'> {
+function useRowState(): Pick<ClickupScopes, 'columns' | 'rowErrors' | 'guard' | 'setColumns' | 'failRow' | 'clearRow'> {
   const [columns, setColumnsOf] = useState<Record<string, ClickupColumn[]>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, SourceReadError>>({});
   const reads = useRef<Readonly<Record<string, number>>>({});
@@ -55,7 +56,8 @@ function useRowState(): Pick<ClickupScopes, 'columns' | 'rowErrors' | 'guard' | 
     setRowErrors((e) => without(e, rowId));
   }, []);
   const failRow = useCallback((rowId: string, err: unknown) => setRowErrors((e) => ({ ...e, [rowId]: sourceReadError(err) })), []);
-  return { columns, rowErrors, guard, setColumns, failRow };
+  const clearRow = useCallback((rowId: string) => { setColumnsOf((c) => without(c, rowId)); setRowErrors((e) => without(e, rowId)); }, []);
+  return { columns, rowErrors, guard, setColumns, failRow, clearRow };
 }
 
 /** The store Settings mounts. Each key (the teams, a team's Spaces, a Space's tree) is read once while Settings is open; a failure forgets its key,
@@ -76,7 +78,8 @@ export function useClickupScopesStore(): ClickupScopes {
     catch (err) { forget(asked, key); setTeamErrors((e) => ({ ...e, [team]: sourceReadError(err) })); }
     finally { setInFlight((r) => ({ ...r, [team]: (r[team] ?? 1) - 1 })); }
   }, []);
-  const loadTeams = useCallback(async (): Promise<void> => {
+  const loadTeams = useCallback(async (fresh = false): Promise<void> => {
+    if (fresh) forget(asked, TEAMS_URL);
     if (!ask(asked, TEAMS_URL)) return;
     try { const answer = await getJson<unknown>(TEAMS_URL); setTeams(Array.isArray(answer) ? (answer as ClickupTeamStatus[]) : []); }
     catch { forget(asked, TEAMS_URL); toast.error(t('settings.connections.clickup.failed')); } // as useClickupTeams: the listing has no control to sit by

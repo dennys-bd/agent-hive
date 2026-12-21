@@ -104,6 +104,10 @@ export const isClickupColumns = (value: unknown): value is ClickupColumn[] => Ar
 export const columnNames = (listed: unknown): string[] =>
   (Array.isArray(listed) ? listed.flatMap((c: unknown) => (typeof c === 'string' ? [c] : isColumn(c) ? [c.name] : [])) : []);
 
-/** A ClickUp row's summary title: its ClickUp workspace and scope path once the Spaces are read; undefined before, so the summary shows the team id. */
-export const clickupSummary = (c: ClickupDraft, teamName: string | undefined, spaces: ClickupTree, tree: ClickupTree): string | undefined =>
-  (spaces.length === 0 ? undefined : `${teamName ?? c.team} · ${scopePath(c.scope, spaces, tree)}`);
+/** A ClickUp row's summary title: its ClickUp workspace and scope path once the Spaces are read (the workspace alone before a scope is picked);
+ * undefined before, so the summary shows the team id. */
+export const clickupSummary = (c: ClickupDraft, teamName: string | undefined, spaces: ClickupTree, tree: ClickupTree): string | undefined => {
+  if (spaces.length === 0) return undefined;
+  const team = teamName ?? c.team;
+  return isClickupChosen(c) ? `${team} · ${scopePath(c.scope, spaces, tree)}` : team;
+};

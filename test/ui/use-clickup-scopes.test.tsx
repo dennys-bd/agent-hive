@@ -53,6 +53,9 @@ test('a row\'s guard reads false once a newer one is taken; its columns and fail
   act(() => result.current.setColumns('r1', [{ name: 'to do', type: 'open' }]));
   expect(result.current.columns.r1).toEqual([{ name: 'to do', type: 'open' }]);
   expect(result.current.rowErrors.r1).toBeUndefined();
+  act(() => result.current.failRow('r1', new Error('offline')));
+  act(() => result.current.clearRow('r1'));
+  expect([result.current.columns.r1, result.current.rowErrors.r1]).toEqual([undefined, undefined]);
 });
 
 test('the connected teams are read once (#1249)', async () => {
@@ -63,4 +66,12 @@ test('the connected teams are read once (#1249)', async () => {
   await act(() => result.current.loadTeams());
   await waitFor(() => expect(result.current.teams).toEqual(teams));
   expect(calls(fetchMock, '/settings/clickup/teams')).toBe(1);
+});
+
+test('a fresh read of the teams asks again, as the Connections card may have changed them (#1249)', async () => {
+  const fetchMock = stub(() => json([]));
+  const { result } = renderHook(() => useClickupScopesStore());
+  await act(() => result.current.loadTeams());
+  await act(() => result.current.loadTeams(true));
+  expect(calls(fetchMock, '/settings/clickup/teams')).toBe(2);
 });

@@ -32,9 +32,10 @@ export function ClickupFields({ id, source, rows, refusal, onChange, onLoadClick
   const store = useClickupScopes();
   const { team, scope } = source.clickup;
   // the names of the trigger and the List: the store reads each key once, so Settings' own reads cost nothing more
+  // fresh on mount: a workspace connected or disconnected in Connections since Settings opened shows in the select
+  useEffect(() => { void store.loadTeams(true); }, [store.loadTeams]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: on mount and on a new team or Space only
   useEffect(() => {
-    void store.loadTeams();
     if (team !== '') void store.loadSpaces(team);
     if (team !== '' && scope.space !== '') void store.loadTree(team, scope.space);
   }, [team, scope.space]);
