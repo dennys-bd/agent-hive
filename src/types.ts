@@ -2473,6 +2473,11 @@ export interface ReadOptions { fresh?: boolean } // #282: fresh reads GitHub now
 /** What every source adapter implements; src/source.ts builds one per comb.sources entry (#180). */
 export interface CreatedRef { id: string; url: string } // #811: the created item's id in its source (GitHub: the issue number) and its link
 
+/** A document's comment on an item (#1262). Beside `comment`, whose presence chooses the decomposition's write path, so GitHub goes on without it. */
+export interface SourceDocuments {
+  create(itemId: string, body: string): Promise<string>; // Markdown in, the new comment's id out
+  edit(itemId: string, commentId: string, body: string): Promise<boolean>; // false: the comment is gone from the source
+}
 export interface Source {
   resolveFields(): Promise<void>; // every column name the config cites exists on the source
   listItems(): Promise<SourceItem[]>; // tasks in any cited column, in source order
@@ -2493,6 +2498,7 @@ export interface Source {
   create?(fields: { title: string; body?: string; column: string | null; labels: string[]; issueType?: string; parent?: string }): Promise<{ itemId?: string; ref: CreatedRef }>; // #846: a new item (GitHub: an issue) in column, resolving to its item's adapter id (namespaced: its itemId); #767: with labels, and off the Project (no itemId) when column is null; #831: issueType (a type's name) and parent (namespaced: its itemId; the adapter: its own id) for a type with issue types, which GitHub ignores; a type that cannot create leaves it out
   createOptions?(): Promise<{ statuses: string[]; labels: string[]; issueTypes?: { name: string; level: number }[] }>; // #768: the create dialog's menus; rejects with CreateRefusedError when the source has no repository; #831: issueTypes, each with Jira's hierarchy level, only for a type with issue types
   comment?(itemId: string, body: string): Promise<void>; // #832: a comment in Markdown, which the adapter converts (Jira: ADF); GitHub leaves it out, since its decomposition write keeps ADD_COMMENT
+  documents?: SourceDocuments;
   createDepth?(itemId: string): Promise<number>; // #832: how many levels of issues a create may nest under the item (Jira: 2 under an epic, 1 under a standard issue, 0 under a subtask); rejects with CreateRefusedError above the epic
   project?(options?: ReadOptions): Promise<ProjectView>; // #756: the source's native view, every issue unfiltered; #282: from the read model unless fresh
 }

@@ -1,4 +1,5 @@
 import { WireError } from '../read-model/normalize.js';
+import { ClickupHttpError } from './clickup-fetch.js';
 import { commentToMarkdown } from './clickup-comments.js';
 import { arrayAt, type Json, MAX_PAGES, recordAt, textAt } from './jira-queries.js';
 
@@ -124,4 +125,24 @@ export async function readComments(call: ClickupCall, taskId: string): Promise<C
     read = [...read, ...fresh];
   }
   throw new WireError('clickup comments page count');
+}
+
+const NOT_FOUND = 404;
+
+/** A comment on a task (#1262), in Markdown; it notifies no one. Answers its id, a number in ClickUp's reference. */
+export async function postComment(call: ClickupCall, taskId: string, body: string): Promise<string> {
+  const made = recordAt(await call(`/v2/task/${idPart(taskId)}/comment`, { method: 'POST', body: JSON.stringify({ comment_markdown: body, notify_all: false }) }), 'clickup comment');
+  return typeof made.id === 'number' ? String(made.id) : textAt(made, 'id', 'clickup comment');
+}
+
+/** Replaces a comment's text (#1262); false when ClickUp no longer has it. Its edit documents no Markdown, so the text shows as plain. The
+ * reference marks `assignee` as required: it is left out, since sending one would assign the comment to somebody. */
+export async function editComment(call: ClickupCall, commentId: string, body: string): Promise<boolean> {
+  try {
+    await call(`/v2/comment/${idPart(commentId)}`, { method: 'PUT', body: JSON.stringify({ comment_text: body, resolved: false }) });
+    return true;
+  } catch (err) {
+    if (err instanceof ClickupHttpError && err.status === NOT_FOUND) return false;
+    throw err;
+  }
 }

@@ -14,7 +14,7 @@ import { jiraItemOf } from './jira-item.js';
 import { isFiltered, isListed, type JiraSourceConfig, listedTasks, listedWithTree, projectOf, storedLabels, taskOf } from './jira-listing.js';
 import { setRelation } from './jira-links.js';
 import { jiraProject } from './jira-project.js';
-import { type JiraCall, type JiraIssueRead, postComment, postTransition, readComments, readIssue, readLinkTypes, readMyself, readStatuses, readTransitions } from './jira-queries.js';
+import { type JiraCall, type JiraIssueRead, editComment, postComment, postTransition, readComments, readIssue, readLinkTypes, readMyself, readStatuses, readTransitions } from './jira-queries.js';
 import { type CategoryOf, checkLinkTypes, findBlockers, linkedIds, NO_CATEGORIES, relate, type RelationsContext, storedCategories } from './jira-relations.js';
 import { byIssueKey, reconcileProject, syncProject } from './jira-sync.js';
 import { inPlace, isHidden, treeLinks, withTree } from './jira-tree.js';
@@ -221,7 +221,8 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     resolveFields, listItems, tree: () => tree, stored, item, setColumn: moveTo, apply, settingsOptions, comments, fieldsOf, setField,
     create: (fields) => createJiraIssue({ call, source, place: placeNew }, fields),
     createOptions: () => readJiraCreateOptions(call, source.project),
-    comment: (itemId, body) => postComment(call, itemId, markdownToAdf(body)), // #832: Markdown in, ADF at the adapter, as create's body
+    comment: async (itemId, body) => { await postComment(call, itemId, markdownToAdf(body)); }, // #832: Markdown in, ADF at the adapter, as create's body
+    documents: { create: (itemId, body) => postComment(call, itemId, markdownToAdf(body)), edit: (itemId, id, body) => editComment(call, itemId, id, markdownToAdf(body)) }, // #1262
     createDepth,
     relate: async (itemId, change) => relate(relations(await account()), itemId, change),
     setRelation: async (itemId, change) => setRelation(relations(await account()), itemId, change),

@@ -7,7 +7,7 @@ import type { BlockerChange, BlockerRef, BlockerWrite, Source, SourceItem, Sourc
 import { isEcode, isNotFound } from './clickup-fetch.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
-import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
+import { type ClickupCall, type ClickupScope, type ClickupTask, editComment, postComment, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
 import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
 import { type ClickupScopeRead, isInScope, lostText, readLiveScope, readOwnScope, readScopeLists, readScopeStatuses, scopeName } from './clickup-structure.js';
@@ -177,5 +177,9 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     comments: (itemId) => comments(ctx, itemId),
     relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
+    documents: {
+      create: async (itemId, body) => { await account(ctx); return postComment(deps.call, itemId, body); },
+      edit: async (_itemId, commentId, body) => { await account(ctx); return editComment(deps.call, commentId, body); },
+    }, // #1262
   };
 }
