@@ -6,7 +6,7 @@ import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
 import type { BlockerChange, BlockerRef, BlockerWrite, CreatedRef, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
 import { type ClickupCreateDeps, type ClickupParent, clickupCreateDepth, createClickupTask, parentOfRow, readClickupCreateOptions } from './clickup-create.js';
-import { isEcode, isNotFound } from './clickup-fetch.js';
+import { isEcode, isNotFound, isOutOfReach } from './clickup-fetch.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, postComment, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
@@ -164,12 +164,12 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
 }
 
 // #1259: the stored row when the sync has one, else one live read; a row with no List is read live too, since the scope check needs it.
-// A gone parent is a refusal with nothing written, as on Jira
+// A gone parent is a refusal with nothing written, as on Jira; ClickUp answers 401 OAUTH_027 for an id that never existed, so that is one too
 async function parentOf(ctx: Context, cred: ClickupCredential, id: string): Promise<ClickupParent> {
   const stored = ctx.deps.items?.db.items.items(rowsOf(ctx, cred), [id])[0]?.item;
   if (stored !== undefined && typeof stored.data.listId === 'string') return parentOfRow(stored);
   const read = await readTask(ctx.deps.call, id).catch((err: unknown) => {
-    throw isNotFound(err) ? new CreateRefusedError(`parent ${id} is not a task ClickUp has`) : err;
+    throw isNotFound(err) || isOutOfReach(err) ? new CreateRefusedError(`parent ${id} is not a task ClickUp has`) : err;
   });
   return parentOfRow(clickupItemOf(rowsOf(ctx, cred), scopeKey(ctx.scope), read).item);
 }

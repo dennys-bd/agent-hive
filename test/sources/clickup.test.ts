@@ -276,14 +276,16 @@ test('a create under a parent reads it from its stored row, else live, and posts
   const fake = fakeClickupApi({
     'POST /v2/list/901/task': [{ id: 'n1', custom_id: null }, { id: 'n2', custom_id: null }],
     'GET /v2/task/n1': [task('n1', 5, { parent: 'p' })], 'GET /v2/task/q': [task('q', 2)], 'GET /v2/task/n2': [task('n2', 6, { parent: 'q' })],
-    'GET /v2/task/z': [new ClickupHttpError(404, 'ITEM_013')],
+    'GET /v2/task/z': [new ClickupHttpError(404, 'ITEM_013')], 'GET /v2/task/never': [new ClickupHttpError(401, 'OAUTH_027')],
   });
   const source = adapter({ call: fake.call, db });
   await source.create?.({ title: 'Under p', column: 'To Do', labels: [], parent: 'p' });
   await source.create?.({ title: 'Under q', column: 'To Do', labels: [], parent: 'q' });
   await assert.rejects(source.create?.({ title: 'Under z', column: 'To Do', labels: [], parent: 'z' }) ?? Promise.resolve(),
     (err) => err instanceof CreateRefusedError && err.message === 'parent z is not a task ClickUp has');
-  assert.deepEqual(fake.sent, ['POST /v2/list/901/task', 'GET /v2/task/n1', 'GET /v2/task/q', 'POST /v2/list/901/task', 'GET /v2/task/n2', 'GET /v2/task/z']);
+  await assert.rejects(source.create?.({ title: 'Under never', column: 'To Do', labels: [], parent: 'never' }) ?? Promise.resolve(),
+    (err) => err instanceof CreateRefusedError && err.message === 'parent never is not a task ClickUp has');
+  assert.deepEqual(fake.sent, ['POST /v2/list/901/task', 'GET /v2/task/n1', 'GET /v2/task/q', 'POST /v2/list/901/task', 'GET /v2/task/n2', 'GET /v2/task/z', 'GET /v2/task/never']);
   assert.deepEqual(fake.bodies.map((b) => (b as { parent?: string }).parent), ['p', 'q']);
 });
 
