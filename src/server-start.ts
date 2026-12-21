@@ -40,8 +40,8 @@ export const blockedMessage = (task: Task): string => {
 const readsBeforeStart = (state: State, task: Task): boolean =>
   !task.created && task.item.source !== undefined && (state.readBeforeStart ?? []).includes(task.item.source) && hiveAction(stageOf(state.stages, task.stage)) === undefined;
 
-/** #1256: the live read before a manual start. The same view when no read is needed; 'started' when the read's own fill took the task (the user
- * asked for a start, and it started); the live view after the read, for the refusals to run again; undefined when the Hive is no longer live,
+/** #1256: the live read before a manual start. The same view when no read is needed; 'started' when another event's fill took the task meanwhile (a
+ * poll, or the fill's own read of it in flight, whose picks are the defaults: the window is one round trip); the live view after the read, for the refusals to run again; undefined when the Hive is no longer live,
  * which `again` (requireLive) has answered already. A failed read stamps the task and the start goes on with the stored blockers. */
 export async function freshBeforeStart(deps: Pick<TaskRouteDeps, 'dispatch' | 'startReads'>, current: LiveView, itemId: string, again: () => LiveView | undefined): Promise<LiveView | 'started' | undefined> {
   const task = current.state.tasks.find((c) => c.item.itemId === itemId);

@@ -85,7 +85,8 @@ test('blockersRead with no entry stamps the task and keeps its stored blockers: 
 });
 
 test('blockersRead with fill false applies the entry and stamps the task but starts nothing: a manual start\'s read (#1256)', () => {
-  const reduced = reduce(hive([waiting(1)]), { type: 'blockersRead', source: 'board', itemId: 'board:item1', entry: listed(1), fill: false });
+  const reduced = reduce(hive([waiting(1)]), { type: 'blockersRead', source: 'board', itemId: 'board:item1', entry: listed(1, { title: 'Renamed' }), fill: false });
+  assert.equal(taskOf(reduced.state, 1)?.item.title, 'Renamed');
   assert.ok(taskOf(reduced.state, 1)?.blockersReadAt !== undefined);
   assert.deepEqual([spawned(reduced), asked(reduced)], [[], []]);
 });

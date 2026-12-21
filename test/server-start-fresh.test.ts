@@ -37,7 +37,7 @@ test('a task whose live read has an open dependency comes back blocked, so the r
 });
 
 test('a task whose live read is clean comes back free to start; a failed read (no entry) too, on its stored blockers (#1256)', async () => {
-  const clean: BlockersRead = { type: 'blockersRead', source: 'board', itemId: 'board:I1', entry: { item: item(1, { autoOnEntry: false }), column: 'Ready' } }; // an unstarted task follows its source's auto on a re-read (#688): off here, so the read alone does not start it
+  const clean: BlockersRead = { type: 'blockersRead', source: 'board', itemId: 'board:I1', entry: { item: item(1, { autoOnEntry: false }), column: 'Ready' } };
   for (const answer of [clean, undefined]) {
     const hive = live(['board'], answer);
     const fresh = await freshBeforeStart(hive.deps, hive.view(), 'board:I1', hive.view);
