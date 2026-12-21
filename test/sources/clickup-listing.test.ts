@@ -16,12 +16,24 @@ test('a stored task is its task: the id as itemId, CU-<id> or the custom id as i
   assert.deepEqual(taskOf(rows(), CLICKUP_ENTRY, COLUMNS, NO_OTHERS), {
     column: 'To Do',
     item: {
-      itemId: 'abc1', id: 'CU-abc1', title: 'Task abc1', body: 'Body abc1', url: 'https://app.clickup.com/t/abc1', createdAt: iso(0), blockers: { blockedBy: [], blocking: [] },
+      itemId: 'abc1', id: 'CU-abc1', title: 'Task abc1', body: 'Body abc1', url: 'https://app.clickup.com/t/abc1', createdAt: iso(0), blockers: { blockedBy: [], blocking: [] }, relations: [],
       facets: { assignees: ['Ana Lima'], labels: ['api'], fields: { List: 'Sprint', Folder: 'Web' } }, autoOnEntry: true, entry: { flow: 'main' },
     },
   });
   const custom = taskOf(rows({ custom_id: 'WEB-7' }), CLICKUP_ENTRY, COLUMNS, NO_OTHERS).item;
   assert.deepEqual([custom.itemId, custom.id, custom.url], ['abc1', 'WEB-7', 'https://app.clickup.com/t/abc1']);
+});
+
+
+test('a ClickUp task lists its linked tasks as relations, [] with none, and a link never blocks (#1257)', () => {
+  const otherOf: OtherOf = (id) => (id === 'b' ? { key: 'WEB-7', title: 'Task b', isDone: false } : undefined);
+  const { item } = taskOf(rows({ linked_tasks: [{ task_id: 'abc1', link_id: 'b' }, { task_id: 'z', link_id: 'abc1' }] }), CLICKUP_ENTRY, COLUMNS, otherOf);
+  assert.deepEqual(item.relations, [
+    { id: 'WEB-7', title: 'Task b', state: 'open', type: 'linked', direction: 'outward', phrase: 'linked to' },
+    { id: 'CU-z', title: '', state: 'open', type: 'linked', direction: 'outward', phrase: 'linked to' },
+  ]);
+  assert.deepEqual([item.blockers, item.blockedBy], [{ blockedBy: [], blocking: [] }, undefined]);
+  assert.deepEqual(taskOf(rows(), CLICKUP_ENTRY, COLUMNS, NO_OTHERS).item.relations, []);
 });
 
 test('the task properties of a ClickUp task come from its source\'s rules (#1247)', () => {

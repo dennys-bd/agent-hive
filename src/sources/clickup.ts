@@ -4,19 +4,25 @@ import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
 import { matchesRules } from '../task-filter.js';
-import type { BlockerChange, BlockerRef, BlockerWrite, ItemAction, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import type {
+  BlockerChange, BlockerRef, BlockerWrite, ItemAction, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, SourceTree, TaskComment,
+} from '../types.js';
 import { type ClickupKept, createClickupFields } from './clickup-fields.js';
 import { isEcode, isNotFound } from './clickup-fetch.js';
 import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
-import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
+import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
 import { clickupProjectItem } from './clickup-project-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
+import { setRelation } from './clickup-links.js';
 import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
 import { type ClickupScopeRead, isInScope, lostText, readLiveScope, readOwnScope, readScopeLists, readScopeStatuses, scopeName } from './clickup-structure.js';
 import { lostReason, writeLost } from './clickup-sync.js';
-import { writeItem } from './item-sync.js';
+import { clickupLinks } from './clickup-tree.js';
+import type { StoredRow } from './item-listing.js';
+import { type ItemRows, writeItem } from './item-sync.js';
+import { inPlace, isHidden, withTree } from './jira-tree.js';
 
 export type { ClickupSourceConfig } from './clickup-listing.js';
 
@@ -94,15 +100,20 @@ async function resolveFields(ctx: Context): Promise<void> {
   await renewName(ctx, cred);
 }
 
-async function listItems(ctx: Context): Promise<SourceItem[]> {
+// The tree members ride along (#1258), so tree() answers what this listing left out
+async function listItems(ctx: Context): Promise<{ tasks: SourceItem[]; tree?: SourceTree }> {
   const { source, scope, columns } = ctx;
   const cred = await account(ctx);
   const store = storeOf(ctx, cred);
-  if (store === undefined) return [];
+  if (store === undefined) return { tasks: [] };
   const lost = lostReason(store.db, store.source, store.scope);
   if (lost !== undefined) throw new Error(lostText(scope, lost));
-  return listedTasks(store, source, columns).filter((task) => isListed(task, source, columns, cred.name));
+  return listedWithTree(store, source, columns, cred.name);
 }
+
+// #1258: one task's tree read over the stored listing with it in its place, so a single read's links equal the next listing's
+const withLinks = ({ source }: Context, store: RowsStore | undefined, rows: ItemRows, task: SourceItem): SourceItem =>
+  withTree(task, clickupLinks(inPlace<StoredRow>(storedRows(store), rows), source).get(rows.item.nodeId), source);
 
 // #191: boot hydrates every stored task and must never reject; the first poll applies the filter
 async function stored(ctx: Context): Promise<SourceItem[]> {
@@ -126,10 +137,13 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   }
   const rowsKey = rowsOf(ctx, cred);
   const rows = clickupItemOf(rowsKey, scopeKey(scope), read);
-  const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies])));
-  if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: entry.item };
+  const store = storeOf(ctx, cred);
+  const task = taskOf(rows, source, columns, othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds])));
+  if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: task.item };
+  const entry = withLinks(ctx, store, rows, task);
   storeOverOwnRow(ctx, rowsKey, itemId, rows); // #1256: so the next round's listing does not bring back the row this read replaced
-  return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
+  const isShown = read.archived !== true && isListed(entry, source, columns, cred.name) && !isHidden(entry, source);
+  return { reason: isShown ? 'listing' : 'filter', entry };
 }
 
 // #1256: the one rule both a re-read and a write (move, field) follow: only over a row of this scope, inside a transaction.
@@ -204,9 +218,12 @@ function relations(ctx: Context, cred: ClickupCredential): RelationsContext {
   const store = storeOf(ctx, cred);
   return {
     call: deps.call, team: source.team, ...(store === undefined ? {} : { store }),
+    // #1258: a parent epics: hide takes off is no listed task, here as in the listing
     entryOf: (read, otherOf) => {
-      const entry = taskOf(clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read), source, columns, otherOf);
-      return read.archived !== true && isListed(entry, source, columns, cred.name) ? entry : undefined;
+      const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
+      const stored = othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds]));
+      const entry = withLinks(ctx, store, rows, taskOf(rows, source, columns, (id) => otherOf(id) ?? stored(id)));
+      return read.archived !== true && isListed(entry, source, columns, cred.name) && !isHidden(entry, source) ? entry : undefined;
     },
   };
 }
@@ -215,10 +232,15 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
   return relate(relations(ctx, await account(ctx)), itemId, change);
 }
 
-/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, close, delete or archive it
- * (#1250), write its dependencies (#1255), read its comments and read and write its fields (#1253). */
+async function linked(ctx: Context, itemId: string, change: RelationChange): Promise<RelationWrite> {
+  return setRelation(relations(ctx, await account(ctx)), itemId, change);
+}
+
+/** A ClickUp source (#1247): it lists from the read model, with its task tree (#1258), and calls ClickUp only to resolve, read one task, move
+ * it, close, delete or archive it (#1250), write its dependencies (#1255) and its links (#1257), read its comments and read and write its fields (#1253). */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited), user: {} };
+  let tree: SourceTree | undefined; // #1213, #1258: what the last listItems left out of its tasks' trees
   const fields = createClickupFields({
     call: deps.call, team: source.team, timezone: () => timezone(ctx), keep: (read) => keep(ctx, read), move: (itemId, column) => move(ctx, itemId, column), now: Date.now,
   });
@@ -229,7 +251,12 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
   };
   return {
     resolveFields: () => resolveFields(ctx),
-    listItems: () => listItems(ctx),
+    listItems: async () => {
+      const listed = await listItems(ctx);
+      if (listed.tree !== undefined) tree = listed.tree;
+      return listed.tasks;
+    },
+    tree: () => tree,
     stored: () => stored(ctx),
     item: (itemId) => item(ctx, itemId),
     setColumn: (itemId, column) => setColumn(ctx, itemId, column),
@@ -240,5 +267,6 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     comments: (itemId) => comments(ctx, itemId),
     relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
+    setRelation: (itemId, change) => linked(ctx, itemId, change),
   };
 }
