@@ -4,6 +4,7 @@ import type { PtyHost, PtyKeep } from './pty-host.js';
 import type { TerminalSize } from './terminal-wire.js';
 import type { BasedOn } from './template.js';
 import type { LintItem } from './template-lint.js';
+import type { Variable } from './template-variables.js';
 import type { RemovalBlocker } from './tasks.js';
 
 export type Language = 'pt' | 'en';
@@ -2654,6 +2655,11 @@ export interface BuiltIns { fork: ForkBuiltIn | null; baseBranch: string | null;
 /** Each workspace's built-ins by its name (#742): what GET /api/lint-input answers beside `variables`. */
 export type WorkspaceBuiltIns = Record<string, BuiltIns>;
 export interface LintInputRead { catalogue: LintItem[]; scripts: string[]; variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns } // #1173: the config's global values, #621: each workspace's values, #742: its built-ins, by name
+
+/** Where a variable is read (#1262): a Hive item, of one of its versions when `version` is there, or a protocol passage; the file's own lines. */
+export interface VariableUse { item?: string; version?: string; passage?: string; lines: number[] }
+/** GET /api/variables (#1262): every definition, the Hive's first, who reads each name, and what each workspace has for it. */
+export interface VariablesRead { definitions: Variable[]; uses: Record<string, VariableUse[]>; variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns }
 
 /** A conflict's two answers in a version's update (#324): keep the version's text, or take the shipped one. */
 export const UPDATE_CHOICES = ['mine', 'hive'] as const;

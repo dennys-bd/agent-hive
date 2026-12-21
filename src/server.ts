@@ -143,6 +143,7 @@ import { registerBenchmarkRoutes } from './server-benchmark.js';
 import { registerPluginRoutes } from './server-plugins.js';
 import { documentCopier } from './document-copy.js';
 import { registerDocumentRoutes } from './server-documents.js';
+import { readHiveVariables } from './hive-variables.js';
 import { registerVariableRoutes } from './server-variables.js';
 import { registerViewStateRoutes } from './server-view-state.js';
 import type { DevTools } from './dev-tools.js';
@@ -359,6 +360,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const workerLsp = createWorkerLsp({ home, log }); // #803: one language-server plugin per workspace, for every claude run in it
   // #459: a run home's daemon renders from its experiment's pinned plugin, the main Hive from its own shipped one
   const shippedPlugin = renderSource(home, pluginSource());
+  const hiveVariables = readHiveVariables(shippedPlugin, log); // #1262: the Hive's own definitions; the folder does not change while the server runs
   const pluginRender = createPluginRender({ home, pluginSource: shippedPlugin, log }); // #316: one plugin folder per workspace, which every agent run of it loads
   const telemetry = deps.telemetry ?? NO_TELEMETRY;
   const keep = (fact: FactRecord): void => {
@@ -1496,7 +1498,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     live = { ...live, runtime: { ...live.runtime, config } };
     pollInBackground(); // the swap makes a poll in flight stale, which drops its work: this one does it again, as POST /settings does
   };
-  registerVariableRoutes(app, { requireLive, queueSave, log, plugin: pluginRender, memory, saveConfig });
+  registerVariableRoutes(app, { requireLive, queueSave, log, plugin: pluginRender, memory, saveConfig, home, pluginSource: shippedPlugin, hive: hiveVariables, passages });
   registerDocumentRoutes(app, { requireLive, queueSave, log, saveConfig, copy: copyDocument, dispatch });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });

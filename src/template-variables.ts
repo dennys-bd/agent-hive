@@ -1,5 +1,7 @@
 // A variable on its own (#1262): its definition, whose it is, and the value a workspace reads. Node-free like template.ts, which is at its 400
 // lines: the server's render, the lint and Settings read a value and check it with the same words.
+import { Liquid } from 'liquidjs';
+import type { ParsedTemplate } from './template.js';
 import type { VariableDefinition, VariableValue } from './types.js';
 
 /** A variable as a render and the UI read it: the Hive's or the user's. default: null for the user's, and for one that has none. */
@@ -59,4 +61,21 @@ export function savedValueProblem(variable: Variable, levels: ValueLevels): stri
   if (valueSource(variable, levels) === 'default') return undefined;
   const value = valueFor(variable, levels);
   return value === null && variable.required ? undefined : valueProblem(variable, value);
+}
+
+// Parses and analyses, never renders, with the strict settings of template.ts's engine; templates: {} keeps a partial off the disk
+const analyser = new Liquid({ strictVariables: true, strictFilters: true, ownPropertyOnly: true, templates: {} });
+
+/** Every name the body reads, with its file lines, ascending, each once (#1262). The analysis walks every branch, where a render only walks the
+ * one it takes, so a use in an {% else %} counts. Empty when the body is not valid Liquid: the render and the lint report that on their own. */
+export function namesRead(parsed: Pick<ParsedTemplate, 'body' | 'bodyLine'>): Map<string, number[]> {
+  try {
+    const { globals } = analyser.analyzeSync(analyser.parse(parsed.body), { partials: false });
+    return new Map(Object.entries(globals).map(([name, uses]) => {
+      const lines = uses.map((use) => parsed.bodyLine + use.location.row - 1);
+      return [name, [...new Set(lines)].sort((a, b) => a - b)];
+    }));
+  } catch {
+    return new Map();
+  }
 }

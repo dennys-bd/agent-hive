@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { definitionProblem } from '../src/template-declaration.js';
-import { definitionsOf, savedValueProblem, valueFor, valueProblem, valueSource, type Variable } from '../src/template-variables.js';
+import { parseTemplate } from '../src/template.js';
+import { definitionsOf, namesRead, savedValueProblem, valueFor, valueProblem, valueSource, type Variable } from '../src/template-variables.js';
 
 // A variable on its own (#1262): whose it is, the order its value is read in, and which values it takes
 const HIVE: Variable = { name: 'flags', owner: 'hive', type: 'list', values: ['none', 'always'], default: 'none', required: false };
@@ -54,7 +55,13 @@ test('definitionProblem names the first thing wrong with a definition (#1262)', 
   for (const [raw, problem] of cases) assert.equal(definitionProblem(raw), problem, JSON.stringify(raw));
 });
 
+test('namesRead answers every name the body reads in any branch, each with its file lines, and nothing for a body that does not parse (#1262)', () => {
+  const parsed = parseTemplate('---\nname: x\n---\n{% if quick %}{{ a }}{% else %}{{ b }} {{ fork.pr }}{% endif %}\n{{ a }} {{ a }}\n');
+  assert.deepEqual([...namesRead(parsed)].sort(), [['a', [4, 5]], ['b', [4]], ['fork', [4]], ['quick', [4]]]);
+  assert.deepEqual([...namesRead(parseTemplate('{% if a %}\n'))], []);
+});
+
 test('src/template-variables.ts imports nothing from node, so the UI can bundle it as is (#1262)', () => {
   const source = readFileSync(fileURLToPath(new URL('../../src/template-variables.ts', import.meta.url)), 'utf8');
-  assert.deepEqual([...source.matchAll(/from '([^']+)'/g)].map((match) => match[1]), ['./types.js']);
+  assert.deepEqual([...source.matchAll(/from '([^']+)'/g)].map((match) => match[1]), ['liquidjs', './template.js', './types.js'], 'the second is a type only');
 });
