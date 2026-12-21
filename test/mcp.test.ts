@@ -9,7 +9,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { ASK_REPLY, canCloseTask, mountMcp, NO_SESSION_MESSAGE, NOT_PARTICIPANT_MESSAGE, REPLY_TEXT_MESSAGE, THREAD_RESOLVED_MESSAGE, UNKNOWN_THREAD_MESSAGE, UNKNOWN_WORKER_MESSAGE } from '../src/mcp.js';
-import { noCreateMessage, NO_ISSUE_TYPES_MESSAGE } from '../src/create-task.js';
+import { noCreateMessage, NO_ISSUE_TYPES_MESSAGE, NO_PARENT_MESSAGE } from '../src/create-task.js';
+import { CreateRefusedError } from '../src/source-create.js';
 import { workspaceProtocolPaths } from '../src/hooks-settings.js';
 import { BODY_MESSAGE, DESCRIPTION_MESSAGE, MEMORY_FULL_MESSAGE, MEMORY_SECRET_MESSAGE, memoryPath, memoryUsed, NO_FIELD_MESSAGE, WHY_MESSAGE } from '../src/memory.js';
 import { worktreePath } from '../src/worktree.js';
@@ -575,8 +576,9 @@ test('hive_create_task passes issueType and parent through to createTask: a GitH
   const withCreate = (config: SourceSpec): Source => ({ ...fakeSourceFactory().factory(config), create: async () => { throw new Error('create must not be reached'); } });
   const { base, ptyId } = await start(t, [{ ...GITHUB_ENTRY, repository: 'acme/app' }], {}, undefined, { sourceFactory: withCreate });
   const client = await connect(t, base, ptyId);
-  for (const extra of [{ issueType: 'Story' }, { parent: 'board:PVTI_1' }]) {
-    assert.deepEqual(await call(client, 'hive_create_task', { title: 'x', source: 'board', ...extra }), { text: NO_ISSUE_TYPES_MESSAGE, isError: true }, JSON.stringify(extra));
+  const cases: [Record<string, string>, string][] = [[{ issueType: 'Story' }, NO_ISSUE_TYPES_MESSAGE], [{ parent: 'board:PVTI_1' }, NO_PARENT_MESSAGE]];
+  for (const [extra, message] of cases) {
+    assert.deepEqual(await call(client, 'hive_create_task', { title: 'x', source: 'board', ...extra }), { text: message, isError: true }, JSON.stringify(extra));
   }
 });
 
@@ -651,12 +653,17 @@ test('mcp.off with the three benchmark tools leaves them out of tools/list; the 
   assert.ok(names.includes('hive_remember'));
 });
 
-test('hive_create_task and POST /tasks refuse a ClickUp source, saying it takes no new task yet (#1247)', async (t) => {
+test('hive_create_task reaches a ClickUp source\'s create, parent included, and answers its refusal (#1259)', async (t) => {
   const stages: LegacyStage[] = [{ ...STAGES[0], from: { ...STAGES[0].from, sprint: ['Ready'] } }, { name: 'later', from: {} }];
-  const { base, ptyId } = await start(t, [GITHUB_ENTRY, { ...CLICKUP_ENTRY, qualifyId: true }], {}, stages);
+  const made: unknown[] = [];
+  const refusal = 'the ClickUp list has no status "Ready"';
+  const withCreate = (config: SourceSpec): Source => ({
+    ...fakeSourceFactory().factory(config),
+    create: async (fields) => { made.push(fields); throw new CreateRefusedError(refusal); },
+  });
+  const { base, ptyId } = await start(t, [GITHUB_ENTRY, { ...CLICKUP_ENTRY, qualifyId: true }], {}, stages, { sourceFactory: withCreate });
   const client = await connect(t, base, ptyId);
-  const message = 'source sprint cannot create tasks: a ClickUp source takes no new task yet';
-  assert.deepEqual(await call(client, 'hive_create_task', { title: 'Nope', source: 'sprint' }), { text: message, isError: true });
-  const res = await hiveFetch(`${base}/tasks`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify({ title: 'Nope', stage: 'fila', source: 'sprint' }) });
-  assert.deepEqual([res.status, await res.json()], [400, { error: message }]);
+  assert.deepEqual(await call(client, 'hive_create_task', { title: 'Sub', source: 'sprint', stage: 'fila', parent: 'sprint:86p' }), { text: refusal, isError: true });
+  assert.equal(made.length, 1);
+  assert.equal((made[0] as { title?: string }).title, 'Sub');
 });

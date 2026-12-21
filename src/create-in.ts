@@ -13,7 +13,7 @@ export function canCreate(source: CreateCandidate): boolean {
   switch (source.type) {
     case 'github': return source.repository !== undefined;
     case 'jira': return true; // #831: a Jira source always has its project
-    case 'clickup': return false; // #1247: 4.7 creates in its createList
+    case 'clickup': return true; // #1259: a ClickUp source creates in its createList
   }
 }
 
@@ -39,6 +39,11 @@ const flagOf = (flags: Record<SourceFields['type'], boolean>, type: string): boo
 const HAS_ISSUE_TYPES: Record<SourceFields['type'], boolean> = { github: false, jira: true, clickup: false };
 /** Whether a create may name an issue type. */
 export const hasIssueTypes = (type: string): boolean => flagOf(HAS_ISSUE_TYPES, type);
+
+/** Which types' tasks nest under a parent (#1259): ClickUp's do with no issue types, so the parent is its own question. */
+const TAKES_PARENT: Record<SourceFields['type'], boolean> = { github: false, jira: true, clickup: true };
+/** Whether a create may name a parent. */
+export const takesParent = (type: string): boolean => flagOf(TAKES_PARENT, type);
 
 /** Which types' new tasks can be off the Project (#1259): only a GitHub issue; a Jira issue and a ClickUp task always have a status. */
 const LEAVES_PROJECT: Record<SourceFields['type'], boolean> = { github: true, jira: false, clickup: false };
