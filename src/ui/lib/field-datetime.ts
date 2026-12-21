@@ -35,8 +35,7 @@ export function instantOf(date: string, time: string): string {
 }
 
 /** What the inputs write, or what is missing. isHalfTyped: the time input holds a part of a time, which it reports as ''. */
-// biome-ignore lint/suspicious/noShadowRestrictedNames: the name is the module's interface (#1253)
-export function valueOf(parts: DateTimeParts, rules: { isTimeOptional: boolean; isRequired: boolean; isHalfTyped: boolean }): { value: FieldValue } | { missing: Incomplete } {
+export function draftValue(parts: DateTimeParts, rules: { isTimeOptional: boolean; isRequired: boolean; isHalfTyped: boolean }): { value: FieldValue } | { missing: Incomplete } {
   if (rules.isHalfTyped) return { missing: 'needsTime' };
   if (parts.date === '') return parts.time === '' && !rules.isRequired ? { value: null } : { missing: 'needsDate' };
   if (parts.time === '') return rules.isTimeOptional ? { value: parts.date } : { missing: 'needsTime' };

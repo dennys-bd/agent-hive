@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
-// biome-ignore lint/suspicious/noShadowRestrictedNames: valueOf is the module's interface (#1253)
-import { instantOf, partsOf, shownOf, valueOf } from '@/lib/field-datetime';
+import { instantOf, partsOf, shownOf, draftValue } from '@/lib/field-datetime';
 
 // The machine's own timezone, whatever it is (CI runs in UTC): each expectation is built from a local Date of that same date
 const RULES = { isTimeOptional: true, isRequired: false, isHalfTyped: false };
@@ -30,11 +29,11 @@ test('the inputs write with the offset of their own date, in winter and in summe
 });
 
 test('what is incomplete writes nothing (#1253)', () => {
-  expect(valueOf({ date: '2026-12-25', time: '' }, RULES)).toEqual({ value: '2026-12-25' });
-  expect(valueOf({ date: '2026-12-25', time: '' }, { ...RULES, isTimeOptional: false })).toEqual({ missing: 'needsTime' });
-  expect(valueOf({ date: '', time: '10:00' }, RULES)).toEqual({ missing: 'needsDate' });
-  expect(valueOf({ date: '', time: '' }, RULES)).toEqual({ value: null });
-  expect(valueOf({ date: '', time: '' }, { ...RULES, isRequired: true })).toEqual({ missing: 'needsDate' });
-  expect(valueOf({ date: '2026-12-25', time: '' }, { ...RULES, isHalfTyped: true })).toEqual({ missing: 'needsTime' });
-  expect(valueOf({ date: '2026-12-25', time: '10:00' }, RULES)).toEqual({ value: instantOf('2026-12-25', '10:00') });
+  expect(draftValue({ date: '2026-12-25', time: '' }, RULES)).toEqual({ value: '2026-12-25' });
+  expect(draftValue({ date: '2026-12-25', time: '' }, { ...RULES, isTimeOptional: false })).toEqual({ missing: 'needsTime' });
+  expect(draftValue({ date: '', time: '10:00' }, RULES)).toEqual({ missing: 'needsDate' });
+  expect(draftValue({ date: '', time: '' }, RULES)).toEqual({ value: null });
+  expect(draftValue({ date: '', time: '' }, { ...RULES, isRequired: true })).toEqual({ missing: 'needsDate' });
+  expect(draftValue({ date: '2026-12-25', time: '' }, { ...RULES, isHalfTyped: true })).toEqual({ missing: 'needsTime' });
+  expect(draftValue({ date: '2026-12-25', time: '10:00' }, RULES)).toEqual({ value: instantOf('2026-12-25', '10:00') });
 });

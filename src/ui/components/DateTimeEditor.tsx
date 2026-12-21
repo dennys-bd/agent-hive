@@ -5,8 +5,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useFieldWrite } from '@/hooks/use-field-write';
 import type { FieldAnswer } from '@/hooks/use-item-fields';
 import { t } from '@/i18n';
-// biome-ignore lint/suspicious/noShadowRestrictedNames: valueOf is the module's interface (#1253)
-import { type DateTimeParts, type Incomplete, partsOf, valueOf } from '@/lib/field-datetime';
+import { type DateTimeParts, type Incomplete, partsOf, draftValue } from '@/lib/field-datetime';
 
 export interface DateTimeEditorProps { itemId: string; field: ItemField; display: ReactNode; onWritten(answer: FieldAnswer): void }
 
@@ -44,7 +43,7 @@ function useDraft(field: ItemField, write: (value: FieldValue) => Promise<boolea
       close(isEnter);
       return;
     }
-    const answer = valueOf(parts, { isTimeOptional: field.isTimeOptional === true, isRequired: field.isRequired === true, isHalfTyped });
+    const answer = draftValue(parts, { isTimeOptional: field.isTimeOptional === true, isRequired: field.isRequired === true, isHalfTyped });
     if ('value' in answer) return void send(answer.value, isEnter);
     setMissing(answer.missing);
     if (isEnter) (answer.missing === 'needsDate' ? refs.date : refs.time).current?.focus();
