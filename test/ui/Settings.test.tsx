@@ -872,13 +872,50 @@ test('a Jira project read a newer pick overtook lands no options and shows no er
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-test('Settings opens with a ClickUp source and reads nothing for its row (#1247)', async () => {
-  const sprint: SourceConfig = {
-    name: 'sprint', qualifyId: false, type: 'clickup', team: '9001', scope: { space: '701', folders: [] }, createList: '901', filter: [],
-    taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'show', epicFollows: 'behind', switchAt: 'fila', subtasks: true,
-  };
-  render(<Settings info={{ ...info, config: { ...CONFIG, comb: { ...CONFIG.comb, sources: [...CONFIG.comb.sources, sprint] } } }} onSaved={vi.fn()} />);
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/settings/source-columns?type=github&owner=acme&number=1&auth=cli'));
-  const urls = fetchMock.mock.calls.map(([url]) => String(url));
-  expect(urls.filter((url) => url.startsWith('/settings/projects') || url.startsWith('/settings/source-columns'))).toHaveLength(2);
+const SPRINT_SOURCE: SourceConfig = {
+  name: 'sprint', qualifyId: false, type: 'clickup', team: '9001', scope: { space: '701', folders: ['801'], list: '901' }, createList: '901', subtasks: true,
+  filter: [], taskProps: { defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } }, rules: [] }, epics: 'show', epicFollows: 'behind', switchAt: 'fila',
+};
+const clickupInfo = (sources: SourceConfig[]): SettingsInfo => ({
+  ...info,
+  config: { ...CONFIG, comb: { ...CONFIG.comb, sources: [...CONFIG.comb.sources, ...sources], flows: [{ name: 'main', stages: [{ name: 'fila', from: { board: ['Ready'], sprint: ['to do'] } }], transitions: [] }] } },
+});
+// A ClickUp team's answers on top of the default handler (#1249)
+const clickupFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const url = String(input);
+  if (url === '/settings/clickup/teams') return jsonResponse([{ team: '9001', teamName: 'Acme', name: 'Ana Lima', state: 'connected' }]);
+  if (url.startsWith('/settings/clickup/spaces')) return jsonResponse([{ name: 'Produto', path: { space: '701', folders: [] } }]);
+  if (url.startsWith('/settings/clickup/tree')) return jsonResponse([{ name: 'Sprints', path: { space: '701', folders: ['801'] } }, { name: 'Sprint 12', path: { space: '701', folders: ['801'], list: '901' } }]);
+  if (url.startsWith('/settings/source-columns?type=clickup')) return jsonResponse([{ name: 'to do', type: 'open' }, { name: 'fechado', type: 'closed' }]);
+  if (url.startsWith('/settings/filter-options?type=clickup')) return jsonResponse({ assignees: [], labels: [], milestones: [], repositories: [], projectFields: [{ name: 'List', options: ['Sprint 12'] }] });
+  return defaultFetch(input, init);
+};
+
+test('a ClickUp source reads its team\'s Spaces, its Space\'s tree, its columns and filter options when Settings opens, and its row names its scope (#1249)', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockImplementation(clickupFetch);
+  render(<Settings info={clickupInfo([SPRINT_SOURCE])} onSaved={vi.fn()} />);
+  const scoped = 'type=clickup&team=9001&scope=list%3A901';
+  for (const url of ['/settings/clickup/spaces?team=9001', '/settings/clickup/tree?team=9001&space=701', `/settings/source-columns?${scoped}`, `/settings/filter-options?${scoped}`]) {
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(url));
+  }
+  await open(user, 'flow');
+  const row = () => screen.getAllByTestId('source-row').find((r) => within(r).queryByText('sprint') !== null);
+  await waitFor(() => expect(row()).toHaveTextContent('Acme · Produto / Sprints / Sprint 12'));
+  await user.click(screen.getByRole('button', { name: t('settings.sources.editSource', { source: 'sprint' }) }));
+  await waitFor(() => expect(document.body).toHaveTextContent('to do · open'));
+  // the filter options' List field is a filter criterion (FilterRules reads projectFields)
+  await user.click(screen.getByRole('button', { name: t('settings.filter.add') }));
+  fireEvent.click(screen.getAllByRole('combobox', { name: t('settings.filter.field') }).at(-1) as HTMLElement);
+  expect(await screen.findByRole('option', { name: 'List' })).toBeInTheDocument();
+});
+
+test('two ClickUp sources whose scopes nest hold the save (#1249)', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockImplementation(clickupFetch);
+  const outer: SourceConfig = { ...SPRINT_SOURCE, name: 'outer', scope: { space: '701', folders: [] } };
+  render(<Settings info={clickupInfo([SPRINT_SOURCE, outer])} onSaved={vi.fn()} />);
+  await openSource(user, 'sprint');
+  await user.type(screen.getByLabelText(t('settings.sources.name')), 'x');
+  expect(screen.getByRole('button', { name: t('settings.save') })).toBeDisabled();
 });

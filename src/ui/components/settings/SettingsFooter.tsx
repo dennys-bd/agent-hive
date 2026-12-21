@@ -3,11 +3,11 @@ import { t } from '@/i18n';
 import { unsavedSections } from '@/lib/settings-sections';
 import type { SettingsDraft } from '@/lib/settings-form';
 
-interface SettingsFooterProps { changed: readonly (keyof SettingsDraft)[]; saving: boolean; savableUnchanged: boolean; saveError?: string; onRevert(): void; onSave(): void }
+interface SettingsFooterProps { changed: readonly (keyof SettingsDraft)[]; saving: boolean; savableUnchanged: boolean; saveError?: string; isHeld?: boolean /* #1249: a refusal shows in the form, so nothing is sent */; onRevert(): void; onSave(): void }
 
 // Sticky under the content column (#510). savableUnchanged: the first run saves a prefilled draft nobody touched.
 // saveError (#739): the footer is always in view, the section heading may be scrolled away; it takes the summary's place and the footer grows for a long message.
-export function SettingsFooter({ changed, saving, savableUnchanged, saveError, onRevert, onSave }: SettingsFooterProps) {
+export function SettingsFooter({ changed, saving, savableUnchanged, saveError, isHeld = false, onRevert, onSave }: SettingsFooterProps) {
   const n = changed.length;
   const sections = unsavedSections(changed).map((s) => t(`settings.section.${s}`)).join(', ');
   return (
@@ -17,7 +17,7 @@ export function SettingsFooter({ changed, saving, savableUnchanged, saveError, o
         : n > 0 && <span className="text-muted-foreground text-xs">{t(n === 1 ? 'settings.unsaved.one' : 'settings.unsaved.other', { n, sections })}</span>}
       <div className="flex-1" />
       <Button type="button" variant="outline" disabled={saving || n === 0} onClick={onRevert}>{t('settings.cancel')}</Button>
-      <Button type="button" disabled={saving || (n === 0 && !savableUnchanged)} onClick={onSave}>{t(saving ? 'settings.saving' : 'settings.save')}</Button>
+      <Button type="button" disabled={saving || isHeld || (n === 0 && !savableUnchanged)} onClick={onSave}>{t(saving ? 'settings.saving' : 'settings.save')}</Button>
     </footer>
   );
 }
