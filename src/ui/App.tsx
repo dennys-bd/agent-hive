@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
+import { CopyToastHost } from '@/components/CopyToastHost';
 import { MergeToastHost } from '@/components/MergeToastHost';
 import { ReportHost } from '@/components/ReportDialog';
 import { Toaster } from '@/components/ui/sonner';
@@ -148,6 +149,7 @@ export function App() {
       <Toaster theme={setup.theme} />
       <DecompositionHost state={state} />
       <MergeToastHost state={state} openTask={openTask} />
+      <CopyToastHost state={state} />
       <ReportHost />
     </>
   );
