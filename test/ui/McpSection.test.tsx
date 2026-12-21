@@ -33,7 +33,7 @@ test('the section shows the tools, the servers and the protocol, in this order, 
   const { unmount } = render(<Settings info={INFO} view={{ section: 'mcp' }} onSaved={vi.fn()} onCancel={vi.fn()} />);
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('mcp e protocolo');
   await screen.findByText('playwright');
-  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['ferramentas do Hive', 'servidores externos', 'protocolo']);
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['copiar briefs e handoffs para a source', 'ferramentas do Hive', 'servidores externos', 'protocolo']);
   // a passage's own save shares the word, so only a save outside the cards counts
   expect(screen.queryAllByRole('button', { name: t('settings.save') }).filter((b) => b.closest('article') === null)).toEqual([]);
   unmount();
@@ -66,7 +66,7 @@ test('a passage being written survives another section, and leaving Settings wit
 
 test('the search finds the tools, the servers, the protocol and its passages (#1262)', () => {
   expect(PROTOCOL_READ.blocks.length).toBeGreaterThan(0);
-  for (const query of ['ferramentas do Hive', 'servidores externos', 'protocolo', 'seus trechos']) {
+  for (const query of ['copiar briefs', 'ferramentas do Hive', 'servidores externos', 'protocolo', 'seus trechos']) {
     expect(searchSettings(query, searchEntries(), 'pt')[0].entry.view).toEqual({ section: 'mcp' });
   }
 });
