@@ -47,9 +47,14 @@ test('a task whose live read is clean comes back free to start; a failed read (n
   }
 });
 
-test('a task the read\'s own fill started answers started (#1256)', async () => {
+test('a manual start\'s read never lets the fill take the task, so the route\'s start keeps its picks; a fill of another event that took it meanwhile answers started (#1256)', async () => {
   const hive = live(['board'], undefined, [{ ...task(1), auto: true }]);
-  assert.equal(await freshBeforeStart(hive.deps, hive.view(), 'board:I1', hive.view), 'started');
+  const fresh = await freshBeforeStart(hive.deps, hive.view(), 'board:I1', hive.view);
+  assert.notEqual(fresh, 'started');
+  assert.ok((fresh as LiveView).state.workers.every((w) => w.status === 'empty'), 'the read started nothing');
+  const other = live(['board'], undefined, [{ ...task(1), auto: true }]);
+  const deps = { ...other.deps, dispatch: async (event: HiveEvent) => { await other.deps.dispatch(event); return other.deps.dispatch({ type: 'setBudget', budget: initialState(1).budget }); } };
+  assert.equal(await freshBeforeStart(deps, other.view(), 'board:I1', other.view), 'started');
 });
 
 test('a task of a source not read before a start makes no read and comes back as it was (#1256)', async () => {

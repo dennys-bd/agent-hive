@@ -1972,7 +1972,7 @@ export interface DecompositionHive {
 export type HiveEvent =
   | { type: 'boot' }
   | { type: 'poll'; source?: string; items: SourceItem[]; reads?: { itemId: string; read: SourceItemRead }[]; tree?: SourceTree } // source absent: a Comb with no sources (#132), merge nothing; tree (#1213): absent keeps the stored one; reads (#568): item() of each started task the listing lacks
-  | { type: 'blockersRead'; source: string; itemId: string; entry?: SourceItem } // #1256: a start read's answer; entry absent when the read failed, was not made, or found the task out of the listing
+  | { type: 'blockersRead'; source: string; itemId: string; entry?: SourceItem; fill?: false } // #1256: a start read's answer; entry absent when the read failed, was not made, or found the task out of the listing; fill false: a manual start's read, which its own start follows
   | { type: 'itemRead'; source: string; itemId: string; entry?: SourceItem } // #686: one item re-read after a field write; entry absent when it is out of the source's listing
   | { type: 'blockerSet'; itemId: string; change: BlockerChange } // #56: a hive task's relation, written on both tasks; POST …/blockers checked it
   | { type: 'setMax'; max: number }

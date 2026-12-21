@@ -48,7 +48,7 @@ export async function freshBeforeStart(deps: Pick<TaskRouteDeps, 'dispatch' | 's
   const name = task?.item.source;
   const source = name === undefined ? undefined : current.runtime.sources.get(name);
   if (task === undefined || name === undefined || source === undefined || !readsBeforeStart(current.state, task)) return current;
-  await deps.dispatch(await deps.startReads.forStart(name, source, task));
+  await deps.dispatch({ ...(await deps.startReads.forStart(name, source, task)), fill: false }); // the route's own start follows, with the body's picks
   const next = again();
   if (next === undefined) return undefined;
   const activity = activityOf(next.state, itemId);
