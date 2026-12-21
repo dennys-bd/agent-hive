@@ -3,10 +3,13 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
+import { matchesRules } from '../task-filter.js';
 import type { BlockerChange, BlockerRef, BlockerWrite, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import { type ClickupKept, createClickupFields } from './clickup-fields.js';
 import { isEcode, isNotFound } from './clickup-fetch.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
+import { clickupProjectItem } from './clickup-project-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
 import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
@@ -28,7 +31,8 @@ export interface ClickupAdapterDeps {
   items?: { db: Pick<ReadModel, 'items' | 'transaction' | 'scope' | 'setScope'> }; // absent (headless, setup mode): nothing is listed
 }
 
-interface Context { source: ClickupSourceConfig; cited: Citation[]; deps: ClickupAdapterDeps; scope: ClickupScope; columns: Columns }
+// user: the timezone a day is read in (#1253), from resolveFields' read of the user or the first field read; the source's only cache
+interface Context { source: ClickupSourceConfig; cited: Citation[]; deps: ClickupAdapterDeps; scope: ClickupScope; columns: Columns; user: { timezone?: Promise<string | undefined> } }
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const rowsOf = ({ source }: Context, cred: ClickupCredential): string => `clickup:${source.team}:${cred.userId}`; // the key the sync writes under (#1246)
@@ -55,10 +59,22 @@ async function checkLists({ source, cited, deps, scope }: Context, read: Clickup
 
 // Another user is reconnecting's business: the store key hangs on the user id. Best effort, since the name only serves @me: a credentials write
 // that fails must not mark a valid source as broken
-async function renewName({ source, deps }: Context, cred: ClickupCredential): Promise<void> {
+async function renewName(ctx: Context, cred: ClickupCredential): Promise<void> {
+  const { source, deps } = ctx;
   const me = await readUser(deps.call);
+  ctx.user.timezone = Promise.resolve(me.timezone);
   if (me.id !== cred.userId || me.name === undefined || me.name === cred.name) return;
   await deps.renewName(me.id, me.name).catch((err: unknown) => deps.log?.warn(`clickup:${source.team}: user name not renewed (${errorMessage(err)})`));
+}
+
+// Read once; a failed read is not kept, so the next field read tries again
+function timezone(ctx: Context): Promise<string | undefined> {
+  const read = ctx.user.timezone ?? readUser(ctx.deps.call).then((me) => me.timezone);
+  ctx.user.timezone = read.catch((err: unknown) => {
+    ctx.user.timezone = undefined;
+    throw err;
+  });
+  return ctx.user.timezone;
 }
 
 const storeOf = (ctx: Context, cred: ClickupCredential): RowsStore | undefined =>
@@ -112,20 +128,32 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
 }
 
-// The re-read keeps a round read before the move from moving the task back. It is stored only over a row of this scope, as item's comment says
-async function setColumn(ctx: Context, itemId: string, column: string): Promise<void> {
-  const { deps, scope } = ctx;
+// The move answers the task read after it: the re-read keeps a round read before the move from moving the task back
+async function move(ctx: Context, itemId: string, column: string): Promise<ClickupTask> {
+  const { deps } = ctx;
   const source = rowsOf(ctx, await account(ctx));
-  const db = deps.items?.db;
-  const storedRow = () => db?.items.items(source, [itemId])[0]?.item;
   try {
     await putStatus(deps.call, itemId, column);
   } catch (err) {
-    if (isEcode(err, NO_STATUS)) throw new Error(`${storedRow()?.key ?? `CU-${itemId}`}: its ClickUp list has no status "${column}"`);
+    const key = deps.items?.db.items.items(source, [itemId])[0]?.item.key;
+    if (isEcode(err, NO_STATUS)) throw new Error(`${key ?? `CU-${itemId}`}: its ClickUp list has no status "${column}"`);
     throw err;
   }
-  const rows = clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId));
-  if (db !== undefined && storedRow()?.scope === scopeKey(scope)) db.transaction(() => writeItem(db, rows, 'write'));
+  return readTask(deps.call, itemId);
+}
+
+// Stored only over a row of this scope, as item's comment says; the entry only for a task listItems lists
+async function keep(ctx: Context, read: ClickupTask): Promise<ClickupKept> {
+  const { source, scope, columns } = ctx;
+  const cred = await account(ctx);
+  const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
+  const store = storeOf(ctx, cred);
+  const isOwn = store?.db.items.items(store.source, [rows.item.nodeId])[0]?.item.scope === scopeKey(scope);
+  if (store !== undefined && isOwn) store.db.transaction(() => writeItem(store.db, rows, 'write'));
+  const entry = taskOf(rows, source, columns, othersOf(store, otherIds([rows.item.data.dependencies])));
+  const out = matchesRules(source.filter, entry.item, cred.name) ? undefined : 'filter';
+  const isEntry = isOwn && read.archived !== true && isListed(entry, source, columns, cred.name);
+  return { row: clickupProjectItem(rows, entry, out), ...(isEntry ? { entry } : {}) };
 }
 
 async function settingsOptions(ctx: Context): Promise<string[]> {
@@ -162,15 +190,25 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
 }
 
 /** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, write its dependencies
- * (#1255) and read its comments. */
+ * (#1255), read its comments and read and write its fields (#1253). */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
-  const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
+  const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited), user: {} };
+  const fields = createClickupFields({
+    call: deps.call, team: source.team, timezone: () => timezone(ctx), keep: (read) => keep(ctx, read), move: (itemId, column) => move(ctx, itemId, column), now: Date.now,
+  });
+  // the login is checked first, so an unconnected source rejects before any call, as every other read does
+  const connected = async <T>(run: () => Promise<T>): Promise<T> => {
+    await account(ctx);
+    return run();
+  };
   return {
     resolveFields: () => resolveFields(ctx),
     listItems: () => listItems(ctx),
     stored: () => stored(ctx),
     item: (itemId) => item(ctx, itemId),
-    setColumn: (itemId, column) => setColumn(ctx, itemId, column),
+    setColumn: async (itemId, column) => { await keep(ctx, await move(ctx, itemId, column)); },
+    fieldsOf: (itemId, options) => connected(() => fields.fieldsOf(itemId, options)),
+    setField: (itemId, field, value) => connected(() => fields.setField(itemId, field, value)),
     // the parser already refuses them all: close, delete and archive are #1250's
     apply: async (_itemId, action) => { throw new Error(`"${action.type}" is not an action of a clickup source`); },
     settingsOptions: () => settingsOptions(ctx),
