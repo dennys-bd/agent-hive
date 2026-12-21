@@ -12,6 +12,7 @@ import type { RestGet } from '../../src/read-model/rest.js';
 import { scopePath } from '../../src/read-model/sync.js';
 import type { JiraCall } from '../../src/sources/jira-queries.js';
 import type { Gql } from '../../src/types.js';
+import { fakeClickup, page as clickupPage, task as clickupTask } from '../sources/clickup-fakes.js';
 import { tempDir } from '../temp-dir.js';
 import { deferred, fakeGitlab, fakeJira, fakeLinks, fakeRest, github, GL_HOST, GL_REF, GL_REPO, GL_SOURCE, HEAD, issueRow, JIRA_CRED, JIRA_ROWS, JIRA_SITE, jiraIssue, jiraPage, mrNode, mrPage, NO_GQL, NOW, ok, OPTION_PATHS, pagesAt, REF, REPO, REPO_SCOPE_PATHS, REPO_SCOPES, REST_REPO, restComment, restIssue, restLabel, restPr, SOURCE, SYNCED, T1, T2, tempModel } from './fixtures.js';
 
@@ -84,7 +85,7 @@ function loopOn(db: ReadModel, rest: RestGet, extra: Partial<ReadModelLoopDeps> 
   const notified: [string, SyncKind[]][] = [];
   const links = fakeLinks();
   const loop = createReadModelLoop({
-    db, access: async () => ({ source: SOURCE, rest, gql: links.gql }), repositories: async () => [REF], gitlabRepositories: async () => [], jiraSources: async () => [], reportRetry: async () => undefined, log: quiet, now: NOW,
+    db, access: async () => ({ source: SOURCE, rest, gql: links.gql }), repositories: async () => [REF], gitlabRepositories: async () => [], jiraSources: async () => [], clickupSources: async () => [], reportRetry: async () => undefined, log: quiet, now: NOW,
     notify: (repository, kinds) => {
       notified.push([repository, kinds]);
     },
@@ -598,4 +599,19 @@ test('three kicks during one round run one more round, and stop() drops a pendin
   held.resolve();
   await stopped;
   assert.equal(other.reads(), 1, 'the pending round never ran');
+});
+
+test('the ClickUp round runs after the others, and a failure in it stops none of them (#1251)', async (t) => {
+  const db = await tempModel(t);
+  const sprint = { name: 'sprint', team: '9001', scope: { space: '701', folders: ['801'], list: '901' } };
+  const list = { id: '901', name: 'Sprint', deleted: false, archived: false, space: { id: '701' }, statuses: [{ status: 'to do', type: 'open', orderindex: 0 }] };
+  const fake = fakeClickup({ '/v2/list/901': [list], '/v2/team/9001/task': [clickupPage([clickupTask('a', 5)])] });
+  const { loop, notified } = loopOn(db, async () => ok([]), { clickupSources: async () => [sprint], clickup: { credential: async () => ({ token: 't', userId: '7', name: 'Ana', teamName: 'Acme' }), call: () => fake.call } });
+  await loop.runOnce();
+  assert.deepEqual(db.items.listing('clickup:9001:7', 'list:901'), ['a']);
+  assert.deepEqual(notified.filter(([where]) => where.startsWith('clickup:')), [['clickup:9001/list:901', ['items']]]);
+  const errors: string[] = [];
+  const broken = loopOn(db, async () => ok([]), { clickupSources: async () => { throw new Error('config'); }, log: { ...quiet, error: (line: string) => { errors.push(line); } } });
+  await broken.loop.runOnce();
+  assert.ok(errors.some((line) => line.includes('the ClickUp round failed: config')));
 });
