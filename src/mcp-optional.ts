@@ -17,7 +17,7 @@ function registerCreateTaskTool(server: McpServer, deps: McpDeps, header: string
   server.registerTool('hive_create_task', {
     description: 'Create a task in the Hive. Without stage the task is created outside the flow, in hive only. Optional workspace: a Comb workspace name, for a task created in hive. '
       + "Optional source: where the task is created; defaults to the Hive's setting. Answers the new task id, or a notice when the source's filter leaves it out of the flow. "
-      + "Optional issueType: a Jira source's issue type; defaults to the source's. Optional parent: the itemId of the new issue's parent, in the same source.",
+      + "Optional issueType: a Jira source's issue type; defaults to the source's. Optional parent: the itemId of the new task's parent, in the same Jira or ClickUp source.",
     inputSchema: { title: z.string(), body: z.string().optional(), stage: z.string().optional(), workspace: z.string().optional(), source: z.string().optional(), issueType: z.string().optional(), parent: z.string().optional() },
   }, async ({ title, body, stage, workspace, source, issueType, parent }) => recorded(deps, header, 'hive_create_task', async () => {
     const current = deps.live();

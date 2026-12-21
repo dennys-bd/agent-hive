@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ClickupCredential } from '../../src/credentials.js';
 import { openReadModel, type ReadModel } from '../../src/read-model/db.js';
+import { CreateRefusedError } from '../../src/source-create.js';
 import { isNotConnected, SourceRateLimitError } from '../../src/source-errors.js';
 import { ClickupHttpError } from '../../src/sources/clickup-fetch.js';
 import { storedOutside } from '../../src/sources/clickup-outside.js';
@@ -49,6 +50,8 @@ test('with no credential every read rejects not connected before any call, and s
   const runs: Promise<unknown>[] = [
     source.listItems(), source.resolveFields(), source.settingsOptions(), source.item('a', ''), source.setColumn('a', 'To Do'), source.comments?.('a') ?? Promise.resolve(),
     source.findBlockers?.('a', 'x') ?? Promise.resolve(), source.relate?.('a', { action: 'add', kind: 'blockedBy', ref: 'CU-b' }) ?? Promise.resolve(),
+    source.create?.({ title: 'x', column: 'To Do', labels: [] }) ?? Promise.resolve(), source.createOptions?.() ?? Promise.resolve(),
+    source.createDepth?.('a') ?? Promise.resolve(), source.comment?.('a', 'hi') ?? Promise.resolve(),
     source.setRelation?.('a', { action: 'add', type: 'linked', direction: 'outward', ref: 'CU-b' }) ?? Promise.resolve(),
   ];
   for (const run of runs) await assert.rejects(run, (err: unknown) => isNotConnected(err) && err.source === `clickup:${TEAM}`);
@@ -314,6 +317,56 @@ test('relate answers the task as listed now, and no entry for one that is not li
   assert.deepEqual([uncited?.entry, uncited?.blockers.blockedBy.length], [undefined, 1]);
   assert.equal((await write(await seeded([task('a', 1), task('b', 1)]), { archived: true }))?.entry, undefined);
   assert.equal((await write(await seeded([]), {}))?.entry, undefined, 'a task with no row is not in the listing');
+});
+
+test('a create stores the new task, so listItems lists it with its shown id before any round (#1259)', async () => {
+  const db = await seeded([task('a', 1)]);
+  const fake = fakeClickupApi({ 'POST /v2/list/901/task': [{ id: 'n', custom_id: 'WEB-9' }], 'GET /v2/task/n': [task('n', 5, { custom_id: 'WEB-9' })] });
+  const source = adapter({ call: fake.call, db });
+  assert.ok(source.create && source.createOptions && source.createDepth && source.comment, 'a clickup adapter creates');
+  assert.deepEqual(await source.create({ title: 'New', body: 'Why', column: 'To Do', labels: ['api'] }), { itemId: 'n', ref: { id: 'WEB-9', url: 'https://app.clickup.com/t/n' } });
+  assert.deepEqual(ids(await source.listItems()).sort(), ['CU-a', 'WEB-9']);
+  const { db: empty } = await openReadModel(':memory:');
+  const first = fakeClickupApi({ 'POST /v2/list/901/task': [{ id: 'm', custom_id: null }], 'GET /v2/task/m': [task('m', 5)] });
+  const fresh = adapter({ call: first.call, db: empty });
+  await fresh.create?.({ title: 'First', column: 'To Do', labels: [] });
+  assert.deepEqual(ids(await fresh.listItems()), ['CU-m'], 'a read model with no listing yet lists it too');
+});
+
+test('a create under a parent reads it from its stored row, else live, and posts to its List; a gone parent is refused (#1259)', async () => {
+  const db = await seeded([task('p', 1)]);
+  const fake = fakeClickupApi({
+    'POST /v2/list/901/task': [{ id: 'n1', custom_id: null }, { id: 'n2', custom_id: null }],
+    'GET /v2/task/n1': [task('n1', 5, { parent: 'p' })], 'GET /v2/task/q': [task('q', 2)], 'GET /v2/task/n2': [task('n2', 6, { parent: 'q' })],
+    'GET /v2/task/z': [new ClickupHttpError(404, 'ITEM_013')], 'GET /v2/task/never': [new ClickupHttpError(401, 'OAUTH_027')],
+  });
+  const source = adapter({ call: fake.call, db });
+  await source.create?.({ title: 'Under p', column: 'To Do', labels: [], parent: 'p' });
+  await source.create?.({ title: 'Under q', column: 'To Do', labels: [], parent: 'q' });
+  await assert.rejects(source.create?.({ title: 'Under z', column: 'To Do', labels: [], parent: 'z' }) ?? Promise.resolve(),
+    (err) => err instanceof CreateRefusedError && err.message === 'parent z is not a task ClickUp has');
+  await assert.rejects(source.create?.({ title: 'Under never', column: 'To Do', labels: [], parent: 'never' }) ?? Promise.resolve(),
+    (err) => err instanceof CreateRefusedError && err.message === 'parent never is not a task ClickUp has');
+  assert.deepEqual(fake.sent, ['POST /v2/list/901/task', 'GET /v2/task/n1', 'GET /v2/task/q', 'POST /v2/list/901/task', 'GET /v2/task/n2', 'GET /v2/task/z', 'GET /v2/task/never']);
+  assert.deepEqual(fake.bodies.map((b) => (b as { parent?: string }).parent), ['p', 'q']);
+});
+
+test('createDepth walks the stored rows with no call; createOptions reads createList and the Space\'s tags (#1259)', async () => {
+  const db = await seeded([task('a', 1), task('b', 2, { parent: 'a' })]);
+  const fake = fakeClickupApi({ 'GET /v2/list/901': [LIST], 'GET /v2/space/701/tag': [{ tags: [{ name: 'api' }] }] });
+  const source = adapter({ call: fake.call, db });
+  assert.deepEqual([await source.createDepth?.('a'), await source.createDepth?.('b')], [7, 6]);
+  assert.deepEqual(fake.sent, []);
+  assert.deepEqual(await source.createOptions?.(), { statuses: ['to do', 'in progress', 'done'], labels: ['api'] });
+});
+
+test('comment posts Markdown, and the comment reads back as the Markdown sent (#1259)', async () => {
+  const read = { id: 'c1', date: at(2), user: { id: 7, username: 'Ana Lima' }, comment: [{ text: 'Plan ready\n' }] };
+  const fake = fakeClickupApi({ 'POST /v2/task/a/comment': [{ id: 'c1' }], 'GET /v2/task/a/comment': [{ comments: [read] }, { comments: [read] }] });
+  const source = adapter({ call: fake.call });
+  await source.comment?.('a', 'Plan ready');
+  assert.deepEqual(fake.bodies, [{ comment_markdown: 'Plan ready', notify_all: false }]);
+  assert.deepEqual((await source.comments?.('a'))?.map((c) => c.body), ['Plan ready']);
 });
 
 const POINTS = { id: 'f-1', name: 'Points', type: 'number', type_config: {}, value: '3' };

@@ -13,7 +13,7 @@ export function canCreate(source: CreateCandidate): boolean {
   switch (source.type) {
     case 'github': return source.repository !== undefined;
     case 'jira': return true; // #831: a Jira source always has its project
-    case 'clickup': return false; // #1247: 4.7 creates in its createList
+    case 'clickup': return true; // #1259: a ClickUp source creates in its createList
   }
 }
 
@@ -31,11 +31,24 @@ export function createInProblem({ hiveSource, createIn, sources }: CreateInField
   return can(source) ? undefined : 'settings.error.createIn.cannotCreate';
 }
 
+// A flag of a Record per type, false for a type the Record lacks (a test's cast type)
+const flagOf = (flags: Record<SourceFields['type'], boolean>, type: string): boolean => Object.hasOwn(flags, type) && flags[type as SourceFields['type']];
+
 /** Which types have issue types (#831): a Record, as NO_CREATE_REASON is, so a new type has to say. GitHub's org issue types are a field of
  * the fields panel (#686), not a create input. */
 const HAS_ISSUE_TYPES: Record<SourceFields['type'], boolean> = { github: false, jira: true, clickup: false };
-/** Whether a create may name an issue type and a parent; false for a type the Record lacks (a test's cast type). */
-export const hasIssueTypes = (type: string): boolean => Object.hasOwn(HAS_ISSUE_TYPES, type) && HAS_ISSUE_TYPES[type as SourceFields['type']];
+/** Whether a create may name an issue type. */
+export const hasIssueTypes = (type: string): boolean => flagOf(HAS_ISSUE_TYPES, type);
+
+/** Which types' tasks nest under a parent (#1259): ClickUp's do with no issue types, so the parent is its own question. */
+const TAKES_PARENT: Record<SourceFields['type'], boolean> = { github: false, jira: true, clickup: true };
+/** Whether a create may name a parent. */
+export const takesParent = (type: string): boolean => flagOf(TAKES_PARENT, type);
+
+/** Which types' new tasks can be off the Project (#1259): only a GitHub issue; a Jira issue and a ClickUp task always have a status. */
+const LEAVES_PROJECT: Record<SourceFields['type'], boolean> = { github: true, jira: false, clickup: false };
+/** Whether the create dialog offers "off the Project" for the type. */
+export const canLeaveProject = (type: string): boolean => flagOf(LEAVES_PROJECT, type);
 
 const SOURCE_TYPE_NAMES: Record<SourceFields['type'], string> = { github: 'GitHub', jira: 'Jira', clickup: 'ClickUp' };
 /** A type's name in a hive.log line (#831); "the source" for no type or one the Record lacks. */

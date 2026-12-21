@@ -39,50 +39,51 @@ const typeOf = (options: CreateOptions, fallback: string | undefined): string | 
 
 /** A source's first answer for the draft (#772, decision 7): its first Status option, fora do project when its Project has none, and only the
  * labels its repository has; a status or label of another repository would be a 400. A draft whose source moved on, or whose status is
- * already set, is left as it is. */
-export function withOptions(draft: CreateDraft, source: string, options: CreateOptions | undefined, defaultType?: string): CreateDraft {
+ * already set, is left as it is. `canLeave` says whether the source can take a status of null, off the Project; by default a source with no
+ * issue types can, today's rule, and the dialog passes the type's own answer (#1259: a ClickUp task always has a status). */
+export function withOptions(draft: CreateDraft, source: string, options: CreateOptions | undefined, defaultType?: string, canLeave = options?.issueTypes === undefined): CreateDraft {
   if (options === undefined || draft.source !== source || draft.status !== undefined) return draft;
-  // a source with issue types has no "off the Project": with no status it waits, never null (#831)
   const hasTypes = options.issueTypes !== undefined;
   return {
-    ...draft, status: options.statuses[0] ?? (hasTypes ? undefined : null), labels: draft.labels.filter((l) => options.labels.includes(l)),
+    ...draft, status: options.statuses[0] ?? (canLeave ? null : undefined), labels: draft.labels.filter((l) => options.labels.includes(l)),
     issueType: hasTypes ? typeOf(options, defaultType) : undefined,
   };
 }
 
 // Module-level so the effect depends on the source alone: React's setters are stable. A failure shows the dialog's own line, and the route
 // already left a GitHub failure's words in hive.log (Task 1). The route answers from the read model (#768), so there is no cache beyond the dialog's life
-function requestOptions(source: string, setEntries: Dispatch<SetStateAction<Entries>>, setDraft: Dispatch<SetStateAction<CreateDraft>>, defaultType?: string): void {
+function requestOptions(source: string, setEntries: Dispatch<SetStateAction<Entries>>, setDraft: Dispatch<SetStateAction<CreateDraft>>, defaultType?: string, canLeave?: boolean): void {
   const put = (entry: OptionsEntry): void => setEntries((e) => ({ ...e, [source]: entry }));
   put({ state: 'loading' });
   getJson<CreateOptions>(`/sources/${encodeURIComponent(source)}/create-options`).then(
-    (options) => { put({ state: 'ready', options }); setDraft((d) => withOptions(d, source, options, defaultType)); },
+    (options) => { put({ state: 'ready', options }); setDraft((d) => withOptions(d, source, options, defaultType, canLeave)); },
     () => put({ state: 'failed' }),
   );
 }
 
-export function useCreateDraft(initial: { title?: string; workspace?: string; destination: CreateDraft['destination']; source?: string; defaultTypes?: Readonly<Record<string, string>> }): CreateDraftApi {
+export function useCreateDraft(initial: { title?: string; workspace?: string; destination: CreateDraft['destination']; source?: string; defaultTypes?: Readonly<Record<string, string>>; leavesProject?: Readonly<Record<string, boolean>> }): CreateDraftApi {
   const [draft, setDraft] = useState<CreateDraft>({
     title: initial.title ?? '', body: '', destination: initial.destination, workspace: initial.workspace, stage: undefined,
     source: initial.source, status: undefined, labels: [], issueType: undefined,
   });
   // a snapshot, so it is stable in the effect's deps
   const [defaults] = useState(() => initial.defaultTypes ?? {});
+  const [leaves] = useState(() => initial.leavesProject ?? {});
   const [entries, setEntries] = useState<Entries>({});
   const patch = (change: Partial<CreateDraft>): void => setDraft((d) => ({ ...d, ...change }));
   // hive reads no source's options: the read waits for the github destination (decision 6)
   const wanted = draft.destination === 'github' ? draft.source : undefined;
   useEffect(() => {
-    if (wanted !== undefined && entries[wanted] === undefined) requestOptions(wanted, setEntries, setDraft, defaults[wanted]);
-  }, [wanted, entries, defaults]);
+    if (wanted !== undefined && entries[wanted] === undefined) requestOptions(wanted, setEntries, setDraft, defaults[wanted], leaves[wanted]);
+  }, [wanted, entries, defaults, leaves]);
   return {
     draft,
     options: wanted === undefined ? undefined : entries[wanted],
-    retryOptions: () => { if (wanted !== undefined) requestOptions(wanted, setEntries, setDraft, defaults[wanted]); },
+    retryOptions: () => { if (wanted !== undefined) requestOptions(wanted, setEntries, setDraft, defaults[wanted], leaves[wanted]); },
     setTitle: (title) => patch({ title }), setBody: (body) => patch({ body }),
     setWorkspace: (workspace) => patch({ workspace }), setStage: (stage) => patch({ stage }),
     setDestination: (destination) => patch({ destination }),
-    setSource: (source) => setDraft((d) => withOptions({ ...d, source, status: undefined, issueType: undefined }, source, readyOf(entries[source]), defaults[source])),
+    setSource: (source) => setDraft((d) => withOptions({ ...d, source, status: undefined, issueType: undefined }, source, readyOf(entries[source]), defaults[source], leaves[source])),
     setStatus: (status) => patch({ status }), setIssueType: (issueType) => patch({ issueType }),
     addLabel: (label) => setDraft((d) => (d.labels.includes(label) ? d : { ...d, labels: [...d.labels, label] })),
     removeLabel: (label) => setDraft((d) => ({ ...d, labels: d.labels.filter((l) => l !== label) })),

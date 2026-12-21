@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WireError } from '../../src/read-model/normalize.js';
-import { addTag, type ClickupScope, clearCustomField, deleteDependency, isoOfMs, listTasks, memberName, postDependency, putStatus, putTask, readComments, readTask, readTaskByCustomId, readUser, removeTag, scopeKey, setCustomField } from '../../src/sources/clickup-queries.js';
+import { addTag, type ClickupScope, clearCustomField, deleteDependency, isoOfMs, listTasks, memberName, postComment, postDependency, postTask, putStatus, putTask, readComments, readTask, readTaskByCustomId, readUser, removeTag, scopeKey, setCustomField } from '../../src/sources/clickup-queries.js';
 import { at, fakeClickup, fakeClickupApi, iso, page, queryOf, task, TASKS, TEAM } from './clickup-fakes.js';
 
 const LIST: ClickupScope = { kind: 'list', id: '901' };
@@ -123,6 +123,20 @@ test('maxPages ends the listing with what was read (#1248)', async () => {
   assert.equal(paths.length, 2);
   const short = fakeClickup({ [TASKS]: [page([task('a', 1)])] });
   assert.equal((await listTasks(short.call, TEAM, LIST, { orderBy: 'updated', maxPages: 2 })).length, 1, 'the last page still ends it first');
+});
+
+test('postTask posts the body to the List and answers the new ids; postComment sends Markdown (#1259)', async () => {
+  const fake = fakeClickupApi({
+    'POST /v2/list/901/task': [{ id: '86a', custom_id: 'WEB-9', name: 'Fix' }, { id: '86b', custom_id: null }],
+    'POST /v2/task/86a/comment': [{ id: 'c1' }],
+  });
+  const body = { name: 'Fix', markdown_content: 'Why', tags: ['api'], status: 'to do', parent: '86p' };
+  assert.deepEqual(await postTask(fake.call, '901', body), { id: '86a', customId: 'WEB-9' });
+  assert.deepEqual(await postTask(fake.call, '901', { name: 'x', tags: [], status: 'to do' }), { id: '86b', customId: null });
+  await postComment(fake.call, '86a', 'Plan **ready**');
+  assert.deepEqual(fake.sent, ['POST /v2/list/901/task', 'POST /v2/list/901/task', 'POST /v2/task/86a/comment']);
+  assert.deepEqual(fake.bodies, [body, { name: 'x', tags: [], status: 'to do' }, { comment_markdown: 'Plan **ready**', notify_all: false }]);
+  await assert.rejects(postTask(fake.call, '9/01', body), { message: 'clickup id is not one' });
 });
 
 test('the writes send their method, path and body; a tag name is encoded (#1253)', async () => {
