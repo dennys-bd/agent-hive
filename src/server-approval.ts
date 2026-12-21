@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import { activityParam, taskTarget } from './activity-routes.js';
 import type { ApprovalMerger } from './approval-merge.js';
 import { answerable, approvable } from './transitions.js';
+import { writesOwnSource } from './decomposition-write-source.js';
 import { taskWorkspace } from './config.js';
 import { workspaceBase } from './fork.js';
 import { PROMPT_MESSAGE, promptText } from './merge-prompt.js';
@@ -61,11 +62,11 @@ function feedbackEvent(activityId: string, body: unknown, task: Task, _state: St
 }
 
 /** Whether the task's stage still has tasks to create before it ends (#1240): it creates them on approval, its decomposition is not written and
- * there is somewhere to write it (#784: the hive too; #832: a Jira goal's own source). The one rule the approve route and a merge by hand share, so
+ * there is somewhere to write it (#784: the hive too; #832, #1260: the goal's own Jira or ClickUp source). The one rule the approve route and a merge by hand share, so
  * neither ends the stage with nothing written. With nowhere to write, the approve is plain. */
 export function awaitsCreation(state: State, task: Task, config: Pick<Config, 'comb'>): boolean {
   const { hiveSource, sources } = config.comb;
-  const hasTarget = hiveSource || sources.some((s) => s.type === 'github' || (s.type === 'jira' && s.name === task.item.source));
+  const hasTarget = hiveSource || sources.some((s) => s.type === 'github' || (writesOwnSource(s) && s.name === task.item.source));
   return hasTarget && createsPending(state, task);
 }
 

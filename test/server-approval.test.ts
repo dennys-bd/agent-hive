@@ -74,6 +74,20 @@ test('approve refuses 409 a pending decomposition of a Jira goal in a Comb with 
   assert.deepEqual([(await post(`${other.base}/approve`)).status, other.events.map((e) => e.type)], [200, ['approve']]);
 });
 
+const CLICKUP_TASK: Task = { ...TASK, item: { ...TASK.item, itemId: 'sprint:86a1', id: 'CU-86a1', source: 'sprint' } };
+
+test('approve refuses 409 a pending decomposition of a ClickUp goal in a Comb with only that ClickUp source, and approves once done is recorded as its own id (#1260)', async (t) => {
+  const approval = { since: SINCE, verdict: 'spike' }; // a routed verdict, so the stage has an exit (#693)
+  const comb = { sources: [{ name: 'sprint', type: 'clickup' }], hiveSource: false };
+  const pending = { decomposition: 'decomposition.md' };
+  const held = await routes(t, approval, { comb, result: pending, task: CLICKUP_TASK });
+  const refused = await post(`${held.base}/approve`);
+  assert.deepEqual([refused.status, await refused.json(), held.events], [409, { error: 'a decomposição ainda não foi escrita: use o botão de criar' }, []]);
+  const written = await routes(t, approval, { comb, result: { ...pending, decompositionIssues: { done: '86a1' } }, task: CLICKUP_TASK });
+  const ok = await post(`${written.base}/approve`);
+  assert.deepEqual([ok.status, written.events.at(-1)?.type], [200, 'approve']);
+});
+
 test('approve takes a pending decomposition plain in a stage that creates no tasks (#1240)', async (t) => {
   const stages = STAGES.map((s) => (s.name === 'Brainstorm' ? { ...s, onApprove: [] } : s));
   const plain = await routes(t, { since: SINCE, verdict: 'spike' }, { comb: { sources: [], hiveSource: true }, result: { decomposition: 'decomposition.md' }, stages });
