@@ -54,7 +54,7 @@ async function serve(t: TestContext, answers: unknown[], options: ServeOptions =
   const { get: before } = options;
   const api: GitlabApi = before === undefined ? fake.api : { ...fake.api, get: (path) => before(path, fake.api.get) };
   const loop = createReadModelLoop({
-    db, access: async () => undefined, repositories: async () => [], gitlabRepositories: async () => [], jiraSources: async () => [],
+    db, access: async () => undefined, repositories: async () => [], gitlabRepositories: async () => [], jiraSources: async () => [], clickupSources: async () => [],
     notify: () => undefined, log: quiet, now: NOW, reportRetry: async () => undefined, gitlab: { access: async () => ({ source: GL_SOURCE, api }) },
   });
   t.after(() => loop.stop());

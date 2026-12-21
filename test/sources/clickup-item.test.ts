@@ -55,9 +55,12 @@ test('each custom field type gives its kind and its value', () => {
 
 test('an unknown type, an unset field and a value of the wrong shape give no row, and the task is stored', () => {
   for (const [type, value] of [['automatic_progress', { percent: 5 }], ['constructor', 'x'], ['text', null], ['text', ''], ['number', 'many'], ['number', ''], ['date', 'soon'],
-    ['drop_down', 9], ['drop_down', undefined], ['labels', 'l1'], ['checkbox', 'maybe'], ['users', 'Ana'],
-    ['drop_down', { toString: 1 }], ['checkbox', { toString: 1 }]] as const) {
+    ['drop_down', 9], ['drop_down', undefined], ['labels', 'l1'], ['users', 'Ana'],
+    ['drop_down', { toString: 1 }]] as const) {
     assert.deepEqual(customOf(type, value, { options: [{ id: 'o1', name: 'S', orderindex: 0 }] }), [], `${type} ${JSON.stringify(value)}`);
+  }
+  for (const value of [undefined, null, 'maybe', { toString: 1 }]) {
+    assert.deepEqual(customOf('checkbox', value), [['option', 'false']], `checkbox ${JSON.stringify(value)}`); // ClickUp answers false as unset (#1253)
   }
   assert.equal(rowsOf({ custom_fields: 'x', tags: null, assignees: {}, dependencies: [{ task_id: 'abc1' }], linked_tasks: [3] }).item.nodeId, 'abc1');
 });
@@ -84,6 +87,13 @@ test('the scope\'s fields: Status with the union, the built-in ones, then each k
   const tasks = [task('a', 1, { custom_fields: [{ ...field('drop_down', undefined), name: 'Size' }, field('location', 'x')] }), task('b', 1, { custom_fields: [{ ...field('drop_down', 0), name: 'Size' }, { ...field('date', null), name: 'Ship' }] })];
   assert.deepEqual(fieldRowsOf([{ name: 'to do', type: 'open' }, { name: 'done', type: 'closed' }], tasks), [
     { name: 'Status', kind: 'option', options: ['to do', 'done'] }, { name: 'List', kind: 'option', options: null }, { name: 'Folder', kind: 'option', options: null },
-    { name: 'Priority', kind: 'option', options: null }, { name: 'Size', kind: 'option', options: null }, { name: 'Ship', kind: 'date', options: null },
+    { name: 'Priority', kind: 'option', options: null }, { name: 'Due date', kind: 'date', options: null }, { name: 'Size', kind: 'option', options: null }, { name: 'Ship', kind: 'date', options: null },
   ]);
+});
+
+test('the due date is stored as a date field, and a custom field named Due date is not (#1253)', () => {
+  const dueMs = String(Date.UTC(2026, 11, 25, 7));
+  const values = rowsOf({ due_date: dueMs, custom_fields: [{ ...field('date', dueMs), name: 'Due date' }] }).values;
+  assert.deepEqual(values.filter((v) => v.field === 'Due date'), [{ field: 'Due date', kind: 'date', value: '2026-12-25T07:00:00.000Z' }]);
+  assert.equal(storedKindOf({ name: 'Due date', type: 'date' }), undefined);
 });

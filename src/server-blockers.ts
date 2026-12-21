@@ -246,12 +246,13 @@ function registerLinkTypesRoute(app: Express, deps: BlockerRouteDeps): void {
     const name = req.params.name as string;
     const source = current.runtime.sources.get(name);
     if (source === undefined) return void res.status(HTTP_NOT_FOUND).json({ error: NO_SOURCE });
-    if (source.linkTypes === undefined) return void res.json({ linkTypes: [] });
+    // #1257: a source that writes relations but has no types to choose from (ClickUp) has one kind, its links: the section offers it with no menu
+    if (source.linkTypes === undefined) return void res.json({ linkTypes: [], isLinked: source.setRelation !== undefined });
     if (refusedInBackoff(current.state, name, res)) return;
     try {
       // #829: ?relations=1 answers the types the relations section may add: the site's less the source's blocking ones
       const blocking = req.query.relations === '1' ? deps.blockingLinkTypes(name) : [];
-      res.json({ linkTypes: (await source.linkTypes()).filter((type) => !blocking.includes(type.name)) });
+      res.json({ linkTypes: (await source.linkTypes()).filter((type) => !blocking.includes(type.name)), isLinked: false });
     } catch (err) {
       if (await answeredRateLimit(err, name, deps.reportRetry, res)) return;
       deps.log?.error(`link types of ${name} refused: ${errorMessage(err)}`);
@@ -263,7 +264,7 @@ function registerLinkTypesRoute(app: Express, deps: BlockerRouteDeps): void {
 /** POST /sources/:name/items/:itemId/blockers (#56): one relation added or removed, `{ action, kind, ref }`, answering the item's
  * `{ blockers }`. `hive` edits the Hive's own tasks (item `local:<n>`, ref a hive task's id); any other source goes through its relate.
  * GET …/blockers/candidates?q= (#57): the add row's suggestions, `{ candidates }`, from the hive tasks or the source's findBlockers.
- * GET /sources/:name/link-types (#828): the site's link types, `{ linkTypes }`.
+ * GET /sources/:name/link-types (#828): the site's link types, `{ linkTypes }`, with isLinked (#1257): true for a source with setRelation and no link types.
  * POST …/relations (#829): one non-blocking relation added or removed, `{ action, type, direction, ref }`, answering `{ relations }`; a source
  * without setRelation and `hive` answer unknownItem. */
 export function registerBlockerRoutes(app: Express, deps: BlockerRouteDeps): void {

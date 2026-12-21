@@ -3,16 +3,26 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { BlockerChange, BlockerRef, BlockerWrite, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import { matchesRules } from '../task-filter.js';
+import type {
+  BlockerChange, BlockerRef, BlockerWrite, ItemAction, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, SourceTree, TaskComment,
+} from '../types.js';
+import { type ClickupKept, createClickupFields } from './clickup-fields.js';
 import { isEcode, isNotFound } from './clickup-fetch.js';
+import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
-import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
+import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
+import { clickupProjectItem } from './clickup-project-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, editComment, postComment, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
+import { setRelation } from './clickup-links.js';
 import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
 import { type ClickupScopeRead, isInScope, lostText, readLiveScope, readOwnScope, readScopeLists, readScopeStatuses, scopeName } from './clickup-structure.js';
 import { lostReason, writeLost } from './clickup-sync.js';
-import { writeItem } from './item-sync.js';
+import { clickupLinks } from './clickup-tree.js';
+import type { StoredRow } from './item-listing.js';
+import { type ItemRows, writeItem } from './item-sync.js';
+import { inPlace, isHidden, withTree } from './jira-tree.js';
 
 export type { ClickupSourceConfig } from './clickup-listing.js';
 
@@ -28,7 +38,8 @@ export interface ClickupAdapterDeps {
   items?: { db: Pick<ReadModel, 'items' | 'transaction' | 'scope' | 'setScope'> }; // absent (headless, setup mode): nothing is listed
 }
 
-interface Context { source: ClickupSourceConfig; cited: Citation[]; deps: ClickupAdapterDeps; scope: ClickupScope; columns: Columns }
+// user: the timezone a day is read in (#1253), from resolveFields' read of the user or the first field read; the source's only cache
+interface Context { source: ClickupSourceConfig; cited: Citation[]; deps: ClickupAdapterDeps; scope: ClickupScope; columns: Columns; user: { timezone?: Promise<string | undefined> } }
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const rowsOf = ({ source }: Context, cred: ClickupCredential): string => `clickup:${source.team}:${cred.userId}`; // the key the sync writes under (#1246)
@@ -55,10 +66,22 @@ async function checkLists({ source, cited, deps, scope }: Context, read: Clickup
 
 // Another user is reconnecting's business: the store key hangs on the user id. Best effort, since the name only serves @me: a credentials write
 // that fails must not mark a valid source as broken
-async function renewName({ source, deps }: Context, cred: ClickupCredential): Promise<void> {
+async function renewName(ctx: Context, cred: ClickupCredential): Promise<void> {
+  const { source, deps } = ctx;
   const me = await readUser(deps.call);
+  ctx.user.timezone = Promise.resolve(me.timezone);
   if (me.id !== cred.userId || me.name === undefined || me.name === cred.name) return;
   await deps.renewName(me.id, me.name).catch((err: unknown) => deps.log?.warn(`clickup:${source.team}: user name not renewed (${errorMessage(err)})`));
+}
+
+// Read once; a failed read is not kept, so the next field read tries again
+function timezone(ctx: Context): Promise<string | undefined> {
+  const read = ctx.user.timezone ?? readUser(ctx.deps.call).then((me) => me.timezone);
+  ctx.user.timezone = read.catch((err: unknown) => {
+    ctx.user.timezone = undefined;
+    throw err;
+  });
+  return ctx.user.timezone;
 }
 
 const storeOf = (ctx: Context, cred: ClickupCredential): RowsStore | undefined =>
@@ -77,15 +100,20 @@ async function resolveFields(ctx: Context): Promise<void> {
   await renewName(ctx, cred);
 }
 
-async function listItems(ctx: Context): Promise<SourceItem[]> {
+// The tree members ride along (#1258), so tree() answers what this listing left out
+async function listItems(ctx: Context): Promise<{ tasks: SourceItem[]; tree?: SourceTree }> {
   const { source, scope, columns } = ctx;
   const cred = await account(ctx);
   const store = storeOf(ctx, cred);
-  if (store === undefined) return [];
+  if (store === undefined) return { tasks: [] };
   const lost = lostReason(store.db, store.source, store.scope);
   if (lost !== undefined) throw new Error(lostText(scope, lost));
-  return listedTasks(store, source, columns).filter((task) => isListed(task, source, columns, cred.name));
+  return listedWithTree(store, source, columns, cred.name);
 }
+
+// #1258: one task's tree read over the stored listing with it in its place, so a single read's links equal the next listing's
+const withLinks = ({ source }: Context, store: RowsStore | undefined, rows: ItemRows, task: SourceItem): SourceItem =>
+  withTree(task, clickupLinks(inPlace<StoredRow>(storedRows(store), rows), source).get(rows.item.nodeId), source);
 
 // #191: boot hydrates every stored task and must never reject; the first poll applies the filter
 async function stored(ctx: Context): Promise<SourceItem[]> {
@@ -94,8 +122,9 @@ async function stored(ctx: Context): Promise<SourceItem[]> {
   return store === undefined ? [] : listedTasks(store, ctx.source, ctx.columns);
 }
 
-// Nothing is stored, unlike Jira's: a task of an archived List still answers 200 with archived false (findings §1), and storing it would bring
-// back a row the pass removed. A closed status is a status like any other, so `closed` is never answered
+// A read lands only over the row the task already has in this scope (#1256, as a relation's re-read does, #1255), never as a new row: a task of
+// an archived List still answers 200 with archived false (findings §1), and a new row would bring back one the pass removed. A closed status is
+// a status like any other, so `closed` is never answered
 async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   const { source, deps, scope, columns } = ctx;
   const cred = await account(ctx);
@@ -106,26 +135,65 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
     if (isNotFound(err)) return { reason: 'gone' };
     throw err;
   }
-  const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
-  const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies])));
-  if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: entry.item };
-  return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
+  const rowsKey = rowsOf(ctx, cred);
+  const rows = clickupItemOf(rowsKey, scopeKey(scope), read);
+  const store = storeOf(ctx, cred);
+  const task = taskOf(rows, source, columns, othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds])));
+  if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: task.item };
+  const entry = withLinks(ctx, store, rows, task);
+  storeOverOwnRow(ctx, rowsKey, itemId, rows); // #1256: so the next round's listing does not bring back the row this read replaced
+  const isShown = read.archived !== true && isListed(entry, source, columns, cred.name) && !isHidden(entry, source);
+  return { reason: isShown ? 'listing' : 'filter', entry };
 }
 
-// The re-read keeps a round read before the move from moving the task back. It is stored only over a row of this scope, as item's comment says
-async function setColumn(ctx: Context, itemId: string, column: string): Promise<void> {
-  const { deps, scope } = ctx;
+// #1256: the one rule both a re-read and a write (move, field) follow: only over a row of this scope, inside a transaction.
+// Answers whether the row was this scope's, which keep needs for the entry
+function storeOverOwnRow(ctx: Context, rowsKey: string, itemId: string, rows: ReturnType<typeof clickupItemOf>): boolean {
+  const db = ctx.deps.items?.db;
+  const isOwn = db !== undefined && db.items.items(rowsKey, [itemId])[0]?.item.scope === scopeKey(ctx.scope);
+  if (isOwn) db.transaction(() => writeItem(db, rows, 'write'));
+  return isOwn;
+}
+
+// The move answers the task read after it: the re-read keeps a round read before the move from moving the task back
+async function move(ctx: Context, itemId: string, column: string): Promise<ClickupTask> {
+  const { deps } = ctx;
   const source = rowsOf(ctx, await account(ctx));
-  const db = deps.items?.db;
-  const storedRow = () => db?.items.items(source, [itemId])[0]?.item;
   try {
     await putStatus(deps.call, itemId, column);
   } catch (err) {
-    if (isEcode(err, NO_STATUS)) throw new Error(`${storedRow()?.key ?? `CU-${itemId}`}: its ClickUp list has no status "${column}"`);
+    const key = deps.items?.db.items.items(source, [itemId])[0]?.item.key;
+    if (isEcode(err, NO_STATUS)) throw new Error(`${key ?? `CU-${itemId}`}: its ClickUp list has no status "${column}"`);
     throw err;
   }
-  const rows = clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId));
-  if (db !== undefined && storedRow()?.scope === scopeKey(scope)) db.transaction(() => writeItem(db, rows, 'write'));
+  return readTask(deps.call, itemId);
+}
+
+// Stored only over a row of this scope, as item's comment says; the entry only for a task listItems lists
+async function keep(ctx: Context, read: ClickupTask): Promise<ClickupKept> {
+  const { source, scope, columns } = ctx;
+  const cred = await account(ctx);
+  const rowsKey = rowsOf(ctx, cred);
+  const rows = clickupItemOf(rowsKey, scopeKey(scope), read);
+  const isOwn = storeOverOwnRow(ctx, rowsKey, rows.item.nodeId, rows);
+  const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies])));
+  const out = matchesRules(source.filter, entry.item, cred.name) ? undefined : 'filter';
+  const isEntry = isOwn && read.archived !== true && isListed(entry, source, columns, cred.name);
+  return { row: clickupProjectItem(rows, entry, out), ...(isEntry ? { entry } : {}) };
+}
+
+// What setColumn does: the move, then the read after it stored
+async function setColumn(ctx: Context, itemId: string, column: string): Promise<void> {
+  await keep(ctx, await move(ctx, itemId, column));
+}
+
+// reason and duplicateOf have no ClickUp counterpart: every close is the move to the List's closed status, as Jira's. Remove has no Project to leave
+async function apply(ctx: Context, itemId: string, action: ItemAction): Promise<void> {
+  const { deps, scope } = ctx;
+  const actionCtx = { call: deps.call, source: rowsOf(ctx, await account(ctx)), scope: scopeKey(scope), ...(deps.items === undefined ? {} : { db: deps.items.db }) };
+  if (action.type === 'close') return close(actionCtx, itemId, (column) => setColumn(ctx, itemId, column));
+  if (action.type === 'delete' || action.type === 'archive') return leave(actionCtx, itemId, action.type);
+  throw new Error(`"${action.type}" is not an action of a clickup source`);
 }
 
 async function settingsOptions(ctx: Context): Promise<string[]> {
@@ -150,9 +218,12 @@ function relations(ctx: Context, cred: ClickupCredential): RelationsContext {
   const store = storeOf(ctx, cred);
   return {
     call: deps.call, team: source.team, ...(store === undefined ? {} : { store }),
+    // #1258: a parent epics: hide takes off is no listed task, here as in the listing
     entryOf: (read, otherOf) => {
-      const entry = taskOf(clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read), source, columns, otherOf);
-      return read.archived !== true && isListed(entry, source, columns, cred.name) ? entry : undefined;
+      const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
+      const stored = othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds]));
+      const entry = withLinks(ctx, store, rows, taskOf(rows, source, columns, (id) => otherOf(id) ?? stored(id)));
+      return read.archived !== true && isListed(entry, source, columns, cred.name) && !isHidden(entry, source) ? entry : undefined;
     },
   };
 }
@@ -161,22 +232,42 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
   return relate(relations(ctx, await account(ctx)), itemId, change);
 }
 
-/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, write its dependencies
- * (#1255) and read its comments. */
+async function linked(ctx: Context, itemId: string, change: RelationChange): Promise<RelationWrite> {
+  return setRelation(relations(ctx, await account(ctx)), itemId, change);
+}
+
+/** A ClickUp source (#1247): it lists from the read model, with its task tree (#1258), and calls ClickUp only to resolve, read one task, move
+ * it, close, delete or archive it (#1250), write its dependencies (#1255) and its links (#1257), read its comments and read and write its fields (#1253). */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
-  const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
+  const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited), user: {} };
+  let tree: SourceTree | undefined; // #1213, #1258: what the last listItems left out of its tasks' trees
+  const fields = createClickupFields({
+    call: deps.call, team: source.team, timezone: () => timezone(ctx), keep: (read) => keep(ctx, read), move: (itemId, column) => move(ctx, itemId, column), now: Date.now,
+  });
+  // the login is checked first, so an unconnected source rejects before any call, as every other read does
+  const connected = async <T>(run: () => Promise<T>): Promise<T> => {
+    await account(ctx);
+    return run();
+  };
   return {
     resolveFields: () => resolveFields(ctx),
-    listItems: () => listItems(ctx),
+    listItems: async () => {
+      const listed = await listItems(ctx);
+      if (listed.tree !== undefined) tree = listed.tree;
+      return listed.tasks;
+    },
+    tree: () => tree,
     stored: () => stored(ctx),
     item: (itemId) => item(ctx, itemId),
     setColumn: (itemId, column) => setColumn(ctx, itemId, column),
-    // the parser already refuses them all: close, delete and archive are #1250's
-    apply: async (_itemId, action) => { throw new Error(`"${action.type}" is not an action of a clickup source`); },
+    fieldsOf: (itemId, options) => connected(() => fields.fieldsOf(itemId, options)),
+    setField: (itemId, field, value) => connected(() => fields.setField(itemId, field, value)),
+    apply: (itemId, action) => apply(ctx, itemId, action),
     settingsOptions: () => settingsOptions(ctx),
     comments: (itemId) => comments(ctx, itemId),
     relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
+    setRelation: (itemId, change) => linked(ctx, itemId, change),
     documents: {
       create: async (itemId, body) => { await account(ctx); return postComment(deps.call, itemId, body); },
       edit: async (_itemId, commentId, body) => { await account(ctx); return editComment(deps.call, commentId, body); },

@@ -48,15 +48,18 @@ function AlertDialogContent({
   className,
   size = "default",
   onOverlayClick,
+  onOverlayMouseDown,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm" | "md" | "wide"
   // Radix's alert dialog ignores an outside pointer, so the overlay's own click is the only way to dismiss on it
   onOverlayClick?: () => void
+  // a mousedown on the overlay would move the focus to the body: the long text dialog keeps it on its textarea (#1253)
+  onOverlayMouseDown?: (event: React.MouseEvent<HTMLDivElement>) => void
 }) {
   return (
     <AlertDialogPortal>
-      <AlertDialogOverlay onClick={onOverlayClick} />
+      <AlertDialogOverlay onClick={onOverlayClick} onMouseDown={onOverlayMouseDown} />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         data-size={size}

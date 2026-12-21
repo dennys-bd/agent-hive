@@ -126,3 +126,10 @@ test('a move and an end are picked per source; the end is not there while Done o
   await user.click(screen.getByRole('radio', { name: 'só deixar em Done' }));
   expect(screen.queryByText(t('template.sources.end', end))).not.toBeInTheDocument();
 });
+
+test('a clickup source offers close, delete and archive as its end, and no remove (#1250)', async () => {
+  const user = userEvent.setup();
+  render(<Harness rows={[row('sprint', { type: 'clickup' })]} />);
+  await user.click(screen.getByRole('combobox', { name: t('template.sources.end', { stage: 'Done', source: 'sprint' }) }));
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([t('template.sources.noEnd'), ...['close', 'delete', 'archive'].map((type) => t(`settings.stages.finish.${type}` as 'settings.stages.finish.close'))]);
+});

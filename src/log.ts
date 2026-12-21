@@ -179,6 +179,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'rateLimits': return `rateLimits agent=${event.agent} ${event.ptyId ? `pty=${shortId(event.ptyId)}` : 'source=hive'}${event.account === undefined ? '' : ` account=${event.account}`}`; // #929; #953: the account's name, never a token
     case 'setAccounts': return `setAccounts ${Object.entries(event.accounts).map(([provider, name]) => `${provider}=${name}`).join(' ') || 'none'}`; // #957: the selection's names; the event carries no token
     case 'pollFailed': return `pollFailed source=${event.source} ${event.message}`;
+    case 'blockersRead': return `blockersRead source=${event.source} #${event.itemId} ${event.entry ? 'entry' : 'none'}`; // #1256: never a title
     case 'itemRead': return `itemRead source=${event.source} #${event.itemId}${event.entry ? ` column=${event.entry.column}` : ' unlisted'}`; // #686: never a title
     case 'blockerSet': return `blockerSet #${event.itemId} ${event.change.action} ${event.change.kind}=${event.change.ref}`; // #56: ids only, never a title
     case 'setSources': return `setSources ${event.sources.join(',')}`;
@@ -305,6 +306,7 @@ export function describeEffect(effect: Effect): string {
       const names = effect.stage.commands ?? [];
       return `stageCommand #${effect.task.item.id} stage=${JSON.stringify(effect.stage.name)} command=${JSON.stringify(names[effect.at] ?? '')} ${effect.at + 1}/${names.length} pty=${shortId(effect.ptyId)}`;
     }
+    case 'readBlockers': return `readBlockers source=${effect.source} #${effect.itemId}`; // #1256
     case 'ciRead': return `ciRead activity=${shortId(effect.activityId)}`; // #834
     case 'ciRerun': return `ciRerun activity=${shortId(effect.activityId)} runs=${effect.runs.map((r) => r.runId).join(',')}`;
     case 'ciCollect': return `ciCollect activity=${shortId(effect.activityId)} failed=${effect.failed.map((c) => c.name).join(',')}`;
