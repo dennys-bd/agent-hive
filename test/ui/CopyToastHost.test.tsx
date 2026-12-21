@@ -45,7 +45,7 @@ test('a failed copy names the document and the task, once, and stays until close
 
 test('try again posts the copy, and closing it clears the failure for every window (#1262)', async () => {
   render(<CopyToastHost state={stateOf({ design: { failedAt: FIRST } })} />);
-  (last().action as { onClick(): void }).onClick();
+  (last().action as unknown as { onClick(): void }).onClick();
   await waitFor(() => expect(sent()).toEqual([['POST', '/tasks/I1/documents/design/copy']]));
   last().onDismiss?.({ id: ID });
   await waitFor(() => expect(sent()[1]).toEqual(['DELETE', '/tasks/I1/documents/design/copy']));
