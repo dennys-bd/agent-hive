@@ -5,13 +5,14 @@ import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
 import { matchesRules } from '../task-filter.js';
 import type {
-  BlockerChange, BlockerRef, BlockerWrite, ItemAction, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, SourceTree, TaskComment,
+  BlockerChange, BlockerRef, BlockerWrite, ItemAction, ProjectView, ReadOptions, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, SourceTree, TaskComment,
 } from '../types.js';
 import { type ClickupKept, createClickupFields } from './clickup-fields.js';
 import { isEcode, isNotFound } from './clickup-fetch.js';
 import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
+import { clickupProject } from './clickup-project.js';
 import { clickupProjectItem } from './clickup-project-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
 import { setRelation } from './clickup-links.js';
@@ -249,6 +250,13 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     await account(ctx);
     return run();
   };
+  // #1254: only handed with a store, as Jira's: without one the route answers 404
+  const { items } = deps;
+  const project = items === undefined ? undefined : async (options?: ReadOptions): Promise<ProjectView> => {
+    const cred = await account(ctx);
+    const { team } = source;
+    return clickupProject({ call: deps.call, db: items.db, rows: rowsOf(ctx, cred), team, scope: ctx.scope, source, columns: ctx.columns, me: cred.name }, options);
+  };
   return {
     resolveFields: () => resolveFields(ctx),
     listItems: async () => {
@@ -268,5 +276,6 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
     setRelation: (itemId, change) => linked(ctx, itemId, change),
+    ...(project === undefined ? {} : { project }),
   };
 }
