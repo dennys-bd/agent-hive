@@ -104,3 +104,13 @@ test('a GitHub field carries neither flag, and its labels and assignees checks a
   assert.deepEqual(checkValue(field('assignees', { options: ['ana'] }), ['bia']), { error: '"bia" cannot be assigned' });
   assert.deepEqual(checkValue(field('assignees'), 'ana'), { error: '"F" takes a list of logins' });
 });
+
+test('a time-optional datetime takes a day or an instant; without the flag a day is refused (#1253)', () => {
+  const optional = field('datetime', { isTimeOptional: true });
+  assert.deepEqual(checkValue(optional, '2026-12-25'), { value: '2026-12-25' });
+  assert.deepEqual(checkValue(optional, '2026-12-25T10:30:00.000Z'), { value: '2026-12-25T10:30:00.000Z' });
+  for (const bad of ['2026-02-31', '2026-12-25T10:30', 'soon']) {
+    assert.deepEqual(checkValue(optional, bad), { error: '"F" takes a date, with or without a time' }, bad);
+  }
+  assert.deepEqual(checkValue(field('datetime'), '2026-12-25'), { error: '"F" takes a date and time with its offset' });
+});
