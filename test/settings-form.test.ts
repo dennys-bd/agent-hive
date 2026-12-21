@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setLanguage, t } from '../src/ui/i18n.js';
 import { emptyCommand, emptyEnvRow, emptyImpl, type EnvRowDraft } from '../src/ui/lib/settings-commands.js';
 import { sourceColumnsUrl, draftFrom, emptySource, emptyStage, emptyWorkspace, filterOptionsUrl, isMinutes, projectsUrl, type SourceDraft, type SettingsDraft, type StageDraft, toSettingsBody, validateSettings } from '../src/ui/lib/settings-form.js';
+import { EMPTY_CLICKUP } from '../src/ui/lib/settings-clickup.js';
 import { EMPTY_JIRA, type JiraDraft } from '../src/ui/lib/settings-jira.js';
 import { parseConfig } from '../src/config.js';
 import { sourceTaskPropsProblem } from '../src/ui/lib/setup-source-task-props.js';
@@ -73,7 +74,7 @@ const CONFIG: Config = {
   reviewer: REVIEWER_DEFAULTS, mcp: MCP_DEFAULTS, accounts: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS,
 };
 const withSources = (sources: SourceConfig[]): Config => ({ ...CONFIG, comb: { ...CONFIG.comb, sources } });
-const GH_ROW = { name: 'work', savedName: 'work', qualifyId: false, prefix: '', type: 'github', owner: 'acme', number: '6', repository: '', filter: [], taskProps: { defaults: { workspace: 'hive', auto: true }, rules: [] }, epics: 'hide', epicFollows: 'ahead', epicDeleteActivity: false, switchAt: '', jira: EMPTY_JIRA };
+const GH_ROW = { name: 'work', savedName: 'work', qualifyId: false, prefix: '', type: 'github', owner: 'acme', number: '6', repository: '', filter: [], taskProps: { defaults: { workspace: 'hive', auto: true }, rules: [] }, epics: 'hide', epicFollows: 'ahead', epicDeleteActivity: false, switchAt: '', jira: EMPTY_JIRA, clickup: EMPTY_CLICKUP };
 const info = (config?: Config, configured = true): SettingsInfo => ({ configured, home: '/home', config, language: config?.language ?? 'en', tools: [], agents: [{ agent: 'claude', available: true }] });
 // id is generated per row (React key material, never sent to the server): every literal comparison strips it out.
 // #877: a stage draft's judge row carries a React id of its own
@@ -895,15 +896,27 @@ test('a save never sends a workspace\'s variables: the server keeps the saved on
 
 const CLICKUP_SAVED: SourceConfig = { ...CLICKUP_ENTRY, switchAt: 'dev' };
 
-test('a saved clickup source goes back unchanged, its shared keys stay editable, and Settings reads nothing for it (#1247)', () => {
+test('a saved clickup source goes back unchanged, its shared keys stay editable, and Settings reads its columns and filter options (#1247, #1249)', () => {
   const draft = draftFrom(info(withSources([GITHUB_SOURCE, CLICKUP_SAVED])));
   const row = draft.sources[1];
   assert.deepEqual(row.clickup, { team: '9001', scope: { space: '701', folders: ['801'], list: '901' }, createList: '901', subtasks: true });
   assert.deepEqual(toSettingsBody(draft).sources, [GITHUB_SOURCE, CLICKUP_SAVED]);
   const edited = { ...draft, sources: draft.sources.map((s) => (s.id === row.id ? { ...s, epics: 'hide' as const } : s)) };
   assert.deepEqual(toSettingsBody(edited).sources?.[1], { ...CLICKUP_SAVED, epics: 'hide' });
-  assert.deepEqual([sourceColumnsUrl(draft, row), filterOptionsUrl(draft, row)], [undefined, undefined]);
-  assert.equal(draft.sources[0].clickup, undefined);
+  const scoped = 'type=clickup&team=9001&scope=list%3A901';
+  assert.deepEqual([sourceColumnsUrl(draft, row), filterOptionsUrl(draft, row)], [`/settings/source-columns?${scoped}`, `/settings/filter-options?${scoped}`]);
+  assert.deepEqual(draft.sources[0].clickup, EMPTY_CLICKUP);
+});
+
+test('validateSettings refuses a clickup row with an empty key, then two clickup rows whose scopes nest (#1249)', () => {
+  setLanguage('en');
+  const draft = draftFrom(info(withSources([GITHUB_SOURCE, CLICKUP_SAVED])));
+  const [github, sprint] = draft.sources;
+  const name = sprint.name.trim();
+  const empty = { ...draft, sources: [github, { ...sprint, clickup: { ...sprint.clickup, createList: '' } }] };
+  assert.equal(validateSettings(empty)?.message, t('settings.error.clickup.createList', { source: name }));
+  const board = { ...sprint, id: 'outer', name: 'board', clickup: { ...sprint.clickup, scope: { space: '701', folders: [] } } };
+  assert.equal(validateSettings({ ...draft, sources: [github, sprint, board] })?.message, t('settings.error.clickup.nested', { source: name, outer: 'board' }));
 });
 
 test('parseConfig accepts the body a clickup source goes back as (#1247)', () => {

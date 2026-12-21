@@ -77,7 +77,7 @@ function ruleText(rule: FilterRule): string {
 // The project part (#514): the loaded title once it joins the row, else the number alone.
 function projectPart(source: SourceDraft, title?: string): string {
   if (source.type === 'jira') return source.jira.project === '' ? t('settings.sources.noProject') : source.jira.project; // #822: its key
-  if (source.clickup !== undefined) return source.clickup.team; // #1247: its id, until 3.4 shows names
+  if (source.type === 'clickup') return title ?? source.clickup.team; // #1249: ClickUp workspace · path once its names are read (clickupSummary)
   if (source.number === '') return t('settings.sources.noProject');
   return title === undefined ? `#${source.number}` : `#${source.number} ${title}`;
 }

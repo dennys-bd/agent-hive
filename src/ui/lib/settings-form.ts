@@ -8,8 +8,8 @@ import { collisions } from '../../shortcuts.js';
 import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
 import { type MessageKey, t } from '../i18n.js';
-import { type ClickupDraft, clickupDraft } from './settings-clickup.js';
-import { EMPTY_JIRA, type JiraDraft, isJiraChosen, jiraColumnsUrl, jiraDraft, jiraFilterOptionsUrl, jiraProblem } from './settings-jira.js';
+import { type ClickupDraft, clickupDraft, clickupProblem, EMPTY_CLICKUP, nestedProblem } from './settings-clickup.js';
+import { EMPTY_JIRA, type JiraDraft, jiraDraft, jiraProblem } from './settings-jira.js';
 import { type EditorDraft, editorDraft, editorFrom, editorProblem } from './settings-format.js';
 import { type NestedRepoDraft, nestedPaths } from './settings-nested.js';
 import { nextWorkspaceColor } from './workspace-color.js';
@@ -40,6 +40,7 @@ export type { FlowDraft } from './settings-flows.js';
 export interface WorkspaceDraft { id: string; name: string; path: string; env: EnvRowDraft[]; setup: string; setupTimeout: string; teardown: string; teardownTimeout: string; fork: WorkspaceFork | false | null; baseBranch: string; memoryCap: string; color: string; nestedRepos: NestedRepoDraft[]; notNestedRepos: string[]; benchmarkPrIn: BenchmarkPrIn; machine: MachineId }
 /** A row of Settings › flow's sources list (#180); id is its React key and the key the stage drafts use, never sent. */
 export type { JiraDraft } from './settings-jira.js';
+export { filterOptionsUrl, projectsUrl, sourceColumnsUrl } from './settings-source-urls.js';
 export interface SourceDraft {
   id: string; name: string; qualifyId: boolean; prefix: string; type: SourceConfig['type'];
   savedName: string; // the name the row was loaded with, '' on a new row (#278): what toSettingsBody reads a rename from; never shown
@@ -49,7 +50,7 @@ export interface SourceDraft {
   taskProps: SourceTaskPropsDraft; // #688: the defaults and the rules as edited
   epics: EpicsMode; epicFollows: EpicFollows; // #30
   epicDeleteActivity: boolean; // #856
-  jira: JiraDraft; clickup?: ClickupDraft; // #822: a jira row's own keys as edited; a github row keeps EMPTY_JIRA and sends none of it. #1247: set only on a clickup row
+  jira: JiraDraft; clickup: ClickupDraft; // #822: a jira row's own keys as edited; a github row keeps EMPTY_JIRA and sends none of it. #1249: likewise EMPTY_CLICKUP
   switchAt: string; // #30: a stage draft's id, '' = the default (switchAtStage); sent by name
 }
 export interface SettingsDraft {
@@ -100,7 +101,7 @@ const isNonNegativeInt = (text: string): boolean => /^\d+$/.test(text.trim());
 // a new source's epics keys, switchAt on the default (#30).
 export const emptySource = (workspace = '', flowId = ''): SourceDraft => ({
   id: crypto.randomUUID(), name: '', savedName: '', qualifyId: false, prefix: '', type: 'github', owner: DEFAULT_OWNER, number: '', repository: '',
-  filter: [], jira: EMPTY_JIRA, taskProps: emptyTaskProps(workspace, flowId), ...NEW_SOURCE_EPICS, switchAt: '',
+  filter: [], jira: EMPTY_JIRA, clickup: EMPTY_CLICKUP, taskProps: emptyTaskProps(workspace, flowId), ...NEW_SOURCE_EPICS, switchAt: '',
 });
 // switchAt is set by draftFrom once the stages are drafted (#30): their ids come from the rows; taskProps too, once the flows and stages are (#670)
 const sourceDraft = (b: SourceConfig): SourceDraft => ({
@@ -214,6 +215,8 @@ function sourcesProblem(sources: SourceDraft[]): SettingsProblem | undefined {
   if (sources.some((b) => b.type === 'github' && b.number === '')) return { section: 'flow', message: t('settings.error.project') };
   const jira = sources.map((b) => (b.type === 'jira' ? jiraProblem(b.name.trim(), b.jira) : undefined)).find((m) => m !== undefined);
   if (jira !== undefined) return { section: 'flow', message: jira };
+  const clickup = sources.map((b) => (b.type === 'clickup' ? clickupProblem(b.name.trim(), b.clickup) : undefined)).find((m) => m !== undefined) ?? nestedProblem(sources);
+  if (clickup !== undefined) return { section: 'flow', message: clickup };
   return filterProblem(sources);
 }
 
@@ -296,7 +299,7 @@ export function sourceFrom(row: SourceDraft, scope: FlowScope): SourceConfig {
   const key = { name: row.name.trim(), qualifyId: row.qualifyId, ...optional('prefix', row.prefix) };
   const shared = { filter: row.filter, taskProps: taskPropsFrom(row.taskProps, scope), epics: row.epics, epicFollows: row.epicFollows, switchAt: switchAtName(row.switchAt, scope.stages) };
   if (row.type === 'jira') return { ...key, type: 'jira', ...row.jira, ...shared }; // #822: every key of the member, none defaulted
-  if (row.clickup !== undefined) return { ...key, type: 'clickup', ...row.clickup, ...shared }; // #1247: carried whole
+  if (row.type === 'clickup') return { ...key, type: 'clickup', ...row.clickup, ...shared }; // #1249: every key of the member, none defaulted
   return { ...key, type: 'github', owner: row.owner.trim(), number: Number(row.number), ...optional('repository', row.repository), ...shared, epicDeleteActivity: row.epicDeleteActivity };
 }
 
@@ -374,26 +377,4 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     shortcuts: draft.shortcuts, // always sent (#449), {} included: Restaurar todos must reach the file
     accounts: accountsFrom(draft.accounts), // always sent (#964), {} included: choosing the machine's login drops the member
   };
-}
-
-/** GET /settings/source-columns for one row (#180); undefined while it is not chosen (no owner or no project). */
-export function sourceColumnsUrl(draft: Pick<SettingsDraft, 'auth'>, row: SourceDraft): string | undefined {
-  if (row.type === 'jira') return isJiraChosen(row.jira) ? jiraColumnsUrl(row.jira) : undefined;
-  const owner = row.owner.trim();
-  if (owner === '' || row.number === '') return undefined;
-  return `/settings/source-columns?${new URLSearchParams({ type: 'github', owner, number: row.number, auth: draft.auth })}`;
-}
-
-/** GET /settings/projects for a row's owner and the transport; undefined without an owner. */
-export function projectsUrl(auth: GithubAuth, row: Pick<SourceDraft, 'owner'>): string | undefined {
-  const owner = row.owner.trim();
-  return owner === '' ? undefined : `/settings/projects?${new URLSearchParams({ owner, auth })}`;
-}
-
-/** GET /settings/filter-options for a row (#245, #822); undefined while it is not chosen. */
-export function filterOptionsUrl(draft: Pick<SettingsDraft, 'auth'>, row: SourceDraft): string | undefined {
-  if (row.type === 'jira') return isJiraChosen(row.jira) ? jiraFilterOptionsUrl(row.jira) : undefined;
-  const owner = row.owner.trim();
-  if (owner === '' || row.number === '') return undefined;
-  return `/settings/filter-options?${new URLSearchParams({ owner, number: row.number, auth: draft.auth })}`;
 }
