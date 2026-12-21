@@ -27,13 +27,12 @@ const openItem = (): void => void fireEvent.click(screen.getByRole('button', { n
 beforeEach(() => setLanguage('pt'));
 afterEach(() => vi.unstubAllGlobals());
 
-test('the four sections with their counts: skills and specialists count the catalogue, mcp and protocol show none (#313)', async () => {
+test('the two sections with their counts: skills and specialists count the catalogue (#313)', async () => {
   stubFetch();
   render(<Sidebar />);
   await waitFor(() => expect(screen.getByRole('button', { name: /^skills/ })).toHaveTextContent('skills5'));
   expect(screen.getByRole('button', { name: /^especialistas/ })).toHaveTextContent('especialistas1');
-  expect(screen.getByRole('button', { name: 'mcp' })).toHaveTextContent(/^mcp$/);
-  expect(screen.getByRole('button', { name: 'protocolo' })).toHaveTextContent(/^protocolo$/);
+  for (const name of ['mcp', 'protocolo']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
 });
 
 test("the open section's items by origin: hive first, then each workspace with its colour square; each with its state's dot, and the version count (#313, #492)", async () => {
@@ -127,8 +126,6 @@ test('a section opens its screen and an item its own, marked; the legend lists t
   expect(row('plan')).toHaveAttribute('aria-current', 'true');
   await user.click(screen.getByRole('button', { name: /^especialistas/ }));
   expect(screen.getByTestId('screen')).toHaveTextContent('{"kind":"list","section":"specialists"}');
-  await user.click(screen.getByRole('button', { name: 'mcp' }));
-  expect(screen.getByTestId('screen')).toHaveTextContent('{"kind":"mcp"}');
   expect(within(screen.getByRole('list', { name: 'estados' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['original da hive', 'customizada', 'atualização disponível', 'do workspace']);
 });
 

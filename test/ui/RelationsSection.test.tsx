@@ -7,7 +7,7 @@ import { CreateTargetsContext, HIVE_ONLY } from '@/lib/create-targets';
 import { editRelation, readRelationTypes } from '@/lib/relations-api';
 import { initialState } from '../../src/orchestrator';
 import type { LinkType, Relation, State, Task } from '../../src/types';
-import { JIRA_ENTRY } from '../fakes';
+import { CLICKUP_ENTRY, JIRA_ENTRY } from '../fakes';
 
 vi.mock('@/lib/relations-api', () => ({ editRelation: vi.fn(), readRelationTypes: vi.fn() }));
 vi.mock('@/lib/blockers-api', () => ({ editBlocker: vi.fn(), findBlockerCandidates: vi.fn(async () => []) }));
@@ -37,7 +37,7 @@ beforeEach(() => {
   edit.mockReset();
   edit.mockResolvedValue([]);
   types.mockReset();
-  types.mockResolvedValue(TYPES);
+  types.mockResolvedValue({ linkTypes: TYPES, isLinked: false });
 });
 
 test('a Jira task\'s relations grouped by phrase in the order of each phrase\'s first relation: key, title and fechada, the flow stage of the task it names, or aberta (#829)', () => {
@@ -85,7 +85,7 @@ test('a refusal shows the code\'s copy inline; any other failure reads Erro ines
 });
 
 test('no relations: the header and the empty line; no types offered: no + adicionar (#829)', async () => {
-  types.mockResolvedValue([]);
+  types.mockResolvedValue({ linkTypes: [], isLinked: false });
   const empty = jira('ABC-1', 'dev', []);
   show(empty, stateOf(empty));
   expect(cells()).toEqual([]);
@@ -123,4 +123,39 @@ test('a Jira task\'s relations sit inside relacionamentos after its blocker rows
   // the blockers' + adicionar and, once the types are read, the relations' own + relação
   expect(within(section()).getByRole('button', { name: '+ adicionar' })).toBeInTheDocument();
   await waitFor(() => expect(within(section()).getByRole('button', { name: '+ relação' })).toBeInTheDocument());
+});
+
+const linked = (id: string): Relation => ({ id, title: `Task ${id}`, state: 'open', type: 'linked', direction: 'outward', phrase: 'linked to' });
+const clickup = (relations: Relation[]): Task => ({
+  item: { itemId: 'abc1', id: 'CU-abc1', title: 'T', body: '', url: '', source: CLICKUP_ENTRY.name, relations }, stage: 'dev', boardColumn: '', auto: false,
+});
+const showClickup = (task: Task) =>
+  render(<CreateTargetsContext.Provider value={{ ...HIVE_ONLY, configs: [CLICKUP_ENTRY] }}><BlockersSection task={task} state={stateOf(task)} /></CreateTargetsContext.Provider>);
+
+test('a ClickUp task\'s links read vinculada a; × removes one as a link, and the add row has no type menu (#1257)', async () => {
+  const user = userEvent.setup();
+  types.mockResolvedValue({ linkTypes: [], isLinked: true });
+  const task = clickup([linked('CU-b2'), linked('WEB-7')]);
+  showClickup(task);
+  await waitFor(() => expect(cells()).toEqual([['vinculada a', 'CU-b2', 'Task CU-b2', 'aberta'], ['vinculada a', 'WEB-7', 'Task WEB-7', 'aberta']]));
+  await user.click(screen.getByRole('button', { name: 'remover WEB-7' }));
+  await user.click(await screen.findByRole('button', { name: '+ relação' }));
+  expect(screen.queryByRole('combobox', { name: 'tipo de relação' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('combobox'));
+  await user.keyboard('CU-c3{Enter}');
+  await waitFor(() => expect(edit).toHaveBeenCalledTimes(2));
+  expect(edit.mock.calls).toEqual([
+    [CLICKUP_ENTRY.name, 'abc1', { action: 'remove', type: 'linked', direction: 'outward', ref: 'WEB-7' }],
+    [CLICKUP_ENTRY.name, 'abc1', { action: 'add', type: 'linked', direction: 'outward', ref: 'CU-c3' }],
+  ]);
+});
+
+test('in English a ClickUp link reads linked to (#1257)', async () => {
+  setLanguage('en');
+  types.mockResolvedValue({ linkTypes: [], isLinked: true });
+  const task = clickup([linked('CU-b2')]);
+  showClickup(task);
+  // cells() reads the section by its Portuguese name, so the English one is read by its own
+  const row = (): Element | null => screen.getByRole('group', { name: 'relations' }).querySelector('[data-slot="blocker-row"] span');
+  await waitFor(() => expect(row()).toHaveTextContent('linked to'));
 });

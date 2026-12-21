@@ -1,0 +1,23 @@
+# The Hive's own variables (#1262), one per name: what each holds and its value when neither the workspace nor the global value sets one. A
+# template's header only lists the names it uses. The Hive reads this file; no workspace's plugin folder receives it.
+specsDir: { type: text, default: docs/hive/specs }
+plansDir: { type: text, default: docs/hive/plans }
+walkthroughsDir: { type: text, default: docs/hive/walkthroughs }
+designsDir: { type: text, default: docs/hive/design }
+systemDesignsDir: { type: text, default: docs/hive/system-design }
+docsLanguage: { type: text, default: English }
+chatLanguage: { type: text, default: null }
+testCommand: { type: text, default: null }
+uiCheck: { type: text, default: null }
+designSystem: { type: text, default: null }
+featureFlags: { type: list, values: [none, always], default: none }
+reviewRounds: { type: integer, min: 0, default: 2 }
+fixTries: { type: integer, min: 1, default: 3 }
+smokeRound: { type: integer, min: 0, default: 2 }
+architect: { type: boolean, default: true }
+humanApproval: { type: boolean, default: false }
+walkthrough: { type: boolean, default: true }
+codeReview: { type: boolean, default: true }
+securityReview: { type: boolean, default: true }
+decompositionPauses: { type: boolean, default: true }
+decompositionLabel: { type: text, default: decomposed }

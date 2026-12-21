@@ -21,10 +21,10 @@ export interface Mcp {
   reload(): Promise<void>; // a failed read's retry
 }
 
-export const VALUE_NOT_SAVED: MessageKey = 'plugins.mcp.valueNotSaved';
+export const VALUE_NOT_SAVED: MessageKey = 'settings.mcp.valueNotSaved';
 // A refusal's HTTP status as copy: the route's own English sentence never reaches the screen
-const REFUSAL: Readonly<Record<number, MessageKey>> = { 400: 'plugins.mcp.refused', 404: 'plugins.mcp.gone' };
-const refusalOf = (err: unknown): MessageKey => REFUSAL[statusOf(err)] ?? 'plugins.mcp.failed';
+const REFUSAL: Readonly<Record<number, MessageKey>> = { 400: 'settings.mcp.refused', 404: 'settings.mcp.gone' };
+const refusalOf = (err: unknown): MessageKey => REFUSAL[statusOf(err)] ?? 'settings.mcp.failed';
 const serverPath = (name: string): string => `/api/mcp/servers/${encodeURIComponent(name)}`;
 // Anything but the route's shape is a failed read: another test's or a proxy's `{ ok: true }` must not render as an empty screen
 const isRead = (answer: unknown): answer is McpRead =>

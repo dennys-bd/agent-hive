@@ -3,7 +3,7 @@
 // whenever the buffer or the "view as" workspace changes.
 import { type ChainSpec, chainMarkers } from './template-condition.js';
 import type { MapBlock, MapBranch, TemplateMap } from './template-map.js';
-import { deliveredHeader, type ParsedTemplate, type RenderWorkspace, renderFragment, renderTemplate, type TemplateError, valueFor, workspaceValueProblem } from './template.js';
+import { deliveredHeader, type ParsedTemplate, type RenderWorkspace, renderFragment, renderTemplate, type TemplateError, valueErrors } from './template.js';
 
 export interface PreviewLine { text: string; holds: boolean; isMarker: boolean; line: number } // line: the source line, 1-based
 export type Preview = { ok: true; header: string; lines: PreviewLine[]; isExact: boolean } | { ok: false; errors: TemplateError[] };
@@ -23,15 +23,15 @@ export function chainsOf(blocks: readonly MapBlock[]): ChainBlock[] {
 }
 
 // Liquid itself says whether a condition holds: the render's engine, context and operators, so no second reading of a condition can drift
-function conditionHolds(parsed: ParsedTemplate, workspace: RenderWorkspace, branch: MapBranch): boolean {
+function conditionHolds(workspace: RenderWorkspace, branch: MapBranch): boolean {
   const tag = branch.marker === 'unless' ? 'unless' : 'if';
-  return renderFragment(parsed, workspace, `{% ${tag} ${branch.conditionText} %}1{% end${tag} %}`) === '1';
+  return renderFragment(workspace, `{% ${tag} ${branch.conditionText} %}1{% end${tag} %}`) === '1';
 }
 
 // The first branch whose condition holds, else the else; -1 for none. A condition that fails alone does not hold: a reachable one failed the
 // whole render already
-const takenBranch = (parsed: ParsedTemplate, workspace: RenderWorkspace, chain: ChainBlock): number =>
-  chain.branches.findIndex((branch) => branch.marker === 'else' || conditionHolds(parsed, workspace, branch));
+const takenBranch = (workspace: RenderWorkspace, chain: ChainBlock): number =>
+  chain.branches.findIndex((branch) => branch.marker === 'else' || conditionHolds(workspace, branch));
 
 const spansOf = (chain: ChainBlock, taken: number): Span[] =>
   chain.branches.map((branch, index) => ({ from: branch.line, to: (chain.branches[index + 1]?.line ?? chain.endLine) - 1, holds: index === taken }));
@@ -41,14 +41,14 @@ const markerText = (source: string): string => (source.endsWith('\r') ? '\r' : '
 
 function previewLines(parsed: ParsedTemplate, map: TemplateMap, workspace: RenderWorkspace): PreviewLine[] {
   const chains = chainsOf(map.blocks);
-  const spans = chains.flatMap((chain) => spansOf(chain, takenBranch(parsed, workspace, chain)));
+  const spans = chains.flatMap((chain) => spansOf(chain, takenBranch(workspace, chain)));
   const markers = new Set(chains.flatMap((chain) => [...chain.branches.map((branch) => branch.line), chain.endLine]));
   // split without dropping the final piece: join('\n') gives the text back, line for line with the editor's model
   return parsed.body.split('\n').map((source, index) => {
     const line = parsed.bodyLine + index;
     const isMarker = markers.has(line);
     const holds = spans.every((span) => line < span.from || line > span.to || span.holds); // every branch around it holds
-    return { text: isMarker ? markerText(source) : (renderFragment(parsed, workspace, source) ?? source), holds, isMarker, line };
+    return { text: isMarker ? markerText(source) : (renderFragment(workspace, source) ?? source), holds, isMarker, line };
   });
 }
 
@@ -66,16 +66,15 @@ export function previewTemplate(parsed: ParsedTemplate, map: TemplateMap, worksp
   return { ok: true, header, lines: body.map((text, index) => ({ text, holds: true, isMarker: false, line: parsed.bodyLine + index })), isExact: false };
 }
 
-// renderTemplate refuses a workspace's whole render when a required variable has no value for it, or when its value is one a declaration
-// cannot take (#621), so that workspace reaches no block
-const isRenderable = (parsed: ParsedTemplate, workspace: RenderWorkspace): boolean =>
-  !parsed.variables.some((variable) => (variable.required && valueFor(variable, workspace) === null) || workspaceValueProblem(variable, workspace) !== undefined);
+// renderTemplate refuses a workspace's whole render when a variable the body reads has no value it needs or one it cannot take (#621), so
+// that workspace reaches no block
+const isRenderable = (parsed: ParsedTemplate, workspace: RenderWorkspace): boolean => valueErrors(parsed, workspace).length === 0;
 
 /** The names of the workspaces each block of a chain's markers reaches, first match wins (#322, decision 15): one list per marker but the end
  * one. The markers render with each block's index as its only text, so the render's own engine says which block holds, on the very markers. */
 export function markerReach(parsed: ParsedTemplate, markers: readonly string[], workspaces: readonly RenderWorkspace[]): string[][] {
   const probe = markers.map((marker, index) => (index < markers.length - 1 ? `${marker}${index}` : marker)).join('');
-  const taken = workspaces.map((workspace) => (isRenderable(parsed, workspace) ? renderFragment(parsed, workspace, probe) : undefined));
+  const taken = workspaces.map((workspace) => (isRenderable(parsed, workspace) ? renderFragment(workspace, probe) : undefined));
   return markers.slice(0, -1).map((_, index) => workspaces.filter((_, at) => taken[at] === String(index)).map((workspace) => workspace.name));
 }
 

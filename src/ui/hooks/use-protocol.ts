@@ -12,17 +12,17 @@ export type ProtocolPassageView = ProtocolRead['passages'][number];
 /** A refused save: the route's template errors (400), or the refusal as copy. */
 export type SaveError = TemplateError[] | MessageKey;
 
-/** The protocol screen's state (#337), shared by the centre's cards and the right pane, as the item editor's is (#319). */
+/** The protocol's state (#337), shared by its card's passages. */
 export interface Protocol {
   read?: ProtocolRead; loadError?: MessageKey;
   drafts: Readonly<Record<string, string>>; // whole file text by passage id; a new passage's key is `new:<block id>`
-  selected?: string; select(id: string): void;
   insert(after: string): void; cancel(key: string): void;
   edit(key: string, text: string): void; // the whole text: the card swaps the body, the variables list the header
   save(key: string): Promise<void>; remove(id: string): Promise<void>;
   saveErrors: Readonly<Record<string, SaveError>>;
   viewAs?: string; setViewAs(workspace: string | undefined): void;
   rendered?: string; renderError?: MessageKey; // the stage text of GET /api/protocol/render for viewAs
+  reload(): Promise<void>; // #1262: a tool switched, which leaves a block in or out
 }
 
 const NEW = 'new:';
@@ -56,7 +56,7 @@ function keptAfterSave(drafts: Readonly<Record<string, string>>, key: string, id
 function saveErrorOf(err: unknown): SaveError {
   const body = (err as { body?: { errors?: unknown } } | undefined)?.body;
   if (Array.isArray(body?.errors)) return body.errors as TemplateError[];
-  return statusOf(err) === NOT_FOUND ? 'plugins.protocol.gone' : 'plugins.protocol.failed';
+  return statusOf(err) === NOT_FOUND ? 'settings.protocol.gone' : 'settings.protocol.failed';
 }
 
 // While the screen is shown and after every write; only the latest read lands
@@ -69,7 +69,7 @@ function useProtocolRead(isShown: boolean) {
     const answer = await getJson<unknown>('/api/protocol').catch(() => undefined);
     if (n !== reads.current) return;
     if (isRead(answer)) setRead(answer);
-    setLoadError(isRead(answer) ? undefined : 'plugins.protocol.readFailed');
+    setLoadError(isRead(answer) ? undefined : 'settings.protocol.readFailed');
   }, []);
   useEffect(() => {
     if (isShown) void load();
@@ -98,7 +98,7 @@ function useRender(isShown: boolean) {
         shownAs.current = undefined;
         setViewAsState(undefined);
       }
-      else setRenderError('plugins.protocol.renderFailed');
+      else setRenderError('settings.protocol.renderFailed');
     }
   }, []);
   const setViewAs = useCallback((workspace: string | undefined): void => {
@@ -117,7 +117,6 @@ function useRender(isShown: boolean) {
 function useDrafts(afterWrite: () => Promise<void>) {
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const [saveErrors, setSaveErrors] = useState<Readonly<Record<string, SaveError>>>({});
-  const [selected, setSelected] = useState<string>();
   const saving = useRef(new Set<string>()); // a second click or ⌘S while a save flies would POST a duplicate passage
   const drop = useCallback((key: string): void => {
     setDrafts((prev) => without(prev, key));
@@ -127,12 +126,7 @@ function useDrafts(afterWrite: () => Promise<void>) {
   const insert = useCallback((after: string): void => {
     const key = newKey(after);
     setDrafts((prev) => (Object.hasOwn(prev, key) ? prev : { ...prev, [key]: newDraft(after) }));
-    setSelected(key);
   }, []);
-  const cancel = useCallback((key: string): void => {
-    drop(key);
-    setSelected((prev) => (prev === key ? undefined : prev));
-  }, [drop]);
   const fail = useCallback(async (key: string, err: unknown): Promise<void> => {
     setSaveErrors((prev) => ({ ...prev, [key]: saveErrorOf(err) }));
     if (statusOf(err) === NOT_FOUND) await afterWrite(); // removed elsewhere: the stale card goes
@@ -148,7 +142,6 @@ function useDrafts(afterWrite: () => Promise<void>) {
         : sendJson<{ id: string }>('PUT', passagePath(key), { text }));
       await afterWrite(); // the saved text is in the read before the draft goes, so the card never flashes the old one
       setDrafts((prev) => keptAfterSave(prev, key, id, text));
-      setSelected((prev) => (prev === key ? id : prev));
     } catch (err) {
       await fail(key, err);
     } finally {
@@ -164,14 +157,13 @@ function useDrafts(afterWrite: () => Promise<void>) {
       return;
     }
     drop(id);
-    setSelected((prev) => (prev === id ? undefined : prev));
     await afterWrite();
   }, [afterWrite, drop, fail]);
-  return { drafts, saveErrors, selected, select: setSelected, insert, cancel, edit, save, remove };
+  return { drafts, saveErrors, insert, cancel: drop, edit, save, remove };
 }
 
-/** The protocol screen's state (#337) on #336's routes, modelled on useMcp. Called in usePluginsDock, so the centre and the right pane share
- * the drafts, the selected passage and "view as". `isShown`: the plugins view shows the protocol screen. */
+/** The protocol's state (#337) on #336's routes, modelled on useMcp. Called in Settings, so a draft survives another section. `isShown`:
+ * Settings shows the mcp section. */
 export function useProtocol(isShown: boolean): Protocol {
   const { read, loadError, load } = useProtocolRead(isShown);
   const { viewAs, rendered, renderError, setViewAs, fetchRender } = useRender(isShown);
@@ -180,5 +172,5 @@ export function useProtocol(isShown: boolean): Protocol {
     if (viewAs !== undefined) await fetchRender(viewAs);
   }, [load, viewAs, fetchRender]);
   const drafts = useDrafts(afterWrite);
-  return { read, loadError, viewAs, setViewAs, rendered, renderError, ...drafts };
+  return { read, loadError, reload: afterWrite, viewAs, setViewAs, rendered, renderError, ...drafts };
 }

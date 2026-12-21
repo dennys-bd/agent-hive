@@ -13,6 +13,7 @@ import type { ReportRetry } from '../source-errors.js';
 import { jiraFetch } from '../sources/jira-fetch.js';
 import type { JiraCall } from '../sources/jira-queries.js';
 import { syncJira, type JiraRoundDeps, type JiraRoundSource } from './jira-round.js';
+import { clickupRoundDepsOf, syncClickup, type ClickupRoundDeps, type ClickupRoundSource } from './clickup-round.js';
 import { gitlabRoundOf, type GitlabRoundDeps } from './gitlab-round.js';
 import { refetchGitlabPage } from './gitlab-details.js';
 
@@ -96,11 +97,13 @@ export interface ReadModelLoopDeps {
   repositories(): Promise<RepoRef[]>; // what listRepositories lists now, an original's role and pair included (#186); none before a config
   gitlabRepositories(): Promise<RepoRef[]>; // #1055: the listed refs on a GitLab host; none before a config
   jiraSources(): Promise<JiraRoundSource[]>; // #824: each jira member of the config now, with its retry wait; none before a config
+  clickupSources(): Promise<ClickupRoundSource[]>; // #1251: each clickup member of the config now, with its retry wait; none before a config
   notify(repository: string, kinds: SyncKind[]): void; // the readModel event
   log: Pick<Logger, 'error' | 'warn' | 'debug'>;
   now?: () => Date;
   reportRetry: ReportRetry; // #812: a call the source rate limited reports its retry here; the Jira round's 429 (#824)
   jira?: Partial<Pick<JiraRoundDeps, 'credential' | 'call'>>; // #824: a test's fakes; absent, the stored login and jiraFetch, as SourceDeps.jira
+  clickup?: Partial<Pick<ClickupRoundDeps, 'credential' | 'call'>>; // #1251: a test's fakes; absent, the stored login and clickupFetch
   gitlab?: Pick<GitlabRoundDeps, 'access'>; // #1055: a test's fake; absent, each host's stored account (gitlabReadAccess)
 }
 
@@ -193,6 +196,7 @@ function roundsOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => bool
   let pending = false; // #959: a kick during a round: one more right after it, however many kicks came
   const repositories = repositoriesRound(deps, core, isStopped);
   const jira = jiraDepsOf(deps, core, isStopped);
+  const clickup = clickupRoundDepsOf({ db: deps.db, notify: deps.notify, log: deps.log, now: core.now, reportRetry: deps.reportRetry, isStopped }, deps.clickup);
   const gitlab = gitlabRoundOf(gitlabDepsOf(deps, core, isStopped));
   // #824: the repositories first, so GitHub's round keeps its timing; each part in its own try, so none stops another. #1055: GitLab's
   // between them, apart from GitHub's backoff and login
@@ -207,6 +211,11 @@ function roundsOf(deps: ReadModelLoopDeps, core: LoopCore, isStopped: () => bool
       await syncJira(jira, await deps.jiraSources());
     } catch (err) {
       deps.log.error(`read model: the Jira round failed: ${reasonOf(err)}`);
+    }
+    try {
+      await syncClickup(clickup, await deps.clickupSources());
+    } catch (err) {
+      deps.log.error(`read model: the ClickUp round failed: ${reasonOf(err)}`);
     }
   }
   function runOnce(): Promise<void> {

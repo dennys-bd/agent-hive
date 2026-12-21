@@ -3,13 +3,16 @@ import { parseTemplate } from '../../src/template';
 import { chainMarkers } from '../../src/template-condition';
 import { buildMap } from '../../src/template-map';
 import { chainsOf } from '../../src/template-preview';
+import type { Variable } from '../../src/template-variables';
 import { addTerm, appendLine, type Draft, draftOf, type DraftTerm, formVariables, offeredOps, opsFor, rawMarkers, specOf, withConnective } from '@/lib/chain-draft';
 
-const HEADER = ['---', 'variables:', '  delivery: { values: [pr, stacked, x], default: pr }', '  quick: { type: boolean }', '  testCommand: { default: null }', '  rounds: { type: integer, min: 0, default: 2 }', '---'];
+const HEADER = ['---', 'name: x', '---'];
+const variable = (name: string, fields: Partial<Variable> = {}): Variable => ({ name, owner: 'user', type: 'text', default: null, required: false, ...fields });
+const DEFINED = [variable('delivery', { type: 'list', values: ['pr', 'stacked', 'x'] }), variable('quick', { type: 'boolean' }), variable('testCommand'), variable('rounds', { type: 'integer', min: 0 })];
 // A body under the header: its chains and the form's variables
 function read(body: string[]) {
   const parsed = parseTemplate([...HEADER, ...body, ''].join('\n'));
-  return { chains: chainsOf(buildMap(parsed).blocks), variables: formVariables(parsed.variables, ['agent-hive', 'hive-site']) };
+  return { chains: chainsOf(buildMap(parsed).blocks), variables: formVariables(DEFINED, ['agent-hive', 'hive-site']) };
 }
 // What ok writes for a chain read into the form and left as it is
 function rewritten(markers: string[]): string[] | undefined {

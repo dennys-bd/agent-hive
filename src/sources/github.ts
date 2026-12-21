@@ -4,6 +4,7 @@ import { matchTaskProps } from '../task-props.js';
 import type {
   Source, SourceItem, SourceItemRead, SourceConfig, SourceQuota, FilterOptions, Gql, InheritedBlocker, ItemAction, SourceTaskProps, ProjectSummary, TaskComment, ProjectView, FieldValue, FieldWrite, ItemField, BlockerChange, BlockerWrite, BlockerRef, ReadOptions,
 } from '../types.js';
+import { githubDocuments } from './github-documents.js';
 import { cliGql } from './github-gql.js';
 import { facetsOf, filterOptionsFrom, matchesFilter, ME, splitBlocked, usesMe } from './github-filter.js';
 import type { Logger } from '../log.js';
@@ -276,14 +277,14 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
   // #768: the create dialog's menus; the labels from the item store when its labels scope has synced
   const createOptions = (): ReturnType<NonNullable<Source['createOptions']>> => readCreateOptions(gql, resolved, source.repository, items);
 
+  const contentOf = async (itemId: string): Promise<GhItemNode['content'] | undefined> => { if (contents.size === 0) await listItems(); return contents.get(itemId); }; // #353: at boot another source's poll can run a write before ours listed; a truly empty project re-lists
   // #286: archive and remove act on the project item; close and delete on its issue, known from the last listing. A draft has no issue:
   // it cannot be closed, and deleting it deletes the item. A close from hive_stop carries a reason and maybe the original of a duplicate (#314).
   // #568: an item the listing does not hold is off the Project, and only its url still reaches the issue
   async function apply(itemId: string, action: ItemAction, url: string): Promise<void> {
     if (!resolved) throw new Error('source not resolved: call resolveFields() first');
-    if (contents.size === 0) await listItems(); // #353: at boot another source's poll can run this before ours listed; a truly empty project re-lists
+    const content = await contentOf(itemId);
     if (!contents.has(itemId)) return applyOffProject(gql, action, url);
-    const content = contents.get(itemId);
     const issueId = content?.__typename === 'Issue' ? content.id : undefined;
     const item = { projectId: resolved.projectId, itemId };
     switch (action.type) {
@@ -392,7 +393,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     return stored ?? readItemFields(gql, itemId, resolved.projectId);
   }
   return {
-    resolveFields, listItems, tree: members.tree, item, stored, setColumn: written(setColumn), create: written(create), apply: written(apply), settingsOptions, comments, project, fieldsOf,
+    resolveFields, listItems, tree: members.tree, item, stored, setColumn: written(setColumn), create: written(create), apply: written(apply), settingsOptions, comments, documents: githubDocuments(gql, contentOf), project, fieldsOf,
     setField: written(setField), relate: written(relate), findBlockers: searchBlockers, createOptions, quota: async () => lastQuota,
   };
 }

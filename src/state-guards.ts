@@ -5,7 +5,7 @@ import { cleanTitle } from './usage.js';
 import { addUsage, localActivityId } from './activities.js';
 import { knownAgent, savedAgent } from './agents.js';
 import { savedLaunch } from './launch-pick.js';
-import { AGENT_IDS, APPROVAL_PR_STATES, type ApprovalMergePr, FEEDBACK_MAX, MERGE_REFUSALS, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd, type MemberReason, type SourceTree, type TreeMember } from './types.js';
+import { AGENT_IDS, APPROVAL_PR_STATES, type ApprovalMergePr, FEEDBACK_MAX, MERGE_REFUSALS, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type DocumentCopy, isCopiedKind, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd, type MemberReason, type SourceTree, type TreeMember } from './types.js';
 
 // The validators of what state.json holds, shared by the loader and the pre-#629 migration: each keeps a value only in the shape the
 // reducer writes, so a hand-edited file cannot feed it garbage.
@@ -338,6 +338,18 @@ function savedStageRuns(value: unknown): Pick<ActivityRecord, 'stageRuns'> {
   return counts.length > 0 ? { stageRuns: Object.fromEntries(counts) as Record<string, number> } : {};
 }
 
+// #1262: each document's copy; an entry of another kind, or with neither a comment nor a failure left, is dropped alone
+function savedCopies(value: unknown): Pick<ActivityRecord, 'copies'> {
+  if (!isJsonObject(value)) return {};
+  const copies = Object.entries(value).flatMap(([kind, copy]): [string, DocumentCopy][] => {
+    if (!isCopiedKind(kind) || !isJsonObject(copy)) return [];
+    const { commentId, failedAt } = copy;
+    const kept: DocumentCopy = { ...(typeof commentId === 'string' && commentId !== '' ? { commentId } : {}), ...(isDate(failedAt) ? { failedAt } : {}) };
+    return Object.keys(kept).length === 0 ? [] : [[kind, kept]];
+  });
+  return copies.length === 0 ? {} : { copies: Object.fromEntries(copies) };
+}
+
 // A record's fields as a task carried them (#99, #164, #207, #248): a legacy prUrl reads as one open PR, as on a task.
 export function savedRecordFields(value: Record<string, unknown>): Omit<ActivityRecord, 'id' | 'taskIds'> {
   const { slug, sessions, result, usage } = value;
@@ -348,6 +360,7 @@ export function savedRecordFields(value: Record<string, unknown>): Omit<Activity
     ...(isJsonObject(result) ? { result } : {}), ...(prs.length > 0 ? { prs } : {}),
     ...savedUsage(usage),
     ...savedStageRuns(value.stageRuns),
+    ...savedCopies(value.copies),
   };
 }
 

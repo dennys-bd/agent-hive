@@ -6,7 +6,7 @@ import { ChainCard } from '@/components/plugins/ChainCard';
 import { setLanguage } from '@/i18n';
 import type { FormVariable } from '@/lib/chain-draft';
 
-// No declared variable: the form offers only the built-in workspace (decision 8)
+// No variable defined in Settings: the form offers only the built-in workspace (decision 8)
 const VARIABLES: FormVariable[] = [{ name: 'workspace', kind: 'list', values: ['agent-hive', 'hive-site'] }];
 const REFUSED: EditResult = { ok: false, error: { line: 3, message: 'no' } };
 
@@ -20,7 +20,7 @@ test('insert waits for a complete if, then sends its chain; a refusal shows its 
   const card = screen.getByRole('region', { name: 'novo bloco condicional' });
   const insert = within(card).getByRole('button', { name: 'inserir' });
   expect(insert).toBeDisabled();
-  expect(card).toHaveTextContent('nenhuma variável declarada');
+  expect(card).toHaveTextContent('nenhuma variável ainda: adicione uma em configurações');
   await user.click(within(card).getByRole('combobox', { name: 'variável' }));
   await user.click(await screen.findByRole('option', { name: 'workspace' }));
   await user.click(within(card).getByRole('combobox', { name: 'operador' }));

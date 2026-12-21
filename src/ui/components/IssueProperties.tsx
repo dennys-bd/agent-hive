@@ -85,7 +85,7 @@ export function IssueProperties({ issue, task, state, workspace, itemId, meta, o
     <div className="flex flex-col gap-4">
       {create && <dl className={GRID}><Prop label={t('issue.props.flow')}>{create}</Prop></dl>}
       {/* sourced only: a hive task's origin item has a Status that moves nothing, so no stage beside it and no note */}
-      <IssueFieldsBox itemId={fieldsItem} source={itemSource(fieldsItem) ?? meta} fields={fields} task={sourced} onWritten={written} />
+      <IssueFieldsBox itemId={fieldsItem} source={itemSource(fieldsItem) ?? meta} fields={fields} task={sourced} context={`${sourced?.item.id ?? `#${issue.number}`} ${issue.title}`} onWritten={written} />
     </div>
   );
 }

@@ -1,58 +1,52 @@
-import { useMemo } from 'react';
-import { deliveredName, parseTemplate } from '../../../template';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { listVariable, unlistVariable } from '../../../template-edit';
 import type { LintAnnotation } from '../../../template-lint';
-import { BuiltInList } from '@/components/plugins/BuiltInList';
 import { TierPicker } from '@/components/plugins/TierPicker';
-import { type Origin, VariableList } from '@/components/plugins/VariableList';
+import { VariableList } from '@/components/plugins/VariableList';
 import { type Annotations, type EditorAnnotation, isAgent } from '@/hooks/use-annotations';
 import type { ItemEditor } from '@/hooks/use-item-editor';
-import { t } from '@/i18n';
+import { type MessageKey, t } from '@/i18n';
+import { OpenSettingsContext } from '@/lib/open-settings';
 import { isMarkdown } from '@/lib/template-view';
 
 interface PaneProps { editor: ItemEditor; annotations: Annotations; workspaces: readonly string[] }
 interface BodyProps extends PaneProps { path: string }
 
-// #327: a row's lines are the editor's annotations on its variable, the pane's two checks only; a parse annotation never lands on a row,
-// nor an agent's (#329), which names no variable
-const ROW_CHECKS: readonly LintAnnotation['check'][] = ['required', 'unused', 'value']; // #621: a workspace value this template cannot take
+// #327, #1262: a card's lines are the editor's annotations on its variable, one per check: a name with no definition has one on every line that
+// reads it. A parse annotation never lands on a card, nor an agent's (#329), which names no variable
+const ROW_CHECKS: readonly LintAnnotation['check'][] = ['undeclared', 'required', 'unused', 'value'];
 const findingsOf = (list: readonly EditorAnnotation[], name: string): LintAnnotation[] =>
-  list.filter((a): a is LintAnnotation => !isAgent(a) && ROW_CHECKS.includes(a.check) && a.variable === name);
+  list.filter((a): a is LintAnnotation => !isAgent(a) && ROW_CHECKS.includes(a.check) && a.variable === name)
+    .filter((a, index, all) => all.findIndex((other) => other.check === a.check) === index);
 
-// Decision 10: "from hive" when the Hive's original of this file declares the name; every variable of a user-created item is "yours", every
-// one of the open original "from hive"; undefined while the original is read (or failed to be)
-function useOriginOf(editor: ItemEditor, path: string): (name: string) => Origin | undefined {
-  const { item, read, original } = editor;
-  const shipped = useMemo(() => {
-    const file = original?.files.find((f) => deliveredName(f.path) === deliveredName(path));
-    return new Set(file === undefined ? [] : parseTemplate(file.text).variables.map((v) => v.name));
-  }, [original, path]);
-  return (name) => {
-    if (item?.userCreated === true) return 'yours';
-    if (read?.version === null) return 'hive';
-    if (original === undefined) return undefined;
-    return shipped.has(name) ? 'hive' : 'yours';
-  };
-}
-
-// The open file's buffer and the item editor's write (decision 5): a value lands in the buffer, saved at once when it was clean. #1132: a
-// specialist's tier sits above its variables, written the same way; a skill has none
+// #1132: a specialist's tier sits above its variables, written through the item editor; a skill has none. #1262: the column's two edits go the
+// same way, so a clean text saves at once and a dirty one waits for ⌘S
 function PaneBody({ editor, annotations, workspaces, path }: BodyProps) {
-  const originOf = useOriginOf(editor, path);
+  const openSettings = useContext(OpenSettingsContext);
+  const [error, setError] = useState<MessageKey>();
+  const list = (name: string): void => setError(editor.applyEdit(listVariable(editor.textOf(path), name)));
+  // Settings calls it after its own save, when this render is long past: the ref holds the last one's
+  const latest = useRef(list);
+  useEffect(() => { latest.current = list; });
+  const template = editor.item?.name ?? '';
+  const open = (name: string): void =>
+    openSettings({ section: 'variables', variable: name, from: { template, ...(name === '' ? { list: (created: string) => latest.current(created) } : {}) } });
   return (
     <>
       {editor.item?.kind === 'specialist' && <TierPicker editor={editor} path={path} />}
+      {error && <p role="alert" className="px-3 pt-3 text-destructive text-xs">{t(error)}</p>}
       <VariableList
-        text={editor.textOf(path)} workspaces={workspaces} onApply={editor.applyEdit} originOf={originOf} viewAs={editor.viewAs}
+        text={editor.textOf(path)} values={annotations.values} workspaces={workspaces} viewAs={editor.viewAs}
         findings={(name) => findingsOf(annotations.list, name)} onFinding={annotations.openAt}
-        values={annotations.values} onWorkspaceValue={annotations.writeValue} onGlobalValue={annotations.writeGlobal}
-        footer={<BuiltInList workspaces={workspaces} values={annotations.values} viewAs={editor.viewAs} />}
+        isOff={editor.isReadOnly || editor.viewAs !== undefined || editor.isLocked}
+        onList={list} onUnlist={(name) => setError(editor.applyEdit(unlistVariable(editor.textOf(path), name)))} onOpen={open}
       />
     </>
   );
 }
 
-/** The right pane's variables under "view as" (#321, handoff 11b): the open markdown file's declared variables, a value per workspace each,
- * editable in place. Keyed by item and file, so a switch starts with no open control or dialog. */
+/** The right pane's variables under "view as" (#321, #1262): the names the open markdown file's header lists. Keyed by item and file, so a
+ * switch starts with no error left. */
 export function VariablesPane({ editor, annotations, workspaces }: PaneProps) {
   const { item, path } = editor;
   if (item === undefined || editor.read === undefined || path === undefined) return null;

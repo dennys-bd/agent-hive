@@ -4,6 +4,7 @@ import type { ConditionTerm, ConditionValue } from '../../template-condition.js'
 import { type Catalogue, findReferences, type MapBlock, type MapBranch, type TemplateMap } from '../../template-map.js';
 import { chainsOf, type Preview } from '../../template-preview.js';
 import { BUILT_INS, type ParsedTemplate } from '../../template.js';
+import type { Variable } from '../../template-variables.js';
 import { type MessageKey, t } from '../i18n.js';
 
 export type EditorMode = 'visual' | 'text';
@@ -14,11 +15,11 @@ export interface Decoration { line: number; from?: number; to?: number; classNam
 export interface Chip { line: number; label: string; isNote?: boolean } // a note is plain text in the column, opening nothing (#492)
 /** dimmed: the source lines of the branches that do not hold (the map dims them); lineOf: a source line's line in the editor. */
 export interface TextLook { text: string; hidden: LineRange[]; decorations: Decoration[]; chips: Chip[]; dimmed: ReadonlySet<number>; lineOf(source: number): number }
-interface LookArgs { text: string; parsed: ParsedTemplate; map: TemplateMap; catalogue: Catalogue; mode: EditorMode; isHeaderShown?: boolean }
+interface LookArgs { text: string; parsed: ParsedTemplate; map: TemplateMap; catalogue: Catalogue; mode: EditorMode; isHeaderShown?: boolean; definitions: readonly Variable[] /* #1262: what a pill marks */ }
 
 const NONE: ReadonlySet<number> = new Set();
 const MARKDOWN = /\.md(\.liquid)?$/;
-// {{ name }} and {{ name | filter }}; a pill only for a name the header declares, or a built-in (workspace, fork, baseBranch, nestedRepos, #742; gitlabHosts, #1044)
+// {{ name }} and {{ name | filter }}; a pill only for a variable Settings defines, or a built-in (workspace, fork, baseBranch, nestedRepos, #742; gitlabHosts, #1044)
 const OUTPUT = /\{\{-?\s*([A-Za-z_][A-Za-z0-9_]*)[^}]*\}\}/g;
 
 /** Only a markdown body has headings and Liquid blocks (decision 14). */
@@ -29,7 +30,7 @@ export const branchLabel = ({ marker, conditionText }: MapBranch): string =>
   marker === 'else' ? 'else' : `${marker === 'elsif' ? 'else if' : marker} ${conditionText}`;
 
 const valueWord = (value: ConditionValue | undefined): string => {
-  if (typeof value === 'boolean') return t(value ? 'plugins.variables.yes' : 'plugins.variables.no');
+  if (typeof value === 'boolean') return t(value ? 'variables.yes' : 'variables.no');
   return value === null || value === undefined ? 'null' : String(value);
 };
 const BARE_WORD: Partial<Record<ConditionTerm['op'], MessageKey>> = { hasValue: 'plugins.chain.op.hasValue', isBlank: 'plugins.chain.op.isBlank', isNo: 'plugins.chain.op.no' };
@@ -106,8 +107,8 @@ function refsOf(source: string, line: number, catalogue: Catalogue): Decoration[
   }, { at: 0, marks: [] }).marks;
 }
 
-function decorationsOf({ text, parsed, map, catalogue, mode }: LookArgs): Decoration[] {
-  const names = new Set<string>([...parsed.variables.map((v) => v.name), ...BUILT_INS]);
+function decorationsOf({ text, parsed, map, catalogue, mode, definitions }: LookArgs): Decoration[] {
+  const names = new Set<string>([...definitions.map((v) => v.name), ...BUILT_INS]);
   const branches = chainsOf(map.blocks).flatMap((c) => span(c.line, c.endLine)).map((line): Decoration => ({ line, className: 'template-branch', isBackground: true }));
   const greys = mode === 'text' ? markerLines(map).map((line): Decoration => ({ line, className: 'template-marker' })) : [];
   const body = text.split('\n').flatMap((source, index) => (index + 1 < parsed.bodyLine ? [] : [...pillsOf(source, index + 1, names), ...refsOf(source, index + 1, catalogue)]));

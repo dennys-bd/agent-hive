@@ -1,4 +1,4 @@
-import type { Activity, ActivityRecord, ForkSyncResult, Session, StageEvaluate, State, Task, TaskPr, TaskUsage, Terminal, UsagePart, Worker } from './types.js';
+import type { Activity, ActivityRecord, CopiedKind, DocumentCopy, ForkSyncResult, Session, StageEvaluate, State, Task, TaskPr, TaskUsage, Terminal, UsagePart, Worker } from './types.js';
 
 // The activity's two records in State (#629): the reads the reducer, the routes and the UI share. No Node import, since the UI bundles it, and
 // no import of tasks.ts, which imports this file.
@@ -43,6 +43,15 @@ export function resultOf(state: Pick<State, 'activityRecords'>, taskId: string):
 
 /** Every PR the task's activities opened, oldest record first (#207). */
 export const prsOf = (state: Pick<State, 'activityRecords'>, taskId: string): TaskPr[] => recordsOf(state, taskId).flatMap((r) => r.prs ?? []);
+
+/** What is known of a document's copy (#1262), over all the task's records: the newest comment, so a new activity edits the same one, and the
+ * failure still shown, when there is one. */
+export function copyOf(state: Pick<State, 'activityRecords'>, taskId: string, kind: CopiedKind): DocumentCopy {
+  const copies = recordsOf(state, taskId).flatMap((r) => r.copies?.[kind] ?? []);
+  const commentId = copies.flatMap((c) => c.commentId ?? []).at(-1);
+  const failedAt = copies.flatMap((c) => c.failedAt ?? []).at(-1);
+  return { ...(commentId === undefined ? {} : { commentId }), ...(failedAt === undefined ? {} : { failedAt }) };
+}
 
 type UsageCounts = Pick<UsagePart, 'tokens' | 'ms' | 'waitingMs'>;
 const summed = (a: UsageCounts, b: UsageCounts): UsageCounts => ({ tokens: a.tokens + b.tokens, ms: a.ms + b.ms, waitingMs: a.waitingMs + b.waitingMs });

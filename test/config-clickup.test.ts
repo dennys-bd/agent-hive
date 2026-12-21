@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfig } from '../src/config.js';
+import { parseConfig, READS_BEFORE_START, SOURCE_TYPES, workspaceScope } from '../src/config.js';
 import type { ClickupScopePath } from '../src/types.js';
 import { combConfig, FIXED, STAGES } from './fakes.js';
 
@@ -49,15 +49,19 @@ test('a createList other than the scope parses when the scope is no List (#1247)
   assert.doesNotThrow(() => parseConfig(clickup({ scope: { space: '701', folders: ['801'] }, createList: '902' })));
 });
 
-test('a milestone or repository rule, and an action ClickUp does not take yet, are refused naming the type (#1247)', () => {
+test('a milestone or repository rule is refused naming the type (#1247)', () => {
   for (const criterion of ['milestone', 'repository']) {
     assert.throws(() => parseConfig(clickup({ filter: [{ field: criterion, op: 'any', values: ['x'] }] })),
       refusal('filter[0].field', `"${criterion}" is not a criterion of a clickup source`));
   }
   const filter = [{ field: 'assignee', op: 'any', values: ['@me'] }, { field: 'projectField', name: 'Priority', op: 'any', values: ['high'] }];
   assert.deepEqual(parseConfig(clickup({ filter })).comb.sources[0].filter, filter);
-  const closing = [{ ...STAGES[0], onFinish: { board: [{ type: 'close' }] } }];
-  assert.throws(() => parseConfig(clickup({}, { stages: closing })), /"close" is not supported by source board \(clickup\): move/);
+});
+
+test('a clickup source\'s onFinish takes close, delete and archive, and refuses remove naming it and the type (#1250)', () => {
+  const finishing = (type: string) => [{ ...STAGES[0], onFinish: { board: [{ type }] } }];
+  for (const type of ['close', 'delete', 'archive']) assert.doesNotThrow(() => parseConfig(clickup({}, { stages: finishing(type) })), type);
+  assert.throws(() => parseConfig(clickup({}, { stages: finishing('remove') })), /"remove" is not supported by source board \(clickup\): move, close, delete, archive/);
 });
 
 test('the same scope twice is accepted, its Folders written differently too, and so are nested scopes of two teams (#1247)', () => {
@@ -74,4 +78,10 @@ test('a scope inside another of the same team is refused naming both, in either 
     assert.throws(() => parseConfig(pair(outer, inner)), { message: `hive.config.json: "comb.sources[1].scope" of sprint is inside the scope of board: ${why}` });
     assert.throws(() => parseConfig(pair(inner, outer)), { message: `hive.config.json: "comb.sources[0].scope" of board is inside the scope of sprint: ${why}` });
   }
+});
+
+test('workspaceScope names a clickup source among the sources read before a start, and READS_BEFORE_START has every type (#1256)', () => {
+  assert.deepEqual(workspaceScope(parseConfig(clickup())).readBeforeStart, ['board']);
+  assert.deepEqual(Object.keys(READS_BEFORE_START).sort(), [...SOURCE_TYPES].sort());
+  assert.deepEqual(SOURCE_TYPES.filter((type) => READS_BEFORE_START[type]), ['clickup']);
 });

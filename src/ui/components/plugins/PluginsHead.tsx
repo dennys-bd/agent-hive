@@ -52,15 +52,6 @@ function ListHead({ plugins, section, workspaces }: { plugins: Plugins; section:
 interface ItemProps { item: CatalogueItem; editor: ItemEditor; annotations: Annotations; workspaces: readonly string[] }
 interface ItemHeadProps extends ItemProps { items: readonly CatalogueItem[]; onUpdate(version: string): void } // items: the callers' names (#983)
 
-// The handoff's mcp head: its "+ server" opens the screen's form through isCreating, as a list's "new skill" opens its field
-function McpHead({ plugins }: { plugins: Plugins }) {
-  return (
-    <Head title={t('plugins.section.mcp')} meta={t('plugins.mcp.meta')}>
-      <Button type="button" size="xs" variant="outline" className={NO_DRAG} onClick={() => plugins.setCreating(true)}>{t('plugins.mcp.addServer')}</Button>
-    </Head>
-  );
-}
-
 /** The test, HIVE-25's, drawn disabled (decision 11): on the view-as workspace or the first; with none yet (#657), unnamed and saying why.
  *  A disabled button gets no pointer events: its wrapper carries the tooltip. */
 export function TestButton({ target }: { target?: string }) {
@@ -153,8 +144,6 @@ export function PluginsHead({ plugins, editor, annotations, workspaces }: { plug
   const { screen } = plugins;
   if (screen.kind === 'list') return <ListHead plugins={plugins} section={screen.section} workspaces={workspaces} />;
   if (screen.kind === 'update') return null; // the update screen portals its own head: its meta needs the preview (#325)
-  if (screen.kind === 'mcp') return <McpHead plugins={plugins} />;
-  if (screen.kind === 'protocol') return <Head title={t('plugins.section.protocol')} meta={t('plugins.protocol.meta')} />; // #337: no actions
   const item = plugins.items?.find((i) => i.id === screen.id);
   const onUpdate = (version: string): void => plugins.open({ kind: 'update', id: screen.id, version });
   return item === undefined ? null : <ItemHead item={item} items={plugins.items ?? []} editor={editor} annotations={annotations} workspaces={workspaces} onUpdate={onUpdate} />;

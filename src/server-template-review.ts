@@ -12,6 +12,7 @@ import { parseAnnotations, REVIEW_SCHEMA, REVIEWER_ID, REVIEWER_NAME, reviewProm
 import { type AssistRouteDeps, cancelOnClose, openFile, variablesOf } from './server-assist.js';
 import { bodyOf, ITEMS_ERROR_MESSAGE } from './server-plugins.js';
 import { deliveredHeader, NO_BUILT_INS, parseTemplate, renderTemplate } from './template.js';
+import type { Variable } from './template-variables.js';
 import type { AgentId, Config } from './types.js';
 
 const HTTP_CONFLICT = 409;
@@ -31,7 +32,7 @@ const MESSAGES: Record<Exclude<ReviewCode, 'agent_unavailable'>, string> = {
 
 const REVIEW_BODY = z.object({ version: z.string().nullable(), path: z.string(), text: z.string() });
 type ReviewBody = z.infer<typeof REVIEW_BODY>;
-type ReviewConfig = Pick<Config, 'defaultAgent' | 'agentModels' | 'agentEnabled' | 'reviewer'> & { comb: { workspaces: ItemSources['workspaces'] } };
+type ReviewConfig = Pick<Config, 'defaultAgent' | 'agentModels' | 'agentEnabled' | 'reviewer' | 'variableDefinitions'> & { comb: { workspaces: ItemSources['workspaces'] } };
 
 export interface TemplateReviewRouteDeps extends Omit<AssistRouteDeps, 'requireLive'> {
   requireLive(res: Response): { runtime: { config: ReviewConfig } } | undefined;
@@ -46,13 +47,13 @@ const fail = (res: Response, status: number, error: string, code?: ReviewCode): 
 
 // The reviewer's instructions: the template-reviewer item's body at reviewer.version (null: the shipped file), rendered with every
 // variable's default, since no workspace owns a global run. renderTemplate prefixes exactly deliveredHeader, so slicing it off leaves the body
-async function reviewerInstructions(sources: ItemSources, version: string | null): Promise<{ text: string } | { reason: string }> {
+async function reviewerInstructions(sources: ItemSources, version: string | null, hive: readonly Variable[]): Promise<{ text: string } | { reason: string }> {
   const read = await readItem(sources, REVIEWER_ID, version);
   if (isRefusal(read)) return { reason: read.message };
   const main = read.files.find((file) => mainFiles('specialist', REVIEWER_NAME).includes(file.path));
   if (main === undefined) return { reason: `${REVIEWER_ID} has no ${REVIEWER_NAME}.md` };
   const parsed = parseTemplate(main.text);
-  const rendered = renderTemplate(parsed, { name: '', variables: {}, globals: {}, builtIns: NO_BUILT_INS }); // a global run is no workspace's: none of its values, none of the global ones, none of its Settings (#621, #742 decision 7)
+  const rendered = renderTemplate(parsed, { name: '', variables: {}, globals: {}, definitions: hive, builtIns: NO_BUILT_INS }); // a global run is no workspace's: none of its values, none of the global ones (it reads the Hive's own definitions, at their defaults), none of its Settings (#621, #742 decision 7, #1262)
   if (!rendered.ok) {
     const first = rendered.errors[0];
     return { reason: first === undefined ? 'does not render' : `line ${first.line}: ${first.message}` };
@@ -68,14 +69,14 @@ async function prepare(res: Response, deps: TemplateReviewRouteDeps, sources: It
   const agent = reviewer.agent ?? config.defaultAgent;
   const refused = agentRefusal(agent, deps.agents(), config.agentEnabled);
   if (refused !== undefined) return void fail(res, HTTP_CONFLICT, refused, 'agent_unavailable');
-  const instructions = await reviewerInstructions(sources, reviewer.version);
+  const instructions = await reviewerInstructions(sources, reviewer.version, deps.hive);
   if ('reason' in instructions) {
     deps.log.warn(`review: ${id} reviewer unavailable: ${instructions.reason}`);
     return void fail(res, HTTP_CONFLICT, MESSAGES.reviewer_unavailable, 'reviewer_unavailable');
   }
   const others = read.files.filter((file) => file.path !== body.path).map(({ path, text }) => ({ path, text }));
   const catalogue = await readCatalogue(sources);
-  const prompt = reviewPrompt({ instructions: instructions.text, path: body.path, kind: read.item.kind, text: body.text, others, variables: variablesOf(read, body), catalogue });
+  const prompt = reviewPrompt({ instructions: instructions.text, path: body.path, kind: read.item.kind, text: body.text, others, variables: variablesOf(read, deps.hive, config), catalogue });
   return { ...withDefaultModel({ agent, ...(reviewer.model === null ? {} : { model: reviewer.model }) }, config), prompt, text: body.text }; // #482: null = the agent's default model
 }
 

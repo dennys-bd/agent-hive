@@ -1,5 +1,6 @@
 import { WireError } from '../read-model/normalize.js';
 import type { LinkType } from '../types.js';
+import { JiraNotFoundError } from './jira-fetch.js';
 import { type AdfDoc, type AdfNode, adfToMarkdown } from './adf.js';
 
 /** One call to the site's REST API v3, path from /rest/api/3 on. 5.2 binds it from jiraFetch, so the site and the credential stay in the transport. */
@@ -235,9 +236,20 @@ export async function postTransition(call: JiraCall, id: string, transition: str
   await call(`${issuePath(id)}/transitions`, { method: 'POST', body: JSON.stringify({ transition: { id: transition } }) });
 }
 
-/** A comment on an issue (#832): POST /issue/{id}/comment with its body as ADF. */
-export async function postComment(call: JiraCall, id: string, body: AdfDoc): Promise<void> {
-  await call(`${issuePath(id)}/comment`, { method: 'POST', body: JSON.stringify({ body }) });
+/** A comment on an issue (#832): POST /issue/{id}/comment with its body as ADF. Answers the new comment's id (#1262). */
+export async function postComment(call: JiraCall, id: string, body: AdfDoc): Promise<string> {
+  return textAt(recordAt(await call(`${issuePath(id)}/comment`, { method: 'POST', body: JSON.stringify({ body }) }), 'jira comment'), 'id', 'jira comment');
+}
+
+/** Replaces a comment's body (#1262); false when Jira no longer has it. */
+export async function editComment(call: JiraCall, id: string, commentId: string, body: AdfDoc): Promise<boolean> {
+  try {
+    await call(`${issuePath(id)}/comment/${encodeURIComponent(commentId)}`, { method: 'PUT', body: JSON.stringify({ body }) });
+    return true;
+  } catch (err) {
+    if (err instanceof JiraNotFoundError) return false;
+    throw err;
+  }
 }
 
 export interface JiraProject { key: string; name: string }

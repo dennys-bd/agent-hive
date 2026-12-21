@@ -5,17 +5,15 @@ import { fileURLToPath } from 'node:url';
 import type { TemplateError } from '../src/template.js';
 import type { ChainSpec, Condition, ConditionTerm } from '../src/template-condition.js';
 import {
-  addVariable,
   type EditResult,
   insertChain,
   isHeldText,
+  listVariable,
   moveBlock,
   removeChain,
-  removeVariable,
   replaceChain,
-  setVariableValue,
   setHeadingLevel,
-  updateVariable,
+  unlistVariable,
 } from '../src/template-edit.js';
 
 // Text edits of a template (#311): each answers the new text with its parse and map, or an error; never throws.
@@ -24,9 +22,9 @@ const DOC = [
   'name: x', // 2
   'variables:', // 3
   '  # the test runner', // 4
-  '  testCommand: { default: null, workspaces: { hive: pnpm test } }', // 5
-  '  delivery: { values: [stacked, single], default: single }', // 6
-  '  dryRun: { type: boolean, default: false }', // 7
+  '  - testCommand', // 5
+  '  - delivery', // 6
+  '  - dryRun', // 7
   '---', // 8
   '# Title', // 9
   '', // 10
@@ -134,72 +132,43 @@ test('moveBlock moves a block among its siblings, and down then up gives the inp
   assert.equal(ok(moveBlock(swapped.text, 6, 0)).text, gapped);
 });
 
-const BODY = DOC.slice(DOC.indexOf('# Title'));
+const lined = (header: string[], body = 'Text.\n', eol = '\n'): string => ['---', ...header, '---', body].join(eol);
 
-test('addVariable declares a variable in flow style, creating the header when absent; a duplicate or bad name is refused (#311)', () => {
-  const created = ok(addVariable('# Plain\n\nbody\n', { name: 'dryRun', type: 'boolean', default: false }));
-  assert.ok(created.text.startsWith('---\nvariables:\n'));
-  assert.match(created.text, /^ {2}dryRun: \{ type: boolean, default: false \}$/m);
-  assert.ok(created.text.endsWith('---\n# Plain\n\nbody\n'));
-  assert.deepEqual(created.parsed.variables, [{ name: 'dryRun', kind: 'boolean', default: false, required: false, workspaces: {}, line: 3 }]);
-
-  const added = ok(addVariable(DOC, { name: 'reviewer', values: ['a', 'b'], default: 'a' }));
-  assert.deepEqual(added.parsed.variables.map((variable) => variable.name), ['testCommand', 'delivery', 'dryRun', 'reviewer']);
-  assert.deepEqual(added.text.split('\n').slice(0, 5), DOC.split('\n').slice(0, 5), 'the comment and an untouched key keep their text');
-  assert.ok(added.text.endsWith(BODY));
-
-  assert.deepEqual(refused(addVariable(DOC, { name: 'dryRun', type: 'boolean' })), {
-    line: 7,
-    variable: 'dryRun',
-    message: 'variable "dryRun" is already declared',
-  });
-  assert.equal(refused(addVariable(DOC, { name: '2fast', default: 'x' })).variable, '2fast');
+test('listVariable adds the name last in the list as the header writes it, and leaves every other byte; a name already there changes nothing (#1262)', () => {
+  const listed = ok(listVariable(DOC, 'reviewer'));
+  assert.equal(listed.text, DOC.replace('  - dryRun\n', '  - dryRun\n  - reviewer\n'));
+  assert.deepEqual(listed.parsed.variables.map((v) => v.name), ['testCommand', 'delivery', 'dryRun', 'reviewer']);
+  assert.equal(ok(listVariable(DOC, 'delivery')).text, DOC);
+  const cases: [before: string[], after: string[]][] = [
+    [['name:   x  # kept', 'can: [read, write]', 'variables:', '- a # why', 'model: opus'], ['name:   x  # kept', 'can: [read, write]', 'variables:', '- a # why', '- b', 'model: opus']],
+    [['variables: [x,   a ] # flow', 'can: [read]'], ['variables: [x,   a, b ] # flow', 'can: [read]']],
+    [['variables: []'], ['variables: [b]']],
+    [['name: x', 'can: [read]'], ['name: x', 'can: [read]', 'variables:', '  - b']],
+  ];
+  for (const [before, after] of cases) {
+    assert.equal(ok(listVariable(lined(before), 'b')).text, lined(after));
+    assert.equal(ok(listVariable(lined(before, 'Text.\r\n', '\r\n'), 'b')).text, lined(after, 'Text.\r\n', '\r\n'), 'CRLF stays');
+  }
+  assert.equal(ok(listVariable('# Plain\n', 'b')).text, '---\nvariables:\n  - b\n---\n# Plain\n', 'a file with no header gets one');
 });
 
-test('setVariableValue writes a workspace\'s value and removes it with undefined, keeping the comment; an invalid value is refused at the variable\'s line (#311)', () => {
-  const set = ok(setVariableValue(DOC, 'testCommand', 'hive-site', 'vitest'));
-  assert.deepEqual(set.parsed.variables[0].workspaces, { hive: 'pnpm test', 'hive-site': 'vitest' });
-  assert.ok(set.text.includes('\n  # the test runner\n'));
-  assert.ok(set.text.endsWith(BODY));
-
-  const removed = ok(setVariableValue(set.text, 'testCommand', 'hive', undefined));
-  assert.deepEqual(removed.parsed.variables[0].workspaces, { 'hive-site': 'vitest' });
-  assert.ok(removed.text.includes('\n  # the test runner\n'));
-
-  assert.deepEqual(ok(setVariableValue(DOC, 'delivery', 'hive', 'stacked')).parsed.variables[1].workspaces, { hive: 'stacked' });
-  const invalid = refused(setVariableValue(DOC, 'delivery', 'hive', 'trunk'));
-  assert.equal(invalid.line, 6);
-  assert.match(invalid.message, /workspaces\.hive must be one of stacked, single/);
-  assert.match(refused(setVariableValue(DOC, 'dryRun', 'hive', 'yes')).message, /must be true or false/);
-  assert.deepEqual(refused(setVariableValue(DOC, 'missing', 'hive', 'x')), {
-    line: 1,
-    variable: 'missing',
-    message: 'variable "missing" is not declared',
-  });
+test('unlistVariable takes the name\'s line, or its place in a flow list, and the key with the last one; a name not there changes nothing (#1262)', () => {
+  assert.equal(ok(unlistVariable(DOC, 'delivery')).text, DOC.replace('  - delivery\n', ''), 'the comment above another name stays');
+  assert.equal(ok(unlistVariable(DOC, 'missing')).text, DOC);
+  const cases: [before: string[], after: string[]][] = [
+    [['name:   x', 'variables:', '  - b', 'can: [read]'], ['name:   x', 'can: [read]']],
+    [['variables: [b]', 'name: x'], ['name: x']],
+    [['variables: [b,  a, c]'], ['variables: [a, c]']],
+    [['variables: [a, b , c]'], ['variables: [a , c]']],
+    [['variables: [', '  a,', '  b', ']', 'name: x'], ['variables: [', '  a', ']', 'name: x']],
+  ];
+  for (const [before, after] of cases) assert.equal(ok(unlistVariable(lined(before), 'b')).text, lined(after), before.join());
 });
 
-test('removing a declaration\'s last workspace value drops its workspaces: key, so the text comes back as it was before the value (#621, decision 9)', () => {
-  const shipped = '---\nname: x\nvariables:\n  specsDir: { default: docs/hive/specs }\n---\n{{ specsDir }}\n';
-  const set = ok(setVariableValue(shipped, 'specsDir', 'app', 'design/specs'));
-  assert.ok(set.text.includes('  specsDir: { default: docs/hive/specs, workspaces: { app: design/specs } }\n'));
-  assert.equal(ok(setVariableValue(set.text, 'specsDir', 'app', undefined)).text, shipped);
-  const two = ok(setVariableValue(set.text, 'specsDir', 'site', 'other'));
-  assert.ok(ok(setVariableValue(two.text, 'specsDir', 'app', undefined)).text.includes('workspaces: { site: other }'), 'another entry keeps the key');
-});
-
-test('a flow declaration\'s value is edited in place: the other header lines keep their bytes, a value is quoted for flow, CRLF stays (#621, decision 9)', () => {
-  const header = ['---', 'name: x', 'variables:', '  flags: { values: [none, always], default: none }', '  dir: {default: a, workspaces: {app: b, site: c}}', '---', '{{ flags }}{{ dir }}', ''];
-  const text = header.join('\n');
-  const replaced = ok(setVariableValue(text, 'dir', 'app', 'x, y: z')).text;
-  assert.equal(replaced, text.replace('{app: b, site: c}', '{app: "x, y: z", site: c}'));
-  assert.deepEqual(ok(setVariableValue(text, 'dir', 'app', 'x, y: z')).parsed.variables[1].workspaces, { app: 'x, y: z', site: 'c' });
-  assert.equal(ok(setVariableValue(text, 'dir', 'app', undefined)).text, text.replace('{app: b, site: c}', '{site: c}'), 'the first of two goes with its comma');
-  assert.equal(ok(setVariableValue(text, 'dir', 'site', undefined)).text, text.replace('{app: b, site: c}', '{app: b}'));
-  assert.equal(ok(setVariableValue(text, 'flags', 'app', 'always')).text, text.replace('default: none }', 'default: none, workspaces: { app: always } }'));
-  const empty = text.replace(', workspaces: {app: b, site: c}', ', workspaces: {}');
-  assert.equal(ok(setVariableValue(empty, 'dir', 'app', 'b')).text, empty.replace('{}', '{ app: b }'));
-  const crlf = text.replaceAll('\n', '\r\n');
-  assert.equal(ok(setVariableValue(ok(setVariableValue(crlf, 'flags', 'app', 'always')).text, 'flags', 'app', undefined)).text, crlf);
+test('a name the list cannot hold is refused, and a header that does not parse takes no edit (#1262)', () => {
+  assert.equal(refused(listVariable(DOC, 'workspace')).variable, 'workspace');
+  assert.equal(refused(listVariable(DOC, '2fast')).variable, '2fast');
+  assert.match(refused(unlistVariable(lined(['variables:', '  a: { default: x }']), 'a')).message, /must be a list of names/);
 });
 
 test('the three modules import nothing from node, so the editor can bundle them as they are (#311)', () => {
@@ -212,13 +181,6 @@ test('the three modules import nothing from node, so the editor can bundle them 
   assert.deepEqual(imports('template-condition.ts'), []);
   assert.deepEqual(imports('template-map.ts'), ['./template-condition.js', './template.js']);
   assert.deepEqual(imports('template-edit.ts'), ['./template-condition.js', './template-map.js', './template-tier.js', './template.js', './types.js', 'yaml']);
-});
-
-test('removing a workspace value that is not there is a no-op success (#311)', () => {
-  const text = '---\nvariables:\n  v: { type: boolean }\n---\nbody\n';
-  const done = setVariableValue(text, 'v', 'ws', undefined);
-  assert.ok(done.ok);
-  assert.equal(done.text, text);
 });
 
 test('a chain whose variable or value could not be written back as one marker is refused, naming the input (#311)', () => {
@@ -256,56 +218,6 @@ test('replaceChain keeps the indentation and trim flags of each marker that stay
   assert.equal(ok(replaceChain(dropped, 1, added)).text, '  {%- if y -%}\n  t\n{% elsif y %}\n  {% endif %}\n');
 });
 
-test('addVariable refuses names that would reach Object.prototype (#311)', () => {
-  for (const name of ['__proto__', 'constructor', 'prototype']) {
-    const error = refused(addVariable(DOC, { name, type: 'boolean' }));
-    assert.ok(error.message.includes(name), error.message);
-  }
-});
-
-const DOC_LINES = DOC.split('\n');
-// yaml pads a flow sequence it re-serialises (`[ a, b ]`), so a line the edit did not target may differ in that padding alone
-const unpadded = (lines: string[]) => lines.map((line) => line.replace(/\[ (.*) \]/, '[$1]'));
-
-test('updateVariable rewrites a declaration in place: a text becomes a list, an entry the fields do not name is kept, every other line stays (#321)', () => {
-  const listed = ok(updateVariable(DOC, 'testCommand', { values: ['pnpm test', 'npm test'], default: 'npm test', workspaces: { 'hive-site': 'pnpm test' } }));
-  assert.deepEqual(listed.parsed.variables[0], {
-    name: 'testCommand',
-    kind: 'list',
-    values: ['pnpm test', 'npm test'],
-    default: 'npm test',
-    required: false,
-    workspaces: { 'hive-site': 'pnpm test', hive: 'pnpm test' },
-    line: 5,
-  });
-  const lines = listed.text.split('\n');
-  assert.deepEqual(unpadded([...lines.slice(0, 4), ...lines.slice(5)]), [...DOC_LINES.slice(0, 4), ...DOC_LINES.slice(5)], "only the declaration's line changes");
-  assert.match(lines[4] ?? '', /^ {2}testCommand: \{ values: /);
-  assert.ok(listed.text.endsWith(BODY));
-
-  assert.deepEqual(refused(updateVariable(DOC, 'missing', { default: null })), {
-    line: 1,
-    variable: 'missing',
-    message: 'variable "missing" is not declared',
-  });
-  assert.match(refused(updateVariable(DOC, 'delivery', { values: ['stacked', 'single'], workspaces: { hive: 'trunk' } })).message, /workspaces\.hive must be one of stacked, single/);
-});
-
-test('removeVariable drops a declaration, then an emptied variables: key, and leaves the body as it was; an undeclared name is refused (#321)', () => {
-  const one = ok(removeVariable(DOC, 'dryRun'));
-  assert.deepEqual(unpadded(one.text.split('\n').slice(0, 7)), [...DOC_LINES.slice(0, 6), '---']);
-  assert.ok(one.text.endsWith(BODY));
-  // delivery is still used in the body: the edit removes it all the same, the dialog having warned (decision 9)
-  const none = ok(removeVariable(ok(removeVariable(one.text, 'testCommand')).text, 'delivery'));
-  assert.deepEqual(none.parsed.variables, []);
-  assert.equal(none.text, `---\nname: x\n---\n${BODY}`);
-  assert.deepEqual(refused(removeVariable(DOC, 'missing')), {
-    line: 1,
-    variable: 'missing',
-    message: 'variable "missing" is not declared',
-  });
-});
-
 test('setHeadingLevel turns an h4 under an h2 into an h3, keeping the rest of the line; a line that is no heading, or of the header, is refused (#327)', () => {
   const text = '---\nname: x\n---\n## A\n#### B **bold**\ntext\n';
   assert.equal(ok(setHeadingLevel(text, 5, 3)).text, '---\nname: x\n---\n## A\n### B **bold**\ntext\n');
@@ -314,10 +226,3 @@ test('setHeadingLevel turns an h4 under an h2 into an h3, keeping the rest of th
   assert.match(refused(setHeadingLevel(text, 5, 7)).message, /1 to 6/);
 });
 
-test('an integer is declared with its range, and a workspace entry written into it keeps the range (#1221)', () => {
-  const added = ok(addVariable(DOC, { name: 'rounds', type: 'integer', min: 0, max: 5, default: 2 }));
-  assert.match(added.text, /^ {2}rounds: \{ type: integer, min: 0, max: 5, default: 2 \}$/m);
-  const set = ok(setVariableValue(added.text, 'rounds', 'hive', 0));
-  assert.match(set.text, /^ {2}rounds: \{ type: integer, min: 0, max: 5, default: 2, workspaces: \{ hive: 0 \} \}$/m);
-  assert.match(refused(setVariableValue(added.text, 'rounds', 'hive', 6)).message, /workspaces\.hive must be an integer from 0 to 5/);
-});

@@ -60,7 +60,7 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
   await writeFile(join(worktree, 'decomposition.md'), EXAMPLE);
   let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(stages, transitions), tasks: [GOAL] }, GOAL.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: PENDING });
   const comb: CombConfig = {
-    prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources, commands: [],
+    prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources, commands: [],
     flows: mainFlows(stages, transitions),
     hiveSource: false, createIn: 'hive',
   };

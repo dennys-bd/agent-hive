@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { McpServerForm } from '@/components/plugins/McpServerForm';
+import { McpServerForm } from '@/components/settings/McpServerForm';
 import type { ServerDraft } from '@/hooks/use-mcp';
 import { type MessageKey, setLanguage } from '@/i18n';
 import { MCP_READ } from './mcp-fixtures';
@@ -12,7 +12,7 @@ const FIGMA = { name: 'figma', url: 'http://127.0.0.1:3845/mcp', authHeader: 'Au
 
 test('a new command server: the line splits on whitespace into the argv; a refusal keeps the form with its copy (#334)', async () => {
   const user = userEvent.setup();
-  const onSave = vi.fn(async (_draft: ServerDraft): Promise<MessageKey | undefined> => 'plugins.mcp.refused');
+  const onSave = vi.fn(async (_draft: ServerDraft): Promise<MessageKey | undefined> => 'settings.mcp.refused');
   render(<McpServerForm workspaces={WORKSPACES} onSave={onSave} onRemove={vi.fn()} onCancel={vi.fn()} />);
   const form = screen.getByRole('form', { name: 'novo servidor' });
   expect(within(form).getByRole('textbox', { name: 'nome' })).toHaveFocus();

@@ -3,9 +3,9 @@
 name: benchmark
 description: 'Drafts a benchmark experiment from a question and what its arms change, through the Hive''s benchmark tools: walks a checklist of the mistakes that spend a round for nothing. The workspace''s values decide whether the draft is reviewed and whether a one-pair round is tried before the full run. Interactive; never runs, sleeps or evaluates an experiment.'
 variables:
-  chatLanguage: { default: null }
-  reviewRounds: { type: integer, min: 0, default: 2 }
-  smokeRound: { type: integer, min: 0, default: 2 }
+  - chatLanguage
+  - reviewRounds
+  - smokeRound
 ---
 
 # /hive:benchmark

@@ -192,10 +192,32 @@ test('a required field shows no clear (#826)', async () => {
   expect(screen.queryByRole('menuitem', { name: 'limpar' })).not.toBeInTheDocument();
 });
 
-test('a longText and a datetime stay read-only text until their editors land (#826)', () => {
-  renderEditor({ name: 'Description', type: 'longText', value: 'Line one' });
-  renderEditor({ name: 'Due', type: 'datetime', value: '2026-11-17T10:00:00Z' });
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  expect(screen.getByText('Line one')).toBeInTheDocument();
-  expect(screen.getByText('2026-11-17T10:00:00Z')).toBeInTheDocument();
+test('a datetime opens its editor from the cell (#1253)', () => {
+  renderEditor({ name: 'Due', type: 'datetime', value: '2026-11-17' });
+  expect(trigger('Due')).toHaveTextContent('2026-11-17');
+});
+
+test('a checkbox shows sim and não, in the cell and in the menu, writes the stored words and has no limpar (#1253)', async () => {
+  const user = userEvent.setup();
+  renderEditor({ name: 'Done', type: 'singleSelect', value: 'false', options: ['true', 'false'], isRequired: true });
+  expect(trigger('Done')).toHaveTextContent('não');
+  trigger('Done').focus();
+  await user.keyboard('{Enter}');
+  expect(screen.queryByRole('menuitem', { name: 'limpar' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('menuitem', { name: 'sim' }));
+  await waitFor(() => expect(posted()).toEqual([[PATH, { field: 'Done', value: 'true' }]]));
+});
+
+test('a longText opens its dialog with the context line; a read-only one has no button (#1253)', () => {
+  render(<FieldEditor itemId={ITEM} field={{ name: 'Description', type: 'longText', value: 'Line one' }} context="#12 Pager" onWritten={vi.fn()} />);
+  fireEvent.click(trigger('Description'));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('#12 Pager');
+  renderEditor({ name: 'Notes', type: 'longText', value: 'Kept', readOnly: true });
+  expect(screen.queryByRole('button', { name: 'editar Notes' })).not.toBeInTheDocument();
+  expect(screen.getByText('Kept')).toBeInTheDocument();
+});
+
+test('a read-only datetime shows its day as the cell does (#1253)', () => {
+  renderEditor({ name: 'Created', type: 'datetime', value: '2026-11-17', readOnly: true });
+  expect(screen.getByText('2026-11-17')).toBeInTheDocument();
 });
