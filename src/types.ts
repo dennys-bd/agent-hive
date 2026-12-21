@@ -449,7 +449,7 @@ export type ActionSourceType = SourceFields['type'] | 'hive';
 export const SOURCE_ACTIONS: Record<ActionSourceType, SourceAction['type'][]> = {
   github: ['move', 'archive', 'remove', 'close', 'delete'],
   jira: ['move', 'close', 'delete', 'archive'], // #823: no remove, since Jira has no Project to take an item off
-  clickup: ['move'], // #1247: close, delete and archive are #1250's
+  clickup: ['move', 'close', 'delete', 'archive'], // #1250: no remove, since ClickUp has no Project to take an item off (as Jira, #823)
   hive: ['close'], // #1086: the Hive is the hive source's store, so closing the task is all it writes; it never leaves, so on start too
 };
 
