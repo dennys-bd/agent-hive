@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { setLanguage, t } from '../src/ui/i18n.js';
 import { jiraDefaults, sourceOwner, sourceSummary, TYPE_LABEL, needsGithubToken, NEW_SOURCE_TYPES, newSourceDraft, newSourceProblem } from '../src/ui/lib/flow-sources.js';
 import { CLICKUP_ENTRY, GITHUB_ENTRY, JIRA_ENTRY } from './fakes.js';
-import { clickupDraft } from '../src/ui/lib/settings-clickup.js';
+import { clickupDraft, EMPTY_CLICKUP } from '../src/ui/lib/settings-clickup.js';
 import { EMPTY_JIRA, jiraDraft } from '../src/ui/lib/settings-jira.js';
 import { emptySource } from '../src/ui/lib/settings-form.js';
 import type { JiraIssueType, JiraLinkType } from '../src/sources/jira-queries.js';
 import type { TaskRuleDraft } from '../src/ui/lib/setup-source-task-props.js';
 
 const SCOPE = { flows: [{ id: 'f1', name: 'delivery' }], stages: [] };
-const fields = { type: 'github' as const, owner: ' acme ', number: '7', jira: EMPTY_JIRA, name: ' agent-hive ', workspace: 'hive' };
+const fields = { type: 'github' as const, owner: ' acme ', number: '7', jira: EMPTY_JIRA, clickup: EMPTY_CLICKUP, name: ' agent-hive ', workspace: 'hive' };
 
 test('sourceSummary: project, filter, then one part per task property in registry order, joined by " · " (#514, #688)', () => {
   setLanguage('pt');
@@ -117,4 +117,17 @@ test('a clickup source has its label, its team as its owner part and in its summ
   }
   const row = { ...emptySource('hive', 'f1'), name: 'sprint', type: 'clickup' as const, clickup: clickupDraft(CLICKUP_ENTRY) };
   assert.equal(sourceSummary(row, SCOPE).split(' · ')[0], '9001');
+});
+
+test('the dialog refuses a ClickUp row without a ClickUp workspace, scope or List, and builds one with every key (#1249)', () => {
+  setLanguage('en');
+  const clickup = { team: '9001', scope: { space: '701', folders: [] }, createList: '901', subtasks: true };
+  const picked = { ...fields, type: 'clickup' as const, clickup };
+  assert.equal(newSourceProblem({ ...picked, clickup: EMPTY_CLICKUP }, []), t('newSource.error.clickup.team'));
+  assert.equal(newSourceProblem({ ...picked, clickup: { ...clickup, scope: EMPTY_CLICKUP.scope } }, []), t('newSource.error.clickup.scope'));
+  assert.equal(newSourceProblem({ ...picked, clickup: { ...clickup, createList: '' } }, []), t('newSource.error.clickup.createList'));
+  assert.equal(newSourceProblem(picked, []), undefined);
+  const row = newSourceDraft(picked, 'f1');
+  assert.deepEqual({ ...row, id: 'x' }, { ...emptySource('hive', 'f1'), id: 'x', type: 'clickup', name: 'agent-hive', clickup });
+  assert.equal(row.clickup.subtasks, true);
 });

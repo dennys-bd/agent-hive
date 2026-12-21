@@ -11,6 +11,7 @@ import { useGithubNewSource } from '@/hooks/use-github-new-source';
 import { useNewJiraSource } from '@/hooks/use-new-jira-source';
 import { type MessageKey, t } from '@/i18n';
 import { NEW_SOURCE_TYPES, newSourceDraft, newSourceProblem, type NewSource } from '@/lib/flow-sources';
+import { EMPTY_CLICKUP } from '@/lib/settings-clickup';
 import type { JiraProject } from '@/lib/settings-jira';
 import { workspaceNameFor } from '../../../tasks';
 import type { GithubAuth, ProjectSummary, SourceFields } from '../../../types';
@@ -126,7 +127,8 @@ export function NewSourceDialog({ open, auth, workspaces, takenNames, flowId, on
   function pickJira(picked: JiraProject): void { jira.pickProject(picked); suggest(picked.name); }
 
   function add(): void {
-    const fields = { type, owner: github.owner, number: github.number, jira: jira.jira, name, workspace };
+    // temporary (#1249, Task 4): no ClickUp state yet; Task 7 passes the dialog's ClickUp draft here
+    const fields = { type, owner: github.owner, number: github.number, jira: jira.jira, clickup: EMPTY_CLICKUP, name, workspace };
     const problem = newSourceProblem(fields, takenNames);
     if (problem) { github.setError(problem); return; }
     onAdd({ source: newSourceDraft(fields, flowId), projects: type === 'github' ? github.projects : [] });
