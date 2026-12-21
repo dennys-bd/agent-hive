@@ -102,6 +102,7 @@ import type { ItemStore } from './read-model/items.js';
 import type { UsageStore } from './usage-store.js';
 import { isRateLimited, type ReportRetry } from './source-errors.js';
 import { applyRetrying, sourceActionContext, sourceActionMessage, type SourceActionTarget } from './source-action-retry.js';
+import { clickupRoundSources } from './read-model/clickup-round.js';
 import { jiraRoundSources } from './read-model/jira-round.js';
 import { createReadModelLoop, readModelEvent, type ReadModelLoop, type RefetchOutcome } from './read-model/loop.js';
 import { githubRefs, gitlabOriginHost, listRepositories, type RepoRef } from './repos/repositories.js';
@@ -1557,6 +1558,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // #1055: the rest are on a GitLab host, since listRepositories lists only refs of a host kind. ponytail: the list is read twice per round
     gitlabRepositories: async () => (live ? (await listRepositories(live.runtime.config, live.state, machineFor)).filter((ref) => ref.host !== GITHUB_HOST) : []),
     jiraSources: async () => (live ? jiraRoundSources(live.runtime.config.comb.sources, live.state.syncs) : []), // #824: per round, so a Settings save takes the next one
+    clickupSources: async () => (live ? clickupRoundSources(live.runtime.config.comb.sources, live.state.syncs) : []), // #1251: per round too
   }));
   // #190: what a Settings save's GitHub adapters store their items in: the daemon's model, under the login the read sync reads with
   // #567: after the loop, whose refetch reads an issue the Project no longer holds
