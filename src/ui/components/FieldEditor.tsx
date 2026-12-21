@@ -6,6 +6,7 @@ import type { FieldValue, ItemField } from '../../types';
 import { DateTimeEditor } from '@/components/DateTimeEditor';
 import { FieldCell } from '@/components/FieldCell';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { LongTextEditor } from '@/components/LongTextEditor';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useFieldWrite } from '@/hooks/use-field-write';
@@ -16,10 +17,18 @@ import { shownOf } from '@/lib/field-datetime';
 const MUTED = 'text-muted-foreground';
 const MULTI_KINDS: ReadonlySet<ItemField['type']> = new Set(['assignees', 'labels', 'multiSelect', 'users']);
 
+// #1253: a ClickUp checkbox, a choice of the stored words true and false, shown as yes and no
+const isCheckbox = (field: ItemField): boolean => field.options?.length === 2 && field.options.includes('true') && field.options.includes('false');
+const wordOf = (field: ItemField, option: string): string => {
+  if (!isCheckbox(field)) return option;
+  return option === 'true' ? t('field.checkbox.true') : t('field.checkbox.false');
+};
+
 export interface FieldEditorProps {
   itemId: string; // namespaced: the source is its prefix
   field: ItemField;
   display?: ReactNode; // how the value looks: a table cell's own rendering; plain text when absent
+  context?: ReactNode; // #1253: the long text dialog's line, the task's id and title
   onWritten(answer: FieldAnswer): void; // the write's re-read fields and row
 }
 type EditorProps = FieldEditorProps & { display: ReactNode };
@@ -57,7 +66,7 @@ function ChoiceEditor({ itemId, field, display, onWritten }: EditorProps) {
         {options?.map((option) => (
           <DropdownMenuItem key={option} onSelect={() => { if (option !== field.value) void write(option); }}>
             <CheckIcon aria-hidden="true" className={`size-3.5 ${option === field.value ? '' : 'invisible'}`} />
-            <span className="truncate">{option}</span>
+            <span className="truncate">{wordOf(field, option)}</span>
           </DropdownMenuItem>
         ))}
         {field.value !== null && field.name !== STATUS && !field.isRequired && ( // a required field (#826) is never cleared; a task is always in a column: Status is changed, never cleared
@@ -142,14 +151,16 @@ function InputEditor({ itemId, field, display, onWritten }: EditorProps) {
   );
 }
 
-/** One field's editor (#686), by kind: a choice menu, the assignees' or the labels' checkboxes, or a text, number or date input. A read-only kind is its value
- * as text. Each write goes to the source at once; its answer (the re-read fields and row) is the caller's to show. */
+/** One field's editor (#686), by kind: a choice menu, the assignees' or the labels' checkboxes, a text, number or date input, a long text's
+ * dialog or a date and time (#1253). A read-only kind is its value as text. Each write goes to the source at once; its answer (the re-read
+ * fields and row) is the caller's to show. */
 export function FieldEditor(props: FieldEditorProps) {
   const { field } = props;
-  const editor: EditorProps = { ...props, display: props.display ?? <FieldText value={field.value} /> };
-  // temporary: longText stays read-only text, never ChoiceEditor, until Task 11 routes it to LongTextEditor and removes this line
-  if (field.readOnly || field.type === 'longText') return <span className="min-w-0 truncate" title={t('field.readOnly')}>{editor.display}</span>;
-  if (field.type === 'datetime') return <DateTimeEditor {...editor} display={props.display ?? <FieldText value={shownOf(field.value)} />} />;
+  const text = field.type === 'datetime' ? shownOf(field.value) : typeof field.value === 'string' ? wordOf(field, field.value) : field.value;
+  const editor: EditorProps = { ...props, display: props.display ?? <FieldText value={text} /> };
+  if (field.type === 'longText') return <LongTextEditor itemId={props.itemId} field={field} context={props.context} onWritten={props.onWritten} />;
+  if (field.readOnly) return <span className="min-w-0 truncate" title={t('field.readOnly')}>{editor.display}</span>;
+  if (field.type === 'datetime') return <DateTimeEditor {...editor} />;
   if (MULTI_KINDS.has(field.type)) return <MultiEditor {...editor} />;
   if (field.type === 'text' || field.type === 'number' || field.type === 'date') return <InputEditor {...editor} />;
   return <ChoiceEditor {...editor} />;

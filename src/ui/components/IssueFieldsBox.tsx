@@ -27,14 +27,21 @@ function displayOf(field: ItemField, stage: string | undefined): ReactNode {
 
 export interface IssueFieldsBoxProps {
   itemId: string; source: string; fields: ItemField[];
+  context?: ReactNode; // #1253: the long text dialog's line, the issue's id and title
   task?: Task; // only a task this item's Status moves: its stage beside Status, and the note
   onWritten(answer: FieldAnswer): void;
 }
 
 /** this issue (#65, handoff 7): the source's fields of the issue's item as the Project table's editable cells, each written at once through
  * its FieldEditor. A Status write moves the task through the route's own re-read (#686), so the note says so. */
-export function IssueFieldsBox({ itemId, source, fields, task, onWritten }: IssueFieldsBoxProps) {
-  const ordered = [...fields].sort((a, b) => rank(a) - rank(b));
+export function IssueFieldsBox({ itemId, source, fields, task, context, onWritten }:IssueFieldsBoxProps) {
+  // two custom fields can share a name (#1253): the nth of a name keeps their keys apart, with no array index in the key
+  const seen = new Map<string, number>();
+  const ordered = [...fields].sort((a, b) => rank(a) - rank(b)).map((field) => {
+    const nth = seen.get(field.name) ?? 0;
+    seen.set(field.name, nth + 1);
+    return { field, key: `${field.name}:${nth}` };
+  });
   return (
     <section aria-label={t('issue.box.title')} className="flex flex-col gap-3 rounded-lg border p-3 text-xs">
       <div className="flex items-baseline gap-2">
@@ -42,10 +49,10 @@ export function IssueFieldsBox({ itemId, source, fields, task, onWritten }: Issu
         <span className={`truncate ${MUTED}`}>{t('issue.box.fields', { source })}</span>
       </div>
       <dl className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
-        {ordered.map((field) => (
-          <Fragment key={field.name}>
-            <dt className={`truncate ${MUTED}`}>{field.type === 'assignees' ? t('issue.props.assignee') : field.name}</dt>
-            <dd className="flex min-w-0"><FieldEditor itemId={itemId} field={field} display={displayOf(field, task?.stage)} onWritten={onWritten} /></dd>
+        {ordered.map(({ field, key }) => (
+          <Fragment key={key}>
+            <dt className={`truncate ${MUTED} ${field.type === 'longText' ? 'self-start pt-1' : ''}`}>{field.type === 'assignees' ? t('issue.props.assignee') : field.name}</dt>
+            <dd className="flex min-w-0"><FieldEditor itemId={itemId} field={field} display={displayOf(field, task?.stage)} context={context} onWritten={onWritten} /></dd>
           </Fragment>
         ))}
       </dl>
