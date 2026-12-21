@@ -4,7 +4,7 @@ import type { Express, Request, Response } from 'express';
 import { resultOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
 import { taskWorkspace } from './config.js';
-import { DONE_KEY, PR_KEY, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues } from './decomposition.js';
+import { DONE_KEY, PR_KEY, type Recorded, type RecordedValue, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues, recordedNumbers } from './decomposition.js';
 import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
 import { isWritable, keyOfUrl, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition } from './decomposition-write-source.js';
@@ -159,7 +159,7 @@ async function ownSourceOf(current: Live, name: string): Promise<DecompositionSo
 }
 
 // What the dialog shows of the GitHub target's delivery, or why it cannot go; nothing once pr is recorded (read is then undefined)
-function deliveryPreview(read: DeliveryRead | undefined, recorded: Readonly<Record<string, number>>): Pick<DecompositionPreview, 'delivery' | 'deliveryRefusal'> {
+function deliveryPreview(read: DeliveryRead | undefined, recorded: Recorded): Pick<DecompositionPreview, 'delivery' | 'deliveryRefusal'> {
   if (read === undefined) return {};
   return 'delivery' in read ? checkoutPreview(read.delivery, recorded) : { deliveryRefusal: errorMessage(read.error) };
 }
@@ -212,7 +212,7 @@ async function sourceChoice(current: Live, goal: Goal, body: unknown): Promise<{
 }
 
 // As the GitHub target reads it: a read error is thrown (a 502), a refused delivery writes nothing, a file git ignores stays local (#741)
-async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal, recorded: Readonly<Record<string, number>>): Promise<{ delivery?: Delivery } | Refusal> {
+async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<{ delivery?: Delivery } | Refusal> {
   if (recorded[PR_KEY] !== undefined) return {};
   const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
   if ('error' in read) return accountRefusal(read.error); // #1053: no GitLab account is a 409; any other read error is thrown, a 502
@@ -232,11 +232,11 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
   const target: SourceGoal = { itemId: goal.task.item.itemId, key: goal.key };
   const refused = await sourceRefusal(chosen.source, d, target, hasBlockingType(current.runtime.config, goal.task.item.source));
   if (refused !== undefined) return refused;
-  const recorded = recordedIssues(goal.result);
+  const recorded = recordedNumbers(goal.result); // temporary: Task 2 widens the source write's record and returns this to recordedIssues
   const shipped = await shippedOf(deps, current, goal, recorded);
   if ('status' in shipped) return shipped;
   const taskId = goal.task.item.itemId;
-  const record = async (id: string, number: number): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, number }); };
+  const record = async (id: string, value: RecordedValue): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, value }); };
   const { delivery } = shipped;
   const address = delivery === undefined ? {} : { address: fileAddress(delivery.checkout.host, delivery.checkout.repository, delivery.docs.defaultBranch, delivery.checkout.path) };
   const written = await writeSourceDecomposition({ source: chosen.source, record }, d, { goal: target, column: chosen.column, ...address }, recorded);
@@ -269,8 +269,8 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   const project = await choiceOf(current.runtime.config, deps.gql, body);
   if ('status' in project) return refuse(res, project);
   const taskId = goal.task.item.itemId;
-  const record = async (id: string, number: number): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, number }); };
-  const recorded = recordedIssues(goal.result);
+  const record = async (id: string, value: RecordedValue): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, value }); };
+  const recorded = recordedNumbers(goal.result);
   // Once pr is recorded nothing is delivered, so the checkout is not read: a moved or removed one cannot block finishing `done`
   const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file) : undefined;
   if (read !== undefined && 'error' in read) return refuse(res, accountRefusal(read.error)); // #1053: no GitLab account is a 409; any other read error is thrown, the 502 with its words as before

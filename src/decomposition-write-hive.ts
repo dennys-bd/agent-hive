@@ -1,6 +1,6 @@
 // A decomposition written as hive tasks (#783): what the route asks of the hive target (the entries `entra em` offers, the suggested one, the
 // stage an entry names, an origin already taken), and the write itself. Pure of Node and GitHub: the route checks the body and delivers.
-import { ROOT_KEY, designLink, issueBody } from './decomposition.js';
+import { ROOT_KEY, type Recorded, designLink, issueBody } from './decomposition.js';
 import { parentOf } from './decomposition-check.js';
 import { flowOf } from './flows.js';
 import { exitOf } from './transitions.js';
@@ -25,7 +25,7 @@ export const entryStage = (flows: readonly Flow[], entry: TaskEntry): string | u
 
 /** Whether a GitHub goal's root task would point at an item a hive task already holds (#783, decision 9): adopting it, or a second task on
  * the same item, would both go unseen. Skipped once root is recorded, so the write resumes. */
-export const originTaken = (state: Pick<State, 'tasks'>, goal: Task, recorded: Readonly<Record<string, number>>): boolean =>
+export const originTaken = (state: Pick<State, 'tasks'>, goal: Task, recorded: Recorded): boolean =>
   goal.item.source !== undefined && recorded[ROOT_KEY] === undefined && state.tasks.some((t) => t.item.origin === goal.item.itemId);
 
 export interface HiveWriteDeps {

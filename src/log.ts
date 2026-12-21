@@ -235,7 +235,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'evaluateJudging': return `evaluateJudging activity=${shortId(event.activityId)} run=${shortId(event.runId)}`; // #877
     case 'evaluateEnded': return `evaluateEnded activity=${shortId(event.activityId)} run=${shortId(event.runId)} scores=${event.scores.map((s) => s.score).join(',')} findings=${event.findings.length}`; // #877: numbers only, never the evidence nor a finding
     case 'evaluateBroken': return `evaluateBroken activity=${shortId(event.activityId)} run=${shortId(event.runId)}: ${event.message.split('\n')[0]}`; // #877: who broke and why, the first line only
-    case 'decompositionIssue': return `decompositionIssue #${event.taskId} ${event.id}=#${event.number}`; // #865: never a title
+    case 'decompositionIssue': return `decompositionIssue #${event.taskId} ${event.id}=${typeof event.value === 'number' ? `#${event.value}` : event.value}`; // #865: never a title; #1260: # only before a number
     case 'decompositionTarget': return `decompositionTarget #${event.taskId} ${event.target}`; // #783: the task and the target only
     case 'decompositionPr': return `decompositionPr #${event.taskId} #${prNumber(event.url)}`; // #1240: the number, never the link
     case 'approvalMerge': return `approvalMerge activity=${shortId(event.activityId)} ${event.merge === undefined ? 'dropped' : `${event.merge.state} prs=${event.merge.prs.map((p) => `#${prNumber(p.url)}=${p.refusal ?? p.state}`).join(',')}`}`; // #1240

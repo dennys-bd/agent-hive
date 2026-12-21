@@ -775,9 +775,9 @@ const isWrittenGoal = (state: State, task: Task): boolean => {
 };
 
 // A step of a decomposition's write (#865), keyed by task: after a restart a task awaiting approval may hold no worker
-function decompositionIssue(state: State, { taskId: id, id: key, number }: Extract<HiveEvent, { type: 'decompositionIssue' }>): State {
+function decompositionIssue(state: State, { taskId: id, id: key, value }: Extract<HiveEvent, { type: 'decompositionIssue' }>): State {
   const task = state.tasks.find((c) => taskId(c) === id);
-  return task ? withDecompositionIssue(state, task, key, number) : state;
+  return task ? withDecompositionIssue(state, task, key, value) : state;
 }
 
 // #1240: the PR a decomposition's write opened, on the task's record like one its session reported

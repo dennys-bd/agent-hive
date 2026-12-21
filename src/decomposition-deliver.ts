@@ -2,7 +2,7 @@
 // wherever it sits), the repository of its origin on GitHub or a GitLab host (#1053), its current branch and the file's path in it. What the
 // Design: links point at and where the delivery commits, pushes and opens its PR, or its merge request on GitLab. A file git ignores is
 // delivered by no PR: it stays local (#741). Git through execFile with argv arrays; GitLab through the host's account, never glab.
-import { PR_KEY } from './decomposition.js';
+import { PR_KEY, type Recorded } from './decomposition.js';
 import { readRepository, type WriteDeps } from './decomposition-write.js';
 import type { GitlabApi } from './gitlab/api.js';
 import { type GitlabAccess, openMergeRequest, readProject } from './gitlab/merge-requests.js';
@@ -88,7 +88,7 @@ export interface DeliverTarget extends DeliveryWords { checkout: FileCheckout; r
 /** Why the file cannot be delivered (#936), or undefined: its checkout sits on the repository's default branch (the Hive never pushes it) or the
  * file is not a .md. Nothing is pushed once `pr` is recorded, nor for a file git ignores, which stays local (#741): neither is ever refused.
  * Checked before any issue is written. */
-export function deliveryRefusal(checkout: FileCheckout, defaultBranch: string, recorded: Readonly<Record<string, number>>): string | undefined {
+export function deliveryRefusal(checkout: FileCheckout, defaultBranch: string, recorded: Recorded): string | undefined {
   if (recorded[PR_KEY] !== undefined) return undefined;
   if (checkout.ignored) return undefined;
   if (checkout.branch === defaultBranch) return `the decomposition file's checkout is on ${checkout.repository}'s default branch (${defaultBranch}): the Hive never pushes it`;
@@ -101,7 +101,7 @@ export function deliveryRefusal(checkout: FileCheckout, defaultBranch: string, r
 export interface Delivery { checkout: FileCheckout; docs: { id: string; defaultBranch: string }; onDefault?: true }
 
 /** deliveryRefusal of a delivery read (#1240): none for a file its default branch already holds, a checkout on that branch included. */
-export const refusalOf = ({ checkout, docs, onDefault }: Delivery, recorded: Readonly<Record<string, number>>): string | undefined =>
+export const refusalOf = ({ checkout, docs, onDefault }: Delivery, recorded: Recorded): string | undefined =>
   (onDefault === true ? undefined : deliveryRefusal(checkout, docs.defaultBranch, recorded));
 
 // #1240: the file's blob against the default branch's, fetched now. A failed fetch, or no such path there, is not delivered: the write goes on as before
@@ -145,7 +145,7 @@ export async function readDelivery(machine: DeliveryMachine, deps: DeliveryReadD
 
 /** What the dialog shows of a delivery (#936): the checkout's repository, branch and path, local when git ignores the file (#741), and why it
  * cannot go. A file already delivered (#1240) names the default branch, where it is. */
-export function checkoutPreview(delivery: Delivery, recorded: Readonly<Record<string, number>>): Pick<DecompositionPreview, 'delivery' | 'deliveryRefusal'> {
+export function checkoutPreview(delivery: Delivery, recorded: Recorded): Pick<DecompositionPreview, 'delivery' | 'deliveryRefusal'> {
   const { checkout, docs, onDefault } = delivery;
   const refusal = refusalOf(delivery, recorded);
   const where = onDefault === true ? { branch: docs.defaultBranch, onDefault } : { branch: checkout.branch };
@@ -241,7 +241,7 @@ async function ownHead(exec: Exec, { toplevel, path }: FileCheckout, base: strin
 
 /** The delivery (#936), after the issues and links: undefined once the PR is recorded, or when `pr` already was; else the first error, and
  * nothing is recorded. A file its default branch already holds (#1240) has nothing to deliver. */
-export async function deliverDecomposition(deps: DeliverDeps, t: DeliverTarget, recorded: Readonly<Record<string, number>>): Promise<string | undefined> {
+export async function deliverDecomposition(deps: DeliverDeps, t: DeliverTarget, recorded: Recorded): Promise<string | undefined> {
   if (recorded[PR_KEY] !== undefined || t.onDefault === true) return undefined;
   try {
     await commitFile(deps.exec, t.checkout, t.commit);
