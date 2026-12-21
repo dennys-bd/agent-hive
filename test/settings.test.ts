@@ -339,7 +339,7 @@ test('a variable saved while a poll is in flight never drops that poll\'s tasks:
   const base = `http://127.0.0.1:${port}`;
   workspaces.set(base, repo);
   assert.equal((await postSettings(base, BODY)).status, 200); // its poll hangs on the gate
-  const put = await hiveFetch(`${base}/workspaces/hive/variables/specsDir`, { method: 'PUT', headers: UI_HEADERS, body: JSON.stringify({ value: 'design/specs' }) });
+  const put = await hiveFetch(`${base}/api/variables/specsDir`, { method: 'PUT', headers: UI_HEADERS, body: JSON.stringify({ workspaces: { hive: 'design/specs' } }) });
   assert.equal(put.status, 200);
   release();
   for (let i = 0; i < 200 && server.getState()?.tasks.length !== 1; i += 1) await sleep(5);
