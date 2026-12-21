@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JiraIssue } from '../../src/sources/jira-queries.js';
-import { groupUnderParents } from '../../src/sources/jira-tree.js';
+import type { StoredSourceItem } from '../../src/read-model/source-items.js';
+import { groupUnderParents, linksOf } from '../../src/sources/jira-tree.js';
 import type { JiraTree, SourceItem } from '../../src/types.js';
 import { adapter, fakeJira, issue, read, seeded } from './jira-fakes.js';
 
@@ -103,4 +104,24 @@ test('tree() gives the stored issues of a listed task\'s tree that listItems lef
   ];
   assert.deepEqual(await membersUnder('show'), { members, children: { 10001: ['10002'], 10002: ['10003', '10004', '10005'] } }, '6 is in no tree of a task');
   assert.deepEqual(await membersUnder('hide'), { members: [], children: {} });
+});
+
+// #1258: the rules a source's tree reads by come from its caller; ClickUp counts every pair, at any depth
+const row = (nodeId: string, parentId: string | null, isDone = false): Pick<StoredSourceItem, 'item'> => ({
+  item: {
+    source: 'fake', nodeId, scope: 'p', key: nodeId, updatedAt: '2026-12-01T10:00:00.000Z', valuesSig: '', parentId, parentKey: null, parentTitle: null,
+    contentId: null, data: { isDone },
+  },
+});
+
+test('linksOf takes the pair rule and the closed rule from its caller, at any depth (#1258)', () => {
+  const listing = [row('a', null), row('b', 'a'), row('c', 'b', true), row('d', 'gone'), row('e', 'e')];
+  const links = linksOf(listing, () => true, ({ item }) => item.data.isDone === true);
+  assert.deepEqual(links.get('a'), { children: ['b'], closedChildren: [] });
+  assert.deepEqual(links.get('b'), { parent: 'a', children: ['c'], closedChildren: ['c'] });
+  assert.deepEqual(links.get('c'), { parent: 'b', children: [], closedChildren: [] });
+  assert.deepEqual(links.get('d'), { children: [], closedChildren: [] }, 'a parent with no row links nothing');
+  assert.deepEqual(links.get('e'), { children: [], closedChildren: [] }, 'a task is never its own parent');
+  const none = [...linksOf(listing, () => false, () => true).values()].filter((l) => l.parent !== undefined || l.children.length > 0);
+  assert.deepEqual(none, [], 'a pair rule that counts nothing leaves every task a root');
 });
