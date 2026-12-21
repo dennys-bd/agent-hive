@@ -67,7 +67,7 @@ async function aroundOf(ctx: ClickupFieldsContext, task: ClickupTask): Promise<C
 
 async function readAll(ctx: ClickupFieldsContext, itemId: string): Promise<Read> {
   const task = await readOwnTask(ctx, itemId);
-  const [around, timezone] = await Promise.all([aroundOf(ctx, task), ctx.timezone()]);
+  const [around, timezone] = await Promise.all([aroundOf(ctx, task), ctx.timezone().catch(() => undefined)]);
   return { task, around, zone: zoneOf(timezone) };
 }
 

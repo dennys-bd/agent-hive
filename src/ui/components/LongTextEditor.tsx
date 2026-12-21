@@ -69,7 +69,11 @@ export function LongTextEditor({ itemId, field, context, onWritten }: LongTextEd
   const [draft, setDraft] = useState<string>();
   const noteId = useId();
   const stored = typeof field.value === 'string' ? field.value : '';
-  if (field.readOnly) return <ShownText text={stored.replace(BLANK_LINES, '\n')} />;
+  if (field.readOnly) {
+    // keyed by the text, so a value read again measures its lines afresh
+    const text = stored.replace(BLANK_LINES, '\n');
+    return <ShownText key={text} text={text} />;
+  }
   const note = draft === undefined ? undefined : noteOf(draft, field, stored);
   const save = async (): Promise<void> => {
     if (draft === undefined || draft === stored) return;

@@ -129,3 +129,9 @@ test('a task ClickUp no longer has is not on the source (#1253)', async () => {
   const m = made({ 'GET /v2/task/a': [new ClickupHttpError(404)] });
   await assert.rejects(m.fields.fieldsOf('a'), ItemNotOnSourceError);
 });
+
+test('a failed read of the user\'s timezone falls back to the machine\'s and keeps the panel up (#1253)', async () => {
+  const m = made(reads(task('a', 1, { custom_fields: [POINTS] })), { now: 0 }, { timezone: async () => { throw new ClickupHttpError(503); } });
+  const fields = await m.fields.fieldsOf('a', { fresh: true });
+  assert.equal(fields.find((f) => f.name === 'Points')?.value, 3);
+});
