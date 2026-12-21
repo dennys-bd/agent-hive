@@ -227,19 +227,19 @@ test('the map of the shipped build skill: its ## blocks in order with their line
     [
       // #431: count is the chains a section holds, one per value interpolated by condition (testCommand, uiCheck, #1156's walkthrough and #1215's reviews)
       [2, 'Input', 30, 1],
-      [2, 'Rules', 76, 2],
-      [2, 'Working tree', 113, 0],
-      [2, 'Subagents', 119, 2],
-      [2, 'Implementation', 138, 0],
+      [2, 'Rules', 69, 2],
+      [2, 'Working tree', 106, 0],
+      [2, 'Subagents', 112, 2],
+      [2, 'Implementation', 131, 0],
       // #666: the build is fixed in the session, under a part of its own; #1215: the two chains it holds are the reviews' sections, which a variable removes heading and all
-      [2, 'Build-fix', 167, 2],
-      [2, "Check against the spec's Done", 225, 0],
-      [2, 'UI check', 233, 1],
+      [2, 'Build-fix', 160, 2],
+      [2, "Check against the spec's Done", 218, 0],
+      [2, 'UI check', 226, 1],
       // #1156: the title's inline chain names the stage for both values of walkthrough, so the heading stays out of any chain
-      [2, '{% if walkthrough %}Walkthrough{% else %}Build notes{% endif %}', 247, 1],
-      [2, 'PR', 317, 1],
-      [2, 'End', 335, 1],
-      [2, 'Stops', 349, 2],
+      [2, '{% if walkthrough %}Walkthrough{% else %}Build notes{% endif %}', 240, 1],
+      [2, 'PR', 310, 1],
+      [2, 'End', 328, 1],
+      [2, 'Stops', 342, 2],
     ],
   );
   const agentsOf = (block: HeadingBlock) => block.references.filter((reference) => reference.kind === 'agent');
@@ -259,7 +259,7 @@ test('the map of the shipped build skill: its ## blocks in order with their line
     Stops: ['hive:tdd'],
   });
   const section = (title: string): HeadingBlock => headings.filter((block) => block.title === title)[0];
-  assert.deepEqual(agentsOf(section('Implementation')), [{ kind: 'agent', name: 'hive:tdd', line: 144 }]);
+  assert.deepEqual(agentsOf(section('Implementation')), [{ kind: 'agent', name: 'hive:tdd', line: 137 }]);
 });
 test('a marker line with thousands of spaces maps in linear time (#311)', () => {
   const started = Date.now();
