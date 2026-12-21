@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ClickupCredential } from '../../src/credentials.js';
 import { openReadModel, type ReadModel } from '../../src/read-model/db.js';
-import { passScope } from '../../src/sources/clickup-sync.js';
+import { passScope, writeLost } from '../../src/sources/clickup-sync.js';
 import type { ClickupCall, ClickupTask } from '../../src/sources/clickup-queries.js';
 import { type ClickupSourceConfig, createClickupSource } from '../../src/sources/clickup.js';
 import type { FilterRule, Source } from '../../src/types.js';
@@ -55,4 +55,16 @@ test('project is handed only with a store (#1254)', async () => {
   const call = fakeClickup({}).call;
   assert.equal(adapter(call).project, undefined);
   assert.equal(typeof adapter(call, await seeded([])).project, 'function');
+});
+
+test('a subtask names its parent by the shown id of its parent row, so the table nests it (#1254)', async () => {
+  const db = await seeded([task('p', 1, { custom_id: 'DEV-3' }), task('c', 2, { parent: 'p' }), task('o', 3, { parent: 'gone' })]);
+  const view = await adapter(fakeClickup({}).call, db).project!();
+  assert.deepEqual(view.items.map((i) => [i.id, i.parent]).sort(), [['CU-c', 'DEV-3'], ['CU-o', undefined], ['DEV-3', undefined]]);
+});
+
+test('a lost scope rejects naming it instead of answering the last stored rows (#1254)', async () => {
+  const db = await seeded([task('a', 1)]);
+  writeLost({ db, source: ROWS, scope: SCOPE }, 'deleted');
+  await assert.rejects(adapter(fakeClickup({}).call, db).project!(), /901/);
 });

@@ -4,7 +4,8 @@ import { type ClickupSourceConfig, type Columns, isFiltered, taskOf } from './cl
 import { clickupProjectItem } from './clickup-project-item.js';
 import { type ClickupCall, type ClickupScope, scopeKey } from './clickup-queries.js';
 import { otherIds, othersOf } from './clickup-relations.js';
-import { passScope, syncScope } from './clickup-sync.js';
+import { lostReason, passScope, syncScope } from './clickup-sync.js';
+import { lostText } from './clickup-structure.js';
 import { clickupLinks } from './clickup-tree.js';
 import { viewFields, viewStatuses } from './jira-project.js';
 import { isHidden, withTree } from './jira-tree.js';
@@ -34,15 +35,21 @@ export async function clickupProject(ctx: ClickupProjectContext, options: ReadOp
     await passScope(deps);
   }
   const key = scopeKey(scope);
+  // as listItems: a lost scope is the view's error, never its last stored rows
+  const lost = lostReason(db, rows, key);
+  if (lost !== undefined) throw new Error(lostText(scope, lost));
   const fields = db.items.fields(rows, key);
   const stored = db.items.items(rows, db.items.listing(rows, key));
   const otherOf = othersOf({ db, source: rows, scope: key }, otherIds(stored.map((s) => s.item.data.dependencies), stored.map((s) => s.item.data.linkedIds)));
   const links = clickupLinks(stored, source);
+  // The table nests a row under the row whose shown id its parent names; ClickUp stores the parent by its internal id
+  const keyOf = new Map(stored.map((s) => [s.item.nodeId, s.item.key]));
   // The tree is read over the whole listing, as listItems does: epics: hide needs a parent's children to mark it
   const items = stored.map((s): ProjectItem => {
     const entry = withTree(taskOf(s, source, columns, otherOf), links.get(s.item.nodeId), source);
     const out = isFiltered(entry, source, me) ? 'filter' : isHidden(entry, source) ? 'epic' : undefined;
-    return clickupProjectItem(s, entry, out);
+    const parent = s.item.parentId === null ? undefined : keyOf.get(s.item.parentId);
+    return { ...clickupProjectItem(s, entry, out), ...(parent === undefined ? {} : { parent }) };
   });
   return { statuses: viewStatuses(fields), fields: viewFields(fields, stored), builtins: BUILTINS, items, truncated: false };
 }
