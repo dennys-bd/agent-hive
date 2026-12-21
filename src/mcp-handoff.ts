@@ -27,6 +27,7 @@ async function answer(deps: McpDeps, header: string | undefined, kind: DocumentK
   const over = resultProblem({ [kind]: text }, taskResult(deps, ptyId));
   if (over !== undefined) return refuse('bad_result', over);
   await deps.dispatch({ type: 'document', ptyId, kind, text });
+  if (kind !== 'handoff') deps.copyDocument?.(taskId(held.task), kind);
   return reply(`saved as result.${kind}`);
 }
 

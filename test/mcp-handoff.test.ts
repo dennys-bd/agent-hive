@@ -21,15 +21,17 @@ const TASK: Task = { item: { itemId: 'board:1', id: '1', title: 'Task 1', body: 
 const worker: Worker = { id: 'w1', runId: 'r1', status: 'working', activityId: activityIdOf('board:1') };
 const HANDOFF = { changed: [], decisions: [], open: [], verified: 'read only' };
 
-interface Served { client: Client; state(): State; events: HiveEvent[]; records: RecordInput[] }
+interface Served { client: Client; state(): State; events: HiveEvent[]; records: RecordInput[]; copied: string[] }
 
 async function serve(t: TestContext, ptyId = 'r1', result: Record<string, unknown> = { spec: 'docs/s.md' }): Promise<Served> {
   let state: State = { ...withWork({ ...initialState(1), tasks: [TASK] }, 'board:1', {}, { result }), workers: [worker] };
   const events: HiveEvent[] = [];
+  const copied: string[] = [];
   const { facts, records } = fakeFacts();
   const config = { comb: combConfig(), mcp: { off: [], servers: [] } } as unknown as Config;
   const deps = {
     live: () => ({ state, config, sources: new Map() }), facts,
+    copyDocument: (id: string, kind: string) => { copied.push(`${id} ${kind}`); },
     dispatch: async (event: HiveEvent) => { events.push(event); state = reduce(state, event).state; return []; },
   } as unknown as McpDeps;
   const app = express();
@@ -42,7 +44,7 @@ async function serve(t: TestContext, ptyId = 'r1', result: Record<string, unknow
   const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/hooks/mcp`);
   await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { 'x-hive-pty': ptyId } } }));
   t.after(() => client.close());
-  return { client, state: () => state, events, records };
+  return { client, state: () => state, events, records, copied };
 }
 
 async function call(client: Client, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
@@ -83,4 +85,14 @@ test('an unknown worker is refused; a handoff written by the tool leads the next
   const { client, state } = await serve(t);
   await call(client, { kind: 'handoff', ...HANDOFF });
   assert.match(withHandoff('/hive:build', { handoff: true }, resultOf(state(), 'board:1'), 'new'), /^\/hive:build\n\nHandoff from the previous stage:\n\n## Handoff: Task 1 \(#1\)/);
+});
+
+test('a saved document asks for its copy; a read, a refusal and the session handoff do not (#1262)', async (t) => {
+  const { client, copied } = await serve(t);
+  await call(client, { kind: 'design' });
+  await call(client, { kind: 'design', open: [] });
+  await call(client, { kind: 'handoff', ...HANDOFF });
+  assert.deepEqual(copied, []);
+  await call(client, { kind: 'design', ...HANDOFF });
+  assert.deepEqual(copied, ['board:1 design']);
 });

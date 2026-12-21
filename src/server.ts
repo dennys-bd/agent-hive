@@ -141,6 +141,8 @@ import { registerTemplateReviewRoutes } from './server-template-review.js';
 import { NO_BUILT_INS, type RenderWorkspace } from './template.js';
 import { registerBenchmarkRoutes } from './server-benchmark.js';
 import { registerPluginRoutes } from './server-plugins.js';
+import { documentCopier } from './document-copy.js';
+import { registerDocumentRoutes } from './server-documents.js';
 import { registerVariableRoutes } from './server-variables.js';
 import { registerViewStateRoutes } from './server-view-state.js';
 import type { DevTools } from './dev-tools.js';
@@ -1231,9 +1233,11 @@ export function createServer(deps: ServerDeps): HiveServer {
     const account = reportedAccount(runAccounts, ptyId, agent); // #953: the account its run started on, never the one selected now
     await dispatch({ type: 'rateLimits', agent, ptyId, rateLimits, ...(account === undefined ? {} : { account }) }); // #929: the worker's agent's reading
   });
+  // #1262: a document's copy on the task's item; read at call time, as the tools' state and sources are
+  const copyDocument = documentCopier({ live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), dispatch, retryOf, log });
   let preloadPr = deps.preloadPr; // #497: bound after the PR routes, which own the changes' reader
   // The worker's tools (#99): hive_done, hive_pr, hive_ask, hive_create_task, hive_stop (#314) and its block (#294, the blockers route's own write), hive_reply (#591). State and sources are read at call time: a POST /settings may replace them.
-  mountMcp(app, { exec, live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
+  mountMcp(app, { exec, copyDocument: (id, kind) => void copyDocument(id, kind), live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
     relate: (itemId, change) => relateItem({ dispatch, latest: () => live?.state, log, reportRetry }, live, itemId, change), canRelate: (itemId) => live !== undefined && canRelateItem(live, itemId),
     reviews, notifyReview, localReviews, notifyLocalReview, facts: wiring.facts, memory, preloadPr: (url) => preloadPr?.(url) ?? Promise.resolve(),
     benchmark: drafter({ dispatch, home, pluginSource: shippedPlugin, exec, log, version: benchVersion, now: () => new Date(), queue: benchQueue,
@@ -1485,15 +1489,15 @@ export function createServer(deps: ServerDeps): HiveServer {
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
   registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, log });
   // #621: a workspace's variable values, saved one at a time from the plugins view on the POST /settings chain; only that workspace's plugin and protocol files re-render
-  registerVariableRoutes(app, {
-    requireLive, queueSave, log, plugin: pluginRender, memory,
-    saveConfig: async (config) => {
-      await writeConfigFile(home, config);
-      if (!live) return;
-      live = { ...live, runtime: { ...live.runtime, config } };
-      pollInBackground(); // the swap makes a poll in flight stale, which drops its work: this one does it again, as POST /settings does
-    },
-  });
+  // One writer of hive.config.json for the routes that save one key at a time (#621, #1262): the file, then the live config
+  const saveConfig = async (config: Config): Promise<void> => {
+    await writeConfigFile(home, config);
+    if (!live) return;
+    live = { ...live, runtime: { ...live.runtime, config } };
+    pollInBackground(); // the swap makes a poll in flight stale, which drops its work: this one does it again, as POST /settings does
+  };
+  registerVariableRoutes(app, { requireLive, queueSave, log, plugin: pluginRender, memory, saveConfig });
+  registerDocumentRoutes(app, { requireLive, queueSave, log, saveConfig, copy: copyDocument, dispatch });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
   // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. the agents are the holder's, read at each request (#657)

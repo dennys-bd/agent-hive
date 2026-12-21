@@ -8,7 +8,7 @@ import type { MemoryStore } from './memory.js';
 import type { ReplyReviews } from './mcp-review.js';
 import { liveRecord } from './record-kit.js';
 import type { RelateOutcome } from './server-blockers.js';
-import type { BlockerChange, Config, Effect, Exec, HiveEvent, MemoryKind, Source, State, Task, Worker } from './types.js';
+import type { BlockerChange, Config, CopiedKind, Effect, Exec, HiveEvent, MemoryKind, Source, State, Task, Worker } from './types.js';
 
 export const OK = 'ok';
 export const UNKNOWN_WORKER_MESSAGE = 'unknown worker';
@@ -26,6 +26,7 @@ export interface McpDeps extends ReplyReviews {
   memory: Pick<MemoryStore, 'read' | 'update'>; // #797: hive_remember, hive_recall (#681), hive_revise and hive_forget (#683) write the worker's workspace's memory
   preloadPr?(url: string): Promise<void>; // #497: hive_pr's PR read and stored ahead of its page; never awaited
   benchmark: Drafter; // #478: benchmark_draft's write, the routes' cores through their queue
+  copyDocument?(taskId: string, kind: CopiedKind): void; // #1262: hive_handoff's copy to the source; not awaited, and it never rejects
   exec: Exec; // hive_task's reads (mcp-task.ts)
 }
 
