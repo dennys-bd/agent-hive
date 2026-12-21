@@ -64,11 +64,17 @@ test('listItems answers the cited, filtered tasks in listing order from the read
   const listed = await adapter({ call: fake.call, db, source: { filter, taskProps } }).listItems();
   assert.deepEqual(listed.map((t) => [t.item.id, t.column]), [['CU-a', 'To Do'], ['WEB-7', 'In Progress']]);
   assert.deepEqual(listed[0].item, {
-    itemId: 'a', id: 'CU-a', title: 'Task a', body: 'Body a', url: 'https://app.clickup.com/t/a', createdAt: iso(0), blockers: { blockedBy: [], blocking: [] },
+    itemId: 'a', id: 'CU-a', title: 'Task a', body: 'Body a', url: 'https://app.clickup.com/t/a', createdAt: iso(0), blockers: { blockedBy: [], blocking: [] }, relations: [],
     facets: { assignees: ['Ana Lima'], labels: ['api'], fields: { List: 'Sprint', Folder: 'Web' } }, workspaceHint: 'site', autoOnEntry: true, entry: { flow: 'main' },
   });
   assert.deepEqual(fake.sent, [], 'a listing makes no call to ClickUp');
   assert.deepEqual(await adapter({}).listItems(), [], 'no store: nothing is listed');
+});
+
+test('a listed task names its linked tasks from their rows, in one store read (#1257)', async () => {
+  const db = await seeded([task('a', 1, { linked_tasks: [{ task_id: 'a', link_id: 'b' }] }), task('b', 2, { custom_id: 'WEB-7' })]);
+  const [a] = await adapter({ db }).listItems();
+  assert.deepEqual(a.item.relations, [{ id: 'WEB-7', title: 'Task b', state: 'open', type: 'linked', direction: 'outward', phrase: 'linked to' }]);
 });
 
 test('@me is the name stored with the credential (#1247)', async () => {

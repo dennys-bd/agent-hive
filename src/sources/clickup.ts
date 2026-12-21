@@ -107,7 +107,7 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
     throw err;
   }
   const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
-  const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies])));
+  const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds])));
   if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: entry.item };
   return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
 }
@@ -151,7 +151,9 @@ function relations(ctx: Context, cred: ClickupCredential): RelationsContext {
   return {
     call: deps.call, team: source.team, ...(store === undefined ? {} : { store }),
     entryOf: (read, otherOf) => {
-      const entry = taskOf(clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read), source, columns, otherOf);
+      const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
+      const stored = othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds]));
+      const entry = taskOf(rows, source, columns, (id) => otherOf(id) ?? stored(id));
       return read.archived !== true && isListed(entry, source, columns, cred.name) ? entry : undefined;
     },
   };

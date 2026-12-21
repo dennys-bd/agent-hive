@@ -6,7 +6,7 @@ import type { JsonValue, SourceItem } from '../read-model/source-items.js';
 import type { BlockerChange, BlockerRef, BlockerWrite, ItemBlockers, SourceItem as SourceTask } from '../types.js';
 import { isEcode, isNotFound, isOutOfReach } from './clickup-fetch.js';
 import { byText, clickupItemOf, dependenciesOf } from './clickup-item.js';
-import { dependenciesAt, type Dependency, isDoneType, outsideOf, type OutsideTask, putOutside, readOutside, shownId, storedOutside } from './clickup-outside.js';
+import { dependenciesAt, type Dependency, isDoneType, linkedIdsAt, outsideOf, type OutsideTask, putOutside, readOutside, shownId, storedOutside } from './clickup-outside.js';
 import { type ClickupCall, type ClickupTask, deleteDependency, postDependency, readTask, readTaskByCustomId, textOf } from './clickup-queries.js';
 import { type ClickupRefName, clickupRefName, clickupRefs } from './clickup-refs.js';
 import { scopeItems, writeItem } from './item-sync.js';
@@ -27,11 +27,11 @@ const FOUND_MAX = 8; // the add row's list (#57), as GitHub's and Jira's
 
 const titleOf = ({ data }: SourceItem): string => (typeof data.title === 'string' ? data.title : '');
 const otherOfRow = (row: SourceItem): OtherTask => ({ key: row.key, title: titleOf(row), isDone: isDoneType(row.data.statusType) });
-const refOf = (id: string, other: OtherTask | undefined): BlockerRef => ({ id: other?.key ?? shownId(id), title: other?.title ?? '', state: other?.isDone === true ? 'closed' : 'open' });
+export const refOf = (id: string, other: OtherTask | undefined): BlockerRef => ({ id: other?.key ?? shownId(id), title: other?.title ?? '', state: other?.isDone === true ? 'closed' : 'open' });
 
-/** Every task these dependencies name, each once: the ids one store read asks for. */
-export const otherIds = (dependencies: readonly JsonValue[]): string[] =>
-  [...new Set(dependencies.flatMap((value) => dependenciesAt(value).flatMap((d) => [d.taskId, d.dependsOn])))];
+/** Every task these dependencies and links name, each once: the ids one store read asks for. Links (#1257) name the other task by id too. */
+export const otherIds = (dependencies: readonly JsonValue[], linked: readonly JsonValue[] = []): string[] =>
+  [...new Set([...dependencies.flatMap((value) => dependenciesAt(value).flatMap((d) => [d.taskId, d.dependsOn])), ...linked.flatMap(linkedIdsAt)])];
 
 /** The other tasks from one read of the rows and one of the snapshot. The scope's own row first. A deleted one beats a row of another scope,
  * whose pass has not missed it yet; otherwise the newer of the two, and the snapshot on a tie, since only it knows a task was archived. */
