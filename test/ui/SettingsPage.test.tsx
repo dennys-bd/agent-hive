@@ -42,7 +42,7 @@ test('the nav\'s order, the current item and the pinned maintenance item (#510)'
   await settled();
   const nav = screen.getByRole('navigation', { name: t('settings.nav') });
   const buttons = within(nav).getAllByRole('button');
-  expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['workspaces', 'fluxo', 'execução', 'regras', 'app', 'editor', 'atalhos', 'manutenção']);
+  expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['workspaces', 'fluxo', 'execução', 'mcp e protocolo', 'regras', 'app', 'editor', 'atalhos', 'manutenção']);
   expect(within(nav).getByRole('button', { name: 'fluxo' })).toHaveAccessibleDescription(t('settings.section.flow.hint'));
   expect(within(nav).getByRole('button', { name: 'execução' })).toHaveAccessibleDescription('agentes, contas, branches'); // #516, #964
   expect(within(nav).getByRole('button', { name: 'workspaces' })).toHaveAttribute('aria-current', 'page');
@@ -208,7 +208,7 @@ test('the nav lists every section while the search holds text; a query with no s
   const box = () => screen.getByRole('combobox', { name: t('settings.search') });
 
   await user.type(box(), 'execucao');
-  expect(within(nav).getAllByRole('button')).toHaveLength(8);
+  expect(within(nav).getAllByRole('button')).toHaveLength(9);
 
   await user.clear(box());
   await user.type(box(), 'zzz');

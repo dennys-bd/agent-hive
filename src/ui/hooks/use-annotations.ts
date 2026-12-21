@@ -62,7 +62,7 @@ function writeOf(annotation: EditorAnnotation, text: string): WriteResult | 'sta
 const idOf = (a: EditorAnnotation): string => `${a.line}\0${checkOf(a)}\0${a.title}`;
 const isKeys = (value: unknown): value is string[] => Array.isArray(value) && value.every((key) => typeof key === 'string');
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isLintInput = (value: unknown): value is LintInputRead =>
+export const isLintInput = (value: unknown): value is LintInputRead =>
   isRecord(value) && Array.isArray(value.catalogue) && Array.isArray(value.scripts) && isRecord(value.variables) && isRecord(value.globals) && isRecord(value.builtIns);
 function dismissedUrl(id: string, version?: string | null): string {
   const base = `/api/items/${encodeURIComponent(id)}/dismissed`;

@@ -83,7 +83,7 @@ test("the head's workspace filter keeps hive and that workspace; nova skill crea
   expect(within(sidebar()).getByRole('button', { name: /^preview/, current: true })).toBeInTheDocument();
 });
 
-test("an item opens its empty screen under its head: the mono name, the state chip in its colour, its section; mcp carries only its title, protocol its title and meta (#313, #337)", async () => {
+test("an item opens its empty screen under its head: the mono name, the state chip in its colour, its section (#313)", async () => {
   const user = userEvent.setup();
   stubFetch();
   render(<Window />);
@@ -95,8 +95,6 @@ test("an item opens its empty screen under its head: the mono name, the state ch
   expect(within(head()).getByText('atualização disponível')).toHaveClass('text-waiting');
   expect(within(head()).getByText('skills')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'skills' })).not.toBeInTheDocument();
-  await user.click(within(sidebar()).getByRole('button', { name: 'protocolo' }));
-  expect(head()).toHaveTextContent(/^protocoloinjetado em toda sessão · trechos da hive travados · os seus entre eles$/);
 });
 
 test("in plugins arquivos and detalhes are off and the right group holds the empty variables pane, not the task's details; Ctrl+1 and Ctrl+2 still switch away, the head leaving with the view (#313)", async () => {
@@ -118,7 +116,7 @@ test("in plugins arquivos and detalhes are off and the right group holds the emp
   expect(screen.getByRole('button', { name: 'pane variables' })).toBeDisabled();
 });
 
-test('the right side is hidden on the plugins list, update and mcp screens and shown on an item (#492)', async () => {
+test('the right side is hidden on the plugins list and update screens and shown on an item (#492)', async () => {
   const user = userEvent.setup();
   const variables = (): HTMLElement => screen.getByRole('region', { name: 'variáveis', hidden: true });
   stubFetch();
@@ -129,6 +127,6 @@ test('the right side is hidden on the plugins list, update and mcp screens and s
   expect(variables()).not.toBeVisible(); // hidden, not closed: the saved layout keeps it open
   await user.click(within(screen.getByRole('region', { name: 'skills' })).getByRole('button', { name: /^build/ }));
   expect(variables()).toBeVisible();
-  await user.click(within(sidebar()).getByRole('button', { name: 'mcp' }));
+  await user.click(within(sidebar()).getByRole('button', { name: /^skills/ }));
   expect(variables()).not.toBeVisible(); // hidden, not closed: the saved layout keeps it open
 });

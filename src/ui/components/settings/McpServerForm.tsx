@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Confirm } from '@/components/Confirm';
-import { ScopeSelect, targetOf } from '@/components/plugins/McpServerRow';
+import { ScopeSelect, targetOf } from '@/components/settings/McpServerRow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -44,17 +44,17 @@ function draftOf(fields: Fields, server: Row | undefined): ServerDraft {
 }
 
 function placeholderOf(hasValue: boolean, isCleared: boolean): MessageKey {
-  if (isCleared) return 'plugins.mcp.form.valueCleared';
-  return hasValue ? 'plugins.mcp.form.valueSaved' : 'plugins.mcp.form.value';
+  if (isCleared) return 'settings.mcp.form.valueCleared';
+  return hasValue ? 'settings.mcp.form.valueSaved' : 'settings.mcp.form.value';
 }
 
 function KindSelect({ kind, onChange }: { kind: Kind; onChange(kind: Kind): void }) {
   return (
     <Select value={kind} onValueChange={(value) => onChange(value === 'url' ? 'url' : 'command')}>
-      <SelectTrigger size="sm" aria-label={t('plugins.mcp.form.kind')}><SelectValue /></SelectTrigger>
+      <SelectTrigger size="sm" aria-label={t('settings.mcp.form.kind')}><SelectValue /></SelectTrigger>
       <SelectContent>
-        <SelectItem value="command">{t('plugins.mcp.form.command')}</SelectItem>
-        <SelectItem value="url">{t('plugins.mcp.form.url')}</SelectItem>
+        <SelectItem value="command">{t('settings.mcp.form.command')}</SelectItem>
+        <SelectItem value="url">{t('settings.mcp.form.url')}</SelectItem>
       </SelectContent>
     </Select>
   );
@@ -64,14 +64,14 @@ function KindSelect({ kind, onChange }: { kind: Kind; onChange(kind: Kind): void
 function UrlFields({ fields, hasValue, set }: { fields: Fields; hasValue: boolean; set: SetFields }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Input aria-label={t('plugins.mcp.form.url')} placeholder={t('plugins.mcp.form.url')} value={fields.url} onChange={(e) => set({ url: e.target.value })} className={`${FIELD} min-w-64 flex-1 font-mono`} />
-      <Input aria-label={t('plugins.mcp.form.header')} placeholder={t('plugins.mcp.form.header')} value={fields.header} onChange={(e) => set({ header: e.target.value })} className={`${FIELD} max-w-44 font-mono`} />
+      <Input aria-label={t('settings.mcp.form.url')} placeholder={t('settings.mcp.form.url')} value={fields.url} onChange={(e) => set({ url: e.target.value })} className={`${FIELD} min-w-64 flex-1 font-mono`} />
+      <Input aria-label={t('settings.mcp.form.header')} placeholder={t('settings.mcp.form.header')} value={fields.header} onChange={(e) => set({ header: e.target.value })} className={`${FIELD} max-w-44 font-mono`} />
       <Input
-        type="password" autoComplete="new-password" aria-label={t('plugins.mcp.form.value')} placeholder={t(placeholderOf(hasValue, fields.isCleared))}
+        type="password" autoComplete="new-password" aria-label={t('settings.mcp.form.value')} placeholder={t(placeholderOf(hasValue, fields.isCleared))}
         disabled={fields.header.trim() === ''} value={fields.value} onChange={(e) => set({ value: e.target.value, isCleared: false })} className={`${FIELD} max-w-56 font-mono`}
       />
       {hasValue && !fields.isCleared && (
-        <Button type="button" size="sm" variant="ghost" onClick={() => set({ value: '', isCleared: true })}>{t('plugins.mcp.form.clearValue')}</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => set({ value: '', isCleared: true })}>{t('settings.mcp.form.clearValue')}</Button>
       )}
     </div>
   );
@@ -82,12 +82,12 @@ interface ActionsProps { server?: Row; isSending: boolean; onCancel(): void; onR
 function FormActions({ server, isSending, onCancel, onRemove }: ActionsProps) {
   return (
     <div className="flex items-center gap-2">
-      <Button type="submit" size="sm" disabled={isSending}>{t('plugins.mcp.form.save')}</Button>
-      <Button type="button" size="sm" variant="outline" onClick={onCancel}>{t('plugins.mcp.form.cancel')}</Button>
+      <Button type="submit" size="sm" disabled={isSending}>{t('settings.mcp.form.save')}</Button>
+      <Button type="button" size="sm" variant="outline" onClick={onCancel}>{t('settings.mcp.form.cancel')}</Button>
       {server && (
         <Confirm
-          title={t('plugins.mcp.remove.title')} message={t('plugins.mcp.remove.message', { name: server.name })} confirmLabel={t('plugins.mcp.remove.confirm')} onConfirm={onRemove}
-          trigger={<Button type="button" size="sm" variant="outline" className="ml-auto">{t('plugins.mcp.form.remove')}</Button>}
+          title={t('settings.mcp.remove.title')} message={t('settings.mcp.remove.message', { name: server.name })} confirmLabel={t('settings.mcp.remove.confirm')} onConfirm={onRemove}
+          trigger={<Button type="button" size="sm" variant="outline" className="ml-auto">{t('settings.mcp.form.remove')}</Button>}
         />
       )}
     </div>
@@ -127,17 +127,17 @@ export function McpServerForm({ server, workspaces, onSave, onRemove, onCancel }
   return (
     // the refusal may concern any field: it describes the whole form
     <form
-      aria-label={server ? t('plugins.mcp.form.edit', { name: server.name }) : t('plugins.mcp.form.new')} aria-describedby={error ? errorId : undefined} onSubmit={submit} className="flex flex-col gap-2 rounded-lg border p-3.5">
+      aria-label={server ? t('settings.mcp.form.edit', { name: server.name }) : t('settings.mcp.form.new')} aria-describedby={error ? errorId : undefined} onSubmit={submit} className="flex flex-col gap-2 border-t px-5 py-3.5">
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          ref={nameField} aria-label={t('plugins.mcp.form.name')} placeholder={t('plugins.mcp.form.name')}
+          ref={nameField} aria-label={t('settings.mcp.form.name')} placeholder={t('settings.mcp.form.name')}
           value={fields.name} onChange={(e) => set({ name: e.target.value })} className={`${FIELD} max-w-48`}
         />
         <KindSelect kind={fields.kind} onChange={(kind) => set({ kind })} />
-        <ScopeSelect scope={fields.scope} workspaces={workspaces} label={t('plugins.mcp.form.scope')} onChange={(scope) => set({ scope })} />
+        <ScopeSelect scope={fields.scope} workspaces={workspaces} label={t('settings.mcp.form.scope')} onChange={(scope) => set({ scope })} />
       </div>
       {fields.kind === 'command'
-        ? <Input aria-label={t('plugins.mcp.form.commandLine')} placeholder={t('plugins.mcp.form.commandLine')} value={fields.commandLine} onChange={(e) => set({ commandLine: e.target.value })} className={`${FIELD} font-mono`} />
+        ? <Input aria-label={t('settings.mcp.form.commandLine')} placeholder={t('settings.mcp.form.commandLine')} value={fields.commandLine} onChange={(e) => set({ commandLine: e.target.value })} className={`${FIELD} font-mono`} />
         : <UrlFields fields={fields} hasValue={server?.hasValue === true} set={set} />}
       {error && <p id={errorId} role="alert" className="text-destructive text-xs">{t(error)}</p>}
       <FormActions server={server} isSending={isSending} onCancel={onCancel} onRemove={remove} />

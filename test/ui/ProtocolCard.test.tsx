@@ -2,47 +2,42 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
-import { setVariableValue } from '../../src/template-edit';
-import { resetMonacoFakes } from './monaco-fake';
-import { json } from './plugins-fixtures';
+import { ProtocolCard } from '@/components/settings/ProtocolCard';
+import { useProtocol } from '@/hooks/use-protocol';
+import { json, WORKSPACES } from './plugins-fixtures';
 import { PROTOCOL_READ, passageOf, stubProtocol, withPassages } from './protocol-fixtures';
-import { PluginsWindow } from './skill-editor-harness';
 
-vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
+function Window() {
+  return <ProtocolCard protocol={useProtocol(true)} workspaces={WORKSPACES} />;
+}
 
 type User = ReturnType<typeof userEvent.setup>;
 const INSERT = '+ inserir trecho aqui';
 const BODY = 'texto do trecho';
 const SITE_ONLY = '{% if workspace == "hive-site" %}\nOnly for the site.\n{% endif %}\n';
 
-async function openProtocol(user: User): Promise<HTMLElement> {
-  await user.click(within(screen.getByRole('navigation', { name: 'Plugins' })).getByRole('button', { name: 'protocolo' }));
-  return screen.findByRole('region', { name: 'protocolo' });
-}
+const openProtocol = (_user: User): Promise<HTMLElement> => screen.findByRole('region', { name: 'protocolo' });
 
-beforeEach(() => {
-  setLanguage('pt');
-  resetMonacoFakes();
-});
+beforeEach(() => setLanguage('pt'));
 afterEach(() => vi.unstubAllGlobals());
 
 test('the head, then the blocks in order, each locked, with + inserir trecho aqui after each and none before intro; a block turned off is at .45, struck through, with its tool (#337)', async () => {
   const user = userEvent.setup();
   stubProtocol({ read: () => ({ ...PROTOCOL_READ, blocks: PROTOCOL_READ.blocks.map((b) => (b.id === 'remember' ? { ...b, off: true } : b)) }) });
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
-  expect(screen.getByTestId('head')).toHaveTextContent('protocoloinjetado em toda sessão · trechos da hive travados · os seus entre eles');
+  expect(centre).toHaveTextContent('o texto que o Hive injeta em toda sessão, com os seus trechos no meio.');
   const blocks = await within(centre).findAllByRole('article');
   expect(blocks.map((b) => b.getAttribute('aria-label'))).toEqual(['intro', 'task', 'update', 'done', 'result', 'handoff', 'pr', 'ask', 'stop', 'remember', 'why', 'undo']);
-  expect(centre.firstElementChild).toBe(blocks[0]);
+  expect(blocks[0].previousElementSibling).toBeNull();
   expect(blocks[0].nextElementSibling).toHaveTextContent(INSERT);
   expect(within(centre).getAllByRole('button', { name: INSERT })).toHaveLength(12);
-  expect(within(blocks[0]).getByText('da hive · atualiza sozinho')).toBeInTheDocument();
+  expect(within(blocks[0]).getByText('do Hive · atualiza sozinho')).toBeInTheDocument();
   const remember = blocks[9];
   expect(remember).toHaveClass('opacity-45');
   expect(within(remember).getByText(PROTOCOL_READ.blocks[9].stage)).toHaveClass('line-through');
-  expect(within(remember).getByText('da hive · fora do protocolo')).toBeInTheDocument();
-  expect(within(remember).getByText('hive_remember desligada em mcp')).toBeInTheDocument();
+  expect(within(remember).getByText('do Hive · fora do protocolo')).toBeInTheDocument();
+  expect(within(remember).getByText('hive_remember desligada nas ferramentas')).toBeInTheDocument();
   expect(blocks[7]).not.toHaveClass('opacity-45');
 });
 
@@ -56,7 +51,7 @@ test('+ inserir trecho aqui after ask opens a draft there; typing and salvar POS
       return json({ id: 'p1' }, 201);
     },
   });
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
   await within(centre).findAllByRole('article');
   await user.click(within(centre).getAllByRole('button', { name: INSERT })[7]); // the eighth block is ask
@@ -74,7 +69,7 @@ test('+ inserir trecho aqui after ask opens a draft there; typing and salvar POS
 test('cancelar drops a new draft and sends nothing (#337)', async () => {
   const user = userEvent.setup();
   const { calls } = stubProtocol();
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
   await within(centre).findAllByRole('article');
   await user.click(within(centre).getAllByRole('button', { name: INSERT })[0]);
@@ -86,7 +81,7 @@ test('cancelar drops a new draft and sends nothing (#337)', async () => {
 test('a saved passage: salvar is off until its text changes, and ⌘S PUTs the whole text with the header unchanged (#337)', async () => {
   const user = userEvent.setup();
   const { calls } = stubProtocol({ read: () => withPassages(passageOf('p1', 'ask', 'Check the docs.')), write: () => json({ id: 'p1' }) });
-  render(<PluginsWindow />);
+  render(<Window />);
   const card = await within(await openProtocol(user)).findByRole('article', { name: 'p1' });
   expect(within(card).getByRole('button', { name: 'salvar' })).toBeDisabled();
   const body = within(card).getByRole('textbox', { name: BODY });
@@ -100,7 +95,7 @@ test('a saved passage: salvar is off until its text changes, and ⌘S PUTs the w
 test("a refused save shows the route's errors under the text, a body line counted from the body, a header error with no line (#337)", async () => {
   const user = userEvent.setup();
   stubProtocol({ write: () => json({ errors: [{ line: 4, message: 'tag "if" not closed' }, { line: 2, message: 'after must be one of: intro' }] }, 400) });
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
   await within(centre).findAllByRole('article');
   await user.click(within(centre).getAllByRole('button', { name: INSERT })[0]);
@@ -114,10 +109,11 @@ test("a refused save shows the route's errors under the text, a body line counte
 test('apagar asks first, then DELETEs the passage (#337)', async () => {
   const user = userEvent.setup();
   const { calls } = stubProtocol({ read: () => withPassages(passageOf('p1', 'ask', 'mine')), write: () => new Response(null, { status: 204 }) });
-  render(<PluginsWindow />);
+  render(<Window />);
   const card = await within(await openProtocol(user)).findByRole('article', { name: 'p1' });
   await user.click(within(card).getByRole('button', { name: 'apagar' }));
   expect(calls).toEqual([]);
+  expect(screen.getByText('Ele sai dos arquivos de protocolo de todos os workspaces.')).toBeInTheDocument();
   const dialog = await screen.findByRole('alertdialog');
   await user.click(within(dialog).getByRole('button', { name: 'apagar' }));
   await waitFor(() => expect(calls).toEqual([{ method: 'DELETE', path: '/api/protocol/passages/p1' }]));
@@ -126,7 +122,7 @@ test('apagar asks first, then DELETEs the passage (#337)', async () => {
 test('a passage inside an if on hive-site shows só em hive-site; a plain one shows no condition (#337)', async () => {
   const user = userEvent.setup();
   stubProtocol({ read: () => withPassages(passageOf('p1', 'ask', SITE_ONLY), passageOf('p2', 'done', 'plain')) });
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
   expect(within(await within(centre).findByRole('article', { name: 'p1' })).getByText('só em hive-site')).toBeInTheDocument();
   expect(within(within(centre).getByRole('article', { name: 'p2' })).queryByText(/^(só em|em nenhum)/)).not.toBeInTheDocument();
@@ -141,7 +137,7 @@ test('an orphan shows after the last block with its yellow line; a passage that 
       passageOf('p2', 'ask', 'Ask the team.', { errors: { 'hive-site': [{ line: 4, message, variable: 'team' }] } }),
     ),
   });
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
   const orphan = await within(centre).findByRole('article', { name: 'p1' });
   expect(within(centre).getAllByRole('article').at(-1)).toBe(orphan);
@@ -153,7 +149,7 @@ test('an orphan shows after the last block with its yellow line; a passage that 
 test('a failed read of the protocol replaces the list with its message (#337)', async () => {
   const user = userEvent.setup();
   stubProtocol({ read: () => json({ error: 'boom' }, 500) });
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
   expect(await within(centre).findByRole('alert')).toHaveTextContent('não foi possível ler o protocolo');
   expect(within(centre).queryAllByRole('article')).toEqual([]);
@@ -166,7 +162,7 @@ test('ver como a workspace shows its stage text read-only with no cards and the 
     read: () => withPassages(passageOf('p1', 'ask', 'mine', { errors: { 'hive-site': [{ line: 4, message: 'boom' }] } })),
     render: (workspace: string) => (isGone ? json({ error: 'unknown workspace' }, 404) : json({ stage: `stage of ${workspace}\nmine\n`, session: '' })),
   });
-  render(<PluginsWindow />);
+  render(<Window />);
   const centre = await openProtocol(user);
   await within(centre).findByRole('article', { name: 'p1' });
   await user.click(screen.getByRole('radio', { name: 'hive-site' }));
@@ -179,25 +175,16 @@ test('ver como a workspace shows its stage text read-only with no cards and the 
   expect(screen.getByRole('radio', { name: 'template' })).toHaveAttribute('aria-checked', 'true');
 });
 
-test("the right pane lists the selected passage's variables; a value set in its form changes the draft, not the server, until salvar (#337, #621)", async () => {
+test('apagar names the workspaces the saved passage is in, whatever the text typed since (#1262)', async () => {
   const user = userEvent.setup();
-  const text = '---\nafter: ask\nvariables:\n  docsRepo: { default: null }\n---\nSee {{ docsRepo }}.\n';
-  const { calls } = stubProtocol({ read: () => withPassages({ ...passageOf('p1', 'ask', ''), text }), write: () => json({ id: 'p1' }) });
-  render(<PluginsWindow />);
-  const card = await within(await openProtocol(user)).findByRole('article', { name: 'p1' });
-  const aside = screen.getByRole('complementary');
-  expect(within(aside).getByText('mostra o texto que a sessão recebe neste workspace')).toBeInTheDocument();
-  expect(within(aside).getByText('selecione um trecho para ver as variáveis dele')).toBeInTheDocument();
-  await user.click(within(card).getByRole('textbox', { name: BODY }));
-  await user.click(within(within(aside).getByRole('listitem', { name: 'docsRepo' })).getByRole('button', { name: 'editar docsRepo' }));
-  const form = within(aside).getByRole('form', { name: 'editar docsRepo' });
-  await user.type(within(form).getByRole('textbox', { name: 'hive-site · só neste template' }), 'site-docs');
-  await user.click(within(form).getByRole('button', { name: 'salvar' }));
-  await waitFor(() => expect(within(aside).getByTitle('docsRepo · hive-site')).toHaveTextContent('site-docs'));
-  expect(calls).toEqual([]);
-  expect(within(card).getByRole('textbox', { name: BODY })).toHaveValue('See {{ docsRepo }}.\n');
-  const written = setVariableValue(text, 'docsRepo', 'hive-site', 'site-docs');
-  if (!written.ok) throw new Error(written.error.message);
-  await user.click(within(card).getByRole('button', { name: 'salvar' }));
-  await waitFor(() => expect(calls).toEqual([{ method: 'PUT', path: '/api/protocol/passages/p1', body: { text: written.text } }]));
+  stubProtocol({ read: () => withPassages(passageOf('p1', 'ask', SITE_ONLY), passageOf('p2', 'ask', '{% if workspace == "nobody" %}x{% endif %}')) });
+  render(<Window />);
+  const centre = await openProtocol(user);
+  const card = await within(centre).findByRole('article', { name: 'p1' });
+  await user.clear(within(card).getByRole('textbox', { name: BODY }));
+  await user.click(within(card).getByRole('button', { name: 'apagar' }));
+  expect(await screen.findByText('Ele sai dos arquivos de protocolo de hive-site.')).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  await user.click(within(within(centre).getByRole('article', { name: 'p2' })).getByRole('button', { name: 'apagar' }));
+  expect(await screen.findByText('Hoje ele não está no protocolo de nenhum workspace.')).toBeInTheDocument();
 });

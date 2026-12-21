@@ -10,25 +10,33 @@ import { t } from '@/i18n';
 import { renderFor, WorkspaceValuesContext } from '@/lib/workspace-values';
 
 export interface PassageCardProps { protocol: Protocol; after: string; saved?: ProtocolPassageView; workspaces: readonly string[] }
-interface ActionsProps { protocol: Protocol; passageKey: string; isNew: boolean; isUnchanged: boolean; onSave(): void }
+interface ActionsProps { protocol: Protocol; passageKey: string; isNew: boolean; isUnchanged: boolean; message: string; onSave(): void }
 
 // The body is a suffix of the text (splitHeader), so swapping it keeps the header's bytes: `after:` cannot be broken from the card
 const withBody = (text: string, body: string): string => `${text.slice(0, text.length - splitHeader(text).body.length)}${body}`;
 
-// The render the runs use, once per workspace, with its values (#621): in all, no label; in some, which; in none, say so. A workspace where it
-// fails counts as not in
-function conditionOf(text: string, targets: readonly RenderWorkspace[]): string | undefined {
-  const shownIn = targets.filter((target) => {
+// The render the runs use, once per workspace, with its values (#621). A workspace where it fails counts as not in
+const shownIn = (text: string, targets: readonly RenderWorkspace[]): string[] =>
+  targets.filter((target) => {
     const [rendered] = renderPassages([{ id: '', text }], target);
     return rendered.text !== undefined && rendered.text !== '';
-  });
-  if (shownIn.length === targets.length) return undefined;
-  return shownIn.length === 0 ? t('plugins.protocol.inNone') : t('plugins.protocol.onlyIn', { list: shownIn.map((target) => target.name).join(', ') });
+  }).map((target) => target.name);
+
+// In all, no label; in some, which; in none, say so
+function conditionOf(names: readonly string[], all: number): string | undefined {
+  if (names.length === all) return undefined;
+  return names.length === 0 ? t('settings.protocol.inNone') : t('settings.protocol.onlyIn', { list: names.join(', ') });
+}
+
+// #1262: what a removal takes away is the saved text, where it is today
+function deleteMessage(names: readonly string[], all: number): string {
+  if (names.length === 0) return t('settings.protocol.deleteMessage.none');
+  return names.length === all ? t('settings.protocol.deleteMessage') : t('settings.protocol.deleteMessage.some', { list: names.join(', ') });
 }
 
 // The user sees only the body: a file line inside it is counted from the body's first line; one in the header shows without a line
 const errorText = ({ line, message }: TemplateError, bodyLine: number): string =>
-  (line >= bodyLine ? t('plugins.protocol.lineError', { line: line - bodyLine + 1, message }) : message);
+  (line >= bodyLine ? t('settings.protocol.lineError', { line: line - bodyLine + 1, message }) : message);
 
 function saveErrorLines(error: SaveError | undefined, bodyLine: number): string[] {
   if (error === undefined) return [];
@@ -40,34 +48,36 @@ function leftOutLines(saved: ProtocolPassageView | undefined): string[] {
   if (saved === undefined) return [];
   const { bodyLine } = splitHeader(saved.text);
   return Object.entries(saved.errors).flatMap(([workspace, errors]) =>
-    errors.slice(0, 1).map((error) => t('plugins.protocol.leftOutOf', { workspace, error: errorText(error, bodyLine) })));
+    errors.slice(0, 1).map((error) => t('settings.protocol.leftOutOf', { workspace, error: errorText(error, bodyLine) })));
 }
 
-function CardActions({ protocol, passageKey, isNew, isUnchanged, onSave }: ActionsProps) {
+function CardActions({ protocol, passageKey, isNew, isUnchanged, message, onSave }: ActionsProps) {
   return (
     <div className="flex items-center gap-1.5">
-      <Button type="button" size="xs" disabled={isUnchanged} onClick={onSave}>{t('plugins.protocol.save')}</Button>
+      <Button type="button" size="xs" disabled={isUnchanged} onClick={onSave}>{t('settings.protocol.save')}</Button>
       {isNew ? (
-        <Button type="button" size="xs" variant="ghost" onClick={() => protocol.cancel(passageKey)}>{t('plugins.protocol.cancel')}</Button>
+        <Button type="button" size="xs" variant="ghost" onClick={() => protocol.cancel(passageKey)}>{t('settings.protocol.cancel')}</Button>
       ) : (
         <Confirm
-          title={t('plugins.protocol.deleteTitle')} message={t('plugins.protocol.deleteMessage')} confirmLabel={t('plugins.protocol.deleteConfirm')}
-          onConfirm={() => protocol.remove(passageKey)} trigger={<Button type="button" size="xs" variant="ghost">{t('plugins.protocol.delete')}</Button>}
+          title={t('settings.protocol.deleteTitle')} message={message} confirmLabel={t('settings.protocol.deleteConfirm')}
+          onConfirm={() => protocol.remove(passageKey)} trigger={<Button type="button" size="xs" variant="ghost">{t('settings.protocol.delete')}</Button>}
         />
       )}
     </div>
   );
 }
 
-/** The user's passage (#337, handoff 11g): the blue left border of "customized", the body in a textarea that grows with it; the header is the
- * screen's, edited through the variables pane. Saved only by "save" or ⌘S: each save rewrites every workspace's protocol files. */
+/** The user's passage (#337, handoff 11g): the blue left border of "customized", the body in a textarea that grows with it; the header is edited as
+ * text on disk until the variables join the card (#1262). Saved only by "save" or ⌘S: each save rewrites every workspace's protocol files. */
 export function PassageCard({ protocol, after, saved, workspaces }: PassageCardProps) {
   const passageKey = saved?.id ?? newKey(after);
   const savedText = saved?.text ?? newDraft(after);
   const text = protocol.drafts[passageKey] ?? savedText;
   const { body, bodyLine } = useMemo(() => splitHeader(text), [text]);
   const values = useContext(WorkspaceValuesContext);
-  const condition = useMemo(() => conditionOf(text, workspaces.map((name) => renderFor(values, name))), [text, workspaces, values]);
+  const targets = useMemo(() => workspaces.map((name) => renderFor(values, name)), [workspaces, values]);
+  const condition = useMemo(() => conditionOf(shownIn(text, targets), targets.length), [text, targets]);
+  const message = useMemo(() => deleteMessage(shownIn(savedText, targets), targets.length), [savedText, targets]);
   const isUnchanged = text === savedText;
   const save = (): void => {
     if (!isUnchanged) void protocol.save(passageKey);
@@ -80,21 +90,21 @@ export function PassageCard({ protocol, after, saved, workspaces }: PassageCardP
   const errors = [...saveErrorLines(protocol.saveErrors[passageKey], bodyLine), ...leftOutLines(saved)];
   return (
     <article
-      aria-label={saved?.id ?? t('plugins.protocol.newPassage')} onFocus={() => protocol.select(passageKey)}
+      aria-label={saved?.id ?? t('settings.protocol.newPassage')}
       className="flex flex-col gap-1.5 rounded-md border border-l-2 border-l-primary px-3 py-2 text-xs"
     >
       <div className="flex items-center gap-1.5">
         <PencilIcon aria-hidden className="size-3 text-muted-foreground" />
-        <span className="flex-1 font-medium">{t('plugins.protocol.yourPassage')}</span>
+        <span className="flex-1 font-medium">{t('settings.protocol.yourPassage')}</span>
         {condition && <span className="text-muted-foreground">{condition}</span>}
       </div>
       <Textarea
-        aria-label={t('plugins.protocol.body')} value={body} onKeyDown={onKeyDown}
+        aria-label={t('settings.protocol.body')} value={body} onKeyDown={onKeyDown}
         onChange={(event) => protocol.edit(passageKey, withBody(text, event.currentTarget.value))} className="min-h-10 font-mono text-xs md:text-xs"
       />
       {[...new Set(errors)].map((line) => <p key={line} role="alert" className="text-destructive">{line}</p>)}
-      {saved?.orphan && <p className="text-waiting">{t('plugins.protocol.orphan')}</p>}
-      <CardActions protocol={protocol} passageKey={passageKey} isNew={saved === undefined} isUnchanged={isUnchanged} onSave={save} />
+      {saved?.orphan && <p className="text-waiting">{t('settings.protocol.orphan')}</p>}
+      <CardActions protocol={protocol} passageKey={passageKey} isNew={saved === undefined} isUnchanged={isUnchanged} message={message} onSave={save} />
     </article>
   );
 }

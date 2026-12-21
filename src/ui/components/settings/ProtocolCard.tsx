@@ -1,15 +1,14 @@
 import { LockIcon } from 'lucide-react';
 import { Fragment } from 'react';
-import { PassageCard } from '@/components/plugins/PassageCard';
-import { VariableList } from '@/components/plugins/VariableList';
 import { ViewAsSelect } from '@/components/plugins/ViewAsSelect';
+import { PassageCard } from '@/components/settings/PassageCard';
+import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { Button } from '@/components/ui/button';
-import { editErrorKey, type WriteResult } from '@/hooks/use-item-editor';
-import { newKey, passageText, type Protocol, type ProtocolBlockView, type ProtocolRead } from '@/hooks/use-protocol';
-import { type MessageKey, t } from '@/i18n';
+import { newKey, type Protocol, type ProtocolBlockView, type ProtocolRead } from '@/hooks/use-protocol';
+import { t } from '@/i18n';
 
-export interface ProtocolScreenProps { protocol: Protocol; workspaces: readonly string[] }
-interface TemplateProps extends ProtocolScreenProps { read: ProtocolRead }
+export interface ProtocolCardProps { protocol: Protocol; workspaces: readonly string[] }
+interface TemplateProps extends ProtocolCardProps { read: ProtocolRead }
 interface RenderedProps { protocol: Protocol; read: ProtocolRead; workspace: string }
 
 // A Hive block (handoff 11g): locked. One whose tool mcp turns off is left out of every file, so it shows at .45, struck through, with why
@@ -18,8 +17,8 @@ function BlockCard({ block }: { block: ProtocolBlockView }) {
     <article aria-label={block.id} className={`flex flex-col gap-1 rounded-md border bg-muted/40 px-3 py-2 text-xs ${block.off ? 'opacity-45' : ''}`}>
       <div className="flex items-center gap-1.5 text-muted-foreground">
         <LockIcon aria-hidden className="size-3" />
-        <span className="flex-1">{t(block.off ? 'plugins.protocol.leftOutBlock' : 'plugins.protocol.fromHive')}</span>
-        {block.off && block.tool !== undefined && <span>{t('plugins.protocol.toolOff', { tool: block.tool })}</span>}
+        <span className="flex-1">{t(block.off ? 'settings.protocol.leftOutBlock' : 'settings.protocol.fromHive')}</span>
+        {block.off && block.tool !== undefined && <span>{t('settings.protocol.toolOff', { tool: block.tool })}</span>}
       </div>
       <p className={`whitespace-pre-wrap font-mono text-muted-foreground ${block.off ? 'line-through' : ''}`}>{block.stage}</p>
     </article>
@@ -40,7 +39,7 @@ function Template({ protocol, read, workspaces }: TemplateProps) {
           ))}
           {Object.hasOwn(protocol.drafts, newKey(block.id)) && <PassageCard protocol={protocol} after={block.id} workspaces={workspaces} />}
           <Button type="button" size="xs" variant="ghost" className="self-start text-muted-foreground" onClick={() => protocol.insert(block.id)}>
-            {t('plugins.protocol.insert')}
+            {t('settings.protocol.insert')}
           </Button>
         </Fragment>
       ))}
@@ -55,10 +54,10 @@ function Rendered({ protocol, read, workspace }: RenderedProps) {
     (Object.hasOwn(errors, workspace) ? errors[workspace].slice(0, 1).map(({ message }) => ({ id, message })) : []));
   return (
     <>
-      {leftOut.map(({ id, message }) => <p key={id} className="text-destructive text-xs">{t('plugins.protocol.passageLeftOut', { id, message })}</p>)}
+      {leftOut.map(({ id, message }) => <p key={id} className="text-destructive text-xs">{t('settings.protocol.passageLeftOut', { id, message })}</p>)}
       {protocol.renderError && <p role="alert" className="text-destructive text-xs">{t(protocol.renderError)}</p>}
       {protocol.rendered !== undefined && (
-        <pre role="document" aria-label={t('plugins.protocol.rendered', { workspace })} className="whitespace-pre-wrap rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs">
+        <pre role="document" aria-label={t('settings.protocol.rendered', { workspace })} className="whitespace-pre-wrap rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs">
           {protocol.rendered}
         </pre>
       )}
@@ -66,41 +65,23 @@ function Rendered({ protocol, read, workspace }: RenderedProps) {
   );
 }
 
-function Content({ protocol, workspaces }: ProtocolScreenProps) {
+function Content({ protocol, workspaces }: ProtocolCardProps) {
   const { read, loadError, viewAs } = protocol;
   if (loadError !== undefined) return <p role="alert" className="text-destructive text-xs">{t(loadError)}</p>;
-  if (read === undefined) return <p className="text-muted-foreground text-xs">{t('plugins.protocol.loading')}</p>;
+  if (read === undefined) return <p className="text-muted-foreground text-xs">{t('settings.protocol.loading')}</p>;
   if (viewAs !== undefined) return <Rendered protocol={protocol} read={read} workspace={viewAs} />;
   return <Template protocol={protocol} read={read} workspaces={workspaces} />;
 }
 
-/** Screen 11g (#337): the Hive's protocol as locked blocks with the user's passages between them, on #336's routes; with "view as" on a
- * workspace, the text that workspace's runs receive. */
-export function ProtocolScreen({ protocol, workspaces }: ProtocolScreenProps) {
+/** The Hive's protocol as locked blocks with the user's passages between them (#337, in Settings since #1262); with "view as" on a workspace,
+ * the text that workspace's runs receive. */
+export function ProtocolCard({ protocol, workspaces }: ProtocolCardProps) {
   return (
-    <section aria-label={t('plugins.section.protocol')} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-6 py-5">
-      <Content protocol={protocol} workspaces={workspaces} />
-    </section>
-  );
-}
-
-/** The right pane on the protocol screen (#337): "view as", its hint, then the selected passage's variables. A value lands in that passage's
- * draft and is saved with it; nothing reaches the server from here. */
-export function ProtocolPane({ protocol, workspaces }: ProtocolScreenProps) {
-  const { selected } = protocol;
-  const text = selected === undefined ? undefined : passageText(protocol, selected);
-  const onApply = (result: WriteResult): MessageKey | undefined => {
-    if (!result.ok) return editErrorKey(result.error.message);
-    if (selected !== undefined) protocol.edit(selected, result.text);
-    return undefined;
-  };
-  return (
-    <>
-      <ViewAsSelect value={protocol.viewAs} workspaces={workspaces} onChange={protocol.setViewAs} isHinted={false} />
-      <p className="border-b px-3 py-2 text-muted-foreground text-xs">{t('plugins.protocol.viewAsHint')}</p>
-      {text === undefined
-        ? <p className="p-3 text-muted-foreground text-xs">{t('plugins.protocol.selectHint')}</p>
-        : <VariableList key={selected} text={text} workspaces={workspaces} onApply={onApply} />}
-    </>
+    <SettingsGroup
+      title="settings.protocol.title" hint="settings.protocol.meta"
+      action={<ViewAsSelect value={protocol.viewAs} workspaces={workspaces} onChange={protocol.setViewAs} isInline />}
+    >
+      <div className="flex flex-col gap-2"><Content protocol={protocol} workspaces={workspaces} /></div>
+    </SettingsGroup>
   );
 }

@@ -1,16 +1,12 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { McpScreen } from '@/components/plugins/McpScreen';
-import { usePlugins } from '@/hooks/use-plugins';
+import { McpCards } from '@/components/settings/McpCards';
 import { setLanguage } from '@/i18n';
 import { MCP_READ, stubMcp, withServer } from './mcp-fixtures';
 import { CATALOGUE, json, WORKSPACES } from './plugins-fixtures';
 
-function Screen() {
-  const plugins = usePlugins(true);
-  return <McpScreen plugins={plugins} workspaces={WORKSPACES} />;
-}
+const Screen = () => <McpCards workspaces={WORKSPACES} onSwitched={() => undefined} />;
 const FIGMA = { name: 'figma', url: 'http://127.0.0.1:3845/mcp', authHeader: 'Authorization', on: true };
 const nameField = (form: HTMLElement): HTMLElement => within(form).getByRole('textbox', { name: 'nome' });
 
@@ -27,7 +23,7 @@ test('the first read shows a loading line; a failed one says so (#334)', async (
 test('the route lists the sixteen tools and the servers: a locked tool with its lock, an optional one with its switch, each server with its state (#334)', async () => {
   stubMcp();
   render(<Screen />);
-  const tools = await screen.findByRole('region', { name: 'ferramentas da hive' });
+  const tools = await screen.findByRole('region', { name: 'ferramentas do Hive' });
   expect(within(tools).getAllByRole('listitem')).toHaveLength(16);
   expect(within(tools).getAllByRole('switch').map((s) => s.getAttribute('aria-label'))).toEqual(['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'hive_update', 'benchmark_list', 'benchmark_get', 'benchmark_draft']);
   expect(within(tools).getByRole('img', { name: 'sem ela a sessão para sem avisar' })).toBeInTheDocument();
@@ -129,6 +125,6 @@ test('a failed read offers to try again, and the retry reads the route again (#3
   const retry = await screen.findByRole('button', { name: 'tentar de novo' });
   fails = false;
   await user.click(retry);
-  expect(await screen.findByRole('region', { name: 'ferramentas da hive' })).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'ferramentas do Hive' })).toBeInTheDocument();
   expect(screen.queryByText('não foi possível ler as ferramentas e os servidores')).not.toBeInTheDocument();
 });

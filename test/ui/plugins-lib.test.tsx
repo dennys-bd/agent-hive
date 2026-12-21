@@ -47,10 +47,9 @@ test('usageText: the stages first, then each caller by name, comma-joined; — w
   expect(usageText(build, CATALOGUE)).toBe('etapa build, chamada por spec');
 });
 
-test("sectionOfScreen: a list's section, an item's kind, and mcp and protocol as themselves (#313)", () => {
+test("sectionOfScreen: a list's section, an item's kind (#313)", () => {
   expect(sectionOfScreen({ kind: 'list', section: 'specialists' }, CATALOGUE)).toBe('specialists');
   expect(sectionOfScreen({ kind: 'item', id: 'hive:architect' }, CATALOGUE)).toBe('specialists');
-  expect(sectionOfScreen({ kind: 'protocol' }, CATALOGUE)).toBe('protocol');
   expect(sectionOfScreen({ kind: 'item', id: 'hive:gone' }, CATALOGUE)).toBeUndefined();
 });
 
@@ -80,7 +79,7 @@ test('savedLabel: the time today, the short date and the time on another day (#3
 
 test("an update screen belongs to its item: its section is the item kind's, and itemIdOf names the item for it as for the item screen (#325)", () => {
   expect(sectionOfScreen({ kind: 'update', id: 'hive:architect', version: 'mine' }, CATALOGUE)).toBe('specialists');
-  expect([itemIdOf({ kind: 'update', id: 'hive:plan', version: 'mine' }), itemIdOf({ kind: 'item', id: 'hive:plan' }), itemIdOf({ kind: 'mcp' })]).toEqual(['hive:plan', 'hive:plan', undefined]);
+  expect([itemIdOf({ kind: 'update', id: 'hive:plan', version: 'mine' }), itemIdOf({ kind: 'item', id: 'hive:plan' }), itemIdOf({ kind: 'list', section: 'skills' })]).toEqual(['hive:plan', 'hive:plan', undefined]);
 });
 
 test('versionToOpen: the chosen version while the item lists it, the original unless the item is user-created, else openVersionOf (#320, decision 9)', () => {

@@ -1,3 +1,4 @@
+import { useProtocol } from '@/hooks/use-protocol';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -46,7 +47,7 @@ function Page({ draft, view }: { draft: SettingsDraft; view: SettingsView }) {
   };
   return (
     <SectionContent
-      section={view.section} draft={draft} info={info} language={view.language} source={draft.sources.find((s) => s.id === view.source)}
+      section={view.section} protocol={useProtocol(false)} draft={draft} info={info} language={view.language} source={draft.sources.find((s) => s.id === view.source)}
       flow={flow} tours={TOURS} onLanguage={vi.fn()} onChange={vi.fn()} onCapSaved={vi.fn()} onOpenWorkspaces={vi.fn()} onOpenRules={vi.fn()}
     />
   );

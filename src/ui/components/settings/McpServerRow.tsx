@@ -9,10 +9,10 @@ const COLUMNS = 'grid grid-cols-[160px_minmax(0,1fr)_200px_120px_40px] items-cen
 const ALL = '*'; // "all workspaces": Radix refuses '' as an item's value, and no workspace may be named `*` (WORKSPACE_NAME)
 // Colour only for status: connected green, not responding red; off and checking stay neutral
 const STATE_LOOK: Record<Row['state'], { label: MessageKey; dot: string; text: string }> = {
-  connected: { label: 'plugins.mcp.state.connected', dot: 'bg-working', text: 'text-working' },
-  no_answer: { label: 'plugins.mcp.state.no_answer', dot: 'bg-destructive', text: 'text-destructive' },
-  off: { label: 'plugins.mcp.state.off', dot: 'bg-muted-foreground', text: 'text-muted-foreground' },
-  checking: { label: 'plugins.mcp.state.checking', dot: 'border border-muted-foreground', text: 'text-muted-foreground' },
+  connected: { label: 'settings.mcp.state.connected', dot: 'bg-working', text: 'text-working' },
+  no_answer: { label: 'settings.mcp.state.no_answer', dot: 'bg-destructive', text: 'text-foreground' },
+  off: { label: 'settings.mcp.state.off', dot: 'bg-muted-foreground', text: 'text-muted-foreground' },
+  checking: { label: 'settings.mcp.state.checking', dot: 'border border-muted-foreground', text: 'text-muted-foreground' },
 };
 
 /** A server's target on one line: the command and its args joined by spaces, or the URL. */
@@ -28,7 +28,7 @@ export function ScopeSelect({ scope, workspaces, label, onChange }: ScopeSelectP
       <SelectTrigger size="sm" aria-label={label} className="h-7 justify-self-start text-xs"><SelectValue /></SelectTrigger>
       <SelectContent>
         <SelectItem value={ALL}>{t('plugins.list.allWorkspaces')}</SelectItem>
-        {choices.map((workspace) => <SelectItem key={workspace} value={workspace}>{t('plugins.mcp.only', { workspace })}</SelectItem>)}
+        {choices.map((workspace) => <SelectItem key={workspace} value={workspace}>{t('settings.mcp.only', { workspace })}</SelectItem>)}
       </SelectContent>
     </Select>
   );
@@ -41,15 +41,15 @@ interface McpServerRowProps { server: Row; workspaces: readonly string[]; onEdit
 export function McpServerRow({ server, workspaces, onEdit, onChange }: McpServerRowProps) {
   const look = STATE_LOOK[server.state];
   return (
-    <li className={`${COLUMNS} border-b px-3.5 py-2 text-sm last:border-b-0`}>
+    <li className={`${COLUMNS} border-b px-5 py-2 text-sm last:border-b-0`}>
       <button
-        type="button" aria-label={t('plugins.mcp.edit', { name: server.name })} onClick={onEdit}
+        type="button" aria-label={t('settings.mcp.edit', { name: server.name })} onClick={onEdit}
         className="col-span-2 grid grid-cols-subgrid items-center rounded-md py-0.5 text-left hover:bg-accent/60"
       >
         <span className="truncate font-medium">{server.name}</span>
         <span className="truncate font-mono text-muted-foreground text-xs">{targetOf(server)}</span>
       </button>
-      <ScopeSelect scope={server.workspace} workspaces={workspaces} label={t('plugins.mcp.scopeOf', { name: server.name })} onChange={(workspace) => onChange({ ...server, workspace })} />
+      <ScopeSelect scope={server.workspace} workspaces={workspaces} label={t('settings.mcp.scopeOf', { name: server.name })} onChange={(workspace) => onChange({ ...server, workspace })} />
       <span className={`flex items-center gap-1.5 text-xs ${look.text}`}><span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${look.dot}`} />{t(look.label)}</span>
       <span className="flex justify-end"><Switch checked={server.on} aria-label={server.name} onCheckedChange={(on) => onChange({ ...server, on })} /></span>
     </li>
