@@ -244,7 +244,9 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
   if ('error' in written) return { status: written.status, message: written.error };
   const merge = mergesToo(deps, current, goal, body); // #1240
   const delivered = delivery === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {
-    checkout: delivery.checkout, repositoryId: delivery.docs.id, base: delivery.docs.defaultBranch, onDefault: delivery.onDefault, ...sourceDeliveryWords(goal.key, goal.task.item.title, checkoutKind(delivery.checkout)),
+    checkout: delivery.checkout, repositoryId: delivery.docs.id, base: delivery.docs.defaultBranch, onDefault: delivery.onDefault,
+    // readGoal set the key only when writesOwnSource held, so the 'jira' fallback is never taken; it keeps the type narrow
+    ...sourceDeliveryWords(goal.key, goal.task.item.title, checkoutKind(delivery.checkout), writesOwnSource(own) ? own.type : 'jira'),
   }, recorded);
   if (delivered !== undefined) return { status: HTTP_BAD_GATEWAY, message: delivered };
   await record(DONE_KEY, written.root);

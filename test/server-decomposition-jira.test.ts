@@ -10,7 +10,7 @@ import { registerDecompositionRoutes } from '../src/server-decomposition.js';
 import { CREATE_PULL_REQUEST, PROJECT_FIELDS, REPOSITORY_BRANCH } from '../src/sources/github-queries.js';
 import { worktreePath } from '../src/worktree.js';
 import type { BlockerChange, CombConfig, DecompositionPreview, Exec, HiveEvent, Source, SourceConfig, Stage, State, Task, Transition } from '../src/types.js';
-import { fakeGqlJson, fakeLog, GITHUB_ENTRY, goneItem, JIRA_ENTRY } from './fakes.js';
+import { CLICKUP_ENTRY, fakeGqlJson, fakeLog, GITHUB_ENTRY, goneItem, JIRA_ENTRY } from './fakes.js';
 import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { EXAMPLE } from './fixtures/decomposition.js';
@@ -18,8 +18,8 @@ import { flowed, mainFlows } from './fixtures/main-flow.js';
 import { until } from './pr-server.js';
 import { tempDir } from './temp-dir.js';
 
-// The decomposition's routes with a Jira goal (#832): its own source is a fake Source, git and GitHub (the file's delivery) are fakes, and
-// every dispatched event is recorded rather than reduced. The GitHub goal's cases stay in server-decomposition.test.ts.
+// The decomposition's routes with a goal in its own source (#832: Jira; #1260: ClickUp): that source is a fake Source, git and GitHub (the file's
+// delivery) are fakes, and every dispatched event is recorded rather than reduced. The GitHub goal's cases stay in server-decomposition.test.ts.
 
 const SLUG = 'hive-abc-1-site';
 const SINCE = '2026-11-18T10:00:00.000Z';
@@ -51,14 +51,14 @@ function fakeSource() {
   return { source, made, related, comments };
 }
 
-async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN, onApprove: Stage['onApprove'] = ['createTasks']) {
+async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN, onApprove: Stage['onApprove'] = ['createTasks'], goal: Task = GOAL) {
   const stages: Stage[] = [{ name: 'spec', from: { tickets: ['To Do'] }, prompt: '/hive:spec {url}' }, { name: 'goal', from: { tickets: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true, onApprove }];
   const transitions: Transition[] = [{ from: 'goal', to: 'spec', when: 'approved' }];
   const repo = await realpath(await tempDir(t, 'hive-832-'));
   const worktree = worktreePath(HOST_PATHS, repo, SLUG);
   await mkdir(worktree, { recursive: true });
   await writeFile(join(worktree, 'decomposition.md'), EXAMPLE);
-  let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(stages, transitions), tasks: [GOAL] }, GOAL.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: PENDING });
+  let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(stages, transitions), tasks: [goal] }, goal.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: PENDING });
   const comb: CombConfig = {
     prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources, commands: [],
     flows: mainFlows(stages, transitions),
@@ -88,7 +88,7 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
   registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, exec, gql, log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
   const server = app.listen(0);
   t.after(() => server.close());
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(GOAL.item.itemId))}/decomposition`;
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(goal.item.itemId))}/decomposition`;
   return { url, events, calls, jira, merged, state: () => state };
 }
 
@@ -151,4 +151,27 @@ test('a Jira goal in a stage that also merges: its PR joins the task, merges, th
   assert.equal((await post(s.url, CHOICE)).status, 200);
   await until(async () => s.state().tasks[0]?.stage === 'spec');
   assert.deepEqual([s.merged, stepsOf(s.events).filter((step) => step === 'decompositionPr' || step === 'approve')], [['https://github.com/acme/docs/pull/300'], ['decompositionPr', 'approve']]);
+});
+
+// #1260: a ClickUp goal, under the name the fake source answers to
+const CLICKUP_GOAL: Task = { ...GOAL, item: { itemId: 'tickets:86a1', id: 'CU-86a1', title: 'Site for XPTO', body: '', url: 'https://app.clickup.com/t/86a1', source: 'tickets' } };
+const CLICKUP_TICKETS: SourceConfig = { ...CLICKUP_ENTRY, name: 'tickets' };
+
+test('GET on a ClickUp goal lists only its own source, with its statuses and the suggested column, and counts no root issue (#1260)', async (t) => {
+  const { url, calls } = await routes(t, [CLICKUP_TICKETS], undefined, undefined, CLICKUP_GOAL);
+  const read = (await (await fetch(url)).json()) as DecompositionPreview;
+  assert.deepEqual([read.sources, read.issues, read.blockers], [[{ name: 'tickets', statuses: ['To Do', 'Goals'], column: 'To Do' }], 6, 3]);
+  assert.equal(calls.some((c) => c.query === PROJECT_FIELDS), false, 'no GitHub source is read');
+});
+
+test('POST on a ClickUp goal writes the tree under its shown id, records each step as its own id, delivers with the ClickUp words, records done and approves (#1260)', async (t) => {
+  const { url, events, calls, jira } = await routes(t, [CLICKUP_TICKETS], undefined, undefined, CLICKUP_GOAL);
+  const res = await post(url, CHOICE);
+  assert.deepEqual([res.status, await res.json()], [200, { ok: true }]);
+  assert.deepEqual(stepsOf(events), ['design=86a1', '1=10101', '1.1=10102', '1.2=10103', '2=10104', '2.1=10105', '2.2=10106', 'pr=300', 'done=86a1', 'approve']);
+  assert.equal(jira.made[0]?.parent, 'tickets:86a1');
+  assert.match(jira.made[0]?.body ?? '', /^Parent: CU-86a1$/m);
+  assert.equal(jira.related.length, 3, 'a ClickUp source always writes its blockers');
+  const [pr] = calls.filter((c) => c.query === CREATE_PULL_REQUEST).map((c) => c.variables);
+  assert.deepEqual([pr?.title, String(pr?.body).includes('Its tasks are in ClickUp already')], ['docs: decomposition for CU-86a1: Site for XPTO', true]);
 });

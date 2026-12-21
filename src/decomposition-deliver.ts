@@ -3,6 +3,7 @@
 // Design: links point at and where the delivery commits, pushes and opens its PR, or its merge request on GitLab. A file git ignores is
 // delivered by no PR: it stays local (#741). Git through execFile with argv arrays; GitLab through the host's account, never glab.
 import { PR_KEY, type Recorded } from './decomposition.js';
+import type { OwnSourceType } from './decomposition-write-source.js';
 import { readRepository, type WriteDeps } from './decomposition-write.js';
 import type { GitlabApi } from './gitlab/api.js';
 import { type GitlabAccess, openMergeRequest, readProject } from './gitlab/merge-requests.js';
@@ -182,10 +183,13 @@ export function hiveDeliveryWords(ref: string, title: string, kind: HostKind, li
   return { title: line, commit: line, body: deliveryBody(kind === 'gitlab' && link !== undefined ? link : ref, 'Its tasks are in the Hive', kind) };
 }
 
-// #832: a Jira goal has no owner/repo#n: the PR names its key and title, and its issues are in Jira
-export function sourceDeliveryWords(key: string, title: string, kind: HostKind): DeliveryWords {
+// The words a source goal's PR body says its tasks are in (#832, #1260), by the source's type
+const SOURCE_PLACE: Readonly<Record<OwnSourceType, string>> = { jira: 'Its issues are in Jira already', clickup: 'Its tasks are in ClickUp already' };
+
+// #832: a goal in its own source has no owner/repo#n: the PR names its shown id and title, and where its tasks are (#1260: Jira or ClickUp)
+export function sourceDeliveryWords(key: string, title: string, kind: HostKind, type: OwnSourceType): DeliveryWords {
   const line = `docs: decomposition for ${key}: ${title}`;
-  return { title: line, commit: line, body: deliveryBody(key, 'Its issues are in Jira already', kind) };
+  return { title: line, commit: line, body: deliveryBody(key, SOURCE_PLACE[type], kind) };
 }
 
 // The file's own changes only: a hand edit in the editor pane is committed, nothing else of the checkout slips in
