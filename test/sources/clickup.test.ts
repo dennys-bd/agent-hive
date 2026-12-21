@@ -48,6 +48,7 @@ test('with no credential every read rejects not connected before any call, and s
   const runs: Promise<unknown>[] = [
     source.listItems(), source.resolveFields(), source.settingsOptions(), source.item('a', ''), source.setColumn('a', 'To Do'), source.comments?.('a') ?? Promise.resolve(),
     source.findBlockers?.('a', 'x') ?? Promise.resolve(), source.relate?.('a', { action: 'add', kind: 'blockedBy', ref: 'CU-b' }) ?? Promise.resolve(),
+    source.setRelation?.('a', { action: 'add', type: 'linked', direction: 'outward', ref: 'CU-b' }) ?? Promise.resolve(),
   ];
   for (const run of runs) await assert.rejects(run, (err: unknown) => isNotConnected(err) && err.source === `clickup:${TEAM}`);
   assert.deepEqual(await source.stored?.(), []);
@@ -258,4 +259,17 @@ test('relate answers the task as listed now, and no entry for one that is not li
   assert.deepEqual([uncited?.entry, uncited?.blockers.blockedBy.length], [undefined, 1]);
   assert.equal((await write(await seeded([task('a', 1), task('b', 1)]), { archived: true }))?.entry, undefined);
   assert.equal((await write(await seeded([]), {}))?.entry, undefined, 'a task with no row is not in the listing');
+});
+
+test('setRelation links two tasks and answers the task as listed now, each linked task named from the store; the source has no link types (#1257)', async () => {
+  const db = await seeded([task('a', 1, { linked_tasks: [{ task_id: 'a', link_id: 'c' }] }), task('b', 1), task('c', 1)]);
+  const both = [{ task_id: 'a', link_id: 'c' }, { task_id: 'a', link_id: 'b' }];
+  const { call } = fakeClickupApi({
+    'GET /v2/task/a': [task('a', 1, { linked_tasks: [both[0]] }), task('a', 1, { linked_tasks: both })], 'POST /v2/task/a/link/b': [{}], 'GET /v2/task/b': [task('b', 1)],
+  });
+  const source = adapter({ call, db });
+  const written = await source.setRelation?.('a', { action: 'add', type: 'linked', direction: 'outward', ref: 'CU-b' });
+  assert.deepEqual(written?.relations.map((r) => [r.id, r.title]), [['CU-b', 'Task b'], ['CU-c', 'Task c']]);
+  assert.deepEqual(written?.entry?.item.relations, written?.relations);
+  assert.equal(source.linkTypes, undefined);
 });
