@@ -4,6 +4,7 @@ import type { ClickupCredential } from '../../src/credentials.js';
 import { openReadModel, type ReadModel } from '../../src/read-model/db.js';
 import { isNotConnected, SourceRateLimitError } from '../../src/source-errors.js';
 import { ClickupHttpError } from '../../src/sources/clickup-fetch.js';
+import { storedOutside } from '../../src/sources/clickup-outside.js';
 import type { ClickupCall, ClickupTask } from '../../src/sources/clickup-queries.js';
 import { lostReason, passScope } from '../../src/sources/clickup-sync.js';
 import { type ClickupSourceConfig, createClickupSource } from '../../src/sources/clickup.js';
@@ -197,8 +198,62 @@ test('a status the task\'s List lacks rejects naming both, and nothing is read b
   assert.deepEqual(fake.sent, ['PUT /v2/task/a', 'PUT /v2/task/z', 'PUT /v2/task/a']);
 });
 
-test('apply refuses every action, naming it (#1247)', async () => {
-  await assert.rejects(adapter({}).apply('a', { type: 'archive' }, ''), { message: '"archive" is not an action of a clickup source' });
+const SUB = (id: string, parent: string): ClickupTask => task(id, 1, { parent });
+const CLOSED_LIST = { ...LIST, statuses: [...STATUSES.slice(0, 2), { status: 'Shipped', type: 'closed', orderindex: 2 }] };
+
+test('close moves the task to the closed status of its own List, whatever its name (#1250)', async () => {
+  const db = await seeded([task('a', 1, { custom_id: 'WEB-7' })]);
+  const fake = fakeClickupApi({ 'GET /v2/task/a': [task('a', 2), task('a', 5, inStatus('Shipped'))], 'GET /v2/list/901': [CLOSED_LIST], 'PUT /v2/task/a': [{}] });
+  await adapter({ call: fake.call, db }).apply('a', { type: 'close', reason: 'wontDo', duplicateOf: 3 }, '');
+  assert.deepEqual([fake.sent, fake.bodies], [['GET /v2/task/a', 'GET /v2/list/901', 'PUT /v2/task/a', 'GET /v2/task/a'], [{ status: 'Shipped' }]]);
+});
+
+test('close rejects naming the task when its List has no closed status, and a 404 propagates (#1250)', async () => {
+  const db = await seeded([task('a', 1, { custom_id: 'WEB-7' })]);
+  const open = { ...LIST, statuses: STATUSES.slice(0, 2) };
+  const gone = new ClickupHttpError(404, 'ITEM_015');
+  const fake = fakeClickupApi({ 'GET /v2/task/a': [task('a', 2), gone], 'GET /v2/task/z': [task('z', 2)], 'GET /v2/list/901': [open, open] });
+  const source = adapter({ call: fake.call, db });
+  await assert.rejects(source.apply('a', { type: 'close' }, ''), { message: 'WEB-7: its ClickUp list has no closed status' });
+  await assert.rejects(source.apply('z', { type: 'close' }, ''), { message: 'CU-z: its ClickUp list has no closed status' });
+  await assert.rejects(source.apply('a', { type: 'close' }, ''), (err) => err === gone);
+});
+
+test('delete sends DELETE and drops the task with its stored descendants at any depth, not a sibling (#1250)', async () => {
+  const db = await seeded([task('a', 1), SUB('b', 'a'), SUB('c', 'b'), task('d', 1)]);
+  const fake = fakeClickupApi({ 'GET /v2/task/a': [task('a', 2)], 'DELETE /v2/task/a': [{}] });
+  await adapter({ call: fake.call, db }).apply('a', { type: 'delete' }, '');
+  assert.deepEqual(fake.sent, ['GET /v2/task/a', 'DELETE /v2/task/a']);
+  assert.deepEqual(db.items.items(ROWS, ['a', 'b', 'c', 'd']).map((s) => s.item.nodeId), ['d']);
+  // a task that waits on one of them finds it done, not missing (#1255)
+  const outside = storedOutside({ db, source: ROWS, scope: KEY });
+  assert.deepEqual([...outside].map(([id, e]) => [id, e.key, e.isDone, e.isGone]).sort(), [['a', 'CU-a', true, true], ['b', 'CU-b', true, true], ['c', 'CU-c', true, true]]);
+});
+
+test('archive sends archived true and drops only the task\'s row, its children stay (#1250)', async () => {
+  const db = await seeded([task('a', 1), SUB('b', 'a')]);
+  const fake = fakeClickupApi({ 'GET /v2/task/a': [task('a', 2)], 'PUT /v2/task/a': [{}] });
+  await adapter({ call: fake.call, db }).apply('a', { type: 'archive' }, '');
+  assert.deepEqual([fake.sent, fake.bodies], [['GET /v2/task/a', 'PUT /v2/task/a'], [{ archived: true }]]);
+  assert.deepEqual(db.items.items(ROWS, ['a', 'b']).map((s) => s.item.nodeId), ['b']);
+  const outside = storedOutside({ db, source: ROWS, scope: KEY });
+  assert.deepEqual([...outside].map(([id, e]) => [id, e.isDone, e.isGone]), [['a', true, false]]);
+});
+
+test('a task ClickUp no longer has is only dropped by a delete or an archive, with its stored children, and nothing is written (#1250)', async () => {
+  const db = await seeded([task('a', 1), SUB('c', 'a'), task('b', 1)]);
+  const gone = new ClickupHttpError(404, 'ITEM_015');
+  const fake = fakeClickupApi({ 'GET /v2/task/a': [gone], 'GET /v2/task/b': [gone] });
+  const source = adapter({ call: fake.call, db });
+  await source.apply('a', { type: 'delete' }, '');
+  await source.apply('b', { type: 'archive' }, '');
+  assert.deepEqual(fake.sent, ['GET /v2/task/a', 'GET /v2/task/b']);
+  assert.deepEqual(db.items.items(ROWS, ['a', 'b', 'c']), []);
+  assert.deepEqual([...storedOutside({ db, source: ROWS, scope: KEY })].map(([id, e]) => [id, e.isGone]).sort(), [['a', true], ['b', true], ['c', true]]);
+});
+
+test('remove is no action of a clickup source (#1250)', async () => {
+  await assert.rejects(adapter({}).apply('a', { type: 'remove' }, ''), { message: '"remove" is not an action of a clickup source' });
 });
 
 test('settingsOptions answers the scope\'s statuses in order, and a lost scope rejects as listItems does (#1247)', async () => {

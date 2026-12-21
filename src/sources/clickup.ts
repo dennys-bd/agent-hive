@@ -3,8 +3,9 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { BlockerChange, BlockerRef, BlockerWrite, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import type { BlockerChange, BlockerRef, BlockerWrite, ItemAction, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
 import { isEcode, isNotFound } from './clickup-fetch.js';
+import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
@@ -136,6 +137,15 @@ async function setColumn(ctx: Context, itemId: string, column: string): Promise<
   storeOverOwnRow(ctx, source, itemId, clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId)));
 }
 
+// reason and duplicateOf have no ClickUp counterpart: every close is the move to the List's closed status, as Jira's. Remove has no Project to leave
+async function apply(ctx: Context, itemId: string, action: ItemAction): Promise<void> {
+  const { deps, scope } = ctx;
+  const actionCtx = { call: deps.call, source: rowsOf(ctx, await account(ctx)), scope: scopeKey(scope), ...(deps.items === undefined ? {} : { db: deps.items.db }) };
+  if (action.type === 'close') return close(actionCtx, itemId, (column) => setColumn(ctx, itemId, column));
+  if (action.type === 'delete' || action.type === 'archive') return leave(actionCtx, itemId, action.type);
+  throw new Error(`"${action.type}" is not an action of a clickup source`);
+}
+
 async function settingsOptions(ctx: Context): Promise<string[]> {
   await account(ctx);
   const read = await readLiveScope(ctx.deps.call, ctx.scope);
@@ -169,8 +179,8 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
   return relate(relations(ctx, await account(ctx)), itemId, change);
 }
 
-/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, write its dependencies
- * (#1255) and read its comments. */
+/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, close, delete or archive it
+ * (#1250), write its dependencies (#1255) and read its comments. */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
   return {
@@ -179,8 +189,7 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     stored: () => stored(ctx),
     item: (itemId) => item(ctx, itemId),
     setColumn: (itemId, column) => setColumn(ctx, itemId, column),
-    // the parser already refuses them all: close, delete and archive are #1250's
-    apply: async (_itemId, action) => { throw new Error(`"${action.type}" is not an action of a clickup source`); },
+    apply: (itemId, action) => apply(ctx, itemId, action),
     settingsOptions: () => settingsOptions(ctx),
     comments: (itemId) => comments(ctx, itemId),
     relate: (itemId, change) => related(ctx, itemId, change),
