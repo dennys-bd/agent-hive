@@ -6,7 +6,7 @@ import { readListStatuses } from './clickup-structure.js';
 
 // The writes of a ClickUp source's actions (#1250), one module per capability as the adapter's design asks: clickup.ts only composes them.
 /** What an action runs on: the call and the rows of its source, which absent (headless) leaves nothing to drop. */
-export interface ActionContext { call: ClickupCall; db?: Pick<ReadModel, 'items' | 'scope' | 'setScope'>; source: string; scope: string }
+export interface ActionContext { call: ClickupCall; db?: Pick<ReadModel, 'items' | 'scope' | 'setScope' | 'transaction'>; source: string; scope: string }
 
 const keyOf = ({ db, source }: ActionContext, id: string): string => db?.items.items(source, [id])[0]?.item.key ?? `CU-${id}`;
 
@@ -60,17 +60,21 @@ function drop(ctx: ActionContext, ids: string[], readAt: string): void {
   const { db, source, scope } = ctx;
   if (db === undefined) return;
   const stored = new Map(db.items.items(source, ids).map((s) => [s.item.nodeId, s.item]));
-  db.items.removeItems(source, ids);
-  for (const id of ids) {
-    const row = stored.get(id);
-    const entry: OutsideTask = { key: row?.key ?? shownId(id), title: textOf(row?.data.title) ?? '', isDone: true, isGone: true, updatedAt: '', readAt };
-    putOutside({ db, source, scope }, id, entry);
-  }
+  db.transaction(() => { // one write, so a waiter never finds the task with neither a row nor an entry
+    db.items.removeItems(source, ids);
+    for (const id of ids) {
+      const row = stored.get(id);
+      const entry: OutsideTask = { key: row?.key ?? shownId(id), title: textOf(row?.data.title) ?? '', isDone: true, isGone: true, updatedAt: '', readAt };
+      putOutside({ db, source, scope }, id, entry);
+    }
+  });
 }
 
 function dropArchived(ctx: ActionContext, id: string, read: ClickupTask, readAt: string): void {
   const { db, source, scope } = ctx;
   if (db === undefined) return;
-  db.items.removeItems(source, [id]);
-  putOutside({ db, source, scope }, id, outsideOf(id, { ...read, archived: true }, readAt));
+  db.transaction(() => {
+    db.items.removeItems(source, [id]);
+    putOutside({ db, source, scope }, id, outsideOf(id, { ...read, archived: true }, readAt));
+  });
 }
