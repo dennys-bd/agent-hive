@@ -146,11 +146,10 @@ test('item answers listing in an uncited column, with that column (#567)', async
   assert.ok(!calls.includes('items'));
 });
 
-test('item answers filter for a node the other rules reject, one a blocked rule rejects, and an epic under hide; each keeps its entry (#567)', async () => {
+test('item answers filter for a node the other rules reject, and one a blocked rule rejects; each keeps its entry (#567)', async () => {
   const cases: [ReturnType<typeof specWith>, GhItemNode][] = [
     [specWith({ filter: HIVE }), itemNode(1, 'Ready')],
     [specWith({ filter: [{ field: 'blocked', op: 'none' }] }), itemNode(1, 'Ready', T1, BLOCKED_9)],
-    [specWith({ epics: 'hide' }), itemNode(1, 'Ready', T1, EPIC)],
   ];
   for (const [spec, node] of cases) {
     const { read, calls } = await adapterItem(spec, node);

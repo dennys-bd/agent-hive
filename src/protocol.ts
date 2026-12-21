@@ -9,6 +9,10 @@ const FROM_THE_HIVE = 'This text comes from the Hive, the app that runs this ses
 const RESULT_LINE =
   'If the work produced something later stages need (a spec path, a plan path…), pass it to `hive_done` as `result`, e.g. `{ "spec": "docs/hive/specs/x-design.md" }`.';
 
+// #1262: which of the two to write, and where; the format itself is the tool's schema
+const HANDOFF_LINE =
+  'A brief says what to do, before the work; a handoff says what was done, after it. Save and read both with `hive_handoff`, which writes their format; never put a secret or a path of this machine in one.';
+
 // #433: records are deduplicated by URL, so reporting a PR that was already open is safe
 const PR_LINE =
   'When you open a pull request for this task, or find one already open for its branch, call `hive_pr` with its URL, once per PR.';
@@ -42,7 +46,7 @@ const UNDO_LINE =
   'Before a large or risky change, commit the work that passes, so the attempt can be thrown away with git; try an experiment you may discard in a separate worktree.';
 
 // #336: one id per paragraph or rule of the text, the same in both kinds, so one anchor serves both files
-export const PROTOCOL_BLOCKS = ['intro', 'task', 'update', 'done', 'result', 'pr', 'ask', 'stop', 'remember', 'why', 'undo'] as const;
+export const PROTOCOL_BLOCKS = ['intro', 'task', 'update', 'done', 'result', 'handoff', 'pr', 'ask', 'stop', 'remember', 'why', 'undo'] as const;
 export type ProtocolBlockId = (typeof PROTOCOL_BLOCKS)[number];
 export const PROTOCOL_KINDS = ['stage', 'session', 'local'] as const;
 export type ProtocolKind = (typeof PROTOCOL_KINDS)[number];
@@ -71,6 +75,7 @@ const TEXTS: Record<ProtocolBlockId, Omit<ProtocolBlock, 'id'>> = {
     ].join('\n'),
   },
   result: same(RESULT_LINE), // no local: hive_done's
+  handoff: same(HANDOFF_LINE), // no local: hive_handoff needs a task, and it is locked, so no tool switch
   pr: same(PR_LINE), // no local: hive_pr is not registered for a local session, and no tool switch, since it is locked
   ask: { stage: askLines(' without `hive_done`').join('\n'), session: askLines('').join('\n'), local: askLines('').join('\n') },
   stop: { stage: `If the task will not be done, call \`hive_stop\` instead of \`hive_done\`: ${STOP_RULES}`, session: `Call \`hive_stop\` only when the user asks for it: ${STOP_RULES}` },

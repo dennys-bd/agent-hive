@@ -264,15 +264,6 @@ function useOriginal(item: CatalogueItem | undefined, read: ItemRead | undefined
   return id === undefined ? undefined : originals[id];
 }
 
-// A refused edit's copy (decision 15): template-edit answers the parser's English, which never reaches the UI
-const EDIT_ERRORS: readonly [RegExp, MessageKey][] = [
-  [/ is not declared$/, 'plugins.variables.error.undeclared'],
-  [/ is already declared$/, 'plugins.variables.error.taken'],
-  [/a name is a letter|is built in|is not a name a variable can take/, 'plugins.variables.error.badName'],
-];
-/** A refused template edit as copy; the protocol's variables pane (#337) maps its refusals the same way. */
-export const editErrorKey = (message: string): MessageKey => EDIT_ERRORS.find(([pattern]) => pattern.test(message))?.[1] ?? 'plugins.variables.error.invalid';
-
 const NO_FILE: EditResult = { ok: false, error: { line: 1, message: 'no file is open' } };
 type TextEdits = Pick<ItemEditor, 'move' | 'insertChain' | 'replaceChain' | 'removeChain'>;
 
@@ -302,7 +293,8 @@ interface EditTarget {
 // forced edit writes while locked, and it is saved whatever the buffer was
 function applyEditOf(target: EditTarget): ItemEditor['applyEdit'] {
   return (result, options = {}) => {
-    if (!result.ok) return editErrorKey(result.error.message);
+    // template-edit answers the parser's English, which never reaches the UI
+    if (!result.ok) return 'plugins.variables.error.invalid';
     const { context, saving } = target;
     const isForced = options.isSaveForced === true;
     if (context === undefined || target.isReadOnly || (target.isLocked && !isForced)) return undefined;

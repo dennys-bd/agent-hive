@@ -10,6 +10,9 @@ import type { ToursProps } from '@/components/settings/ToursGroup';
 import { Button } from '@/components/ui/button';
 import { ClickupScopesContext, useClickupScopesStore } from '@/hooks/use-clickup-scopes';
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
+import { useProtocol } from '@/hooks/use-protocol';
+import { useVariableForms } from '@/hooks/use-variable-forms';
+import { useVariables } from '@/hooks/use-variables';
 import { t } from '@/i18n';
 import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
@@ -18,9 +21,10 @@ import { withMemoryCap } from '@/lib/memory-cap';
 import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
 import { landOn } from '@/lib/settings-jump';
 import { type SettingEntry, settingAnchor } from '@/lib/settings-search';
-import { SETTINGS_SECTIONS, type SettingsView, unsavedKeys } from '@/lib/settings-sections';
+import { isFormSection, SETTINGS_SECTIONS, type SettingsView, unsavedKeys } from '@/lib/settings-sections';
 import { type SourceDraft, sourceColumnsUrl, draftFrom, filterOptionsUrl, projectsUrl, toSettingsBody, validateSettings, type SettingsDraft } from '@/lib/settings-form';
 import { deletionMessage, deletionMoves, flowTaskCount, type StageMove } from '@/lib/settings-stages';
+import { OpenSettingsContext } from '@/lib/open-settings';
 import { isRecording } from '@/lib/shortcut-bindings';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
 import type { FilterOptions, GithubAuthStatus, ProjectSummary, SettingsInfo, SettingsResult, State } from '../../../types';
@@ -51,7 +55,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const [filterOptions, setFilterOptions] = useState<Record<string, FilterOptions>>({}); // per github row (#245), loaded with its columns
   const [saving, setSaving] = useState(false);
   const [github, setGithub] = useState<GithubAuthStatus>();
-  const [confirm, setConfirm] = useState<'revert' | 'leave' | 'replay' | undefined>();
+  const [confirm, setConfirm] = useState<'revert' | 'leave' | 'replay' | 'save' | undefined>();
   const [moves, setMoves] = useState<StageMove[] | undefined>(); // #861: where a save's deleted stages send their tasks, asked before the save
   const hasGithub = draft.sources.some((b) => b.type === 'github');
   const source = view.section === 'flow' ? draft.sources.find((b) => b.id === view.source) : undefined; // a removed or reverted row reads as the list
@@ -82,22 +86,32 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     setDraft((d) => withMemoryCap(d, workspace, cap));
   }
 
+  const protocol = useProtocol(view.section === 'mcp'); // #1262: here, so a passage being written survives another section
+  const variables = useVariables(view.section === 'variables'); // #1262: here for the same reason
+  const forms = useVariableForms(variables, opening?.variable, opening?.from);
+  // #1262: a passage's variable, from inside the page: the section changes, and each section's own unsaved text stays
+  const openWithin = (next: SettingsView): void => {
+    setView(next);
+    if (next.variable !== undefined) forms.show(next.variable);
+  };
+  const isWriting = Object.keys(protocol.drafts).length > 0 || forms.isWriting;
   const changed = unsavedKeys(saved, draft);
-  const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter((s) => s !== 'maintenance'); // worktrees only once configured (#181)
+  const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(isFormSection); // the others act on a live Hive (#181, #1262)
   // #937: the replay leaves Settings, so it asks before dropping edits, as leaving does; the card's restart refuses
-  const tours = givenTours && { ...givenTours, hasUnsaved: changed.length > 0, onReplay: () => (changed.length > 0 ? setConfirm('replay') : givenTours.onReplay()) };
-  const entries = settingsEntries(draft, offered, info.agents, tours);
+  const tours = givenTours && { ...givenTours, hasUnsaved: changed.length > 0 || isWriting, onReplay: () => (changed.length > 0 || isWriting ? setConfirm('replay') : givenTours.onReplay()) };
+  const entries = settingsEntries(draft, offered, info.agents, tours, variables.read?.definitions.map((v) => v.name));
 
   // Esc, ← back and Cancel all route here: no change leaves (or reverts) at once, a change asks first.
   function requestLeave(): void {
     if (!onCancel) return;
-    if (changed.length > 0) { setConfirm('leave'); return; }
+    if (changed.length > 0 || isWriting) { setConfirm('leave'); return; }
     onCancel();
   }
 
   function discard(): void {
     if (confirm === 'leave') onCancel?.();
     else if (confirm === 'replay') givenTours?.onReplay();
+    else if (confirm === 'save') void save(false, true);
     else {
       setDraft(saved);
       setRevision((r) => r + 1); // remounts the uncontrolled fields with the saved values
@@ -235,7 +249,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     for (const row of draft.sources) if (row.type === 'clickup') loadClickupRow(row); // #1249
   }, []);
 
-  async function save(confirmed = false): Promise<void> {
+  async function save(confirmed = false, isDropping = false): Promise<void> {
     const problem = validateSettings(draft);
     if (problem) {
       setSaveError(problem.message);
@@ -245,6 +259,8 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
       if (transition !== undefined) setFocus((f) => ({ transition, n: (f?.n ?? 0) + 1 })); // a new n re-selects it after the user moved away
       return;
     }
+    // #1262: a save closes the page, and with it a text that has its own save
+    if (isWriting && !isDropping) { setConfirm('save'); return; }
     const body = toSettingsBody(draft);
     // #861: a deleted stage holding tasks asks first, naming how many go where; Cancel keeps the form as it is
     const pending = confirmed ? [] : deletionMoves(draft.stages, info.config?.comb.flows ?? [], body.flows ?? [], state?.tasks ?? []);
@@ -286,15 +302,16 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     <ClickupScopesContext.Provider value={clickup}>
     <div ref={pageRef} data-settings-page="" className="fixed inset-0 z-40 flex flex-col bg-background text-foreground">
       <header className={`flex shrink-0 items-center gap-3 border-b pr-6 ${SETTINGS_CHROME}`}>
-        {onCancel && <Button type="button" variant="ghost" size="sm" className="[-webkit-app-region:no-drag]" disabled={saving} onClick={requestLeave}><ArrowLeftIcon />{t('settings.back')}</Button>}
+        {onCancel && <Button type="button" variant="ghost" size="sm" className="[-webkit-app-region:no-drag]" disabled={saving} onClick={requestLeave}><ArrowLeftIcon />{opening?.from?.template ?? t('settings.back')}</Button>}
         <span className="font-semibold text-lg leading-none">{t('settings.title')}</span>
       </header>
       <div className="flex min-h-0 flex-1">
         <SettingsNav offered={offered} current={view.section} entries={entries} onPick={(section) => setView({ section })} onPickEntry={pickEntry} />
         <main className="flex min-w-0 flex-1 flex-col">
           <div ref={scroller} className="flex-1 overflow-y-auto px-12 py-8">
+            <OpenSettingsContext.Provider value={openWithin}>
             <SectionContent
-              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
+              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none
@@ -307,12 +324,13 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
                 onOpenSource: (id) => setView({ section: 'flow', source: id }), onAddSource: addSource, onOpenRules: () => setView({ section: 'rules' }),
               }}
             />
+            </OpenSettingsContext.Provider>
           </div>
-          {view.section !== 'maintenance' && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
+          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
         </main>
       </div>
-      <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t('settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />
-      <Confirm open={moves !== undefined} onOpenChange={(open) => { if (!open) setMoves(undefined); }} title={t('confirm.title.deleteStages')} message={deletionMessage(moves ?? [])} confirmLabel={t('settings.stages.deleteMoves.confirm')} onConfirm={() => void save(true)} />
+      <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t(isWriting && confirm !== 'revert' ? 'settings.discard.writing' : 'settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />
+      <Confirm open={moves !== undefined} onOpenChange={(open) => { if (!open) setMoves(undefined); }} title={t('confirm.title.deleteStages')} message={deletionMessage(moves ?? [])} confirmLabel={t('settings.stages.deleteMoves.confirm')} onConfirm={() => void save(true, true)} />
     </div>
     </ClickupScopesContext.Provider>
     </WorkspaceColorsContext.Provider>

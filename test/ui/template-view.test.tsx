@@ -1,17 +1,18 @@
 import { beforeEach, expect, test } from 'vitest';
-import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../../src/template';
+import { parseTemplate, renderTemplate } from '../../src/template';
 import { parseCondition } from '../../src/template-condition';
 import { buildMap, type Catalogue, type MapBranch } from '../../src/template-map';
 import { previewTemplate } from '../../src/template-preview';
 import { setLanguage } from '@/i18n';
 import { blockAt, branchSentence, type EditorMode, isMarkdown, plainLook, previewLook, templateLook } from '@/lib/template-view';
-import { BUILD_TEXT } from './plugins-fixtures';
+import { renderFor } from '@/lib/workspace-values';
+import { BUILD_TEXT, LINT_INPUT } from './plugins-fixtures';
 
 const CATALOGUE: Catalogue = { skills: ['hive:pr'], agents: [] };
 const parsed = parseTemplate(BUILD_TEXT);
 const map = buildMap(parsed, CATALOGUE);
 beforeEach(() => setLanguage('pt'));
-const look = (mode: EditorMode) => templateLook({ text: BUILD_TEXT, parsed, map, catalogue: CATALOGUE, mode });
+const look = (mode: EditorMode) => templateLook({ text: BUILD_TEXT, parsed, map, catalogue: CATALOGUE, mode, definitions: LINT_INPUT.definitions });
 
 test('visual hides the header and every marker line, text hides nothing; a hidden line reveals on the line after it (#319, decisions 15, 19)', () => {
   expect(look('visual').hidden).toEqual([{ from: 1, to: 6 }, { from: 14, to: 14 }, { from: 16, to: 16 }, { from: 18, to: 18 }]);
@@ -19,27 +20,28 @@ test('visual hides the header and every marker line, text hides nothing; a hidde
   expect([look('visual').lineOf(16), look('visual').lineOf(20), look('text').lineOf(16)]).toEqual([17, 20, 16]);
 });
 
-test("the marks: the chain's lines on the branch background, the markers grey in text mode only, a pill per declared variable or workspace, an underline per reference; a chip per branch (#319, decisions 15–17)", () => {
+test("the marks: the chain's lines on the branch background, the markers grey in text mode only, a pill per variable Settings defines or workspace, an underline per reference; a chip per branch (#319, decisions 15–17)", () => {
   const marks = (mode: EditorMode) => look(mode).decorations.map((d) => [d.line, d.className, d.from, d.to, d.isBackground]);
   const background = [14, 15, 16, 17, 18].map((line) => [line, 'template-branch', undefined, undefined, true]);
   const body = [[9, 'template-ref', 14, 21, undefined], [13, 'template-pill', 19, 34, undefined]];
   expect(marks('visual')).toEqual([...background, ...body]);
   expect(marks('text')).toEqual([...background, ...[14, 16, 18].map((line) => [line, 'template-marker', undefined, undefined, undefined]), ...body]);
   expect(look('visual').chips).toEqual([{ line: 14, label: 'só quando delivery = stacked' }, { line: 16, label: 'senão' }]);
-  const other = parseTemplate('---\nvariables:\n  a: { default: x }\n---\n{{ a }} {{ b }} {{ workspace | upcase }}\n');
-  const pills = templateLook({ text: '---\nvariables:\n  a: { default: x }\n---\n{{ a }} {{ b }} {{ workspace | upcase }}\n', parsed: other, map: buildMap(other), catalogue: CATALOGUE, mode: 'text' });
-  expect(pills.decorations.map((d) => [d.line, d.from, d.to])).toEqual([[5, 1, 8], [5, 17, 41]]); // b is not declared: no pill
+  const source = '---\nname: x\n---\n{{ delivery }} {{ b }} {{ workspace | upcase }}\n';
+  const other = parseTemplate(source);
+  const pills = templateLook({ text: source, parsed: other, map: buildMap(other), catalogue: CATALOGUE, mode: 'text', definitions: LINT_INPUT.definitions });
+  expect(pills.decorations.map((d) => [d.line, d.from, d.to])).toEqual([[4, 1, 15], [4, 24, 48]]); // b is defined nowhere: no pill
 });
 
 test("the preview's look: the delivered header and the resolved lines, the markers hidden, the lines of a branch that does not hold dimmed, and the rest is the render (#319, decision 23)", () => {
-  const preview = previewTemplate(parsed, map, { name: 'hive-site', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
+  const preview = previewTemplate(parsed, map, renderFor(LINT_INPUT, 'hive-site'));
   if (!preview.ok) throw new Error('no preview');
   const shown = previewLook(preview);
   // the delivered header is 4 lines, so source line n is model line n - 2
   expect(shown.hidden).toEqual([{ from: 12, to: 12 }, { from: 14, to: 14 }, { from: 16, to: 16 }]);
   expect(shown.decorations).toEqual([{ line: 14, className: 'template-dim' }, { line: 15, className: 'template-dim' }]);
   expect([[...shown.dimmed], shown.chips, shown.lineOf(20), shown.lineOf(16)]).toEqual([[16, 17], [], 18, 15]);
-  const render = renderTemplate(parsed, { name: 'hive-site', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
+  const render = renderTemplate(parsed, renderFor(LINT_INPUT, 'hive-site'));
   const kept = shown.text.split('\n').filter((_, i) => !shown.decorations.some((d) => d.line === i + 1)).join('\n');
   expect(render.ok && kept).toBe(render.ok && render.text);
 });

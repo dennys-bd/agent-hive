@@ -2,14 +2,15 @@
 // written back as the ChainSpec the text edits take. Pure, so the rules are tested without React; the root tsc compiles it too.
 import { type ChainSpec, type Condition, type ConditionOp, type ConditionTerm, conditionProblem } from '../../template-condition.js';
 import type { ChainBlock } from '../../template-preview.js';
-import type { ParsedTemplate, TemplateVariable, VariableKind } from '../../template.js';
+import type { ParsedTemplate, VariableKind } from '../../template.js';
+import type { Variable } from '../../template-variables.js';
 import { numberOf } from './integer-variable.js';
 
 export type DraftOp = ConditionOp | 'isOneOf';
 export interface DraftTerm { variable?: string; op?: DraftOp; values: string[] } // values: one for is / isNot / greaterThan / contains, several for isOneOf
 export interface DraftBlock { connective: 'and' | 'or'; terms: DraftTerm[] }
 export interface Draft { blocks: DraftBlock[]; else: boolean } // blocks[0] is the if
-/** A variable the form offers (decision 8): the header's, and the built-in workspace as a list of the configured workspaces. */
+/** A variable the form offers (decision 8): Settings' (#1262), and the built-in workspace as a list of the configured workspaces. */
 export interface FormVariable { name: string; kind: VariableKind; values: readonly string[] }
 type Variables = readonly FormVariable[];
 
@@ -32,8 +33,8 @@ export const newTerm = (): DraftTerm => ({ values: [] });
 export const newBlock = (): DraftBlock => ({ connective: 'and', terms: [newTerm()] });
 export const emptyDraft = (): Draft => ({ blocks: [newBlock()], else: false });
 
-export function formVariables(variables: readonly TemplateVariable[], workspaces: readonly string[]): FormVariable[] {
-  return [...variables.map(({ name, kind, values }) => ({ name, kind, values: values ?? [] })), { name: BUILT_IN, kind: 'list', values: workspaces }];
+export function formVariables(definitions: readonly Variable[], workspaces: readonly string[]): FormVariable[] {
+  return [...definitions.map(({ name, type, values }) => ({ name, kind: type, values: values ?? [] })), { name: BUILT_IN, kind: 'list', values: workspaces }];
 }
 
 /** A value the edits would refuse (a line break, a Liquid delimiter, both quotes): the field says so first (decision 7). */

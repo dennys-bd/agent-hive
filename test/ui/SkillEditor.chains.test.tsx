@@ -14,9 +14,9 @@ const CHAIN_TEXT = [
   '---',
   'name: build',
   'variables:',
-  '  delivery: { values: [pr, stacked, x], default: pr, workspaces: { hive-site: stacked } }',
-  '  quick: { type: boolean, workspaces: { agent-hive: true } }',
-  '  testCommand: { default: null }',
+  '  - delivery',
+  '  - quick',
+  '  - testCommand',
   '---',
   '# build',
   '',
@@ -37,7 +37,19 @@ const CHAIN_TEXT = [
   'Stop at the end.',
   '',
 ].join('\n');
-const serverOf = (): ItemsServer => ({ catalogue: CATALOGUE, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': CHAIN_TEXT }) } });
+const serverOf = (): ItemsServer => ({
+  catalogue: CATALOGUE,
+  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': CHAIN_TEXT }) },
+  lintInput: {
+    catalogue: [], scripts: [], builtIns: {}, globals: { delivery: 'pr' },
+    definitions: [
+      { name: 'delivery', owner: 'user', type: 'list', values: ['pr', 'stacked', 'x'], default: null, required: false },
+      { name: 'quick', owner: 'user', type: 'boolean', default: null, required: false },
+      { name: 'testCommand', owner: 'hive', type: 'text', default: null, required: false },
+    ],
+    variables: { 'hive-site': { delivery: 'stacked' }, 'agent-hive': { quick: true } },
+  },
+});
 // Each case drives Radix selects through user-event: slow under the parallel gate
 const SLOW_MS = 30_000;
 const PLUS = 'inserir bloco condicional aqui';

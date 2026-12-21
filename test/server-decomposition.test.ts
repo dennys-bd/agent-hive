@@ -61,7 +61,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const inWait: Stage[] = stages.map((s) => (s.name === 'goal' ? { name: 'goal', from: s.from, action: 'wait', conditions: ['approval', 'ci'], onApprove: s.onApprove } : s));
   let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(setup.waitsCi === true ? inWait : stages, APPROVED), tasks: [task] }, task.item.itemId, work, { result: setup.result ?? PENDING, prs: setup.prs ?? [] });
   const comb: CombConfig = {
-    prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: setup.sources ?? [GITHUB_ENTRY], commands: [],
+    prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: setup.sources ?? [GITHUB_ENTRY], commands: [],
     flows: mainFlows(STAGES, APPROVED),
     hiveSource: false, createIn: 'hive', // #783: the GitHub target alone; the hive target is server-decomposition-hive.test.ts
   };
@@ -358,8 +358,8 @@ test('the goal\'s file is read on its machine under FILE_MAX: a machine that ans
   assert.deepEqual([refused.status, await refused.json()], [413, { error: 'o decomposition.md passa de 256 KB' }]);
 });
 
-test('POST on a GitHub goal under epics show or hide stamps it an epic with its source\'s epicFollows and switchAt, after done and right before the approve (#556)', async (t) => {
-  for (const epics of ['show', 'hide'] as const) {
+test('POST on a GitHub goal under epics show stamps it an epic with its source\'s epicFollows and switchAt, after done and right before the approve (#556)', async (t) => {
+  for (const epics of ['show'] as const) {
     const { url, events } = await routes(t, { sources: [{ ...GITHUB_ENTRY, epics }] });
     assert.equal((await post(url, CHOICE)).status, 200, epics);
     assert.deepEqual(events.slice(-3), [

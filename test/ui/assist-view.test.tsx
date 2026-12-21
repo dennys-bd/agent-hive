@@ -5,12 +5,12 @@ import { buildMap, type Catalogue } from '../../src/template-map';
 import { setLanguage } from '@/i18n';
 import { markedLines, proposalLook } from '@/lib/assist-view';
 import { type TextLook, templateLook } from '@/lib/template-view';
-import { BUILD_TEXT } from './plugins-fixtures';
+import { BUILD_TEXT, LINT_INPUT } from './plugins-fixtures';
 
 const CATALOGUE: Catalogue = { skills: ['hive:pr'], agents: [] };
 const parsed = parseTemplate(BUILD_TEXT);
 // visual: hides the header 1–6 and the markers 14, 16, 18; a ref on line 9, a pill on 13, the chain's background on 14–18, chips on 14, 16
-const base = templateLook({ text: BUILD_TEXT, parsed, map: buildMap(parsed, CATALOGUE), catalogue: CATALOGUE, mode: 'visual' });
+const base = templateLook({ text: BUILD_TEXT, parsed, map: buildMap(parsed, CATALOGUE), catalogue: CATALOGUE, mode: 'visual', definitions: LINT_INPUT.definitions });
 const TWO_LINES = { from: 9, to: 9, text: 'Intro.\nThen /hive:pr.' }; // line 9 becomes two
 const proposals = (look: TextLook) => look.decorations.filter((d) => d.className.startsWith('template-proposal')).map((d) => [d.line, d.className, d.isBackground]);
 

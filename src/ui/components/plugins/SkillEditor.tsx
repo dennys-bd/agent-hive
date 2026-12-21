@@ -4,6 +4,7 @@ import type { ChainSpec } from '../../../template-condition';
 import type { EditResult } from '../../../template-edit';
 import { buildMap, type TemplateMap } from '../../../template-map';
 import { chainsOf, previewTemplate } from '../../../template-preview';
+import type { Variable } from '../../../template-variables';
 import type { CatalogueItem, ItemRead } from '../../../types';
 import { AssistFooter, type Handoff } from '@/components/plugins/AssistFooter';
 import { BlockMap, type MapGap } from '@/components/plugins/BlockMap';
@@ -45,9 +46,9 @@ function useFileLook({ editor, items, item, path }: BodyProps) {
   const preview = useMemo(() => (workspace === undefined || !isMd ? undefined : previewTemplate(parsed, map, renderFor(values, workspace))), [parsed, map, workspace, isMd, values]);
   const look = useMemo(() => {
     if (preview?.ok) return previewLook(preview);
-    return isMd ? templateLook({ text, parsed, map, catalogue, mode: editor.mode, isHeaderShown: item.kind === 'specialist' }) : plainLook(text);
-  }, [preview, isMd, text, parsed, map, catalogue, editor.mode, item.kind]);
-  return { isMd, parsed, map, workspace, preview, look };
+    return isMd ? templateLook({ text, parsed, map, catalogue, mode: editor.mode, isHeaderShown: item.kind === 'specialist', definitions: values.definitions }) : plainLook(text);
+  }, [preview, isMd, text, parsed, map, catalogue, editor.mode, item.kind, values]);
+  return { isMd, parsed, map, workspace, preview, look, definitions: values.definitions };
 }
 
 // #327: an annotation's reveal (the counter, a note, a pane's line) lands as a map click does; a reveal from before this file opened is not
@@ -73,13 +74,13 @@ function useTextReveal(revealed: Annotations['revealed'], onMargin: (isOpen: boo
 }
 
 type OpenForm = { kind: 'card'; line: number } | { kind: 'popover'; chip: number }; // the one card or popover open (decision 11)
-interface FormsArgs { editor: ItemEditor; parsed: ParsedTemplate; map: TemplateMap; workspaces: readonly string[]; isReadOnly: boolean; reveal(line: number): void }
+interface FormsArgs { editor: ItemEditor; parsed: ParsedTemplate; map: TemplateMap; definitions: readonly Variable[]; workspaces: readonly string[]; isReadOnly: boolean; reveal(line: number): void }
 interface ChainForms { onPlus?(line: number): void; gap?: MapGap; onChip(line: number): void; popover?: ChipPopover }
 
 // The "+"'s card and the chip's popover (#322, decisions 10-13): one open at a time, its draft gone when it closes; neither in the preview nor on a read-only original (#320)
-function useChainForms({ editor, parsed, map, workspaces, isReadOnly, reveal }: FormsArgs): ChainForms {
+function useChainForms({ editor, parsed, map, definitions, workspaces, isReadOnly, reveal }: FormsArgs): ChainForms {
   const [open, setOpen] = useState<OpenForm>();
-  const variables = useMemo(() => formVariables(parsed.variables, workspaces), [parsed, workspaces]);
+  const variables = useMemo(() => formVariables(definitions, workspaces), [definitions, workspaces]);
   const close = (): void => setOpen(undefined);
   const forms: ChainForms = { onPlus: isReadOnly ? undefined : (line) => setOpen({ kind: 'card', line }), onChip: (chip) => setOpen({ kind: 'popover', chip }) };
   if (isReadOnly || open === undefined) return forms;
@@ -177,7 +178,7 @@ function useTextFind(mode: EditorMode | undefined, onMode: (mode: EditorMode) =>
 
 function EditorBody(props: BodyProps) {
   const { editor, annotations, item, read, path, fontFamily, workspaces } = props;
-  const { isMd, parsed, map, workspace, preview, look } = useFileLook(props);
+  const { isMd, parsed, map, workspace, preview, look, definitions } = useFileLook(props);
   const [caret, setCaret] = useState<number>(); // #492: the map raises the caret's block
   const { reveal, revealLine } = useTextReveal(annotations.revealed, props.onMargin);
   const isPreview = workspace !== undefined;
@@ -188,7 +189,7 @@ function EditorBody(props: BodyProps) {
   const canEdit = isWritable && assist.status === 'idle'; // #331: no writer of the buffer while the agent works or proposes
   const { shown, decorations, isProposal } = useShownLook(look, assist, annotations.list);
   const dots = useMemo(() => dotsOf(map, parsed.bodyLine, annotations.list), [map, parsed.bodyLine, annotations.list]);
-  const forms = useChainForms({ editor, parsed, map, workspaces, isReadOnly: !canEdit, reveal: revealLine });
+  const forms = useChainForms({ editor, parsed, map, definitions, workspaces, isReadOnly: !canEdit, reveal: revealLine });
   const margin = marginOf(props, shown.chips, isPreview, forms.popover);
   const modelKey = [item.id, editor.version ?? '', path, preview?.ok ? workspace : ''].join('\0');
   const bar = usePassage(modelKey, isWritable, shown.lineOf); // #982: the selection a request sends, and the bar's entry point

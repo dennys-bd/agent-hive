@@ -60,7 +60,10 @@ export function checkValue(field: ItemField, value: unknown): Checked {
     case 'longText': return checkText(field, value, MAX_LONG_TEXT);
     case 'number': return typeof value === 'number' && Number.isFinite(value) ? { value } : { error: `"${field.name}" takes a number` };
     case 'date': return isDay(value) ? { value } : { error: `"${field.name}" takes a date (YYYY-MM-DD)` };
-    case 'datetime': return isInstant(value) ? { value } : { error: `"${field.name}" takes a date and time with its offset` };
+    case 'datetime':
+      if (field.isTimeOptional && isDay(value)) return { value };
+      if (isInstant(value)) return { value };
+      return { error: field.isTimeOptional ? `"${field.name}" takes a date, with or without a time` : `"${field.name}" takes a date and time with its offset` };
     default: return typeof value === 'string' && (field.options ?? []).includes(value) ? { value } : { error: `"${field.name}" takes one of its options` }; // user too: a name in options
   }
 }

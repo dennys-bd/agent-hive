@@ -16,7 +16,7 @@ import { until } from './pr-server.js';
 import { closesPath, fakeGitlab, type GitlabCall, type GitlabCiAnswers, GL_HEAD, GL_PROJECT_PATH, GL_SETTINGS, GL_SOURCE, mrDetailNode, mrPageAnswer, NOW, T2, tempModel } from './read-model/fixtures.js';
 
 // acme/platform/app on gitlab.com, the lab workspace's origin, read under ana's account through a real loop and a fake GitLab
-const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
 const COMB: CombConfig = { prefix: 'HIVE', workspaces: [workspace('lab')], sources: [], flows: [], commands: [], hiveSource: true, createIn: 'lab' };
 const exec: Exec = async () => ({ stdout: 'https://gitlab.com/acme/platform/app.git\n' });
 const PAGE = '/repositories/gitlab.com/acme%2Fplatform%2Fapp/pulls/7';
@@ -54,7 +54,7 @@ async function serve(t: TestContext, answers: unknown[], options: ServeOptions =
   const { get: before } = options;
   const api: GitlabApi = before === undefined ? fake.api : { ...fake.api, get: (path) => before(path, fake.api.get) };
   const loop = createReadModelLoop({
-    db, access: async () => undefined, repositories: async () => [], gitlabRepositories: async () => [], jiraSources: async () => [],
+    db, access: async () => undefined, repositories: async () => [], gitlabRepositories: async () => [], jiraSources: async () => [], clickupSources: async () => [],
     notify: () => undefined, log: quiet, now: NOW, reportRetry: async () => undefined, gitlab: { access: async () => ({ source: GL_SOURCE, api }) },
   });
   t.after(() => loop.stop());

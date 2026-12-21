@@ -84,7 +84,8 @@ test('a bad after, a basedOn, a missing text, an unknown id: 400 or 404, nothing
 test('GET /api/protocol answers the blocks with their tool and off, and each passage with its anchor, orphan and the workspaces where it fails; an orphan lands last, before the memory section (#336)', async (t) => {
   const { base, home } = await start(t);
   // what a Hive update leaves behind: an anchor no block has (the routes refuse one), written by hand
-  await send('POST', `${base}/api/protocol/passages`, { text: '---\nafter: done\nvariables:\n  team: { required: true, workspaces: { hive-site: core } }\n---\nPage {{ team }}.\n' });
+  await send('PUT', `${base}/api/variables/team`, { create: true, definition: { type: 'text', required: true }, workspaces: { [SITE]: 'core' } });
+  await send('POST', `${base}/api/protocol/passages`, { text: '---\nafter: done\nvariables:\n  - team\n---\nPage {{ team }}.\n' });
   await writeFile(join(passagesDir(home), 'p2.md.liquid'), '---\nafter: gone\n---\nLeft over.\n');
   await send('POST', `${base}/workspaces/${WORKSPACE}/memory`, { kind: 'fact', description: 'pnpm test is the gate', body: 'it runs lint and both runners' }); // a rewrite, and a memory section
   const [, view] = await answer(hiveFetch(`${base}/api/protocol`));

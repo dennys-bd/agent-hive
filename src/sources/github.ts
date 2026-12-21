@@ -4,6 +4,7 @@ import { matchTaskProps } from '../task-props.js';
 import type {
   Source, SourceItem, SourceItemRead, SourceConfig, SourceQuota, FilterOptions, Gql, InheritedBlocker, ItemAction, SourceTaskProps, ProjectSummary, TaskComment, ProjectView, FieldValue, FieldWrite, ItemField, BlockerChange, BlockerWrite, BlockerRef, ReadOptions,
 } from '../types.js';
+import { githubDocuments } from './github-documents.js';
 import { cliGql } from './github-gql.js';
 import { facetsOf, filterOptionsFrom, matchesFilter, ME, splitBlocked, usesMe } from './github-filter.js';
 import type { Logger } from '../log.js';
@@ -127,7 +128,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
   let contents = new Map<string, GhItemNode['content']>(); // every item the last listing saw, draft or filtered out: what apply acts on (#286)
   // #1213: the tree members past the tasks. A listed node that passes the filter in a cited column and is no task fell to a blocked rule
   const members = createTreeMembers({
-    gql, log, isHiding: epics === 'hide', isEpic: (node) => epics === 'show' && isEpicItem(node.content),
+    gql, log, isEpic: (node) => epics === 'show' && isEpicItem(node.content),
     judge: (node) => (!matchesFilter(other, me, node) || cited.some((c) => c.column === statusOf(node)) ? 'filter' : 'listing'),
   });
   // #190: with a read model the poll probes the project first and lists what the model holds; it reads in full only when the sync says so
@@ -174,15 +175,15 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     return updatedAt;
   }
 
-  // The poll's per-node step (#31, #188): the task of one issue item in one of `columns`, stamped as an epic under show. The filter and the
-  // hidden epics are keep()'s; #567 runs this alone, over every Status option, and judges them apart
+  // The poll's per-node step (#31, #188): the task of one issue item in one of `columns`, stamped as an epic under show. The filter
+  // is keep()'s; #567 runs this alone, over every Status option, and judges it apart
   function taskOf(node: GhItemNode, columns: Set<string>, links: Map<string, TreeLinks>): SourceItem | undefined {
     const task = issueItem(node, columns, source.taskProps, links.get(node.id));
     return task !== undefined && epics === 'show' && isEpicItem(node.content) ? asEpic(task, source) : task;
   }
 
   // The poll's steps on its items (#211, #245, #441), and on the one item a field write re-read (#686): issue items in a cited column, grouped
-  // under their epics, then the filter and the hidden epics. The tree links (#28) are read over every node first, before a column or a filter
+  // under their epics, then the filter. The tree links (#28) are read over every node first, before a column or a filter
   // drops one: a child filtered out or in another column is still a child. #191: the boot read skips the filter, which may need `me`
   function keep(items: GhItemNode[], links: Map<string, TreeLinks> = treeLinks(items), filtered = true): SourceItem[] {
     const names = new Set(cited.map((c) => c.column));
@@ -190,10 +191,9 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
       const task = taskOf(item, names, links);
       return task ? [[item, task]] : [];
     }));
-    // Grouped before anything is dropped: an epic the Hive does not show still lends its place to its sub-issues (#211)
+    // Grouped before anything is dropped: an epic the filter drops still lends its place to its sub-issues (#211)
     return groupUnderEpics([...tasks.keys()]).flatMap<SourceItem>((item) => {
       if (filtered && !matchesFilter(other, me, item)) return []; // filtered out: to the Hive it is simply not on the source
-      if (epics === 'hide' && isEpicItem(item.content)) return []; // #30: not a task for the Hive: its sub-issues take its place; run and show list it
       const task = tasks.get(item);
       return task === undefined ? [] : [task];
     });
@@ -276,14 +276,14 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
   // #768: the create dialog's menus; the labels from the item store when its labels scope has synced
   const createOptions = (): ReturnType<NonNullable<Source['createOptions']>> => readCreateOptions(gql, resolved, source.repository, items);
 
+  const contentOf = async (itemId: string): Promise<GhItemNode['content'] | undefined> => { if (contents.size === 0) await listItems(); return contents.get(itemId); }; // #353: at boot another source's poll can run a write before ours listed; a truly empty project re-lists
   // #286: archive and remove act on the project item; close and delete on its issue, known from the last listing. A draft has no issue:
   // it cannot be closed, and deleting it deletes the item. A close from hive_stop carries a reason and maybe the original of a duplicate (#314).
   // #568: an item the listing does not hold is off the Project, and only its url still reaches the issue
   async function apply(itemId: string, action: ItemAction, url: string): Promise<void> {
     if (!resolved) throw new Error('source not resolved: call resolveFields() first');
-    if (contents.size === 0) await listItems(); // #353: at boot another source's poll can run this before ours listed; a truly empty project re-lists
+    const content = await contentOf(itemId);
     if (!contents.has(itemId)) return applyOffProject(gql, action, url);
-    const content = contents.get(itemId);
     const issueId = content?.__typename === 'Issue' ? content.id : undefined;
     const item = { projectId: resolved.projectId, itemId };
     switch (action.type) {
@@ -309,10 +309,10 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
   }
 
   // What the native view and a field write's row read an issue with (#756, #686): the resolved login, the filter without its blocked rules,
-  // `@me`, the epics mode and the task properties
+  // `@me` and the task properties
   async function projectRead(): Promise<ProjectRead> {
     login ??= await ownerLogin(owner, gql);
-    return { login, number, notFound: sourceNotFound(owner, number), filter: other, me, epics, taskProps: source.taskProps };
+    return { login, number, notFound: sourceNotFound(owner, number), filter: other, me, taskProps: source.taskProps };
   }
 
   // #756, #282: the native view. With a read model and a login, the stored listing, read in full first when nothing is stored yet or the tab's
@@ -353,7 +353,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
   }
 
   // #567: one item past the listing. The poll's steps on it in any Status option, its relations read alongside (#441 needs them); the
-  // source's own filtering (other rules, `me`, blocked rules, a hidden epic) judged apart, so a filtered item keeps its entry. Nothing is
+  // source's own filtering (other rules, `me`, blocked rules) judged apart, so a filtered item keeps its entry. Nothing is
   // stored and nothing feeds the listing
   async function item(itemId: string, url: string): Promise<SourceItemRead> {
     if (!resolved) throw new Error('source not resolved: call resolveFields() first');
@@ -364,7 +364,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
       return task && applyRelations([task], joinRelations([node], await fetchRelations(gql, [task])), inherited)[0];
     };
     const isListed = (node: GhItemNode, one: SourceItem): boolean =>
-      matchesFilter(other, me, node) && matchesRules(blocked, one.item) && !(epics === 'hide' && isEpicItem(node.content));
+      matchesFilter(other, me, node) && matchesRules(blocked, one.item);
     return readOneItem({ gql, projectId: resolved.projectId, entry, isListed, ...(items === undefined ? {} : { store: items }) }, itemId, url);
   }
 
@@ -392,7 +392,7 @@ export function createGithubSource(source: GithubSourceConfig, cited: Citation[]
     return stored ?? readItemFields(gql, itemId, resolved.projectId);
   }
   return {
-    resolveFields, listItems, tree: members.tree, item, stored, setColumn: written(setColumn), create: written(create), apply: written(apply), settingsOptions, comments, project, fieldsOf,
+    resolveFields, listItems, tree: members.tree, item, stored, setColumn: written(setColumn), create: written(create), apply: written(apply), settingsOptions, comments, documents: githubDocuments(gql, contentOf), project, fieldsOf,
     setField: written(setField), relate: written(relate), findBlockers: searchBlockers, createOptions, quota: async () => lastQuota,
   };
 }

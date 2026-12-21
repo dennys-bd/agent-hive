@@ -165,13 +165,12 @@ const family = (): GhItemNode[] => [
 ];
 const ANSWERED = { i0: { issue: { blocking: { nodes: [] } } } };
 
-test('a poll stamps inheritedBlockedBy on a child whose parent the filter or epics: hide drops, from the wire and from the read model alike; a blocked: none rule drops that child (#424)', async () => {
-  for (const spec of [specWith({ filter: HIVE }), specWith({ epics: 'hide' })]) {
-    for (const items of [undefined, await memoryStore()]) {
-      const { gql } = fakeGql({ probe: probeAt(T1), items: page(family()), relations: ANSWERED });
-      const listed = await createSource(spec, { gql, ...(items === undefined ? {} : { items }) }).listItems();
-      assert.deepEqual(listed.map((task) => [task.item.id, task.item.blockedBy, task.item.inheritedBlockedBy]), [['2', undefined, [{ id: '9', via: '1' }]]]);
-    }
+test('a poll stamps inheritedBlockedBy on a child whose parent the filter drops, from the wire and from the read model alike; a blocked: none rule drops that child (#424)', async () => {
+  const spec = specWith({ filter: HIVE });
+  for (const items of [undefined, await memoryStore()]) {
+    const { gql } = fakeGql({ probe: probeAt(T1), items: page(family()), relations: ANSWERED });
+    const listed = await createSource(spec, { gql, ...(items === undefined ? {} : { items }) }).listItems();
+    assert.deepEqual(listed.map((task) => [task.item.id, task.item.blockedBy, task.item.inheritedBlockedBy]), [['2', undefined, [{ id: '9', via: '1' }]]]);
   }
   const free = specWith({ filter: [...HIVE, { field: 'blocked', op: 'none' }] });
   const { gql } = fakeGql({ items: page(family()), relations: ANSWERED });

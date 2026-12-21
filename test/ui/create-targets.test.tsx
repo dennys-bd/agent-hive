@@ -71,8 +71,13 @@ const CLICKUP: SourceConfig = {
   taskProps: { defaults: { workspace: 'hive', auto: true, entry: null }, rules: [] }, epics: 'run', epicFollows: 'behind', switchAt: 'fila', subtasks: true,
 };
 
-test('a clickup source is no create target yet, and one a predicate accepts names no place (#1247)', () => {
-  expect(createTargetsOf({ sources: [CLICKUP] }).sources).toEqual([]);
-  expect(createTargetsOf({ sources: [CLICKUP] }, () => true).sources).toEqual([{ name: 'sprint', type: 'clickup' }]);
+test('a clickup source is a create target, with the ClickUp words (#1259)', () => {
+  expect(createTargetsOf({ sources: [CLICKUP] }).sources).toEqual([{ name: 'sprint', type: 'clickup' }]);
   expect(sharedCopy([{ name: 'sprint', type: 'clickup' }]).in).toBe('create.inClickup');
+});
+
+test('placeOf names a clickup source by its name, having no repository or project (#1259)', () => {
+  const sprint = { name: 'sprint', type: 'clickup' as const };
+  expect(placeOf(sprint)).toBe('sprint');
+  expect(repositoryLabel(sprint, [sprint])).toBe('sprint');
 });

@@ -231,8 +231,10 @@ test('withHandoff puts the handoff in front only for a handoff stage starting a 
   for (const empty of [undefined, {}, { handoff: '  ' }, { handoff: 3 }]) assert.equal(withHandoff('p', stage, empty, 'new'), 'p', JSON.stringify(empty));
 });
 
-test('HANDOFF_PROMPT asks the session for hive_done with its handoff (#692)', () => {
-  assert.match(HANDOFF_PROMPT, /hive_done with \{ "handoff": "<text>" \}/);
+test('HANDOFF_PROMPT asks the session for a handoff saved with hive_handoff, then for hive_done, and describes no format (#692, #1262)', () => {
+  assert.match(HANDOFF_PROMPT, /save it with hive_handoff, kind "handoff"[\s\S]*Then call hive_done\.$/);
+  for (const part of ['the task', 'the branch', 'the files', 'what is done', 'what is left']) assert.ok(HANDOFF_PROMPT.includes(part), part);
+  assert.doesNotMatch(HANDOFF_PROMPT, /"<text>"/);
 });
 
 test('a terminal\'s env names its own history file, puts the command shims then the Hive\'s bin dir first on PATH, joined with ; on win32 and : elsewhere, names the init files\' folder, and sets HIVE_PWSH only on win32 with a path (#696, #259, #645, #800)', () => {

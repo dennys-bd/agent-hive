@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { taskOfPr } from './activities.js';
 import { isTrackedPrUrl, PR_LINK_SHAPES } from './repo-host.js';
 import type { Logger } from './log.js';
-import { canCreate, hasIssueTypes, sourceTypeName, type CanCreate } from './create-in.js';
+import { canCreate, hasIssueTypes, sourceTypeName, takesParent, type CanCreate } from './create-in.js';
 import { HIVE_SOURCE, itemSource, onSource, stageOf } from './tasks.js';
 import { CreateRefusedError, IssuePlacementError } from './source-create.js';
 import { rateLimitAnswer, type ReportRetry } from './source-errors.js';
@@ -41,7 +41,7 @@ export const PR_TAKEN_MESSAGE = 'a task already holds this PR';
 // Why a source of each type cannot create (#811): a Record, so a new type must say whether it has a reason to point at, as canCreate's switch
 // makes it say how it creates; undefined = only the neutral words
 const NO_CREATE_REASON: Record<SourceConfig['type'], string | undefined> = {
-  github: 'it has no repository for new issues', jira: undefined, clickup: 'a ClickUp source takes no new task yet',
+  github: 'it has no repository for new issues', jira: undefined, clickup: undefined,
 };
 export const noCreateMessage = (entry: Pick<SourceConfig, 'name' | 'type'>): string => {
   const reason = NO_CREATE_REASON[entry.type] as string | undefined; // a test's cast type finds no entry
@@ -145,17 +145,20 @@ const isLabels = (labels: unknown): labels is string[] => Array.isArray(labels) 
 
 const ISSUE_TYPE_MAX = 100; // characters: far past any Jira type's name
 export const ISSUE_TYPE_MESSAGE = `issueType must be an issue type's name of at most ${ISSUE_TYPE_MAX} characters`;
-export const NO_ISSUE_TYPES_MESSAGE = 'issueType and parent are fields of a source with issue types';
+export const NO_ISSUE_TYPES_MESSAGE = 'issueType is a field of a source with issue types';
+export const NO_PARENT_MESSAGE = 'parent is a field of a source whose tasks nest';
 export const parentMessage = (name: string): string => `parent must be an issue of source ${name}`;
 
 type Hierarchy = { issueType?: string; parent?: string };
 
-// #831: a type's name and the parent's itemId, for a type with issue types. The parent need not be a task in the state (an epic under
-// epics: hide is none); the adapter reads it and the type live, so only the shape is checked here
+// #831: a type's name for a type with issue types, and the parent's itemId for a type whose tasks nest (#1259: ClickUp's nest with no
+// types). issueType is checked first, so both on a GitHub source answer its message. The parent need not be a task in the state; the
+// adapter reads it and the type live, so only the shape is checked here
 function hierarchyOf(body: unknown, entry: Pick<SourceConfig, 'name' | 'type'>): Hierarchy | Refusal {
   const { issueType, parent } = (body ?? {}) as { issueType?: unknown; parent?: unknown };
   if (issueType === undefined && parent === undefined) return {};
-  if (!hasIssueTypes(entry.type)) return { status: HTTP_BAD_REQUEST, message: NO_ISSUE_TYPES_MESSAGE };
+  if (issueType !== undefined && !hasIssueTypes(entry.type)) return { status: HTTP_BAD_REQUEST, message: NO_ISSUE_TYPES_MESSAGE };
+  if (parent !== undefined && !takesParent(entry.type)) return { status: HTTP_BAD_REQUEST, message: NO_PARENT_MESSAGE };
   if (issueType !== undefined && (typeof issueType !== 'string' || issueType === '' || issueType.length > ISSUE_TYPE_MAX)) return { status: HTTP_BAD_REQUEST, message: ISSUE_TYPE_MESSAGE };
   const prefix = `${entry.name}:`;
   if (parent !== undefined && (typeof parent !== 'string' || !parent.startsWith(prefix) || parent.length === prefix.length)) return { status: HTTP_BAD_REQUEST, message: parentMessage(entry.name) };

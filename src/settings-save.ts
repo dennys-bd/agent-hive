@@ -29,14 +29,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const migratedFlows = (flows: unknown): unknown =>
   (Array.isArray(flows) ? flows.map((f: unknown) => (isRecord(f) ? { ...f, ...(migrateTransitions({ comb: { stages: f.stages, transitions: f.transitions } }) as { comb: object }).comb } : f)) : flows);
 
-// #621, decision 11a: only the plugins view's route writes a workspace's variables, so a save takes each one's from the saved file by name,
+// #621, decision 11a: only the variable routes write a workspace's variables and only the copy's its copyDocuments (#1262), so a save takes each one's from the saved file by name,
 // whatever the body holds, and a workspace the file does not have starts with none. A body that is not a list is the parser's to name
 function savedVariables(workspaces: unknown, current: Config | undefined): unknown {
   if (!Array.isArray(workspaces)) return workspaces;
   return workspaces.map((w: unknown) => {
     if (!isRecord(w)) return w;
     const saved = current?.comb.workspaces.find((s) => s.name === w.name);
-    return { ...w, variables: saved?.variables ?? {} };
+    return { ...w, variables: saved?.variables ?? {}, copyDocuments: saved?.copyDocuments ?? false };
   });
 }
 
@@ -73,6 +73,7 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
     terminalFont: body.terminalFont ?? current?.terminalFont, // the form always sends it (#376), "" included; an API caller that omits it keeps the saved one
     trustedDomains: body.trustedDomains ?? current?.trustedDomains, // the form always sends it (#404), [] included; POST /trusted-domains sends the list plus its host
     variables: current?.variables ?? {}, // #1173: never from the body; only the plugins view's route writes the global values, so a stale Settings draft cannot overwrite one
+    variableDefinitions: current?.variableDefinitions ?? {}, // #1262: never from the body, as the values above: only the variable routes write it
     gitlabHosts: body.gitlabHosts ?? current?.gitlabHosts, // the form always sends it (#1044), [] included; POST /trusted-domains sends none and keeps the saved list
     shortcuts: body.shortcuts ?? current?.shortcuts, // the form always sends it (#449), {} included; POST /trusted-domains sends none and keeps the saved map
     consoleLines: body.consoleLines ?? current?.consoleLines, // the form always sends it (#353); an API caller that omits it keeps the saved value

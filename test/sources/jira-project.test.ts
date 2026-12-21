@@ -55,10 +55,10 @@ test('project answers from the read model alone: the statuses, the stored fields
   assert.deepEqual(fake.sent, [], 'the plain read makes no call to Jira');
 });
 
-test('under epics: hide a parent is out as epic and its child stays, named by its parent\'s key (#827)', async () => {
+test('under epics: show a parent is not out and its child stays, named by its parent\'s key (#827, #1303)', async () => {
   const db = await seeded([issue(1, 'To Do', { issuetype: EPIC }), issue(2, 'To Do', { issuetype: STORY, parent: { id: '10001', key: 'ABC-1' } })]);
-  const view = await adapter({ db, source: { tree: { epics: true, subtasks: false }, epics: 'hide' } }).project!();
-  assert.deepEqual(view.items.map((i) => [i.id, i.out, i.parent]), [['ABC-1', 'epic', undefined], ['ABC-2', undefined, 'ABC-1']]);
+  const view = await adapter({ db, source: { tree: { epics: true, subtasks: false }, epics: 'show' } }).project!();
+  assert.deepEqual(view.items.map((i) => [i.id, i.out, i.parent]), [['ABC-1', undefined, undefined], ['ABC-2', undefined, 'ABC-1']]);
 });
 
 test('fresh runs a round and the reconcile before reading: an issue Jira no longer lists goes, a new status shows (#827)', async () => {

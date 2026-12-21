@@ -91,7 +91,7 @@ export function createPassageStore(home: string): PassageStore {
 }
 
 // A workspace with no Settings to read: its name only
-const bare = (workspace: string): RenderWorkspace => ({ name: workspace, variables: {}, globals: {}, builtIns: NO_BUILT_INS });
+const bare = (workspace: string): RenderWorkspace => ({ name: workspace, variables: {}, globals: {}, definitions: [], builtIns: NO_BUILT_INS });
 
 /** The memory store's protocolFor (#336): the passages rendered for the workspace, with its values (#621) and built-ins (#742), into both
  * protocols. One that fails there is left out and logged, again on every rewrite, since each is a fresh render; a folder it cannot read costs

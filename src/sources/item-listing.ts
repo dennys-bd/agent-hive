@@ -21,6 +21,16 @@ function fieldsOf(values: readonly SourceItemValue[]): Record<string, string> {
 export const facetsOf = ({ item, values }: StoredRow): ItemFacets =>
   ({ assignees: textsOf(item.data.assignees), labels: textsOf(item.data.labels), fields: fieldsOf(values) });
 
+/** Each stored field by name, as a project row shows it (#756): one value as itself, a number as a number, several joined; Status is the
+ * row's status. Shared by every tracker's row (#1253). */
+export function rowFieldsOf(values: readonly SourceItemValue[]): Record<string, string | number> {
+  const shown = values.filter((v) => v.field !== STATUS);
+  return Object.fromEntries([...new Set(shown.map((v) => v.field))].map((name) => {
+    const own = shown.filter((v) => v.field === name);
+    return [name, own.length === 1 && own[0].kind === 'number' ? Number(own[0].value) : own.map((v) => v.value).join(', ')];
+  }));
+}
+
 /** What a task-properties rule reads of a stored item (#820), as GitHub's itemReader: title, each label, the assignees' names, else the
  * stored values of the field with that name. */
 export function issueReader({ item, values }: StoredRow): (field: string) => string[] {

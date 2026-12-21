@@ -18,14 +18,14 @@ import { parseFork } from './fork.js';
 import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageWait, parseStageEvaluate, parseTimeout } from './run-commands.js';
 import { parseClickupSource, refuseNestedScopes } from './config-clickup.js';
 import { parseJiraSource } from './config-jira.js';
-import { parseEpicDeleteActivity, parseEpicKeys, refuseTopLevelEpics, requireSwitchAt } from './config-epics.js';
+import { parseEpicDeleteActivity, parseEpicKeys, requireSwitchAt } from './config-epics.js';
 import { parseShortcuts } from './shortcuts.js';
 import { isTrustedHost } from './trusted-hosts.js';
 import { hostKind } from './repo-host.js';
 import { parseEditorConfig } from './editor-config.js';
 import { parseReviewer } from './reviewer-config.js';
 import { parseNestedRepos } from './config-nested.js';
-import { parseVariables } from './config-variables.js';
+import { parseDefinitions, parseVariables } from './config-variables.js';
 import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
@@ -35,8 +35,10 @@ import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type Acco
 export const CONFIG_FILE = 'hive.config.json';
 
 export const SOURCE_TYPES: readonly SourceConfig['type'][] = ['github', 'jira', 'clickup'];
+// #1256: a type whose blockers can be stale between full passes (ClickUp: a dependency never moves date_updated) is read live before a start
+export const READS_BEFORE_START: Record<SourceConfig['type'], boolean> = { github: false, jira: false, clickup: true };
 export const SESSION_POLICIES: readonly SessionPolicy[] = ['new', 'continue'];
-export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'checkUpdates' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'variables' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
+export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'checkUpdates' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'variables' | 'variableDefinitions' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
   logLevel: 'info',
   agentArgs: { claude: [], codex: [], copilot: [] },
   // #482: a first save without them; #873: copilot off until its hooks land (#608 node 2): a worker of it never leaves working before
@@ -357,7 +359,7 @@ function parseWorkspace(raw: unknown, field: string): Workspace {
   const machine = parseWorkspaceMachine(raw.machine, field); // #931: before the path, which is checked as its machine's
   const path = requireWorkspacePath(raw.path, machine, field);
   if (raw.format !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.format" moved to "editor" (#780): one config for every workspace`);
-  if (raw.conventions !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.conventions" moved to the workspace's variables in the plugins view (#621): set each value once in its variables panel`);
+  if (raw.conventions !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.conventions" moved to the workspace's variables in Settings (#621): set each value once there`);
   const baseBranch = raw.baseBranch === undefined || raw.baseBranch === '' ? {} : { baseBranch: requireBranch(raw.baseBranch, `${field}.baseBranch`) }; // #854: '' from the form drops it
   return {
     name, path, env: parseEnv(raw.env, `${field}.env`), fork: parseFork(raw.fork, `${field}.fork`), ...baseBranch, ...parseWorkspaceSetup(raw, field), // env required (#348), fork required (#854); commands live in comb.commands (#511)
@@ -367,6 +369,7 @@ function parseWorkspace(raw: unknown, field: string): Workspace {
     benchmarkPrIn: parseBenchmarkPrIn(raw.benchmarkPrIn, field), // #477: required, read last, so an older key's problem keeps its own message
     machine, // #931: required
     variables: parseVariables(raw.variables, `${field}.variables`), // #621: required, read last, so an older key's problem keeps its own message
+    copyDocuments: requireBoolean(raw.copyDocuments, `${field}.copyDocuments`), // #1262: required, read after the older keys, so their problems keep their own messages
   };
 }
 
@@ -636,7 +639,6 @@ function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
   if (moved) throw new Error(`${CONFIG_FILE}: "${moved}" moved to "comb.${moved}"`);
   // #573: a renamed key, not a missing one; single user, no legacy path: the one file is fixed by hand
   if (raw.cleanup !== undefined) throw new Error(`${CONFIG_FILE}: "cleanup" is now "deleteActivity"`);
-  refuseTopLevelEpics(raw); // #30: moved into each source, no legacy path
   const commandSemaphores = parseCommandSemaphores(raw.commandSemaphores); // #796: before the Comb, whose command lines name them
   const comb = parseComb(raw.comb, commandSemaphores.map((s) => s.name));
   // Only the GitHub adapter logs in: auth is required next to it, checked when written anywhere else, and absent stays absent.
@@ -688,6 +690,7 @@ function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
     trustedDomains: requireTrustedDomains(raw.trustedDomains),
     gitlabHosts: requireGitlabHosts(raw.gitlabHosts), // #1044
     variables: parseVariables(raw.variables, 'variables'), // #1173: required; a file from before the key is migrated to {}
+    variableDefinitions: parseDefinitions(raw.variableDefinitions), // #1262: required; a file from before the key is migrated to {}
     consoleLines: requireIntFrom(raw.consoleLines, 'consoleLines', CONSOLE_LINES_MIN, CONSOLE_LINES_MAX),
     shortcuts: parseShortcuts(raw.shortcuts, platform === 'darwin'), // the rules live in shortcuts.ts, shared with the settings form (#449); this platform's defaults (#585)
     editor: requireEditor(raw.editor, comb.workspaces.map((w) => w.name)), // #780
@@ -759,12 +762,13 @@ export function unnamedWorkspacePath(raw: unknown): string | undefined {
 }
 
 /** What the reducer resolves a task's workspace against (#179): the Comb's workspace names and each source's default workspace (#180, #688); the names of the commands the task menu offers in each workspace (#300, #511, #755). */
-export const workspaceScope = ({ comb }: Pick<Config, 'comb'>): WorkspaceNames & Pick<State, 'commands' | 'workspaceColors' | 'workspaceMachines'> => ({
+export const workspaceScope = ({ comb }: Pick<Config, 'comb'>): WorkspaceNames & Pick<State, 'commands' | 'workspaceColors' | 'workspaceMachines' | 'readBeforeStart'> => ({
   workspaces: comb.workspaces.map((p) => p.name),
   sourceWorkspaces: Object.fromEntries(comb.sources.flatMap((b) => (b.taskProps.defaults.workspace === undefined ? [] : [[b.name, b.taskProps.defaults.workspace]]))),
   commands: Object.fromEntries(comb.workspaces.map((p) => [p.name, commandsIn(comb.commands, p.name).map((c) => c.name)])),
   workspaceColors: Object.fromEntries(comb.workspaces.map((p) => [p.name, p.color])), // #78
   workspaceMachines: Object.fromEntries(comb.workspaces.flatMap((p) => (p.machine === LOCAL_MACHINE ? [] : [[p.name, p.machine]]))), // #931: only those not on local
+  readBeforeStart: comb.sources.flatMap((b) => (READS_BEFORE_START[b.type] ? [b.name] : [])), // #1256
 });
 
 /** The task's workspace in `config` (#179): resolveWorkspace against the Comb's names and the sources' defaults, and the parent's when `tasks`

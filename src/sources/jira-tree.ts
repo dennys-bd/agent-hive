@@ -7,7 +7,12 @@ import { treeFields, type TreeLinks } from './github-tree.js';
 // epic never do
 
 type Stored = Pick<StoredSourceItem, 'item'>;
-type Epics = Pick<Extract<SourceConfig, { type: 'jira' }>, 'epics' | 'epicFollows' | 'switchAt'>;
+// The epics keys both members carry alike (#1258): a ClickUp source passes its config as it is
+type Epics = Pick<Extract<SourceConfig, { type: 'jira' | 'clickup' }>, 'epics' | 'epicFollows' | 'switchAt'>;
+/** Whether a stored pair is a parent and its child in a source's tree. */
+export type Counts = (parent: Stored, child: Stored) => boolean;
+/** Whether a stored child counts as closed in its parent's closedChildren. */
+export type IsClosed = (child: Stored) => boolean;
 
 const EPIC_LEVEL = 1;
 const STANDARD_LEVEL = 0;
@@ -24,13 +29,14 @@ function counts(tree: JiraTree, parent: Stored, child: Stored): boolean {
   return above === STANDARD_LEVEL && below === SUBTASK_LEVEL && tree.subtasks;
 }
 
-/** Each stored issue's tree links over a whole listing, keyed by node id, read before a status or a filter drops one: a child filtered out is
- * still a child. A parent outside the listing (another project, never synced) links nothing, so its child is a root. Children keep listing order. */
-export function treeLinks(listing: readonly Stored[], tree: JiraTree): Map<string, TreeLinks> {
+/** Each stored task's tree links over a whole listing, keyed by node id, read before a status or a filter drops one: a child filtered out is
+ * still a child. A parent outside the listing (another scope, never synced, archived) links nothing, so its child is a root. Which pairs count
+ * and which child is closed are the source's (#1258); the rest is the same for every source that stores a parent. Children keep listing order. */
+export function linksOf(listing: readonly Stored[], counts: Counts, isClosed: IsClosed): Map<string, TreeLinks> {
   const byId = new Map(listing.map((s) => [s.item.nodeId, s]));
   const parentOf = (child: Stored): string | undefined => {
     const parent = child.item.parentId === null ? undefined : byId.get(child.item.parentId);
-    return parent !== undefined && parent !== child && counts(tree, parent, child) ? parent.item.nodeId : undefined;
+    return parent !== undefined && parent !== child && counts(parent, child) ? parent.item.nodeId : undefined;
   };
   const parents = new Map(listing.flatMap((s): [string, string][] => {
     const parent = parentOf(s);
@@ -48,21 +54,22 @@ export function treeLinks(listing: readonly Stored[], tree: JiraTree): Map<strin
   return new Map(listing.map((s): [string, TreeLinks] => {
     const kids = under.get(s.item.nodeId) ?? [];
     const parent = parents.get(s.item.nodeId);
-    const links = { children: kids.map((k) => k.item.nodeId), closedChildren: kids.filter((k) => k.item.data.statusCategory === DONE).map((k) => k.item.nodeId) };
+    const links = { children: kids.map((k) => k.item.nodeId), closedChildren: kids.filter(isClosed).map((k) => k.item.nodeId) };
     return [s.item.nodeId, parent === undefined ? links : { parent, ...links }];
   }));
 }
 
-/** A task with its links; under `epics: show` a task with children is an epic, at any level, as on GitHub. A Jira epic's activity is never
- * deleted: a jira source has no epicDeleteActivity. */
+/** A Jira project's links: its two levels, each behind its toggle, and a child closed by its status category. */
+export const treeLinks = (listing: readonly Stored[], tree: JiraTree): Map<string, TreeLinks> =>
+  linksOf(listing, (parent, child) => counts(tree, parent, child), ({ item }) => item.data.statusCategory === DONE);
+
+/** A task with its links; under `epics: show` a task with children is an epic, at any level, as on GitHub. A Jira or ClickUp epic's
+ * activity is never deleted: neither source has an epicDeleteActivity. */
 export function withTree(task: SourceItem, links: TreeLinks | undefined, source: Epics): SourceItem {
   if (links === undefined) return task;
   const epic = source.epics === 'show' && links.children.length > 0 ? { epic: { follows: source.epicFollows, switchAt: source.switchAt, deleteActivity: false } } : {};
   return { ...task, item: { ...task.item, ...treeFields(links), ...epic } };
 }
-
-/** Whether `epics: hide` takes the task off the source: any task with children, which stay tasks. */
-export const isHidden = (task: SourceItem, source: Pick<Epics, 'epics'>): boolean => source.epics === 'hide' && (task.item.children ?? []).length > 0;
 
 /** The tasks with each parent's children right after it, depth first, as GitHub's groupUnderEpics: only a child in its parent's column follows it.
  * The rest keep their order; a cycle leaves its tasks rootless, so they come last, each once. */

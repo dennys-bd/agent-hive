@@ -3,10 +3,10 @@ import type { ReadModel } from '../read-model/db.js';
 import { readListing, type ListingKey } from '../read-model/items.js';
 import { rebuildFields } from '../read-model/items-rebuild.js';
 import { matchTaskProps } from '../task-props.js';
-import type { BlockerRef, EpicsMode, FilterRule, Gql, ProjectBuiltins, ProjectField, ProjectItem, ProjectPr, ProjectView, Signal, SourceTaskProps } from '../types.js';
+import type { BlockerRef, FilterRule, Gql, ProjectBuiltins, ProjectField, ProjectItem, ProjectPr, ProjectView, Signal, SourceTaskProps } from '../types.js';
 import { matchesFilter } from './github-filter.js';
 // A cycle with github.js, which calls readProject: only functions cross it, and they run after both modules loaded
-import { isEpicItem, itemReader } from './github.js';
+import { itemReader } from './github.js';
 import { pageItems, PROJECT_ITEM_LIMIT } from './github-pages.js';
 // A cycle (github-blockers → github-fields → this module): only functions cross it, and they run after every module loaded
 import { refsOf } from './github-blockers.js';
@@ -21,10 +21,10 @@ const FIELD_TYPES: Record<string, ProjectField['type']> = {
 const FIXED = new Set(['TITLE', 'LABELS', 'ASSIGNEES', 'LINKED_PULL_REQUESTS']);
 const CHECKS: Record<string, Signal> = { SUCCESS: 'green', FAILURE: 'red', ERROR: 'red', PENDING: 'yellow', EXPECTED: 'yellow' };
 
-/** What readProject needs of the adapter (#756): the resolved login, the filter without its blocked rules, `@me`, the epics mode and the
+/** What readProject needs of the adapter (#756): the resolved login, the filter without its blocked rules, `@me` and the
  * task properties: what is private to the adapter, handed in. */
 export interface ProjectRead {
-  login: string; number: number; notFound: string; filter: FilterRule[]; me: string | undefined; epics: EpicsMode; taskProps: SourceTaskProps;
+  login: string; number: number; notFound: string; filter: FilterRule[]; me: string | undefined; taskProps: SourceTaskProps;
 }
 
 // The fixed columns' built-in fields (#756): Status is a single-select told by its name, Labels and Assignees by their kind
@@ -96,11 +96,10 @@ export function pullRequest(pr: GhPullRequest): ProjectPr {
   return { number: pr.number, url: pr.url, state, ...(checks === undefined ? {} : { checks }), ...(pr.isDraft === true ? { draft: true as const } : {}) };
 }
 
-// Why the Hive does not take the issue, in the order listItems drops: the filter's rules, then a hidden epic (#30). ponytail: the blocked rules
-// are not judged (they need the relations query for every item), so an issue kept out only by one shows as passing (#756)
+// Why the Hive does not take the issue: the filter's rules; an epic always shows (#1303). ponytail: the blocked rules are not judged (they
+// need the relations query for every item), so an issue kept out only by one shows as passing (#756)
 function outOf(node: GhItemNode, read: ProjectRead): ProjectItem['out'] {
-  if (!matchesFilter(read.filter, read.me, node)) return 'filter';
-  return read.epics === 'hide' && isEpicItem(node.content) ? 'epic' : undefined;
+  return matchesFilter(read.filter, read.me, node) ? undefined : 'filter';
 }
 
 /** An issue's row; a draft or a pull request on the project is not the view's (#756). The hint comes from a rule only, as on a listed task. A field write's re-read builds one too (#686). */

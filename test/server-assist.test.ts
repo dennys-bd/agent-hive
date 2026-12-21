@@ -37,7 +37,8 @@ async function serve(t: TestContext, f: Fixture, run: Answer, agents: readonly A
   const { log, lines } = fakeLog();
   const calls: HeadlessInput[] = [];
   registerAssistRoutes(app, {
-    requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, comb: { workspaces: f.workspaces } } } }),
+    requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, variableDefinitions: { lang: { type: 'text' as const } }, comb: { workspaces: f.workspaces } } } }),
+    hive: [{ name: 'rounds', owner: 'hive', type: 'integer', default: 2, required: false }],
     home: f.home, pluginSource: f.pluginSource, agents: typeof agents === 'function' ? agents : () => agents, log, accountDeps: () => NO_ACCOUNTS,
     runHeadless: (input) => { calls.push(input); return run(input); },
   });
@@ -66,6 +67,7 @@ test('a request over a selection answers the proposal, its hunk, the new text an
   } satisfies AssistAnswer);
   assert.deepEqual([calls[0].agent, calls[0].model, calls[0].schema], ['claude', 'opus', ASSIST_SCHEMA]);
   assert.ok(calls[0].prompt.includes('a friendlier title') && calls[0].prompt.includes('lines 5..5') && calls[0].prompt.includes(ARCHITECT));
+  for (const name of ['"name": "rounds"', '"name": "lang"']) assert.ok(calls[0]?.prompt.includes(name), `${name}: the Hive's and the user's reach the prompt (#1262)`);
   const [, same] = await ask(base, BUILD, { ...BODY, selection: undefined }); // no selection: the whole file, and an answer equal to it
   assert.equal(same.changed, true, 'the fake still answers line 5; whole-file target accepts it');
   await assertUntouched(f);

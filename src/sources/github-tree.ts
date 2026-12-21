@@ -71,7 +71,7 @@ function reach(start: string, next: (id: string) => string[]): string[] {
 /** #424: what each node inherits, by project item id: every ancestor's open blocked-by relations, nearest ancestor first, each id once at the
  * nearest one that holds it. Never an ancestor's sub-issues, which only say it is not done. A blocker that is the node itself or one of its
  * descendants is dropped: a parent blocked by its own child holds that child's siblings, never the child. Read over the whole listing, as
- * treeLinks is, so an ancestor the column, the filter or a hidden epic drops still holds its tree. A node that inherits nothing has no entry. */
+ * treeLinks is, so an ancestor the column or the filter drops still holds its tree. A node that inherits nothing has no entry. */
 export function inheritedBlockers(nodes: GhItemNode[], links: Map<string, TreeLinks>): Map<string, InheritedBlocker[]> {
   const contentOf = new Map(nodes.map((node) => [node.id, node.content]));
   const numberOf = (id: string): string[] => {

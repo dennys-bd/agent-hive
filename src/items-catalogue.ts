@@ -8,6 +8,7 @@ import { agentPrompt } from './stage-agent.js';
 import { parseTemplate } from './template.js';
 import type { LintItem } from './template-lint.js';
 import { templateRefs } from './template-refs.js';
+import { namesRead } from './template-variables.js';
 import type { CatalogueItem, CatalogueRead, ItemRead, ItemState, ItemUsage, ItemVersion, LintInputRead, Stage } from './types.js';
 
 type Header = Pick<CatalogueItem, 'description' | 'basedOn' | 'error'>;
@@ -221,14 +222,14 @@ export async function readItem(sources: ItemSources, id: string, version: string
   return { item, version, files: read };
 }
 
-/** The editor lint's input beside the open file (#327): every Hive item with the variables its main file declares (the original's, or a
+/** The editor lint's input beside the open file (#327): every Hive item with the names its main file reads (the original's, or a
  * user-created item's first version's: the files `CatalogueItem.files` lists), every workspace skill with none, so a reference to it resolves,
  * and the plugin's scripts as a reference names them (`scripts/<file>`). */
-export async function readLintInput(sources: ItemSources): Promise<Omit<LintInputRead, 'variables' | 'globals' | 'builtIns'>> {
+export async function readLintInput(sources: ItemSources): Promise<Pick<LintInputRead, 'catalogue' | 'scripts'>> {
   const entries = (await Promise.all(originsOf(sources).map((origin) => originItems(sources, origin)))).flat();
   const catalogue = entries
     .filter(({ item }) => item.origin === HIVE_ORIGIN || item.kind === 'skill')
-    .map(({ item, text }): LintItem => ({ origin: item.origin, kind: item.kind, name: item.name, variables: item.origin === HIVE_ORIGIN ? parseTemplate(text).variables : [] }));
+    .map(({ item, text }): LintItem => ({ origin: item.origin, kind: item.kind, name: item.name, variables: item.origin === HIVE_ORIGIN ? [...namesRead(parseTemplate(text)).keys()] : [] }));
   const scripts = await listFiles(join(sources.pluginSource, 'scripts'));
   return { catalogue, scripts: scripts.map((file) => `scripts/${file}`) };
 }

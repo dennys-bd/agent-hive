@@ -19,6 +19,7 @@ export interface DialogBaseProps {
   cancelLabel?: string; isCancelLocked?: boolean /* the footer's cancel disabled, for a run nothing may interrupt (#751) */; closeButton?: boolean; initialFocus?: 'close' | 'primary' | 'none'; size?: 'default' | 'sm' | 'md' | 'wide';
   primaryKey?: 'enter' | 'mod'; // mod: ⌘/Ctrl+Enter runs the primary and a bare Enter runs nothing, for a dialog full of fields
   isOverlayDismissable?: boolean; // a click on the overlay cancels, as Esc does
+  isFocusKept?: boolean; // #1253: a click on the overlay leaves the focus where it was, as the long text dialog's textarea needs
   trigger?: ReactElement; open?: boolean; onOpenChange?(open: boolean): void;
 }
 
@@ -117,7 +118,7 @@ function DialogFooter({ cancelLabel, isCancelLocked, note, actions, isBusy, prim
  * secondary, ⌥+Enter the tertiary. */
 export function DialogBase({
   title, children, primary, context, secondary, tertiary, error, footerNote, cancelLabel = t('settings.cancel'), isCancelLocked, closeButton = true,
-  initialFocus = 'close', size = 'default', primaryKey = 'enter', isOverlayDismissable = false, trigger, open, onOpenChange,
+  initialFocus = 'close', size = 'default', primaryKey = 'enter', isOverlayDismissable = false, isFocusKept = false, trigger, open, onOpenChange,
 }: DialogBaseProps) {
   const state = useDialogState(open, onOpenChange);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -143,6 +144,7 @@ export function DialogBase({
       <AlertDialogContent
         size={size} onOpenAutoFocus={onOpenAutoFocus} onKeyDown={onKeyDown}
         onOverlayClick={isOverlayDismissable ? () => state.setOpen(false) : undefined}
+        onOverlayMouseDown={isFocusKept ? (event) => event.preventDefault() : undefined}
       >
         <DialogHeader title={title} context={context} closeLabel={closeButton ? cancelLabel : undefined} closeRef={closeRef} />
         {size === 'wide' || size === 'md' ? <div className="-mx-6 min-h-0 overflow-y-auto px-6">{children}</div> : children}

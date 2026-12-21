@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { removeVariable } from '../../src/template-edit';
+import { unlistVariable } from '../../src/template-edit';
 import { CARD_HEIGHT } from '@/lib/annotation-layout';
 import { setLanguage } from '@/i18n';
 import { resetViewState } from '@/lib/view-state';
@@ -10,21 +10,20 @@ import type { AgentAnnotation } from '../../src/reviewer';
 import type { LintAnnotation } from '../../src/template-lint';
 import { REVIEWER_DEFAULTS } from '../../src/types';
 import { FAKE_LINE_HEIGHT, FakeEditor, resetMonacoFakes } from './monaco-fake';
-import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
+import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, VALUED, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
 
 vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule);
 
 // VARS_TEXT with e2eCommand valued in every workspace: the one annotation left is reviewDepth's, unused, on header line 6. Visual mode hides
 // the header (1–9) and the chain's markers (12, 14), so it sits at line 10; the chain's chip sits at line 12
-const ONE_VARS = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm e2e, hive-site: pnpm e2e,');
 const HEADLINE = 'variável não usada reviewDepth';
-const BODY = 'reviewDepth está declarada mas o corpo nunca a usa.';
+const BODY = 'reviewDepth está no cabeçalho e nunca é usada.';
 const textMode = (): void => { fireEvent.click(within(screen.getByRole('group', { name: 'modo' })).getByRole('button', { name: 'texto' })); };
 const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
 const serverOf = (extra: Partial<ItemsServer> = {}): ItemsServer => ({
-  catalogue: CATALOGUE,
-  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': ONE_VARS }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
+  catalogue: CATALOGUE, lintInput: VALUED,
+  reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) },
   save: echo,
   ...extra,
 });
@@ -82,7 +81,7 @@ test('in text mode the annotation stays on its own line, with room for a card; "
   const [apply, dismiss] = [within(card).getByRole('button', { name: 'aplicar correção' }), within(card).getByRole('button', { name: 'dispensar' })];
   expect([apply.classList.contains('bg-background'), dismiss.classList.contains('bg-background')]).toEqual([false, true]);
   fireEvent.click(apply);
-  const removed = removeVariable(ONE_VARS, 'reviewDepth');
+  const removed = unlistVariable(VARS_TEXT, 'reviewDepth');
   if (!removed.ok) throw new Error(removed.error.message);
   await waitFor(() => expect(view().model.getValue()).toBe(removed.text));
   await waitFor(() => expect(saves).toHaveLength(1));
@@ -98,17 +97,17 @@ test('the text, the map and the variables pane show the same annotation, and all
   const pane = screen.getByRole('list', { name: 'variáveis' });
   const dot = within(nav).getByRole('button', { name: 'anotações neste bloco' }); // a header line's annotation: on the first block
   expect(dot).toHaveAttribute('data-severity', 'yellow');
-  expect(within(within(pane).getByRole('listitem', { name: 'reviewDepth' })).getByText('definida e nunca usada')).toBeInTheDocument();
+  expect(within(within(pane).getByRole('listitem', { name: 'reviewDepth' })).getByText('no cabeçalho e nunca usada')).toBeInTheDocument();
   fireEvent.click(dot);
   const card = within(margin()).getByRole('article', { name: HEADLINE });
   const dismiss = within(card).getByRole('button', { name: 'dispensar' });
   await waitFor(() => expect(dismiss).toBeEnabled());
   fireEvent.click(dismiss);
   expect(within(nav).queryByRole('button', { name: 'anotações neste bloco' })).not.toBeInTheDocument();
-  expect(within(pane).queryByText('definida e nunca usada')).not.toBeInTheDocument();
+  expect(within(pane).queryByText('no cabeçalho e nunca usada')).not.toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'anotações' })).not.toBeInTheDocument();
   expect(view().decorations.some((d) => d.options.inlineClassName === 'template-annotation-yellow')).toBe(false);
-  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:build@mine': ['SKILL.md.liquid\0unused\0unused variable reviewDepth\0  reviewDepth: { default: full }'] }));
+  await waitFor(() => expect(server.dismissed).toEqual({ 'hive:build@mine': ['SKILL.md.liquid\0unused\0unused variable reviewDepth\0  - reviewDepth'] }));
 });
 
 test('the head counts the annotations: "next annotation" in its menu moves the text to the next one and opens its card, Esc closes it; at zero it reads "no annotations" and the row is disabled (#327, #492)', async () => {
@@ -122,7 +121,7 @@ test('the head counts the annotations: "next annotation" in its menu moves the t
   expect(within(margin()).getByRole('article', { name: HEADLINE })).toHaveAttribute('data-open', 'true');
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(within(margin()).queryByRole('article')).not.toBeInTheDocument();
-  act(() => view().model.type(ONE_VARS.replace('  reviewDepth: { default: full }\n', '')));
+  act(() => view().model.type(VARS_TEXT.replace('  - reviewDepth\n', '')));
   expect(within(head).getByRole('button', { name: 'revisor · nenhuma anotação' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'próxima anotação' })).toBeDisabled();
 });
@@ -177,8 +176,7 @@ type Stub = Annotations & { passage?(request: string, line: number): void };
 function marginOf(extra: Partial<Stub> = {}, canFix = true): Stub {
   const annotations: Stub = {
     list: [LINT_FIX, LINT_ADVICE, AGENT_FIX, AGENT_ADVICE],
-    values: { variables: {}, globals: {}, builtIns: {} },
-    writeValue: vi.fn(), writeGlobal: vi.fn(async () => undefined),
+    values: { definitions: [], variables: {}, globals: {}, builtIns: {} },
     review: { config: { ...REVIEWER_DEFAULTS, when: 'demand' }, running: false, canReview: true, now: vi.fn(), set: vi.fn() },
     canDismiss: true, openAt: vi.fn(), next: vi.fn(), close: vi.fn(), dismiss: vi.fn(), apply: vi.fn(), passage: vi.fn(), ...extra,
   };

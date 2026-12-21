@@ -76,7 +76,7 @@ test('the groups and their headings; the type is read-only; the filter caption s
   expect(screen.getByText(t('settings.sources.qualifyId.hint'))).toBeInTheDocument();
 });
 
-test('a GitHub source shows its own epics select and the note under the filter, and the connection line; mudar calls onOpenList, não mostrar patches the source (#524, #30)', () => {
+test('a GitHub source shows its own epics select and the note under the filter, and the connection line; mudar calls onOpenList, executar patches the source (#524, #30, #1303)', () => {
   const onDraft = vi.fn();
   const onOpenList = vi.fn();
   render(<Harness source={{ ...emptySource('hive'), name: 'work', number: '1' }} auth="cli" onDraft={onDraft} onRemove={vi.fn()} onOpenList={onOpenList} />);
@@ -89,11 +89,9 @@ test('a GitHub source shows its own epics select and the note under the filter, 
   expect(onOpenList).toHaveBeenCalledTimes(1);
 
   fireEvent.click(screen.getByLabelText(t('settings.epics')));
-  for (const key of ['settings.epics.run', 'settings.epics.show', 'settings.epics.hide'] as const) {
-    expect(screen.getByRole('option', { name: t(key) })).toBeInTheDocument();
-  }
-  fireEvent.click(screen.getByRole('option', { name: t('settings.epics.hide') }));
-  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ epics: 'hide' }));
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([t('settings.epics.run'), t('settings.epics.show')]);
+  fireEvent.click(screen.getByRole('option', { name: t('settings.epics.run') }));
+  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ epics: 'run' }));
 });
 
 test('remover source calls onRemove (#514)', () => {
@@ -143,7 +141,7 @@ test('switches at shows only with furthest ahead, then furthest behind; with ano
   expect(screen.getByText(t('settings.switchAt.hint', { stage: 'Build', last: 'review' }))).toBeInTheDocument();
 });
 
-test('under run both fields are disabled and the hint says why; hide leaves them on (#30)', () => {
+test('under run both fields are disabled and the hint says why; show leaves them on (#30)', () => {
   const { unmount } = render(<Harness source={{ ...work(), epics: 'run' }} onDraft={vi.fn()} onRemove={vi.fn()} />);
 
   expect(screen.getByLabelText(t('settings.epicFollows'))).toBeDisabled();
@@ -152,7 +150,7 @@ test('under run both fields are disabled and the hint says why; hide leaves them
   expect(screen.queryByText(t('settings.switchAt.hint', { stage: 'Build', last: 'review' }))).not.toBeInTheDocument();
   unmount();
 
-  render(<Harness source={{ ...work(), epics: 'hide' }} onDraft={vi.fn()} onRemove={vi.fn()} />);
+  render(<Harness source={{ ...work(), epics: 'show' }} onDraft={vi.fn()} onRemove={vi.fn()} />);
   expect(screen.getByLabelText(t('settings.epicFollows'))).toBeEnabled();
   expect(screen.getByLabelText(t('settings.switchAt'))).toBeEnabled();
 });

@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { hasIssueTypes } from '../../create-in.js';
+import { canLeaveProject, hasIssueTypes } from '../../create-in.js';
 import { type CreateDraft, type OptionsEntry, creatableTypes } from '@/hooks/use-create-draft';
 import { t } from '@/i18n';
 import { type CreateTargets, placeOf, repositoryLabel, sharedCopy } from '@/lib/create-targets';
@@ -88,13 +88,14 @@ export function CreateIssueFields({ draft, sources, options, onRetry, onSource, 
   const source = sources.find((s) => s.name === draft.source);
   const repository = placeOf(source) ?? '';
   const hasTypes = source !== undefined && hasIssueTypes(source.type); // #831: a Jira issue always has a status, and a type
+  const canLeave = source !== undefined && canLeaveProject(source.type); // #1259: only a GitHub issue can be off the Project
   return (
     <>
       <Field id="create-repository" label={t(copy.place)} hint={t(copy.placeHint)}>
         <RepositoryMenu sources={sources} value={draft.source} onPick={onSource} />
       </Field>
-      <Field id="create-status" label={t('create.status')} note={hasTypes ? undefined : t('create.onProject')}>
-        <StatusMenu entry={options} value={draft.status} canLeaveProject={!hasTypes} onPick={onStatus} />
+      <Field id="create-status" label={t('create.status')} note={canLeave ? t('create.onProject') : undefined}>
+        <StatusMenu entry={options} value={draft.status} canLeaveProject={canLeave} onPick={onStatus} />
       </Field>
       {hasTypes && (
         <Field id="create-issue-type" label={t('create.issueType')}>

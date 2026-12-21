@@ -7,30 +7,25 @@ import { t } from '../i18n.js';
 
 /** The Hive plugin's origin, as item-sources.ts names it; that module reads the disk, so the UI keeps its own copy. */
 export const HIVE_ORIGIN = 'hive';
-export const SECTIONS = ['skills', 'specialists', 'mcp', 'protocol'] as const;
-export type Section = (typeof SECTIONS)[number];
-export type ListSection = Extract<Section, 'skills' | 'specialists'>;
+export const SECTIONS = ['skills', 'specialists'] as const;
+export type ListSection = (typeof SECTIONS)[number];
 export const KIND_OF: Record<ListSection, ItemKind> = { skills: 'skill', specialists: 'specialist' };
 export const sectionOf = (kind: ItemKind): ListSection => (kind === 'skill' ? 'skills' : 'specialists');
-export const isListSection = (section: Section): section is ListSection => section === 'skills' || section === 'specialists';
 
-/** What the centre shows (#313): a section's list, one item, one version's update (#325), or the mcp or protocol screen. */
+/** What the centre shows (#313): a section's list, one item, or one version's update (#325). */
 export type PluginScreen =
   | { kind: 'list'; section: ListSection }
   | { kind: 'item'; id: string }
-  | { kind: 'update'; id: string; version: string }
-  | { kind: 'mcp' }
-  | { kind: 'protocol' };
+  | { kind: 'update'; id: string; version: string };
 /** isOwn (#983): the user-created items, under hive's origin with a header of their own. */
 export interface ItemGroup { origin: string; isOwn?: boolean; items: CatalogueItem[] }
 
-/** The item a screen shows (#325): its own, or the one whose version it updates; undefined for a list, mcp and protocol. */
+/** The item a screen shows (#325): its own, or the one whose version it updates; undefined for a list. */
 export const itemIdOf = (screen: PluginScreen): string | undefined => (screen.kind === 'item' || screen.kind === 'update' ? screen.id : undefined);
 
 /** The sidebar section a screen belongs to; an update's is its item's (#325); undefined for an item the catalogue no longer has. */
-export function sectionOfScreen(screen: PluginScreen, items: readonly CatalogueItem[]): Section | undefined {
+export function sectionOfScreen(screen: PluginScreen, items: readonly CatalogueItem[]): ListSection | undefined {
   if (screen.kind === 'list') return screen.section;
-  if (screen.kind === 'mcp' || screen.kind === 'protocol') return screen.kind;
   const item = items.find((i) => i.id === screen.id);
   return item && sectionOf(item.kind);
 }

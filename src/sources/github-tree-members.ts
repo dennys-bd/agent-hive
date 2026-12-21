@@ -102,10 +102,9 @@ export function sourceTree(listing: readonly GhItemNode[], read: readonly ReadMe
   return membersOf(treeLinks(nodes), kept, memberOf);
 }
 
-/** What the adapter hands its tree (#1213): whether `epics: hide` leaves nothing to show, and the two judgements of sourceTree. */
+/** What the adapter hands its tree (#1213): the two judgements of sourceTree. */
 export interface TreeMembersDeps {
   gql: Gql;
-  isHiding: boolean;
   judge(node: GhItemNode): MemberReason;
   isEpic(node: GhItemNode): boolean;
   log?: Pick<Logger, 'warn'>;
@@ -119,12 +118,12 @@ export interface TreeMembers {
   tree(): SourceTree | undefined;
 }
 
-export function createTreeMembers({ gql, isHiding, judge, isEpic, log }: TreeMembersDeps): TreeMembers {
+export function createTreeMembers({ gql, judge, isEpic, log }: TreeMembersDeps): TreeMembers {
   let read: ReadMember[] | undefined;
-  let tree: SourceTree | undefined = isHiding ? { members: [], children: {} } : undefined;
+  let tree: SourceTree | undefined;
   return {
     refresh: async (listing, projectId) => {
-      if (isHiding || (listing.length === 0 && read !== undefined)) return; // #568: an empty full read may be refused, so it replaces nothing
+      if (listing.length === 0 && read !== undefined) return; // #568: an empty full read may be refused, so it replaces nothing
       try {
         read = await readMembers(gql, listing, projectId, log);
       } catch (err) { // display data: the poll goes on with the last ones
@@ -132,7 +131,7 @@ export function createTreeMembers({ gql, isHiding, judge, isEpic, log }: TreeMem
       }
     },
     settle: (listing, tasks) => {
-      if (!isHiding && read !== undefined) tree = sourceTree(listing, read, new Set(tasks.map((t) => t.item.itemId)), judge, isEpic);
+      if (read !== undefined) tree = sourceTree(listing, read, new Set(tasks.map((t) => t.item.itemId)), judge, isEpic);
       return tasks;
     },
     tree: () => tree,

@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NO_BUILT_INS, parseTemplate, renderTemplate, type VariableValue } from '../src/template.js';
+import { HIVE_VARIABLES } from './variables.js';
 
 // #1215: the variables that turn an optional step or the user's approval on or off, one row per template; #1221: the counts, 0 being off
 const PLUGIN = fileURLToPath(new URL('../../assets/plugin', import.meta.url)); // runs from dist/test
@@ -40,7 +41,7 @@ const SAID: [path: string, variable: string, said: RegExp, step: RegExp][] = [
 const templateText = (path: string): Promise<string> => readFile(join(PLUGIN, path), 'utf8');
 /** The delivered body for workspace a; a failed render names its first error. */
 function bodyWith(text: string, variables: Record<string, VariableValue> = {}): string {
-  const result = renderTemplate(parseTemplate(text), { name: 'a', variables, globals: {}, builtIns: NO_BUILT_INS });
+  const result = renderTemplate(parseTemplate(text), { name: 'a', variables, globals: {}, definitions: HIVE_VARIABLES, builtIns: NO_BUILT_INS });
   if (!result.ok) return assert.fail(`${result.errors[0]?.line}: ${result.errors[0]?.message}`);
   return result.text.replace(/^---\n[\s\S]*?\n---\n/, '');
 }
@@ -58,14 +59,15 @@ function gaps(body: string): number[] {
   return numbers.filter((value, index) => value !== 1 && value !== (numbers[index - 1] ?? 0) + 1);
 }
 
-test('each template declares its step variables with their kinds, ranges and defaults (#1215, #1221)', async () => {
+test('each template lists its step variables, defined with their types, ranges and defaults (#1215, #1221, #1262)', async () => {
   for (const [path, steps] of Object.entries(STEPS)) {
     const { errors, variables } = parseTemplate(await templateText(path));
     assert.deepEqual(errors, [], path);
     for (const [name, step] of Object.entries(steps)) {
-      const declared = variables.find((variable) => variable.name === name);
+      assert.ok(variables.some((listed) => listed.name === name), `${path} lists ${name}`);
+      const variable = HIVE_VARIABLES.find((v) => v.name === name);
       const expected = typeof step === 'boolean' ? ['boolean', undefined, undefined, step] : ['integer', step.min, undefined, step.default];
-      assert.deepEqual([declared?.kind, declared?.min, declared?.max, declared?.default], expected, `${path}: ${name}`);
+      assert.deepEqual([variable?.type, variable?.min, variable?.max, variable?.default], expected, `${path}: ${name}`);
     }
   }
 });
@@ -73,9 +75,9 @@ test('each template declares its step variables with their kinds, ranges and def
 test('every combination of a template\'s yes/no values and counts renders with no Liquid, no gap in a numbered list and no doubled blank line (#1215)', async () => {
   for (const [path, steps] of Object.entries(STEPS)) {
     const text = await templateText(path);
-    const declared = parseTemplate(text).variables;
-    assert.deepEqual(declared.filter(({ kind, name }) => kind === 'integer' && !(name in steps)), [], `${path}: a count this file does not try`);
-    const booleans = declared.filter((variable) => variable.kind === 'boolean').map((variable) => [variable.name, BOTH] as const);
+    const declared = HIVE_VARIABLES.filter(({ name }) => parseTemplate(text).variables.some((listed) => listed.name === name));
+    assert.deepEqual(declared.filter(({ type, name }) => type === 'integer' && !(name in steps)), [], `${path}: a count this file does not try`);
+    const booleans = declared.filter((variable) => variable.type === 'boolean').map((variable) => [variable.name, BOTH] as const);
     for (const values of combinations({ ...Object.fromEntries(booleans), ...triedAt(steps) })) {
       const body = bodyWith(text, values);
       const label = `${path} ${JSON.stringify(values)}`;

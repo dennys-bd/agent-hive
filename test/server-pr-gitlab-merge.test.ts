@@ -15,7 +15,7 @@ import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
 // acme/platform/app on gitlab.com, the lab workspace's origin; MR 7 merged through a fake GitLab under the host's account (#1061)
-const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
 const COMB: CombConfig = { prefix: 'HIVE', workspaces: [workspace('lab')], sources: [], flows: [], commands: [], hiveSource: true, createIn: 'lab' };
 const exec: Exec = async () => ({ stdout: 'https://gitlab.com/acme/platform/app.git\n' });
 const MERGE = '/repositories/gitlab.com/acme%2Fplatform%2Fapp/pulls/7/merge';

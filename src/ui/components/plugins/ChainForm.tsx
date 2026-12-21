@@ -35,7 +35,7 @@ const OP_KEY: Record<DraftOp, MessageKey> = {
 };
 // The Liquid each operator writes, shown muted in the list (#492's handoff); hasValue writes the bare variable
 const OP_SYMBOL: Record<Exclude<DraftOp, 'hasValue'>, string> = { is: '==', isNot: '!=', greaterThan: '>', contains: 'contains', isBlank: '== blank', isOneOf: 'or', isNo: '== false' };
-const KIND_KEY: Record<VariableKind, MessageKey> = { text: 'plugins.variables.form.text', list: 'plugins.variables.form.list', boolean: 'plugins.variables.form.boolean', integer: 'plugins.variables.form.integer' };
+const KIND_KEY: Record<VariableKind, MessageKey> = { text: 'variables.type.text', list: 'variables.type.list', boolean: 'variables.type.boolean', integer: 'variables.type.integer' };
 // a yes/no variable's hasValue reads "is yes" (decision 6)
 const opLabel = (kind: VariableKind, op: DraftOp): string => t(kind === 'boolean' && op === 'hasValue' ? 'plugins.chain.op.yes' : OP_KEY[op]);
 const FIELD = 'h-7 w-full text-xs';

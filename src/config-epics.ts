@@ -14,6 +14,10 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: s
 /** The three epics keys both source types carry, required whatever the mode (#30): one message for missing and unknown. switchAt is judged
  * against the stages by requireSwitchAt, where they are known. */
 export function parseEpicKeys(raw: Record<string, unknown>, field: string): SourceEpics {
+  // #1303: a removed mode, named apart so the reader learns that show is now "don't run"
+  if (raw.epics === 'hide') {
+    throw new Error(`${FILE}: "${field}.epics" is "hide", which was removed: an epic always shows with its children; use "run" or "show" (don't run)`);
+  }
   const epics = oneOf(raw.epics, EPICS_MODES, `${field}.epics`);
   const epicFollows = oneOf(raw.epicFollows, EPIC_FOLLOWS, `${field}.epicFollows`);
   if (raw.switchAt === undefined) throw new Error(`${FILE}: "${field}.switchAt" is required`);
@@ -32,11 +36,4 @@ export function parseEpicDeleteActivity(raw: Record<string, unknown>, field: str
 export function requireSwitchAt(sources: readonly SourceConfig[], stages: readonly Stage[]): void {
   const i = sources.findIndex((s) => !stages.some((stage) => stage.name === s.switchAt));
   if (i !== -1) throw new Error(`${FILE}: "comb.sources[${i}].switchAt" is "${sources[i].switchAt}", which is not a stage of the flow`);
-}
-
-/** The old top-level key (#30): no compat path. Its meanings swap, so the message says where it went and what each old value is now. */
-export function refuseTopLevelEpics(raw: Record<string, unknown>): void {
-  if (raw.epics !== undefined) {
-    throw new Error(`${FILE}: "epics" moved into each source (comb.sources[].epics); the old "ignore" is now "hide" and the old "queue" is now "run"`);
-  }
 }

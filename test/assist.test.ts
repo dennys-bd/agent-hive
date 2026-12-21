@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyProposal, type AssistInput, assistPrompt, parseProposal, proposalHunk, targetOf } from '../src/assist.js';
-import type { TemplateVariable } from '../src/template.js';
+import type { Variable } from '../src/template-variables.js';
 
 const ABCD = 'a\nb\nc\nd\n';
 
@@ -59,14 +59,14 @@ test('an insertion, a deletion and an unchanged answer; the prompt carries the r
   assert.equal(applyProposal('a\nb\n', same), 'a\nb\n', 'unchanged: the route answers changed: false');
   assert.deepEqual(proposalHunk('a\nb\n', same).lines.map((l) => l.kind), ['context', 'context']);
 
-  const lang: TemplateVariable = { name: 'lang', kind: 'list', values: ['ts', 'py'], default: 'ts', required: true, workspaces: { 'hive-site': 'py' }, line: 3 };
-  const rounds: TemplateVariable = { name: 'rounds', kind: 'integer', min: 0, max: 5, default: 2, required: false, workspaces: {}, line: 4 };
+  const lang: Variable = { name: 'lang', owner: 'user', type: 'list', values: ['ts', 'py'], default: 'ts', required: true };
+  const rounds: Variable = { name: 'rounds', owner: 'hive', type: 'integer', min: 0, max: 5, default: 2, required: false };
   const input: AssistInput = {
     request: 'make the title friendlier', path: 'SKILL.md', kind: 'skill', text: '---\nname: x\n---\n# x\n', target: { start: 4, end: 4 },
     variables: [lang, rounds], catalogue: [{ id: 'hive:architect', kind: 'specialist', name: 'architect', description: 'Designs' }],
   };
   const prompt = assistPrompt(input);
-  for (const part of ['make the title friendlier', 'SKILL.md', '4| # x', 'lines 4..4', '"name": "lang"', '"hive-site": "py"', '"min": 0', '"max": 5', 'hive:architect', 'Designs', '"from"']) {
+  for (const part of ['make the title friendlier', 'SKILL.md', '4| # x', 'lines 4..4', '"name": "lang"', '"type": "integer"', '"min": 0', '"max": 5', 'hive:architect', 'Designs', '"from"']) {
     assert.ok(prompt.includes(part), part);
   }
 });

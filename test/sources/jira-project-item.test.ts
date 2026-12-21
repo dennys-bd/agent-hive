@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { jiraItemOf } from '../../src/sources/jira-item.js';
 import { jiraProjectItem, outOf } from '../../src/sources/jira-project-item.js';
-import { taskOf } from '../../src/sources/jira-listing.js';
-import { NO_CATEGORIES } from '../../src/sources/jira-relations.js';
 import type { JiraIssue } from '../../src/sources/jira-queries.js';
 import { PROJECT_KEYS, treeRows } from '../../src/ui/lib/project-tree.js';
 import { JIRA_ENTRY } from '../fakes.js';
@@ -29,20 +27,15 @@ test('a stored issue is its project row: the key as id, the browse url, its stat
   });
 });
 
-test('a row is out as the argument names it, filter or epic; with none it has no out; one with no status has none (#826, #827)', () => {
+test('a row is out as the argument names it; with none it has no out; one with no status has none (#826, #827, #1303)', () => {
   assert.equal(jiraProjectItem(rows(), JIRA_ENTRY, 'filter').out, 'filter');
-  assert.equal(jiraProjectItem(rows(), JIRA_ENTRY, 'epic').out, 'epic');
   assert.equal('out' in jiraProjectItem(rows(), JIRA_ENTRY), false);
   assert.equal('status' in jiraProjectItem(rows({ status: null }), JIRA_ENTRY), false);
 });
 
-test('outOf answers filter before epic, epic only for a task with children under epics: hide, else nothing (#827)', () => {
-  const task = taskOf(rows(), JIRA_ENTRY, NO_CATEGORIES);
-  const parent = { ...task, item: { ...task.item, children: ['10002'] } };
-  assert.equal(outOf(parent, true, { epics: 'hide' }), 'filter');
-  assert.equal(outOf(parent, false, { epics: 'hide' }), 'epic');
-  assert.equal(outOf(parent, false, { epics: 'show' }), undefined);
-  assert.equal(outOf(task, false, { epics: 'hide' }), undefined);
+test('outOf answers filter for a filtered task and nothing else: a parent is never out (#827, #1303)', () => {
+  assert.equal(outOf(true), 'filter');
+  assert.equal(outOf(false), undefined);
 });
 
 test('a sub-task\'s row names its parent by key, and the tree nests it (#826)', () => {
