@@ -20,6 +20,7 @@ function variableOf(name: string, raw: unknown): Variable {
   const problem = definitionProblem(rest);
   if (problem !== undefined) throw new Error(`"${name}" ${problem}`);
   const { required, ...definition } = rest as unknown as VariableDefinition; // definitionProblem checked every key
+  if (required === true && written !== undefined && written !== null) throw new Error(`"${name}" is required and has a default`); // the default would hide every missing value
   const fallback = written ?? null;
   const wrong = required === true && fallback === null ? undefined : valueProblem(definition, fallback);
   if (wrong !== undefined) throw new Error(`"${name}" default ${wrong}`);

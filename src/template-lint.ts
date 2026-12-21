@@ -66,10 +66,10 @@ function variableFindings(parsed: ParsedTemplate, read: ReadonlyMap<string, numb
   if (syntax !== undefined) return [finding(syntax.line, 'red', 'parse', syntax.message, 'The body is not valid Liquid; its variables are checked once it parses.')];
   const known = new Set<string>([...BUILT_INS, ...definitions.map((variable) => variable.name)]);
   const undeclared = [...read].filter(([name]) => !known.has(name)).flatMap(([name, lines]) =>
-    lines.map((line) => finding(line, 'red', 'undeclared', `undeclared variable ${name}`, `"${name}" does not exist in Settings.`, { variable: name })));
+    lines.map((line) => finding(line, 'red', 'undeclared', `unknown variable ${name}`, `"${name}" does not exist in Settings.`, { variable: name })));
   const listed = parsed.variables.filter(({ name }) => !read.has(name)).map(({ name, line }) => (known.has(name)
     ? finding(line, 'yellow', 'unused', `unused variable ${name}`, `"${name}" is in the header and never used.`, { variable: name })
-    : finding(line, 'yellow', 'undeclared', `undeclared variable ${name}`, `"${name}" is in the header and does not exist in Settings.`, { variable: name })));
+    : finding(line, 'yellow', 'undeclared', `unknown variable ${name}`, `"${name}" is in the header and does not exist in Settings.`, { variable: name })));
   return [...undeclared, ...listed];
 }
 

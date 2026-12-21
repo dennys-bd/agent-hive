@@ -29,6 +29,7 @@ test('a broken file defines nothing and is logged by what is wrong; a plugin wit
     ['a: { type: number }\n', /"a" type must be text, list, boolean or integer/],
     ['a: { type: boolean, default: x }\n', /"a" default must be true or false/],
     ['a: { type: integer }\n', /"a" default must be an integer/],
+    ['a: { type: text, required: true, default: x }\n', /"a" is required and has a default/],
     ['- a\n', /must be a mapping of definitions/],
     ['a: { type: text\n', /variables\.yaml/],
   ];

@@ -53,18 +53,18 @@ test('a Liquid parse error in the body is red at its file line and stops the var
 
 test('a name with no definition is red on each line that reads it, yellow on the header line when only the header has it, and a built-in is always there (#312, #1262)', () => {
   assert.deepEqual(lint([], ['# T', 'Ask {{ reviewer }} and {{ reviewer | upcase }}.', 'For {{ workspace }}, {{ reviewer }}.']), [
-    '5 red undeclared undeclared variable reviewer',
-    '6 red undeclared undeclared variable reviewer',
+    '5 red undeclared unknown variable reviewer',
+    '6 red undeclared unknown variable reviewer',
   ]);
-  assert.deepEqual(lint(['variables: [reviewer]'], ['Ask.']), ['3 yellow undeclared undeclared variable reviewer']);
-  assert.deepEqual(lint(['variables: [reviewer]'], ['{{ reviewer }}']), ['5 red undeclared undeclared variable reviewer'], 'the line that reads it says it once');
+  assert.deepEqual(lint(['variables: [reviewer]'], ['Ask.']), ['3 yellow undeclared unknown variable reviewer']);
+  assert.deepEqual(lint(['variables: [reviewer]'], ['{{ reviewer }}']), ['5 red undeclared unknown variable reviewer'], 'the line that reads it says it once');
 });
 
 test('a name read and not listed is no finding; one read only in an else is read; one listed and never read is yellow (#312, #1262)', () => {
   assert.deepEqual(lint([], ['{{ a }}']), []);
   assert.deepEqual(
     lint(['variables:', '  - a', '  - b', '  - d'], ['{% if b %}yes{% else %}{{ a }} {{ c }}{% endif %}']),
-    ['6 yellow unused unused variable d', '8 red undeclared undeclared variable c'],
+    ['6 yellow unused unused variable d', '8 red undeclared unknown variable c'],
   );
 });
 
@@ -157,7 +157,7 @@ test('a render error is one annotation naming its workspaces; a workspace missin
     [5, 'render', ['hive']],
   ]);
 
-  assert.deepEqual(lint([], ['{{ reviewer }}']), ['4 red undeclared undeclared variable reviewer'], 'no render error repeats a static one');
+  assert.deepEqual(lint([], ['{{ reviewer }}']), ['4 red undeclared unknown variable reviewer'], 'no render error repeats a static one');
 });
 
 test('a heading deeper than the previous by more than one level is yellow; fences and the first heading are not checked (#312)', () => {
