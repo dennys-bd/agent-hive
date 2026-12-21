@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ClickupScopesProvider } from '@/components/settings/ClickupScopesProvider';
 import { NewSourceDialog } from '@/components/settings/NewSourceDialog';
 import { setLanguage, t } from '@/i18n';
 
@@ -28,7 +29,7 @@ test('the fields and the description (#514)', () => {
 
   expect(within(dialog()).getByText(t('newSource.description'))).toBeInTheDocument();
   const radios = screen.getAllByRole('radio');
-  expect(radios.map((r) => r.textContent)).toEqual(['GitHub Project', 'Jira']);
+  expect(radios.map((r) => r.textContent)).toEqual(['GitHub Project', 'Jira', 'ClickUp']);
   expect(radios[0]).toHaveAttribute('aria-checked', 'true');
   expect(screen.getByLabelText(t('settings.owner'))).toHaveValue('@me');
   expect(screen.getByLabelText(t('settings.project'))).toHaveTextContent(t('settings.projectPlaceholder'));
@@ -181,4 +182,65 @@ test('a 409 on the projects read shows the not-connected line with its link, and
   expect(await screen.findByText(t('settings.source.jira.error.notConnected'))).toBeInTheDocument();
   expect(screen.getByRole('button', { name: t('settings.source.jira.openConnections') })).toBeInTheDocument();
   expect(addButton()).toBeDisabled();
+});
+
+const SPACES = [{ name: 'Produto', path: { space: '701', folders: [] } }, { name: 'Marketing', path: { space: '702', folders: [] } }];
+const TREES: Record<string, unknown[]> = {
+  701: [{ name: 'Ideias', path: { space: '701', folders: [], list: '902' } }],
+  702: [{ name: 'Campanhas', path: { space: '702', folders: [], list: '903' } }],
+};
+const ACME = { team: '9001', teamName: 'Acme', name: 'Ana Lima', state: 'connected' };
+function clickupFetch(teams: unknown[]): ReturnType<typeof vi.fn> {
+  return stubFetch(async (url) => {
+    if (url === '/settings/clickup/teams') return jsonResponse(teams);
+    if (url.startsWith('/settings/clickup/spaces')) return jsonResponse(SPACES);
+    if (url.startsWith('/settings/clickup/tree')) return jsonResponse(TREES[new URL(url, 'http://h').searchParams.get('space') ?? ''] ?? []);
+    return jsonResponse(PROJECTS);
+  });
+}
+const renderDialog = (props: Partial<Parameters<typeof NewSourceDialog>[0]> = {}) =>
+  render(<ClickupScopesProvider><NewSourceDialog open auth="cli" workspaces={['hive']} flowId="f1" takenNames={[]} onOpenChange={vi.fn()} onAdd={vi.fn()} onOpenConnections={vi.fn()} {...props} /></ClickupScopesProvider>);
+const scopeTrigger = () => screen.getByRole('combobox', { name: t('settings.source.clickup.scope') });
+
+test('ClickUp with no workspace connected shows the no-workspace line linking to connections (#1249)', async () => {
+  const user = userEvent.setup();
+  clickupFetch([{ ...ACME, state: 'refused' }]);
+  const onOpenConnections = vi.fn();
+  renderDialog({ onOpenConnections });
+  await user.click(screen.getByRole('radio', { name: 'ClickUp' }));
+  expect(await screen.findByText(t('settings.source.clickup.noTeam'))).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: t('settings.source.jira.openConnections') }));
+  expect(onOpenConnections).toHaveBeenCalled();
+});
+
+test('ClickUp pre-picks the one connected workspace, names the source after the scope and adds a row with every key (#1249)', async () => {
+  const user = userEvent.setup();
+  clickupFetch([ACME]);
+  const onAdd = vi.fn();
+  renderDialog({ onAdd });
+  await user.click(screen.getByRole('radio', { name: 'ClickUp' }));
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.team'))).toHaveTextContent('Acme'));
+  await user.click(scopeTrigger());
+  await user.click(await screen.findByRole('option', { name: /Marketing/ }));
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.createList'))).toHaveTextContent('Campanhas'));
+  expect(screen.getByLabelText(t('newSource.name'))).toHaveValue('Marketing');
+  await user.click(screen.getByRole('button', { name: t('newSource.add') }));
+  expect(onAdd).toHaveBeenCalledTimes(1);
+  expect(onAdd.mock.calls[0][0].source).toMatchObject({ type: 'clickup', name: 'Marketing', clickup: { team: '9001', scope: { space: '702', folders: [] }, createList: '903', subtasks: true } });
+});
+
+test('a scope inside another source\'s is refused, and adicionar source is held (#1249)', async () => {
+  const user = userEvent.setup();
+  clickupFetch([ACME]);
+  renderDialog({ scoped: [{ id: 'r1', name: 'board', team: '9001', scope: { space: '701', folders: [] } }] });
+  await user.click(screen.getByRole('radio', { name: 'ClickUp' }));
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.team'))).toHaveTextContent('Acme'));
+  await user.click(scopeTrigger());
+  await screen.findByRole('option', { name: /Produto/ });
+  await user.keyboard('{ArrowRight}');
+  await user.click(await screen.findByRole('option', { name: /Ideias/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(t('settings.source.clickup.inside', { path: 'Produto', source: 'board' }));
+  expect(scopeTrigger()).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText(t('settings.source.clickup.createList'))).toBeDisabled();
+  expect(screen.getByRole('button', { name: t('newSource.add') })).toBeDisabled();
 });

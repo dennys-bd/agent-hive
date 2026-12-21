@@ -8,7 +8,7 @@ import type { JiraDraft, JiraIssueType, JiraLinkType } from './settings-jira.js'
 import { entryLabel, type FlowScope, PROP_LABEL, propMode } from './setup-source-task-props.js';
 
 /** The types the dialog offers (#514, #822). */
-export const NEW_SOURCE_TYPES = ['github', 'jira'] as const satisfies readonly SourceFields['type'][];
+export const NEW_SOURCE_TYPES = ['github', 'jira', 'clickup'] as const satisfies readonly SourceFields['type'][];
 /** The type badge / read-only type field label; a Record, so a new source type fails tsc until it has one. */
 export const TYPE_LABEL: Record<SourceFields['type'], MessageKey> = {
   github: 'settings.sources.type.github', jira: 'settings.sources.type.jira', clickup: 'settings.sources.type.clickup',

@@ -8,8 +8,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { useClickupScopes } from '@/hooks/use-clickup-scopes';
 import { t } from '@/i18n';
 import { sourceSummary, type NewSource, TYPE_LABEL } from '@/lib/flow-sources';
+import { clickupSummary, scopedRows, treeKey } from '@/lib/settings-clickup';
 import type { SourceDraft } from '@/lib/settings-form';
 import type { FlowScope } from '@/lib/setup-source-task-props';
 import { settingAnchor } from '@/lib/settings-search';
@@ -64,13 +66,21 @@ function CreateInRow({ sources, hiveSource, createIn, onCreateIn }: Pick<Sources
   );
 }
 
-// The loaded project's title for a row's summary (#514): none until GET /settings/projects answers for its owner.
-const titleOf = (source: SourceDraft, loaded: ProjectSummary[]): string | undefined => loaded.find((p) => String(p.number) === source.number)?.title;
+// The summary's title (#514, #1249): the loaded project's for a GitHub row; a ClickUp row's workspace and path once its names are read
+function useTitleOf(githubProjects: Record<string, ProjectSummary[]>): (source: SourceDraft) => string | undefined {
+  const { teams, spaces, trees } = useClickupScopes();
+  return (source) => {
+    if (source.type !== 'clickup') return (githubProjects[source.id] ?? []).find((p) => String(p.number) === source.number)?.title;
+    const { team, scope } = source.clickup;
+    return clickupSummary(source.clickup, teams?.find((c) => c.team === team)?.teamName, spaces[team] ?? [], trees[treeKey(team, scope.space)] ?? []);
+  };
+}
 
 /** sources (#514): the local source, then one row per source, its type badge and one-line summary, `editar →` to its detail page,
  * `+ source` to the new-source dialog (#524). */
 export function SourcesGroup({ sources, scope, githubProjects, auth, workspaces, prefix, hiveSource, createIn, onEdit, onAdd, onPrefix, onHiveSource, onCreateIn }: SourcesGroupProps) {
   const [open, setOpen] = useState(false);
+  const titleOf = useTitleOf(githubProjects);
   // hive off while it is the destination would leave the Select on a value that is no longer an option: the first source with a repository takes over
   const turnHive = (on: boolean): void => {
     onHiveSource(on);
@@ -91,14 +101,14 @@ export function SourcesGroup({ sources, scope, githubProjects, auth, workspaces,
           <div key={b.id} data-testid="source-row" className="grid grid-cols-[10rem_auto_1fr_auto] items-center gap-4 border-t px-5 py-3">
             <span className="truncate font-medium text-sm">{name}</span>
             <Badge variant="outline">{t(TYPE_LABEL[b.type])}</Badge>
-            <span className="truncate text-muted-foreground text-xs">{sourceSummary(b, scope, titleOf(b, githubProjects[b.id] ?? []))}</span>
+            <span className="truncate text-muted-foreground text-xs">{sourceSummary(b, scope, titleOf(b))}</span>
             <button type="button" className="text-review text-xs" aria-label={t('settings.sources.editSource', { source: name })} onClick={() => onEdit(b.id)}>
               {t('settings.sources.edit')}
             </button>
           </div>
         );
       })}
-      <NewSourceDialog open={open} onOpenChange={setOpen} auth={auth} workspaces={workspaces} takenNames={sources.map((b) => b.name.trim())} flowId={scope.flows[0]?.id ?? ''} onAdd={(added) => { setOpen(false); onAdd(added); }} onOpenConnections={() => { setOpen(false); scrollToConnections(); }} />
+      <NewSourceDialog open={open} onOpenChange={setOpen} auth={auth} workspaces={workspaces} takenNames={sources.map((b) => b.name.trim())} flowId={scope.flows[0]?.id ?? ''} scoped={scopedRows(sources)} onAdd={(added) => { setOpen(false); onAdd(added); }} onOpenConnections={() => { setOpen(false); scrollToConnections(); }} />
     </SettingsGroup>
   );
 }
