@@ -2067,7 +2067,7 @@ export type HiveEvent =
   | { type: 'evaluateEnded'; activityId: string; runId: string; scores: JudgeScore[]; findings: ReviewFinding[] } // #877: the judge answered, one score per dimension
   | { type: 'evaluateBroken'; activityId: string; runId: string; message: string } // #877: a run broke: no verdict, no try
   | { type: 'stopEvaluate'; activityId: string } // #877: the task's Stop or a sleep reached an evaluation, which holds no pty: every run aborts, no verdict
-  | { type: 'decompositionIssue'; taskId: string; id: string; number: number } // #865: one step of the decomposition's write; merged into the task's result.decompositionIssues. Keyed by task: one awaiting approval may have no live worker
+  | { type: 'decompositionIssue'; taskId: string; id: string; value: number | string } // #865: one step of the decomposition's write; merged into the task's result.decompositionIssues. Keyed by task: one awaiting approval may have no live worker. #1260: a source write records the adapter's own id, which ClickUp writes with letters
   | { type: 'decompositionTarget'; taskId: string; target: string } // #783: the target of the goal's first press, merged into its result before any task exists, so local numbers are never read as issue numbers
   | { type: 'decompositionPr'; taskId: string; url: string } // #1240: the decomposition's PR, opened or adopted by a write whose stage merges: it joins the task's PRs
   | { type: 'approvalMerge'; activityId: string; since: string; merge?: ApprovalMerge } // #1240: where the approval's merge is, absent to drop it; since: that approval's, so a later one is never written over

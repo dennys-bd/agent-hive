@@ -116,7 +116,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
 
 const post = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const CHOICE = { source: 'board', column: 'Backlog' };
-const stepsOf = (events: HiveEvent[]): string[] => events.map((e) => (e.type === 'decompositionIssue' ? `${e.id}=${e.number}` : e.type));
+const stepsOf = (events: HiveEvent[]): string[] => events.map((e) => (e.type === 'decompositionIssue' ? `${e.id}=${e.value}` : e.type));
 
 test('GET answers what the dialog shows: the counts, the suggestions, the goal\'s repository and each GitHub source with its Status options and suggested column (#865)', async (t) => {
   const { url } = await routes(t);
@@ -363,7 +363,7 @@ test('POST on a GitHub goal under epics show stamps it an epic with its source\'
     const { url, events } = await routes(t, { sources: [{ ...GITHUB_ENTRY, epics }] });
     assert.equal((await post(url, CHOICE)).status, 200, epics);
     assert.deepEqual(events.slice(-3), [
-      { type: 'decompositionIssue', taskId: 'board:I7', id: 'done', number: 7 },
+      { type: 'decompositionIssue', taskId: 'board:I7', id: 'done', value: 7 },
       { type: 'markEpic', taskId: 'board:I7', epic: { follows: 'aheadThenBehind', switchAt: 'fila', deleteActivity: false } },
       { type: 'approve', activityId: activityIdOf('board:I7') },
     ], epics);

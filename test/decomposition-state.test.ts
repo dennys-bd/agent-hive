@@ -31,21 +31,27 @@ const awaiting = (): State =>
 
 test('decompositionIssue merges each step into result.decompositionIssues without touching the state it read; no effect, no worker change, still awaiting (#865)', () => {
   const before = deepFreeze(awaiting());
-  const one = reduce(before, { type: 'decompositionIssue', taskId: ID, id: 'design', number: 1 });
-  const two = reduce(one.state, { type: 'decompositionIssue', taskId: ID, id: '1', number: 12 });
+  const one = reduce(before, { type: 'decompositionIssue', taskId: ID, id: 'design', value: 1 });
+  const two = reduce(one.state, { type: 'decompositionIssue', taskId: ID, id: '1', value: 12 });
   assert.deepEqual(resultOf(two.state, ID), { decomposition: 'decomposition.md', decompositionIssues: { design: 1, '1': 12 } });
   assert.deepEqual([one.effects, two.effects], [[], []]);
   assert.deepEqual(two.state.workers, before.workers);
   assert.equal(activityOf(two.state, ID)?.approval?.since, activityOf(before, ID)?.approval?.since);
 });
 
+test('decompositionIssue records a source\'s own id as a string, and the log line names it with no # (#1260)', () => {
+  const state = reduce(deepFreeze(awaiting()), { type: 'decompositionIssue', taskId: ID, id: '1', value: '86a1' }).state;
+  assert.deepEqual(resultOf(state, ID)?.decompositionIssues, { '1': '86a1' });
+  assert.equal(describeEvent({ type: 'decompositionIssue', taskId: ID, id: '1', value: '86a1' }), 'decompositionIssue #board:item1 1=86a1');
+});
+
 test('decompositionIssue on a task the Hive does not hold changes nothing (#865)', () => {
   const state = deepFreeze(awaiting());
-  assert.equal(reduce(state, { type: 'decompositionIssue', taskId: 'board:gone', id: '1', number: 3 }).state, state);
+  assert.equal(reduce(state, { type: 'decompositionIssue', taskId: 'board:gone', id: '1', value: 3 }).state, state);
 });
 
 test('the log line names the task, the key and the number, never a title (#865)', () => {
-  assert.equal(describeEvent({ type: 'decompositionIssue', taskId: ID, id: '1.2', number: 103 }), 'decompositionIssue #board:item1 1.2=#103');
+  assert.equal(describeEvent({ type: 'decompositionIssue', taskId: ID, id: '1.2', value: 103 }), 'decompositionIssue #board:item1 1.2=#103');
 });
 
 test('closeTask takes a local goal whose decomposition is written even while its approval holds the run: the run is killed and its worker freed (#865)', () => {
@@ -54,7 +60,7 @@ test('closeTask takes a local goal whose decomposition is written even while its
   const held = deepFreeze(stageEnd(created));
   assert.equal(held.workers[0].status, 'approval');
   assert.equal(reduce(held, { type: 'closeTask', taskId: 'local:1' }).state, held, 'not written: the held run keeps it');
-  const written = reduce(held, { type: 'decompositionIssue', taskId: 'local:1', id: 'done', number: 40 }).state;
+  const written = reduce(held, { type: 'decompositionIssue', taskId: 'local:1', id: 'done', value: 40 }).state;
   const { state, effects } = reduce(written, { type: 'closeTask', taskId: 'local:1' });
   assert.deepEqual([state.tasks.length, state.workers[0].status], [0, 'empty']);
   assert.deepEqual(effects.flatMap((e) => (e.type === 'kill' ? [e.ptyId] : [])), [ptyId]);
@@ -135,6 +141,6 @@ test('the decompositionTarget log line names the task and the target only (#783)
 test('closeTask leaves a written local goal whose target is hive: it stays the root of its own tree (#783)', () => {
   const created = reduce({ ...initialState(1), workspaces: ['hive'], ...chained(STAGES) }, { type: 'createTask', title: 'Site for XPTO', body: '', stage: 'goal', prefix: 'HIVE', workspace: 'hive', auto: true }).state;
   const targeted = reduce(stageEnd(created), { type: 'decompositionTarget', taskId: 'local:1', target: 'hive' }).state;
-  const written = deepFreeze(reduce(targeted, { type: 'decompositionIssue', taskId: 'local:1', id: 'done', number: 1 }).state);
+  const written = deepFreeze(reduce(targeted, { type: 'decompositionIssue', taskId: 'local:1', id: 'done', value: 1 }).state);
   assert.equal(reduce(written, { type: 'closeTask', taskId: 'local:1' }).state, written);
 });

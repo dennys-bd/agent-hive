@@ -1,7 +1,7 @@
 import { activityOf, activityOfWorker, addUsage, heldRun, recordOf, recordsOf, recordWithSession, taskOfWorker, usageOf, withActivity, withRecord } from './activities.js';
 import type { Reduced } from './reducer-kit.js';
 import { NO_USAGE, inFlow, runTime, sessionsOf, taskId, titled, workersOf } from './tasks.js';
-import { recordedIssues } from './decomposition.js';
+import { type RecordedValue, recordedIssues } from './decomposition.js';
 import { withLaunch } from './launch-pick.js';
 import type { Activity, ActivityRecord, AgentId, CopiedKind, DocumentCopy, DeleteActivityScope, Item, LaunchPick, PrSlice, Session, State, Task, TaskUsage, Worker } from './types.js';
 
@@ -95,9 +95,9 @@ export function taskTotals(state: Pick<State, 'workers' | 'activities' | 'activi
 export const withResult = (state: State, task: Task, result: Record<string, unknown>): State =>
   withLive(state, task, (r) => ({ ...r, result: { ...r.result, ...result } }));
 
-/** One step of a decomposition's write (#865): `id` → the issue `number`, merged into the live record's result.decompositionIssues. */
-export const withDecompositionIssue = (state: State, task: Task, id: string, number: number): State =>
-  withLive(state, task, (r) => ({ ...r, result: { ...r.result, decompositionIssues: { ...recordedIssues(r.result), [id]: number } } }));
+/** One step of a decomposition's write (#865): `id` → its recorded value (#1260: a number or a source's own id), merged into the live record's result.decompositionIssues. */
+export const withDecompositionIssue = (state: State, task: Task, id: string, value: RecordedValue): State =>
+  withLive(state, task, (r) => ({ ...r, result: { ...r.result, decompositionIssues: { ...recordedIssues(r.result), [id]: value } } }));
 
 /** `change` on the copy of the task's `kind` (#1262), in the live record, else the newest: a retry can come after the activity is gone. Any
  * earlier failure of that kind goes from every record, or it would show again. No `change` only clears it; a task with no record is left as it is. */

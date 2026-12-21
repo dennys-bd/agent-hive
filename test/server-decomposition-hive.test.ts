@@ -144,7 +144,7 @@ const hive = (entry: unknown) => ({ source: 'hive', entry });
 const ENTRY: TaskEntry = { flow: 'main', stage: 'spec' };
 const NODES = ['local:2', 'local:3', 'local:4', 'local:5'];
 const taskIn = (state: State, itemId: string): Task | undefined => state.tasks.find((c) => c.item.itemId === itemId);
-const stepsOf = (events: HiveEvent[]): string[] => events.map((e) => (e.type === 'decompositionIssue' ? `${e.id}=${e.number}` : e.type));
+const stepsOf = (events: HiveEvent[]): string[] => events.map((e) => (e.type === 'decompositionIssue' ? `${e.id}=${e.value}` : e.type));
 
 test('POST on a hive goal writes the tree under it at the entry, auto on, in its workspace, the inner node born an epic; then stamps the goal and approves it by its approved exit; no issue is created (#783)', async (t) => {
   const { url, events, calls, state } = await routes(t);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  anchorOf, CHECK_LINKS, decompositionPending, decompositionTarget, decompositionWritten, designComment, designLink, fileAddress, issueBody, parseDecomposition, recordedIssues, rootBody,
+  anchorOf, CHECK_LINKS, decompositionPending, decompositionTarget, decompositionWritten, designComment, designLink, fileAddress, issueBody, parseDecomposition, recordedIssues, recordedNumbers, rootBody,
 } from '../src/decomposition.js';
 import { initialState } from '../src/orchestrator.js';
 import type { DecompositionNode, DecompositionProblem, Task } from '../src/types.js';
@@ -212,15 +212,17 @@ test('fileAddress builds /-/blob/ on a GitLab host; anchorOf collapses repeated 
   assert.equal(designLink(d, d.nodes[0], gitlab), `${gitlab}#design`);
 });
 
-test('the result says whether the write is pending: a decomposition path with no done recorded; recorded keys keep integer numbers only (#865)', () => {
+test('the result says whether the write is pending: a decomposition path with no done recorded; recorded keys keep integers and non-empty strings (#865, #1260)', () => {
   assert.equal(decompositionPending(undefined), false);
   assert.equal(decompositionPending({ spec: 'docs/x.md' }), false);
   assert.equal(decompositionPending({ decomposition: 'decomposition.md' }), true);
   assert.equal(decompositionPending({ decomposition: 'decomposition.md', decompositionIssues: { design: 7, '1': 12 } }), true, 'midway');
   assert.equal(decompositionPending({ decomposition: 'decomposition.md', decompositionIssues: { done: 7 } }), false);
   assert.equal(decompositionWritten({ decompositionIssues: { done: 7 } }), true);
-  assert.deepEqual(recordedIssues({ decompositionIssues: { '1': 4, x: 'y', '2': 1.5, done: 9 } }), { '1': 4, done: 9 });
+  assert.equal(decompositionWritten({ decompositionIssues: { done: '86a1' } }), true, 'a source write records its own id (#1260)');
+  assert.deepEqual(recordedIssues({ decompositionIssues: { '1': 4, x: 'y', '2': 1.5, e: '', n: null, done: 9 } }), { '1': 4, x: 'y', done: 9 });
   assert.deepEqual(recordedIssues({ decompositionIssues: [1] }), {});
+  assert.deepEqual(recordedNumbers({ decompositionIssues: { '1': 4, x: 'y', done: 9 } }), { '1': 4, done: 9 });
 });
 
 // the goals' stage: approving it creates the tasks (#1240)

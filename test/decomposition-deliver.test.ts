@@ -216,8 +216,15 @@ test('the GitHub write\'s words are today\'s, byte for byte; the hive write\'s n
 
 test('sourceDeliveryWords names the Jira goal\'s key and title, and says its issues are in Jira (#832)', () => {
   const line = 'docs: decomposition for ABC-1: Site for XPTO';
-  assert.deepEqual(sourceDeliveryWords('ABC-1', 'Site for XPTO', 'github'), {
+  assert.deepEqual(sourceDeliveryWords('ABC-1', 'Site for XPTO', 'github', 'jira'), {
     title: line, commit: line, body: 'The decomposition of ABC-1. Its issues are in Jira already; each one\'s `Design:` link opens this file on the default branch once this PR merges.',
+  });
+});
+
+test('sourceDeliveryWords names a ClickUp goal\'s shown id and says its tasks are in ClickUp (#1260)', () => {
+  const line = 'docs: decomposition for CU-86a1: Site for XPTO';
+  assert.deepEqual(sourceDeliveryWords('CU-86a1', 'Site for XPTO', 'github', 'clickup'), {
+    title: line, commit: line, body: 'The decomposition of CU-86a1. Its tasks are in ClickUp already; each one\'s `Design:` link opens this file on the default branch once this PR merges.',
   });
 });
 
@@ -315,7 +322,7 @@ test('on GitLab the body says merge request and links the GitHub goal in full; t
   assert.equal(hiveDeliveryWords('acme/site#7', 'Site for XPTO', 'gitlab', 'https://github.com/acme/site/issues/7').body, `The decomposition of https://github.com/acme/site/issues/7. Its tasks are in the Hive; ${tail}`);
   assert.equal(hiveDeliveryWords('HIVE-1', 'Site for XPTO', 'gitlab').body, `The decomposition of HIVE-1. Its tasks are in the Hive; ${tail}`);
   assert.equal(hiveDeliveryWords('acme/site#7', 'Site for XPTO', 'github', 'https://github.com/acme/site/issues/7').body, 'The decomposition of acme/site#7. Its tasks are in the Hive; each one\'s `Design:` link opens this file on the default branch once this PR merges.');
-  assert.equal(sourceDeliveryWords('ABC-1', 'Site for XPTO', 'gitlab').body, `The decomposition of ABC-1. Its issues are in Jira already; ${tail}`);
+  assert.equal(sourceDeliveryWords('ABC-1', 'Site for XPTO', 'gitlab', 'jira').body, `The decomposition of ABC-1. Its issues are in Jira already; ${tail}`);
 });
 
 // git as the delivered check meets it (#1240): the file's blob as `own`, the default branch's as `delivered`; undefined: git refuses that command

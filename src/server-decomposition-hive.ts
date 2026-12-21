@@ -4,7 +4,7 @@ import { afterWrite } from './approval-merge.js';
 import { isDeepStrictEqual } from 'node:util';
 import { taskWorkspace } from './config.js';
 import { HIVE_OFF_MESSAGE, ORIGIN_TAKEN_MESSAGE } from './create-task.js';
-import { DONE_KEY, PR_KEY, decompositionTarget, fileAddress, recordedIssues, rootBody } from './decomposition.js';
+import { DONE_KEY, PR_KEY, type Recorded, type RecordedValue, decompositionTarget, fileAddress, recordedIssues, recordedNumbers, rootBody } from './decomposition.js';
 import { checkoutKind, checkoutPreview, deliverDecomposition, type DeliverDeps, type Delivery, type DeliveryRead, type DeliveryReadDeps, hiveDeliveryWords, messageOf, NoGitlabAccountError, OffGithubError, readDelivery, refusalOf } from './decomposition-deliver.js';
 import { type MergePress, pressOfBody } from './merge-step.js';
 import { approvalMerges } from './on-approve.js';
@@ -94,7 +94,7 @@ function checkHive(current: Live, goal: Goal, body: unknown): { stage?: string }
 
 // The checkout the file is delivered from; none when it stays local (#741, decision 5) or pr is recorded; or the GitHub target's refusal.
 // Any other read error is thrown, to the write's catch
-async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal, recorded: Readonly<Record<string, number>>): Promise<Delivery | Refusal | undefined> {
+async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<Delivery | Refusal | undefined> {
   if (recorded[PR_KEY] !== undefined) return undefined;
   const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
   if ('error' in read) {
@@ -140,13 +140,13 @@ export async function writeHive(deps: DecompositionRouteDeps, current: Live, goa
   if ('status' in checked) return checked;
   const taskId = goal.task.item.itemId;
   const recorded = recordedIssues(goal.result);
-  const record = async (id: string, number: number): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, number }); };
+  const record = async (id: string, value: RecordedValue): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, value }); };
   try {
     const shipped = await shippedOf(deps, current, goal, recorded);
     if (shipped !== undefined && 'status' in shipped) return shipped;
     // every check has passed, so a refused press never locks the target; still before the first createTask (decision 6)
     if (decompositionTarget(goal.result) === undefined) await deps.dispatch({ type: 'decompositionTarget', taskId, target: HIVE_SOURCE });
-    const written = await writeHiveDecomposition({ dispatch: deps.dispatch, latest: deps.latest, record }, d, targetOf(current, goal, d, checked.stage, shipped), recorded);
+    const written = await writeHiveDecomposition({ dispatch: deps.dispatch, latest: deps.latest, record }, d, targetOf(current, goal, d, checked.stage, shipped), recordedNumbers(goal.result));
     if ('error' in written) return failed(deps, goal, written.error);
     const merge = mergesToo(deps, current, goal, body); // #1240
     const delivered = shipped === undefined ? undefined : await deliverDecomposition({ exec: goal.machine.exec, gql: deps.gql, record, gitlabAccess: deps.gitlabAccess, ...merge.deliver }, {

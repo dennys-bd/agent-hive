@@ -263,11 +263,21 @@ export const designComment = (d: Decomposition): string => joined(sectionOf('Des
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The steps a decomposition's write recorded (#865): result.decompositionIssues, integer numbers only. */
-export function recordedIssues(result: Record<string, unknown> | undefined): Record<string, number> {
+/** A step's recorded value (#865, #1260): an issue or local task number, or a source's own id, which ClickUp writes with letters. */
+export type RecordedValue = number | string;
+export type Recorded = Readonly<Record<string, RecordedValue>>;
+const isRecordedValue = (value: unknown): value is RecordedValue => Number.isInteger(value) || (typeof value === 'string' && value !== '');
+
+/** The steps a decomposition's write recorded (#865): result.decompositionIssues, integers and non-empty strings only (#1260). */
+export function recordedIssues(result: Record<string, unknown> | undefined): Record<string, RecordedValue> {
   const issues = result?.decompositionIssues;
   if (!isRecord(issues)) return {};
-  return Object.fromEntries(Object.entries(issues).filter((entry): entry is [string, number] => Number.isInteger(entry[1])));
+  return Object.fromEntries(Object.entries(issues).filter((entry): entry is [string, RecordedValue] => isRecordedValue(entry[1])));
+}
+
+/** The numbers among them (#1260): what the GitHub and hive writes resolve their steps by. A task's target is fixed, so they never meet a string. */
+export function recordedNumbers(result: Record<string, unknown> | undefined): Record<string, number> {
+  return Object.fromEntries(Object.entries(recordedIssues(result)).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
 }
 
 /** Whether the write reached its end (#865): `done` is recorded. */
