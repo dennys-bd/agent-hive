@@ -35,6 +35,8 @@ import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type Acco
 export const CONFIG_FILE = 'hive.config.json';
 
 export const SOURCE_TYPES: readonly SourceConfig['type'][] = ['github', 'jira', 'clickup'];
+// #1256: a type whose blockers can be stale between full passes (ClickUp: a dependency never moves date_updated) is read live before a start
+export const READS_BEFORE_START: Record<SourceConfig['type'], boolean> = { github: false, jira: false, clickup: true };
 export const SESSION_POLICIES: readonly SessionPolicy[] = ['new', 'continue'];
 export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'checkUpdates' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'variables' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
   logLevel: 'info',
@@ -759,12 +761,13 @@ export function unnamedWorkspacePath(raw: unknown): string | undefined {
 }
 
 /** What the reducer resolves a task's workspace against (#179): the Comb's workspace names and each source's default workspace (#180, #688); the names of the commands the task menu offers in each workspace (#300, #511, #755). */
-export const workspaceScope = ({ comb }: Pick<Config, 'comb'>): WorkspaceNames & Pick<State, 'commands' | 'workspaceColors' | 'workspaceMachines'> => ({
+export const workspaceScope = ({ comb }: Pick<Config, 'comb'>): WorkspaceNames & Pick<State, 'commands' | 'workspaceColors' | 'workspaceMachines' | 'readBeforeStart'> => ({
   workspaces: comb.workspaces.map((p) => p.name),
   sourceWorkspaces: Object.fromEntries(comb.sources.flatMap((b) => (b.taskProps.defaults.workspace === undefined ? [] : [[b.name, b.taskProps.defaults.workspace]]))),
   commands: Object.fromEntries(comb.workspaces.map((p) => [p.name, commandsIn(comb.commands, p.name).map((c) => c.name)])),
   workspaceColors: Object.fromEntries(comb.workspaces.map((p) => [p.name, p.color])), // #78
   workspaceMachines: Object.fromEntries(comb.workspaces.flatMap((p) => (p.machine === LOCAL_MACHINE ? [] : [[p.name, p.machine]]))), // #931: only those not on local
+  readBeforeStart: comb.sources.flatMap((b) => (READS_BEFORE_START[b.type] ? [b.name] : [])), // #1256
 });
 
 /** The task's workspace in `config` (#179): resolveWorkspace against the Comb's names and the sources' defaults, and the parent's when `tasks`

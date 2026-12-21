@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfig } from '../src/config.js';
+import { parseConfig, READS_BEFORE_START, SOURCE_TYPES, workspaceScope } from '../src/config.js';
 import type { ClickupScopePath } from '../src/types.js';
 import { combConfig, FIXED, STAGES } from './fakes.js';
 
@@ -74,4 +74,10 @@ test('a scope inside another of the same team is refused naming both, in either 
     assert.throws(() => parseConfig(pair(outer, inner)), { message: `hive.config.json: "comb.sources[1].scope" of sprint is inside the scope of board: ${why}` });
     assert.throws(() => parseConfig(pair(inner, outer)), { message: `hive.config.json: "comb.sources[0].scope" of board is inside the scope of sprint: ${why}` });
   }
+});
+
+test('workspaceScope names a clickup source among the sources read before a start, and READS_BEFORE_START has every type (#1256)', () => {
+  assert.deepEqual(workspaceScope(parseConfig(clickup())).readBeforeStart, ['board']);
+  assert.deepEqual(Object.keys(READS_BEFORE_START).sort(), [...SOURCE_TYPES].sort());
+  assert.deepEqual(SOURCE_TYPES.filter((type) => READS_BEFORE_START[type]), ['clickup']);
 });
