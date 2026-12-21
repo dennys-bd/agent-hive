@@ -787,8 +787,8 @@ test('createSources builds one namespaced source per entry in order; given the l
   assert.deepEqual(built.slice(2), ['work'], 'only the changed entry is built again');
   assert.equal(rebuilt.get('notes'), live.get('notes'));
   assert.notEqual(rebuilt.get('work'), live.get('work'));
-  const hiding = configOf({ name: 'work', qualifyId: false, ...GITHUB_SOURCE, taskProps: FIXED, number: 7, epics: 'hide' });
-  createSources(hiding, build, { config: next, sources: rebuilt });
+  const running7 = configOf({ name: 'work', qualifyId: false, ...GITHUB_SOURCE, taskProps: FIXED, number: 7, epics: 'run' });
+  createSources(running7, build, { config: next, sources: rebuilt });
   assert.deepEqual(built.slice(3), ['work'], 'a change of the epics keys builds the source again (#30)');
   await assert.rejects(resolveSources(live), { message: 'source notes: no project' });
 });

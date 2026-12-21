@@ -39,7 +39,7 @@ const FOLLOWS_LABEL: Record<EpicFollows, MessageKey> = {
   behind: 'settings.epicFollows.behind', ahead: 'settings.epicFollows.ahead', aheadThenBehind: 'settings.epicFollows.aheadThenBehind',
 };
 const HINT = 'pb-2.5 text-muted-foreground text-xs'; // the design's 12/16 muted hint, 10px under to sit at the select's middle
-const EPICS_LABEL: Record<EpicsMode, MessageKey> = { run: 'settings.epics.run', show: 'settings.epics.show', hide: 'settings.epics.hide' };
+const EPICS_LABEL: Record<EpicsMode, MessageKey> = { run: 'settings.epics.run', show: 'settings.epics.show' };
 
 function GithubFields({ id, source, githubProjects, needsToken, onChange, onLoadProjects, onLoadColumns }: FieldsProps & Pick<SourceDetailProps, 'githubProjects' | 'needsToken' | 'onLoadProjects'>) {
   return (

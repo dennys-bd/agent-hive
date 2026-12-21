@@ -711,9 +711,9 @@ test('POST /settings carries each source\'s epics keys: written inside the sourc
   assert.equal((await postSettings(base, BODY)).status, 200);
   assert.deepEqual(epicsOf(await saved()), EPICS);
   const before = configs.length;
-  assert.equal((await postSettings(base, { ...BODY, sources: [{ ...GITHUB_ENTRY, epics: 'hide', epicFollows: 'behind' }] })).status, 200);
-  assert.deepEqual(epicsOf(await saved()), { epics: 'hide', epicFollows: 'behind', switchAt: 'fila', epicDeleteActivity: false });
-  assert.equal(configs.at(-1)?.source.epics, 'hide', 'the live source is built with the new mode');
+  assert.equal((await postSettings(base, { ...BODY, sources: [{ ...GITHUB_ENTRY, epics: 'run', epicFollows: 'behind' }] })).status, 200);
+  assert.deepEqual(epicsOf(await saved()), { epics: 'run', epicFollows: 'behind', switchAt: 'fila', epicDeleteActivity: false });
+  assert.equal(configs.at(-1)?.source.epics, 'run', 'the live source is built with the new mode');
   assert.equal(configs.length, before + 1, 'a different mode needs a new source, resolved once');
   const refused = async (source: unknown, error: RegExp): Promise<void> => {
     const bad = await postSettings(base, { ...BODY, sources: [source] });
@@ -722,9 +722,10 @@ test('POST /settings carries each source\'s epics keys: written inside the sourc
   };
   const { switchAt: _missing, ...noSwitchAt } = GITHUB_ENTRY;
   await refused(noSwitchAt, /"comb\.sources\[0\]\.switchAt" is required/);
-  await refused({ ...GITHUB_ENTRY, epics: 'queue' }, /"comb\.sources\[0\]\.epics" must be one of: run, show, hide/);
+  await refused({ ...GITHUB_ENTRY, epics: 'queue' }, /"comb\.sources\[0\]\.epics" must be one of: run, show/);
+  await refused({ ...GITHUB_ENTRY, epics: 'hide' }, /"comb\.sources\[0\]\.epics" is "hide", which was removed: an epic always shows with its children; use "run" or "show" \(don't run\)/);
   await refused({ ...GITHUB_ENTRY, switchAt: 'Build' }, /"comb\.sources\[0\]\.switchAt" is "Build", which is not a stage of the flow/);
-  assert.equal((await saved()).epics, 'hide', 'rejected before the write');
+  assert.equal((await saved()).epics, 'run', 'rejected before the write');
 });
 
 test('GET /settings carries the effective language: the system one until a save sets it, then the file; an omitted key keeps it; a bad value is 400', async (t) => {

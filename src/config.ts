@@ -18,7 +18,7 @@ import { parseFork } from './fork.js';
 import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageWait, parseStageEvaluate, parseTimeout } from './run-commands.js';
 import { parseClickupSource, refuseNestedScopes } from './config-clickup.js';
 import { parseJiraSource } from './config-jira.js';
-import { parseEpicDeleteActivity, parseEpicKeys, refuseTopLevelEpics, requireSwitchAt } from './config-epics.js';
+import { parseEpicDeleteActivity, parseEpicKeys, requireSwitchAt } from './config-epics.js';
 import { parseShortcuts } from './shortcuts.js';
 import { isTrustedHost } from './trusted-hosts.js';
 import { hostKind } from './repo-host.js';
@@ -639,7 +639,6 @@ function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
   if (moved) throw new Error(`${CONFIG_FILE}: "${moved}" moved to "comb.${moved}"`);
   // #573: a renamed key, not a missing one; single user, no legacy path: the one file is fixed by hand
   if (raw.cleanup !== undefined) throw new Error(`${CONFIG_FILE}: "cleanup" is now "deleteActivity"`);
-  refuseTopLevelEpics(raw); // #30: moved into each source, no legacy path
   const commandSemaphores = parseCommandSemaphores(raw.commandSemaphores); // #796: before the Comb, whose command lines name them
   const comb = parseComb(raw.comb, commandSemaphores.map((s) => s.name));
   // Only the GitHub adapter logs in: auth is required next to it, checked when written anywhere else, and absent stays absent.
