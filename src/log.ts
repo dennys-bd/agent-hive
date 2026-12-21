@@ -209,6 +209,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'closeTask': return `close task=#${event.taskId}${event.confirmed ? ' confirmed' : ''}`; // #856
     case 'done': return `done pty=${shortId(event.ptyId)}${event.result ? ` result=${Object.keys(event.result).join(',')}` : ''}${event.verdict === undefined ? '' : ` verdict=${event.verdict}`}`; // keys only; a verdict's name is config, the evidence is never logged (#134)
     case 'pr': return `pr pty=${shortId(event.ptyId)}`;
+    case 'document': return `document pty=${shortId(event.ptyId)} ${event.kind}`; // #1262: the kind only, never the text
     case 'prStates': return `prStates ${event.states.map((s) => `#${prNumber(s.url)}=${s.state}`).join(',')}`; // numbers, never the links
     case 'ask': return `ask pty=${shortId(event.ptyId)}`; // the question is the worker's text: never logged
     case 'update': return `update pty=${shortId(event.ptyId)}`; // the line is the worker's text: never logged

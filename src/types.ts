@@ -867,6 +867,12 @@ export interface Checkpoint {
   ended: CheckpointEnd;
 }
 
+/** The documents a stage leaves for the next one (#1262): each kind is its key in the task's result. */
+export const DOCUMENT_KINDS = ['brief', 'designBrief', 'design', 'systemDesign', 'handoff'] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+/** What may be copied to the task's item in its source: the session handoff never is. */
+export type CopiedKind = Exclude<DocumentKind, 'handoff'>;
+
 /** What an activity produced (glossary: activity record): born with it under the same id, outlives its deletion. */
 export interface ActivityRecord {
   id: string;
@@ -2019,6 +2025,7 @@ export type HiveEvent =
   | { type: 'closeTask'; taskId: string; confirmed?: true } // close on a task out of the listing (#568), remove on a stopped local one (#132): the task and its session go; the worktree of a task off the source stays (#182), a local task's goes first, in the route (#542). confirmed: the source answered ok to a leaving action (#856): dropped whatever its marks, unless its activity is being deleted
   | { type: 'done'; ptyId: string; result?: Record<string, unknown>; verdict?: string; evidence?: string } // hive_done: the command is finished; result is merged into the task (#99); verdict / evidence: how it ended and why (#134)
   | { type: 'pr'; ptyId: string; url: string; slice?: PrSlice } // hive_pr: the PR the worker opened, https only (#99), and its slice (#698)
+  | { type: 'document'; ptyId: string; kind: DocumentKind; text: string } // hive_handoff's write (#1262): the rendered document, whole, under its kind in the result
   | { type: 'prStates'; states: TaskPr[] } // after the poll: the states the PR query read (#207)
   | { type: 'ask'; ptyId: string; question: string } // hive_ask: the worker needs the user; 1 to 2000 characters (#99)
   | { type: 'update'; ptyId: string; progress: WorkerProgress } // hive_update: what the run is doing now (F5F62API-3)
