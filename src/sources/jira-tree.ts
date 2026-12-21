@@ -71,7 +71,6 @@ export function withTree(task: SourceItem, links: TreeLinks | undefined, source:
   return { ...task, item: { ...task.item, ...treeFields(links), ...epic } };
 }
 
-
 /** The tasks with each parent's children right after it, depth first, as GitHub's groupUnderEpics: only a child in its parent's column follows it.
  * The rest keep their order; a cycle leaves its tasks rootless, so they come last, each once. */
 export function groupUnderParents(tasks: readonly SourceItem[]): SourceItem[] {

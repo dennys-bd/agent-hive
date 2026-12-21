@@ -184,12 +184,8 @@ test('a switchAt that is no stage of the flow is refused, compared exactly; a va
   for (const epics of ['run', 'show']) assert.equal(parseConfig(github({ source: { ...GITHUB_SOURCE, epics } })).comb.sources[0].epics, epics);
 });
 
-test('a top-level epics gets no message of its own any more (#1303)', () => {
-  for (const epics of ['ignore', 'queue']) {
-    let message = '';
-    try { parseConfig({ ...GITHUB, epics }); } catch (err) { message = err instanceof Error ? err.message : String(err); }
-    assert.ok(!message.includes('moved into each source'), epics);
-  }
+test('a top-level epics is no longer refused: it is ignored like any unknown key (#1303)', () => {
+  for (const epics of ['ignore', 'queue']) assert.doesNotThrow(() => parseConfig({ ...GITHUB, epics }), epics);
 });
 
 test('parseConfig accepts logLevel warn, info or debug and rejects anything else, error included (#742)', () => {
