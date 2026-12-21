@@ -19,3 +19,8 @@ export function relationChoices(types: readonly LinkType[]): RelationChoice[] {
     ...(type.inward === type.outward ? [] : [{ type: type.name, direction: 'inward' as const, phrase: type.inward }]),
   ]);
 }
+
+/** The type of a ClickUp link (#1257), as the adapter's LINKED: the UI imports no source adapter. */
+export const LINKED_TYPE = 'linked';
+/** The one choice of a source whose relations are links only (#1257): a link has no direction. */
+export const linkedChoice = (phrase: string): RelationChoice => ({ type: LINKED_TYPE, direction: 'outward', phrase });

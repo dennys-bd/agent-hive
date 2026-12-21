@@ -307,6 +307,7 @@ const en = {
   'relations.add': '+ relation',
   'relations.type': 'relation type',
   'relations.none': 'no relations',
+  'relations.linked': 'linked to', // #1257: a ClickUp link, the same on both tasks
   'detail.deleteActivity': 'delete activity',
   'detail.deleteActivityBlocked.running': 'a worker or session is running on this task',
   'detail.deleteActivityBlocked.deleting': 'the activity is already being deleted',
@@ -4503,6 +4504,7 @@ const pt: Record<MessageKey, string> = {
   'relations.add': '+ relação',
   'relations.type': 'tipo de relação',
   'relations.none': 'nenhuma relação',
+  'relations.linked': 'vinculada a',
   'detail.deleteActivity': 'excluir atividade',
   'detail.deleteActivityBlocked.running': 'um worker ou sessão está executando nessa tarefa',
   'detail.deleteActivityBlocked.deleting': 'a atividade já está sendo excluída',
