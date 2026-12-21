@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SourceFields } from '../src/types.js';
-import { canCreate, createInProblem, hasIssueTypes, sourceTypeName } from '../src/create-in.js';
+import { canCreate, canLeaveProject, createInProblem, hasIssueTypes, sourceTypeName } from '../src/create-in.js';
 
 test('canCreate: a GitHub source can create only with a repository for new issues (#811)', () => {
   assert.equal(canCreate({ type: 'github', repository: 'acme/app' }), true);
@@ -30,4 +30,8 @@ test('a clickup source takes no new task yet, so createIn may not name it; it ha
   assert.equal(canCreate({ type: 'clickup' }), false);
   assert.equal(createInProblem({ hiveSource: true, createIn: 'sprint', sources: [{ name: 'sprint', type: 'clickup' }] }), 'settings.error.createIn.cannotCreate');
   assert.deepEqual([hasIssueTypes('clickup'), sourceTypeName('clickup')], [false, 'ClickUp']);
+});
+
+test('only a github issue can be off the Project; a type the Record lacks cannot (#1259)', () => {
+  assert.deepEqual([canLeaveProject('github'), canLeaveProject('jira'), canLeaveProject('clickup'), canLeaveProject('tracker')], [true, false, false, false]);
 });

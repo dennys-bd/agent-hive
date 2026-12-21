@@ -28,7 +28,7 @@ function placeOfConfig(s: SourceConfig): Partial<CreateSource> {
   switch (s.type) {
     case 'github': return s.repository === undefined ? {} : { repository: s.repository };
     case 'jira': return { project: s.project, issueType: s.issueType };
-    case 'clickup': return {}; // #1247: it takes no new task yet; 4.7 names its place
+    case 'clickup': return {}; // #1259: its config holds only createList's id, so placeOf names it by the source's name
   }
 }
 
@@ -77,7 +77,7 @@ export const ISSUE_COPY: Record<SourceFields['type'], IssueCopy> = {
     in: 'create.inJira', hinted: 'create.hintedJira', place: 'create.project', placeHint: 'create.projectHint', view: 'create.viewOnJira', refPrefix: '',
     retry: 'create.issueFailedJira', refused: 'create.issueRefusedJira', placed: 'create.issuePlacedJira',
   },
-  // #1247: the Record asks for it; 4.7 first shows it
+  // #1247: the Record asks for it; #1259 shows it
   clickup: {
     in: 'create.inClickup', hinted: 'create.hintedClickup', place: 'create.place', placeHint: 'create.placeHint', view: 'create.viewOnClickup', refPrefix: '',
     retry: 'create.issueFailedClickup', refused: 'create.issueRefusedClickup', placed: 'create.issuePlacedClickup',
@@ -91,8 +91,10 @@ export function sharedCopy(sources: readonly CreateSource[]): Pick<IssueCopy, 'i
   return types.length === 1 ? ISSUE_COPY[types[0]] : NEUTRAL;
 }
 
-/** Where a source's new issues go (#831): its repository or its project; undefined for none. */
-export const placeOf = (source: CreateSource | undefined): string | undefined => source?.repository ?? source?.project;
+/** Where a source's new issues go (#831): its repository or its project; a ClickUp source's name (#1259), its List having no name in the
+ * config; undefined for none. */
+export const placeOf = (source: CreateSource | undefined): string | undefined =>
+  source?.repository ?? source?.project ?? (source?.type === 'clickup' ? source.name : undefined);
 
 /** The repositório menu's line (#772, decision 4): the repository, and the source after it only when another source names the same one,
  * since the wire carries the source's name. A source with no repository is named by its own name: there is none to share (#811). */

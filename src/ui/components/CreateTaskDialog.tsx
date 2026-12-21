@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react';
 import { toast } from '@/lib/toast';
+import { canLeaveProject } from '../../create-in.js';
 import { HIVE_SOURCE } from '../../tasks';
 import type { SourceFields, State } from '../../types';
 import { CreateField as Field } from '@/components/CreateField';
@@ -142,7 +143,9 @@ export function CreateTaskDialog({ state, title, workspace: opened, source, onOp
   const [picked] = useState(() => preselect({ workspace, source }, targets, state.sourceWorkspaces));
   // #831: each source's default issue type, read once with the draft
   const defaultTypes = Object.fromEntries(targets.sources.flatMap((s) => (s.issueType === undefined ? [] : [[s.name, s.issueType]])));
-  const api = useCreateDraft({ title, workspace, destination: picked.destination, source: picked.source ?? targets.sources[0]?.name, defaultTypes });
+  // #1259: whether each source's new task can be off the Project; useCreateDraft snapshots it on the first render, as it does defaultTypes
+  const leavesProject = Object.fromEntries(targets.sources.map((s) => [s.name, canLeaveProject(s.type)]));
+  const api = useCreateDraft({ title, workspace, destination: picked.destination, source: picked.source ?? targets.sources[0]?.name, defaultTypes, leavesProject });
   const { draft } = api;
   const [error, setError] = useState<string>();
   const target = targets.sources.find((s) => s.name === draft.source);

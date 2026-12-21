@@ -76,3 +76,9 @@ test('a clickup source is no create target yet, and one a predicate accepts name
   expect(createTargetsOf({ sources: [CLICKUP] }, () => true).sources).toEqual([{ name: 'sprint', type: 'clickup' }]);
   expect(sharedCopy([{ name: 'sprint', type: 'clickup' }]).in).toBe('create.inClickup');
 });
+
+test('placeOf names a clickup source by its name, having no repository or project (#1259)', () => {
+  const sprint = { name: 'sprint', type: 'clickup' as const };
+  expect(placeOf(sprint)).toBe('sprint');
+  expect(repositoryLabel(sprint, [sprint])).toBe('sprint');
+});
