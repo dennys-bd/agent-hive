@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig, parseConfig } from '../src/config.js';
-import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateFlows, migrateOnApprove, migrateClaudePlanSidebar, migrateCopyDocuments, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
+import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateVariableDefinitions, migrateFlows, migrateOnApprove, migrateClaudePlanSidebar, migrateCopyDocuments, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, transitionsOf } from '../src/config-migrate.js';
 import { combConfig, FILTER, LOCAL_STAGES } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
@@ -384,4 +384,11 @@ test('a workspace from before #1262 gets copyDocuments false; one that has it, a
   const file = combConfig({ stages: LOCAL_STAGES }) as { comb: { workspaces: Record<string, unknown>[] } };
   const bare = { ...file, comb: { ...file.comb, workspaces: file.comb.workspaces.map(({ copyDocuments: _copy, ...w }) => w) } };
   assert.equal(parseConfig(migrateConfig(bare)).comb.workspaces[0].copyDocuments, false);
+});
+
+test('a file from before #1262 gets empty variableDefinitions; one that has them, a wrong value included, is kept; migrateConfig runs it', () => {
+  assert.deepEqual(migrateVariableDefinitions({ theme: 'system' }), { theme: 'system', variableDefinitions: {} });
+  const wrong = { variableDefinitions: 'x' };
+  assert.equal(migrateVariableDefinitions(wrong), wrong);
+  assert.deepEqual((migrateConfig({ theme: 'system' }) as { variableDefinitions: unknown }).variableDefinitions, {});
 });

@@ -197,7 +197,7 @@ test('POST /settings writes the config with defaults and boots the runtime on th
   assert.equal(res.status, 200);
   assert.deepEqual(await json(res), { ok: true });
   const { prefix, sources, flows, commands, hiveSource, createIn, ...rest } = BODY;
-  assert.deepEqual(JSON.parse(await readFile(configFile(home), 'utf8')), { ...DEFAULT_CONFIG, ...rest, accounts: {}, variables: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, comb: { prefix, workspaces: workspacesAt(repo), sources, flows: [{ name: 'main', stages: chained(flatten(flows ?? []).stages).stages, transitions: chained(flatten(flows ?? []).stages).transitions }], commands, hiveSource, createIn } }, 'setup writes the one workspace: the folder the body named');
+  assert.deepEqual(JSON.parse(await readFile(configFile(home), 'utf8')), { ...DEFAULT_CONFIG, ...rest, accounts: {}, variables: {}, variableDefinitions: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, comb: { prefix, workspaces: workspacesAt(repo), sources, flows: [{ name: 'main', stages: chained(flatten(flows ?? []).stages).stages, transitions: chained(flatten(flows ?? []).stages).transitions }], commands, hiveSource, createIn } }, 'setup writes the one workspace: the folder the body named');
   await server.poll(); // the first poll runs in the background (#59); wait for it before reading tasks
   const state = server.getState();
   assert.equal(state?.workers.length, 0);

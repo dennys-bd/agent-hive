@@ -140,6 +140,9 @@ export const migrateFileIcons = (raw: unknown): unknown => (isRecord(raw) && raw
 /** #1173: the global template variables; a file from before the key has none. */
 export const migrateGlobalVariables = (raw: unknown): unknown => (isRecord(raw) && raw.variables === undefined ? { ...raw, variables: {} } : raw);
 
+/** #1262: the user's variable definitions; a file from before the key has none. */
+export const migrateVariableDefinitions = (raw: unknown): unknown => (isRecord(raw) && raw.variableDefinitions === undefined ? { ...raw, variableDefinitions: {} } : raw);
+
 /** #1261: a file from before the key gets false, the default: the Hive's Claude sessions open without the plan sidebar. A present key, a wrong one
  * included, comes back as the same reference for the parser. */
 export const migrateClaudePlanSidebar = (raw: unknown): unknown => (isRecord(raw) && raw.claudePlanSidebar === undefined ? { ...raw, claudePlanSidebar: false } : raw);
@@ -242,4 +245,4 @@ export function migrateOnApprove(raw: unknown): unknown {
 }
 
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateVariableDefinitions(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))))))))));

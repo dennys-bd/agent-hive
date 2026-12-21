@@ -3,15 +3,13 @@
 // liquidjs and yaml, which both ship browser builds.
 import { Liquid, LiquidError } from 'liquidjs';
 import { type Document, isMap, isNode, isScalar, LineCounter, type Pair, parseDocument, type YAMLError } from 'yaml';
-import type { BuiltIns, VariableValue, Workspace } from './types.js';
+import type { BuiltIns, VariableKind, VariableValue, Workspace } from './types.js';
 import { GITLAB_HOST } from './repo-host.js';
 import { declarationProblem, valueProblem, type ValueRule } from './template-declaration.js';
 import { hasTier, readTier, type TemplateTier } from './template-tier.js';
 
 // #621: the config holds it now; template-edit.ts and the editor still import it from here
-export type { BuiltIns, VariableValue };
-
-export type VariableKind = 'text' | 'list' | 'boolean' | 'integer';
+export type { BuiltIns, VariableKind, VariableValue };
 
 export interface TemplateVariable {
   name: string;

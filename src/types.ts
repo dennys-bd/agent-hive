@@ -1705,6 +1705,11 @@ export const BENCHMARK_PR_IN_NEW: BenchmarkPrIn = 'worktree';
 /** A template variable's value (#310): a text's or a list's string, a boolean's true or false, or null. Here since #621: a workspace's config
  * holds its values. */
 export type VariableValue = string | number | boolean | null; // a number is a safe integer (#1221)
+/** What a template variable holds (#310; the integer kind #1221). */
+export type VariableKind = 'text' | 'list' | 'boolean' | 'integer';
+/** One variable's definition (#1262): what a value of it may be. No default: the user's variable has its global value, the Hive's its own in the
+ * plugin's variables.yaml. */
+export interface VariableDefinition { type: VariableKind; values?: string[]; min?: number; max?: number; required?: true }
 
 export interface Workspace {
   name: string; // WORKSPACE_NAME: safe in a URL segment and a select value; unique in the Comb
@@ -1770,6 +1775,7 @@ export interface Config {
   terminalFont: string; // required, no default (#376): one font family name, trimmed; "" = the system monospace. The UI quotes it (terminalFontStack)
   trustedDomains: string[]; // required, no default (#404): hosts whose terminal links open without asking; a host covers its subdomains. Trimmed, lowercased, no duplicates
   variables: Record<string, VariableValue>; // #1173: required; the global template variables, every workspace's fallback after its own value and before a declaration's default; {} = none
+  variableDefinitions: Record<string, VariableDefinition>; // #1262: required; the user's variables by name; the Hive's are in the plugin's variables.yaml; {} = none
   gitlabHosts: string[]; // required, no default (#1044): the self-hosted GitLab hosts beside gitlab.com, matched exactly by repo-host.ts. Trimmed, lowercased, no duplicates, never gitlab.com or github.com
   shortcuts: Shortcuts; // required, no default (#449): only the user's changes to the keyboard shortcuts; {} = every default
   consoleLines: number; // required, no default (#353): the most lines a console channel keeps, summed over its runs; integer CONSOLE_LINES_MIN..CONSOLE_LINES_MAX

@@ -4,6 +4,7 @@ import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { marketplaceName, pluginCacheDir, rolesDir } from '../src/agents/codex-home.js';
 import { copilotPluginDir } from '../src/agents/copilot-plugin.js';
+import { HIVE_VARIABLES_FILE } from '../src/hive-variables.js';
 import { listFiles } from '../src/item-sources.js';
 import { pluginSource } from '../src/hooks-settings.js';
 import { deliveredName, hasCapabilities, hasDeclarations, NO_BUILT_INS, parseTemplate, renderTemplate, toolsLine } from '../src/template.js';
@@ -49,7 +50,8 @@ test('pluginRenderPath is <home>/plugins/<encoded name>, and throws for a name t
 test('with no version and no user item, a workspace\'s folder is the shipped plugin with every template rendered with its defaults, path for path (#316, #317)', async (t) => {
   const r = await rig(t);
   await r.create(pluginSource()).write(config(r.repo, 'a'));
-  const shipped = await snapshot(pluginSource());
+  const { [HIVE_VARIABLES_FILE]: definitions, ...shipped } = await snapshot(pluginSource());
+  assert.ok(definitions !== undefined, 'the source has the Hive\'s definitions, and no delivered folder does (#1262)');
   assert.ok(Object.keys(shipped).some((path) => path.endsWith('.liquid')), 'the shipped plugin has templates');
   const decode = (bytes: string | undefined): string => Buffer.from(bytes ?? '', 'base64').toString('utf8');
   // #338: a .md whose header has declarations is rendered too, under its own name; #665: so is an agent's with can:, its path read as the

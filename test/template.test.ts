@@ -195,7 +195,7 @@ test('src/template.ts imports nothing from node, so the UI can bundle it as is (
   const imports = (file: string): string[] => [...readFileSync(fileURLToPath(new URL(`../../src/${file}`, import.meta.url)), 'utf8').matchAll(/from '([^']+)'/g)].map((match) => match[1] ?? '');
   const source = readFileSync(fileURLToPath(new URL('../../src/template.ts', import.meta.url)), 'utf8');
   assert.deepEqual(imports('template.ts'), ['liquidjs', 'yaml', './types.js', './repo-host.js', './template-declaration.js', './template-tier.js']);
-  assert.deepEqual(imports('template-declaration.ts'), ['./template.js'], 'a type only, erased: no cycle at run time (#1221)');
+  assert.deepEqual(imports('template-declaration.ts'), ['./template-variables.js', './template.js'], 'the second a type only, erased: no cycle at run time (#1221)');
   assert.deepEqual(imports('template-tier.ts'), ['./types.js'], 'types.ts imports only types, so its TIERS bundles node-free (#1131)');
   assert.deepEqual(imports('repo-host.ts'), ['./trusted-hosts.js']);
   assert.deepEqual(imports('trusted-hosts.ts'), []);

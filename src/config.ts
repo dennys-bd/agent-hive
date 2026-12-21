@@ -25,7 +25,7 @@ import { hostKind } from './repo-host.js';
 import { parseEditorConfig } from './editor-config.js';
 import { parseReviewer } from './reviewer-config.js';
 import { parseNestedRepos } from './config-nested.js';
-import { parseVariables } from './config-variables.js';
+import { parseDefinitions, parseVariables } from './config-variables.js';
 import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
@@ -36,7 +36,7 @@ export const CONFIG_FILE = 'hive.config.json';
 
 export const SOURCE_TYPES: readonly SourceConfig['type'][] = ['github', 'jira', 'clickup'];
 export const SESSION_POLICIES: readonly SessionPolicy[] = ['new', 'continue'];
-export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'checkUpdates' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'variables' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
+export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' | 'onClose' | 'notifications' | 'checkUpdates' | 'deleteActivity' | 'cleanExperiment' | 'shutdownIdleMinutes' | 'approvalMinutes' | 'rateLimitWaitMinutes' | 'showGithubQuota' | 'closeSessionTab' | 'closeStageTab' | 'closeSessionTabNotice' | 'closeStageTabNotice' | 'sleepNotice' | 'sleepAutoNotice' | 'sleepIdleNotice' | 'sleepAllNotice' | 'closeTerminalTab' | 'closeTerminalTabNotice' | 'defaultAgent' | 'theme' | 'terminalFont' | 'trustedDomains' | 'gitlabHosts' | 'variables' | 'variableDefinitions' | 'consoleLines' | 'shortcuts' | 'fileIcons' | 'sidebarsPerView' | 'signals' | 'editor' | 'accounts'> = {
   logLevel: 'info',
   agentArgs: { claude: [], codex: [], copilot: [] },
   // #482: a first save without them; #873: copilot off until its hooks land (#608 node 2): a worker of it never leaves working before
@@ -689,6 +689,7 @@ function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
     trustedDomains: requireTrustedDomains(raw.trustedDomains),
     gitlabHosts: requireGitlabHosts(raw.gitlabHosts), // #1044
     variables: parseVariables(raw.variables, 'variables'), // #1173: required; a file from before the key is migrated to {}
+    variableDefinitions: parseDefinitions(raw.variableDefinitions), // #1262: required; a file from before the key is migrated to {}
     consoleLines: requireIntFrom(raw.consoleLines, 'consoleLines', CONSOLE_LINES_MIN, CONSOLE_LINES_MAX),
     shortcuts: parseShortcuts(raw.shortcuts, platform === 'darwin'), // the rules live in shortcuts.ts, shared with the settings form (#449); this platform's defaults (#585)
     editor: requireEditor(raw.editor, comb.workspaces.map((w) => w.name)), // #780

@@ -22,7 +22,7 @@ export function startingConfig(): Config {
     ...VIEWER_DEFAULTS, ...CLOSE_TAB_DEFAULTS, ...SLEEP_NOTICE_DEFAULTS,
     deleteActivity: DELETE_ACTIVITY_DEFAULTS, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS,
     shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT,
-    showGithubQuota: false, defaultAgent: DEFAULT_AGENT, theme: 'system', terminalFont: '', trustedDomains: [], gitlabHosts: [], variables: {},
+    showGithubQuota: false, defaultAgent: DEFAULT_AGENT, theme: 'system', terminalFont: '', trustedDomains: [], gitlabHosts: [], variables: {}, variableDefinitions: {},
     consoleLines: CONSOLE_LINES_DEFAULT, shortcuts: {}, editor: EDITOR_DEFAULTS, fileIcons: FILE_ICONS_DEFAULTS,
     sidebarsPerView: SIDEBARS_PER_VIEW_DEFAULTS, signals: SIGNALS_DEFAULTS, accounts: {},
   };

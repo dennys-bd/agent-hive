@@ -9,6 +9,7 @@ import { prepareCodexWorkspace, removeCodexWorkspace } from './agents/codex-home
 import { copilotPluginDir, prepareCopilotWorkspace, removeCopilotWorkspace } from './agents/copilot-plugin.js';
 import { mainFiles } from './custom-versions.js';
 import { renderWorkspaceOf } from './fork.js';
+import { HIVE_VARIABLES_FILE } from './hive-variables.js';
 import { HIVE_ORIGIN, listFiles, versionFiles } from './item-sources.js';
 import { readCatalogue } from './items-catalogue.js';
 import type { Logger } from './log.js';
@@ -226,6 +227,7 @@ async function writeOne(ctx: Ctx, items: readonly CatalogueItem[], target: Rende
     const old = join(root, `${OLD_PREFIX}${name}`);
     await Promise.all([rm(tmp, GONE), rm(old, GONE)]); // what a crash left
     await cp(ctx.pluginSource, tmp, { recursive: true });
+    await rm(join(tmp, HIVE_VARIABLES_FILE), GONE); // #1262: the Hive's definitions are the Hive's to read, not a run's
     await overlay(home, tmp, items, workspace);
     const { failed, tiers } = await renderTemplates(tmp, dir, target, agentTiers.claude, log);
     if (failed.size > 0 && present.has(workspace)) {

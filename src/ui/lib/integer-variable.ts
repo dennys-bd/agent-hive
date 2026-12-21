@@ -1,6 +1,6 @@
 // An integer variable in the forms (#1221): its field's raw text as a number, and its range in words. Pure, with relative imports: the root tsc
 // compiles it with chain-draft.ts.
-import type { ValueRule } from '../../template-declaration.js';
+import type { ValueRule } from '../../template-variables.js';
 import { t } from '../i18n.js';
 
 export type Range = Pick<ValueRule, 'min' | 'max'>;

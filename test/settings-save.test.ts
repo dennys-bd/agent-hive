@@ -203,3 +203,10 @@ test('a save keeps each workspace\'s copyDocuments whatever the body says, and a
   const config = await configFrom(home, { prefix: 'HIVE', workspaces: sent });
   assert.deepEqual(config.comb.workspaces.map((w) => [w.name, w.copyDocuments]), [['hive', true], ['site', false]]);
 });
+
+test('a save keeps the saved variableDefinitions whatever the body says (#1262)', async (t) => {
+  const home = await tempDir(t, 'settings-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, variableDefinitions: { e2e: { type: 'text' } } })));
+  const body = { prefix: 'HIVE', variableDefinitions: {} } as Parameters<typeof configFrom>[1];
+  assert.deepEqual((await configFrom(home, body)).variableDefinitions, { e2e: { type: 'text' } });
+});

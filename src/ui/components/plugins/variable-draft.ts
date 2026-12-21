@@ -1,6 +1,6 @@
 // The variables form's state and what a save writes (#321, #621): the declaration and its overrides go into the header, each workspace value
 // through its route. Pure, so the form only wires controls to it.
-import { isInRange } from '../../../template-declaration';
+import { isInRange } from '../../../template-variables';
 import type { TemplateVariable, VariableKind, VariableValue } from '../../../template';
 import { addVariable, type EditResult, setVariableValue, updateVariable, type VariableFields } from '../../../template-edit';
 import type { WorkspaceVariables } from '../../../types';

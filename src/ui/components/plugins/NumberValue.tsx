@@ -1,4 +1,4 @@
-import { isInRange } from '../../../template-declaration';
+import { isInRange } from '../../../template-variables';
 import { Input } from '@/components/ui/input';
 import { t } from '@/i18n';
 import { acceptedWords, numberOf, type Range } from '@/lib/integer-variable';

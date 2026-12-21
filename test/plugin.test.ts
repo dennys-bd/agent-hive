@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pluginSource } from '../src/hooks-settings.js';
+import { readHiveVariables } from '../src/hive-variables.js';
 import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../src/template.js';
 import type { BuiltIns, TemplateVariable, VariableValue } from '../src/template.js';
 import { type EditResult, setVariableValue } from '../src/template-edit.js';
@@ -119,12 +120,24 @@ test('the plugin ships the manifest, the six skills, the fourteen agents and the
   const manifest = JSON.parse(await readFile(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')) as { name: string; description: string };
   assert.equal(manifest.name, 'hive', 'the namespace: /hive:spec and hive:tdd are built from it');
   assert.ok(manifest.description.length > 0);
-  assert.deepEqual((await readdir(PLUGIN)).sort(), ['.claude-plugin', 'CREDITS.md', 'agents', 'changelog.yaml', 'reference', 'scripts', 'skills'], 'changelog.yaml holds the notes the update screen shows (#492)');
+  assert.deepEqual((await readdir(PLUGIN)).sort(), ['.claude-plugin', 'CREDITS.md', 'agents', 'changelog.yaml', 'reference', 'scripts', 'skills', 'variables.yaml'], 'changelog.yaml holds the notes the update screen shows (#492)');
   assert.deepEqual((await readdir(join(PLUGIN, 'reference'))).sort(), ['decomposition.md', 'design.md', 'hv-kit.js', 'hv-tokens.css', 'skeleton.hv.html', 'system-design.md'], 'reference/ holds the decomposition file the skill writes and its reviewer reads, the design rules the designer and its reviewer read, the skeleton of a screen and the kit and tokens a design folder shares, the system design subset the system designer and its reviewer read');
   assert.deepEqual((await readdir(join(PLUGIN, 'scripts'))).sort(), ['check-hv.mjs', 'import-dc.mjs'], 'scripts/ holds the plugin\'s checks and imports');
   assert.deepEqual((await readdir(join(PLUGIN, 'skills'))).sort(), SKILLS);
   assert.deepEqual((await readdir(join(PLUGIN, 'agents'))).sort(), AGENTS.map((a) => agentPath(a).slice('agents/'.length)));
   for (const skill of SKILLS) assert.deepEqual(await readdir(join(PLUGIN, 'skills', skill)), ['SKILL.md.liquid'], `skills/${skill} is one file`);
+});
+
+test('every variable a shipped header declares is defined in variables.yaml as it is declared there, and every definition is declared by one (#1262)', async () => {
+  const defined = new Map(readHiveVariables(PLUGIN, { error: (line) => assert.fail(line) }).map((v) => [v.name, v]));
+  const declared = new Set<string>();
+  for (const path of TEMPLATES) {
+    for (const { name, kind, line: _line, workspaces: _workspaces, ...rest } of parseTemplate(await readFile(join(PLUGIN, path), 'utf8')).variables) {
+      declared.add(name);
+      assert.deepEqual(defined.get(name), { name, owner: 'hive', type: kind, ...rest }, `${path}: ${name}`);
+    }
+  }
+  assert.deepEqual([...defined.keys()].sort(), [...declared].sort());
 });
 
 test('every skill and agent declares the frontmatter Claude Code reads, with the name of its own file', async () => {

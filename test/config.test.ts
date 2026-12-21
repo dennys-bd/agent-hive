@@ -1577,3 +1577,19 @@ test('a workspace\'s copyDocuments is a required boolean (#1262)', () => {
     assert.throws(() => parseConfig(withCopy(wrong)), { message: 'hive.config.json: "comb.workspaces[0].copyDocuments" must be true or false' });
   }
 });
+
+test('parseConfig requires variableDefinitions and names the definition it refuses (#1262)', () => {
+  const good = { e2e: { type: 'text' }, mode: { type: 'list', values: ['a', 'b'] }, tries: { type: 'integer', min: 1, max: 5 }, quick: { type: 'boolean', required: true } };
+  assert.deepEqual(parseConfig({ ...GITHUB, variableDefinitions: good }).variableDefinitions, good);
+  const at = (value: unknown) => () => parseConfig({ ...GITHUB, variableDefinitions: value });
+  assert.throws(at(undefined), { message: 'hive.config.json: "variableDefinitions" must be an object of variable definitions, {} for none (#1262)' });
+  assert.throws(at([]), { message: 'hive.config.json: "variableDefinitions" must be an object of variable definitions, {} for none (#1262)' });
+  assert.throws(at({ fork: { type: 'text' } }), /"variableDefinitions\.fork" is not a variable name: a letter or _ followed by letters, digits or _, and never a built-in: workspace/);
+  assert.throws(at({ a: { type: 'x' } }), { message: 'hive.config.json: "variableDefinitions.a" type must be text, list, boolean or integer' });
+  assert.throws(at({ a: { type: 'text', extra: 1 } }), { message: 'hive.config.json: "variableDefinitions.a" must be a definition: type, values, min, max, required' });
+  assert.throws(at({ a: { type: 'integer', min: 3, max: 1 } }), { message: 'hive.config.json: "variableDefinitions.a" min must not be above max' });
+});
+
+test('a saved value its definition cannot take still opens the Hive: it is a finding, not a parse error (#1262)', () => {
+  assert.equal(parseConfig({ ...GITHUB, variableDefinitions: { tries: { type: 'integer' } }, variables: { tries: 'x' } }).variables.tries, 'x');
+});

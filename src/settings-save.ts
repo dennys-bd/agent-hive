@@ -73,6 +73,7 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
     terminalFont: body.terminalFont ?? current?.terminalFont, // the form always sends it (#376), "" included; an API caller that omits it keeps the saved one
     trustedDomains: body.trustedDomains ?? current?.trustedDomains, // the form always sends it (#404), [] included; POST /trusted-domains sends the list plus its host
     variables: current?.variables ?? {}, // #1173: never from the body; only the plugins view's route writes the global values, so a stale Settings draft cannot overwrite one
+    variableDefinitions: current?.variableDefinitions ?? {}, // #1262: never from the body, as the values above: only the variable routes write it
     gitlabHosts: body.gitlabHosts ?? current?.gitlabHosts, // the form always sends it (#1044), [] included; POST /trusted-domains sends none and keeps the saved list
     shortcuts: body.shortcuts ?? current?.shortcuts, // the form always sends it (#449), {} included; POST /trusted-domains sends none and keeps the saved map
     consoleLines: body.consoleLines ?? current?.consoleLines, // the form always sends it (#353); an API caller that omits it keeps the saved value
