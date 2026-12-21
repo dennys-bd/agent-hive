@@ -34,7 +34,7 @@ export interface IssueFieldsBoxProps {
 
 /** this issue (#65, handoff 7): the source's fields of the issue's item as the Project table's editable cells, each written at once through
  * its FieldEditor. A Status write moves the task through the route's own re-read (#686), so the note says so. */
-export function IssueFieldsBox({ itemId, source, fields, task, context, onWritten }:IssueFieldsBoxProps) {
+export function IssueFieldsBox({ itemId, source, fields, task, context, onWritten }: IssueFieldsBoxProps) {
   // two custom fields can share a name (#1253): the nth of a name keeps their keys apart, with no array index in the key
   const seen = new Map<string, number>();
   const ordered = [...fields].sort((a, b) => rank(a) - rank(b)).map((field) => {
