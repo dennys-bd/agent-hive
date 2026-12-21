@@ -38,7 +38,8 @@ async function open(setup: Awaiting = BOTH, name = 'Criar issues e mergear', ope
   openDecomposition(ACTIVITY_ID, '#1');
   const view = render(hosts(awaitingState(setup), openTask));
   await screen.findByText(/^7 issues/);
-  expect(screen.getByRole('dialog', { name })).toBeInTheDocument();
+  // the title lands with the merge read, after the preview: on a slow runner the dialog is still aria-busy here
+  expect(await screen.findByRole('dialog', { name })).toBeInTheDocument();
   return { user: userEvent.setup(), show: (state: State) => view.rerender(hosts(state, openTask)) };
 }
 

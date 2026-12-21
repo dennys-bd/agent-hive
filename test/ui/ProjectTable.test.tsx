@@ -246,3 +246,14 @@ test('the footer explains the table in English too: ⌄ cells edit, the dividers
   expect(await screen.findByText('cells with ⌄ are editable · drag the dividers to resize · changing the status moves the task to the stage tied to it')).toBeInTheDocument();
   expect(screen.getByText('3 items · 1 tasks')).toBeInTheDocument();
 });
+
+test('ClickUp-like ids sort as text with numeric collation: DEV-9 before DEV-12 (#1254)', async () => {
+  const user = userEvent.setup();
+  const ids = ['DEV-12', 'CU-9a1', 'DEV-9', 'CU-86b0x'];
+  fetchMock.mockImplementation(async () => jsonRes({ ...VIEW, items: ids.map((id, n) => row(n + 1, { id, status: 'Todo', url: `https://app.clickup.com/t/${n}` })) }));
+  renderTable();
+  await screen.findByText('4 de 4');
+  await user.click(screen.getByRole('button', { name: /^issue/ }));
+  const shown = screen.getAllByRole('row').slice(1).flatMap((r) => within(r).queryAllByText(/^(DEV|CU)-/).slice(0, 1)).map((n) => n.textContent);
+  expect(shown).toEqual(['CU-9a1', 'CU-86b0x', 'DEV-9', 'DEV-12']);
+});
