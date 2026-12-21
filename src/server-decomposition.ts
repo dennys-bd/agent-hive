@@ -7,7 +7,7 @@ import { taskWorkspace } from './config.js';
 import { DONE_KEY, PR_KEY, type Recorded, type RecordedValue, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues, recordedNumbers } from './decomposition.js';
 import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
-import { isWritable, keyOfUrl, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition } from './decomposition-write-source.js';
+import { blocksOf, isWritable, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition, writesOwnSource } from './decomposition-write-source.js';
 import { type ApprovalMerger, afterWrite } from './approval-merge.js';
 import { resolveActivityPath } from './ide.js';
 import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
@@ -23,7 +23,7 @@ import type { Refusal } from './server-tasks.js';
 import type { GqlJson } from './sources/github-gql.js';
 import { fetchStatusField, type GithubSourceConfig } from './sources/github.js';
 import { HIVE_SOURCE } from './tasks.js';
-import type { Config, Decomposition, DecompositionPreview, DecompositionSource, Exec, Gql, HiveEvent, Source, Stage, State, Task } from './types.js';
+import type { Config, Decomposition, DecompositionPreview, DecompositionSource, Exec, Gql, HiveEvent, Source, SourceConfig, Stage, State, Task } from './types.js';
 import { flatten } from './flows.js';
 
 const HTTP_BAD_REQUEST = 400;
@@ -123,9 +123,9 @@ async function readGoal(deps: DecompositionRouteDeps, current: Live, activityId:
   if (!result.decomposition.endsWith('.md')) return { status: HTTP_CONFLICT, message: NOT_MD_MESSAGE };
   const read = await readDecompositionFile(current.runtime.config, target, result.decomposition, machine);
   if ('status' in read) return read;
-  // #832: a Jira goal is named by its key and has no issue number; its repository is still the workspace origin's, which the dialog shows
-  const own = current.runtime.config.comb.sources.find((s) => s.name === target.task.item.source);
-  const key = own?.type === 'jira' ? keyOfUrl(target.task.item.url) : undefined;
+  // #832, #1260: a goal in its own source (Jira, ClickUp) is named by its shown id and has no issue number; its repository is still the
+  // workspace origin's, which the dialog shows
+  const key = writesOwnSource(ownEntry(current.runtime.config, target.task)) ? target.task.item.id : undefined;
   const issue = key === undefined ? issueOfLink(target.task.item.url) : undefined;
   const repository = issue?.repository ?? (await originRepository({ exec: deps.exec }, taskWorkspace(current.runtime.config, target.task)?.path));
   return {
@@ -221,18 +221,19 @@ async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal
   return read.delivery.checkout.ignored ? {} : { delivery: read.delivery };
 }
 
-const hasBlockingType = (config: Pick<Config, 'comb'>, name: string | undefined): boolean =>
-  config.comb.sources.some((s) => s.name === name && s.type === 'jira' && s.blockingLinkTypes.length > 0);
+// The goal's own source entry (#832, #1260): what decides its key, whether its blockers can be written and the delivery's words
+const ownEntry = (config: Pick<Config, 'comb'>, task: Task): SourceConfig | undefined => config.comb.sources.find((s) => s.name === task.item.source);
 
-// #832: a Jira goal's write, in the spec's order: the checks, the delivery's refusal, the tree through the source, the delivery, then done
+// #832, #1260: a goal's write into its own source, in the spec's order: the checks, the delivery's refusal, the tree through the source, the delivery, then done
 // and the stage's end (#1240)
 async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Goal & { key: string }, d: Decomposition, activityId: string, body: unknown): Promise<SourceAnswer> {
+  const own = ownEntry(current.runtime.config, goal.task);
   const chosen = await sourceChoice(current, goal, body);
   if ('status' in chosen) return chosen;
   const target: SourceGoal = { itemId: goal.task.item.itemId, key: goal.key };
-  const refused = await sourceRefusal(chosen.source, d, target, hasBlockingType(current.runtime.config, goal.task.item.source));
+  const refused = await sourceRefusal(chosen.source, d, target, blocksOf(own));
   if (refused !== undefined) return refused;
-  const recorded = recordedNumbers(goal.result); // temporary: Task 2 widens the source write's record and returns this to recordedIssues
+  const recorded = recordedIssues(goal.result);
   const shipped = await shippedOf(deps, current, goal, recorded);
   if ('status' in shipped) return shipped;
   const taskId = goal.task.item.itemId;
@@ -263,7 +264,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   if ('status' in tree) return refuse(res, tree);
   if (pressOfBody(body) === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: PRESS_MESSAGE }); // #1240: before anything is written
   if (isHiveChoice(body)) return answer(res, await writeHive(deps, current, goal, tree, activityId, body)); // #783: the hive target's own path
-  if (goal.key !== undefined) return answer(res, await writeSource(deps, current, { ...goal, key: goal.key }, tree, activityId, body)); // #832: a Jira goal's tree goes into its own source
+  if (goal.key !== undefined) return answer(res, await writeSource(deps, current, { ...goal, key: goal.key }, tree, activityId, body)); // #832, #1260: a goal in its own source writes its tree there
   const repository = githubRepository(goal);
   if (typeof repository !== 'string') return refuse(res, repository);
   const project = await choiceOf(current.runtime.config, deps.gql, body);
