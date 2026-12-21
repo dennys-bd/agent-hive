@@ -1,14 +1,17 @@
 import type { ClickupCredential } from '../credentials.js';
 import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
+import { CreateRefusedError } from '../source-create.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
 import { matchesRules } from '../task-filter.js';
 import type {
-  BlockerChange, BlockerRef, BlockerWrite, ItemAction, ProjectView, ReadOptions, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, SourceTree, TaskComment,
+  BlockerChange, BlockerRef, BlockerWrite, CreatedRef, ItemAction, ProjectView, ReadOptions, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, SourceTree,
+  TaskComment,
 } from '../types.js';
+import { type ClickupCreateDeps, type ClickupParent, clickupCreateDepth, createClickupTask, parentOfRow, readClickupCreateOptions } from './clickup-create.js';
 import { type ClickupKept, createClickupFields } from './clickup-fields.js';
-import { isEcode, isNotFound } from './clickup-fetch.js';
+import { isEcode, isNotFound, isOutOfReach } from './clickup-fetch.js';
 import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
@@ -19,10 +22,10 @@ import { setRelation } from './clickup-links.js';
 import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
 import { type ClickupScopeRead, isInScope, lostText, readLiveScope, readOwnScope, readScopeLists, readScopeStatuses, scopeName } from './clickup-structure.js';
-import { lostReason, writeLost } from './clickup-sync.js';
+import { compareTasks, lostReason, writeLost } from './clickup-sync.js';
 import { clickupLinks } from './clickup-tree.js';
 import type { StoredRow } from './item-listing.js';
-import { type ItemRows, writeItem } from './item-sync.js';
+import { type ItemRows, writeItem, writeListing } from './item-sync.js';
 import { inPlace, isHidden, withTree } from './jira-tree.js';
 
 export type { ClickupSourceConfig } from './clickup-listing.js';
@@ -233,12 +236,61 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
   return relate(relations(ctx, await account(ctx)), itemId, change);
 }
 
+// #1259: the stored row when the sync has one, else one live read; a row with no List is read live too, since the scope check needs it.
+// A gone parent is a refusal with nothing written, as on Jira; ClickUp answers 401 OAUTH_027 for an id that never existed, so that is one too
+async function parentOf(ctx: Context, cred: ClickupCredential, id: string): Promise<ClickupParent> {
+  const stored = ctx.deps.items?.db.items.items(rowsOf(ctx, cred), [id])[0]?.item;
+  if (stored !== undefined && typeof stored.data.listId === 'string') return parentOfRow(stored);
+  const read = await readTask(ctx.deps.call, id).catch((err: unknown) => {
+    throw isNotFound(err) || isOutOfReach(err) ? new CreateRefusedError(`parent ${id} is not a task ClickUp has`) : err;
+  });
+  return parentOfRow(clickupItemOf(rowsOf(ctx, cred), scopeKey(ctx.scope), read).item);
+}
+
+// Unlike setColumn's, never guarded by an existing row: a new task has none, and createList and the parent are checked to be in the scope.
+// The listing is rebuilt too, as Jira's placeNew does: listItems reads it, and the poll that follows the create must list the task
+function place(ctx: Context, cred: ClickupCredential, read: ClickupTask): void {
+  const db = ctx.deps.items?.db;
+  if (db === undefined) return; // headless: nothing is listed, so nothing to store
+  const source = rowsOf(ctx, cred);
+  const rows = clickupItemOf(source, scopeKey(ctx.scope), read);
+  db.transaction(() => {
+    writeItem(db, rows, 'write');
+    writeListing(db, source, scopeKey(ctx.scope), compareTasks);
+  });
+}
+
+const createDeps = (ctx: Context, cred: ClickupCredential): ClickupCreateDeps => ({
+  call: ctx.deps.call, createList: ctx.source.createList, scope: ctx.scope,
+  parentOf: (id) => parentOf(ctx, cred, id), place: (read) => place(ctx, cred, read),
+});
+
+async function created(ctx: Context, fields: Parameters<NonNullable<Source['create']>>[0]): Promise<{ itemId: string; ref: CreatedRef }> {
+  return createClickupTask(createDeps(ctx, await account(ctx)), fields);
+}
+
+async function depthUnder(ctx: Context, itemId: string): Promise<number> {
+  const cred = await account(ctx);
+  return clickupCreateDepth((id) => parentOf(ctx, cred, id), itemId);
+}
+
+async function createOptions(ctx: Context): Promise<{ statuses: string[]; labels: string[] }> {
+  await account(ctx);
+  return readClickupCreateOptions(ctx.deps.call, ctx.source.createList, ctx.source.scope.space);
+}
+
+async function commented(ctx: Context, itemId: string, body: string): Promise<void> {
+  await account(ctx);
+  await postComment(ctx.deps.call, itemId, body);
+}
+
 async function linked(ctx: Context, itemId: string, change: RelationChange): Promise<RelationWrite> {
   return setRelation(relations(ctx, await account(ctx)), itemId, change);
 }
 
 /** A ClickUp source (#1247): it lists from the read model, with its task tree (#1258), and calls ClickUp only to resolve, read one task, move
- * it, close, delete or archive it (#1250), write its dependencies (#1255) and its links (#1257), read its comments and read and write its fields (#1253). */
+ * it, close, delete or archive it (#1250), write its dependencies (#1255) and its links (#1257), read its comments, read and write its fields
+ * (#1253), and create a task or a comment (#1259). */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited), user: {} };
   let tree: SourceTree | undefined; // #1213, #1258: what the last listItems left out of its tasks' trees
@@ -275,6 +327,10 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     comments: (itemId) => comments(ctx, itemId),
     relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
+    create: (fields) => created(ctx, fields),
+    createOptions: () => createOptions(ctx),
+    createDepth: (itemId) => depthUnder(ctx, itemId),
+    comment: (itemId, body) => commented(ctx, itemId, body),
     setRelation: (itemId, change) => linked(ctx, itemId, change),
     documents: {
       create: async (itemId, body) => { await account(ctx); return postComment(deps.call, itemId, body); },

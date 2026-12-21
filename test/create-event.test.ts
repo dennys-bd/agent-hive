@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, isUuid, reduce } from '../src/orchestrator.js';
-import { createEvent, createTask, ISSUE_TYPE_MESSAGE, NO_ISSUE_TYPES_MESSAGE, parentMessage, HIVE_ISSUE_FIELDS_MESSAGE, LABELS_MESSAGE, STATUS_MESSAGE, STATUS_OR_STAGE_MESSAGE, HIVE_OFF_MESSAGE, NO_WORKSPACE_YET_MESSAGE, NO_STAGE_ON_SOURCE_MESSAGE, notInFlowNotice, offProjectNotice, noColumnMessage, noCreateMessage, PR_HIVE_ONLY_MESSAGE, PR_TAKEN_MESSAGE, PR_URL_MESSAGE, UNKNOWN_SOURCE_MESSAGE, UNKNOWN_STAGE_MESSAGE, WORKSPACE_ON_SOURCE_MESSAGE, type CreateDeps } from '../src/create-task.js';
+import { createEvent, createTask, ISSUE_TYPE_MESSAGE, NO_ISSUE_TYPES_MESSAGE, NO_PARENT_MESSAGE, parentMessage, HIVE_ISSUE_FIELDS_MESSAGE, LABELS_MESSAGE, STATUS_MESSAGE, STATUS_OR_STAGE_MESSAGE, HIVE_OFF_MESSAGE, NO_WORKSPACE_YET_MESSAGE, NO_STAGE_ON_SOURCE_MESSAGE, notInFlowNotice, offProjectNotice, noColumnMessage, noCreateMessage, PR_HIVE_ONLY_MESSAGE, PR_TAKEN_MESSAGE, PR_URL_MESSAGE, UNKNOWN_SOURCE_MESSAGE, UNKNOWN_STAGE_MESSAGE, WORKSPACE_ON_SOURCE_MESSAGE, type CreateDeps } from '../src/create-task.js';
 import { CreateRefusedError, IssuePlacementError } from '../src/source-create.js';
 import { taskOfPr } from '../src/activities.js';
 import { CLICKUP_ENTRY, GITHUB_ENTRY, JIRA_ENTRY } from './fakes.js';
@@ -272,7 +272,8 @@ test('createTask creates in a jira source with its issue type and parent, polls 
 
 test('issueType or parent on a source with no issue types, a bad issueType and a parent outside the source are refused before create (#831)', async () => {
   const cases: [Record<string, unknown>, string][] = [
-    [{ source: 'roadmap', issueType: 'Story' }, NO_ISSUE_TYPES_MESSAGE], [{ source: 'roadmap', parent: 'roadmap:PVTI_1' }, NO_ISSUE_TYPES_MESSAGE],
+    [{ source: 'roadmap', issueType: 'Story' }, NO_ISSUE_TYPES_MESSAGE], [{ source: 'roadmap', parent: 'roadmap:PVTI_1' }, NO_PARENT_MESSAGE],
+    [{ source: 'roadmap', issueType: 'Story', parent: 'roadmap:PVTI_1' }, NO_ISSUE_TYPES_MESSAGE],
     [{ source: 'tickets', issueType: '' }, ISSUE_TYPE_MESSAGE], [{ source: 'tickets', issueType: 'x'.repeat(101) }, ISSUE_TYPE_MESSAGE], [{ source: 'tickets', issueType: 7 }, ISSUE_TYPE_MESSAGE],
     [{ source: 'tickets', parent: 'roadmap:PVTI_1' }, parentMessage('tickets')], [{ source: 'tickets', parent: 'tickets:' }, parentMessage('tickets')], [{ source: 'tickets', parent: 10001 }, parentMessage('tickets')],
   ];
@@ -299,9 +300,15 @@ test('a jira source passes the create gate, and its noCreateMessage has only the
   assert.equal(noCreateMessage({ name: 'tickets', type: 'jira' }), 'source tickets cannot create tasks');
 });
 
-test('a create aimed at a clickup source is refused, saying why (#1247)', async () => {
+test('a create aimed at a clickup source reaches its create, parent included; an issueType is refused before it (#1259)', async () => {
   const run = fakeDeps({ ...COMB, sources: [...COMB.sources, CLICKUP_ENTRY] });
-  assert.deepEqual(await createTask(run.deps, { title: 'x', stage: 'fila', source: 'sprint' }),
-    { status: 400, message: 'source sprint cannot create tasks: a ClickUp source takes no new task yet' });
-  assert.deepEqual(run.made, []);
+  const made: unknown[] = [];
+  const ref = { id: 'CU-86a', url: 'https://app.clickup.com/t/86a' };
+  const sprint: Pick<Source, 'create'> = { create: async (f) => { made.push(f); return { itemId: 'sprint:86a', ref }; } };
+  const deps: CreateDeps = { ...run.deps, sources: new Map([...run.deps.sources, ['sprint', sprint]]) };
+  const answer = await createTask(deps, { title: 'x', source: 'sprint', status: 'to do', parent: 'sprint:86b' });
+  assert.equal((answer as { status?: unknown }).status, undefined, JSON.stringify(answer));
+  assert.deepEqual(made, [{ title: 'x', body: '', column: 'to do', labels: [], parent: 'sprint:86b' }]);
+  assert.deepEqual(await createTask(deps, { title: 'x', source: 'sprint', status: 'to do', issueType: 'Bug' }), { status: 400, message: NO_ISSUE_TYPES_MESSAGE });
+  assert.equal(made.length, 1);
 });
