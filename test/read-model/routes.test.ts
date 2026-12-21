@@ -18,7 +18,7 @@ import { fakeMachine } from '../fake-machine.js';
 
 const SITE = 'acme/site';
 const LATER = '2026-10-06T00:00:00Z';
-const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
 const COMB: CombConfig = { prefix: 'HIVE', workspaces: [workspace('hive'), workspace('site')], sources: [], flows: [], commands: [], hiveSource: true, createIn: 'hive' };
 // each workspace's origin: /code/hive is acme/hive, /code/site is acme/site, /code/lab is acme/hive on gitlab.com (#1045)
 const ORIGINS: Record<string, string> = { '/code/hive': 'git@github.com:acme/hive.git\n', '/code/site': 'git@github.com:acme/site.git\n', '/code/lab': 'https://gitlab.com/acme/hive.git\n' };

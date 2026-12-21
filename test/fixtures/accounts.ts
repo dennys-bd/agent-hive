@@ -19,5 +19,5 @@ export function copilotOnMachine(t: TestContext): void {
 
 /** A workspace for the GitLab provider's tests (#1049): the seam reads only its name and path, through gitlabOrigin. */
 export const APP_WORKSPACE: Workspace = {
-  name: 'app', path: '/repo/app', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)',
+  name: 'app', path: '/repo/app', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)',
 };

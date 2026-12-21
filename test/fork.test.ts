@@ -93,7 +93,7 @@ test('remotesOf reads git remote -v once per remote with the GitHub repository e
     return { stdout: urls[args.at(-1) ?? ''] ?? '' };
   };
   assert.deepEqual(await remotesOf(fakeMachine({ exec: exec }), '/app'), [{ name: 'origin', repository: 'me/app' }, { name: 'upstream', repository: 'acme/app' }, { name: 'mirror' }]);
-  const workspace: Workspace = { name: 'app', path: '/app', env: { NODE_ENV: 'development' }, fork: { remote: 'upstream', pr: 'original' }, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' };
+  const workspace: Workspace = { name: 'app', path: '/app', env: { NODE_ENV: 'development' }, fork: { remote: 'upstream', pr: 'original' }, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' };
   assert.deepEqual(await forkRepos(fakeMachine({ exec: exec }), workspace, []), REPOS);
   assert.deepEqual(await runEnv(fakeMachine({ exec: exec }), workspace), { GH_REPO: 'acme/app', NODE_ENV: 'development' });
   assert.deepEqual(await runEnv(fakeMachine({ exec: exec }), { ...workspace, fork: { remote: 'upstream', pr: 'fork', sync: 'manual' } }), { GH_REPO: 'me/app', NODE_ENV: 'development' });
@@ -181,7 +181,7 @@ test('forkRepos refuses a fork with either remote on GitLab and one off both hos
 test('warnGitlabForks writes one warn line per fork workspace with a remote on GitLab, each read on its own machine; a GitHub fork and a plain workspace none (#1045, decision 16)', async () => {
   const lines: string[] = [];
   const remotes: Exec = async (_file, args) => ({ stdout: args[1] === '/lab' ? 'https://gitlab.com/acme/app.git\n' : 'git@github.com:acme/app.git\n' });
-  const ws = (name: string, path: string, fork: Workspace['fork']): Workspace => ({ name, path, env: {}, fork, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+  const ws = (name: string, path: string, fork: Workspace['fork']): Workspace => ({ name, path, env: {}, fork, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
   const upstream: Workspace['fork'] = { remote: 'upstream', pr: 'original' };
   const comb = { workspaces: [ws('lab', '/lab', upstream), ws('hub', '/hub', upstream), ws('plain', '/lab', null)] };
   await warnGitlabForks({ comb, gitlabHosts: [] }, () => fakeMachine({ exec: remotes }), { warn: (line: string) => { lines.push(line); } });

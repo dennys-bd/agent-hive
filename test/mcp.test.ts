@@ -437,7 +437,7 @@ test('hive_remember saves a lesson with its task and stage from a stage run and 
 });
 
 test('hive_remember refuses an unknown worker, a description or a body that does not fit, a secret and a lesson that would pass the workspace\'s memoryCap, and writes nothing for them (#797, #73)', async (t) => {
-  const { base, home, records, ptyId } = await start(t, [GITHUB_ENTRY], { memoryCap: 500, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+  const { base, home, records, ptyId } = await start(t, [GITHUB_ENTRY], { memoryCap: 500, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
   const client = await connect(t, base, ptyId);
   assert.deepEqual(await call(await connect(t, base, 'ghost'), 'hive_remember', { kind: 'fact', description: 'x', body: 'y' }), { text: UNKNOWN_WORKER_MESSAGE, isError: true });
   assert.deepEqual(await call(client, 'hive_remember', { kind: 'fact', description: 'two\nlines', body: 'y' }), { text: DESCRIPTION_MESSAGE, isError: true });

@@ -29,14 +29,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const migratedFlows = (flows: unknown): unknown =>
   (Array.isArray(flows) ? flows.map((f: unknown) => (isRecord(f) ? { ...f, ...(migrateTransitions({ comb: { stages: f.stages, transitions: f.transitions } }) as { comb: object }).comb } : f)) : flows);
 
-// #621, decision 11a: only the plugins view's route writes a workspace's variables, so a save takes each one's from the saved file by name,
+// #621, decision 11a: only the variable routes write a workspace's variables and only the copy's its copyDocuments (#1262), so a save takes each one's from the saved file by name,
 // whatever the body holds, and a workspace the file does not have starts with none. A body that is not a list is the parser's to name
 function savedVariables(workspaces: unknown, current: Config | undefined): unknown {
   if (!Array.isArray(workspaces)) return workspaces;
   return workspaces.map((w: unknown) => {
     if (!isRecord(w)) return w;
     const saved = current?.comb.workspaces.find((s) => s.name === w.name);
-    return { ...w, variables: saved?.variables ?? {} };
+    return { ...w, variables: saved?.variables ?? {}, copyDocuments: saved?.copyDocuments ?? false };
   });
 }
 

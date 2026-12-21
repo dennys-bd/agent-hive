@@ -1713,6 +1713,7 @@ export interface Workspace {
   notNestedRepos: string[]; // #653: required; paths the user said are not nested repos: never suggested again
   benchmarkPrIn: BenchmarkPrIn; // #477: required; where a benchmark run's PR is rebased and pushed from
   machine: MachineId; // #931: required; 'local' or 'wsl:<distro>'; the machine path is on, written into each task activity at its birth
+  copyDocuments: boolean; // #1262: required; whether the task's briefs and handoffs are copied to comments on its item in the source
   variables: Record<string, VariableValue>; // #621: required; the workspace's template variables, set once; a template's own workspaces: entry overrides one (decision 3); {} = none
   baseBranch?: string; // #854: this workspace's base branch, over config.baseBranch; absent = the general default
   setup?: string; // the worktree setup (#299): COPY / RUN / LOAD lines, run once in each new worktree; absent = none
@@ -2201,8 +2202,8 @@ export interface SettingsBody {
   /** The Comb's task id prefix; the form always sends it. */
   prefix: string;
   /** comb.workspaces (#179): every workspace the Comb runs tasks in. The form always sends it; an API caller that omits it keeps the saved ones.
-   * Never a workspace's variables (#621, decision 11a): the save keeps each one's saved values by name. */
-  workspaces: Omit<Workspace, 'variables'>[];
+   * Never a workspace's variables (#621, decision 11a) nor its copyDocuments (#1262): the save keeps each one's saved values by name. */
+  workspaces: Omit<Workspace, 'variables' | 'copyDocuments'>[];
   /** comb.commands (#511). The form always sends it, [] included; an API caller that omits it keeps the saved ones. A first setup without it
    * is a parse error naming comb.commands. */
   commands?: Command[];

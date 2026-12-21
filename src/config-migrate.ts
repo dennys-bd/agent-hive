@@ -144,6 +144,14 @@ export const migrateGlobalVariables = (raw: unknown): unknown => (isRecord(raw) 
  * included, comes back as the same reference for the parser. */
 export const migrateClaudePlanSidebar = (raw: unknown): unknown => (isRecord(raw) && raw.claudePlanSidebar === undefined ? { ...raw, claudePlanSidebar: false } : raw);
 
+/** #1262: a workspace from before the key gets false: nothing is published until the user turns the copy on. */
+export function migrateCopyDocuments(raw: unknown): unknown {
+  if (!isRecord(raw) || !isRecord(raw.comb) || !Array.isArray(raw.comb.workspaces)) return raw;
+  if (!raw.comb.workspaces.some((w: unknown) => isRecord(w) && w.copyDocuments === undefined)) return raw; // the same reference when nothing changes, as the other migrations
+  const workspaces = raw.comb.workspaces.map((w: unknown) => (isRecord(w) && w.copyDocuments === undefined ? { ...w, copyDocuments: false } : w));
+  return { ...raw, comb: { ...raw.comb, workspaces } };
+}
+
 /** A stage as a file from before #134 writes it (#134): today's keys and the two the migration drops. */
 export type LegacyStage = Stage & { onFinish?: Record<string, SourceAction[]>; visible?: number };
 
@@ -234,4 +242,4 @@ export function migrateOnApprove(raw: unknown): unknown {
 }
 
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateClaudePlanSidebar(migrateOnApprove(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))))))));

@@ -7,7 +7,7 @@ import { PR_ROUTE, type PrRouteDeps, prTarget } from '../src/server-pr.js';
 import type { CombConfig, Exec, Workspace } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 
-const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
 const COMB: CombConfig = { prefix: 'HIVE', workspaces: ['app', 'lab', 'self'].map(workspace), sources: [], flows: [], commands: [], hiveSource: true, createIn: 'app' };
 // acme/app on GitHub, a nested-group project on gitlab.com, one on a listed self-hosted GitLab
 const ORIGINS: Record<string, string> = { '/code/app': 'git@github.com:acme/app.git\n', '/code/lab': 'https://gitlab.com/acme/platform/app.git\n', '/code/self': 'git@git.example.com:group/sub/proj.git\n' };

@@ -13,7 +13,7 @@ import { fakeMachine } from './fake-machine.js';
 import { bridge, commitStatus, job, mrCi, pipeline } from './fixtures/gitlab-ci.js';
 
 // acme/platform/app on gitlab.com, the lab workspace's origin; MR 7 written through a fake GitLab under the host's account (#1059)
-const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
+const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
 const COMB: CombConfig = { prefix: 'HIVE', workspaces: [workspace('lab')], sources: [], flows: [], commands: [], hiveSource: true, createIn: 'lab' };
 const exec: Exec = async () => ({ stdout: 'https://gitlab.com/acme/platform/app.git\n' });
 const PAGE = '/repositories/gitlab.com/acme%2Fplatform%2Fapp/pulls/7';

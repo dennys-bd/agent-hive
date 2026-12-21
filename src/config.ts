@@ -367,6 +367,7 @@ function parseWorkspace(raw: unknown, field: string): Workspace {
     benchmarkPrIn: parseBenchmarkPrIn(raw.benchmarkPrIn, field), // #477: required, read last, so an older key's problem keeps its own message
     machine, // #931: required
     variables: parseVariables(raw.variables, `${field}.variables`), // #621: required, read last, so an older key's problem keeps its own message
+    copyDocuments: requireBoolean(raw.copyDocuments, `${field}.copyDocuments`), // #1262: required, read after the older keys, so their problems keep their own messages
   };
 }
 
