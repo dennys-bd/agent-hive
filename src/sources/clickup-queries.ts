@@ -1,12 +1,14 @@
 import { WireError } from '../read-model/normalize.js';
 import { ClickupHttpError } from './clickup-fetch.js';
 import { commentToMarkdown } from './clickup-comments.js';
+import { type ClickupScope, ID, scopeKey } from './clickup-scope.js';
 import { arrayAt, type Json, MAX_PAGES, recordAt, textAt } from './jira-queries.js';
+
+// Moved to the leaf clickup-scope.ts (#1249); re-exported so their importers keep this path
+export { type ClickupScope, ID, scopeKey };
 
 /** One call to ClickUp's API, path from /v2 on. #1247 binds it from clickupFetch, so the team's credential stays in the transport. */
 export type ClickupCall = (path: string, init?: RequestInit) => Promise<unknown>;
-/** What a source reads: one Space, Folder or List, by ClickUp's id. */
-export interface ClickupScope { kind: 'space' | 'folder' | 'list'; id: string }
 /** A task as ClickUp answers it; the mapping (clickup-item.ts) checks every field it reads. */
 export type ClickupTask = Json;
 /** created as UTC ISO, body as Markdown. Threaded replies are not read. */
@@ -15,8 +17,6 @@ export interface ClickupComment { id: string; author: string | null; created: st
  * the read there, with what it has (#1248): Settings samples a scope, a sync reads it whole. */
 export interface TaskQuery { orderBy: 'created' | 'updated'; updatedSince?: number; archived?: boolean; maxPages?: number }
 
-/** What a ClickUp id looks like: the config parser checks the ids it keeps by it too (#1247). */
-export const ID = /^[A-Za-z0-9_-]+$/;
 const MS = /^-?\d{1,14}$/; // up to the year 5138: a longer one would not fit an ISO date of four digits, which the store compares as text
 const SCOPE_FILTER = { space: 'space_ids[]', folder: 'project_ids[]', list: 'list_ids[]' } as const; // a Folder was a project once, in ClickUp's API too
 const MARKDOWN = 'include_markdown_description=true';
@@ -43,9 +43,6 @@ export function idPart(id: string): string {
   if (!ID.test(id)) throw new Error('clickup id is not one');
   return encodeURIComponent(id);
 }
-
-/** The read model's scope of a source: `list:901`. */
-export const scopeKey = (scope: ClickupScope): string => `${scope.kind}:${scope.id}`;
 
 /** Every task of a scope, subtasks and closed ones included, page by page: the round's cursor reads the first page alone. No page when the scope has no task.
  * ponytail: no pacing. Some 9,000 tasks are a minute's 100 requests, and a 429 starts the read over; pace by x-ratelimit-remaining if a scope passes that. */

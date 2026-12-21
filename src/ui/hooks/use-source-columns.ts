@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getJson } from '@/lib/api';
+import { columnNames } from '@/lib/settings-clickup';
 import { type SettingsDraft, sourceColumnsUrl } from '@/lib/settings-form';
 
 /** Each source row's board columns and, for a row whose read failed, the server's message. */
@@ -14,7 +15,7 @@ export function useSourceColumns(draft: SettingsDraft, known: Readonly<Record<st
     let isCurrent = true;
     const ask = async (id: string, url: string): Promise<void> => {
       try {
-        const listed = await getJson<string[]>(url);
+        const listed = columnNames(await getJson<unknown>(url)); // #1249: a ClickUp scope answers typed statuses; the template dialog matches names
         if (isCurrent) setRead((r) => ({ ...r, columns: { ...r.columns, [id]: listed } }));
       } catch (err) {
         if (isCurrent) setRead((r) => ({ ...r, errors: { ...r.errors, [id]: (err as Error).message } }));

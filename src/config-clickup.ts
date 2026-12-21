@@ -1,6 +1,6 @@
 import { parseEpicKeys } from './config-epics.js';
-import { ID, scopeKey } from './sources/clickup-queries.js';
-import { scopeLevels, scopeOf } from './sources/clickup-scope.js';
+import { ID } from './sources/clickup-queries.js';
+import { nestedScopes } from './sources/clickup-scope.js';
 import { parseSourceTaskProps } from './task-props.js';
 import type { ClickupScopePath, ClickupSourceFields, FilterRule, SourceConfig, TaskFilter } from './types.js';
 
@@ -52,13 +52,12 @@ export function parseClickupSource(raw: Record<string, unknown>, field: string, 
   };
 }
 
-/** Two sources of one team, one's scope inside the other's, would list the same tasks (#1247). The outer one's deepest level is looked for
- * anywhere in the inner's path, not as a prefix: a Folder moved after one of the two was saved leaves their paths different. */
+/** Two sources of one team, one's scope inside the other's, would list the same tasks (#1247). The rule is nestedScopes', which the settings
+ * form refuses by too (#1249); the first nesting is the one named. Source names are unique by then, so a name finds its index. */
 export function refuseNestedScopes(sources: readonly SourceConfig[]): void {
-  const scopes = sources.flatMap((s, i) => (s.type === 'clickup' ? [{ i, name: s.name, team: s.team, deepest: scopeKey(scopeOf(s.scope)), levels: scopeLevels(s.scope) }] : []));
-  for (const inner of scopes) {
-    const outer = scopes.find((o) => o.team === inner.team && o.deepest !== inner.deepest && inner.levels.includes(o.deepest));
-    if (outer === undefined) continue;
-    fail(`comb.sources[${inner.i}].scope`, `of ${inner.name} is inside the scope of ${outer.name}: both would list the same tasks. Give them the same scope, or two that do not overlap`);
-  }
+  const clickup = sources.flatMap((s, i) => (s.type === 'clickup' ? [{ i, name: s.name, team: s.team, scope: s.scope }] : []));
+  const first = nestedScopes(clickup)[0];
+  if (first === undefined) return;
+  const inner = clickup.find((s) => s.name === first.inner);
+  fail(`comb.sources[${inner?.i}].scope`, `of ${first.inner} is inside the scope of ${first.outer}: both would list the same tasks. Give them the same scope, or two that do not overlap`);
 }

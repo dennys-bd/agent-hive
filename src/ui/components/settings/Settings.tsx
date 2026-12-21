@@ -8,6 +8,7 @@ import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsNav } from '@/components/settings/SettingsNav';
 import type { ToursProps } from '@/components/settings/ToursGroup';
 import { Button } from '@/components/ui/button';
+import { ClickupScopesContext, useClickupScopesStore } from '@/hooks/use-clickup-scopes';
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
 import { useProtocol } from '@/hooks/use-protocol';
 import { useVariableForms } from '@/hooks/use-variable-forms';
@@ -17,6 +18,7 @@ import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { withMemoryCap } from '@/lib/memory-cap';
+import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
 import { landOn } from '@/lib/settings-jump';
 import { type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import { isFormSection, SETTINGS_SECTIONS, type SettingsView, unsavedKeys } from '@/lib/settings-sections';
@@ -129,6 +131,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   }, [info]);
 
   const jira = useJiraSourceOptions();
+  const clickup = useClickupScopesStore();
 
   // #245: a failure shows its message like a columns failure and leaves the rules as they are: the picker still takes typed values.
   // #822: a Jira row passes its project guard, so an answer or failure a newer pick or a site change overtook lands nowhere.
@@ -140,22 +143,28 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
       if (isCurrent()) setFilterOptions((o) => ({ ...o, [row.id]: listed }));
     } catch (err) {
       if (!isCurrent()) return;
-      if (row.type === 'jira') jira.fail(row.id, 'project', err); else setError((err as Error).message);
+      if (row.type === 'jira') jira.fail(row.id, 'project', err);
+      else if (row.type === 'clickup') clickup.failRow(row.id, err); // #1249: inline under its scope, never the page's error
+      else setError((err as Error).message);
     }
-  }, [jira.fail]);
+  }, [jira.fail, clickup.failRow]);
 
   const loadColumns = useCallback(async (current: SettingsDraft, row: SourceDraft, isCurrent: () => boolean = () => true) => {
     void loadFilterOptions(current, row, isCurrent); // in parallel, and sent first: a row's options come with its columns (#245)
     const url = sourceColumnsUrl(current, row);
     if (!url) return;
     try {
-      const listed = await getJson<string[]>(url);
-      if (isCurrent()) setOptions((o) => ({ ...o, [row.id]: listed }));
+      const listed = await getJson<unknown>(url);
+      if (!isCurrent()) return;
+      if (row.type === 'clickup' && isClickupColumns(listed)) clickup.setColumns(row.id, listed); // #1249: the clickup card shows their types
+      setOptions((o) => ({ ...o, [row.id]: columnNames(listed) }));
     } catch (err) {
       if (!isCurrent()) return;
-      if (row.type === 'jira') jira.fail(row.id, 'project', err); else setError((err as Error).message);
+      if (row.type === 'jira') jira.fail(row.id, 'project', err);
+      else if (row.type === 'clickup') clickup.failRow(row.id, err);
+      else setError((err as Error).message);
     }
-  }, [loadFilterOptions, jira.fail]);
+  }, [loadFilterOptions, jira.fail, clickup.setColumns, clickup.failRow]);
 
   // #822: the site select reads the projects; the project select the columns and filter options (loadColumns) and the issue and link types.
   // A new site also drops the old project's statuses and filter options.
@@ -171,9 +180,25 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   }, [jira.loadSite, jira.loadProject, jira.projectGuard, loadColumns]);
   const loadJiraRow = (row: SourceDraft): void => { loadJira(draft, row, 'site'); loadJira(draft, row, 'project'); };
 
+  // #1249: a ClickUp row's names (its team's Spaces, its Space's tree) for the summary and the detail, then its columns and filter options. A row
+  // left without a scope (a new team) drops the old scope's; the guard drops a read a newer pick overtook.
+  const loadClickupRow = useCallback((row: SourceDraft): void => {
+    void clickup.loadTeams();
+    const { team, scope } = row.clickup;
+    if (team !== '') void clickup.loadSpaces(team);
+    if (!isClickupChosen(row.clickup)) {
+      clickup.guard(row.id); // a columns read the old scope started no longer lands
+      clickup.clearRow(row.id);
+      setOptions((o) => without(o, row.id)); setFilterOptions((o) => without(o, row.id));
+      return;
+    }
+    void clickup.loadTree(team, scope.space);
+    void loadColumns(draft, row, clickup.guard(row.id));
+  }, [draft, clickup, loadColumns]);
+
   const loadProjects = useCallback(async (row: SourceDraft) => {
     if (row.type === 'jira') { loadJira(draft, row, 'site'); return; }
-    if (row.type === 'clickup') return; // #1247: its routes are #1248's
+    if (row.type === 'clickup') { loadClickupRow(row); return; }
     const url = projectsUrl(draft.auth, row);
     if (!url) { setError(t('settings.error.owner')); return; }
     const owner = row.owner.trim();
@@ -186,14 +211,14 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
       setDraft((d) => ({ ...d, sources: d.sources.map((b) => (b.id === row.id ? { ...b, number } : b)) }));
       await loadColumns(draft, { ...row, number });
     } catch (err) { setError((err as Error).message); }
-  }, [draft, loadColumns, loadJira]);
+  }, [draft, loadColumns, loadJira, loadClickupRow]);
 
   // A source just added through sources › + source (#514): its projects rode along with the dialog, so only its columns are missing.
   function addSource({ source: row, projects }: NewSource): void {
     setDraft((d) => ({ ...d, sources: [...d.sources, row] }));
     setGithubProjects((p) => ({ ...p, [row.id]: projects }));
     setView({ section: 'flow', source: row.id });
-    if (row.type === 'jira') loadJiraRow(row); else void loadColumns(draft, row);
+    if (row.type === 'jira') loadJiraRow(row); else if (row.type === 'clickup') loadClickupRow(row); else void loadColumns(draft, row);
   }
 
   const refreshGithub = useCallback(async () => {
@@ -221,6 +246,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   useEffect(() => {
     if (draft.auth === 'cli') for (const row of draft.sources) if (row.type === 'github') void loadProjects(row); // api without a token lists nothing: the user connects first
     for (const row of draft.sources) if (row.type === 'jira') loadJiraRow(row); // a Jira row reads whatever the GitHub transport is
+    for (const row of draft.sources) if (row.type === 'clickup') loadClickupRow(row); // #1249
   }, []);
 
   async function save(confirmed = false, isDropping = false): Promise<void> {
@@ -273,6 +299,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   // data-settings-page: the page holds the window as a dialog does, so the shortcut map's key leaves it alone (#639)
   return (
     <WorkspaceColorsContext.Provider value={colors}>
+    <ClickupScopesContext.Provider value={clickup}>
     <div ref={pageRef} data-settings-page="" className="fixed inset-0 z-40 flex flex-col bg-background text-foreground">
       <header className={`flex shrink-0 items-center gap-3 border-b pr-6 ${SETTINGS_CHROME}`}>
         {onCancel && <Button type="button" variant="ghost" size="sm" className="[-webkit-app-region:no-drag]" disabled={saving} onClick={requestLeave}><ArrowLeftIcon />{opening?.from?.template ?? t('settings.back')}</Button>}
@@ -293,18 +320,19 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
                 tasks: state?.tasks ?? [],
                 options, githubProjects, github, filterOptions, focus, isSaveRefused: saveError !== undefined, stage: view.stage === undefined ? undefined : { id: view.stage, n: jump?.n ?? 0 },
                 onConnectGithub: () => void connect(), onLoadProjects: (row) => void loadProjects(row), onLoadColumns: (row) => void loadColumns(draft, row),
-                jiraOptions: jira.rows, onLoadJira: (row, load) => loadJira(draft, row, load),
+                jiraOptions: jira.rows, onLoadJira: (row, load) => loadJira(draft, row, load), onLoadClickup: loadClickupRow,
                 onOpenSource: (id) => setView({ section: 'flow', source: id }), onAddSource: addSource, onOpenRules: () => setView({ section: 'rules' }),
               }}
             />
             </OpenSettingsContext.Provider>
           </div>
-          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
+          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
         </main>
       </div>
       <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t(isWriting && confirm !== 'revert' ? 'settings.discard.writing' : 'settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />
       <Confirm open={moves !== undefined} onOpenChange={(open) => { if (!open) setMoves(undefined); }} title={t('confirm.title.deleteStages')} message={deletionMessage(moves ?? [])} confirmLabel={t('settings.stages.deleteMoves.confirm')} onConfirm={() => void save(true, true)} />
     </div>
+    </ClickupScopesContext.Provider>
     </WorkspaceColorsContext.Provider>
   );
 }

@@ -4,7 +4,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { clock } from '@/hooks/use-project';
 import { type MessageKey, t } from '@/i18n';
-import type { JiraProject, JiraReadError } from '@/lib/settings-jira';
+import type { JiraProject } from '@/lib/settings-jira';
+import type { SourceReadError } from '@/lib/source-read-error';
 
 const FIELD = 'flex flex-col gap-2'; // SourceDetail's label-over-control cell
 const NOTICE = 'text-xs';
@@ -38,14 +39,21 @@ export function JiraNoSite({ onOpenConnections }: { onOpenConnections(): void })
   return <p className={`${NOTICE} text-muted-foreground`}><span>{t('settings.source.jira.noSite')}</span> · <ConnectionsLink onClick={onOpenConnections} /></p>;
 }
 
+/** A read notice's words (#1249): Jira's by default, ClickUp's from ClickupControls. */
+export interface ReadNoticeCopy { notConnected: MessageKey; rateLimited: MessageKey; rateLimitedNoTime: MessageKey; failed: MessageKey }
+export const JIRA_READ_COPY: ReadNoticeCopy = {
+  notConnected: 'settings.source.jira.error.notConnected', rateLimited: 'settings.source.jira.error.rateLimited',
+  rateLimitedNoTime: 'settings.source.jira.error.rateLimitedNoTime', failed: 'settings.source.jira.error.failed',
+};
+
 /** A failed read, inline next to its control, never a toast (#822): its message in its own span, so the link sits beside it. */
-export function JiraReadNotice({ error, onOpenConnections }: { error?: JiraReadError; onOpenConnections(): void }): ReactNode {
+export function JiraReadNotice({ error, copy = JIRA_READ_COPY, onOpenConnections }: { error?: SourceReadError; copy?: ReadNoticeCopy; onOpenConnections(): void }): ReactNode {
   if (error === undefined) return null;
   if (error.kind === 'not-connected') {
-    return <p role="alert" className={`${NOTICE} text-destructive`}><span>{t('settings.source.jira.error.notConnected')}</span> · <ConnectionsLink onClick={onOpenConnections} /></p>;
+    return <p role="alert" className={`${NOTICE} text-destructive`}><span>{t(copy.notConnected)}</span> · <ConnectionsLink onClick={onOpenConnections} /></p>;
   }
   const time = error.kind === 'rate-limited' ? clock(error.resetsAt) : '';
   // An unreadable reset reads empty (clock), and "try again at " would end on nothing
-  const text = error.kind === 'rate-limited' ? (time === '' ? t('settings.source.jira.error.rateLimitedNoTime') : t('settings.source.jira.error.rateLimited', { time })) : t('settings.source.jira.error.failed');
+  const text = error.kind === 'rate-limited' ? (time === '' ? t(copy.rateLimitedNoTime) : t(copy.rateLimited, { time })) : t(copy.failed);
   return <p role="alert" className={`${NOTICE} text-destructive`}>{text}</p>;
 }

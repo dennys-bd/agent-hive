@@ -2,12 +2,13 @@ import { useRef, useState } from 'react';
 import { getJson } from '@/lib/api';
 import { jiraDefaults } from '@/lib/flow-sources';
 import {
-  EMPTY_JIRA, type JiraDraft, type JiraIssueType, type JiraLinkType, type JiraProject, type JiraReadError,
-  jiraColumnsUrl, jiraIssueTypesUrl, jiraLinkTypesUrl, jiraProjectsUrl, jiraReadError,
+  EMPTY_JIRA, type JiraDraft, type JiraIssueType, type JiraLinkType, type JiraProject,
+  jiraColumnsUrl, jiraIssueTypesUrl, jiraLinkTypesUrl, jiraProjectsUrl,
 } from '@/lib/settings-jira';
+import { type SourceReadError, sourceReadError } from '@/lib/source-read-error';
 
 export interface NewJiraSource {
-  jira: JiraDraft; projects: JiraProject[]; isLoading: boolean; error?: JiraReadError;
+  jira: JiraDraft; projects: JiraProject[]; isLoading: boolean; error?: SourceReadError;
   isReady: boolean; // a project picked and its defaults read: the row is complete
   pickSite(site: string): void; pickProject(project: JiraProject): void; reset(): void;
 }
@@ -25,7 +26,7 @@ export function useNewJiraSource(): NewJiraSource {
   const [jira, setJira] = useState<JiraDraft>(EMPTY_JIRA);
   const [projects, setProjects] = useState<JiraProject[]>([]);
   const [isLoading, setLoading] = useState(false);
-  const [error, setError] = useState<JiraReadError>();
+  const [error, setError] = useState<SourceReadError>();
   const [hasDefaults, setHasDefaults] = useState(false);
   const latest = useRef(0);
   // a body of another shape throws inside `done` or `load`, and so reads as failed
@@ -33,7 +34,7 @@ export function useNewJiraSource(): NewJiraSource {
     const n = ++latest.current;
     setLoading(true); setError(undefined);
     try { const value = await load(); if (n === latest.current) done(value); }
-    catch (err) { if (n === latest.current) setError(jiraReadError(err)); }
+    catch (err) { if (n === latest.current) setError(sourceReadError(err)); }
     finally { if (n === latest.current) setLoading(false); }
   }
   const pickSite = (site: string): void => {

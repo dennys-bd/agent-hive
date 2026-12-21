@@ -3,11 +3,12 @@ import { WORKSPACE_NAME, isReservedSource } from '../../tasks.js';
 import type { SourceFields, FilterRule, GithubAuth, GithubAuthStatus, ProjectSummary, TaskProp } from '../../types.js';
 import { type MessageKey, t } from '../i18n.js';
 import { type SourceDraft, emptySource } from './settings-form.js';
+import type { ClickupDraft } from './settings-clickup.js';
 import type { JiraDraft, JiraIssueType, JiraLinkType } from './settings-jira.js';
 import { entryLabel, type FlowScope, PROP_LABEL, propMode } from './setup-source-task-props.js';
 
 /** The types the dialog offers (#514, #822). */
-export const NEW_SOURCE_TYPES = ['github', 'jira'] as const satisfies readonly SourceFields['type'][];
+export const NEW_SOURCE_TYPES = ['github', 'jira', 'clickup'] as const satisfies readonly SourceFields['type'][];
 /** The type badge / read-only type field label; a Record, so a new source type fails tsc until it has one. */
 export const TYPE_LABEL: Record<SourceFields['type'], MessageKey> = {
   github: 'settings.sources.type.github', jira: 'settings.sources.type.jira', clickup: 'settings.sources.type.clickup',
@@ -20,7 +21,7 @@ export function sourceOwner(source: SourceFields): string {
     case 'clickup': return source.team;
   }
 }
-export interface NewSourceFields { type: SourceFields['type']; owner: string; number: string; jira: JiraDraft; name: string; workspace: string }
+export interface NewSourceFields { type: SourceFields['type']; owner: string; number: string; jira: JiraDraft; clickup: ClickupDraft; name: string; workspace: string }
 /** What the dialog hands the Settings page: the row, and the owner's projects it loaded, so the detail's select shows them at once. */
 export interface NewSource { source: SourceDraft; projects: ProjectSummary[] }
 
@@ -47,9 +48,14 @@ export function jiraDefaults(statuses: readonly string[], issueTypes: readonly J
 
 export const needsGithubToken = (auth: GithubAuth, github?: GithubAuthStatus): boolean => auth === 'api' && !github?.connected;
 
-// The row's place in its type (#822): GitHub's project number, a Jira site and project
+// The row's place in its type (#822, #1249): GitHub's project number, a Jira site and project, a ClickUp workspace, scope and List
 function pickProblem(f: NewSourceFields): string | undefined {
   if (f.type === 'github') return f.number === '' ? t('settings.error.project') : undefined;
+  if (f.type === 'clickup') {
+    if (f.clickup.team === '') return t('newSource.error.clickup.team');
+    if (f.clickup.scope.space === '') return t('newSource.error.clickup.scope');
+    return f.clickup.createList === '' ? t('newSource.error.clickup.createList') : undefined;
+  }
   if (f.jira.site === '') return t('newSource.error.site');
   return f.jira.project === '' ? t('settings.error.project') : undefined;
 }
@@ -65,6 +71,7 @@ export function newSourceProblem(f: NewSourceFields, taken: readonly string[]): 
 
 export function newSourceDraft(f: NewSourceFields, flowId: string): SourceDraft {
   const row = { ...emptySource(f.workspace, flowId), name: f.name.trim() };
+  if (f.type === 'clickup') return { ...row, type: 'clickup', clickup: f.clickup };
   return f.type === 'jira' ? { ...row, type: 'jira', jira: f.jira } : { ...row, type: 'github', owner: f.owner.trim(), number: f.number };
 }
 
@@ -77,7 +84,7 @@ function ruleText(rule: FilterRule): string {
 // The project part (#514): the loaded title once it joins the row, else the number alone.
 function projectPart(source: SourceDraft, title?: string): string {
   if (source.type === 'jira') return source.jira.project === '' ? t('settings.sources.noProject') : source.jira.project; // #822: its key
-  if (source.clickup !== undefined) return source.clickup.team; // #1247: its id, until 3.4 shows names
+  if (source.type === 'clickup') return title ?? source.clickup.team; // #1249: ClickUp workspace · path once its names are read (clickupSummary)
   if (source.number === '') return t('settings.sources.noProject');
   return title === undefined ? `#${source.number}` : `#${source.number} ${title}`;
 }

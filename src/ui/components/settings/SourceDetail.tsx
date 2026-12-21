@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { CLICKUP_FIELD_LABELS, CLICKUP_KEY_LABELS, ClickupConnection, ClickupFieldNotices, ClickupFields, ClickupKeysGroup, useScopeRefusal } from '@/components/settings/ClickupSourceDetail';
 import { JiraFields, JIRA_KEY_LABELS, JiraKeysGroup, JiraNotices } from '@/components/settings/JiraSourceDetail';
 import { FilterRules } from '@/components/settings/FilterRules';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
@@ -13,6 +14,7 @@ import { type JiraLoad, type JiraRowOptions, NO_JIRA_OPTIONS } from '@/hooks/use
 import { type MessageKey, t } from '@/i18n';
 import { TYPE_LABEL } from '@/lib/flow-sources';
 import { switchAtStage } from '@/lib/settings-epics';
+import type { ClickupDraft, ScopedRow, ScopeRefusal } from '@/lib/settings-clickup';
 import type { FlowDraft, JiraDraft, SourceDraft, StageDraft } from '@/lib/settings-form';
 import { contextEntries, named, type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import type { SourceTaskPropsDraft } from '@/lib/setup-source-task-props';
@@ -28,6 +30,8 @@ interface SourceDetailProps {
   jira?: JiraRowOptions; // #822: a jira row's projects, issue and link types and inline errors; undefined until a read answers
   columns?: string[]; // #822: the row's statuses, the done status select's choices
   onLoadJira(jira: JiraDraft, load: JiraLoad): void; // #822: a site or project pick's reads, with the draft just picked
+  clickupRows?: readonly ScopedRow[]; // #1249: the ClickUp rows, for the nested refusal and the picker's tags
+  onLoadClickup?(clickup: ClickupDraft): void; // #1249: a new team or scope's reads, with the draft just picked
   /** Back to the sources list, its Connections group (#524): the field row's "change" link. */
   onOpenList(): void;
 }
@@ -104,11 +108,11 @@ function RepositoryRow({ id, source, linked, onChange }: { id: string; source: S
   );
 }
 
-type FieldsGroupProps = Pick<SourceDetailProps, 'source' | 'githubProjects' | 'needsToken' | 'auth' | 'filterOptions' | 'onChange' | 'onLoadProjects' | 'onLoadColumns' | 'onLoadJira' | 'onOpenList'> & { id: string; options: JiraRowOptions };
+type FieldsGroupProps = Pick<SourceDetailProps, 'source' | 'githubProjects' | 'needsToken' | 'auth' | 'filterOptions' | 'onChange' | 'onLoadProjects' | 'onLoadColumns' | 'onLoadJira' | 'onOpenList'> & { id: string; options: JiraRowOptions; rows: readonly ScopedRow[]; refusal?: ScopeRefusal; onLoadClickup(clickup: ClickupDraft): void };
 
 /** name, type, then the type's own fields, side by side in the design's one grid row (#524); GitHub ends on the connection line. */
-function FieldsGroup({ id, source, options, githubProjects, needsToken, auth, filterOptions, onChange, onLoadProjects, onLoadColumns, onLoadJira, onOpenList }: FieldsGroupProps) {
-  const isJira = source.type === 'jira'; // #1247: a ClickUp source's own fields are 3.4's
+function FieldsGroup({ id, source, options, githubProjects, needsToken, auth, filterOptions, onChange, onLoadProjects, onLoadColumns, onLoadJira, onOpenList, rows, refusal, onLoadClickup }: FieldsGroupProps) {
+  const isJira = source.type === 'jira'; // #1249: a ClickUp source's own fields are ClickupSourceDetail's
   return (
     <SettingsGroup title="settings.source.fields" anchor={settingAnchor('settings.source.fields', source.id)}>
       <div className="grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.4fr)_minmax(0,1fr)] items-end gap-3">
@@ -123,8 +127,10 @@ function FieldsGroup({ id, source, options, githubProjects, needsToken, auth, fi
         </div>
         {source.type === 'github' && <GithubFields id={id} source={source} githubProjects={githubProjects} needsToken={needsToken} onChange={onChange} onLoadProjects={onLoadProjects} onLoadColumns={onLoadColumns} />}
         {isJira && <JiraFields id={id} source={source} options={options} onChange={onChange} onLoadJira={onLoadJira} />}
+        {source.type === 'clickup' && <ClickupFields id={id} source={source} rows={rows} refusal={refusal} onChange={onChange} onLoadClickup={onLoadClickup} />}
       </div>
       {isJira && <JiraNotices options={options} onOpenList={onOpenList} />}
+      {source.type === 'clickup' && <ClickupFieldNotices id={id} source={source} refusal={refusal} onOpenList={onOpenList} />}
       <QualifyRow id={id} source={source} onChange={onChange} />
       {source.type === 'github' && <RepositoryRow id={id} source={source} linked={filterOptions?.linkedRepositories ?? []} onChange={onChange} />}
       {source.type === 'github' && (
@@ -134,6 +140,7 @@ function FieldsGroup({ id, source, options, githubProjects, needsToken, auth, fi
           <button type="button" className="text-review" onClick={onOpenList}>{t('settings.source.connection.change')}</button>
         </p>
       )}
+      {source.type === 'clickup' && <ClickupConnection source={source} onOpenList={onOpenList} />}
     </SettingsGroup>
   );
 }
@@ -185,6 +192,9 @@ function DeleteActivityRow({ id, source, onChange }: Omit<EpicsProps, 'stages'>)
   );
 }
 
+// The note under the epics block, for the types that have one (#30, #822); a ClickUp source has none
+const EPICS_HINT: Partial<Record<SourceDraft['type'], MessageKey>> = { github: 'settings.source.epicsHint', jira: 'settings.source.jira.epicsHint' };
+
 /** The epics block (#30, handoff árvore §1): a border on top, rows 12px apart; the mode and its hint, what the epic's stage follows, the note. */
 function EpicsBlock({ id, source, stages, onChange }: EpicsProps) {
   return (
@@ -203,7 +213,7 @@ function EpicsBlock({ id, source, stages, onChange }: EpicsProps) {
       </div>
       <FollowsRow id={id} source={source} stages={stages} onChange={onChange} />
       {source.type === 'github' && <DeleteActivityRow id={id} source={source} onChange={onChange} />}
-      {source.type !== 'clickup' && <p className="text-muted-foreground text-xs">{t(source.type === 'github' ? 'settings.source.epicsHint' : 'settings.source.jira.epicsHint')}</p>}
+      {EPICS_HINT[source.type] !== undefined && <p className="text-muted-foreground text-xs">{t(EPICS_HINT[source.type] as MessageKey)}</p>}
     </div>
   );
 }
@@ -231,7 +241,7 @@ function TaskPropsGroup({ id, source, flows, stages, workspaces, onChange }: Tas
     <SettingsGroup title="settings.taskProps.title" hint="settings.taskProps.hint" flush anchor={settingAnchor('settings.taskProps.title', source.id)}>
       <div className="flex flex-col gap-5 p-5">
         <TaskDefaults id={`${id}-defaults`} scope={scope} draft={source.taskProps} workspaces={workspaces} onChange={put} />
-        <TaskRules scope={scope} draft={source.taskProps} workspaces={workspaces} onChange={put} />
+        <TaskRules scope={scope} draft={source.taskProps} workspaces={workspaces} fieldHint={source.type === 'clickup' ? 'settings.taskProps.clickupFieldHint' : undefined} onChange={put} />
       </div>
     </SettingsGroup>
   );
@@ -240,13 +250,15 @@ function TaskPropsGroup({ id, source, flows, stages, workspaces, onChange }: Tas
 /** One source's detail page, Settings › fluxo › sources › <source> (#514, #524): its fields, a Jira source's keys (#822), its task filter and epics
  * block (#30), and its task properties group (#688), each its own SettingsGroup. The page around it supplies the column and the breadcrumb, so this
  * returns a fragment. */
-export function SourceDetail({ source, flows, stages, workspaces, githubProjects, needsToken, auth, filterOptions, jira, columns, onChange, onRemove, onLoadProjects, onLoadColumns, onLoadJira, onOpenList }: SourceDetailProps) {
+export function SourceDetail({ source, flows, stages, workspaces, githubProjects, needsToken, auth, filterOptions, jira, columns, onChange, onRemove, onLoadProjects, onLoadColumns, onLoadJira, onOpenList, clickupRows = [], onLoadClickup = () => undefined }: SourceDetailProps) {
   const id = useId();
   const options = jira ?? NO_JIRA_OPTIONS;
+  const refusal = useScopeRefusal(source, clickupRows);
   return (
     <>
-      <FieldsGroup id={id} source={source} options={options} githubProjects={githubProjects} needsToken={needsToken} auth={auth} filterOptions={filterOptions} onChange={onChange} onLoadProjects={onLoadProjects} onLoadColumns={onLoadColumns} onLoadJira={onLoadJira} onOpenList={onOpenList} />
+      <FieldsGroup id={id} source={source} options={options} githubProjects={githubProjects} needsToken={needsToken} auth={auth} filterOptions={filterOptions} onChange={onChange} onLoadProjects={onLoadProjects} onLoadColumns={onLoadColumns} onLoadJira={onLoadJira} onOpenList={onOpenList} rows={clickupRows} refusal={refusal} onLoadClickup={onLoadClickup} />
       {source.type === 'jira' && <JiraKeysGroup id={id} source={source} options={options} columns={columns ?? []} onChange={onChange} />}
+      {source.type === 'clickup' && <ClickupKeysGroup id={id} source={source} onChange={onChange} />}
       <FilterGroup id={id} source={source} stages={stages} filterOptions={filterOptions} onChange={onChange} />
       <TaskPropsGroup id={id} source={source} flows={flows} stages={stages} workspaces={workspaces} onChange={onChange} />
       <Button type="button" variant="outline" className="self-start text-destructive" onClick={onRemove}>{t('settings.sources.remove')}</Button>
@@ -260,13 +272,16 @@ export function sourceEntries(source: SourceDraft): SettingEntry[] {
   const path = ['settings.section.flow', 'settings.sources', named(source.name, 'settings.source.unnamed')] as const;
   const github = source.type === 'github';
   const jira = source.type === 'jira';
+  const clickup = source.type === 'clickup';
   const labels: readonly MessageKey[] = [
     'settings.source.fields', 'settings.sources.name', 'settings.sourceType',
     ...(github ? (['settings.owner', 'settings.project', 'settings.source.repository'] as const) : []),
     ...(jira ? (['settings.source.jira.site', 'settings.source.jira.project'] as const) : []),
+    ...(clickup ? CLICKUP_FIELD_LABELS : []),
     'settings.sources.qualifyId',
     ...(source.qualifyId ? (['settings.sources.prefix'] as const) : []),
     ...(jira ? JIRA_KEY_LABELS : []),
+    ...(clickup ? CLICKUP_KEY_LABELS : []),
     'settings.source.filter', 'settings.epics', 'settings.epicFollows',
     ...(github ? (['settings.epicDeleteActivity'] as const) : []),
     ...(source.epicFollows === 'aheadThenBehind' ? (['settings.switchAt'] as const) : []),

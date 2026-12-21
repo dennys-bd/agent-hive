@@ -9,7 +9,9 @@ import { type FlowScope, newTaskRule, PROP_LABEL, propDefault, type SourceTaskPr
 import { RULE_FIELD_MAX, RULE_VALUE_MAX, RULES_MAX } from '../../../task-props';
 import { TASK_PROPS, type RuleOp, type TaskProp } from '../../../types';
 
-interface TaskRulesProps { scope: FlowScope; draft: SourceTaskPropsDraft; workspaces: string[]; onChange(draft: SourceTaskPropsDraft): void }
+interface TaskRulesProps { scope: FlowScope; draft: SourceTaskPropsDraft; workspaces: string[]; onChange(draft: SourceTaskPropsDraft): void;
+  fieldHint?: MessageKey; // #1249: a ClickUp source names its own fields
+}
 interface RuleProps { rule: TaskRuleDraft; onUpdate(patch: Partial<TaskRuleDraft>): void }
 interface WhenProps extends RuleProps { n: number; first: boolean; last: boolean; onMove(by: -1 | 1): void; onRemove(): void }
 interface SetsProps extends RuleProps { scope: FlowScope; draft: SourceTaskPropsDraft; workspaces: string[] }
@@ -100,7 +102,7 @@ function SetsLine({ rule, scope, draft, workspaces, onUpdate }: SetsProps) {
 }
 
 /** The rules part (#688): top to bottom as they are tried, each a `when` line and a `sets` line, ending on + rule. Every update is a new draft. */
-export function TaskRules({ scope, draft, workspaces, onChange }: TaskRulesProps) {
+export function TaskRules({ scope, draft, workspaces, fieldHint = 'settings.workspaceRules.fieldHint', onChange }: TaskRulesProps) {
   const { rules } = draft;
   const put = (next: TaskRuleDraft[]): void => onChange({ ...draft, rules: next });
   const update = (i: number, patch: Partial<TaskRuleDraft>): void => put(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -128,7 +130,7 @@ export function TaskRules({ scope, draft, workspaces, onChange }: TaskRulesProps
           </Button>
         </div>
       </div>
-      <p className={MUTED}>{t('settings.workspaceRules.fieldHint')}</p>
+      <p className={MUTED}>{t(fieldHint)}</p>
     </div>
   );
 }

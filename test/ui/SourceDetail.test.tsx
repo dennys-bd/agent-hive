@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ClickupScopesProvider } from '@/components/settings/ClickupScopesProvider';
 import { SourceDetail, sourceEntries } from '@/components/settings/SourceDetail';
+import { useClickupScopes } from '@/hooks/use-clickup-scopes';
 import type { JiraLoad, JiraRowOptions } from '@/hooks/use-jira-source-options';
 import { type MessageKey, setLanguage, t } from '@/i18n';
 import type { JiraDraft } from '@/lib/settings-jira';
@@ -330,4 +332,84 @@ test("a ClickUp source's search entries name no GitHub or Jira field (#1247)", (
   for (const label of ['settings.owner', 'settings.project', 'settings.source.jira.site', 'settings.source.jira.project', 'settings.source.jira.doneStatus', 'settings.epicDeleteActivity'] as const) {
     expect(anchors).not.toContain(settingAnchor(label, CLICKUP_ROW.id));
   }
+  for (const label of ['settings.source.clickup.team', 'settings.source.clickup.scope', 'settings.source.clickup.createList', 'settings.source.clickup.subtasks', 'settings.source.clickup.columns'] as const) {
+    expect(anchors).toContain(settingAnchor(label, CLICKUP_ROW.id));
+  }
+});
+const TEAMS = [{ team: '9001', teamName: 'Acme', name: 'Ana Lima', state: 'connected' }, { team: '9002', teamName: 'Beta', name: 'Ana Lima', state: 'connected' }];
+const CU_SPACES = [{ name: 'Produto', path: { space: '701', folders: [] } }];
+const CU_TREE = [{ name: 'Sprint 12', path: { space: '701', folders: [], list: '901' } }, { name: 'Ideias', path: { space: '701', folders: [], list: '902' } }];
+const COLUMNS = [{ name: 'to do', type: 'open' as const }, { name: 'fechado', type: 'closed' as const }];
+function stubClickup(): void {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url === '/settings/clickup/teams' ? TEAMS : url.startsWith('/settings/clickup/spaces') ? CU_SPACES : url.startsWith('/settings/clickup/tree') ? CU_TREE : [];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+}
+function Seed() {
+  const { setColumns } = useClickupScopes();
+  useEffect(() => { setColumns(CLICKUP_ROW.id, COLUMNS); }, [setColumns]);
+  return null;
+}
+const LIST_ROW: SourceDraft = { ...CLICKUP_ROW, clickup: { ...CLICKUP_ROW.clickup, scope: { space: '701', folders: [], list: '901' } } };
+type Rows = { id: string; name: string; team: string; scope: SourceDraft['clickup']['scope'] }[];
+function RowsHarness({ source, rows }: { source: SourceDraft; rows: Rows }) {
+  return (
+    <SourceDetail
+      source={source} flows={[{ id: FLOW, name: 'main' }]} stages={STAGES} workspaces={['hive']} githubProjects={[]} needsToken={false} auth="cli"
+      onChange={vi.fn()} onRemove={vi.fn()} onLoadProjects={vi.fn()} onLoadColumns={vi.fn()} onLoadJira={vi.fn()} onOpenList={vi.fn()} clickupRows={rows}
+    />
+  );
+}
+
+test('a ClickUp source shows every key filled, its columns with their types, and the connection line (#1249)', async () => {
+  stubClickup();
+  render(<ClickupScopesProvider><Seed /><Harness source={CLICKUP_ROW} onDraft={vi.fn()} onRemove={vi.fn()} /></ClickupScopesProvider>);
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.team'))).toHaveTextContent('Acme'));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: t('settings.source.clickup.scope') })).toHaveTextContent('Produto'));
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.createList'))).toHaveTextContent('Sprint 12'));
+  expect(screen.getByRole('switch', { name: t('settings.source.clickup.subtasks') })).toBeChecked();
+  expect(screen.getByRole('heading', { level: 2, name: t('settings.source.clickup.keys') })).toBeInTheDocument();
+  expect(document.body).toHaveTextContent('to do · open');
+  expect(document.body).toHaveTextContent('fechado · closed');
+  expect(document.body).toHaveTextContent(t('settings.source.clickup.connection', { workspace: 'Acme' }));
+  expect(screen.getByText(t('settings.taskProps.clickupFieldHint'))).toBeInTheDocument();
+});
+
+test('a new ClickUp workspace clears the scope and the List; subtasks and the List edit the draft (#1249)', async () => {
+  const user = userEvent.setup();
+  stubClickup();
+  const onDraft = vi.fn();
+  render(<ClickupScopesProvider><Harness source={CLICKUP_ROW} onDraft={onDraft} onRemove={vi.fn()} /></ClickupScopesProvider>);
+  await user.click(screen.getByRole('switch', { name: t('settings.source.clickup.subtasks') }));
+  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ clickup: { ...CLICKUP_ROW.clickup, subtasks: false } }));
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.createList'))).toHaveTextContent('Sprint 12'));
+  screen.getByLabelText(t('settings.source.clickup.createList')).focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: 'Ideias' }));
+  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ clickup: { ...CLICKUP_ROW.clickup, subtasks: false, createList: '902' } }));
+  screen.getByLabelText(t('settings.source.clickup.team')).focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: 'Beta' }));
+  expect(onDraft).toHaveBeenLastCalledWith(expect.objectContaining({ clickup: { team: '9002', scope: { space: '', folders: [] }, createList: '', subtasks: false } }));
+});
+
+test('a List scope fixes the List for new tasks, disabled (#1249)', async () => {
+  stubClickup();
+  render(<ClickupScopesProvider><Harness source={LIST_ROW} onDraft={vi.fn()} onRemove={vi.fn()} /></ClickupScopesProvider>);
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.createList'))).toHaveValue('Sprint 12'));
+  expect(screen.getByLabelText(t('settings.source.clickup.createList'))).toBeDisabled();
+  expect(screen.getByText(t('settings.source.clickup.createListFixed'))).toBeInTheDocument();
+});
+
+test('a ClickUp scope inside another ClickUp row\'s is refused under the picker; the same scope is not (#1249)', async () => {
+  stubClickup();
+  const board = { id: 'other', name: 'board', team: '9001', scope: { space: '701', folders: [] } };
+  const { unmount } = render(<ClickupScopesProvider><RowsHarness source={LIST_ROW} rows={[board]} /></ClickupScopesProvider>);
+  expect(await screen.findByRole('alert')).toHaveTextContent(t('settings.source.clickup.inside', { path: 'Produto', source: 'board' }));
+  unmount();
+  render(<ClickupScopesProvider><RowsHarness source={CLICKUP_ROW} rows={[{ ...board, scope: CLICKUP_ROW.clickup.scope }]} /></ClickupScopesProvider>);
+  await waitFor(() => expect(screen.getByLabelText(t('settings.source.clickup.team'))).toHaveTextContent('Acme'));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

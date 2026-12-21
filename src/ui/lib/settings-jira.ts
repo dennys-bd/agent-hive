@@ -26,20 +26,6 @@ export const jiraIssueTypesUrl = ({ site, project }: Pick<JiraDraft, 'site' | 'p
 export const jiraColumnsUrl = ({ site, project }: Pick<JiraDraft, 'site' | 'project'>): string => `/settings/source-columns?${query({ type: 'jira', site, project })}`;
 export const jiraFilterOptionsUrl = ({ site, project }: Pick<JiraDraft, 'site' | 'project'>): string => `/settings/filter-options?${query({ type: 'jira', site, project })}`;
 
-/** What a Jira read's failure shows (#822): the copy is the UI's, never the server's message. */
-export type JiraReadError = { kind: 'not-connected' } | { kind: 'rate-limited'; resetsAt: string } | { kind: 'failed' };
-
-const HTTP_CONFLICT = 409;
-const HTTP_TOO_MANY_REQUESTS = 429;
-
-// parseJson's rejection carries the status and the body (api.ts); anything else, a network failure included, is failed
-export function jiraReadError(err: unknown): JiraReadError {
-  const { status, body } = (typeof err === 'object' && err !== null ? err : {}) as { status?: unknown; body?: { error?: unknown; resetsAt?: unknown } };
-  if (status === HTTP_CONFLICT && body?.error === 'not-connected') return { kind: 'not-connected' };
-  if (status === HTTP_TOO_MANY_REQUESTS) return { kind: 'rate-limited', resetsAt: typeof body?.resetsAt === 'string' ? body.resetsAt : '' };
-  return { kind: 'failed' };
-}
-
 /** A select's values: the saved one first while the options load, then the listed ones, each once (as RepositoryRow keeps its repository). */
 export const withCurrent = (current: string, listed: readonly string[]): string[] => [...new Set([...(current === '' ? [] : [current]), ...listed])];
 

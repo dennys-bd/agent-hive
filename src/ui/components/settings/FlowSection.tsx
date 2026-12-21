@@ -6,6 +6,7 @@ import { scrollToConnections } from '@/components/settings/ConnectionsGroup';
 import type { JiraLoad, JiraRowOptions } from '@/hooks/use-jira-source-options';
 import { needsGithubToken, type NewSource } from '@/lib/flow-sources';
 import type { SourceDraft, SettingsDraft } from '@/lib/settings-form';
+import { scopedRows } from '@/lib/settings-clickup';
 import { cardEntries, type SettingEntry, settingEntry } from '@/lib/settings-search';
 import type { AgentAvailability, FilterOptions, Flow, GithubAuthStatus, ProjectSummary, Task } from '../../../types';
 
@@ -20,6 +21,7 @@ export interface FlowProps {
   options: Record<string, string[]>; githubProjects: Record<string, ProjectSummary[]>; github?: GithubAuthStatus; filterOptions: Record<string, FilterOptions>;
   onConnectGithub(): void; onLoadProjects(source: SourceDraft): void; onLoadColumns(source: SourceDraft): void;
   jiraOptions: Record<string, JiraRowOptions>; onLoadJira(source: SourceDraft, load: JiraLoad): void; // #822
+  onLoadClickup(source: SourceDraft): void; // #1249: a new team or scope's reads
   onOpenSource(id?: string): void; onAddSource(added: NewSource): void; onOpenRules(): void;
 }
 interface FlowSectionProps { draft: SettingsDraft; source?: SourceDraft; flow: FlowProps; agents: readonly AgentAvailability[]; launchWorkspace?: string; onChange(patch: Partial<SettingsDraft>): void }
@@ -42,6 +44,7 @@ export function FlowSection({ draft, source, flow, agents, launchWorkspace, onCh
       onChange={(patch) => onChange({ sources: draft.sources.map((b) => (b.id === source.id ? { ...b, ...patch } : b)) })}
       onRemove={() => { onChange({ sources: draft.sources.filter((b) => b.id !== source.id) }); flow.onOpenSource(undefined); }}
       jira={flow.jiraOptions[source.id]} columns={flow.options[source.id]} onLoadJira={(jira, load) => flow.onLoadJira({ ...source, jira }, load)}
+      clickupRows={scopedRows(draft.sources)} onLoadClickup={(clickup) => flow.onLoadClickup({ ...source, clickup })}
       onLoadProjects={() => flow.onLoadProjects(source)}
       onLoadColumns={(number) => flow.onLoadColumns(number === undefined ? source : { ...source, number })}
       onOpenList={() => {

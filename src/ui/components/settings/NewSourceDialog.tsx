@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { NewClickupSourceFields } from '@/components/settings/NewClickupSourceFields';
 import { NewJiraSourceFields } from '@/components/settings/NewJiraSourceFields';
 import { WorkspaceSelect } from '@/components/WorkspaceSelect';
 import { Button } from '@/components/ui/button';
@@ -8,9 +9,11 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useGithubNewSource } from '@/hooks/use-github-new-source';
+import { useNewClickupSource } from '@/hooks/use-new-clickup-source';
 import { useNewJiraSource } from '@/hooks/use-new-jira-source';
 import { type MessageKey, t } from '@/i18n';
 import { NEW_SOURCE_TYPES, newSourceDraft, newSourceProblem, type NewSource } from '@/lib/flow-sources';
+import type { ScopedRow } from '@/lib/settings-clickup';
 import type { JiraProject } from '@/lib/settings-jira';
 import { workspaceNameFor } from '../../../tasks';
 import type { GithubAuth, ProjectSummary, SourceFields } from '../../../types';
@@ -19,6 +22,7 @@ interface NewSourceDialogProps {
   open: boolean; auth: GithubAuth; workspaces: string[]; takenNames: string[]; flowId: string; // #670: the first flow's id, where a new source enters
   onOpenChange(open: boolean): void; onAdd(added: NewSource): void;
   onOpenConnections(): void; // #822: the no-site line's link
+  scoped?: readonly ScopedRow[]; // #1249: the ClickUp rows already there, for the nested refusal and the tags
 }
 
 interface ProjectFieldsProps {
@@ -55,12 +59,14 @@ function TypeToggle({ type, onChange }: { type: SourceFields['type']; onChange(t
     <div className="flex flex-col gap-1">
       <Label>{t('newSource.type')}</Label>
       {/* Radix answers '' on a re-click of the checked item: that keeps the type */}
-      <ToggleGroup type="single" variant="outline" className="w-full" value={type} onValueChange={(v) => { if (v === 'github' || v === 'jira') onChange(v); }}>
+      <ToggleGroup type="single" variant="outline" className="w-full" value={type} onValueChange={(v) => { const picked = NEW_SOURCE_TYPES.find((item) => item === v); if (picked !== undefined) onChange(picked); }}>
         {NEW_SOURCE_TYPES.map((item) => <ToggleGroupItem key={item} value={item} className="flex-1">{t(`settings.sources.type.${item}` as MessageKey)}</ToggleGroupItem>)}
       </ToggleGroup>
     </div>
   );
 }
+
+const NAME_HINT: Record<SourceFields['type'], MessageKey> = { github: 'newSource.nameHint', jira: 'newSource.nameHint.jira', clickup: 'newSource.nameHint.clickup' };
 
 interface NameFieldsProps {
   id: string; type: SourceFields['type']; name: string; workspace: string; workspaces: string[];
@@ -73,7 +79,7 @@ function NameFields({ id, type, name, workspace, workspaces, onName, onWorkspace
       <div className="flex flex-col gap-1">
         <Label htmlFor={`${id}-name`}>{t('newSource.name')}</Label>
         <Input id={`${id}-name`} value={name} onChange={(e) => onName(e.target.value)} />
-        <p className="text-muted-foreground text-xs">{t(type === 'jira' ? 'newSource.nameHint.jira' : 'newSource.nameHint')}</p>
+        <p className="text-muted-foreground text-xs">{t(NAME_HINT[type])}</p>
       </div>
       <div className="flex flex-col gap-1">
         <WorkspaceSelect id={`${id}-workspace`} label={t('newSource.workspace')} workspaces={workspaces} value={workspace === '' ? undefined : workspace} fill onChange={(v) => onWorkspace(v ?? '')} />
@@ -103,10 +109,11 @@ function NewSourceFooter({ canAdd, onCancel, onAdd }: { canAdd: boolean; onCance
 
 /** The new-source dialog (#514): it never writes the config on its own. A source no stage enters from is refused by the parser
  * (parseStages), so this hands the row to Settings, which saves it with the rest once a stage feeds it. */
-export function NewSourceDialog({ open, auth, workspaces, takenNames, flowId, onOpenChange, onAdd, onOpenConnections }: NewSourceDialogProps) {
+export function NewSourceDialog({ open, auth, workspaces, takenNames, flowId, scoped = [], onOpenChange, onAdd, onOpenConnections }: NewSourceDialogProps) {
   const id = useId();
   const [type, setType] = useState<SourceFields['type']>('github');
   const jira = useNewJiraSource();
+  const clickup = useNewClickupSource(scoped);
   const github = useGithubNewSource(auth);
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
@@ -117,7 +124,7 @@ export function NewSourceDialog({ open, auth, workspaces, takenNames, flowId, on
   useEffect(() => {
     if (!open) return;
     github.reset(); setName(''); setNameTouched(false); setWorkspace(workspaces[0] ?? '');
-    setType('github'); jira.reset();
+    setType('github'); jira.reset(); clickup.reset();
   }, [open]);
 
   // The name follows the picked project until the user types their own
@@ -126,7 +133,7 @@ export function NewSourceDialog({ open, auth, workspaces, takenNames, flowId, on
   function pickJira(picked: JiraProject): void { jira.pickProject(picked); suggest(picked.name); }
 
   function add(): void {
-    const fields = { type, owner: github.owner, number: github.number, jira: jira.jira, name, workspace };
+    const fields = { type, owner: github.owner, number: github.number, jira: jira.jira, clickup: clickup.clickup, name, workspace };
     const problem = newSourceProblem(fields, takenNames);
     if (problem) { github.setError(problem); return; }
     onAdd({ source: newSourceDraft(fields, flowId), projects: type === 'github' ? github.projects : [] });
@@ -137,13 +144,15 @@ export function NewSourceDialog({ open, auth, workspaces, takenNames, flowId, on
       <DialogContent>
         <NewSourceHeader />
         <TypeToggle type={type} onChange={setType} />
-        {type === 'github'
-          ? <ProjectFields id={id} owner={github.owner} projects={github.projects} number={github.number} loading={github.loading} onOwnerChange={github.setOwner} onLoad={() => void github.load()} onPick={pick} />
-          : <NewJiraSourceFields id={id} source={jira} onPickProject={pickJira} onOpenConnections={onOpenConnections} />}
+        {type === 'clickup'
+          ? <NewClickupSourceFields id={id} source={clickup} scoped={scoped} onPickScope={(entry) => suggest(entry.name)} onOpenConnections={onOpenConnections} />
+          : type === 'jira'
+            ? <NewJiraSourceFields id={id} source={jira} onPickProject={pickJira} onOpenConnections={onOpenConnections} />
+            : <ProjectFields id={id} owner={github.owner} projects={github.projects} number={github.number} loading={github.loading} onOwnerChange={github.setOwner} onLoad={() => void github.load()} onPick={pick} />}
         <NameFields id={id} type={type} name={name} workspace={workspace} workspaces={workspaces} onName={(v) => { setName(v); setNameTouched(true); }} onWorkspace={setWorkspace} />
         {github.error && <p role="alert" className="text-destructive text-sm">{github.error}</p>}
         {workspaces.length === 0 && <p className="text-muted-foreground text-xs">{t('workspace.addFirst')}</p>}
-        <NewSourceFooter canAdd={workspaces.length > 0 && (type === 'github' || jira.isReady)} onCancel={() => onOpenChange(false)} onAdd={add} />
+        <NewSourceFooter canAdd={workspaces.length > 0 && (type === 'github' || (type === 'jira' ? jira.isReady : clickup.isReady))} onCancel={() => onOpenChange(false)} onAdd={add} />
       </DialogContent>
     </Dialog>
   );
