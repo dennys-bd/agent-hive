@@ -2,13 +2,14 @@ import { useCallback, useRef, useState } from 'react';
 import { getJson } from '@/lib/api';
 import type { SourceDraft } from '@/lib/settings-form';
 import {
-  type JiraIssueType, type JiraLinkType, type JiraProject, type JiraReadError,
-  isJiraChosen, jiraIssueTypesUrl, jiraLinkTypesUrl, jiraProjectsUrl, jiraReadError,
+  type JiraIssueType, type JiraLinkType, type JiraProject,
+  isJiraChosen, jiraIssueTypesUrl, jiraLinkTypesUrl, jiraProjectsUrl,
 } from '@/lib/settings-jira';
+import { type SourceReadError, sourceReadError } from '@/lib/source-read-error';
 
 /** Which control a read belongs to (#822): the site select reads the projects; the project select the rest. */
 export type JiraLoad = 'site' | 'project';
-export interface JiraRowOptions { projects: JiraProject[]; issueTypes: JiraIssueType[]; linkTypes: JiraLinkType[]; errors: Partial<Record<JiraLoad, JiraReadError>> }
+export interface JiraRowOptions { projects: JiraProject[]; issueTypes: JiraIssueType[]; linkTypes: JiraLinkType[]; errors: Partial<Record<JiraLoad, SourceReadError>> }
 export const NO_JIRA_OPTIONS: JiraRowOptions = { projects: [], issueTypes: [], linkTypes: [], errors: {} };
 
 export interface JiraSourceOptions {
@@ -26,7 +27,7 @@ export function useJiraSourceOptions(): JiraSourceOptions {
   const patch = useCallback((id: string, next: (row: JiraRowOptions) => JiraRowOptions) =>
     setRows((r) => ({ ...r, [id]: next(r[id] ?? NO_JIRA_OPTIONS) })), []);
   const fail = useCallback((id: string, load: JiraLoad, err: unknown) =>
-    patch(id, (row) => ({ ...row, errors: { ...row.errors, [load]: jiraReadError(err) } })), [patch]);
+    patch(id, (row) => ({ ...row, errors: { ...row.errors, [load]: sourceReadError(err) } })), [patch]);
   const bump = useCallback((key: string): number => {
     const n = (latest.current[key] ?? 0) + 1;
     latest.current = { ...latest.current, [key]: n };

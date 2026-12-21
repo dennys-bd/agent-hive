@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseJson } from '../src/ui/lib/api.js';
-import { EMPTY_JIRA, isJiraChosen, jiraColumnsUrl, jiraDraft, jiraFilterOptionsUrl, jiraIssueTypesUrl, jiraLinkTypesUrl, jiraProjectsUrl, jiraReadError, withCurrent } from '../src/ui/lib/settings-jira.js';
+import { EMPTY_JIRA, isJiraChosen, jiraColumnsUrl, jiraDraft, jiraFilterOptionsUrl, jiraIssueTypesUrl, jiraLinkTypesUrl, jiraProjectsUrl, withCurrent } from '../src/ui/lib/settings-jira.js';
+import { sourceReadError } from '../src/ui/lib/source-read-error.js';
 import { JIRA_ENTRY } from './fakes.js';
 
 const SITE = 'acme.atlassian.net';
@@ -10,12 +11,12 @@ const refusal = (status: number, body: unknown): Promise<unknown> =>
   parseJson(new Response(JSON.stringify(body), { status })).then(() => assert.fail('no refusal'), (err: unknown) => err);
 
 test('jiraReadError reads a route\'s refusal: 409 not-connected, 429 with its resetsAt, anything else failed (#822)', async () => {
-  assert.deepEqual(jiraReadError(await refusal(409, { error: 'not-connected' })), { kind: 'not-connected' });
+  assert.deepEqual(sourceReadError(await refusal(409, { error: 'not-connected' })), { kind: 'not-connected' });
   const resetsAt = '2026-11-17T14:05:00.000Z';
-  assert.deepEqual(jiraReadError(await refusal(429, { error: `rate limited until ${resetsAt}`, resetsAt })), { kind: 'rate-limited', resetsAt });
-  assert.deepEqual(jiraReadError(await refusal(429, { error: 'x' })), { kind: 'rate-limited', resetsAt: '' });
+  assert.deepEqual(sourceReadError(await refusal(429, { error: `rate limited until ${resetsAt}`, resetsAt })), { kind: 'rate-limited', resetsAt });
+  assert.deepEqual(sourceReadError(await refusal(429, { error: 'x' })), { kind: 'rate-limited', resetsAt: '' });
   const others = [await refusal(409, { error: 'other' }), await refusal(502, { error: 'jira api: HTTP 500' }), await refusal(400, { error: 'invalid-site' }), new Error('offline'), 'nope', null];
-  for (const err of others) assert.deepEqual(jiraReadError(err), { kind: 'failed' }, String(err));
+  for (const err of others) assert.deepEqual(sourceReadError(err), { kind: 'failed' }, String(err));
 });
 
 test('the read urls carry the site, the project where the route needs it, and type=jira on the two shared routes (#822)', () => {
