@@ -4,6 +4,7 @@ import type { PtyHost, PtyKeep } from './pty-host.js';
 import type { TerminalSize } from './terminal-wire.js';
 import type { BasedOn } from './template.js';
 import type { LintItem } from './template-lint.js';
+import type { Variable } from './template-variables.js';
 import type { RemovalBlocker } from './tasks.js';
 
 export type Language = 'pt' | 'en';
@@ -868,6 +869,15 @@ export interface Checkpoint {
   ended: CheckpointEnd;
 }
 
+/** The documents a stage leaves for the next one (#1262): each kind is its key in the task's result. */
+export const DOCUMENT_KINDS = ['brief', 'designBrief', 'design', 'systemDesign', 'handoff'] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+/** What may be copied to the task's item in its source: the session handoff never is. */
+export type CopiedKind = Exclude<DocumentKind, 'handoff'>;
+export const isCopiedKind = (value: unknown): value is CopiedKind => value !== 'handoff' && (DOCUMENT_KINDS as readonly unknown[]).includes(value);
+/** The copy of one document on the task's item (#1262). commentId: the source's own id; failedAt: the last copy failed, until a retry or a close. */
+export interface DocumentCopy { commentId?: string; failedAt?: string }
+
 /** What an activity produced (glossary: activity record): born with it under the same id, outlives its deletion. */
 export interface ActivityRecord {
   id: string;
@@ -876,6 +886,7 @@ export interface ActivityRecord {
   sessions: Session[]; // oldest first; `repo: true` once the activity is deleted
   result?: Record<string, unknown>; // merged from every hive_done
   prs?: TaskPr[];
+  copies?: Partial<Record<CopiedKind, DocumentCopy>>; // #1262: absent until a document of the task was copied, or failed to be
   usage?: TaskUsage;
   stageRuns?: Record<string, number>; // #742: stage name → stage runs started there (spawn, restart, continue, feedback); absent = none. facts.jsonl's attempt
 }
@@ -1618,7 +1629,7 @@ export interface ReviewerConfig { on: boolean; when: ReviewWhen; agent: AgentId 
 export const REVIEWER_DEFAULTS: ReviewerConfig = { on: true, when: 'save', agent: null, model: null, version: null };
 
 /** The Hive's MCP tools no config can turn off (#333): the stages and the skills depend on them. */
-export const LOCKED_TOOLS = ['hive_done', 'hive_ask', 'hive_stop', 'hive_pr', 'hive_reply'] as const;
+export const LOCKED_TOOLS = ['hive_done', 'hive_ask', 'hive_stop', 'hive_pr', 'hive_reply', 'hive_handoff'] as const;
 /** The tools mcp.off may turn off for the whole Hive (#333, screen 11f). */
 export const OPTIONAL_TOOLS = ['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'hive_update', 'benchmark_list', 'benchmark_get', 'benchmark_draft'] as const;
 export type OptionalTool = (typeof OPTIONAL_TOOLS)[number];
@@ -1697,6 +1708,11 @@ export const BENCHMARK_PR_IN_NEW: BenchmarkPrIn = 'worktree';
 /** A template variable's value (#310): a text's or a list's string, a boolean's true or false, or null. Here since #621: a workspace's config
  * holds its values. */
 export type VariableValue = string | number | boolean | null; // a number is a safe integer (#1221)
+/** What a template variable holds (#310; the integer kind #1221). */
+export type VariableKind = 'text' | 'list' | 'boolean' | 'integer';
+/** One variable's definition (#1262): what a value of it may be. No default: the user's variable has its global value, the Hive's its own in the
+ * plugin's variables.yaml. */
+export interface VariableDefinition { type: VariableKind; values?: string[]; min?: number; max?: number; required?: true }
 
 export interface Workspace {
   name: string; // WORKSPACE_NAME: safe in a URL segment and a select value; unique in the Comb
@@ -1709,6 +1725,7 @@ export interface Workspace {
   notNestedRepos: string[]; // #653: required; paths the user said are not nested repos: never suggested again
   benchmarkPrIn: BenchmarkPrIn; // #477: required; where a benchmark run's PR is rebased and pushed from
   machine: MachineId; // #931: required; 'local' or 'wsl:<distro>'; the machine path is on, written into each task activity at its birth
+  copyDocuments: boolean; // #1262: required; whether the task's briefs and handoffs are copied to comments on its item in the source
   variables: Record<string, VariableValue>; // #621: required; the workspace's template variables, set once; a template's own workspaces: entry overrides one (decision 3); {} = none
   baseBranch?: string; // #854: this workspace's base branch, over config.baseBranch; absent = the general default
   setup?: string; // the worktree setup (#299): COPY / RUN / LOAD lines, run once in each new worktree; absent = none
@@ -1761,6 +1778,7 @@ export interface Config {
   terminalFont: string; // required, no default (#376): one font family name, trimmed; "" = the system monospace. The UI quotes it (terminalFontStack)
   trustedDomains: string[]; // required, no default (#404): hosts whose terminal links open without asking; a host covers its subdomains. Trimmed, lowercased, no duplicates
   variables: Record<string, VariableValue>; // #1173: required; the global template variables, every workspace's fallback after its own value and before a declaration's default; {} = none
+  variableDefinitions: Record<string, VariableDefinition>; // #1262: required; the user's variables by name; the Hive's are in the plugin's variables.yaml; {} = none
   gitlabHosts: string[]; // required, no default (#1044): the self-hosted GitLab hosts beside gitlab.com, matched exactly by repo-host.ts. Trimmed, lowercased, no duplicates, never gitlab.com or github.com
   shortcuts: Shortcuts; // required, no default (#449): only the user's changes to the keyboard shortcuts; {} = every default
   consoleLines: number; // required, no default (#353): the most lines a console channel keeps, summed over its runs; integer CONSOLE_LINES_MIN..CONSOLE_LINES_MAX
@@ -2022,6 +2040,10 @@ export type HiveEvent =
   | { type: 'closeTask'; taskId: string; confirmed?: true } // close on a task out of the listing (#568), remove on a stopped local one (#132): the task and its session go; the worktree of a task off the source stays (#182), a local task's goes first, in the route (#542). confirmed: the source answered ok to a leaving action (#856): dropped whatever its marks, unless its activity is being deleted
   | { type: 'done'; ptyId: string; result?: Record<string, unknown>; verdict?: string; evidence?: string } // hive_done: the command is finished; result is merged into the task (#99); verdict / evidence: how it ended and why (#134)
   | { type: 'pr'; ptyId: string; url: string; slice?: PrSlice } // hive_pr: the PR the worker opened, https only (#99), and its slice (#698)
+  | { type: 'document'; ptyId: string; kind: DocumentKind; text: string } // hive_handoff's write (#1262): the rendered document, whole, under its kind in the result
+  | { type: 'documentCopied'; taskId: string; kind: CopiedKind; commentId: string } // #1262: the comment now holds the document; clears its failure
+  | { type: 'documentCopyFailed'; taskId: string; kind: CopiedKind; at: string } // #1262: the source refused the comment; the document stays saved
+  | { type: 'documentCopyDismissed'; taskId: string; kind: CopiedKind } // #1262: the user closed the failure, or there is nothing left to copy
   | { type: 'prStates'; states: TaskPr[] } // after the poll: the states the PR query read (#207)
   | { type: 'ask'; ptyId: string; question: string } // hive_ask: the worker needs the user; 1 to 2000 characters (#99)
   | { type: 'update'; ptyId: string; progress: WorkerProgress } // hive_update: what the run is doing now (F5F62API-3)
@@ -2198,8 +2220,8 @@ export interface SettingsBody {
   /** The Comb's task id prefix; the form always sends it. */
   prefix: string;
   /** comb.workspaces (#179): every workspace the Comb runs tasks in. The form always sends it; an API caller that omits it keeps the saved ones.
-   * Never a workspace's variables (#621, decision 11a): the save keeps each one's saved values by name. */
-  workspaces: Omit<Workspace, 'variables'>[];
+   * Never a workspace's variables (#621, decision 11a) nor its copyDocuments (#1262): the save keeps each one's saved values by name. */
+  workspaces: Omit<Workspace, 'variables' | 'copyDocuments'>[];
   /** comb.commands (#511). The form always sends it, [] included; an API caller that omits it keeps the saved ones. A first setup without it
    * is a parse error naming comb.commands. */
   commands?: Command[];
@@ -2463,6 +2485,11 @@ export interface ReadOptions { fresh?: boolean } // #282: fresh reads GitHub now
 /** What every source adapter implements; src/source.ts builds one per comb.sources entry (#180). */
 export interface CreatedRef { id: string; url: string } // #811: the created item's id in its source (GitHub: the issue number) and its link
 
+/** A document's comment on an item (#1262). Beside `comment`, whose presence chooses the decomposition's write path, so GitHub goes on without it. */
+export interface SourceDocuments {
+  create(itemId: string, body: string): Promise<string>; // Markdown in, the new comment's id out
+  edit(itemId: string, commentId: string, body: string): Promise<boolean>; // false: the comment is gone from the source
+}
 export interface Source {
   resolveFields(): Promise<void>; // every column name the config cites exists on the source
   listItems(): Promise<SourceItem[]>; // tasks in any cited column, in source order
@@ -2483,6 +2510,7 @@ export interface Source {
   create?(fields: { title: string; body?: string; column: string | null; labels: string[]; issueType?: string; parent?: string }): Promise<{ itemId?: string; ref: CreatedRef }>; // #846: a new item (GitHub: an issue) in column, resolving to its item's adapter id (namespaced: its itemId); #767: with labels, and off the Project (no itemId) when column is null; #831: issueType (a type's name) and parent (namespaced: its itemId; the adapter: its own id) for a type with issue types, which GitHub ignores; a type that cannot create leaves it out
   createOptions?(): Promise<{ statuses: string[]; labels: string[]; issueTypes?: { name: string; level: number }[] }>; // #768: the create dialog's menus; rejects with CreateRefusedError when the source has no repository; #831: issueTypes, each with Jira's hierarchy level, only for a type with issue types
   comment?(itemId: string, body: string): Promise<void>; // #832: a comment in Markdown, which the adapter converts (Jira: ADF); GitHub leaves it out, since its decomposition write keeps ADD_COMMENT
+  documents?: SourceDocuments;
   createDepth?(itemId: string): Promise<number>; // #832: how many levels of issues a create may nest under the item (Jira: 2 under an epic, 1 under a standard issue, 0 under a subtask); rejects with CreateRefusedError above the epic
   project?(options?: ReadOptions): Promise<ProjectView>; // #756: the source's native view, every issue unfiltered; #282: from the read model unless fresh
 }
@@ -2631,7 +2659,12 @@ export interface ForkBuiltIn { remote: string; pr: PrTarget; baseRemote: string 
 export interface BuiltIns { fork: ForkBuiltIn | null; baseBranch: string | null; nestedRepos: readonly string[]; gitlabHosts: readonly string[] }
 /** Each workspace's built-ins by its name (#742): what GET /api/lint-input answers beside `variables`. */
 export type WorkspaceBuiltIns = Record<string, BuiltIns>;
-export interface LintInputRead { catalogue: LintItem[]; scripts: string[]; variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns } // #1173: the config's global values, #621: each workspace's values, #742: its built-ins, by name
+export interface LintInputRead { catalogue: LintItem[]; scripts: string[]; definitions: Variable[]; /* #1262: the Hive's and the user's, which every render reads */ variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns } // #1173: the config's global values, #621: each workspace's values, #742: its built-ins, by name
+
+/** Where a variable is read (#1262): a Hive item, of one of its versions when `version` is there, or a protocol passage; the file's own lines. */
+export interface VariableUse { item?: string; version?: string; passage?: string; lines: number[] }
+/** GET /api/variables (#1262): every definition, the Hive's first, who reads each name, and what each workspace has for it. */
+export interface VariablesRead { definitions: Variable[]; uses: Record<string, VariableUse[]>; variables: WorkspaceVariables; globals: Record<string, VariableValue>; builtIns: WorkspaceBuiltIns }
 
 /** A conflict's two answers in a version's update (#324): keep the version's text, or take the shipped one. */
 export const UPDATE_CHOICES = ['mine', 'hive'] as const;

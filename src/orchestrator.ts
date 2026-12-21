@@ -7,7 +7,7 @@ import { openRunOf, withBase, withLocal, withRunPick } from './task-runs.js';
 import { withColumnWrite } from './column-write.js';
 import { activityOf, activityOfWorker, resultOf, liveTaskId, pruneWork, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withForkSync, withLocalActivities } from './activities.js';
 import { stageRunLaunch } from './launch-pick.js';
-import { forgetFailedFreeRun, forgetFailedSession, forgetUnwritten, keepRecord, touchSession, withDecompositionIssue, withEpic, withoutPr, withPr, withResult, withTurn } from './record-kit.js';
+import { forgetFailedFreeRun, forgetFailedSession, forgetUnwritten, keepRecord, touchSession, withDecompositionIssue, withEpic, withoutPr, withPr, withCopy, withResult, withTurn } from './record-kit.js';
 import { liveDefaultAgent, ranAgent } from './agents.js';
 import { decompositionTarget, decompositionWritten, TARGET_KEY } from './decomposition.js';
 import { mergeRateLimits } from './rate-limits.js';
@@ -173,6 +173,10 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'hook': return settleCopy(state, event.ptyId, event.payload.hook_event_name, applyHook(state, event.ptyId, event.payload, event.gitlabHosts, event.branch, event.tokens, event.title)); // a copy's SessionStart or early end drops its temporary transcript (#587)
     case 'exit': return releasedOnExit(state, event.ptyId, settleCopy(state, event.ptyId, undefined, forgetUnforked(state, event.ptyId, forgetUnopenedLocal(state, event.ptyId, ended(forgetUnwritten(state, event, exit(state, event.ptyId))))))); // #586: forgotten before the fill, which must never continue it; #799: a held Stop is let go; #875: a copy that never forked leaves no entry
     case 'done': return done(state, event.ptyId, event.result, event.verdict, event.evidence); // no fill: nothing freed, nothing loosened
+    case 'document': return none(documentSaved(state, event)); // #1262: no fill, no effects: a key of the task's result
+    case 'documentCopied': return none(withCopy(state, event.taskId, event.kind, { commentId: event.commentId })); // #1262: records of a copy, no fill
+    case 'documentCopyFailed': return none(withCopy(state, event.taskId, event.kind, { failedAt: event.at }));
+    case 'documentCopyDismissed': return none(withCopy(state, event.taskId, event.kind));
     case 'pr': return markPr(state, event.ptyId, event.url, event.slice); // no fill: a PR frees nothing
     case 'prUnlinked': return afterMerge(none(withoutPr(state, event.taskId, event.url))); // #1082: no fill, a PR frees no worker, unless what is left delivers a wait's merge (#1182)
     case 'prStates': return afterMerge(prStates(state, event.states)); // no fill: a merged PR frees no worker (#207), unless a wait moved on it (#1182)
@@ -599,6 +603,13 @@ function markPr(state: State, ptyId: string, url: string, slice?: PrSlice): Redu
   // #1284: a PR opened beside an open question answers nothing: the wait stays
   const told = hasOpenQuestion(worker) ? state : patch(state, ptyId, { question: undefined, lastEvent: { kind: 'pr' } }).state;
   return none(withPr(told, task, url, slice, worker.sessionId));
+}
+
+// hive_handoff's write (#1262): the document replaces the one of its kind in the live record's result. The run goes on
+function documentSaved(state: State, { ptyId, kind, text }: Extract<HiveEvent, { type: 'document' }>): State {
+  const worker = liveWorker(state, ptyId);
+  const task = worker && taskOfWorker(state, worker);
+  return task ? withResult(state, task, { [kind]: text }) : state;
 }
 
 // The PR query's answer (#207): each task's PRs take the states read. No worker changes: the task state reads the records (#663)

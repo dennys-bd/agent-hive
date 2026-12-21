@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { NO_BUILT_INS, parseTemplate, renderTemplate, type RenderWorkspace } from '../src/template.js';
 import { buildMap } from '../src/template-map.js';
 import type { Condition, ConditionTerm } from '../src/template-condition.js';
+import { defined } from './variables.js';
 import { chainReach, markerReach, type Preview, previewTemplate } from '../src/template-preview.js';
 
 // The "view as" preview (#319): every body line for one workspace, its markers and the branches that do not hold flagged.
@@ -15,9 +16,9 @@ const CHAINS = [
   '---',
   'name: chains',
   'variables:',
-  '  delivery: { values: [stacked, single], default: single, workspaces: { hive-site: stacked } }',
-  '  quick: { type: boolean, workspaces: { agent-hive: true } }',
-  '  testCommand: { default: null, workspaces: { hive-site: pnpm test } }',
+  '  - delivery',
+  '  - quick',
+  '  - testCommand',
   '---',
   '# chains', // 8
   '',
@@ -45,7 +46,13 @@ const CHAINS = [
 ].join('\n');
 const parsed = parseTemplate(CHAINS);
 const map = buildMap(parsed);
-const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace => ({ name, variables, globals: {}, builtIns: NO_BUILT_INS });
+const DEFINED = [
+  defined('delivery', { type: 'list', values: ['stacked', 'single'], default: 'single' }), defined('quick', { type: 'boolean' }),
+  defined('testCommand'), defined('e2eCommand', { required: true }),
+];
+const OWN: Record<string, RenderWorkspace['variables']> = { 'hive-site': { delivery: 'stacked', testCommand: 'pnpm test', e2eCommand: 'pnpm e2e' }, 'agent-hive': { quick: true } };
+const at = (name: string, variables: RenderWorkspace['variables'] = {}): RenderWorkspace =>
+  ({ name, variables: { ...OWN[name], ...variables }, globals: {}, definitions: DEFINED, builtIns: NO_BUILT_INS });
 
 function kept(preview: Preview): string {
   assert.ok(preview.ok);
@@ -90,10 +97,10 @@ test('a shipped specialist, with no Liquid, previews as its render: every line h
 });
 
 test('a required variable with no value for the workspace answers the render error at its line (#319)', () => {
-  const p = parseTemplate('---\nvariables:\n  e2eCommand: { required: true, workspaces: { hive-site: pnpm e2e } }\n---\nRun {{ e2eCommand }}.\n');
+  const p = parseTemplate('---\nvariables:\n  - e2eCommand\n---\nRun {{ e2eCommand }}.\n');
   assert.deepEqual(previewTemplate(p, buildMap(p), at('agent-hive')), {
     ok: false,
-    errors: [{ line: 3, variable: 'e2eCommand', message: 'variable "e2eCommand" is required and has no value for workspace "agent-hive"' }],
+    errors: [{ line: 5, variable: 'e2eCommand', message: 'variable "e2eCommand" is required and has no value for workspace "agent-hive"' }],
   });
   assert.equal(previewTemplate(p, buildMap(p), at('hive-site')).ok, true);
 });
@@ -130,7 +137,7 @@ test('chainReach: an "is no" first term is rendered as the unless chainMarkers w
 });
 
 test('chainReach: a workspace missing a required value, or whose evaluation Liquid refuses, is in no list (#322, decision 15)', () => {
-  const required = parseTemplate('---\nvariables:\n  e2eCommand: { required: true, workspaces: { hive-site: pnpm e2e } }\n---\nRun {{ e2eCommand }}.\n');
+  const required = parseTemplate('---\nvariables:\n  - e2eCommand\n---\nRun {{ e2eCommand }}.\n');
   assert.deepEqual(chainReach(required, { branches: [when({ variable: 'workspace', op: 'hasValue' })], else: true }, ['agent-hive', 'hive-site'].map((name) => at(name))), [['hive-site'], []]);
   assert.deepEqual(chainReach(parsed, { branches: [when({ variable: 'ghost', op: 'hasValue' })], else: true }, [at('agent-hive')]), [[], []]);
 });

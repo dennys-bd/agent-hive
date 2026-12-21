@@ -143,6 +143,9 @@ import { registerTemplateReviewRoutes } from './server-template-review.js';
 import { NO_BUILT_INS, type RenderWorkspace } from './template.js';
 import { registerBenchmarkRoutes } from './server-benchmark.js';
 import { registerPluginRoutes } from './server-plugins.js';
+import { documentCopier } from './document-copy.js';
+import { registerDocumentRoutes } from './server-documents.js';
+import { readHiveVariables } from './hive-variables.js';
 import { registerVariableRoutes } from './server-variables.js';
 import { registerViewStateRoutes } from './server-view-state.js';
 import type { DevTools } from './dev-tools.js';
@@ -348,17 +351,18 @@ export function createServer(deps: ServerDeps): HiveServer {
   const passages = createPassageStore(home); // #336: the user's protocol passages, rendered into every workspace's protocol files
   // #621, #742: a protocol render reads a workspace's values and built-ins from the config activate is writing, which live holds only once
   // activate returns, else from the live one
+  // #459: a run home's daemon renders from its experiment's pinned plugin, the main Hive from its own shipped one
+  const shippedPlugin = renderSource(home, pluginSource());
+  const hiveVariables = readHiveVariables(shippedPlugin, log); // #1262: the Hive's own definitions; the folder does not change while the server runs
   let activating: Config | undefined;
   const renderOf = (name: string): RenderWorkspace => {
     const config = activating ?? live?.runtime.config;
     const workspace = config && workspaceByName(config, name);
-    return config && workspace ? renderWorkspaceOf(config, workspace) : { name, variables: {}, globals: {}, builtIns: NO_BUILT_INS };
+    return config && workspace ? renderWorkspaceOf(config, workspace, hiveVariables) : { name, variables: {}, globals: {}, definitions: hiveVariables, builtIns: NO_BUILT_INS };
   };
   const protocolFor = protocolRenderer(passages, log, renderOf);
   const memory = createMemoryStore(home, (name) => live !== undefined && workspaceByName(live.runtime.config, name) !== undefined, log, protocolFor);
   const workerLsp = createWorkerLsp({ home, log }); // #803: one language-server plugin per workspace, for every claude run in it
-  // #459: a run home's daemon renders from its experiment's pinned plugin, the main Hive from its own shipped one
-  const shippedPlugin = renderSource(home, pluginSource());
   const pluginRender = createPluginRender({ home, pluginSource: shippedPlugin, log }); // #316: one plugin folder per workspace, which every agent run of it loads
   const telemetry = deps.telemetry ?? NO_TELEMETRY;
   const keep = (fact: FactRecord): void => {
@@ -1246,9 +1250,11 @@ export function createServer(deps: ServerDeps): HiveServer {
     const account = reportedAccount(runAccounts, ptyId, agent); // #953: the account its run started on, never the one selected now
     await dispatch({ type: 'rateLimits', agent, ptyId, rateLimits, ...(account === undefined ? {} : { account }) }); // #929: the worker's agent's reading
   });
+  // #1262: a document's copy on the task's item; read at call time, as the tools' state and sources are
+  const copyDocument = documentCopier({ live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), dispatch, retryOf, log });
   let preloadPr = deps.preloadPr; // #497: bound after the PR routes, which own the changes' reader
   // The worker's tools (#99): hive_done, hive_pr, hive_ask, hive_create_task, hive_stop (#314) and its block (#294, the blockers route's own write), hive_reply (#591). State and sources are read at call time: a POST /settings may replace them.
-  mountMcp(app, { exec, live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
+  mountMcp(app, { exec, copyDocument: (id, kind) => void copyDocument(id, kind), live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
     relate: (itemId, change) => relateItem({ dispatch, latest: () => live?.state, log, reportRetry }, live, itemId, change), canRelate: (itemId) => live !== undefined && canRelateItem(live, itemId),
     reviews, notifyReview, localReviews, notifyLocalReview, facts: wiring.facts, memory, preloadPr: (url) => preloadPr?.(url) ?? Promise.resolve(),
     benchmark: drafter({ dispatch, home, pluginSource: shippedPlugin, exec, log, version: benchVersion, now: () => new Date(), queue: benchQueue,
@@ -1498,28 +1504,28 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerTelemetryRoutes(app, { telemetry, log }); // #761: outside requireLive, as the tour asks in setup mode too
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
-  registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, log });
+  registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, hive: hiveVariables, log });
   // #621: a workspace's variable values, saved one at a time from the plugins view on the POST /settings chain; only that workspace's plugin and protocol files re-render
-  registerVariableRoutes(app, {
-    requireLive, queueSave, log, plugin: pluginRender, memory,
-    saveConfig: async (config) => {
-      await writeConfigFile(home, config);
-      if (!live) return;
-      live = { ...live, runtime: { ...live.runtime, config } };
-      pollInBackground(); // the swap makes a poll in flight stale, which drops its work: this one does it again, as POST /settings does
-    },
-  });
+  // One writer of hive.config.json for the routes that save one key at a time (#621, #1262): the file, then the live config
+  const saveConfig = async (config: Config): Promise<void> => {
+    await writeConfigFile(home, config);
+    if (!live) return;
+    live = { ...live, runtime: { ...live.runtime, config } };
+    pollInBackground(); // the swap makes a poll in flight stale, which drops its work: this one does it again, as POST /settings does
+  };
+  registerVariableRoutes(app, { requireLive, queueSave, log, plugin: pluginRender, memory, saveConfig, home, pluginSource: shippedPlugin, hive: hiveVariables, passages });
+  registerDocumentRoutes(app, { requireLive, queueSave, log, saveConfig, copy: copyDocument, dispatch });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
   // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. the agents are the holder's, read at each request (#657)
-  registerAssistRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  registerAssistRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The template reviewer (#328): a headless run of hive:template-reviewer over an item's open file, answering its annotations; nothing is written
-  registerTemplateReviewRoutes(app, { requireLive, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  registerTemplateReviewRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
   // The memory dialog's routes (#797): GET/POST /workspaces/:name/memory, GET …/stats, PUT/DELETE …/:id, saved at once; PUT …/cap (#115) on
   // the same chain and saveSettings as POST /settings
   registerMemoryRoutes(app, { requireLive, memory, facts: wiring.facts, log, home, queueSave, saveSettings });
   // The protocol routes (#336): blocks, passages and a workspace's render; a passage write rewrites the protocol files on the settings chain
-  registerProtocolRoutes(app, { requireLive, queueSave, passages, memory, protocolFor, log });
+  registerProtocolRoutes(app, { requireLive, hive: hiveVariables, queueSave, passages, memory, protocolFor, log });
 
   // create, start, bases, close, session, session exit, delete-activity, move, reset-order, auto, worktree, open, move-to, open-ref, files: same host/origin middleware ordering, registered here
   // The page attaches a run POST /open started at once (#249): the answer waits for its pty to exist.

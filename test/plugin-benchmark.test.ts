@@ -7,6 +7,7 @@ import { pluginRenderPath } from '../src/plugin-render.js';
 import { NO_BUILT_INS, parseTemplate, renderTemplate } from '../src/template.js';
 import { PLUGIN_ROOT } from '../src/template-refs.js';
 import { DRAFT_DESCRIPTION } from '../src/mcp-benchmark.js';
+import { HIVE_VARIABLES } from './variables.js';
 
 const PLUGIN = pluginSource();
 const skillText = (): Promise<string> => readFile(join(PLUGIN, 'skills', 'benchmark', 'SKILL.md.liquid'), 'utf8');
@@ -56,9 +57,9 @@ test('two folders above the rendered plugin is the Hive home the smoke round rea
 test('the skill talks in chatLanguage when it is set, and its only other variables turn its review and its smoke round off (#1109, #1215)', async () => {
   const parsed = parseTemplate(await skillText());
   assert.deepEqual(parsed.variables.map((v) => v.name), ['chatLanguage', 'reviewRounds', 'smokeRound']);
-  const rendered = renderTemplate(parsed, { name: 'a', variables: { chatLanguage: 'Portuguese' }, globals: {}, builtIns: NO_BUILT_INS });
+  const rendered = renderTemplate(parsed, { name: 'a', variables: { chatLanguage: 'Portuguese' }, globals: {}, definitions: HIVE_VARIABLES, builtIns: NO_BUILT_INS });
   assert.ok(rendered.ok && rendered.text.includes('Talk to the user in Portuguese.'));
-  const unset = renderTemplate(parsed, { name: 'a', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
+  const unset = renderTemplate(parsed, { name: 'a', variables: {}, globals: {}, definitions: HIVE_VARIABLES, builtIns: NO_BUILT_INS });
   assert.ok(unset.ok && !unset.text.includes('Talk to the user'), 'with chatLanguage unset, no language is imposed');
 });
 

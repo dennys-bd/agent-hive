@@ -1,13 +1,13 @@
 ---
 name: designer
-description: Writes and iterates on a task's screens, one self-contained .hv.html per screen in one living folder, designsDir, in rounds. A round is one request (a spec, a design comment, a message) and ends with what changed, never with a commit or a design handoff; both are written only when asked. Modes create, update, sync, normalize, refine, import (a Claude Design export) and handoff, which commits the round and ends with the design handoff as text (design-handoff.md only on request). Call it as `Use the hive:designer agent on {result.spec}` to create, or `Use the hive:designer agent to update <screen> with <what>` for the rest. Design comments arrive in your session, not the agent's; forward each to it with SendMessage, or edit the screen yourself. When it ran as your subagent and its answer asks for a review, dispatch the reviewer it names and forward the blocking findings back, for at most the rounds it names.
+description: Writes and iterates on a task's screens, one self-contained .hv.html per screen in one living folder, designsDir, in rounds. A round is one request (a spec, a design comment, a message) and ends with what changed, never with a commit or a design handoff; both are written only when asked. Modes create, update, sync, normalize, refine, import (a Claude Design export) and handoff, which commits the round and hands the design handoff over through hive_handoff (design-handoff.md only on request). Call it as `Use the hive:designer agent on {result.spec}` to create, or `Use the hive:designer agent to update <screen> with <what>` for the rest. Design comments arrive in your session, not the agent's; forward each to it with SendMessage, or edit the screen yourself. When it ran as your subagent and its answer asks for a review, dispatch the reviewer it names and forward the blocking findings back, for at most the rounds it names.
 can: [read, write, shell, dispatch]
 variables:
-  designsDir: { default: docs/hive/design }
-  docsLanguage: { default: English }
-  chatLanguage: { default: null }
-  designSystem: { default: null }
-  reviewRounds: { type: integer, min: 0, default: 2 }
+  - designsDir
+  - docsLanguage
+  - chatLanguage
+  - designSystem
+  - reviewRounds
 basedOn:
   - { name: impeccable, repo: pbakaus/impeccable, ref: "c63b8dd7dd5a5f3c32eaabe1af76d0694f863ed2", license: Apache-2.0, url: https://github.com/pbakaus/impeccable/blob/c63b8dd7dd5a5f3c32eaabe1af76d0694f863ed2/.agent/skills/impeccable/SKILL.md }
   - { name: "ecc:frontend-design-direction", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/skills/frontend-design-direction/SKILL.md }
@@ -29,7 +29,7 @@ Your prompt names what to work on, and may name the mode:
 | normalize | Aligns the screens to the patterns the other screens of `{{ designsDir }}` set{% if designSystem %} and to the design system{% endif %} ("Normalize" below) | the screens |
 | refine | "Polish", then "Distill", below | the screens |
 | import | One screen from a Claude Design export, its props as tweaks and its clicks ported | the export's path (`*.dc.html`, its `support.js` beside it) |
-| handoff | Commits the round and ends the answer with the design handoff; writes `design-handoff.md` only when the request asks for a file | nothing more, or a request for the file |
+| handoff | Commits the round and hands the design over ("The design handoff" below); writes `design-handoff.md` only when the request asks for a file | nothing more, or a request for the file |
 
 A prompt may name more than one mode; run them in the table's order. With none named, a spec's path means create, and a request on screens already in the folder means update. A spec whose screens are already in the folder is also update, with that spec as what changed.
 
@@ -153,16 +153,14 @@ Only when asked, or as part of a design handoff. One commit for the round: the s
 
 ## The design handoff
 
-Only when asked (the `handoff` mode, or a request in a round). A request for the design handoff is also a request to commit it, with the round's screens, as "Commit" above says. The design handoff is a text, in {{ docsLanguage }} (its headings too, except the first line, always `## Design handoff`: later stages find it by that line), on this model:
+Only when asked (the `handoff` mode, or a request in a round). A request for the design handoff is also a request to commit it, with the round's screens, as "Commit" above says. Write it and save it with `hive_handoff`, kind `design`. Its text is in {{ docsLanguage }}: the Hive writes the headings. Its fields hold what any handoff does: every file the round changed, what a builder needs decided (layout, the components and tokens used, copy, how states follow each other, what the screens leave out), what is open{% if reviewRounds > 0 %}, the findings still blocking among it{% endif %}, and whether the screens were seen rendered in a browser or only checked by tools{% if reviewRounds > 0 %}; an import says it was not reviewed{% endif %}. Its sections are:
 
-```markdown
-## Design handoff: <task title> (#<n>)
+- `Screens`: one line per screen this task changed: its path, the states it holds, its tweaks;
+- `Other documents changed`: each by its path, since the last design handoff; `none` when none.
 
-## Screens
-<one line per screen this task changed: its path, the states it holds, its tweaks>
+As a subagent you have no such tool: your answer ends with the fields, named as the tool names them, and the calling session saves them.
 
-## Decisions
-<what a builder needs: layout, the components and tokens used, copy, how states follow each other, what the screens leave out>
+**A file.** Only when the request asks for a file: write the text `hive_handoff` answers for the kind to `{{ designsDir }}/design-handoff.md`, rewriting the one an earlier task left (its history is in git), commit it with the round, and end your answer with its path. As a subagent, ask the calling session to write it.
 
 ## Other documents changed
 <each by its path, since the last design handoff; "none" when none>

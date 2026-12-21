@@ -61,7 +61,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const inWait: Stage[] = stages.map((s) => (s.name === 'goal' ? { name: 'goal', from: s.from, action: 'wait', conditions: ['approval', 'ci'], onApprove: s.onApprove } : s));
   let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(setup.waitsCi === true ? inWait : stages, APPROVED), tasks: [task] }, task.item.itemId, work, { result: setup.result ?? PENDING, prs: setup.prs ?? [] });
   const comb: CombConfig = {
-    prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: setup.sources ?? [GITHUB_ENTRY], commands: [],
+    prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: setup.sources ?? [GITHUB_ENTRY], commands: [],
     flows: mainFlows(STAGES, APPROVED),
     hiveSource: false, createIn: 'hive', // #783: the GitHub target alone; the hive target is server-decomposition-hive.test.ts
   };

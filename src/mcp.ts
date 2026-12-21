@@ -3,8 +3,6 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
-import { taskOfWorker } from './activities.js';
-import { liveRecord } from './record-kit.js';
 import { freeEndRefused } from './runs.js';
 import { exitOf } from './transitions.js';
 import { isBlocked, stageOf, taskId } from './tasks.js';
@@ -14,22 +12,20 @@ import { MCP_ROUTE } from './hooks-settings.js';
 import { GITHUB_HOST, isTrackedPrUrl, parsePrLink, PR_LINK_SHAPES } from './repo-host.js';
 import { appendMessage, markAgentResolved } from './review-store.js';
 import { workerReview } from './mcp-review.js';
-import { type Answer, livePtyId, type McpDeps, OK, recorded, refuse, reply, UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
+import { type Answer, livePtyId, type McpDeps, OK, recorded, refuse, reply, resultProblem, taskResult, UNKNOWN_WORKER_MESSAGE, workerTask } from './mcp-kit.js';
+import { registerHandoffTool } from './mcp-handoff.js';
 import { registerOptionalTools } from './mcp-optional.js';
-import { SOURCE_ACTIONS, type Stage, type SourceConfig, type CloseReason, QUESTION_MAX, REVIEW_TEXT_MAX, type ReviewMessage, type State, type Task, type Worker } from './types.js';
+import { SOURCE_ACTIONS, type Stage, type SourceConfig, type CloseReason, QUESTION_MAX, REVIEW_TEXT_MAX, type ReviewMessage, type State } from './types.js';
 
 const SERVER_INFO = { name: 'hive', version: '1.0.0' }; // Claude Code names the tools mcp__hive__<tool>
-const RESULT_MAX_BYTES = 64 * 1024; // serialized, UTF-8
 const HTTP_METHOD_NOT_ALLOWED = 405;
 const HTTP_SERVER_ERROR = 500;
 const JSONRPC_SERVER_ERROR = -32000;
 const JSONRPC_INTERNAL_ERROR = -32603;
-export { UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
+export { resultProblem, UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
 export type { McpDeps } from './mcp-kit.js';
 // #1284: the last thing the worker reads before it asks: an answer that named the chat first sent Codex there with its form at hand
 export const ASK_REPLY = 'ok: now ask the user. With a structured question tool that waits for the answer, call it now; only without one, ask in chat and end your turn';
-const RESULT_OBJECT_MESSAGE = 'result must be a JSON object';
-const RESULT_SIZE_MESSAGE = `result, merged with the task's, is over ${RESULT_MAX_BYTES / 1024} KB serialized`;
 const URL_MESSAGE = `url must be a pull request link: ${PR_LINK_SHAPES}`;
 const QUESTION_MESSAGE = `question must be 1 to ${QUESTION_MAX} characters`;
 const CLOSE_REASONS = ['wontDo', 'duplicate'] as const satisfies readonly CloseReason[];
@@ -48,31 +44,12 @@ export const THREAD_RESOLVED_MESSAGE = 'the user already resolved this conversat
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-const isJsonObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Why a hive_done result is refused, or undefined: absent is fine, otherwise a JSON object that, merged into the task's current
- * result, stays at most 64 KB serialized (a cap per call alone would let repeated calls grow the task without bound). */
-export function resultProblem(result: unknown, current: Record<string, unknown> | undefined): string | undefined {
-  if (result === undefined) return undefined;
-  if (!isJsonObject(result)) return RESULT_OBJECT_MESSAGE;
-  return Buffer.byteLength(JSON.stringify({ ...current, ...result }), 'utf8') > RESULT_MAX_BYTES ? RESULT_SIZE_MESSAGE : undefined;
-}
-
 /** Whether hive_stop may close a task's item (#314): the task sits on a Comb source whose type lists close in SOURCE_ACTIONS. A local task
  * has no source; a task or source that is gone has nothing to write to. */
 export function canCloseTask(state: State, sources: SourceConfig[], itemId: string): boolean {
   const source = state.tasks.find((c) => taskId(c) === itemId)?.item.source;
   const type = source === undefined ? undefined : sources.find((b) => b.name === source)?.type;
   return type !== undefined && SOURCE_ACTIONS[type].includes('close');
-}
-
-// The worker and the task it holds (a stage run's or a free session's: its activity's first task, #629), from one live snapshot; none in a
-// local session. #339: hive_done's check and its message read the same stage
-function workerTask(deps: McpDeps, ptyId: string): { state: State; worker: Worker; task: Task } | undefined {
-  const state = deps.live()?.state;
-  const worker = state?.workers.find((s) => s.runId === ptyId);
-  const task = state && worker ? taskOfWorker(state, worker) : undefined;
-  return state && worker && task ? { state, worker, task } : undefined;
 }
 
 const workerTaskId = (deps: McpDeps, ptyId: string): string | undefined => workerTask(deps, ptyId)?.task.item.itemId;
@@ -83,12 +60,6 @@ const isLocalWorker = (deps: McpDeps, header: string | undefined): boolean => {
   const ptyId = livePtyId(deps, header);
   return ptyId !== undefined && workerTask(deps, ptyId) === undefined;
 };
-
-// The result already in the live record of the task the worker runs (#629), for the merged size check.
-function taskResult(deps: McpDeps, ptyId: string): Record<string, unknown> | undefined {
-  const held = workerTask(deps, ptyId);
-  return held && liveRecord(held.state, held.task)?.result;
-}
 
 // The stage of the task the worker runs (#134): what its verdict is checked against
 function workerStage(deps: McpDeps, ptyId: string): Stage | undefined {
@@ -239,6 +210,7 @@ export function mountMcp(app: Express, deps: McpDeps): void {
     if (!isLocal) registerStageTools(server, deps, header);
     registerAskTool(server, deps, header);
     if (!isLocal) registerStopTool(server, deps, header);
+    if (!isLocal) registerHandoffTool(server, deps, header); // #1262
     registerReplyTool(server, deps, header);
     // #333: read per request, so a switch reaches running sessions on their next request; no live config (setup mode) registers every tool
     registerOptionalTools(server, deps, header, deps.live()?.config.mcp.off ?? [], isLocal);

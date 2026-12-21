@@ -3,7 +3,7 @@ import type { Reduced } from './reducer-kit.js';
 import { NO_USAGE, inFlow, runTime, sessionsOf, taskId, titled, workersOf } from './tasks.js';
 import { recordedIssues } from './decomposition.js';
 import { withLaunch } from './launch-pick.js';
-import type { Activity, ActivityRecord, AgentId, DeleteActivityScope, Item, LaunchPick, PrSlice, Session, State, Task, TaskUsage, Worker } from './types.js';
+import type { Activity, ActivityRecord, AgentId, CopiedKind, DocumentCopy, DeleteActivityScope, Item, LaunchPick, PrSlice, Session, State, Task, TaskUsage, Worker } from './types.js';
 
 // The record side of a task's runs (#629): its sessions, its usage, its result and its PRs, written to the records where tasks.ts wrote them
 // on the task. New work lands in the live activity's record; a session already listed is updated in the record that holds it. Pure.
@@ -98,6 +98,20 @@ export const withResult = (state: State, task: Task, result: Record<string, unkn
 /** One step of a decomposition's write (#865): `id` → the issue `number`, merged into the live record's result.decompositionIssues. */
 export const withDecompositionIssue = (state: State, task: Task, id: string, number: number): State =>
   withLive(state, task, (r) => ({ ...r, result: { ...r.result, decompositionIssues: { ...recordedIssues(r.result), [id]: number } } }));
+
+/** `change` on the copy of the task's `kind` (#1262), in the live record, else the newest: a retry can come after the activity is gone. Any
+ * earlier failure of that kind goes from every record, or it would show again. No `change` only clears it; a task with no record is left as it is. */
+export function withCopy(state: State, id: string, kind: CopiedKind, change?: DocumentCopy): State {
+  const records = recordsOf(state, id);
+  const live = activityOf(state, id);
+  const target = change === undefined ? undefined : (live && recordOf(state, live.id)) ?? records.at(-1);
+  return records.reduce((next, record) => {
+    const held = record.copies?.[kind];
+    if (record.id !== target?.id && held?.failedAt === undefined) return next;
+    const kept: DocumentCopy = held?.commentId === undefined ? {} : { commentId: held.commentId };
+    return withRecord(next, { ...record, copies: { ...record.copies, [kind]: { ...kept, ...(record.id === target?.id ? change : {}) } } });
+  }, state);
+}
 
 /** A decomposed goal made an epic by the write that created its sub-issues (#556), stamped as the GitHub adapter stamps one (asEpic). The
  * task is found by id; an unknown one leaves the state itself. */

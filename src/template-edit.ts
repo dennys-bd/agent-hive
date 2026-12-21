@@ -1,28 +1,13 @@
-// Text edits of a template (#311, node 1.2 of #309): insert, replace and remove a chain, move a block, add a variable, set a variable's
-// value. Each edits whole lines (or the header's yaml Document) and answers the new text with its parse and map, so the editor reloads
+// Text edits of a template (#311, node 1.2 of #309): insert, replace and remove a chain, move a block, list a variable in the header and take it out. Each edits whole lines (or the header's yaml Document) and answers the new text with its parse and map, so the editor reloads
 // from one place. Node-free, like src/template.ts.
-import { Document, isMap, isNode, isScalar, type Pair, parseDocument, type YAMLMap } from 'yaml';
+import { type Document, isMap, isNode, isScalar, isSeq, type Pair, parseDocument, type YAMLMap } from 'yaml';
 import { type ChainSpec, chainMarkers, conditionProblem } from './template-condition.js';
 import { buildMap, type MapBlock, type TemplateMap } from './template-map.js';
 import { hasTier } from './template-tier.js';
-import { type ParsedTemplate, parseTemplate, splitHeader, type TemplateError, type VariableValue } from './template.js';
+import { type ParsedTemplate, parseTemplate, splitHeader, type TemplateError } from './template.js';
 import type { Tier } from './types.js';
 
 export type EditResult = { ok: true; text: string; parsed: ParsedTemplate; map: TemplateMap } | { ok: false; error: TemplateError };
-
-export interface VariableDeclaration {
-  name: string;
-  type?: 'boolean' | 'integer';
-  min?: number; // integer only, as max (#1221)
-  max?: number;
-  values?: string[];
-  default?: VariableValue;
-  required?: boolean;
-  workspaces?: Record<string, VariableValue>;
-}
-
-/** A declaration without its name: what updateVariable rewrites, the name staying (#321, decision 7). */
-export type VariableFields = Omit<VariableDeclaration, 'name'>;
 
 type ChainBlock = Extract<MapBlock, { kind: 'chain' }>;
 
@@ -40,9 +25,6 @@ const LINE_WITH_ENDING = /[^\n]*\n|[^\n]+$/g;
 const ENDING = /\r?\n$/;
 const NO_LINE = 1; // an error with no line of its own points at the file's start
 const FENCE = '---';
-// Names that reach Object.prototype when the header is read back into a plain object.
-const PROTOTYPE_NAMES = ['__proto__', 'constructor', 'prototype'];
-const notDeclared = (name: string): TemplateError => ({ line: NO_LINE, variable: name, message: `variable "${name}" is not declared` });
 
 // Edits read structure only, so the map is built without a catalogue.
 function answer(text: string): EditResult {
@@ -237,122 +219,64 @@ function writeHeader(source: Source, change: (doc: Document.Parsed) => void): st
   return [open, ...yamlLines, close, ''].join(source.eol) + body;
 }
 
-/** name: { … } at the end of the header's variables:, validated by the parse of the new text. */
-export function addVariable(text: string, declaration: VariableDeclaration): EditResult {
-  return edit(text, (source) => {
-    const { name, ...fields } = declaration;
-    if (PROTOTYPE_NAMES.includes(name)) return { line: NO_LINE, variable: name, message: `"${name}" is not a name a variable can take` };
-    const existing = source.parsed.variables.find((variable) => variable.name === name);
-    if (existing !== undefined) return { line: existing.line, variable: name, message: `variable "${name}" is already declared` };
-    // flow style, as the shipped templates write a declaration: one line per variable
-    return writeHeader(source, (doc) => doc.setIn(['variables', name], doc.createNode(fields, { flow: true })));
-  });
-}
-
 type Span = [start: number, end: number];
-type FlowPair = Pair<unknown, unknown>;
-
-const keyStart = (pair: FlowPair): number | undefined => (isNode(pair.key) ? pair.key.range?.[0] : undefined);
-const valueEnd = (pair: FlowPair): number | undefined => (isNode(pair.value) ? pair.value.range?.[1] : undefined);
-const pairOf = (map: YAMLMap, key: string): FlowPair | undefined =>
+const pairOf = (map: YAMLMap, key: string): Pair<unknown, unknown> | undefined =>
   map.items.find((pair) => isScalar(pair.key) && pair.key.value === key);
 
-// One `key: value` as yaml writes it inside a flow map, so a value with a comma or a colon is quoted for that context
-function flowPairText(key: string, value: unknown): string {
-  const doc = new Document({ [key]: value });
-  if (isMap(doc.contents)) doc.contents.flow = true;
-  return doc.toString({ lineWidth: 0 }).trim().slice('{ '.length, -' }'.length);
+interface NameList { span: Span; names: Span[]; isFlow: boolean } // offsets in the text: from the key to the list's end, and each name
+
+// Where the header's variables: list is, from yaml's own ranges; undefined with no list. The header's text starts after the opening fence's line
+function nameList(source: Source): NameList | undefined {
+  const { contents } = parseDocument(splitHeader(source.text).header);
+  const pair = isMap(contents) ? pairOf(contents, 'variables') : undefined;
+  const offset = source.lines[0]?.length ?? 0;
+  const spanOf = (node: unknown): Span[] => (isNode(node) && node.range ? [[node.range[0] + offset, node.range[1] + offset]] : []);
+  const [key] = spanOf(pair?.key);
+  const [list] = spanOf(pair?.value);
+  if (key === undefined || list === undefined || !isSeq(pair?.value)) return undefined;
+  const names = pair.value.items.flatMap(spanOf);
+  const isFlow = pair.value.flow === true;
+  // a block list's own range ends on the line after it, so its last name says where it ends
+  return { span: [key[0], isFlow ? list[1] : (names.at(-1)?.[1] ?? list[1])], names, isFlow };
 }
 
-// The text a pair takes in its flow map, with the separator that goes with it: the one before it, or after it when it is the first
-function pairSpan(map: YAMLMap, pair: FlowPair): Span | undefined {
-  const at = map.items.indexOf(pair);
-  const start = at > 0 ? valueEnd(map.items[at - 1]) : keyStart(pair);
-  const end = at === 0 && map.items.length > 1 ? keyStart(map.items[1]) : valueEnd(pair);
-  return start === undefined || end === undefined ? undefined : [start, end];
+const lineAt = (text: string, offset: number): number => text.slice(0, offset).split('\n').length;
+const replaced = (text: string, [start, end]: Span, by: string): string => text.slice(0, start) + by + text.slice(end);
+
+// A list of its own at the header's end, in the form the shipped templates write; a text with no header gets one
+function withNewList(source: Source, name: string): string[] {
+  const list = ['variables:', `  - ${name}`].map((line) => line + source.eol);
+  const { bodyLine } = source.parsed;
+  return bodyLine === 1 ? [FENCE + source.eol, ...list, FENCE + source.eol, ...source.lines] : splice(source.lines, bodyLine - 1, bodyLine - 2, list);
 }
 
-function appendSpan(map: YAMLMap, text: string): { span: Span; text: string } | undefined {
-  const last = map.items.at(-1);
-  if (last === undefined) return map.range ? { span: [map.range[0], map.range[1]], text: `{ ${text} }` } : undefined;
-  const end = valueEnd(last);
-  return end === undefined ? undefined : { span: [end, end], text: `, ${text}` };
-}
-
-// What setVariableValue changes in a flow declaration, as a span of the header and its new text: the one entry, or the workspaces: pair
-// when it comes or goes. undefined when the declaration is not written that way, so the whole header is rewritten instead
-function valueSplice(declaration: YAMLMap, workspace: string, value: VariableValue | undefined): { span: Span; text: string } | undefined {
-  const entries = pairOf(declaration, 'workspaces');
-  if (entries === undefined) return value === undefined ? undefined : appendSpan(declaration, flowPairText('workspaces', { [workspace]: value }));
-  if (!isMap(entries.value) || !entries.value.flow) return undefined;
-  const map = entries.value;
-  const entry = pairOf(map, workspace);
-  if (value !== undefined && entry === undefined) return appendSpan(map, flowPairText(workspace, value));
-  if (entry === undefined) return undefined;
-  if (value === undefined) {
-    const span = map.items.length === 1 ? pairSpan(declaration, entries) : pairSpan(map, entry);
-    return span && { span, text: '' };
-  }
-  const [start, end] = [keyStart(entry), valueEnd(entry)];
-  return start === undefined || end === undefined ? undefined : { span: [start, end], text: flowPairText(workspace, value) };
-}
-
-// #621, decision 9: only the declaration's own bytes change, so every other header line stays as written (yaml would pad [a, b] to [ a, b ])
-function spliceValue(source: Source, name: string, workspace: string, value: VariableValue | undefined): string | undefined {
-  const declaration = parseDocument(splitHeader(source.text).header).getIn(['variables', name], true);
-  if (!isMap(declaration) || !declaration.flow) return undefined;
-  const splice = valueSplice(declaration, workspace, value);
-  if (splice === undefined) return undefined;
-  const offset = source.text.indexOf('\n') + 1; // the header's text starts after the opening fence's line
-  const [start, end] = splice.span.map((at) => at + offset);
-  return source.text.slice(0, start) + splice.text + source.text.slice(end);
-}
-
-/** workspaces.<workspace> of a declared variable; undefined removes it, so the workspace falls back to its value or the default. The last entry
- * gone takes the workspaces: key with it (#621): the declaration reads as shipped again, so a version whose only change was a value comes back
- * equal to its base. A flow declaration is edited in place; any other is rewritten with the header. */
-export function setVariableValue(text: string, name: string, workspace: string, value: VariableValue | undefined): EditResult {
+/** The name at the end of the header's variables: list (#1262), as that list is written; every other byte stays. One already there changes
+ * nothing, and a name the list cannot hold is refused by the parse of the new text. */
+export function listVariable(text: string, name: string): EditResult {
   return edit(text, (source) => {
-    if (!source.parsed.variables.some((variable) => variable.name === name)) return notDeclared(name);
-    const entries = ['variables', name, 'workspaces'];
-    const path = [...entries, workspace];
-    // nothing to remove is a success that leaves the text byte for byte as it was (deleteIn would throw on the missing parent)
-    if (value === undefined && !parseDocument(splitHeader(source.text).header).hasIn(path)) return source.text;
-    return spliceValue(source, name, workspace, value) ?? writeHeader(source, (doc) => {
-      if (value !== undefined) return void doc.setIn(path, value);
-      doc.deleteIn(path);
-      const left = doc.getIn(entries);
-      if (isMap(left) && left.items.length === 0) doc.deleteIn(entries);
-    });
+    if (source.parsed.variables.some((listed) => listed.name === name)) return source.text;
+    const list = nameList(source);
+    if (list === undefined) return withNewList(source, name);
+    const last = list.names.at(-1);
+    if (last === undefined) return replaced(source.text, [list.span[1] - 1, list.span[1] - 1], name); // inside the closing bracket
+    if (list.isFlow) return replaced(source.text, [last[1], last[1]], `, ${name}`);
+    const line = lineAt(source.text, last[0]);
+    const dash = source.text.slice(source.text.lastIndexOf('\n', last[0]) + 1, last[0]); // the indentation and the dash, as the line above writes them
+    return splice(source.lines, line + 1, line, [`${dash}${name}${source.eol}`]);
   });
 }
 
-/** A declared variable's fields rewritten in place, flow style (#321, decision 16); the name stays. An entry of workspaces: the fields do not
- * name is kept after the given ones, so a workspace that is no longer configured never loses its value (decision 11). */
-export function updateVariable(text: string, name: string, fields: VariableFields): EditResult {
+/** The name out of the header's list (#1262), the key with the last one; the body's uses stay, since the render reads them without the list. */
+export function unlistVariable(text: string, name: string): EditResult {
   return edit(text, (source) => {
-    const existing = source.parsed.variables.find((variable) => variable.name === name);
-    if (existing === undefined) return notDeclared(name);
-    const { workspaces: given = {}, ...rest } = fields;
-    // a workspace that is no longer configured never loses its entry (decision 11)
-    const kept = Object.entries(existing.workspaces).filter(([workspace]) => !Object.hasOwn(given, workspace));
-    const workspaces = { ...given, ...Object.fromEntries(kept) };
-    const declaration = Object.keys(workspaces).length === 0 ? rest : { ...rest, workspaces };
-    // setIn on an existing key replaces its value where it stands: the declaration keeps its line and the comment above it
-    return writeHeader(source, (doc) => doc.setIn(['variables', name], doc.createNode(declaration, { flow: true })));
-  });
-}
-
-/** A declared variable's declaration goes (#321), and a variables: left empty goes with it. The body's uses stay: the pane's dialog named
- * them first (decision 9). */
-export function removeVariable(text: string, name: string): EditResult {
-  return edit(text, (source) => {
-    if (!source.parsed.variables.some((variable) => variable.name === name)) return notDeclared(name);
-    return writeHeader(source, (doc) => {
-      doc.deleteIn(['variables', name]);
-      const variables = doc.get('variables');
-      if (isMap(variables) && variables.items.length === 0) doc.delete('variables');
-    });
+    const index = source.parsed.variables.findIndex((listed) => listed.name === name);
+    const list = index < 0 ? undefined : nameList(source);
+    const at = list?.names[index];
+    if (list === undefined || at === undefined) return source.text;
+    if (list.names.length === 1) return splice(source.lines, lineAt(source.text, list.span[0]), lineAt(source.text, list.span[1]), []);
+    if (!list.isFlow) return splice(source.lines, lineAt(source.text, at[0]), lineAt(source.text, at[0]), []);
+    // the separator goes with the name: the one before it, or after it when it is the first
+    return replaced(source.text, index === 0 ? [at[0], list.names[1][0]] : [list.names[index - 1][1], at[1]], '');
   });
 }
 

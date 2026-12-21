@@ -1,23 +1,26 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { removeVariable } from '../../src/template-edit';
+import { unlistVariable } from '../../src/template-edit';
 import type { AgentAnnotation, AgentFix } from '../../src/reviewer';
 import { checkOf, isAgent, useAnnotations } from '@/hooks/use-annotations';
 import { useItemEditor } from '@/hooks/use-item-editor';
 import { usePlugins } from '@/hooks/use-plugins';
 import { hasFix } from '@/lib/annotation-fix';
-import { CATALOGUE, type ItemsServer, json, readOf, type SaveBody, stubItems, WORKSPACES } from './plugins-fixtures';
+import { VARIABLES_CHANGED } from '@/lib/workspace-values';
+import type { LintInputRead } from '../../src/types';
+import { CATALOGUE, type ItemsServer, json, LINT_INPUT, readOf, type SaveBody, stubItems, WORKSPACES } from './plugins-fixtures';
 
 afterEach(() => vi.unstubAllGlobals());
 
 // Lines: header 1–6 (depth declared on 5, never used), the title 7, the body from 9; TWO adds an undeclared reviewer on line 10
-const DEPTH = '  depth: { default: full }';
+const DEPTH = '  - depth';
 const ONE = ['---', 'name: build', 'description: builds the plan', 'variables:', DEPTH, '---', '# build', '', 'Run it.', ''].join('\n');
 const TWO = `${ONE}Ask {{ reviewer }}.\n`;
 const DEPTH_KEY = `SKILL.md.liquid\0unused\0unused variable depth\0${DEPTH}`;
 const echo = (_id: string, body: SaveBody): Response => json(readOf('hive:build', 'mine', { 'SKILL.md.liquid': body.text }));
+const WITH_DEPTH: LintInputRead = { ...LINT_INPUT, definitions: [...LINT_INPUT.definitions, { name: 'depth', owner: 'user', type: 'text', default: null, required: false }] };
 const serverOf = (text: string, extra: Partial<ItemsServer> = {}): ItemsServer => ({
-  catalogue: CATALOGUE, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': text }) }, save: echo, ...extra,
+  catalogue: CATALOGUE, reads: { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': text }) }, save: echo, lintInput: WITH_DEPTH, ...extra,
 });
 
 function useAll() {
@@ -31,6 +34,7 @@ async function opened() {
   await waitFor(() => expect(hook.result.current.plugins.items).toBeDefined());
   act(() => hook.result.current.plugins.open({ kind: 'item', id: 'hive:build' }));
   await waitFor(() => expect(hook.result.current.annotations.canDismiss).toBe(true));
+  await waitFor(() => expect(hook.result.current.annotations.values.definitions).not.toEqual([]));
   return hook;
 }
 
@@ -43,7 +47,7 @@ test("a declared, unused variable gives one yellow annotation; dismissing it dro
   act(() => result.current.annotations.dismiss(result.current.annotations.list[0]!));
   expect(result.current.annotations.list).toEqual([]);
   await waitFor(() => expect(server.dismissed).toEqual({ 'hive:build@mine': [DEPTH_KEY] }));
-  act(() => result.current.editor.edit(ONE.replace(DEPTH, '  depth: { default: deep }')));
+  act(() => result.current.editor.edit(ONE.replace(DEPTH, '  - depth # how deep')));
   expect(result.current.annotations.list.map(checkOf)).toEqual(['unused']);
 });
 
@@ -52,7 +56,7 @@ test("applying an unused variable's fix removes its declaration, saving the clea
   stubItems(serverOf(ONE, { save: (id, body) => { saves.push(body); return echo(id, body); } }));
   const { result } = await opened();
   act(() => result.current.annotations.apply(result.current.annotations.list[0]!));
-  const removed = removeVariable(ONE, 'depth');
+  const removed = unlistVariable(ONE, 'depth');
   if (!removed.ok) throw new Error(removed.error.message);
   expect(result.current.annotations.list).toEqual([]);
   await waitFor(() => expect(saves).toEqual([{ version: 'mine', path: 'SKILL.md.liquid', text: removed.text }]));
@@ -172,4 +176,26 @@ test('after an edit took its span away, applying an agent fix writes nothing, ke
   expect(result.current.annotations.open?.title).toBe(stale.title);
   expect(result.current.editor.textOf('SKILL.md.liquid')).toBe(edited);
   expect(saves).toEqual([]);
+});
+
+test('a variable saved in Settings is read again by the editor, whose catalogue did not change (#1262)', async () => {
+  const server = serverOf(ONE);
+  stubItems(server);
+  const { result } = await opened();
+  await waitFor(() => expect(result.current.annotations.values.globals).toEqual({ reviewDepth: 'full' }));
+  server.lintInput = { ...WITH_DEPTH, globals: { reviewDepth: 'light' } };
+  act(() => { window.dispatchEvent(new Event(VARIABLES_CHANGED)); });
+  await waitFor(() => expect(result.current.annotations.values.globals).toEqual({ reviewDepth: 'light' }));
+});
+
+test('with no lint input nothing is linted but a header that does not parse: a name is not called missing because a read failed (#1262)', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  stubItems(serverOf(ONE, { lintInput: {} as LintInputRead }));
+  const hook = renderHook(useAll);
+  await waitFor(() => expect(hook.result.current.plugins.items).toBeDefined());
+  act(() => hook.result.current.plugins.open({ kind: 'item', id: 'hive:build' }));
+  await waitFor(() => expect(hook.result.current.annotations.canDismiss).toBe(true));
+  expect(hook.result.current.annotations.list).toEqual([]);
+  act(() => hook.result.current.editor.edit(ONE.replace(DEPTH, '  depth: 1')));
+  expect(hook.result.current.annotations.list.map(checkOf)).toEqual(['parse']);
 });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { draftFrom } from '../src/ui/lib/settings-form.js';
-import { SETTINGS_SECTIONS, unsavedKeys, unsavedSections } from '../src/ui/lib/settings-sections.js';
+import { isFormSection, SETTINGS_SECTIONS, unsavedKeys, unsavedSections } from '../src/ui/lib/settings-sections.js';
 
 const saved = draftFrom({ configured: false, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }] });
 
@@ -27,8 +27,14 @@ test('unsavedSections names each section with a change once, in the nav order (#
   assert.deepEqual(unsavedSections([]), []);
 });
 
+test('mcp and variables follow execution and, as maintenance, are no form sections (#1262)', () => {
+  const at = SETTINGS_SECTIONS.indexOf('execution');
+  assert.deepEqual(SETTINGS_SECTIONS.slice(at, at + 4), ['execution', 'mcp', 'variables', 'rules']);
+  assert.deepEqual(SETTINGS_SECTIONS.filter((s) => !isFormSection(s)), ['mcp', 'variables', 'maintenance']);
+});
+
 test('the editor section (#749, #780) follows app in the nav and owns the editor draft key', () => {
-  assert.deepEqual(SETTINGS_SECTIONS.slice(4, 7), ['app', 'editor', 'shortcuts']);
+  assert.deepEqual(SETTINGS_SECTIONS.slice(6, 9), ['app', 'editor', 'shortcuts']);
   assert.deepEqual(unsavedSections(['editor', 'theme']), ['app', 'editor']);
 });
 

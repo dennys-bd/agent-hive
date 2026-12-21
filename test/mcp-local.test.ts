@@ -42,7 +42,7 @@ async function startLocal(t: TestContext, memoryCap = 4000): Promise<Local> {
   return { client, home };
 }
 
-test('a local session is offered every tool but hive_done, hive_pr and hive_stop: its tools match its protocol, and it cannot stop a session the user drives (#256)', async (t) => {
+test('a local session is offered every tool but hive_done, hive_handoff, hive_pr and hive_stop: its tools match its protocol, and it cannot stop a session the user drives (#256)', async (t) => {
   const { client } = await startLocal(t);
   assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_forget', 'hive_recall', 'hive_remember', 'hive_reply', 'hive_revise', 'hive_task']);
 });

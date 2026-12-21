@@ -5,7 +5,7 @@ import { applyProposal, type AssistAnswer, proposalHunk } from '../../src/assist
 import { setLanguage } from '@/i18n';
 import { resetViewState } from '@/lib/view-state';
 import { FakeEditor, resetMonacoFakes } from './monaco-fake';
-import { type AssistBody, BUILD_TEXT, CATALOGUE, type ItemsServer, json, readOf, type SaveBody, SPEC_TEXT, stubItems, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
+import { type AssistBody, BUILD_TEXT, CATALOGUE, type ItemsServer, json, readOf, type SaveBody, SPEC_TEXT, stubItems, VALUED, VARS_ORIGINAL, VARS_TEXT } from './plugins-fixtures';
 import { PluginsWindow } from './skill-editor-harness';
 import type { MarginAnnotations, TemplateTextProps } from '@/components/plugins/TemplateText';
 
@@ -142,10 +142,9 @@ test("the chip's pick holds for the next item, and its request runs that agent (
 });
 
 test('while the agent works the annotation card offers no fix (#331)', async () => {
-  // VARS_TEXT with e2eCommand valued everywhere: one annotation left, reviewDepth unused, whose card has a fix
-  const oneVars = VARS_TEXT.replace('{ hive-site: pnpm e2e,', '{ agent-hive: pnpm e2e, hive-site: pnpm e2e,');
-  const reads = { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': oneVars }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) };
-  stubItems(serverOf({ reads, assist: NEVER }));
+  // VARS_TEXT served with e2eCommand valued everywhere: one annotation left, reviewDepth unused, whose card has a fix
+  const reads = { 'hive:build@mine': readOf('hive:build', 'mine', { 'SKILL.md.liquid': VARS_TEXT }), 'hive:build@': readOf('hive:build', null, { 'SKILL.md': VARS_ORIGINAL }) };
+  stubItems(serverOf({ reads, assist: NEVER, lintInput: VALUED }));
   render(<PluginsWindow />);
   await open('build');
   fireEvent.click(within(screen.getByRole('group', { name: 'modo' })).getByRole('button', { name: 'texto' }));

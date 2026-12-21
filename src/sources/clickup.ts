@@ -13,7 +13,7 @@ import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
 import { clickupProjectItem } from './clickup-project-item.js';
-import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
+import { type ClickupCall, type ClickupScope, type ClickupTask, editComment, postComment, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
 import { setRelation } from './clickup-links.js';
 import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
@@ -268,5 +268,9 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
     setRelation: (itemId, change) => linked(ctx, itemId, change),
+    documents: {
+      create: async (itemId, body) => { await account(ctx); return postComment(deps.call, itemId, body); },
+      edit: async (_itemId, commentId, body) => { await account(ctx); return editComment(deps.call, commentId, body); },
+    }, // #1262
   };
 }

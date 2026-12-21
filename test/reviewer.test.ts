@@ -8,7 +8,8 @@ import { readCatalogue } from '../src/items-catalogue.js';
 import { deliveredHeader, NO_BUILT_INS, parseTemplate, renderTemplate } from '../src/template.js';
 import { tempDir } from './temp-dir.js';
 
-import type { TemplateVariable } from '../src/template.js';
+import type { Variable } from '../src/template-variables.js';
+import { HIVE_VARIABLES } from './variables.js';
 
 const NOTE = { line: 2, severity: 'red', title: 'Two branches contradict', body: 'Both branches hold for ts.' } as const;
 const THREE = 'a\nb\nc\n';
@@ -74,14 +75,14 @@ test("a line outside the text still refuses the whole answer, fixes included; th
 });
 
 test("the prompt is the agent's instructions first, then the open file numbered, the item's other files by path, the variables and the catalogue (#328)", () => {
-  const lang: TemplateVariable = { name: 'lang', kind: 'list', values: ['ts', 'py'], default: 'ts', required: true, workspaces: { 'hive-site': 'py' }, line: 3 };
+  const lang: Variable = { name: 'lang', owner: 'user', type: 'list', values: ['ts', 'py'], default: 'ts', required: true };
   const prompt = reviewPrompt({
     instructions: 'You review templates.', path: 'SKILL.md', kind: 'skill', text: '# x\nRun it.\n',
     others: [{ path: 'scripts/run.sh', text: 'echo hi\n' }], variables: [lang],
     catalogue: [{ id: 'hive:architect', kind: 'specialist', name: 'architect', description: 'Designs' }],
   });
   assert.ok(prompt.startsWith('You review templates.\n\n'), prompt);
-  for (const part of ['SKILL.md, a skill', '1| # x', '2| Run it.', '### scripts/run.sh\necho hi', '"name": "lang"', '"hive-site": "py"', 'hive:architect (subagent architect): Designs']) {
+  for (const part of ['SKILL.md, a skill', '1| # x', '2| Run it.', '### scripts/run.sh\necho hi', '"name": "lang"', 'hive:architect (subagent architect): Designs']) {
     assert.ok(prompt.includes(part), part);
   }
   assert.ok(prompt.indexOf('2| Run it.') < prompt.indexOf('### scripts/run.sh'), 'the open file comes before the context');
@@ -94,7 +95,7 @@ test('the catalogue lists hive:template-reviewer as a specialist of the plugin, 
   const item = catalogue.find((i) => i.id === REVIEWER_ID);
   assert.deepEqual([item?.origin, item?.kind, item?.name], ['hive', 'specialist', REVIEWER_NAME]);
   const parsed = parseTemplate(await readFile(join(pluginSource(), 'agents', `${REVIEWER_NAME}.md`), 'utf8'));
-  const rendered = renderTemplate(parsed, { name: '', variables: {}, globals: {}, builtIns: NO_BUILT_INS });
+  const rendered = renderTemplate(parsed, { name: '', variables: {}, globals: {}, definitions: HIVE_VARIABLES, builtIns: NO_BUILT_INS });
   assert.ok(rendered.ok, JSON.stringify(parsed.errors));
   const body = rendered.text.slice(deliveredHeader(parsed).length);
   for (const part of ['"annotations"', '`red`', '`yellow`', 'only the JSON', '"kind": "fix"', '"kind": "advice"', '"span"', '"replacement"', '`span` and `replacement` null']) {

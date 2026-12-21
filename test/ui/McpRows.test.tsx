@@ -1,8 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { McpServerRow } from '@/components/plugins/McpServerRow';
-import { McpToolRow } from '@/components/plugins/McpToolRow';
+import { McpServerRow } from '@/components/settings/McpServerRow';
+import { McpToolRow } from '@/components/settings/McpToolRow';
 import type { McpTool } from '@/hooks/use-mcp';
 import { setLanguage } from '@/i18n';
 import { MCP_READ } from './mcp-fixtures';
@@ -65,7 +65,7 @@ test('a server row shows its target, scope and state; its name opens it, its sco
   expect(screen.getByRole('combobox', { name: 'escopo de playwright' })).toHaveTextContent('todos os workspaces');
   expect(screen.getByRole('combobox', { name: 'escopo de figma' })).toHaveTextContent('só hive-site');
   expect(within(rowOf('playwright')).getByText('conectado')).toHaveClass('text-working');
-  expect(within(rowOf('figma')).getByText('sem resposta')).toHaveClass('text-destructive');
+  expect(within(rowOf('figma')).getByText('sem resposta')).toHaveClass('text-foreground');
   await user.click(screen.getByRole('button', { name: 'editar figma' }));
   expect(onEdit).toHaveBeenCalledWith('figma');
   await user.click(screen.getByRole('switch', { name: 'playwright' }));

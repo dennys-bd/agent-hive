@@ -42,3 +42,11 @@ export function labelsMutation(op: 'addLabelsToLabelable' | 'removeLabelsFromLab
   ${op}(input: { labelableId: $labelableId, labelIds: [${vars.join(', ')}] }) { clientMutationId }
 }`;
 }
+
+// A document's comment (#1262): its node id is what the Hive keeps to edit it
+export const ADD_DOCUMENT = `mutation($id: ID!, $body: String!) {
+  addComment(input: { subjectId: $id, body: $body }) { commentEdge { node { id } } }
+}`;
+export const EDIT_DOCUMENT = `mutation($id: ID!, $body: String!) {
+  updateIssueComment(input: { id: $id, body: $body }) { issueComment { id } }
+}`;

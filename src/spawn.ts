@@ -51,7 +51,7 @@ export const verdictsLine = (stage: Pick<Stage, 'verdicts'>): string =>
 
 /** What a stage end asks of its session when the next stage asks for a handoff (#692): English and agent-neutral, like CONTINUE_PROMPT. It
  * reaches the session through feedback's paths (a Stop answered in place, a session typed into, a queued handover) without feedback's lead. */
-export const HANDOFF_PROMPT = 'The next stage starts in a new session and needs a handoff from this one. Write it: the task, the branch, the files that carry the work, the decisions taken and why, what is done, what is left and what the next session must not miss. Then call hive_done with { "handoff": "<text>" }.';
+export const HANDOFF_PROMPT = 'The next stage starts in a new session and needs a handoff from this one. Write it and save it with hive_handoff, kind "handoff". It must not miss the task, the branch, the files that carry the work, what is done and what is left. Then call hive_done.';
 
 /** A handoff stage's new session reads the previous stage's handoff before its own prompt (#692). Any other run, or no handoff text: the
  * prompt as it is. */
