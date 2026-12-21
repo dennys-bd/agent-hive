@@ -36,14 +36,14 @@ test('the head, then the blocks in order, each locked, with + inserir trecho aqu
   expect(blocks.map((b) => b.getAttribute('aria-label'))).toEqual(['intro', 'task', 'update', 'done', 'result', 'handoff', 'pr', 'ask', 'stop', 'remember', 'why', 'undo']);
   expect(centre.firstElementChild).toBe(blocks[0]);
   expect(blocks[0].nextElementSibling).toHaveTextContent(INSERT);
-  expect(within(centre).getAllByRole('button', { name: INSERT })).toHaveLength(11);
+  expect(within(centre).getAllByRole('button', { name: INSERT })).toHaveLength(12);
   expect(within(blocks[0]).getByText('da hive · atualiza sozinho')).toBeInTheDocument();
-  const remember = blocks[8];
+  const remember = blocks[9];
   expect(remember).toHaveClass('opacity-45');
-  expect(within(remember).getByText(PROTOCOL_READ.blocks[8].stage)).toHaveClass('line-through');
+  expect(within(remember).getByText(PROTOCOL_READ.blocks[9].stage)).toHaveClass('line-through');
   expect(within(remember).getByText('da hive · fora do protocolo')).toBeInTheDocument();
   expect(within(remember).getByText('hive_remember desligada em mcp')).toBeInTheDocument();
-  expect(blocks[6]).not.toHaveClass('opacity-45');
+  expect(blocks[7]).not.toHaveClass('opacity-45');
 });
 
 test('+ inserir trecho aqui after ask opens a draft there; typing and salvar POSTs the header and the body, and the saved passage shows after ask (#337)', async () => {
