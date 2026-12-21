@@ -94,8 +94,9 @@ async function stored(ctx: Context): Promise<SourceItem[]> {
   return store === undefined ? [] : listedTasks(store, ctx.source, ctx.columns);
 }
 
-// Nothing is stored, unlike Jira's: a task of an archived List still answers 200 with archived false (findings §1), and storing it would bring
-// back a row the pass removed. A closed status is a status like any other, so `closed` is never answered
+// A read lands only over the row the task already has in this scope (#1256, as a relation's re-read does, #1255), never as a new row: a task of
+// an archived List still answers 200 with archived false (findings §1), and a new row would bring back one the pass removed. A closed status is
+// a status like any other, so `closed` is never answered
 async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   const { source, deps, scope, columns } = ctx;
   const cred = await account(ctx);
@@ -106,10 +107,18 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
     if (isNotFound(err)) return { reason: 'gone' };
     throw err;
   }
-  const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
+  const rowsKey = rowsOf(ctx, cred);
+  const rows = clickupItemOf(rowsKey, scopeKey(scope), read);
   const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies])));
   if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: entry.item };
+  storeOverOwnRow(ctx, rowsKey, itemId, rows); // #1256: so the next round's listing does not bring back the row this read replaced
   return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
+}
+
+// #1256: the one rule both a re-read and a move follow: only over a row of this scope, inside a transaction
+function storeOverOwnRow(ctx: Context, rowsKey: string, itemId: string, rows: ReturnType<typeof clickupItemOf>): void {
+  const db = ctx.deps.items?.db;
+  if (db !== undefined && db.items.items(rowsKey, [itemId])[0]?.item.scope === scopeKey(ctx.scope)) db.transaction(() => writeItem(db, rows, 'write'));
 }
 
 // The re-read keeps a round read before the move from moving the task back. It is stored only over a row of this scope, as item's comment says
@@ -124,8 +133,7 @@ async function setColumn(ctx: Context, itemId: string, column: string): Promise<
     if (isEcode(err, NO_STATUS)) throw new Error(`${storedRow()?.key ?? `CU-${itemId}`}: its ClickUp list has no status "${column}"`);
     throw err;
   }
-  const rows = clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId));
-  if (db !== undefined && storedRow()?.scope === scopeKey(scope)) db.transaction(() => writeItem(db, rows, 'write'));
+  storeOverOwnRow(ctx, source, itemId, clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId)));
 }
 
 async function settingsOptions(ctx: Context): Promise<string[]> {
