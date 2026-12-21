@@ -20,12 +20,12 @@ export const rawOf = (value: VariableValue | undefined): string => (value === un
 
 interface ChoiceSelectProps {
   kind: VariableKind; values: readonly string[]; raw: string; label: string; emptyLabel: string;
-  className?: string; isDisabled?: boolean; onChange(raw: string): void;
+  className?: string; isDisabled?: boolean; describedBy?: string; onChange(raw: string): void;
 }
 
 /** The empty option reads what an empty field falls back to, in italics as the trigger shows it. A value the choices do not hold (a workspace
  * value this declaration cannot take, #621 decision 3) stays shown, red, until an accepted one is picked. */
-export function ChoiceSelect({ kind, values, raw, label, emptyLabel, className = '', isDisabled = false, onChange }: ChoiceSelectProps) {
+export function ChoiceSelect({ kind, values, raw, label, emptyLabel, className = '', isDisabled = false, describedBy, onChange }: ChoiceSelectProps) {
   const choices: [string, string][] = kind === 'boolean'
     ? [['true', t('plugins.variables.yes')], ['false', t('plugins.variables.no')]]
     : values.map((value) => [value, value]);
@@ -33,7 +33,7 @@ export function ChoiceSelect({ kind, values, raw, label, emptyLabel, className =
   const tone = raw === '' ? FALLBACK_TONE : isUnaccepted ? 'text-destructive' : '';
   return (
     <Select value={raw === '' ? EMPTY : raw} disabled={isDisabled} onValueChange={(next) => onChange(next === EMPTY ? '' : next)}>
-      <SelectTrigger size="sm" aria-label={label} className={`h-6 min-w-0 font-mono text-xs ${tone} ${className}`}>{isUnaccepted ? raw : <SelectValue />}</SelectTrigger>
+      <SelectTrigger size="sm" aria-label={label} aria-describedby={describedBy} aria-invalid={isUnaccepted || undefined} className={`h-6 min-w-0 font-mono text-xs ${tone} ${className}`}>{isUnaccepted ? raw : <SelectValue />}</SelectTrigger>
       <SelectContent>
         <SelectItem value={EMPTY} className={FALLBACK_TONE}>{emptyLabel}</SelectItem>
         {choices.map(([value, text]) => <SelectItem key={value} value={value}>{text}</SelectItem>)}

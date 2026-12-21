@@ -1,4 +1,5 @@
 import { useProtocol } from '@/hooks/use-protocol';
+import { useVariableForms } from '@/hooks/use-variable-forms';
 import { useVariables } from '@/hooks/use-variables';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
@@ -42,13 +43,15 @@ const toursOf = (known: DevToolsInfo): { devTools: DevTools; onReplay(): void } 
 const TOURS = toursOf({ supported: true, status: 'notAllowed', app: { id: 'com.agenthive.app', name: 'Agent Hive', isHive: true }, losses: 0 }); // #937
 
 function Page({ draft, view }: { draft: SettingsDraft; view: SettingsView }) {
+  const variables = useVariables(false);
+  const forms = useVariableForms(variables);
   const flow = {
     options: {}, githubProjects: {}, filterOptions: {}, jiraOptions: {}, onLoadJira: vi.fn(), stage: view.stage === undefined ? undefined : { id: view.stage, n: 1 },
     onConnectGithub: vi.fn(), onLoadProjects: vi.fn(), onLoadColumns: vi.fn(), onOpenSource: vi.fn(), onAddSource: vi.fn(), onOpenRules: vi.fn(), flowTasks: () => 0, savedFlow: () => undefined, tasks: [],
   };
   return (
     <SectionContent
-      section={view.section} protocol={useProtocol(false)} variables={useVariables(false)} onSection={vi.fn()} draft={draft} info={info} language={view.language} source={draft.sources.find((s) => s.id === view.source)}
+      section={view.section} protocol={useProtocol(false)} variables={variables} forms={forms} onSection={vi.fn()} draft={draft} info={info} language={view.language} source={draft.sources.find((s) => s.id === view.source)}
       flow={flow} tours={TOURS} onLanguage={vi.fn()} onChange={vi.fn()} onCapSaved={vi.fn()} onOpenWorkspaces={vi.fn()} onOpenRules={vi.fn()}
     />
   );
