@@ -6,6 +6,7 @@ import { liveDefaultAgent } from './agents.js';
 import { behaviourOf, mayContinue, mayResume } from './signals.js';
 import { candidates, inFlow, isPastFirstStage, isStarted, stageOf, taskId } from './tasks.js';
 import { holdsWorker, runsAgent } from './stage-agent.js';
+import { startReadSource } from './fresh-blockers.js';
 import { settleRefs } from './hive-blockers.js';
 import { treeStarted } from './task-tree.js';
 import { hasBudget } from './usage.js';
@@ -99,11 +100,18 @@ export function fill(given: Reduced): Reduced {
   if (!hasBudget(reduced.state.usage, reduced.state.budget, now) || !open(reduced.state.workers)) return reduced;
   let { state } = reduced;
   const started: Effect[] = [];
+  const reading = new Set<string>(); // #1256: a task read in this fill keeps its worker; the next worker looks past it
   for (let i = 0; i < state.workers.length && open(state.workers); i += 1) {
     if (!isFree(state.workers[i])) continue;
-    const task = startable(state, gate, now)[0];
+    const task = startable(state, gate, now).find((c) => !reading.has(taskId(c)));
     const stage = task && stageOf(state.stages, task.stage);
     if (!task || !stage) break;
+    const source = startReadSource(state, task, now);
+    if (source !== undefined) { // #1256: its blockers may be stale: read it live first; blockersRead fills again with the answer
+      reading.add(taskId(task));
+      started.push({ type: 'readBlockers', source, itemId: taskId(task) });
+      continue;
+    }
     const taken = slugTaken(state, task);
     if (taken) { // this worker stays free for the round; the refused task is out of the candidates, so the next fill hands it on
       state = taken;

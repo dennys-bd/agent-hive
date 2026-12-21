@@ -35,6 +35,26 @@ export const blockedMessage = (task: Task): string => {
   return `task bloqueado por ${[...(task.item.blockedBy ?? []), ...inherited].join(', ')}`;
 };
 
+// #1256: a task whose source's blockers can be stale between full passes, in a stage that runs a session or a held run; a stage the Hive runs
+// itself takes no blockers (startRefusal), and a task created in the Hive has no source to read
+const readsBeforeStart = (state: State, task: Task): boolean =>
+  !task.created && task.item.source !== undefined && (state.readBeforeStart ?? []).includes(task.item.source) && hiveAction(stageOf(state.stages, task.stage)) === undefined;
+
+/** #1256: the live read before a manual start. The same view when no read is needed; 'started' when another event's fill took the task meanwhile (a
+ * poll, or the fill's own read of it in flight, whose picks are the defaults: the window is one round trip); the live view after the read, for the refusals to run again; undefined when the Hive is no longer live,
+ * which `again` (requireLive) has answered already. A failed read stamps the task and the start goes on with the stored blockers. */
+export async function freshBeforeStart(deps: Pick<TaskRouteDeps, 'dispatch' | 'startReads'>, current: LiveView, itemId: string, again: () => LiveView | undefined): Promise<LiveView | 'started' | undefined> {
+  const task = current.state.tasks.find((c) => c.item.itemId === itemId);
+  const name = task?.item.source;
+  const source = name === undefined ? undefined : current.runtime.sources.get(name);
+  if (task === undefined || name === undefined || source === undefined || !readsBeforeStart(current.state, task)) return current;
+  await deps.dispatch({ ...(await deps.startReads.forStart(name, source, task)), fill: false }); // the route's own start follows, with the body's picks
+  const next = again();
+  if (next === undefined) return undefined;
+  const activity = activityOf(next.state, itemId);
+  return activity?.workerId !== undefined || inAction(activity) ? 'started' : next;
+}
+
 /** Why a manual start would be a no-op in the reducer, as the answer the route gives; undefined when it can go through. No free worker is
  * not a refusal: the reducer opens one over the cap (#116). */
 function startRefusal(state: State, itemId: string): Refusal | undefined {
@@ -103,14 +123,19 @@ async function startEvent(deps: TaskRouteDeps, current: LiveView, itemId: string
 export function registerStartRoute(app: Express, deps: TaskRouteDeps): void {
   const { requireLive, dispatch } = deps;
   app.post('/tasks/:id/start', async (req: Request, res: Response) => {
-    const current = requireLive(res);
-    if (!current) return;
+    const live = requireLive(res);
+    if (!live) return;
     const itemId = req.params.id as string;
-    const refusal = startRefusal(current.state, itemId);
+    const refusal = startRefusal(live.state, itemId);
     if (refusal) {
       res.status(refusal.status).json({ error: refusal.message });
       return;
     }
+    const current = await freshBeforeStart(deps, live, itemId, () => requireLive(res)); // #1256: before startEvent, so a new blocker refuses before any machine call
+    if (current === undefined) return;
+    if (current === 'started') return void res.json({ ok: true });
+    const fresh = current === live ? undefined : startRefusal(current.state, itemId);
+    if (fresh) return void res.status(fresh.status).json({ error: fresh.message });
     const event = await startEvent(deps, current, itemId, req.body); // an old client's { raiseMax } is ignored
     if ('status' in event) return refuse(res, event); // #748: workspaceOf's code and name with it
     const discarded = await discardOrphan(deps, current, itemId, req.body); // #861: before the start, so its worktree is made from the base

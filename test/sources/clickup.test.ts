@@ -143,7 +143,7 @@ test('resolveFields renews the name of the same user only, and a failed write is
   assert.deepEqual(warned, [`clickup:${TEAM}: user name not renewed (EACCES)`]);
 });
 
-test('item says where one live task stands, and stores nothing (#1247)', async () => {
+test('item says where one live task stands, and stores nothing for a task with no row (#1247, #1256)', async () => {
   const { db } = await openReadModel(':memory:');
   const filter: FilterRule[] = [{ field: 'label', op: 'any', values: ['api'] }];
   const { call } = fakeClickupApi({ 'GET /v2/task/x': [
@@ -252,4 +252,14 @@ test('relate answers the task as listed now, and no entry for one that is not li
   assert.deepEqual([uncited?.entry, uncited?.blockers.blockedBy.length], [undefined, 1]);
   assert.equal((await write(await seeded([task('a', 1), task('b', 1)]), { archived: true }))?.entry, undefined);
   assert.equal((await write(await seeded([]), {}))?.entry, undefined, 'a task with no row is not in the listing');
+});
+
+test('item stores the live task over the row it has in this scope, and adds no row for a task with none (#1256)', async () => {
+  const db = await seeded([task('a', 1)]);
+  const fake = fakeClickupApi({ 'GET /v2/task/a': [task('a', 5, { dependencies: [dependency('a', 'b')] })], 'GET /v2/task/z': [task('z', 5)] });
+  const source = adapter({ call: fake.call, db });
+  await source.item('a', '');
+  await source.item('z', '');
+  assert.deepEqual((await source.listItems()).find((t) => t.item.id === 'CU-a')?.item.blockedBy, ['CU-b']);
+  assert.deepEqual(db.items.items(ROWS, ['z']), []);
 });
