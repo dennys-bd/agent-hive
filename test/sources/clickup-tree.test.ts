@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ClickupCredential } from '../../src/credentials.js';
 import { openReadModel } from '../../src/read-model/db.js';
+import { createClickupSource } from '../../src/sources/clickup.js';
 import { type ClickupSourceConfig, columnsOf, listedTasks, listedWithTree } from '../../src/sources/clickup-listing.js';
-import type { ClickupTask } from '../../src/sources/clickup-queries.js';
+import type { ClickupCall, ClickupTask } from '../../src/sources/clickup-queries.js';
 import type { RowsStore } from '../../src/sources/clickup-relations.js';
 import { passScope } from '../../src/sources/clickup-sync.js';
-import type { FilterRule, SourceItem } from '../../src/types.js';
+import type { Citation } from '../../src/tasks.js';
+import type { FilterRule, Source, SourceItem } from '../../src/types.js';
 import { CLICKUP_ENTRY } from '../fakes.js';
-import { fakeClickup, page, task, TASKS, TEAM } from './clickup-fakes.js';
+import { fakeClickup, fakeClickupApi, page, task, TASKS, TEAM } from './clickup-fakes.js';
 
 // #1258: a ClickUp scope's tree from the parent the sync stores, by the source's subtasks toggle and its epics keys
 const ROWS = `clickup:${TEAM}:7`;
@@ -99,4 +102,38 @@ test('epics: show stamps every task with children, at any level, with epicFollow
 test('a wire cycle lists each of its tasks once and does not hang (#1258)', async () => {
   const tasks = listedTasks(await storeOf([task('x', 1, under('y')), task('y', 2, under('x'))]), config(), COLUMNS);
   assert.deepEqual(tasks.map((t) => t.item.id).sort(), ['CU-x', 'CU-y']);
+});
+
+const CRED: ClickupCredential = { token: 'fake-token-1258', userId: '7', name: 'Ana Lima', teamName: 'Acme' };
+const CITED: Citation[] = [{ column: 'To Do', by: 'fila' }, { column: 'In Progress', by: 'fila' }];
+const adapter = (store: RowsStore, call: ClickupCall = fakeClickupApi().call, extra: Partial<ClickupSourceConfig> = {}): Source =>
+  createClickupSource(config(extra), CITED, { call, credential: async () => CRED, renewName: async () => {}, items: { db: store.db } });
+
+test('tree() answers nothing before the first listing, then the members it left out (#1258)', async () => {
+  const source = adapter(await storeOf([task('a', 1, { tags: [] }), task('b', 2, under('a'))]), undefined, { filter: API });
+  assert.equal(source.tree?.(), undefined);
+  assert.deepEqual((await source.listItems()).map((t) => [t.item.id, t.item.parent]), [['CU-b', 'a']]);
+  assert.deepEqual(source.tree?.(), {
+    members: [{ itemId: 'a', id: 'CU-a', title: 'Task a', url: 'https://app.clickup.com/t/a', closed: false, reason: 'filter', status: 'To Do' }],
+    children: { a: ['b'] },
+  });
+  const hidden = adapter(await storeOf([task('a', 1), task('b', 2, under('a'))]), undefined, { epics: 'hide' });
+  await hidden.listItems();
+  assert.deepEqual(hidden.tree?.(), { members: [], children: {} }, 'epics: hide answers no members');
+});
+
+test('item() of a subtask answers the links the listing gives it; a parent epics: hide takes off reads as filter (#1258)', async () => {
+  const store = await storeOf(three());
+  const { call } = fakeClickupApi({ 'GET /v2/task/b': [task('b', 2, under('a')), task('b', 2, under('a'))] });
+  const listed = (await adapter(store).listItems()).find((t) => t.item.itemId === 'b');
+  const read = await adapter(store, call).item('b', '');
+  assert.equal(read.reason, 'listing');
+  assert.deepEqual('entry' in read ? read.entry.item : undefined, listed?.item);
+  assert.deepEqual('entry' in read ? [read.entry.item.parent, read.entry.item.children] : undefined, ['a', ['c']]);
+  assert.equal((await adapter(store, call, { epics: 'hide' }).item('b', '')).reason, 'filter');
+});
+
+test('stored() carries the tree links at boot (#1258)', async () => {
+  const stored = await adapter(await storeOf(three())).stored?.();
+  assert.deepEqual(stored?.map((t) => [t.item.id, t.item.parent]), [['CU-a', undefined], ['CU-b', 'a'], ['CU-c', 'b']]);
 });
