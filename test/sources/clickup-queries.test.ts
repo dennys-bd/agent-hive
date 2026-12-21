@@ -144,3 +144,12 @@ test('readUser answers the timezone when ClickUp gives one (#1253)', async () =>
   const fake = fakeClickupApi({ 'GET /v2/user': [{ user: { id: 7, username: 'Ana Lima', timezone: 'America/Sao_Paulo' } }] });
   assert.deepEqual(await readUser(fake.call), { id: '7', name: 'Ana Lima', timezone: 'America/Sao_Paulo' });
 });
+
+test('addTag and removeTag refuse "." and ".." and a name with "/" before any call (#1253)', async () => {
+  const fake = fakeClickupApi({});
+  for (const tag of ['.', '..', 'a/b']) {
+    await assert.rejects(removeTag(fake.call, 'a', tag), { message: `the tag "${tag}" cannot be changed through ClickUp's API` });
+    await assert.rejects(addTag(fake.call, 'a', tag), { message: `the tag "${tag}" cannot be changed through ClickUp's API` });
+  }
+  assert.deepEqual(fake.sent, []);
+});

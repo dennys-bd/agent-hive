@@ -95,7 +95,7 @@ test('refusals before any call: an unknown field, a value checkValue refuses, a 
   const m = made({ 'GET /v2/task/a': [t, t, slashed], 'GET /v2/list/901': [LIST, LIST, LIST], 'GET /v2/team': [TEAMS, TEAMS, TEAMS], 'GET /v2/space/701/tag': [SPACE_TAGS, SPACE_TAGS, SPACE_TAGS] });
   await assert.rejects(m.fields.setField('a', 'Mood', 'x'), { message: '"Mood" is not a field of CU-a' });
   await assert.rejects(m.fields.setField('a', 'Priority', 'meh'), { message: '"Priority" takes one of its options' });
-  await assert.rejects(m.fields.setField('a', 'Tags', ['api']), { message: 'the tag "a/b" has a "/", which ClickUp\'s API cannot change' }); // removing the one the task has
+  await assert.rejects(m.fields.setField('a', 'Tags', ['api']), { message: 'the tag "a/b" cannot be changed through ClickUp\'s API' }); // removing the one the task has
   assert.ok(m.sent.every((s) => s.startsWith('GET ')));
 });
 
@@ -134,4 +134,13 @@ test('a failed read of the user\'s timezone falls back to the machine\'s and kee
   const m = made(reads(task('a', 1, { custom_fields: [POINTS] })), { now: 0 }, { timezone: async () => { throw new ClickupHttpError(503); } });
   const fields = await m.fields.fieldsOf('a', { fresh: true });
   assert.equal(fields.find((f) => f.name === 'Points')?.value, 3);
+});
+
+test('a tag named "." or ".." is never sent: its URL would collapse onto the task itself, so removing it is refused before any call (#1253)', async () => {
+  const dotted = task('a', 1, { tags: [{ name: '..' }] });
+  const m = made({ 'GET /v2/task/a': [dotted], 'GET /v2/list/901': [LIST], 'GET /v2/team': [TEAMS], 'GET /v2/space/701/tag': [{ tags: [{ name: '.' }, { name: 'api' }] }] });
+  const fields = await m.fields.fieldsOf('a', { fresh: true });
+  assert.deepEqual(fields.find((f) => f.name === 'Tags')?.options, ['api', '..']); // the task's own still shows; "." is not offered
+  await assert.rejects(m.fields.setField('a', 'Tags', []), { message: 'the tag ".." cannot be changed through ClickUp\'s API' });
+  assert.ok(m.sent.every((s) => s.startsWith('GET ')));
 });

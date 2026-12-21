@@ -1,7 +1,7 @@
 import { STATUS } from '../field-values.js';
 import type { FieldValue, ItemField } from '../types.js';
 import { type Choice, type CustomRead, customRead, dateValue, msOf, peopleOf } from './clickup-field-kinds.js';
-import { type ClickupTask, recordOf, recordsOf, textOf } from './clickup-queries.js';
+import { type ClickupTask, isTagWritable, recordOf, recordsOf, textOf } from './clickup-queries.js';
 import type { ClickupEntry, ClickupStatus } from './clickup-structure.js';
 
 /** What a task's fields are read with, past the task (#1253). members or tags absent: ClickUp refused them to this user. */
@@ -32,12 +32,12 @@ function statusRead(task: ClickupTask, statuses: readonly ClickupStatus[]): Clic
   return { field: { name: STATUS, type: 'singleSelect', value, options }, write: { kind: 'status' } };
 }
 
-// The Space's tags only: a new one would be created in the Space, which this delivery leaves out. One with "/" is not offered: ClickUp's
-// API cannot add or remove it (probed), so only one the task already has is listed
+// The Space's tags only: a new one would be created in the Space, which this delivery leaves out. One isTagWritable refuses is not offered: ClickUp's
+// API cannot add or remove it, so only one the task already has is listed
 function tagsRead(task: ClickupTask, tags: readonly string[] | undefined): ClickupFieldRead {
   const current = recordsOf(task.tags).flatMap((t) => textOf(t.name) ?? []);
   if (tags === undefined) return shown(TAGS, 'labels', current);
-  return { field: { name: TAGS, type: 'labels', value: current, options: dedupe([...tags.filter((tag) => !tag.includes('/')), ...current]) }, write: { kind: 'tags', current } };
+  return { field: { name: TAGS, type: 'labels', value: current, options: dedupe([...tags.filter(isTagWritable), ...current]) }, write: { kind: 'tags', current } };
 }
 
 function assigneesRead(task: ClickupTask, members: readonly ClickupEntry[] | undefined): ClickupFieldRead {

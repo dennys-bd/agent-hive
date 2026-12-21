@@ -97,8 +97,17 @@ export async function clearCustomField(call: ClickupCall, taskId: string, fieldI
   await call(fieldPath(taskId, fieldId), { method: 'DELETE' });
 }
 
-// A name with "/" answers 404 however it is encoded (probed 2026-12-20): the caller refuses it before
-const tagPath = (taskId: string, tag: string): string => `/v2/task/${idPart(taskId)}/tag/${encodeURIComponent(tag)}`;
+/**
+ * Whether ClickUp's API can add or remove a tag of this name. One with "/" answers 404 however it is encoded (probed 2026-12-20);
+ * "." and ".." stay dot segments even encoded, so the URL would collapse onto the task itself (DELETE /v2/task/{id} deletes it).
+ */
+export const isTagWritable = (tag: string): boolean => !tag.includes('/') && tag !== '.' && tag !== '..';
+
+function tagPath(taskId: string, tag: string): string {
+  // the callers refuse such a name first: this keeps a missed one from ever reaching another endpoint
+  if (!isTagWritable(tag)) throw new Error(`the tag "${tag}" cannot be changed through ClickUp's API`);
+  return `/v2/task/${idPart(taskId)}/tag/${encodeURIComponent(tag)}`;
+}
 
 /** Adds a tag; one the Space lacks is created in it. */
 export async function addTag(call: ClickupCall, taskId: string, tag: string): Promise<void> {

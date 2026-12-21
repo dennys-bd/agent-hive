@@ -3,7 +3,7 @@ import type { FieldValue, FieldWrite, ItemField, ProjectItem, ReadOptions, Sourc
 import { ClickupHttpError, isNotFound } from './clickup-fetch.js';
 import { customBody, msOfValue, peopleDiff, zoneOf } from './clickup-field-kinds.js';
 import { type ClickupFieldRead, type ClickupSurroundings, fieldReads, PRIORITIES } from './clickup-field-reads.js';
-import { addTag, type ClickupCall, type ClickupTask, clearCustomField, putTask, readTask, recordOf, removeTag, setCustomField, textOf } from './clickup-queries.js';
+import { addTag, type ClickupCall, type ClickupTask, clearCustomField, isTagWritable, putTask, readTask, recordOf, removeTag, setCustomField, textOf } from './clickup-queries.js';
 import { readListStatuses, readMembers, readTags } from './clickup-structure.js';
 
 /** What a write stores (#1253): the project row, and the entry when the task is a listed one of this scope. */
@@ -29,7 +29,6 @@ const REMEMBERED_MS = 10_000; // the route's fresh read, just before its write, 
 const DENIED: ReadonlySet<number> = new Set([401, 403, 404]);
 const FIELD_WORDS: Readonly<Record<string, string>> = { FIELD_010: 'a URL', FIELD_015: 'an email address', FIELD_016: 'a phone number with its country code' };
 const NO_ACCESS = 'ITEM_087';
-const SLASH = '/';
 const CLIENT_ERROR = { min: 400, max: 499 };
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -106,8 +105,8 @@ async function reread(ctx: ClickupFieldsContext, itemId: string, before: Read, n
 async function writeTags(ctx: ClickupFieldsContext, itemId: string, before: Read, found: ClickupFieldRead, current: readonly string[], wanted: readonly string[]): Promise<void> {
   const adds = wanted.filter((tag) => !current.includes(tag));
   const removes = current.filter((tag) => !wanted.includes(tag));
-  const slashed = [...adds, ...removes].find((tag) => tag.includes(SLASH));
-  if (slashed !== undefined) throw new Error(`the tag "${slashed}" has a "/", which ClickUp's API cannot change`);
+  const unwritable = [...adds, ...removes].find((tag) => !isTagWritable(tag));
+  if (unwritable !== undefined) throw new Error(`the tag "${unwritable}" cannot be changed through ClickUp's API`);
   const steps = [...adds.map((tag) => () => addTag(ctx.call, itemId, tag)), ...removes.map((tag) => () => removeTag(ctx.call, itemId, tag))];
   for (const [index, step] of steps.entries()) {
     try {
