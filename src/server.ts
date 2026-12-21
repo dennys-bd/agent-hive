@@ -46,6 +46,7 @@ import { createDetected, type Detected, type DetectedLists } from './detected.js
 import { AGENTS, ALL_AGENTS, knownAgent, planLimitAgents, ranAgent } from './agents.js';
 import { agentCommand, agentDirs } from './agents/command.js';
 import { runners } from './agents/registry.js';
+import { createStartReads } from './start-reads.js';
 import { createLogger, describeChanges, describeStages, describeEffect, describeEvent, type Logger } from './log.js';
 import { createFactLog, type FactLog, type FactRecord } from './facts.js';
 import { createServerFacts, HOOKS_PREFIX, UI_HEADER, WRITE_METHODS } from './server-facts.js';
@@ -658,6 +659,9 @@ export function createServer(deps: ServerDeps): HiveServer {
     if (isRateLimited(err)) await reportRetry(source, err.retryAt).catch((e: unknown) => log.error(`source ${source} backoff: ${errorMessage(e)}`));
   }
 
+  // #1256: one set of start reads for the daemon, so the fill's effect and a manual start share the in-flight reads; the budget is the fill's
+  const startReads = createStartReads({ log, reportRetry });
+
   // Fires an event's effects without making the caller wait on them (#476): dispatch reduces and assigns live.state
   // synchronously before its first await, so the state this event produces is already there once this call returns; only the
   // effects (deleteActivity, sourceAction, spawn) that reduction can emit run in the background. Each effect already reports its own
@@ -710,6 +714,16 @@ export function createServer(deps: ServerDeps): HiveServer {
         log.info(describeEffect(effect));
         await stageCommands.run(runtime, effect).catch((err: unknown) => dispatch({ type: 'stageCommandsRefused', activityId: effect.activity.id, ptyId: effect.ptyId, message: errorMessage(err) }));
         return;
+      case 'readBlockers': { // #1256: the live read before the fill starts the task; its answer fills again. In the background: a read never holds the batch
+        if (closing) return;
+        const source = runtime.sources.get(effect.source);
+        const task = live?.state.tasks.find((c) => c.item.itemId === effect.itemId && c.item.source === effect.source);
+        if (!source || !task) { log.info(`${describeEffect(effect)} dropped: no source or task`); return; } // removed in Settings (#180), or gone since
+        void startReads.forFill(effect.source, source, task, live?.state.syncs ?? {})
+          .then((event) => (event === undefined ? undefined : dispatch(event)))
+          .catch((err: unknown) => log.error(`${describeEffect(effect)}: ${errorMessage(err)}`));
+        return;
+      }
       case 'ciRead': // #834: the wait's first read, at once; the timer reads it after
         if (closing) return;
         log.info(describeEffect(effect));
@@ -1508,7 +1522,7 @@ export function createServer(deps: ServerDeps): HiveServer {
 
   // create, start, bases, close, session, session exit, delete-activity, move, reset-order, auto, worktree, open, move-to, open-ref, files: same host/origin middleware ordering, registered here
   // The page attaches a run POST /open started at once (#249): the answer waits for its pty to exist.
-  const taskDeps = { treeWatch, exec, log, reportRetry, requireLive, dispatch, poll, latest: () => live?.state, started: pool.started, language: effectiveLanguage, reviews, notifyReview, ptys, consoleStore, facts: wiring.facts, plugin: pluginRender, machineFor, gitlabAccess: gitlabAccessOf };
+  const taskDeps = { treeWatch, exec, log, reportRetry, startReads, requireLive, dispatch, poll, latest: () => live?.state, started: pool.started, language: effectiveLanguage, reviews, notifyReview, ptys, consoleStore, facts: wiring.facts, plugin: pluginRender, machineFor, gitlabAccess: gitlabAccessOf };
   // GET /worktrees, GET /activities/worktrees and POST /worktrees/:workspace/:slug/remove (#181): the Settings tab's worktrees, behind the same
   // host/origin middleware; before every /activities/:id/* route (#629), so `worktrees` is never read as an activity id
   registerWorktreeRoutes(app, { log, requireLive, ptys, consoleStore, dispatch, facts: wiring.facts, machineFor });
