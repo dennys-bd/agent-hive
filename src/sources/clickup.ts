@@ -3,12 +3,15 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { BlockerChange, BlockerRef, BlockerWrite, ItemAction, Source, SourceItem, SourceItemRead, SourceTree, TaskComment } from '../types.js';
+import type {
+  BlockerChange, BlockerRef, BlockerWrite, ItemAction, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, SourceTree, TaskComment,
+} from '../types.js';
 import { isEcode, isNotFound } from './clickup-fetch.js';
 import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
+import { setRelation } from './clickup-links.js';
 import { findBlockers, otherIds, othersOf, type RelationsContext, relate, type RowsStore } from './clickup-relations.js';
 import { scopeOf } from './clickup-scope.js';
 import { type ClickupScopeRead, isInScope, lostText, readLiveScope, readOwnScope, readScopeLists, readScopeStatuses, scopeName } from './clickup-structure.js';
@@ -119,7 +122,7 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   const rowsKey = rowsOf(ctx, cred);
   const rows = clickupItemOf(rowsKey, scopeKey(scope), read);
   const store = storeOf(ctx, cred);
-  const task = taskOf(rows, source, columns, othersOf(store, otherIds([rows.item.data.dependencies])));
+  const task = taskOf(rows, source, columns, othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds])));
   if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: task.item };
   const entry = withLinks(ctx, store, rows, task);
   storeOverOwnRow(ctx, rowsKey, itemId, rows); // #1256: so the next round's listing does not bring back the row this read replaced
@@ -182,7 +185,8 @@ function relations(ctx: Context, cred: ClickupCredential): RelationsContext {
     // #1258: a parent epics: hide takes off is no listed task, here as in the listing
     entryOf: (read, otherOf) => {
       const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
-      const entry = withLinks(ctx, store, rows, taskOf(rows, source, columns, otherOf));
+      const stored = othersOf(store, otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds]));
+      const entry = withLinks(ctx, store, rows, taskOf(rows, source, columns, (id) => otherOf(id) ?? stored(id)));
       return read.archived !== true && isListed(entry, source, columns, cred.name) && !isHidden(entry, source) ? entry : undefined;
     },
   };
@@ -192,8 +196,12 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
   return relate(relations(ctx, await account(ctx)), itemId, change);
 }
 
+async function linked(ctx: Context, itemId: string, change: RelationChange): Promise<RelationWrite> {
+  return setRelation(relations(ctx, await account(ctx)), itemId, change);
+}
+
 /** A ClickUp source (#1247): it lists from the read model, with its task tree (#1258), and calls ClickUp only to resolve, read one task, move
- * it, close, delete or archive it (#1250), write its dependencies (#1255) and read its comments. */
+ * it, close, delete or archive it (#1250), write its dependencies (#1255) and its links (#1257) and read its comments. */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
   let tree: SourceTree | undefined; // #1213, #1258: what the last listItems left out of its tasks' trees
@@ -213,5 +221,6 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     comments: (itemId) => comments(ctx, itemId),
     relate: (itemId, change) => related(ctx, itemId, change),
     findBlockers: (itemId, text) => found(ctx, itemId, text),
+    setRelation: (itemId, change) => linked(ctx, itemId, change),
   };
 }

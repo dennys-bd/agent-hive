@@ -222,8 +222,8 @@ test('GET /sources/:name/link-types answers a jira source\'s types with their ph
     limited: { linkTypes: async () => { throw new SourceRateLimitError(until); } },
     broken: { linkTypes: async () => { throw new Error('jira api: HTTP 500'); } },
   });
-  assert.deepEqual(await linkTypes(h.base, 'tickets'), [200, { linkTypes: TYPES }]);
-  assert.deepEqual(await linkTypes(h.base, 'work'), [200, { linkTypes: [] }]);
+  assert.deepEqual(await linkTypes(h.base, 'tickets'), [200, { linkTypes: TYPES, isLinked: false }]);
+  assert.deepEqual(await linkTypes(h.base, 'work'), [200, { linkTypes: [], isLinked: false }]);
   assert.deepEqual(await linkTypes(h.base, 'nope'), [404, { error: 'no such source' }]);
   assert.deepEqual(await linkTypes(h.base, 'limited'), [429, { error: `rate limited until ${until}`, resetsAt: until }]);
   assert.deepEqual(h.retries, [`limited ${until}`]);
@@ -309,6 +309,17 @@ test('blockingTypesOf reads a jira entry\'s blocking types and none for a github
 test('GET …/link-types?relations=1 leaves out the source\'s blocking types; without the flag it answers them all (#829)', async (t) => {
   const tickets = namespaced(JIRA_ENTRY, adapter({ call: fakeJira({ 'GET /issueLinkType': [{ issueLinkTypes: TYPES }, { issueLinkTypes: TYPES }] }).call }));
   const h = routes(t, { tickets }, [], {}, [JIRA_ENTRY]);
-  assert.deepEqual(await linkTypes(h.base, 'tickets', '?relations=1'), [200, { linkTypes: [TYPES[1]] }]);
-  assert.deepEqual(await linkTypes(h.base, 'tickets'), [200, { linkTypes: TYPES }]);
+  assert.deepEqual(await linkTypes(h.base, 'tickets', '?relations=1'), [200, { linkTypes: [TYPES[1]], isLinked: false }]);
+  assert.deepEqual(await linkTypes(h.base, 'tickets'), [200, { linkTypes: TYPES, isLinked: false }]);
+});
+
+test('GET …/link-types answers isLinked for a source that writes relations with no types to choose from, with no call (#1257)', async (t) => {
+  let calls = 0;
+  const h = routes(t, {
+    links: { setRelation: async () => { calls += 1; return { relations: [] }; } },
+    typed: { setRelation: async () => ({ relations: [] }), linkTypes: async () => TYPES },
+  });
+  assert.deepEqual(await linkTypes(h.base, 'links', '?relations=1'), [200, { linkTypes: [], isLinked: true }]);
+  assert.deepEqual(await linkTypes(h.base, 'typed', '?relations=1'), [200, { linkTypes: TYPES, isLinked: false }]);
+  assert.equal(calls, 0);
 });

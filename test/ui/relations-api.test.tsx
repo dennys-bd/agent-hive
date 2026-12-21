@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { groupByPhrase, relationChoices } from '@/lib/relation-groups';
+import { groupByPhrase, linkedChoice, relationChoices } from '@/lib/relation-groups';
 import { editRelation, readRelationTypes } from '@/lib/relations-api';
 import type { Relation, RelationChange } from '../../src/types';
 
@@ -19,11 +19,18 @@ test('editRelation posts the change to the item\'s relations route and answers i
   await expect(editRelation('tickets', 'tickets:10001', CHANGE)).rejects.toMatchObject({ status: 404, code: 'blockers.unknownRef' });
 });
 
-test('readRelationTypes asks the source\'s link types with relations=1 (#829)', async () => {
+test('readRelationTypes asks the source\'s link types with relations=1, and whether its relations are links only (#829, #1257)', async () => {
   const types = [{ name: 'Relates', inward: 'relates to', outward: 'relates to' }];
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(answer({ linkTypes: types }));
-  expect(await readRelationTypes('tickets')).toEqual(types);
+  const fetchMock = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(answer({ linkTypes: types, isLinked: false }))
+    .mockResolvedValueOnce(answer({ linkTypes: [], isLinked: true }));
+  expect(await readRelationTypes('tickets')).toEqual({ linkTypes: types, isLinked: false });
   expect(fetchMock.mock.calls[0]?.[0]).toBe('/sources/tickets/link-types?relations=1');
+  expect(await readRelationTypes('sprint')).toEqual({ linkTypes: [], isLinked: true });
+});
+
+test('linkedChoice is the one choice of a links-only source: the linked type, outward, under the given phrase (#1257)', () => {
+  expect(linkedChoice('vinculada a')).toEqual({ type: 'linked', direction: 'outward', phrase: 'vinculada a' });
 });
 
 test('groupByPhrase keeps each phrase\'s first-seen order and every relation under it; relationChoices offers each type per direction, a same-phrase type once (#829)', () => {

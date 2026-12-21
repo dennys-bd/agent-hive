@@ -32,6 +32,9 @@ export function dependenciesAt(value: unknown): Dependency[] {
   });
 }
 
+/** The other tasks of a task's links, as a row's data holds them (#1257): ids, sorted when stored. Anything else is no id. */
+export const linkedIdsAt = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
+
 /** An answered task. An archived one counts as done: it is out of the work, as a deleted one is. */
 export function outsideOf(id: string, task: ClickupTask, readAt: string): OutsideTask {
   return {

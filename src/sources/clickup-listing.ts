@@ -2,6 +2,7 @@ import type { StoredSourceItem } from '../read-model/source-items.js';
 import { matchesRules } from '../task-filter.js';
 import type { Citation } from '../tasks.js';
 import type { Item, SourceConfig, SourceItem, SourceTree } from '../types.js';
+import { relationsOf } from './clickup-links.js';
 import { blockersOf, type OtherOf, otherIds, othersOf, type RowsStore } from './clickup-relations.js';
 import { clickupLinks, clickupMembers } from './clickup-tree.js';
 import type { TreeLinks } from './github-tree.js';
@@ -20,7 +21,8 @@ export const columnsOf = (cited: readonly Citation[]): Columns => new Map(cited.
 export const taskUrl = (id: string): string => `https://app.clickup.com/t/${id}`;
 
 /** A stored task as the Hive's, its status in the config's spelling when a stage cites it. Its blockers on every task (#1255), empty lists
- * included, so the section shows; blockedBy only when one is open. Its tree is clickup-tree.ts's, read over the whole listing (#1258). */
+ * included, so the section shows; blockedBy only when one is open. Its linked tasks as relations (#1257), [] included, so the section shows.
+ * Its tree is clickup-tree.ts's, read over the whole listing (#1258). */
 export function taskOf(stored: StoredRow, source: Pick<ClickupSourceConfig, 'taskProps'>, columns: Columns, otherOf: OtherOf): SourceItem {
   const { item: row } = stored;
   const createdAt = textOf(row.data.createdAt);
@@ -30,6 +32,7 @@ export function taskOf(stored: StoredRow, source: Pick<ClickupSourceConfig, 'tas
   const item: Item = {
     itemId: row.nodeId, id: row.key, title: textOf(row.data.title), body: textOf(row.data.body), url: taskUrl(row.nodeId),
     facets: facetsOf(stored), ...(createdAt === '' ? {} : { createdAt }), blockers, ...(blockedBy.length > 0 ? { blockedBy } : {}),
+    relations: relationsOf(row.data.linkedIds, otherOf),
   };
   return { item: withTaskProps(item, stored, source.taskProps), column: columns.get(status.toLowerCase()) ?? status };
 }
@@ -55,7 +58,7 @@ export function storedRows(store: RowsStore | undefined): StoredSourceItem[] {
 // dependency come from one store read, not one per task
 function storedTasks(store: RowsStore, source: ListedSource, columns: Columns): { stored: StoredSourceItem[]; links: Map<string, TreeLinks>; tasks: SourceItem[] } {
   const stored = storedRows(store);
-  const otherOf = othersOf(store, otherIds(stored.map((s) => s.item.data.dependencies)));
+  const otherOf = othersOf(store, otherIds(stored.map((s) => s.item.data.dependencies), stored.map((s) => s.item.data.linkedIds)));
   const links = clickupLinks(stored, source);
   return { stored, links, tasks: stored.map((s) => withTree(taskOf(s, source, columns, otherOf), links.get(s.item.nodeId), source)) };
 }

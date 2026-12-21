@@ -11,7 +11,10 @@ export async function editRelation(source: string, itemId: string, change: Relat
   return (await postJson<{ relations: Relation[] }>(relationsPath(source, itemId), change)).relations;
 }
 
-/** The types a relation may take (#829): the site's link types less the source's blocking ones, which the route leaves out. */
-export async function readRelationTypes(source: string): Promise<LinkType[]> {
-  return (await getJson<{ linkTypes: LinkType[] }>(`/sources/${encodeURIComponent(source)}/link-types?relations=1`)).linkTypes;
+/** What the relations section may add (#829, #1257): the site's link types less the source's blocking ones, and whether the source's relations
+ * are links only (ClickUp), which offers one choice and no type menu. An answer without isLinked is a source of types. */
+export interface RelationTypes { linkTypes: LinkType[]; isLinked: boolean }
+export async function readRelationTypes(source: string): Promise<RelationTypes> {
+  const read = await getJson<{ linkTypes: LinkType[]; isLinked?: boolean }>(`/sources/${encodeURIComponent(source)}/link-types?relations=1`);
+  return { linkTypes: read.linkTypes, isLinked: read.isLinked === true };
 }
