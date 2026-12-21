@@ -63,8 +63,8 @@ export function linksOf(listing: readonly Stored[], counts: Counts, isClosed: Is
 export const treeLinks = (listing: readonly Stored[], tree: JiraTree): Map<string, TreeLinks> =>
   linksOf(listing, (parent, child) => counts(tree, parent, child), ({ item }) => item.data.statusCategory === DONE);
 
-/** A task with its links; under `epics: show` a task with children is an epic, at any level, as on GitHub. A Jira epic's activity is never
- * deleted: a jira source has no epicDeleteActivity. */
+/** A task with its links; under `epics: show` a task with children is an epic, at any level, as on GitHub. A Jira or ClickUp epic's
+ * activity is never deleted: neither source has an epicDeleteActivity. */
 export function withTree(task: SourceItem, links: TreeLinks | undefined, source: Epics): SourceItem {
   if (links === undefined) return task;
   const epic = source.epics === 'show' && links.children.length > 0 ? { epic: { follows: source.epicFollows, switchAt: source.switchAt, deleteActivity: false } } : {};

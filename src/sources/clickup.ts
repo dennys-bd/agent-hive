@@ -192,7 +192,8 @@ async function related(ctx: Context, itemId: string, change: BlockerChange): Pro
   return relate(relations(ctx, await account(ctx)), itemId, change);
 }
 
-/** A ClickUp source (#1247): it lists from the read model, with its task tree (#1258), and calls ClickUp only to resolve, read one task, move it, close, delete or archive it (#1250), write its dependencies (#1255) and read its comments. */
+/** A ClickUp source (#1247): it lists from the read model, with its task tree (#1258), and calls ClickUp only to resolve, read one task, move
+ * it, close, delete or archive it (#1250), write its dependencies (#1255) and read its comments. */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
   let tree: SourceTree | undefined; // #1213, #1258: what the last listItems left out of its tasks' trees
