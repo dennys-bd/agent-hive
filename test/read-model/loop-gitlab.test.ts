@@ -14,7 +14,7 @@ const OTHER_HOST = 'git.example.com';
 // A loop with no GitHub login, no repository and no Jira source: only the GitLab refetch reads, through `access`
 function loopOn(db: ReadModel, access: (host: string) => Promise<GitlabReadAccess | undefined>): ReadModelLoop {
   return createReadModelLoop({
-    db, access: async () => undefined, repositories: async () => [], gitlabRepositories: async () => [], jiraSources: async () => [],
+    db, access: async () => undefined, repositories: async () => [], gitlabRepositories: async () => [], jiraSources: async () => [], clickupSources: async () => [],
     notify: () => undefined, log: quiet, now: NOW, reportRetry: async () => undefined, gitlab: { access },
   });
 }

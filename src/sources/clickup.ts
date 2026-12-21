@@ -3,8 +3,9 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { BlockerChange, BlockerRef, BlockerWrite, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
+import type { BlockerChange, BlockerRef, BlockerWrite, ItemAction, RelationChange, RelationWrite, Source, SourceItem, SourceItemRead, TaskComment } from '../types.js';
 import { isEcode, isNotFound } from './clickup-fetch.js';
+import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
 import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, taskOf, taskUrl } from './clickup-listing.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
@@ -95,8 +96,9 @@ async function stored(ctx: Context): Promise<SourceItem[]> {
   return store === undefined ? [] : listedTasks(store, ctx.source, ctx.columns);
 }
 
-// Nothing is stored, unlike Jira's: a task of an archived List still answers 200 with archived false (findings §1), and storing it would bring
-// back a row the pass removed. A closed status is a status like any other, so `closed` is never answered
+// A read lands only over the row the task already has in this scope (#1256, as a relation's re-read does, #1255), never as a new row: a task of
+// an archived List still answers 200 with archived false (findings §1), and a new row would bring back one the pass removed. A closed status is
+// a status like any other, so `closed` is never answered
 async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
   const { source, deps, scope, columns } = ctx;
   const cred = await account(ctx);
@@ -107,10 +109,18 @@ async function item(ctx: Context, itemId: string): Promise<SourceItemRead> {
     if (isNotFound(err)) return { reason: 'gone' };
     throw err;
   }
-  const rows = clickupItemOf(rowsOf(ctx, cred), scopeKey(scope), read);
+  const rowsKey = rowsOf(ctx, cred);
+  const rows = clickupItemOf(rowsKey, scopeKey(scope), read);
   const entry = taskOf(rows, source, columns, othersOf(storeOf(ctx, cred), otherIds([rows.item.data.dependencies], [rows.item.data.linkedIds])));
   if (!(await isInScope(deps.call, scope, rows.item.data))) return { reason: 'project', item: entry.item };
+  storeOverOwnRow(ctx, rowsKey, itemId, rows); // #1256: so the next round's listing does not bring back the row this read replaced
   return { reason: read.archived !== true && isListed(entry, source, columns, cred.name) ? 'listing' : 'filter', entry };
+}
+
+// #1256: the one rule both a re-read and a move follow: only over a row of this scope, inside a transaction
+function storeOverOwnRow(ctx: Context, rowsKey: string, itemId: string, rows: ReturnType<typeof clickupItemOf>): void {
+  const db = ctx.deps.items?.db;
+  if (db !== undefined && db.items.items(rowsKey, [itemId])[0]?.item.scope === scopeKey(ctx.scope)) db.transaction(() => writeItem(db, rows, 'write'));
 }
 
 // The re-read keeps a round read before the move from moving the task back. It is stored only over a row of this scope, as item's comment says
@@ -125,8 +135,16 @@ async function setColumn(ctx: Context, itemId: string, column: string): Promise<
     if (isEcode(err, NO_STATUS)) throw new Error(`${storedRow()?.key ?? `CU-${itemId}`}: its ClickUp list has no status "${column}"`);
     throw err;
   }
-  const rows = clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId));
-  if (db !== undefined && storedRow()?.scope === scopeKey(scope)) db.transaction(() => writeItem(db, rows, 'write'));
+  storeOverOwnRow(ctx, source, itemId, clickupItemOf(source, scopeKey(scope), await readTask(deps.call, itemId)));
+}
+
+// reason and duplicateOf have no ClickUp counterpart: every close is the move to the List's closed status, as Jira's. Remove has no Project to leave
+async function apply(ctx: Context, itemId: string, action: ItemAction): Promise<void> {
+  const { deps, scope } = ctx;
+  const actionCtx = { call: deps.call, source: rowsOf(ctx, await account(ctx)), scope: scopeKey(scope), ...(deps.items === undefined ? {} : { db: deps.items.db }) };
+  if (action.type === 'close') return close(actionCtx, itemId, (column) => setColumn(ctx, itemId, column));
+  if (action.type === 'delete' || action.type === 'archive') return leave(actionCtx, itemId, action.type);
+  throw new Error(`"${action.type}" is not an action of a clickup source`);
 }
 
 async function settingsOptions(ctx: Context): Promise<string[]> {
@@ -168,8 +186,8 @@ async function linked(ctx: Context, itemId: string, change: RelationChange): Pro
   return setRelation(relations(ctx, await account(ctx)), itemId, change);
 }
 
-/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, write its dependencies
- * (#1255) and its links (#1257) and read its comments. */
+/** A ClickUp source (#1247): it lists from the read model and calls ClickUp only to resolve, read one task, move it, close, delete or archive it
+ * (#1250), write its dependencies (#1255) and its links (#1257) and read its comments. */
 export function createClickupSource(source: ClickupSourceConfig, cited: Citation[], deps: ClickupAdapterDeps): Source {
   const ctx: Context = { source, cited, deps, scope: scopeOf(source.scope), columns: columnsOf(cited) };
   return {
@@ -178,8 +196,7 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     stored: () => stored(ctx),
     item: (itemId) => item(ctx, itemId),
     setColumn: (itemId, column) => setColumn(ctx, itemId, column),
-    // the parser already refuses them all: close, delete and archive are #1250's
-    apply: async (_itemId, action) => { throw new Error(`"${action.type}" is not an action of a clickup source`); },
+    apply: (itemId, action) => apply(ctx, itemId, action),
     settingsOptions: () => settingsOptions(ctx),
     comments: (itemId) => comments(ctx, itemId),
     relate: (itemId, change) => related(ctx, itemId, change),

@@ -1,5 +1,6 @@
 
 import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
+import { stampRead } from './fresh-blockers.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
 import { openRunOf, withBase, withLocal, withRunPick } from './task-runs.js';
@@ -65,7 +66,7 @@ export const STATUSES: readonly Status[] = ['empty', 'working', 'waiting', 'appr
 
 export function initialState(maxConcurrent: number): State {
   return {
-    signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent, workers: Array.from({ length: maxConcurrent }, emptyWorker), terminals: [], flows: [], stages: [], transitions: [], workspaces: [], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, trees: {}, tasks: [], activities: [], activityRecords: [], sourceOrder: [], usage: [], budget: {},
+    signal: 'green', signals: SIGNALS_DEFAULTS, maxConcurrent, workers: Array.from({ length: maxConcurrent }, emptyWorker), terminals: [], flows: [], stages: [], transitions: [], workspaces: [], sourceWorkspaces: {}, readBeforeStart: [], workspaceColors: {}, workspaceMachines: {}, commands: {}, syncs: {}, trees: {}, tasks: [], activities: [], activityRecords: [], sourceOrder: [], usage: [], budget: {},
     usageRules: [], disabledRules: [], localCount: 0, deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT,
     rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, // #805
     benchmark: { experiments: [] }, // #458
@@ -143,6 +144,10 @@ function step(state: State, event: HiveEvent): Reduced {
   switch (event.type) {
     case 'boot': return dropCopiesAtBoot(state, boot(state)); // no fill: bootHive polls right after, and the source is the truth; opens on signals.onOpen, a saved red always red (#727), and that poll's fill resumes the tasks in flight (#224)
     case 'poll': return fill(poll(state, event)); // also where a dynamic red ages out: samples leave the window with time, a plan window passes its reset
+    case 'blockersRead': { // #1256: a start read's entry as a re-read, then the stamp the fill's gate reads with the same Date.now() clock
+      const read = none(stampRead(event.entry === undefined ? state : itemRead(state, { source: event.source, itemId: event.itemId, type: 'itemRead', entry: event.entry }), event.source, event.itemId, new Date().toISOString()));
+      return event.fill === false ? read : fill(read); // a manual start's read leaves the start to the route, so its base, workspace and run picks hold
+    }
     case 'itemRead': return afterCommands(state, none(itemRead(state, event))); // #686: a field write's re-read item; once its task changed, the due actions and the fill follow, as after a poll
     case 'blockerSet': return refillIfChanged(state, blockerSet(state, event)); // #56: a removed blocker may free a task a free worker can take
     case 'setMax': return fill(setMax(state, event.max));
@@ -499,8 +504,8 @@ function setStages(state: State, flows: Flow[], moves?: Record<string, string>):
 }
 
 // The Comb's workspaces, each source's default and each workspace's command names and colours, from the config on every save (#179, #180, #300, #78).
-function setWorkspaces(state: State, { workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines }: Extract<HiveEvent, { type: 'setWorkspaces' }>): Reduced {
-  return none(withLocalActivities({ ...state, workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines })); // an activity's workspace and machine (#931) are frozen at its birth (#629)
+function setWorkspaces(state: State, { workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines, readBeforeStart }: Extract<HiveEvent, { type: 'setWorkspaces' }>): Reduced {
+  return none(withLocalActivities({ ...state, workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines, ...(readBeforeStart === undefined ? {} : { readBeforeStart }) })); // an activity's workspace and machine (#931) are frozen at its birth (#629); #1256: an event without the list keeps the state's
 }
 
 // The task with `name` as its workspace, when it may still change and the Comb has it (#179); undefined otherwise. An activity born in

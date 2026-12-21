@@ -6,6 +6,7 @@ import type { Express, Request, Response } from 'express';
 import { activityOf, otherSlugs, } from './activities.js';
 import { createTask, UNKNOWN_STAGE_MESSAGE, UNKNOWN_WORKSPACE_MESSAGE } from './create-task.js';
 import type { ReportRetry } from './source-errors.js';
+import type { StartReads } from './start-reads.js';
 import { branchFor, inFlow, slugFor, canOpenSession, canRemoveCreated, canSetWorkspace, stageOf, type RemovalBlocker, removalBlocker, spawnedRun } from './tasks.js';
 import { taskWorkspace, noWorkspaceReason, noWorkspaceFields, workspaceByName } from './config.js';
 import { workspaceBase } from './fork.js';
@@ -65,6 +66,7 @@ export interface Refusal { status: number; message: string; ref?: CreatedRef; co
 export interface TaskRouteDeps {
   machineFor: MachineFor; // #158: the activity's machine; #159, #160 and #161 read it
   reportRetry: ReportRetry; // #812: a create the source rate limited puts the source in backoff
+  startReads: Pick<StartReads, 'forStart'>; // #1256: a manual start's live read of a task of a read-before-start source, sharing the fill's in-flight reads
   treeWatch: Pick<TreeWatch, 'lease' | 'release' | 'watchNested'>; // #502: the files sidebar's leases; the folder route registers the nested repositories it reads (#1)
   exec: Exec; // git for the base popup (#131) and the delete-activity route (#182, #573); tests inject a fake
   log: Pick<Logger, 'debug' | 'error' | 'info' | 'warn'>; // the transcripts' deletion (#236): a file already gone at debug, a failure at error; the worktree setup's steps at info (#299); a failed create's source words at warn (#772)
@@ -72,7 +74,7 @@ export interface TaskRouteDeps {
    * call time, a POST /settings may have changed them; the source is the live one. */
   requireLive(res: Response): {
     state: State;
-    runtime: { config: Pick<Config, 'accounts' | 'agentArgs' | 'agentEnabled' | 'branch' | 'baseBranch' | 'comb' | 'editor' | 'gitlabHosts'>; sources: ReadonlyMap<string, Pick<Source, 'comments' | 'create'>>; promptsDir: string };
+    runtime: { config: Pick<Config, 'accounts' | 'agentArgs' | 'agentEnabled' | 'branch' | 'baseBranch' | 'comb' | 'editor' | 'gitlabHosts'>; sources: ReadonlyMap<string, Pick<Source, 'comments' | 'create' | 'item'>>; promptsDir: string };
   } | undefined;
   dispatch(event: HiveEvent, size?: TerminalSize): Promise<Effect[]>; // #808: size, the page's grid, reaches only the spawns this event causes
   language(): Language; // the Hive's effective language, the config's else the system's: a kept-both item's " - copy" suffix (#594)
