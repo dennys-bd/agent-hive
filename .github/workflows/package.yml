@@ -42,10 +42,11 @@ on:
 permissions:
   contents: read
 
-# a new push to the same PR supersedes the run in flight; on main this is the only package run most merges get, so it is left to end
+# a new push to the same PR supersedes the run in flight. On main each push has a group of its own: one shared by them all would drop the
+# run waiting behind another, and this is the only package run a merge gets
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   # Builds, installs and exercises the Windows installer (#651, #653): its job lives in package-win.yml, which release.yml calls too (#1162)
