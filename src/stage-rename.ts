@@ -50,9 +50,14 @@ function renamedActivity(a: Activity, stage: Rename, key: Rename): Activity {
 const renamedUsage = (usage: TaskUsage, stage: Rename): TaskUsage =>
   ({ ...usage, parts: usage.parts.map((p) => (p.stage === undefined ? p : { ...p, stage: stage(p.stage) })) });
 
+// #1315: who wrote each document; one written with no known stage has none to rename
+const renamedDocuments = (documents: NonNullable<ActivityRecord['documents']>, stage: Rename): ActivityRecord['documents'] =>
+  Object.fromEntries(Object.entries(documents).map(([kind, write]) => [kind, write.stage === undefined ? write : { ...write, stage: stage(write.stage) }]));
+
 const renamedRecord = (r: ActivityRecord, stage: Rename): ActivityRecord => ({
   ...r, sessions: r.sessions.map((s) => ({ ...s, stages: s.stages.map(stage) })), ...(r.stageRuns === undefined ? {} : { stageRuns: keysRenamed(r.stageRuns, stage) }),
   ...(r.usage === undefined ? {} : { usage: renamedUsage(r.usage, stage) }),
+  ...(r.documents === undefined ? {} : { documents: renamedDocuments(r.documents, stage) }),
 });
 
 /** The state with every stage name and transitionKey under `renames` (old → new), applied once per value; the same object when no value
