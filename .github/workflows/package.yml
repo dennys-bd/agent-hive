@@ -1,0 +1,67 @@
+# The packages, built and smoked (#1317): on every push to main, and on a pull request only when it touches packaging, since they are the
+# slowest jobs and the macOS runner queues. Never make them required checks: one a path filter skipped stays pending and blocks the merge
+name: package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # test/package-paths.test.ts holds this list to the repository
+    paths:
+      # what goes into the package, the native dependencies and the icon electron-builder converts
+      - electron-builder.yml
+      - package.json
+      - pnpm-lock.yaml
+      - assets/icon.png
+      # they write the dist/ that is packaged
+      - tsconfig.json
+      - src/ui/tsconfig.json
+      - vite.config.ts
+      # the install and `pnpm build` run them
+      - scripts/postinstall.mjs
+      - scripts/fetch-drawio.mjs
+      - scripts/build-wsl-helper.mjs
+      # the jobs themselves; release.yml runs its own dry build on a pull request that touches it
+      - .github/workflows/package.yml
+      - .github/workflows/package-win.yml
+      - .github/workflows/package-mac.yml
+      - .github/workflows/package-linux.yml
+      # the daemon the smokes boot from the package, the AppImage from a copy, and the native module it loads
+      - src/run.ts
+      - src/daemon.ts
+      - src/daemon-appimage.ts
+      - src/pty-spawn.ts
+      # Electron's main process: the files that import electron at run time
+      - src/main.ts
+      - src/detached-window.ts
+      - src/main-window-guards.ts
+      - src/notify-viewer.ts
+      - src/window-preload.cts
+
+# nothing here writes back to the repo; the token stays read-only
+permissions:
+  contents: read
+
+# a new push to the same PR supersedes the run in flight; on main this is the only package run most merges get, so it is left to end
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Builds, installs and exercises the Windows installer (#651, #653): its job lives in package-win.yml, which release.yml calls too (#1162)
+  installer:
+    uses: ./.github/workflows/package-win.yml
+    with:
+      smoke: true
+
+  # The macOS dmgs (#1160): their job lives in package-mac.yml, which release.yml calls too (#1162)
+  package-mac:
+    uses: ./.github/workflows/package-mac.yml
+    with:
+      smoke: true
+
+  # The Linux AppImage (#1161): its job lives in package-linux.yml, which release.yml calls too (#1162)
+  package-linux:
+    uses: ./.github/workflows/package-linux.yml
+    with:
+      smoke: true

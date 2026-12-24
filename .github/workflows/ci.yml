@@ -64,7 +64,7 @@ jobs:
     env:
       # nothing here launches Electron; skip the ~100MB binary the postinstall would fetch
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      # the test lanes serve no diagram; the installer job does not skip it, so the installer carries the webapp (#955)
+      # the test lanes serve no diagram; package.yml's jobs do not skip it, so the packages carry the webapp (#955)
       HIVE_SKIP_DRAWIO: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,24 +77,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: ${{ matrix.run }}
-
-  # Builds, installs and exercises the Windows installer (#651, #653): its job lives in package-win.yml, which release.yml calls too (#1162)
-  installer:
-    uses: ./.github/workflows/package-win.yml
-    with:
-      smoke: true
-
-  # The macOS dmgs (#1160): their job lives in package-mac.yml, which release.yml calls too (#1162)
-  package-mac:
-    uses: ./.github/workflows/package-mac.yml
-    with:
-      smoke: true
-
-  # The Linux AppImage (#1161): its job lives in package-linux.yml, which release.yml calls too (#1162)
-  package-linux:
-    uses: ./.github/workflows/package-linux.yml
-    with:
-      smoke: true
 
   # The WSL machine against a real Debian 13 (#948), under WSL 1 and WSL 2: the real wsl.exe pipe, the distro's disk, ConPTY over
   # wsl.exe --exec, the relay across the Windows loopback and a task's start, which the fake wsl.exe of the other lanes cannot prove.
