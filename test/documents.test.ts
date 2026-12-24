@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { documentsOf, resultOf } from '../src/activities.js';
-import { documentProblem, isRead, renderDocument } from '../src/documents.js';
+import { documentProblem, isRead, KIND_NAMES, renderDocument } from '../src/documents.js';
 import { describeEvent } from '../src/log.js';
 import { initialState, reduce } from '../src/orchestrator.js';
 import { loadRecord } from '../src/state-guards.js';
-import type { State, Task, Worker } from '../src/types.js';
+import { DOCUMENT_KINDS, type State, type Task, type Worker } from '../src/types.js';
+import { MESSAGES } from '../src/ui/i18n.js';
 import { activityIdOf, withKeptRecord, withWork } from './fixtures/work.js';
 
 // #1262: the one format of a brief and of a handoff, and the event that records one
@@ -109,4 +110,8 @@ test('documents survive a save and a boot; a malformed entry is dropped alone (#
 
 test('the log names a document\'s kind, never its text (#1262)', () => {
   assert.equal(describeEvent({ type: 'document', ptyId: 'r1', kind: 'design', text: 'secret', at: AT }), 'document pty=r1 design');
+});
+
+test('the details name each kind as its document\'s title does, in lowercase (#1315)', () => {
+  for (const kind of DOCUMENT_KINDS) assert.equal(MESSAGES.en[`document.${kind}`], KIND_NAMES[kind].toLowerCase());
 });

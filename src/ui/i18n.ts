@@ -257,8 +257,10 @@ const en = {
   // #1262: the toast of a failed copy of a document to its source
   'copyFailed.title': 'Could not copy the {document} of {ref} to the source',
   'copyFailed.body': 'The source did not accept the comment. The document is saved in the task; the detail is in hive.log.',
-  'copyFailed.retry': 'try again', 'copyFailed.brief': 'brief', 'copyFailed.designBrief': 'design brief',
-  'copyFailed.design': 'design handoff', 'copyFailed.systemDesign': 'system design handoff',
+  'copyFailed.retry': 'try again',
+  // #1315: the details' briefs and handoffs; the kinds' names are also the toast's
+  'document.title': 'handoffs & briefs', 'document.comment': 'see comment', 'document.copyFailed': 'copy failed', 'document.copyFailedBody': 'the source did not accept the comment',
+  'document.brief': 'brief', 'document.designBrief': 'design brief', 'document.design': 'design handoff', 'document.systemDesign': 'system design handoff', 'document.handoff': 'handoff',
   'approval.merge.already.one': '{list} is already merged and stays so.', 'approval.merge.already.other': '{list} are already merged and stay so.',
   'approval.refusal': 'the merge of #{pr} was refused: {reason}.',
   'approval.refusal.conflict': 'in conflict with {base}', 'approval.refusal.checks': 'a required check failed', 'approval.refusal.permission': 'no write permission on {repo}',
@@ -4551,8 +4553,10 @@ const pt: Record<MessageKey, string> = {
   // #1262: o toast de uma cópia falha de um documento para a source
   'copyFailed.title': 'Não foi possível copiar o {document} de {ref} para a source',
   'copyFailed.body': 'A source não aceitou o comentário. O documento está salvo na tarefa; o detalhe fica no hive.log.',
-  'copyFailed.retry': 'tentar de novo', 'copyFailed.brief': 'brief', 'copyFailed.designBrief': 'brief de design',
-  'copyFailed.design': 'handoff de design', 'copyFailed.systemDesign': 'handoff de system design',
+  'copyFailed.retry': 'tentar de novo',
+  // #1315: os briefs e handoffs dos detalhes; os nomes dos tipos são também os do toast
+  'document.title': 'handoffs e briefs', 'document.comment': 'ver comentário', 'document.copyFailed': 'a cópia falhou', 'document.copyFailedBody': 'a source não aceitou o comentário',
+  'document.brief': 'brief', 'document.designBrief': 'brief de design', 'document.design': 'handoff de design', 'document.systemDesign': 'handoff de system design', 'document.handoff': 'handoff',
   'approval.merge.already.one': '{list} já foi mergeado e continua assim.', 'approval.merge.already.other': '{list} já foram mergeados e continuam assim.',
   'approval.refusal': 'o merge de #{pr} foi recusado: {reason}.',
   'approval.refusal.conflict': 'em conflito com {base}', 'approval.refusal.checks': 'um check obrigatório falhou', 'approval.refusal.permission': 'sem permissão de escrita em {repo}',

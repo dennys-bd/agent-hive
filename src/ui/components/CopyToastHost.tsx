@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { copyOf } from '../../activities';
 import { type CopiedKind, DOCUMENT_KINDS, isCopiedKind, type State, type Task } from '../../types';
-import { act } from '@/components/actions';
+import { act, copyPath } from '@/components/actions';
 import { t } from '@/i18n';
 import { taskRef } from '@/lib/operations-activity';
 import { toast } from '@/lib/toast';
@@ -15,8 +15,8 @@ const failuresOf = (state: State): Failure[] => state.tasks.flatMap((task) => DO
 }));
 
 function tell({ id, task, kind }: Failure, isShown: () => boolean): void {
-  const path = `/tasks/${encodeURIComponent(task.item.itemId)}/documents/${kind}/copy`;
-  toast.error(t('copyFailed.title', { document: t(`copyFailed.${kind}`), ref: taskRef(task) }), {
+  const path = copyPath(task.item.itemId, kind);
+  toast.error(t('copyFailed.title', { document: t(`document.${kind}`), ref: taskRef(task) }), {
     id, description: t('copyFailed.body'), duration: Number.POSITIVE_INFINITY, closeButton: true,
     action: { label: t('copyFailed.retry'), onClick: () => void act(path) },
     // sonner calls this for a toast taken away by the code too: only the user's close marks the failure

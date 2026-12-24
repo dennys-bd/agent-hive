@@ -35,7 +35,7 @@ const STATE: State = withPointedWork({
   disabledRules: [], workspaces: ['hive'], sourceWorkspaces: {}, workspaceColors: {}, workspaceMachines: {}, commands: {}, trees: {}, syncs: {}, deleteActivity: DELETE_ACTIVITY_DEFAULTS,
   shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, terminals: [],
 });
-const panel = (taskId: string) => <DetailPanel state={STATE} selected={{ taskId }} locale="pt-BR" isShown onClose={() => {}} onOpenTask={() => {}} />;
+const panel = (taskId: string, state: State = STATE) => <DetailPanel state={state} selected={{ taskId }} locale="pt-BR" isShown onClose={() => {}} onOpenTask={() => {}} />;
 const SECTIONS = ['árvore', 'relacionamentos', 'pontos de restauração', 'linha do tempo'];
 const opened = (): boolean[] => SECTIONS.map((name) => (screen.getByRole('group', { name }) as HTMLDetailsElement).open);
 // true when `a` comes before `b` in the document
@@ -76,4 +76,18 @@ test('linha do tempo comes right after pontos de restauração, with its closed 
   const timeline = screen.getByRole('group', { name: 'linha do tempo' });
   expect(screen.getByRole('group', { name: 'pontos de restauração' }).nextElementSibling).toBe(timeline);
   expect(timeline.querySelector('summary')).toHaveTextContent('nada registrado ainda'); // setup.ts's empty timeline
+});
+
+test('handoffs e briefs sits between resultados and sessões, and another task starts with its documents closed (#1315)', async () => {
+  const user = userEvent.setup();
+  const state: State = { ...STATE, activityRecords: STATE.activityRecords.map((r) => ({ ...r, result: { brief: 'why' } })) };
+  const { rerender } = render(panel('I1', state));
+  const documents = screen.getByRole('region', { name: 'handoffs e briefs' });
+  expect(before(screen.getByRole('region', { name: 'resultados' }), documents)).toBe(true);
+  expect(before(documents, screen.getByRole('region', { name: 'sessões' }))).toBe(true);
+  const brief = () => screen.getByRole('group', { name: 'brief' }) as HTMLDetailsElement;
+  await user.click(brief().querySelector('summary')!);
+  expect(brief().open).toBe(true);
+  rerender(panel('I0', state));
+  expect(brief().open).toBe(false);
 });
