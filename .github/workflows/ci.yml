@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   ci:
-    # the 2-vCPU runner cannot run the four lanes side by side, so each lane (and each half of the two slow ones) gets its own runner
+    # the 2-vCPU runner cannot run the four lanes side by side, so each lane (and each part of the slow ones) gets its own runner.
+    # Every lane here and in the wsl job is a required check of main's ruleset, by its name (#1317): adding, renaming or removing one
+    # changes the ruleset too, or a pull request waits forever for a check nothing reports
     strategy:
       fail-fast: true
       matrix:
@@ -41,23 +43,30 @@ jobs:
           - lane: vitest-3
             os: ubuntu-latest
             run: pnpm exec vitest run --shard=3/3
-          # the whole node suite but test/benchmark/ on Windows (#655), halved as on Linux; a 5 min test timeout ends a hung test by its
-          # name inside the job's 15
+          # the whole node suite but test/benchmark/ on Windows (#655), in three parts; a 5 min test timeout ends a hung test by its
+          # name inside the job's 15. The Windows lanes are the longest wait of a pull request, so both suites have a part more than on
+          # Linux (#1317)
           - lane: windows-node-1
             os: windows-latest
-            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=1/2 --test-timeout=300000
+            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=1/3 --test-timeout=300000
           - lane: windows-node-2
             os: windows-latest
-            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=2/2 --test-timeout=300000
+            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=2/3 --test-timeout=300000
+          - lane: windows-node-3
+            os: windows-latest
+            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=3/3 --test-timeout=300000
           - lane: windows-vitest-1
             os: windows-latest
-            run: pnpm exec vitest run --shard=1/3
+            run: pnpm exec vitest run --shard=1/4
           - lane: windows-vitest-2
             os: windows-latest
-            run: pnpm exec vitest run --shard=2/3
+            run: pnpm exec vitest run --shard=2/4
           - lane: windows-vitest-3
             os: windows-latest
-            run: pnpm exec vitest run --shard=3/3
+            run: pnpm exec vitest run --shard=3/4
+          - lane: windows-vitest-4
+            os: windows-latest
+            run: pnpm exec vitest run --shard=4/4
     name: ci (${{ matrix.lane }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15 # the suite spawns child processes; a hung one must not hold the runner for hours
