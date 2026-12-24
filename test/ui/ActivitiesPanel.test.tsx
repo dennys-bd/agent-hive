@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type ActivitiesNav, ActivitiesPanel, type ActivitiesPanelProps } from '@/components/ActivitiesPanel';
-import { setLanguage, statusText, t } from '@/i18n';
+import { setLanguage, t } from '@/i18n';
 import type { LocalActivity, TaskActivity } from '@/lib/activities';
 import { readView } from '@/lib/view-state';
 import type { ActivityRecord, Task, Session, Stage, Worker } from '../../src/types';
@@ -46,6 +46,11 @@ const finished = quiet(task('4', 'Task 4', 'hive', 'done'));
 const onCheckout = quiet(task('5', 'Task 5', 'hive', 'done'), true);
 const MANY = [worker, idle, reviewing, finished, onCheckout];
 const stuck = quiet(task('6', 'Task 6', 'hive', 'done'));
+
+// The words taskActivityOf hands the row (#1313)
+const CI = { text: 'esperando CI · 4/6', title: 'CI: 4 de 6', className: 'text-external', dot: 'bg-external' };
+const REVIEW = { text: 'review', className: 'text-review', dot: 'bg-review' };
+const PR = { text: 'PR aberto', className: 'text-external' };
 
 const noop = (): void => {};
 const navOf = (extra: Partial<ActivitiesNav> = {}): ActivitiesNav => ({ newActivity: noop, addWorkspace: noop, ...extra });
@@ -294,28 +299,47 @@ test('excluir todas… confirms the list, deletes each activity in turn, skips t
 
 test('an activity in an external wait, in review or with an open PR and no session at work says so on its status line, worktree shown or not; a stopped one shows nothing (#663, #696, #1268)', async () => {
   const user = userEvent.setup();
-  const outside: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive', 'review')), status: 'external' };
-  const held: TaskActivity = { ...quiet(task('8', 'Task 8', 'hive')), status: 'approval' };
-  const open: TaskActivity = { ...quiet(task('9', 'Task 9', 'hive')), isPrOpen: true };
+  const outside: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive', 'review')), status: 'external', word: CI };
+  const held: TaskActivity = { ...quiet(task('8', 'Task 8', 'hive')), status: 'approval', word: REVIEW };
+  const open: TaskActivity = { ...quiet(task('9', 'Task 9', 'hive')), isPrOpen: true, word: PR };
   render(<ActivitiesPanel {...props({ activities: [outside, held, open, reviewing] })} />);
-  expect(within(row('#7 Task 7')).getByText('espera externa')).toHaveClass('text-external');
+  const ci = within(row('#7 Task 7')).getByText(CI.text);
+  expect(ci).toHaveClass('text-external');
+  expect(ci).toHaveAttribute('title', CI.title);
+  expect(ci.previousElementSibling).toHaveClass('bg-external');
   expect(within(row('#8 Task 8')).getByText('review')).toHaveClass('text-review');
-  expect(within(row('#9 Task 9')).getByText('PR aberto')).toHaveClass('text-external');
+  const pr = within(row('#9 Task 9')).getByText('PR aberto');
+  expect(pr).toHaveClass('text-external');
+  expect(pr.previousElementSibling).toBeNull();
   expect(within(row('#3 Task 3')).queryByText('parada')).not.toBeInTheDocument();
   await openMenu(user, 'opções de hive');
   await user.click(screen.getByRole('menuitemcheckbox', { name: 'mostrar worktree' }));
-  expect(within(row('#7 Task 7')).getByText('espera externa')).toBeInTheDocument();
+  expect(within(row('#7 Task 7')).getByText(CI.text)).toBeInTheDocument();
 });
 
 test('the status line sits between the worktree line and the sessions: its word in its colour, sleeping muted, both as status · sleeping, none without either (#696)', () => {
-  const both: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive')), status: 'approval', sleeping: true };
-  const openAsleep: TaskActivity = { ...quiet(task('9', 'Task 9', 'hive')), isPrOpen: true, sleeping: true };
+  const both: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive')), status: 'approval', word: REVIEW, sleeping: true };
+  const openAsleep: TaskActivity = { ...quiet(task('9', 'Task 9', 'hive')), isPrOpen: true, word: PR, sleeping: true };
   const asleepOnly: TaskActivity = { ...quiet(task('8', 'Task 8', 'hive')), sleeping: true };
   render(<ActivitiesPanel {...props({ activities: [both, openAsleep, asleepOnly, idle] })} />);
-  expect(row('#7 Task 7')).toHaveTextContent(`${statusText('approval')}·${t('session.sleeping')}`);
+  expect(row('#7 Task 7')).toHaveTextContent(`review·${t('session.sleeping')}`);
   expect(row('#9 Task 9')).toHaveTextContent(`PR aberto·${t('session.sleeping')}`);
   expect(within(row('#8 Task 8')).getByText(t('session.sleeping'))).toHaveClass('text-muted-foreground');
   expect(row('#2 Task 2')).not.toHaveTextContent(t('session.sleeping'));
+});
+
+test('a cut word shows in full on hover; grouped by status the heading still says the status (#1313)', async () => {
+  const user = userEvent.setup();
+  const outside: TaskActivity = { ...quiet(task('7', 'Task 7', 'hive')), status: 'external', word: CI };
+  render(<ActivitiesPanel {...props({ activities: [outside] })} />);
+  const word = within(row('#7 Task 7')).getByText(CI.text);
+  Object.defineProperty(word, 'scrollWidth', { configurable: true, value: 200 });
+  Object.defineProperty(word, 'clientWidth', { configurable: true, value: 100 });
+  fireEvent.focus(word.parentElement as HTMLElement);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(CI.text);
+  await openMenu(user, 'opções de hive');
+  await user.click(screen.getByRole('menuitemradio', { name: 'status' }));
+  expect(groupNames('hive')).toEqual(['espera externa']);
 });
 
 test('a task\'s kept terminals hang under its sessions on the guide line, terminal N and sleeping when asleep; a captured session\'s line opens its terminal (#696)', async () => {

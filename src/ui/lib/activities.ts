@@ -7,6 +7,7 @@ import { activityOf, keptTerminalsIn, localActivityId, recordOf, recordsOf, work
 import type { Activity as LiveActivity, ActivityRecord, LaunchPick, Task, TaskPr, Session, SleepCause, SleptRun, Terminal, Worker, State, Status } from '../../types';
 import { type CenterLayout, groupsOf } from '@/lib/center-layout';
 import { localReview, type ReviewKey, taskReview } from '@/lib/review-events';
+import { rowWord, type StateWord } from '@/lib/state-word';
 import { isLive, isPrOpen, taskState } from '@/lib/task-state';
 import type { TaskState } from '@/lib/status';
 
@@ -39,6 +40,7 @@ export interface TaskActivity {
   slept?: SleepingRun[]; // #672: absent reads as none
   terminals?: KeptTerminal[]; sleeping?: boolean; // #696: activitiesOf sets both; a test's literal may leave them out
   status: Exclude<TaskState, 'new'>; isPrOpen?: true; // #1268: stopped with an open PR, which its row says in place of stopped
+  word?: StateWord; // #1313: what the row says it waits for, as the card does; only on approval, an external wait or an open PR
   startedAt?: string; lastStartedAt?: string; worker: boolean;
 }
 
@@ -159,10 +161,12 @@ function taskActivityOf(task: Task, state: Slice): TaskActivity | undefined {
   const workers = workersIn(state.workers, activity.id);
   const current = taskState(task, state); // the task's state (#663): what the border, the groups and the search show
   const starts = workers.flatMap((worker) => (worker.startedAt === undefined ? [] : [worker.startedAt]));
+  const isOpen = isPrOpen(task, state);
+  const isSaid = current === 'approval' || current === 'external' || isOpen;
   return {
     kind: 'task', activity, record, records: recordsOf(state, task.item.itemId), task, runs, slept,
     sessions: taskSessions(activity, runs, workers, kept), terminals, sleeping: isSleeping(runs, kept.length, terminals, slept), status: current === 'new' ? 'empty' : current, // a listed activity's task is never new: it has one
-    ...(isPrOpen(task, state) ? { isPrOpen: true as const } : {}),
+    ...(isOpen ? { isPrOpen: true as const } : {}), ...(isSaid ? { word: rowWord(task, state) } : {}),
     startedAt: oldest(starts), lastStartedAt: newest(starts), worker: workers.some((worker) => !worker.freeSession),
   };
 }
