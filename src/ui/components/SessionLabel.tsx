@@ -23,26 +23,20 @@ export function AgentIcon({ agent, className = MARK }: { agent: AgentId; classNa
   return Icon === undefined ? null : <Icon className={`${className} ${AGENT_COLOR[agent] ?? ''}`} />;
 }
 
-// One 18px line of a box that wraps: the id or title wants REST_CH, so when that no longer fits it wraps whole to a second line the box hides,
-// and the name, which never shrinks together with it, then ends in an ellipsis on its own
-const NAME_LINE = 'flex h-[18px] min-w-0 flex-auto flex-wrap gap-x-1.5 overflow-hidden leading-[18px]';
-
-// Never more than the text has: a box sized by its content is only as wide as the text, so a wider basis would wrap an 8-character id away
-// with room to spare
-const REST_CH = 9;
-const restBasis = (rest: string): string => `${Math.min(REST_CH, rest.length)}ch`;
+// One 18px line that never wraps: a wrapped id or title leaves the line whole, so a narrow sidebar showed none of it instead of its start
+const NAME_LINE = 'flex min-w-0 flex-auto items-baseline gap-x-1.5 overflow-hidden whitespace-nowrap leading-[18px]';
 
 interface SessionNameProps {
   who: SessionIdentity;
   tail?: string; // in the id's place while it is not known
   isPicker?: boolean; // the name in the foreground, the rest muted: what a choice is made by
-  isTight?: boolean; // beside a word that shrinks too (the sidebar's status): the id asks for no room of its own, so it goes before that word is cut
   title?: string; className?: string;
 }
 
-/** A session by its agent's mark (#1267): the mark, its specialized agent's short name or its agent's, then its title or id, which goes first
- * when there is no room. Its tooltip holds the whole identity. */
-export function SessionName({ who, tail, isPicker = false, isTight = false, title = fullIdentity(who), className = '' }: SessionNameProps) {
+/** A session by its agent's mark (#1267): the mark, its specialized agent's short name or its agent's, then its title or id. The name does not
+ * shrink, so the id or title is what ends in an ellipsis when there is no room, and the name only when it alone overflows. Its tooltip holds the
+ * whole identity. */
+export function SessionName({ who, tail, isPicker = false, title = fullIdentity(who), className = '' }: SessionNameProps) {
   const known = idOrTitle(who);
   const rest = known ?? tail;
   return (
@@ -53,7 +47,7 @@ export function SessionName({ who, tail, isPicker = false, isTight = false, titl
         {rest !== undefined && (
           <>
             {' '}
-            <span style={{ flexBasis: restBasis(rest) }} className={`min-w-0 shrink grow truncate ${isTight ? 'w-0' : ''} ${known === undefined ? '' : 'font-mono'} ${isPicker ? 'text-muted-foreground' : ''}`}>{rest}</span>
+            <span className={`min-w-0 flex-[0_1_auto] truncate ${known === undefined ? '' : 'font-mono'} ${isPicker ? 'text-muted-foreground' : ''}`}>{rest}</span>
           </>
         )}
       </span>

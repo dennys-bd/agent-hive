@@ -18,18 +18,14 @@ const PANE: ReviewPane = {
 };
 beforeEach(() => setLanguage('pt'));
 
-test('only a tight name lets its id ask for no room, so a menu sized by its content still shows it (#1267)', () => {
-  const { rerender } = render(<SessionName who={DESIGNER} isTight />);
-  expect(screen.getByText('750fe5b0')).toHaveClass('w-0');
-  rerender(<SessionName who={DESIGNER} />);
-  expect(screen.getByText('750fe5b0')).not.toHaveClass('w-0');
-});
-
-test('the id asks for no more room than its text has, or a box sized by its content would hide it (#1267)', () => {
-  const { rerender } = render(<SessionName who={DESIGNER} />);
-  expect(screen.getByText('750fe5b0').style.flexBasis).toBe('8ch'); // jsdom lays nothing out: the wrap itself is checked in a browser
-  rerender(<SessionName who={{ ...DESIGNER, name: 'redraw the whole sidebar' }} />);
-  expect(screen.getByText('redraw the whole sidebar').style.flexBasis).toBe('9ch');
+test('the id truncates on the name\'s one line: it asks for its text\'s width and gives it up when there is less, never wrapping away (#1310)', () => {
+  render(<SessionName who={DESIGNER} />); // jsdom lays nothing out: the widths are checked in a browser
+  const id = screen.getByText('750fe5b0');
+  expect(id).toHaveClass('min-w-0', 'flex-[0_1_auto]', 'truncate');
+  expect(id.style.flexBasis).toBe('');
+  expect(id.parentElement).toHaveClass('whitespace-nowrap');
+  expect(id.parentElement).not.toHaveClass('flex-wrap');
+  expect(screen.getByText('designer')).toHaveClass('flex-none', 'max-w-full', 'truncate');
 });
 
 test('the mark, the short name and the id, the whole identity in the tooltip; a title takes the id\'s place (#1267)', () => {

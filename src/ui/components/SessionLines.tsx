@@ -31,7 +31,8 @@ export function SessionLine({ who, status, isShown, onOpen, ...rest }: SessionLi
       type="button" aria-current={isShown ? 'true' : undefined} onClick={onOpen} {...rest}
       className={`flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 py-[3px] text-left text-xs ${isShown ? 'bg-card text-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}
     >
-      <SessionName who={who} tail={t('event.starting')} isTight className="flex-auto" />
+      {/* flex-1, a zero basis: the name takes only what the status leaves, so the id is cut before the status word */}
+      <SessionName who={who} tail={t('event.starting')} className="flex-1" />
       <StatusWord status={status} emptyWord="session.sleeping" canShrink />
     </button>
   );
