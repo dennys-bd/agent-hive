@@ -3,7 +3,8 @@ import { renderHook } from '@testing-library/react';
 import { mainRef, useCenterLayouts } from '@/hooks/use-center-layouts';
 import { activitiesOf, activityKey, isTask, type LocalActivity, type TaskActivity } from '@/lib/activities';
 import { readView, resetViewState } from '@/lib/view-state';
-import type { Task, Session, SleptRun, Stage, Terminal, Worker } from '../../src/types';
+import { setLanguage } from '@/i18n';
+import type { ApprovalMerge, Task, Session, SleptRun, Stage, Terminal, Worker } from '../../src/types';
 import { activityIdOf, localPairOf, localPairs, movedWork, withLocal, withPointedWork, withWork, type WithWork } from '../fixtures/work';
 import { initialState } from '../../src/orchestrator';
 import { localActivityId } from '../../src/activities';
@@ -223,4 +224,27 @@ test('a sleeping run is named by its kept session\'s specialized agent, a fresh 
   const activityRecords = [{ id: 'a-I1', taskIds: ['I1'], sessions: [kept(A, { launch: { specializedAgent: 'hive:tdd' } })] }];
   const [own] = activitiesOf(withPointedWork({ tasks: [withSession], workers: [], terminals: [], workspaces: [], activities: [], activityRecords, slept })).filter(isTask);
   expect(own?.slept?.map((s) => [s.run.label, s.run.identity?.specializedAgent, s.launch])).toEqual([['tdd · 11111111', 'hive:tdd', undefined], ['designer', 'hive:designer', launch]]);
+});
+
+test('an activity waiting outside the user or with an open PR carries the card\'s word and colour, a merge under way in review\'s; none while a session works (#1313)', () => {
+  setLanguage('en');
+  const since = T0;
+  const stages: Stage[] = [{ name: 'dev', from: {}, action: 'wait', conditions: ['ci'] }];
+  const prs = [{ url: 'https://github.com/o/r/pull/7', state: 'open' as const }];
+  const of1 = (extra: Partial<WithWork>, conditions = stages[0].conditions, workers: Worker[] = []): TaskActivity => activitiesOf({
+    ...movedWork(withPointedWork({ tasks: [{ ...task(1), worktree: '/w/1', ...extra }], workers, terminals: [], workspaces: [], activities: [], activityRecords: [{ id: 'a-I1', taskIds: ['I1'], sessions: [], prs }] })),
+    stages: [{ ...stages[0], conditions }],
+  }).filter(isTask)[0];
+  const wait = { stage: 'dev', since, passed: [] };
+  const ci = { stage: 'dev', since, reran: [] };
+  expect(of1({ wait, ci: { ...ci, done: 4, total: 6 } }).word).toMatchObject({ text: 'waiting for CI · 4/6', className: 'text-external', dot: 'bg-external' });
+  expect(of1({ wait }, ['reviews']).word?.text).toBe('waiting for reviews');
+  expect(of1({ wait }, ['merge']).word?.text).toBe('waiting for merge');
+  expect(of1({ wait, ci: { ...ci, noRerun: true } }).word).toMatchObject({ text: 'CI failed', className: 'text-destructive' });
+  const merging = (state: ApprovalMerge['state'], pr: Partial<ApprovalMerge['prs'][number]>) =>
+    of1({ approval: { since, merge: { state, prs: [{ url: prs[0].url, method: 'squash', head: 'a'.repeat(40), state: 'merging', ...pr }] } } }, []).word;
+  expect(merging('running', {})).toMatchObject({ className: 'text-review', dot: 'bg-review' });
+  expect(merging('running', { state: 'checks' })).toMatchObject({ className: 'text-external', dot: 'bg-external' });
+  expect(merging('refused', { state: 'refused', refusal: 'conflict' })).toMatchObject({ text: 'merge refused', className: 'text-destructive' });
+  expect(of1({}, [], [worker('s1', 'I1')]).word).toBeUndefined();
 });

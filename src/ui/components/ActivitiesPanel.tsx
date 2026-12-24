@@ -5,7 +5,6 @@ import { taskLabel, resolveWorkspace } from '../../tasks';
 import { localWorker } from '../../local-sessions.js';
 import { displayBinding } from '../../shortcuts';
 import type { Task, Session, Worker, Flow } from '../../types';
-import type { TaskState } from '@/lib/status';
 import { ActivityGroupList } from '@/components/ActivityGroups';
 import { useBranches } from '@/components/QuickDialogs';
 import { LocalRunLine, LocalSessionLines, localLines, TaskSessionLine } from '@/components/SessionLines';
@@ -18,7 +17,9 @@ import { t } from '@/i18n';
 import { type Activity, isTask, type LocalActivity, localKey, mergedRuns, type TaskActivity, type TaskActivitySession } from '@/lib/activities';
 import { useWorkspaceView, type WorkspaceView } from '@/lib/activities-view';
 import { groupActivities, workspaceSummary } from '@/lib/activity-groups';
+import { CutTitle } from '@/lib/cut-title';
 import { binding, isMac } from '@/lib/shortcut-bindings';
+import type { StateWord } from '@/lib/state-word';
 import { compact } from '@/lib/usage';
 import { useWorktreeStates, type WorktreeState, worktreeText } from '@/lib/worktree-states';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
@@ -87,16 +88,23 @@ function WorktreeLine({ branch, state }: { branch?: string; state?: WorktreeStat
   );
 }
 
-// The activity's own line (#663, #696, #1268), between the worktree line and the sessions: review, an external wait or an open PR in its colour,
-// sleeping muted (it is not a status), both as `<status> · sleeping`; none of them, no line
-function StatusLine({ status, isPrOpen, isSleeping }: { status?: TaskState; isPrOpen: boolean; isSleeping: boolean }) {
-  const hasWord = status !== undefined || isPrOpen;
-  if (!hasWord && !isSleeping) return null;
+// The activity's own line (#663, #696, #1268), between the worktree line and the sessions: review, an external wait or an open PR in the card's
+// words and colour (#1313), cut ones in full on hover; sleeping muted (it is not a status), both as `<word> · sleeping`; none, no line
+function StatusLine({ word, isSleeping }: { word?: StateWord; isSleeping: boolean }) {
+  const wordRef = useRef<HTMLSpanElement>(null);
+  if (word === undefined && !isSleeping) return null;
   return (
     <span className="flex w-full min-w-0 items-center gap-1.5 text-xs">
-      {hasWord && <StatusWord status={status ?? 'empty'} isPrOpen={isPrOpen} />}
-      {hasWord && isSleeping && <span className="text-muted-foreground">·</span>}
-      {isSleeping && <span className="text-muted-foreground">{t('session.sleeping')}</span>}
+      {word && (
+        <CutTitle text={word.text} cutRef={wordRef}>
+          <span className="flex min-w-0 items-center gap-[5px]">
+            {word.dot !== undefined && <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${word.dot}`} />}
+            <span ref={wordRef} title={word.title} className={`min-w-0 truncate ${word.className}`}>{word.text}</span>
+          </span>
+        </CutTitle>
+      )}
+      {word && isSleeping && <span className="shrink-0 text-muted-foreground">·</span>}
+      {isSleeping && <span className="shrink-0 text-muted-foreground">{t('session.sleeping')}</span>}
     </span>
   );
 }
@@ -170,8 +178,6 @@ function ActivityEntry({ activity, isSelected, worktree, showWorktree, isCollaps
   const id = task.item.itemId;
   const lines = lineCount(activity);
   const isHidden = isCollapsed && lines > 0;
-  // Approval and the external wait are the task's state once no session works (#663, #1268): no session line says them, so the row does
-  const ended = activity.status === 'approval' || activity.status === 'external' ? activity.status : undefined;
   // the detail's total: the working time, the waiting left out (#248); its own activity is what its workers point at (#629)
   const total = taskTotals({ workers, activities: [activity.activity], activityRecords: activity.records }, task, Date.now());
   const row = (
@@ -186,7 +192,8 @@ function ActivityEntry({ activity, isSelected, worktree, showWorktree, isCollaps
         <span className="shrink-0 whitespace-nowrap text-muted-foreground text-xs">{compact(total.ms - total.waitingMs)}</span>
       </span>
       {showWorktree && <WorktreeLine branch={activity.activity.branch} state={worktree} />}
-      <StatusLine status={ended} isPrOpen={activity.isPrOpen === true} isSleeping={activity.sleeping === true} />
+      {/* approval, the external wait and an open PR are the task's state once no session works (#663, #1268): no session line says them */}
+      <StatusLine word={activity.word} isSleeping={activity.sleeping === true} />
     </button>
   );
   return (
