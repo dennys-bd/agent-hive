@@ -22,7 +22,7 @@ test('a live line reads its run\'s type and id with the identity in the tooltip,
   expect(line()).toHaveTextContent(/^designer 750fe5b0trabalhando$/);
   expect(screen.getByTitle('claude · hive:designer · 750fe5b0')).toBeInTheDocument();
   expect(screen.getByText('trabalhando')).toHaveClass('min-w-[46px]');
-  expect(screen.getByText('750fe5b0')).toHaveClass('w-0'); // the id gives way first, then the status word, the type last
+  expect(screen.getByTitle('claude · hive:designer · 750fe5b0')).toHaveClass('flex-1', 'min-w-0'); // the name takes only what the status leaves (#1310)
 });
 
 test('a sleeping line of a task and a stopped local one read the kept session\'s type (#1267)', () => {
