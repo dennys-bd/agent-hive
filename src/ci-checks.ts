@@ -11,7 +11,8 @@ import type { CiCheck, CiChecks, CiPrRead, PrReviewsRead, Stage, StageCiCheck } 
  * with the head's oid, its check suites (#854) and each check run's workflow run and suite creation (#598); then its reviews (#1184): GitHub's
  * decision and the latest opinion of each reviewer who can write, so a stranger on a public repository neither approves nor asks. */
 // ponytail: the last 100 commits only (#669): a PR with more is judged on its last 100; page `signatures` when one shows up
-export const CI_FIELDS = 'mergeable baseRefName mergeStateStatus baseRef { refUpdateRule { requiredStatusCheckContexts requiresSignatures } rules(first: 100) { nodes { type } } } '
+export const CI_FIELDS = 'mergeable baseRefName mergeStateStatus baseRef { refUpdateRule { requiredStatusCheckContexts requiresSignatures } '
+  + 'rules(first: 100) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } } '
   + 'repository { viewerPermission workflows: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name } } } } '
   + 'signatures: commits(last: 100) { nodes { commit { oid signature { isValid } } } } '
   + rollupFields(`oid ${SUITE_FIELDS} `, ' checkSuite { createdAt workflowRun { databaseId } }')
@@ -45,10 +46,22 @@ function headOf(alias: Alias): string | undefined {
 const ruleOf = (alias: Alias): Record<string, unknown> | undefined =>
   (isObject(alias.baseRef) && isObject(alias.baseRef.refUpdateRule) ? alias.baseRef.refUpdateRule : undefined);
 
-// The base branch's required check names, branch protection and rulesets alike; absent when the branch protects none
+// #1317: the check names the base's rulesets require: refUpdateRule is null for an admin on a ruleset-only branch, as for signatures (#669)
+function rulesetChecks(alias: Alias): string[] {
+  const rules = isObject(alias.baseRef) ? nodesOf(alias.baseRef.rules) : [];
+  return rules.flatMap((rule) => {
+    const parameters: Record<string, unknown> = isObject(rule) && rule.type === 'REQUIRED_STATUS_CHECKS' && isObject(rule.parameters) ? rule.parameters : {};
+    const checks: unknown[] = Array.isArray(parameters.requiredStatusChecks) ? parameters.requiredStatusChecks : [];
+    return checks.flatMap((check) => (isObject(check) && typeof check.context === 'string' ? [check.context] : []));
+  });
+}
+
+// The base branch's required check names, branch protection and rulesets alike, each once; absent when neither shows any
 function requiredOf(alias: Alias): { required?: string[] } {
   const names = ruleOf(alias)?.requiredStatusCheckContexts;
-  return Array.isArray(names) ? { required: names.filter((n): n is string => typeof n === 'string') } : {};
+  const ruled = rulesetChecks(alias);
+  if (!Array.isArray(names)) return ruled.length > 0 ? { required: [...new Set(ruled)] } : {};
+  return { required: [...new Set([...names.filter((n): n is string => typeof n === 'string'), ...ruled])] };
 }
 
 // #11: a repository with no workflow file on its default branch runs no Actions, so a PR there with no checks holds nothing. Only a read answer
