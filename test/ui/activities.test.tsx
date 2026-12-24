@@ -243,8 +243,8 @@ test('an activity waiting outside the user or with an open PR carries the card\'
   expect(of1({ wait, ci: { ...ci, noRerun: true } }).word).toMatchObject({ text: 'CI failed', className: 'text-destructive' });
   const merging = (state: ApprovalMerge['state'], pr: Partial<ApprovalMerge['prs'][number]>) =>
     of1({ approval: { since, merge: { state, prs: [{ url: prs[0].url, method: 'squash', head: 'a'.repeat(40), state: 'merging', ...pr }] } } }, []).word;
-  expect(merging('running', {})).toMatchObject({ className: 'text-review', dot: 'bg-review' });
-  expect(merging('running', { state: 'checks' })).toMatchObject({ className: 'text-external', dot: 'bg-external' });
+  expect(merging('running', {})).toMatchObject({ text: 'merging…', className: 'text-review', dot: 'bg-review' });
+  expect(merging('running', { state: 'checks' })).toMatchObject({ text: 'waiting for checks', className: 'text-external', dot: 'bg-external' });
   expect(merging('refused', { state: 'refused', refusal: 'conflict' })).toMatchObject({ text: 'merge refused', className: 'text-destructive' });
   expect(of1({}, [], [worker('s1', 'I1')]).word).toBeUndefined();
 });
