@@ -36,3 +36,5 @@ export function loadMessage(file: DrawioFile): Record<string, unknown> {
 
 /** After a preset's load (spike probe 5): libavoid routes the edges around the nodes the preset placed. Never `merge`. */
 export const ROUTE_EDGES = { action: 'layout', layouts: 'libavoid' } as const;
+
+// A throwaway line: this branch only measures the checks of a pull request that does not touch packaging.
