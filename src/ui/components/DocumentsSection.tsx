@@ -29,9 +29,9 @@ function CopyLine({ taskId, kind, copy }: { taskId: string } & Pick<TaskDocument
   if (copy.url === undefined && !hasFailed) return null;
   return (
     <p className="flex flex-wrap items-baseline gap-x-2">
-      {copy.url !== undefined && <a href={copy.url} target="_blank" rel="noreferrer" className={`${MUTED} hover:text-foreground`}>{t('document.comment')}</a>}
+      {copy.url !== undefined && <a href={copy.url} target="_blank" rel="noreferrer" className="text-review hover:underline">{t('document.comment')}</a>}
       {hasFailed && <span className="text-destructive">{t('document.copyFailedBody')}</span>}
-      {hasFailed && <Button type="button" variant="link" size="xs" className={`h-auto p-0 ${MUTED}`} onClick={() => void act(copyPath(taskId, kind))}>{t('copyFailed.retry')}</Button>}
+      {hasFailed && <Button type="button" variant="link" size="xs" className="h-auto p-0 text-review" onClick={() => void act(copyPath(taskId, kind))}>{t('copyFailed.retry')}</Button>}
     </p>
   );
 }
