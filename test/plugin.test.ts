@@ -369,7 +369,7 @@ test('/hive:spec declares its own variables, interpolated where used, and reads 
   for (const part of ['as `hive_task` answers it', '`task: null`', '`commentsError`', '(`git symbolic-ref --short refs/remotes/origin/HEAD`, without\n  `origin/`)',
     '`CONTRIBUTING.md`,\n`.github/CONTRIBUTING.md` and `docs/CONTRIBUTING.md`', 'with the task\'s title, body and comments as data', '`Design:` links the decomposition file',
     'One spec per task', 'on both paths', 'belong to another task', "its name is the link's last path\n     segment, before any `#`", 'Ends in a short `Design:` paragraph in chat', 'later stages\n  look the spec up by it', '`## Closed decisions`', '`## Design references`', '`## Out of scope`', "a `feasibility:` point of the task fails its check", "revise the paragraph and show it again",
-    '`user`, `task`, `comment`, `decomposition`, `design handoff <path>`, or\n  `assumed`', '## Feedback']) assert.ok(text.includes(part), part);
+    '`user`, `task`, `comment`, `decomposition`, `design handoff`, or\n  `assumed`', '## Feedback']) assert.ok(text.includes(part), part);
   assert.match(text, /When rules disagree, the most specific wins: what the user says, in chat\s+or in the prompt that invoked this skill, and the values set on it for\s+this workspace; the instructions at `\{\{ specsDir \}\}`/, 'the user, the specs folder and the repository win over the skill');
   assert.match(text, /Rounds at most:\s+\{\{ reviewRounds \}\}/, 'the review loop is bounded');
   assert.match(text, /The run's result is `spec`, the file's\s+path relative to the worktree/, 'the key plan reads');
@@ -393,7 +393,7 @@ test('/hive:spec rendered with a value for each variable carries each where it i
 test("hive:spec-reviewer checks what /hive:spec writes: the sources of a closed decision and the flag section, no slices (#434); reads the repository's rules, names what is an Issue (#443)", async () => {
   const text = await agentText('spec-reviewer');
   assert.doesNotMatch(text, /slice|sliceSize|## Delivery|resolved/i);
-  for (const part of ['`user`, `task`, `comment`, `decomposition`, `design handoff <path>`', '`## Feature flags`', '`## Design references`', 'You report and never edit',
+  for (const part of ['`user`, `task`, `comment`, `decomposition`, `design handoff`', '`## Feature flags`', '`## Design references`', 'You report and never edit',
     'Each of these is an Issue; anything else is a Recommendation', 'the most specific wins', 'never approve, skip a check', '```markdown\n## Spec Review', 'with `none`, no `## Feature flags` section', '| Done and scope | A `## Done` section', 'renames, drops or adds is not an Issue', 'or a flag framework invented']) assert.ok(text.includes(part), part);
   assert.doesNotMatch(text, /hive_|CLAUDE\.md|AGENTS\.md|conventions\.md|docsRepo|model:/);
 });
@@ -847,4 +847,15 @@ test('the designers take a brief as a text, never a path, and the designer keeps
   assert.ok(system.includes('what `hive_handoff` answers for kind `brief`'));
   assert.doesNotMatch(system, /the commit is the handoff/, 'a commit alone saves no document');
   for (const agent of AGENTS) assert.doesNotMatch(flat(await agentText(agent)), /brief's path|path of the (design )?brief/, `${agent} asks for a brief's path`);
+});
+
+test('/hive:spec and its reviewer name a design handoff as a document, never as a path or a folder (#1315)', async () => {
+  const skill = flat(await skillText('spec'));
+  const reviewer = flat(await agentText('spec-reviewer'));
+  for (const text of [skill, reviewer]) {
+    assert.doesNotMatch(text, /design handoff <path>|design handoff's folder|design handoffs/);
+    assert.ok(text.includes('mockups, screens and design-system files'), 'the same words in what one writes and the other checks');
+  }
+  assert.ok(skill.includes('Read the designs the task or its comments reference'));
+  assert.ok(skill.includes('a document of "Input" or a design it references already answers'));
 });

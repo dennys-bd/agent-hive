@@ -20,9 +20,9 @@ Read the repository's agent instructions file too, the one at the spec's folder 
 | Clarity | Requirements ambiguous enough to cause someone to build the wrong thing |
 | Scope | Focused enough for a single plan — not covering multiple independent subsystems |
 | YAGNI | Behaviour no row of `## Closed decisions` or line of `## Done` asks for, over-engineering |
-| Closed decisions | A `## Closed decisions` table whose every row has a reason and names where its answer came from — `user`, `task`, `comment`, `decomposition`, `design handoff <path>` — or says `assumed` |
+| Closed decisions | A `## Closed decisions` table whose every row has a reason and names where its answer came from — `user`, `task`, `comment`, `decomposition`, `design handoff` — or says `assumed` |
 | Feature flags | When `featureFlags` is `always`, a `## Feature flags` section naming the flag each new behaviour ships behind, written the way the repository already writes one, with no flag framework invented; with `none`, no `## Feature flags` section |
-| Design references | A `## Design references` section listing the mockups, design handoffs and design-system files the task uses, or saying `None` |
+| Design references | A `## Design references` section listing the mockups, screens and design-system files the task uses, or saying `None` |
 | Done and scope | A `## Done` section whose criteria a person can run, and a `## Out of scope` section |
 
 ## Calibration
