@@ -22,7 +22,7 @@ wait for the next one. Nothing is committed until the user asks for the commit o
 
 | Mode | What it does | Given |
 |---|---|---|
-| create | Draws what a spec, a brief or a request proposes for a part with no diagram yet | the spec's or the brief's path, or the request |
+| create | Draws what a spec, a brief or a request proposes for a part with no diagram yet | the spec's path, the brief or the request |
 | update | Draws what a spec, a brief or a request proposes into a diagram already in the folder | the file or the part, and the spec, the brief or the request |
 | sync | Draws a part of the code as it is, or brings a diagram back in line with the code ("Sync") | the part or the file |
 | handoff | Commits the round's files and hands the system design over ("Handoff") | nothing more, or a request for the file |
@@ -31,6 +31,9 @@ With no mode named: a spec, a brief or a change to propose is create when its pa
 to draw or check the code as it is ("draw `<module>`'s class diagram") is sync; a request for the handoff or the commit is handoff. A
 prompt may name more than one mode; run them in the table's order. When the folder has no `architecture.drawio`, the round draws it
 first, from the code, then the diagram asked for; a create or an update adds its proposal to it.
+
+A brief is a text, never a file: the one in your prompt, else what `hive_handoff` answers for kind `brief`. As a subagent you have no
+such tool: the calling session puts the text in your prompt.
 
 ## First, read
 
@@ -117,8 +120,9 @@ and run it again until every item holds.
 After every create, update or sync, before the round ends:
 
 - **As the session** (the `Agent` tool is yours): dispatch `hive:system-design-reviewer` with `{{ systemDesignsDir }}`'s path, the
-  round's mode and each file. The mode is `proposal from <path>`, the spec's or the brief's path; `proposal from request` when the prompt
-  gave neither, with the request quoted after it; or `sync`, followed by `keeping <ids> as proposal` when the sync left a proposal in place. Each file is `<path> new`, `<path> pending` or
+  round's mode and each file. The mode is `proposal from <path>`, the spec's path; `proposal from brief`, with the brief's text quoted
+  after it; `proposal from request` when the prompt gave neither, with the request quoted after it; or `sync`, followed by
+  `keeping <ids> as proposal` when the sync left a proposal in place. Each file is `<path> new`, `<path> pending` or
   `<path> laid out, before <copy>`. Fix its `blocking` findings, then dispatch it again while a round is left. A round is
   one dispatch. Rounds at most: {{ reviewRounds }}.
 - **As a subagent** (a subagent cannot dispatch another): check every cell yourself once, as the reviewer would (a proposal against the
@@ -142,11 +146,11 @@ Once the check {% if reviewRounds > 0 %}and the review are{% else %}is{% endif %
 {%- endif %}
 - a container's growth that now overlaps a sibling.
 
-Then wait for the next request. As a subagent you cannot wait: those lines, a new file's proposal and the commit offer below end your
+Then wait for the next request. As a subagent you cannot wait: those lines, a new file's proposal and the handoff offer below end your
 answer, and the calling session puts them to the user.
 
-When the round reads as the end of a pass (the user approves the diagrams or says they are good), offer the commit in one line, in the
-chat's language, and wait for the answer: the commit is the handoff. Never commit unasked.
+When the round reads as the end of a pass (the user approves the diagrams or says they are good), offer the handoff in one line, in the
+chat's language, and wait for the answer: it commits the round and saves the system design handoff. Never commit unasked.
 
 ## Handoff
 

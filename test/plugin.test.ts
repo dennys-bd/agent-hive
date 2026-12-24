@@ -770,7 +770,7 @@ test('hive:system-designer rendered with a value for each variable carries each 
 test('hive:system-designer writes new diagrams pending, never marks a laid-out one again, dispatches its reviewer and names no Hive MCP tool (#957)', async () => {
   const text = await agentText('system-designer');
   for (const part of [`${PLUGIN_ROOT}/reference/system-design.md`, 'hive:system-design-reviewer', '`hive-layout`', '`<hive-mermaid>`',
-    'Never add `hive-layout` or `<hive-mermaid>` to a laid-out file', 'Rounds at most: {{ reviewRounds }}', 'Never commit unasked', 'offer the commit in one line', '## How a round ends']) {
+    'Never add `hive-layout` or `<hive-mermaid>` to a laid-out file', 'Rounds at most: {{ reviewRounds }}', 'Never commit unasked', 'offer the handoff in one line', '## How a round ends']) {
     assert.ok(text.includes(part), part);
   }
   assert.match(text, /When rules disagree, the most specific wins: what the user says in the round; the instructions at `\{\{ systemDesignsDir \}\}`;/, 'the repository and its folder win over the plugin\'s rules');
@@ -792,7 +792,7 @@ test('reference/system-design.md draws a task\'s proposal in place, with no mark
 test('hive:system-design-reviewer takes the round\'s mode and reads a proposal against its spec or brief, a sync against the code (#743)', async () => {
   const text = await agentText('system-design-reviewer');
   const prose = flat(text);
-  for (const part of ['`proposal from <path>`', '`proposal from request`', '`sync`', '### Proposal', '### Sync', 'left undrawn', 'never a command that writes']) assert.ok(prose.includes(part), part);
+  for (const part of ['`proposal from <path>`', '`proposal from brief`', '`proposal from request`', '`sync`', '### Proposal', '### Sync', 'left undrawn', 'never a command that writes']) assert.ok(prose.includes(part), part);
   const { description = '' } = frontmatter(text);
   for (const word of ['proposal', 'sync']) assert.ok(description.includes(word), `its description names ${word}`);
 });
@@ -802,7 +802,7 @@ test('hive:system-designer has four modes, draws a proposal into the living diag
   const prose = flat(text);
   for (const mode of ['create', 'update', 'sync', 'handoff']) assert.match(text, new RegExp(`^\\| ${mode} \\|`, 'm'), `${mode} is a mode`);
   for (const part of ['## Existing work first', '## Sync', '## Handoff', '`{{ systemDesignsDir }}/system-design-handoff.md`',
-    'No mark tells a proposed part from a built one', "wait for the user's answer before writing it", '`proposal from request`', 'Only when the request asks for a file']) assert.ok(prose.includes(part), part);
+    'No mark tells a proposed part from a built one', "wait for the user's answer before writing it", '`proposal from brief`', '`proposal from request`', 'Only when the request asks for a file']) assert.ok(prose.includes(part), part);
   assert.match(text, /save it with `hive_handoff`, kind `systemDesign`/, 'the Hive writes the format (#1262)');
   assert.doesNotMatch(text, /## System design handoff:/, 'the system designer describes no format');
   assert.doesNotMatch(text, /^## Commit$/m, 'the commit is part of the handoff');
@@ -836,3 +836,15 @@ test('hive:design-reviewer takes the living folder and the round\'s screens, and
   assert.doesNotMatch(await agentText('designer'), /[^`]the handoff[^`]|the design folder/, 'the designer names the design handoff and the designs folder as the glossary does');
 });
 
+
+test('the designers take a brief as a text, never a path, and the designer keeps no second format (#1315)', async () => {
+  const designer = flat(await agentText('designer'));
+  assert.equal(designer.split('**A file.**').length - 1, 1, 'one paragraph on design-handoff.md');
+  assert.equal(designer.split('## Other documents').length - 1, 1);
+  assert.doesNotMatch(designer, /## Open findings|## Verification|\*\*By default\.\*\*/, 'the Hive writes the format');
+  for (const part of ['what `hive_handoff` answers for kind `designBrief`', 'the spec or the design brief (create, update)', 'a spec\'s path or a design brief means create']) assert.ok(designer.includes(part), part);
+  const system = flat(await agentText('system-designer'));
+  assert.ok(system.includes('what `hive_handoff` answers for kind `brief`'));
+  assert.doesNotMatch(system, /the commit is the handoff/, 'a commit alone saves no document');
+  for (const agent of AGENTS) assert.doesNotMatch(flat(await agentText(agent)), /brief's path|path of the (design )?brief/, `${agent} asks for a brief's path`);
+});
