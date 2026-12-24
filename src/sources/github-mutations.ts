@@ -43,10 +43,10 @@ export function labelsMutation(op: 'addLabelsToLabelable' | 'removeLabelsFromLab
 }`;
 }
 
-// A document's comment (#1262): its node id is what the Hive keeps to edit it
+// A document's comment (#1262): its node id is what the Hive keeps to edit it, and its url to link it (#1315)
 export const ADD_DOCUMENT = `mutation($id: ID!, $body: String!) {
-  addComment(input: { subjectId: $id, body: $body }) { commentEdge { node { id } } }
+  addComment(input: { subjectId: $id, body: $body }) { commentEdge { node { id url } } }
 }`;
 export const EDIT_DOCUMENT = `mutation($id: ID!, $body: String!) {
-  updateIssueComment(input: { id: $id, body: $body }) { issueComment { id } }
+  updateIssueComment(input: { id: $id, body: $body }) { issueComment { id url } }
 }`;

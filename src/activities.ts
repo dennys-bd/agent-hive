@@ -45,13 +45,19 @@ export function resultOf(state: Pick<State, 'activityRecords'>, taskId: string):
 /** Every PR the task's activities opened, oldest record first (#207). */
 export const prsOf = (state: Pick<State, 'activityRecords'>, taskId: string): TaskPr[] => recordsOf(state, taskId).flatMap((r) => r.prs ?? []);
 
+/** A copy's comment alone, and its failure alone (#1315): a link is never read beside another comment, nor a mark beside another failure. */
+export const commentPart = ({ commentId, url }: DocumentCopy): DocumentCopy =>
+  (commentId === undefined ? {} : { commentId, ...(url === undefined ? {} : { url }) });
+export const failurePart = ({ failedAt, isDismissed }: DocumentCopy): DocumentCopy =>
+  (failedAt === undefined ? {} : { failedAt, ...(isDismissed === undefined ? {} : { isDismissed }) });
+
 /** What is known of a document's copy (#1262), over all the task's records: the newest comment, so a new activity edits the same one, and the
- * failure still shown, when there is one. */
+ * last failure, when no copy worked since. */
 export function copyOf(state: Pick<State, 'activityRecords'>, taskId: string, kind: CopiedKind): DocumentCopy {
   const copies = recordsOf(state, taskId).flatMap((r) => r.copies?.[kind] ?? []);
-  const commentId = copies.flatMap((c) => c.commentId ?? []).at(-1);
-  const failedAt = copies.flatMap((c) => c.failedAt ?? []).at(-1);
-  return { ...(commentId === undefined ? {} : { commentId }), ...(failedAt === undefined ? {} : { failedAt }) };
+  const comment = copies.filter((c) => c.commentId !== undefined).at(-1) ?? {};
+  const failure = copies.filter((c) => c.failedAt !== undefined).at(-1) ?? {};
+  return { ...commentPart(comment), ...failurePart(failure) };
 }
 
 /** A brief or a handoff of the task (#1315). stage and at: absent on a text the Hive did not see written. copy: always empty on the session handoff. */

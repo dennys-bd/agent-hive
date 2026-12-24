@@ -8,9 +8,10 @@ import { toast } from '@/lib/toast';
 
 interface Failure { id: string; task: Task; kind: CopiedKind; failedAt: string }
 
+// #1315: a failure the user closed has no toast, in any window; the document in the details still says it
 const failuresOf = (state: State): Failure[] => state.tasks.flatMap((task) => DOCUMENT_KINDS.filter(isCopiedKind).flatMap((kind) => {
-  const { failedAt } = copyOf(state, task.item.itemId, kind);
-  return failedAt === undefined ? [] : [{ id: `copy:${task.item.itemId}:${kind}`, task, kind, failedAt }];
+  const { failedAt, isDismissed } = copyOf(state, task.item.itemId, kind);
+  return failedAt === undefined || isDismissed ? [] : [{ id: `copy:${task.item.itemId}:${kind}`, task, kind, failedAt }];
 }));
 
 function tell({ id, task, kind }: Failure, isShown: () => boolean): void {
@@ -18,7 +19,7 @@ function tell({ id, task, kind }: Failure, isShown: () => boolean): void {
   toast.error(t('copyFailed.title', { document: t(`copyFailed.${kind}`), ref: taskRef(task) }), {
     id, description: t('copyFailed.body'), duration: Number.POSITIVE_INFINITY, closeButton: true,
     action: { label: t('copyFailed.retry'), onClick: () => void act(path) },
-    // sonner calls this for a toast taken away by the code too: only the user's close clears the failure
+    // sonner calls this for a toast taken away by the code too: only the user's close marks the failure
     onDismiss: () => { if (isShown()) void act(path, undefined, 'DELETE'); },
   });
 }

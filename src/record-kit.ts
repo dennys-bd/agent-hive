@@ -1,4 +1,4 @@
-import { activityOf, activityOfWorker, addUsage, heldRun, recordOf, recordsOf, recordWithSession, taskOfWorker, usageOf, withActivity, withRecord } from './activities.js';
+import { activityOf, activityOfWorker, addUsage, commentPart, heldRun, recordOf, recordsOf, recordWithSession, taskOfWorker, usageOf, withActivity, withRecord } from './activities.js';
 import type { Reduced } from './reducer-kit.js';
 import { NO_USAGE, inFlow, runTime, sessionsOf, taskId, titled, workersOf } from './tasks.js';
 import { type RecordedValue, recordedIssues } from './decomposition.js';
@@ -122,9 +122,17 @@ export function withCopy(state: State, id: string, kind: CopiedKind, change?: Do
   return records.reduce((next, record) => {
     const held = record.copies?.[kind];
     if (record.id !== target?.id && held?.failedAt === undefined) return next;
-    const kept: DocumentCopy = held?.commentId === undefined ? {} : { commentId: held.commentId };
+    const kept = commentPart(held ?? {});
     return withRecord(next, { ...record, copies: { ...record.copies, [kind]: { ...kept, ...(record.id === target?.id ? change : {}) } } });
   }, state);
+}
+
+/** The failure of the task's `kind` marked as closed by the user (#1315), in whichever record holds it; the document goes on saying it. */
+export function withCopyDismissed(state: State, id: string, kind: CopiedKind): State {
+  const holder = recordsOf(state, id).filter((r) => r.copies?.[kind]?.failedAt !== undefined).at(-1);
+  if (holder === undefined) return state;
+  const marked: DocumentCopy = { ...holder.copies?.[kind], isDismissed: true };
+  return withRecord(state, { ...holder, copies: { ...holder.copies, [kind]: marked } });
 }
 
 /** A decomposed goal made an epic by the write that created its sub-issues (#556), stamped as the GitHub adapter stamps one (asEpic). The

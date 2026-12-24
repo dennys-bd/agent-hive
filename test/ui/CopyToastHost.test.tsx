@@ -59,3 +59,15 @@ test('a failure gone from the state takes its toast away, and that is no close o
   onDismiss?.({ id: 'copy:I1:brief' }); // sonner calls it for a toast the code takes away too
   expect(sent()).toEqual([]);
 });
+
+test('a closed failure stays closed after a broadcast and a remount; a new failure shows again (#1315)', () => {
+  const closed = stateOf({ design: { failedAt: FIRST, isDismissed: true } });
+  const { rerender, unmount } = render(<CopyToastHost state={stateOf({ design: { failedAt: FIRST } })} />);
+  rerender(<CopyToastHost state={closed} />);
+  rerender(<CopyToastHost state={{ ...closed }} />);
+  unmount();
+  const again = render(<CopyToastHost state={closed} />);
+  expect(shown()).toHaveLength(1);
+  again.rerender(<CopyToastHost state={stateOf({ design: { failedAt: LATER } })} />);
+  expect(shown()).toHaveLength(2);
+});

@@ -1,3 +1,4 @@
+import { isHttpsUrl } from './json-schemas.js';
 import { isDate, isJsonObject } from './state-guards.js';
 import { type ActivityRecord, DOCUMENT_KINDS, type DocumentCopy, type DocumentWrite, isCopiedKind } from './types.js';
 
@@ -8,8 +9,11 @@ export function savedCopies(value: unknown): Pick<ActivityRecord, 'copies'> {
   if (!isJsonObject(value)) return {};
   const copies = Object.entries(value).flatMap(([kind, copy]): [string, DocumentCopy][] => {
     if (!isCopiedKind(kind) || !isJsonObject(copy)) return [];
-    const { commentId, failedAt } = copy;
-    const kept: DocumentCopy = { ...(typeof commentId === 'string' && commentId !== '' ? { commentId } : {}), ...(isDate(failedAt) ? { failedAt } : {}) };
+    const { commentId, url, failedAt, isDismissed } = copy;
+    const kept: DocumentCopy = {
+      ...(typeof commentId === 'string' && commentId !== '' ? { commentId, ...(isHttpsUrl(url) ? { url } : {}) } : {}), // #1315: it becomes a link
+      ...(isDate(failedAt) ? { failedAt, ...(isDismissed === true ? { isDismissed } : {}) } : {}),
+    };
     return Object.keys(kept).length === 0 ? [] : [[kind, kept]];
   });
   return copies.length === 0 ? {} : { copies: Object.fromEntries(copies) };

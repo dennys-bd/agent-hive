@@ -8,7 +8,7 @@ export type CatalogLoad = { associations: SchemaAssociation[] } | { failure: str
 export interface SchemaCatalog { load(): Promise<CatalogLoad> }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isHttpsUrl = (value: unknown): value is string => typeof value === 'string' && URL.canParse(value) && new URL(value).protocol === 'https:';
+export const isHttpsUrl = (value: unknown): value is string => typeof value === 'string' && URL.canParse(value) && new URL(value).protocol === 'https:';
 const isPatterns = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.every((p: unknown) => typeof p === 'string');
 const hasSchemas = (raw: unknown): raw is { schemas: unknown[] } => isRecord(raw) && Array.isArray(raw.schemas);
 

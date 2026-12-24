@@ -14,7 +14,7 @@ import { type ClickupKept, createClickupFields } from './clickup-fields.js';
 import { isEcode, isNotFound, isOutOfReach } from './clickup-fetch.js';
 import { close, leave } from './clickup-actions.js';
 import { clickupItemOf } from './clickup-item.js';
-import { type ClickupSourceConfig, type Columns, columnsOf, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
+import { type ClickupSourceConfig, type Columns, columnsOf, commentUrl, isListed, listedTasks, listedWithTree, storedRows, taskOf, taskUrl } from './clickup-listing.js';
 import { clickupProject } from './clickup-project.js';
 import { clickupProjectItem } from './clickup-project-item.js';
 import { type ClickupCall, type ClickupScope, type ClickupTask, editComment, postComment, putStatus, readComments, readTask, readUser, scopeKey } from './clickup-queries.js';
@@ -332,8 +332,15 @@ export function createClickupSource(source: ClickupSourceConfig, cited: Citation
     comment: (itemId, body) => commented(ctx, itemId, body),
     setRelation: (itemId, change) => linked(ctx, itemId, change),
     documents: {
-      create: async (itemId, body) => { await account(ctx); return postComment(deps.call, itemId, body); },
-      edit: async (_itemId, commentId, body) => { await account(ctx); return editComment(deps.call, commentId, body); },
+      create: async (itemId, body) => {
+        await account(ctx);
+        const id = await postComment(deps.call, itemId, body);
+        return { id, url: commentUrl(itemId, id) };
+      },
+      edit: async (itemId, id, body) => {
+        await account(ctx);
+        return (await editComment(deps.call, id, body)) ? { id, url: commentUrl(itemId, id) } : undefined;
+      },
     }, // #1262
     ...(project === undefined ? {} : { project }),
   };

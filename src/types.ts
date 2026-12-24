@@ -875,8 +875,9 @@ export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 /** What may be copied to the task's item in its source: the session handoff never is. */
 export type CopiedKind = Exclude<DocumentKind, 'handoff'>;
 export const isCopiedKind = (value: unknown): value is CopiedKind => value !== 'handoff' && (DOCUMENT_KINDS as readonly unknown[]).includes(value);
-/** The copy of one document on the task's item (#1262). commentId: the source's own id; failedAt: the last copy failed, until a retry or a close. */
-export interface DocumentCopy { commentId?: string; failedAt?: string }
+/** The copy of one document on the task's item (#1262). commentId: the source's own id; url: the comment's page (#1315), only beside it. failedAt: the
+ * last copy failed, until one works; isDismissed: the user closed that failure's toast, only beside failedAt. */
+export interface DocumentCopy { commentId?: string; url?: string; failedAt?: string; isDismissed?: true }
 /** Who wrote a document and when (#1315). stage: absent when neither the worker nor the task has one. */
 export interface DocumentWrite { stage?: string; at: string }
 
@@ -2044,9 +2045,10 @@ export type HiveEvent =
   | { type: 'done'; ptyId: string; result?: Record<string, unknown>; verdict?: string; evidence?: string } // hive_done: the command is finished; result is merged into the task (#99); verdict / evidence: how it ended and why (#134)
   | { type: 'pr'; ptyId: string; url: string; slice?: PrSlice } // hive_pr: the PR the worker opened, https only (#99), and its slice (#698)
   | { type: 'document'; ptyId: string; kind: DocumentKind; text: string; at: string } // hive_handoff's write (#1262): the rendered document, whole, under its kind in the result; at: when (#1315)
-  | { type: 'documentCopied'; taskId: string; kind: CopiedKind; commentId: string } // #1262: the comment now holds the document; clears its failure
+  | { type: 'documentCopied'; taskId: string; kind: CopiedKind; commentId: string; url: string } // #1262: the comment now holds the document; clears its failure. url: its page (#1315)
   | { type: 'documentCopyFailed'; taskId: string; kind: CopiedKind; at: string } // #1262: the source refused the comment; the document stays saved
-  | { type: 'documentCopyDismissed'; taskId: string; kind: CopiedKind } // #1262: the user closed the failure, or there is nothing left to copy
+  | { type: 'documentCopyDismissed'; taskId: string; kind: CopiedKind } // #1262: the user closed the failure's toast; #1315: it marks the failure, which stays
+  | { type: 'documentCopyCleared'; taskId: string; kind: CopiedKind } // #1315: nothing is left to copy, so the failure goes
   | { type: 'prStates'; states: TaskPr[] } // after the poll: the states the PR query read (#207)
   | { type: 'ask'; ptyId: string; question: string } // hive_ask: the worker needs the user; 1 to 2000 characters (#99)
   | { type: 'update'; ptyId: string; progress: WorkerProgress } // hive_update: what the run is doing now (F5F62API-3)
@@ -2488,10 +2490,12 @@ export interface ReadOptions { fresh?: boolean } // #282: fresh reads GitHub now
 /** What every source adapter implements; src/source.ts builds one per comb.sources entry (#180). */
 export interface CreatedRef { id: string; url: string } // #811: the created item's id in its source (GitHub: the issue number) and its link
 
+/** A document's comment as its source answers it (#1315): the source's own id and the comment's page. */
+export interface DocumentComment { id: string; url: string }
 /** A document's comment on an item (#1262). Beside `comment`, whose presence chooses the decomposition's write path, so GitHub goes on without it. */
 export interface SourceDocuments {
-  create(itemId: string, body: string): Promise<string>; // Markdown in, the new comment's id out
-  edit(itemId: string, commentId: string, body: string): Promise<boolean>; // false: the comment is gone from the source
+  create(itemId: string, body: string): Promise<DocumentComment>; // Markdown in
+  edit(itemId: string, commentId: string, body: string): Promise<DocumentComment | undefined>; // undefined: the comment is gone from the source
 }
 export interface Source {
   resolveFields(): Promise<void>; // every column name the config cites exists on the source
