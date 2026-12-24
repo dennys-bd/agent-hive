@@ -88,11 +88,12 @@ test('an unknown worker is refused; a handoff written by the tool leads the next
 });
 
 test('a saved document asks for its copy; a read, a refusal and the session handoff do not (#1262)', async (t) => {
-  const { client, copied } = await serve(t);
+  const { client, copied, events } = await serve(t);
   await call(client, { kind: 'design' });
   await call(client, { kind: 'design', open: [] });
   await call(client, { kind: 'handoff', ...HANDOFF });
   assert.deepEqual(copied, []);
   await call(client, { kind: 'design', ...HANDOFF });
   assert.deepEqual(copied, ['board:1 design']);
+  assert.ok(events.every((e) => e.type === 'document' && new Date(e.at).toISOString() === e.at), 'each write says when, in ISO (#1315)');
 });

@@ -877,6 +877,8 @@ export type CopiedKind = Exclude<DocumentKind, 'handoff'>;
 export const isCopiedKind = (value: unknown): value is CopiedKind => value !== 'handoff' && (DOCUMENT_KINDS as readonly unknown[]).includes(value);
 /** The copy of one document on the task's item (#1262). commentId: the source's own id; failedAt: the last copy failed, until a retry or a close. */
 export interface DocumentCopy { commentId?: string; failedAt?: string }
+/** Who wrote a document and when (#1315). stage: absent when neither the worker nor the task has one. */
+export interface DocumentWrite { stage?: string; at: string }
 
 /** What an activity produced (glossary: activity record): born with it under the same id, outlives its deletion. */
 export interface ActivityRecord {
@@ -885,6 +887,7 @@ export interface ActivityRecord {
   slug?: string; // a task activity's slug, kept past its deletion: where its kept sessions' transcripts sit (#208)
   sessions: Session[]; // oldest first; `repo: true` once the activity is deleted
   result?: Record<string, unknown>; // merged from every hive_done
+  documents?: Partial<Record<DocumentKind, DocumentWrite>>; // #1315: the stage and time of the documents in `result`; a text written any other way has none
   prs?: TaskPr[];
   copies?: Partial<Record<CopiedKind, DocumentCopy>>; // #1262: absent until a document of the task was copied, or failed to be
   usage?: TaskUsage;
@@ -2040,7 +2043,7 @@ export type HiveEvent =
   | { type: 'closeTask'; taskId: string; confirmed?: true } // close on a task out of the listing (#568), remove on a stopped local one (#132): the task and its session go; the worktree of a task off the source stays (#182), a local task's goes first, in the route (#542). confirmed: the source answered ok to a leaving action (#856): dropped whatever its marks, unless its activity is being deleted
   | { type: 'done'; ptyId: string; result?: Record<string, unknown>; verdict?: string; evidence?: string } // hive_done: the command is finished; result is merged into the task (#99); verdict / evidence: how it ended and why (#134)
   | { type: 'pr'; ptyId: string; url: string; slice?: PrSlice } // hive_pr: the PR the worker opened, https only (#99), and its slice (#698)
-  | { type: 'document'; ptyId: string; kind: DocumentKind; text: string } // hive_handoff's write (#1262): the rendered document, whole, under its kind in the result
+  | { type: 'document'; ptyId: string; kind: DocumentKind; text: string; at: string } // hive_handoff's write (#1262): the rendered document, whole, under its kind in the result; at: when (#1315)
   | { type: 'documentCopied'; taskId: string; kind: CopiedKind; commentId: string } // #1262: the comment now holds the document; clears its failure
   | { type: 'documentCopyFailed'; taskId: string; kind: CopiedKind; at: string } // #1262: the source refused the comment; the document stays saved
   | { type: 'documentCopyDismissed'; taskId: string; kind: CopiedKind } // #1262: the user closed the failure, or there is nothing left to copy

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resultOf } from '../src/activities.js';
+import { documentsOf, resultOf } from '../src/activities.js';
 import { documentProblem, isRead, renderDocument } from '../src/documents.js';
 import { describeEvent } from '../src/log.js';
 import { initialState, reduce } from '../src/orchestrator.js';
+import { loadRecord } from '../src/state-guards.js';
 import type { State, Task, Worker } from '../src/types.js';
-import { activityIdOf, withWork } from './fixtures/work.js';
+import { activityIdOf, withKeptRecord, withWork } from './fixtures/work.js';
 
 // #1262: the one format of a brief and of a handoff, and the event that records one
 
@@ -56,15 +57,56 @@ const TASK: Task = { item: { itemId: 'item1', id: '1', title: 'Task 1', body: ''
 const worker: Worker = { id: 'w1', runId: 'r1', status: 'working', activityId: activityIdOf('item1') };
 const before: State = { ...withWork({ ...initialState(1), tasks: [TASK] }, 'item1', {}, { result: { spec: 'docs/s.md', design: 'old' } }), workers: [worker] };
 
+const AT = '2026-12-24T10:00:00.000Z';
+const EARLIER = '2026-12-23T10:00:00.000Z';
+const writesOf = (state: State) => state.activityRecords.map((r) => r.documents);
+
 test('document replaces its kind in the live record and leaves the other keys, the worker and the state it read (#1262)', () => {
   const snapshot = structuredClone(before);
-  const { state, effects } = reduce(before, { type: 'document', ptyId: 'r1', kind: 'design', text: 'new' });
+  const { state, effects } = reduce(before, { type: 'document', ptyId: 'r1', kind: 'design', text: 'new', at: AT });
   assert.deepEqual(resultOf(state, 'item1'), { spec: 'docs/s.md', design: 'new' });
   assert.deepEqual([state.workers, effects], [before.workers, []]);
   assert.deepEqual(before, snapshot);
-  assert.equal(reduce(before, { type: 'document', ptyId: 'ghost', kind: 'design', text: 'new' }).state, before, 'an unknown worker changes nothing');
+  assert.equal(reduce(before, { type: 'document', ptyId: 'ghost', kind: 'design', text: 'new', at: AT }).state, before, 'an unknown worker changes nothing');
+});
+
+test('document keeps the stage and the time of its write: the worker\'s stage, else the task\'s (#1315)', () => {
+  const free = reduce(before, { type: 'document', ptyId: 'r1', kind: 'design', text: 'new', at: AT }).state;
+  assert.deepEqual(writesOf(free), [{ design: { stage: 'dev', at: AT } }], 'a free session\'s worker has no stage');
+  const staged: State = { ...before, workers: [{ ...worker, stage: 'spec' }] };
+  assert.deepEqual(writesOf(reduce(staged, { type: 'document', ptyId: 'r1', kind: 'design', text: 'new', at: AT }).state), [{ design: { stage: 'spec', at: AT } }]);
+});
+
+test('hive_done over a document\'s key drops its stage and time, and leaves the other kinds\' alone (#1315)', () => {
+  const design = reduce(before, { type: 'document', ptyId: 'r1', kind: 'design', text: 'new', at: AT }).state;
+  const both = reduce(design, { type: 'document', ptyId: 'r1', kind: 'brief', text: 'why', at: AT }).state;
+  const ended = reduce(both, { type: 'done', ptyId: 'r1', result: { design: 'by hand' } }).state;
+  assert.deepEqual(writesOf(ended), [{ brief: { stage: 'dev', at: AT } }]);
+  assert.deepEqual(documentsOf(ended, 'item1'), [{ kind: 'brief', text: 'why', stage: 'dev', at: AT, copy: {} }, { kind: 'design', text: 'by hand', copy: {} }]);
+});
+
+test('documentsOf lists the written kinds in order, each with the stage and time of the record that gave its text (#1315)', () => {
+  const none = { ...initialState(1), tasks: [TASK] };
+  assert.deepEqual(documentsOf(none, 'item1'), []);
+  assert.deepEqual(documentsOf(withWork(none, 'item1', {}, { result: { brief: '  ', design: 7, spec: 'docs/s.md' } }), 'item1'), [], 'a blank or a non-text value is no document');
+  const old = withKeptRecord(none, 'item1', 'old', {
+    result: { handoff: 'h', design: 'old', brief: 'b' }, documents: { design: { stage: 'ui', at: EARLIER }, brief: { stage: 'spec', at: EARLIER } }, copies: { brief: { commentId: 'c1' } },
+  });
+  const state = withWork(old, 'item1', {}, { result: { design: 'new' } });
+  assert.deepEqual(documentsOf(state, 'item1'), [
+    { kind: 'brief', text: 'b', stage: 'spec', at: EARLIER, copy: { commentId: 'c1' } },
+    { kind: 'design', text: 'new', copy: {} }, // the newer record gave the text, and it knows no stage
+    { kind: 'handoff', text: 'h', copy: {} },
+  ]);
+});
+
+test('documents survive a save and a boot; a malformed entry is dropped alone (#1315)', () => {
+  const load = (documents: unknown) => loadRecord({ id: 'r', taskIds: ['item1'], sessions: [], documents });
+  assert.deepEqual(load({ design: { stage: 'ui', at: AT }, brief: { stage: 7, at: AT }, handoff: { stage: '', at: AT }, systemDesign: { stage: 'ui', at: 'never' }, designBrief: 'x', plan: { at: AT } })?.documents,
+    { design: { stage: 'ui', at: AT }, brief: { at: AT }, handoff: { at: AT } });
+  for (const documents of [[], 'x', { plan: { at: AT } }]) assert.equal(Object.hasOwn(load(documents) ?? {}, 'documents'), false);
 });
 
 test('the log names a document\'s kind, never its text (#1262)', () => {
-  assert.equal(describeEvent({ type: 'document', ptyId: 'r1', kind: 'design', text: 'secret' }), 'document pty=r1 design');
+  assert.equal(describeEvent({ type: 'document', ptyId: 'r1', kind: 'design', text: 'secret', at: AT }), 'document pty=r1 design');
 });

@@ -1,4 +1,5 @@
-import type { Activity, ActivityRecord, CopiedKind, DocumentCopy, ForkSyncResult, Session, StageEvaluate, State, Task, TaskPr, TaskUsage, Terminal, UsagePart, Worker } from './types.js';
+import type { Activity, ActivityRecord, CopiedKind, DocumentCopy, DocumentKind, ForkSyncResult, Session, StageEvaluate, State, Task, TaskPr, TaskUsage, Terminal, UsagePart, Worker } from './types.js';
+import { DOCUMENT_KINDS, isCopiedKind } from './types.js';
 
 // The activity's two records in State (#629): the reads the reducer, the routes and the UI share. No Node import, since the UI bundles it, and
 // no import of tasks.ts, which imports this file.
@@ -51,6 +52,21 @@ export function copyOf(state: Pick<State, 'activityRecords'>, taskId: string, ki
   const commentId = copies.flatMap((c) => c.commentId ?? []).at(-1);
   const failedAt = copies.flatMap((c) => c.failedAt ?? []).at(-1);
   return { ...(commentId === undefined ? {} : { commentId }), ...(failedAt === undefined ? {} : { failedAt }) };
+}
+
+/** A brief or a handoff of the task (#1315). stage and at: absent on a text the Hive did not see written. copy: always empty on the session handoff. */
+export interface TaskDocument { kind: DocumentKind; text: string; stage?: string; at?: string; copy: DocumentCopy }
+
+/** The task's documents in DOCUMENT_KINDS order (#1315). The stage and time come from the newest record holding the text, never from an older one's. */
+export function documentsOf(state: Pick<State, 'activityRecords'>, taskId: string): TaskDocument[] {
+  const records = recordsOf(state, taskId);
+  const result = resultOf(state, taskId);
+  return DOCUMENT_KINDS.flatMap((kind): TaskDocument[] => {
+    const text = result?.[kind];
+    if (typeof text !== 'string' || text.trim() === '') return [];
+    const holder = records.filter((r) => r.result !== undefined && Object.hasOwn(r.result, kind)).at(-1);
+    return [{ kind, text, ...holder?.documents?.[kind], copy: isCopiedKind(kind) ? copyOf(state, taskId, kind) : {} }];
+  });
 }
 
 type UsageCounts = Pick<UsagePart, 'tokens' | 'ms' | 'waitingMs'>;

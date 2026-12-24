@@ -149,3 +149,14 @@ test('a task re-entering a handoff stage does not read the handoff of its first 
   assert.ok(spawn?.type === 'spawn' && spawn.stage.name === 'plan');
   assert.deepEqual(spawn.result, { keep: 1 }, 'the handoff is gone, the other results stay');
 });
+
+test('asking for a new handoff takes the old one\'s text, stage and time, and no other document\'s (#1315)', () => {
+  const at = '2026-12-24T10:00:00.000Z';
+  const first = running();
+  const written: State = {
+    ...first,
+    activityRecords: first.activityRecords.map((r) => ({ ...r, result: { handoff: 'old', brief: 'b' }, documents: { handoff: { stage: 'spec', at }, brief: { stage: 'spec', at } } })),
+  };
+  const { state } = stageEnd(written);
+  assert.deepEqual(state.activityRecords.map((r) => [r.result, r.documents]), [[{ brief: 'b' }, { brief: { stage: 'spec', at } }]]);
+});

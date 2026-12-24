@@ -7,7 +7,7 @@ import { openRunOf, withBase, withLocal, withRunPick } from './task-runs.js';
 import { withColumnWrite } from './column-write.js';
 import { activityOf, activityOfWorker, resultOf, liveTaskId, pruneWork, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withForkSync, withLocalActivities } from './activities.js';
 import { stageRunLaunch } from './launch-pick.js';
-import { forgetFailedFreeRun, forgetFailedSession, forgetUnwritten, keepRecord, touchSession, withDecompositionIssue, withEpic, withoutPr, withPr, withCopy, withResult, withTurn } from './record-kit.js';
+import { forgetFailedFreeRun, forgetFailedSession, forgetUnwritten, keepRecord, touchSession, withDecompositionIssue, withEpic, withoutPr, withPr, withCopy, withDocument, withResult, withTurn } from './record-kit.js';
 import { liveDefaultAgent, ranAgent } from './agents.js';
 import { decompositionTarget, decompositionWritten, TARGET_KEY } from './decomposition.js';
 import { mergeRateLimits } from './rate-limits.js';
@@ -606,10 +606,10 @@ function markPr(state: State, ptyId: string, url: string, slice?: PrSlice): Redu
 }
 
 // hive_handoff's write (#1262): the document replaces the one of its kind in the live record's result. The run goes on
-function documentSaved(state: State, { ptyId, kind, text }: Extract<HiveEvent, { type: 'document' }>): State {
+function documentSaved(state: State, { ptyId, kind, text, at }: Extract<HiveEvent, { type: 'document' }>): State {
   const worker = liveWorker(state, ptyId);
   const task = worker && taskOfWorker(state, worker);
-  return task ? withResult(state, task, { [kind]: text }) : state;
+  return worker && task ? withDocument(state, task, kind, text, { stage: worker.stage ?? task.stage, at }) : state; // #1315: a free session's worker has no stage
 }
 
 // The PR query's answer (#207): each task's PRs take the states read. No worker changes: the task state reads the records (#663)

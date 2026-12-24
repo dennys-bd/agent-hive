@@ -1,4 +1,5 @@
 import { activityOf, recordsOf, withActivity, withRecord } from './activities.js';
+import { withoutWrites } from './record-kit.js';
 import { continueInPlace, none, type Reduced } from './reducer-kit.js';
 import { HANDOFF_PROMPT } from './spawn.js';
 import { feedbackSession, openRunOf, reviewedSession, takesInput } from './task-runs.js';
@@ -23,12 +24,13 @@ export function needsHandoff(state: Pick<State, 'stages' | 'activities' | 'activ
   return stageOf(state.stages, exit.to)?.handoff === true && handoffSession(task, state) !== undefined;
 }
 
-/** The task's records without a `handoff` result: one written for an earlier stage must not reach a later one (#692). */
+/** The task's records without a `handoff` result, its stage and time included (#1315): one written for an earlier stage must not reach a later one (#692). */
 function withoutHandoff(state: State, id: string): State {
-  return recordsOf(state, id).reduce((s, { result, ...record }) => {
+  return recordsOf(state, id).reduce((s, record) => {
+    const { result, ...rest } = withoutWrites(record, ['handoff']);
     if (!result || !('handoff' in result)) return s;
-    const { handoff: _handoff, ...rest } = result;
-    return withRecord(s, { ...record, ...(Object.keys(rest).length > 0 ? { result: rest } : {}) });
+    const { handoff: _handoff, ...others } = result;
+    return withRecord(s, { ...rest, ...(Object.keys(others).length > 0 ? { result: others } : {}) });
   }, state);
 }
 
