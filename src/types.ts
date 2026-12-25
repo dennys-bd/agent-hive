@@ -2232,12 +2232,16 @@ export interface SettingsInfo {
   tools: ToolAvailability[];
 }
 
+/** A workspace as a save sends it. machine (#1326): on Windows an absent one is taken from the folder, and `local` with a WSL UNC folder keeps
+ * the workspace on Windows; elsewhere it is required. Never its variables (#621, decision 11a) nor its copyDocuments (#1262). */
+export type SettingsWorkspace = Omit<Workspace, 'variables' | 'copyDocuments' | 'machine'> & { machine?: MachineId };
+
 export interface SettingsBody {
   /** The Comb's task id prefix; the form always sends it. */
   prefix: string;
   /** comb.workspaces (#179): every workspace the Comb runs tasks in. The form always sends it; an API caller that omits it keeps the saved ones.
    * Never a workspace's variables (#621, decision 11a) nor its copyDocuments (#1262): the save keeps each one's saved values by name. */
-  workspaces: Omit<Workspace, 'variables' | 'copyDocuments'>[];
+  workspaces: SettingsWorkspace[];
   /** comb.commands (#511). The form always sends it, [] included; an API caller that omits it keeps the saved ones. A first setup without it
    * is a parse error naming comb.commands. */
   commands?: Command[];
