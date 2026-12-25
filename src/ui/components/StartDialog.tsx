@@ -10,6 +10,7 @@ import { takeToFlow } from '@/components/tasks/flow-actions';
 import { TaskPicker } from '@/components/TaskPicker';
 import { SetupProgressView, SetupSubmit } from '@/components/SetupProgress';
 import { ButtonKeyHint } from '@/components/KeyHint';
+import { RefusalText } from '@/components/RefusalText';
 import { RunFields, type RunFieldsProps } from '@/components/RunFields';
 import { RunCustomize, RunSummary, useCustomizeFocus } from '@/components/RunSummary';
 import { BaseField, DestinationField, modeAfterKey, ModeToggle, StagesBox, type StartMode } from '@/components/StartFields';
@@ -195,7 +196,7 @@ function useStart({ state, taskId, initialMode = 'stages', workspace, title, onS
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const done = useRef(false); // started or closed: a late answer changes nothing
-  const onError = useCallback((message: string) => setError(message), []);
+  const onError = useCallback((message: string | undefined) => setError(message), []);
   const { picked, setPicked, mode: pickedMode, setMode, pick, task } = useTaskPick(state, taskId, initialMode, setError);
   const { choices, created, held, create, pickTask } = useCreateRow(workspace, done, onError, pick, () => setPicked(undefined));
   const dest = useStartDestination(state, task, held.entry, initialMode);
@@ -339,7 +340,7 @@ export function StartDialog(props: StartDialogProps) {
             {!dest.isNone && <ModeToggle mode={mode} stagesOff={stagesOff} onChange={setMode} />}
             <BaseField id={id} mode={mode} choice={base.choice} workspaces={state.workspaces} onChange={base.setChoice} onWorkspace={base.pickWorkspace} />
             <RunSection id={id} mode={mode} task={dest.effective} state={state} run={run} workspace={runWorkspace} />
-            {error && <p role="alert" className="whitespace-pre-line text-destructive text-sm">{error}</p>}
+            {error && <p role="alert" className="whitespace-pre-line text-destructive text-sm"><RefusalText text={error} /></p>}
             <DialogFooter>
               <Button type="button" variant="outline" disabled={isCreating} onClick={close}>{t('base.cancel')}</Button>
               <SetupSubmit label={<>{label}<ButtonKeyHint id="confirm" /></>} pending={pending} setup={task && activityOf(state, task.item.itemId)?.setup} disabled={isBlocked} onSubmit={submit} />

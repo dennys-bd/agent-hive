@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { resultOf } from '../src/activities.js';
 import type { ChannelInfo, ChannelView } from '../src/console.js';
+import type { Machine } from '../src/machine.js';
 import { parseConfig } from '../src/config.js';
 import type { StartPty } from '../src/ptys.js';
 import { createServer, type HiveServer, type Runtime } from '../src/server.js';
@@ -37,11 +38,14 @@ interface Harness {
   begun: { channel: ChannelInfo; header: string; group?: string }[]; data: Map<string, (data: string) => void>; ends: Map<string, (code: number, killed: boolean) => void>;
 }
 // The runner over a pool, a pty host, a console and a dispatch that only record; `current` is the run the State holds
-function harness(current: () => StageCommands | undefined = () => runAt(0), prepare: () => Promise<string> = async () => CWD, registered = true): Harness {
+function harness(
+  current: () => StageCommands | undefined = () => runAt(0), prepare: () => Promise<string> = async () => CWD, registered = true,
+  machine: Machine = fakeMachine({ exec: async () => ({ stdout: '' }) }),
+): Harness {
   const live = new Set<string>();
   const h: Omit<Harness, 'run'> = { started: [], killed: [], events: [], prepared: [], appended: [], begun: [], data: new Map(), ends: new Map() };
   const runner = createStageCommandRunner({
-    machineFor: () => fakeMachine({ exec: async () => ({ stdout: '' }) }),
+    machineFor: () => machine, language: () => 'en',
     pool: { start: (o) => { h.started.push(o); if (registered) live.add(o.ptyId); }, started: async () => undefined, kill: async (ptyId) => { h.killed.push(ptyId); return true; } },
     ptys: { has: (ptyId) => live.has(ptyId), subscribe: (ptyId, onData, onExit) => { h.data.set(ptyId, onData); h.ends.set(ptyId, onExit); return undefined; } },
     consoleStore: { begin: (channel, _ptyId, header, group) => { h.begun.push({ channel, header, group }); }, append: (_ptyId, data) => { h.appended.push(data); }, end: () => undefined },
@@ -60,6 +64,13 @@ test('a name the Comb no longer has refuses the stage before any worktree or pty
     assert.deepEqual(h.events, [{ type: 'stageCommandsRefused', activityId: 'a1', ptyId: 'P0', message: 'lint: not in comb.commands' }], onMissing);
     assert.deepEqual([h.prepared, h.started], [[], []], onMissing);
   }
+});
+
+test('on a machine with no Git for Windows the stage is refused with the line, before its worktree and any pty (#1320)', async () => {
+  const h = harness(undefined, undefined, undefined, fakeMachine({ info: { shell: undefined } }));
+  await h.run(runtimeWith([BUILD, LINT]), effect(0));
+  assert.deepEqual(h.events, [{ type: 'stageCommandsRefused', activityId: 'a1', ptyId: 'P0', message: 'hive needs Git for Windows: https://gitforwindows.org' }]);
+  assert.deepEqual([h.prepared, h.started], [[], []]);
 });
 
 test('under fail, every name with no line in the task\'s workspace refuses the stage before anything runs, one per line (#755)', async () => {

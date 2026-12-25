@@ -7,9 +7,10 @@ import { type ExecLookup, resolveExec } from './exec-path.js';
 import { detectFormatters } from './formatter-detect.js';
 import { candidatesFor, type FormatterPick, pickFormatter } from './formatters.js';
 import { type Machine, pathsOf } from './machine.js';
+import { needLine } from './machine-refusals.js';
 import { withMachinePath } from './machine-fs.js';
-import { NO_GIT, posixShellEnv } from './posix-shell.js';
-import { EDITOR_FILE_MAX, type EditorConfig, FORMAT_TIMEOUT_MS, type FormatLog, type Workspace } from './types.js';
+import { posixShellEnv } from './posix-shell.js';
+import { EDITOR_FILE_MAX, type EditorConfig, FORMAT_TIMEOUT_MS, type FormatLog, type Language, type Workspace } from './types.js';
 
 export interface FormatContext {
   machine: Machine; // #160: the activity's: its run, its PATH, platform and shell, and its disk for the detection
@@ -18,6 +19,7 @@ export interface FormatContext {
   workspace: Pick<Workspace, 'name' | 'env'>;
   label: string; // the run header's text: `#<task> · <path>`, or `<workspace> · <path>` for a local activity
   consoleStore: Pick<ConsoleStore, 'begin' | 'append' | 'end'>;
+  language: Language; // #1320: a custom formatter's line on a machine with no shell
   timeoutMs?: number; // FORMAT_TIMEOUT_MS unless a test shortens it
 }
 export type FormatOutcome = { text: string } | { error: string; log: FormatLog };
@@ -78,12 +80,12 @@ export const customShell = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, p
 
 // Both kinds run in the base env with the workspace's on top (#738: every run of a workspace gets it). A supported pick is its binary and
 // argv; a custom one is the user's line in their shell, with FILE as a raw value
-function processOf(pick: FormatterPick, { file, workspace, machine }: Pick<FormatContext, 'file' | 'workspace' | 'machine'>): Process | { failure: string } {
+function processOf(pick: FormatterPick, { file, workspace, machine, language }: Pick<FormatContext, 'file' | 'workspace' | 'machine' | 'language'>): Process | { failure: string } {
   const info = machine.info();
   const base = withMachinePath(process.env, info); // #160: the machine's PATH; the host's env as the base is node 8's to replace
   if (pick.kind === 'supported') return launchOf(pick.binary, pick.argv(file), { ...base, ...workspace.env }, info.platform);
   const shell = customShell(info.platform, base, info.shell);
-  if (shell === undefined) return { failure: NO_GIT };
+  if (shell === undefined) return { failure: needLine(machine, workspace.name, language) ?? 'no shell' }; // only the local machine can lack one
   // #631: on win32 MSYS leaves the line's arguments as written; the workspace's env still wins, and FILE last
   const env = { ...base, ...posixShellEnv(info.platform), ...workspace.env, FILE: file };
   return { command: shell, args: ['-c', pick.command], env };

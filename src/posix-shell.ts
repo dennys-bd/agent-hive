@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { win32 } from 'node:path';
 import { findExec } from './exec-path.js';
+import { GIT_FOR_WINDOWS_URL } from './git-for-windows.js';
 import { startError } from './reason.js';
 
 export interface PosixShell { shell: string; gitRoot?: string } // gitRoot on win32 only: 3.2 and 3.5 find usr\bin's unzip and tar under it
@@ -14,8 +15,7 @@ export interface ShellLookups {
 }
 
 const POSIX_SH = '/bin/sh';
-export const GIT_FOR_WINDOWS_URL = 'https://gitforwindows.org';
-/** What a run that needs the shell fails with while there is none (#1319); #1320 puts the localized line in its place. */
+/** What posixShell() throws while there is no shell (#1319): the last resort of a run whose machine passed needLine (#1320) and lost its Git since. */
 export const NO_GIT = `Agent Hive needs Git for Windows (git and its sh.exe) on PATH: ${GIT_FOR_WINDOWS_URL}`;
 // bin\sh.exe first: Git's launcher puts usr\bin and mingw64\bin on PATH, so curl, cat and printf are found with PATH at Git\cmd alone.
 // usr\bin\sh.exe covers a MinGit or portable layout that has no launcher

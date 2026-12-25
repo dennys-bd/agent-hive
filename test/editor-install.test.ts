@@ -153,3 +153,18 @@ test('on win32 a .zip is unpacked by Windows\' own tar.exe, from inside the temp
   assert.ok(state.state === 'failed' && state.step === `${tar} -xf`, JSON.stringify(state));
   assert.deepEqual(calls.map((call) => [call.file, call.args]), [[tar, ['-xf', 'tflint_windows_amd64.zip', '-C', '.']]]);
 });
+
+test('an install or update the machine cannot run is refused before it starts: no event, no registry asked, the installed item stays; remove works (#1320)', async (t) => {
+  let line: string | undefined;
+  const r = await rig(t, undefined, { refusal: (target) => (line === undefined ? undefined : `${target.id} ${line}`) });
+  let asked = 0;
+  r.routes.set('/npm/pyright/latest', (res) => { asked += 1; json({ version: '1.2.3' })(res); });
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  const before = [r.events.length, asked];
+  line = 'needs Git for Windows';
+  for (const action of ['install', 'update'] as const) assert.deepEqual(await r.installer.act(PYRIGHT, action), { status: 409, message: 'pyright needs Git for Windows' }, action);
+  assert.deepEqual([r.events.length, asked], before);
+  assert.equal((await r.installer.installs()).servers.pyright.state, 'installed');
+  assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+});

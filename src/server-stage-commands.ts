@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { noWorkspaceReason, taskWorkspace } from './config.js';
 import { type ConsoleStore, runHeader, stageChannel } from './console.js';
 import { feedConsole } from './console-feed.js';
+import { needLine } from './machine-refusals.js';
 import { runEnv } from './fork.js';
 import type { PtyHost } from './pty-host.js';
 import type { PtyPool } from './ptys.js';
@@ -10,7 +11,7 @@ import { commandIn, type ResolvedCommand, resolveCommand } from './run-commands.
 import type { Runtime } from './server.js';
 import { taskBranch } from './task-runs.js';
 import { branchFor, slugFor } from './tasks.js';
-import type { Activity, Command, Effect, HiveEvent, StageCommands, Task } from './types.js';
+import type { Activity, Command, Effect, HiveEvent, Language, StageCommands, Task } from './types.js';
 import { taskDir } from './worktree.js';
 
 // How a commands stage's command runs (#755), out of server-spawn.ts: in a pty of its own, launched as a command terminal is (ptyCommand's
@@ -20,6 +21,7 @@ type StageCommandEffect = Extract<Effect, { type: 'stageCommand' }>;
 
 export interface StageCommandDeps {
   machineFor: MachineFor; // #158: the activity's machine
+  language(): Language; // #1320: a refusal's words
   pool: Pick<PtyPool, 'start' | 'started' | 'kill'>;
   ptys: Pick<PtyHost, 'has' | 'subscribe'>;
   consoleStore: Pick<ConsoleStore, 'begin' | 'append' | 'end'>;
@@ -138,6 +140,8 @@ export function createStageCommandRunner(deps: StageCommandDeps): StageCommandRu
     const { commands } = runtime.config.comb;
     const refused = refusals(commands, at === 0 ? names : names.slice(at, at + 1), workspace.name, stage.onMissing === 'skip');
     if (refused.length > 0) return refuse(activity.id, ptyId, refused.join('\n'));
+    const need = needLine(deps.machineFor(activity), workspace.name, deps.language()); // #1320: before the worktree
+    if (need !== undefined) return refuse(activity.id, ptyId, need);
     let cwd: string | undefined;
     try {
       cwd = await workDir(runtime, effect, workspace.path);

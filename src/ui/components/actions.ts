@@ -1,5 +1,5 @@
 // Every dashboard action: same route and body as before, a toast instead of the error bar.
-import { toast } from '@/lib/toast';
+import { refusalToast } from '@/lib/refusal-toast';
 import type { RunKind } from '../../task-runs';
 import { activityOf } from '../../activities';
 import { localKey } from '@/lib/activities';
@@ -18,7 +18,7 @@ import { shownSize } from '../lib/xterm-setup.js';
 export function act<T = void>(path: string, body?: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<T | undefined> {
   return sendJson<T>(method, path, body)
     .catch((err: Error) => {
-      if (!(err instanceof WriteCancelled)) toast.error(err.message); // #469: a cancel is the user's choice, not an error
+      if (!(err instanceof WriteCancelled)) refusalToast(err); // #469: a cancel is the user's choice, not an error
       return undefined;
     });
 }

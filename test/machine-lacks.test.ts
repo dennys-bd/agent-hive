@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { type LackFacts, lacksOf, neededAgents } from '../src/machine-lacks.js';
-import { GIT_FOR_WINDOWS_URL } from '../src/posix-shell.js';
+import { GIT_FOR_WINDOWS_URL } from '../src/git-for-windows.js';
 import { TOOL_PAGES } from '../src/tool-pages.js';
 import type { AgentAvailability, AgentId, Config, MachineTool, Stage } from '../src/types.js';
 

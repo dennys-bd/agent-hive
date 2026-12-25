@@ -116,8 +116,10 @@ test('localStatus: the tools it is given, the machine\'s agents and the same two
   });
 });
 
-test('runRefusal: an unavailable machine refuses with its own words before any agent check; a reachable one with its agent check (#946)', async () => {
-  assert.equal(await runRefusal('claude', { machine: unavailableMachine('wsl:B', 'node_missing'), folder: FOLDER, ...EN }), 'machine wsl:B is unavailable: node_missing');
-  assert.equal(await runRefusal('codex', { machine: distro('in'), folder: FOLDER, ...EN }), 'agent codex is not available on wsl:X');
-  assert.equal(await runRefusal('claude', { machine: distro('in'), folder: FOLDER, ...EN }), undefined);
+test('runRefusal: a machine that cannot run refuses with its line before any agent check; a reachable one with its agent check (#946, #1320)', async () => {
+  const place = { folder: FOLDER, workspace: 'site', ...EN };
+  assert.equal(await runRefusal('claude', { machine: unavailableMachine('wsl:B', 'node_missing'), ...place }), 'Node 24 or later is missing in B, where site runs');
+  assert.equal(await runRefusal('claude', { machine: fakeMachine({ info: { shell: undefined } }), ...place }), 'site needs Git for Windows: https://gitforwindows.org');
+  assert.equal(await runRefusal('codex', { machine: distro('in'), ...place }), 'agent codex is not available on wsl:X');
+  assert.equal(await runRefusal('claude', { machine: distro('in'), ...place }), undefined);
 });

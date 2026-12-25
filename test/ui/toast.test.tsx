@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { type Action, toast as sonner } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
+import { refusalToast } from '@/lib/refusal-toast';
 import { readOpenReport, resetReport } from '@/lib/report-store';
 import { toast } from '@/lib/toast';
 
@@ -55,4 +56,19 @@ test('every other call goes to sonner as it is (#736)', () => {
   expect(sonner).toHaveBeenCalledWith('done', { description: 'ok' });
   expect(toast.success('saved')).toBe(3);
   expect(sonner.success).toHaveBeenCalledWith('saved');
+});
+
+test('a refusal that names Git for Windows has the short title and a button that opens its site; any other keeps the report action (#1320)', () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  refusalToast(new Error('the local terminal needs Git for Windows: https://gitforwindows.org'));
+  expect(vi.mocked(sonner.error).mock.calls.at(-1)?.[0]).toBe('the local terminal needs Git for Windows');
+  const action = lastData()?.action as Action;
+  expect(action.label).toBe('gitforwindows.org');
+  action.onClick(CLICK);
+  expect(open).toHaveBeenCalledWith('https://gitforwindows.org', '_blank', 'noreferrer');
+  open.mockRestore();
+  refusalToast(new Error('boom'));
+  expect(vi.mocked(sonner.error).mock.calls.at(-1)?.[0]).toBe('boom');
+  const report = lastData()?.action as Action;
+  expect(report.label).toBe('report…');
 });

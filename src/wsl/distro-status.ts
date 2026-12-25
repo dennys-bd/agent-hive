@@ -3,6 +3,7 @@
 import { isAvailable, notOnPathRefusal } from '../agents.js';
 import type { GhToken } from '../github-token.js';
 import type { Machine } from '../machine.js';
+import { placeRefusal } from '../machine-refusals.js';
 import { machineRefusal } from '../machines.js';
 import { isRecord } from '../remote/frames.js';
 import {
@@ -14,7 +15,6 @@ import { HELPER_FAILED } from './helper-install.js';
 
 export const AUTH_TIMEOUT_MS = 15_000; // decision 3: a claude auth status that hangs reads as logged out instead of holding the start
 export const READY = 'ready';
-export const STOPPED = 'stopped'; // decision 1: a distro wsl.exe does not list as running
 export const NOT_CHECKED = 'not_checked'; // #1324: a running distro no workspace uses, read only when asked
 export const AGENT_UNAVAILABLE = 'agent_unavailable';
 export const AGENT_LOGGED_OUT = 'agent_logged_out';
@@ -25,8 +25,8 @@ const ROOT = '/'; // a distro's disk always has it: the stat only waits for the 
 export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null; readTools?(): Promise<DistroTools | undefined> };
 export interface AgentCheck { language: Language; skipLogin: boolean }
 export interface AgentRefusal { message: string; code: typeof AGENT_UNAVAILABLE | typeof AGENT_LOGGED_OUT; agent: AgentId; machine: MachineId }
-/** Where a spawn runs (decisions 6 and 8): its machine and the workspace's folder there, whose stat waits for a distro's helper. */
-export type RunPlace = AgentCheck & { machine: Machine; folder: string };
+/** Where a spawn runs (decisions 6 and 8): its machine, the workspace's folder there, whose stat waits for a distro's helper, and the workspace's name. */
+export type RunPlace = AgentCheck & { machine: Machine; folder: string; workspace: string };
 
 const onDistro = (machine: Pick<Machine, 'id'>): boolean => machine.id.startsWith(WSL_MACHINE_PREFIX);
 
@@ -104,9 +104,9 @@ export async function agentOnMachine(agent: AgentId, machine: Pick<Machine, 'id'
   return { message: tIn(language, 'machine.agentLoggedOut', named), code: AGENT_LOGGED_OUT, ...named };
 }
 
-/** A spawn's check (decisions 6 and 8): the stat of the workspace's folder, which waits for a distro's helper, then the agent on the machine.
- *  The refusal's words, or undefined. A folder that is only missing refuses nothing here, as machineRefusal says. */
-export async function runRefusal(agent: AgentId, { machine, folder, ...check }: RunPlace): Promise<string | undefined> {
-  const unavailable = await machineRefusal(machine, folder);
-  return unavailable?.message ?? (await agentOnMachine(agent, machine, check))?.message;
+/** A spawn's check (decisions 6 and 8): what the machine lacks and the stat of the workspace's folder, which waits for a distro's helper (#1320), then
+ *  the agent on the machine. The refusal's words, or undefined. A folder that is only missing refuses nothing here, as machineRefusal says. */
+export async function runRefusal(agent: AgentId, { machine, folder, workspace, ...check }: RunPlace): Promise<string | undefined> {
+  const refused = await placeRefusal({ machine, folder, workspace, language: check.language });
+  return refused?.message ?? (await agentOnMachine(agent, machine, check))?.message;
 }

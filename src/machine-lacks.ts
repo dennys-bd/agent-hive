@@ -1,6 +1,6 @@
 // What a machine lacks, from what was read of it (#1324). Pure, and it only reports: no start is refused for a lack here.
 import { agentOf } from './agents.js';
-import { GIT_FOR_WINDOWS_URL } from './posix-shell.js';
+import { GIT_FOR_WINDOWS_URL } from './git-for-windows.js';
 import { runsAgent } from './stage-agent.js';
 import { TOOL_PAGES } from './tool-pages.js';
 import {

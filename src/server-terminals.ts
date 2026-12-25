@@ -1,4 +1,6 @@
 import type { Machine, MachineFor } from './machine.js';
+import { needRefusal } from './machine-refusals.js';
+import { tIn } from './ui/i18n.js';
 import { randomUUID } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { heldSession, taskOfWorker } from './activities.js';
@@ -24,7 +26,7 @@ import { inFlow } from './tasks.js';
 import { strayAgents } from './shell-procs.js';
 import { capturedCwd, liveShell } from './terminal-runs.js';
 import { sizeIn, type TerminalSize } from './terminal-wire.js';
-import { AGENT_IDS, type Activity, type AgentId, type Config, type Effect, type HiveEvent, type SessionRef, type State, type Task, type Worker, type Workspace } from './types.js';
+import { AGENT_IDS, type Activity, type AgentId, type Config, type Effect, type HiveEvent, type Language, type SessionRef, type State, type Task, type Worker, type Workspace } from './types.js';
 
 // The routes of one kept terminal (#696): wake and forget, from its sidebar line, its sleeping tab and its activity's pick; and the agent
 // shim's register, which captures an agent typed in it as a free session.
@@ -46,6 +48,7 @@ const NO_WAKE_MESSAGE = 'o terminal não pode acordar: a atividade, a worktree o
 
 export interface TerminalRouteDeps {
   machineFor: MachineFor; // #158: the activity's machine; #161 reads it
+  language(): Language; // #1320: a refused wake's words
   requireLive(res: Response): { state: State; runtime: Runtime } | undefined;
   live(): { state: State; runtime: Runtime } | undefined; // the same, read with no answer written: after a dispatch, whose reply is the route's own
   dispatch(event: HiveEvent, size?: TerminalSize): Promise<Effect[]>; // #808: size, the page's grid, for a wake's spawn
@@ -92,6 +95,9 @@ function registerWake(app: Express, deps: TerminalRouteDeps): void {
     if (refusal) return refuse(res, refusal);
     // Asleep in the state as soon as its cwd is read, but its pty dies after: a spawn in its id before that exit would race it (#696)
     if (deps.running(terminalId)) return refuse(res, { status: HTTP_CONFLICT, message: STILL_ENDING_MESSAGE });
+    const language = deps.language();
+    const need = needRefusal(terminalMachine(current.state, deps.machineFor, terminalId), tIn(language, 'refusal.localTerminal'), language); // #1320
+    if (need) return refuse(res, need);
     const effects = await deps.dispatch({ type: 'wakeTerminal', terminalId }, sizeIn(req.body));
     if (!effects.some((e) => e.type === 'spawnTerminal')) return refuse(res, { status: HTTP_UNPROCESSABLE, message: NO_WAKE_MESSAGE });
     await answerOpen(deps, effects, res);
