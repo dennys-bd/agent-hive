@@ -3,6 +3,7 @@
 // Plain Node: daemon.ts (bin/hive.js and the viewer) and main.ts import it.
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
+import { startError } from './reason.js';
 
 const COPY_ROOT = ['agent-hive', 'app'] as const; // under the cache: one folder per AppImage build
 
@@ -53,7 +54,8 @@ function copyOnce(appDir: string, target: string): void {
   } catch (err) {
     rmSync(temp, { recursive: true, force: true });
     if (existsSync(target)) return; // another viewer's rename won
-    throw new Error(`could not copy the AppImage to ${target}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    const detail = err instanceof Error ? err.message : String(err);
+    throw startError('start.problem.appImageCopy', `could not copy the AppImage to ${target}: ${detail}`, { target, detail }, { cause: err });
   }
 }
 
@@ -83,7 +85,7 @@ export function copyName(version: string, appImage: { size: number; mtimeMs: num
  *  here; a path outside appDir (an APPDIR inherited from another AppImage) answers the plain launch.
  *  ponytail: one copy per build run accumulates (~300 MB each); prune on a build change once the daemon restarts on upgrade. */
 export function extractedLaunch(appDir: string, cacheDir: string, name: string, execPath: string, runJs: string): Launch {
-  if (!COPY_NAME.test(name)) throw new Error(`the AppImage copy name ${JSON.stringify(name)} is not one plain path segment`);
+  if (!COPY_NAME.test(name)) throw startError('start.problem.appImageName', `the AppImage copy name ${JSON.stringify(name)} is not one plain path segment`, { name });
   const inside = (file: string): string | undefined => {
     const rel = relative(appDir, file);
     return rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? undefined : rel;

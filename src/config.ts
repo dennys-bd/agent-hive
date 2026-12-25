@@ -30,7 +30,7 @@ import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
 import { parseAccounts } from './accounts-config.js';
-import { type ConfigProblem, type ConfigProblemName, failConfig, failField, failWith, problem, isProblem } from './reason.js';
+import { type ConfigProblem, type ConfigProblemName, failConfig, failField, failWith, problem, isProblem, startError } from './reason.js';
 import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
 
 export const CONFIG_FILE = 'hive.config.json';
@@ -708,12 +708,14 @@ export async function readConfig(home: string): Promise<unknown | undefined> {
     text = await readFile(path, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw new Error(`${path}: erro de leitura (${(err as Error).message})`);
+    const detail = (err as Error).message;
+    throw startError('start.problem.configUnread', `${path}: erro de leitura (${detail})`, { detail });
   }
   try {
     return migrateConfig(JSON.parse(text)); // files from before #511 / #513 / #515 / #516 / #754 are read in today's shape; the next save writes it
   } catch (err) {
-    throw new Error(`${path}: JSON inválido (${(err as Error).message})`);
+    const detail = (err as Error).message;
+    throw startError('start.problem.configNotJson', `${path}: JSON inválido (${detail})`, { detail });
   }
 }
 
@@ -724,7 +726,7 @@ export async function loadConfigIfPresent(home: string): Promise<Config | undefi
 
 export async function loadConfig(home: string): Promise<Config> {
   const config = await loadConfigIfPresent(home);
-  if (!config) throw new Error(`${CONFIG_FILE} não encontrado em ${home}`);
+  if (!config) throw startError('start.problem.configMissing', `${CONFIG_FILE} não encontrado em ${home}`, { home });
   return config;
 }
 

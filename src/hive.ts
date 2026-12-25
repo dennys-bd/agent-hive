@@ -6,6 +6,7 @@ import { detectTools } from './tools.js';
 import { agentDirs } from './agents/command.js';
 import { writeConfigFile } from './config-write.js';
 import { startingConfig } from './starting-config.js';
+import { startError } from './reason.js';
 import { createExec } from './exec-path.js';
 import { createGithubAccount, selectionOf, type GithubAccount, type SelectedGithub } from './github-account.js';
 import { createGhToken } from './github-token.js';
@@ -134,7 +135,7 @@ async function writeStartingConfig(home: string, log: Logger): Promise<Config> {
   const config = startingConfig();
   await writeConfigFile(home, config).catch((err: Error) => {
     log.error(`config: the starting config was not written: ${err.message}`);
-    throw err;
+    throw startError('start.problem.configUnwritten', err.message, { detail: err.message }, { cause: err });
   });
   startTour(home, log);
   log.info(`boot home=${home} mode=starting-config`);

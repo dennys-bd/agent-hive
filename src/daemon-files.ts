@@ -5,6 +5,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, constants, ftruncateSync, lstatSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { holdPipe, closePipe } from './home-pipe.js';
+import { type ReasonError, startError } from './reason.js';
 import { replaceFileSync } from './replace-file.js';
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
@@ -33,7 +34,7 @@ const LOCK_HELD = 75;
 export function lockHelper(platform: NodeJS.Platform, lock: string): [string, string[]] {
   if (platform === 'darwin') return ['/usr/bin/lockf', ['-k', '-s', '-t', '0', lock, '/bin/cat']];
   if (platform === 'linux') return ['flock', ['-n', '-E', String(LOCK_HELD), lock, 'cat']];
-  throw new Error(`Agent Hive não executa em ${platform}: o lock da home precisa de lockf (macOS) ou flock (Linux)`);
+  throw startError('start.problem.lockPlatform', `Agent Hive não executa em ${platform}: o lock da home precisa de lockf (macOS) ou flock (Linux)`, { platform });
 }
 
 // A file's text, trimmed; undefined when it is missing or unreadable
@@ -126,7 +127,12 @@ type LockHelper = ChildProcessByStdio<Writable, Readable, null>;
 const helpers = new Map<string, LockHelper>();
 const released = new Map<string, Promise<void>>();
 
-const alreadyRunning = (home: string): Error => new Error(`Agent Hive já está em execução nesta home (pid ${readLockPid(home) ?? '?'})`);
+const alreadyRunning = (home: string): ReasonError => {
+  const pid = readLockPid(home) ?? '?';
+  return startError('start.problem.alreadyRunning', `Agent Hive já está em execução nesta home (pid ${pid})`, { pid });
+};
+const notAFile = (lock: string): ReasonError => startError('start.problem.lockNotFile', `${lock} não é um arquivo comum`, { lock });
+const lockFailed = (lock: string, detail: string): ReasonError => startError('start.problem.lockFailed', `Agent Hive não pegou ${lock}: ${detail}`, { lock, detail });
 
 // Created here, not by the helper: exclusive and 0600 from its creation, and refused unless it is a plain file, so a symlink planted at the
 // path is never followed (#466). Never removed, for the reason lockHelper passes -k (#479).
@@ -136,13 +142,13 @@ function ensureLockFile(lock: string): void {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
   }
-  if (!lstatSync(lock).isFile()) throw new Error(`${lock} não é um arquivo comum`);
+  if (!lstatSync(lock).isFile()) throw notAFile(lock);
 }
 
 // Windows has no O_NOFOLLOW, and libuv answers EINVAL to the posix numeric flags there (#627): 'r+' opens the existing file, and the
 // check ensureLockFile made is repeated right before it, narrowing the window a planted symlink has
 function openWin32(lock: string): number {
-  if (!lstatSync(lock).isFile()) throw new Error(`${lock} não é um arquivo comum`);
+  if (!lstatSync(lock).isFile()) throw notAFile(lock);
   return openSync(lock, 'r+');
 }
 
@@ -167,7 +173,7 @@ function spawnHelper(home: string, lock: string, onLost: (status: string) => voi
   const [tool, args] = lockHelper(process.platform, lock);
   const child = spawn(tool, args, { detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
   return new Promise((resolve, reject) => {
-    child.on('error', (err) => reject(new Error(`Agent Hive não pegou ${lock}: ${err.message}`)));
+    child.on('error', (err) => reject(lockFailed(lock, err.message)));
     child.stdin.on('error', () => undefined); // EPIPE when the helper exits first: its exit says why
     let exited = false;
     child.once('exit', (code, signal) => {
@@ -176,7 +182,7 @@ function spawnHelper(home: string, lock: string, onLost: (status: string) => voi
       const status = String(code ?? signal);
       if (helpers.get(home) !== child) {
         // not taken (after a release, the promise has resolved long ago and this is a no-op)
-        reject(code === LOCK_HELD ? alreadyRunning(home) : new Error(`Agent Hive não pegou ${lock}: ${tool} saiu com ${status}`));
+        reject(code === LOCK_HELD ? alreadyRunning(home) : lockFailed(lock, `${tool} saiu com ${status}`));
         return;
       }
       helpers.delete(home);

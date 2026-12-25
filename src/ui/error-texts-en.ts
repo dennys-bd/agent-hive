@@ -232,6 +232,21 @@ export const errorTextsEn = {
   'config.problem.definitionRange': '"{field}" min and max are for an integer',
   'config.problem.definitionBound': '"{field}" {bound} must be an integer',
   'config.problem.definitionOrder': '"{field}" min must not be above max',
+  'start.problem.gitMissing': 'the Hive needs Git for Windows on PATH: https://gitforwindows.org · install it and try again.',
+  'start.problem.homeAclUnread': 'the Hive could not read who has access to its folder {home}: {detail}',
+  'start.problem.homeReadable': 'the Hive refuses its folder {home}: {readers} can read it. remove that access and try again.',
+  'start.problem.homeReadableFix': 'the Hive refuses its folder {home}: {readers} can read it. to remove that access, run {disown} and then {remove}, and try again.',
+  'start.problem.alreadyRunning': 'another Hive is already running in this home (pid {pid}).',
+  'start.problem.lockNotFile': '{lock} is not a regular file. remove it and try again.',
+  'start.problem.lockFailed': 'the Hive could not lock its home with {lock}: {detail}',
+  'start.problem.pipeFailed': 'the Hive could not lock its home: {detail}',
+  'start.problem.lockPlatform': 'the Hive does not run on {platform}: it cannot lock its home there.',
+  'start.problem.configUnread': 'the Hive could not read hive.config.json: {detail}',
+  'start.problem.configNotJson': 'hive.config.json is not valid JSON: {detail}. fix it and try again.',
+  'start.problem.configMissing': 'there is no hive.config.json in {home}.',
+  'start.problem.configUnwritten': 'the Hive could not write hive.config.json: {detail}',
+  'start.problem.appImageCopy': 'the Hive could not copy itself to {target}: {detail}',
+  'start.problem.appImageName': 'the Hive could not copy itself: {name} is not a folder name.',
 } as const;
 
 export type ErrorTextKey = keyof typeof errorTextsEn;

@@ -3,6 +3,7 @@
 // its lookup, so node:test covers the parsing and the refusal on every OS.
 import { execFileSync } from 'node:child_process';
 import { win32 } from 'node:path';
+import { type ReasonError, startError } from './reason.js';
 
 export interface AclLookups { read(home: string): { sddl: string; userSid: string } }
 
@@ -62,12 +63,15 @@ function daclAces(sddl: string, at: number): string[] {
   return aces;
 }
 
-const fix = (home: string, trustees: string[]): string => {
-  const sids = trustees.map((t) => ICACLS_SID[t] ?? t).filter((s) => SID.test(s));
+const refusal = (home: string, refused: string[]): ReasonError => {
+  const readers = refused.join(', ');
+  const message = `Agent Hive refuses home ${home}: readable by ${readers}. Remove that access`;
+  const sids = refused.map((t) => ICACLS_SID[t] ?? t).filter((s) => SID.test(s));
+  if (sids.length === 0) return startError('start.problem.homeReadable', `${message}.`, { home, readers });
   // /remove skips an inherited entry, and the usual extra reader (BU, AU) is inherited from the drive: /inheritance:d makes it explicit first
-  return sids.length
-    ? ` Remove that access (icacls "${home}" /inheritance:d, then icacls "${home}" /remove ${sids.map((s) => `*${s}`).join(' ')})`
-    : ' Remove that access.';
+  const disown = `icacls "${home}" /inheritance:d`;
+  const remove = `icacls "${home}" /remove ${sids.map((s) => `*${s}`).join(' ')}`;
+  return startError('start.problem.homeReadableFix', `${message} (${disown}, then ${remove})`, { home, readers, disown, remove });
 };
 
 /** win32 only: throws one line when `home` is readable by anyone but its user, SYSTEM and Administrators, or when its access list cannot be read (fail closed). */
@@ -79,9 +83,9 @@ export function checkHomeAcl(platform: NodeJS.Platform, home: string, lookups: A
     refused = refusedPrincipals(sddl, userSid);
   } catch (err) {
     const reason = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
-    throw new Error(`Agent Hive cannot read the access list of home ${home}: ${reason}`);
+    throw startError('start.problem.homeAclUnread', `Agent Hive cannot read the access list of home ${home}: ${reason}`, { home, detail: reason });
   }
-  if (refused.length) throw new Error(`Agent Hive refuses home ${home}: readable by ${refused.join(', ')}.${fix(home, refused)}`);
+  if (refused.length) throw refusal(home, refused);
 }
 
 // The path reaches PowerShell through the env only, never interpolated into the script. .NET, not Get-Acl (#970): a cold 5.1 autoloads

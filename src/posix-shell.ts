@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { win32 } from 'node:path';
+import { type ReasonError, startError } from './reason.js';
 
 export interface PosixShell { shell: string; gitRoot?: string } // gitRoot on win32 only: 3.2 and 3.5 find usr\bin's unzip and tar under it
 export interface ShellLookups {
@@ -13,6 +14,7 @@ export interface ShellLookups {
 
 const POSIX_SH = '/bin/sh';
 const NO_GIT = 'Agent Hive needs Git for Windows (git and its sh.exe) on PATH: https://gitforwindows.org';
+const noGit = (): ReasonError => startError('start.problem.gitMissing', NO_GIT);
 // bin\sh.exe first: Git's launcher puts usr\bin and mingw64\bin on PATH, so curl, cat and printf are found with PATH at Git\cmd alone.
 // usr\bin\sh.exe covers a MinGit or portable layout that has no launcher
 const SH_PLACES = [['bin', 'sh.exe'], ['usr', 'bin', 'sh.exe']];
@@ -22,10 +24,10 @@ const SH_PLACES = [['bin', 'sh.exe'], ['usr', 'bin', 'sh.exe']];
 export function resolvePosixShell(platform: NodeJS.Platform, lookups: ShellLookups): PosixShell {
   if (platform !== 'win32') return { shell: POSIX_SH };
   const execPath = lookups.gitExecPath();
-  if (!execPath) throw new Error(NO_GIT);
+  if (!execPath) throw noGit();
   const gitRoot = win32.join(execPath, '..', '..', '..'); // win32.join also turns git's forward slashes into backslashes
   const shell = SH_PLACES.map((parts) => win32.join(gitRoot, ...parts)).find((path) => lookups.exists(path));
-  if (shell === undefined) throw new Error(NO_GIT);
+  if (shell === undefined) throw noGit();
   return { shell, gitRoot };
 }
 
