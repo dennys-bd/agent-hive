@@ -1,7 +1,7 @@
 // The host's side of a process on the far side of a mux (#1345): a MachineChild whose streams and events are requests on channel 1. It
 // pulls the output one read at a time per stream, so a caller that stops reading stops the process, as a local pipe does. Answered at once,
-// before the link is there. Not in src/remote/, which holds no node: import. Known limit: a caller that destroys stdout instead of reading
-// it or killing the process never hears close.
+// before the link is there. Not in src/remote/, which holds no node: import. Known limit: a destroyed stdout is not closed at the process,
+// which waits on its full pipe until it is killed, where a local one gets EPIPE.
 import { EventEmitter } from 'node:events';
 import { constants } from 'node:os';
 import { Readable, Writable } from 'node:stream';
@@ -11,6 +11,7 @@ import { asBuffer, type ExitValues, exitOf, machineErrorOf } from './remote/mach
 import type { Mux } from './remote/protocol.js';
 
 type Signal = NodeJS.Signals | number;
+type Output = 'stdout' | 'stderr';
 type Start = () => Promise<{ mux: Mux; options: ProcessOptions }>;
 // A write as big as the caller's would hold the link behind it, and one over the frame cap would leave the channel out of step
 const STDIN_SLICE_BYTES = 64 * 1024;
@@ -29,6 +30,7 @@ class MuxChild extends EventEmitter {
   private open: (mux: Mux | undefined) => void = () => undefined;
   private link: Mux | undefined;
   private exit: ExitValues | undefined;
+  private readonly lastPull: Record<Output, Promise<unknown>> = { stdout: Promise.resolve(), stderr: Promise.resolve() };
   private isOver = false; // the end was decided: nothing but its own events fires after it
 
   constructor(command: string, args: readonly string[], start: Start) {
@@ -75,13 +77,21 @@ class MuxChild extends EventEmitter {
     if (this.isOver || this.exit !== undefined) return;
     this.exit = values;
     this.stdin.destroy();
-    setImmediate(() => this.resumeAll()); // before the event: a listener's throw must not leave the output unread
-    this.emit('exit', values.code, values.signal);
+    // out of the mux's guard, which would swallow a listener's throw; apart, so that throw does not leave the output unread
+    setImmediate(() => this.emit('exit', values.code, values.signal));
+    setImmediate(() => this.resumeAll());
   }
 
   // As Node at a child's exit: output nobody reads must not keep close from firing
   private resumeAll(): void {
     for (const stream of [this.stdout, this.stderr]) if (stream.readable) stream.resume();
+    for (const name of ['stdout', 'stderr'] as const) if (this[name].destroyed) void this.drain(name);
+  }
+
+  // What a stream the caller destroyed left at the far side: unread, it would keep the process's close, and its place there, for ever
+  private async drain(name: Output): Promise<void> {
+    if (this[name].readableEnded) return;
+    while (!this.isOver && await this.pull(name) !== null);
   }
 
   // The end that is not the process's own close: a kill before the start, a start or a link that failed. The streams end with no error of
@@ -104,16 +114,27 @@ class MuxChild extends EventEmitter {
     });
   }
 
-  private output(name: 'stdout' | 'stderr'): Readable {
+  private output(name: Output): Readable {
     const stream: Readable = new Readable({
       read: () => {
         void this.pull(name).then((bytes) => { stream.push(this.isOver ? null : bytes); });
+      },
+      destroy: (err, done) => {
+        if (this.exit !== undefined) void this.drain(name);
+        done(err);
       },
     });
     return stream;
   }
 
-  private async pull(name: 'stdout' | 'stderr'): Promise<Buffer | null> {
+  // One at a time per stream: a drain waits for the read its stream had pending
+  private pull(name: Output): Promise<Buffer | null> {
+    const next = this.lastPull[name].then(() => this.ask(name));
+    this.lastPull[name] = next;
+    return next;
+  }
+
+  private async ask(name: Output): Promise<Buffer | null> {
     const mux = await this.opened;
     if (mux === undefined) return null;
     try {
@@ -126,13 +147,19 @@ class MuxChild extends EventEmitter {
   }
 
   private input(): Writable {
-    return new Writable({
+    const end = async (): Promise<void> => { await (await this.opened)?.request(CHANNEL.machine, 'process.end', [this.key]); };
+    const stream: Writable = new Writable({
       write: (chunk: Buffer, _encoding, done) => { this.send(chunk).then(() => done(), (err: unknown) => done(machineErrorOf(err))); },
       final: (done) => {
-        const end = async (): Promise<void> => { await (await this.opened)?.request(CHANNEL.machine, 'process.end', [this.key]); };
         end().then(() => done(), () => done()); // only a lost link refuses it, and the child tells that
       },
+      destroy: (err, done) => {
+        // the caller's own destroy, a failed pipeline's included: the process must see its input end
+        if (!this.isOver && this.exit === undefined && !stream.writableFinished) end().catch(() => undefined);
+        done(err);
+      },
     });
+    return stream;
   }
 
   private async send(chunk: Buffer): Promise<void> {

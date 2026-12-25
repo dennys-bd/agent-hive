@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Machine, MachineChild } from '../src/machine.js';
 import { muxChild } from '../src/machine-child.js';
@@ -29,6 +29,23 @@ function rig(t: TestContext, served: Machine = fakeMachine(), options?: ServeOpt
   return { host, sent, client: createMuxMachine(host, { id: 'wsl:X', pty: served.pty, info: { ...served.info(), platform: 'linux' } }) };
 }
 const run = (client: Machine, script: string): MachineChild => client.process(process.execPath, ['-e', script], OPTIONS);
+
+const fakeChild = (stdin: Writable) =>
+  Object.assign(new EventEmitter(), { stdin, stdout: new PassThrough(), stderr: new PassThrough(), pid: 1, kill: () => true });
+
+// Walks the frames in the order they were sent: a read of a stream while its last one is unanswered fails
+function assertOneReadAtATime(sent: Sent[]): void {
+  const open = new Map<unknown, string>();
+  for (const one of sent) {
+    for (const frame of textFrames([one], one.from)) {
+      if (frame.t === 'res') open.delete(frame.id);
+      if (frame.t !== 'req' || frame.method !== 'process.read') continue;
+      const stream = (frame.params as string[])[1]!;
+      assert.ok(![...open.values()].includes(stream), `two reads of ${stream} unanswered`);
+      open.set(frame.id, stream);
+    }
+  }
+}
 
 const ask = (host: Mux, method: string, ...params: unknown[]): Promise<unknown> => host.request(CHANNEL.machine, method, params);
 const begin = (host: Mux, key: string, script: string, onEvent?: (data: unknown) => void): Promise<unknown> =>
@@ -135,13 +152,50 @@ test('a caller that stops reading stops the pulls, and no stream ever has two re
   await sleep(AFTER_EXIT_MS);
   const pulled = sent.reduce((size, { from, data }) => size + (from === 'machine' && typeof data !== 'string' ? data.length : 0), 0);
   assert.ok(got > 0 && pulled < total / 4, `${pulled} bytes crossed for a caller that took ${got}`);
-  const reads = textFrames(sent, 'host').filter((f) => f.t === 'req' && f.method === 'process.read');
-  const answered = new Set(textFrames(sent, 'machine').flatMap((f) => (f.t === 'res' ? [f.id] : [])));
-  const open = reads.filter((f) => f.t === 'req' && !answered.has(f.id)).map((f) => (f.t === 'req' ? (f.params as string[])[1] : ''));
-  assert.equal(new Set(open).size, open.length, `unanswered reads: ${open.join(', ')}`);
   const closed = new Promise((resolve) => child.once('close', resolve));
   child.kill('SIGKILL');
   await closed;
+  assertOneReadAtATime(sent);
+});
+
+for (const order of ['destroy, then kill', 'kill, then destroy']) {
+  test(`a caller that destroys stdout with output left still hears close after a kill: ${order} (#1345)`, async (t) => {
+    const { client, sent } = rig(t);
+    const child = run(client, `process.stdout.write(Buffer.alloc(${4 << 20})); ${HELD}`);
+    const closed = new Promise((resolve) => child.once('close', (_code, signal) => resolve(signal)));
+    await new Promise((resolve) => child.stdout.once('data', resolve));
+    if (order.startsWith('kill')) child.kill('SIGKILL');
+    child.stdout.destroy();
+    if (order.startsWith('destroy')) child.kill('SIGKILL');
+    assert.equal(await closed, 'SIGKILL');
+    assertOneReadAtATime(sent);
+  });
+}
+
+for (const [name, bytes] of [['nothing written', 0], ['a write the process has not read', 4 << 20]] as const) {
+  test(`destroying stdin ends the process's input, with ${name} (#1345)`, async (t) => {
+    const { client } = rig(t);
+    const child = run(client, `console.log("up"); setTimeout(() => process.stdin.on("end", () => process.exit(3)).resume(), ${AFTER_EXIT_MS})`);
+    const heard = hear(child);
+    await heard.line();
+    if (bytes > 0) child.stdin.write(Buffer.alloc(bytes), () => undefined);
+    await sleep(0);
+    child.stdin.destroy();
+    await heard.closed;
+    assert.deepEqual(heard.events, [['exit', 3, null], ['close', 3, null]]);
+  });
+}
+
+test('a write a running process refuses is stdin\'s own error, with its code, and never the child\'s (#1345)', async (t) => {
+  // a fake stdin: what a write to a closed pipe answers differs between systems
+  const stdin = new Writable({ write: (_chunk, _encoding, done) => done(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })) });
+  const { client } = rig(t, { ...fakeMachine(), process: () => fakeChild(stdin) as unknown as MachineChild });
+  const child = client.process('x', [], OPTIONS);
+  const heard = hear(child);
+  const refused = new Promise<NodeJS.ErrnoException>((resolve) => child.stdin.once('error', resolve));
+  child.stdin.write('x');
+  assert.equal((await refused).code, 'EPIPE');
+  assert.deepEqual(heard.events, []);
 });
 
 test('a command not found is one error with ENOENT, then close, though something was written to it (#1345)', async (t) => {
@@ -167,7 +221,7 @@ test('the link closing ends the process and tells the caller once, a write in fl
 
 test('a link closed after the exit with output still open is an error, then close with the exit\'s values (#1345)', async (t) => {
   // an exit whose pipes stay open: what a grandchild that holds them leaves
-  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), pid: 1, kill: () => true });
+  const child = fakeChild(new PassThrough());
   const { host, client } = rig(t, { ...fakeMachine(), process: () => { setImmediate(() => child.emit('exit', 0, null)); return child as unknown as MachineChild; } });
   const far = client.process('x', [], OPTIONS);
   const heard = hear(far);
