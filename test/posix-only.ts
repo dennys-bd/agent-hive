@@ -33,3 +33,5 @@ export const NO_SH_SCRIPT: string | false = process.platform === 'win32' && 'win
 export const NO_FAKE_GETENT: string | false = process.platform === 'win32' && 'the fake getent is a sh file found on PATH: Git\'s sh.exe running it by its bare name is not proven';
 // #1216: a ConPTY paints the screen again on a resize and node there sees no SIGWINCH; test/pty-spawn.test.ts checks that repaint on the Windows lane
 export const NO_SIGWINCH: string | false = process.platform === 'win32' && 'win32 has no SIGWINCH: a node program there sees no resize event, the Windows lane checks the repaint instead';
+// #1345: off win32 the helper kills its process's group; taskkill /T walks from a parent, so it misses the child of one already gone
+export const NO_PROCESS_GROUP: string | false = process.platform === 'win32' && 'win32 has no process group: taskkill cannot find the child of a parent already gone';

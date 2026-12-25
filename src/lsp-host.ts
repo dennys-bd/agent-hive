@@ -18,7 +18,7 @@ import { createLspProcess, type LspPeer, type LspProcess, type ProcessSpec } fro
 import { activityFolders } from './server-files.js';
 import { withoutHiveEnv } from './spawn.js';
 import { hiveLaunch, hostArch } from './worker-lsp.js';
-import { type Config, LSP_CLOSE, LSP_IDLE_MS, type LspHello, type ServerId, type State } from './types.js';
+import { type Config, LSP_CLOSE, LSP_IDLE_MS, type LspHello, type ServerId, type State, WSL_MACHINE_PREFIX } from './types.js';
 
 export interface HostSocket {
   readonly readyState: number;
@@ -49,7 +49,7 @@ const OPEN = 1;
 type Spec = Omit<ProcessSpec, 'consoleStore' | 'onGone'>;
 type Resolved = { key: string; server: ServerId; spec: Spec } | { code: number; reason: string };
 const refused = (reason: string): Resolved => ({ code: LSP_CLOSE.refused, reason });
-// #932: a machine that runs no long-lived process (a distro over the mux) or none at all: the file has no server there, as one off in its
+// #932: a machine that runs no long-lived process, or none at all: the file has no server there, as one off in its
 // workspace, so the page shows nothing; no console run, no error bar
 const isNoProcess = (err: unknown): boolean => err instanceof MachineError && (err.code === NOT_SUPPORTED || err.code === MachineError.UNAVAILABLE);
 const NO_PROCESS = { code: LSP_CLOSE.outOfScope, reason: 'no language server on this machine' };
@@ -95,6 +95,8 @@ async function resolve(deps: LspHostDeps, activityId: string, id: string, binary
   const workspace = target.task ? taskWorkspace(live.config, target.task) : workspaceByName(live.config, target.activity.workspace);
   if (workspace === undefined) return refused('no workspace');
   if (!isOn(live.config.editor, id, workspace.name)) return { code: LSP_CLOSE.outOfScope, reason: `${id} is off in ${workspace.name}` };
+  // #1345: a distro runs processes, but what is resolved below is the host's install. Temporary: #1347 starts the distro's own and removes this
+  if (machine.id.startsWith(WSL_MACHINE_PREFIX)) return NO_PROCESS;
   const env = { ...withoutHiveEnv(deps.env ?? process.env), ...workspace.env };
   const root = await machine.fs.realpath(folders.worktree ?? folders.workspace); // a server reports real paths: the page's URIs must match them
   const launch = await launchOf(deps, server, binary, root, env);
