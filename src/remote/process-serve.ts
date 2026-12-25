@@ -69,12 +69,7 @@ export function serveProcesses(endTree: EndTree): [string, Served][] {
     // a child that never started has its own error to tell: a write beside it must not tell another
     child.stdin.write(args[1] as Uint8Array, (err) => (err && child.pid !== undefined ? reject(err) : resolve(undefined)));
   });
-  const end: Serve = async (_machine, args) => {
-    const stdin = of(args)?.child.stdin;
-    // the host ends only once its writes were answered: one still pending is of a stdin its caller destroyed, and end() would wait behind it
-    if (stdin !== undefined && stdin.writableLength > 0) stdin.destroy();
-    else stdin?.end();
-  };
+  const end: Serve = async (_machine, args) => { of(args)?.child.stdin.end(); };
   const kill: Serve = async (_machine, args) => { of(args)?.child.kill(args[1] as NodeJS.Signals | number); };
   return [
     ['process', { checks: CALL_PARAMS.process, serve: started(held, endTree) }],

@@ -1,7 +1,7 @@
 // The host's side of a process on the far side of a mux (#1345): a MachineChild whose streams and events are requests on channel 1. It
 // pulls the output one read at a time per stream, so a caller that stops reading stops the process, as a local pipe does. Answered at once,
 // before the link is there. Not in src/remote/, which holds no node: import. Known limit: a destroyed stdout is not closed at the process,
-// which waits on its full pipe until it is killed, where a local one gets EPIPE.
+// which waits on its full pipe until it is killed, where a local one gets EPIPE; and close then waits for whatever else holds that pipe.
 import { EventEmitter } from 'node:events';
 import { constants } from 'node:os';
 import { Readable, Writable } from 'node:stream';
