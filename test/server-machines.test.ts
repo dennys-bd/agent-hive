@@ -6,7 +6,7 @@ import express from 'express';
 import { ALL_AGENTS } from '../src/agents.js';
 import { createMachines, unavailableMachine } from '../src/machines.js';
 import { type MachineRouteDeps, registerMachineRoutes } from '../src/server-machines.js';
-import type { AgentAvailability, Exec, MachineStatus } from '../src/types.js';
+import type { AgentAvailability, Exec, MachinesAnswer, MachineStatus } from '../src/types.js';
 import type { VersionedMachine } from '../src/wsl/distro-status.js';
 import type { WslDeps } from '../src/wsl/wsl-exe.js';
 import { FAKE_WSL, runBuffer } from './fake-distro.js';
@@ -34,7 +34,7 @@ function registry(asked: string[], calls: string[] = []) {
   });
 }
 
-async function listed(t: TestContext, deps: MachineRouteDeps): Promise<MachineStatus[]> {
+async function answered(t: TestContext, deps: MachineRouteDeps): Promise<MachinesAnswer> {
   const app = express();
   registerMachineRoutes(app, deps);
   const server = app.listen(0, '127.0.0.1');
@@ -42,22 +42,32 @@ async function listed(t: TestContext, deps: MachineRouteDeps): Promise<MachineSt
   t.after(() => server.close());
   const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/machines`);
   assert.equal(res.status, 200);
-  return ((await res.json()) as { machines: MachineStatus[] }).machines;
+  return (await res.json()) as MachinesAnswer;
 }
+
+const listed = async (t: TestContext, deps: MachineRouteDeps): Promise<MachineStatus[]> => (await answered(t, deps)).machines;
 
 const LOCAL: MachineStatus = { id: 'local', status: 'ready', agents: LOCAL_AGENTS };
 
-test('GET /machines off win32 answers local alone and runs no wsl.exe (#946)', async (t) => {
+test('GET /machines off win32 answers local alone, no WSL fact, and runs no wsl.exe (#946, #1323)', async (t) => {
   const asked: string[] = [];
   const deps = { machines: registry(asked), platform: 'darwin' as const, wsl: wslWith(THREE, ['/no/such/wsl.exe']), accounts: () => undefined };
-  assert.deepEqual(await listed(t, deps), [LOCAL]);
+  assert.deepEqual(await answered(t, deps), { machines: [LOCAL] });
   assert.deepEqual(asked, []);
 });
 
-test('GET /machines on win32 with a wsl.exe that fails answers local alone (#946)', async (t) => {
+test('GET /machines on win32 with a wsl.exe that fails answers local alone and wsl false (#946, #1323)', async (t) => {
   const asked: string[] = [];
-  assert.deepEqual(await listed(t, { machines: registry(asked), platform: 'win32', wsl: wslWith(THREE, ['/no/such/wsl.exe']), accounts: () => undefined }), [LOCAL]);
+  const deps = { machines: registry(asked), platform: 'win32' as const, wsl: wslWith(THREE, ['/no/such/wsl.exe']), accounts: () => undefined };
+  assert.deepEqual(await answered(t, deps), { machines: [LOCAL], wsl: false });
   assert.deepEqual(asked, []);
+});
+
+test('GET /machines on win32 with distros answers wsl true and the default one, a stopped distro included (#1323)', async (t) => {
+  const deps = { machines: registry([]), platform: 'win32' as const, wsl: wslWith({ ...THREE, FAKE_WSL_DEFAULT: 'C' }), accounts: () => undefined };
+  const { machines, ...facts } = await answered(t, deps);
+  assert.deepEqual(facts, { wsl: true, defaultDistro: 'C' });
+  assert.deepEqual(machines.map((m) => m.id), ['local', 'wsl:A', 'wsl:B', 'wsl:C']);
 });
 
 test('GET /machines lists local, then each distro in wsl.exe order: a ready one with its version, claude logged in and gh, one with node missing, a stopped one never asked (#946)', async (t) => {
