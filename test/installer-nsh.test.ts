@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { endState } from '../src/machine-local-winget.js';
+import { WINGET, type WingetPackage, wingetArgs } from '../src/winget.js';
 
 const BUILD = new URL('../../build/', import.meta.url);
 const sources = readdirSync(BUILD).filter((file) => file.endsWith('.nsh')).sort()
@@ -26,4 +28,23 @@ test('every string the installer shows is defined (#1351)', () => {
 test('only the strings named for WSL speak of it (#1351)', () => {
   const speaking = strings.filter((s) => !s.name.endsWith('Wsl') && /wsl|distro|machine|máquina/i.test(s.text));
   assert.deepEqual(speaking, []);
+});
+
+const defined = (name: string): string | undefined => new RegExp(`^!define ${name} "?(.+?)"?$`, 'm').exec(sources)?.[1];
+
+test('the installer offers the Hive\'s own winget packages, Git first (#1351)', () => {
+  const offered = [...sources.matchAll(/^ {2}!insertmacro \$\{MACRO\} (\w+) "([^"]+)" "([^"]+)"$/gm)]
+    .map(([, key = '', name = '', id = '']): [string, WingetPackage] => [key.toLowerCase(), { id, name }]);
+  const { git, claude, codex, copilot } = WINGET;
+  assert.deepEqual(offered, Object.entries({ git, claude, codex, copilot }));
+});
+
+test('the installer passes winget the Hive\'s flags (#1351)', () => {
+  assert.equal(`install --id ${WINGET.git.id} ${defined('HIVE_WINGET_FLAGS')}`, wingetArgs('git').join(' '));
+});
+
+test('the installer\'s codes for a tool that was there already are the Hive\'s (#1351)', () => {
+  const codes = [...sources.matchAll(/^!define HIVE_ALREADY_\w+ (0x[0-9A-F]{8})$/gm)].map(([, code]) => Number(code));
+  assert.deepEqual(codes, [0x8a15002b, 0x8a150061, 0x8a15010d]);
+  for (const exitCode of codes) assert.equal(endState(false, { exitCode, lines: [] }, true).state, 'done');
 });

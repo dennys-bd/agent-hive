@@ -16,6 +16,7 @@ on:
       # the Windows installer's own script (#1351)
       - build/installer.nsh
       - build/installer-detect.nsh
+      - build/installer-run.nsh
       - build/installer-strings.nsh
       - build/installer-tools.nsh
       # they write the dist/ that is packaged

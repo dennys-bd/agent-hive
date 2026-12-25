@@ -20,14 +20,25 @@
 !macroend
 
 !macro hiveToolVariables KEY NAME ID
-  Var hiveHas${KEY}  ; 1: already on this Windows
-  Var hiveBox${KEY}  ; its checkbox
-  Var hiveLine${KEY} ; the line under it
+  Var hiveHas${KEY}   ; 1: already on this Windows
+  Var hiveBox${KEY}   ; its checkbox
+  Var hiveLine${KEY}  ; the line under it
+  Var hiveState${KEY} ; "" not chosen, then wait, run, and one of done, fail, skip
+  Var hiveRow${KEY}   ; its state's label on the installing page
 !macroend
 !insertmacro hiveForEachTool hiveToolVariables
 
 Var hiveHasWsl ; 1: WSL lists a distro
 Var hiveWinget ; its full path, "" without it
+Var hivePage      ; "" until the Hive is installed, then run, end
+Var hiveRunning   ; the key of the tool being installed, "" with none
+Var hiveProcess   ; that winget's handle
+Var hivePid
+Var hiveIsLeaving ; 1: the installing page is on its way out
+Var hiveBar
+Var hiveRow
+
+!define MUI_CUSTOMFUNCTION_ABORT hiveUserAbort
 
 ; Always this user: the page that asks for whom to install skips itself
 !macro customInstallMode
@@ -36,13 +47,20 @@ Var hiveWinget ; its full path, "" without it
 
 ; The template inserts this after the pages, the languages and the plugin folders
 !macro customHeader
+  AutoCloseWindow true ; the copy's page goes on by itself
   !include installer-strings.nsh
   !include installer-detect.nsh
   !include installer-tools.nsh
+  !include installer-run.nsh
 !macroend
 
 !macro customPageAfterChangeDir
-  Page custom hiveToolsPage "" " "
+  Page custom hiveToolsPage hiveToolsLeave " "
+!macroend
+
+!macro customFinishPage
+  Page custom hiveRunPage hiveRunLeave " "
+  Page custom hiveEndPage hiveEndLeave " "
 !macroend
 
 !endif

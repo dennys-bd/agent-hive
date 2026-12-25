@@ -139,3 +139,16 @@ Function hiveToolsPage
   ${NSD_SetText} $mui.Button.Next "$(hiveInstall)"
   nsDialogs::Show
 FunctionEnd
+
+!macro hiveChoose KEY NAME ID
+  StrCpy $hiveState${KEY} ""
+  ${NSD_GetState} $hiveBox${KEY} $0
+  ${If} $0 = ${BST_CHECKED}
+  ${AndIf} $hiveHas${KEY} = 0
+    StrCpy $hiveState${KEY} "wait"
+  ${EndIf}
+!macroend
+
+Function hiveToolsLeave
+  !insertmacro hiveForEachTool hiveChoose
+FunctionEnd
