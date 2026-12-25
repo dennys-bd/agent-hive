@@ -26,7 +26,11 @@ test('a stage of a WSL workspace runs the distro\'s Codex to its hive_done, and 
   const model = await fakeModel(t, machine, repo);
   const codexHome = machine.paths.join(await homeOf(machine), '.codex');
   const config = machine.paths.join(codexHome, 'config.toml');
-  rig.removeAfter(codexHome); // the lane's user has none before this test
+  // The whole folder goes after the test, so one with somebody's login or config is refused. The folder alone says nothing: `codex --version` makes it
+  for (const path of [config, machine.paths.join(codexHome, 'auth.json')]) {
+    await assert.rejects(machine.fs.stat(path), { code: 'ENOENT' }, `${path} is already there: run the lane on a distro of its own`);
+  }
+  rig.removeAfter(codexHome);
   await machine.fs.mkdir(codexHome, { recursive: true });
   await machine.fs.writeFile(config, configFor(model.port));
 
