@@ -216,10 +216,28 @@ test('parseCi lists the short shas of the commits without a verified signature, 
 });
 
 test('parseCi reads a signatures rule from the base\'s rulesets too, which refUpdateRule leaves null; another rule type is not one (#669)', () => {
-  assert.match(ciQuery([A]) ?? '', /rules\(first: 100\) \{ nodes \{ type \} \}/);
+  assert.match(ciQuery([A]) ?? '', /rules\(first: 100\) \{ nodes \{ type parameters \{ \.\.\. on RequiredStatusChecksParameters \{ requiredStatusChecks \{ context \} \} \} \} \}/);
   const ruled = (types: unknown[]) => ({ ...answer('abc', []), baseRef: { refUpdateRule: null, rules: { nodes: types.map((type) => ({ type })) } }, signatures: { nodes: [commit('bbbbbbb2222', null)] } });
   assert.deepEqual(parseCi([A], { p0: ruled(['PULL_REQUEST', 'REQUIRED_SIGNATURES']) })[0].unsigned, ['bbbbbbb']);
   assert.equal(parseCi([A], { p0: ruled(['PULL_REQUEST', 'DELETION', 7]) })[0].unsigned, undefined);
+});
+
+const rulesetOf = (...contexts: unknown[]) => ({ type: 'REQUIRED_STATUS_CHECKS', parameters: { requiredStatusChecks: contexts.map((context) => ({ context })) } });
+const based = (refUpdateRule: unknown, rules: unknown[], nodes: unknown[] = []) => ({ ...answer('abc', nodes), baseRef: { refUpdateRule, rules: { nodes: rules } } });
+
+test('parseCi reads the required checks of the base\'s rulesets too, which refUpdateRule leaves null for an admin, each once; no such rule keeps today\'s answer (#1317)', () => {
+  const of = (refUpdateRule: unknown, rules: unknown[]) => parseCi([A], { p0: based(refUpdateRule, rules) })[0].required;
+  assert.deepEqual(of(null, [{ type: 'DELETION', parameters: null }, rulesetOf('build', 'test')]), ['build', 'test']);
+  assert.deepEqual(of({ requiredStatusCheckContexts: ['build'] }, [rulesetOf('build', 'test'), rulesetOf('test', 'lint')]), ['build', 'test', 'lint']);
+  assert.equal(of(null, [{ type: 'PULL_REQUEST', parameters: {} }]), undefined, 'no rule about checks');
+  assert.deepEqual(of({ requiredStatusCheckContexts: [] }, []), [], 'a rule GitHub shows that requires none');
+  assert.deepEqual(of(null, [7, null, { type: 'REQUIRED_STATUS_CHECKS', parameters: null }, rulesetOf(7, 'build')]), ['build'], 'what it cannot read is skipped');
+});
+
+test('a wait on the required checks of a ruleset neither falls back nor counts a check outside them (#1317)', () => {
+  const verdict = (packaging: ReturnType<typeof run>) => ciVerdict(parseCi([A], { p0: based(null, [rulesetOf('build')], [run('build', 'COMPLETED', 'SUCCESS'), packaging]) }), { ciChecks: 'required' });
+  assert.deepEqual(verdict(run('installer', 'IN_PROGRESS', null)), { kind: 'passed', fellBack: false });
+  assert.deepEqual(verdict(run('installer', 'COMPLETED', 'FAILURE')), { kind: 'passed', fellBack: false });
 });
 
 test('required on a GitLab MR is every job without allow_failure, with no fallback: an optional failure fails only all, a read of optional jobs alone passes, one with no job holds unless it runs no CI (#790)', () => {

@@ -1,4 +1,4 @@
-# The macOS dmgs (#1160), called by ci.yml with the smoke and by release.yml without it (#1162): one arm64 runner packages both
+# The macOS dmgs (#1160), called by package.yml with the smoke and by release.yml without it (#1162): one arm64 runner packages both
 # arches, since node-pty ships a prebuild per darwin arch
 name: package-mac
 

@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   ci:
-    # the 2-vCPU runner cannot run the four lanes side by side, so each lane (and each half of the two slow ones) gets its own runner
+    # the 2-vCPU runner cannot run the four lanes side by side, so each lane (and each part of the slow ones) gets its own runner.
+    # Every lane here and in the wsl job is a required check of main's ruleset, by its name (#1317): adding, renaming or removing one
+    # changes the ruleset too, or a pull request waits forever for a check nothing reports
     strategy:
       fail-fast: true
       matrix:
@@ -41,30 +43,37 @@ jobs:
           - lane: vitest-3
             os: ubuntu-latest
             run: pnpm exec vitest run --shard=3/3
-          # the whole node suite but test/benchmark/ on Windows (#655), halved as on Linux; a 5 min test timeout ends a hung test by its
-          # name inside the job's 15
+          # the whole node suite but test/benchmark/ on Windows (#655), in three parts; a 5 min test timeout ends a hung test by its
+          # name inside the job's 15. The Windows lanes are the longest wait of a pull request, so both suites have a part more than on
+          # Linux (#1317)
           - lane: windows-node-1
             os: windows-latest
-            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=1/2 --test-timeout=300000
+            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=1/3 --test-timeout=300000
           - lane: windows-node-2
             os: windows-latest
-            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=2/2 --test-timeout=300000
+            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=2/3 --test-timeout=300000
+          - lane: windows-node-3
+            os: windows-latest
+            run: pnpm exec tsc && pnpm exec vite build && node scripts/test-node.mjs --exclude "test/benchmark/**" --shard=3/3 --test-timeout=300000
           - lane: windows-vitest-1
             os: windows-latest
-            run: pnpm exec vitest run --shard=1/3
+            run: pnpm exec vitest run --shard=1/4
           - lane: windows-vitest-2
             os: windows-latest
-            run: pnpm exec vitest run --shard=2/3
+            run: pnpm exec vitest run --shard=2/4
           - lane: windows-vitest-3
             os: windows-latest
-            run: pnpm exec vitest run --shard=3/3
+            run: pnpm exec vitest run --shard=3/4
+          - lane: windows-vitest-4
+            os: windows-latest
+            run: pnpm exec vitest run --shard=4/4
     name: ci (${{ matrix.lane }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15 # the suite spawns child processes; a hung one must not hold the runner for hours
     env:
       # nothing here launches Electron; skip the ~100MB binary the postinstall would fetch
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-      # the test lanes serve no diagram; the installer job does not skip it, so the installer carries the webapp (#955)
+      # the test lanes serve no diagram; package.yml's jobs do not skip it, so the packages carry the webapp (#955)
       HIVE_SKIP_DRAWIO: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,24 +86,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: ${{ matrix.run }}
-
-  # Builds, installs and exercises the Windows installer (#651, #653): its job lives in package-win.yml, which release.yml calls too (#1162)
-  installer:
-    uses: ./.github/workflows/package-win.yml
-    with:
-      smoke: true
-
-  # The macOS dmgs (#1160): their job lives in package-mac.yml, which release.yml calls too (#1162)
-  package-mac:
-    uses: ./.github/workflows/package-mac.yml
-    with:
-      smoke: true
-
-  # The Linux AppImage (#1161): its job lives in package-linux.yml, which release.yml calls too (#1162)
-  package-linux:
-    uses: ./.github/workflows/package-linux.yml
-    with:
-      smoke: true
 
   # The WSL machine against a real Debian 13 (#948), under WSL 1 and WSL 2: the real wsl.exe pipe, the distro's disk, ConPTY over
   # wsl.exe --exec, the relay across the Windows loopback and a task's start, which the fake wsl.exe of the other lanes cannot prove.

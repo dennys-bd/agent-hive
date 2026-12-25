@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 
 test('CI packages with no key, and a release only when dispatched (#761)', () => {
-  assert.doesNotMatch(read('.github/workflows/ci.yml'), /telemetry_key|secrets: inherit/i);
+  for (const name of ['ci', 'package']) assert.doesNotMatch(read(`.github/workflows/${name}.yml`), /telemetry_key|secrets: inherit/i, name);
   const release = read('.github/workflows/release.yml');
   const given = release.split('\n').filter((line) => line.includes('telemetry_key:'));
   assert.equal(given.length, 3);
