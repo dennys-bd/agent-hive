@@ -65,13 +65,24 @@ test('exec hands cwd and signal to the exec under it, and its failure rejects as
   assert.deepEqual(seen, [{ cwd: '/repo', signal }, undefined]);
 });
 
-test('info() reads the machine once, platform, PATH, the POSIX shell and CLAUDE_CONFIG_DIR, and its agents at each call, so a check again reaches it (#158, #657)', () => {
+test('info() answers platform, PATH, the POSIX shell and CLAUDE_CONFIG_DIR, and its agents at each call, so a check again reaches it (#158, #657)', () => {
   let agents: AgentAvailability[] = [];
   const machine = createLocalMachine(deps({ agents: () => agents, env: { PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/claude-config', CODEX_HOME: '/codex-home' } }));
   const first = machine.info();
   assert.deepEqual([first.platform, first.path, first.shell, first.claudeConfigDir, first.codexHome, first.agents], [process.platform, '/usr/bin', posixShell().shell, '/claude-config', '/codex-home', []]);
   agents = [{ agent: 'claude', available: true, version: '2.1.0' }];
   assert.deepEqual(machine.info(), { ...first, agents });
+});
+
+test('info() looks for the shell only when shell itself is read, again after a miss, and never throws for a missing one (#1319)', () => {
+  let shell: string | undefined;
+  let lookups = 0;
+  const findShell = (): { shell: string } | undefined => { lookups += 1; return shell === undefined ? undefined : { shell }; };
+  const machine = createLocalMachine(deps({ env: { PATH: '/usr/bin' }, findShell }));
+  assert.deepEqual([machine.info().platform, machine.info().path, lookups], [process.platform, '/usr/bin', 0]);
+  assert.deepEqual([machine.info().shell, lookups], [undefined, 1]);
+  shell = '/found/sh';
+  assert.deepEqual([machine.info().shell, lookups], ['/found/sh', 2]);
 });
 
 test('the local machine\'s id is local, its run is runDetached and its pty host knows no pty yet (#158)', () => {
