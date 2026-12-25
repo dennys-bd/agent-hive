@@ -88,6 +88,7 @@ test('the facts are read once, and only for a row that needs them: never for an 
   const saved = [at('site', '/home/me/site', 'wsl:Debian'), at('unc', UNC, 'local')];
   const kept = await placedAs([row('site', '/home/me/site'), row('unc', UNC, 'local')], { saved });
   assert.deepEqual([kept.stored, kept.reads], [[['site', 'wsl:Debian', '/home/me/site'], ['unc', 'local', UNC]], 0], 'Debian is stopped, and nothing asks it');
+  assert.deepEqual((await placedAs([row('site', ' /home/me/site ')], { saved })).stored, [['site', 'wsl:Debian', '/home/me/site']], 'unchanged but for its spaces: the saved path');
   assert.equal((await place([row('api', 'C:\\api')])).reads, 0);
   assert.deepEqual((await placedAs([row('api', '/x', 'wsl:Gone')])).stored, [['api', 'wsl:Gone', '/x']], 'the save\'s machine check answers for it');
   assert.equal((await place([row('api', '/x', 'wsl:Gone')])).reads, 0);
@@ -126,6 +127,8 @@ test('a saved workspace takes another folder of its own machine, a new name, and
   assert.deepEqual([renamed.stored, renamed.reads], [[['app', 'wsl:Ubuntu', '/home/me/lin']], 0]);
   const swapped = await placedAs([row('lin', 'C:\\api'), row('win', '/home/me/lin')], { saved, renames: { win: 'lin', lin: 'win' } });
   assert.deepEqual([swapped.stored, swapped.reads], [[['lin', 'local', 'C:\\api'], ['win', 'wsl:Ubuntu', '/home/me/lin']], 0]);
+  const reused = await placedAs([row('app', 'C:\\api'), row('win', '/x')], { saved, renames: { win: 'app' } });
+  assert.deepEqual(reused.stored, [['app', 'local', 'C:\\api'], ['win', 'wsl:Ubuntu', '/x']], 'a name renamed away is a new workspace\'s, which no lock holds');
 });
 
 test('a workspace saved on a UNC path takes another folder of the same distro and refuses one of another (#1326)', async () => {

@@ -221,19 +221,20 @@ export function setupRefusal(next: Config, machineFor: MachineFor): Refusal | un
 const RENAMES_SHAPE = 'renames must map source names to source names';
 const WORKSPACE_RENAMES_SHAPE = 'workspaceRenames must map workspace names to workspace names';
 
-/** How a rename map's refusals name it: the body's key, what a key must be, and what a value must be. */
-interface RenameWords { field: string; saved: string; noun: string }
-const SOURCE_WORDS: RenameWords = { field: 'renames', saved: 'source of the running Hive', noun: 'source' };
-const WORKSPACE_WORDS: RenameWords = { field: 'workspaceRenames', saved: 'saved workspace', noun: 'workspace' };
+/** How a rename map's refusals name it: the body's key, what a key must be, and what a value must be. isReusable: whether a new row may take
+ * a renamed one's old name: not a source's, whose tasks carry the name; a workspace's may (#1326). */
+interface RenameWords { field: string; saved: string; noun: string; isReusable: boolean }
+const SOURCE_WORDS: RenameWords = { field: 'renames', saved: 'source of the running Hive', noun: 'source', isReusable: false };
+const WORKSPACE_WORDS: RenameWords = { field: 'workspaceRenames', saved: 'saved workspace', noun: 'workspace', isReusable: true };
 
-// The map itself (#278, #1326), first problem wins: each key a saved name that leaves the config or is itself a new name (a swap, a chain),
-// each value a name of the sent config, no two keys onto one value. The form never sends a bad one.
+// The map itself (#278, #1326), first problem wins: each key a saved name that, unless reusable, leaves the config or is itself a new
+// name (a swap, a chain), each value a name of the sent config, no two keys onto one value.
 function renamesProblem(renames: Record<string, string>, next: readonly string[], saved: readonly string[], words: RenameWords): string | undefined {
   const entries = Object.entries(renames);
   const targets = entries.map(([, to]) => to);
   const unknown = entries.find(([from]) => !saved.includes(from));
   if (unknown) return `${words.field}: ${unknown[0]} is not a ${words.saved}`;
-  const kept = entries.find(([from]) => next.includes(from) && !targets.includes(from));
+  const kept = words.isReusable ? undefined : entries.find(([from]) => next.includes(from) && !targets.includes(from));
   if (kept) return `${words.field}: ${kept[0]} is still a ${words.noun} of this config`;
   const stray = entries.find(([, to]) => !next.includes(to));
   if (stray) return `${words.field}: ${stray[1]} is not a ${words.noun} of this config`;

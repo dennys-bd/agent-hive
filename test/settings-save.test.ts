@@ -218,11 +218,11 @@ test('workspaceRenamesRefusal names the first problem of the map, takes a swap, 
   bad(['hive'], rows('hive'), 'workspaceRenames must map workspace names to workspace names');
   bad({ hive: 3 }, rows('hive'), 'workspaceRenames must map workspace names to workspace names');
   bad({ nope: 'x' }, rows('x'), 'workspaceRenames: nope is not a saved workspace');
-  bad({ hive: 'app' }, rows('hive', 'app'), 'workspaceRenames: hive is still a workspace of this config');
   bad({ hive: 'app' }, rows('site'), 'workspaceRenames: app is not a workspace of this config');
   bad({ hive: 'app', site: 'app' }, rows('app'), 'workspaceRenames: hive and site both rename to app');
-  bad({ hive: 'app' }, undefined, 'workspaceRenames: hive is still a workspace of this config'); // a body with no workspaces keeps the saved ones
+  bad({ hive: 'app' }, undefined, 'workspaceRenames: app is not a workspace of this config'); // a body with no workspaces keeps the saved ones
   assert.equal(workspaceRenamesRefusal({ hive: 'site', site: 'hive' }, rows('site', 'hive'), ['hive', 'site']), undefined, 'a swap');
+  assert.equal(workspaceRenamesRefusal({ hive: 'app' }, rows('app', 'hive'), ['hive', 'site']), undefined, 'the old name on a new workspace');
   assert.equal(workspaceRenamesRefusal({}, rows('hive'), ['hive']), undefined);
   assert.equal(workspaceRenamesRefusal(undefined, rows('hive'), ['hive']), undefined);
   assert.equal(workspaceRenamesRefusal({ nope: 'x' }, rows('x'), undefined), undefined, 'no saved file: ignored');

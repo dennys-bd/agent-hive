@@ -65,10 +65,10 @@ const lockedRefusal = (name: string, machine: MachineId, lines: Lines): Refusal 
 const isRow = (row: unknown): row is Row =>
   isRecord(row) && typeof row.name === 'string' && typeof row.path === 'string' && (row.machine === undefined || machineQuery(row.machine) !== undefined);
 
-// The saved workspace a row is: the one renamed to its name, else its namesake. A namesake renamed away is never reached: the map's check lets
-// its old name back in only as another rename's new one
+// The saved workspace a row is: the one renamed to its name, else its namesake, unless that one was renamed away: a row that takes its
+// old name is a new workspace
 function savedOf(name: string, saved: readonly Workspace[], renames: Record<string, string>): Workspace | undefined {
-  const from = Object.entries(renames).find(([, to]) => to === name)?.[0] ?? name;
+  const from = Object.entries(renames).find(([, to]) => to === name)?.[0] ?? (Object.hasOwn(renames, name) ? undefined : name);
   return saved.find((w) => w.name === from);
 }
 
@@ -121,7 +121,7 @@ async function placeRow(row: unknown, step: Step): Promise<{ row: unknown } | { 
   const path = row.path.trim();
   const saved = savedOf(name, step.saved, step.renames);
   if (saved && sent !== undefined && sent !== saved.machine) return { refusal: lockedRefusal(name, saved.machine, step.lines) };
-  if (saved && path === saved.path) return { row: { ...row, machine: saved.machine } }; // unchanged: saves with WSL broken or its distro stopped
+  if (saved && path === saved.path) return { row: { ...row, machine: saved.machine, path } }; // unchanged: saves with WSL broken or its distro stopped
   const machine = saved?.machine ?? sent;
   const place = placeOf(path, machine, await factsFor(path, machine, saved !== undefined, step.facts));
   if (saved && isMoved(place, saved)) return { refusal: lockedRefusal(name, saved.machine, step.lines) };
