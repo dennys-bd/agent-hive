@@ -17,6 +17,7 @@ import { AGENT_IDS, type AgentId } from '../src/types.js';
 import { SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 import { assertMode, MSYS_TTY } from './posix-only.js';
+import { HOST_PATHS } from './fake-machine.js';
 
 const run = promisify(execFile);
 // #876: the shim in a pty of its own, as inTerminal (test/command-shim-rig.ts) runs the command shim: its stdin is a terminal, as in a Hive one
@@ -152,7 +153,7 @@ test('a reply whose line 2 is not a decimal count runs the real CLI as typed (#8
 });
 
 test('a captured session\'s argv puts the workspace\'s language-server plugin right after the Hive\'s own --plugin-dir, as ptyCommand does, and nothing without one (#803, #924)', () => {
-  const base = { ptyId: 'R1', cwd: '/wt', port: 4242, withHive: true, external: [], mcpPath: '/h/prompts/R1.mcp.json', hooksPath: '/h/hooks.json', pluginDir: '/h/plugin', extraArgs: ['--model', 'opus'], session: { id: 'S1', resume: false } };
+  const base = { ptyId: 'R1', cwd: '/wt', port: 4242, paths: HOST_PATHS, runDir: '/r', withHive: true, external: [], mcpPath: '/h/prompts/R1.mcp.json', hooksPath: '/h/hooks.json', pluginDir: '/h/plugin', extraArgs: ['--model', 'opus'], session: { id: 'S1', resume: false } };
   assert.deepEqual(runners.claude.launch({ ...base, lspPluginDir: '/h/lsp/hive', protocolPath: '/h/protocol/session.md' }).flat(), [
     '--mcp-config', '/h/prompts/R1.mcp.json', '--settings', '/h/hooks.json', '--plugin-dir', '/h/plugin', '--plugin-dir', '/h/lsp/hive',
     '--append-system-prompt-file', '/h/protocol/session.md', '--model', 'opus', '--session-id', 'S1',

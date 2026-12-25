@@ -1,10 +1,10 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { editorDir, type InstallerDeps, type StepExec } from '../src/editor-install.js';
+import { editorDir, HOST_DISK, type InstallDisk, type InstallerDeps, type StepExec } from '../src/editor-install.js';
 import { serverDef } from '../src/languages.js';
 import { json, rig, settled, writeStub } from './editor-stubs.js';
 
@@ -167,4 +167,134 @@ test('an install or update the machine cannot run is refused before it starts: n
   assert.deepEqual([r.events.length, asked], before);
   assert.equal((await r.installer.installs()).servers.pyright.state, 'installed');
   assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+});
+
+const versionOf = async (home: string): Promise<string> => JSON.parse(await readFile(join(editorDir(home, PYRIGHT), 'installed.json'), 'utf8')).version;
+const leftoversOf = async (home: string): Promise<string[]> => (await readdir(dirname(editorDir(home, PYRIGHT)))).filter((name) => name.includes('.tmp-'));
+
+test('an update whose folder cannot take the place puts the earlier install back (#1346)', async (t) => {
+  let isBroken = false;
+  const disk: InstallDisk = {
+    ...HOST_DISK,
+    rename: async (from, to) => {
+      if (isBroken && to.endsWith('pyright') && !from.endsWith('.old')) throw new Error('no room');
+      await HOST_DISK.rename(from, to);
+    },
+  };
+  const r = await rig(t, undefined, { disk });
+  r.routes.set('/npm/pyright/latest', json({ version: '1.2.3' }));
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  isBroken = true;
+  await r.installer.act(PYRIGHT, 'update');
+  const { state } = await settled(r, 'pyright');
+  assert.ok(state.state === 'failed' && state.step === 'move' && state.log.endsWith('no room'), JSON.stringify(state));
+  assert.equal(await versionOf(r.home), '1.2.3');
+  assert.deepEqual(await leftoversOf(r.home), []);
+});
+
+test('an install first settles what a cut one left: the old folder comes back when the item has none, the rest goes (#1346)', async (t) => {
+  const r = await rig(t);
+  r.routes.set('/npm/pyright/latest', json({ version: '1.2.3' }));
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  const dir = editorDir(r.home, PYRIGHT);
+  await rename(dir, join(dirname(dir), '.pyright.tmp-0a.old')); // cut between the swap's two renames
+  await mkdir(join(dirname(dir), '.pyright.tmp-0b'));
+  await writeStub(r.bin, 'npm', 'process.exit(1);\n');
+  await r.installer.act(PYRIGHT, 'install');
+  assert.equal((await settled(r, 'pyright')).state.state, 'failed');
+  assert.equal(await versionOf(r.home), '1.2.3', 'the earlier install is back, though this one failed');
+  assert.deepEqual(await leftoversOf(r.home), []);
+});
+
+test('remove takes a cut install\'s old folder too, so nothing brings the item back (#1346)', async (t) => {
+  const r = await rig(t);
+  r.routes.set('/npm/pyright/latest', json({ version: '1.2.3' }));
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  const dir = editorDir(r.home, PYRIGHT);
+  await rename(dir, join(dirname(dir), '.pyright.tmp-0a.old'));
+  assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+  assert.deepEqual(await readdir(dirname(dir)), []);
+});
+
+test('a failure is told even when the temp folder cannot be removed (#1346)', async (t) => {
+  const disk: InstallDisk = { ...HOST_DISK, rm: async () => { throw new Error('busy'); } };
+  const r = await rig(t, undefined, { disk });
+  r.routes.set('/npm/pyright/latest', json({ version: '1.2.3' }));
+  await writeStub(r.bin, 'npm', 'process.exit(1);\n');
+  await r.installer.act(PYRIGHT, 'install');
+  const { state } = await settled(r, 'pyright');
+  assert.ok(state.state === 'failed' && state.log.endsWith('npm exited with code 1'), JSON.stringify(state));
+});
+
+test('a machine that unpacks with its own tools requires them before a download; the host does not (#1346)', async (t) => {
+  const own = await rig(t, [], { platform: 'linux', arch: 'x64', usesOwnTools: true });
+  const toolOf = async (id: 'clangd' | 'ruff' | 'taplo') => (await own.installer.act({ kind: 'server', id }, 'recheck') as { state: unknown }).state;
+  assert.deepEqual([await toolOf('clangd'), await toolOf('ruff'), await toolOf('taplo')],
+    ['unzip', 'tar', 'gzip'].map((tool) => ({ state: 'requires', tool })));
+  const host = await rig(t, [], { platform: 'linux', arch: 'x64' });
+  assert.deepEqual(await host.installer.act({ kind: 'server', id: 'clangd' }, 'recheck'), { status: 200, state: { state: 'absent' } });
+});
+
+test('servers lists the servers alone (#1346)', async (t) => {
+  const r = await rig(t, []);
+  assert.deepEqual(await r.installer.servers(), (await r.installer.installs()).servers);
+});
+
+// A home whose pyright is installed, over `disk`
+async function withPyright(t: TestContext, disk: InstallDisk = HOST_DISK) {
+  const r = await rig(t, undefined, { disk });
+  r.routes.set('/npm/pyright/latest', json({ version: '1.2.3' }));
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  return r;
+}
+
+test('remove waits for the job it cancels, so a swap under way never brings the item back (#1346)', async (t) => {
+  let removing: Promise<unknown> | undefined;
+  let isUpdating = false;
+  const disk: InstallDisk = {
+    ...HOST_DISK,
+    rename: async (from, to) => {
+      if (isUpdating && to.endsWith('.old')) { removing = r.installer.act(PYRIGHT, 'remove'); await new Promise((resolve) => setTimeout(resolve, 100)); } // the click lands inside the swap
+      await HOST_DISK.rename(from, to);
+    },
+  };
+  const r = await withPyright(t, disk);
+  isUpdating = true;
+  await r.installer.act(PYRIGHT, 'update');
+  await settled(r, 'pyright');
+  assert.deepEqual(await removing, { status: 200, state: { state: 'absent' } });
+  assert.deepEqual(await readdir(dirname(editorDir(r.home, PYRIGHT))), []);
+});
+
+test('an update whose old folder stays is installed, and that folder blocks neither an install nor a remove, nor comes back (#1346)', async (t) => {
+  let isLocked = true;
+  const disk: InstallDisk = { ...HOST_DISK, rm: async (path, options) => { if (isLocked && String(path).endsWith('.old')) throw new Error('locked'); await HOST_DISK.rm(path, options); } };
+  const r = await withPyright(t, disk);
+  for (let update = 0; update < 2; update += 1) {
+    await r.installer.act(PYRIGHT, 'update');
+    assert.deepEqual((await settled(r, 'pyright')).state, { state: 'installed', version: '1.2.3' });
+  }
+  assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+  assert.equal((await leftoversOf(r.home)).length, 2);
+  await writeStub(r.bin, 'npm', 'process.exit(1);\n');
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  await assert.rejects(versionOf(r.home), { code: 'ENOENT' }, 'the removed item stays removed though the install failed');
+  isLocked = false;
+  await r.installer.act(PYRIGHT, 'remove');
+  assert.deepEqual(await leftoversOf(r.home), []);
+});
+
+test('an install asked for while the item is being removed is refused, never cut by the removal (#1346)', async (t) => {
+  let second: Promise<unknown> | undefined;
+  const disk: InstallDisk = { ...HOST_DISK, rm: async (path, options) => { if (isRemoving) second ??= r.installer.act(PYRIGHT, 'install'); await HOST_DISK.rm(path, options); } };
+  let isRemoving = false;
+  const r = await withPyright(t, disk);
+  isRemoving = true;
+  assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+  assert.deepEqual(await second, { status: 409, message: 'pyright is already installing' });
 });

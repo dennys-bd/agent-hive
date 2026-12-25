@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { rolesDir, tomlString } from '../agents/codex-home.js';
+import { copilotPluginDir } from '../agents/copilot-plugin.js';
 import { renderHooksSettings } from '../agents/claude-home.js';
 import { commandShimSource, renderCommandShim } from '../command-shim.js';
 import type { Machine } from '../machine.js';
@@ -47,7 +49,8 @@ async function ensureDir(machine: Machine, path: string, mode: number): Promise<
   await machine.fs.chmod(path, mode);
 }
 
-const distroRoot = (distro: Machine): string => distro.paths.join(distro.info().homedir, ...HOME_PARTS);
+/** The Hive's folder in the distro. The machine must have answered once: before its first hello info() throws. */
+export const distroRoot = (distro: Machine): string => distro.paths.join(distro.info().homedir, ...HOME_PARTS);
 const distroHooksPath = (distro: Machine): string => distro.paths.join(distroRoot(distro), 'hooks.json');
 
 function checkedWord(word: string): string {
@@ -78,16 +81,17 @@ export async function prepareDistroHome(distro: Machine, host: Machine, opts: Di
   return home;
 }
 
-// Every file of the host's plugin folder as a '/'-separated relative path, but any under a dot entry (.codex, .tmp-*, .old-*): this cut is Claude's
+// Every file of the host's folder as a '/'-separated relative path, dot entries too: without .claude-plugin/plugin.json a CLI names the plugin
+// after its folder, and no /hive:<skill> exists (#1330). A file named as the manifest would be overwritten by it
 async function hostFiles(host: Machine, dir: string): Promise<string[]> {
   const entries = await host.fs.readdir(dir, { withFileTypes: true, recursive: true });
   const rels = entries.filter((e) => e.isFile()).map((e) => host.paths.relative(dir, host.paths.join(e.parentPath, e.name)).split(host.paths.sep).join('/'));
-  return rels.filter((rel) => !rel.split('/').some((seg) => seg.startsWith('.'))).sort();
+  return rels.filter((rel) => rel !== MANIFEST).sort();
 }
 
 // A manifest key is data from the distro's disk: only a plain relative path under the plugin folder may reach a write or an rm
 const isPluginRel = (rel: string): boolean =>
-  !rel.includes('\\') && !rel.includes('\0') && rel.split('/').every((seg) => seg !== '' && !seg.startsWith('.')); // as hostFiles: no dot entry, no . or ..
+  !rel.includes('\\') && !rel.includes('\0') && rel.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..');
 
 async function readManifest(distro: Machine, path: string): Promise<Map<string, string>> {
   let parsed: unknown;
@@ -133,31 +137,59 @@ async function putFile(distro: Machine, target: string, data: Buffer): Promise<v
   });
 }
 
-async function syncPlugin(distro: Machine, host: Machine, hostDir: string, dest: string): Promise<void> {
-  const manifestPath = distro.paths.join(dest, MANIFEST);
+type Rewrite = (rel: string, data: Buffer) => Buffer;
+const TEXT_FILE = /\.(md|toml)$/; // what the render writes a path in: a skill, an agent, a Codex role
+
+// The render writes ${HIVE_PLUGIN_ROOT} as the host's folder, which means nothing in the distro (#1330). A Codex role holds it inside a TOML
+// string, where a Windows path doubles its backslashes: the two spellings are one entry of the map when they are equal
+function rewriteFor(hostDir: string, dest: string): Rewrite {
+  const inToml = (path: string): string => tomlString(path).slice(1, -1);
+  const spellings = [...new Map([[inToml(hostDir), inToml(dest)], [hostDir, dest]])];
+  return (rel, data) => {
+    if (!TEXT_FILE.test(rel) || !spellings.some(([from]) => data.includes(from))) return data; // byte for byte
+    return Buffer.from(spellings.reduce((text, [from, to]) => text.split(from).join(to), data.toString('utf8')));
+  };
+}
+
+interface Folder { from: string; to: string; isOptional: boolean } // isOptional: a per-agent folder, whose render can fail alone
+
+const isMissing = (err: unknown): boolean => typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT';
+
+async function syncFolder(distro: Machine, host: Machine, { from, to, isOptional }: Folder, rewrite: Rewrite): Promise<void> {
+  const manifestPath = distro.paths.join(to, MANIFEST);
   const old = await readManifest(distro, manifestPath);
-  const rels = await hostFiles(host, hostDir);
+  const rels = await hostFiles(host, from).catch((err: unknown): string[] => {
+    if (isOptional && isMissing(err)) return [];
+    throw err;
+  });
   // Removed files first: a file that became a folder (or the reverse) would otherwise block its own replacement
   const gone = [...old.keys()].filter((rel) => !rels.includes(rel));
-  await Promise.all(gone.map((rel) => distro.fs.rm(distro.paths.join(dest, rel), { recursive: true, force: true })));
+  await Promise.all(gone.map((rel) => distro.fs.rm(distro.paths.join(to, rel), { recursive: true, force: true })));
   const fresh = new Map<string, string>();
   for (const rel of rels) {
-    const data = await host.fs.readFile(host.paths.join(hostDir, ...rel.split('/')), { maxBytes: PLUGIN_FILE_MAX });
-    fresh.set(rel, sha256(data));
-    if (old.get(rel) !== fresh.get(rel)) await putFile(distro, distro.paths.join(dest, rel), data);
+    const data = rewrite(rel, await host.fs.readFile(host.paths.join(from, ...rel.split('/')), { maxBytes: PLUGIN_FILE_MAX }));
+    fresh.set(rel, sha256(data)); // of the bytes written: a copy made before #1330's rewrite is corrected by its next run
+    if (old.get(rel) !== fresh.get(rel)) await putFile(distro, distro.paths.join(to, rel), data);
   }
   const same = gone.length === 0 && [...fresh].every(([rel, hash]) => old.get(rel) === hash);
   if (same) return;
-  await ensureDir(distro, dest, PRIVATE_DIR);
+  await ensureDir(distro, to, PRIVATE_DIR);
   await distro.fs.writeFile(manifestPath, `${JSON.stringify(Object.fromEntries(fresh), null, 2)}\n`); // last: a copy cut short is redone
 }
 
-/** Copies the workspace's rendered plugin into the distro, by hash, and answers the distro folder. */
+/** Copies the workspace's rendered plugin into the distro, by hash, with its Codex roles and its Copilot copy (#1330), which the render keeps
+ * beside it, and answers the distro folder. */
 export async function distroPluginDir(distro: Machine, host: Machine, plugins: Pick<PluginRender, 'dir'>, workspace: string): Promise<string> {
   const name = encodeURIComponent(workspace);
   if (name === '' || name.startsWith('.')) throw new Error('workspace name outside the plugins folder');
   const hostDir = plugins.dir(workspace);
   const dest = distro.paths.join(distroRoot(distro), 'plugins', name);
-  await serialised(distro, dest, () => syncPlugin(distro, host, hostDir, dest));
+  const folders: Folder[] = [
+    { from: hostDir, to: dest, isOptional: false },
+    { from: rolesDir(hostDir, host.paths), to: rolesDir(dest, distro.paths), isOptional: true },
+    { from: copilotPluginDir(hostDir, host.paths), to: copilotPluginDir(dest, distro.paths), isOptional: true },
+  ];
+  const rewrite = rewriteFor(hostDir, dest);
+  await serialised(distro, dest, async () => { for (const folder of folders) await syncFolder(distro, host, folder, rewrite); });
   return dest;
 }

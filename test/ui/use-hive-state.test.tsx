@@ -56,7 +56,7 @@ test('an editorInstall event reaches the install listeners (#780)', () => {
   const heard = vi.fn();
   const stop = onEditorInstall(heard);
   renderHook(() => useHiveState());
-  const event = { kind: 'server', id: 'pyright', state: { state: 'absent' } };
+  const event = { kind: 'server', id: 'pyright', machine: 'local', state: { state: 'absent' } };
   FakeSource.last?.listeners.editorInstall?.(new MessageEvent('editorInstall', { data: JSON.stringify(event) }));
   expect(heard).toHaveBeenCalledWith(event);
   stop();

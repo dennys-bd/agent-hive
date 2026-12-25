@@ -8,7 +8,7 @@ import { MachineError, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
 import { agentOnMachine } from '../src/wsl/distro-status.js';
 import { grepArgs, type GrepLine, runGrep } from '../src/server-search.js';
-import { wslVersionOf } from '../src/wsl/helper-main.js';
+import { wslVersionOf } from '../src/wsl/wsl-version.js';
 import { helperHash, INSTALL_LINE, PROBE_LINE } from '../src/wsl/helper-install.js';
 import { SPAWN_LINE } from '../src/wsl/helper-link.js';
 import { createWslMachine, type WslMachine, type WslMachineDeps, wslFactory } from '../src/wsl/wsl-machine.js';
@@ -33,6 +33,7 @@ interface Rig {
 // The machine's deps over the fake wsl.exe, with every argv it ran and every child and log line it made
 async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?: string): Promise<Rig> {
   const distroHome = home ?? (await tempDir(t, 'wsl-distro-'));
+  const pluginFolder = await tempDir(t, 'wsl-plugin-'); // never distroHome: the copy takes dot entries (#1330), the Hive's own .config folder there included
   const wsl = fakeWslDeps(distroHome);
   const argv: string[][] = [];
   const children: Rig['children'] = [];
@@ -48,7 +49,7 @@ async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?
       return child;
     },
     helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
-    plugins: { dir: () => distroHome }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
+    plugins: { dir: () => pluginFolder }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
     lend: async () => ({ GH_TOKEN: TOKEN }), log: (line) => logs.push(line), ...over,
   };
   return { deps, home: distroHome, folder: join(distroHome, '.config', 'agent-hive', 'wsl'), argv, children, logs, fakePty };

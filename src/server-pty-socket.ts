@@ -25,6 +25,7 @@ export interface PtySocketDeps {
   ptys: PtyHost;
   port(): number | undefined; // read per upgrade: undefined until listen() binds, and nothing is admitted then
   isConfigured(): boolean;
+  isInstall(ptyId: string): boolean; // #1338: a distro install's terminal, the one pty that runs before the first configuration
   secret: string; // this boot's secret (#467): the main window's cookie carries it on the upgrade
   lsp: Pick<LspHost, 'attach'>; // the language servers' sockets (#780)
   activityOf(ptyId: string): string | undefined; // F5F62API-2: the worker route's pty → activity
@@ -74,7 +75,7 @@ function routeOf(url: string | undefined): Route | undefined {
 // A worker's language-server bridge (F5F62API-2) is no page: it sends no Origin, so that check is skipped for its route alone, and it
 // must present the secret as the x-hive-secret header. The cookie is refused there: with no Origin check, the cookie (same-site across
 // 127.0.0.1 ports) would let any local page in.
-function admit(req: IncomingMessage, { ptys, port, isConfigured, secret }: PtySocketDeps): Route | { status: number } {
+function admit(req: IncomingMessage, { ptys, port, isConfigured, isInstall, secret }: PtySocketDeps): Route | { status: number } {
   const at = port();
   if (at === undefined) return { status: HTTP_FORBIDDEN }; // nothing is admitted before listen() binds
   const hosts = allowedHosts(at);
@@ -86,7 +87,7 @@ function admit(req: IncomingMessage, { ptys, port, isConfigured, secret }: PtySo
   const header = req.headers[SECRET_HEADER];
   if (!matchesSecret(secret, isWorker ? (typeof header === 'string' ? header : undefined) : presentedSecret(req, at))) return { status: HTTP_FORBIDDEN };
   if (route === undefined) return { status: HTTP_NOT_FOUND };
-  if (!isConfigured()) return { status: HTTP_CONFLICT };
+  if (!isConfigured() && !(route.kind === 'pty' && isInstall(route.ptyId))) return { status: HTTP_CONFLICT };
   // an LSP socket's own checks (installed, in scope) answer after the handshake, as a close with a reason the page shows
   return route.kind === 'lsp' || ptys.has(route.ptyId) ? route : { status: HTTP_NOT_FOUND };
 }

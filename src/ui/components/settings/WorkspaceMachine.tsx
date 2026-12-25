@@ -28,7 +28,7 @@ export function WorkspaceMachine({ row, saved, machines, onChange }: WorkspaceMa
         </SelectContent>
       </Select>
       {saved ? <span className="text-muted-foreground text-xs">{t('settings.workspaces.machineLocked')}</span> : null}
-      {problems.map((p) => <span key={p.key} role="status" className="text-muted-foreground text-xs">{t(p.key, p.vars)}</span>)}
+      {problems.map((p) => <span key={`${p.key} ${p.vars.agent ?? ''}`} role="status" className="text-muted-foreground text-xs">{t(p.key, p.vars)}</span>)}
     </div>
   );
 }

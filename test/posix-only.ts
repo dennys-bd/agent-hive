@@ -35,3 +35,5 @@ export const NO_FAKE_GETENT: string | false = process.platform === 'win32' && 't
 export const NO_SIGWINCH: string | false = process.platform === 'win32' && 'win32 has no SIGWINCH: a node program there sees no resize event, the Windows lane checks the repaint instead';
 // #1345: off win32 the helper kills its process's group; taskkill /T walks from a parent, so it misses the child of one already gone
 export const NO_PROCESS_GROUP: string | false = process.platform === 'win32' && 'win32 has no process group: taskkill cannot find the child of a parent already gone';
+// #1338: these lines run under a login shell with /bin/sh behind it; the wsl-* lanes run them in a real distro from Windows
+export const NO_LOGIN_SHELL: string | false = process.platform === 'win32' && 'win32 has no login shell of its own: the wsl-* lanes run these lines in a real distro';

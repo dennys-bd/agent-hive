@@ -2134,6 +2134,9 @@ const en = {
   'refusal.installNotWindows': 'installs from the Hive are for Windows only', // #1337: the install routes' refusals, worded on the server (src/server-installs.ts)
   'refusal.noWinget': 'winget was not found, so the Hive cannot install {tool}: {url}',
   'refusal.installRunning': '{tool} is still being installed',
+  'install.distro.prompt': 'Press Enter to run this command in {distro}, or Ctrl+C to cancel.', // #1338: printed in the terminal itself, by the server
+  'install.distro.pageOnly': 'The Hive has no command to install {tool} in {distro}: see {url}',
+  'install.distro.busy': '{distro} already has a terminal open to install {tool}',
   'flow.trigger.done': 'done', // #134: the triggers and fixed verdicts as a pill and the card read them
   'flow.trigger.approved': 'approved',
   'flow.trigger.feedback': 'feedback',
@@ -6443,6 +6446,9 @@ const pt: Record<MessageKey, string> = {
   'refusal.installNotWindows': 'instalar pelo Hive só funciona no Windows',
   'refusal.noWinget': 'o winget não foi encontrado, então o Hive não pode instalar {tool}: {url}',
   'refusal.installRunning': '{tool} ainda está sendo instalado',
+  'install.distro.prompt': 'Pressione Enter para rodar este comando em {distro}, ou Ctrl+C para cancelar.',
+  'install.distro.pageOnly': 'O Hive não tem um comando para instalar {tool} em {distro}: veja {url}',
+  'install.distro.busy': '{distro} já tem um terminal aberto para instalar {tool}',
   'flow.trigger.done': 'terminou',
   'flow.trigger.approved': 'aprovado',
   'flow.trigger.feedback': 'feedback',

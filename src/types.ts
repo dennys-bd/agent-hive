@@ -1231,6 +1231,9 @@ export interface MachineLack {
   url: string; // the tool's page
 }
 
+/** How to install one tool in a distro (#1338). command: absent where the Hive has none, so only the page helps. */
+export interface DistroInstall { tool: MachineToolName | AgentId; url: string; command?: string }
+
 /** One machine as GET /machines reports it (#946, #1324). A member that is absent was not read, which never means missing. */
 export interface MachineStatus {
   id: MachineId; // 'local' or 'wsl:<distro>'
@@ -1268,6 +1271,9 @@ export interface MachineInstallEvent { machine: MachineId; tool: WingetTool; sta
 /** One tool of GET /machines/local/installs (#1337). command: the line a screen shows. state: its last job since the Hive started. */
 export interface MachineInstall { tool: WingetTool; command: string; state?: MachineInstallState }
 export interface MachineInstallsAnswer { installs: MachineInstall[] }
+
+/** The state stream's `machines` event (#1338): the machines read again after an install's terminal on `machine` ended. */
+export interface MachinesEvent extends MachinesAnswer { type: 'machines'; machine: MachineId }
 
 /** What a free session was opened with (#257): absent fields are the agent's defaults. Each value reaches the run's argv as its own word. */
 export interface LaunchPick {
@@ -1634,8 +1640,10 @@ export type InstallState =
 export type InstallTarget = { kind: 'server'; id: ServerId } | { kind: 'syntax'; id: SyntaxId };
 /** GET /settings/editor/installs (#780): every server and syntax package of the catalog with its state. */
 export interface EditorInstalls { servers: Record<ServerId, InstallState>; syntaxes: Record<SyntaxId, InstallState> }
-/** The state stream's editorInstall event (#780): one item's new state. */
-export type EditorInstallEvent = InstallTarget & { state: InstallState };
+/** GET /settings/editor/installs?machine=wsl:<distro> (#1346): a distro has servers only, since the page loads the syntax packages. */
+export type DistroInstalls = Pick<EditorInstalls, 'servers'>;
+/** The state stream's editorInstall event (#780): one item's new state, and the machine it is on (#1346). */
+export type EditorInstallEvent = InstallTarget & { machine: MachineId; state: InstallState };
 /** What POST /settings/editor/installs/:kind/:id asks (#780): recheck looks for a missing tool again. */
 export const INSTALL_ACTIONS = ['install', 'update', 'remove', 'cancel', 'recheck'] as const;
 export type InstallAction = (typeof INSTALL_ACTIONS)[number];

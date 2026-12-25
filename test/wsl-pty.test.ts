@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import type { Stats } from 'node:fs';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { runners } from '../src/agents/registry.js';
+import type { AgentRun, McpServer } from '../src/agents/runner.js';
 import { MachineError, type MachineFs, type RunInputs, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
 import { createWslPty, type WslPtyDeps, withoutConptyTitle } from '../src/wsl/wsl-pty.js';
@@ -131,12 +133,62 @@ test('a terminal spawns the distro shell in its cwd, with no shims, prompt or en
   assert.equal(disk.files.size, 0);
 });
 
-test('an agent other than Claude is refused with not_supported before any write', async () => {
+const RUN_DIR = `${ROOT}/runs/P1`;
+const RULES = `${RUN_DIR}/rules/fake.md`;
+
+// A runner with a flag, a variable and a run file of its own, standing in for Copilot's; answers every run it was given
+function fakeRunner(t: TestContext): AgentRun[] {
+  const seen: AgentRun[] = [];
+  t.mock.method(runners.copilot, 'launch', (run: AgentRun) => {
+    seen.push(run);
+    return ['--fake-flag', run.runDir];
+  });
+  t.mock.method(runners.copilot, 'runFiles', (run: AgentRun) => [{ path: run.paths.join(run.runDir, 'rules', 'fake.md'), content: run.protocolText ?? '' }]);
+  t.mock.method(runners.copilot, 'runEnv', (_server: McpServer, run: AgentRun) => ({ FAKE_RULES: run.paths.join(run.runDir, 'rules') }));
+  return seen;
+}
+const fakeSpec = (): RunSpec => agentSpec({ agent: { id: 'copilot', run: RUN }, protocol: 'End with hive_done.' });
+
+test('any agent\'s run writes its runner\'s files under the Hive\'s folder in the distro and starts its command with its flags and env (#1330)', async (t) => {
+  const seen = fakeRunner(t);
   const { disk, fake, pty } = setup();
-  await assert.rejects(pty.spawn(agentSpec({ agent: { id: 'copilot', run: RUN } }), HANDLERS).started, { code: 'not_supported' });
+  await pty.spawn(fakeSpec(), HANDLERS).started;
+  assert.equal(disk.files.get(RULES), 'End with hive_done.');
+  assert.deepEqual(disk.writes.get(RULES), { mode: 0o600, flag: 'wx', afterRm: true });
+  const [spawned] = fake.ptys;
+  assert.ok(spawned?.args.at(-1)?.includes(`'copilot' '--fake-flag' '${RUN_DIR}'`), spawned?.args.at(-1));
+  assert.equal(spawned.options.env.FAKE_RULES, `${RUN_DIR}/rules`);
+  assert.ok(String(spawned.options.env.WSLENV).split(':').includes('FAKE_RULES'));
+  assert.deepEqual(seen.map((run) => [run.runDir, run.paths.sep, run.pluginDir, run.hooksPath]), [[RUN_DIR, '/', PLUGIN, HOME.hooksPath]]);
+});
+
+test('the run\'s own folder goes with the run, and with a start that fails after its writes (#1330)', async (t) => {
+  fakeRunner(t);
+  const ended = setup();
+  await ended.pty.spawn(fakeSpec(), HANDLERS).started;
+  assert.ok(!ended.disk.removed.includes(RUN_DIR), 'kept while the run lives');
+  ended.fake.ptys[0]?.exit(0);
+  assert.ok(ended.disk.removed.includes(RUN_DIR));
+  const failed = setup({ ptys: { ...createPtyHost(fakePtys().spawnPty), spawn: () => { throw new Error('no pty'); } } });
+  await assert.rejects(failed.pty.spawn(fakeSpec(), HANDLERS).started, /no pty/);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(failed.disk.removed.includes(RUN_DIR));
+  assert.deepEqual([...failed.disk.files.keys()], []);
+});
+
+test('a runner that throws while it builds its argv rejects started before any write (#1330)', async (t) => {
+  t.mock.method(runners.copilot, 'launch', () => { throw new Error('no roles'); });
+  const { disk, fake, pty } = setup();
+  await assert.rejects(pty.spawn(fakeSpec(), HANDLERS).started, /no roles/);
   assert.equal(disk.files.size, 0);
   assert.equal(disk.dirs.size, 1, 'no folder made');
   assert.equal(fake.ptys.length, 0);
+});
+
+test('a claude run writes only the files it always wrote: its prompt, MCP config, protocol and env file (#1330)', async () => {
+  const { disk, pty } = setup();
+  await pty.spawn(agentSpec({ protocol: 'End with hive_done.' }), HANDLERS).started;
+  assert.deepEqual([...disk.files.keys()].sort(), [ENV_FILE, `${ROOT}/prompts/P1.mcp.json`, `${ROOT}/prompts/P1.protocol.md`, `${ROOT}/prompts/hive-1-task.md`].sort());
 });
 
 test('a lent value named WSLENV or Path rejects started and leaves nothing on the disk', async () => {

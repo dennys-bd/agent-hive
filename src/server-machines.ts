@@ -66,8 +66,9 @@ export async function machinesAnswer(deps: MachineRouteDeps, check?: { machine?:
   return { machines: await Promise.all([local, ...listed]), ...facts, winget: deps.hasWinget() };
 }
 
-// Why the machine a check names cannot be read, from a fresh listing; undefined for none and for local, which every check reads
-async function checkRefusal({ platform, wsl, language }: MachineRouteDeps, machine: unknown): Promise<Refusal | undefined> {
+/** Why the machine a request names cannot be read, from a fresh listing; undefined for none and for local, which every check reads. Shared
+ *  with a distro's installs (#1338) and its editor installs (#1346), so all say it in the same words and none wakes a stopped distro. */
+export async function distroRefusal({ platform, wsl, language }: Pick<MachineRouteDeps, 'platform' | 'wsl' | 'language'>, machine: unknown): Promise<Refusal | undefined> {
   if (machine === undefined || machine === LOCAL_MACHINE) return undefined;
   if (typeof machine !== 'string') return { status: HTTP_BAD_REQUEST, message: 'machine must be a string' };
   const isDistro = machine.startsWith(WSL_MACHINE_PREFIX);
@@ -85,7 +86,7 @@ export function registerMachineRoutes(app: Express, deps: MachineRouteDeps): voi
   // Every reader takes the holder's lists at the time of use, so a CLI installed since shows at once (#657)
   app.post('/tools/check', async (req: Request, res: Response) => {
     const { machine } = (req.body ?? {}) as { machine?: unknown };
-    const refusal = await checkRefusal(deps, machine);
+    const refusal = await distroRefusal(deps, machine);
     if (refusal !== undefined) {
       const { status, message, ...why } = refusal;
       res.status(status).json({ error: message, ...why });

@@ -16,8 +16,10 @@ import { shellInitDir } from '../src/shell-init.js';
 import { shimDir } from '../src/shim.js';
 import { ptyCommand } from '../src/spawn.js';
 import { launchInternalPty } from '../src/spawn-internal.js';
+import { runTmpDir } from '../src/run-tmp.js';
 import { historyPath } from '../src/terminal-files.js';
 import type { AgentId, LaunchPty, PtyLaunch } from '../src/types.js';
+import { HOST_PATHS } from './fake-machine.js';
 import { fakePtys, launchFlag } from './fakes.js';
 import { assertMode } from './posix-only.js';
 import { tempDir } from './temp-dir.js';
@@ -68,7 +70,10 @@ const serverOf = (): McpServer => ({ port: PORT, ptyId: PTY_ID, secret: SECRET, 
 function machineRun(home: string, id: AgentId, run: RunInputs = RUN, dirs: Pick<AgentRun, 'pluginDir' | 'lspPluginDir'> = DIRS): AgentRun {
   const prompts = join(home, 'prompts');
   const mcp = runners[id].mcpConfig(serverOf()) === '' ? {} : { mcpPath: join(prompts, `${PTY_ID}.mcp.json`) };
-  return { ...run, ...dirs, ptyId: PTY_ID, cwd: CWD, port: PORT, hooksPath: hooksPath(home), ...mcp, protocolPath: join(prompts, `${PTY_ID}.protocol.md`), protocolText: PROTOCOL };
+  return {
+    ...run, ...dirs, ptyId: PTY_ID, cwd: CWD, port: PORT, paths: HOST_PATHS, runDir: runTmpDir(PTY_ID, HOST_PATHS), hooksPath: hooksPath(home), ...mcp,
+    protocolPath: join(prompts, `${PTY_ID}.protocol.md`), protocolText: PROTOCOL,
+  };
 }
 
 // What server-spawn.ts' spawn hands the pool today (#924, #927, #633): the prompt file, the runner's env over the workspace's, the agent

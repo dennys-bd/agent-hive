@@ -24,6 +24,8 @@ export interface AgentRun {
   ptyId: string;
   cwd: string; // #927: the folder the run starts in: Codex trusts it up front, or its TUI opens on the folder-trust screen
   port: number; // #927: the Hive's port, which Codex's inline hooks and MCP url name (Claude's read hooks.json and its MCP file)
+  paths: Machine['paths']; // #1330: the path flavour of the machine the run is on: every path of the run is joined with it, never with node:path
+  runDir: string; // #1330: the run's own folder on that machine, absolute, removed with the run; every runFiles path is under it
   withHive: boolean; // #927: the run has the Hive's MCP server; every run the Hive launches does (#256), only the runners' own tests pass false
   external: readonly RunMcpServer[]; // #333: the external MCP servers of the run's workspace (Codex renders its -c overrides from the run)
   hooksPath: string;
@@ -79,7 +81,7 @@ export interface AgentRunner {
   accountEnv(ctx: AccountCtx): Promise<{ env: Record<string, string>; account?: string }>; // #953: the run's account env and the account it names; { env: {} } = the machine's login
   strayPattern(ptyId: string): string; // #927: what killStray / isStrayAlive match in this agent's argv for the run of ptyId
   runEnv(server: McpServer, run: AgentRun): Record<string, string>; // #927: what the run's env carries for this agent, over the workspace's (the MCP secret for Codex); #873: the run, for a folder named after its pty id
-  runFiles(run: AgentRun): { path: string; content: string }[]; // #873: absolute paths the spawn writes (0600, folders made) before the pty starts; [] = none
+  runFiles(run: AgentRun): { path: string; content: string }[]; // #873: absolute paths under run.runDir, which the spawn writes (0600, folders made) before the pty starts; [] = none
   // #928: the agent's hook as the reducer reads it, before anything else reads it; undefined drops it. The body is any local process's
   hookPayload(raw: HookPayload): HookPayload | undefined;
   prepareHome(home: string, port: number, planSidebar: boolean, install: ShimInstall | undefined): Promise<void>; // planSidebar (#1261): read by Claude's alone; install (#1319): undefined = no shell, so no shim

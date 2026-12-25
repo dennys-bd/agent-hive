@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { copilotPluginDir, prepareCopilotWorkspace, removeCopilotWorkspace, withModel, withoutModel } from '../../src/agents/copilot-plugin.js';
 import { tempDir } from '../temp-dir.js';
 
@@ -14,6 +14,11 @@ const SKILL = '---\nname: go\nmodel: sonnet\n---\nGo.\n';
 
 test('a plugin folder\'s Copilot copy is <parent>/.copilot/<folder>, beside Codex\'s roles (#1130)', () => {
   assert.equal(copilotPluginDir(join('/h', 'plugins', 'a')), join('/h', 'plugins', '.copilot', 'a'));
+});
+
+test('the Copilot copy of a folder on another machine is named in that machine\'s paths, on every OS (#1330)', () => {
+  assert.equal(copilotPluginDir('C:\\h\\plugins\\a', win32), 'C:\\h\\plugins\\.copilot\\a');
+  assert.equal(copilotPluginDir('/home/u/plugins/a', posix), '/home/u/plugins/.copilot/a');
 });
 
 test('withoutModel drops the frontmatter\'s model: line only, LF or CRLF; a file without one or without frontmatter is unchanged (#1130)', () => {

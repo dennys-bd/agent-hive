@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { AGENTS } from '../../src/agents.js';
 import { copilotRunner, instructionsDir } from '../../src/agents/copilot.js';
 import { headless, headlessAnswer, headlessEnv, headlessPrompt } from '../../src/agents/copilot-headless.js';
@@ -34,7 +34,7 @@ const EXTERNAL: RunMcpServer[] = [
   { name: 'plain', url: 'https://plain.example.com/mcp' },
   { name: 'fs', command: 'npx', args: ['-y', 'fs-server'] },
 ];
-const RUN: AgentRun = { ptyId: PTY, cwd: '/repo/.hive/worktrees/hive-1-task', port: 4242, withHive: true, external: EXTERNAL, hooksPath: '/h/hooks.json', pluginDir: PLUGIN, mcpPath: MCP, extraArgs: [] };
+const RUN: AgentRun = { ptyId: PTY, cwd: '/repo/.hive/worktrees/hive-1-task', port: 4242, paths: HOST_PATHS, runDir: runTmpDir(PTY, HOST_PATHS), withHive: true, external: EXTERNAL, hooksPath: '/h/hooks.json', pluginDir: PLUGIN, mcpPath: MCP, extraArgs: [] };
 const SERVER: McpServer = { port: 4242, ptyId: PTY, secret: SECRET, withHive: true, external: EXTERNAL };
 const HIVE: LaunchArg[] = [['--plugin-dir', COPY], ['--plugin-dir', HOOKS_PLUGIN], ['--additional-mcp-config', `@${MCP}`], '--allow-tool=hive'];
 const NEW = { id: ID, resume: false };
@@ -94,7 +94,7 @@ test('the MCP file: the Hive\'s server with its literal headers, a URL server as
 test('the run\'s env: no update check, no resume cd, the instructions folder in its own tmp dir; the protocol file there with applyTo "**" (#873)', () => {
   const run = { ...RUN, protocolText: PROTOCOL };
   const dir = join(runTmpDir(PTY, HOST_PATHS), 'copilot-instructions');
-  assert.equal(instructionsDir(PTY), dir);
+  assert.equal(instructionsDir(RUN), dir);
   assert.deepEqual(copilotRunner.runEnv(SERVER, run), { COPILOT_AUTO_UPDATE: 'false', COPILOT_DISABLE_RESUME_AUTO_CD: '1', COPILOT_CUSTOM_INSTRUCTIONS_DIRS: dir });
   assert.deepEqual(copilotRunner.runFiles(run), [{ path: join(dir, 'hive.instructions.md'), content: `---\napplyTo: "**"\n---\n\n${PROTOCOL}` }]);
   assert.equal(JSON.stringify(copilotRunner.runEnv(SERVER, run)).includes(SECRET), false, 'the secret is in the 0600 MCP file');
@@ -103,6 +103,19 @@ test('the run\'s env: no update check, no resume cd, the instructions folder in 
 test('no protocol text: no file and no instructions variable (#873)', () => {
   assert.deepEqual(copilotRunner.runFiles(RUN), []);
   assert.deepEqual(copilotRunner.runEnv(SERVER, RUN), { COPILOT_AUTO_UPDATE: 'false', COPILOT_DISABLE_RESUME_AUTO_CD: '1' });
+});
+
+test('every path of a run on another machine is in that machine\'s flavour, on every OS (#1330)', () => {
+  const windows = { ...RUN, paths: win32, runDir: 'C:\\t\\1', hooksPath: 'C:\\h\\hooks.json', pluginDir: 'C:\\h\\plugins\\ws', protocolText: PROTOCOL };
+  const distro = { ...RUN, paths: posix, runDir: '/home/u/wsl/runs/1', hooksPath: '/home/u/wsl/hooks.json', pluginDir: '/home/u/wsl/plugins/ws', protocolText: PROTOCOL };
+  const pathsIn = (run: AgentRun): (string | undefined)[] => {
+    const plugins = copilotRunner.launch(run).flatMap((arg) => (typeof arg !== 'string' && arg[0] === '--plugin-dir' ? [arg[1]] : []));
+    return [...plugins, copilotRunner.runEnv(SERVER, run).COPILOT_CUSTOM_INSTRUCTIONS_DIRS, copilotRunner.runFiles(run)[0]?.path];
+  };
+  assert.deepEqual(pathsIn(windows), ['C:\\h\\plugins\\.copilot\\ws', 'C:\\h\\copilot\\hooks-plugin', 'C:\\t\\1\\copilot-instructions', 'C:\\t\\1\\copilot-instructions\\hive.instructions.md']);
+  assert.deepEqual(pathsIn(distro), [
+    '/home/u/wsl/plugins/.copilot/ws', '/home/u/wsl/copilot/hooks-plugin', '/home/u/wsl/runs/1/copilot-instructions', '/home/u/wsl/runs/1/copilot-instructions/hive.instructions.md',
+  ]);
 });
 
 test('a copy resumes the source and runs /fork behind -i, after the agent\'s own args: no --session-id, --model, --agent or name (#875, spike §3)', () => {
@@ -116,7 +129,7 @@ test('a copy resumes the source and runs /fork behind -i, after the agent\'s own
 });
 
 test('a copy\'s notice ends the run\'s instructions file, after the protocol or alone; the env names the folder whenever the file is written (#875)', () => {
-  const dir = instructionsDir(PTY);
+  const dir = instructionsDir(RUN);
   const path = join(dir, 'hive.instructions.md');
   const both = { ...RUN, protocolText: PROTOCOL, notice: NOTICE };
   const alone = { ...RUN, notice: NOTICE };

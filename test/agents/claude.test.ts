@@ -9,7 +9,7 @@ import { ptyCommand } from '../../src/spawn.js';
 import { shellQuote } from '../../src/shell-init.js';
 import type { HookPayload, LaunchArg } from '../../src/types.js';
 import { mcpConfigPattern } from '../../src/hooks-settings.js';
-import { machineWith } from '../fake-machine.js';
+import { HOST_PATHS, machineWith } from '../fake-machine.js';
 
 // Claude's argv, byte for byte (#924). The literals below are what the Hive handed claude before its runner existed (Task 1 checked them
 // against that code); the runner must keep them. The Hive's own flags are [flag, value] pairs, which the command line renders bare with the
@@ -53,7 +53,7 @@ const commandOf = ({ flags, words }: Expected, prompt?: string): string => {
   return `cd '/wt' && HIVE_PTY_ID=W1 HIVE_PORT=4242 'claude' ${parts.join(' ')}; ${TRAILER}`;
 };
 
-const RUN: AgentRun = { ptyId: 'W1', cwd: '/wt', port: 4242, withHive: true, external: [], hooksPath: HOOKS, pluginDir: PLUGIN, extraArgs: [] };
+const RUN: AgentRun = { ptyId: 'W1', cwd: '/wt', port: 4242, paths: HOST_PATHS, runDir: '/r', withHive: true, external: [], hooksPath: HOOKS, pluginDir: PLUGIN, extraArgs: [] };
 // ptyCommand over the runner's argv, as the spawner builds the launch
 const commandFor = (argv: LaunchArg[], prompt?: string): string =>
   ptyCommand({ ptyId: 'W1', slug: 'hive-1-task', cwd: '/wt', port: 4242, ...(prompt === undefined ? {} : { promptPath: prompt }), agent: { command: AGENTS.claude.command, argv } });

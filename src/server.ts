@@ -29,7 +29,7 @@ import { createLeftItems } from './left-items.js';
 import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace, loadConfigIfPresent } from './config.js';
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
-import { createInstaller } from './editor-install.js';
+import { createEditorMachines } from './editor-machines.js';
 import { needLine } from './machine-refusals.js';
 import { createSchemaCatalog } from './json-schemas.js';
 import { createLspHost } from './lsp-host.js';
@@ -98,9 +98,10 @@ import { renderWorkspaceOf, warnGitlabForks } from './fork.js';
 import { registerForkRoutes } from './server-fork.js';
 import { registerCopilotTrustRoute } from './server-copilot-trust.js';
 import { registerNestedRoute } from './server-nested.js';
-import { registerMachineRoutes } from './server-machines.js';
 import { createWingetJobs, findWinget, isFound } from './machine-local-winget.js';
 import { registerInstallRoutes, type WingetHost } from './server-installs.js';
+import { createDistroInstalls } from './server-installs-distro.js';
+import { distroRefusal, type MachineRouteDeps, registerMachineRoutes } from './server-machines.js';
 import { registerRepoRoutes } from './server-repos.js';
 import { accessFor, gitlabSourceOf, type ReadAccess } from './read-model/access.js';
 import type { ReadModel, SyncKind } from './read-model/db.js';
@@ -190,7 +191,7 @@ import {
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
-  type MachineId, type MachineInstallEvent,
+  type MachineId, type MachineInstallEvent, type MachinesEvent,
 } from './types.js';
 import { flatten } from './flows.js';
 
@@ -665,6 +666,13 @@ export function createServer(deps: ServerDeps): HiveServer {
   // An install through winget changed (#1337): a named event, as editorInstall
   function notifyMachineInstall(event: MachineInstallEvent): void {
     const data = `event: machineInstall\ndata: ${JSON.stringify(event)}\n\n`;
+    for (const res of clients) res.write(data);
+  }
+
+  // An install's terminal on a distro ended (#1338): a named event, as review's, that carries the answer. A page could not ask for it, since
+  // GET /machines leaves a distro no workspace uses unread
+  function notifyMachines(event: MachinesEvent): void {
+    const data = `event: machines\ndata: ${JSON.stringify(event)}\n\n`;
     for (const res of clients) res.write(data);
   }
 
@@ -1630,8 +1638,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
   registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
   registerConsoleRoutes(app, { requireLive, consoleStore }); // GET /console and /console/:id (#353)
-  // Settings › editor's installs and the syntax packages' files (#780); a removed server's processes stop first
-  registerEditorInstallRoutes(app, { home, installer: createInstaller({ home, onState: notifyEditorInstall, refusal: (target) => needLine(localMachine, target.id, effectiveLanguage()), beforeSwap: (t) => (t.kind === 'server' ? lsp.stopServer(t.id) : Promise.resolve()) }), stopServer: (id) => lsp.stopServer(id) });
+  // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a removed server's processes stop first
+  const editors = createEditorMachines({
+    local: { home, refusal: (target) => needLine(localMachine, target.id, effectiveLanguage()), beforeSwap: (t) => (t.kind === 'server' ? lsp.stopServer(t.id) : Promise.resolve()) },
+    machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage }, machine), onState: notifyEditorInstall,
+  });
+  registerEditorInstallRoutes(app, { home, editors, stopServer: (id) => lsp.stopServer(id) });
 
   app.post('/sources/refresh', async (_req: Request, res: Response) => {
     if (!requireLive(res)) return;
@@ -1686,12 +1698,16 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerCopilotTrustRoute(app, { workspacePaths: () => live?.runtime.config.comb.workspaces.filter((w) => w.machine === LOCAL_MACHINE).map((w) => w.path) ?? [], info: () => machines.local.info() });
   // GET /machines (#946, #1324) and POST /tools/check (#657): also in setup mode, for the Settings field of #933 and the tour. The local gh is
   // the machine's own login, never the chosen account's nor a distro's that answers for it
-  registerMachineRoutes(app, {
+  const machineDeps: MachineRouteDeps = {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
     ghOf: (machine) => (machine === LOCAL_MACHINE ? account.machine : distroToken(machine)),
     language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
-  });
+  };
+  registerMachineRoutes(app, machineDeps);
   registerInstallRoutes(app, { platform: wingetHost.platform, jobs: installs, language: () => effectiveLanguage() }); // #1337: in setup mode too, as GET /machines
+  // GET, POST and DELETE /machines/wsl:<distro>/installs (#1338): also in setup mode. On the daemon's host, outside the pool: no State holds them
+  const distroInstalls = createDistroInstalls({ machines: machineDeps, ptys, hostCwd: home, onRead: notifyMachines, log });
+  distroInstalls.register(app);
   // POST /report (#736): also in setup mode; the names it masks are read on each request
   registerReportRoutes(app, {
     home, log, version: appVersion, os: () => osLabel(osFacts(process.platform)), platform: process.platform, userHome: homedir(),
@@ -1808,7 +1824,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // The terminals ride this port too (#407). The socket reads boundPort per upgrade, so nothing is admitted before the line below
     // #475: a run's terminal input is recorded under the task the pty's worker runs, or the pty id for a plain terminal
     const ptyDetail = (ptyId: string): string => { const worker = workerOf(ptyId); return (worker && live ? taskOfWorker(live.state, worker)?.item.id : undefined) ?? ptyId; };
-    ptySocket = attachPtySocket(server, { ptys, port: () => boundPort, isConfigured: () => live !== undefined, secret: deps.secret, lsp, log, activityOf: (ptyId) => (live === undefined ? undefined : activityOfPty(live.state, ptyId)), ...(deps.runMode === undefined ? {} : { onViewerInput: viewerInput(deps.runMode, ptyDetail) }) });
+    ptySocket = attachPtySocket(server, { ptys, port: () => boundPort, isConfigured: () => live !== undefined, isInstall: distroInstalls.has, secret: deps.secret, lsp, log, activityOf: (ptyId) => (live === undefined ? undefined : activityOfPty(live.state, ptyId)), ...(deps.runMode === undefined ? {} : { onViewerInput: viewerInput(deps.runMode, ptyDetail) }) });
     boundPort = bound;
     log.info(`listening port=${bound}`);
     // Hive mode (#466): the Runtime is built on the bound port, hooks.json included, before the first dispatch
@@ -1850,7 +1866,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     backoffs.close(); // #805: no retry outlives the server
     treeWatch.close(); // #502: no watcher, poll or lease timer outlives the server
     keepAwake.stop(); // #226: no power assertion outlives the server
-    await pool.killAll(); // children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
+    await Promise.all([distroInstalls.close(), pool.killAll()]); // #1338: the installs' terminals are outside the pool; children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
     registry.close(); // #945: no distro's helper outlives the Hive; after the kills, as the decision orders
     semaphores?.stop(); // #798: no sweep outlives the server; after the kills, whose exits free permits and could re-arm it
     await shimsInstall; // #800: no install writes into a home that is going away
