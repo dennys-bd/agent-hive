@@ -20,6 +20,7 @@ import { createMux, type Mux } from '../remote/protocol.js';
 import { createStdioDecoder, encodeStdioFrame } from '../remote/stdio-frames.js';
 import { replaceFile } from '../replace-file.js';
 import { type Exec, LOCAL_MACHINE } from '../types.js';
+import { wslVersionOf } from './wsl-version.js';
 
 export const RELAY_PORT_FILE = 'relay-port';
 const PORT_MAX = 65_535;
@@ -53,19 +54,6 @@ export async function keepPort(folder: string, port: number): Promise<void> {
   await rm(temp, { force: true });
   await writeFile(temp, `${port}\n`, { flag: 'wx', mode: FILE_MODE });
   await replaceFile(temp, file);
-}
-
-/** The WSL version osrelease names (#941): 2 for microsoft-standard (4.19 kernels lack the -WSL2 suffix), 1 for WSL1's capitalised
- *  Microsoft, null off WSL or when it cannot be read. */
-export function wslVersionOf(readOsRelease: () => string): 1 | 2 | null {
-  let release: string;
-  try {
-    release = readOsRelease();
-  } catch {
-    return null;
-  }
-  if (release.includes('microsoft-standard')) return 2;
-  return release.includes('Microsoft') ? 1 : null;
 }
 
 /** agentsOnPath's isExecutable on this disk (#941): a regular file, never a directory, that this user may execute. */

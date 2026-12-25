@@ -1229,6 +1229,9 @@ export interface MachineLack {
   url: string; // the tool's page
 }
 
+/** How to install one tool in a distro (#1338). command: absent where the Hive has none, so only the page helps. */
+export interface DistroInstall { tool: MachineToolName | AgentId; url: string; command?: string }
+
 /** One machine as GET /machines reports it (#946, #1324). A member that is absent was not read, which never means missing. */
 export interface MachineStatus {
   id: MachineId; // 'local' or 'wsl:<distro>'
