@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
 import { type MessageKey, t } from '../i18n.js';
-import { getJson, postJson } from './api.js';
+import { getJson, postJson, sendJson } from './api.js';
+import { onMachineInstall, onMachines } from './machine-events.js';
+import { refusalToast } from './refusal-toast.js';
 import { toast } from './toast.js';
-import { AGENT_IDS, LOCAL_MACHINE, type MachineId, type MachineStatus, WSL_MACHINE_PREFIX } from '../../types.js';
+import {
+  AGENT_IDS, type HostFacts, LOCAL_MACHINE, type MachineId, type MachineInstallEvent, type MachineInstallsAnswer, type MachineInstallState, type MachinesAnswer, type MachineStatus,
+  type WingetTool, WSL_MACHINE_PREFIX,
+} from '../../types.js';
 
 const LOCAL_ONLY: readonly MachineStatus[] = [{ id: LOCAL_MACHINE, status: 'ready', used: false, lacks: [] }];
 const AGENT = 'claude'; // the agent named on a distro with none at all, and the only one whose login is read
+const WINGET_INSTALLS = `/machines/${LOCAL_MACHINE}/installs`;
 
 /** A copy line of a distro's problems: its i18n key and params. */
 export interface MachineProblem { key: MessageKey; vars: Record<string, string> }
@@ -13,12 +19,24 @@ export interface MachineProblem { key: MessageKey; vars: Record<string, string> 
 const isStatus = (m: unknown): m is MachineStatus => typeof m === 'object' && m !== null && typeof (m as { id?: unknown }).id === 'string'
   && typeof (m as { status?: unknown }).status === 'string' && Array.isArray((m as { lacks?: unknown }).lacks);
 // a row without a string id or status, or with no lacks, would throw in render, so any such row makes the whole answer malformed
-const isList = (answer: unknown): answer is { machines: MachineStatus[] } => {
+const isList = (answer: unknown): answer is MachinesAnswer => {
   const machines = typeof answer === 'object' && answer !== null ? (answer as { machines?: unknown }).machines : undefined;
   return Array.isArray(machines) && machines.every(isStatus);
 };
 
-export interface MachinesRead { machines: readonly MachineStatus[] | undefined; check(id: MachineId): Promise<void> }
+/** Each tool's last winget job since the Hive started (#1337). */
+export type WingetJobs = Partial<Record<WingetTool, MachineInstallState>>;
+interface Held { machines: readonly MachineStatus[] | undefined; facts: HostFacts; jobs: WingetJobs }
+export interface MachinesRead extends Held {
+  check(id?: MachineId): Promise<void>; // no id: every machine again
+  reload(): Promise<void>;
+  install(tool: WingetTool): void; // through winget, on Windows
+  cancel(tool: WingetTool): Promise<boolean>; // false: the request failed, so the job still runs
+}
+
+// One mount's reads. started numbers every read and event; applied is the newest one shown, so an older answer never comes back over it.
+// heard: the number of each tool's last event, which a jobs' answer asked before it must not undo
+interface Reader { set: Dispatch<SetStateAction<Held>>; isLive: boolean; started: number; applied: number; heard: Partial<Record<WingetTool, number>>; hasJobs: boolean }
 
 // The refusal of a distro that stopped since the list was read (POST /tools/check's 409)
 const isStopped = (err: unknown): boolean => (err as { body?: { reason?: unknown } }).body?.reason === 'stopped';
@@ -27,30 +45,121 @@ const isStopped = (err: unknown): boolean => (err as { body?: { reason?: unknown
 const withRead = (next: readonly MachineStatus[], before: readonly MachineStatus[] = []): readonly MachineStatus[] =>
   next.map((m) => (m.status === 'not_checked' ? (before.find((known) => known.id === m.id && known.status !== 'stopped') ?? m) : m));
 
-/** GET /machines, read once per mount (#933): Settings reads it when the workspaces open, never again until they reopen. A failed or malformed
- *  answer is the local machine alone, so the card shows no field. Undefined until it answers: a saved distro would otherwise flash as not found.
- *  check (#1324) asks for the read of a distro no workspace uses, which the list leaves unread. */
-export function useMachines(): MachinesRead {
-  const [machines, setMachines] = useState<readonly MachineStatus[]>();
-  const live = useRef(false);
-  useEffect(() => {
-    live.current = true;
-    const settle = (list: readonly MachineStatus[]): void => { if (live.current) setMachines(list); };
-    getJson<unknown>('/machines').then((answer) => settle(isList(answer) ? answer.machines : LOCAL_ONLY), () => settle(LOCAL_ONLY));
-    return () => { live.current = false; };
-  }, []);
-  const check = async (id: MachineId): Promise<void> => {
-    try {
-      const answer = await postJson<unknown>('/tools/check', { machine: id });
-      if (!isList(answer)) throw new Error('malformed answer');
-      if (live.current) setMachines((before) => withRead(answer.machines, before));
-    } catch (err) {
-      if (!live.current) return;
-      if (isStopped(err)) setMachines((list) => list?.map((m) => (m.id === id ? { ...m, status: 'stopped' } : m)));
-      else toast.error(t('settings.workspaces.machineCheckFailed'));
-    }
+const withAnswer = ({ machines, wsl, defaultDistro, winget }: MachinesAnswer) => (before: Held): Held =>
+  ({ ...before, machines: withRead(machines, before.machines), facts: { wsl, defaultDistro, winget } });
+
+const withRow = (id: MachineId, change: (row: MachineStatus) => MachineStatus) => (before: Held): Held =>
+  ({ ...before, machines: before.machines?.map((m) => (m.id === id ? change(m) : m)) });
+
+function claim(r: Reader, n: number): boolean {
+  if (!r.isLive || n < r.applied) return false;
+  r.applied = n;
+  return true;
+}
+
+function take(r: Reader, n: number, answer: MachinesAnswer): boolean {
+  if (!claim(r, n)) return false;
+  r.set(withAnswer(answer));
+  if (answer.winget !== undefined && !r.hasJobs) void readJobs(r); // win32 alone has winget's answer, true or false
+  return true;
+}
+
+async function readMachines(): Promise<MachinesAnswer | undefined> {
+  const answer = await getJson<unknown>('/machines').catch(() => undefined);
+  return isList(answer) ? answer : undefined;
+}
+
+async function readJobs(r: Reader): Promise<void> {
+  r.hasJobs = true;
+  const n = ++r.started;
+  const answer = await getJson<Partial<MachineInstallsAnswer>>(WINGET_INSTALLS).catch(() => undefined);
+  if (!r.isLive || !Array.isArray(answer?.installs)) return;
+  const jobs: WingetJobs = Object.fromEntries(answer.installs.filter(({ tool }) => (r.heard[tool] ?? 0) < n).map(({ tool, state }) => [tool, state]));
+  r.set((before) => ({ ...before, jobs: { ...before.jobs, ...jobs } }));
+}
+
+// A job's end is shown with the list it changed, or its row would offer the install again in between. The server ends a job after its own
+// detection (#1337), so one read is enough
+async function follow(r: Reader, { machine, tool, state }: MachineInstallEvent): Promise<void> {
+  if (machine !== LOCAL_MACHINE) return;
+  const n = ++r.started;
+  r.heard = { ...r.heard, [tool]: n };
+  const answer = state.state === 'running' ? undefined : await readMachines();
+  if (!r.isLive || r.heard[tool] !== n) return;
+  const change = answer !== undefined && claim(r, n) ? withAnswer(answer) : (before: Held): Held => before;
+  r.set((before) => ({ ...change(before), jobs: { ...before.jobs, [tool]: state } }));
+}
+
+function open(r: Reader): () => void {
+  r.isLive = true;
+  const stops = [
+    onMachines((event) => { if (isList(event)) take(r, ++r.started, event); }), // #1338: it carries the whole answer
+    onMachineInstall((event) => void follow(r, event)),
+  ];
+  const n = ++r.started;
+  void readMachines().then((answer) => {
+    if (answer !== undefined) take(r, n, answer);
+    else if (claim(r, n)) r.set((before) => ({ ...before, machines: LOCAL_ONLY }));
+  });
+  return () => {
+    r.isLive = false;
+    for (const stop of stops) stop();
   };
-  return { machines, check };
+}
+
+async function reload(r: Reader): Promise<void> {
+  const n = ++r.started;
+  const answer = await readMachines();
+  if (answer !== undefined) take(r, n, answer);
+}
+
+async function check(r: Reader, id?: MachineId): Promise<void> {
+  const n = ++r.started;
+  try {
+    const answer = await postJson<unknown>('/tools/check', id === undefined ? {} : { machine: id });
+    if (!isList(answer)) throw new Error('malformed answer');
+    const isTaken = take(r, n, answer);
+    // a newer answer left this unused distro unread, and no one asks for it again
+    if (!isTaken && id !== undefined && r.isLive) r.set(withRow(id, (row) => answer.machines.find((m) => m.id === id) ?? row));
+    if (id === undefined && answer.winget !== undefined) await readJobs(r); // a last event lost while the stream was down
+  } catch (err) {
+    if (!r.isLive) return;
+    if (id !== undefined && isStopped(err)) r.set(withRow(id, (row) => ({ ...row, status: 'stopped' })));
+    else toast.error(t('settings.workspaces.machineCheckFailed'));
+  }
+}
+
+// Running at once, so a second press finds the buttons disabled; a refusal shows the server's words and what is really running
+function install(r: Reader, tool: WingetTool): void {
+  r.heard = { ...r.heard, [tool]: ++r.started };
+  r.set((before) => ({ ...before, jobs: { ...before.jobs, [tool]: { state: 'running' } } }));
+  postJson(`${WINGET_INSTALLS}/${tool}`).catch((err: Error) => {
+    refusalToast(err);
+    if (!r.isLive) return;
+    r.set((before) => ({ ...before, jobs: { ...before.jobs, [tool]: undefined } }));
+    void readJobs(r);
+  });
+}
+
+const cancel = (tool: WingetTool): Promise<boolean> =>
+  sendJson('DELETE', `${WINGET_INSTALLS}/${tool}`).then(() => true, (err: Error) => { refusalToast(err); return false; });
+
+function readerOf(set: Dispatch<SetStateAction<Held>>) {
+  const r: Reader = { set, isLive: false, started: 0, applied: 0, heard: {}, hasJobs: false };
+  return {
+    open: () => open(r),
+    actions: { check: (id?: MachineId) => check(r, id), reload: () => reload(r), install: (tool: WingetTool) => install(r, tool), cancel },
+  };
+}
+
+/** GET /machines, read once per mount (#933) and kept by the state stream since (#1340): a winget job's end and a distro install's end both
+ *  bring the list again. A failed or malformed first answer is the local machine alone with no facts, so nothing about WSL shows. Undefined
+ *  until it answers: a saved distro would otherwise flash as not found. check (#1324) also asks for the read of a distro no workspace uses. */
+export function useMachines(): MachinesRead {
+  const [held, setHeld] = useState<Held>({ machines: undefined, facts: {}, jobs: {} });
+  const [reader] = useState(() => readerOf(setHeld));
+  useEffect(() => reader.open(), [reader]);
+  return { ...held, ...reader.actions };
 }
 
 export const distroOf = (id: MachineId): string => id.slice(WSL_MACHINE_PREFIX.length);
