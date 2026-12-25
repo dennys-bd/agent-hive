@@ -75,21 +75,46 @@ test('a job\'s end whose read fails still sets the job and keeps the list', asyn
   expect(result.current.machines).toEqual([LOCAL]);
 });
 
-test('a machines event replaces the list with no request, and an older read never comes back over it', async () => {
+test('a machines event replaces the list at once, and an older read never comes back over it', async () => {
   const answers: Parameters<typeof serve>[0] = { 'GET /machines': { body: answerOf([LOCAL, UBUNTU]) }, [JOBS]: installs() };
-  const { asked } = serve(answers);
+  serve(answers);
   const { result } = renderHook(() => useMachines());
   await waitFor(() => expect(result.current.machines).toHaveLength(2));
   const slow = held();
   answers['GET /machines'] = slow.promise;
   let reload: Promise<void> = Promise.resolve();
   act(() => { reload = result.current.reload(); });
-  const before = asked.length;
+  answers['GET /machines'] = { body: answerOf([LOCAL, { ...UBUNTU, lacks: [] }]) };
   act(() => emitMachines({ type: 'machines', machine: UBUNTU.id, ...answerOf([LOCAL, { ...UBUNTU, lacks: [] }]) }));
   expect(result.current.machines?.[1]?.lacks).toEqual([]);
-  expect(asked).toHaveLength(before);
   await act(async () => { slow.settle({ body: answerOf([LOCAL, UBUNTU]) }); await reload; });
   expect(result.current.machines?.[1]?.lacks).toEqual([]);
+});
+
+test('a machines event read before a winget job ended does not bring its lack back (#1340)', async () => {
+  const answers: Parameters<typeof serve>[0] = { 'GET /machines': { body: answerOf([LOCAL]) }, [JOBS]: installs({ state: 'running' }) };
+  serve(answers);
+  const { result } = renderHook(() => useMachines());
+  await waitFor(() => expect(result.current.jobs.gh?.state).toBe('running'));
+  answers['GET /machines'] = { body: answerOf([WITH_GH]) };
+  act(() => emitMachineInstall({ machine: 'local', tool: 'gh', state: { state: 'done', found: true } }));
+  await waitFor(() => expect(result.current.machines).toEqual([WITH_GH]));
+  act(() => emitMachines({ type: 'machines', machine: UBUNTU.id, ...answerOf([LOCAL]) }));
+  await waitFor(() => expect(result.current.machines).toEqual([WITH_GH]));
+});
+
+test('a check of every machine that a newer event overtook reads the list again (#1340)', async () => {
+  const slow = held();
+  const answers: Parameters<typeof serve>[0] = { 'GET /machines': { body: answerOf([LOCAL]) }, [JOBS]: installs(), 'POST /tools/check': slow.promise };
+  serve(answers);
+  const { result } = renderHook(() => useMachines());
+  await waitFor(() => expect(result.current.machines).toHaveLength(1));
+  let check: Promise<void> = Promise.resolve();
+  act(() => { check = result.current.check(); });
+  await act(async () => emitMachines({ type: 'machines', machine: UBUNTU.id, ...answerOf([LOCAL]) })); // read before the check found gh
+  answers['GET /machines'] = { body: answerOf([WITH_GH]) };
+  await act(async () => { slow.settle({ body: answerOf([WITH_GH]) }); await check; });
+  expect(result.current.machines).toEqual([WITH_GH]);
 });
 
 test('install shows running at once and posts; a refusal is a toast and the jobs are read again', async () => {

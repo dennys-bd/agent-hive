@@ -5,7 +5,7 @@ import { onMachineInstall, onMachines } from './machine-events.js';
 import { refusalToast } from './refusal-toast.js';
 import { toast } from './toast.js';
 import {
-  AGENT_IDS, type HostFacts, LOCAL_MACHINE, type MachineId, type MachineInstallEvent, type MachineInstallsAnswer, type MachineInstallState, type MachinesAnswer, type MachineStatus,
+  AGENT_IDS, type HostFacts, LOCAL_MACHINE, type MachineId, type MachineInstallEvent, type MachineInstallsAnswer, type MachineInstallState, type MachinesAnswer, type MachinesEvent, type MachineStatus,
   type WingetTool, WSL_MACHINE_PREFIX,
 } from '../../types.js';
 
@@ -90,10 +90,17 @@ async function follow(r: Reader, { machine, tool, state }: MachineInstallEvent):
   r.set((before) => ({ ...change(before), jobs: { ...before.jobs, [tool]: state } }));
 }
 
+// Shown at once, then read again: the server began the event's read when the terminal ended (#1338), so a winget job that ended since is not in it
+async function hear(r: Reader, event: MachinesEvent): Promise<void> {
+  if (!isList(event)) return;
+  take(r, ++r.started, event);
+  await reload(r);
+}
+
 function open(r: Reader): () => void {
   r.isLive = true;
   const stops = [
-    onMachines((event) => { if (isList(event)) take(r, ++r.started, event); }), // #1338: it carries the whole answer
+    onMachines((event) => void hear(r, event)),
     onMachineInstall((event) => void follow(r, event)),
   ];
   const n = ++r.started;
@@ -121,6 +128,8 @@ async function check(r: Reader, id?: MachineId): Promise<void> {
     const isTaken = take(r, n, answer);
     // a newer answer left this unused distro unread, and no one asks for it again
     if (!isTaken && id !== undefined && r.isLive) r.set(withRow(id, (row) => answer.machines.find((m) => m.id === id) ?? row));
+    // shown later, but maybe read before this check looked at the PATH again
+    if (!isTaken && id === undefined && r.isLive) await reload(r);
     if (id === undefined && answer.winget !== undefined) await readJobs(r); // a last event lost while the stream was down
   } catch (err) {
     if (!r.isLive) return;

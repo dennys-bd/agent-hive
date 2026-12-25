@@ -122,9 +122,11 @@ test('an install that ends well takes its row away, with no install button in be
 });
 
 test('the machines read again after a distro\'s install take its row away', async () => {
-  show(answerOf([LOCAL, UBUNTU]));
+  const { answers } = show(answerOf([LOCAL, UBUNTU]));
   await screen.findByRole('group', { name: 'Ubuntu-24.04' });
-  act(() => emitMachines({ type: 'machines', machine: UBUNTU.id, ...answerOf([LOCAL, { ...UBUNTU, lacks: [lack('glab')] }]) }));
+  const after = answerOf([LOCAL, { ...UBUNTU, lacks: [lack('glab')] }]);
+  answers['GET /machines'] = { body: after };
+  act(() => emitMachines({ type: 'machines', machine: UBUNTU.id, ...after }));
   expect(names('Ubuntu-24.04')).toEqual(['glab']);
 });
 
