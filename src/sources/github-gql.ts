@@ -2,6 +2,8 @@ import { execFileInput, resolveExec } from '../exec-path.js';
 import { defaultGithubToken, refusalOf, unauthorized, type GhEnv, type SelectedGithub } from '../github-account.js';
 import { bearer, type GhToken } from '../github-token.js';
 import type { Logger } from '../log.js';
+import type { Machine } from '../machine.js';
+import { isUnavailable } from '../machines.js';
 import type { GithubAuth, Gql } from '../types.js';
 
 const GH_MAX_BUFFER = 20 * 1024 * 1024;
@@ -39,6 +41,21 @@ export const ghExec: Exec = ghExecFor(process.platform);
 export const selectedGhExec = (ghEnv: GhEnv, platform: NodeJS.Platform = process.platform): Exec => async (args, input) => {
   const env = await ghEnv();
   return ghExecFor(platform, Object.keys(env).length === 0 ? {} : { env: { ...process.env, ...env } })(args, input);
+};
+
+const MACHINE_GH_TIMEOUT_MS = 60_000; // a hung distro must not hold the PR poll; the host's gh keeps none (#1329)
+
+/** gh as `machine` runs it (#1329): a distro's own gh, with the env its exec lends. Failures read as ghExecFor's, but an unavailable
+ *  machine's error passes as it came, so a route can tell it from GitHub's. */
+export const machineGhExec = (machine: Pick<Machine, 'exec'>): Exec => async (args, input) => {
+  try {
+    const { stdout } = await machine.exec('gh', args, { maxBuffer: GH_MAX_BUFFER, timeout: MACHINE_GH_TIMEOUT_MS, ...(input === undefined ? {} : { input }) });
+    return stdout;
+  } catch (err) {
+    if (isUnavailable(err)) throw err;
+    const e = err as { stderr?: string; message: string };
+    throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${(e.stderr ?? '').trim() || e.message}`);
+  }
 };
 
 interface GqlBody { data?: unknown; errors?: { message?: string }[] }

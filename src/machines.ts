@@ -9,7 +9,8 @@ const HTTP_CONFLICT = 409;
 export const NOT_WINDOWS = 'not_windows'; // a wsl: id off win32
 export const NOT_SUPPORTED = 'not_supported'; // a wsl: id with no factory, or an id that is neither local nor wsl:
 
-const isUnavailable = (err: unknown): err is MachineError => err instanceof MachineError && err.code === MachineError.UNAVAILABLE;
+/** Whether a call failed because its machine cannot be reached, not because of what it ran. */
+export const isUnavailable = (err: unknown): err is MachineError => err instanceof MachineError && err.code === MachineError.UNAVAILABLE;
 
 /** The 409 of a call on a machine the registry cannot serve (#931, #932), the start route's shape: its words, code, id and why. Undefined
  *  for any other failure, which stays the caller's. */

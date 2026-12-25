@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import { apiGql, cliGql, cliGqlJson, ghExecFor, gqlFor, loggedGql, NO_TOKEN_MESSAGE, selectedGhExec } from '../../src/sources/github-gql.js';
+import { apiGql, cliGql, cliGqlJson, ghExecFor, gqlFor, loggedGql, machineGhExec, NO_TOKEN_MESSAGE, selectedGhExec } from '../../src/sources/github-gql.js';
+import { type ExecOptions, MachineError } from '../../src/machine.js';
 import type { SelectedGithub } from '../../src/github-account.js';
 import type { GhToken } from '../../src/github-token.js';
 import { PROJECT_FIELDS, VIEWER } from '../../src/sources/github-queries.js';
@@ -174,4 +175,24 @@ test('ghExecFor hands the lookup\'s env to gh itself, and selectedGhExec lays th
   const path = `${dir}${delimiter}${process.env.PATH ?? ''}`;
   assert.equal(await ghExecFor(process.platform, { env: { ...process.env, PATH: path, GH_TOKEN: 'gho_test' } })(['--version']), 'gho_test');
   assert.equal(await selectedGhExec(async () => ({ GH_TOKEN: 'gho_test', PATH: path }))(['--version']), 'gho_test');
+});
+
+test('machineGhExec runs gh on the machine with the body, the buffer and a 60 s bound (#1329)', async () => {
+  const calls: { file: string; args: string[]; opts?: ExecOptions }[] = [];
+  const gh = machineGhExec({ exec: async (file, args, opts) => { calls.push({ file, args, opts }); return { stdout: 'out' }; } });
+  assert.equal(await gh(['api', 'graphql', '--input', '-'], '{}'), 'out');
+  assert.equal(await gh(['run', 'rerun', '7']), 'out');
+  const bounds = { maxBuffer: 20 * 1024 * 1024, timeout: 60_000 };
+  assert.deepEqual(calls, [
+    { file: 'gh', args: ['api', 'graphql', '--input', '-'], opts: { ...bounds, input: '{}' } },
+    { file: 'gh', args: ['run', 'rerun', '7'], opts: bounds },
+  ]);
+});
+
+test('machineGhExec words a failure as ghExecFor does, and passes an unavailable machine\'s error as it came (#1329)', async () => {
+  const failing = (err: Error) => machineGhExec({ exec: async () => { throw err; } })(['api', 'graphql', '-f', 'query=q']);
+  await assert.rejects(failing(new MachineError('Command failed', { code: 1, stderr: 'gh: Not Found\n' })), { message: 'gh api graphql: gh: Not Found' });
+  await assert.rejects(failing(new MachineError('spawn gh ENOENT', { code: 'ENOENT' })), { message: 'gh api graphql: spawn gh ENOENT' });
+  const down = new MachineError('machine wsl:X is unavailable: closed', { code: MachineError.UNAVAILABLE, reason: 'closed' });
+  await assert.rejects(failing(down), (err: unknown) => err === down);
 });
