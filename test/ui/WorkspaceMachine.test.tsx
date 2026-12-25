@@ -147,6 +147,22 @@ test('picking a distro that was not read asks for its read once, then shows what
   expect(checks()).toEqual([{ machine: 'wsl:Ubuntu' }]);
 });
 
+test('a distro started since the list was read is read when picked, after a check of another one (#1324)', async () => {
+  const other: MachineStatus = { ...UNREAD, id: 'wsl:Debian' };
+  machines = { machines: [LOCAL, { ...UNREAD, status: 'stopped' }, other] };
+  checked = { status: 200, body: { machines: [LOCAL, UNREAD, { ...readyDistro({ used: false }), id: 'wsl:Debian' }] } };
+  const user = userEvent.setup();
+  render(<Settings info={infoWith([ws('hive', 'local')])} onSaved={vi.fn()} />);
+  await openWorkspaces(user);
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  for (const name of ['Debian', 'Ubuntu']) {
+    const selects = await screen.findAllByRole('combobox', { name: t('settings.workspaces.machine') });
+    await user.click(selects[1]!);
+    await user.click(await screen.findByRole('option', { name }));
+    await waitFor(() => expect(checks()).toContainEqual({ machine: `wsl:${name}` }));
+  }
+});
+
 test('picking a distro already read asks for nothing (#1324)', async () => {
   machines = { machines: [LOCAL, readyDistro({ logins: { claude: { loggedIn: false } } })] };
   await pickUbuntu();

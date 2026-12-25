@@ -22,9 +22,9 @@ export interface MachinesRead { machines: readonly MachineStatus[] | undefined; 
 // The refusal of a distro that stopped since the list was read (POST /tools/check's 409)
 const isStopped = (err: unknown): boolean => (err as { body?: { reason?: unknown } }).body?.reason === 'stopped';
 
-// A check reads one unused distro: another one read before stays as it was, never back to not checked
+// A check reads one unused distro: another one read before stays as it was, never back to not checked. stopped is no read: it may run by now
 const withRead = (next: readonly MachineStatus[], before: readonly MachineStatus[] = []): readonly MachineStatus[] =>
-  next.map((m) => (m.status === 'not_checked' ? (before.find((known) => known.id === m.id) ?? m) : m));
+  next.map((m) => (m.status === 'not_checked' ? (before.find((known) => known.id === m.id && known.status !== 'stopped') ?? m) : m));
 
 /** GET /machines, read once per mount (#933): Settings reads it when the workspaces open, never again until they reopen. A failed or malformed
  *  answer is the local machine alone, so the card shows no field. Undefined until it answers: a saved distro would otherwise flash as not found.
