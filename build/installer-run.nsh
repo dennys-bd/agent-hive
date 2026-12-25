@@ -10,6 +10,7 @@
 !define HIVE_CREATE_NO_WINDOW 0x08000000
 !define HIVE_NEXT_PAGE 0x408 ; NSIS' own message for "go to the next page"
 !define HIVE_TICK_MS 250
+!define HIVE_SIZE_ONLY 0x16 ; SWP_NOMOVE, SWP_NOZORDER and SWP_NOACTIVATE
 !define HIVE_BAD "B3261E"
 
 ; In: $R0, a winget id. Out: $hiveProcess, 0 when it did not start, and $hivePid
@@ -154,6 +155,25 @@ Function hiveTick
   ${EndIf}
 FunctionEnd
 
+; In: $0, a width. The place of the button does not change
+Function hiveSizeNext
+  System::Call 'user32::SetWindowPos(p $mui.Button.Next, p 0, i 0, i 0, i r0, i $hiveNextHeight, i ${HIVE_SIZE_ONLY})'
+FunctionEnd
+
+; "Skip the tools" does not fit the button in Portuguese: it takes the hidden Cancel's place too
+Function hiveWidenNext
+  System::Call '*(i 0, i 0, i 0, i 0) p.r1' ; a RECT: left, top, right, bottom
+  System::Call 'user32::GetWindowRect(p $mui.Button.Next, p r1)'
+  System::Call '*$1(i .r2, i .r3, i .r4, i .r5)'
+  IntOp $hiveNextWidth $4 - $2
+  IntOp $hiveNextHeight $5 - $3
+  System::Call 'user32::GetWindowRect(p $mui.Button.Cancel, p r1)'
+  System::Call '*$1(i .r6, i .r7, i .r8, i .r9)'
+  System::Free $1
+  IntOp $0 $8 - $2
+  Call hiveSizeNext
+FunctionEnd
+
 Function hiveRunPage
   ; none chosen, or the tools page was not shown
   ${If} "$hiveStateGit$hiveStateClaude$hiveStateCodex$hiveStateCopilot" == ""
@@ -181,6 +201,7 @@ Function hiveRunPage
   ; hidden, not disabled: the window's own close button works only while this one is enabled
   EnableWindow $mui.Button.Cancel 1
   ShowWindow $mui.Button.Cancel ${SW_HIDE}
+  Call hiveWidenNext
   ${NSD_CreateTimer} hiveTick ${HIVE_TICK_MS}
   nsDialogs::Show
 FunctionEnd
@@ -203,6 +224,8 @@ Function hiveRunLeave
     StrCpy $hiveRunning ""
   ${EndIf}
   !insertmacro hiveForEachTool hiveSkipRest
+  StrCpy $0 $hiveNextWidth
+  Call hiveSizeNext
 FunctionEnd
 
 ; Git's failure says more than another's, and an agent without its Git says so. $R8 becomes 1 with a missed agent

@@ -98,6 +98,15 @@ jobs:
             if (Test-Path -LiteralPath (Join-Path $programs 'Agent Hive')) { throw "a second folder, 'Agent Hive', after '$arguments'" }
           }
 
+          # never for the whole machine: refused before anything is copied (#1351)
+          $refused = Start-Process -FilePath $installers[0].FullName -ArgumentList '/S', '/allusers' -PassThru
+          $null = $refused.Handle
+          if (-not $refused.WaitForExit($limitMs)) {
+            Stop-Process -Id $refused.Id -Force
+            throw "the installer with /allusers did not end in $limitMs ms"
+          }
+          if ($refused.ExitCode -ne 2) { throw "the installer with /allusers exited $($refused.ExitCode), not 2" }
+
           Install-Silently @('/S')
           # what electron-updater passes, without --force-run, which would open the window on the runner
           Install-Silently @('--updated', '/S')

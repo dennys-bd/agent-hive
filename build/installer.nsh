@@ -35,10 +35,23 @@ Var hiveRunning   ; the key of the tool being installed, "" with none
 Var hiveProcess   ; that winget's handle
 Var hivePid
 Var hiveIsLeaving ; 1: the installing page is on its way out
+Var hiveNextWidth ; the Next button's own, in pixels
+Var hiveNextHeight
 Var hiveBar
 Var hiveRow
 
 !define MUI_CUSTOMFUNCTION_ABORT hiveUserAbort
+
+; Never elevated, silent or not: assisted mode would still ask for it on /allusers, and in a silent install when the registry names a
+; copy for the whole machine. No page has run yet, and a silent install runs none
+!macro customInit
+  ${If} ${isForAllUsers}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  StrCpy $hasPerMachineInstallation "0"
+  !insertmacro setInstallModePerUser
+!macroend
 
 ; Always this user: the page that asks for whom to install skips itself
 !macro customInstallMode
@@ -60,7 +73,7 @@ Var hiveRow
 
 !macro customFinishPage
   Page custom hiveRunPage hiveRunLeave " "
-  Page custom hiveEndPage hiveEndLeave " "
+  Page custom hiveEndPage hiveEndLeave " " /ENABLECANCEL ; or NSIS greys the window's close button on the last page
 !macroend
 
 !endif

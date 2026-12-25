@@ -49,12 +49,31 @@ FunctionEnd
   StrCpy $hiveHas${KEY} $R3
 !macroend
 
+; In: $2, a path of Git's root, which may hold .. or forward slashes
+Function hiveCheckGitRoot
+  System::Call 'kernel32::GetFullPathNameW(w r2, i ${NSIS_MAX_STRLEN}, w .r3, p 0) i'
+  ${If} ${FileExists} "$3\bin\sh.exe"
+  ${OrIf} ${FileExists} "$3\usr\bin\sh.exe"
+    StrCpy $hiveHasGit 1
+  ${EndIf}
+FunctionEnd
+
 ; Git for Windows is its sh.exe, three folders above git's exec path. A git without one does not serve the Hive
 Function hiveFindGit
   StrCpy $hiveHasGit 0
   StrCpy $R0 "git.exe"
   Call hiveSearchPath
   ${If} $R1 == ""
+    Return
+  ${EndIf}
+  ; its usual place, <root>\cmd\git.exe, first: nsExec misreads an accent in what git prints, as in a profile folder's name
+  ; Only there: a Cygwin or MSYS2 git has a sh.exe near it too, and does not serve the Hive
+  StrCpy $2 $R1 "" -12
+  ${If} $2 == "\cmd\git.exe"
+    StrCpy $2 "$R1\..\.."
+    Call hiveCheckGitRoot
+  ${EndIf}
+  ${If} $hiveHasGit = 1
     Return
   ${EndIf}
   nsExec::ExecToStack /TIMEOUT=10000 '"$R1" --exec-path'
@@ -74,13 +93,8 @@ Function hiveFindGit
   ${If} $1 == ""
     Return
   ${EndIf}
-  ; git prints forward slashes; this also resolves the three ..
   StrCpy $2 "$1\..\..\.."
-  System::Call 'kernel32::GetFullPathNameW(w r2, i ${NSIS_MAX_STRLEN}, w .r3, p 0) i'
-  ${If} ${FileExists} "$3\bin\sh.exe"
-  ${OrIf} ${FileExists} "$3\usr\bin\sh.exe"
-    StrCpy $hiveHasGit 1
-  ${EndIf}
+  Call hiveCheckGitRoot
 FunctionEnd
 
 ; winget.exe is an app execution alias: a reparse point, which FileExists accepts and a lookup by PATH may not
