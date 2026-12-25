@@ -390,13 +390,13 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #955: claude setup-token in a pty of the daemon's own, never the host's, whose scrollback ring would keep the token. The env and the
   // binary are a worker's: what a child of the Hive must not inherit dropped, claude found where agentCommand finds it
   const claudeAdd = createClaudeAdd({
-    spawnPty: deps.spawnPty ?? NO_PTY, command: agentCommand('claude', process.platform, process.env), env: setupTokenEnv(withoutHiveEnv(process.env)), cwd: home, log,
+    spawnPty: deps.spawnPty ?? NO_PTY, command: () => agentCommand('claude', process.platform, process.env), env: () => setupTokenEnv(withoutHiveEnv(process.env)), cwd: home, log,
     save: (name, cred) => saveClaudeCredential(name, cred, deps.credentialsEnv),
   });
   // #960: gh auth login on pipes, never a pty (a pty makes gh interactive), under a scratch GH_CONFIG_DIR in the home. The env is a
   // worker's: what a child of the Hive must not inherit dropped
   const githubAdd = deps.githubAdd ?? createGithubAdd({
-    spawn, exec: execFileAsync, env: withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm }, log,
+    spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm }, log,
     store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}),
   });
   const reviews = createReviewStore(home, (itemId) => live?.state.tasks.some((c) => taskId(c) === itemId) === true); // one file per task (#591)

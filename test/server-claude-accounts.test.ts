@@ -28,7 +28,7 @@ async function routes(t: TestContext): Promise<Harness> {
   const env = { XDG_CONFIG_HOME: await tempDir(t, 'claude-routes-') };
   const { log, lines } = fakeLog();
   const { spawnPty, ptys } = fakePtys();
-  const add = createClaudeAdd({ spawnPty, command: 'claude', env: {}, cwd: env.XDG_CONFIG_HOME, log, save: (name, cred) => saveClaudeCredential(name, cred, env) });
+  const add = createClaudeAdd({ spawnPty, command: () => 'claude', env: () => ({}), cwd: env.XDG_CONFIG_HOME, log, save: (name, cred) => saveClaudeCredential(name, cred, env) });
   t.after(() => add.close());
   const saved: Harness['saved'] = {};
   let chain: Promise<void> = Promise.resolve();

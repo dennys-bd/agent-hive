@@ -39,8 +39,8 @@ export function nameRefusal(raw: unknown, names: readonly string[]): ClaudeAccou
 
 export interface ClaudeAddDeps {
   spawnPty: SpawnPty; // the daemon's node-pty, never the pty host
-  command: string; // agentCommand's: the word a worker's claude starts with
-  env: NodeJS.ProcessEnv;
+  command: () => string; // agentCommand's: the word a worker's claude starts with, read at each start (#1337): it may be installed since the boot
+  env: () => NodeJS.ProcessEnv;
   cwd: string;
   save: (name: string, cred: ClaudeCredential) => Promise<void>;
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
@@ -115,7 +115,7 @@ function begin(s: AddState, deps: ClaudeAddDeps, name: string): ClaudeAddStatus 
   const f: Flow = { name, screen: '', isEnded: false };
   let pty: Pty;
   try {
-    pty = deps.spawnPty(deps.command, ['setup-token'], { cwd: deps.cwd, env: deps.env, cols: SETUP_TOKEN_COLS, rows: SETUP_TOKEN_ROWS });
+    pty = deps.spawnPty(deps.command(), ['setup-token'], { cwd: deps.cwd, env: deps.env(), cols: SETUP_TOKEN_COLS, rows: SETUP_TOKEN_ROWS });
   } catch (err) {
     const failed: Ended = { state: 'failed', name, reason: 'exited' };
     s.ended = failed;
