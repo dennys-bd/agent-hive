@@ -1257,6 +1257,9 @@ export interface MachinesAnswer extends HostFacts {
   machines: MachineStatus[];
 }
 
+/** The state stream's `machines` event (#1338): the machines read again after an install's terminal on `machine` ended. */
+export interface MachinesEvent extends MachinesAnswer { type: 'machines'; machine: MachineId }
+
 /** What a free session was opened with (#257): absent fields are the agent's defaults. Each value reaches the run's argv as its own word. */
 export interface LaunchPick {
   model?: string; // behind --model (Claude) or -m (Codex)
