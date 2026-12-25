@@ -3,8 +3,10 @@
 import type { Language, WorkerEvent, WorkerEventKind } from '../types.js';
 import type { TaskState } from './lib/status.js';
 import { isMac, isWindows } from './lib/shortcut-bindings.js';
+import { errorTextsEn, errorTextsPt, fill } from './error-texts.js';
 
 const en = {
+  ...errorTextsEn, // #1321: a config's problems and a start's failures
   'footer.max': 'max.',
   'header.sourceError': 'source {name}: {error}',
   'header.brand': 'hive', // #533
@@ -4301,6 +4303,7 @@ const en = {
 export type MessageKey = keyof typeof en;
 
 const pt: Record<MessageKey, string> = {
+  ...errorTextsPt,
   'footer.max': 'máx.',
   'header.sourceError': 'source {name}: {error}',
   'header.sourceWaiting': 'source {name}: aguardando até {time}',
@@ -8582,7 +8585,6 @@ const pt: Record<MessageKey, string> = {
 
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
 export const LOCALE: Record<Language, string> = { pt: 'pt-BR', en: 'en-US' };
-const PLACEHOLDER = /\{(\w+)\}/g;
 const STATUS_KEY: Record<TaskState, MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', approval: 'status.approval', external: 'status.external', backoff: 'status.backoff' };
 const EVENT_KEY: Record<Exclude<WorkerEventKind, 'tool'>, MessageKey> = {
   starting: 'event.starting', manualStart: 'event.manualStart', prompt: 'event.prompt', waiting: 'event.waiting', pr: 'event.pr', turn: 'event.turn',
@@ -8620,9 +8622,7 @@ const platformKey = (key: MessageKey): MessageKey => {
 
 /** `key`'s text in `language`, `{name}` placeholders filled from `vars` (#689: the Settings search reads the current language and English at once). */
 export function tIn(language: Language, key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = MESSAGES[language][platformKey(key)];
-  if (!vars) return text; // the prompt hint carries literal {id} / {number}: untouched
-  return text.replace(PLACEHOLDER, (match, name: string) => (Object.hasOwn(vars, name) ? String(vars[name]) : match));
+  return fill(MESSAGES[language][platformKey(key)], vars); // no vars: the prompt hint carries literal {id} / {number}, untouched
 }
 
 /** The text for `key` in the current language; `{name}` placeholders are filled from `vars` and left alone when there is none. */
