@@ -1,17 +1,18 @@
 import { after, type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MachineError, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
+import { agentOnMachine } from '../src/wsl/distro-status.js';
 import { grepArgs, type GrepLine, runGrep } from '../src/server-search.js';
 import { wslVersionOf } from '../src/wsl/helper-main.js';
 import { helperHash, INSTALL_LINE, PROBE_LINE } from '../src/wsl/helper-install.js';
 import { SPAWN_LINE } from '../src/wsl/helper-link.js';
 import { createWslMachine, type WslMachine, type WslMachineDeps, wslFactory } from '../src/wsl/wsl-machine.js';
-import { buildHelperBundle, DISTRO, fakeWslDeps, MUTE_HELPER } from './fake-distro.js';
+import { buildHelperBundle, DISTRO, fakeWslDeps, MUTE_HELPER, ownPath, standIns } from './fake-distro.js';
 import { fakeMachine } from './fake-machine.js';
 import { fakePtys } from './fakes.js';
 import { hear } from './hear-child.js';
@@ -348,4 +349,69 @@ test('wslFactory hands no factory off win32, and on win32 a machine per distro t
   t.after(() => machine?.close());
   assert.equal(machine?.id, 'wsl:Ubuntu-24.04');
   assert.deepEqual([r.argv.length, r.children.length], [0, 0]);
+});
+
+const hasClaude = (machine: WslMachine): boolean | undefined => machine.info().agents.find((a) => a.agent === 'claude')?.available;
+const PATH_SCRIPT = 'process.stdout.write(process.env.PATH ?? "")';
+
+test('readTools answers with no helper and starts none; a closed machine answers nothing (#1324)', async (t) => {
+  const r = await rig(t, { node: 'no-such-node-1324' });
+  await ownPath(r.home);
+  await standIns(r.home, { git: 'git version 2.43.0', node: 'v20.19.0' });
+  const read = await r.machine.readTools();
+  assert.deepEqual(read?.tools.find((tool) => tool.tool === 'node'), { tool: 'node', available: true, version: 'v20.19.0' });
+  assert.deepEqual([probes(r), r.children.length], [0, 0]);
+  r.machine.close();
+  assert.equal(await r.machine.readTools(), undefined);
+});
+
+test('an agent installed after the hello is the machine\'s from the next read on, and a new hello replaces the read (#1324)', async (t) => {
+  const r = await rig(t);
+  await ownPath(r.home);
+  await r.machine.fs.stat(r.home);
+  assert.equal(hasClaude(r.machine), false);
+  await standIns(r.home, { claude: '2.1.334' });
+  assert.equal(hasClaude(r.machine), false, 'the hello\'s list is as old as the helper');
+  await r.machine.readTools();
+  assert.equal(hasClaude(r.machine), true);
+  assert.equal(await agentOnMachine('claude', r.machine, { language: 'en', skipLogin: true }), undefined, 'a start is let through');
+  await rm(join(r.home, 'bin', 'claude'));
+  const [helper] = spawnedWith(r, SPAWN_LINE);
+  helper?.kill();
+  await exitOf(helper);
+  await r.machine.fs.stat(r.home).catch(() => undefined); // the call may meet the ending link; the next one starts the helper again
+  await r.machine.fs.stat(r.home);
+  assert.equal(hasClaude(r.machine), false);
+});
+
+test('after a read, a call that names no PATH carries the read\'s, and a caller\'s own wins (#1324)', async (t) => {
+  const r = await rig(t);
+  await ownPath(r.home);
+  await r.machine.fs.stat(r.home);
+  const read = await r.machine.readTools();
+  assert.ok(read);
+  const seen = async (env?: NodeJS.ProcessEnv): Promise<string> => (await r.machine.exec(process.execPath, ['-e', PATH_SCRIPT], env && { env })).stdout;
+  assert.deepEqual([await seen(), await seen({ PATH: '/caller' })], [read.path, '/caller']);
+  const ran = await r.machine.run({ command: process.execPath, args: ['-e', PATH_SCRIPT], cwd: r.home, env: {} });
+  assert.equal(ran.stdout.toString(), read.path);
+  const heard = hear(r.machine.process(process.execPath, ['-e', PATH_SCRIPT], { cwd: r.home, env: {} }));
+  await heard.closed;
+  assert.equal(heard.stdout().toString(), read.path);
+});
+
+test('a read that fails leaves the machine\'s facts as they were and logs one line, with nothing the distro printed (#1324)', async (t) => {
+  let isBroken = false;
+  const base = await rigDeps(t);
+  const machine = createWslMachine(DISTRO, {
+    ...base.deps,
+    run: (file, args, opts) => (isBroken ? Promise.reject(Object.assign(new Error('x'), { code: 1, stdout: Buffer.from('printed') })) : base.deps.run(file, args, opts)),
+  });
+  t.after(() => machine.close());
+  await machine.fs.stat(base.home);
+  const before = machine.info();
+  isBroken = true;
+  assert.equal(await machine.readTools(), undefined);
+  assert.deepEqual(machine.info(), before);
+  const hives = base.logs.filter((line) => !line.includes('wsl-helper:')); // the helper's own start lines are not the read's
+  assert.deepEqual(hives, [`wsl ${DISTRO}: its tools could not be read`]);
 });

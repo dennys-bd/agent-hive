@@ -10,6 +10,7 @@ import { answerRelay } from '../relay/relay-answer.js';
 import { createMuxMachine } from '../remote/machine-client.js';
 import { type Language, WSL_MACHINE_PREFIX } from '../types.js';
 import { distroPluginDir, prepareDistroHome, syncDistroHooks } from './distro-home.js';
+import { type DistroTools, readDistroTools } from './distro-tools.js';
 import { HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
 import { type HelperLink, startLink } from './helper-link.js';
 import type { HelperHello } from './helper-main.js';
@@ -45,8 +46,9 @@ export interface WslMachineDeps {
 }
 
 /** A distro's machine (decision 14): close() is the quit's, after which every call rejects with closed. wslVersion() (#946): the last
- *  hello's, null before the first; GET /machines reads it after a call that waited for the helper. */
-export type WslMachine = Machine & { close(): void; wslVersion(): WslVersion };
+ *  hello's, null before the first; GET /machines reads it after a call that waited for the helper. readTools() (#1324): what the distro has
+ *  now, read without the helper and starting none; undefined when it could not be read. */
+export type WslMachine = Machine & { close(): void; wslVersion(): WslVersion; readTools(): Promise<DistroTools | undefined> };
 
 type WslVersion = 1 | 2 | null;
 interface Live { link: HelperLink; machine: Machine; pty: MachinePty; info: MachineInfo; wslVersion: WslVersion }
@@ -110,6 +112,10 @@ async function lent(deps: Pick<WslMachineDeps, 'lend' | 'log'>, distro: string):
 const withLent = (env: NodeJS.ProcessEnv | undefined, token: Record<string, string>): NodeJS.ProcessEnv | undefined =>
   env?.[GH_TOKEN] !== undefined || Object.keys(token).length === 0 ? env : { ...env, ...token };
 
+// The helper's own PATH is as old as its start: once a read has answered (#1324), its PATH goes under every call that names none
+const withPath = (env: NodeJS.ProcessEnv | undefined, path: string | undefined): NodeJS.ProcessEnv | undefined =>
+  path === undefined || env?.PATH !== undefined ? env : { ...env, PATH: path };
+
 const asUnavailable = (id: string, err: unknown): MachineError =>
   err instanceof MachineError && err.code === MachineError.UNAVAILABLE ? err : unavailable(id, HELPER_FAILED, err);
 
@@ -151,25 +157,26 @@ function stablePty(ready: () => Promise<Live>, token: () => Promise<Record<strin
   };
 }
 
-// Every member but info and close (decision 11): each waits for the helper; exec, run and process get the lent token
-function members(id: string, ready: () => Promise<Live>, token: () => Promise<Record<string, string>>, ptys: PtyHost): Omit<Machine, 'info'> {
+// Every member but info and close (decision 11): each waits for the helper; exec, run and process get the lent token and the last read's PATH
+function members(id: string, ready: () => Promise<Live>, token: () => Promise<Record<string, string>>, path: () => string | undefined, ptys: PtyHost): Omit<Machine, 'info'> {
   const on = async (): Promise<Machine> => (await ready()).machine;
+  const laid = async (env: NodeJS.ProcessEnv | undefined): Promise<NodeJS.ProcessEnv | undefined> => withPath(withLent(env, await token()), path());
   return {
     id, paths: pathsOf('linux'), fs: stableFs(on),
     exec: async (file, args, opts = {}) => {
       const machine = await on();
-      const env = withLent(opts.env, await token());
+      const env = await laid(opts.env);
       return machine.exec(file, args, env === undefined ? opts : { ...opts, env });
     },
     run: async (p) => {
       const machine = await on();
-      return machine.run({ ...p, env: withLent(p.env, await token()) ?? p.env });
+      return machine.run({ ...p, env: (await laid(p.env)) ?? p.env });
     },
     watch: (path, options, onEvent, onError) => watchOn(on, path, options, onEvent, onError),
     pty: stablePty(ready, token, ptys),
     // answered at once, its streams waiting for the helper (#1345). A caller's empty GH_TOKEN is its own too: the way to run without one
     process: (command, args, options) => muxChild(async () => (await ready()).link.mux, command, args,
-      async () => ({ ...options, env: withLent(options.env, await token()) ?? options.env })),
+      async () => ({ ...options, env: (await laid(options.env)) ?? options.env })),
   };
 }
 
@@ -179,6 +186,7 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
   let current: Live | undefined;
   let lastInfo: MachineInfo | undefined;
   let lastVersion: WslVersion = null;
+  let seen: DistroTools | undefined; // the last read's (#1324), over the hello's facts until a newer hello
   let starting: Promise<Live> | undefined;
   let bundle: Promise<Bundle> | undefined;
   // the hash is read once per machine (decision 8); a read that failed is read again by the next start
@@ -195,6 +203,7 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
     current = live;
     lastInfo = live.info;
     lastVersion = live.wslVersion;
+    seen = undefined; // the new helper looked just now
     return live;
   };
   const drop = (err: unknown): never => {
@@ -208,15 +217,23 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
     return starting;
   };
   const stable: WslMachine = {
-    ...members(id, ready, () => lent(deps, distro), deps.ptys),
+    ...members(id, ready, () => lent(deps, distro), () => seen?.path, deps.ptys),
     // decision 12: the last hello's facts; before the first there is nothing true to answer, so it starts the helper and refuses
     info: () => {
       if (closing.signal.aborted) throw unavailable(id, CLOSED); // a closed machine's last facts are no longer true
-      if (lastInfo !== undefined) return lastInfo;
+      if (lastInfo !== undefined) return seen === undefined ? lastInfo : { ...lastInfo, agents: seen.agents, path: seen.path };
       void ready().catch(() => undefined); // the failure is the next call's to report
       throw unavailable(id, STARTING);
     },
     wslVersion: () => lastVersion, // never starts the helper: a caller that needs it fresh makes a call first (#946 decision 6)
+    readTools: async () => {
+      if (closing.signal.aborted) return undefined;
+      const read = await readDistroTools(wslExec(deps, distro));
+      if (closing.signal.aborted) return undefined;
+      if (read === undefined) deps.log(`wsl ${distro}: its tools could not be read`);
+      else if (lastInfo !== undefined) seen = read; // before a hello there is nothing to correct, and the hello to come is newer
+      return read;
+    },
     close: () => {
       if (closing.signal.aborted) return;
       closing.abort(); // a start in flight ends too: its probe, install or hello wait
