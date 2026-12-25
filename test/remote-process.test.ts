@@ -1,24 +1,34 @@
 import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
+import { PassThrough } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Machine } from '../src/machine.js';
+import type { Machine, MachineChild } from '../src/machine.js';
+import { muxChild } from '../src/machine-child.js';
+import { createMuxMachine } from '../src/remote/machine-client.js';
 import { type ServeOptions, serveMachine } from '../src/remote/machine-serve.js';
 import { CHANNEL, type Mux } from '../src/remote/protocol.js';
 import { fakeMachine } from './fake-machine.js';
-import { pair, remote, type Sent } from './remote-pair.js';
+import { hear, untilGone } from './hear-child.js';
+import { pair, remote, type Sent, textFrames } from './remote-pair.js';
 
 const HELD = 'setInterval(() => undefined, 1000)'; // runs until it is killed
+const UP = `console.log(process.pid); ${HELD}`; // says its pid, so a test knows it runs and can ask whether it is gone
 const OPTIONS = { cwd: tmpdir(), env: process.env };
 const AFTER_EXIT_MS = 200; // past Node's own resume of unread output, which runs a tick after the exit
+const SLICE = 64 * 1024;
+const CHANNEL_BYTES = 4; // what a binary frame carries before its bytes
 
-// `served` behind serveMachine; the link closes after the test, which kills whatever a failed one left running
-function rig(t: TestContext, served: Machine = fakeMachine(), options?: ServeOptions): { host: Mux; sent: Sent[] } {
+// `served` behind serveMachine, and the machine the host sees of it; the link closes after the test, which kills whatever a failed one left
+function rig(t: TestContext, served: Machine = fakeMachine(), options?: ServeOptions): { host: Mux; sent: Sent[]; client: Machine } {
   const { host, machine: far, sent } = pair();
   serveMachine(far, served, options);
   t.after(() => host.close());
-  return { host, sent };
+  return { host, sent, client: createMuxMachine(host, { id: 'wsl:X', pty: served.pty, info: { ...served.info(), platform: 'linux' } }) };
 }
+const run = (client: Machine, script: string): MachineChild => client.process(process.execPath, ['-e', script], OPTIONS);
 
 const ask = (host: Mux, method: string, ...params: unknown[]): Promise<unknown> => host.request(CHANNEL.machine, method, params);
 const begin = (host: Mux, key: string, script: string, onEvent?: (data: unknown) => void): Promise<unknown> =>
@@ -74,4 +84,120 @@ test('the link\'s end hands the child to endTree, once, and a command not found 
   await assert.rejects(running, remote('link_closed'));
   await sleep(0);
   assert.deepEqual(ended.map((pid) => typeof pid), ['number']);
+});
+
+test('a child that echoes stdin answers over 1 MiB byte for byte, from one write sent in slices, and closes when stdin ends (#1345)', async (t) => {
+  const { client, sent } = rig(t);
+  const bytes = randomBytes((3 << 19) + 7); // 1.5 MiB and a tail that fills no slice
+  const child = run(client, 'process.stdin.pipe(process.stdout)');
+  const heard = hear(child);
+  child.stdin.end(bytes);
+  await heard.closed;
+  assert.ok(heard.stdout().equals(bytes));
+  assert.deepEqual(heard.events, [['exit', 0, null], ['close', 0, null]]);
+  const sizes = sent.flatMap(({ from, data }) => (from === 'host' && typeof data !== 'string' ? [data.length - CHANNEL_BYTES] : []));
+  assert.ok(sizes.length > 1 && sizes.every((size) => size <= SLICE), `slices of ${Math.max(...sizes)}`);
+  assert.equal(child.pid, undefined);
+});
+
+test('stdout and stderr arrive apart, and an exit code reaches exit and close (#1345)', async (t) => {
+  const heard = hear(run(rig(t).client, 'process.stdout.write("out"); process.stderr.write("err"); process.exitCode = 7'));
+  await heard.closed;
+  assert.deepEqual([heard.stdout().toString(), heard.stderr().toString()], ['out', 'err']);
+  assert.deepEqual(heard.events, [['exit', 7, null], ['close', 7, null]]);
+});
+
+test('a kill ends the process and arrives as its signal; kill answers true before the end and false after (#1345)', async (t) => {
+  const child = run(rig(t).client, UP);
+  const heard = hear(child);
+  const pid = Number(await heard.line());
+  assert.equal(child.kill(), true);
+  await heard.closed;
+  assert.deepEqual(heard.events, [['exit', null, 'SIGTERM'], ['close', null, 'SIGTERM']]);
+  await untilGone(pid);
+  assert.equal(child.kill(), false);
+});
+
+test('a child whose output nobody reads still closes (#1345)', async (t) => {
+  const child = run(rig(t).client, 'process.stdout.write("x"); process.stderr.write("y")');
+  assert.equal(await new Promise((resolve) => child.once('close', resolve)), 0);
+});
+
+test('a caller that stops reading stops the pulls, and no stream ever has two reads unanswered (#1345)', async (t) => {
+  const { client, sent } = rig(t);
+  const total = 8 << 20;
+  const child = run(client, `process.stdout.write(Buffer.alloc(${total})); ${HELD}`);
+  let got = 0;
+  await new Promise<void>((resolve) => {
+    // once: a listener that paused at every chunk would stop the drain after the exit too, and close would never fire
+    child.stdout.once('data', (chunk: Buffer) => { got = chunk.length; child.stdout.pause(); resolve(); });
+  });
+  await sleep(AFTER_EXIT_MS);
+  const pulled = sent.reduce((size, { from, data }) => size + (from === 'machine' && typeof data !== 'string' ? data.length : 0), 0);
+  assert.ok(got > 0 && pulled < total / 4, `${pulled} bytes crossed for a caller that took ${got}`);
+  const reads = textFrames(sent, 'host').filter((f) => f.t === 'req' && f.method === 'process.read');
+  const answered = new Set(textFrames(sent, 'machine').flatMap((f) => (f.t === 'res' ? [f.id] : [])));
+  const open = reads.filter((f) => f.t === 'req' && !answered.has(f.id)).map((f) => (f.t === 'req' ? (f.params as string[])[1] : ''));
+  assert.equal(new Set(open).size, open.length, `unanswered reads: ${open.join(', ')}`);
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  child.kill('SIGKILL');
+  await closed;
+});
+
+test('a command not found is one error with ENOENT, then close, though something was written to it (#1345)', async (t) => {
+  const child = rig(t).client.process('no-such-command-1345', [], OPTIONS);
+  const heard = hear(child);
+  child.stdin.write('x'); // no listener on stdin's error: one would fail the test
+  await heard.closed;
+  assert.deepEqual(heard.events, [['error', 'ENOENT', undefined], ['close', null, null]]);
+});
+
+test('the link closing ends the process and tells the caller once, a write in flight included (#1345)', async (t) => {
+  const { host, client } = rig(t);
+  const child = run(client, UP);
+  const heard = hear(child);
+  const pid = Number(await heard.line());
+  child.stdin.write(randomBytes(4 << 20)); // the process never reads it; no listener on stdin's error, so one would fail the test
+  await sleep(0);
+  host.close();
+  await heard.closed;
+  assert.deepEqual(heard.events, [['error', 'machine_unavailable', 'link_closed'], ['close', null, null]]);
+  await untilGone(pid);
+});
+
+test('a link closed after the exit with output still open is an error, then close with the exit\'s values (#1345)', async (t) => {
+  // an exit whose pipes stay open: what a grandchild that holds them leaves
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), pid: 1, kill: () => true });
+  const { host, client } = rig(t, { ...fakeMachine(), process: () => { setImmediate(() => child.emit('exit', 0, null)); return child as unknown as MachineChild; } });
+  const far = client.process('x', [], OPTIONS);
+  const heard = hear(far);
+  await new Promise((resolve) => far.once('exit', resolve));
+  host.close();
+  await heard.closed;
+  assert.deepEqual(heard.events, [['exit', 0, null], ['error', 'machine_unavailable', 'link_closed'], ['close', 0, null]]);
+});
+
+test('a kill before the link is there starts nothing and reports its signal; signal 0 is only a question (#1345)', async () => {
+  const { host, sent } = pair();
+  let arrive = (_mux: Mux): void => undefined;
+  const link = new Promise<Mux>((resolve) => { arrive = resolve; });
+  const child = muxChild(() => link, 'x', [], async () => OPTIONS);
+  const heard = hear(child);
+  assert.equal(child.kill(0), true);
+  assert.equal(child.kill('SIGINT'), true);
+  assert.deepEqual(heard.events, [], 'nothing fires before kill returned');
+  await heard.closed;
+  arrive(host);
+  await sleep(0);
+  assert.deepEqual([heard.events, sent], [[['exit', null, 'SIGINT'], ['close', null, 'SIGINT']], []]);
+});
+
+test('what was written and ended before the link is there reaches the process (#1345)', async (t) => {
+  const { host } = rig(t);
+  const child = muxChild(async () => { await sleep(AFTER_EXIT_MS); return host; }, process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], async () => OPTIONS);
+  const heard = hear(child);
+  child.stdin.write('early ');
+  child.stdin.end('bytes');
+  await heard.closed;
+  assert.equal(heard.stdout().toString(), 'early bytes');
 });

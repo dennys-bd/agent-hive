@@ -101,7 +101,7 @@ export interface MachineInfo {
   agents: AgentAvailability[];
 }
 
-/** A long-lived child with its three pipes (#161): a language server. Node 8.2's remote machine answers not_supported. */
+/** A long-lived child with its three pipes (#161): a language server. On a distro (#1345) it has no pid: the host could do nothing with it. */
 export type MachineChild = Pick<ChildProcessWithoutNullStreams, 'stdin' | 'stdout' | 'stderr' | 'pid' | 'kill' | 'on' | 'once'>;
 export interface ProcessOptions { cwd: string; env: NodeJS.ProcessEnv; windowsVerbatimArguments?: boolean } // the .cmd runner's line (#632)
 

@@ -371,10 +371,9 @@ test('after the link closes every member rejects machine_unavailable with reason
   await Promise.all(calls.map((call, i) => assert.rejects(call, isUnavailable, `call ${i}`)));
 });
 
-test('process throws not_supported at once; paths is path.posix for a linux machine on any host; id, info and pty are what was passed; a wrong answer rejects bad_frame (#937)', async () => {
+test('paths is path.posix for a linux machine on any host; id, info and pty are what was passed; a wrong answer rejects bad_frame (#937)', async () => {
   const served = fakeMachine();
   const { client } = over(served);
-  assert.throws(() => client.process('node', [], { cwd: '/wt', env: {} }), (err: unknown) => err instanceof MachineError && err.code === 'not_supported');
   // a filter is a function, which JSON drops: refused, never a copy without the COPY step's guards (worktree-copy-step.ts)
   await assert.rejects(client.fs.cp('/a', '/b', { recursive: true, filter: () => true }), (err: unknown) => err instanceof MachineError && err.code === 'not_supported');
   assert.deepEqual([client.paths === posix, client.id, client.info() === INFO, client.pty === served.pty], [true, 'wsl:X', true, true]);
