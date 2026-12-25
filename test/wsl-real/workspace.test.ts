@@ -75,6 +75,19 @@ test('a workspace on the distro: its task starts, gets a worktree on the distro\
     await within(STEP_MS, async () => (await machine.fs.stat(file).then((s) => s.isFile(), () => false)), `${file}`, explain);
   });
 
+  await t.test('the plugin copy on the distro has its manifest, the Codex and Copilot folders beside it, and names its own folder (#1330)', async () => {
+    const plugins = machine.paths.join(await hiveFolderOf(machine), 'plugins');
+    const name = encodeURIComponent(activityNow(hive)!.workspace);
+    const planner = machine.paths.join(plugins, name, 'agents', 'planner.md');
+    await within(STEP_MS, async () => workerNow(hive)?.lastEvent !== undefined, 'the agent\'s first hook, which comes after the copy', explain);
+    for (const parts of [[name, '.claude-plugin', 'plugin.json'], ['.codex', name, 'planner.toml'], ['.copilot', name, '.claude-plugin', 'plugin.json']]) {
+      const file = machine.paths.join(plugins, ...parts);
+      assert.ok(await machine.fs.stat(file).then((s) => s.isFile(), () => false), file);
+    }
+    const text = await machine.fs.readFile(planner, { maxBytes: MCP_FILE_MAX, encoding: 'utf8' });
+    assert.ok(text.includes(`${machine.paths.join(plugins, name)}/skills/plan/SKILL.md`), text);
+  });
+
   await t.test('the hook the agent runs inside the distro reaches the Hive through the relay, seen in the run\'s state', async () => {
     await within(STEP_MS, async () => workerNow(hive)?.lastEvent?.kind === 'prompt', 'the UserPromptSubmit hook', explain);
     assert.notEqual(workerNow(hive)?.seenAt, undefined);
