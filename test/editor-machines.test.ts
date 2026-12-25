@@ -23,13 +23,13 @@ const exists = (path: string): Promise<boolean> => stat(path).then(() => true, (
 const gone = (): MachineError => new MachineError('machine wsl:Debian is unavailable: link_closed', { code: MachineError.UNAVAILABLE, reason: 'link_closed' });
 
 // The distro's disk (#1346): a temp folder under its / paths, so the Windows lane never joins a C:\ path as a POSIX one
-interface Disk { real(path: string): string; calls: string[]; fs: Partial<MachineFs>; tool(path: string): Promise<void> }
+interface Disk { real(path: string): string; calls: string[]; fs: Partial<MachineFs>; lose?: () => void; tool(path: string): Promise<void> }
 async function distroDisk(t: TestContext): Promise<Disk> {
   const root = await tempDir(t, 'distro-');
   const calls: string[] = [];
   const real = (path: string): string => join(root, ...path.split('/'));
   const at = (name: string, path: string): string => { calls.push(`${name} ${path}`); return real(path); };
-  return {
+  const disk: Disk = {
     real, calls,
     tool: async (path) => { await mkdir(dirname(real(path)), { recursive: true }); await writeFile(real(path), ''); await chmod(real(path), 0o755); },
     fs: {
@@ -41,10 +41,15 @@ async function distroDisk(t: TestContext): Promise<Disk> {
       appendFile: (path, data, options) => localFs.appendFile(at('appendFile', path), data, options),
       mkdir: (path, options) => localFs.mkdir(at('mkdir', path), options),
       rename: (from, to) => localFs.rename(at('rename', from), real(to)),
-      rm: (path, options) => localFs.rm(at('rm', path), options),
+      rm: async (path, options) => {
+        const file = at('rm', path);
+        if (disk.lose !== undefined && path.endsWith('.old')) { disk.lose(); throw gone(); } // the link lost at the swap's last call
+        await localFs.rm(file, options);
+      },
       chmod: (path, mode) => localFs.chmod(at('chmod', path), mode),
     },
   };
+  return disk;
 }
 
 interface Ran { file: string; args: string[]; env?: NodeJS.ProcessEnv; cwd?: string }
@@ -207,4 +212,26 @@ test('on a Windows without Git a distro\'s install works while this computer\'s 
   assert.deepEqual(await (await installerAt(d, 'local')).act(PYRIGHT, 'install'), { status: 409, message: 'pyright needs Git for Windows' });
   await (await installerAt(d, DEBIAN)).act(PYRIGHT, 'install');
   assert.equal((await done(d, 'pyright')).state.state, 'installed');
+});
+
+test('a link lost once the new folder is in place ends installed, and the distro is not called again (#1346)', async (t) => {
+  const d = await distro(t);
+  const debian = await installerAt(d, DEBIAN);
+  await debian.act(PYRIGHT, 'install');
+  await done(d, 'pyright');
+  let callsAtLoss = -1;
+  d.disk.lose = () => { callsAtLoss = d.disk.calls.length; };
+  await debian.act(PYRIGHT, 'update');
+  assert.deepEqual((await done(d, 'pyright')).state, { state: 'installed', version: '1.2.3' });
+  assert.equal(d.disk.calls.length, callsAtLoss);
+});
+
+test('a cancel that meets a lost link reads absent, from memory (#1346)', async (t) => {
+  const d = await distro(t);
+  const debian = await installerAt(d, DEBIAN);
+  let callsAtLoss = -1;
+  d.run.with = async () => { await debian.act(PYRIGHT, 'cancel'); callsAtLoss = d.disk.calls.length; throw gone(); };
+  await debian.act(PYRIGHT, 'install');
+  assert.deepEqual((await done(d, 'pyright')).state, { state: 'absent' });
+  assert.equal(d.disk.calls.length, callsAtLoss);
 });

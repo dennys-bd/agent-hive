@@ -127,28 +127,34 @@ const withCap = <T>(promise: Promise<T>, ms: number): Promise<T | undefined> => 
 const isMissing = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'ENOENT';
 
 // The finished temp folder in place of the old install, which goes only once the new one is there, and comes back when it cannot be. A
-// machine that is gone (#1346) cannot take it back now: the item's next install does
-async function swapInto(disk: InstallDisk, tmp: string, dir: string): Promise<void> {
+// machine that is gone (#1346) cannot take it back now: the item's next install does. The old folder staying is no failure either, for the same
+// reason. Answers whether the machine went at that last call
+async function swapInto(disk: InstallDisk, tmp: string, dir: string): Promise<boolean> {
   const old = `${tmp}.old`;
   const hadOld = await disk.rename(dir, old).then(() => true, (err: unknown) => { if (isMissing(err)) return false; throw err; });
   await disk.rename(tmp, dir).catch(async (err: unknown) => {
     if (hadOld && !isUnavailable(err)) await disk.rename(old, dir);
     throw err;
   });
-  if (hadOld) await disk.rm(old, REMOVE);
+  return hadOld ? disk.rm(old, REMOVE).then(() => false, isUnavailable) : false;
 }
 
-// What a cut install left beside `dir` (#1346): the old folder goes back when the item has none, the rest is removed. One install per item
-// runs at a time, so none of it is in use
-async function settleLeftovers(disk: InstallDisk, paths: Machine['paths'], dir: string): Promise<void> {
+// The temp folders cut installs left beside `dir` (#1346)
+async function leftoversOf(disk: InstallDisk, paths: Machine['paths'], dir: string): Promise<string[]> {
   const parent = paths.dirname(dir);
   const all = await disk.readdir(parent).catch((err: unknown) => { if (isMissing(err)) return []; throw err; });
-  const left = all.filter((name) => name.startsWith(`.${paths.basename(dir)}.tmp-`));
+  return all.filter((name) => name.startsWith(`.${paths.basename(dir)}.tmp-`)).map((name) => paths.join(parent, name));
+}
+
+// The old folder goes back when the item has none, the rest is removed; one that cannot be, a file locked on Windows, waits for the next
+// install. One install per item runs at a time, so none of it is in use
+async function settleLeftovers(disk: InstallDisk, paths: Machine['paths'], dir: string): Promise<void> {
+  const left = await leftoversOf(disk, paths, dir);
   if (left.length === 0) return;
   const hasInstall = await disk.stat(dir).then(() => true, (err: unknown) => { if (isMissing(err)) return false; throw err; });
-  const kept = hasInstall ? undefined : left.find((name) => name.endsWith('.old'));
-  if (kept !== undefined) await disk.rename(paths.join(parent, kept), dir);
-  await Promise.all(left.filter((name) => name !== kept).map((name) => disk.rm(paths.join(parent, name), REMOVE)));
+  const kept = hasInstall ? undefined : left.find((folder) => folder.endsWith('.old'));
+  if (kept !== undefined) await disk.rename(kept, dir);
+  await Promise.all(left.filter((folder) => folder !== kept).map((folder) => disk.rm(folder, REMOVE).catch((err: unknown) => { if (isUnavailable(err)) throw err; })));
 }
 
 // A program's failure in the log's last line: never Node's message, which holds the whole command line
@@ -160,6 +166,7 @@ function stepError(command: string, err: Error & { code?: string | number | null
 }
 
 interface Job { log: string[]; step: string; version: string }
+interface Running { controller: AbortController; ended: Promise<void>; percent?: number } // ended: nothing of the job touches the disk after it
 
 interface StepRun { env: NodeJS.ProcessEnv; cwd?: string; signal: AbortSignal; platform: NodeJS.Platform; exec: StepExec }
 
@@ -182,7 +189,7 @@ function runStep(command: string, args: string[], run: StepRun, job: Job): Promi
 }
 
 class EditorInstaller implements Installer {
-  private readonly running = new Map<string, { controller: AbortController; percent?: number }>();
+  private readonly running = new Map<string, Running>();
   private readonly failed = new Map<string, { version: string; step: string; log: string }>();
   private readonly deps: InstallerDeps;
   private readonly registries: Registries;
@@ -270,24 +277,28 @@ class EditorInstaller implements Installer {
     const key = keyOf(target);
     if (this.running.has(key)) return { status: 409, message: `${target.id} is already installing` };
     const controller = new AbortController();
-    this.running.set(key, { controller });
+    let end = (): void => undefined;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    this.running.set(key, { controller, ended });
     if ((await this.missingTool(target)) !== undefined) {
       this.running.delete(key);
+      end();
       return this.answer(target, 200);
     }
     this.failed.delete(key);
-    void this.job(target, controller);
+    void this.job(target, controller).finally(end);
     return this.answer(target, 202);
   }
 
   private async remove(target: InstallTarget): Promise<void> {
     const run = this.running.get(keyOf(target));
     run?.controller.abort();
+    await run?.ended; // a cancelled job past its last step still swaps its folder in, and would bring the item back (#1346)
     this.failed.delete(keyOf(target));
     const dir = editorDir(this.deps.home, target, this.paths);
-    // else a cut install's old folder would bring the item back later (#1346); a running job has settled them and cleans up its own
-    if (run === undefined) await settleLeftovers(this.disk, this.paths, dir);
     await this.disk.rm(dir, REMOVE);
+    // else a cut install's old folder would bring it back later: one that stays is an error the user sees
+    await Promise.all((await leftoversOf(this.disk, this.paths, dir)).map((folder) => this.disk.rm(folder, REMOVE)));
   }
 
   private progress(target: InstallTarget, percent: number): void {
@@ -306,6 +317,7 @@ class EditorInstaller implements Installer {
     const tmp = this.paths.join(this.paths.dirname(dir), `.${target.id}.tmp-${randomBytes(4).toString('hex')}`);
     const job: Job = { log: [], step: 'lookup', version: '' };
     let isMachineGone = false;
+    let ending: InstallState = { state: 'absent' }; // what a machine that is gone is reported with
     try {
       await settleLeftovers(this.disk, this.paths, dir);
       const latest = await latestOf(target, this.registries, this.arch, this.platform, controller.signal);
@@ -315,7 +327,8 @@ class EditorInstaller implements Installer {
       job.step = 'move';
       await this.disk.writeFile(this.paths.join(tmp, INSTALLED), JSON.stringify({ version, installedAt: new Date().toISOString() } satisfies InstalledFile));
       await this.deps.beforeSwap?.(target);
-      await swapInto(this.disk, tmp, dir);
+      isMachineGone = await swapInto(this.disk, tmp, dir);
+      ending = { state: 'installed', version };
     } catch (err) {
       const line = err instanceof Error ? err.message : String(err);
       // before the cleanup, which can fail too
@@ -324,8 +337,9 @@ class EditorInstaller implements Installer {
       if (!isMachineGone) await this.disk.rm(tmp, REMOVE).catch((failure: unknown) => { isMachineGone = isUnavailable(failure); });
     } finally {
       this.running.delete(keyOf(target));
-      // A machine that is gone is not asked again (#1346): any call would wake a distro the user has just shut down
-      if (isMachineGone) this.report(target, this.failedState(target) ?? { state: 'absent' });
+      // A machine that is gone is not asked again (#1346): any call would wake a distro the user has just shut down. Known limit: one shut down
+      // while no call was pending, between two of a download's batches, is started again by the job's next call
+      if (isMachineGone) this.report(target, this.failedState(target) ?? ending);
       // this chain is voided: a throw here (the state read) would be an unhandled rejection
       else await this.answer(target, 200).catch(() => undefined);
     }

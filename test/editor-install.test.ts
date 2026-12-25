@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, readdir, readFile, rename, stat } from 'node:fs/promises';
@@ -241,4 +241,45 @@ test('a machine that unpacks with its own tools requires them before a download;
 test('servers lists the servers alone (#1346)', async (t) => {
   const r = await rig(t, []);
   assert.deepEqual(await r.installer.servers(), (await r.installer.installs()).servers);
+});
+
+// A home whose pyright is installed, over `disk`
+async function withPyright(t: TestContext, disk: InstallDisk = HOST_DISK) {
+  const r = await rig(t, undefined, { disk });
+  r.routes.set('/npm/pyright/latest', json({ version: '1.2.3' }));
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  return r;
+}
+
+test('remove waits for the job it cancels, so a swap under way never brings the item back (#1346)', async (t) => {
+  let removing: Promise<unknown> | undefined;
+  let isUpdating = false;
+  const disk: InstallDisk = {
+    ...HOST_DISK,
+    rename: async (from, to) => {
+      if (isUpdating && to.endsWith('.old')) { removing = r.installer.act(PYRIGHT, 'remove'); await new Promise((resolve) => setTimeout(resolve, 100)); } // the click lands inside the swap
+      await HOST_DISK.rename(from, to);
+    },
+  };
+  const r = await withPyright(t, disk);
+  isUpdating = true;
+  await r.installer.act(PYRIGHT, 'update');
+  await settled(r, 'pyright');
+  assert.deepEqual(await removing, { status: 200, state: { state: 'absent' } });
+  assert.deepEqual(await readdir(dirname(editorDir(r.home, PYRIGHT))), []);
+});
+
+test('an update whose old folder stays is installed, and that folder blocks neither the next one nor a remove\'s own folder (#1346)', async (t) => {
+  let isLocked = true;
+  const disk: InstallDisk = { ...HOST_DISK, rm: async (path, options) => { if (isLocked && String(path).endsWith('.old')) throw new Error('locked'); await HOST_DISK.rm(path, options); } };
+  const r = await withPyright(t, disk);
+  for (let update = 0; update < 2; update += 1) {
+    await r.installer.act(PYRIGHT, 'update');
+    assert.deepEqual((await settled(r, 'pyright')).state, { state: 'installed', version: '1.2.3' });
+  }
+  await assert.rejects(r.installer.act(PYRIGHT, 'remove'), /locked/, 'a folder that could come back is told');
+  isLocked = false;
+  assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+  assert.deepEqual(await leftoversOf(r.home), []);
 });
