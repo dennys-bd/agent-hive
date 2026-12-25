@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { agentDirs } from './agents/command.js';
 import { createExec } from './exec-path.js';
 import type { Exec } from './types.js';
@@ -36,9 +36,12 @@ export function bearer(token: string): string {
   return `Bearer ${token}`;
 }
 
-/** gh's own lookup: GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else ~/.config/gh. */
-export function hostsPath(env: NodeJS.ProcessEnv): string {
-  return join(env.GH_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gh'), 'hosts.yml');
+/** gh's own lookup (cli/go-gh, pkg/config): GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on win32 AppData's GitHub CLI (#1324), else ~/.config/gh. */
+export function hostsPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  const { join } = platform === 'win32' ? win32 : posix;
+  if (env.GH_CONFIG_DIR) return join(env.GH_CONFIG_DIR, 'hosts.yml');
+  if (platform === 'win32' && !env.XDG_CONFIG_HOME && env.APPDATA) return join(env.APPDATA, 'GitHub CLI', 'hosts.yml');
+  return join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'gh', 'hosts.yml');
 }
 
 /** The github.com block's own `user:` line. The block's first indent is its key level, so the users map's nested names never match. */
@@ -65,7 +68,7 @@ function checkedToken(stdout: string): string {
  * the token); token() runs gh once until invalidated. Memory only: the credential store is the api login's. */
 export function createGhToken(given: Partial<GhTokenDeps> = {}): GhToken {
   const deps: GhTokenDeps = { exec: execFileAsync, env: process.env, stat: (path) => stat(path), readFile: (path) => readFile(path, 'utf8'), ...given };
-  const path = hostsPath(deps.env);
+  const path = hostsPath(deps.env, process.platform);
   let seen: number | undefined;
   let login: Promise<string> = Promise.resolve('');
   let held: Promise<string> | undefined;
