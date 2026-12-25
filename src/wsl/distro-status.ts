@@ -1,23 +1,28 @@
-// What a machine can run (#946, node 5.4 of #942): its agents, a distro's Claude login and gh, the status GET /machines lists, and the
+// What a machine can run (#946, node 5.4 of #942): its agents, its tools and logins (#1324), the status GET /machines lists, and the
 // refusal of a run whose agent its machine cannot start. One place, so the page's list and every start and spawn read the same agents.
 import { isAvailable, notOnPathRefusal } from '../agents.js';
+import type { GhToken } from '../github-token.js';
 import type { Machine } from '../machine.js';
 import { placeRefusal } from '../machine-refusals.js';
 import { machineRefusal } from '../machines.js';
 import { isRecord } from '../remote/frames.js';
-import { type AgentAvailability, type AgentId, type Config, type Language, type MachineAgent, type MachineId, type MachineStatus, WSL_MACHINE_PREFIX } from '../types.js';
+import {
+  type AgentAvailability, type AgentId, type Config, type Language, type MachineId, type MachineLogin, type MachineStatus, type MachineTool, WSL_MACHINE_PREFIX,
+} from '../types.js';
+import type { DistroTools } from './distro-tools.js';
 import { tIn } from '../ui/i18n.js';
 import { HELPER_FAILED } from './helper-install.js';
 
 export const AUTH_TIMEOUT_MS = 15_000; // decision 3: a claude auth status that hangs reads as logged out instead of holding the start
 export const READY = 'ready';
+export const NOT_CHECKED = 'not_checked'; // #1324: a running distro no workspace uses, read only when asked
 export const AGENT_UNAVAILABLE = 'agent_unavailable';
 export const AGENT_LOGGED_OUT = 'agent_logged_out';
-const DISTRO_AGENT: AgentId = 'claude'; // decision 5: Codex's and Copilot's runners write home files on the host, which nothing writes in a distro
+export const DISTRO_AGENT: AgentId = 'claude'; // decision 5: Codex's and Copilot's runners write home files on the host, which nothing writes in a distro
 const ROOT = '/'; // a distro's disk always has it: the stat only waits for the helper (decision 6)
 
-/** A distro's machine as the registry builds it (#945): the last hello's WSL version. Any other machine has no such member. */
-export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null };
+/** A distro's machine as the registry builds it (#945): the last hello's WSL version, and what it has now (#1324). Any other machine has neither. */
+export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null; readTools?(): Promise<DistroTools | undefined> };
 export interface AgentCheck { language: Language; skipLogin: boolean }
 export interface AgentRefusal { message: string; code: typeof AGENT_UNAVAILABLE | typeof AGENT_LOGGED_OUT; agent: AgentId; machine: MachineId }
 /** Where a spawn runs (decisions 6 and 8): its machine, the workspace's folder there, whose stat waits for a distro's helper, and the workspace's name. */
@@ -25,10 +30,13 @@ export type RunPlace = AgentCheck & { machine: Machine; folder: string; workspac
 
 const onDistro = (machine: Pick<Machine, 'id'>): boolean => machine.id.startsWith(WSL_MACHINE_PREFIX);
 
+// decision 5: on a distro claude alone runs, whatever else is there; no version either, as of an agent that is not
+const distroAgents = (agents: readonly AgentAvailability[]): AgentAvailability[] => agents.map((a) => (a.agent === DISTRO_AGENT ? a : { agent: a.agent, available: false }));
+
 /** The agents `machine` can run (decision 5): info().agents, and on a distro claude alone, whatever else its PATH holds. */
 export function machineAgents(machine: Pick<Machine, 'id' | 'info'>): AgentAvailability[] {
   const { agents } = machine.info();
-  return onDistro(machine) ? agents.map((a) => (a.agent === DISTRO_AGENT ? a : { ...a, available: false })) : agents;
+  return onDistro(machine) ? distroAgents(agents) : agents;
 }
 
 /** What the agent check reads of the config (decision 2): a selected Claude account carries its token in the run's env, so no login check. */
@@ -45,31 +53,44 @@ export async function loginOf(machine: Pick<Machine, 'exec'>): Promise<boolean> 
   }
 }
 
-/** Whether gh is on the machine's PATH (decision 10): only the binary. The Hive lends GH_TOKEN to a distro only for a chosen account
- *  (#1329), so a gh that is here may still be logged out. The login check's bound, so one stuck distro cannot hold GET /machines. */
-export const hasGh = (machine: Pick<Machine, 'exec'>): Promise<boolean> =>
-  machine.exec('gh', ['--version'], { timeout: AUTH_TIMEOUT_MS }).then(() => true, () => false);
+/** What a status reads of the accounts (#1324): a chosen one skips its own check, since every call then answers for it. gh: the machine's holder. */
+export interface LoginChecks { skipClaude: boolean; skipGh: boolean; gh: Pick<GhToken, 'token' | 'login'> }
+/** What one machine answers of itself; the route adds whether it is used and what it lacks. */
+export type MachineReading = Omit<MachineStatus, 'used' | 'lacks'>;
 
-/** The local machine as GET /machines lists it: ready, with boot's agents and no login (decision 2). */
-export const localStatus = (machine: Pick<Machine, 'id' | 'info'>): MachineStatus => ({ id: machine.id, status: READY, agents: machineAgents(machine) });
-
-// The machine's agents, claude's login beside it when it is there and no account is selected (decision 2)
-async function loggedAgents(machine: Machine, skipLogin: boolean): Promise<MachineAgent[]> {
-  const agents = machineAgents(machine);
-  const claude = agents.find((a) => a.agent === DISTRO_AGENT && a.available);
-  if (claude === undefined || skipLogin) return agents;
-  const loggedIn = await loginOf(machine);
-  return agents.map((a) => (a === claude ? { ...a, loggedIn } : a));
+// The token says whether it is logged in; the name takes a request on a distro, so none read is not a logout
+async function ghLoginOf(gh: LoginChecks['gh']): Promise<MachineLogin> {
+  if (!(await gh.token().then(() => true, () => false))) return { loggedIn: false };
+  const account = await gh.login().catch(() => '');
+  return account === '' ? { loggedIn: true } : { loggedIn: true, account };
 }
 
-/** A running distro as GET /machines lists it (decisions 1 and 11): the stat starts its helper when it has none, and a machine that cannot
- *  answer is listed with its reason. The caller lists a stopped distro itself, never asking its machine. */
-export async function distroStatus(machine: VersionedMachine, { skipLogin }: Pick<AgentCheck, 'skipLogin'>): Promise<MachineStatus> {
+async function loginsOf(machine: Pick<Machine, 'exec'>, has: { agents: readonly AgentAvailability[]; tools?: readonly MachineTool[] }, checks: LoginChecks): Promise<NonNullable<MachineStatus['logins']>> {
+  const hasGh = has.tools?.some((t) => t.tool === 'gh' && t.available) ?? false;
+  const [claude, gh] = await Promise.all([
+    !checks.skipClaude && isAvailable('claude', has.agents) ? loginOf(machine).then((loggedIn): MachineLogin => ({ loggedIn })) : undefined,
+    !checks.skipGh && hasGh ? ghLoginOf(checks.gh) : undefined,
+  ]);
+  return { ...(claude && { claude }), ...(gh && { gh }) };
+}
+
+/** The local machine as GET /machines lists it: always ready, with the detected holder's lists. Its logins only show: no start reads them (decision 2). */
+export async function localStatus(machine: Pick<Machine, 'id' | 'info' | 'exec'>, tools: MachineTool[], checks: LoginChecks): Promise<MachineReading> {
+  const agents = machineAgents(machine);
+  return { id: machine.id, status: READY, tools, agents, logins: await loginsOf(machine, { agents, tools }, checks) };
+}
+
+/** A running distro as GET /machines lists it (decisions 1 and 11): the stat starts its helper when it has none, and one that cannot start
+ *  still lists what the read found (#1324). The read comes after the stat: the hello of a helper that started later would drop it. The
+ *  caller lists a stopped or an unused distro itself, never asking its machine. */
+export async function distroStatus(machine: VersionedMachine, checks: LoginChecks): Promise<MachineReading> {
   const refused = await machineRefusal(machine, ROOT);
+  const read = await machine.readTools?.();
+  const found = read === undefined ? {} : { tools: read.tools, agents: distroAgents(read.agents) };
   const wslVersion = machine.wslVersion?.() ?? null;
-  if (refused !== undefined) return { id: machine.id, status: refused.reason ?? HELPER_FAILED, wslVersion };
-  const [agents, gh] = await Promise.all([loggedAgents(machine, skipLogin), hasGh(machine)]);
-  return { id: machine.id, status: READY, wslVersion, agents, gh };
+  if (refused !== undefined) return { id: machine.id, status: refused.reason ?? HELPER_FAILED, wslVersion, ...found };
+  const has = { agents: machineAgents(machine), ...found };
+  return { id: machine.id, status: READY, wslVersion, ...has, logins: await loginsOf(machine, has, checks) };
 }
 
 /** Why `agent` cannot run on `machine` (decisions 7 to 9), or undefined. Called after a call that waited for a distro's helper (decision 6),

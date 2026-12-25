@@ -13,6 +13,7 @@ import { SECRET_HEADER } from '../src/secret.js';
 import { combConfig, getFreePort, LOCAL_STAGES, tempHive } from './fakes.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
+import { fixedDetected } from './fixtures/detected.js';
 
 // The daemon's port and lock in its home (#466), through the real boot: a Comb with no source on a temp git repo, zero workers, no gh, no claude.
 async function hiveWithConfig(t: AfterHost, extra: Record<string, unknown> = {}): Promise<{ home: string; repo: string }> {
@@ -173,7 +174,7 @@ test('a Windows without Git for Windows boots, activates its config and answers 
     commands: [{ name: 'test', impls: [{ workspace: null, command: 'pnpm test', semaphore: 'memory' }], menu: true, env: {} }],
   });
   const git = lateGit();
-  const hive = await bootHive(home, { findShell: git.findShell });
+  const hive = await bootHive(home, { findShell: git.findShell, detected: fixedDetected([]) });
   t.after(() => hive.server.close());
   const local = await localMachineOf(home, hive.port);
   assert.deepEqual([local?.id, local?.status], ['local', 'ready']);
@@ -197,7 +198,7 @@ test('a Windows without Git for Windows boots, activates its config and answers 
 
 test('a Windows without Git for Windows opens in setup mode too (#1319)', async (t) => {
   const { home } = await hiveWithConfig(t, SETUP_MODE);
-  const setup = await bootHive(home, { findShell: lateGit().findShell });
+  const setup = await bootHive(home, { findShell: lateGit().findShell, detected: fixedDetected([]) });
   t.after(() => setup.server.close());
   assert.equal((await localMachineOf(home, setup.port))?.status, 'ready');
 });

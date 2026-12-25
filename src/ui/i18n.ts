@@ -1708,6 +1708,7 @@ const en = {
   'settings.workspaces.machineLocal': 'this computer',
   'settings.workspaces.machineMissing': '{distro} (not found)',
   'settings.workspaces.machineLocked': 'a saved workspace cannot move to another machine',
+  'settings.workspaces.machineCheckFailed': 'Unexpected error', // #1324: a distro's read that failed; a stopped one shows its line instead
   'machine.status.stopped': '{distro} is stopped: run wsl -d {distro} on Windows',
   'machine.status.node_missing': 'Node 24 or later is missing: install it inside {distro}',
   'machine.status.node_old': 'Node is older than 24: update it inside {distro}',
@@ -6015,6 +6016,7 @@ const pt: Record<MessageKey, string> = {
   'settings.workspaces.machineLocal': 'este computador',
   'settings.workspaces.machineMissing': '{distro} (não encontrada)',
   'settings.workspaces.machineLocked': 'um workspace salvo não pode mudar de máquina',
+  'settings.workspaces.machineCheckFailed': 'Erro inesperado',
   'machine.status.stopped': '{distro} está parada: rode wsl -d {distro} no Windows',
   'machine.status.node_missing': 'falta o Node 24 ou mais novo: instale-o dentro de {distro}',
   'machine.status.node_old': 'o Node é mais antigo que o 24: atualize-o dentro de {distro}',

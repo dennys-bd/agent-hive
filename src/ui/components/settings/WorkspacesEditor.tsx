@@ -150,10 +150,14 @@ function WorkspaceCard({ row, n, machines, canRemove, saved, state, onChange, on
  * its env (#348) and its memory (#797), whose total limit the memory dialog saves (#115); `+ workspace` under them. The server checks each folder is a repo's top level and parses each setup. */
 export function WorkspacesEditor({ workspaces, savedNames, state, onChange, onCapSaved }: WorkspacesEditorProps) {
   // the removal answers after an async holdings read (#751): it filters the rows as they are then, never the ones of the click's render
-  const machines = useMachines(); // once per open of the section, never per card
+  const { machines, check } = useMachines(); // once per open of the section, never per card
   const latest = useRef(workspaces);
   latest.current = workspaces;
-  const update = (id: string, patch: Partial<WorkspaceDraft>): void => onChange(workspaces.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const update = (id: string, patch: Partial<WorkspaceDraft>): void => {
+    onChange(workspaces.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    // #1324: a distro no workspace uses was not read, so the pick asks for it; its lines show once it answers
+    if (patch.machine !== undefined && machines?.some((m) => m.id === patch.machine && m.status === 'not_checked')) void check(patch.machine);
+  };
   // a picked folder also names a row whose name is still empty, after the folder
   const pick = (row: WorkspaceDraft) => (path: string): void => update(row.id, { path, ...(row.name.trim() === '' ? { name: workspaceNameFor(path) } : {}) });
   return (

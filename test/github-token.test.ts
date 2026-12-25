@@ -43,9 +43,16 @@ test('loginFromHosts reads user: of the github.com block, never a name of the us
 });
 
 test('hosts.yml is under GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else ~/.config/gh (#503)', () => {
-  assert.equal(hostsPath({ GH_CONFIG_DIR: '/cfg/own', XDG_CONFIG_HOME: '/cfg/xdg' }), join('/cfg/own', 'hosts.yml'));
-  assert.equal(hostsPath({ XDG_CONFIG_HOME: '/cfg/xdg' }), join('/cfg/xdg', 'gh', 'hosts.yml'));
-  assert.equal(hostsPath({ GH_CONFIG_DIR: '', XDG_CONFIG_HOME: '' }), join(homedir(), '.config', 'gh', 'hosts.yml'));
+  assert.equal(hostsPath({ GH_CONFIG_DIR: '/cfg/own', XDG_CONFIG_HOME: '/cfg/xdg' }, 'linux'), '/cfg/own/hosts.yml');
+  assert.equal(hostsPath({ XDG_CONFIG_HOME: '/cfg/xdg', APPDATA: '/ignored' }, 'darwin'), '/cfg/xdg/gh/hosts.yml');
+  assert.equal(hostsPath({ GH_CONFIG_DIR: '', XDG_CONFIG_HOME: '' }, process.platform), join(homedir(), '.config', 'gh', 'hosts.yml'));
+});
+
+test('on win32 hosts.yml is in AppData\'s GitHub CLI, after gh\'s own variables (#1324)', () => {
+  const APPDATA = 'C:\\Users\\u\\AppData\\Roaming';
+  assert.equal(hostsPath({ APPDATA }, 'win32'), 'C:\\Users\\u\\AppData\\Roaming\\GitHub CLI\\hosts.yml');
+  assert.equal(hostsPath({ APPDATA, XDG_CONFIG_HOME: 'C:\\cfg' }, 'win32'), 'C:\\cfg\\gh\\hosts.yml');
+  assert.equal(hostsPath({ APPDATA, GH_CONFIG_DIR: 'C:\\own' }, 'win32'), 'C:\\own\\hosts.yml');
 });
 
 test('login() re-reads hosts.yml only when its mtime changes, and a change drops the held token (#503)', async () => {

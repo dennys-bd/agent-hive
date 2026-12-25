@@ -1214,21 +1214,33 @@ export const TOOL_NAMES = ['git', 'gh', 'glab'] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 /** One tool as the tour's tools step reports it (#657): found or not, nothing required. */
 export interface ToolAvailability { tool: ToolName; available: boolean; version?: string }
+export type MachineToolName = ToolName | 'node';
+/** One tool of a machine (#1324). node is a distro's only: the Hive brings its own on the local machine. */
+export interface MachineTool { tool: MachineToolName; available: boolean; version?: string }
 
-/** An agent on one machine as GET /machines reports it (#946): loggedIn is checked on a distro only, and is absent on local and when a
- *  Claude account is selected (its token rides in the run's env). */
-export interface MachineAgent extends AgentAvailability {
-  loggedIn?: boolean;
+/** A login of a machine's own (#1324). account: gh's only, absent when its name could not be read. */
+export interface MachineLogin { loggedIn: boolean; account?: string }
+
+/** What a machine lacks (#1324): what to install, or to log in to. blocking: a workspace there cannot run without it. It only reports. */
+export interface MachineLack {
+  what: MachineToolName | AgentId;
+  kind: 'install' | 'login';
+  level: 'blocking' | 'optional';
+  url: string; // the tool's page
 }
 
-/** One machine as GET /machines reports it (#946). */
+/** One machine as GET /machines reports it (#946, #1324). A member that is absent was not read, which never means missing. */
 export interface MachineStatus {
   id: MachineId; // 'local' or 'wsl:<distro>'
-  /** 'ready'; 'stopped' for a distro that is not running; else the MachineError reason (node_missing, node_old, helper_failed, distro_missing, ...) */
+  /** 'ready'; 'stopped' for a distro that is not running; 'not_checked' for a running one no workspace uses; else the MachineError reason
+   *  (node_missing, node_old, helper_failed, distro_missing, ...) */
   status: string;
-  wslVersion?: 1 | 2 | null; // a running distro's only
-  agents?: MachineAgent[]; // absent when the machine is not ready
-  gh?: boolean; // a ready distro's only
+  used: boolean; // a saved workspace names this machine
+  wslVersion?: 1 | 2 | null; // a distro that was read
+  tools?: MachineTool[]; // absent also when the read failed
+  agents?: AgentAvailability[]; // a distro whose helper cannot start has them too
+  logins?: { claude?: MachineLogin; gh?: MachineLogin }; // a ready machine's; a key is absent when it was not checked: no CLI, or an account chosen
+  lacks: MachineLack[]; // [] when nothing was read
 }
 
 /** What the host has beside its machines (#1323): both absent off win32. */

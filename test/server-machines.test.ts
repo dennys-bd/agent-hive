@@ -4,90 +4,217 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { ALL_AGENTS } from '../src/agents.js';
+import { createDetected } from '../src/detected.js';
+import type { GhToken } from '../src/github-token.js';
 import { createMachines, unavailableMachine } from '../src/machines.js';
 import { type MachineRouteDeps, registerMachineRoutes } from '../src/server-machines.js';
-import type { AgentAvailability, Exec, MachinesAnswer, MachineStatus } from '../src/types.js';
+import { TOOL_PAGES } from '../src/tool-pages.js';
+import type { AccountsConfig, AgentAvailability, Config, Exec, MachinesAnswer, MachineStatus, MachineTool, ToolAvailability } from '../src/types.js';
 import type { VersionedMachine } from '../src/wsl/distro-status.js';
+import type { DistroTools } from '../src/wsl/distro-tools.js';
 import type { WslDeps } from '../src/wsl/wsl-exe.js';
 import { FAKE_WSL, runBuffer } from './fake-distro.js';
 import { fakeMachine, fakeWsl } from './fake-machine.js';
+import { fixedDetected } from './fixtures/detected.js';
 
 const LOCAL_AGENTS: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: true }, { agent: 'copilot', available: false }];
+const LOCAL_TOOLS: ToolAvailability[] = [{ tool: 'git', available: true, version: 'git version 2.52.0' }, { tool: 'gh', available: true }, { tool: 'glab', available: false }];
 const THREE = { FAKE_WSL_DISTROS: 'A,B,C', FAKE_WSL_RUNNING: 'A,B' }; // C is installed and stopped
+const TOOLS_24: MachineTool[] = [
+  { tool: 'git', available: true, version: 'git version 2.43.0' }, { tool: 'gh', available: true, version: 'gh version 2.97.0' },
+  { tool: 'glab', available: true, version: 'glab 1.2.3' }, { tool: 'node', available: true, version: 'v24.11.0' },
+];
+const TOOLS_20 = TOOLS_24.map((tool) => (tool.tool === 'node' ? { ...tool, version: 'v20.19.0' } : tool));
+const FOUND: AgentAvailability[] = [{ agent: 'claude', available: true, version: '2.1.334' }, { agent: 'codex', available: true, version: '0.98.0' }, { agent: 'copilot', available: false }];
+const ON_DISTRO: AgentAvailability[] = [{ agent: 'claude', available: true, version: '2.1.334' }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }];
+const readOf = (tools: MachineTool[]): DistroTools => ({ tools, agents: FOUND, path: '/usr/bin' });
 
 const wslWith = (env: NodeJS.ProcessEnv, command: readonly string[] = [process.execPath, FAKE_WSL]): WslDeps => ({ command, run: runBuffer, env: { ...process.env, ...env } });
+const NO_WSL = wslWith({}, ['/no/such/wsl.exe']);
 
-// The registry on win32 (every lane runs it): A is a ready distro whose claude is logged in, any other a distro whose node is missing.
-// `asked`: every distro whose machine was built, which is the only way a call could reach it
-function registry(asked: string[], calls: string[] = []) {
-  const exec: Exec = async (file) => {
-    calls.push(file);
+// A workspace on each machine named, and one flow whose only stage runs claude
+const configOn = (machines: string[], accounts: AccountsConfig = {}): Config =>
+  ({ accounts, defaultAgent: 'claude', comb: { workspaces: machines.map((machine) => ({ machine })), flows: [{ name: 'f', stages: [{ name: 's', prompt: 'x' }], transitions: [] }] } }) as unknown as Config;
+
+interface Over { platform?: NodeJS.Platform; wsl?: WslDeps; config?: Config; gh?: Partial<GhToken>; local?: Parameters<typeof fakeMachine>[0]; reads?: Record<string, DistroTools | undefined> }
+interface Rig { deps: MachineRouteDeps; built: string[]; asked: string[]; calls: string[]; reads: string[]; invalidated: string[] }
+
+// The registry on win32 (every lane runs it): A is a ready distro whose claude is logged in, any other one whose node is old. `built`: every
+// distro whose machine was made, and `asked`: every machine whose gh holder was, the only ways a call could reach one. Nothing here runs a CLI
+function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local, reads = {} }: Over = {}): Rig {
+  const built: string[] = [];
+  const asked: string[] = [];
+  const calls: string[] = [];
+  const read: string[] = [];
+  const invalidated: string[] = [];
+  const execOf = (id: string): Exec => async (file) => {
+    calls.push(`${id} ${file}`);
     return { stdout: file === 'claude' ? '{"loggedIn": true}' : '' };
   };
-  const ready: VersionedMachine = { ...fakeWsl('A', { agents: ALL_AGENTS, exec }), wslVersion: () => 2 };
-  return createMachines({
-    local: fakeMachine({ agents: LOCAL_AGENTS }), platform: 'win32',
+  const readTools = (distro: string, tools: MachineTool[]) => async (): Promise<DistroTools | undefined> => {
+    read.push(distro);
+    return distro in reads ? reads[distro] : readOf(tools);
+  };
+  const machines = createMachines({
+    local: fakeMachine({ agents: LOCAL_AGENTS, exec: execOf('local'), ...local }), platform: 'win32',
     wsl: (distro) => {
-      asked.push(distro);
-      return distro === 'A' ? ready : unavailableMachine(`wsl:${distro}`, 'node_missing');
+      built.push(distro);
+      const id = `wsl:${distro}`;
+      const ready: VersionedMachine = { ...fakeWsl(distro, { agents: ALL_AGENTS, exec: execOf(id) }), wslVersion: () => 2, readTools: readTools(distro, TOOLS_24) };
+      const old: VersionedMachine = { ...unavailableMachine(id, 'node_old'), readTools: readTools(distro, TOOLS_20) };
+      return distro === 'A' ? ready : old;
     },
   });
+  const ghOf = (id: string): GhToken => {
+    asked.push(id);
+    return { token: async () => 'a-token', login: async () => `gh-of-${id}`, invalidate: () => { invalidated.push(id); }, ...gh };
+  };
+  return { deps: { machines, platform, wsl, config: () => config, detected: fixedDetected(LOCAL_AGENTS, LOCAL_TOOLS), ghOf, language: () => 'en' }, built, asked, calls, reads: read, invalidated };
 }
 
-async function answered(t: TestContext, deps: MachineRouteDeps): Promise<MachinesAnswer> {
+async function serve(t: TestContext, deps: MachineRouteDeps): Promise<string> {
   const app = express();
+  app.use(express.json());
   registerMachineRoutes(app, deps);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/machines`);
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+async function answered(t: TestContext, deps: MachineRouteDeps): Promise<MachinesAnswer> {
+  const res = await fetch(`${await serve(t, deps)}/machines`);
   assert.equal(res.status, 200);
   return (await res.json()) as MachinesAnswer;
 }
 
 const listed = async (t: TestContext, deps: MachineRouteDeps): Promise<MachineStatus[]> => (await answered(t, deps)).machines;
+const optional = (what: 'copilot' | 'glab') => ({ what, kind: 'install' as const, level: 'optional' as const, url: TOOL_PAGES[what] });
 
-const LOCAL: MachineStatus = { id: 'local', status: 'ready', agents: LOCAL_AGENTS };
+const LOCAL: MachineStatus = {
+  id: 'local', status: 'ready', used: false, agents: LOCAL_AGENTS, tools: LOCAL_TOOLS,
+  logins: { claude: { loggedIn: true }, gh: { loggedIn: true, account: 'gh-of-local' } }, lacks: [optional('copilot'), optional('glab')],
+};
 
-test('GET /machines off win32 answers local alone, no WSL fact, and runs no wsl.exe (#946, #1323)', async (t) => {
-  const asked: string[] = [];
-  const deps = { machines: registry(asked), platform: 'darwin' as const, wsl: wslWith(THREE, ['/no/such/wsl.exe']), accounts: () => undefined };
-  assert.deepEqual(await answered(t, deps), { machines: [LOCAL] });
-  assert.deepEqual(asked, []);
+test('GET /machines off win32 answers local alone with its tools, logins and lacks, no WSL fact, and runs no wsl.exe (#946, #1323, #1324)', async (t) => {
+  const r = rig({ platform: 'darwin', wsl: NO_WSL, config: configOn(['local']) });
+  assert.deepEqual(await answered(t, r.deps), { machines: [{ ...LOCAL, used: true }] });
+  assert.deepEqual(r.built, []);
 });
 
-test('GET /machines on win32 with a wsl.exe that fails answers local alone and wsl false (#946, #1323)', async (t) => {
-  const asked: string[] = [];
-  const deps = { machines: registry(asked), platform: 'win32' as const, wsl: wslWith(THREE, ['/no/such/wsl.exe']), accounts: () => undefined };
-  assert.deepEqual(await answered(t, deps), { machines: [LOCAL], wsl: false });
-  assert.deepEqual(asked, []);
+test('GET /machines on win32 with a wsl.exe that fails answers local alone and wsl false; in setup mode no machine is used (#946, #1323)', async (t) => {
+  const r = rig({ wsl: NO_WSL });
+  assert.deepEqual(await answered(t, r.deps), { machines: [LOCAL], wsl: false });
+  assert.deepEqual(r.built, []);
 });
 
 test('GET /machines on win32 with distros answers wsl true and the default one, a stopped distro included (#1323)', async (t) => {
-  const deps = { machines: registry([]), platform: 'win32' as const, wsl: wslWith({ ...THREE, FAKE_WSL_DEFAULT: 'C' }), accounts: () => undefined };
-  const { machines, ...facts } = await answered(t, deps);
+  const { machines, ...facts } = await answered(t, rig({ wsl: wslWith({ ...THREE, FAKE_WSL_DEFAULT: 'C' }) }).deps);
   assert.deepEqual(facts, { wsl: true, defaultDistro: 'C' });
   assert.deepEqual(machines.map((m) => m.id), ['local', 'wsl:A', 'wsl:B', 'wsl:C']);
 });
 
-test('GET /machines lists local, then each distro in wsl.exe order: a ready one with its version, claude logged in and gh, one with node missing, a stopped one never asked (#946)', async (t) => {
-  const asked: string[] = [];
-  assert.deepEqual(await listed(t, { machines: registry(asked), platform: 'win32', wsl: wslWith(THREE), accounts: () => ({}) }), [
-    LOCAL,
+test('a used distro is read: a ready one with its versions and logins, one with an old node with its tools and a blocking lack; a stopped one is never asked (#1324)', async (t) => {
+  const r = rig({ config: configOn(['wsl:A', 'wsl:B', 'wsl:C']) });
+  const [, ...distros] = await listed(t, r.deps);
+  assert.deepEqual(distros, [
     {
-      id: 'wsl:A', status: 'ready', wslVersion: 2, gh: true,
-      agents: [{ agent: 'claude', available: true, loggedIn: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }],
+      id: 'wsl:A', status: 'ready', used: true, wslVersion: 2, tools: TOOLS_24, agents: ON_DISTRO,
+      logins: { claude: { loggedIn: true }, gh: { loggedIn: true, account: 'gh-of-wsl:A' } }, lacks: [],
     },
-    { id: 'wsl:B', status: 'node_missing', wslVersion: null },
-    { id: 'wsl:C', status: 'stopped' },
+    { id: 'wsl:B', status: 'node_old', used: true, wslVersion: null, tools: TOOLS_20, agents: ON_DISTRO, lacks: [{ what: 'node', kind: 'install', level: 'blocking', url: TOOL_PAGES.node }] },
+    { id: 'wsl:C', status: 'stopped', used: true, lacks: [] },
   ]);
-  assert.deepEqual(asked, ['A', 'B'], 'the stopped distro\'s machine was never built, so never asked');
+  assert.deepEqual([r.built.sort(), r.asked.sort()], [['A', 'B'], ['local', 'wsl:A', 'wsl:B']], 'nothing of the stopped distro was made');
 });
 
-test('GET /machines with a Claude account selected lists a distro\'s claude with no login and runs no claude auth status (#946)', async (t) => {
-  const calls: string[] = [];
-  const machines = registry([], calls);
-  const [, a] = await listed(t, { machines, platform: 'win32', wsl: wslWith({ FAKE_WSL_DISTROS: 'A' }), accounts: () => ({ claude: 'work' }) });
-  assert.deepEqual(a?.agents?.[0], { agent: 'claude', available: true });
-  assert.ok(!calls.includes('claude'), calls.join(','));
+test('a running distro no workspace uses is listed as not checked, and nothing of it is made (#1324)', async (t) => {
+  const r = rig({ config: configOn(['local']) });
+  const [, ...distros] = await listed(t, r.deps);
+  assert.deepEqual(distros, [
+    { id: 'wsl:A', status: 'not_checked', used: false, lacks: [] }, { id: 'wsl:B', status: 'not_checked', used: false, lacks: [] }, { id: 'wsl:C', status: 'stopped', used: false, lacks: [] },
+  ]);
+  assert.deepEqual([r.built, r.asked, r.reads], [[], ['local'], []]);
+});
+
+test('a chosen account skips its own login check on every machine (#946, #1324)', async (t) => {
+  const claude = rig({ config: configOn(['wsl:A'], { claude: 'work' }) });
+  assert.deepEqual((await listed(t, claude.deps)).slice(0, 2).map((m) => Object.keys(m.logins ?? {})), [['gh'], ['gh']]);
+  assert.ok(!claude.calls.some((call) => call.endsWith('claude')), claude.calls.join(','));
+  const noToken = async (): Promise<string> => assert.fail('gh was asked');
+  const github = rig({ config: configOn(['wsl:A'], { github: 'work' }), gh: { token: noToken, login: noToken } });
+  assert.deepEqual((await listed(t, github.deps)).slice(0, 2).map((m) => Object.keys(m.logins ?? {})), [['claude'], ['claude']]);
+});
+
+test('a distro\'s gh with no login is an optional lack; one whose name cannot be read is logged in with no account (#1324)', async (t) => {
+  const config = configOn(['wsl:A']);
+  const [, out] = await listed(t, rig({ config, gh: { token: async () => { throw new Error('no token'); } } }).deps);
+  assert.deepEqual([out?.logins?.gh, out?.lacks], [{ loggedIn: false }, [{ what: 'gh', kind: 'login', level: 'optional', url: TOOL_PAGES.gh }]]);
+  const [, nameless] = await listed(t, rig({ config, gh: { login: async () => '' } }).deps);
+  assert.deepEqual(nameless?.logins?.gh, { loggedIn: true });
+});
+
+test('a read that fails leaves the tools out, the distro ready with the machine\'s own agents, and nothing lacking (#1324)', async (t) => {
+  const [, a] = await listed(t, rig({ config: configOn(['wsl:A']), reads: { A: undefined } }).deps);
+  assert.deepEqual(a, {
+    id: 'wsl:A', status: 'ready', used: true, wslVersion: 2, logins: { claude: { loggedIn: true } }, lacks: [],
+    agents: [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }],
+  });
+});
+
+test('a Windows without Git for Windows lacks it, blocking with a local workspace and optional without one (#1324)', async (t) => {
+  const levelOn = async (machines: string[]): Promise<string | undefined> => {
+    const [local] = await listed(t, rig({ wsl: NO_WSL, config: configOn(machines), local: { info: { shell: undefined } } }).deps);
+    return local?.lacks.find((lack) => lack.url === 'https://gitforwindows.org')?.level;
+  };
+  assert.deepEqual([await levelOn(['local']), await levelOn(['wsl:A'])], ['blocking', 'optional']);
+});
+
+const check = async (t: TestContext, deps: MachineRouteDeps, body?: unknown): Promise<{ status: number; body: unknown }> => {
+  const init = body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+  const res = await fetch(`${await serve(t, deps)}/tools/check`, { method: 'POST', ...init });
+  return { status: res.status, body: await res.json() };
+};
+const rowsOf = ({ body }: { body: unknown }): MachineStatus[] => (body as MachinesAnswer).machines;
+
+test('POST /tools/check with no body detects the local machine again, reads the used distros and forgets the gh logins held (#657, #1324)', async (t) => {
+  const r = rig({ config: configOn(['wsl:A']) });
+  const after: ToolAvailability[] = LOCAL_TOOLS.map((tool) => ({ ...tool, available: true }));
+  const detected = createDetected(async () => ({ agents: LOCAL_AGENTS, tools: after }), { agents: LOCAL_AGENTS, tools: LOCAL_TOOLS });
+  const answer = await check(t, { ...r.deps, detected });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(rowsOf(answer).map((m) => [m.id, m.status]), [['local', 'ready'], ['wsl:A', 'ready'], ['wsl:B', 'not_checked'], ['wsl:C', 'stopped']]);
+  assert.deepEqual([rowsOf(answer)[0]?.tools, detected.tools()], [after, after]);
+  assert.deepEqual([r.reads, r.invalidated.sort()], [['A'], ['local', 'wsl:A']]);
+});
+
+test('GET /machines forgets no gh login (#1324)', async (t) => {
+  const r = rig({ config: configOn(['wsl:A']) });
+  await answered(t, r.deps);
+  assert.deepEqual(r.invalidated, []);
+});
+
+test('POST /tools/check naming a running distro no workspace uses reads that one, and the next GET does not (#1324)', async (t) => {
+  const r = rig({ config: configOn(['local']) });
+  const rows = rowsOf(await check(t, r.deps, { machine: 'wsl:A' }));
+  assert.deepEqual([rows[1]?.status, rows[1]?.used, rows[1]?.tools, rows[2]?.status], ['ready', false, TOOLS_24, 'not_checked']);
+  assert.deepEqual(r.reads, ['A']);
+  assert.equal((await listed(t, r.deps))[1]?.status, 'not_checked');
+});
+
+test('POST /tools/check naming a stopped distro is refused as stopped, an unknown machine is not found and one that is no text is refused, with nothing read (#1324)', async (t) => {
+  const r = rig({ config: configOn(['wsl:A']) });
+  assert.deepEqual(await check(t, r.deps, { machine: 'wsl:C' }), {
+    status: 409, body: { error: 'C is stopped: run wsl -d C on Windows', code: 'machine_unavailable', machine: 'wsl:C', reason: 'stopped' },
+  });
+  assert.deepEqual(await check(t, r.deps, { machine: 'wsl:Gone' }), { status: 404, body: { error: 'Gone (not found)' } });
+  assert.deepEqual(await check(t, r.deps, { machine: 'elsewhere' }), { status: 404, body: { error: 'elsewhere (not found)' } });
+  assert.deepEqual(await check(t, r.deps, { machine: 7 }), { status: 400, body: { error: 'machine must be a string' } });
+  assert.deepEqual([r.built, r.asked, r.reads], [[], [], []]);
+});
+
+test('POST /tools/check off win32: local is a plain check, a distro is not found (#1324)', async (t) => {
+  const r = rig({ platform: 'darwin', wsl: NO_WSL, config: configOn(['local']) });
+  assert.deepEqual(rowsOf(await check(t, r.deps, { machine: 'local' })), [{ ...LOCAL, used: true }]);
+  assert.equal((await check(t, r.deps, { machine: 'wsl:A' })).status, 404);
 });
