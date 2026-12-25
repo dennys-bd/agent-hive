@@ -80,6 +80,15 @@ test('a command that cannot be read leaves the link and a toast in the page\'s w
   }
 });
 
+test('a command that fails to be read again gives way to the link (#1343)', async () => {
+  const { container, rerender } = render(<MachineGuidance machine={UBUNTU} hasWinget />);
+  await screen.findByText('node the route says');
+  answers = {};
+  rerender(<MachineGuidance machine={{ ...UBUNTU }} hasWinget />);
+  expect(await screen.findByRole('button', { name: t('tour.tools.page') })).toBeInTheDocument();
+  expect(container.querySelector('code')).toBeNull();
+});
+
 test('an answer that comes after the step closed says nothing (#1343)', async () => {
   let refuse = (_err: Error): void => undefined;
   answers = { '/machines/local/installs': () => new Promise((_resolve, reject) => { refuse = reject; }) };

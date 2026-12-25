@@ -131,6 +131,18 @@ test('with no workspace yet a running default distro is asked for once, by name,
   expect(posted()).toEqual([{ machine: 'wsl:Ubuntu' }]);
 });
 
+test('a default distro whose first read fails is not checked, with a toast, and check again is on (#1343)', async () => {
+  on('Win32');
+  answers(withWsl(WINDOWS, UNREAD));
+  checks = [{ body: { error: 'the server\'s words' }, status: 500 }];
+  render(step());
+  await table();
+  await waitFor(() => expect(checkAgain()).toBeEnabled());
+  expect(rowOf('git')).toEqual([t('tour.tools.missing'), t('tour.tools.notChecked')]);
+  expect(vi.mocked(toast.error).mock.calls).toEqual([[t('settings.workspaces.machineCheckFailed')]]);
+  expect(posted()).toEqual([{ machine: 'wsl:Ubuntu' }]);
+});
+
 test('a stopped default distro is named as not checked and never asked for on opening; check again still reads Windows (#1343)', async () => {
   on('Win32');
   answers(withWsl(WINDOWS, STOPPED));

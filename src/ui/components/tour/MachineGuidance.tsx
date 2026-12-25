@@ -37,7 +37,11 @@ function useInstalls(machine: MachineStatus, isAsked: boolean): readonly Install
     getJson<{ installs?: unknown }>(`/machines/${encodeURIComponent(machine.id)}/installs`).then((answer) => {
       if (!Array.isArray(answer.installs)) throw new Error('malformed answer');
       if (isLive) setInstalls(answer.installs as Install[]);
-    }).catch(() => { if (isLive) toast.error(t('settings.workspaces.machineCheckFailed')); });
+    }).catch(() => {
+      if (!isLive) return;
+      setInstalls([]); // an older read's command would hide the link
+      toast.error(t('settings.workspaces.machineCheckFailed'));
+    });
     return () => { isLive = false; };
   }, [machine, isAsked]);
   return installs;
