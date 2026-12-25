@@ -115,3 +115,9 @@ test('stageMoves groups the moves by flow: the task\'s own flow\'s other stages,
   const outside = stageMoves({ ...TASK, stage: undefined }, { flows: [flows[0]] });
   expect([outside.own, outside.others.map((g) => g.flow)]).toEqual([[], ['main']]);
 });
+
+test('act shows a refusal that names Git for Windows with its link button (#1320)', async () => {
+  vi.stubGlobal('fetch', failing(409, 'o terminal local precisa do Git for Windows: https://gitforwindows.org'));
+  await expect(act('/tasks/I1/open')).resolves.toBeUndefined();
+  expect(toast.error).toHaveBeenCalledWith('o terminal local precisa do Git for Windows', { action: expect.objectContaining({ label: 'gitforwindows.org' }) });
+});
