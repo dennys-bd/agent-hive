@@ -124,7 +124,7 @@ async function writeRun(machine: Machine, tmp: string, files: readonly RunFile[]
 }
 
 function removeAll(machine: Machine, dirs: readonly string[], files: readonly string[], onError: PtyHandlers['onError']): void {
-  for (const dir of dirs) machine.fs.rm(dir, { recursive: true, force: true, maxRetries: TMP_RM_RETRIES, retryDelay: TMP_RM_RETRY_MS }).catch((err: unknown) => onError(`tmp: ${errorMessage(err)}`));
+  for (const dir of dirs) machine.fs.rm(dir, { recursive: true, force: true, maxRetries: TMP_RM_RETRIES, retryDelay: TMP_RM_RETRY_MS }).catch((err: unknown) => onError(`run folder: ${errorMessage(err)}`));
   for (const file of files) machine.fs.rm(file, { force: true }).catch((err: unknown) => onError(`run file: ${errorMessage(err)}`));
 }
 
