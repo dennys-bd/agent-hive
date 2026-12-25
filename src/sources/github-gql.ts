@@ -1,12 +1,9 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { resolveExec } from '../exec-path.js';
+import { execFileInput, resolveExec } from '../exec-path.js';
 import { defaultGithubToken, refusalOf, unauthorized, type GhEnv, type SelectedGithub } from '../github-account.js';
 import { bearer, type GhToken } from '../github-token.js';
 import type { Logger } from '../log.js';
 import type { GithubAuth, Gql } from '../types.js';
 
-const execFileAsync = promisify(execFile);
 const GH_MAX_BUFFER = 20 * 1024 * 1024;
 const API_URL = 'https://api.github.com/graphql';
 const FETCH_TIMEOUT_MS = 10_000;
@@ -20,20 +17,15 @@ export type Exec = (args: string[], input?: string) => Promise<string>;
 export interface GhLookup { env?: NodeJS.ProcessEnv; isFile?: (file: string) => boolean }
 
 /** The `gh` runner of `platform` (#633): gh resolved on every call, by its full path on win32, so a gh installed while the Hive runs is found.
- *  A gh found nowhere fails like any failed gh, with the resolver's `gh was not found`. It pipes stdin itself, so it keeps its own execFile. */
+ *  A gh found nowhere fails like any failed gh, with the resolver's `gh was not found`. */
 export const ghExecFor = (platform: NodeJS.Platform, lookup: GhLookup = {}): Exec => async (args, input) => {
   try {
     const env = lookup.env ?? process.env;
     const gh = resolveExec('gh', args, { platform, env, isFile: lookup.isFile });
     // a lookup env is gh's own (#961: the selected login's GH_TOKEN); the .cmd runner's lines (no bare name looked up in the cwd) go over it. Neither: gh inherits the daemon's, as today
     const childEnv = lookup.env === undefined && gh.env === undefined ? {} : { env: { ...env, ...gh.env } };
-    const run = execFileAsync(gh.file, [...gh.args], { maxBuffer: GH_MAX_BUFFER, windowsVerbatimArguments: gh.windowsVerbatimArguments, ...childEnv });
-    if (input !== undefined) {
-      // gh exiting before it reads the body is an EPIPE here; its exit status already carries the failure, and an unhandled one would kill the server
-      run.child.stdin?.on('error', () => undefined);
-      run.child.stdin?.end(input); // --input -: the request body, never an argv value (#592)
-    }
-    const { stdout } = await run;
+    const verbatim = gh.windowsVerbatimArguments ? { windowsVerbatimArguments: true as const } : {};
+    const { stdout } = await execFileInput(gh.file, [...gh.args], { maxBuffer: GH_MAX_BUFFER, input, ...verbatim, ...childEnv }); // input: --input -'s body, never an argv value (#592)
     return stdout;
   } catch (err) {
     const e = err as { stderr?: string; message: string };

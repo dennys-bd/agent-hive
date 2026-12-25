@@ -154,6 +154,8 @@ test('a helper on a folder says hello, answers fs.readFile and exec, relays a ho
   const machine = createMuxMachine(helper.host, { id: 'wsl:X', pty: unavailableMachine('wsl:X', 'test').pty, info: hello.info });
   assert.equal(await machine.fs.readFile(join(home, 'note.txt'), { maxBytes: 1024, encoding: 'utf8' }), 'from the distro\'s disk');
   assert.equal((await machine.exec(process.execPath, ['-e', 'process.stdout.write("ran")'])).stdout, 'ran');
+  // #1329: a gh body crosses the mux and reaches the child's stdin
+  assert.equal((await machine.exec(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], { input: '{"query":"q"}', timeout: 10_000 })).stdout, '{"query":"q"}');
   assert.equal(await postHook(hello.relayPort), 204);
   assert.deepEqual(relayed.map(({ method, params }) => [method, (params as { method: string }).method, (params as { path: string }).path]), [['http', 'POST', '/hooks/event']]);
   assert.equal(await helper.end(), 0);

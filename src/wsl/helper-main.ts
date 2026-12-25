@@ -1,13 +1,12 @@
 // The distro's helper (#941): the program a distro's node runs as `node wsl-helper.mjs <folder>`, speaking the mux over its stdin and
 // stdout. It serves its own disk and processes on channel 1 and relays hooks on channel 2. Only node: imports may end up under it: the
 // bundle (scripts/build-wsl-helper.mjs) is copied into a distro with no node_modules, so it builds its machine from machine-local-disk.ts.
-import { execFile } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { agentsOnPath } from '../agents.js';
+import { execFileInput } from '../exec-path.js';
 import { type Machine, type MachineInfo, type MachinePty, pathsOf } from '../machine.js';
 import { infoOf, localDisk } from '../machine-local-disk.js';
 import { localWatch } from '../machine-local-fs.js';
@@ -98,7 +97,7 @@ export const overOwnEnv = (exec: Exec, own: NodeJS.ProcessEnv): Exec => (file, a
  *  over, for exec and run alike: a run's env is as whole as execFile's. */
 export function helperMachine(info: MachineInfo, env: NodeJS.ProcessEnv = process.env): Machine {
   return {
-    id: LOCAL_MACHINE, ...localDisk(overOwnEnv(promisify(execFile), env)), run: (p) => runDetached({ ...p, env: { ...env, ...p.env } }), watch: localWatch, paths: pathsOf(info.platform),
+    id: LOCAL_MACHINE, ...localDisk(overOwnEnv(execFileInput, env)), run: (p) => runDetached({ ...p, env: { ...env, ...p.env } }), watch: localWatch, paths: pathsOf(info.platform),
     info: () => info, process: refuse('process'), pty: refusingPty(),
   };
 }
