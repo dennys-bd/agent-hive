@@ -1214,6 +1214,9 @@ export const TOOL_NAMES = ['git', 'gh', 'glab'] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 /** One tool as the tour's tools step reports it (#657): found or not, nothing required. */
 export interface ToolAvailability { tool: ToolName; available: boolean; version?: string }
+export type MachineToolName = ToolName | 'node';
+/** One tool of a machine (#1324). node is a distro's only: the Hive brings its own on the local machine. */
+export interface MachineTool { tool: MachineToolName; available: boolean; version?: string }
 
 /** An agent on one machine as GET /machines reports it (#946): loggedIn is checked on a distro only, and is absent on local and when a
  *  Claude account is selected (its token rides in the run's env). */

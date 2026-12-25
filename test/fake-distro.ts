@@ -1,5 +1,6 @@
 // The fake wsl.exe (#939) as a distro whose home is a temp folder (#945): what the helper's probe, install, link and machine tests share.
 import { execFile, spawn } from 'node:child_process';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -27,3 +28,21 @@ export async function buildHelperBundle(host: AfterHost): Promise<string> {
 
 /** A helper that never says hello and ends when its stdin does, as the real one: a killed wsl.exe leaves it nothing else to end on. */
 export const MUTE_HELPER = 'process.stdin.resume();\nprocess.stdin.on("end", () => process.exit(0));\n';
+
+const RUNNABLE = 0o755;
+
+/** The distro's PATH as its user's profile sets it (#1324): `path` alone, so no tool of the host is ever found or run. Both names, since the
+ *  login shell of a Linux lane may be bash or zsh. */
+export async function ownPath(home: string, path = '$HOME/bin'): Promise<void> {
+  for (const profile of ['.profile', '.zprofile']) await writeFile(join(home, profile), `PATH="${path}"\nexport PATH\necho a profile that prints\n`);
+}
+
+/** Executables that answer --version with the text given, or fail with an empty one (#1324). */
+export async function standIns(home: string, commands: Record<string, string>, folder = 'bin'): Promise<void> {
+  const dir = join(home, ...folder.split('/'));
+  await mkdir(dir, { recursive: true });
+  for (const [name, version] of Object.entries(commands)) {
+    await writeFile(join(dir, name), version === '' ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\necho '${version}'\necho 'a second line'\n`);
+    await chmod(join(dir, name), RUNNABLE);
+  }
+}

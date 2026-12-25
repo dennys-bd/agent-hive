@@ -62,12 +62,18 @@ export interface PathLookup { path: string; home: string; isExecutable(file: str
 // WSL appends the Windows PATH as /mnt/<letter>/…, where npm leaves an extensionless claude shim that would run Windows' node (#941)
 const WINDOWS_DRIVE = /^\/mnt\/[a-zA-Z](\/|$)/;
 
-/** The agents a distro has (#941): each command, under exactly its name, an executable file in a dir of `path` or in <home>/.local/bin.
- *  A distro is POSIX, so `path` splits on : and joins with /. No PATHEXT: claude.exe is never claude. A Windows drive's dir and a relative
- *  entry (empty, ., bin: the cwd's) are skipped. Nothing runs: the caller passes isExecutable, since the page imports this file. */
+/** A PATH entry on a Windows drive (#941). */
+export const isWindowsDrive = (dir: string): boolean => WINDOWS_DRIVE.test(dir);
+
+/** The folders a distro's command is looked for in, in order (#941, #1324): `path`'s, then <home>/.local/bin. A distro is POSIX, so `path`
+ *  splits on :. A Windows drive's dir and a relative entry (empty, ., bin: the cwd's) are skipped. */
+export const distroDirs = (path: string, home: string): string[] =>
+  [...path.split(':').filter((dir) => dir.startsWith('/') && !isWindowsDrive(dir)), `${home}/.local/bin`];
+
+/** The agents a distro has (#941): each command, under exactly its name, an executable file in one of distroDirs. No PATHEXT: claude.exe is
+ *  never claude. Nothing runs: the caller passes isExecutable, since the page imports this file. */
 export function agentsOnPath({ path, home, isExecutable }: PathLookup): AgentAvailability[] {
-  const onPath = path.split(':').filter((dir) => dir.startsWith('/') && !WINDOWS_DRIVE.test(dir));
-  const dirs = [...onPath, `${home}/.local/bin`];
+  const dirs = distroDirs(path, home);
   return AGENT_IDS.map((agent) => ({ agent, available: dirs.some((dir) => isExecutable(`${dir}/${AGENTS[agent].command}`)) }));
 }
 
