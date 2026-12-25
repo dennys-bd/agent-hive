@@ -13,18 +13,19 @@ export const showsMachine = (machines: readonly MachineStatus[], machine: string
 
 /** The machine a workspace runs on (#933): this computer or a WSL distro, fixed once the workspace is saved; under it, what the chosen distro still lacks. */
 export function WorkspaceMachine({ row, saved, machines, onChange }: WorkspaceMachineProps) {
+  const machine = row.machine ?? LOCAL_MACHINE; // temporary (#1327): the select gives way to the switch
   const id = useId();
-  const missing = !machines.some((m) => m.id === row.machine);
-  const problems = machineProblems(machines.find((m) => m.id === row.machine));
+  const missing = !machines.some((m) => m.id === machine);
+  const problems = machineProblems(machines.find((m) => m.id === machine));
   return (
     <div className="flex max-w-80 flex-col gap-2">
       <Label htmlFor={id}>{t('settings.workspaces.machine')}</Label>
-      <Select value={row.machine} disabled={saved} onValueChange={(machine) => onChange({ machine })}>
+      <Select value={machine} disabled={saved} onValueChange={(next) => onChange({ machine: next })}>
         <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
         <SelectContent>
           {machines.map((m) => <SelectItem key={m.id} value={m.id}>{m.id === LOCAL_MACHINE ? t('settings.workspaces.machineLocal') : distroOf(m.id)}</SelectItem>)}
           {/* a saved distro the list no longer holds stays chosen, so saving sends it back unchanged */}
-          {missing ? <SelectItem value={row.machine}>{t('settings.workspaces.machineMissing', { distro: distroOf(row.machine) })}</SelectItem> : null}
+          {missing ? <SelectItem value={machine}>{t('settings.workspaces.machineMissing', { distro: distroOf(machine) })}</SelectItem> : null}
         </SelectContent>
       </Select>
       {saved ? <span className="text-muted-foreground text-xs">{t('settings.workspaces.machineLocked')}</span> : null}

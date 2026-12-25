@@ -18,7 +18,7 @@ import { useMachines } from '@/lib/machines';
 import type { WorkspaceDraft } from '@/lib/settings-form';
 import { settingAnchor } from '@/lib/settings-search';
 import { nestedPaths, oldSetupPath } from '@/lib/settings-nested';
-import type { MachineStatus, State } from '../../../types';
+import { LOCAL_MACHINE, type MachineStatus, type State } from '../../../types';
 import { workspaceNameFor } from '../../../tasks';
 
 interface WorkspacesEditorProps { workspaces: WorkspaceDraft[]; savedNames: readonly string[]; state?: State; onChange(workspaces: WorkspaceDraft[]): void; onCapSaved(workspace: string, cap: number): void }
@@ -110,7 +110,7 @@ function WorkspaceCard({ row, n, machines, canRemove, saved, state, onChange, on
         <WorkspaceRemoveButton name={row.name.trim()} label={remove} isSaved={saved} isDisabled={!canRemove} onRemove={onRemove} />
       </div>
       {/* #933: the machine the workspace runs on, shown only when a distro exists or the saved one is gone */}
-      {machines !== undefined && showsMachine(machines, row.machine) ? (
+      {machines !== undefined && showsMachine(machines, row.machine ?? LOCAL_MACHINE) ? (
         <CardGroup title={t('settings.workspaces.machine')} hint={t('settings.workspaces.machineHint')} anchor={settingAnchor('settings.workspaces.machine', row.id)}>
           <WorkspaceMachine row={row} saved={saved} machines={machines} onChange={onChange} />
         </CardGroup>

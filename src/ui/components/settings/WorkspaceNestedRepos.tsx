@@ -1,6 +1,6 @@
 import { FolderGit2Icon, XIcon } from 'lucide-react';
 import { useId } from 'react';
-import type { NestedProblem, NestedRepoRead } from '../../../types';
+import { LOCAL_MACHINE, type NestedProblem, type NestedRepoRead } from '../../../types';
 import { StatusLine } from '@/components/settings/ForkSyncStatus';
 import { Suggestion } from '@/components/settings/WorkspaceFork';
 import { Button } from '@/components/ui/button';
@@ -44,7 +44,7 @@ export interface WorkspaceNestedReposProps { row: WorkspaceDraft; oldSetup?: str
  * the draft; a suggestion already listed or dismissed is not shown. */
 export function WorkspaceNestedRepos({ row, oldSetup, flagId, onChange }: WorkspaceNestedReposProps) {
   const paths = nestedPaths(row);
-  const answer = useNestedRepos(row.path, paths, row.machine);
+  const answer = useNestedRepos(row.path, paths, row.machine ?? LOCAL_MACHINE);
   const shown = answer.suggested.filter((s) => !paths.includes(s.path) && !row.notNestedRepos.includes(s.path));
   const setRows = (nestedRepos: NestedRepoDraft[]): void => onChange({ nestedRepos });
   return (
