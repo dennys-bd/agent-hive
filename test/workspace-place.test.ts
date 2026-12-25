@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeOf, uncPathOf, type WslFacts } from '../src/workspace-place.js';
+import { factsOn, isMoved, placeOf, uncPathOf, type WslFacts } from '../src/workspace-place.js';
 
 const FACTS: WslFacts = { wsl: true, distros: ['Ubuntu', 'Debian'], defaultDistro: 'Ubuntu' };
 const MACHINES = [undefined, 'local', 'wsl:Debian'];
@@ -62,4 +62,28 @@ test('uncPathOf answers undefined, never a throw, for what Windows cannot name (
   assert.equal(uncPathOf('Ubuntu', '/home/me'), '\\\\wsl.localhost\\Ubuntu\\home\\me');
   for (const path of ['~/x', 'home', '/a:b', '/a\\b']) assert.equal(uncPathOf('Ubuntu', path), undefined, path);
   assert.equal(uncPathOf('-x', '/a'), undefined);
+});
+
+test('a saved workspace moves when its folder is another machine\'s; one saved on Windows over a distro\'s UNC path may take another folder of that distro (#1327)', () => {
+  const unc = (distro: string, rest: string): string => `\\\\wsl.localhost\\${distro}\\${rest}`;
+  const onUbuntu = { machine: 'wsl:Ubuntu', path: '/home/me/api' };
+  const onWindows = { machine: 'local', path: 'C:\\dev\\api' };
+  const turnedOff = { machine: 'local', path: unc('Ubuntu', 'home\\me\\api') };
+  const CASES: [typeof onUbuntu, string, boolean][] = [
+    [onUbuntu, '/home/me/web', false],
+    [onUbuntu, '~/web', false],
+    [onUbuntu, unc('ubuntu', 'home\\me\\web'), false],
+    [onUbuntu, unc('Debian', 'home\\me\\web'), true],
+    [onUbuntu, 'C:\\dev\\web', true],
+    [onWindows, 'D:\\web', false],
+    [onWindows, '/home/me/web', true],
+    [onWindows, unc('Ubuntu', 'home\\me\\web'), true],
+    [turnedOff, unc('Ubuntu', 'home\\me\\web'), false],
+    [turnedOff, unc('Debian', 'home\\me\\web'), true],
+    [turnedOff, 'C:\\dev\\web', false],
+  ];
+  for (const [saved, folder, moved] of CASES) {
+    const facts = saved.machine === 'local' ? FACTS : factsOn('Ubuntu');
+    assert.equal(isMoved(placeOf(folder, saved.machine, facts), saved), moved, `${saved.machine} ${saved.path} → ${folder}`);
+  }
 });

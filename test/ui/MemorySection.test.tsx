@@ -145,7 +145,7 @@ test('a workspace the live config does not have yet says so and keeps the dialog
 });
 
 test('typing the name of a workspace that is not saved never asks for /workspaces/<partial>/memory (#797)', async () => {
-  const Editor = ({ name }: { name: string }) => <WorkspacesEditor workspaces={[{ ...ROW, name }]} savedNames={['hive']} onChange={vi.fn()} onCapSaved={vi.fn()} />;
+  const Editor = ({ name }: { name: string }) => <WorkspacesEditor workspaces={[{ ...ROW, name }]} saved={[{ name: 'hive', machine: 'local', path: '/repo' }]} onChange={vi.fn()} onCapSaved={vi.fn()} />;
   const { rerender } = render(<Editor name="hive" />);
   expect(await screen.findByText('87 de 4.000 caracteres em descrições')).toBeInTheDocument();
   fetchMock.mockClear();
@@ -155,7 +155,7 @@ test('typing the name of a workspace that is not saved never asks for /workspace
 });
 
 test('the memory section closes each workspace card, after the environment, with its hint (#797)', async () => {
-  render(<WorkspacesEditor workspaces={[ROW]} savedNames={['hive']} onChange={vi.fn()} onCapSaved={vi.fn()} />);
+  render(<WorkspacesEditor workspaces={[ROW]} saved={[{ name: 'hive', machine: 'local', path: '/repo' }]} onChange={vi.fn()} onCapSaved={vi.fn()} />);
   const hive = within(screen.getByRole('region', { name: 'hive' }));
   expect(hive.getAllByRole('heading', { level: 3 }).map((h) => h.textContent).slice(-2)).toEqual(['ambiente', 'memória']);
   expect(hive.getByText('preferências, fatos do código e o que evitar; toda sessão das tarefas deste workspace recebe o índice')).toBeInTheDocument();
@@ -245,7 +245,7 @@ test('the hint, the intro and the telemetry note speak of the index and of reads
   ] as const;
   for (const [language, hint, intro, note, open] of COPY) {
     setLanguage(language);
-    const { unmount } = render(<WorkspacesEditor workspaces={[ROW]} savedNames={['hive']} onChange={vi.fn()} onCapSaved={vi.fn()} />);
+    const { unmount } = render(<WorkspacesEditor workspaces={[ROW]} saved={[{ name: 'hive', machine: 'local', path: '/repo' }]} onChange={vi.fn()} onCapSaved={vi.fn()} />);
     const card = within(screen.getByRole('region', { name: 'hive' }));
     expect(card.getByText(hint)).toBeInTheDocument();
     await user.click(await card.findByRole('button', { name: open }));

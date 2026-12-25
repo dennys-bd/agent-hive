@@ -23,6 +23,7 @@ import { landOn } from '@/lib/settings-jump';
 import { type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import { isFormSection, SETTINGS_SECTIONS, type SettingsView, unsavedKeys } from '@/lib/settings-sections';
 import { type SourceDraft, sourceColumnsUrl, draftFrom, filterOptionsUrl, projectsUrl, toSettingsBody, validateSettings, type SettingsDraft } from '@/lib/settings-form';
+import { isPlaceHeld } from '@/lib/workspace-row';
 import { deletionMessage, deletionMoves, flowTaskCount, type StageMove } from '@/lib/settings-stages';
 import { OpenSettingsContext } from '@/lib/open-settings';
 import { isRecording } from '@/lib/shortcut-bindings';
@@ -326,7 +327,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
             />
             </OpenSettingsContext.Provider>
           </div>
-          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
+          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces)} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
         </main>
       </div>
       <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t(isWriting && confirm !== 'revert' ? 'settings.discard.writing' : 'settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />

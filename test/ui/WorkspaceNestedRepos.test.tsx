@@ -80,7 +80,7 @@ test('preparo-antigo: a setup line that still adds the nested worktree is flagge
   answer = { repos: [{ path: 'docs', repository: 'acme/docs', base: 'origin/main' }], suggested: [] };
   const setup = 'RUN main="$(git rev-parse --path-format=absolute --git-common-dir)/.." && git -C "$main/docs" worktree add "$PWD/docs" "$(git branch --show-current)"\nRUN pnpm install';
   const row: WorkspaceDraft = { ...emptyWorkspace(), name: 'app', path: '/app', setup, nestedRepos: [DOCS] };
-  render(<WorkspacesEditor workspaces={[row]} savedNames={['app']} onChange={vi.fn()} onCapSaved={vi.fn()} />);
+  render(<WorkspacesEditor workspaces={[row]} saved={[{ name: 'app', machine: 'local', path: '/app' }]} onChange={vi.fn()} onCapSaved={vi.fn()} />);
   const flag = screen.getByText('o preparo da worktree também cria uma worktree em docs, e esse passo vai falhar').closest('[role="status"]');
   expect(flag).toHaveTextContent('o Hive já cria essa worktree antes do preparo · tire essa linha do preparo');
   const textarea = screen.getByRole('textbox', { name: `${t('settings.workspaces.setup')} 1` });

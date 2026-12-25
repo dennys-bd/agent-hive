@@ -697,6 +697,14 @@ test('a workspace row carries its machine as the config holds it and always send
   assert.equal(toSettingsBody({ ...saved, workspaces: [...saved.workspaces, { ...emptyWorkspace(saved.workspaces), name: 'site', path: '/site' }] }).workspaces[1].machine, 'local');
 });
 
+test('a WSL UNC folder the rule has not placed is sent with no machine, a proposed one included (#1327)', () => {
+  const folder = '\\\\wsl.localhost\\Ubuntu\\home\\me\\api';
+  const proposed = draftFrom({ ...info(undefined, false), proposedWorkspace: folder });
+  assert.equal(proposed.workspaces[0].path, folder);
+  assert.equal(proposed.workspaces[0].machine, undefined);
+  assert.equal('machine' in toSettingsBody(proposed).workspaces[0], false);
+});
+
 test('a workspace row keeps its memory total limit as typed through the draft and sends it as a number; a new row starts at 4000 (#73)', () => {
   const saved = draftFrom(info({ ...CONFIG, comb: { ...CONFIG.comb, workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 6000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }] } }));
   assert.equal(saved.workspaces[0].memoryCap, '6000');
