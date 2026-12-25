@@ -9,13 +9,15 @@ import type { Machine } from '../src/machine.js';
 import { unavailableMachine } from '../src/machines.js';
 import { createPtyHost, type SpawnPty } from '../src/pty-host.js';
 import { createDistroInstalls, type DistroInstalls } from '../src/server-installs-distro.js';
+import { createServer } from '../src/server.js';
 import { TOOL_PAGES } from '../src/tool-pages.js';
 import type { DistroInstall, MachinesEvent } from '../src/types.js';
 import { installsFor } from '../src/wsl/distro-install.js';
 import type { WslDeps } from '../src/wsl/wsl-exe.js';
 import { fakeMachine, fakeWsl } from './fake-machine.js';
-import { type FakePty, fakeLog, fakePtys } from './fakes.js';
+import { type FakePty, fakeLog, fakePtys, fakeSourceFactory, fakeSpawn, tempHive } from './fakes.js';
 import { fixedDetected } from './fixtures/detected.js';
+import { hiveFetch, SECRET } from './secret-client.js';
 
 const DEBIAN = 'ID=debian\n5.15.167.4-microsoft-standard-WSL2\n';
 const FEDORA = 'ID=fedora\n5.15.167.4-microsoft-standard-WSL2\n';
@@ -209,4 +211,18 @@ test('off win32 no distro is found; the local machine\'s installs are another ro
   assert.equal((await call(r, 'POST', 'wsl:A', 'git')).status, 404);
   const local = await fetch(`${r.base}/machines/local/installs/git`, { method: 'POST' });
   assert.deepEqual([local.status, (await local.text()).includes('Cannot POST')], [404, true]);
+});
+
+test('the server has the routes before its first configuration (#1338)', async (t) => {
+  const { home } = await tempHive(t);
+  const { log } = fakeLog();
+  const server = createServer({ secret: SECRET, home, log, sourceFactory: fakeSourceFactory().factory, launchPty: fakeSpawn().spawn, exec: async () => ({ stdout: '' }) });
+  const port = await server.listen(0);
+  t.after(() => server.close());
+  // a distro no lane has: off win32 none is found, and on the Windows lane wsl.exe lists no such name
+  const route = `http://127.0.0.1:${port}/machines/wsl%3Ahive-1338-none/installs`;
+  for (const res of [await hiveFetch(route), await hiveFetch(`${route}/git`, { method: 'POST', headers: { 'x-hive-ui': '1' } })]) {
+    assert.equal(res.status, 404);
+    assert.match(((await res.json()) as { error: string }).error, /^hive-1338-none \(/);
+  }
 });
