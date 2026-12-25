@@ -113,7 +113,7 @@ test('use changes the next call\'s answer, the first selection is cli with nothi
   }
 });
 
-test('switchSelection applies the next selection, undo puts the previous back, changed follows accounts.github only (#959)', () => {
+test('switchSelection applies the next selection, undo puts the previous back, changed follows accounts.github (#959)', () => {
   const account = createGithubAccount({ machine: machine().holder, credentials: async () => ({}) });
   account.use({ auth: 'cli', github: 'alice' });
   assert.equal(switchSelection(account, { auth: 'api', github: 'alice' }).changed, false, 'auth alone is no switch of login');
@@ -122,6 +122,16 @@ test('switchSelection applies the next selection, undo puts the previous back, c
   assert.deepEqual(account.selection(), { auth: 'api', github: 'bob' });
   moved.undo();
   assert.deepEqual(account.selection(), { auth: 'api', github: 'alice' });
+});
+
+test('switchSelection: with no account chosen, a distro added or removed is a switch of login too; with one chosen it is not (#1329)', () => {
+  const account = createGithubAccount({ machine: machine().holder, credentials: async () => ({}) });
+  const X: GithubSelection = { auth: 'cli', distros: ['wsl:X'] };
+  assert.equal(switchSelection(account, X).changed, true, 'the first distro');
+  assert.equal(switchSelection(account, { auth: 'cli', distros: ['wsl:X'] }).changed, false);
+  assert.equal(switchSelection(account, { auth: 'cli' }).changed, true, 'the last one gone');
+  account.use({ auth: 'cli', github: 'alice' });
+  assert.equal(switchSelection(account, { ...X, github: 'alice' }).changed, false);
 });
 
 test('selectionOf reads auth.github, cli when absent, and accounts.github (#959)', () => {

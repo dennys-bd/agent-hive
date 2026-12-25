@@ -1,4 +1,5 @@
 // The GitHub account (#959, node 3.1 of #958): which login the Hive's own reads run as, and the token each stored login has.
+import { isDeepStrictEqual } from 'node:util';
 import { readCredentials } from './credentials.js';
 import type { GhToken } from './github-token.js';
 import type { Machine, MachineExec, Machines } from './machine.js';
@@ -144,11 +145,11 @@ export function selectionOf({ auth, accounts, comb }: Pick<Config, 'auth' | 'acc
 }
 
 /** A save's switch (#959): `next` now, so the save's check reads as the login that will read; undo() puts the previous one back. changed:
- * accounts.github moved, which kicks a read round once the save applied. */
+ * accounts.github moved, or with none chosen the distros whose login may answer did (#1329), which kicks a read round once the save applied. */
 export function switchSelection(account: GithubAccount, next: GithubSelection): { undo(): void; changed: boolean } {
   const previous = account.selection();
   account.use(next);
-  return { undo: () => account.use(previous), changed: previous.github !== next.github };
+  return { undo: () => account.use(previous), changed: previous.github !== next.github || (next.github === undefined && !isDeepStrictEqual(previous.distros, next.distros)) };
 }
 
 /** The holder's refusal when it is the account's selected login; undefined for gh's bare holder. */
