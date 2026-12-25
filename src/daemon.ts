@@ -14,6 +14,7 @@ import { pathsOf } from './machine.js';
 import { isOpenWork, NO_OPEN_WORK } from './open-work.js';
 import { samePath } from './same-path.js';
 import { SECRET_HEADER } from './secret.js';
+import { clean, CONTROL_CHARACTERS, FORMAT_CHARS } from './start-failure.js';
 import { type LivePty, type OpenWork, type OpenWorkItem, type Signal, type Theme, THEMES } from './types.js';
 
 export { readDaemonPort as daemonPort } from './daemon-files.js';
@@ -59,16 +60,10 @@ const HTTP_OK = 200;
 const HTTP_FORBIDDEN = 403;
 const UI_HEADER = 'x-hive-ui'; // mirrors UI_HEADER in server-facts.ts, which cannot be imported here (it pulls Express into the CLI)
 const HOME_MODE = 0o700; // the home holds the log, the prompts and the credentials
-// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
-const CONTROL_CHARACTERS = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/g; // the line separators too: a title could fake a line of the Quit box (#1201)
-const FORMAT_CHARS = /\p{Cf}/gu; // bidi overrides, zero-width: they could disguise a line of the OS menu
 // hive.log markers (#194): hive.ts's boot line (hive and setup mode), server.ts's POST /stop line, log.ts's ERROR tag
 const BOOT_MARK = ' boot home=';
 const STOP_MARK = 'stop requested';
 const ERROR_LINE = /^\S+ ERROR (.*)$/;
-
-// Text from the daemon or its log, bound for an OS menu line
-const clean = (text: string): string => text.replace(CONTROL_CHARACTERS, '').replace(FORMAT_CHARS, '');
 
 const logPath = (home: string): string => join(home, LOG_FILE);
 const settingsUrl = (port: number): string => `http://127.0.0.1:${port}/settings`;
