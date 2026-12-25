@@ -31,7 +31,7 @@ export const localDeps = (over: Partial<LocalMachineDeps> = {}): LocalMachineDep
 });
 
 /** The local machine over the given deps, with its id, fs, run and info overridden where given. Its env (process.env unless given) is what
- *  info() reads CLAUDE_CONFIG_DIR, CODEX_HOME and PATH from, at its first call. */
+ *  info() reads CLAUDE_CONFIG_DIR, CODEX_HOME and PATH from, at each call. */
 export function fakeMachine({ id, run, fs, info, agents, ...deps }: Partial<Omit<LocalMachineDeps, 'agents'>> & { agents?: readonly AgentAvailability[] } & FakeMachineOverrides = {}): Machine {
   // its exec rebuilds a test exec's rejection as a MachineError; #932: and answers git's top level as the folder asked
   const base = createLocalMachine(localDeps({ ...deps, ...(agents === undefined ? {} : { agents: () => agents }), ...(deps.exec === undefined ? {} : { exec: withToplevel(deps.exec) }) }));

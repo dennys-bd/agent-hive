@@ -8,7 +8,7 @@ import { detectFormatters } from './formatter-detect.js';
 import { candidatesFor, type FormatterPick, pickFormatter } from './formatters.js';
 import { type Machine, pathsOf } from './machine.js';
 import { withMachinePath } from './machine-fs.js';
-import { posixShellEnv } from './posix-shell.js';
+import { NO_GIT, posixShellEnv } from './posix-shell.js';
 import { EDITOR_FILE_MAX, type EditorConfig, FORMAT_TIMEOUT_MS, type FormatLog, type Workspace } from './types.js';
 
 export interface FormatContext {
@@ -72,8 +72,8 @@ function outcomeOf(ran: Ran): { text: string } | { failure: string } {
 }
 
 /** A custom formatter's shell (#749, #631): the user's $SHELL on macOS and Linux, else `posix`, the POSIX shell. On win32 always `posix`:
- *  SHELL there is Git Bash's /usr/bin/bash, an MSYS path node cannot spawn, or unset under cmd and PowerShell. */
-export const customShell = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, posix: string): string =>
+ *  SHELL there is Git Bash's /usr/bin/bash, an MSYS path node cannot spawn, or unset under cmd and PowerShell. Undefined: none (#1319). */
+export const customShell = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, posix: string | undefined): string | undefined =>
   (platform === 'win32' ? undefined : env.SHELL) ?? posix;
 
 // Both kinds run in the base env with the workspace's on top (#738: every run of a workspace gets it). A supported pick is its binary and
@@ -82,9 +82,11 @@ function processOf(pick: FormatterPick, { file, workspace, machine }: Pick<Forma
   const info = machine.info();
   const base = withMachinePath(process.env, info); // #160: the machine's PATH; the host's env as the base is node 8's to replace
   if (pick.kind === 'supported') return launchOf(pick.binary, pick.argv(file), { ...base, ...workspace.env }, info.platform);
+  const shell = customShell(info.platform, base, info.shell);
+  if (shell === undefined) return { failure: NO_GIT };
   // #631: on win32 MSYS leaves the line's arguments as written; the workspace's env still wins, and FILE last
   const env = { ...base, ...posixShellEnv(info.platform), ...workspace.env, FILE: file };
-  return { command: customShell(info.platform, base, info.shell), args: ['-c', pick.command], env };
+  return { command: shell, args: ['-c', pick.command], env };
 }
 
 /** One formatter run on `text` (#749), logged as a run of its console channel: the header, the tool's stderr and, on a failure, the reason in

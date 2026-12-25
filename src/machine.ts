@@ -87,19 +87,22 @@ export interface MachinePty extends Pick<PtyHost, 'write' | 'resize' | 'subscrib
   spawn(spec: RunSpec, handlers: PtyHandlers): PtyHandle; // a write that fails rejects started, as a pty that cannot spawn does
 }
 
-/** The machine's own facts (#158), read once. agents: what boot detected, until 7.4 detects per machine. */
+/** The machine's own facts (#158). agents: what boot detected, until 7.4 detects per machine. */
 export interface MachineInfo {
   platform: NodeJS.Platform;
   arch: string;
   homedir: string;
   tmpdir: string;
   path: string;
-  shell: string; // posixShell().shell
+  shell?: string; // the machine's POSIX shell; absent on a Windows without Git for Windows (#1319). The local machine looks for it on this read
   claudeConfigDir?: string;
   codexHome?: string; // CODEX_HOME, as claudeConfigDir is CLAUDE_CONFIG_DIR (#161)
   copilotHome?: string; // COPILOT_HOME (#878)
   agents: AgentAvailability[];
 }
+
+/** What the local machine lacks to run anything (#1319): the tool, by its command, and where to get it. Its words are the reader's. */
+export interface MachineNeed { tool: 'git'; url: string }
 
 /** A long-lived child with its three pipes (#161): a language server. Node 8.2's remote machine answers not_supported. */
 export type MachineChild = Pick<ChildProcessWithoutNullStreams, 'stdin' | 'stdout' | 'stderr' | 'pid' | 'kill' | 'on' | 'once'>;

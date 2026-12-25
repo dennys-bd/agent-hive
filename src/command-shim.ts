@@ -93,8 +93,10 @@ async function writeAtomically(dir: string, name: string, text: string): Promise
 
 /** Decisions 1, 3 of #800 and 1, 13 of #806: every word's shim written, on win32 with its .cmd twin, then every other file of the folder
  * deleted, so a line removed and saved takes its shim with it. Answers the words; a save rewrites them all, so a change of language
- * reaches every shim (#801). */
-export async function installCommandShims(home: string, config: Pick<SemaphoresConfig, 'comb'>, language: Language, { platform, sh }: ShimInstall): Promise<string[]> {
+ * reaches every shim (#801). With no install (#1319) writes nothing and answers none. */
+export async function installCommandShims(home: string, config: Pick<SemaphoresConfig, 'comb'>, language: Language, install: ShimInstall | undefined): Promise<string[]> {
+  if (install === undefined) return [];
+  const { platform, sh } = install;
   const dir = commandShimDir(home);
   await mkdir(dir, { recursive: true, mode: BIN_MODE });
   const template = await readFile(commandShimSource(), 'utf8');

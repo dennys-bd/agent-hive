@@ -5,7 +5,8 @@ import { hooksPath, PROMPTS_DIR, PROTOCOL_DIR, type ProtocolPaths, protocolFiles
 import { PROTOCOL_KINDS, type ProtocolTexts, protocolTexts } from './protocol.js';
 import { replaceFile } from './replace-file.js';
 import { installShellInit } from './shell-init.js';
-import { posixShell } from './posix-shell.js';
+import { shimInstall } from './shim.js';
+import { type FindShell, findPosixShell } from './posix-shell.js';
 import type { OptionalTool } from './types.js';
 
 // The writers of the Hive's own home, host-only through src/home-*.ts, out of hooks-settings.ts (#159).
@@ -57,15 +58,17 @@ export async function writeWorkspaceProtocol(home: string, workspace: string, pr
 /** The home's runtime files for `port`: prompts/ (the spawn's prompt files), protocol/ (what the agent's protocol flag points at, #167), and each
  * runner's own (#924): Claude's hooks.json and shim, Codex's shim, and shell/ (the terminals' init files, #259). The plugin is not here: each
  * workspace's folder is the render's (#316), and no run loads another (#317). `runners` are the agents boot found; `off` the tools `mcp.off`
- * turns off (#336); `planSidebar` the config's claudePlanSidebar (#1261). */
+ * turns off (#336); `planSidebar` the config's claudePlanSidebar (#1261). With no shell (#1319) the shims and shell/ are left out until a call
+ * finds one; `findShell` is the function and not its answer, since an undefined answer would fall back to the default. */
 export async function prepareHome(
   home: string, port: number, runners: readonly Pick<AgentRunner, 'prepareHome'>[],
-  off: readonly OptionalTool[], planSidebar: boolean,
+  off: readonly OptionalTool[], planSidebar: boolean, findShell: FindShell = findPosixShell,
 ): Promise<{ hooksPath: string; promptsDir: string; protocol: ProtocolPaths }> {
   const promptsDir = join(home, PROMPTS_DIR);
   await mkdir(promptsDir, { recursive: true, mode: HOME_MODE }); // first: it creates the home with this user's mode
-  for (const runner of runners) await runner.prepareHome(home, port, planSidebar);
-  await installShellInit(home, { platform: process.platform, sh: posixShell().shell }); // #259: after the runners' shims, which its functions call; #645: the profile's sh.exe
+  const install = shimInstall(process.platform, findShell()); // once: the shims and the functions that call them name one shell
+  for (const runner of runners) await runner.prepareHome(home, port, planSidebar, install);
+  await installShellInit(home, install); // #259: after the runners' shims, which its functions call; #645: the profile's sh.exe
   const protocol = await writeProtocol(home, off);
   return { hooksPath: hooksPath(home), promptsDir, protocol };
 }

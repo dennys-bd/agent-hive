@@ -121,7 +121,7 @@ function startHelper(t: TestContext, args: readonly string[], env: NodeJS.Proces
 }
 
 // The lane's env with HOME and USERPROFILE at `home`: homedir() reads HOME on POSIX and USERPROFILE on win32. PATH stays the lane's own:
-// on win32, infoOf's posixShell finds Git's sh.exe through it
+// on win32, infoOf's findPosixShell finds Git's sh.exe through it
 function helperEnv(home: string): NodeJS.ProcessEnv {
   const kept = Object.entries(process.env).filter(([name]) => !['HOME', 'USERPROFILE'].includes(name.toUpperCase()));
   return { ...Object.fromEntries(kept), HOME: home, USERPROFILE: home };
