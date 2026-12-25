@@ -172,6 +172,25 @@ test('DELETE closes the terminal and answers once it exited; with none open it i
   await until(() => r.events.length === 1);
 });
 
+test('a POST while a DELETE waits for the exit opens a new terminal after it, for the same tool or another (#1338)', async (t) => {
+  for (const tool of ['git', 'node']) {
+    const r = await rig(t);
+    const first = await call(r, 'POST', 'wsl:A', 'git');
+    const closed = call(r, 'DELETE', 'wsl:A');
+    await until(() => r.ptys[0]?.killed === 1);
+    let isAnswered = false;
+    const next = call(r, 'POST', 'wsl:A', tool).then((answer) => { isAnswered = true; return answer; });
+    await sleep(30);
+    assert.equal(isAnswered, false, 'the dying terminal is never handed out');
+    r.ptys[0]?.exit(1);
+    assert.equal((await closed).status, 200);
+    const { status, body } = await next;
+    assert.equal(status, 200);
+    assert.notEqual(body.ptyId, first.body.ptyId);
+    assert.equal(r.ptys.length, 2);
+  }
+});
+
 test('close() ends the open terminals, waits for them, sends no event and lets no other open (#1338)', async (t) => {
   const r = await rig(t);
   await call(r, 'POST', 'wsl:A', 'git');

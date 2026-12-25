@@ -34,7 +34,8 @@ export interface DistroInstalls {
   close(): Promise<void>; // the quit's: every terminal ended, none opened after it
 }
 
-interface OpenInstall { tool: InstallTool; ptyId: string; exited: Promise<void> }
+// isEnding: a DELETE killed it and its exit has not come yet, so no page may be handed it
+interface OpenInstall { tool: InstallTool; ptyId: string; exited: Promise<void>; isEnding?: true }
 // The module's process state: what is open, one per distro, and each distro's last opening, which the next one waits for
 interface Held extends DistroInstallDeps { open: Map<MachineId, OpenInstall>; turns: Map<MachineId, Promise<unknown>>; isClosing: boolean }
 
@@ -53,7 +54,7 @@ async function readAgain(h: Held, machine: MachineId, isNodeInstalled: boolean):
   const lacksNode = ({ machines }: MachinesAnswer): boolean => machines.some((m) => m.id === machine && (m.status === NODE_MISSING || m.status === NODE_OLD));
   try {
     const first = await read();
-    const answer = isNodeInstalled && lacksNode(first) ? await read() : first;
+    const answer = isNodeInstalled && !h.isClosing && lacksNode(first) ? await read() : first;
     if (!h.isClosing) h.onRead({ type: 'machines', machine, ...answer });
   } catch (err) {
     h.log.error(`install ${machine}: the machines were not read again: ${errorMessage(err)}`);
@@ -79,9 +80,14 @@ function start(h: Held, machine: MachineId, tool: InstallTool, command: string):
   return ptyId;
 }
 
+const CLOSING: Refusal = { status: HTTP_UNAVAILABLE, message: 'closing' };
+
 async function openInstall(h: Held, machine: MachineId, tool: InstallTool): Promise<{ ptyId: string } | Refusal> {
+  if (h.isClosing) return CLOSING;
   const words = { distro: distroOf(machine) };
   const language = h.machines.language();
+  const last = h.open.get(machine);
+  if (last?.isEnding) await last.exited;
   const current = h.open.get(machine);
   if (current?.tool === tool) return { ptyId: current.ptyId }; // also how a reloaded page finds it again
   if (current !== undefined) {
@@ -92,7 +98,7 @@ async function openInstall(h: Held, machine: MachineId, tool: InstallTool): Prom
     const url = install?.url ?? '';
     return { status: HTTP_CONFLICT, message: tIn(language, 'install.distro.pageOnly', { ...words, tool, url }), code: INSTALL_PAGE_ONLY, machine, url };
   }
-  if (h.isClosing) return { status: HTTP_UNAVAILABLE, message: 'closing' }; // read after the last await, so nothing opens once close() looked
+  if (h.isClosing) return CLOSING; // read after the last await, so nothing opens once close() looked
   return { ptyId: start(h, machine, tool, install.command) };
 }
 
@@ -111,7 +117,13 @@ async function postInstall(h: Held, machine: MachineId, tool: unknown): Promise<
 async function deleteInstall({ open, ptys }: Held, machine: MachineId): Promise<{ ok: true } | Refusal> {
   const current = open.get(machine);
   if (current === undefined) return { status: HTTP_NOT_FOUND, message: 'no install is open there' };
-  ptys.kill(current.ptyId);
+  open.set(machine, { ...current, isEnding: true }); // before the kill: a pty may exit inside it, which takes the entry away
+  try {
+    ptys.kill(current.ptyId);
+  } catch (err) {
+    open.set(machine, current); // it still runs: a page can find it again
+    throw err;
+  }
   await current.exited;
   return { ok: true };
 }
@@ -148,7 +160,7 @@ async function closeAll(h: Held): Promise<void> {
       h.ptys.kill(ptyId);
       await exited;
     } catch (err) {
-      h.log.error(`install on ${machine}: ${errorMessage(err)}`); // one that cannot be killed never holds the rest of a Quit
+      h.log.error(`install on ${machine}: ${errorMessage(err)}`); // a kill that throws has no exit to wait for
     }
   }));
 }

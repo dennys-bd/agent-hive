@@ -1814,8 +1814,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     backoffs.close(); // #805: no retry outlives the server
     treeWatch.close(); // #502: no watcher, poll or lease timer outlives the server
     keepAwake.stop(); // #226: no power assertion outlives the server
-    await distroInstalls.close(); // #1338: outside the pool, and before the registry closes the distros' machines
-    await pool.killAll(); // children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
+    await Promise.all([distroInstalls.close(), pool.killAll()]); // #1338: the installs' terminals are outside the pool; children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
     registry.close(); // #945: no distro's helper outlives the Hive; after the kills, as the decision orders
     semaphores?.stop(); // #798: no sweep outlives the server; after the kills, whose exits free permits and could re-arm it
     await shimsInstall; // #800: no install writes into a home that is going away
