@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
@@ -7,7 +8,8 @@ import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { configuredTheme, daemonEnv, daemonPort, daemonStatus, DaemonBootError, ensureDaemon, lastLogError, probe, livePtys, setSignal, stopDaemon, workToStop } from '../src/daemon.js';
-import { acquireLock, pidExists, readDaemonSecret, readLockPid, releaseLock, writeDaemonPort, writeDaemonSecret } from '../src/daemon-files.js';
+import { acquireLock, pidExists, readDaemonSecret, readLockPid, releaseLock, WAIT_MS, writeDaemonPort, writeDaemonSecret } from '../src/daemon-files.js';
+import { BOOT_ERROR_FILE } from '../src/daemon-boot-error.js';
 import { hiveHome } from '../src/home.js';
 import { createLogger } from '../src/log.js';
 import { newSecret, SECRET_HEADER } from '../src/secret.js';
@@ -346,9 +348,76 @@ test('ensureDaemon rejects with the log tail when the daemon exits before answer
   assert.match(err.message, /"comb\.flows\[0\]\.stages" must be a non-empty array/, 'the log tail is the diagnosis');
   assert.equal(typeof err.pid, 'number', 'the child it spawned');
   assert.ok(err.pid !== undefined && !pidExists(err.pid), 'that child exited: the pid is the child\'s, not this process\'s');
+  assert.equal(err.outcome, 'exited');
+  assert.deepEqual(err.failure?.reason, { kind: 'config', key: 'config.problem.nonEmptyArray', values: { field: 'comb.flows[0].stages' } }, 'the daemon\'s own reason (#1321)');
+  assert.equal(existsSync(join(home, BOOT_ERROR_FILE)), false, 'its record was taken');
   assert.equal(daemonPort(home), undefined, 'it never bound');
   await nextBootTakes(home); // the failed boot released its lock (#479)
   assert.equal(existsSync(join(home, 'hive.secret')), false, 'the failed boot removed its secret (#467)');
+});
+
+const failed = (start: Promise<unknown>): Promise<DaemonBootError> => start.then(() => assert.fail('it started'), (err: unknown) => {
+  assert.ok(err instanceof DaemonBootError, String(err));
+  return err;
+});
+
+test('a daemon that dies and leaves no record has no failure to show (#1321)', async (t) => {
+  const { home } = await bootableHome(t, { stages: 'nope' });
+  await mkdir(join(home, `${BOOT_ERROR_FILE}.tmp`)); // the record's temp file cannot be made: a folder is there
+  const err = await failed(bootTracked(t, home));
+  assert.deepEqual([err.outcome, err.failure, err.pending], ['exited', undefined, undefined]);
+});
+
+test('what throws before there is a daemon is a DaemonBootError with its own message (#1321)', async (t) => {
+  const file = join(await tempDir(t, 'daemon-'), 'file');
+  await writeFile(file, '');
+  const err = await failed(ensureDaemon(join(file, 'home')));
+  assert.deepEqual([err.outcome, err.pid, err.failure], ['notSpawned', undefined, { message: err.message }]);
+});
+
+test('with a live pending pid nothing is spawned, and the daemon that comes up is the answer (#1321)', async (t) => {
+  const home = await tempHome(t);
+  const port = await listener(t, { configured: true, home });
+  const start = ensureDaemon(home, undefined, process.pid);
+  await sleep(300); // past the first poll, which found nothing
+  const secret = record(home, port);
+  assert.deepEqual(await start, { port, secret });
+  assert.equal(existsSync(join(home, 'hive.log')), false, 'a spawn opens hive.log');
+});
+
+test('a pending pid still alive after the wait times out with the same pid pending (#1321)', async (t) => {
+  const home = await tempHome(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const start = failed(ensureDaemon(home, undefined, process.pid));
+  await sleep(300);
+  t.mock.timers.tick(WAIT_MS);
+  const err = await start;
+  assert.deepEqual([err.outcome, err.pending, err.pid], ['timeout', process.pid, undefined], 'no pid: this call started none to end');
+  assert.match(err.message, /^Agent Hive não subiu \(veja /);
+});
+
+test('a pending pid that dies while waited for gives its record (#1321)', async (t) => {
+  const home = await tempHome(t);
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => undefined, 1000)'], { stdio: 'ignore', windowsHide: true });
+  t.after(() => killQuietly(child.pid));
+  await writeFile(join(home, BOOT_ERROR_FILE), JSON.stringify({ pid: child.pid, message: 'gone' }));
+  const err = await failed(ensureDaemon(home, undefined, child.pid));
+  assert.deepEqual([err.outcome, err.failure, err.pending], ['exited', { message: 'gone' }, undefined]);
+});
+
+test('a pending pid already gone is ignored: a daemon is spawned (#1321)', async (t) => {
+  const { home } = await bootableHome(t, { stages: 'nope' });
+  const { pid } = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });
+  const err = await failed(ensureDaemon(home, undefined, pid));
+  t.after(() => killQuietly(err.pid));
+  assert.equal(err.outcome, 'exited');
+  assert.ok(err.pid !== undefined && err.pid !== pid, 'the child of this call');
+});
+
+test('lastLogError skips an update\'s ERROR and answers the one before it (#1321)', () => {
+  const update = logLine('ERROR', 'update: No published versions on GitHub');
+  assert.equal(lastLogError(logText(BOOT, logLine('ERROR', 'the reason'), update)), 'the reason');
+  assert.equal(lastLogError(logText(BOOT, update)), undefined);
 });
 
 test('lastLogError: the last ERROR after the last boot line; none without one, after a requested stop, or before that boot; the whole file without a boot line; control and format characters stripped (#194)', () => {

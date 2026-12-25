@@ -7,6 +7,7 @@ import { join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE } from './config.js';
+import { type BootFailure, failureOf, takeBootError } from './daemon-boot-error.js';
 import { appCacheDir, copyName, extractedLaunch, isAppImage, type Launch, withoutMount } from './daemon-appimage.js';
 import { lockAgeMs, pidExists, readDaemonPort, readDaemonSecret, readLockPid, WAIT_MS } from './daemon-files.js';
 import { LOG_FILE } from './log.js';
@@ -14,7 +15,7 @@ import { pathsOf } from './machine.js';
 import { isOpenWork, NO_OPEN_WORK } from './open-work.js';
 import { samePath } from './same-path.js';
 import { SECRET_HEADER } from './secret.js';
-import { clean, CONTROL_CHARACTERS, FORMAT_CHARS } from './start-failure.js';
+import { clean, CONTROL_CHARACTERS, FORMAT_CHARS, isUpdateLine } from './start-failure.js';
 import { type LivePty, type OpenWork, type OpenWorkItem, type Signal, type Theme, THEMES } from './types.js';
 
 export { readDaemonPort as daemonPort } from './daemon-files.js';
@@ -32,14 +33,30 @@ export interface StartedDaemon extends DaemonAddress {
   pid?: number;
 }
 
-/** A boot that did not answer: the child died, or WAIT_MS passed with it still running. `pid` is the child it spawned, so a caller that
- *  must not leave it behind can end it (#786). */
+export type BootOutcome = 'timeout' | 'exited' | 'notSpawned';
+
+/** How a start ended without a daemon (#1321). `pid`: the child it spawned, so a caller that must not leave it behind can end it (#786).
+ *  `failure`: what the daemon said before it died, or why it was not spawned. `pending`, with timeout only: the pid the next try waits for. */
+export interface BootEnd {
+  outcome: BootOutcome;
+  pid?: number;
+  failure?: BootFailure;
+  pending?: number;
+}
+
+/** A start that gave no daemon: nothing was spawned, the child died, or WAIT_MS passed with it still running. */
 export class DaemonBootError extends Error {
+  readonly outcome: BootOutcome;
   readonly pid: number | undefined;
-  constructor(message: string, pid: number | undefined, options?: ErrorOptions) {
+  readonly failure: BootFailure | undefined;
+  readonly pending: number | undefined;
+  constructor(message: string, { outcome, pid, failure, pending }: BootEnd, options?: ErrorOptions) {
     super(message, options);
     this.name = 'DaemonBootError';
+    this.outcome = outcome;
     this.pid = pid;
+    this.failure = failure;
+    this.pending = pending;
   }
 }
 
@@ -216,29 +233,58 @@ function rivalHolds(home: string, child: number | undefined): boolean {
   return pid !== undefined && pid !== child && pidExists(pid) && lockAgeMs(home) < WAIT_MS;
 }
 
+function notSpawned(cause: unknown, pid?: number): DaemonBootError {
+  const err = cause instanceof Error ? cause : new Error(String(cause));
+  return new DaemonBootError(err.message, { outcome: 'notSpawned', pid, failure: failureOf(err) }, { cause: err });
+}
+
+// The tail is the CLI's diagnosis; the window reads the other fields (#1321)
+const bootFailed = (home: string, end: BootEnd): DaemonBootError => new DaemonBootError(`Agent Hive não subiu (veja ${logPath(home)})\n${logTail(logPath(home))}`, end);
+
+function spawnedDaemon(home: string, locale?: string): ChildProcess {
+  try {
+    return spawnDaemon(home, locale);
+  } catch (err) {
+    throw notSpawned(err);
+  }
+}
+
 // hive.port is polled, not a port chosen here: the daemon binds its last port or one the OS picks and records it after the bind (#466)
 async function startDaemon(home: string, locale?: string): Promise<StartedDaemon> {
-  const child = spawnDaemon(home, locale);
+  const child = spawnedDaemon(home, locale);
   let exited = false;
   let spawnError: DaemonBootError | undefined;
-  // wrapped here, so every rejection of startDaemon has one shape and carries the pid the child had (#786)
-  child.once('error', (err) => { spawnError = new DaemonBootError(err.message, child.pid, { cause: err }); exited = true; });
+  child.once('error', (err) => { spawnError = notSpawned(err, child.pid); exited = true; });
   child.once('exit', () => { exited = true; });
   child.unref();
   const gone = (): boolean => exited && !rivalHolds(home, child.pid);
   const daemon = await pollFor(() => ourDaemon(home), gone);
   if (daemon !== undefined) return exited ? daemon : { ...daemon, pid: child.pid }; // exited: the rival's daemon answered, not the one started here
-  // The child died (a config error is already in the log) or 30 s passed (left running: it may still come up). The tail is the diagnosis;
-  // the pid lets a caller that must not leave the child behind end it (#786).
-  throw spawnError ?? new DaemonBootError(`Agent Hive não subiu (veja ${logPath(home)})\n${logTail(logPath(home))}`, child.pid);
+  if (spawnError !== undefined) throw spawnError;
+  if (gone()) throw bootFailed(home, { outcome: 'exited', pid: child.pid, failure: takeBootError(home, child.pid) });
+  // 30 s passed and a daemon is left running, this child or the rival that took the lock: it may still come up, and the next try waits for it.
+  // A rival older than rivalHolds' age limit (#479) ends above instead, as "already running"
+  throw bootFailed(home, { outcome: 'timeout', pid: child.pid, pending: exited ? readLockPid(home) : child.pid });
+}
+
+// A daemon an earlier start gave up on that is still opening (#1321): a second one would only lose the lock to it. Its pid is `pending`, never
+// `pid`, which names a child of this call
+async function awaitPending(home: string, pending: number): Promise<StartedDaemon> {
+  const gone = (): boolean => !pidExists(pending);
+  const daemon = await pollFor(() => ourDaemon(home), gone);
+  if (daemon !== undefined) return daemon;
+  if (gone()) throw bootFailed(home, { outcome: 'exited', failure: takeBootError(home, pending) });
+  throw bootFailed(home, { outcome: 'timeout', pending });
 }
 
 /** The daemon of `home` on the port hive.port names: found (no pid) or started (with its pid) (#466). Nothing of ours there, whether the
  *  port is refused, foreign or another home's, starts one. `locale` is the viewer's (#242) and reaches only a daemon started here; one
- *  already running keeps the language it booted with. */
-export async function ensureDaemon(home: string, locale?: string): Promise<StartedDaemon> {
+ *  already running keeps the language it booted with. `pending` is the pid a DaemonBootError left to wait for (#1321): while it lives,
+ *  nothing is started. Rejects with a DaemonBootError. */
+export async function ensureDaemon(home: string, locale?: string, pending?: number): Promise<StartedDaemon> {
   const daemon = await ourDaemon(home);
-  return daemon ?? startDaemon(home, locale);
+  if (daemon !== undefined) return daemon;
+  return pending !== undefined && pidExists(pending) ? awaitPending(home, pending) : startDaemon(home, locale);
 }
 
 // GET /ptys on our daemon (#193, #192, #570): the answer's status and its JSON object ({} when not ok or not an object); undefined when nothing
@@ -326,23 +372,25 @@ export const setSignal = (home: string, signal: Signal): Promise<void> => postTo
 
 
 /** Why the daemon that last booted into this log is gone (#194): the message of the last ERROR line after the last boot line (the whole
- *  text when there is none), for an OS menu line. undefined when there is none, or when the stop was requested. */
+ *  text when there is none), for an OS menu line. undefined when there is none, or when the stop was requested. An update's line is never
+ *  the reason (#1321). */
 // ponytail: a daemon killed by a signal, or one that died without logging an ERROR (run.ts's fatal boot error is a plain stderr line),
 // shows the last runtime error or none. A crash marker written by run.ts would close that gap if it matters.
+// hive.boot-error (#1321) closes it for a start the viewer waited for.
 export function lastLogError(log: string): string | undefined {
-  const lines = log.split('\n');
+  const lines = log.split('\n').filter((line) => !isUpdateLine(line));
   const run = lines.slice(lines.map((line) => line.includes(BOOT_MARK)).lastIndexOf(true) + 1); // -1 + 1: the whole text
   if (run.some((line) => line.includes(STOP_MARK))) return undefined;
   const message = run.map((line) => ERROR_LINE.exec(line)?.[1]).filter((m): m is string => m !== undefined).at(-1);
   return message === undefined ? undefined : clean(message);
 }
 
-// lastLogError of this home's hive.log; none when the file is missing or unreadable
-function logError(home: string): string | undefined {
+/** This home's hive.log; '' when it is missing or unreadable. */
+export function readHiveLog(home: string): string {
   try {
-    return lastLogError(readFileSync(logPath(home), 'utf8'));
+    return readFileSync(logPath(home), 'utf8');
   } catch {
-    return undefined;
+    return '';
   }
 }
 
@@ -350,7 +398,7 @@ function logError(home: string): string | undefined {
 export async function daemonStatus(home: string): Promise<DaemonStatus> {
   try {
     const daemon = await ourDaemon(home);
-    if (daemon === undefined) return { state: 'stopped', reason: logError(home) };
+    if (daemon === undefined) return { state: 'stopped', reason: lastLogError(readHiveLog(home)) };
     const res = await fetch(settingsUrl(daemon.port), { headers: secretHeaders(daemon.secret), signal: AbortSignal.timeout(STOP_TIMEOUT_MS), redirect: 'error' });
     const body: unknown = await res.json().catch(() => undefined);
     const { configured, error } = (typeof body === 'object' && body !== null ? body : {}) as { configured?: unknown; error?: unknown };
