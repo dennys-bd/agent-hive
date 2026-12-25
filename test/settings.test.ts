@@ -1474,3 +1474,20 @@ test('POST /settings refuses a fork whose original or origin is on a GitLab host
   await git('remote', 'set-url', 'origin', 'https://gitlab.com/me/app.git');
   assert.deepEqual(await json(postSettings(base, fork([]))), { error: 'hive: forks on GitLab are not supported' }, 'gitlab.com is GitLab with no list');
 });
+
+test('POST /settings refuses a workspaceRenames that names no saved workspace and leaves the config file as it was; a good one saves (#1326)', async (t) => {
+  const { base, home, repo } = await start(t);
+  assert.equal((await postSettings(base, BODY)).status, 200);
+  const before = await readFile(configFile(home), 'utf8');
+  const refused = await postSettings(base, { ...BODY, workspaceRenames: { nope: 'x' } });
+  assert.deepEqual([refused.status, await refused.json()], [400, { error: 'workspaceRenames: nope is not a saved workspace' }]);
+  assert.equal(await readFile(configFile(home), 'utf8'), before);
+  const [saved] = workspacesAt(repo);
+  const renamed = await postSettings(base, {
+    ...BODY, workspaces: [{ ...saved, name: 'app' }], workspaceRenames: { [saved.name]: 'app' },
+    sources: [{ ...GITHUB_ENTRY, taskProps: { defaults: { workspace: 'app', auto: true, entry: { flow: 'main' } }, rules: [] } }],
+  });
+  assert.equal(renamed.status, 200, await renamed.text());
+  const written = JSON.parse(await readFile(configFile(home), 'utf8')) as Config & { workspaceRenames?: unknown };
+  assert.deepEqual([written.comb.workspaces.map((w) => [w.name, w.machine, w.path]), written.workspaceRenames], [[['app', 'local', repo]], undefined]);
+});

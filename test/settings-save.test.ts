@@ -4,9 +4,9 @@ import { execFile } from 'node:child_process';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageMovesOf, stageRenamesOf, strandedMessage, strandedTasks, workspacesRefusal } from '../src/settings-save.js';
+import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageMovesOf, stageRenamesOf, strandedMessage, strandedTasks, workspaceRenamesRefusal, workspacesRefusal } from '../src/settings-save.js';
 import { AGENT_TIERS_DEFAULT, CLEAN_EXPERIMENT_DEFAULTS } from '../src/types.js';
-import type { AccountsConfig, Flow, SourceConfig, Stage, Task, Workspace } from '../src/types.js';
+import type { AccountsConfig, Flow, SourceConfig, Stage, State, Task, Workspace } from '../src/types.js';
 import { CONFIG_FILE, parseConfig } from '../src/config.js';
 import type { MachineFor } from '../src/machine.js';
 import { NOT_SUPPORTED, unavailableMachine } from '../src/machines.js';
@@ -87,6 +87,18 @@ test('a workspace on an unavailable machine is skipped when the save keeps it un
   assert.deepEqual(await workspacesRefusal(kept, machineFor), unavailable, 'a first setup: new');
   const moved = configOf([at('hive', '/home/u/r', 'local'), at('docs', '/home/u/elsewhere', 'wsl:Y')]);
   assert.deepEqual(await workspacesRefusal(moved, machineFor, live), unavailable, 're-pathed: changed');
+});
+
+test('a workspace with a running worker cannot go to another machine at the same path, as a rename that reuses its name would have it (#1326)', async () => {
+  const machineFor: MachineFor = (w) => (w.machine === 'local' ? host : fakeWsl(w.machine === 'wsl:X' ? 'X' : 'Y', { fs: { realpath: slashless } }));
+  const state: State = {
+    ...initialState(1), workers: [{ id: 's1', status: 'working', sessionId: 'u1', activityId: 'local:api' }],
+    activities: [{ id: 'local:api', kind: 'local', workspace: 'api' }],
+  };
+  const live = { config: configOf([at('api', '/home/u/r', 'wsl:X')]), state };
+  const next = configOf([at('old', '/home/u/other', 'wsl:X'), at('api', '/home/u/r', 'wsl:Y')]);
+  assert.deepEqual(await workspacesRefusal(next, machineFor, live), { status: 409, message: 'workspace api has a running worker' });
+  assert.equal(await workspacesRefusal(live.config, machineFor, live), undefined, 'kept where it is');
 });
 
 const TWO: Flow[] = [
@@ -209,4 +221,22 @@ test('a save keeps the saved variableDefinitions whatever the body says (#1262)'
   await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, variableDefinitions: { e2e: { type: 'text' } } })));
   const body = { prefix: 'HIVE', variableDefinitions: {} } as Parameters<typeof configFrom>[1];
   assert.deepEqual((await configFrom(home, body)).variableDefinitions, { e2e: { type: 'text' } });
+});
+
+test('workspaceRenamesRefusal names the first problem of the map, takes a swap, and has nothing to say with no saved file or a malformed list (#1326)', () => {
+  const rows = (...names: string[]) => names.map((name) => ({ name }));
+  const bad = (renames: unknown, sent: unknown, message: string): void =>
+    assert.deepEqual(workspaceRenamesRefusal(renames, sent, ['hive', 'site']), { status: 400, message }, JSON.stringify(renames));
+  bad(['hive'], rows('hive'), 'workspaceRenames must map workspace names to workspace names');
+  bad({ hive: 3 }, rows('hive'), 'workspaceRenames must map workspace names to workspace names');
+  bad({ nope: 'x' }, rows('x'), 'workspaceRenames: nope is not a saved workspace');
+  bad({ hive: 'app' }, rows('site'), 'workspaceRenames: app is not a workspace of this config');
+  bad({ hive: 'app', site: 'app' }, rows('app'), 'workspaceRenames: hive and site both rename to app');
+  bad({ hive: 'app' }, undefined, 'workspaceRenames: app is not a workspace of this config'); // a body with no workspaces keeps the saved ones
+  assert.equal(workspaceRenamesRefusal({ hive: 'site', site: 'hive' }, rows('site', 'hive'), ['hive', 'site']), undefined, 'a swap');
+  assert.equal(workspaceRenamesRefusal({ hive: 'app' }, rows('app', 'hive'), ['hive', 'site']), undefined, 'the old name on a new workspace');
+  assert.equal(workspaceRenamesRefusal({}, rows('hive'), ['hive']), undefined);
+  assert.equal(workspaceRenamesRefusal(undefined, rows('hive'), ['hive']), undefined);
+  assert.equal(workspaceRenamesRefusal({ nope: 'x' }, rows('x'), undefined), undefined, 'no saved file: ignored');
+  for (const sent of ['x', [null], [{ name: 3 }]]) assert.equal(workspaceRenamesRefusal({ nope: 'x' }, sent, ['hive']), undefined, 'the parser names a malformed list');
 });

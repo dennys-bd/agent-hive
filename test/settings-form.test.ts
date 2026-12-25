@@ -96,7 +96,7 @@ test('draftFrom fills every field as strings from a github config, and defaults 
   assert.deepEqual([github.closeSessionTab, github.closeStageTab, github.closeSessionTabNotice, github.closeStageTabNotice], ['sleep', 'sleep', false, false], 'the saved choices (#614)');
   assert.deepEqual(github.sources.map(withoutId), [{ ...GH_ROW, taskProps: { ...GH_ROW.taskProps, defaults: { ...GH_ROW.taskProps.defaults, entry: { flowId: github.flows[0].id } } }, switchAt: github.stages[1].id }], 'switchAt as the dev stage draft\'s id (#30)');
   const [work] = github.sources;
-  assert.deepEqual(github.workspaces.map(withoutId), [{ name: 'hive', path: '/repo', env: [], ...NO_SETUP }]);
+  assert.deepEqual(github.workspaces.map(withoutId), [{ name: 'hive', savedName: 'hive', path: '/repo', env: [], ...NO_SETUP }]);
   assert.deepEqual(github.commands.map((c) => ({ ...withoutId(c), env: c.env.map(withoutId), impls: c.impls.map(withoutId) })), [
     { name: 'Run Frontend', impls: [{ workspace: github.workspaces[0].id, command: FRONT_LINE }], menu: true, env: [{ name: 'PORT', value: '5173' }, { name: 'HOST', value: 'localhost' }], timeout: '' },
   ], 'comb.commands over the workspace rows: env as rows, in order, each line\'s workspace as a row id (#300, #348, #511, #755)');
@@ -119,7 +119,7 @@ test('draftFrom fills every field as strings from a github config, and defaults 
   const empty = draftFrom(info(undefined, false));
   assert.deepEqual({ ...empty, flows: empty.flows.map(withoutId), workspaces: empty.workspaces.map(withoutId), sources: empty.sources.map(withoutId) }, {
     hiveSource: true, createIn: 'hive',
-    prefix: 'HIVE', workspaces: [{ name: '', path: '', env: [], ...NO_SETUP }], commands: [], commandSemaphores: [], editor: EDITOR_DEFAULTS, sources: [{ ...GH_ROW, name: '', savedName: '', owner: '@me', number: '', epics: 'show', epicFollows: 'aheadThenBehind', taskProps: { defaults: { workspace: '', auto: true, entry: { flowId: empty.flows[0].id } }, rules: [] } }],
+    prefix: 'HIVE', workspaces: [{ name: '', savedName: '', path: '', env: [], ...NO_SETUP }], commands: [], commandSemaphores: [], editor: EDITOR_DEFAULTS, sources: [{ ...GH_ROW, name: '', savedName: '', owner: '@me', number: '', epics: 'show', epicFollows: 'aheadThenBehind', taskProps: { defaults: { workspace: '', auto: true, entry: { flowId: empty.flows[0].id } }, rules: [] } }],
     flows: [{ name: 'main' }], stages: [], transitions: [], language: 'en', branch: '', baseBranch: '', budgetHour: '', budgetDay: '', rules: [], auth: 'cli', onClose: 'menuBar',
     deleteActivity: DELETE_ACTIVITY_DEFAULTS, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, shutdownIdleMinutes: String(SHUTDOWN_IDLE_DEFAULT), approvalMinutes: String(APPROVAL_MINUTES_DEFAULT), rateLimitWaitMinutes: String(RATE_LIMIT_WAIT_DEFAULT), showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, theme: 'system', terminalFont: '', trustedDomains: [], gitlabHosts: [], consoleLines: String(CONSOLE_LINES_DEFAULT), shortcuts: {},
     defaultAgent: 'claude', // DEFAULT_AGENT on a first run (#516)
@@ -190,6 +190,7 @@ test('toSettingsBody emits only filled keys, keeps stage and rule order, and rea
     auth: { github: 'api' },
     sources: [{ name: 'work', qualifyId: false, type: 'github', owner: 'acme', number: 6, filter: [], taskProps: FIXED, ...EPICS }],
     renames: {},
+    workspaceRenames: {},
     flows: CONFIG.comb.flows,
     budget: { maxTokensPerHour: 50_000 }, usageRules: CONFIG.usageRules, language: 'pt', baseBranch: 'develop', onClose: 'quit',
     deleteActivity: { session: true, transcripts: true, nonAutoTasks: true },
@@ -350,9 +351,9 @@ test('no sources: a Comb saved without sources drafts none, and the body carries
 test('the workspaces: the saved rows, else one row named after the proposed folder, else one empty row; every row needs a valid name and a folder, names unique, checked on the general tab after the limits; sent trimmed (#179)', () => {
   setLanguage('pt');
   const rows = (d: SettingsDraft) => d.workspaces.map(({ id: _id, env: _env, ...p }) => p);
-  assert.deepEqual(rows(draftFrom({ ...info(undefined, false), proposedWorkspace: '/work/My App!' })), [{ name: 'My-App-', path: '/work/My App!', ...NO_SETUP }]);
-  assert.deepEqual(rows(draftFrom({ ...info(CONFIG, false), proposedWorkspace: '/work/app' })), [{ name: 'hive', path: '/repo', ...NO_SETUP }], 'a saved config wins over the proposal');
-  assert.deepEqual(rows(draftFrom(info(undefined, false))), [{ name: '', path: '', ...NO_SETUP }]);
+  assert.deepEqual(rows(draftFrom({ ...info(undefined, false), proposedWorkspace: '/work/My App!' })), [{ name: 'My-App-', savedName: '', path: '/work/My App!', ...NO_SETUP }]);
+  assert.deepEqual(rows(draftFrom({ ...info(CONFIG, false), proposedWorkspace: '/work/app' })), [{ name: 'hive', savedName: 'hive', path: '/repo', ...NO_SETUP }], 'a saved config wins over the proposal');
+  assert.deepEqual(rows(draftFrom(info(undefined, false))), [{ name: '', savedName: '', path: '', ...NO_SETUP }]);
   const valid = { ...draftFrom(info(CONFIG)), transitions: [] };
   const site = { ...emptyWorkspace(), name: 'site', path: '/site' };
   assert.equal(validateSettings({ ...valid, workspaces: [...valid.workspaces, site] }), undefined);
@@ -541,7 +542,7 @@ test('a renamed source row (#278): savedName holds the loaded name, the body sen
 test('a workspace row carries its worktree setup as typed and its timeout per step as a timeout text; a blank field sends no key (#299, #511)', () => {
   const setup = 'COPY .env\nRUN pnpm install\n';
   const saved = draftFrom(info({ ...CONFIG, comb: { ...CONFIG.comb, workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', setup, setupTimeout: '5m' }] } }));
-  assert.deepEqual(saved.workspaces.map(withoutId), [{ name: 'hive', path: '/repo', env: [], setup, setupTimeout: '5m', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: '4000', benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', nestedRepos: [], notNestedRepos: [] }]);
+  assert.deepEqual(saved.workspaces.map(withoutId), [{ name: 'hive', savedName: 'hive', path: '/repo', env: [], setup, setupTimeout: '5m', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: '4000', benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', nestedRepos: [], notNestedRepos: [] }]);
   assert.deepEqual(toSettingsBody({ ...saved, workspaces: [{ ...saved.workspaces[0], setupTimeout: ' 10m ' }] }).workspaces, [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', setup, setupTimeout: '10m' }], 'as typed: the line numbers the server names are the textarea\'s');
   assert.deepEqual(toSettingsBody({ ...saved, workspaces: [{ ...saved.workspaces[0], setup: ' \n ', setupTimeout: '' }] }).workspaces, [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }]);
 });
@@ -925,4 +926,16 @@ test('parseConfig accepts the body a clickup source goes back as (#1247)', () =>
   const config: Config = { ...CONFIG, comb: { ...CONFIG.comb, sources: [GITHUB_SOURCE, CLICKUP_SAVED], flows: mainFlows(stages, TRANSITIONS) } };
   const { sources } = toSettingsBody(draftFrom(info(config)));
   assert.deepEqual(parseConfig({ ...config, comb: { ...config.comb, sources } }).comb.sources, config.comb.sources);
+});
+
+test('a renamed workspace row (#1326): the body maps the loaded name to the trimmed new one; a new row renames nothing; a swap is one map', () => {
+  const saved = draftFrom(info(CONFIG));
+  const [hive] = saved.workspaces;
+  assert.equal(hive.savedName, 'hive');
+  assert.deepEqual(toSettingsBody(saved).workspaceRenames, {}, 'nothing renamed: always sent, empty');
+  const added = { ...emptyWorkspace(saved.workspaces), name: 'site', path: '/site' };
+  assert.deepEqual(toSettingsBody({ ...saved, workspaces: [{ ...hive, name: ' app ' }, added] }).workspaceRenames, { hive: 'app' });
+  const site = { ...added, savedName: 'site' };
+  assert.deepEqual(toSettingsBody({ ...saved, workspaces: [{ ...hive, name: 'site' }, { ...site, name: 'hive' }] }).workspaceRenames, { hive: 'site', site: 'hive' });
+  assert.equal('savedName' in toSettingsBody(saved).workspaces[0], false, 'the row itself never carries it');
 });

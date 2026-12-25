@@ -16,14 +16,14 @@ import { gitlabForkLine, isGitlabFork } from './fork.js';
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
 
-const isNameMap = (raw: unknown): raw is Record<string, string> =>
+export const isNameMap = (raw: unknown): raw is Record<string, string> =>
   typeof raw === 'object' && raw !== null && !Array.isArray(raw) && Object.values(raw).every((v) => typeof v === 'string');
 
 // #846: a source rename carries createIn, as the form carries the stages' from by row id; a body that names createIn wins
 const renamedCreateIn = (createIn: string | undefined, renames: unknown): string | undefined =>
   (createIn !== undefined && isNameMap(renames) && Object.hasOwn(renames, createIn) ? renames[createIn] : createIn);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // #134 per flow (#565): a flow sent without transitions gets them from its stages, and onFinish leaves them; a value that is not a list of flows is the parser's to name
 const migratedFlows = (flows: unknown): unknown =>
@@ -123,9 +123,9 @@ function busyWorkspaces(config: Config, state: State): Set<string> {
   }));
 }
 
-// #932: a workspace this save keeps as the live config holds it: the same name, path and machine
-const isUnchanged = (workspace: Workspace, live: Pick<Config, 'comb'> | undefined): boolean =>
-  live?.comb.workspaces.some((w) => w.name === workspace.name && w.path === workspace.path && w.machine === workspace.machine) === true;
+// #932: a workspace the other config holds too, on either side of a save: the same name, path and machine
+const isUnchanged = (workspace: Workspace, other: Pick<Config, 'comb'> | undefined): boolean =>
+  other?.comb.workspaces.some((w) => w.name === workspace.name && w.path === workspace.path && w.machine === workspace.machine) === true;
 
 /** The workspaces whose folder the save can check (#932): one on an unavailable machine is the 409 when the save adds or changes it, and is left
  *  unchecked when the save keeps it as it was, so a stopped distro never blocks a save of anything else. */
@@ -154,7 +154,7 @@ async function sameFolderPair(workspaces: Workspace[], machineFor: MachineFor): 
 
 /** Why a save cannot take `next`'s workspaces (#179, #202): every folder must be a repo's top level on its machine (400, #932), two workspaces
  * may not resolve to the same folder (400: a live task's worktree in one would show as an orphan, removable, under the other), and a workspace a
- * running task resolves to cannot be removed or re-pathed (409): its worker stays in the old repo. A new or changed workspace on an unavailable
+ * running task resolves to cannot be removed, re-pathed or put on another machine (409): its worker stays in the old repo. A new or changed workspace on an unavailable
  * machine is that machine's 409 (#932). Any other workspace may come and go. */
 export async function workspacesRefusal(next: Config, machineFor: MachineFor, live?: { config: Config; state: State }): Promise<Refusal | undefined> {
   const reached = await reachable(next.comb.workspaces, machineFor, live?.config);
@@ -167,8 +167,7 @@ export async function workspacesRefusal(next: Config, machineFor: MachineFor, li
   if (same) return { status: HTTP_BAD_REQUEST, message: `workspaces ${same[0].name} and ${same[1].name} point at the same folder` };
   if (!live) return undefined;
   const busy = busyWorkspaces(live.config, live.state);
-  const kept = (p: Workspace): boolean => next.comb.workspaces.some((q) => q.name === p.name && q.path === p.path);
-  const lost = live.config.comb.workspaces.find((p) => busy.has(p.name) && !kept(p));
+  const lost = live.config.comb.workspaces.find((p) => busy.has(p.name) && !isUnchanged(p, next));
   return lost ? { status: HTTP_CONFLICT, message: `workspace ${lost.name} has a running worker` } : undefined;
 }
 
@@ -219,24 +218,45 @@ export function setupRefusal(next: Config, machineFor: MachineFor): Refusal | un
 }
 
 const RENAMES_SHAPE = 'renames must map source names to source names';
+const WORKSPACE_RENAMES_SHAPE = 'workspaceRenames must map workspace names to workspace names';
 
-const hasSource = (config: Config, name: string): boolean => config.comb.sources.some((b) => b.name === name);
+/** How a rename map's refusals name it: the body's key, what a key must be, and what a value must be. isReusable: whether a new row may take
+ * a renamed one's old name: not a source's, whose tasks carry the name; a workspace's may (#1326). */
+interface RenameWords { field: string; saved: string; noun: string; isReusable: boolean }
+const SOURCE_WORDS: RenameWords = { field: 'renames', saved: 'source of the running Hive', noun: 'source', isReusable: false };
+const WORKSPACE_WORDS: RenameWords = { field: 'workspaceRenames', saved: 'saved workspace', noun: 'workspace', isReusable: true };
 
-// The map itself (#278), first problem wins: each key a source of the running Hive that leaves the saved config or is itself a new name
-// (a swap, a chain), each value a source of the saved config, no two keys onto one value. The form never sends a bad one.
-function renamesProblem(renames: Record<string, string>, next: Config, live: Config): string | undefined {
+// The map itself (#278, #1326), first problem wins: each key a saved name that, unless reusable, leaves the config or is itself a new
+// name (a swap, a chain), each value a name of the sent config, no two keys onto one value.
+function renamesProblem(renames: Record<string, string>, next: readonly string[], saved: readonly string[], words: RenameWords): string | undefined {
   const entries = Object.entries(renames);
   const targets = entries.map(([, to]) => to);
-  const unknown = entries.find(([from]) => !hasSource(live, from));
-  if (unknown) return `renames: ${unknown[0]} is not a source of the running Hive`;
-  const kept = entries.find(([from]) => hasSource(next, from) && !targets.includes(from));
-  if (kept) return `renames: ${kept[0]} is still a source of this config`;
-  const stray = entries.find(([, to]) => !hasSource(next, to));
-  if (stray) return `renames: ${stray[1]} is not a source of this config`;
+  const unknown = entries.find(([from]) => !saved.includes(from));
+  if (unknown) return `${words.field}: ${unknown[0]} is not a ${words.saved}`;
+  const kept = words.isReusable ? undefined : entries.find(([from]) => next.includes(from) && !targets.includes(from));
+  if (kept) return `${words.field}: ${kept[0]} is still a ${words.noun} of this config`;
+  const stray = entries.find(([, to]) => !next.includes(to));
+  if (stray) return `${words.field}: ${stray[1]} is not a ${words.noun} of this config`;
   const at = targets.findIndex((to, i) => targets.indexOf(to) !== i);
   if (at < 0) return undefined;
   const [from, to] = entries[at];
-  return `renames: ${entries[targets.indexOf(to)][0]} and ${from} both rename to ${to}`;
+  return `${words.field}: ${entries[targets.indexOf(to)][0]} and ${from} both rename to ${to}`;
+}
+
+const sourceNames = (config: Config): string[] => config.comb.sources.map((b) => b.name);
+
+// The names of a body's workspaces, undefined when the list is malformed: the parser names that
+const sentNames = (rows: unknown): string[] | undefined =>
+  (Array.isArray(rows) && rows.every((w: unknown) => isRecord(w) && typeof w.name === 'string') ? rows.map((w: { name: string }) => w.name) : undefined);
+
+/** Why a save cannot apply `workspaceRenames` (#1326, 400). sent: the body's raw workspaces, absent when it keeps the saved ones. saved: the
+ * config file's names; with none there is nothing to rename. */
+export function workspaceRenamesRefusal(renames: unknown, sent: unknown, saved: readonly string[] | undefined): Refusal | undefined {
+  const next = sent === undefined ? saved : sentNames(sent);
+  if (renames === undefined || saved === undefined || next === undefined) return undefined;
+  if (!isNameMap(renames)) return { status: HTTP_BAD_REQUEST, message: WORKSPACE_RENAMES_SHAPE };
+  const message = renamesProblem(renames, next, saved, WORKSPACE_WORDS);
+  return message === undefined ? undefined : { status: HTTP_BAD_REQUEST, message };
 }
 
 /** Why a save cannot apply `renames` (#278): a map that is not source names or one the running Hive cannot apply (400), or a new name that a
@@ -245,7 +265,7 @@ function renamesProblem(renames: Record<string, string>, next: Config, live: Con
 export function renamesRefusal(renames: unknown, next: Config, live?: { config: Config; state: State }): Refusal | undefined {
   if (!live || renames === undefined) return undefined;
   if (!isNameMap(renames)) return { status: HTTP_BAD_REQUEST, message: RENAMES_SHAPE };
-  const problem = renamesProblem(renames, next, live.config);
+  const problem = renamesProblem(renames, sourceNames(next), sourceNames(live.config), SOURCE_WORDS);
   if (problem) return { status: HTTP_BAD_REQUEST, message: problem };
   const taken = Object.values(renames).find((to) => !Object.hasOwn(renames, to) && live.state.tasks.some((c) => c.item.source === to));
   if (taken === undefined) return undefined;

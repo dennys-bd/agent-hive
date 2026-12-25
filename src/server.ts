@@ -26,7 +26,7 @@ import { listFilterOptions, listProjects } from './sources/github.js';
 import { branchFor, sessionsOf, taskId, taskLabel, itemSource } from './tasks.js';
 import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker } from './activities.js';
 import { createLeftItems } from './left-items.js';
-import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace } from './config.js';
+import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace, loadConfigIfPresent } from './config.js';
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
 import { createInstaller } from './editor-install.js';
@@ -69,7 +69,7 @@ import { pollPrStates } from './server-pr-states.js';
 import { formatRateLimits, PLAN_LIMITS_INTERVAL_MS } from './rate-limits.js';
 import { readUnlisted, unlistedStarted } from './poll-reads.js';
 import { appVersion, liveNames, machineNames, osFacts, osLabel, registerReportRoutes } from './server-report.js';
-import { registerTaskRoutes } from './server-tasks.js';
+import { type Refusal, registerTaskRoutes } from './server-tasks.js';
 import { registerTimelineRoute } from './server-timeline.js';
 import { deleteActivityOnDisk } from './activity-delete.js';
 import { stagePrompt } from './run-prompt.js';
@@ -162,10 +162,12 @@ import { createGithubAdd, type GithubAdd } from './github-login-gh.js';
 import { accountsRefusal } from './accounts-config.js';
 import { AccountError, accountEnv, createRunAccounts, refusalLine, reportedAccount, type AccountEnvDeps, type AccountSeam } from './account-env.js';
 import { configFrom, forkRefusal, hiveSourceRefusal, movedStages, nestedRefusal, workspacesRefusal, renamesRefusal, setupRefusal, strandedRefusal } from './settings-save.js';
+import { placeWorkspaces } from './settings-place.js';
 import { createLocalMachine } from './machine-local.js';
 import { createMachines } from './machines.js';
 import { helperBundle } from './wsl/helper-install.js';
 import type { WslDeps } from './wsl/wsl-exe.js';
+import { wslHost } from './wsl/wsl-host.js';
 import { wslFactory } from './wsl/wsl-machine.js';
 import { type MachineFor, type Machines, pathsOf } from './machine.js';
 import { killStray, runTmpDir, withoutHiveEnv, writePrompt } from './spawn.js';
@@ -1410,20 +1412,31 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #959, #960: the logins' list, remove and add, outside requireLive; a remove queues behind a save that may be selecting the login
   registerGithubAccountRoutes(app, { account, accounts: () => live?.runtime.config.accounts, log, env: deps.githubLogin?.env, queueSave, add: githubAdd });
 
+  const refuseSave = (res: Response, refusal: Refusal): void => {
+    res.status(refusal.status).json({ error: refusal.message, code: refusal.code, machine: refusal.machine, reason: refusal.reason }); // #932: an unavailable machine's id and why; absent fields drop out
+  };
+
+  // #1326: each workspace's machine and stored path from its folder, before the parse: the boot shares the parser and never runs wsl.exe
+  async function placed(body: Partial<SettingsBody>): ReturnType<typeof placeWorkspaces> {
+    const saved = await loadConfigIfPresent(home).catch(() => undefined); // the file, as configFrom reads it: a broken one is no saved config
+    return placeWorkspaces(body, {
+      platform: process.platform, saved: saved?.comb.workspaces, facts: () => wslHost({ platform: process.platform, wsl: wslDeps }), machineFor, language: effectiveLanguage(),
+    });
+  }
+
   async function saveSettings(body: Partial<SettingsBody>, res: Response, afterSave?: () => Promise<void>): Promise<void> {
     let config: Config;
     try {
-      config = await configFrom(home, body);
+      const answer = await placed(body);
+      if ('refusal' in answer) return refuseSave(res, answer.refusal);
+      config = await configFrom(home, answer.body);
     } catch (err) {
       res.status(HTTP_BAD_REQUEST).json({ error: errorMessage(err) });
       return;
     }
     const current = live && { config: live.runtime.config, state: live.state };
     const refusal = (await workspacesRefusal(config, machineFor, current)) ?? (await nestedRefusal(config, machineFor, current?.config)) ?? (await forkRefusal(config, machineFor, current?.config)) ?? setupRefusal(config, machineFor) ?? renamesRefusal(body.renames, config, current) ?? hiveSourceRefusal(config, current?.state, config.language ?? effectiveLanguage()) ?? strandedRefusal(config, current?.state, movedStages(body.stageRenames), body.stageMoves) ?? (await accountsRefusal(body.accounts, deps.credentialsEnv, current?.config.accounts)); // all before any write (#278, #299, #653, #1045, #565, #952, #964); #932: each workspace on its machine
-    if (refusal) {
-      res.status(refusal.status).json({ error: refusal.message, code: refusal.code, machine: refusal.machine, reason: refusal.reason }); // #932: an unavailable machine's id and why; absent fields drop out
-      return;
-    }
+    if (refusal) return refuseSave(res, refusal);
     // An entry whose baked-in parts match the live runtime's keeps its instance, so a write already in flight keeps its chain (#180: per source).
     const sources = createSources(config, (spec) => sourceFactory(spec, itemStore), live && { config: live.runtime.config, sources: live.runtime.sources });
     // #959: the check below reads as the login the save selects; any failure after this puts the previous selection back
