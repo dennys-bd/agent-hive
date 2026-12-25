@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import type { Stats } from 'node:fs';
+import { posix } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { runners } from '../src/agents/registry.js';
 import type { AgentRun, McpServer } from '../src/agents/runner.js';
 import { MachineError, type MachineFs, type RunInputs, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
+import { ptyCommand } from '../src/spawn.js';
 import { createWslPty, type WslPtyDeps, withoutConptyTitle } from '../src/wsl/wsl-pty.js';
 import { fakeMachine } from './fake-machine.js';
 import { fakePtys } from './fakes.js';
@@ -21,6 +23,8 @@ const SECRET = 'fake-secret-944';
 const LENT = 'fake-lent-944';
 const CWD = '/home/u/repo/.hive/worktrees/hive-1-task';
 const ENV_FILE = `${ROOT}/command-shims-env/P1.sh`;
+const RUN_DIR = `${ROOT}/runs/P1`;
+const RUN_SH = `${RUN_DIR}/run.sh`; // an agent's shell line (#1331)
 const HOST_CWD = 'host-cwd'; // never a path the distro sees
 const RUN: RunInputs = { withHive: true, external: [], extraArgs: [], session: { id: 'S1', resume: false } };
 const HANDLERS = { onExit: (): void => {}, onError: (): void => {} };
@@ -64,10 +68,7 @@ const agentSpec = (more: Partial<RunSpec> = {}): RunSpec => ({
   agent: { id: 'claude', run: RUN }, lent: { GH_TOKEN: LENT }, ...more,
 });
 
-const flagValue = (args: string[], flag: string): string | undefined => {
-  const line = args.at(-1) ?? '';
-  return new RegExp(`${flag} '([^']*)'`).exec(line)?.[1];
-};
+const flagValue = (line: string, flag: string): string | undefined => new RegExp(`${flag} '([^']*)'`).exec(line)?.[1];
 
 test('an agent run writes its prompt and MCP config through the distro and starts under wsl.exe with distro paths', async () => {
   const { disk, fake, pty } = setup();
@@ -79,11 +80,14 @@ test('an agent run writes its prompt and MCP config through the distro and start
   assert.equal(spawned.file, WSL[0]);
   assert.deepEqual(spawned.args.slice(0, 4), ['-d', DISTRO, '--exec', 'env']);
   assert.equal(spawned.args[4], `PATH=${HOME.commandShims}:/usr/bin:/bin:${DISTRO_HOME}/.local/bin`);
-  assert.deepEqual(spawned.args.slice(5, 7), ['sh', '-c']);
-  assert.equal(flagValue(spawned.args, '--plugin-dir'), PLUGIN);
-  assert.ok(spawned.args.join(' ').includes(HOME.hooksPath));
-  assert.ok(!spawned.args.join(' ').includes(HOST_CWD));
-  assert.ok(!spawned.args.join(' ').includes('\\'), 'no Windows path in the run');
+  assert.deepEqual(spawned.args.slice(5), ['sh', RUN_SH]);
+  const line = disk.files.get(RUN_SH) ?? '';
+  assert.equal(flagValue(line, '--plugin-dir'), PLUGIN);
+  assert.ok(line.includes(HOME.hooksPath));
+  for (const text of [line, spawned.args.join(' ')]) {
+    assert.ok(!text.includes(HOST_CWD));
+    assert.ok(!text.includes('\\'), 'no Windows path in the run');
+  }
   assert.equal(spawned.options.cwd, HOST_CWD);
   assert.equal(disk.files.get(ENV_FILE), `PATH='${HOME.commandShims}':$PATH; export PATH\n`);
   assert.equal(spawned.options.env.CLAUDE_ENV_FILE, ENV_FILE);
@@ -126,6 +130,7 @@ test('a terminal spawns the distro shell in its cwd, with no shims, prompt or en
   const spawned = fake.ptys[0];
   assert.ok(spawned);
   assert.equal(spawned.args[4], `PATH=/usr/bin:/bin:${DISTRO_HOME}/.local/bin`);
+  assert.deepEqual(spawned.args.slice(5, 7), ['sh', '-c']);
   const line = spawned.args.at(-1) ?? '';
   assert.ok(line.startsWith(`cd '${CWD}' && `));
   assert.ok(line.includes(`"\${SHELL:-sh}"`));
@@ -133,7 +138,6 @@ test('a terminal spawns the distro shell in its cwd, with no shims, prompt or en
   assert.equal(disk.files.size, 0);
 });
 
-const RUN_DIR = `${ROOT}/runs/P1`;
 const RULES = `${RUN_DIR}/rules/fake.md`;
 
 // A runner with a flag, a variable and a run file of its own, standing in for Copilot's; answers every run it was given
@@ -156,7 +160,9 @@ test('any agent\'s run writes its runner\'s files under the Hive\'s folder in th
   assert.equal(disk.files.get(RULES), 'End with hive_done.');
   assert.deepEqual(disk.writes.get(RULES), { mode: 0o600, flag: 'wx', afterRm: true });
   const [spawned] = fake.ptys;
-  assert.ok(spawned?.args.at(-1)?.includes(`'copilot' '--fake-flag' '${RUN_DIR}'`), spawned?.args.at(-1));
+  assert.ok(spawned);
+  const line = disk.files.get(RUN_SH) ?? '';
+  assert.ok(line.includes(`'copilot' '--fake-flag' '${RUN_DIR}'`), line);
   assert.equal(spawned.options.env.FAKE_RULES, `${RUN_DIR}/rules`);
   assert.ok(String(spawned.options.env.WSLENV).split(':').includes('FAKE_RULES'));
   assert.deepEqual(seen.map((run) => [run.runDir, run.paths.sep, run.pluginDir, run.hooksPath]), [[RUN_DIR, '/', PLUGIN, HOME.hooksPath]]);
@@ -185,10 +191,30 @@ test('a runner that throws while it builds its argv rejects started before any w
   assert.equal(fake.ptys.length, 0);
 });
 
-test('a claude run writes only the files it always wrote: its prompt, MCP config, protocol and env file (#1330)', async () => {
+test('a claude run writes its prompt, MCP config, protocol, env file and its line, nothing else (#1330, #1331)', async () => {
   const { disk, pty } = setup();
   await pty.spawn(agentSpec({ protocol: 'End with hive_done.' }), HANDLERS).started;
-  assert.deepEqual([...disk.files.keys()].sort(), [ENV_FILE, `${ROOT}/prompts/P1.mcp.json`, `${ROOT}/prompts/P1.protocol.md`, `${ROOT}/prompts/hive-1-task.md`].sort());
+  assert.deepEqual([...disk.files.keys()].sort(), [ENV_FILE, `${ROOT}/prompts/P1.mcp.json`, `${ROOT}/prompts/P1.protocol.md`, `${ROOT}/prompts/hive-1-task.md`, RUN_SH].sort());
+});
+
+test('an agent\'s line is a private file of its run, word for word ptyCommand\'s, and the command line names only its path, which holds the pty id (#1331)', async () => {
+  const { disk, fake, pty } = setup();
+  await pty.spawn(agentSpec(), HANDLERS).started;
+  const run: AgentRun = { ...RUN, ptyId: 'P1', cwd: CWD, port: RELAY, paths: posix, runDir: RUN_DIR, hooksPath: HOME.hooksPath, mcpPath: `${ROOT}/prompts/P1.mcp.json`, pluginDir: PLUGIN };
+  const agent = { command: 'claude', argv: runners.claude.launch(run) };
+  assert.equal(disk.files.get(RUN_SH), ptyCommand({ ptyId: 'P1', slug: 'hive-1-task', cwd: CWD, port: RELAY, promptPath: `${ROOT}/prompts/hive-1-task.md`, agent }));
+  assert.deepEqual(disk.writes.get(RUN_SH), { mode: 0o600, flag: 'wx', afterRm: true });
+  assert.ok(fake.ptys[0]?.args.join(' ').includes('P1'), 'what the boot\'s killStrays matches');
+  assert.ok(!disk.removed.includes(RUN_DIR), 'kept while the run lives');
+  fake.ptys[0]?.exit(0);
+  assert.ok(disk.removed.includes(RUN_DIR));
+});
+
+test('a line longer than Windows takes in a command line starts as a short one (#1331)', async () => {
+  const { disk, fake, pty } = setup();
+  await pty.spawn(agentSpec({ agent: { id: 'claude', run: { ...RUN, extraArgs: ['x'.repeat(45_000)] } } }), HANDLERS).started;
+  assert.ok((disk.files.get(RUN_SH) ?? '').length > 45_000);
+  assert.ok((fake.ptys[0]?.args.join(' ').length ?? Number.POSITIVE_INFINITY) < 2_000);
 });
 
 test('a lent value named WSLENV or Path rejects started and leaves nothing on the disk', async () => {

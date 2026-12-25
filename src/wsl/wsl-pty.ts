@@ -1,4 +1,4 @@
-// A distro's ptys (#944): a RunSpec's files written through the distro's own fs, then the same `sh -c ptyCommand` line local runs get, started
+// A distro's ptys (#944): a RunSpec's files written through the distro's own fs, then the same ptyCommand line local runs get, started
 // by wsl.exe in a pty of the Hive's. The host cannot reach the distro's disk with node:fs, and the distro cannot read the host's paths, so
 // every path here is the distro's (machine.paths) and every value that is not one rides the env by name through WSLENV, never the argv.
 import { AGENTS } from '../agents.js';
@@ -35,6 +35,9 @@ const TMP_RM_RETRY_MS = 100;
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const RUNS_DIR = 'runs';
+// An agent's line goes in a file (#1331): Windows takes 32,767 characters in a command line, and a session as a specialized agent, whose body
+// is on the line, passes them
+const RUN_SCRIPT = 'run.sh';
 // The run's own files (#1330) are under the Hive's folder, not the run's temp folder: that one is TMPDIR, which everything the run starts writes to
 const runDirOf = ({ machine, home }: Pick<WslPtyDeps, 'machine' | 'home'>, ptyId: string): string => machine.paths.join(home.root, RUNS_DIR, ptyId);
 
@@ -42,7 +45,7 @@ type AgentSpec = NonNullable<RunSpec['agent']>;
 interface RunFile { path: string; text: string }
 // Everything a run needs, settled before the first write: a refused input (a name, an env var, the distro) leaves the distro as it was
 interface Plan { files: RunFile[]; argv: string[]; env: NodeJS.ProcessEnv }
-interface Part { launch: PtyLaunch; vars: Record<string, string>; path: string; files: RunFile[] }
+interface Part { start: string[]; vars: Record<string, string>; path: string; files: RunFile[] } // start: what env runs in the distro
 
 // A leftover of a run with this id goes first, so 'wx' makes the file anew with its own mode and never follows a planted symlink
 async function writePrivate(machine: Machine, { path, text }: RunFile): Promise<void> {
@@ -85,8 +88,10 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   // the bare name, not agentCommand: that resolves a host .exe, while the distro's PATH finds its own claude
   const launch: PtyLaunch = { ...base, ...(promptFile === undefined ? {} : { promptPath: promptFile.path }), agent: { command: AGENTS[agent.id].command, argv, ...promptFlag } };
   const ownFiles = runner.runFiles(run).map(({ path, content }): RunFile => ({ path, text: content })); // e.g. Copilot's protocol, under run.runDir
-  const files = [promptFile, mcpFile, protocolFile, envFile, ...ownFiles].filter((f): f is RunFile => f !== undefined);
-  return { launch, vars: { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run) }, path: `${home.commandShims}:${distroPath(machine, spec)}`, files };
+  const script: RunFile = { path: machine.paths.join(run.runDir, RUN_SCRIPT), text: ptyCommand(launch) };
+  const files = [promptFile, mcpFile, protocolFile, envFile, script, ...ownFiles].filter((f): f is RunFile => f !== undefined);
+  const vars = { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run) };
+  return { start: ['sh', script.path], vars, path: `${home.commandShims}:${distroPath(machine, spec)}`, files };
 }
 
 // The run's env as wslEnv carries it: no PATH (it rides env's argv, as the distro's own), a lent value last and only here
@@ -107,10 +112,10 @@ async function planRun(deps: WslPtyDeps, spec: RunSpec, tmp: string): Promise<Pl
   await requireDir(deps.machine, spec.cwd);
   const base: PtyLaunch = { ptyId: spec.ptyId, slug: spec.slug, cwd: spec.cwd, port: deps.relayPort, ...(spec.terminal ? { terminal: true as const } : {}), ...(spec.run ? { run: spec.run } : {}) };
   const part: Part = spec.agent === undefined
-    ? { launch: base, vars: {}, path: distroPath(deps.machine, spec), files: [] }
+    ? { start: ['sh', '-c', ptyCommand(base)], vars: {}, path: distroPath(deps.machine, spec), files: [] }
     : agentPart(deps, spec, spec.agent, base, await deps.pluginDir(spec.workspace));
   const env = wslEnv(runVars(deps, spec, tmp, part.vars), deps.hostEnv);
-  const { file, args } = wslArgv(deps.command, deps.distro, ['env', `PATH=${part.path}`, 'sh', '-c', ptyCommand(part.launch)]);
+  const { file, args } = wslArgv(deps.command, deps.distro, ['env', `PATH=${part.path}`, ...part.start]);
   return { files: part.files, argv: [file, ...args], env };
 }
 
