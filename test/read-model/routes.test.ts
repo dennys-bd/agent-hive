@@ -15,6 +15,7 @@ import {
 } from './fixtures.js';
 import type { IssueRow, PullKey } from '../../src/read-model/rows.js';
 import { fakeMachine } from '../fake-machine.js';
+import { githubOver } from '../fakes.js';
 
 const SITE = 'acme/site';
 const LATER = '2026-10-06T00:00:00Z';
@@ -53,11 +54,11 @@ async function routesOn(t: TestContext, options: Options = {}): Promise<Harness>
   };
   const deps: RepoRouteDeps = {
     requireLive: () => ({ state: initialState(0), runtime: { config: { comb: options.lab ? LAB_COMB : COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec }),
-    gql: async (query, variables) => {
+    githubOn: githubOver(async (query, variables) => {
       gqlCalls += 1;
       if (options.gql) return options.gql(query, variables);
       throw new Error('a read route called GraphQL');
-    },
+    }),
     poll: async () => undefined, log: { error: (message: string) => { errors.push(message); } },
     ...(options.model === false ? {} : { readModel }),
   };

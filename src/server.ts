@@ -1597,7 +1597,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const repoModel = deps.readModel === undefined || readLoop === undefined ? {} : {
     readModel: { db: deps.readModel, source: readSource, refetch: readLoop.refetch, refetchGitlab: readLoop.refetchGitlab, notify: notifyReadModel },
   };
-  registerRepoRoutes(app, { requireLive, machineFor, gql: cliGqlJson(gh), poll, log, ...repoModel });
+  registerRepoRoutes(app, { requireLive, machineFor, githubOn, poll, log, ...repoModel });
   // The PR page (#592, #758): its read and review file, then its writes to GitHub; its reads answer from the read model and its writes upsert
   // their answer (#187), so it registers after the read loop
   mergeModel = repoModel.readModel;
