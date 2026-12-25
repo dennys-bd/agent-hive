@@ -1,8 +1,8 @@
-// The draw.io webapp (#955): downloads the pinned draw.war (kept in a cache every checkout shares), checks its SHA-256 and unpacks a pruned copy into vendor/drawio/, which git
-// ignores and the /drawio/ route serves. Plain Node with no dependency, so install, build and CI run the same file on every OS: yauzl
-// would be a new dependency, and the system's tar or unzip cannot open a zip on every Linux.
+// The draw.io webapp (#955): downloads the pinned draw.war, kept in a cache every checkout shares (#1361), checks its SHA-256 and unpacks a
+// pruned copy into vendor/drawio/, which git ignores and the /drawio/ route serves. Plain Node with no dependency, so install, build and CI
+// run the same file on every OS: yauzl would be a new dependency, and the system's tar or unzip cannot open a zip on every Linux.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -214,7 +214,7 @@ function dropStaleLock(lock) {
   let pid;
   let age;
   try {
-    age = Date.now() - statSync(lock).mtimeMs;
+    age = Date.now() - lstatSync(lock).mtimeMs; // the lock itself: a dangling symlink has an age too
     pid = Number(readFileSync(lock, 'utf8'));
   } catch {
     if (age === undefined) return; // released meanwhile
@@ -228,7 +228,9 @@ function dropStaleLock(lock) {
 async function cachedOrLock(file, sha256) {
   const lock = `${file}.lock`;
   mkdirSync(dirname(file), { recursive: true });
+  const deadline = Date.now() + LOCK_STALE_MS;
   let denials = 0;
+  let told = false;
   for (;;) {
     const war = readCached(file, sha256);
     if (war) return { war };
@@ -243,7 +245,11 @@ async function cachedOrLock(file, sha256) {
       else if (error.code !== 'EEXIST') throw error;
       if (denials >= LOCK_DENIALS) throw error;
     }
+    // a lock dated ahead, or one holder after another failing: past this, a download of its own is the shorter wait
+    if (Date.now() > deadline) throw new Error(`${lock} is still held`);
     dropStaleLock(lock);
+    if (!told) console.log(`draw.io: waiting for another install's download (${lock})`); // minutes of silence would look hung
+    told = true;
     await sleep(LOCK_POLL_MS);
   }
 }
@@ -260,7 +266,7 @@ function unlock(lock) {
 function store(file, war) {
   const temp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(temp, war);
+    writeFileSync(temp, war, { flag: 'wx' }); // never through a symlink planted in a shared cache folder
     renameSync(temp, file);
   } catch (error) {
     warnCache(error);
@@ -273,10 +279,12 @@ function store(file, war) {
 }
 
 // The verified war: from the cache, else downloaded by one of the installs running and stored for the others
-async function pinnedWar(cache, pin, download) {
-  const file = join(cache, `${pin.version}-${pin.sha256}.war`);
+async function pinnedWar({ cache, env, pin, download }) {
+  let file;
   let found;
   try {
+    // homedir() throws for a user with no home (a container's arbitrary uid): that only costs the cache
+    file = join(cache ?? drawioCacheDir(process.platform, env, homedir()), `${pin.version}-${pin.sha256}.war`);
     found = await cachedOrLock(file, pin.sha256);
   } catch (error) {
     warnCache(error);
@@ -293,12 +301,12 @@ async function pinnedWar(cache, pin, download) {
 }
 
 /** vendor/drawio/ under root holds the pinned webapp, pruned: filled from the cache, or downloaded, when its stamp does not name the pin. */
-export async function fetchDrawio({ root, env = process.env, download = downloadWar, pin = DRAWIO_PIN, cache = drawioCacheDir(process.platform, env, homedir()) }) {
+export async function fetchDrawio({ root, env = process.env, download = downloadWar, pin = DRAWIO_PIN, cache }) {
   if (env[SKIP_ENV] === '1') return; // the test lanes: no network and no 50 MB per lane
   const target = join(root, 'vendor', 'drawio');
   const stamp = `${pin.version} ${pin.sha256}`;
   if (readStamp(target) === stamp) return;
-  install(target, prunedEntries(readZip(await pinnedWar(cache, pin, download))), stamp);
+  install(target, prunedEntries(readZip(await pinnedWar({ cache, env, pin, download }))), stamp);
 }
 
 /** What both entry points do with a failure: the message says what to do, a stack trace only buries it. */

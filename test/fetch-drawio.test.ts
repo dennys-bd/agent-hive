@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
@@ -224,7 +226,7 @@ test('when the holder of the lock fails, the one waiting downloads (#1361)', asy
 });
 
 test('a lock of a dead process, or one older than any download, is dropped (#1361)', async (t) => {
-  const dead = String(spawnSync(process.execPath, ['-e', '']).pid);
+  const dead = '2147483647'; // no OS hands it out; the pid of a child that ended could be another process's by now
   for (const [holder, age] of [[dead, 0], [String(process.pid), 7 * 60], ['', 7 * 60]] as const) {
     const { war, pin, cache, first } = await shared(t);
     const lock = `${entryOf(cache, pin)}.lock`;
@@ -262,6 +264,49 @@ test('a cache that cannot be created, or an entry that cannot be stored, warns o
   assert.ok(installed(second));
   assert.equal(warn.mock.callCount(), 2);
   assert.deepEqual(readdirSync(cache).filter((name) => /\.(tmp|lock)$/.test(name)), []);
+});
+
+test('a lock that never goes stale is waited for only as long as a download can run, then the install goes on without the cache (#1361)', async (t) => {
+  const { war, pin, cache, first } = await shared(t);
+  const warn = t.mock.method(console, 'warn', () => {});
+  const lock = `${entryOf(cache, pin)}.lock`;
+  writeFileSync(lock, String(process.pid));
+  const later = new Date(Date.now() + 24 * 60 * 60 * 1000); // dated ahead, by a live process: neither its age nor its pid drops it
+  utimesSync(lock, later, later);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const install = fetchDrawio({ root: first, env: {}, cache, download: served(war).download, pin });
+  t.mock.timers.tick(7 * 60 * 1000);
+  await install;
+  assert.ok(installed(first));
+  assert.equal(warn.mock.callCount(), 1);
+  assert.ok(existsSync(lock), 'another holder\'s lock is left alone');
+});
+
+test('a file already at the temp path is never written through: the store warns and the install goes on (#1361)', async (t) => {
+  const { war, pin, cache, first } = await shared(t);
+  const warn = t.mock.method(console, 'warn', () => {});
+  const target = join(first, 'mine');
+  mkdirSync(first, { recursive: true });
+  writeFileSync(target, 'mine');
+  linkSync(target, `${entryOf(cache, pin)}.${process.pid}.tmp`); // a hard link stands for a planted symlink, which win32 makes only with a privilege
+  await fetchDrawio({ root: first, env: {}, cache, download: served(war).download, pin });
+  assert.equal(readFileSync(target, 'utf8'), 'mine');
+  assert.ok(installed(first));
+  assert.equal(warn.mock.callCount(), 1);
+  assert.deepEqual(readdirSync(cache), []);
+});
+
+test('a home folder that cannot be resolved never fails a skipped install, and only costs the cache otherwise (#1361)', async (t) => {
+  const { war, pin, first } = await shared(t);
+  const warn = t.mock.method(console, 'warn', () => {});
+  t.mock.method(os, 'homedir', () => { throw new Error('uv_os_homedir returned ENOENT'); });
+  syncBuiltinESMExports(); // the script's named import sees the mock only after a sync
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  await fetchDrawio({ root: first, env: { HIVE_SKIP_DRAWIO: '1' }, download: served(war).download, pin });
+  assert.equal(existsSync(join(first, 'vendor')), false);
+  await fetchDrawio({ root: first, env: {}, download: served(war).download, pin });
+  assert.ok(installed(first));
+  assert.equal(warn.mock.callCount(), 1);
 });
 
 test('a failed download is one line naming draw.io, the URL and HIVE_SKIP_DRAWIO=1, keeping the cause (#1361)', async (t) => {
