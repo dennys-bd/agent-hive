@@ -55,3 +55,12 @@ test('the packages run on every push to main and leave ci.yml, which has no path
   assert.deepEqual(Object.keys(ci.jobs), ['ci', 'wsl']);
   assert.equal(ci.on.pull_request?.paths, undefined);
 });
+
+test('the installer\'s script and every file of build/ are on package.yml\'s list (#1351)', () => {
+  const { nsis } = parse(read('electron-builder.yml')) as { nsis: { include?: string } };
+  assert.equal(nsis.include, 'build/installer.nsh');
+  const files = readdirSync(new URL('build/', ROOT), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile()).map((entry) => `build/${entry.name}`);
+  assert.ok(files.includes(nsis.include));
+  assert.deepEqual(files.filter((file) => !listed.includes(file)), []);
+});

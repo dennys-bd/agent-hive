@@ -13,6 +13,8 @@ on:
       - package.json
       - pnpm-lock.yaml
       - assets/icon.png
+      # the Windows installer's own script (#1351)
+      - build/installer.nsh
       # they write the dist/ that is packaged
       - tsconfig.json
       - src/ui/tsconfig.json
