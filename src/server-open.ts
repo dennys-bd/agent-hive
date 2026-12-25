@@ -4,6 +4,8 @@ import { knownAgent } from './agents.js';
 import { activityParam, taskTarget } from './activity-routes.js';
 import { taskWorkspace } from './config.js';
 import type { Machine } from './machine.js';
+import { placeRefusal } from './machine-refusals.js';
+import { tIn } from './ui/i18n.js';
 import { baseRemote, workspaceBase } from './fork.js';
 import { taskBranch } from './task-runs.js';
 import { openWorktreeRun, type WorktreeRun } from './task-setup.js';
@@ -220,6 +222,11 @@ async function openOn(deps: OpenRouteDeps, current: LiveView, taskId: string, bo
   if ('status' in asked) return refuse(res, asked);
   const workspace = launchWorkspace(current, task, activity, body); // #317: no run outside its workspace's plugin folder
   if ('status' in workspace) return refuse(res, workspace);
+  const language = deps.language();
+  const terminal = agent === undefined ? { what: tIn(language, 'refusal.localTerminal') } : {};
+  // #1320: before the activity, its worktree and any run. A stopped distro is not refused here: the stat wakes it
+  const unable = await placeRefusal({ machine: deps.machineFor(activity ?? workspace), folder: workspace.path, workspace: workspace.name, language, ...terminal });
+  if (unable) return refuse(res, unable);
   await deps.plugin.ready(); // #316: a render a save or the plugins store queued lands before the picks read the folder
   const picked = askedLaunch(body, agent, deps.language(), () => deps.plugin.dir(workspace.name)); // #257: before any worktree, as every check here
   if ('status' in picked) return refuse(res, picked);

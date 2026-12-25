@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { activityOf } from '../src/activities.js';
+import { activityOf, localActivityId } from '../src/activities.js';
 import { MachineError } from '../src/machine.js';
 import { pluginRenderPath } from '../src/plugin-render.js';
 import { findPosixShell } from '../src/posix-shell.js';
@@ -10,8 +10,9 @@ import type { Command, Exec, SettingsBody } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, SPAWN_FAILED } from '../src/types.js';
 import type { IsStopped } from '../src/wsl/stopped.js';
 import { fakeMachine, fakeWsl, statsOf, wslMachines } from './fake-machine.js';
-import { AUTH, bodyFlows, fakeSourceFactory, fakeSpawn, type FakeWorker, GITHUB_ENTRY, STAGES, tempHive, withToplevel, workspacesAt } from './fakes.js';
+import { AUTH, bodyFlows, fakeSourceFactory, fakeSpawn, type FakeWorker, GITHUB_ENTRY, STAGES, tempHive, withToplevel, WORKSPACE, workspacesAt } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
+import { workId } from './fixtures/work.js';
 
 // #1320, end to end: a machine that cannot run is refused with one line before anything is dispatched. One workspace, `hive`, on the local
 // machine or on the distro X; the source lists one task.
@@ -119,4 +120,66 @@ test('an automatic start never asks whether its distro is stopped: it wakes it (
   // past the machine's check, whichever way the fake disk lets the spawn end
   await waitFor(() => onX.length > 0 || activityOf(server.getState()!, TASK)?.error !== undefined);
   assert.deepEqual(asked, []);
+});
+
+const TERMINAL_NEEDS_GIT = { ...NEEDS_GIT, error: 'the local terminal needs Git for Windows: https://gitforwindows.org' };
+const LOCAL = localActivityId(WORKSPACE);
+const TASK_SESSION = '01a12d45-1dff-7000-8000-0000000000bb';
+const LOCAL_SESSION = '01a12d45-1dff-7000-8000-0000000000cc';
+const activityUrl = (base: string, id: string, rest: string): string => `${base}/activities/${encodeURIComponent(id)}/${rest}`;
+
+// The activity's live codex session, recorded under `id` and ended. Codex keeps no transcript per folder (#931), so a reopen looks for none
+async function endSession(server: HiveServer, activityId: string, id: string): Promise<void> {
+  const worker = server.getState()?.workers.find((w) => w.activityId === activityId && w.status !== 'empty');
+  assert.ok(worker?.runId !== undefined, 'the codex session is live'); // a launch that failed still answered 200
+  const cwd = server.getState()?.activities.find((a) => a.id === activityId)?.worktree; // the reducer keeps a task's worktree from the hook's cwd
+  await server.dispatch({ type: 'hook', ptyId: worker.runId, gitlabHosts: [], payload: { hook_event_name: 'SessionStart', session_id: id, source: 'startup', ...(cwd === undefined ? {} : { cwd }) } });
+  await server.dispatch({ type: 'exit', ptyId: worker.runId });
+}
+
+test('a first open with no Git for Windows is refused before the activity and its worktree exist (#1320)', async (t) => {
+  const { base, server, onHost } = await start(t, { hasShell: false });
+  assert.deepEqual(await answerOf(postJson(`${base}/tasks/${TASK}/open`, { kind: 'terminal' })), [409, TERMINAL_NEEDS_GIT]);
+  assert.deepEqual(await answerOf(postJson(`${base}/tasks/${TASK}/open`, { kind: 'claude' })), [409, NEEDS_GIT]);
+  assert.deepEqual([onHost.length, server.getState()?.terminals, activityOf(server.getState()!, TASK)], [0, [], undefined]);
+});
+
+test('once Git for Windows is gone every route that opens a run answers the line: a terminal\'s names the local terminal, the others the workspace; nothing runs (#1320)', async (t) => {
+  const { base, server, onHost, facts } = await start(t);
+  const open = (kind: string): Promise<Response> => postJson(`${base}/tasks/${TASK}/open`, { kind });
+  assert.equal((await open('codex')).status, 200);
+  const taskActivity = workId(server.getState()!, TASK);
+  await endSession(server, taskActivity, TASK_SESSION);
+  assert.equal((await postJson(activityUrl(base, LOCAL, 'sessions'), { kind: 'codex' })).status, 200);
+  await endSession(server, LOCAL, LOCAL_SESSION);
+  assert.equal((await postJson(activityUrl(base, LOCAL, 'shell'))).status, 200);
+  const terminalId = server.getState()?.terminals[0]?.terminalId ?? '';
+  assert.equal((await postJson(`${base}/ptys/${terminalId}/stop`)).status, 200);
+  await waitFor(() => server.getState()?.terminals[0]?.asleep === true);
+  onHost.at(-1)?.handlers.onExit(); // the pty's exit after the kill: a wake before it is another refusal
+
+  facts.hasShell = false;
+  const [runs, terminals] = [onHost.length, server.getState()?.terminals];
+  const asked: [string, () => Promise<Response>, unknown][] = [
+    ['open terminal', () => open('terminal'), TERMINAL_NEEDS_GIT],
+    ['local shell', () => postJson(activityUrl(base, LOCAL, 'shell')), TERMINAL_NEEDS_GIT],
+    ['task shell', () => postJson(activityUrl(base, taskActivity, 'shell')), TERMINAL_NEEDS_GIT],
+    ['wake', () => postJson(`${base}/terminals/${terminalId}/wake`), TERMINAL_NEEDS_GIT],
+    ['open session', () => open('claude'), NEEDS_GIT],
+    ['run command', () => postJson(activityUrl(base, taskActivity, 'run'), { command: FRONT.name }), NEEDS_GIT],
+    ['new local session', () => postJson(activityUrl(base, LOCAL, 'sessions'), { kind: 'claude' }), NEEDS_GIT],
+    ['reopened local session', () => postJson(activityUrl(base, LOCAL, `sessions/${LOCAL_SESSION}/open`)), NEEDS_GIT],
+    ['reopened task session', () => postJson(activityUrl(base, taskActivity, `sessions/${TASK_SESSION}/open`)), NEEDS_GIT],
+  ];
+  for (const [why, ask, body] of asked) assert.deepEqual(await answerOf(ask()), [409, body], why);
+  assert.deepEqual([onHost.length, server.getState()?.terminals], [runs, terminals]);
+});
+
+test('a distro\'s terminal opens on a Windows without Git for Windows; on a distro with an old Node its line names the workspace (#1320)', async (t) => {
+  const { base, onHost, onX, facts } = await start(t, { machine: 'wsl:X', hasShell: false });
+  assert.equal((await postJson(activityUrl(base, LOCAL, 'shell'))).status, 200);
+  assert.deepEqual([onHost.length, onX.length], [0, 1]);
+  facts.down = 'node_old';
+  assert.deepEqual(await answerOf(postJson(`${base}/tasks/${TASK}/open`, { kind: 'terminal' })),
+    [409, { error: 'Node is older than 24 in X, where hive runs', code: 'machine_unavailable', machine: 'wsl:X', reason: 'node_old' }]);
 });

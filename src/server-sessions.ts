@@ -8,7 +8,9 @@ import { continuable } from './tasks.js';
 import { taskWorkspace, noWorkspaceReason, noWorkspaceFields, workspaceByName } from './config.js';
 import { copyPending, continuableLocal } from './local-sessions.js';
 import { commandsIn } from './run-commands.js';
-import { answerOpen, type LiveView, type TaskRouteDeps, openTask, workspaceOf, type Refusal } from './server-tasks.js';
+import { answerOpen, type LiveView, type TaskRouteDeps, openTask, workspaceOf, type Refusal, refuse } from './server-tasks.js';
+import { needRefusal } from './machine-refusals.js';
+import { tIn } from './ui/i18n.js';
 import { adoptTranscript, findTranscript } from './transcript.js';
 import { sizeIn, type TerminalSize } from './terminal-wire.js';
 import { runners } from './agents/registry.js';
@@ -37,11 +39,6 @@ export const COPY_PENDING_MESSAGE = 'uma cópia desta sessão ainda está abrind
 
 type OpenDeps = Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'log' | 'language' | 'plugin' | 'machineFor'>;
 
-// #748: a gone workspace's code and name ride along, for the page to word; undefined drops out of the JSON
-const refuse = (res: Response, refusal: Refusal): void => {
-  res.status(refusal.status).json({ error: refusal.message, code: refusal.code, workspace: refusal.workspace });
-};
-
 /** The session the sidebar asks to open (#208), or why openSession would ignore it, in the order the user would ask. A blocked task opens
  * (#491): a blocker holds the stage run only. */
 function openable(state: State, record: ActivityRecord, id: string): { task: Task; session: Session } | Refusal {
@@ -58,7 +55,7 @@ function openable(state: State, record: ActivityRecord, id: string): { task: Tas
 
 // A run command enabled in the task's workspace (#300, #511): a terminal running it in the task's worktree, answered like /open so the page attaches it at once.
 // Unlike /open it never creates the worktree. The pool looks the name up again when it starts the run. A local activity has no task to try (#629).
-function registerRunRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started'>): void {
+function registerRunRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'machineFor' | 'language'>): void {
   app.post('/activities/:id/run', async (req: Request, res: Response) => {
     const current = deps.requireLive(res);
     if (!current) return;
@@ -74,6 +71,8 @@ function registerRunRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' 
     const { command } = (req.body ?? {}) as { command?: unknown };
     // #755: the route serves the task menu, so a stages-only command is as unknown here as a name the Comb lacks
     if (typeof command !== 'string' || !commandsIn(current.runtime.config.comb.commands, workspace.name).some((c) => c.name === command)) return refuse(res, { status: HTTP_BAD_REQUEST, message: UNKNOWN_COMMAND_MESSAGE });
+    const need = needRefusal(deps.machineFor(activity ?? {}), workspace.name, deps.language()); // #1320
+    if (need) return refuse(res, need);
     await answerOpen(deps, await deps.dispatch({ type: 'openTerminal', activityId: target.activity.id, command }, sizeIn(req.body)), res);
   });
 }
@@ -91,13 +90,16 @@ async function shellFolder(current: LiveView, id: string, raw: unknown, machineF
 // A shell (#292, #629): on a local activity, in its workspace's main checkout, from the terminal panel's +; on a task's, a terminal in its worktree.
 // With a folder (#818), in that folder of either. Answered like /open, so the page attaches the tab at once (#249). The reducer refuses
 // what it cannot open in silence too.
-function registerShellRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'machineFor'>): void {
+function registerShellRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'machineFor' | 'language'>): void {
   app.post('/activities/:id/shell', async (req: Request, res: Response) => {
     const current = deps.requireLive(res);
     if (!current) return;
     const target = liveTarget(current.state, activityParam(req));
     if ('status' in target) return refuse(res, target);
     const { activity } = target;
+    const language = deps.language();
+    const need = needRefusal(deps.machineFor(activity), tIn(language, 'refusal.localTerminal'), language); // #1320
+    if (need) return refuse(res, need);
     const cwd = await shellFolder(current, activity.id, req.body, deps.machineFor);
     if (typeof cwd === 'object') return refuse(res, cwd);
     if (activity.kind === 'local') {
@@ -112,7 +114,7 @@ function registerShellRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive
 }
 
 // A new session in a workspace's local activity (#590), with the new session dialog's picks (#257). A task's activity opens its sessions through /open.
-function registerNewLocalRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'language' | 'plugin'>): void {
+function registerNewLocalRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'language' | 'plugin' | 'machineFor'>): void {
   app.post('/activities/:id/sessions', async (req: Request, res: Response) => {
     const current = deps.requireLive(res);
     if (!current) return;
@@ -124,6 +126,8 @@ function registerNewLocalRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireL
     const { kind } = (req.body ?? {}) as { kind?: unknown };
     const agent = knownAgent(kind); // #925: absent = the default agent
     if (kind !== undefined && agent === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: AGENT_KIND_MESSAGE });
+    const need = needRefusal(deps.machineFor(activity), activity.workspace, deps.language()); // #1320
+    if (need) return refuse(res, need);
     await deps.plugin.ready(); // #316: a store change the dialog just made is offered
     const picked = askedLaunch(req.body, agent ?? liveDefaultAgent(current.state), deps.language(), () => deps.plugin.dir(activity.workspace)); // #257: a Claude model is refused on a default codex too; #316: its workspace's agents
     if ('status' in picked) return refuse(res, picked);
@@ -140,6 +144,8 @@ async function openLocal(deps: OpenDeps, current: LiveView, activityId: string, 
   const session = continuableLocal(current.state, name).find((s) => s.id === sessionId);
   if (!session) return refuse(res, { status: HTTP_CONFLICT, message: NOT_CONTINUABLE_MESSAGE });
   const machine = deps.machineFor(current.state.activities.find((a) => a.id === activityId) ?? {});
+  const need = needRefusal(machine, name, deps.language()); // #1320
+  if (need) return refuse(res, need);
   const dir = runners[session.agent].transcriptDir(machine, found.path);
   if (copyPending(current.state.workers, sessionId, dir)) return refuse(res, { status: HTTP_CONFLICT, message: COPY_PENDING_MESSAGE });
   // #931: no dir is an agent that keeps no transcript per cwd (Codex keeps its rollouts by date, #929): codex resume finds its own
@@ -158,6 +164,8 @@ async function openTaskSession(deps: OpenDeps, current: LiveView, record: Activi
   if (!workspace) return refuse(res, { status: task.workspace === undefined ? HTTP_BAD_REQUEST : HTTP_CONFLICT, message: noWorkspaceReason(task), ...noWorkspaceFields(task) });
   const activity = activityOf(current.state, task.item.itemId);
   const machine = deps.machineFor(activity ?? {});
+  const need = needRefusal(machine, workspace.name, deps.language()); // #1320: before adoptTranscript moves a file
+  if (need) return refuse(res, need);
   const dir = workDir(machine.paths, workspace.path, task, activity, record); // a kept session's transcript waits there until adopted (#208, #629)
   if (copyPending(current.state.workers, resume, runners[session.agent].transcriptDir(machine, session.repo ? workspace.path : dir))) {
     return refuse(res, { status: HTTP_CONFLICT, message: COPY_PENDING_MESSAGE });
