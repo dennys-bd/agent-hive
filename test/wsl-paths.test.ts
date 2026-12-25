@@ -49,3 +49,9 @@ test('toWindowsPath refuses a name Windows forbids, so a " cannot end explorer.e
   }
   assert.equal(toWindowsPath('Debian', '/home/u/a b.ts'), '\\\\wsl.localhost\\Debian\\home\\u\\a b.ts');
 });
+
+test('toDistroPath refuses a segment with a character Windows forbids, as toWindowsPath does (#1326)', () => {
+  for (const name of ['a"b', 'a<b', 'a|b', 'a?b', 'a*b', 'a:b', 'a\u0001b']) {
+    assert.throws(() => toDistroPath('Debian', `\\\\wsl.localhost\\Debian\\home\\${name}`), badPath, name);
+  }
+});
