@@ -39,7 +39,7 @@ export function useHiveState(): { state: State | undefined; effective: Effective
     });
     source.addEventListener('editorInstall', (event) => { // an install's state changed (#780): Settings and the language servers follow it
       const parsed = JSON.parse((event as MessageEvent<string>).data) as Partial<EditorInstallEvent>;
-      if (typeof parsed.kind === 'string' && typeof parsed.id === 'string' && typeof parsed.state === 'object') emitEditorInstall(parsed as EditorInstallEvent);
+      if (typeof parsed.kind === 'string' && typeof parsed.id === 'string' && typeof parsed.state === 'object' && typeof parsed.machine === 'string') emitEditorInstall(parsed as EditorInstallEvent);
     });
     source.addEventListener('console', () => emitConsoleChange()); // a console channel or a run's status changed (#780): the channel list reads again
     source.addEventListener('tree', (event) => { // a leased tree changed (#502): its activity's sidebar decides what to read again

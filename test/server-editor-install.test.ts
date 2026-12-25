@@ -59,7 +59,7 @@ test('POST acts on a known item; remove stops the server\'s processes first; a b
 test('the daemon serves the install routes and streams an install\'s state as a named editorInstall event (#780)', async (t) => {
   const { base } = await startPrs(t, fakeGh());
   const event = await namedEventDuring(base, 'editorInstall', () => send(base, 'POST', '/settings/editor/installs/syntax/vscode.go', { action: 'remove' }));
-  assert.deepEqual(event, { kind: 'syntax', id: 'vscode.go', state: { state: 'absent' } });
+  assert.deepEqual(event, { kind: 'syntax', id: 'vscode.go', machine: 'local', state: { state: 'absent' } });
   assert.equal((await send(base, 'POST', '/settings/editor/installs/syntax/evil', { action: 'remove' })).status, 404);
 });
 

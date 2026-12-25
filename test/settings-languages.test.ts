@@ -56,7 +56,7 @@ test('detectionOf: found in the scope\'s workspaces, not found, or off everywher
 });
 
 test('withInstallEvent replaces one item\'s state (#780)', () => {
-  const next = withInstallEvent(installs(), { kind: 'syntax', id: 'vscode.go', state: { state: 'installing', percent: 40 } });
+  const next = withInstallEvent(installs(), { kind: 'syntax', id: 'vscode.go', machine: 'local', state: { state: 'installing', percent: 40 } });
   assert.deepEqual(next.syntaxes['vscode.go'], { state: 'installing', percent: 40 });
   assert.deepEqual(next.servers.gopls, ABSENT);
 });

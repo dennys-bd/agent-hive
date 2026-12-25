@@ -4,8 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { crc32, gzipSync } from 'node:zlib';
-import { createInstaller, type Installer, type InstallerDeps } from '../src/editor-install.js';
-import type { EditorInstallEvent } from '../src/types.js';
+import { createInstaller, type Installer, type InstallerDeps, type InstallerEvent } from '../src/editor-install.js';
 import { tempDir } from './temp-dir.js';
 
 // The tools an install runs that the tests stub (#780): npm and go, so no test depends on them; tar and unzip are the host's own, over archives built here (#635).
@@ -99,7 +98,7 @@ export const assetBody = (name: string, entry: string, content: string): Buffer 
 };
 export const json = (body: unknown) => (res: ServerResponse): void => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
 
-export interface Rig { home: string; bin: string; base: string; events: EditorInstallEvent[]; installer: Installer; routes: Map<string, (res: ServerResponse) => void> }
+export interface Rig { home: string; bin: string; base: string; events: InstallerEvent[]; installer: Installer; routes: Map<string, (res: ServerResponse) => void> }
 
 /** An installer over a temp home, the stubs on its PATH (only the ones `tools` names), and a local server standing in for every registry. */
 export async function rig(t: TestContext, tools: readonly string[] = Object.keys(STUBS), extra: Partial<InstallerDeps> = {}): Promise<Rig> {
@@ -111,7 +110,7 @@ export async function rig(t: TestContext, tools: readonly string[] = Object.keys
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const events: EditorInstallEvent[] = [];
+  const events: InstallerEvent[] = [];
   const installer = createInstaller({
     home, env: () => ({ ...baseEnv(), PATH: bin }), arch: 'arm64', onState: (event) => events.push(event), downloads: { allowHttp: true }, ...extra,
     registries: { npm: `${base}/npm`, github: `${base}/gh`, goproxy: `${base}/go`, openvsx: `${base}/ovsx` },
@@ -123,7 +122,7 @@ export async function rig(t: TestContext, tools: readonly string[] = Object.keys
 const SETTLE_TRIES = 3000;
 
 /** Waits until `id`'s last event is no longer installing, and answers it. */
-export async function settled(r: Rig, id: string): Promise<EditorInstallEvent> {
+export async function settled(r: Rig, id: string): Promise<InstallerEvent> {
   for (let i = 0; i < SETTLE_TRIES; i += 1) {
     const last = r.events.filter((e) => e.id === id).at(-1);
     if (last !== undefined && last.state.state !== 'installing') return last;

@@ -14,7 +14,7 @@ import { loadMonaco } from '@/lib/editor-models';
 import { LspClient, type LspSocket } from '@/lib/lsp-client';
 import { toMarker, toProblems } from '@/lib/lsp-convert';
 import { enumsOf, type Feature, FEATURES, hasFeature, type MonacoApi, registerFeature, type Route } from '@/lib/lsp-providers';
-import type { CheckerId, EditorConfig, LanguageId, ServerId } from '../../types';
+import { type CheckerId, type EditorConfig, type LanguageId, LOCAL_MACHINE, type ServerId } from '../../types';
 
 export interface AttachInput { activityId: string; workspace: string; path: string; model: editor.ITextModel; editor: EditorConfig }
 export type OpenAt = (path: string, at: { line: number; col: number }) => void;
@@ -172,7 +172,8 @@ function sessionFor(target: Target): Session {
 
 /** Serves `model` with its language's server and its language-server checkers (#780, #782), each in the config's scope; returns the detach. */
 export function attach({ activityId, workspace, path, model, editor: config }: AttachInput): () => void {
-  stopInstalls ??= onEditorInstall((event) => { if (event.kind === 'server' && event.state.state === 'installed') restartAbsent(event.id); });
+  // a distro's install starts no server yet (#1346, #1347)
+  stopInstalls ??= onEditorInstall((event) => { if (event.kind === 'server' && event.machine === LOCAL_MACHINE && event.state.state === 'installed') restartAbsent(event.id); });
   const found = targetsFor(activityId, path, workspace, config);
   if (found === undefined) return () => undefined;
   for (const target of found.targets) open(sessionFor(target), path, { model, language: found.language });

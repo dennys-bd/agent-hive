@@ -60,7 +60,9 @@ test('a server installed after its client found it absent gets a new socket (#78
   attach(input('a.py', new FakeModel('x', 'python')));
   FakeSocket.all[0].closeWith(4404, 'not installed');
   expect(store.activityStatus('a1')).toMatchObject([{ name: 'pyright', phase: 'absent', reason: 'not installed' }]);
-  emitEditorInstall({ kind: 'server', id: 'pyright', state: { state: 'installed', version: '1.2.3' } });
+  emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'wsl:Debian', state: { state: 'installed', version: '1.2.3' } });
+  expect(FakeSocket.all).toHaveLength(1); // a distro's install is no server of this file's (#1346)
+  emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'local', state: { state: 'installed', version: '1.2.3' } });
   expect(FakeSocket.all).toHaveLength(2);
   expect(store.activityStatus('a1')).toMatchObject([{ name: 'pyright', phase: 'starting' }]);
 });

@@ -1619,8 +1619,10 @@ export type InstallState =
 export type InstallTarget = { kind: 'server'; id: ServerId } | { kind: 'syntax'; id: SyntaxId };
 /** GET /settings/editor/installs (#780): every server and syntax package of the catalog with its state. */
 export interface EditorInstalls { servers: Record<ServerId, InstallState>; syntaxes: Record<SyntaxId, InstallState> }
-/** The state stream's editorInstall event (#780): one item's new state. */
-export type EditorInstallEvent = InstallTarget & { state: InstallState };
+/** GET /settings/editor/installs?machine=wsl:<distro> (#1346): a distro has servers only, since the page loads the syntax packages. */
+export type DistroInstalls = Pick<EditorInstalls, 'servers'>;
+/** The state stream's editorInstall event (#780): one item's new state, and the machine it is on (#1346). */
+export type EditorInstallEvent = InstallTarget & { machine: MachineId; state: InstallState };
 /** What POST /settings/editor/installs/:kind/:id asks (#780): recheck looks for a missing tool again. */
 export const INSTALL_ACTIONS = ['install', 'update', 'remove', 'cancel', 'recheck'] as const;
 export type InstallAction = (typeof INSTALL_ACTIONS)[number];

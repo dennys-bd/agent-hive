@@ -16,7 +16,10 @@ import { githubStep, npmStep, openVsxStep, type StepContext, toolchainStep } fro
 import { findOnPath } from './formatter-detect.js';
 import { type Arch, requiredTools, serverDef, unpackTool } from './languages.js';
 import { posixShell } from './posix-shell.js';
-import { type EditorInstallEvent, type EditorInstalls, type InstallAction, type InstallState, type InstallTarget, SERVER_IDS, type ServerId, SYNTAX_IDS, type SyntaxId } from './types.js';
+import { type EditorInstalls, type InstallAction, type InstallState, type InstallTarget, SERVER_IDS, type ServerId, SYNTAX_IDS, type SyntaxId } from './types.js';
+
+/** What an installer reports (#1346): it knows no machine, which who made it adds. */
+export type InstallerEvent = InstallTarget & { state: InstallState };
 
 export interface StepExecOptions { env: NodeJS.ProcessEnv; cwd?: string; signal?: AbortSignal; timeout?: number; maxBuffer: number; windowsVerbatimArguments: boolean }
 export type StepExecError = Error & { code?: string | number | null };
@@ -32,7 +35,7 @@ export type InstallDisk = Pick<MachineFs, 'access' | 'stat' | 'readdir' | 'readF
 export const HOST_DISK: InstallDisk = { ...localFs, sink: (file) => createWriteStream(file) };
 export interface InstallerDeps {
   home: string;
-  onState(event: EditorInstallEvent): void; // the state stream's editorInstall
+  onState(event: InstallerEvent): void; // the state stream's editorInstall
   env?(): NodeJS.ProcessEnv; // the daemon's; a test passes its stubs' PATH
   registries?: Registries;
   arch?: Arch;
@@ -291,11 +294,11 @@ class EditorInstaller implements Installer {
     const run = this.running.get(keyOf(target));
     if (run === undefined || run.percent === percent) return;
     this.running.set(keyOf(target), { ...run, percent });
-    this.deps.onState({ ...target, state: { state: 'installing', percent } } as EditorInstallEvent);
+    this.deps.onState({ ...target, state: { state: 'installing', percent } } as InstallerEvent);
   }
 
   private report(target: InstallTarget, state: InstallState): void {
-    this.deps.onState({ ...target, state } as EditorInstallEvent);
+    this.deps.onState({ ...target, state } as InstallerEvent);
   }
 
   private async job(target: InstallTarget, controller: AbortController): Promise<void> {
