@@ -3,11 +3,12 @@
 // profile's temp: RUNNER_TEMP fails the home's ACL check (#628). Its workspace is a repository inside the distro.
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
+import type { RecordInput } from '../../src/facts.js';
 import { nodePtySpawn } from '../../src/pty-spawn.js';
 import { createServer, type HiveServer } from '../../src/server.js';
 import type { SettingsBody, Workspace } from '../../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, WSL_MACHINE_PREFIX } from '../../src/types.js';
-import { AUTH, bodyFlows, fakeLog, fakeSourceFactory, fakeSpawn, GITHUB_ENTRY, STAGES, tempHive, withToplevel, workspacesAt } from '../fakes.js';
+import { AUTH, bodyFlows, fakeFacts, fakeLog, fakeSourceFactory, fakeSpawn, GITHUB_ENTRY, STAGES, tempHive, withToplevel, workspacesAt } from '../fakes.js';
 import { hiveFetch, SECRET } from '../secret-client.js';
 import { DISTRO, homeOf, type RealWsl, stdoutOf } from './real-wsl.js';
 
@@ -46,7 +47,7 @@ const FAKE_CLAUDE = [
   '',
 ].join('\n');
 
-export interface LaneHive { server: HiveServer; base: string; lines: string[] }
+export interface LaneHive { server: HiveServer; base: string; lines: string[]; records: RecordInput[] } // records: the facts it wrote (#742), a run's start and a stage's end among them
 
 /** A repository inside the distro with one commit, and the lane's claude at ~/.local/bin/claude, removed after the test. Both before the
  *  server starts: its machine's helper finds the agents on its PATH and in ~/.local/bin once, for its hello. */
@@ -70,24 +71,27 @@ export async function distroWorkspace(rig: RealWsl): Promise<string> {
 export async function openHive(t: TestContext): Promise<LaneHive & { home: string }> {
   const { home } = await tempHive(t, 1);
   const { log, lines } = fakeLog();
+  const { facts, records } = fakeFacts();
   // exec and launchPty are the local machine's, which runs nothing here: the workspace's git and ptys are the distro machine's
-  const server = createServer({ secret: SECRET, home, log, sourceFactory: fakeSourceFactory().factory, launchPty: fakeSpawn().spawn, spawnPty: nodePtySpawn, exec: withToplevel(async () => ({ stdout: '' })) });
+  const server = createServer({ secret: SECRET, home, log, facts, sourceFactory: fakeSourceFactory().factory, launchPty: fakeSpawn().spawn, spawnPty: nodePtySpawn, exec: withToplevel(async () => ({ stdout: '' })) });
   const port = await server.listen(0);
   t.after(() => server.close());
-  return { server, base: `http://127.0.0.1:${port}`, lines, home };
+  return { server, base: `http://127.0.0.1:${port}`, lines, records, home };
 }
 
-export const saveWorkspaces = (base: string, workspaces: SettingsBody['workspaces']): Promise<Response> =>
-  hiveFetch(`${base}/settings`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify({ ...BODY, workspaces }) });
+type LaneSettings = Partial<Omit<SettingsBody, 'workspaces'>>;
+
+export const saveWorkspaces = (base: string, workspaces: SettingsBody['workspaces'], over: LaneSettings = {}): Promise<Response> =>
+  hiveFetch(`${base}/settings`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify({ ...BODY, ...over, workspaces }) });
 
 /** The server listening, its settings saved with the workspace on the lane's distro and a setup RUN line, polled and green: the fake
- *  source's task starts in the one worker tempHive's state allows. */
-export async function bootHive(t: TestContext, repo: string): Promise<LaneHive> {
-  const { server, base, lines } = await openHive(t);
+ *  source's task starts in the one worker tempHive's state allows. `over`: the settings a test needs its own way. */
+export async function bootHive(t: TestContext, repo: string, over: LaneSettings = {}): Promise<LaneHive> {
+  const { server, base, lines, records } = await openHive(t);
   const workspaces: Workspace[] = workspacesAt(repo).map((w) => ({ ...w, machine: `${WSL_MACHINE_PREFIX}${DISTRO}`, setup: `RUN touch ${SETUP_FILE}` }));
-  const saved = await saveWorkspaces(base, workspaces);
+  const saved = await saveWorkspaces(base, workspaces, over);
   assert.equal(saved.status, 200, `${await saved.text()}\n${lines.join('\n')}`);
   await server.poll();
   await server.dispatch({ type: 'setSignal', signal: 'green' });
-  return { server, base, lines };
+  return { server, base, lines, records };
 }

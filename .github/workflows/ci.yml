@@ -149,6 +149,21 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           wsl.exe -d Debian-13 -u root --exec sh -c $env:INSTALL_NODE sh $env:DISTRO_NODE_VERSION $env:NODE_DIST $env:NODE_BUILD
+      # The real Codex, for test/wsl-real/codex.test.ts (#1331): one exact version, as root, on every shell's PATH. Not on WSL 1, which Codex
+      # does not support. No package script runs: its binary comes as an optional dependency
+      - name: Install Codex in the distro
+        if: matrix.wsl == 2
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          CODEX_VERSION: 0.162.1
+          INSTALL_CODEX: |
+            set -eu
+            npm install --global --ignore-scripts --no-audit --no-fund "@openai/codex@$1"
+            test "$(codex --version)" = "codex-cli $1"
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          wsl.exe -d Debian-13 -u root --exec sh -c $env:INSTALL_CODEX sh $env:CODEX_VERSION
       # A normal user, not root: Debian's /etc/skel/.profile puts ~/.local/bin on the login PATH only for a user whose folder exists at
       # login, and the Hive folder's 0600 / 0700 modes hold only for a user who is not root
       - name: Make hive the distro's default user
