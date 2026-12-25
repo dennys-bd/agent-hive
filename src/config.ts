@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LOCAL_MACHINE, WORKSPACE_HEX_COLOR, WORKSPACE_PRESET_COLORS } from './types.js';
 import { parseWorkspaceMachine, requireWorkspacePath } from './config-machines.js';
-import { LOG_LEVELS, type LogLevel } from './log.js';
+import { LOG_LEVELS } from './log.js';
 import { LANGUAGES } from './language.js';
 import { branchProblem, COMB_PREFIX, DURATION, WORKSPACE_NAME, RESERVED_SOURCE, HIVE_SOURCE, isReservedSource, type BranchProblem, type WorkspaceNames, resolveWorkspace } from './tasks.js';
 import { flatten } from './flows.js';
@@ -30,6 +30,7 @@ import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
 import { parseAccounts } from './accounts-config.js';
+import { type ConfigProblem, type ConfigProblemName, failConfig, failField, failWith, problem } from './reason.js';
 import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
 
 export const CONFIG_FILE = 'hive.config.json';
@@ -59,7 +60,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function requireString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.length === 0) throw new Error(`${CONFIG_FILE}: "${field}" must be a non-empty string`);
+  if (typeof value !== 'string' || value.length === 0) failField(field, 'nonEmptyString');
   return value;
 }
 
@@ -70,17 +71,17 @@ const BRANCH_NAME = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
 
 function requireBranch(value: unknown, field: string): string {
   const name = requireString(value, field);
-  if (!BRANCH_NAME.test(name) || name.includes('..')) throw new Error(`${CONFIG_FILE}: "${field}" must be a branch name`);
+  if (!BRANCH_NAME.test(name) || name.includes('..')) failField(field, 'branchName');
   return name;
 }
 
 export function requireInt(value: unknown, field: string): number {
-  if (!Number.isInteger(value) || (value as number) < 0) throw new Error(`${CONFIG_FILE}: "${field}" must be a non-negative integer`);
+  if (!Number.isInteger(value) || (value as number) < 0) failField(field, 'nonNegativeInt');
   return value as number;
 }
 
 function requireBoolean(value: unknown, field: string): boolean {
-  if (typeof value !== 'boolean') throw new Error(`${CONFIG_FILE}: "${field}" must be true or false`);
+  if (typeof value !== 'boolean') failField(field, 'trueOrFalse');
   return value;
 }
 
@@ -88,14 +89,12 @@ const optional = <T>(value: unknown, fallback: T, check: (v: unknown) => T): T =
 
 // Entries are trimmed; a blank one is refused rather than read as "any".
 function requireStringList(value: unknown, field: string): string[] {
-  if (!Array.isArray(value) || !value.every((x) => typeof x === 'string' && x.trim() !== '')) {
-    throw new Error(`${CONFIG_FILE}: "${field}" must be an array of strings`);
-  }
+  if (!Array.isArray(value) || !value.every((x) => typeof x === 'string' && x.trim() !== '')) failField(field, 'arrayOfStrings');
   return value.map((x: string) => x.trim());
 }
 
 function requireOneOf<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
-  if (!allowed.includes(value as T)) throw new Error(`${CONFIG_FILE}: "${field}" must be one of: ${allowed.join(', ')}`);
+  if (!allowed.includes(value as T)) failField(field, 'oneOf', { values: allowed.join(', ') });
   return value as T;
 }
 
@@ -103,14 +102,14 @@ function requireOneOf<T extends string>(value: unknown, allowed: readonly T[], f
 // `name` names a projectField rule's single-select field and appears on no other rule. A blocked rule (#441) is yes/no: a value key on it,
 // even [], would read as meaning something, so it is refused.
 function parseRule(raw: unknown, field: string): FilterRule {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
+  if (!isRecord(raw)) failField(field, 'object');
   const criterion = requireOneOf(raw.field, FILTER_FIELDS, `${field}.field`);
   const op = requireOneOf(raw.op, FILTER_OPS, `${field}.op`);
-  if (criterion === 'blocked' && raw.values !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.values" is not allowed on a blocked rule`);
-  if (criterion !== 'projectField' && raw.name !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.name" is only allowed on a projectField rule`);
+  if (criterion === 'blocked' && raw.values !== undefined) failField(`${field}.values`, 'blockedValues');
+  if (criterion !== 'projectField' && raw.name !== undefined) failField(`${field}.name`, 'projectFieldName');
   if (criterion === 'blocked') return { field: criterion, op };
   const values = requireStringList(raw.values, `${field}.values`);
-  if (values.length === 0) throw new Error(`${CONFIG_FILE}: "${field}.values" must be a non-empty array of strings`);
+  if (values.length === 0) failField(`${field}.values`, 'nonEmptyStrings');
   if (criterion === 'projectField') {
     return { field: criterion, name: requireString(typeof raw.name === 'string' ? raw.name.trim() : raw.name, `${field}.name`), op, values };
   }
@@ -120,19 +119,19 @@ function parseRule(raw: unknown, field: string): FilterRule {
 // Required, no compat default (#245): the old { assignees, labels, milestones } object is named in the message, so the one hand-written file
 // says what changed.
 function parseFilter(raw: unknown, field: string): TaskFilter {
-  if (!Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an array of rules (the assignees/labels/milestones object is gone, see #245)`);
+  if (!Array.isArray(raw)) failField(field, 'filterRules');
   return raw.map((rule, i) => parseRule(rule, `${field}[${i}]`));
 }
 
 function requireRepository(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !REPOSITORY.test(value)) throw new Error(`${CONFIG_FILE}: "${field}" must be a repository as owner/name`);
+  if (typeof value !== 'string' || !REPOSITORY.test(value)) failField(field, 'ownerName');
   return value;
 }
 
 // `field` is how the source appears in error messages: "comb.sources[i]" in the file, "source" for a spec the settings form sends. `workspaces` are
 // the Comb's names, which the source's task properties must name (#293, #688); they are read after the type's own fields, so those are named first.
 export function parseSource(raw: unknown, field: string, workspaces: readonly string[]): SourceFields {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
+  if (!isRecord(raw)) failField(field, 'object');
   switch (raw.type) {
     case 'github':
       return {
@@ -147,7 +146,7 @@ export function parseSource(raw: unknown, field: string, workspaces: readonly st
     case 'clickup':
       return parseClickupSource(raw, field, workspaces, parseFilter);
     default:
-      throw new Error(`${CONFIG_FILE}: "${field}.type" must be one of: ${SOURCE_TYPES.join(', ')}`);
+      return failField(`${field}.type`, 'oneOf', { values: SOURCE_TYPES.join(', ') });
   }
 }
 
@@ -155,32 +154,29 @@ export function parseSource(raw: unknown, field: string, workspaces: readonly st
 // so no migration can write it and the message has to state the fix outright.
 export function parseAuth(raw: unknown): AuthConfig {
   const github = isRecord(raw) ? raw.github : undefined;
-  if (!GITHUB_AUTHS.includes(github as GithubAuth)) throw new Error(`${CONFIG_FILE}: "auth.github" is required and must be one of: ${GITHUB_AUTHS.join(', ')}`);
+  if (!GITHUB_AUTHS.includes(github as GithubAuth)) failField('auth.github', 'requiredOneOf', { values: GITHUB_AUTHS.join(', ') });
   return { github: github as GithubAuth };
 }
 
 // Absent keys stay absent (never become 0) so a hive.config.json without limits stays clean.
 function parseBudget(raw: unknown): Budget {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "budget" must be an object`);
+  if (!isRecord(raw)) failField('budget', 'object');
   return Object.fromEntries(
     BUDGET_KEYS.flatMap((key) => (raw[key] === undefined ? [] : [[key, requireInt(raw[key], `budget.${key}`)]])),
   ) as Budget;
 }
 
 function requireSource(value: unknown, field: string): RuleSource {
-  if (!RULE_SOURCES.includes(value as RuleSource)) throw new Error(`${CONFIG_FILE}: "${field}" must be one of: ${RULE_SOURCES.join(', ')}`);
-  return value as RuleSource;
+  return requireOneOf(value, RULE_SOURCES, field);
 }
 
 // Green never restricts anything, so a rule cannot set it: yellow or red only.
 function requireSignal(value: unknown, field: string): RuleSignal {
-  if (!RULE_SIGNALS.includes(value as RuleSignal)) throw new Error(`${CONFIG_FILE}: "${field}" must be one of: ${RULE_SIGNALS.join(', ')}`);
-  return value as RuleSignal;
+  return requireOneOf(value, RULE_SIGNALS, field);
 }
 
 function requireLanguage(value: unknown): Language {
-  if (!LANGUAGES.includes(value as Language)) throw new Error(`${CONFIG_FILE}: "language" must be one of: ${LANGUAGES.join(', ')}`);
-  return value as Language;
+  return requireOneOf(value, LANGUAGES, 'language');
 }
 
 // `source` first: a rule without it is the one thing an older-looking file could carry, and the message says what to add. A stage rule
@@ -190,33 +186,33 @@ function requireLanguage(value: unknown): Language {
 function parseRuleAgent(raw: unknown, source: RuleSource, field: string): AgentId | undefined {
   if (raw === undefined) return undefined;
   const agent = requireAgent(raw, field);
-  if (!isPlanSource(source)) throw new Error(`${CONFIG_FILE}: "${field}" only applies to a plan source (${PLAN_SOURCES.join(', ')})`);
+  if (!isPlanSource(source)) failField(field, 'planSource', { values: PLAN_SOURCES.join(', ') });
   return agent;
 }
 
 function parseUsageRule(raw: unknown, field: string): UsageRule {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
+  if (!isRecord(raw)) failField(field, 'object');
   const source = requireSource(raw.source, `${field}.source`);
   const percent = requireInt(raw.percent, `${field}.percent`);
-  if (percent > PERCENT_MAX) throw new Error(`${CONFIG_FILE}: "${field}.percent" must be an integer from 0 to ${PERCENT_MAX}`);
+  if (percent > PERCENT_MAX) failField(`${field}.percent`, 'intRange', { min: 0, max: PERCENT_MAX });
   const maxWorkers = raw.maxWorkers === undefined ? undefined : requireInt(raw.maxWorkers, `${field}.maxWorkers`);
   const signal = raw.signal === undefined ? undefined : requireSignal(raw.signal, `${field}.signal`);
   const stage = raw.stage === undefined ? undefined : requireString(raw.stage, `${field}.stage`);
   const agent = parseRuleAgent(raw.agent, source, `${field}.agent`);
-  if (maxWorkers === undefined && signal === undefined) throw new Error(`${CONFIG_FILE}: "${field}" must set "maxWorkers" or "signal"`);
-  if (stage !== undefined && signal !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.signal" cannot be combined with "stage": a stage rule only caps its workers`);
+  if (maxWorkers === undefined && signal === undefined) failField(field, 'capOrSignal');
+  if (stage !== undefined && signal !== undefined) failField(`${field}.signal`, 'signalWithStage');
   return { source, percent, ...(maxWorkers === undefined ? {} : { maxWorkers }), ...(signal === undefined ? {} : { signal }), ...(stage === undefined ? {} : { stage }), ...(agent === undefined ? {} : { agent }) };
 }
 
 function parseUsageRules(raw: unknown): UsageRule[] {
-  if (!Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: "usageRules" must be an array`);
+  if (!Array.isArray(raw)) failField('usageRules', 'array');
   return raw.map((rule, i) => parseUsageRule(rule, `usageRules[${i}]`));
 }
 
 // A stage rule names a stage of the Comb (#475): a typo would silently cap nothing.
 function requireRuleStages(rules: UsageRule[], stages: Stage[]): UsageRule[] {
   const i = rules.findIndex((rule) => rule.stage !== undefined && !stages.some((s) => s.name === rule.stage));
-  if (i !== -1) throw new Error(`${CONFIG_FILE}: "usageRules[${i}].stage" must name a stage`);
+  if (i !== -1) failField(`usageRules[${i}].stage`, 'stageName');
   return rules;
 }
 
@@ -224,7 +220,7 @@ const optionalString = (value: unknown, field: string): { [k: string]: string } 
   value === undefined ? {} : { [field.split('.').pop() as string]: requireString(value, field) };
 
 const stringList = (value: unknown, field: string): string[] => {
-  if (!Array.isArray(value) || !value.every((x) => typeof x === 'string')) throw new Error(`${CONFIG_FILE}: "${field}" must be an array of strings`);
+  if (!Array.isArray(value) || !value.every((x) => typeof x === 'string')) failField(field, 'arrayOfStrings');
   return value as string[];
 };
 
@@ -242,60 +238,60 @@ const ACTION_SHAPE = '{ "type": "move", "column": "<source column>" } or { "type
 // An onStart / onFinish entry (#286): an object naming its action, a move naming its source column too, and only an action the source's type
 // supports (SOURCE_ACTIONS). A plain string is the shape from before #286: no migration, the message shows the new one.
 function requireSourceAction(raw: unknown, field: string, source: SourceRef): SourceAction {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object: ${ACTION_SHAPE} (#286)`);
-  const type = raw.type as SourceAction['type'];
-  if (!SOURCE_ACTION_TYPES.includes(type)) throw new Error(`${CONFIG_FILE}: "${field}.type" must be one of: ${SOURCE_ACTION_TYPES.join(', ')}`);
+  if (!isRecord(raw)) failField(field, 'actionShape', { shape: ACTION_SHAPE });
+  const type = requireOneOf(raw.type, SOURCE_ACTION_TYPES, `${field}.type`);
   const supported = SOURCE_ACTIONS[source.type];
-  if (!supported.includes(type)) throw new Error(`${CONFIG_FILE}: "${field}.type" "${type}" is not supported by source ${source.name} (${source.type}): ${supported.join(', ')}`);
+  if (!supported.includes(type)) failField(`${field}.type`, 'actionUnsupported', { type, source: source.name, sourceType: source.type, values: supported.join(', ') });
   return type === 'move' ? { type, column: requireString(raw.column, `${field}.column`) } : { type };
 }
 
 // #515: onStart / onFinish hold a list per source, run in order. One of each type; a leaving action takes the task off its source, so it is
 // last, and never on start, where the worker still runs on the task.
-function actionListProblem(actions: SourceAction[], onStart: boolean): { index: number; reason: string } | undefined {
+function actionListProblem(actions: SourceAction[], onStart: boolean, field: string): ConfigProblem | undefined {
   for (const [i, a] of actions.entries()) {
-    if (actions.findIndex((b) => b.type === a.type) !== i) return { index: i, reason: `"${a.type}" is already in the list` };
-    if (isLeaving(a) && onStart) return { index: i, reason: `"${a.type}" cannot run on start: it would take the task off its source while its worker runs` };
-    if (isLeaving(a) && i !== actions.length - 1) return { index: i, reason: `"${a.type}" takes the task off its source, so it must be the last action` };
+    const at = { field: `${field}[${i}].type`, type: a.type };
+    if (actions.findIndex((b) => b.type === a.type) !== i) return problem('actionTwice', at);
+    if (isLeaving(a) && onStart) return problem('actionOnStart', at);
+    if (isLeaving(a) && i !== actions.length - 1) return problem('actionLast', at);
   }
   return undefined;
 }
 
 const requireActionList = (onStart: boolean) => (raw: unknown, field: string, source: SourceRef): SourceAction[] => {
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${CONFIG_FILE}: "${field}" must be a non-empty array of actions: [${ACTION_SHAPE}, …] (#515)`);
+  if (!Array.isArray(raw) || raw.length === 0) return failField(field, 'actionList', { shape: ACTION_SHAPE });
   const actions = raw.map((a, i) => requireSourceAction(a, `${field}[${i}]`, source));
-  const problem = actionListProblem(actions, onStart);
-  if (problem) throw new Error(`${CONFIG_FILE}: "${field}[${problem.index}].type" ${problem.reason}`);
+  const found = actionListProblem(actions, onStart, field);
+  if (found !== undefined) failWith(found);
   return actions;
 };
 
 // from: source name → its columns; onStart: source name → its action list (#180, #286, #515). A key naming no source is refused: a typo would never match.
 function parseSourceMap<T>(raw: unknown, field: string, sources: SourceRef[], value: (v: unknown, f: string, source: SourceRef) => T): Record<string, T> {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object keyed by source name`);
+  if (!isRecord(raw)) return failField(field, 'sourceMap');
   return Object.fromEntries(Object.entries(raw).map(([key, v]) => {
     const source = sources.find((b) => b.name === key);
-    if (!source) throw new Error(`${CONFIG_FILE}: "${field}.${key}" names no source`);
+    if (!source) return failField(`${field}.${key}`, 'noSource');
     return [key, value(v, `${field}.${key}`, source)];
   }));
 }
 
 export function parseStage(raw: unknown, field: string, sources: SourceRef[]): Stage {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
+  if (!isRecord(raw)) failField(field, 'object');
   refuseRetired(raw, field); // #1191
   const from = parseSourceMap(raw.from, `${field}.from`, sources, stringList);
   const onStart = raw.onStart === undefined ? {} : { onStart: parseSourceMap(raw.onStart, `${field}.onStart`, withHive(sources), requireActionList(true)) };
   const session = raw.session === undefined ? {} : { session: requireSessionPolicy(raw.session, `${field}.session`) };
   const maxWorkers = raw.maxWorkers === undefined ? {} : { maxWorkers: requireInt(raw.maxWorkers, `${field}.maxWorkers`) }; // #475: absent = no stage cap, 0 pauses it
   const action = raw.action === undefined ? {} : { action: requireAction(raw.action, `${field}.action`) };
-  if (raw.action !== undefined && raw.prompt !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.action" cannot be combined with "prompt"`);
+  if (raw.action !== undefined && raw.prompt !== undefined) failField(`${field}.action`, 'notWith', { other: '"prompt"' });
   const hiveAction = hiveActionRaw(raw); // #710: a skill stage runs an agent, so it takes every key a prompt stage takes
-  if (raw.approval !== undefined && hiveAction) throw new Error(`${CONFIG_FILE}: "${field}.approval" cannot be combined with "action"`); // #268
-  if (raw.agent !== undefined && hiveAction) throw new Error(`${CONFIG_FILE}: "${field}.agent" cannot be combined with "action"`); // #516
-  if (raw.handoff !== undefined && hiveAction) throw new Error(`${CONFIG_FILE}: "${field}.handoff" cannot be combined with "action"`); // #692
-  if (raw.handoff !== undefined && raw.session === 'continue') throw new Error(`${CONFIG_FILE}: "${field}.handoff" cannot be combined with "session": "continue"`); // #692: that session already holds the work
-  if (raw.handoff !== undefined && !runsAgentRaw(raw)) throw new Error(`${CONFIG_FILE}: "${field}.handoff" cannot be used without "prompt"`); // #692: a stage with nothing to run never spawns, so no session reads the handoff
-  if (raw.clearSession !== undefined && hiveAction) throw new Error(`${CONFIG_FILE}: "${field}.clearSession" cannot be combined with "action"`); // #494
-  if (raw.clearSession !== undefined && !runsAgentRaw(raw)) throw new Error(`${CONFIG_FILE}: "${field}.clearSession" cannot be used without "prompt"`); // #494: a stage with nothing to run never spawns, so no run's session is there to clear
+  if (raw.approval !== undefined && hiveAction) failField(`${field}.approval`, 'notWith', { other: '"action"' }); // #268
+  if (raw.agent !== undefined && hiveAction) failField(`${field}.agent`, 'notWith', { other: '"action"' }); // #516
+  if (raw.handoff !== undefined && hiveAction) failField(`${field}.handoff`, 'notWith', { other: '"action"' }); // #692
+  if (raw.handoff !== undefined && raw.session === 'continue') failField(`${field}.handoff`, 'notWith', { other: '"session": "continue"' }); // #692: that session already holds the work
+  if (raw.handoff !== undefined && !runsAgentRaw(raw)) failField(`${field}.handoff`, 'notWithout', { other: '"prompt"' }); // #692: a stage with nothing to run never spawns, so no session reads the handoff
+  if (raw.clearSession !== undefined && hiveAction) failField(`${field}.clearSession`, 'notWith', { other: '"action"' }); // #494
+  if (raw.clearSession !== undefined && !runsAgentRaw(raw)) failField(`${field}.clearSession`, 'notWithout', { other: '"prompt"' }); // #494: a stage with nothing to run never spawns, so no run's session is there to clear
   const agent = raw.agent === undefined ? {} : { agent: requireAgent(raw.agent, `${field}.agent`) }; // absent = the default agent
   const after = raw.after === undefined ? {} : { after: requireDuration(raw.after, `${field}.after`) };
   const stageAgent = parseStageAgent(raw, field); // #710: after the action and its combinations, so a bad action names itself first
@@ -315,51 +311,46 @@ export function parseStage(raw: unknown, field: string, sources: SourceRef[]): S
 }
 
 function requireSessionPolicy(value: unknown, field: string): SessionPolicy {
-  if (!SESSION_POLICIES.includes(value as SessionPolicy)) throw new Error(`${CONFIG_FILE}: "${field}" must be one of: ${SESSION_POLICIES.join(', ')}`);
-  return value as SessionPolicy;
+  return requireOneOf(value, SESSION_POLICIES, field);
 }
 
 // #573, #755, #834, #710, #877, #1181: the stage actions; a file still saying cleanup is refused with the new names, no legacy path
 const STAGE_ACTIONS: readonly StageAction[] = ['deleteActivity', 'commands', 'skill', 'evaluate', 'wait'];
 
 function requireAction(value: unknown, field: string): StageAction {
-  if (!STAGE_ACTIONS.includes(value as StageAction)) throw new Error(`${CONFIG_FILE}: "${field}" must be "deleteActivity", "commands", "skill", "evaluate" or "wait"`);
+  if (!STAGE_ACTIONS.includes(value as StageAction)) failField(field, 'stageAction');
   return value as StageAction;
 }
 
 function requireDuration(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !DURATION.test(value)) throw new Error(`${CONFIG_FILE}: "${field}" must be a duration like "30m", "12h" or "5d"`);
+  if (typeof value !== 'string' || !DURATION.test(value)) failField(field, 'duration');
   return value;
 }
 
 function requirePrefix(value: unknown, field = 'comb.prefix'): string {
-  if (typeof value !== 'string' || !COMB_PREFIX.test(value)) {
-    throw new Error(`${CONFIG_FILE}: "${field}" must be a letter followed by up to 9 letters or digits`);
-  }
+  if (typeof value !== 'string' || !COMB_PREFIX.test(value)) failField(field, 'prefix');
   return value;
 }
 
 // What a workspace's and a source's name accept (#179, #180): WORKSPACE_NAME.
 function requireName(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !WORKSPACE_NAME.test(value)) {
-    throw new Error(`${CONFIG_FILE}: "${field}" must be a letter or digit followed by up to 39 letters, digits, ".", "_" or "-"`);
-  }
+  if (typeof value !== 'string' || !WORKSPACE_NAME.test(value)) failField(field, 'name');
   return value;
 }
 
 // #78: the picker can only write a preset or the system picker's hex; a hand edit is held to the same two shapes
 function requireColor(value: unknown, field: string): string {
   if (typeof value === 'string' && (WORKSPACE_PRESET_COLORS.includes(value) || WORKSPACE_HEX_COLOR.test(value))) return value;
-  throw new Error(`${CONFIG_FILE}: "${field}" must be one of the preset colours or a lowercase #rrggbb colour`);
+  return failField(field, 'colour');
 }
 
 function parseWorkspace(raw: unknown, field: string): Workspace {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
+  if (!isRecord(raw)) failField(field, 'object');
   const name = requireName(raw.name, `${field}.name`);
   const machine = parseWorkspaceMachine(raw.machine, field); // #931: before the path, which is checked as its machine's
   const path = requireWorkspacePath(raw.path, machine, field);
-  if (raw.format !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.format" moved to "editor" (#780): one config for every workspace`);
-  if (raw.conventions !== undefined) throw new Error(`${CONFIG_FILE}: "${field}.conventions" moved to the workspace's variables in Settings (#621): set each value once there`);
+  if (raw.format !== undefined) failField(`${field}.format`, 'formatMoved');
+  if (raw.conventions !== undefined) failField(`${field}.conventions`, 'conventionsMoved');
   const baseBranch = raw.baseBranch === undefined || raw.baseBranch === '' ? {} : { baseBranch: requireBranch(raw.baseBranch, `${field}.baseBranch`) }; // #854: '' from the form drops it
   return {
     name, path, env: parseEnv(raw.env, `${field}.env`), fork: parseFork(raw.fork, `${field}.fork`), ...baseBranch, ...parseWorkspaceSetup(raw, field), // env required (#348), fork required (#854); commands live in comb.commands (#511)
@@ -379,7 +370,7 @@ function parseWorkspace(raw: unknown, field: string): Workspace {
 function parseWorkspaceSetup(raw: Record<string, unknown>, field: string): Pick<Workspace, 'setup' | 'setupTimeout' | 'teardown' | 'teardownTimeout'> {
   const text = (key: 'setup' | 'teardown'): string | undefined => {
     const value = raw[key];
-    if (value !== undefined && typeof value !== 'string') throw new Error(`${CONFIG_FILE}: "${field}.${key}" must be a string`);
+    if (value !== undefined && typeof value !== 'string') return failField(`${field}.${key}`, 'string');
     return value;
   };
   const timeout = (key: 'setupTimeout' | 'teardownTimeout'): string | undefined =>
@@ -394,31 +385,31 @@ function parseWorkspaceSetup(raw: Record<string, unknown>, field: string): Pick<
 // Zero or more (#179, #657: the starting config has none until the tour's workspace step), names and paths unique: a task, the source's default
 // and a worktree route name a workspace, and two entries on one repo would share one .hive/. POST /settings checks each path is a repo's top level (#202).
 function parseWorkspaces(raw: unknown): Workspace[] {
-  if (!Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: "comb.workspaces" must be an array`);
+  if (!Array.isArray(raw)) failField('comb.workspaces', 'array');
   const workspaces = raw.map((workspace, i) => parseWorkspace(workspace, `comb.workspaces[${i}]`));
   workspaces.forEach(({ name, path }, i) => {
-    if (workspaces.findIndex((p) => p.name === name) !== i) throw new Error(`${CONFIG_FILE}: "comb.workspaces[${i}].name" must be unique`);
-    if (workspaces.findIndex((p) => p.path === path) !== i) throw new Error(`${CONFIG_FILE}: "comb.workspaces[${i}].path" must be unique`);
+    if (workspaces.findIndex((p) => p.name === name) !== i) failField(`comb.workspaces[${i}].name`, 'unique');
+    if (workspaces.findIndex((p) => p.path === path) !== i) failField(`comb.workspaces[${i}].path`, 'unique');
   });
   return workspaces;
 }
 
 // One comb.sources entry (#180): its key, how its ids show, then the source fields, whose workspace setting names the Comb's workspaces (#293).
 function parseSourceEntry(raw: unknown, field: string, workspaces: Workspace[]): SourceConfig {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "${field}" must be an object`);
+  if (!isRecord(raw)) failField(field, 'object');
   const name = requireName(raw.name, `${field}.name`);
-  if (isReservedSource(name)) throw new Error(`${CONFIG_FILE}: "${field}.name" cannot be "${RESERVED_SOURCE}" or "${HIVE_SOURCE}"`);
-  if (typeof raw.qualifyId !== 'boolean') throw new Error(`${CONFIG_FILE}: "${field}.qualifyId" must be a boolean`);
+  if (isReservedSource(name)) failField(`${field}.name`, 'reservedSource', { local: RESERVED_SOURCE, hive: HIVE_SOURCE });
+  if (typeof raw.qualifyId !== 'boolean') failField(`${field}.qualifyId`, 'boolean');
   const prefix = raw.prefix === undefined ? {} : { prefix: requirePrefix(raw.prefix, `${field}.prefix`) };
   return { ...parseSource(raw, field, workspaces.map((p) => p.name)), name, qualifyId: raw.qualifyId, ...prefix };
 }
 
 // Required, possibly empty (#180): [] is the Comb without a source (#132). Names unique: columns, item ids and the state key on them.
 function parseSources(raw: unknown, workspaces: Workspace[]): SourceConfig[] {
-  if (!Array.isArray(raw)) throw new Error(`${CONFIG_FILE}: "comb.sources" must be an array`);
+  if (!Array.isArray(raw)) failField('comb.sources', 'array');
   const sources = raw.map((source, i) => parseSourceEntry(source, `comb.sources[${i}]`, workspaces));
   sources.forEach(({ name }, i) => {
-    if (sources.findIndex((b) => b.name === name) !== i) throw new Error(`${CONFIG_FILE}: "comb.sources[${i}].name" must be unique`);
+    if (sources.findIndex((b) => b.name === name) !== i) failField(`comb.sources[${i}].name`, 'unique');
   });
   refuseNestedScopes(sources);
   return sources;
@@ -426,11 +417,11 @@ function parseSources(raw: unknown, workspaces: Workspace[]): SourceConfig[] {
 
 // The Comb (#132): prefix, workspaces, the sources (whose defaults must be workspaces, #179, #180), then the stages, judged against the sources.
 function parseComb(raw: unknown, semaphores: readonly string[]): CombConfig {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "comb" is required`);
-  if (raw.board !== undefined) throw new Error(`${CONFIG_FILE}: "comb.board" moved to "comb.sources"`); // #180: no compat path
-  if (raw.columns !== undefined) throw new Error(`${CONFIG_FILE}: "comb.columns" was renamed to "comb.stages" (#286)`); // no compat path either
-  if (raw.projects !== undefined) throw new Error(`${CONFIG_FILE}: "comb.projects" was renamed to "comb.workspaces" (#571)`); // nor here
-  if (raw.boards !== undefined) throw new Error(`${CONFIG_FILE}: "comb.boards" was renamed to "comb.sources" (#571)`);
+  if (!isRecord(raw)) failField('comb', 'required');
+  if (raw.board !== undefined) failField('comb.board', 'movedTo', { to: 'comb.sources' }); // #180: no compat path
+  if (raw.columns !== undefined) failField('comb.columns', 'renamed', { to: 'comb.stages', issue: 286 }); // no compat path either
+  if (raw.projects !== undefined) failField('comb.projects', 'renamed', { to: 'comb.workspaces', issue: 571 }); // nor here
+  if (raw.boards !== undefined) failField('comb.boards', 'renamed', { to: 'comb.sources', issue: 571 });
   const prefix = requirePrefix(raw.prefix);
   const workspaces = parseWorkspaces(raw.workspaces);
   const sources = parseSources(raw.sources, workspaces);
@@ -445,60 +436,60 @@ function parseComb(raw: unknown, semaphores: readonly string[]): CombConfig {
 }
 
 // #846: worded for the file; the form shows the same rules through t()
-const CREATE_IN_ERROR: Record<CreateInProblem, string> = {
-  'settings.error.hiveSource.noSource': '"comb.hiveSource" can be false only with at least one source',
-  'settings.error.createIn.hiveOff': '"comb.createIn" is "hive" but "comb.hiveSource" is false',
-  'settings.error.createIn.unknown': '"comb.createIn" must be "hive" or a source\'s name',
-  'settings.error.createIn.cannotCreate': '"comb.createIn" names a source that cannot take new tasks',
+const CREATE_IN_ERROR: Record<CreateInProblem, { field: string; name: ConfigProblemName }> = {
+  'settings.error.hiveSource.noSource': { field: 'comb.hiveSource', name: 'hiveSourceOff' },
+  'settings.error.createIn.hiveOff': { field: 'comb.createIn', name: 'createInHive' },
+  'settings.error.createIn.unknown': { field: 'comb.createIn', name: 'createInName' },
+  'settings.error.createIn.cannotCreate': { field: 'comb.createIn', name: 'createInCannot' },
 };
 
 // Required, no default (#846): an old file gets both from config-migrate.ts. After the stages, so any other fault of the Comb is named first.
 function parseCreateIn(raw: Record<string, unknown>, sources: SourceConfig[]): Pick<CombConfig, 'hiveSource' | 'createIn'> {
   const hiveSource = requireBoolean(raw.hiveSource, 'comb.hiveSource');
   const createIn = requireString(raw.createIn, 'comb.createIn');
-  const problem = createInProblem({ hiveSource, createIn, sources });
-  if (problem) throw new Error(`${CONFIG_FILE}: ${CREATE_IN_ERROR[problem]}`);
+  const found = createInProblem({ hiveSource, createIn, sources });
+  if (found) failField(CREATE_IN_ERROR[found].field, CREATE_IN_ERROR[found].name);
   return { hiveSource, createIn };
 }
 
 // Top-level keys the Comb took over (#132). No compat path: the message says where the key went.
 const MOVED_INTO_COMB = ['board', 'columns'] as const;
 
-// branchProblem answers in the form's keys; the config file is not translated, so each key gets the sentence that names the field.
-const BRANCH_ERROR: Record<BranchProblem, string> = {
-  'settings.error.branch.unique': 'must contain {id} or {slug}, or two tasks share a branch',
-  'settings.error.branch.invalid': 'must render a valid git branch name',
+// branchProblem answers in the form's keys; the file has a sentence of its own for each, which names the field
+const BRANCH_ERROR: Record<BranchProblem, ConfigProblemName> = {
+  'settings.error.branch.unique': 'branchPlaceholder',
+  'settings.error.branch.invalid': 'branchInvalid',
 };
 
 // Absent or empty stays absent: hive.config.json keeps no key for "the default", exactly like language and the budget limits.
 function parseBranch(raw: Record<string, unknown>): { branch?: string } {
   if (raw.branch === undefined || raw.branch === '') return {};
   const template = requireString(raw.branch, 'branch');
-  const problem = branchProblem(template);
-  if (problem) throw new Error(`${CONFIG_FILE}: "branch" ${BRANCH_ERROR[problem]}`);
+  const found = branchProblem(template);
+  if (found) failField('branch', BRANCH_ERROR[found]);
   return { branch: template };
 }
 
 // Required, each switch too, no default (#236, #496, #573). transcripts without session is refused here, not only in the form: a transcript
 // the task still lists is a session the popup could still offer. The worktree and the branch always go, so a switch for either is refused.
 function parseDeleteActivity(raw: unknown): DeleteActivityScope {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "deleteActivity" must be an object with session, transcripts, nonAutoTasks`);
-  if (raw.worktree !== undefined || raw.branch !== undefined) throw new Error(`${CONFIG_FILE}: deleteActivity always removes the worktree and the branch`);
+  if (!isRecord(raw)) failField('deleteActivity', 'objectWith', { keys: 'session, transcripts, nonAutoTasks' });
+  if (raw.worktree !== undefined || raw.branch !== undefined) failConfig('deleteActivityAlways');
   const scope: DeleteActivityScope = {
     session: requireBoolean(raw.session, 'deleteActivity.session'), transcripts: requireBoolean(raw.transcripts, 'deleteActivity.transcripts'),
     nonAutoTasks: requireBoolean(raw.nonAutoTasks, 'deleteActivity.nonAutoTasks'),
   };
-  if (scope.transcripts && !scope.session) throw new Error(`${CONFIG_FILE}: "deleteActivity.transcripts" needs "deleteActivity.session"`);
+  if (scope.transcripts && !scope.session) failField('deleteActivity.transcripts', 'needs', { other: '"deleteActivity.session"' });
   return scope;
 }
 
 // Required, each switch too, no default (#1110): the delete activity card's session rule, so transcripts without session is refused here too
 function parseCleanExperiment(raw: unknown): CleanExperimentScope {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "cleanExperiment" must be an object with session, transcripts`);
+  if (!isRecord(raw)) failField('cleanExperiment', 'objectWith', { keys: 'session, transcripts' });
   const scope: CleanExperimentScope = {
     session: requireBoolean(raw.session, 'cleanExperiment.session'), transcripts: requireBoolean(raw.transcripts, 'cleanExperiment.transcripts'),
   };
-  if (scope.transcripts && !scope.session) throw new Error(`${CONFIG_FILE}: "cleanExperiment.transcripts" needs "cleanExperiment.session"`);
+  if (scope.transcripts && !scope.session) failField('cleanExperiment.transcripts', 'needs', { other: '"cleanExperiment.session"' });
   return scope;
 }
 
@@ -506,34 +497,32 @@ function parseCleanExperiment(raw: unknown): CleanExperimentScope {
 // lines per channel (#353), hive.ts prefilling a file without them; a workspace's memoryCap (#73), never prefilled.
 function requireIntFrom(raw: unknown, field: string, min: number, max: number): number {
   if (Number.isInteger(raw) && (raw as number) >= min && (raw as number) <= max) return raw as number;
-  throw new Error(`${CONFIG_FILE}: "${field}" must be an integer from ${min} to ${max}`);
+  return failField(field, 'intRange', { min, max });
 }
 
 // One message for missing and unknown (#516): Config.defaultAgent and a stage's own agent.
 function requireAgent(value: unknown, field: string): AgentId {
-  if (!AGENT_IDS.includes(value as AgentId)) throw new Error(`${CONFIG_FILE}: "${field}" must be one of: ${AGENT_IDS.join(', ')}`);
-  return value as AgentId;
+  return requireOneOf(value, AGENT_IDS, field);
 }
 
 // Required, no default (#296): one message for missing and unknown.
 function requireTheme(value: unknown): Theme {
-  if (!THEMES.includes(value as Theme)) throw new Error(`${CONFIG_FILE}: "theme" must be one of: ${THEMES.join(', ')}`);
-  return value as Theme;
+  return requireOneOf(value, THEMES, 'theme');
 }
 
 // Required, no default (#754): one message per field, for missing and unknown alike, as requireTheme has. A file from before the key is
 // migrated (config-migrate.ts), so only a hand edit or an API caller meets these.
 function requireFileIcons(raw: unknown): FileIcons {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "fileIcons" must be an object with set, scope, muted`);
-  if (!FILE_ICON_SETS.includes(raw.set as FileIconSet)) throw new Error(`${CONFIG_FILE}: "fileIcons.set" must be one of: ${FILE_ICON_SETS.join(', ')}`);
-  if (!FILE_ICON_SCOPES.includes(raw.scope as FileIconScope)) throw new Error(`${CONFIG_FILE}: "fileIcons.scope" must be one of: ${FILE_ICON_SCOPES.join(', ')}`);
-  return { set: raw.set as FileIconSet, scope: raw.scope as FileIconScope, muted: requireBoolean(raw.muted, 'fileIcons.muted') };
+  if (!isRecord(raw)) failField('fileIcons', 'objectWith', { keys: 'set, scope, muted' });
+  const set = requireOneOf<FileIconSet>(raw.set, FILE_ICON_SETS, 'fileIcons.set');
+  const scope = requireOneOf<FileIconScope>(raw.scope, FILE_ICON_SCOPES, 'fileIcons.scope');
+  return { set, scope, muted: requireBoolean(raw.muted, 'fileIcons.muted') };
 }
 
 // Required, no default (#821): one message for a missing or non-object key, one per field. No migration: a file from before the key boots the
 // settings form prefilled (hive.ts). rightTab is kept as written while right is off: its switch keeps the value while disabled.
 function requireSidebarsPerView(raw: unknown): SidebarsPerView {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "sidebarsPerView" must be an object with left, right, rightTab`);
+  if (!isRecord(raw)) failField('sidebarsPerView', 'objectWith', { keys: 'left, right, rightTab' });
   return {
     left: requireBoolean(raw.left, 'sidebarsPerView.left'),
     right: requireBoolean(raw.right, 'sidebarsPerView.right'),
@@ -578,14 +567,13 @@ function requireEditor(raw: unknown, workspaces: readonly string[]): EditorConfi
 
 // Required, no default (#513): one message for missing and unknown, as requireTheme has.
 function requireOnClose(value: unknown): OnClose {
-  if (!ON_CLOSE.includes(value as OnClose)) throw new Error(`${CONFIG_FILE}: "onClose" must be one of: ${ON_CLOSE.join(', ')}`);
-  return value as OnClose;
+  return requireOneOf(value, ON_CLOSE, 'onClose');
 }
 
 // Required, no default (#199): one message for a missing or non-object key, one per field; an unknown field is dropped, as the other objects
 // do. A file from before the key boots the settings form prefilled through VIEWER_DEFAULTS (hive.ts).
 function requireNotifications(raw: unknown): NotificationSettings {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: "notifications" must be an object with ${NOTIFICATION_KINDS.join(', ')}`);
+  if (!isRecord(raw)) failField('notifications', 'objectWith', { keys: NOTIFICATION_KINDS.join(', ') });
   return {
     waiting: requireBoolean(raw.waiting, 'notifications.waiting'),
     approval: requireBoolean(raw.approval, 'notifications.approval'),
@@ -595,8 +583,7 @@ function requireNotifications(raw: unknown): NotificationSettings {
 }
 
 function requireCloseTabAction(value: unknown, field: string): CloseTabAction {
-  if (!CLOSE_TAB_ACTIONS.includes(value as CloseTabAction)) throw new Error(`${CONFIG_FILE}: "${field}" must be one of: ${CLOSE_TAB_ACTIONS.join(', ')}`);
-  return value as CloseTabAction;
+  return requireOneOf(value, CLOSE_TAB_ACTIONS, field);
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: a control character in a font name is one of the things refused
@@ -605,40 +592,40 @@ const TERMINAL_FONT_UNSAFE = /["\\\x00-\x1f\x7f]/;
 // Required, no default (#376): one family name, "" = the system monospace. The UI wraps it in double quotes itself (terminalFontStack), so a
 // quote, a backslash or a control character would break out of them. Whether the font is installed is never checked: the stack falls back.
 function requireTerminalFont(value: unknown): string {
-  if (typeof value !== 'string') throw new Error(`${CONFIG_FILE}: "terminalFont" must be a string ("" = the system monospace)`);
+  if (typeof value !== 'string') failField('terminalFont', 'fontString');
   const font = value.trim();
-  if (TERMINAL_FONT_UNSAFE.test(font)) throw new Error(`${CONFIG_FILE}: "terminalFont" must be one font family name, without ", \\ or control characters`);
+  if (TERMINAL_FONT_UNSAFE.test(font)) failField('terminalFont', 'fontName');
   return font;
 }
 
 // Required, no default (#404): the hosts whose terminal links open without asking. Each entry is trimmed and lowercased and a repeat dropped;
 // one that is not a bare host (a scheme, a port, a path, a wildcard) is refused by name, since the match is on the link's host alone.
 function requireTrustedDomains(value: unknown): string[] {
-  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) throw new Error(`${CONFIG_FILE}: "trustedDomains" must be an array of host names ([] = every link asks)`);
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) failField('trustedDomains', 'trustedDomains');
   const hosts = (value as string[]).map((v) => v.trim().toLowerCase());
   const bad = hosts.find((host) => !isTrustedHost(host));
-  if (bad !== undefined) throw new Error(`${CONFIG_FILE}: "trustedDomains" holds "${bad}", which is not a host name (like github.com: no scheme, port, path or *)`);
+  if (bad !== undefined) failField('trustedDomains', 'hostName', { host: bad, example: 'github.com' });
   return [...new Set(hosts)];
 }
 
 // Required, no default (#1044): the self-hosted GitLab hosts, matched exactly by repo-host.ts. The trusted domains' host rule, trimmed and
 // lowercased; github.com is GitHub, so it is refused, and gitlab.com, GitLab already, is dropped like a repeat.
 function requireGitlabHosts(value: unknown): string[] {
-  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) throw new Error(`${CONFIG_FILE}: "gitlabHosts" must be an array of host names ([] = only gitlab.com)`);
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) failField('gitlabHosts', 'gitlabHosts');
   const hosts = (value as string[]).map((v) => v.trim().toLowerCase());
   const bad = hosts.find((host) => !isTrustedHost(host));
-  if (bad !== undefined) throw new Error(`${CONFIG_FILE}: "gitlabHosts" holds "${bad}", which is not a host name (like git.example.com: no scheme, port, path or *)`);
+  if (bad !== undefined) failField('gitlabHosts', 'hostName', { host: bad, example: 'git.example.com' });
   const github = hosts.find((host) => hostKind(host, []) === 'github');
-  if (github !== undefined) throw new Error(`${CONFIG_FILE}: "gitlabHosts" holds "${github}", which is GitHub, not a GitLab host`);
+  if (github !== undefined) failField('gitlabHosts', 'githubHost', { host: github });
   return [...new Set(hosts.filter((host) => hostKind(host, []) !== 'gitlab'))];
 }
 
 function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
-  if (!isRecord(raw)) throw new Error(`${CONFIG_FILE}: root must be an object`);
+  if (!isRecord(raw)) failConfig('root');
   const moved = MOVED_INTO_COMB.find((key) => raw[key] !== undefined);
-  if (moved) throw new Error(`${CONFIG_FILE}: "${moved}" moved to "comb.${moved}"`);
+  if (moved) failField(moved, 'movedTo', { to: `comb.${moved}` });
   // #573: a renamed key, not a missing one; single user, no legacy path: the one file is fixed by hand
-  if (raw.cleanup !== undefined) throw new Error(`${CONFIG_FILE}: "cleanup" is now "deleteActivity"`);
+  if (raw.cleanup !== undefined) failField('cleanup', 'nowCalled', { to: 'deleteActivity' });
   const commandSemaphores = parseCommandSemaphores(raw.commandSemaphores); // #796: before the Comb, whose command lines name them
   const comb = parseComb(raw.comb, commandSemaphores.map((s) => s.name));
   // Only the GitHub adapter logs in: auth is required next to it, checked when written anywhere else, and absent stays absent.
@@ -648,10 +635,7 @@ function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
     comb,
     commandSemaphores,
     ...(withAuth ? { auth: parseAuth(raw.auth) } : {}),
-    logLevel: optional(raw.logLevel, DEFAULT_CONFIG.logLevel, (v) => {
-      if (!LOG_LEVELS.includes(v as LogLevel)) throw new Error(`${CONFIG_FILE}: "logLevel" must be one of: ${LOG_LEVELS.join(', ')}`);
-      return v as LogLevel;
-    }),
+    logLevel: optional(raw.logLevel, DEFAULT_CONFIG.logLevel, (v) => requireOneOf(v, LOG_LEVELS, 'logLevel')),
     ...(raw.language === undefined ? {} : { language: requireLanguage(raw.language) }), // absent stays absent: the system decides
     ...parseBranch(raw),
     // '' is how a cleared form field says "automatic": the key is dropped, not refused. Resolved per repo at spawn time, so no default.
