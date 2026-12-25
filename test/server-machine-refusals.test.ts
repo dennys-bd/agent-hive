@@ -1,12 +1,13 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { activityOf } from '../src/activities.js';
 import { MachineError } from '../src/machine.js';
 import { pluginRenderPath } from '../src/plugin-render.js';
 import { findPosixShell } from '../src/posix-shell.js';
 import { createServer, type HiveServer } from '../src/server.js';
 import type { Command, Exec, SettingsBody } from '../src/types.js';
-import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS } from '../src/types.js';
+import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, SPAWN_FAILED } from '../src/types.js';
 import type { IsStopped } from '../src/wsl/stopped.js';
 import { fakeMachine, fakeWsl, statsOf, wslMachines } from './fake-machine.js';
 import { AUTH, bodyFlows, fakeSourceFactory, fakeSpawn, type FakeWorker, GITHUB_ENTRY, STAGES, tempHive, withToplevel, workspacesAt } from './fakes.js';
@@ -58,6 +59,7 @@ async function start(t: TestContext, { machine = 'local', cap = 0, hasShell = tr
   const workspace = { ...workspacesAt(repo)[0], machine, ...(machine === 'local' ? {} : { path: '/home/u/site' }) };
   assert.equal((await postJson(`${base}/settings`, { ...BODY, workspaces: [workspace] })).status, 200);
   await server.poll();
+  if (cap > 0) await server.dispatch({ type: 'setSignal', signal: 'green' }); // a new Hive picks up no task until it is green
   return { base, server, onHost: host.workers, onX: x.workers, facts, xCalls };
 }
 
@@ -97,4 +99,24 @@ test('a distro\'s workspace starts on a Windows without Git for Windows (#1320)'
   assert.equal((await bases(base)).status, 200);
   assert.deepEqual(await answerOf(startTask(base)), [200, { ok: true }]);
   assert.ok(activityOf(server.getState()!, TASK), 'the start was dispatched');
+});
+
+async function waitFor(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !check(); i += 1) await sleep(5);
+  assert.ok(check(), 'condition not met in time');
+}
+
+test('an automatic start with no Git for Windows fails with the line on the activity, and makes no worktree (#1320)', async (t) => {
+  const { server, onHost } = await start(t, { cap: 1, hasShell: false });
+  await waitFor(() => activityOf(server.getState()!, TASK)?.error !== undefined);
+  const activity = activityOf(server.getState()!, TASK);
+  assert.deepEqual([activity?.error, activity?.worktree, onHost.length], [`${SPAWN_FAILED}${NEEDS_GIT.error}`, undefined, 0]);
+});
+
+test('an automatic start never asks whether its distro is stopped: it wakes it (#1320)', async (t) => {
+  const asked: string[] = [];
+  const { server, onX } = await start(t, { machine: 'wsl:X', cap: 1, isStopped: async (id) => { asked.push(id); return true; } });
+  // past the machine's check, whichever way the fake disk lets the spawn end
+  await waitFor(() => onX.length > 0 || activityOf(server.getState()!, TASK)?.error !== undefined);
+  assert.deepEqual(asked, []);
 });

@@ -162,7 +162,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
   async function placedLaunch(effect: SpawnEffect, config: Runtime['config'], placed: Workspace): Promise<StageLaunch | { refusal: string }> {
     const folder = await pluginFolder(plugin, placed.name);
     if ('refusal' in folder) return folder;
-    return stageLaunch(effect, config, folder.pluginDir, { machine: machineFor(effect.activity), folder: placed.path, ...agentCheck(config, deps.language()) });
+    return stageLaunch(effect, config, folder.pluginDir, { machine: machineFor(effect.activity), folder: placed.path, workspace: placed.name, ...agentCheck(config, deps.language()) });
   }
 
   // Where a stage starts (#283): HEAD in the worktree, kept as the stage-start ref and on the activity, which is what Restart resets to. One
@@ -284,7 +284,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
       return;
     }
     const machine = machineFor(effect.activity);
-    const onMachine = await runRefusal(agent, { machine, folder: place.workspace.path, ...agentCheck(config, deps.language()) }); // #946: the session gains the stage's check, before the stage start is recorded
+    const onMachine = await runRefusal(agent, { machine, folder: place.workspace.path, workspace: place.workspace.name, ...agentCheck(config, deps.language()) }); // #946: the session gains the stage's check, before the stage start is recorded
     if (onMachine !== undefined) return void (await failed(ptyId, new Error(onMachine)));
     // #854, #953: before the stage start is recorded, as every refusal above; a refused account or a gone env frees the worker through spawnFailed
     const env = await accountEnvOf(ptyId, agent, place.workspace, await runEnv(machine, place.workspace)).catch((err: unknown) => failed(ptyId, err));
