@@ -88,7 +88,7 @@ function placeLine(row: WorkspaceDraft, facts: WslFacts, onTurnOn: () => void): 
   if (wslUncOf(row.path.trim()) === undefined) return <Line key="place">{t('settings.workspaces.place.windows')}</Line>;
   return (
     <Line key="place" tone="slow">
-      {t('settings.workspaces.place.slow')} · <button type="button" className="underline" onClick={onTurnOn}>{t('settings.workspaces.place.turnOn')}</button>
+      {t('settings.workspaces.place.slow')} · <button type="button" className="text-review hover:underline" onClick={onTurnOn}>{t('settings.workspaces.place.turnOn')}</button>
     </Line>
   );
 }

@@ -64,10 +64,10 @@ export function NodeInstall({ machine }: { machine: MachineId }) {
   };
   return (
     <>
-      <button type="button" className="underline" aria-expanded={isOpen} onClick={toggle}>{t('settings.workspaces.node.how')}</button>
+      <button type="button" className="text-review hover:underline" aria-expanded={isOpen} onClick={toggle}>{t('settings.workspaces.node.how')}</button>
       {install?.command !== undefined && <Command command={install.command} />}
       {install !== undefined && install.command === undefined && (
-        <div className="mt-1.5"><a href={install.url} target="_blank" rel="noreferrer" className="underline">{t('settings.workspaces.node.page')}</a></div>
+        <div className="mt-1.5"><a href={install.url} target="_blank" rel="noreferrer" className="text-review hover:underline">{t('settings.workspaces.node.page')}</a></div>
       )}
     </>
   );
