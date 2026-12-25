@@ -20,6 +20,7 @@ import { PROMPTS_DIR } from './hooks-settings.js';
 import { languageFrom, systemLanguage } from './language.js';
 import { checkHome } from './home-acl.js';
 import { createLogger, type Logger } from './log.js';
+import { refreshPath } from './machine-local-path.js';
 import { predatesTaskProps } from './task-props.js';
 import { accessFor } from './read-model/access.js';
 import { openReadModel, READ_MODEL_FILE, type ReadModel, type SyncKind } from './read-model/db.js';
@@ -88,7 +89,7 @@ async function bootLocked(home: string, options: BootOptions, log: Logger, secre
   const parsed = parseOrFallback(present, log);
   // Which agent CLIs and tools this machine has (#516, #657): detected here, again on the tour's check again, read by everything at the time
   // of use. A test hands its own holder
-  const detected = given.detected ?? (await detectOnBoot());
+  const detected = given.detected ?? (await detectOnBoot(log));
   // #271: one store for both modes, since a setup saved in place runs workers too. It never rejects: one that cannot open keeps nothing and says
   // so in hive.log.
   // #93: the fact log was events.jsonl. Its generations move first, so the usage store's first import below reads them and the server's
@@ -115,9 +116,11 @@ async function bootLocked(home: string, options: BootOptions, log: Logger, secre
   }
 }
 
-// The boot's detection (#657): the daemon's own exec for both, so the agents and the tools resolve as a worker's pty would
-async function detectOnBoot(): Promise<Detected> {
+// The boot's detection (#657): the daemon's own exec for both, so the agents and the tools resolve as a worker's pty would. Every detection
+// reads the registry's PATH first (#1337), so what was installed since the last one is found
+async function detectOnBoot(log: Logger): Promise<Detected> {
   const detected = createDetected(async () => {
+    await refreshPath({ platform: process.platform, env: process.env, exec: execFileAsync, log });
     const [agents, tools] = await Promise.all([detectAgents({ exec: execFileAsync }), detectTools(execFileAsync)]);
     return { agents, tools };
   });
