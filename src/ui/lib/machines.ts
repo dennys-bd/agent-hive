@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import type { MessageKey } from '../i18n.js';
-import { getJson } from './api.js';
+import { useEffect, useRef, useState } from 'react';
+import { type MessageKey, t } from '../i18n.js';
+import { getJson, postJson } from './api.js';
+import { toast } from './toast.js';
 import { LOCAL_MACHINE, type MachineId, type MachineStatus, WSL_MACHINE_PREFIX } from '../../types.js';
 
 const LOCAL_ONLY: readonly MachineStatus[] = [{ id: LOCAL_MACHINE, status: 'ready', used: false, lacks: [] }];
@@ -16,17 +17,39 @@ const isList = (answer: unknown): answer is { machines: MachineStatus[] } => {
   return Array.isArray(machines) && machines.every(isStatus);
 };
 
+export interface MachinesRead { machines: readonly MachineStatus[] | undefined; check(id: MachineId): Promise<void> }
+
+// The refusal of a distro that stopped since the list was read (POST /tools/check's 409)
+const isStopped = (err: unknown): boolean => (err as { body?: { reason?: unknown } }).body?.reason === 'stopped';
+
+// A check reads one unused distro: another one read before stays as it was, never back to not checked
+const withRead = (next: readonly MachineStatus[], before: readonly MachineStatus[] = []): readonly MachineStatus[] =>
+  next.map((m) => (m.status === 'not_checked' ? (before.find((known) => known.id === m.id) ?? m) : m));
+
 /** GET /machines, read once per mount (#933): Settings reads it when the workspaces open, never again until they reopen. A failed or malformed
- *  answer is the local machine alone, so the card shows no field. Undefined until it answers: a saved distro would otherwise flash as not found. */
-export function useMachines(): readonly MachineStatus[] | undefined {
+ *  answer is the local machine alone, so the card shows no field. Undefined until it answers: a saved distro would otherwise flash as not found.
+ *  check (#1324) asks for the read of a distro no workspace uses, which the list leaves unread. */
+export function useMachines(): MachinesRead {
   const [machines, setMachines] = useState<readonly MachineStatus[]>();
+  const live = useRef(false);
   useEffect(() => {
-    let live = true;
-    const settle = (list: readonly MachineStatus[]): void => { if (live) setMachines(list); };
+    live.current = true;
+    const settle = (list: readonly MachineStatus[]): void => { if (live.current) setMachines(list); };
     getJson<unknown>('/machines').then((answer) => settle(isList(answer) ? answer.machines : LOCAL_ONLY), () => settle(LOCAL_ONLY));
-    return () => { live = false; };
+    return () => { live.current = false; };
   }, []);
-  return machines;
+  const check = async (id: MachineId): Promise<void> => {
+    try {
+      const answer = await postJson<unknown>('/tools/check', { machine: id });
+      if (!isList(answer)) throw new Error('malformed answer');
+      if (live.current) setMachines((before) => withRead(answer.machines, before));
+    } catch (err) {
+      if (!live.current) return;
+      if (isStopped(err)) setMachines((list) => list?.map((m) => (m.id === id ? { ...m, status: 'stopped' } : m)));
+      else toast.error(t('settings.workspaces.machineCheckFailed'));
+    }
+  };
+  return { machines, check };
 }
 
 export const distroOf = (id: MachineId): string => id.slice(WSL_MACHINE_PREFIX.length);
