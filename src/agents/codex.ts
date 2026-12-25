@@ -46,10 +46,11 @@ const LEGACY_ROLES_DIR = join('codex', 'agents'); // <home>/codex/agents: where 
 
 // #934, #316: the skills as the render copied the run's plugin folder into Codex's cache, by a dotted key that merges with the user's enabled
 // plugins (a whole `plugins=` table would replace them); then each agent of that folder as a role, under the name the skills dispatch,
-// hive:<name>. Read on every launch with no cache (about ten small files): a render may have swapped the folder since the last one
-const pluginOverrides = ({ pluginDir, paths }: AgentRun): LaunchArg[] => [
+// hive:<name>. Read on every launch with no cache (about ten small files): a render may have swapped the folder since the last one. A run on
+// another machine brings the roles that machine read (#1331)
+const pluginOverrides = ({ pluginDir, paths, roles }: AgentRun): LaunchArg[] => [
   override(`plugins.${CODEX_PLUGIN}@${marketplaceName(pluginDir)}.enabled`, 'true'),
-  ...agentRoles(pluginDir).map((role) =>
+  ...(roles ?? agentRoles(pluginDir)).map((role) =>
     override(`agents.${CODEX_PLUGIN}:${role.name}`, `{description=${tomlString(role.description)},config_file=${tomlString(roleFile(pluginDir, role.name, paths))}}`)),
 ];
 
