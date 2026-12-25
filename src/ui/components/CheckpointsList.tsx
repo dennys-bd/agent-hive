@@ -22,8 +22,8 @@ export function checkpointGroups(checkpoints: readonly Checkpoint[], stages: rea
   });
 }
 
-// A checkpoint's age as its row and the summary say it (#619, #958), refreshed by each state broadcast, no timer of its own
-const ageText = (at: string, now: number): string => t('detail.ago', { time: compact(Math.max(0, now - Date.parse(at))) });
+/** An age as a checkpoint's row, the summary (#619, #958) and a document's line (#1315) say it, refreshed by each state broadcast, no timer of its own. */
+export const ageText = (at: string, now: number): string => t('detail.ago', { time: compact(Math.max(0, now - Date.parse(at))) });
 
 // `checkpoint <n> · <age> · <short sha> · <how it ended>` (#619)
 const rowText = (checkpoint: Checkpoint, now: number): string => [

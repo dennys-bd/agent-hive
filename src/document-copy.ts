@@ -2,7 +2,7 @@ import { copyOf, resultOf } from './activities.js';
 import { taskWorkspace } from './config.js';
 import type { Logger } from './log.js';
 import { taskId as idOf } from './tasks.js';
-import type { Config, CopiedKind, HiveEvent, Source, SourceDocuments, State } from './types.js';
+import type { Config, CopiedKind, DocumentComment, HiveEvent, Source, SourceDocuments, State } from './types.js';
 
 // A task's briefs and handoffs as comments on its item in the source (#1262): one per kind, edited when the document changes.
 
@@ -32,8 +32,9 @@ function targetOf(live: NonNullable<ReturnType<CopyDeps['live']>>, taskId: strin
 }
 
 // A crash between the create and its event leaves one duplicate, as a decomposition's write does
-async function written({ documents, text, commentId }: Target, taskId: string): Promise<string> {
-  return commentId !== undefined && (await documents.edit(taskId, commentId, text)) ? commentId : documents.create(taskId, text);
+async function written({ documents, text, commentId }: Target, taskId: string): Promise<DocumentComment> {
+  const edited = commentId === undefined ? undefined : await documents.edit(taskId, commentId, text);
+  return edited ?? documents.create(taskId, text);
 }
 
 async function copyOnce(deps: CopyDeps, taskId: string, kind: CopiedKind): Promise<void> {
@@ -42,11 +43,12 @@ async function copyOnce(deps: CopyDeps, taskId: string, kind: CopiedKind): Promi
   const target = targetOf(live, taskId, kind);
   if (target === undefined) {
     // the switch went off, or the source lost its writes: nothing is left to try, so its failure goes
-    if (copyOf(live.state, taskId, kind).failedAt !== undefined) await deps.dispatch({ type: 'documentCopyDismissed', taskId, kind });
+    if (copyOf(live.state, taskId, kind).failedAt !== undefined) await deps.dispatch({ type: 'documentCopyCleared', taskId, kind });
     return;
   }
   try {
-    await deps.dispatch({ type: 'documentCopied', taskId, kind, commentId: await written(target, taskId) });
+    const { id, url } = await written(target, taskId);
+    await deps.dispatch({ type: 'documentCopied', taskId, kind, commentId: id, url });
   } catch (err) {
     deps.log.error(`copy ${kind} of ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
     await deps.retryOf(target.source, err);

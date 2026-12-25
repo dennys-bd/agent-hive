@@ -29,6 +29,7 @@ const ACTIVITY: Activity = {
 };
 const RECORD: ActivityRecord = {
   id: 'a1', taskIds: ['board:I1'], sessions: [{ id: 's1', startedAt: AT, stages: ['A', 'B'], lastUsedAt: AT, agent: 'claude' }], stageRuns: { A: 2, B: 1 },
+  documents: { brief: { stage: 'A', at: AT }, handoff: { at: AT } }, // #1315
   usage: { tokens: 3, ms: 3, waitingMs: 0, parts: [{ stage: 'A', agent: 'claude', tokens: 2, ms: 2, waitingMs: 0 }, { stage: 'B', tokens: 0, ms: 1, waitingMs: 0 }, { agent: 'claude', tokens: 1, ms: 0, waitingMs: 0 }] },
 };
 
@@ -67,6 +68,7 @@ export const STAGE_KEYED_FIELDS: StageKeyedField[] = [
   { field: 'Activity.stageGone', read: (s) => activity(s)?.stageGone, before: 'A', after: 'Z' },
   { field: 'ActivityRecord.stageRuns (keys)', read: (s) => Object.keys(s.activityRecords[0]?.stageRuns ?? {}), before: ['A', 'B'], after: ['Z', 'Y'] },
   { field: 'Session.stages', read: (s) => s.activityRecords[0]?.sessions[0]?.stages, before: ['A', 'B'], after: ['Z', 'Y'] },
+  { field: 'DocumentWrite.stage', read: (s) => [s.activityRecords[0]?.documents?.brief?.stage, s.activityRecords[0]?.documents?.handoff], before: ['A', { at: AT }], after: ['Z', { at: AT }] }, // #1315
   { field: 'UsageRule.stage', read: (s) => s.usageRules[0]?.stage, before: 'A', after: 'Z' },
   { field: 'SleptRun.stage', read: (s) => s.slept?.[0]?.stage, before: 'A', after: 'Z' },
   { field: 'UsagePart.stage', read: (s) => s.activityRecords[0]?.usage?.parts.map((p) => p.stage), before: ['A', 'B', undefined], after: ['Z', 'Y', undefined] },

@@ -1,9 +1,9 @@
-import { activityOf, activityOfWorker, addUsage, heldRun, recordOf, recordsOf, recordWithSession, taskOfWorker, usageOf, withActivity, withRecord } from './activities.js';
+import { activityOf, activityOfWorker, addUsage, commentPart, heldRun, recordOf, recordsOf, recordWithSession, taskOfWorker, usageOf, withActivity, withRecord } from './activities.js';
 import type { Reduced } from './reducer-kit.js';
 import { NO_USAGE, inFlow, runTime, sessionsOf, taskId, titled, workersOf } from './tasks.js';
 import { type RecordedValue, recordedIssues } from './decomposition.js';
 import { withLaunch } from './launch-pick.js';
-import type { Activity, ActivityRecord, AgentId, CopiedKind, DocumentCopy, DeleteActivityScope, Item, LaunchPick, PrSlice, Session, State, Task, TaskUsage, Worker } from './types.js';
+import type { Activity, ActivityRecord, AgentId, CopiedKind, DocumentCopy, DocumentKind, DocumentWrite, DeleteActivityScope, Item, LaunchPick, PrSlice, Session, State, Task, TaskUsage, Worker } from './types.js';
 
 // The record side of a task's runs (#629): its sessions, its usage, its result and its PRs, written to the records where tasks.ts wrote them
 // on the task. New work lands in the live activity's record; a session already listed is updated in the record that holds it. Pure.
@@ -91,9 +91,23 @@ export function taskTotals(state: Pick<State, 'workers' | 'activities' | 'activi
   return running.reduce((total, worker) => addUsage(total, worker, { tokens: 0, ...runShare(worker, now) }), usageOf(state, taskId(task)) ?? NO_USAGE);
 }
 
+/** `record` without the stage and time of the documents under `keys` (#1315): they belong to a text that is no longer there. */
+export function withoutWrites(record: ActivityRecord, keys: readonly string[]): ActivityRecord {
+  const { documents, ...rest } = record;
+  if (documents === undefined) return record;
+  const kept = Object.entries(documents).filter(([kind]) => !keys.includes(kind));
+  return { ...rest, ...(kept.length === 0 ? {} : { documents: Object.fromEntries(kept) }) };
+}
+
 /** hive_done's result shallow-merged into the live record, a newer key winning (#99). */
 export const withResult = (state: State, task: Task, result: Record<string, unknown>): State =>
-  withLive(state, task, (r) => ({ ...r, result: { ...r.result, ...result } }));
+  withLive(state, task, (r) => ({ ...withoutWrites(r, Object.keys(result)), result: { ...r.result, ...result } }));
+
+/** hive_handoff's document in the live record (#1262), with its stage and time (#1315). */
+export function withDocument(state: State, task: Task, kind: DocumentKind, text: string, { stage, at }: DocumentWrite): State {
+  const write: DocumentWrite = { ...(stage === undefined ? {} : { stage }), at };
+  return withLive(withResult(state, task, { [kind]: text }), task, (r) => ({ ...r, documents: { ...r.documents, [kind]: write } }));
+}
 
 /** One step of a decomposition's write (#865): `id` → its recorded value (#1260: a number or a source's own id), merged into the live record's result.decompositionIssues. */
 export const withDecompositionIssue = (state: State, task: Task, id: string, value: RecordedValue): State =>
@@ -108,9 +122,17 @@ export function withCopy(state: State, id: string, kind: CopiedKind, change?: Do
   return records.reduce((next, record) => {
     const held = record.copies?.[kind];
     if (record.id !== target?.id && held?.failedAt === undefined) return next;
-    const kept: DocumentCopy = held?.commentId === undefined ? {} : { commentId: held.commentId };
+    const kept = commentPart(held ?? {});
     return withRecord(next, { ...record, copies: { ...record.copies, [kind]: { ...kept, ...(record.id === target?.id ? change : {}) } } });
   }, state);
+}
+
+/** The failure of the task's `kind` marked as closed by the user (#1315), in whichever record holds it; the document goes on saying it. */
+export function withCopyDismissed(state: State, id: string, kind: CopiedKind): State {
+  const holder = recordsOf(state, id).filter((r) => r.copies?.[kind]?.failedAt !== undefined).at(-1);
+  if (holder === undefined) return state;
+  const marked: DocumentCopy = { ...holder.copies?.[kind], isDismissed: true };
+  return withRecord(state, { ...holder, copies: { ...holder.copies, [kind]: marked } });
 }
 
 /** A decomposed goal made an epic by the write that created its sub-issues (#556), stamped as the GitHub adapter stamps one (asEpic). The

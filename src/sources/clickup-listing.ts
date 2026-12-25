@@ -19,6 +19,8 @@ export type Columns = ReadonlyMap<string, string>;
 export const columnsOf = (cited: readonly Citation[]): Columns => new Map(cited.map(({ column }) => [column.toLowerCase(), column]));
 
 export const taskUrl = (id: string): string => `https://app.clickup.com/t/${id}`;
+/** A comment's page (#1315). ClickUp's reference does not document this form: users' links carry it. */
+export const commentUrl = (taskId: string, commentId: string): string => `${taskUrl(taskId)}?comment=${encodeURIComponent(commentId)}`;
 
 /** A stored task as the Hive's, its status in the config's spelling when a stage cites it. Its blockers on every task (#1255), empty lists
  * included, so the section shows; blockedBy only when one is open. Its linked tasks as relations (#1257), [] included, so the section shows.

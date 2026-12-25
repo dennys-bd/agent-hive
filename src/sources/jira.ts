@@ -3,7 +3,7 @@ import type { Logger } from '../log.js';
 import type { ReadModel } from '../read-model/db.js';
 import { SourceNotConnectedError } from '../source-errors.js';
 import type { Citation } from '../tasks.js';
-import type { FieldValue, FieldWrite, ItemAction, ItemField, ProjectView, ReadOptions, Source, SourceItem, SourceItemRead, SourceTree, TaskComment } from '../types.js';
+import type { FieldValue, FieldWrite, ItemAction, ItemField, ProjectView, ReadOptions, Source, SourceDocuments, SourceItem, SourceItemRead, SourceTree, TaskComment } from '../types.js';
 import { markdownToAdf } from './adf-parse.js';
 import { type ItemRows, writeItem, writeListing } from './item-sync.js';
 import { archiveIssue, deleteIssue, subtaskIds } from './jira-actions.js';
@@ -151,15 +151,27 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     return row?.item.key ?? (await readIssue(call, itemId)).issue.key ?? itemId;
   }
 
+  const commentUrl = (key: string, id: string): string => `https://${source.site}/browse/${key}?focusedCommentId=${encodeURIComponent(id)}`;
+
   // Read live each time the panel opens, never stored; oldest first, as Jira answers them
   async function comments(itemId: string): Promise<TaskComment[]> {
     const cred = await account();
     const key = await keyOf(cred, itemId);
-    return (await readComments(call, itemId)).map((c) => ({
-      author: c.author ?? FORMER_USER, createdAt: c.created, body: c.body,
-      url: `https://${source.site}/browse/${key}?focusedCommentId=${encodeURIComponent(c.id)}`,
-    }));
+    return (await readComments(call, itemId)).map((c) => ({ author: c.author ?? FORMER_USER, createdAt: c.created, body: c.body, url: commentUrl(key, c.id) }));
   }
+
+  // #1262. The key first (#1315): a read failing after the write would leave a comment the Hive does not know of
+  const documents: SourceDocuments = {
+    create: async (itemId, body) => {
+      const key = await keyOf(await account(), itemId);
+      const id = await postComment(call, itemId, markdownToAdf(body));
+      return { id, url: commentUrl(key, id) };
+    },
+    edit: async (itemId, id, body) => {
+      const key = await keyOf(await account(), itemId);
+      return (await editComment(call, itemId, id, markdownToAdf(body))) ? { id, url: commentUrl(key, id) } : undefined;
+    },
+  };
 
   // The rows go with the issue: neither a deleted nor an archived one shows in the incremental sync, so the next poll would list it again.
   // One Jira no longer has is already off it: its row goes, else the action would fail on every try until the daily reconcile
@@ -221,7 +233,7 @@ export function createJiraSource(source: JiraSourceConfig, cited: Citation[], de
     create: (fields) => createJiraIssue({ call, source, place: placeNew }, fields),
     createOptions: () => readJiraCreateOptions(call, source.project),
     comment: async (itemId, body) => { await postComment(call, itemId, markdownToAdf(body)); }, // #832: Markdown in, ADF at the adapter, as create's body
-    documents: { create: (itemId, body) => postComment(call, itemId, markdownToAdf(body)), edit: (itemId, id, body) => editComment(call, itemId, id, markdownToAdf(body)) }, // #1262
+    documents,
     createDepth,
     relate: async (itemId, change) => relate(relations(await account()), itemId, change),
     setRelation: async (itemId, change) => setRelation(relations(await account()), itemId, change),

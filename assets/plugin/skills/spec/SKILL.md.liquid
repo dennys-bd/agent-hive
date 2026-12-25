@@ -81,8 +81,8 @@ stop.
 
 Skip this section for an idea.
 
-1. Read the design handoffs the task or its comments reference: mockups,
-   a design-system file, a design handoff's folder. They answer questions and they
+1. Read the designs the task or its comments reference: mockups, a
+   design-system file, a designs folder. They answer questions and they
    feed `## Design references`.
 2. A task a decomposition created has a `## Decomposition` block in its
    body, a `## Scope` and, when it is a leaf, `## Acceptance criteria`.
@@ -142,10 +142,10 @@ discovered later turns bounded into architectural (say so, and go on from
 Ask in rounds. A round asks every question open at that moment, numbered,
 with options when the answer is a choice; a new round opens only for what
 the answers opened. Before a round, drop every question the task's body,
-its comments, a design above it (step 2 of "Read the task") or a design
-handoff it references already answers: that answer is a closed decision,
-with its source. The `Open points:`, except the `feasibility:` ones, are
-asked in the first round.
+its comments, a design above it (step 2 of "Read the task"), a document of
+"Input" or a design it references already answers: that answer is a closed
+decision, with its source. The `Open points:`, except the `feasibility:`
+ones, are asked in the first round.
 
 - **Bounded path**: ask the rounds that matter, then present a short
   design in chat: approach, files touched, testing. A few sentences to a
@@ -163,8 +163,8 @@ asked in the first round.
 
 When the invoking prompt says explicitly not to ask the user, there are
 no rounds: answer every remaining question yourself from the task, its
-comments, the design handoffs and the code, and mark each answer
-`assumed`. Nothing else turns questions off.
+comments, the documents of "Input", the designs it references and the
+code, and mark each answer `assumed`. Nothing else turns questions off.
 
 ## Approval
 {% if humanApproval %}
@@ -200,15 +200,15 @@ It is written in {{ docsLanguage }}, with:
   instead of restating them, and describe only the delta;
 - `## Closed decisions`: a `| Decision | Choice | Reason | Source |`
   table, one row per decision. Source says where the answer came from:
-  `user`, `task`, `comment`, `decomposition`, `design handoff <path>`, or
+  `user`, `task`, `comment`, `decomposition`, `design handoff`, or
   `assumed`;
 - configuration: every new or changed key, with its validation and its
   error message;
 - types: the new and changed shapes, as they will exist in code;
 - per-file behaviour: what each file gains, in prose;
-- `## Design references`: the mockups, design handoffs and design-system
-  files the task uses, as paths or links, or `None`. The build compares
-  the screens against them;
+- `## Design references`: the mockups, screens and design-system files
+  the task uses, as paths or links, or `None`. The build compares the
+  screens against them;
 - tests: what must be true, one line each;
 {%- if featureFlags == "always" %}
 - `## Feature flags`: the flag each new behaviour ships behind, written

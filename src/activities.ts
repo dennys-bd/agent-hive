@@ -1,4 +1,5 @@
-import type { Activity, ActivityRecord, CopiedKind, DocumentCopy, ForkSyncResult, Session, StageEvaluate, State, Task, TaskPr, TaskUsage, Terminal, UsagePart, Worker } from './types.js';
+import type { Activity, ActivityRecord, CopiedKind, DocumentCopy, DocumentKind, ForkSyncResult, Session, StageEvaluate, State, Task, TaskPr, TaskUsage, Terminal, UsagePart, Worker } from './types.js';
+import { DOCUMENT_KINDS, isCopiedKind } from './types.js';
 
 // The activity's two records in State (#629): the reads the reducer, the routes and the UI share. No Node import, since the UI bundles it, and
 // no import of tasks.ts, which imports this file.
@@ -44,13 +45,34 @@ export function resultOf(state: Pick<State, 'activityRecords'>, taskId: string):
 /** Every PR the task's activities opened, oldest record first (#207). */
 export const prsOf = (state: Pick<State, 'activityRecords'>, taskId: string): TaskPr[] => recordsOf(state, taskId).flatMap((r) => r.prs ?? []);
 
+/** A copy's comment alone, and its failure alone (#1315): a link is never read beside another comment, nor a mark beside another failure. */
+export const commentPart = ({ commentId, url }: DocumentCopy): DocumentCopy =>
+  (commentId === undefined ? {} : { commentId, ...(url === undefined ? {} : { url }) });
+export const failurePart = ({ failedAt, isDismissed }: DocumentCopy): DocumentCopy =>
+  (failedAt === undefined ? {} : { failedAt, ...(isDismissed === undefined ? {} : { isDismissed }) });
+
 /** What is known of a document's copy (#1262), over all the task's records: the newest comment, so a new activity edits the same one, and the
- * failure still shown, when there is one. */
+ * last failure, when no copy worked since. */
 export function copyOf(state: Pick<State, 'activityRecords'>, taskId: string, kind: CopiedKind): DocumentCopy {
   const copies = recordsOf(state, taskId).flatMap((r) => r.copies?.[kind] ?? []);
-  const commentId = copies.flatMap((c) => c.commentId ?? []).at(-1);
-  const failedAt = copies.flatMap((c) => c.failedAt ?? []).at(-1);
-  return { ...(commentId === undefined ? {} : { commentId }), ...(failedAt === undefined ? {} : { failedAt }) };
+  const comment = copies.filter((c) => c.commentId !== undefined).at(-1) ?? {};
+  const failure = copies.filter((c) => c.failedAt !== undefined).at(-1) ?? {};
+  return { ...commentPart(comment), ...failurePart(failure) };
+}
+
+/** A brief or a handoff of the task (#1315). stage and at: absent on a text the Hive did not see written. copy: always empty on the session handoff. */
+export interface TaskDocument { kind: DocumentKind; text: string; stage?: string; at?: string; copy: DocumentCopy }
+
+/** The task's documents in DOCUMENT_KINDS order (#1315). The stage and time come from the newest record holding the text, never from an older one's. */
+export function documentsOf(state: Pick<State, 'activityRecords'>, taskId: string): TaskDocument[] {
+  const records = recordsOf(state, taskId);
+  const result = resultOf(state, taskId);
+  return DOCUMENT_KINDS.flatMap((kind): TaskDocument[] => {
+    const text = result?.[kind];
+    if (typeof text !== 'string' || text.trim() === '') return [];
+    const holder = records.filter((r) => r.result !== undefined && Object.hasOwn(r.result, kind)).at(-1);
+    return [{ kind, text, ...holder?.documents?.[kind], copy: isCopiedKind(kind) ? copyOf(state, taskId, kind) : {} }];
+  });
 }
 
 type UsageCounts = Pick<UsagePart, 'tokens' | 'ms' | 'waitingMs'>;

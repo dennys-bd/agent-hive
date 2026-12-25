@@ -7,6 +7,7 @@ import { FIXED_BINDINGS } from '../../shortcuts';
 import type { Task, TaskFile, State } from '../../types';
 import { DETAIL_OUTLINE } from '@/components/ApprovalActions';
 import { DetailMenu } from '@/components/DetailMenu';
+import { DocumentsSection } from '@/components/DocumentsSection';
 import { CheckpointsList } from '@/components/CheckpointsList';
 import { TimelineSection } from '@/components/TimelineSection';
 import { BlockersSection } from '@/components/BlockersSection';
@@ -113,8 +114,8 @@ function PageMeta({ task, state }: { task: Task; state: State }) {
 // The scrolling body (redesign 06, handoff `detalhes = cheio`, #958), with no visible bar and 14px under its last line (#57): the title, the
 // task's error in full (a failed start's short message, its raw text behind details, #945), which the flow's chip truncates (#482), with
 // dispensar under it (#354), the status block (the status box, the running block while a wait's CI or a commands stage runs, #914, or the
-// exhausted block once the tries ran out, #916), the tries section, the sync and CI notices, a page's slot, the facts grid, resultados and
-// sessões, then the sections árvore (#36), relacionamentos (#57, #829), pontos de restauração (#619) and linha do tempo (#961), then behind a divider descrição and
+// exhausted block once the tries ran out, #916), the tries section, the sync and CI notices, a page's slot, the facts grid, resultados,
+// handoffs e briefs (#1315) and sessões, then the sections árvore (#36), relacionamentos (#57, #829), pontos de restauração (#619) and linha do tempo (#961), then behind a divider descrição and
 // comentários. On a page (#64, handoff "Estrutura comum"): the workspace · source line under the title, the page's slot right after the
 // notices, and no issue body or comments, which are the center already
 function TaskBody({ task, state, comments, files, locale, isActivity, onOpenTask, page }: BodyProps) {
@@ -141,6 +142,7 @@ function TaskBody({ task, state, comments, files, locale, isActivity, onOpenTask
       {page && <div ref={slotRef} className="flex flex-col gap-3.5" />}
       <MetaGrid task={task} state={state} isActivity={isActivity} onOpenTask={onOpenTask} hasPrs={page?.kind !== 'issue'} />
       <ResultsList task={task} files={files} />
+      <DocumentsSection key={`documents:${item.itemId}`} task={task} state={state} />
       <SessionsList task={task} state={state} locale={locale} />
       {/* #958: the sections, each keyed by task so another task starts from its defaults; their prefixes keep sibling keys apart */}
       {onOpenTask && <TreeSection key={`tree:${item.itemId}`} task={task} state={state} onOpenTask={onOpenTask} />}

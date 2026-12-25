@@ -6,7 +6,7 @@ import { localKey } from '@/lib/activities';
 import { taskLabel, resolveWorkspace } from '../../tasks';
 import { commandChannel } from '../../console';
 import { flowOf } from '../../flows';
-import type { Flow, Task, OpenResult, SessionRef, State } from '../../types';
+import type { DocumentKind, Flow, Task, OpenResult, SessionRef, State } from '../../types';
 import type { OpenConsole } from '@/hooks/use-console';
 import type { OpenRun, RunTab } from './terminal-tabs';
 import { sendJson, WriteCancelled } from '../lib/api.js';
@@ -22,6 +22,9 @@ export function act<T = void>(path: string, body?: unknown, method: 'POST' | 'PU
       return undefined;
     });
 }
+
+/** The copy of a task's document (#1262): POST tries it again, DELETE closes its failure. */
+export const copyPath = (taskId: string, kind: DocumentKind): string => `/tasks/${encodeURIComponent(taskId)}/documents/${kind}/copy`;
 
 /** act, then `done` only when the server took it: a refusal is act's toast and nothing more (#457). `body`: a continue's grid (#808). */
 export function actThen(path: string, done?: () => void, body?: unknown): Promise<void> {
