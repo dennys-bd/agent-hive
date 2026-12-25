@@ -80,6 +80,7 @@ export interface WingetJobDeps {
   find(): readonly string[] | undefined; // findWinget's; a test's is node and a script, which the argv follows
   platform: NodeJS.Platform; // the process tree's
   env(): NodeJS.ProcessEnv;
+  cwd: string; // the home: the daemon's own may be a repository, whose files an installer could load by name
   settle(tool: WingetTool): Promise<boolean>; // once winget ended, whatever its end: the machine is looked at again. Answers isFound
   onState(tool: WingetTool, state: MachineInstallState): void;
   log: Pick<Logger, 'info' | 'error'>;
@@ -107,7 +108,7 @@ function runWinget(job: Job, command: readonly string[], deps: WingetJobDeps): P
     };
     let child: ChildProcess;
     try {
-      child = spawn(file, [...before, ...wingetArgs(job.tool)], { env: deps.env(), stdio: ['ignore', 'pipe', 'pipe'], ...treeSpawnOptions(deps.platform) });
+      child = spawn(file, [...before, ...wingetArgs(job.tool)], { cwd: deps.cwd, env: deps.env(), stdio: ['ignore', 'pipe', 'pipe'], ...treeSpawnOptions(deps.platform) });
     } catch {
       failStart();
       return;

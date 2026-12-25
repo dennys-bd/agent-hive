@@ -1,6 +1,6 @@
 import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createWingetJobs, endState, findWinget, isFound, outputTail, type WingetJobDeps, type WingetJobs } from '../src/machine-local-winget.js';
 import { wingetArgs } from '../src/winget.js';
@@ -16,7 +16,7 @@ function rig(t: TestContext, over: Partial<WingetJobDeps> = {}): Rig {
   const events: string[] = [];
   const { log, lines } = fakeLog();
   const jobs = createWingetJobs({
-    find: () => fakeWinget(), platform: process.platform, env: () => process.env, log,
+    find: () => fakeWinget(), platform: process.platform, env: () => process.env, cwd: process.cwd(), log,
     onState: (tool, state) => { events.push(`${tool} ${state.state}`); },
     ...over,
     settle: async (tool) => {
@@ -40,6 +40,14 @@ test('an install runs winget with the table\'s argv; it detects before it says d
   assert.deepEqual(r.jobs.stateOf('gh'), { state: 'done', found: true });
   assert.equal(r.jobs.start('glab'), 'started');
   await ended(r);
+});
+
+test('winget runs in the folder it is given, never the one the Hive was started in (#1337)', async (t) => {
+  const cwd = await tempDir(t, 'winget-');
+  const r = rig(t, { cwd, find: () => fakeWinget({ cwdFile: join(cwd, 'cwd') }) });
+  r.jobs.start('gh');
+  await ended(r);
+  assert.equal(await realpath(await readFile(join(cwd, 'cwd'), 'utf8')), await realpath(cwd));
 });
 
 test('a second install is refused until the first one\'s end is published, the detection after winget included (#1337)', async (t) => {

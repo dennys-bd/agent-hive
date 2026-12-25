@@ -546,7 +546,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #1337: the Windows installs. A job's end looks at the machine again as a check does: the lists, the gh login held, the files that wait for a shell
   const wingetHost: WingetHost = deps.winget ?? { platform: process.platform, find: () => findWinget(process.platform, process.env) };
   const installs = createWingetJobs({
-    find: wingetHost.find, platform: process.platform, env: () => withoutHiveEnv(process.env), log,
+    find: wingetHost.find, platform: process.platform, env: () => withoutHiveEnv(process.env), cwd: home, log,
     onState: (tool, state) => notifyMachineInstall({ machine: LOCAL_MACHINE, tool, state }),
     settle: async (tool) => {
       const lists = await detected.redetect();
