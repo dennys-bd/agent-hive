@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ExecutionSection, searchEntries } from '@/components/settings/ExecutionSection';
 import { setLanguage, t } from '@/i18n';
 import { draftFrom } from '@/lib/settings-form';
 import { agentName, ALL_AGENTS } from '../../src/agents';
 import { AGENT_IDS, type AgentAvailability, DELETE_ACTIVITY_DEFAULTS } from '../../src/types';
+import { answerOf, LOCAL, serve, UBUNTU } from './machines-fixtures';
 
 beforeEach(() => setLanguage('pt'));
 
@@ -141,4 +142,12 @@ test("the clean up experiment card is in the search, with both languages' title 
     expect(t('settings.cleanExperiment')).toBe(copy[language]);
     expect(t('settings.cleanExperiment.hint')).not.toBe('');
   }
+});
+
+test('on a Windows with WSL the machines card comes first and names the saved workspaces (#1340)', async () => {
+  serve({ 'GET /machines': { body: answerOf([LOCAL, UBUNTU]) } });
+  render(<ExecutionSection draft={draftFrom(undefined)} agents={FOUND} savedWorkspaces={[{ name: 'core-api', machine: 'local' }]} onChange={vi.fn()} onOpenFlow={vi.fn()} />);
+  await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).slice(0, 2).map((h) => h.textContent)).toEqual(['máquinas', t('settings.agents')]));
+  expect(screen.getByText('core-api e o terminal local')).toBeInTheDocument();
+  vi.unstubAllGlobals();
 });

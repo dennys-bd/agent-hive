@@ -919,3 +919,16 @@ test('two ClickUp sources whose scopes nest hold the save (#1249)', async () => 
   await user.type(screen.getByLabelText(t('settings.sources.name')), 'x');
   expect(screen.getByRole('button', { name: t('settings.save') })).toBeDisabled();
 });
+
+test('an Escape that a terminal inside the page took does not leave Settings (#1340)', () => {
+  const onCancel = vi.fn();
+  render(<Settings info={info} onSaved={vi.fn()} onCancel={onCancel} />);
+  const target = screen.getByRole('heading', { level: 1 });
+  const take = (event: Event): void => event.preventDefault(); // what xterm does with a key it sends to the pty
+  target.addEventListener('keydown', take);
+  fireEvent.keyDown(target, { key: 'Escape' });
+  expect(onCancel).not.toHaveBeenCalled();
+  target.removeEventListener('keydown', take);
+  fireEvent.keyDown(target, { key: 'Escape' });
+  expect(onCancel).toHaveBeenCalledTimes(1);
+});
