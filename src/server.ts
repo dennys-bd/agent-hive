@@ -513,9 +513,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #798: every semaphore free, its empty entry published; dispatchInBackground reduces before its first await, so a turn reaches the State before the snapshot after it
   // #800, decisions 3 and 4: one install at a time, so an older one finishing late never deletes a newer one's shim; a failure is logged and
   // never fails the boot or the save, since a missing shim only means the command runs without its semaphore
-  let shimsInstall: Promise<void> = Promise.resolve();
-  const installShims = (config: Config): Promise<void> => {
-    shimsInstall = shimsInstall.then(() => installCommandShims(home, config, config.language ?? systemLanguage, shimInstall(process.platform, findShell()))).then(() => undefined, (err: unknown) => { log.error(`command shims: ${errorMessage(err)}`); });
+  let shimsInstall: Promise<boolean> = Promise.resolve(true);
+  // Answers whether every shim was written
+  const installShims = (config: Config): Promise<boolean> => {
+    shimsInstall = shimsInstall.then(() => installCommandShims(home, config, config.language ?? systemLanguage, shimInstall(process.platform, findShell()))).then(() => true, (err: unknown) => { log.error(`command shims: ${errorMessage(err)}`); return false; });
     return shimsInstall;
   };
   // #1319, #1337: the home's shims and shell init need a shell. isShellAwaited: the last write had none, so the first detection that finds one
@@ -536,7 +537,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       const { config, port } = live.runtime;
       try {
         await writeHome(config, port);
-        await installShims(config);
+        isShellAwaited = !(await installShims(config)); // one that failed is logged there
       } catch (err) {
         log.error(`home: the shims were not written: ${errorMessage(err)}`); // still awaited: the next detection tries again
       }
@@ -555,7 +556,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     },
   });
   // Answers the install, awaited by the boot so no pty spawns before the shims exist; it never rejects
-  const startSemaphores = (config: Config): Promise<void> => {
+  const startSemaphores = (config: Config): Promise<boolean> => {
     semaphores?.stop();
     semaphores = createSemaphores({ config, dispatch: dispatchInBackground, now: Date.now, pidAlive: isPidAlive });
     return installShims(config);
