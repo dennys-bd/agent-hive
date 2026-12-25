@@ -147,7 +147,7 @@ test('clear renders no argv, since /clear is typed in the session (#875); its st
 
 test('prepareHome writes the hooks plugin under the Hive\'s home for the boot\'s port, beside its shim (#873, #874)', async (t) => {
   const home = await tempDir(t, 'copilot-home-');
-  await copilotRunner.prepareHome(home, 4242, false);
+  await copilotRunner.prepareHome(home, 4242, false, { platform: process.platform, sh: '/bin/sh' });
   assert.equal(copilotHooksPlugin(home), join(home, 'copilot', 'hooks-plugin'));
   assert.equal(JSON.parse(await readFile(join(copilotHooksPlugin(home), '.claude-plugin', 'plugin.json'), 'utf8')).name, 'hive-hooks');
   const { hooks } = JSON.parse(await readFile(join(copilotHooksPlugin(home), 'hooks', 'hooks.json'), 'utf8'));

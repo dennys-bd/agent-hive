@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { AGENTS } from '../agents.js';
 import { hookCommand, hooksPath, MCP_ROUTE, statusCommand, STOP_HOOK_TIMEOUT_S } from '../hooks-settings.js';
 import { SECRET_HEADER } from '../secret.js';
-import { posixShell } from '../posix-shell.js';
-import { installShim } from '../shim.js';
+import { installShim, type ShimInstall } from '../shim.js';
 import type { LspServers, McpServer, RunMcpServer } from './runner.js';
 
 export const HOOK_EVENTS: readonly string[] = [
@@ -75,7 +74,7 @@ export const claudeLspPlugin = (servers: LspServers): { path: string; content: s
 
 /** Claude's files in the home for `port` (#924): hooks.json, what --settings points every run at, and its shim (#696). Rewritten on every boot:
  * upgrading the Hive changes what every worker gets. */
-export async function prepareClaudeHome(home: string, port: number, planSidebar: boolean): Promise<void> {
+export async function prepareClaudeHome(home: string, port: number, planSidebar: boolean, install: ShimInstall | undefined): Promise<void> {
   await writeFile(hooksPath(home), asFile(renderHooksSettings(port, planSidebar)));
-  await installShim(home, AGENTS.claude, { platform: process.platform, sh: posixShell().shell }); // #645: the .cmd twin on win32
+  await installShim(home, AGENTS.claude, install); // #645: the .cmd twin on win32
 }

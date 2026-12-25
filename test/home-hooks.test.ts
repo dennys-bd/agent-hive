@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { runners } from '../src/agents/registry.js';
 import { renderMcpConfig, renderHooksSettings } from '../src/agents/claude-home.js';
+import { copilotHooksPlugin } from '../src/agents/copilot-hooks.js';
 import { PROTOCOL_DIR, workspaceProtocolPaths } from '../src/hooks-settings.js';
 import { prepareHome, readProtocolText, writeMcpConfig, writeWorkspaceProtocol } from '../src/home-hooks.js';
 import { LOCAL_PROTOCOL, protocolTexts, renderProtocol, SESSION_PROTOCOL, STAGE_PROTOCOL } from '../src/protocol.js';
+import { pwshQuote } from '../src/pwsh-quote.js';
 import { SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
@@ -137,4 +140,17 @@ test('readProtocolText answers a protocol file\'s text and rejects one that cann
   const { protocol } = await prepareHome(home, 4242, [], [], false);
   assert.equal(await readProtocolText(protocol.stage), await readFile(protocol.stage, 'utf8'));
   await assert.rejects(readProtocolText(join(home, 'gone.md')), { code: 'ENOENT' });
+});
+
+test('prepareHome with no shell writes every file but the shims and the shell init; once a shell is found, the next call writes them with it (#1319)', async (t) => {
+  const home = join(await tempDir(t, ''), 'agent-hive');
+  const agents = [runners.claude, runners.codex, runners.copilot];
+  const { hooksPath, protocol } = await prepareHome(home, 4242, agents, [], false, () => undefined);
+  for (const path of [hooksPath, protocol.stage, join(copilotHooksPlugin(home), 'hooks', 'hooks.json')]) assert.equal(existsSync(path), true, path);
+  assert.deepEqual([existsSync(join(home, 'bin')), existsSync(join(home, 'shell'))], [false, false]);
+  const sh = 'C:\\Program Files\\Git\\bin\\sh.exe';
+  await prepareHome(home, 4242, agents, [], false, () => ({ shell: sh }));
+  const shims = (await readdir(join(home, 'bin'))).filter((name) => !name.endsWith('.cmd')); // win32: each with its twin
+  assert.deepEqual(shims.sort(), ['claude', 'codex', 'copilot']);
+  assert.ok((await readFile(join(home, 'shell', 'pwsh', 'profile.ps1'), 'utf8')).includes(pwshQuote(sh)));
 });

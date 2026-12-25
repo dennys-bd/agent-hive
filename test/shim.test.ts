@@ -10,7 +10,7 @@ import pty from 'node-pty';
 import { AGENTS } from '../src/agents.js';
 import { envValue, resolveExec } from '../src/exec-path.js';
 import { posixShell } from '../src/posix-shell.js';
-import { capturedReply, installShim, refusedReply, renderShim, resumeOf, shimCmdPath, shimDir, shimPath, type ShimAgent, type ShimResume } from '../src/shim.js';
+import { capturedReply, installShim, refusedReply, renderShim, resumeOf, shimCmdPath, shimDir, shimInstall, shimPath, type ShimAgent, type ShimResume } from '../src/shim.js';
 import { runners } from '../src/agents/registry.js';
 import { SECRET_HEADER } from '../src/secret.js';
 import { AGENT_IDS, type AgentId } from '../src/types.js';
@@ -181,7 +181,7 @@ test('renderShim fills the command, the subcommands and the flags; installShim w
   assert.equal(renderShim('__HIVE_COMMAND__ "$__HIVE_COMMAND__" in __HIVE_SUBCOMMANDS__) __HIVE_FLAGS__) __HIVE_SH__', agent, 'C:\\t\\sh.exe'), 'x "$x" in a|b) -q|--q=*) C:\\t\\sh.exe');
   const home = await tempDir(t, 'home-');
   for (const id of AGENT_IDS) {
-    const path = await installShim(home, AGENTS[id], INSTALL);
+    const path = (await installShim(home, AGENTS[id], INSTALL)) ?? assert.fail('skipped');
     assert.equal(path, shimPath(home, AGENTS[id]));
     await assertMode(t, path, 0o755); // win32: no POSIX mode bits
     assert.doesNotMatch(await readFile(path, 'utf8'), /__HIVE_[A-Z]+__/, id);
@@ -193,7 +193,7 @@ test('on win32 installShim also writes <command>.cmd beside the POSIX shim, runn
   const sh = 'C:\\Program Files\\Git\\bin\\sh.exe';
   const home = await tempDir(t, 'home-');
   for (const id of AGENT_IDS) {
-    const path = await installShim(home, AGENTS[id], { platform: 'win32', sh });
+    const path = (await installShim(home, AGENTS[id], { platform: 'win32', sh })) ?? assert.fail('skipped');
     assert.equal(path, shimPath(home, AGENTS[id]), 'the answer is still the POSIX shim');
     assert.equal(shimCmdPath(home, AGENTS[id]), `${path}.cmd`);
     const lines = (await readFile(shimCmdPath(home, AGENTS[id]), 'utf8')).split(/\r?\n/).filter((line) => line !== '' && !line.startsWith('rem '));
@@ -355,4 +355,12 @@ test('a register refused for its account prints the reason and exits 1, running 
   const claude = await shimmed(t, hive.port);
   await assert.rejects(claude('hello'), (err: { code?: number; stderr?: string }) => err.code === 1 && /claude: account claude missing: no token named work/.test(err.stderr ?? ''));
   assert.deepEqual(hive.seen.map((s) => s.url), ['/hooks/terminals/T1/session']);
+});
+
+test('shimInstall is the platform with the shell found, or undefined with none; installShim then writes nothing, not even its folder (#1319)', async (t) => {
+  assert.deepEqual(shimInstall('win32', { shell: 'C:\\Git\\bin\\sh.exe', gitRoot: 'C:\\Git' }), { platform: 'win32', sh: 'C:\\Git\\bin\\sh.exe' });
+  assert.equal(shimInstall('win32', undefined), undefined);
+  const home = await tempDir(t, 'home-');
+  assert.equal(await installShim(home, AGENTS.claude, undefined), undefined);
+  assert.equal(existsSync(shimDir(home)), false);
 });
