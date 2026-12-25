@@ -281,10 +281,20 @@ test('GET /worktrees lists every workspace\'s worktrees, each row tagged with it
   assert.ok(two.calls.length > 0 && two.calls.every((c) => c[2].startsWith(two.site.path)));
 });
 
+/** site on wsl:X, by two saves: a saved workspace never changes machine (#1326), so it leaves the config and comes back on the distro. */
+async function siteOnX(two: Two): Promise<Workspace> {
+  const siteX: Workspace = { ...two.site, machine: 'wsl:X', path: '/home/u/site' };
+  for (const workspaces of [[two.hive], [two.hive, siteX]]) {
+    const saved = await postJson(`${two.base}/settings`, { ...two.body, workspaces });
+    assert.equal(saved.status, 200, await saved.text());
+  }
+  return siteX;
+}
+
 test('a start on a workspace whose machine went unavailable after its save answers 409 machine_unavailable with the machine and the reason, and dispatches nothing (#931, #932)', async (t) => {
   let isDown = false;
   const two = await startTwo(t, {}, 0, STAGES, (local) => wslMachines(local, { X: fakeWsl('X', { isDown: () => isDown }) }));
-  assert.equal((await postJson(`${two.base}/settings`, { ...two.body, workspaces: [two.hive, { ...two.site, machine: 'wsl:X', path: '/home/u/site' }] })).status, 200);
+  await siteOnX(two);
   isDown = true;
   two.listed.push(item('1', 'site'));
   await two.server.poll();
@@ -302,7 +312,7 @@ const loggedOut: Exec = async (file) => {
 
 test('a start on a distro whose claude is logged out answers 409 agent_logged_out naming the agent and the machine; a codex pick there, on its PATH, is 409 agent_unavailable; neither dispatches (#946)', async (t) => {
   const two = await startTwo(t, {}, 0, STAGES, (local) => wslMachines(local, { X: fakeWsl('X', { exec: loggedOut }) }));
-  assert.equal((await postJson(`${two.base}/settings`, { ...two.body, workspaces: [two.hive, { ...two.site, machine: 'wsl:X', path: '/home/u/site' }] })).status, 200);
+  await siteOnX(two);
   two.listed.push(item('1', 'site'));
   await two.server.poll();
   const out = await postJson(`${two.base}/tasks/board:I1/start`, { base: null });
@@ -315,8 +325,7 @@ test('a start on a distro whose claude is logged out answers 409 agent_logged_ou
 test('a save keeps a workspace whose machine went unavailable when it is unchanged: trusted domains still save; a new workspace on an unavailable machine is 409 (#932)', async (t) => {
   let isDown = false;
   const two = await startTwo(t, {}, 0, STAGES, (local) => wslMachines(local, { X: fakeWsl('X', { isDown: () => isDown }) }));
-  const siteX = { ...two.site, machine: 'wsl:X', path: '/home/u/site' };
-  assert.equal((await postJson(`${two.base}/settings`, { ...two.body, workspaces: [two.hive, siteX] })).status, 200);
+  const siteX = await siteOnX(two);
   isDown = true;
   const trusted = await postJson(`${two.base}/trusted-domains`, { host: 'docs.example.com' });
   assert.deepEqual([trusted.status, await trusted.json()], [200, { ok: true }]);
@@ -329,7 +338,7 @@ const EVALUATE: Stage = { name: 'fila', from: { board: ['Ready'] }, action: 'eva
 
 test('a start of an evaluate stage on a wsl:X workspace answers 409 machine_remote naming the machine, and dispatches nothing (#932)', async (t) => {
   const two = await startTwo(t, {}, 0, [EVALUATE], (local) => wslMachines(local, { X: fakeWsl('X') }));
-  assert.equal((await postJson(`${two.base}/settings`, { ...two.body, workspaces: [two.hive, { ...two.site, machine: 'wsl:X', path: '/home/u/site' }] })).status, 200);
+  await siteOnX(two);
   two.listed.push(item('1', 'site'));
   await two.server.poll();
   const refused = await postJson(`${two.base}/tasks/board:I1/start`, { base: null });
