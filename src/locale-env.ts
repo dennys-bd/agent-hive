@@ -23,6 +23,17 @@ export function localeEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, sys
   return UTF8.test(env.LANG || systemLang || '') ? langAddition : { ...langAddition, LC_CTYPE: ctypeFor(platform) };
 }
 
+/** The daemon's env at its start, edited in place (#1337): the execs built while the modules load hold this very object, so a copy put in its
+ *  place would keep a later PATH from them. ELECTRON_RUN_AS_NODE and HIVE_LOCALE are the launcher's, and no worker may inherit them. Answers
+ *  the locale it carried. */
+export function takeDaemonEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, systemLang: string | undefined): string | undefined {
+  const locale = env.HIVE_LOCALE;
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.HIVE_LOCALE;
+  Object.assign(env, localeEnv(env, platform, systemLang));
+  return locale;
+}
+
 /** The system reads readSystemLang makes; each answers undefined on any failure. Tests hand fakes. */
 export interface SystemReads {
   appleLocale(): string | undefined; // `defaults read -g AppleLocale`, e.g. pt_BR or en_BR@rg=brzzzz

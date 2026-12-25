@@ -3,7 +3,7 @@ import { releaseLock, removeDaemonSecret } from './daemon-files.js';
 import { bootHive } from './hive.js';
 import { hiveHome } from './home.js';
 import { homeLog } from './home-log.js';
-import { localeEnv, readSystemLang, SYSTEM_READS } from './locale-env.js';
+import { readSystemLang, SYSTEM_READS, takeDaemonEnv } from './locale-env.js';
 import { nodePtySpawn } from './pty-spawn.js';
 import { planLimitsReading } from './agents/registry.js';
 
@@ -18,8 +18,7 @@ if (process.argv.length > 2) {
 // binary they start (`hive` itself, from a worker on this repo) would run as Node too and crash on `app`. HIVE_LOCALE is the viewer's
 // app.getLocale() (#242): a Hive opened from Finder has no LANG, so the boot takes the system language from it; the workers get neither.
 // What the Finder leaves out is filled from the system instead, so every pty runs under a UTF-8 locale (#667).
-const { ELECTRON_RUN_AS_NODE: _runAsNode, HIVE_LOCALE: locale, ...cleanEnv } = process.env;
-process.env = { ...cleanEnv, ...localeEnv(cleanEnv, process.platform, readSystemLang(process.platform, SYSTEM_READS)) };
+const locale = takeDaemonEnv(process.env, process.platform, readSystemLang(process.platform, SYSTEM_READS));
 
 // POST /stop, SIGTERM and SIGINT all end here: close() kills every worker and drops the port, then the process exits. The first
 // call owns the shutdown; a second one while it runs joins it. A signal between listen() and the end of the boot waits for the
