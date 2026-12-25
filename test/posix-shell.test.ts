@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { win32 } from 'node:path';
 import { createConsoleStore } from '../src/console.js';
 import { customShell, type FormatContext, runFormatter } from '../src/format-run.js';
-import { createFindShell, NO_GIT, posixShell, posixShellEnv, resolvePosixShell, type ShellLookups } from '../src/posix-shell.js';
+import { createFindShell, findGitExe, NO_GIT, posixShell, posixShellEnv, resolvePosixShell, type ShellLookups } from '../src/posix-shell.js';
 import { fakeMachine } from './fake-machine.js';
 import { tempDir } from './temp-dir.js';
 
@@ -29,6 +29,14 @@ test('on win32 a layout with no launcher (MinGit, portable) answers usr\\bin\\sh
 test('on win32 no git, or a git with neither sh.exe, is no shell: an answer, never a throw (#1319)', () => {
   assert.equal(resolvePosixShell('win32', lookups(undefined, [BIN_SH])), undefined);
   assert.equal(resolvePosixShell('win32', lookups(EXEC_PATH('mingw64'), [])), undefined);
+});
+
+test('on win32 git is only an absolute git.exe of PATH: never a bare name, which Windows looks up in the working directory first, nor a batch file (#1319)', () => {
+  const find = (path: string, present: string[]): string | undefined => findGitExe('win32', { Path: path, PATHEXT: '.CMD;.EXE' }, (file) => present.includes(file));
+  const exe = `${GIT}\\cmd\\git.exe`;
+  assert.equal(find(`C:\\Tools;${GIT}\\cmd`, ['C:\\Tools\\git.cmd', exe]), exe);
+  assert.equal(find('.;tools', ['git.exe', '.\\git.exe', 'tools\\git.exe']), undefined, 'a relative PATH folder is the working directory again');
+  assert.equal(find(`${GIT}\\cmd`, []), undefined);
 });
 
 test('the line of a missing shell is one line that names Git for Windows and its link (#631, #1319)', () => {

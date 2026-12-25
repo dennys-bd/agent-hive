@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { win32 } from 'node:path';
+import { findExec } from './exec-path.js';
 
 export interface PosixShell { shell: string; gitRoot?: string } // gitRoot on win32 only: 3.2 and 3.5 find usr\bin's unzip and tar under it
 export interface ShellLookups {
@@ -30,12 +31,22 @@ export function resolvePosixShell(platform: NodeJS.Platform, lookups: ShellLooku
   return shell === undefined ? undefined : { shell, gitRoot };
 }
 
+// The lookup is synchronous and runs again while there is no shell: a git that hangs must not hold the server
+const GIT_TIMEOUT_MS = 10_000;
+
+/** win32's git.exe by its full path, from PATH's absolute folders only (#1319): Windows looks a bare name up in the working directory first,
+ *  which a repository can choose, and the lookup repeats while the Hive runs. .EXE alone: execFileSync cannot start a batch file. */
+export const findGitExe = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, isFile?: (file: string) => boolean): string | undefined =>
+  findExec('git', { platform, env: { ...env, PATHEXT: '.EXE' }, isFile });
+
 const REAL_LOOKUPS: ShellLookups = {
   gitExecPath: () => {
+    const git = findGitExe(process.platform, process.env);
+    if (git === undefined) return undefined;
     try {
-      return execFileSync('git', ['--exec-path'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || undefined;
+      return execFileSync(git, ['--exec-path'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: GIT_TIMEOUT_MS }).trim() || undefined;
     } catch {
-      return undefined; // no git on PATH, or one that fails: no shell
+      return undefined; // a git that fails or hangs: no shell
     }
   },
   exists: existsSync,
