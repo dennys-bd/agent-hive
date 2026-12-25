@@ -10,7 +10,7 @@ import type { Machine, MachinePty, RunSpec } from '../machine.js';
 import { requirePlainName } from '../machine-local-pty.js';
 import type { Pty, PtyHost, SpawnPty } from '../pty-host.js';
 import { argvSafe, ptyCommand, runTmpDir } from '../spawn.js';
-import type { PtyHandle, PtyHandlers, PtyLaunch } from '../types.js';
+import type { AgentId, PtyHandle, PtyHandlers, PtyLaunch } from '../types.js';
 import type { DistroHome } from './distro-home.js';
 import { wslArgv, wslEnv } from './wsl-exe.js';
 
@@ -22,7 +22,7 @@ export interface WslPtyDeps {
   home: DistroHome;
   relayPort: number; // the distro reaches the Hive through the relay, never the daemon's own port
   secret: string; // the MCP config's header (#467)
-  pluginDir(workspace: string): Promise<string>; // distroPluginDir, bound by the caller
+  pluginDir(workspace: string, agent: AgentId): Promise<string>; // distroPluginDir, bound by the caller
   hostEnv: NodeJS.ProcessEnv; // what wsl.exe itself starts with
   hostCwd: string; // where wsl.exe starts on the host: the distro's cwd means nothing to Windows, ptyCommand's own cd takes it there
 }
@@ -113,7 +113,7 @@ async function planRun(deps: WslPtyDeps, spec: RunSpec, tmp: string): Promise<Pl
   const base: PtyLaunch = { ptyId: spec.ptyId, slug: spec.slug, cwd: spec.cwd, port: deps.relayPort, ...(spec.terminal ? { terminal: true as const } : {}), ...(spec.run ? { run: spec.run } : {}) };
   const part: Part = spec.agent === undefined
     ? { start: ['sh', '-c', ptyCommand(base)], vars: {}, path: distroPath(deps.machine, spec), files: [] }
-    : agentPart(deps, spec, spec.agent, base, await deps.pluginDir(spec.workspace));
+    : agentPart(deps, spec, spec.agent, base, await deps.pluginDir(spec.workspace, spec.agent.id));
   const env = wslEnv(runVars(deps, spec, tmp, part.vars), deps.hostEnv);
   const { file, args } = wslArgv(deps.command, deps.distro, ['env', `PATH=${part.path}`, ...part.start]);
   return { files: part.files, argv: [file, ...args], env };

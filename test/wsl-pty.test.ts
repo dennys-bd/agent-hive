@@ -168,6 +168,15 @@ test('any agent\'s run writes its runner\'s files under the Hive\'s folder in th
   assert.deepEqual(seen.map((run) => [run.runDir, run.paths.sep, run.pluginDir, run.hooksPath]), [[RUN_DIR, '/', PLUGIN, HOME.hooksPath]]);
 });
 
+test('the plugin folder is asked for with the run\'s agent (#1331)', async (t) => {
+  fakeRunner(t);
+  const asked: string[][] = [];
+  const { pty } = setup({ pluginDir: async (workspace, agent) => { asked.push([workspace, agent]); return PLUGIN; } });
+  await pty.spawn(fakeSpec(), HANDLERS).started;
+  await pty.spawn(agentSpec({ ptyId: 'P2' }), HANDLERS).started;
+  assert.deepEqual(asked, [['acme', 'copilot'], ['acme', 'claude']]);
+});
+
 test('the run\'s own folder goes with the run, and with a start that fails after its writes (#1330)', async (t) => {
   fakeRunner(t);
   const ended = setup();
