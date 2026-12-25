@@ -4,7 +4,7 @@ import { EnvEditor } from '@/components/settings/EnvEditor';
 import { MemorySection } from '@/components/settings/MemorySection';
 import { WorkspaceBenchmarkPr } from '@/components/settings/WorkspaceBenchmarkPr';
 import { WorkspaceColorPicker } from '@/components/settings/WorkspaceColorPicker';
-import { WorkspaceMachine, showsMachine } from '@/components/settings/WorkspaceMachine';
+import { WorkspaceLines, WslSwitch } from '@/components/settings/WorkspaceMachine';
 import { WorkspaceFork } from '@/components/settings/WorkspaceFork';
 import { WorkspaceNestedRepos } from '@/components/settings/WorkspaceNestedRepos';
 import { WorkspaceRemoveButton } from '@/components/settings/WorkspaceRemoveButton';
@@ -14,18 +14,20 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { t } from '@/i18n';
-import { useMachines } from '@/lib/machines';
+import { type SavedWorkspace, useWorkspaceRows, type WorkspaceRows } from '@/hooks/use-workspace-rows';
 import type { WorkspaceDraft } from '@/lib/settings-form';
 import { settingAnchor } from '@/lib/settings-search';
 import { nestedPaths, oldSetupPath } from '@/lib/settings-nested';
-import { LOCAL_MACHINE, type MachineStatus, type State } from '../../../types';
-import { workspaceNameFor } from '../../../tasks';
+import { machineOf } from '@/lib/workspace-row';
+import type { State } from '../../../types';
 
-interface WorkspacesEditorProps { workspaces: WorkspaceDraft[]; savedNames: readonly string[]; state?: State; onChange(workspaces: WorkspaceDraft[]): void; onCapSaved(workspace: string, cap: number): void }
-interface FieldsProps { row: WorkspaceDraft; n: number; onChange(patch: Partial<WorkspaceDraft>): void }
-interface WorkspaceCardProps extends FieldsProps { machines: readonly MachineStatus[] | undefined; canRemove: boolean; saved: boolean; state?: State; onPick(path: string): void; onRemove(): void; onCapSaved(cap: number): void }
+interface WorkspacesEditorProps { workspaces: WorkspaceDraft[]; saved: readonly SavedWorkspace[]; state?: State; onChange(workspaces: WorkspaceDraft[]): void; onCapSaved(workspace: string, cap: number): void }
+interface WorkspaceCardProps { row: WorkspaceDraft; n: number; rows: WorkspaceRows; canRemove: boolean; saved: boolean; state?: State; onCapSaved(cap: number): void }
 
 const STEPS = ['copy', 'run', 'load', 'del'] as const;
+const GRID = 'grid-cols-[auto_12.5rem_minmax(0,1fr)_auto_auto]';
+const GRID_WSL = 'grid-cols-[auto_150px_minmax(0,1fr)_136px_auto_auto]'; // #1327: the switch between the folder and choose…
+const isPaste = (event: Event): boolean => (event as InputEvent).inputType === 'insertFromPaste';
 
 // Inside the viewer only (window.hive): the native folder picker (#202). A cancelled pick changes nothing; a failure is a toast.
 function chooseFolder(pick: (path: string) => void): void {
@@ -85,43 +87,54 @@ export function CardGroup({ title, hint, anchor, children }: { title: string; hi
 }
 
 // One workspace (#511): its own card, named after it, so each is a surface of the page like the commands card.
-function WorkspaceCard({ row, n, machines, canRemove, saved, state, onChange, onPick, onRemove, onCapSaved }: WorkspaceCardProps) {
+function WorkspaceCard({ row, n, rows, canRemove, saved, state, onCapSaved }: WorkspaceCardProps) {
   const id = useId();
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const { facts, machines = [] } = rows;
+  const onChange = (patch: Partial<WorkspaceDraft>): void => rows.update(row.id, patch);
   const name = row.name.trim() || t('settings.workspaces.card', { n }); // not the name field's own label, which it would shadow
   const remove = t('settings.workspaces.remove', { n });
   const flagId = `${id}-old-setup`;
+  const linesId = `${id}-lines`;
   const oldSetup = oldSetupPath(row.setup, nestedPaths(row)); // #653: a step that would now fail; saving stays allowed
+  const placedRow = { ...row, machine: machineOf(row, facts) }; // the folder's reads go to the machine the card shows
+  // the line's button goes with its line: the switch it turned takes the focus
+  const turnOn = (): void => { rows.turn(row.id, true); switchRef.current?.focus(); };
   return (
     <section id={settingAnchor('settings.workspaces', row.id)} aria-label={name} className="flex flex-col gap-5 rounded-xl border bg-card p-5 shadow-sm">
-      <div className="grid grid-cols-[auto_12.5rem_minmax(0,1fr)_auto_auto] items-end gap-3">
-        <div id={settingAnchor('settings.workspaces.color', row.id)} className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-color`}>{t('settings.workspaces.color')}</Label>
-          <WorkspaceColorPicker id={`${id}-color`} value={row.color} onChange={(color) => onChange({ color })} />
+      <div className="flex flex-col gap-2">
+        <div className={`grid items-end gap-3 ${facts?.wsl ? GRID_WSL : GRID}`}>
+          <div id={settingAnchor('settings.workspaces.color', row.id)} className="flex flex-col gap-2">
+            <Label htmlFor={`${id}-color`}>{t('settings.workspaces.color')}</Label>
+            <WorkspaceColorPicker id={`${id}-color`} value={row.color} onChange={(color) => onChange({ color })} />
+          </div>
+          <div id={settingAnchor('settings.workspaces.name', row.id)} className="flex flex-col gap-2">
+            <Label htmlFor={`${id}-name`}>{t('settings.workspaces.name')}</Label>
+            <Input id={`${id}-name`} aria-label={`${t('settings.workspaces.name')} ${n}`} value={row.name} onChange={(e) => onChange({ name: e.target.value })} />
+          </div>
+          <div id={settingAnchor('settings.workspaces.path', row.id)} className="flex flex-col gap-2">
+            <Label htmlFor={`${id}-path`}>{t('settings.workspaces.path')}</Label>
+            <Input
+              id={`${id}-path`} aria-label={`${t('settings.workspaces.path')} ${n}`} className="font-mono" value={row.path} placeholder={facts === undefined ? '/path/to/repo' : 'C:\\path\\to\\repo'}
+              aria-invalid={row.problem === undefined ? undefined : true} aria-describedby={facts === undefined ? undefined : linesId}
+              onChange={(e) => rows.type(row.id, e.target.value, isPaste(e.nativeEvent))} onBlur={() => rows.leave(row.id)}
+            />
+          </div>
+          {facts?.wsl && <WslSwitch ref={switchRef} row={row} name={name} facts={facts} onTurn={(isOn) => rows.turn(row.id, isOn)} />}
+          {window.hive ? (
+            <Button type="button" variant="outline" title={facts?.wsl ? t('settings.workspaces.wsl.choose') : undefined} onClick={() => chooseFolder((path) => rows.pick(row.id, path))}>{t('settings.workspaces.choose')}</Button>
+          ) : <span />}
+          <WorkspaceRemoveButton name={row.name.trim()} label={remove} isSaved={saved} isDisabled={!canRemove} onRemove={() => rows.remove(row.id)} />
         </div>
-        <div id={settingAnchor('settings.workspaces.name', row.id)} className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-name`}>{t('settings.workspaces.name')}</Label>
-          <Input id={`${id}-name`} aria-label={`${t('settings.workspaces.name')} ${n}`} value={row.name} onChange={(e) => onChange({ name: e.target.value })} />
-        </div>
-        <div id={settingAnchor('settings.workspaces.path', row.id)} className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-path`}>{t('settings.workspaces.path')}</Label>
-          <Input id={`${id}-path`} aria-label={`${t('settings.workspaces.path')} ${n}`} className="font-mono" value={row.path} placeholder="/path/to/repo" onChange={(e) => onChange({ path: e.target.value })} />
-        </div>
-        {window.hive ? <Button type="button" variant="outline" onClick={() => chooseFolder(onPick)}>{t('settings.workspaces.choose')}</Button> : <span />}
-        <WorkspaceRemoveButton name={row.name.trim()} label={remove} isSaved={saved} isDisabled={!canRemove} onRemove={onRemove} />
+        {facts && <WorkspaceLines id={linesId} row={row} machines={machines} facts={facts} onTurnOn={turnOn} />}
       </div>
-      {/* #933: the machine the workspace runs on, shown only when a distro exists or the saved one is gone */}
-      {machines !== undefined && showsMachine(machines, row.machine ?? LOCAL_MACHINE) ? (
-        <CardGroup title={t('settings.workspaces.machine')} hint={t('settings.workspaces.machineHint')} anchor={settingAnchor('settings.workspaces.machine', row.id)}>
-          <WorkspaceMachine row={row} saved={saved} machines={machines} onChange={onChange} />
-        </CardGroup>
-      ) : null}
       {/* #854: where the workers' worktrees start from and where their PRs go */}
       <CardGroup title={t('settings.fork.group')} hint={t('settings.fork.hint')} anchor={settingAnchor('settings.fork.group', row.id)}>
-        <WorkspaceFork row={row} saved={saved} state={state} onChange={onChange} />
+        <WorkspaceFork row={placedRow} saved={saved} state={state} onChange={onChange} />
       </CardGroup>
       {/* #653: the nested repos each task gets a worktree of, as drawn: after the repository, before the worktree setup */}
       <CardGroup title={t('settings.nested.group')} hint={t('settings.nested.hint')} anchor={settingAnchor('settings.nested.group', row.id)}>
-        <WorkspaceNestedRepos row={row} oldSetup={oldSetup} flagId={flagId} onChange={onChange} />
+        <WorkspaceNestedRepos row={placedRow} oldSetup={oldSetup} flagId={flagId} onChange={onChange} />
       </CardGroup>
       <ScriptFields
         script="setup" n={n} describedBy={oldSetup === undefined ? undefined : flagId} context={row.id} text={row.setup} timeout={row.setupTimeout} placeholder={'COPY .env\nRUN pnpm install'} timeoutPlaceholder="5m"
@@ -148,24 +161,14 @@ function WorkspaceCard({ row, n, machines, canRemove, saved, state, onChange, on
 
 /** Settings › workspaces (#179, #510, #511): one card per workspace, at least one, each with a colour (#78), a name, a folder, its worktree setup (#299), teardown (#654),
  * its env (#348) and its memory (#797), whose total limit the memory dialog saves (#115); `+ workspace` under them. The server checks each folder is a repo's top level and parses each setup. */
-export function WorkspacesEditor({ workspaces, savedNames, state, onChange, onCapSaved }: WorkspacesEditorProps) {
-  // the removal answers after an async holdings read (#751): it filters the rows as they are then, never the ones of the click's render
-  const { machines, check } = useMachines(); // once per open of the section, never per card
-  const latest = useRef(workspaces);
-  latest.current = workspaces;
-  const update = (id: string, patch: Partial<WorkspaceDraft>): void => {
-    onChange(workspaces.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-    // #1324: a distro no workspace uses was not read, so the pick asks for it; its lines show once it answers
-    if (patch.machine !== undefined && machines?.some((m) => m.id === patch.machine && m.status === 'not_checked')) void check(patch.machine);
-  };
-  // a picked folder also names a row whose name is still empty, after the folder
-  const pick = (row: WorkspaceDraft) => (path: string): void => update(row.id, { path, ...(row.name.trim() === '' ? { name: workspaceNameFor(path) } : {}) });
+export function WorkspacesEditor({ workspaces, saved, state, onChange, onCapSaved }: WorkspacesEditorProps) {
+  const rows = useWorkspaceRows(workspaces, saved, onChange);
   return (
     <>
       {workspaces.map((row, i) => (
         <WorkspaceCard
-          key={row.id} row={row} n={i + 1} machines={machines} canRemove={workspaces.length > 1} saved={savedNames.includes(row.name.trim())} state={state} onChange={(patch) => update(row.id, patch)} onPick={pick(row)} onCapSaved={(cap) => onCapSaved(row.name.trim(), cap)}
-          onRemove={() => onChange(latest.current.filter((p) => p.id !== row.id))}
+          key={row.id} row={row} n={i + 1} rows={rows} canRemove={workspaces.length > 1} saved={saved.some((w) => w.name === row.name.trim())} state={state}
+          onCapSaved={(cap) => onCapSaved(row.name.trim(), cap)}
         />
       ))}
     </>

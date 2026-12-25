@@ -90,7 +90,8 @@ const isClaudeOut = ({ used, lacks, logins }: MachineStatus): boolean =>
 export function machineProblems(machine: MachineStatus | undefined): MachineProblem[] {
   if (machine === undefined || machine.id === LOCAL_MACHINE || machine.status === 'not_checked') return [];
   const distro = distroOf(machine.id);
-  if (machine.status === 'stopped' || machine.status === 'node_missing' || machine.status === 'node_old') return [{ key: `machine.status.${machine.status}` as const, vars: { distro } }];
+  if (machine.status === 'stopped') return [{ key: 'machine.status.stopped', vars: { distro } }];
+  if (machine.status === 'node_missing' || machine.status === 'node_old') return [{ key: 'settings.workspaces.place.node', vars: { distro } }];
   if (machine.status !== 'ready') return [{ key: 'machine.status.unreachable' as const, vars: { distro, reason: machine.status } }];
   const hasNoGh = machine.tools?.some((tool) => tool.tool === 'gh' && !tool.available) ?? false;
   return [
