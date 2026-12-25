@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import hostPaths, { join } from 'node:path';
+import type { Machine } from '../machine.js';
 
 /** The plugin's name in Codex, and the prefix the skills dispatch every agent under (hive:<name>), as for Claude. */
 export const CODEX_PLUGIN = 'hive';
@@ -50,10 +51,10 @@ const marketplaceDir = (codexHome: string, pluginDir: string): string => join(co
 
 export const pluginCacheDir = (codexHome: string, pluginDir: string): string => join(marketplaceDir(codexHome, pluginDir), CODEX_PLUGIN, PLUGIN_VERSION_DIR);
 
-/** A plugin folder's roles (#316): <home>/plugins/<ws> -> <home>/plugins/.codex/<ws>. */
-export const rolesDir = (pluginDir: string): string => join(dirname(pluginDir), ROLES_DIR, basename(pluginDir));
+/** A plugin folder's roles (#316): <home>/plugins/<ws> -> <home>/plugins/.codex/<ws>. `paths` (#1330): the flavour of the machine the folder is on. */
+export const rolesDir = (pluginDir: string, paths: Machine['paths'] = hostPaths): string => paths.join(paths.dirname(pluginDir), ROLES_DIR, paths.basename(pluginDir));
 
-export const roleFile = (pluginDir: string, name: string): string => join(rolesDir(pluginDir), `${name}.toml`);
+export const roleFile = (pluginDir: string, name: string, paths: Machine['paths'] = hostPaths): string => paths.join(rolesDir(pluginDir, paths), `${name}.toml`);
 
 /** A role's config file: the agent's body as developer_instructions, read-only when it never writes, and the model the agent's tier names for
  * Codex (#1131) when there is one. AgentRole.model is Claude's line (#758) and is never written here. */

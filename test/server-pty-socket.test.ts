@@ -55,7 +55,7 @@ function fakeHost(): FakeHost {
 
 // A bare http.Server on a free port with the pty socket attached. `configured: false` plays setup mode; `bound: false` a port() that
 // listen() has not set yet.
-async function serve(t: TestContext, { configured = true, bound = true, host, onViewerInput, activityOf = (id) => (id === WORKER ? 'local:hive' : undefined) }: { configured?: boolean; bound?: boolean; host?: PtyHost; onViewerInput?: (ptyId: string) => boolean; activityOf?: (ptyId: string) => string | undefined } = {}): Promise<{ port: number; fake: FakeHost; attached: string[]; debug: string[] }> {
+async function serve(t: TestContext, { configured = true, bound = true, host, onViewerInput, isInstall = () => false, activityOf = (id) => (id === WORKER ? 'local:hive' : undefined) }: { configured?: boolean; bound?: boolean; host?: PtyHost; onViewerInput?: (ptyId: string) => boolean; isInstall?: (ptyId: string) => boolean; activityOf?: (ptyId: string) => string | undefined } = {}): Promise<{ port: number; fake: FakeHost; attached: string[]; debug: string[] }> {
   const fake = fakeHost();
   const debug: string[] = [];
   const log = { debug: (message: string) => { debug.push(message); } };
@@ -65,7 +65,7 @@ async function serve(t: TestContext, { configured = true, bound = true, host, on
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
-  const socket = attachPtySocket(server, { ptys: host ?? fake.host, port: () => (bound ? port : undefined), isConfigured: () => configured, secret: SECRET, lsp, log, activityOf, ...(onViewerInput === undefined ? {} : { onViewerInput }) });
+  const socket = attachPtySocket(server, { ptys: host ?? fake.host, port: () => (bound ? port : undefined), isConfigured: () => configured, isInstall, secret: SECRET, lsp, log, activityOf, ...(onViewerInput === undefined ? {} : { onViewerInput }) });
   t.after(async () => {
     socket.close();
     server.closeAllConnections();
@@ -129,6 +129,18 @@ test('from the board\'s own origin, an unknown worker or another path is 404 and
   const setup = await serve(t, { configured: false });
   assert.equal((await dial(setup.port, PTY_PATH, fromBoard(setup.port))).status, 409);
   assert.deepEqual([fake.subscribed, setup.fake.subscribed], [[], []]);
+});
+
+test('in setup mode an install\'s terminal is admitted and nothing else: another pty and a language server are 409, and no secret or a foreign origin is still 403 (#1338)', async (t) => {
+  const { port, fake } = await serve(t, { configured: false, isInstall: (ptyId) => ptyId === WORKER });
+  assert.equal((await dial(port, '/ptys/another/pty', fromBoard(port))).status, 409);
+  assert.equal((await dial(port, '/activities/local%3Ahive/lsp/ts?bin=x', fromBoard(port))).status, 409);
+  assert.equal((await dial(port, PTY_PATH, { origin: `http://127.0.0.1:${port}` })).status, 403);
+  assert.equal((await dial(port, PTY_PATH, { ...fromBoard(port), origin: 'http://evil.example' })).status, 403);
+  assert.deepEqual(fake.subscribed, []);
+  const install = await dial(port, PTY_PATH, fromBoard(port));
+  assert.equal(install.status, 101);
+  install.ws.close();
 });
 
 test('an admitted socket gets the scrollback, then the live output, as text frames, and a close with 1000 when the pty exits; a page on localhost is admitted too (#407)', async (t) => {

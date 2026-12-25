@@ -18,7 +18,6 @@ export const READY = 'ready';
 export const NOT_CHECKED = 'not_checked'; // #1324: a running distro no workspace uses, read only when asked
 export const AGENT_UNAVAILABLE = 'agent_unavailable';
 export const AGENT_LOGGED_OUT = 'agent_logged_out';
-export const DISTRO_AGENT: AgentId = 'claude'; // decision 5: Codex's and Copilot's runners write home files on the host, which nothing writes in a distro
 const ROOT = '/'; // a distro's disk always has it: the stat only waits for the helper (decision 6)
 
 /** A distro's machine as the registry builds it (#945): the last hello's WSL version, and what it has now (#1324). Any other machine has neither. */
@@ -29,15 +28,6 @@ export interface AgentRefusal { message: string; code: typeof AGENT_UNAVAILABLE 
 export type RunPlace = AgentCheck & { machine: Machine; folder: string; workspace: string };
 
 const onDistro = (machine: Pick<Machine, 'id'>): boolean => machine.id.startsWith(WSL_MACHINE_PREFIX);
-
-// decision 5: on a distro claude alone runs, whatever else is there; no version either, as of an agent that is not
-const distroAgents = (agents: readonly AgentAvailability[]): AgentAvailability[] => agents.map((a) => (a.agent === DISTRO_AGENT ? a : { agent: a.agent, available: false }));
-
-/** The agents `machine` can run (decision 5): info().agents, and on a distro claude alone, whatever else its PATH holds. */
-export function machineAgents(machine: Pick<Machine, 'id' | 'info'>): AgentAvailability[] {
-  const { agents } = machine.info();
-  return onDistro(machine) ? distroAgents(agents) : agents;
-}
 
 /** What the agent check reads of the config (decision 2): a selected Claude account carries its token in the run's env, so no login check. */
 export const agentCheck = (config: Pick<Config, 'accounts'>, language: Language): AgentCheck => ({ language, skipLogin: config.accounts.claude !== undefined });
@@ -76,7 +66,7 @@ async function loginsOf(machine: Pick<Machine, 'exec'>, has: { agents: readonly 
 
 /** The local machine as GET /machines lists it: always ready, with the detected holder's lists. Its logins only show: no start reads them (decision 2). */
 export async function localStatus(machine: Pick<Machine, 'id' | 'info' | 'exec'>, tools: MachineTool[], checks: LoginChecks): Promise<MachineReading> {
-  const agents = machineAgents(machine);
+  const { agents } = machine.info();
   return { id: machine.id, status: READY, tools, agents, logins: await loginsOf(machine, { agents, tools }, checks) };
 }
 
@@ -86,21 +76,21 @@ export async function localStatus(machine: Pick<Machine, 'id' | 'info' | 'exec'>
 export async function distroStatus(machine: VersionedMachine, checks: LoginChecks): Promise<MachineReading> {
   const refused = await machineRefusal(machine, ROOT);
   const read = await machine.readTools?.();
-  const found = read === undefined ? {} : { tools: read.tools, agents: distroAgents(read.agents) };
+  const found = read === undefined ? {} : { tools: read.tools, agents: read.agents };
   const wslVersion = machine.wslVersion?.() ?? null;
   if (refused !== undefined) return { id: machine.id, status: refused.reason ?? HELPER_FAILED, wslVersion, ...found };
-  const has = { agents: machineAgents(machine), ...found };
+  const has = { agents: machine.info().agents, ...found };
   return { id: machine.id, status: READY, wslVersion, ...has, logins: await loginsOf(machine, has, checks) };
 }
 
 /** Why `agent` cannot run on `machine` (decisions 7 to 9), or undefined. Called after a call that waited for a distro's helper (decision 6),
- *  so info() answers. Local keeps agentRefusal's words and has no login check. On a distro only claude is ever available. */
+ *  so info() answers. Local keeps agentRefusal's words and has no login check. On a distro the login asked is claude's, for claude alone (#1330). */
 export async function agentOnMachine(agent: AgentId, machine: Pick<Machine, 'id' | 'info' | 'exec'>, { language, skipLogin }: AgentCheck): Promise<AgentRefusal | undefined> {
   const named = { agent, machine: machine.id };
-  if (!isAvailable(agent, machineAgents(machine))) {
+  if (!isAvailable(agent, machine.info().agents)) {
     return { message: onDistro(machine) ? tIn(language, 'machine.agentUnavailable', named) : notOnPathRefusal(agent), code: AGENT_UNAVAILABLE, ...named };
   }
-  if (!onDistro(machine) || skipLogin || (await loginOf(machine))) return undefined;
+  if (agent !== 'claude' || !onDistro(machine) || skipLogin || (await loginOf(machine))) return undefined;
   return { message: tIn(language, 'machine.agentLoggedOut', named), code: AGENT_LOGGED_OUT, ...named };
 }
 

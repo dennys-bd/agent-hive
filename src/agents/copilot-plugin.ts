@@ -2,7 +2,8 @@
 // probes K1 to K4), so the copy carries no model: line, while the folder Claude loads keeps its own. Written and removed with the folder, as
 // Codex's copy is (#934, #316).
 import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import hostPaths, { basename, join } from 'node:path';
+import type { Machine } from '../machine.js';
 
 const COPY_DIR = '.copilot'; // <parent>/.copilot/<folder>: a dot entry, so the render's sweep never takes it for a workspace's folder
 const AGENTS_DIR = 'agents';
@@ -10,8 +11,8 @@ const AGENT_SUFFIX = '.md';
 const FENCE = /^﻿?---\s*$/; // a BOM or trailing blanks on the fence still open a frontmatter
 const MODEL_LINE = /^model:/; // a top-level key only: an indented line belongs to a nested value
 
-/** A plugin folder's Copilot copy: <home>/plugins/<ws> -> <home>/plugins/.copilot/<ws>. */
-export const copilotPluginDir = (pluginDir: string): string => join(dirname(pluginDir), COPY_DIR, basename(pluginDir));
+/** A plugin folder's Copilot copy: <home>/plugins/<ws> -> <home>/plugins/.copilot/<ws>. `paths` (#1330): the flavour of the machine the folder is on. */
+export const copilotPluginDir = (pluginDir: string, paths: Machine['paths'] = hostPaths): string => paths.join(paths.dirname(pluginDir), COPY_DIR, paths.basename(pluginDir));
 
 // Each line keeps its own end, so a CRLF or mixed file is rewritten byte for byte but the line changed; end is the closing fence's index, -1 with
 // no frontmatter

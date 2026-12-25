@@ -12,6 +12,7 @@ import type { Effect, HookPayload, Session, SleepCause, SleptRun, State, Worker 
 import { withLocal, withWork, workId } from './fixtures/work.js';
 import { CODEX_SESSION, CODEX_TURN } from './fixtures/codex-hooks.js';
 import { flowed } from './fixtures/main-flow.js';
+import { HOST_PATHS } from './fake-machine.js';
 
 // #931: Codex's free and local sessions open with no id and take Codex's own from their first SessionStart; then they sleep and wake
 const ITEM = { itemId: 'board:I1', id: '1', title: 'T', body: '', url: 'https://github.com/o/r/issues/1' };
@@ -107,7 +108,7 @@ test('a codex session with its id, put to sleep, keeps a record of codex with th
   const { state: woken, effects } = reduce(slept, { type: 'openSession', activityId: workId(slept, ITEM.itemId), continueId: CODEX_SESSION });
   const spawn = spawnOf(effects);
   assert.deepEqual([spawn?.continues, spawn?.sessionId, spawn?.worker.agent, woken.slept], [true, CODEX_SESSION, 'codex', []]);
-  const run: AgentRun = { ptyId: 'W2', cwd: '/wt', port: 4242, withHive: true, external: [], hooksPath: '/h/hooks.json', pluginDir: pluginSource(), extraArgs: [], session: runSession(spawn?.sessionId, 'continue') };
+  const run: AgentRun = { ptyId: 'W2', cwd: '/wt', port: 4242, paths: HOST_PATHS, runDir: '/r', withHive: true, external: [], hooksPath: '/h/hooks.json', pluginDir: pluginSource(), extraArgs: [], session: runSession(spawn?.sessionId, 'continue') };
   assert.deepEqual(codexRunner.launch(run).slice(0, 2), ['resume', CODEX_SESSION]);
 });
 

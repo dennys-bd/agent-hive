@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { COPILOT_HOOK_EVENTS, copilotHooksPlugin, hookPayload, writeCopilotHooksPlugin } from '../../src/agents/copilot-hooks.js';
 import { hookCommand, STOP_HOOK_TIMEOUT_S } from '../../src/hooks-settings.js';
 import type { HookPayload } from '../../src/types.js';
@@ -93,4 +93,9 @@ test('a forged body never throws: an object agent_id, a number toolArgs, no hook
   ];
   for (const body of forged) assert.doesNotThrow(() => hookPayload(body), JSON.stringify(body));
   assert.equal('tool_input' in (hookPayload(forged[1]!) ?? {}), false);
+});
+
+test('the hooks plugin of another machine\'s home is named in that machine\'s paths, on every OS (#1330)', () => {
+  assert.equal(copilotHooksPlugin('C:\\h', win32), 'C:\\h\\copilot\\hooks-plugin');
+  assert.equal(copilotHooksPlugin('/home/u/wsl', posix), '/home/u/wsl/copilot/hooks-plugin');
 });

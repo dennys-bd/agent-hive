@@ -1,11 +1,11 @@
-import type { Machine, MachineFor } from './machine.js';
+import { type Machine, type MachineFor, pathsOf } from './machine.js';
 import { needRefusal } from './machine-refusals.js';
 import { tIn } from './ui/i18n.js';
 import { randomUUID } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { heldSession, taskOfWorker } from './activities.js';
 import { requireWorkspace, taskWorkspace, workspaceByName } from './config.js';
-import { writeRunFiles } from './spawn.js';
+import { runTmpDir, writeRunFiles } from './spawn.js';
 import { type AccountEnvAnswer, ACCOUNT_UNAVAILABLE, seamRefusalLine, type AccountSeam, type RunAccountsStore } from './account-env.js';
 import { capturedReply, isEnvLine, refusedReply, resumeOf, type ShimResume, shimPath } from './shim.js';
 import { AGENTS, knownAgent, ranAgent } from './agents.js';
@@ -145,8 +145,9 @@ async function captureRun(deps: TerminalRouteDeps, live: { state: State; runtime
   const mcpPath = await writeMcpConfig(runtime.promptsDir, o.runId, runners[agent].mcpConfig({ port: runtime.port, ptyId: o.runId, secret: deps.secret, withHive: true, external })); // #256: a local terminal's agent too
   await deps.plugin.ready(); // #316: a render queued by a save or the plugins store lands before this run reads its folder
   const protocolPath = onTask ? (task ? taskProtocol(deps.home, runtime, task).session : runtime.protocol.session) : workspaceProtocolPaths(deps.home, workspace).local;
+  const paths = pathsOf(process.platform); // #1330: a capture is always the host's: a distro's terminal has no agent shims
   return {
-    ptyId: o.runId, cwd: o.cwd, port: runtime.port, withHive: true, external, mcpPath, hooksPath: runtime.hooksPath, pluginDir: deps.plugin.dir(workspace),
+    ptyId: o.runId, cwd: o.cwd, port: runtime.port, paths, runDir: runTmpDir(o.runId, paths), withHive: true, external, mcpPath, hooksPath: runtime.hooksPath, pluginDir: deps.plugin.dir(workspace),
     lspPluginDir: deps.lspDir(workspace),
     protocolPath, protocolText: await readProtocolText(protocolPath),
     extraArgs: runtime.config.agentArgs[agent],

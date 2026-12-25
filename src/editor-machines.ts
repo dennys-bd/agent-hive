@@ -18,7 +18,7 @@ export interface EditorMachines {
 export interface EditorMachinesDeps {
   local: Omit<InstallerDeps, 'onState'>;
   machines: Machines;
-  check(machine: unknown): Promise<Refusal | undefined>; // server-machines.ts' checkRefusal: from wsl.exe's listings alone
+  check(machine: unknown): Promise<Refusal | undefined>; // server-machines.ts' distroRefusal: from wsl.exe's listings alone
   onState(event: EditorInstallEvent): void;
 }
 

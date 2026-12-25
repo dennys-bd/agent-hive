@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { tomlString } from '../src/agents/codex-home.js';
 import { commandShimSource } from '../src/command-shim.js';
 import type { Machine, MachineFs } from '../src/machine.js';
 import { distroPluginDir, prepareDistroHome, syncDistroHooks } from '../src/wsl/distro-home.js';
@@ -39,6 +41,7 @@ function memoryDisk(initial: Record<string, string> = {}) {
     },
     async readdir(p: string, o?: { withFileTypes: true; recursive?: boolean }) {
       const rel = under(p).map((f) => f.slice(p.length + 1));
+      if (o !== undefined && rel.length === 0) throw enoent(p);
       if (o === undefined) return [...new Set(rel.map((r) => r.split('/')[0]))];
       return rel.map((r) => {
         const i = r.lastIndexOf('/');
@@ -130,20 +133,64 @@ test('prepareDistroHome refuses a bad secret line and a word that is a path', as
 
 const PLUGIN = '/h/plugins/ws';
 const plugins = { dir: () => PLUGIN };
-const pluginFiles = { [`${PLUGIN}/plugin.json`]: 'a', [`${PLUGIN}/skills/x/SKILL.md`]: 'b', [`${PLUGIN}/.codex/c.md`]: 'c', [`${PLUGIN}/.tmp-1/d`]: 'd' };
-const DEST = `${HOME}/plugins/ws`;
+// As the render leaves them: the workspace's folder, its roles and Copilot copy beside it, another workspace's and a render in progress
+const pluginFiles = {
+  [`${PLUGIN}/plugin.json`]: 'a', [`${PLUGIN}/skills/x/SKILL.md`]: 'b', [`${PLUGIN}/.claude-plugin/plugin.json`]: 'm',
+  '/h/plugins/.codex/ws/planner.toml': 'r', '/h/plugins/.copilot/ws/skills/x/SKILL.md': 'k',
+  '/h/plugins/.codex/other/planner.toml': 'o', '/h/plugins/.tmp-ws/d': 'd',
+};
+const DISTRO_PLUGINS = `${HOME}/plugins`;
+const DEST = `${DISTRO_PLUGINS}/ws`;
+const ROLES = `${DISTRO_PLUGINS}/.codex/ws`;
+const COPILOT = `${DISTRO_PLUGINS}/.copilot/ws`;
 
 const copy = (distro: Machine, host: Machine) => distroPluginDir(distro, host, plugins, 'ws');
 const writes = (d: ReturnType<typeof memoryDisk>) => d.ops.filter((o) => o.kind === 'write' && !o.path.endsWith('.hive-new')).map((o) => o.path).sort();
 
-test('distroPluginDir copies every non-dot file once and answers the distro folder', async () => {
+test('distroPluginDir copies the folder, its manifest included, and the Codex and Copilot ones beside it, once, and answers the distro folder (#1330)', async () => {
   const { distro, host, distroDisk } = setup(pluginFiles);
   assert.equal(await copy(distro, host), DEST);
-  assert.deepEqual(writes(distroDisk), [`${DEST}/.hive-manifest.json`, `${DEST}/plugin.json`, `${DEST}/skills/x/SKILL.md`]);
+  assert.deepEqual(writes(distroDisk), [
+    `${DEST}/.claude-plugin/plugin.json`, `${DEST}/.hive-manifest.json`, `${DEST}/plugin.json`, `${DEST}/skills/x/SKILL.md`,
+    `${ROLES}/.hive-manifest.json`, `${ROLES}/planner.toml`, `${COPILOT}/.hive-manifest.json`, `${COPILOT}/skills/x/SKILL.md`,
+  ].sort());
   assert.equal(distroDisk.dirs.get(`${DEST}/skills/x`), 0o700);
   distroDisk.ops.length = 0;
   await copy(distro, host);
   assert.deepEqual(distroDisk.ops.filter((o) => o.kind === 'write' || o.kind === 'rm'), []);
+});
+
+test('a role removed on the host goes from the distro; a per-agent folder the host does not have is an empty one (#1330)', async () => {
+  const { distro, host, distroDisk, hostDisk } = setup({ ...pluginFiles, '/h/plugins/.codex/ws/tdd.toml': 't' });
+  await copy(distro, host);
+  hostDisk.files.delete('/h/plugins/.codex/ws/tdd.toml');
+  hostDisk.files.delete('/h/plugins/.copilot/ws/skills/x/SKILL.md');
+  await copy(distro, host);
+  assert.deepEqual([distroDisk.files.has(`${ROLES}/tdd.toml`), distroDisk.files.has(`${ROLES}/planner.toml`), distroDisk.files.has(`${COPILOT}/skills/x/SKILL.md`)], [false, true, false]);
+  assert.ok(distroDisk.files.has(`${DEST}/plugin.json`));
+});
+
+test('a workspace with no folder, or a per-agent folder that cannot be read, rejects (#1330)', async () => {
+  const none = setup();
+  await assert.rejects(copy(none.distro, none.host), { code: 'ENOENT' });
+  const { distro, hostDisk } = setup(pluginFiles);
+  const read = hostDisk.fs.readdir as (path: string, options: unknown) => Promise<unknown>;
+  const readdir = async (path: string, options: unknown): Promise<unknown> => {
+    if (path === '/h/plugins/.copilot/ws') throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    return read(path, options);
+  };
+  const host = fakeMachine({ fs: { ...hostDisk.fs, readdir } as unknown as Partial<MachineFs>, info: { platform: 'linux', homedir: '/h' } });
+  await assert.rejects(copy(distro, host), { code: 'EACCES' });
+});
+
+test('a distro copied before its files were rewritten gets them corrected (#1330)', async () => {
+  const skill = `Read ${PLUGIN}/reference/a.md`;
+  const { distro, host, distroDisk } = setup({ [`${PLUGIN}/skills/x/SKILL.md`]: skill });
+  const manifest = { 'skills/x/SKILL.md': createHash('sha256').update(skill).digest('hex') };
+  distroDisk.files.set(`${DEST}/skills/x/SKILL.md`, { data: Buffer.from(skill), mode: 0o600 });
+  distroDisk.files.set(`${DEST}/.hive-manifest.json`, { data: Buffer.from(JSON.stringify(manifest)), mode: 0o600 });
+  await copy(distro, host);
+  assert.equal(distroDisk.text(`${DEST}/skills/x/SKILL.md`), `Read ${DEST}/reference/a.md`);
 });
 
 test('distroPluginDir rewrites only a changed file and deletes a removed one', async () => {
@@ -188,7 +235,7 @@ test('prepareDistroHome refuses a relay port that is not a port', async () => {
 test('distroPluginDir never removes a path a crafted manifest key points outside the plugin folder', async () => {
   const { distro, host, distroDisk } = setup(pluginFiles);
   const hash = 'ab'.repeat(32);
-  const manifest = { '../../hive.secret': hash, '..': hash, '': hash, 'a\\b': hash };
+  const manifest = { '../../hive.secret': hash, '..': hash, '': hash, 'a\\b': hash, 'skills/../../../hive.secret': hash, './x': hash };
   distroDisk.files.set(`${DEST}/.hive-manifest.json`, { data: Buffer.from(JSON.stringify(manifest)), mode: 0o600 });
   await copy(distro, host);
   assert.deepEqual(distroDisk.ops.filter((o) => o.kind === 'rm'), []);
@@ -205,9 +252,15 @@ test('distroPluginDir replaces a file that became a folder', async () => {
   assert.equal(distroDisk.text(`${DEST}/plugin.json/inner`), 'i');
 });
 
-test('distroPluginDir from a win32 host writes /-separated distro paths and manifest keys', async () => {
+test('distroPluginDir from a win32 host writes /-separated distro paths and manifest keys, and names the distro\'s folder in every text (#1330)', async () => {
   const root = 'C:\\h\\plugins\\ws';
-  const files = new Map([[`${root}\\plugin.json`, 'a'], [`${root}\\skills\\x\\SKILL.md`, 'b'], [`${root}\\.codex\\c.md`, 'c']]);
+  const script = `// ${root}\n`;
+  const files = new Map([
+    [`${root}\\.claude-plugin\\plugin.json`, 'm'], [`${root}\\agents\\planner.md`, `Read ${root}/skills/plan/SKILL.md, then ${root}/reference/a.md`],
+    [`${root}\\skills\\x\\SKILL.md`, 'b'], [`${root}\\scripts\\a.mjs`, script],
+    ['C:\\h\\plugins\\.codex\\ws\\planner.toml', `developer_instructions = ${tomlString(`Read ${root}/skills/plan/SKILL.md`)}\n`],
+    ['C:\\h\\plugins\\.copilot\\ws\\agents\\planner.md', `Read ${root}/skills/plan/SKILL.md`],
+  ]);
   const hostFs = {
     async readdir(p: string) {
       return [...files.keys()].filter((f) => f.startsWith(`${p}\\`)).map((f) => {
@@ -225,9 +278,13 @@ test('distroPluginDir from a win32 host writes /-separated distro paths and mani
   const distro = fakeMachine({ fs: distroDisk.fs, info: { platform: 'linux', homedir: '/home/u' } });
   const host = fakeMachine({ fs: hostFs as unknown as Partial<MachineFs>, info: { platform: 'win32', homedir: 'C:\\h' } });
   await distroPluginDir(distro, host, { dir: () => root }, 'ws');
-  assert.equal(distroDisk.text(`${DEST}/skills/x/SKILL.md`), 'b');
   assert.ok(distroDisk.ops.every((o) => !o.path.includes('\\')));
-  assert.deepEqual(Object.keys(JSON.parse(distroDisk.text(`${DEST}/.hive-manifest.json`) ?? '{}')).sort(), ['plugin.json', 'skills/x/SKILL.md']);
+  assert.deepEqual(Object.keys(JSON.parse(distroDisk.text(`${DEST}/.hive-manifest.json`) ?? '{}')).sort(), ['.claude-plugin/plugin.json', 'agents/planner.md', 'scripts/a.mjs', 'skills/x/SKILL.md']);
+  assert.equal(distroDisk.text(`${DEST}/skills/x/SKILL.md`), 'b');
+  assert.equal(distroDisk.text(`${DEST}/agents/planner.md`), `Read ${DEST}/skills/plan/SKILL.md, then ${DEST}/reference/a.md`);
+  assert.equal(distroDisk.text(`${ROLES}/planner.toml`), `developer_instructions = "Read ${DEST}/skills/plan/SKILL.md"\n`);
+  assert.equal(distroDisk.text(`${COPILOT}/agents/planner.md`), `Read ${DEST}/skills/plan/SKILL.md`, 'the workspace\'s folder, as the render names it in the copy too');
+  assert.equal(distroDisk.text(`${DEST}/scripts/a.mjs`), script, 'only a .md or a .toml is rewritten');
 });
 
 test('distroPluginDir replaces a folder that became a file', async () => {

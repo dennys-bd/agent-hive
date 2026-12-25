@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -27,6 +27,8 @@ const readyDistro = (extra: Partial<MachineStatus> = {}): MachineStatus => ({
   id: 'wsl:Ubuntu', status: 'ready', used: true, lacks: [], tools: [{ tool: 'gh', available: true }],
   agents: [{ agent: 'claude', available: true }], logins: { claude: { loggedIn: true }, gh: { loggedIn: true } }, ...extra,
 });
+const lack = (what: 'claude' | 'codex', kind: 'install' | 'login', level: 'blocking' | 'optional' = 'blocking'): MachineStatus['lacks'][number] => ({ what, kind, level, url: 'https://example.com' });
+const CODEX_ALONE: MachineStatus['agents'] = [{ agent: 'claude', available: false }, { agent: 'codex', available: true }, { agent: 'copilot', available: false }];
 let machines: unknown = { machines: [LOCAL] };
 let checked: { status: number; body: unknown } = { status: 200, body: {} };
 const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
@@ -93,18 +95,19 @@ test('a saved workspace of a distro the list lacks keeps it selected as not foun
   expect(postedMachines()).toEqual(['wsl:Gone']);
 });
 
-test.each([
+test.each<['en' | 'pt', Partial<MachineStatus>, string]>([
   ['en', { status: 'node_missing' }, 'Node 24 or later is missing: install it inside Ubuntu'],
   ['pt', { status: 'node_missing' }, 'falta o Node 24 ou mais novo: instale-o dentro de Ubuntu'],
   ['en', { status: 'stopped' }, 'Ubuntu is stopped: run wsl -d Ubuntu on Windows'],
   ['en', { status: 'node_old' }, 'Node is older than 24: update it inside Ubuntu'],
   ['en', { status: 'helper_failed' }, 'Ubuntu cannot be reached (helper_failed)'],
-  ['en', { agents: [{ agent: 'claude', available: false }], logins: {} }, 'claude is not installed: install it inside Ubuntu'],
-  ['en', { logins: { claude: { loggedIn: false } } }, 'agent claude is not logged in on Ubuntu: run claude inside the distro and log in'],
+  ['en', { agents: [{ agent: 'claude', available: false }], logins: {}, lacks: [lack('claude', 'install')] }, 'claude is not installed: install it inside Ubuntu'],
+  ['en', { logins: { claude: { loggedIn: false } }, lacks: [lack('claude', 'login')] }, 'agent claude is not logged in on Ubuntu: run claude inside the distro and log in'],
+  ['en', { lacks: [lack('codex', 'install')] }, 'codex is not installed: install it inside Ubuntu'],
   ['en', { tools: [{ tool: 'gh', available: false }] }, 'gh is missing or not logged in: install it and run gh auth login inside Ubuntu'],
   ['en', { logins: { gh: { loggedIn: false } } }, 'gh is missing or not logged in: install it and run gh auth login inside Ubuntu'],
-] as const)('a distro line in %s for %j', async (lang, extra, line) => {
-  machines = { machines: [LOCAL, readyDistro(extra as Partial<MachineStatus>)] };
+])('a distro line in %s for %j', async (lang, extra, line) => {
+  machines = { machines: [LOCAL, readyDistro(extra)] };
   setLanguage(lang);
   render(<Settings info={infoWith([ws('hive', 'wsl:Ubuntu')])} onSaved={vi.fn()} />);
   await userEvent.setup().click(screen.getByRole('button', { name: t('settings.section.workspaces') }));
@@ -117,6 +120,25 @@ test('a ready distro with nothing missing shows no line, and neither does the lo
   await userEvent.setup().click(screen.getByRole('button', { name: t('settings.section.workspaces') }));
   await screen.findByRole('combobox', { name: t('settings.workspaces.machine') });
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+test('a used distro with codex alone, where stages run codex, shows no agent line (#1330)', async () => {
+  machines = { machines: [LOCAL, readyDistro({ agents: CODEX_ALONE, logins: { gh: { loggedIn: true } }, lacks: [lack('claude', 'install', 'optional')] })] };
+  render(<Settings info={infoWith([ws('hive', 'wsl:Ubuntu')])} onSaved={vi.fn()} />);
+  await openWorkspaces(userEvent.setup());
+  await screen.findByRole('combobox', { name: t('settings.workspaces.machine') });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+test('a used distro that lacks two agents its stages run shows a line for each, in the order of the lacks (#1330)', async () => {
+  machines = { machines: [LOCAL, readyDistro({ logins: { gh: { loggedIn: true } }, lacks: [lack('claude', 'install'), lack('codex', 'install')] })] };
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  render(<Settings info={infoWith([ws('hive', 'wsl:Ubuntu')])} onSaved={vi.fn()} />);
+  await openWorkspaces(userEvent.setup());
+  const lines = await screen.findAllByRole('status');
+  expect(lines.map((line) => line.textContent)).toEqual(['claude is not installed: install it inside Ubuntu', 'codex is not installed: install it inside Ubuntu']);
+  expect(errors.mock.calls.filter(([message]) => String(message).includes('same key'))).toEqual([]);
+  errors.mockRestore();
 });
 
 test('a distro that was not read shows no line (#1324)', async () => {
@@ -147,6 +169,17 @@ test('picking a distro that was not read asks for its read once, then shows what
   expect(checks()).toEqual([{ machine: 'wsl:Ubuntu' }]);
 });
 
+test('a distro no workspace uses shows claude\'s line only when it has no agent at all (#1330)', async () => {
+  const unused = { used: false, logins: { gh: { loggedIn: true } } };
+  machines = { machines: [LOCAL, readyDistro({ ...unused, agents: [{ agent: 'claude', available: false }, { agent: 'codex', available: false }], lacks: [lack('claude', 'install', 'optional')] })] };
+  await pickUbuntu();
+  expect(await screen.findByRole('status')).toHaveTextContent('claude is not installed: install it inside Ubuntu');
+  cleanup();
+  machines = { machines: [LOCAL, readyDistro({ ...unused, agents: CODEX_ALONE, lacks: [lack('claude', 'install', 'optional')] })] };
+  await pickUbuntu();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
 test('a distro started since the list was read is read when picked, after a check of another one (#1324)', async () => {
   const other: MachineStatus = { ...UNREAD, id: 'wsl:Debian' };
   machines = { machines: [LOCAL, { ...UNREAD, status: 'stopped' }, other] };
@@ -164,7 +197,7 @@ test('a distro started since the list was read is read when picked, after a chec
 });
 
 test('picking a distro already read asks for nothing (#1324)', async () => {
-  machines = { machines: [LOCAL, readyDistro({ logins: { claude: { loggedIn: false } } })] };
+  machines = { machines: [LOCAL, readyDistro({ used: false, logins: { claude: { loggedIn: false } } })] };
   await pickUbuntu();
   await screen.findByRole('status');
   expect(checks()).toEqual([]);

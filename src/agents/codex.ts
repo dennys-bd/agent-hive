@@ -47,10 +47,10 @@ const LEGACY_ROLES_DIR = join('codex', 'agents'); // <home>/codex/agents: where 
 // #934, #316: the skills as the render copied the run's plugin folder into Codex's cache, by a dotted key that merges with the user's enabled
 // plugins (a whole `plugins=` table would replace them); then each agent of that folder as a role, under the name the skills dispatch,
 // hive:<name>. Read on every launch with no cache (about ten small files): a render may have swapped the folder since the last one
-const pluginOverrides = (pluginDir: string): LaunchArg[] => [
+const pluginOverrides = ({ pluginDir, paths }: AgentRun): LaunchArg[] => [
   override(`plugins.${CODEX_PLUGIN}@${marketplaceName(pluginDir)}.enabled`, 'true'),
   ...agentRoles(pluginDir).map((role) =>
-    override(`agents.${CODEX_PLUGIN}:${role.name}`, `{description=${tomlString(role.description)},config_file=${tomlString(roleFile(pluginDir, role.name))}}`)),
+    override(`agents.${CODEX_PLUGIN}:${role.name}`, `{description=${tomlString(role.description)},config_file=${tomlString(roleFile(pluginDir, role.name, paths))}}`)),
 ];
 
 // The Hive's protocol, then a specialized agent's own instructions after a blank line (#257): Codex has no flag that runs a session as an
@@ -78,7 +78,7 @@ export const overrides = (run: AgentRun): LaunchArg[] => [
   ...CODEX_HOOK_EVENTS.map((event) => hookOverride(event, run.port)),
   ...(run.withHive ? mcpOverrides(run) : []),
   ...externalOverrides(run.external),
-  ...pluginOverrides(run.pluginDir), // every run, local or not, as Claude's --plugin-dir: its workspace's rendered folder (#316, #317)
+  ...pluginOverrides(run), // every run, local or not, as Claude's --plugin-dir: its workspace's rendered folder (#316, #317)
   // appended before Codex's own developer blocks; model_instructions_file would replace its system prompt (§6)
   ...developerOverride(run),
   override('check_for_update_on_startup', 'false'), // the update screen takes the first keys: an Enter runs npm install -g (§13)

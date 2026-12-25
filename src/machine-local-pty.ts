@@ -10,9 +10,9 @@ import { runners } from './agents/registry.js';
 import type { AgentRun, McpServer } from './agents/runner.js';
 import { hooksPath, PROMPTS_DIR } from './hooks-settings.js';
 import { writeMcpConfig } from './home-hooks.js';
-import { MachineError, type MachinePty, type RunSpec } from './machine.js';
+import { MachineError, type MachinePty, pathsOf, type RunSpec } from './machine.js';
 import type { PtyHost } from './pty-host.js';
-import { terminalEnv, windowsShell, writePrompt, writeRunFiles } from './spawn.js';
+import { runTmpDir, terminalEnv, windowsShell, writePrompt, writeRunFiles } from './spawn.js';
 import type { LaunchPty, PtyHandle, PtyHandlers, PtyLaunch, SpawnOptions } from './types.js';
 
 const PROTOCOL_MODE = 0o600; // a workspace's protocol carries its memory's lessons (#797)
@@ -71,7 +71,11 @@ async function agentLaunch(deps: LocalPtyDeps, spec: RunSpec, agent: AgentSpec):
     protocolFile(dir, ptyId, spec.protocol),
   ]);
   const protocol = protocolPath === undefined || spec.protocol === undefined ? {} : { protocolPath, protocolText: spec.protocol };
-  const run: AgentRun = { ...agent.run, ptyId, cwd, port, hooksPath: hooksPath(deps.home), mcpPath, pluginDir, ...(lsp === undefined ? {} : { lspPluginDir: lsp }), ...protocol };
+  const paths = pathsOf(process.platform); // the flavour spawn-internal.ts names the run's tmp dir with, which is the run's folder here (#1330)
+  const run: AgentRun = {
+    ...agent.run, ptyId, cwd, port, paths, runDir: runTmpDir(ptyId, paths), hooksPath: hooksPath(deps.home), mcpPath, pluginDir,
+    ...(lsp === undefined ? {} : { lspPluginDir: lsp }), ...protocol,
+  };
   const argv = agent.copy ? runner.copy(run, agent.copy.from, agent.copy.name) : runner.launch(run);
   if (argv === undefined) throw new Error(`${AGENTS[agent.id].label} cannot copy a session`);
   await writeRunFiles(runner.runFiles(run)); // #873: the run's own files (Copilot's protocol), before its pty reads them
