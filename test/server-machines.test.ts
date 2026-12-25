@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { ALL_AGENTS } from '../src/agents.js';
+import { createDetected } from '../src/detected.js';
 import type { GhToken } from '../src/github-token.js';
 import { createMachines, unavailableMachine } from '../src/machines.js';
 import { type MachineRouteDeps, registerMachineRoutes } from '../src/server-machines.js';
@@ -68,7 +69,7 @@ function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local,
     asked.push(id);
     return { token: async () => 'a-token', login: async () => `gh-of-${id}`, invalidate: () => { invalidated.push(id); }, ...gh };
   };
-  return { deps: { machines, platform, wsl, config: () => config, detected: fixedDetected(LOCAL_AGENTS, LOCAL_TOOLS), ghOf }, built, asked, calls, reads: read, invalidated };
+  return { deps: { machines, platform, wsl, config: () => config, detected: fixedDetected(LOCAL_AGENTS, LOCAL_TOOLS), ghOf, language: () => 'en' }, built, asked, calls, reads: read, invalidated };
 }
 
 async function serve(t: TestContext, deps: MachineRouteDeps): Promise<string> {
@@ -167,4 +168,53 @@ test('a Windows without Git for Windows lacks it, blocking with a local workspac
     return local?.lacks.find((lack) => lack.url === 'https://gitforwindows.org')?.level;
   };
   assert.deepEqual([await levelOn(['local']), await levelOn(['wsl:A'])], ['blocking', 'optional']);
+});
+
+const check = async (t: TestContext, deps: MachineRouteDeps, body?: unknown): Promise<{ status: number; body: unknown }> => {
+  const init = body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+  const res = await fetch(`${await serve(t, deps)}/tools/check`, { method: 'POST', ...init });
+  return { status: res.status, body: await res.json() };
+};
+const rowsOf = ({ body }: { body: unknown }): MachineStatus[] => (body as MachinesAnswer).machines;
+
+test('POST /tools/check with no body detects the local machine again, reads the used distros and forgets the gh logins held (#657, #1324)', async (t) => {
+  const r = rig({ config: configOn(['wsl:A']) });
+  const after: ToolAvailability[] = LOCAL_TOOLS.map((tool) => ({ ...tool, available: true }));
+  const detected = createDetected(async () => ({ agents: LOCAL_AGENTS, tools: after }), { agents: LOCAL_AGENTS, tools: LOCAL_TOOLS });
+  const answer = await check(t, { ...r.deps, detected });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(rowsOf(answer).map((m) => [m.id, m.status]), [['local', 'ready'], ['wsl:A', 'ready'], ['wsl:B', 'not_checked'], ['wsl:C', 'stopped']]);
+  assert.deepEqual([rowsOf(answer)[0]?.tools, detected.tools()], [after, after]);
+  assert.deepEqual([r.reads, r.invalidated.sort()], [['A'], ['local', 'wsl:A']]);
+});
+
+test('GET /machines forgets no gh login (#1324)', async (t) => {
+  const r = rig({ config: configOn(['wsl:A']) });
+  await answered(t, r.deps);
+  assert.deepEqual(r.invalidated, []);
+});
+
+test('POST /tools/check naming a running distro no workspace uses reads that one, and the next GET does not (#1324)', async (t) => {
+  const r = rig({ config: configOn(['local']) });
+  const rows = rowsOf(await check(t, r.deps, { machine: 'wsl:A' }));
+  assert.deepEqual([rows[1]?.status, rows[1]?.used, rows[1]?.tools, rows[2]?.status], ['ready', false, TOOLS_24, 'not_checked']);
+  assert.deepEqual(r.reads, ['A']);
+  assert.equal((await listed(t, r.deps))[1]?.status, 'not_checked');
+});
+
+test('POST /tools/check naming a stopped distro is refused as stopped, an unknown machine is not found and one that is no text is refused, with nothing read (#1324)', async (t) => {
+  const r = rig({ config: configOn(['wsl:A']) });
+  assert.deepEqual(await check(t, r.deps, { machine: 'wsl:C' }), {
+    status: 409, body: { error: 'C is stopped: run wsl -d C on Windows', code: 'machine_unavailable', machine: 'wsl:C', reason: 'stopped' },
+  });
+  assert.deepEqual(await check(t, r.deps, { machine: 'wsl:Gone' }), { status: 404, body: { error: 'Gone (not found)' } });
+  assert.deepEqual(await check(t, r.deps, { machine: 'elsewhere' }), { status: 404, body: { error: 'elsewhere (not found)' } });
+  assert.deepEqual(await check(t, r.deps, { machine: 7 }), { status: 400, body: { error: 'machine must be a string' } });
+  assert.deepEqual([r.built, r.asked, r.reads], [[], [], []]);
+});
+
+test('POST /tools/check off win32: local is a plain check, a distro is not found (#1324)', async (t) => {
+  const r = rig({ platform: 'darwin', wsl: NO_WSL, config: configOn(['local']) });
+  assert.deepEqual(rowsOf(await check(t, r.deps, { machine: 'local' })), [{ ...LOCAL, used: true }]);
+  assert.equal((await check(t, r.deps, { machine: 'wsl:A' })).status, 404);
 });

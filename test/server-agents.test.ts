@@ -7,7 +7,7 @@ import { writeCredentials } from '../src/credentials.js';
 import { runTmpDir } from '../src/run-tmp.js';
 import { createServer, type HiveServer, type ServerDeps } from '../src/server.js';
 import { ptyCommand } from '../src/spawn.js';
-import type { Activity, AgentAvailability, McpSettings, Task, Exec, SettingsBody, SettingsInfo, Worker } from '../src/types.js';
+import type { Activity, AgentAvailability, McpSettings, Task, Exec, MachinesAnswer, SettingsBody, SettingsInfo, Worker } from '../src/types.js';
 import { activityOf, localActivityId } from '../src/activities.js';
 import type { LegacyStage } from '../src/config-migrate.js';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SPAWN_FAILED } from '../src/types.js';
@@ -306,7 +306,8 @@ test('POST /tools/check runs the detection again: GET /settings and a session on
   await postJson(`${free.base}${SESSIONS}`, { kind: 'claude' });
   await waitFor(() => lines.some((line) => line.includes('spawnFailed') && line.includes(REFUSAL)));
   const checked = await postJson(`${free.base}/tools/check`, {});
-  assert.deepEqual([checked.status, await checked.json()], [200, after]);
+  const [local] = ((await checked.json()) as MachinesAnswer).machines;
+  assert.deepEqual([checked.status, local?.id, local?.agents, local?.tools], [200, 'local', after.agents, after.tools]);
   assert.deepEqual([(await settings()).agents, (await settings()).tools], [after.agents, after.tools]);
   assert.equal((await postJson(`${free.base}${SESSIONS}`, { kind: 'claude' })).status, 200);
   assert.equal(free.workers.length, 1, "the local machine's info().agents read the new list");

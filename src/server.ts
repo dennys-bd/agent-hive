@@ -1295,11 +1295,6 @@ export function createServer(deps: ServerDeps): HiveServer {
     res.json(info);
   });
 
-  // #657: the tour's check again. Every reader takes the holder's lists at the time of use, so a CLI installed since shows at once
-  app.post('/tools/check', async (_req: Request, res: Response) => {
-    res.json(await detected.recheck());
-  });
-
   app.get('/settings/projects', async (req: Request, res: Response) => {
     const owner = req.query.owner;
     if (typeof owner !== 'string' || owner === '') {
@@ -1626,11 +1621,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   // GET /settings/copilot-trust (#880): the saved workspaces only, none in setup mode; the local machine's COPILOT_HOME, as its workers inherit
   // it. #932: only local workspaces' folders, since a distro's Copilot config is its own
   registerCopilotTrustRoute(app, { workspacePaths: () => live?.runtime.config.comb.workspaces.filter((w) => w.machine === LOCAL_MACHINE).map((w) => w.path) ?? [], info: () => machines.local.info() });
-  // GET /machines (#946, #1324): also in setup mode, for the Settings field of #933. The local gh is the machine's own login, never the chosen
-  // account's nor a distro's that answers for it
+  // GET /machines (#946, #1324) and POST /tools/check (#657): also in setup mode, for the Settings field of #933 and the tour. The local gh is
+  // the machine's own login, never the chosen account's nor a distro's that answers for it
   registerMachineRoutes(app, {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
     ghOf: (machine) => (machine === LOCAL_MACHINE ? account.machine : distroToken(machine)),
+    language: () => effectiveLanguage(),
   });
   // POST /report (#736): also in setup mode; the names it masks are read on each request
   registerReportRoutes(app, {
