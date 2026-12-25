@@ -202,14 +202,12 @@ async function claudeDir(t: TestContext): Promise<void> {
 }
 
 test('a session kept from a deleted activity asks its workspace\'s machine: a distro\'s reopens on a Windows without Git for Windows (#1320)', async (t) => {
-  await claudeDir(t);
   const session = { id: TASK_SESSION, startedAt: '2026-12-25T10:00:00.000Z', lastUsedAt: '2026-12-25T10:00:00.000Z', stages: [], agent: 'claude' as const, repo: true as const };
   const item = { itemId: TASK, id: '1', title: 'one', body: '', url: '' };
   const task = { item, stage: STAGES[0].name, boardColumn: '', auto: false, workspace: WORKSPACE };
   const state = withKeptRecord({ ...initialState(0), workspaces: [WORKSPACE], tasks: [task] }, TASK, 'gone', { sessions: [session] });
   const workspace = { ...workspacesAt('/home/u/site')[0], machine: 'wsl:X' as const };
-  await writeTranscript(workspace.path, TASK_SESSION);
-  const [local, x] = [fakeMachine({ findShell: () => undefined }), fakeWsl('X')];
+  const [local, x] = [fakeMachine({ findShell: () => undefined }), fakeWsl('X', { fs: { stat: async () => statsOf('file') } })]; // its transcript is there: a host path would not be X's on Windows
   const events: unknown[] = [];
   const app = express();
   registerSessionRoutes(app, {
