@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageMovesOf, stageRenamesOf, strandedMessage, strandedTasks, workspaceRenamesRefusal, workspacesRefusal } from '../src/settings-save.js';
 import { AGENT_TIERS_DEFAULT, CLEAN_EXPERIMENT_DEFAULTS } from '../src/types.js';
-import type { AccountsConfig, Flow, SourceConfig, Stage, Task, Workspace } from '../src/types.js';
+import type { AccountsConfig, Flow, SourceConfig, Stage, State, Task, Workspace } from '../src/types.js';
 import { CONFIG_FILE, parseConfig } from '../src/config.js';
 import type { MachineFor } from '../src/machine.js';
 import { NOT_SUPPORTED, unavailableMachine } from '../src/machines.js';
@@ -87,6 +87,18 @@ test('a workspace on an unavailable machine is skipped when the save keeps it un
   assert.deepEqual(await workspacesRefusal(kept, machineFor), unavailable, 'a first setup: new');
   const moved = configOf([at('hive', '/home/u/r', 'local'), at('docs', '/home/u/elsewhere', 'wsl:Y')]);
   assert.deepEqual(await workspacesRefusal(moved, machineFor, live), unavailable, 're-pathed: changed');
+});
+
+test('a workspace with a running worker cannot go to another machine at the same path, as a rename that reuses its name would have it (#1326)', async () => {
+  const machineFor: MachineFor = (w) => (w.machine === 'local' ? host : fakeWsl(w.machine === 'wsl:X' ? 'X' : 'Y', { fs: { realpath: slashless } }));
+  const state: State = {
+    ...initialState(1), workers: [{ id: 's1', status: 'working', sessionId: 'u1', activityId: 'local:api' }],
+    activities: [{ id: 'local:api', kind: 'local', workspace: 'api' }],
+  };
+  const live = { config: configOf([at('api', '/home/u/r', 'wsl:X')]), state };
+  const next = configOf([at('old', '/home/u/other', 'wsl:X'), at('api', '/home/u/r', 'wsl:Y')]);
+  assert.deepEqual(await workspacesRefusal(next, machineFor, live), { status: 409, message: 'workspace api has a running worker' });
+  assert.equal(await workspacesRefusal(live.config, machineFor, live), undefined, 'kept where it is');
 });
 
 const TWO: Flow[] = [

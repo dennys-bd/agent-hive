@@ -123,9 +123,9 @@ function busyWorkspaces(config: Config, state: State): Set<string> {
   }));
 }
 
-// #932: a workspace this save keeps as the live config holds it: the same name, path and machine
-const isUnchanged = (workspace: Workspace, live: Pick<Config, 'comb'> | undefined): boolean =>
-  live?.comb.workspaces.some((w) => w.name === workspace.name && w.path === workspace.path && w.machine === workspace.machine) === true;
+// #932: a workspace the other config holds too, on either side of a save: the same name, path and machine
+const isUnchanged = (workspace: Workspace, other: Pick<Config, 'comb'> | undefined): boolean =>
+  other?.comb.workspaces.some((w) => w.name === workspace.name && w.path === workspace.path && w.machine === workspace.machine) === true;
 
 /** The workspaces whose folder the save can check (#932): one on an unavailable machine is the 409 when the save adds or changes it, and is left
  *  unchecked when the save keeps it as it was, so a stopped distro never blocks a save of anything else. */
@@ -154,7 +154,7 @@ async function sameFolderPair(workspaces: Workspace[], machineFor: MachineFor): 
 
 /** Why a save cannot take `next`'s workspaces (#179, #202): every folder must be a repo's top level on its machine (400, #932), two workspaces
  * may not resolve to the same folder (400: a live task's worktree in one would show as an orphan, removable, under the other), and a workspace a
- * running task resolves to cannot be removed or re-pathed (409): its worker stays in the old repo. A new or changed workspace on an unavailable
+ * running task resolves to cannot be removed, re-pathed or put on another machine (409): its worker stays in the old repo. A new or changed workspace on an unavailable
  * machine is that machine's 409 (#932). Any other workspace may come and go. */
 export async function workspacesRefusal(next: Config, machineFor: MachineFor, live?: { config: Config; state: State }): Promise<Refusal | undefined> {
   const reached = await reachable(next.comb.workspaces, machineFor, live?.config);
@@ -167,8 +167,7 @@ export async function workspacesRefusal(next: Config, machineFor: MachineFor, li
   if (same) return { status: HTTP_BAD_REQUEST, message: `workspaces ${same[0].name} and ${same[1].name} point at the same folder` };
   if (!live) return undefined;
   const busy = busyWorkspaces(live.config, live.state);
-  const kept = (p: Workspace): boolean => next.comb.workspaces.some((q) => q.name === p.name && q.path === p.path);
-  const lost = live.config.comb.workspaces.find((p) => busy.has(p.name) && !kept(p));
+  const lost = live.config.comb.workspaces.find((p) => busy.has(p.name) && !isUnchanged(p, next));
   return lost ? { status: HTTP_CONFLICT, message: `workspace ${lost.name} has a running worker` } : undefined;
 }
 
