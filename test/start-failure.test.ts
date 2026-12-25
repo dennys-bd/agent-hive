@@ -31,6 +31,8 @@ test('causeOf: a timeout, a coded reason, a message with none, and nothing at al
   const reason = { kind: 'start', key: 'start.problem.gitMissing' } as const;
   assert.deepEqual(causeOf({ outcome: 'timeout' }), { kind: 'timeout' });
   assert.deepEqual(causeOf({ outcome: 'exited', failure: { message: 'm', reason } }), { kind: 'reason', reason });
+  const spoofed = { kind: 'start', key: 'start.problem.configNotJson', values: { detail: 'a\u202eb\u001b' } } as const;
+  assert.deepEqual(causeOf({ outcome: 'exited', failure: { message: 'm', reason: spoofed } }), { kind: 'reason', reason: { ...spoofed, values: { detail: 'ab' } } });
   assert.deepEqual(causeOf({ outcome: 'notSpawned', failure: { message: 'EACCES\u001b' } }), { kind: 'uncoded', message: 'EACCES' });
   assert.deepEqual(causeOf({ outcome: 'exited' }), { kind: 'silent' });
   assert.deepEqual(causeOf({ outcome: 'exited', failure: { message: '' } }), { kind: 'silent' });

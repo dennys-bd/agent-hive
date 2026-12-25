@@ -26,11 +26,15 @@ export function failureLines(text: string): string[] {
   return lines.filter((line) => TAGGED.test(line) || !logged.has(line.slice(0, MESSAGE_MAX))).slice(-LINES_MAX);
 }
 
+// A value may quote the user's file or the OS as it came
+const cleanReason = (reason: Reason): Reason => (reason.values === undefined ? reason
+  : { ...reason, values: Object.fromEntries(Object.entries(reason.values).map(([name, value]) => [name, typeof value === 'string' ? clean(value) : value])) });
+
 /** How a start ended, as DaemonBootError carries it. */
 interface FailedStart { outcome: 'timeout' | 'exited' | 'notSpawned'; failure?: { message: string; reason?: Reason } }
 
 export function causeOf({ outcome, failure }: FailedStart): FailureCause {
   if (outcome === 'timeout') return { kind: 'timeout' };
-  if (failure?.reason !== undefined) return { kind: 'reason', reason: failure.reason };
+  if (failure?.reason !== undefined) return { kind: 'reason', reason: cleanReason(failure.reason) };
   return failure === undefined || failure.message === '' ? { kind: 'silent' } : { kind: 'uncoded', message: clean(failure.message) };
 }
