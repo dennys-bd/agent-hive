@@ -1,14 +1,13 @@
 import type { Logger } from './log.js';
 import type { Machine } from './machine.js';
+import { failField } from './reason.js';
 import { githubRepository } from './task-refs.js';
 import { GITLAB_HOST, type RemoteRepository, remoteRepository } from './repo-host.js';
 import type { RenderWorkspace } from './template.js';
 import { definitionsOf, type Variable } from './template-variables.js';
 import { type CombConfig, type Config, FORK_SYNCS, type ForkSync, LOCAL_MACHINE, type ForkSyncAnswer, type ForkSyncResult, type GitRemote, PR_TARGETS, type PrTarget, type Workspace, type WorkspaceFork } from './types.js';
 
-// A workspace that is a fork (#854): its config parser. The prefix is config.ts's CONFIG_FILE, written out: importing it would make
-// config.ts, which calls this parser, and this file import each other.
-const FILE = 'hive.config.json';
+// A workspace that is a fork (#854): its config parser.
 // A remote name reaches git's argv: letters, digits, `.`, `_` and `-`, never a leading `-`
 const REMOTE_NAME = /^(?!-)(?!\.+$)[A-Za-z0-9._-]+$/;
 const ORIGIN = 'origin';
@@ -17,19 +16,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isPrTarget = (value: unknown): value is PrTarget => PR_TARGETS.some((p) => p === value);
 const isForkSync = (value: unknown): value is ForkSync => FORK_SYNCS.some((s) => s === value);
 
-function fail(field: string, what: string): never {
-  throw new Error(`${FILE}: "${field}" ${what}`);
-}
-
 /** A workspace's `fork` (#854), required: null (never decided), false (not a fork) or the object; `sync` only with pr fork or ask, required there. */
 export function parseFork(raw: unknown, field: string): WorkspaceFork | false | null {
   if (raw === null || raw === false) return raw;
-  if (!isRecord(raw)) return fail(field, 'must be null, false or { "remote", "pr" }');
+  if (!isRecord(raw)) return failField(field, 'fork');
   const { remote, pr, sync } = raw;
-  if (typeof remote !== 'string' || !REMOTE_NAME.test(remote) || remote === ORIGIN) return fail(`${field}.remote`, 'must be a git remote name other than origin');
-  if (!isPrTarget(pr)) return fail(`${field}.pr`, 'must be "original", "fork" or "ask"');
-  if (pr === 'original') return sync === undefined ? { remote, pr } : fail(`${field}.sync`, 'needs "pr": "fork" or "ask"');
-  return isForkSync(sync) ? { remote, pr, sync } : fail(`${field}.sync`, 'must be "github", "local" or "manual"');
+  if (typeof remote !== 'string' || !REMOTE_NAME.test(remote) || remote === ORIGIN) return failField(`${field}.remote`, 'forkRemote');
+  if (!isPrTarget(pr)) return failField(`${field}.pr`, 'forkPr');
+  if (pr === 'original') return sync === undefined ? { remote, pr } : failField(`${field}.sync`, 'needsForkPr');
+  return isForkSync(sync) ? { remote, pr, sync } : failField(`${field}.sync`, 'forkSync');
 }
 
 const SYNC_TIMEOUT_MS = 60_000; // each gh call, as a wait's CI read's (#834)

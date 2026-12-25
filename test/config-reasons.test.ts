@@ -14,6 +14,10 @@ import { parseNestedRepos } from '../src/config-nested.js';
 import { refuseRetired } from '../src/config-stage-agent.js';
 import { parseTransitions } from '../src/config-transitions.js';
 import { parseVariables } from '../src/config-variables.js';
+import { parseFork } from '../src/fork.js';
+import { parseTimeout } from '../src/run-commands.js';
+import { parseShortcuts } from '../src/shortcuts.js';
+import { parseSourceTaskProps } from '../src/task-props.js';
 import { BENCHMARK_PR_IN } from '../src/types.js';
 
 // One bad value per validator (#1321): the error carries its key and its values. The messages are the validators' own tests'
@@ -36,6 +40,10 @@ const CASES: [what: string, run: () => unknown, reason: Reason][] = [
   ['config-stage-agent.ts', () => refuseRetired({ action: 'waitForCi' }, 's'), reason('config.problem.waitForCiRetired', { field: 's.action' })],
   ['config-transitions.ts', () => parseTransitions(undefined, { field: 't', flow: 'f', stages: [], others: [] }, () => ({})), reason('config.problem.required', { field: 't' })],
   ['config-variables.ts', () => parseVariables(1, 'v'), reason('config.problem.variableValues', { field: 'v' })],
+  ['run-commands.ts', () => parseTimeout('x', 't'), reason('config.problem.timeout', { field: 't' })],
+  ['task-props.ts', () => parseSourceTaskProps(1, 'p', []), reason('config.problem.taskProps', { field: 'p' })],
+  ['fork.ts', () => parseFork(1, 'f'), reason('config.problem.fork', { field: 'f' })],
+  ['shortcuts.ts', () => parseShortcuts([], false), reason('config.problem.shortcuts', { field: 'shortcuts' })],
 ];
 
 for (const [what, run, expected] of CASES) {
