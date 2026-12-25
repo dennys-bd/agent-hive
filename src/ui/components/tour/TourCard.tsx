@@ -15,12 +15,16 @@ export function TourFoot({ label, skip, next, disabled = false, onSkip, onNext }
   );
 }
 
-interface TourCardProps { label: string; style: CSSProperties; title: string; texts: readonly string[]; foot: ReactNode; children?: ReactNode }
+interface TourCardProps { label: string; style: CSSProperties; title: string; texts: readonly string[]; foot: ReactNode; children?: ReactNode; isWide?: boolean }
+
+const NARROW = 'w-[300px]';
+// #1343: the tools per machine. Its commands are long, so it scrolls instead of pushing its foot out of the window; it sits at 14% of the height
+const WIDE = 'max-h-[calc(86vh-24px)] w-[420px] overflow-y-auto';
 
 /** One step of the tour (#657): it blocks nothing, so it is a dialog that is not modal. */
-export function TourCard({ label, style, title, texts, foot, children }: TourCardProps) {
+export function TourCard({ label, style, title, texts, foot, children, isWide = false }: TourCardProps) {
   return (
-    <div role="dialog" aria-modal="false" aria-label={label} style={style} className="fixed z-50 flex w-[300px] flex-col gap-2 rounded-lg border border-ring bg-popover p-3.5 text-[13px] shadow-lg">
+    <div role="dialog" aria-modal="false" aria-label={label} style={style} className={`fixed z-50 flex flex-col gap-2 rounded-lg border border-ring bg-popover p-3.5 text-[13px] shadow-lg ${isWide ? WIDE : NARROW}`}>
       <b className="font-semibold text-sm">{title}</b>
       {texts.map((text) => <p key={text} className="text-muted-foreground">{text}</p>)}
       {children}
