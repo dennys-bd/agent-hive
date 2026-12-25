@@ -52,3 +52,30 @@ export function takeBootError(home: string, pid: number | undefined): BootFailur
   const { pid: _pid, ...failure } = record;
   return failure;
 }
+
+export type BootOutcome = 'timeout' | 'exited' | 'notSpawned';
+
+/** How a start ended without a daemon (#1321). `pid`: the child it spawned, so a caller that must not leave it behind can end it (#786).
+ *  `failure`: what the daemon said before it died, or why it was not spawned. `pending`, with timeout only: the pid the next try waits for. */
+export interface BootEnd {
+  outcome: BootOutcome;
+  pid?: number;
+  failure?: BootFailure;
+  pending?: number;
+}
+
+/** A start that gave no daemon: nothing was spawned, the child died, or WAIT_MS passed with it still running. */
+export class DaemonBootError extends Error {
+  readonly outcome: BootOutcome;
+  readonly pid: number | undefined;
+  readonly failure: BootFailure | undefined;
+  readonly pending: number | undefined;
+  constructor(message: string, { outcome, pid, failure, pending }: BootEnd, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'DaemonBootError';
+    this.outcome = outcome;
+    this.pid = pid;
+    this.failure = failure;
+    this.pending = pending;
+  }
+}

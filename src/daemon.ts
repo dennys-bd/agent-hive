@@ -7,7 +7,7 @@ import { join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE } from './config.js';
-import { type BootFailure, failureOf, takeBootError } from './daemon-boot-error.js';
+import { DaemonBootError, type BootEnd, failureOf, takeBootError } from './daemon-boot-error.js';
 import { appCacheDir, copyName, extractedLaunch, isAppImage, type Launch, withoutMount } from './daemon-appimage.js';
 import { lockAgeMs, pidExists, readDaemonPort, readDaemonSecret, readLockPid, WAIT_MS } from './daemon-files.js';
 import { LOG_FILE } from './log.js';
@@ -17,6 +17,8 @@ import { samePath } from './same-path.js';
 import { SECRET_HEADER } from './secret.js';
 import { clean, CONTROL_CHARACTERS, FORMAT_CHARS, isUpdateLine } from './start-failure.js';
 import { type LivePty, type OpenWork, type OpenWorkItem, type Signal, type Theme, THEMES } from './types.js';
+
+export { DaemonBootError } from './daemon-boot-error.js';
 
 export { readDaemonPort as daemonPort } from './daemon-files.js';
 
@@ -31,33 +33,6 @@ export interface DaemonAddress {
 /** What ensureDaemon answers: the port and the secret it probed together (#467), and the pid of a daemon started by this call. */
 export interface StartedDaemon extends DaemonAddress {
   pid?: number;
-}
-
-export type BootOutcome = 'timeout' | 'exited' | 'notSpawned';
-
-/** How a start ended without a daemon (#1321). `pid`: the child it spawned, so a caller that must not leave it behind can end it (#786).
- *  `failure`: what the daemon said before it died, or why it was not spawned. `pending`, with timeout only: the pid the next try waits for. */
-export interface BootEnd {
-  outcome: BootOutcome;
-  pid?: number;
-  failure?: BootFailure;
-  pending?: number;
-}
-
-/** A start that gave no daemon: nothing was spawned, the child died, or WAIT_MS passed with it still running. */
-export class DaemonBootError extends Error {
-  readonly outcome: BootOutcome;
-  readonly pid: number | undefined;
-  readonly failure: BootFailure | undefined;
-  readonly pending: number | undefined;
-  constructor(message: string, { outcome, pid, failure, pending }: BootEnd, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'DaemonBootError';
-    this.outcome = outcome;
-    this.pid = pid;
-    this.failure = failure;
-    this.pending = pending;
-  }
 }
 
 export type DaemonStatus =
