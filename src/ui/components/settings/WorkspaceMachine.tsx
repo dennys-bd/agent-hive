@@ -3,6 +3,7 @@
 import { CircleAlertIcon } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { RefusalText } from '@/components/RefusalText';
+import { NodeInstall } from '@/components/settings/NodeInstall';
 import { Switch } from '@/components/ui/switch';
 import { type MessageKey, t } from '@/i18n';
 import { distroOf, machineProblems } from '@/lib/machines';
@@ -102,7 +103,13 @@ function lackLines(row: WorkspaceDraft, machines: readonly MachineStatus[], fact
   const id = machineOf(row, facts);
   const machine = machines.find((m) => m.id === id);
   if (id !== LOCAL_MACHINE && machine === undefined) return [<Line key="missing" tone="bad">{t('settings.workspaces.machineMissing', { distro: distroOf(id) })}</Line>];
-  if (id !== LOCAL_MACHINE) return machineProblems(machine).map((p) => <Line key={`${p.key} ${p.vars.agent ?? ''}`} tone="bad">{t(p.key, p.vars)}</Line>);
+  if (id !== LOCAL_MACHINE) {
+    return machineProblems(machine).map((p) => (
+      <Line key={`${p.key} ${p.vars.agent ?? ''}`} tone="bad">
+        {t(p.key, p.vars)}{p.isNode && <> · <NodeInstall key={id} machine={id} /></>}
+      </Line>
+    ));
+  }
   const hasNoGit = machine?.lacks.some((lack) => lack.what === 'git' && lack.kind === 'install') ?? false; // optional too: no workspace may use it yet
   return hasNoGit ? [<Line key="git" tone="bad"><RefusalText text={t(gitKey(row), { url: GIT_FOR_WINDOWS_URL })} /></Line>] : [];
 }

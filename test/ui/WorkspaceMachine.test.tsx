@@ -45,6 +45,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
   const url = String(input);
   if (url === '/tools/check') return json(checked.body, checked.status);
   if (url === '/machines') { await gate; return json(machines, machinesStatus); }
+  if (url === '/machines/wsl%3AUbuntu/installs') return json({ installs: [{ tool: 'node', url: 'https://nodejs.org', command: 'sudo apt install -y nodejs' }] });
   return json(url.endsWith('/holdings') ? { activities: [], worktrees: [], branches: [], tasks: [], running: false } : {});
 });
 beforeEach(() => {
@@ -337,6 +338,15 @@ test('a distro no workspace uses shows claude\'s line only when it has no agent 
   await paste(user, '\\\\wsl.localhost\\Debian\\home\\me');
   expect(line()).toHaveTextContent('the folder is inside Debian');
   expect(line()).not.toHaveTextContent('claude');
+});
+
+test('a distro without Node 24 offers how to install it beside its line, with the route\'s command', async () => {
+  machines = withWsl(LOCAL, readyDistro({ status: 'node_old', used: false }), DEBIAN);
+  const user = await openNew();
+  await paste(user, UNC);
+  await user.click(within(line()).getByRole('button', { name: 'how to install' }));
+  expect(await within(line()).findByText('sudo apt install -y nodejs')).toBeInTheDocument();
+  expect(saveButton()).toBeEnabled();
 });
 
 const UNREAD: MachineStatus = { id: 'wsl:Ubuntu', status: 'not_checked', used: false, lacks: [] };

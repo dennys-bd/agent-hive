@@ -8,8 +8,8 @@ import type { WslFacts } from '../../workspace-place.js';
 const LOCAL_ONLY: readonly MachineStatus[] = [{ id: LOCAL_MACHINE, status: 'ready', used: false, lacks: [] }];
 const AGENT = 'claude'; // the agent named on a distro with none at all, and the only one whose login is read
 
-/** A copy line of a distro's problems: its i18n key and params. */
-export interface MachineProblem { key: MessageKey; vars: Record<string, string> }
+/** A copy line of a distro's problems: its i18n key and params. isNode (#1327): the card adds how to install it. */
+export interface MachineProblem { key: MessageKey; vars: Record<string, string>; isNode?: true }
 
 const isStatus = (m: unknown): m is MachineStatus => typeof m === 'object' && m !== null && typeof (m as { id?: unknown }).id === 'string'
   && typeof (m as { status?: unknown }).status === 'string' && Array.isArray((m as { lacks?: unknown }).lacks);
@@ -91,7 +91,7 @@ export function machineProblems(machine: MachineStatus | undefined): MachineProb
   if (machine === undefined || machine.id === LOCAL_MACHINE || machine.status === 'not_checked') return [];
   const distro = distroOf(machine.id);
   if (machine.status === 'stopped') return [{ key: 'machine.status.stopped', vars: { distro } }];
-  if (machine.status === 'node_missing' || machine.status === 'node_old') return [{ key: 'settings.workspaces.place.node', vars: { distro } }];
+  if (machine.status === 'node_missing' || machine.status === 'node_old') return [{ key: 'settings.workspaces.place.node', vars: { distro }, isNode: true }];
   if (machine.status !== 'ready') return [{ key: 'machine.status.unreachable' as const, vars: { distro, reason: machine.status } }];
   const hasNoGh = machine.tools?.some((tool) => tool.tool === 'gh' && !tool.available) ?? false;
   return [
