@@ -4,11 +4,12 @@ import { taskOfWorker } from './activities.js';
 import { correlationOf } from './fact-derive.js';
 import type { Drafter } from './benchmark/drafts.js';
 import type { FactLog, RecordInput, RefusalCode } from './facts.js';
+import type { MachineFor } from './machine.js';
 import type { MemoryStore } from './memory.js';
 import type { ReplyReviews } from './mcp-review.js';
 import { liveRecord } from './record-kit.js';
 import type { RelateOutcome } from './server-blockers.js';
-import type { BlockerChange, Config, CopiedKind, Effect, Exec, HiveEvent, MemoryKind, Source, State, Task, Worker } from './types.js';
+import type { BlockerChange, Config, CopiedKind, Effect, HiveEvent, MemoryKind, Source, State, Task, Worker } from './types.js';
 
 export const OK = 'ok';
 export const UNKNOWN_WORKER_MESSAGE = 'unknown worker';
@@ -27,7 +28,7 @@ export interface McpDeps extends ReplyReviews {
   preloadPr?(url: string): Promise<void>; // #497: hive_pr's PR read and stored ahead of its page; never awaited
   benchmark: Drafter; // #478: benchmark_draft's write, the routes' cores through their queue
   copyDocument?(taskId: string, kind: CopiedKind): void; // #1262: hive_handoff's copy to the source; not awaited, and it never rejects
-  exec: Exec; // hive_task's reads (mcp-task.ts)
+  machineFor: MachineFor; // hive_task's repository, read by the workspace's git (mcp-task.ts, #1329)
 }
 
 // A refusal's code rides on a symbol key (#742): JSON drops symbol keys, so the agent reads only the text, exactly as before

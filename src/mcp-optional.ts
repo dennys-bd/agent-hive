@@ -102,7 +102,7 @@ function registerTaskTool(server: McpServer, deps: McpDeps, header: string | und
     const current = deps.live();
     const worker = ptyId === undefined ? undefined : current?.state.workers.find((s) => s.runId === ptyId);
     if (!current || !worker) return refuse('unknown_worker', UNKNOWN_WORKER_MESSAGE);
-    return reply(JSON.stringify(await readTaskAnswer(deps.exec, current, worker)));
+    return reply(JSON.stringify(await readTaskAnswer(deps.machineFor, current, worker)));
   }));
 }
 

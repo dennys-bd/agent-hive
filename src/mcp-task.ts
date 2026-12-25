@@ -2,9 +2,10 @@
 // panel's GET /tasks/:id/comments reads them; the registration lives in mcp-optional.ts with the other optional tools
 import { activityOfWorker, resultOf, taskOfWorker } from './activities.js';
 import { taskWorkspace, workspaceByName } from './config.js';
+import type { MachineFor } from './machine.js';
 import type { McpDeps } from './mcp-kit.js';
 import { originRepository } from './repos/repositories.js';
-import type { BlockerRef, Config, Exec, Item, Source, State, Task, TaskComment, Worker, Workspace } from './types.js';
+import type { BlockerRef, Config, Item, Source, State, Task, TaskComment, Worker, Workspace } from './types.js';
 
 /** The workspace a worker runs in (#692): its task's, or a local activity's own. */
 export function workerWorkspace(state: Pick<State, 'tasks' | 'activities' | 'activityRecords'>, config: Pick<Config, 'comb'>, worker: Worker): Workspace | undefined {
@@ -84,12 +85,13 @@ export async function taskComments(source: Pick<Source, 'comments'> | undefined,
 }
 
 /** hive_task's whole answer (#7): the pure part, then the workspace's GitHub repository and the task's comments, both read now. */
-export async function readTaskAnswer(exec: Exec, live: Live, worker: Worker): Promise<TaskAnswer> {
+export async function readTaskAnswer(machineFor: MachineFor, live: Live, worker: Worker): Promise<TaskAnswer> {
   const task = taskOfWorker(live.state, worker);
   const workspace = workerWorkspace(live.state, live.config, worker);
   const answer = taskAnswer(live.state, worker, workspace?.name);
   if (!task || answer.task === null) return answer;
   const source = task.item.source === undefined ? undefined : live.sources.get(task.item.source); // the task's own source (#180)
-  const [repository, comments] = await Promise.all([originRepository({ exec }, workspace?.path), taskComments(source, task)]);
+  // on the workspace's machine (#1329); one that is unavailable leaves the repository out, as a failing git does
+  const [repository, comments] = await Promise.all([originRepository(machineFor({ machine: workspace?.machine }), workspace?.path), taskComments(source, task)]);
   return { task: { ...answer.task, ...(repository === undefined ? {} : { repository }), ...comments } };
 }

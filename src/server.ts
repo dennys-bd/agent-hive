@@ -1257,7 +1257,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const copyDocument = documentCopier({ live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), dispatch, retryOf, log });
   let preloadPr = deps.preloadPr; // #497: bound after the PR routes, which own the changes' reader
   // The worker's tools (#99): hive_done, hive_pr, hive_ask, hive_create_task, hive_stop (#314) and its block (#294, the blockers route's own write), hive_reply (#591). State and sources are read at call time: a POST /settings may replace them.
-  mountMcp(app, { exec, copyDocument: (id, kind) => void copyDocument(id, kind), live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
+  mountMcp(app, { machineFor, copyDocument: (id, kind) => void copyDocument(id, kind), live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
     relate: (itemId, change) => relateItem({ dispatch, latest: () => live?.state, log, reportRetry }, live, itemId, change), canRelate: (itemId) => live !== undefined && canRelateItem(live, itemId),
     reviews, notifyReview, localReviews, notifyLocalReview, facts: wiring.facts, memory, preloadPr: (url) => preloadPr?.(url) ?? Promise.resolve(),
     benchmark: drafter({ dispatch, home, pluginSource: shippedPlugin, exec, log, version: benchVersion, now: () => new Date(), queue: benchQueue,
@@ -1536,7 +1536,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // GET /worktrees, GET /activities/worktrees and POST /worktrees/:workspace/:slug/remove (#181): the Settings tab's worktrees, behind the same
   // host/origin middleware; before every /activities/:id/* route (#629), so `worktrees` is never read as an activity id
   registerWorktreeRoutes(app, { log, requireLive, ptys, consoleStore, dispatch, facts: wiring.facts, machineFor });
-  registerHoldingsRoute(app, { exec, log, requireLive, gitlabHosts: () => live?.runtime.config.gitlabHosts ?? [], gitlabAccess: gitlabAccessOf }); // GET /workspaces/:name/holdings (#750): what a workspace still holds, for its removal dialog; #1053: a merged MR through its host's account
+  registerHoldingsRoute(app, { machineFor, log, requireLive, gitlabHosts: () => live?.runtime.config.gitlabHosts ?? [], gitlabAccess: gitlabAccessOf }); // GET /workspaces/:name/holdings (#750): what a workspace still holds, for its removal dialog; #1053: a merged MR through its host's account
   registerTaskRoutes(app, taskDeps);
   registerTimelineRoute(app, { usage: deps.usage, log }); // GET /tasks/:id/timeline (#960): from usage.sqlite by item id; 503 with no store
   registerDesignFrameMint(app, { requireLive, tokens: designFrames, exec, machineFor }); // GET /activities/:id/design-frame (#108): behind the gate, like the editor's file routes

@@ -14,6 +14,7 @@ import { MCP_DEFAULTS, PROGRESS_TEXT_MAX } from '../src/types.js';
 import type { Config, HiveEvent, OptionalTool, State, Task, Worker } from '../src/types.js';
 import { fakeFacts } from './fakes.js';
 import { activityIdOf, withLocal, withWork } from './fixtures/work.js';
+import { fakeMachine } from './fake-machine.js';
 
 test('progressProblem takes text alone and a valid pair; refuses an empty or blank text, one over the max, a line break, half a pair, done over total, total 0, a negative or non-integer number (F5F62API-3)', () => {
   assert.equal(progressProblem({ text: '  Reviewing the diff  ' }), undefined);
@@ -41,7 +42,7 @@ async function harness(t: TestContext, state: State, off: OptionalTool[] = [], p
   const unused = async (): Promise<never> => { throw new Error('unused'); };
   const app = express().use(express.json());
   mountMcp(app, {
-    exec: async () => ({ stdout: '' }), live: () => ({ state, config: configWith(off), sources: new Map() }), poll: async () => undefined,
+    machineFor: () => fakeMachine(), live: () => ({ state, config: configWith(off), sources: new Map() }), poll: async () => undefined,
     dispatch: async (event) => { events.push(event); return []; },
     canClose: () => false, relate: unused, canRelate: () => false, facts, memory: { read: unused, update: unused },
     reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, benchmark: { draft: unused },

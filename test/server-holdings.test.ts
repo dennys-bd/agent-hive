@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
+import { posix } from 'node:path';
 import express from 'express';
 import assert from 'node:assert/strict';
 import { localActivityId } from '../src/activities.js';
@@ -10,7 +11,8 @@ import type { Activity, Config, Exec, State, Task, TaskPr, Worker, WorkspaceHold
 import { worktreePath } from '../src/worktree.js';
 import { WORKSPACE, workspacesAt } from './fakes.js';
 import { activityIdOf, withLocal, withWork } from './fixtures/work.js';
-import { HOST_PATHS } from './fake-machine.js';
+import { fakeMachine, fakeWsl, HOST_PATHS } from './fake-machine.js';
+import type { Machine } from '../src/machine.js';
 import type { GitlabAccess } from '../src/gitlab/merge-requests.js';
 import { fakeGitlabApi } from './fake-gitlab.js';
 
@@ -58,13 +60,13 @@ interface World {
   fault?: 'listing' | 'merge';
 }
 
-const listingOf = (worktrees: World['worktrees']): string => [`worktree ${REPO}`, 'HEAD 1111', 'branch refs/heads/main', '',
-  ...worktrees.flatMap(([slug, branch]) => [`worktree ${worktreePath(HOST_PATHS, REPO, slug)}`, 'HEAD 2222', branch === null ? 'detached' : `branch refs/heads/${branch}`, ''])].join('\n');
+const listingOf = (worktrees: World['worktrees'], paths: Machine['paths'] = HOST_PATHS): string => [`worktree ${REPO}`, 'HEAD 1111', 'branch refs/heads/main', '',
+  ...worktrees.flatMap(([slug, branch]) => [`worktree ${worktreePath(paths, REPO, slug)}`, 'HEAD 2222', branch === null ? 'detached' : `branch refs/heads/${branch}`, ''])].join('\n');
 
 const gitFault = (fault: string): Error => Object.assign(new Error('Command failed: git'), { code: 128, stderr: `fatal: ${fault} broke\n` });
 
 // Every call lands in `calls` as [file, ...args]: git's are ['git', '-C', REPO, <command>, …]
-function fakeGit(world: World): { exec: Exec; calls: string[][] } {
+function fakeGit(world: World, paths: Machine['paths'] = HOST_PATHS): { exec: Exec; calls: string[][] } {
   const calls: string[][] = [];
   const exec: Exec = async (file, args) => {
     calls.push([file, ...args]);
@@ -73,7 +75,7 @@ function fakeGit(world: World): { exec: Exec; calls: string[][] } {
     const branch = (rest.find((arg) => arg.startsWith('refs/heads/')) ?? '').slice('refs/heads/'.length);
     if (command === 'worktree') {
       if (world.fault === 'listing') throw gitFault('listing');
-      return { stdout: listingOf(world.worktrees) };
+      return { stdout: listingOf(world.worktrees, paths) };
     }
     if (command === 'for-each-ref') return { stdout: world.upstreams?.[branch] === undefined ? '' : `${world.upstreams[branch]}\0\n` };
     if (command === 'merge-base') {
@@ -88,13 +90,13 @@ function fakeGit(world: World): { exec: Exec; calls: string[][] } {
 }
 
 // The holdings route alone over `state` and a Comb of WORKSPACE at REPO; log.error's lines land in `errors`, log.info's in `infos`
-function serve(t: TestContext, state: State, exec: Exec, gitlab: { hosts?: string[]; access?: GitlabAccess } = {}): { url: (name?: string) => string; errors: string[]; infos: string[] } {
+function serve(t: TestContext, state: State, exec: Exec, gitlab: { hosts?: string[]; access?: GitlabAccess } = {}, machine: Machine = fakeMachine({ exec })): { url: (name?: string) => string; errors: string[]; infos: string[] } {
   const app = express();
   const errors: string[] = [];
   const infos: string[] = [];
   const config = { comb: { workspaces: workspacesAt(REPO) } as Config['comb'] };
   const log = { info: (message: string) => { infos.push(message); }, error: (message: string) => { errors.push(message); } };
-  registerHoldingsRoute(app, { exec, log, requireLive: () => ({ state, runtime: { config, promptsDir: '' } }), gitlabHosts: () => gitlab.hosts ?? [], gitlabAccess: gitlab.access ?? (async () => undefined) });
+  registerHoldingsRoute(app, { machineFor: () => machine, log, requireLive: () => ({ state, runtime: { config, promptsDir: '' } }), gitlabHosts: () => gitlab.hosts ?? [], gitlabAccess: gitlab.access ?? (async () => undefined) });
   const server = app.listen(0);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -210,4 +212,19 @@ test('GET /workspaces/:name/holdings leaves out a branch its GitLab MR merged at
   assert.deepEqual((body as WorkspaceHoldings).branches, [{ slug: SLUG(3), branch: BRANCH(3), target: 'HEAD' }]);
   assert.ok(h.infos.includes('mergedByPr https://git.example.com/acme/app/-/merge_requests/3: no GitLab account for git.example.com'), h.infos.join('\n'));
   assert.equal(git.calls.some(([file]) => file === 'gh'), false);
+});
+
+test('a WSL workspace\'s rows, unmerged check and gh pr view run on its machine, with POSIX paths; a stopped machine is its 409 (#1329)', async (t) => {
+  const worktree = worktreePath(posix, REPO, SLUG(1));
+  const { exec, calls } = fakeGit({ worktrees: [[SLUG(1), BRANCH(1)]], tips: { [BRANCH(1)]: MERGED_TIP }, pulls: { [PR(1)]: MERGED_HEAD } }, posix);
+  let isDown = false;
+  const state = stateOf([task(1)], { 1: { worktree, branch: BRANCH(1), prs: mergedPr(1) } });
+  const { url, errors } = serve(t, state, exec, {}, fakeWsl('X', { exec, isDown: () => isDown }));
+  const [status, body] = await read(url());
+  const { worktrees, branches } = body as WorkspaceHoldings;
+  assert.deepEqual([status, worktrees.map((row) => row.path), branches], [200, [worktree], []]);
+  assert.ok(calls.some(([file, ...args]) => file === 'gh' && args.includes(PR(1))), 'the squash merge was read by the distro\'s gh');
+  isDown = true;
+  assert.deepEqual(await read(url()), [409, { error: 'machine wsl:X is unavailable: not_windows', code: 'machine_unavailable', machine: 'wsl:X', reason: 'not_windows' }]);
+  assert.deepEqual(errors, []);
 });

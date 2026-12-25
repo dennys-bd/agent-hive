@@ -1,9 +1,13 @@
 import { test, type TestContext } from 'node:test';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
 import assert from 'node:assert/strict';
 import { localSessionsOf } from '../src/local-sessions.js';
 import { sessionsOf, slugFor } from '../src/tasks.js';
 import { activityOf, localActivityId, recordOf } from '../src/activities.js';
-import { readyOn, workId, workPath } from './fixtures/work.js';
+import { activityIdOf, readyOn, withWork, workId, workPath } from './fixtures/work.js';
+import { initialState } from '../src/orchestrator.js';
+import { registerCopyRoutes } from '../src/server-copy.js';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -338,4 +342,34 @@ test('a Copilot copy resumes its source and runs /fork behind -i, writes no prom
   const instructions = await readFile(join(dir, 'hive.instructions.md'), 'utf8');
   assert.ok(instructions.startsWith('---\napplyTo: "**"\n---\n\n') && instructions.endsWith(`\n\n${NOTICE}`), instructions);
   assert.equal(launch.env?.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, dir);
+});
+
+test('each side\'s branch is read on its own machine, and the uncommitted changes on the source\'s (#1329)', async (t) => {
+  const configDir = await tempDir(t, 'claude-');
+  const repo = await tempDir(t, 'copy-repo-');
+  // Host paths under the id wsl:X: the transcript is on a real folder, which has no other flavour on this lane
+  const machineOf = (id: string, ran: string[][]) => fakeMachine({
+    id, env: { CLAUDE_CONFIG_DIR: configDir },
+    exec: async (_file, args) => { ran.push(args); return { stdout: args.includes('status') ? ' M a.ts\n' : `on/${id}\n` }; },
+  });
+  const [onHost, onX]: [string[][], string[][]] = [[], []];
+  const [host, distro] = [machineOf('local', onHost), machineOf('wsl:X', onX)];
+  const [one, two] = [worktreePath(HOST_PATHS, repo, 'hive-1-task'), worktreePath(HOST_PATHS, repo, 'hive-2-task')];
+  const task = (n: number) => ({ item: { itemId: `local:${n}`, id: `HIVE-${n}`, title: `Task ${n}`, body: '', url: '' }, stage: STAGES[0].name, boardColumn: '', auto: false, created: true as const, workspace: WORKSPACE });
+  const session = { id: 'b1b2c3d4-0000-4000-8000-000000000001', startedAt: '2026-12-24T10:00:00.000Z', lastUsedAt: '2026-12-24T10:00:00.000Z', stages: [], agent: 'claude' as const };
+  const first = withWork({ ...initialState(0), workspaces: [WORKSPACE], tasks: [task(1), task(2)] }, 'local:1', { workspace: WORKSPACE, slug: 'hive-1-task', worktree: one }, { sessions: [session] });
+  const state = withWork(first, 'local:2', { workspace: WORKSPACE, slug: 'hive-2-task', worktree: two, machine: 'wsl:X' });
+  const dir = transcriptDir(distro, one);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `${session.id}.jsonl`), `${TRANSCRIPT}\n`);
+  const app = express();
+  registerCopyRoutes(app, {
+    requireLive: () => ({ state, runtime: { config: { comb: { workspaces: workspacesAt(repo), sources: [], commands: [] } } } }), machineFor: ({ machine }: { machine?: string }) => (machine === 'wsl:X' ? distro : host),
+  } as unknown as Parameters<typeof registerCopyRoutes>[1]);
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const res = await fetch(`${base}/activities/${encodeURIComponent(activityIdOf('local:1'))}/sessions/${session.id}/copy?toActivity=${encodeURIComponent(activityIdOf('local:2'))}`);
+  assert.deepEqual(await res.json(), { from: { path: one, branch: 'on/local' }, to: { path: two, branch: 'on/wsl:X' }, messages: 2, tokens: 0, uncommitted: 1 });
+  assert.deepEqual([onHost.every((args) => args[1] === one), onX.every((args) => args[1] === two)], [true, true]);
 });
