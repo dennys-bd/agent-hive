@@ -2,11 +2,12 @@
 // remote machine stands in for an actor's task with no caller changing again. The pty half is machine-local-pty.ts; the disk, its exec and
 // the machine's facts are machine-local-disk.ts (#941), which the distro's helper takes without the pty.
 import { spawn } from 'node:child_process';
-import { type Machine, type MachineChild, type MachineInfo, type ProcessOptions, pathsOf } from './machine.js';
+import { type Machine, type MachineChild, type ProcessOptions, pathsOf } from './machine.js';
 import { infoOf, localDisk } from './machine-local-disk.js';
 import { localWatch } from './machine-local-fs.js';
 import { createLocalPty, type LocalPtyDeps } from './machine-local-pty.js';
 import { runDetached } from './machine-run.js';
+import type { FindShell } from './posix-shell.js';
 import { type AgentAvailability, type Exec, LOCAL_MACHINE } from './types.js';
 
 export { LOCAL_DISK, localDisk } from './machine-local-disk.js';
@@ -16,6 +17,7 @@ export interface LocalMachineDeps extends Omit<LocalPtyDeps, 'env' | 'platform'>
   agents: () => readonly AgentAvailability[]; // what was detected (#516), read at each info(): a check again reaches every start (#657)
   env?: NodeJS.ProcessEnv; // process.env unless a test injects one
   platform?: NodeJS.Platform; // process.platform unless a test injects one
+  findShell?: FindShell; // findPosixShell unless a test injects one (#1319)
 }
 
 // stdio left at its default, three pipes: spawn's type is then ChildProcessWithoutNullStreams
@@ -25,13 +27,10 @@ const localProcess = (command: string, args: string[], { cwd, env, windowsVerbat
 export function createLocalMachine(deps: LocalMachineDeps): Machine {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
-  let read: MachineInfo | undefined; // the env, the shell and the paths never change while the Hive runs; the agents do (#657)
   return {
     id: LOCAL_MACHINE, ...localDisk(deps.exec), run: runDetached, process: localProcess, paths: pathsOf(platform), watch: localWatch,
     pty: createLocalPty({ ...deps, env, platform }),
-    info: () => {
-      read ??= infoOf(env, platform, []);
-      return { ...read, agents: [...deps.agents()] };
-    },
+    // built at each call, never spread from a kept copy: a spread would read shell's getter (#1319)
+    info: () => infoOf(env, platform, deps.agents(), deps.findShell),
   };
 }

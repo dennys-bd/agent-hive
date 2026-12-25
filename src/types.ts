@@ -1231,6 +1231,17 @@ export interface MachineStatus {
   gh?: boolean; // a ready distro's only
 }
 
+/** What the host has beside its machines (#1323): both absent off win32. */
+export interface HostFacts {
+  wsl?: boolean; // wsl.exe lists at least one distro
+  defaultDistro?: string; // one of the listed distros; absent when it cannot be read
+}
+
+/** The answer of GET /machines (#946, #1323). */
+export interface MachinesAnswer extends HostFacts {
+  machines: MachineStatus[];
+}
+
 /** What a free session was opened with (#257): absent fields are the agent's defaults. Each value reaches the run's argv as its own word. */
 export interface LaunchPick {
   model?: string; // behind --model (Claude) or -m (Codex)

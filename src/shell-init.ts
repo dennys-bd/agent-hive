@@ -62,8 +62,10 @@ export const renderShellInit = (template: string, file: string, shims: readonly 
 
 /** Writes <home>/shell/ from assets/shell/, with a function for every agent of AGENTS, found or not: a missing CLI's shim answers as the shell
  * would (127). The profile is written on every OS (#645), as one fixed list with no platform branch. Folders get the shim folder's mode.
- * Answers <home>/shell. */
-export async function installShellInit(home: string, { sh }: ShimInstall): Promise<string> {
+ * Answers <home>/shell; with no install (#1319) writes nothing and answers undefined. */
+export async function installShellInit(home: string, install: ShimInstall | undefined): Promise<string | undefined> {
+  if (install === undefined) return undefined;
+  const { sh } = install;
   const shims = AGENT_IDS.map((id) => ({ command: AGENTS[id].command, path: shimPath(home, AGENTS[id]) }));
   const paths = { sh, bin: shimDir(home), commandShims: commandShimDir(home) };
   const dir = shellInitDir(home);

@@ -299,3 +299,9 @@ test('claudeEnvLine prepends the folder, quoted, to PATH and exports it; on win3
   assert.equal(claudeEnvLine("C:\\Users\\it's\\command-shims", 'win32'), "PATH='/c/Users/it'\\''s/command-shims':$PATH; export PATH\n");
   assert.deepEqual([msysPath('D:\\a\\b'), msysPath('\\\\server\\share\\x')], ['/d/a/b', '//server/share/x']);
 });
+
+test('installCommandShims with no shell writes nothing, not even its folder (#1319)', async (t) => {
+  const home = await tempDir(t, 'home-');
+  assert.deepEqual(await installCommandShims(home, commandsConfig(commandOf('test', line('pnpm test', 'memory'))), 'en', undefined), []);
+  assert.equal(existsSync(commandShimDir(home)), false);
+});

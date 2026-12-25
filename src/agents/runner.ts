@@ -3,6 +3,7 @@
 // page reads too.
 import type { GhToken } from '../github-token.js';
 import type { Machine } from '../machine.js';
+import type { ShimInstall } from '../shim.js';
 import type { Credentials, HookPayload, LaunchArg, RateLimits } from '../types.js';
 import type { TranscriptTurn } from '../usage.js';
 import type { PlanLimitsDeps } from './claude-limits.js';
@@ -81,7 +82,7 @@ export interface AgentRunner {
   runFiles(run: AgentRun): { path: string; content: string }[]; // #873: absolute paths the spawn writes (0600, folders made) before the pty starts; [] = none
   // #928: the agent's hook as the reducer reads it, before anything else reads it; undefined drops it. The body is any local process's
   hookPayload(raw: HookPayload): HookPayload | undefined;
-  prepareHome(home: string, port: number, planSidebar: boolean): Promise<void>; // planSidebar (#1261): read by Claude's alone
+  prepareHome(home: string, port: number, planSidebar: boolean, install: ShimInstall | undefined): Promise<void>; // planSidebar (#1261): read by Claude's alone; install (#1319): undefined = no shell, so no shim
   mcpConfig(server: McpServer): string;
   lspPlugin(servers: LspServers): { path: string; content: string }[];
   transcriptDir(machine: Machine, cwd: string): string | undefined; // #929: undefined when transcripts are not kept per cwd (Codex); #161: on the machine's home
