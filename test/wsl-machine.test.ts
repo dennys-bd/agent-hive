@@ -8,7 +8,7 @@ import { MachineError, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
 import { agentOnMachine } from '../src/wsl/distro-status.js';
 import { grepArgs, type GrepLine, runGrep } from '../src/server-search.js';
-import { wslVersionOf } from '../src/wsl/helper-main.js';
+import { wslVersionOf } from '../src/wsl/wsl-version.js';
 import { helperHash, INSTALL_LINE, PROBE_LINE } from '../src/wsl/helper-install.js';
 import { SPAWN_LINE } from '../src/wsl/helper-link.js';
 import { createWslMachine, type WslMachine, type WslMachineDeps, wslFactory } from '../src/wsl/wsl-machine.js';

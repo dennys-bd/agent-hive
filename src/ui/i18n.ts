@@ -2131,6 +2131,9 @@ const en = {
   'refusal.nodeMissing': 'Node 24 or later is missing in {distro}, where {workspace} runs',
   'refusal.nodeOld': 'Node is older than 24 in {distro}, where {workspace} runs',
   'refusal.distroStopped': '{distro}, where {workspace} runs, is stopped: run wsl -d {distro} on Windows',
+  'install.distro.prompt': 'Press Enter to run this command in {distro}, or Ctrl+C to cancel.', // #1338: printed in the terminal itself, by the server
+  'install.distro.pageOnly': 'The Hive has no command to install {tool} in {distro}: see {url}',
+  'install.distro.busy': '{distro} already has a terminal open to install {tool}',
   'flow.trigger.done': 'done', // #134: the triggers and fixed verdicts as a pill and the card read them
   'flow.trigger.approved': 'approved',
   'flow.trigger.feedback': 'feedback',
@@ -6437,6 +6440,9 @@ const pt: Record<MessageKey, string> = {
   'refusal.nodeMissing': 'falta o Node 24 ou mais novo em {distro}, onde {workspace} roda',
   'refusal.nodeOld': 'o Node é mais antigo que o 24 em {distro}, onde {workspace} roda',
   'refusal.distroStopped': '{distro}, onde {workspace} roda, está parada: rode wsl -d {distro} no Windows',
+  'install.distro.prompt': 'Pressione Enter para rodar este comando em {distro}, ou Ctrl+C para cancelar.',
+  'install.distro.pageOnly': 'O Hive não tem um comando para instalar {tool} em {distro}: veja {url}',
+  'install.distro.busy': '{distro} já tem um terminal aberto para instalar {tool}',
   'flow.trigger.done': 'terminou',
   'flow.trigger.approved': 'aprovado',
   'flow.trigger.feedback': 'feedback',

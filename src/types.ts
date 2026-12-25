@@ -1229,6 +1229,9 @@ export interface MachineLack {
   url: string; // the tool's page
 }
 
+/** How to install one tool in a distro (#1338). command: absent where the Hive has none, so only the page helps. */
+export interface DistroInstall { tool: MachineToolName | AgentId; url: string; command?: string }
+
 /** One machine as GET /machines reports it (#946, #1324). A member that is absent was not read, which never means missing. */
 export interface MachineStatus {
   id: MachineId; // 'local' or 'wsl:<distro>'
@@ -1253,6 +1256,9 @@ export interface HostFacts {
 export interface MachinesAnswer extends HostFacts {
   machines: MachineStatus[];
 }
+
+/** The state stream's `machines` event (#1338): the machines read again after an install's terminal on `machine` ended. */
+export interface MachinesEvent extends MachinesAnswer { type: 'machines'; machine: MachineId }
 
 /** What a free session was opened with (#257): absent fields are the agent's defaults. Each value reaches the run's argv as its own word. */
 export interface LaunchPick {
