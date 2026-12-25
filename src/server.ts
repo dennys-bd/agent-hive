@@ -976,7 +976,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // a failure is logged and every PR keeps its last known state; the next poll tries again
   async function refreshPrStates(): Promise<void> {
     const gitlab = deps.gitlab ?? gitlabAccessOf;
-    await pollPrStates({ state: () => live?.state, gql: prGql, gitlab, dispatch, log, pollPrActivity: wiring.pollPrActivity });
+    await pollPrStates({ state: () => live?.state, github: githubFor, gitlab, dispatch, log, pollPrActivity: wiring.pollPrActivity });
   }
 
   // Info, not error: an API-key user has no OAuth token by design and sees the reason in hive.log once, not every 5 min. The reason never

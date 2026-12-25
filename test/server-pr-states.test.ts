@@ -4,9 +4,10 @@ import { prsOf } from '../src/activities.js';
 import { type GitlabAnswer, GitlabHttpError } from '../src/gitlab/api.js';
 import type { GitlabReadAccess } from '../src/gitlab/pr-states.js';
 import { initialState, reduce } from '../src/orchestrator.js';
+import type { GithubClient } from '../src/github-on.js';
 import type { PrActivity } from '../src/pull-requests.js';
 import { pollPrStates } from '../src/server-pr-states.js';
-import type { HiveEvent, State, Task } from '../src/types.js';
+import type { Gql, HiveEvent, State, Task } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
 import { withWork } from './fixtures/work.js';
 
@@ -41,11 +42,18 @@ const GH_MERGED = () => ({ p0: { state: 'MERGED', mergedAt: '2026-11-22T08:00:00
 
 interface Harness { state: State; events: HiveEvent[]; queries: string[]; lines: string[]; activity: { github: string[]; gitlab: PrActivity[]; open: readonly string[] }[] }
 
-function harness(gitlab: GitlabReadAccess, gql: (query: string) => unknown = GH_MERGED, state: State = opened()): { h: Harness; run: () => Promise<void> } {
+const clientFor = (gql: Gql): GithubClient => ({ gql, gqlJson: async () => assert.fail('a poll writes nothing'), gh: async () => assert.fail('a poll reads GraphQL only') });
+
+function harness(
+  gitlab: GitlabReadAccess, gql: (query: string) => unknown = GH_MERGED, state: State = opened(), distro?: { holds(url: string): boolean; gql(query: string): unknown },
+): { h: Harness; run: () => Promise<void> } {
   const h: Harness = { state, events: [], queries: [], lines: [], activity: [] };
+  const recorded = (answer: (query: string) => unknown): Gql => async (query) => { h.queries.push(query); return answer(query); };
+  const local = clientFor(recorded(gql));
+  const other = distro && clientFor(recorded(distro.gql));
   const run = (): Promise<void> => pollPrStates({
     state: () => h.state,
-    gql: async (query) => { h.queries.push(query); return gql(query); },
+    github: (url) => (other !== undefined && distro?.holds(url) ? other : local),
     gitlab,
     dispatch: async (event) => { h.events.push(event); h.state = reduce(h.state, event).state; return []; },
     log: { error: (line: string) => { h.lines.push(line); } },
@@ -149,4 +157,30 @@ test('a closed MR of a task waiting on a merge is read for its state alone, no c
   await run();
   assert.deepEqual([h.queries, h.lines, stageOfOne(h.state)], [[], [], 'done']);
   assert.deepEqual(h.activity, [{ github: [], gitlab: [], open: [] }]);
+});
+
+const ON_X = 'https://github.com/acme/linux/pull/5';
+const twoMachines = (): State => withWork({ ...initialState(1), tasks: [task(1), task(2)] }, 'local:1', {}, { prs: [{ url: GH, state: 'open' }, { url: ON_X, state: 'open' }] });
+const holdsOnX = (url: string): boolean => url === ON_X;
+
+test('PRs on two machines are two queries, each with its own links, and both states land (#1329)', async () => {
+  const { h, run } = harness(answering(), GH_MERGED, twoMachines(), { holds: holdsOnX, gql: () => ({ p0: { state: 'CLOSED' } }) });
+  await run();
+  assert.equal(h.queries.length, 2);
+  assert.ok(h.queries.every((query) => query.includes(GH) !== query.includes(ON_X)));
+  assert.deepEqual(prsOf(h.state, 'local:1').map((pr) => pr.state), ['merged', 'closed']);
+});
+
+test('a distro that fails its query leaves its own PRs as they were and the host\'s are read (#1329)', async () => {
+  const { h, run } = harness(answering(), GH_MERGED, twoMachines(), { holds: holdsOnX, gql: () => { throw new Error('machine wsl:X is unavailable: closed'); } });
+  await run();
+  assert.deepEqual(prsOf(h.state, 'local:1').map((pr) => pr.state), ['merged', 'open']);
+  assert.deepEqual(h.lines, ['pr states: machine wsl:X is unavailable: closed']);
+});
+
+test('several PRs on one machine stay one query (#1329)', async () => {
+  const { h, run } = harness(answering(), GH_MERGED, twoMachines());
+  await run();
+  assert.equal(h.queries.length, 1);
+  assert.ok(h.queries[0].includes(GH) && h.queries[0].includes(ON_X));
 });
