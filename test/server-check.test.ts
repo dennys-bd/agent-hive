@@ -97,7 +97,7 @@ test('Settings › editor detects each workspace on its own machine; one on an u
     return a.machine === 'wsl:Y' ? unavailableMachine('wsl:Y', NOT_SUPPORTED) : fakeMachine();
   };
   const app = express();
-  const deps = { requireLive: () => ({ state: initialState(0), runtime: { config, sources: new Map(), promptsDir: '' } }), consoleStore: createConsoleStore(() => 5000), machineFor };
+  const deps = { requireLive: () => ({ state: initialState(0), runtime: { config, sources: new Map(), promptsDir: '' } }), consoleStore: createConsoleStore(() => 5000), machineFor, language: () => 'en' as const };
   registerCheckRoutes(app, deps);
   registerEditorRoutes(app, deps);
   const server = app.listen(0, '127.0.0.1');

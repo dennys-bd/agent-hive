@@ -37,7 +37,7 @@ async function harness(t: AfterHost, setup: string, run?: Machine['run'], extra:
     return runResult(0);
   };
   const machine = fakeMachine({ exec, run: run ?? recorded });
-  const deps: SetupDeps = { log: { info: (line) => lines.push(line) }, onStep: (step) => steps.push(step), output: (text) => output.push(text) };
+  const deps: SetupDeps = { log: { info: (line) => lines.push(line) }, language: () => 'en', onStep: (step) => steps.push(step), output: (text) => output.push(text) };
   return { workspace: { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', setup, ...extra }, worktree, gitDir, deps, machine, git, runs, steps, lines, output };
 }
 

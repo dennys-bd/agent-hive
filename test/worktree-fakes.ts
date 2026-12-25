@@ -61,7 +61,7 @@ export async function stepHarness(t: AfterHost): Promise<StepHarness> {
   const output: string[] = [];
   const noGit: Exec = async () => assert.fail('the steps run no git');
   const machine = fakeMachine({ exec: noGit, info: { homedir: home } });
-  const deps: StepDeps = { log: { info: () => undefined }, output: (text) => output.push(text) };
+  const deps: StepDeps = { log: { info: () => undefined }, language: () => 'en', output: (text) => output.push(text) };
   return { workspace: { name: 'hive', path: main, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, main, worktree, home, machine, deps, output };
 }
 

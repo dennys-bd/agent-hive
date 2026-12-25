@@ -13,7 +13,7 @@ import type { PtyHost } from './pty-host.js';
 import { removeInRun } from './task-setup.js';
 import { unavailableRefusal, whenAvailable } from './machines.js';
 import { refuse } from './server-tasks.js';
-import { LOCAL_MACHINE, type Activity, type Task, type Config, type Effect, type HiveEvent, type State, type Workspace, type WorktreeRow } from './types.js';
+import { LOCAL_MACHINE, type Activity, type Task, type Config, type Effect, type HiveEvent, type Language, type State, type Workspace, type WorktreeRow } from './types.js';
 import { taskDir, listWorktrees, wordsOf } from './worktree.js';
 import { cleanWorktree, removeWorktree } from './worktree-remove.js';
 import { refusalOf, UNEXPECTED } from './worktree-base.js';
@@ -31,6 +31,7 @@ const UNKNOWN_WORKSPACE_MESSAGE = 'unknown workspace';
 export interface WorktreeRouteDeps {
   machineFor: MachineFor; // #158: the activity's machine; #932: a workspace's own
   log: Pick<Logger, 'info' | 'error'>;
+  language(): Language; // #1320: the teardown's, for a RUN step its machine cannot run
   /** The workspace is read at call time: a POST /settings may have moved it (#202). baseBranch: what the activities' worktree line counts from (#586). */
   requireLive(res: Response): { state: State; runtime: { config: Pick<Config, 'comb' | 'baseBranch'>; promptsDir: string } } | undefined;
   ptys: Pick<PtyHost, 'adopt' | 'subscribe'>; // the teardown's console run (#654)

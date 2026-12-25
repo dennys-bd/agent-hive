@@ -208,7 +208,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
     const controller = new AbortController();
     setups.set(ptyId, controller);
     try {
-      return await runTaskSetup(machine, { log, dispatch, ptys, consoleStore, facts }, task, activity.id, workspace, taskDir(machine.paths, workspace.path, activity), ensure, { branch, base: shownBase(activity.base?.ref, base), signal: controller.signal }); // #390: the branch row's
+      return await runTaskSetup(machine, { log, language: deps.language, dispatch, ptys, consoleStore, facts }, task, activity.id, workspace, taskDir(machine.paths, workspace.path, activity), ensure, { branch, base: shownBase(activity.base?.ref, base), signal: controller.signal }); // #390: the branch row's
     } catch (err) {
       throw controller.signal.aborted ? err : withReused(err, reused); // a Stop is no failure the branch could explain
     } finally {

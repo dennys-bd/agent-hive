@@ -4,7 +4,7 @@ import type { Logger } from './log.js';
 import type { Machine, MachineExec } from './machine.js';
 import type { Pty, PtyHost } from './pty-host.js';
 import { endedRows, failedRows, nestedEndedRows, nestedFailedRows, nestedHeader, nestedStartedRows, plannedRows, preparedRows, startedRows, worktreeRows } from './setup-rows.js';
-import type { Task, Effect, HiveEvent, SetupRow, Workspace } from './types.js';
+import type { Task, Effect, HiveEvent, Language, SetupRow, Workspace } from './types.js';
 import type { BeforeRemove } from './worktree-remove.js';
 import { isSetUp, runSetup } from './worktree-setup.js';
 import { clearTeardownMarker, runTeardown, type TeardownResult } from './worktree-teardown.js';
@@ -16,6 +16,7 @@ import type { NestedEnd, NestedObserver } from './worktree-nested.js';
 
 export interface WorktreeRunDeps {
   log: Pick<Logger, 'info'>; // one line per step, the code only (#299)
+  language(): Language; // #1320: a RUN step's line on a machine with no shell
   ptys: Pick<PtyHost, 'adopt' | 'subscribe'>;
   consoleStore: Pick<ConsoleStore, 'begin' | 'append' | 'end'>;
   dispatch?(event: HiveEvent): Promise<Effect[]>; // a task's setupStep (#351); an orphan's run dispatches nothing
@@ -138,7 +139,7 @@ function nestedObserver(write: (text: string) => void, tracked: ReturnType<typeo
  * marks and unmarks the activity, since the paths differ. */
 export function openWorktreeRun(machine: Machine, deps: WorktreeRunDeps, options: WorktreeRunOptions): WorktreeRun {
   const { id, label, kind, activityId } = options;
-  const { log, dispatch, ptys, consoleStore, facts } = deps;
+  const { log, language, dispatch, ptys, consoleStore, facts } = deps;
   const pty = pipePty();
   ptys.adopt(id, pty);
   consoleStore.begin(SETUP_CHANNEL, id, runHeader(label, new Date(), kind), activityId === undefined ? undefined : id); // #390: a task's runs are a group, so the Start dialog reads its own
@@ -166,11 +167,11 @@ export function openWorktreeRun(machine: Machine, deps: WorktreeRunDeps, options
     prepared: tracked.prepared,
     nested: nestedObserver(write, tracked),
     setUp: async (workspace, worktree, signal) => {
-      steps = await runSetup(logged, workspace, worktree, { log, signal, output: write, onStep: tracked.onStep, onPlan: tracked.onPlan, onStepEnd });
+      steps = await runSetup(logged, workspace, worktree, { log, language, signal, output: write, onStep: tracked.onStep, onPlan: tracked.onPlan, onStepEnd });
     },
     skip,
     tearDown: async (workspace, worktree, present) => {
-      const result = present ? await runTeardown(logged, workspace, worktree, { log, output: write, onStepEnd }) : GONE;
+      const result = present ? await runTeardown(logged, workspace, worktree, { log, language, output: write, onStepEnd }) : GONE;
       if (result.outcome === 'ran') steps = result.steps;
       else skip(SKIPPED[result.outcome]);
     },
