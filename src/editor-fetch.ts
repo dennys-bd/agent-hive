@@ -45,6 +45,7 @@ async function githubLatest(def: ServerDef, registries: Registries, arch: Arch, 
   const body = await getJson(url, signal);
   const version = stripV(stringAt(body, 'tag_name', url));
   const name = def.asset?.(version, arch, platform) ?? '';
+  if (name === '') throw new Error(`${def.source} ${version} has no asset for ${platform} ${arch}`);
   const asset = (Array.isArray(body.assets) ? body.assets : []).filter(isRecord).find((a) => a.name === name);
   if (asset === undefined || typeof asset.browser_download_url !== 'string') throw new Error(`${def.source} ${version} has no asset ${name}`);
   return { version, url: asset.browser_download_url };
