@@ -29,7 +29,7 @@ import { createLeftItems } from './left-items.js';
 import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace, loadConfigIfPresent } from './config.js';
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
-import { createInstaller } from './editor-install.js';
+import { createEditorMachines } from './editor-machines.js';
 import { needLine } from './machine-refusals.js';
 import { createSchemaCatalog } from './json-schemas.js';
 import { createLspHost } from './lsp-host.js';
@@ -98,7 +98,7 @@ import { renderWorkspaceOf, warnGitlabForks } from './fork.js';
 import { registerForkRoutes } from './server-fork.js';
 import { registerCopilotTrustRoute } from './server-copilot-trust.js';
 import { registerNestedRoute } from './server-nested.js';
-import { registerMachineRoutes } from './server-machines.js';
+import { checkRefusal, registerMachineRoutes } from './server-machines.js';
 import { registerRepoRoutes } from './server-repos.js';
 import { accessFor, gitlabSourceOf, type ReadAccess } from './read-model/access.js';
 import type { ReadModel, SyncKind } from './read-model/db.js';
@@ -1584,8 +1584,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
   registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
   registerConsoleRoutes(app, { requireLive, consoleStore }); // GET /console and /console/:id (#353)
-  // Settings › editor's installs and the syntax packages' files (#780); a removed server's processes stop first
-  registerEditorInstallRoutes(app, { home, installer: createInstaller({ home, onState: (event) => notifyEditorInstall({ ...event, machine: LOCAL_MACHINE }), refusal: (target) => needLine(localMachine, target.id, effectiveLanguage()), beforeSwap: (t) => (t.kind === 'server' ? lsp.stopServer(t.id) : Promise.resolve()) }), stopServer: (id) => lsp.stopServer(id) });
+  // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a removed server's processes stop first
+  const editors = createEditorMachines({
+    local: { home, refusal: (target) => needLine(localMachine, target.id, effectiveLanguage()), beforeSwap: (t) => (t.kind === 'server' ? lsp.stopServer(t.id) : Promise.resolve()) },
+    machines, check: (machine) => checkRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage }, machine), onState: notifyEditorInstall,
+  });
+  registerEditorInstallRoutes(app, { home, editors, stopServer: (id) => lsp.stopServer(id) });
 
   app.post('/sources/refresh', async (_req: Request, res: Response) => {
     if (!requireLive(res)) return;

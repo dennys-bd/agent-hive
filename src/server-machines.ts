@@ -64,8 +64,8 @@ export async function machinesAnswer(deps: MachineRouteDeps, check?: { machine?:
   return { machines: await Promise.all([local, ...listed]), ...facts };
 }
 
-// Why the machine a check names cannot be read, from a fresh listing; undefined for none and for local, which every check reads
-async function checkRefusal({ platform, wsl, language }: MachineRouteDeps, machine: unknown): Promise<Refusal | undefined> {
+/** Why the machine a request names cannot be read, from a fresh listing; undefined for none and for local. Also the editor installs' (#1346). */
+export async function checkRefusal({ platform, wsl, language }: Pick<MachineRouteDeps, 'platform' | 'wsl' | 'language'>, machine: unknown): Promise<Refusal | undefined> {
   if (machine === undefined || machine === LOCAL_MACHINE) return undefined;
   if (typeof machine !== 'string') return { status: HTTP_BAD_REQUEST, message: 'machine must be a string' };
   const isDistro = machine.startsWith(WSL_MACHINE_PREFIX);
