@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { BrowserWindow, session, shell } from 'electron';
 import { type BuildDetached, createDetachedWindows, type DetachedEvents, type DetachedWindow, type DetachedWindows, type DockTarget } from './detach-ipc.js';
 import { type FrameKeySettings, forwardFrameKeys } from './frame-keys.js';
-import { isOpenableExternal } from './external-url.js';
+import { guardLinks } from './external-url.js';
 import type { Logger } from './log.js';
 import { guardUnsavedEdits } from './main-window-guards.js';
 import { secretCookie } from './secret.js';
@@ -28,25 +28,9 @@ export interface DetachedWindowDeps extends DockTarget {
   log: Pick<Logger, 'error'>; // #742: the main process's errors reach hive.log
 }
 
-/** Links leave the app: a window request or a navigation off `origin` opens in the default browser. The main window uses it too. */
-export function externalLinksToBrowser(win: BrowserWindow, origin: string, log: Pick<Logger, 'error'>): void {
-  const open = (url: string): void => {
-    if (!isOpenableExternal(url)) {
-      log.error('a link with a scheme that is not http, https or mailto was not opened'); // never the URL
-      return;
-    }
-    void shell.openExternal(url).catch((err: Error) => log.error(`openExternal failed: ${err.message}`)); // never the URL
-  };
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    open(url);
-    return { action: 'deny' };
-  });
-  win.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith(`${origin}/`)) return;
-    event.preventDefault();
-    open(url);
-  });
-}
+/** guardLinks over the system's browser. The main window uses it too. */
+export const externalLinksToBrowser = (win: BrowserWindow, origin: string, log: Pick<Logger, 'error'>): void =>
+  guardLinks(win.webContents, origin, (url) => shell.openExternal(url), log);
 
 // Every detached window stores its bounds as it goes: the next one opens there (#252, #552)
 function storeBounds(win: BrowserWindow, boundsFile: string, log: Pick<Logger, 'error'>): void {
