@@ -14,7 +14,7 @@ import { CREATE_ISSUE, CREATE_PULL_REQUEST, PROJECT_FIELDS, REPOSITORY_BRANCH } 
 import { worktreePath } from '../src/worktree.js';
 import { END, HIVE_EPIC, type CombConfig, type DecompositionPreview, type Effect, type Exec, type HiveEvent, type State, type Task, type TaskEntry } from '../src/types.js';
 import { HOST_PATHS, fakeMachine } from './fake-machine.js';
-import { fakeGqlJson, fakeLog, GITHUB_ENTRY } from './fakes.js';
+import { fakeGqlJson, fakeLog, GITHUB_ENTRY, githubOver } from './fakes.js';
 import { HIVE_TREE, hiveFlows } from './fixtures/decomposition.js';
 import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
@@ -85,7 +85,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const { hosts, merged } = readyHosts();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, exec, gql, log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: (machine) => { assert.equal(machine, 'wsl:X'); return githubOver(gql)(machine); }, log, machineFor: () => fakeMachine({ exec, id: 'wsl:X' }), sleep: async () => undefined, gitlabAccess: async () => undefined });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(task.item.itemId))}/decomposition`;

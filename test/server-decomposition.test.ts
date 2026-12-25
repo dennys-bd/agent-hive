@@ -13,7 +13,7 @@ import { ADD_PROJECT_ITEM, CREATE_ISSUE, CREATE_PULL_REQUEST, ISSUE_ID, PROJECT_
 import { worktreePath } from '../src/worktree.js';
 import type { CombConfig, DecompositionPreview, Exec, HiveEvent, SourceConfig, Stage, State, Task, TaskPr, Transition } from '../src/types.js';
 import { HOST_PATHS, fakeMachine } from './fake-machine.js';
-import { fakeGqlJson, fakeLog, GITHUB_ENTRY } from './fakes.js';
+import { fakeGqlJson, fakeLog, GITHUB_ENTRY, githubOver } from './fakes.js';
 import type { GitlabAccess } from '../src/gitlab/merge-requests.js';
 import { fakeGitlabApi } from './fake-gitlab.js';
 import { approvalsOf, readyHosts } from './fixtures/approvals.js';
@@ -47,6 +47,7 @@ interface Setup {
   docsOrigin?: string; gitlab?: GitlabAccess; // #1053: the file's checkout's origin, and the GitLab accounts
   alsoCode?: true; // #1240: the branch carries code beside the decomposition
   waitsCi?: true; // #1240: the goal's stage is a wait on approval and ci, its ci still to pass
+  onDistro?: true; // #1329
 }
 
 async function routes(t: TestContext, setup: Setup = {}) {
@@ -67,6 +68,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   };
   const events: HiveEvent[] = [];
   const git: string[][] = [];
+  const asked: string[] = []; // the machine of every gh client the routes bound (#1329)
   const exec: Exec = async (_file, args) => {
     git.push(args);
     if (setup.pushFails !== undefined && args.includes('push')) throw Object.assign(new Error('Command failed: git push'), { stderr: `${setup.pushFails}\n` });
@@ -106,12 +108,12 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const { hosts, merged } = readyHosts();
   const approvals = approvalsOf(() => state, comb, dispatch, setup.hostFails === true ? undefined : hosts);
   const { log, lines } = fakeLog();
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, exec, gql, log, machineFor: () => setup.machine ?? fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined) });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, githubOn: (machine) => { asked.push(machine); return githubOver(gql)(machine); }, log, machineFor: () => setup.machine ?? fakeMachine({ exec, ...(setup.onDistro === true ? { id: 'wsl:X' } : {}) }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined) });
   registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch, approvals });
   const server = app.listen(0);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(task.item.itemId))}`;
-  return { url: `${base}/decomposition`, base, state: () => state, merged, events, calls, app, worktree, git, lines };
+  return { url: `${base}/decomposition`, base, state: () => state, merged, events, calls, app, worktree, git, lines, asked };
 }
 
 const post = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -464,4 +466,13 @@ test('a merge that cannot start after the write answers with code merge: everyth
   const steps = stepsOf(s.events);
   assert.equal(steps.at(-1)?.startsWith('done='), true);
   assert.deepEqual([steps.includes('approve'), s.merged], [false, []]);
+});
+
+test('a goal on a distro is read and written with that machine\'s gh and git alone (#1329)', async (t) => {
+  const { url, asked, calls, git } = await routes(t, { onDistro: true });
+  assert.equal((await fetch(url)).status, 200);
+  assert.equal((await post(url, CHOICE)).status, 200);
+  assert.deepEqual([...new Set(asked)], ['wsl:X']);
+  assert.ok(calls.some((c) => c.query === CREATE_ISSUE) && calls.some((c) => c.query === CREATE_PULL_REQUEST));
+  assert.ok(git.some((args) => args.includes('push')));
 });
