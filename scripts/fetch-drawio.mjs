@@ -1,9 +1,11 @@
-// The draw.io webapp (#955): downloads the pinned draw.war, checks its SHA-256 and unpacks a pruned copy into vendor/drawio/, which git
+// The draw.io webapp (#955): downloads the pinned draw.war (kept in a cache every checkout shares), checks its SHA-256 and unpacks a pruned copy into vendor/drawio/, which git
 // ignores and the /drawio/ route serves. Plain Node with no dependency, so install, build and CI run the same file on every OS: yauzl
 // would be a new dependency, and the system's tar or unzip cannot open a zip on every Linux.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { crc32, inflateRawSync } from 'node:zlib';
 
 // One place to bump: the release, its asset and the asset's SHA-256, recorded from the downloaded war
@@ -26,6 +28,10 @@ export const PRUNED = Object.freeze([
 const STAMP = '.hive-drawio';
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const SKIP_ENV = 'HIVE_SKIP_DRAWIO';
+// older than any download can run: its holder is gone, whatever process now has its pid
+const LOCK_STALE_MS = DOWNLOAD_TIMEOUT_MS + 60 * 1000;
+const LOCK_POLL_MS = 200;
+const LOCK_DENIALS = 10;
 const EOCD = 0x06054b50;
 const ZIP64_LOCATOR = 0x07064b50;
 const CENTRAL = 0x02014b50;
@@ -145,20 +151,160 @@ function readStamp(target) {
 // 50 MB fits in memory and needs no temp file to clean up; fetch follows GitHub's redirect to the asset host
 async function downloadWar(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) }); // a stalled connection must not hang install or build
-  if (!res.ok) fail(`GET ${url} answered ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`); // the URL is already in the message this is wrapped in
   return Buffer.from(await res.arrayBuffer());
 }
 
-/** vendor/drawio/ under root holds the pinned webapp, pruned: downloaded only when its stamp does not name the pin. */
-export async function fetchDrawio({ root, env = process.env, download = downloadWar, pin = DRAWIO_PIN }) {
+/** The folder every checkout of the machine shares the downloaded war in. */
+export function drawioCacheDir(platform, env, home) {
+  const path = platform === 'win32' ? win32 : posix;
+  const absolute = (value) => (value && path.isAbsolute(value) ? value : undefined);
+  const own = () => {
+    if (platform === 'darwin') return path.join(home, 'Library', 'Caches');
+    if (platform === 'win32') return absolute(env.LOCALAPPDATA) ?? path.join(home, 'AppData', 'Local');
+    return path.join(home, '.cache');
+  };
+  return path.join(absolute(env.XDG_CACHE_HOME) ?? own(), 'agent-hive', 'drawio');
+}
+
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const warnCache = (error) => console.warn(`draw.io: the download cache is not used (${error.message})`);
+
+// a single line, since it is all the install's output says about it
+function downloadError(url, error) {
+  // Node's fetch says only "fetch failed": the reason is in its cause
+  const reason = String(error?.cause?.message || error?.cause?.code || error?.message || error).replace(/\s*[\r\n]+\s*/g, ' ');
+  return new Error(`draw.io: could not download ${url} (${reason}); set ${SKIP_ENV}=1 to install without it`, { cause: error });
+}
+
+async function downloadPinned(download, pin) {
+  let war;
+  try {
+    war = await download(pin.url);
+  } catch (error) {
+    throw downloadError(pin.url, error);
+  }
+  const got = digest(war);
+  if (got !== pin.sha256) fail(`SHA-256 ${got} does not match the pinned ${pin.sha256}`);
+  return war;
+}
+
+// Any unreadable or altered entry is a miss: the lock and the store are what report a cache that does not work
+function readCached(file, sha256) {
+  try {
+    const war = readFileSync(file);
+    return digest(war) === sha256 ? war : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== 'ESRCH'; // EPERM: alive, another user's
+  }
+}
+
+// ponytail: two waiters can both drop a stale lock, the second one dropping the first one's new lock: the worst is a double download,
+// never a bad entry, since each stores by rename. An exclusive takeover would need a second lock
+function dropStaleLock(lock) {
+  let pid;
+  let age;
+  try {
+    age = Date.now() - statSync(lock).mtimeMs;
+    pid = Number(readFileSync(lock, 'utf8'));
+  } catch {
+    if (age === undefined) return; // released meanwhile
+  }
+  // no pid yet is a holder still writing it, so only its age makes it stale
+  const dead = Number.isInteger(pid) && pid > 0 && !isAlive(pid);
+  if (dead || age > LOCK_STALE_MS) rmSync(lock, { force: true });
+}
+
+// The war from the cache, or the lock that says this process is the one to download it
+async function cachedOrLock(file, sha256) {
+  const lock = `${file}.lock`;
+  mkdirSync(dirname(file), { recursive: true });
+  let denials = 0;
+  for (;;) {
+    const war = readCached(file, sha256);
+    if (war) return { war };
+    try {
+      writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      const late = readCached(file, sha256); // stored between the read above and the lock
+      if (late) unlock(lock);
+      return late ? { war: late } : { lock };
+    } catch (error) {
+      // Windows answers EPERM or EBUSY for a file still being deleted; one that stays is a folder that cannot be written
+      if (['EPERM', 'EBUSY'].includes(error.code)) denials += 1;
+      else if (error.code !== 'EEXIST') throw error;
+      if (denials >= LOCK_DENIALS) throw error;
+    }
+    dropStaleLock(lock);
+    await sleep(LOCK_POLL_MS);
+  }
+}
+
+// only this process's own; one left behind is dropped by its dead pid
+function unlock(lock) {
+  try {
+    if (readFileSync(lock, 'utf8') === String(process.pid)) rmSync(lock, { force: true });
+  } catch {
+    // never a reason to fail an install
+  }
+}
+
+function store(file, war) {
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temp, war);
+    renameSync(temp, file);
+  } catch (error) {
+    warnCache(error);
+    try {
+      rmSync(temp, { force: true });
+    } catch {
+      // the warning above already says the cache does not work
+    }
+  }
+}
+
+// The verified war: from the cache, else downloaded by one of the installs running and stored for the others
+async function pinnedWar(cache, pin, download) {
+  const file = join(cache, `${pin.version}-${pin.sha256}.war`);
+  let found;
+  try {
+    found = await cachedOrLock(file, pin.sha256);
+  } catch (error) {
+    warnCache(error);
+    return downloadPinned(download, pin);
+  }
+  if (found.war) return found.war;
+  try {
+    const war = await downloadPinned(download, pin);
+    store(file, war);
+    return war;
+  } finally {
+    unlock(found.lock);
+  }
+}
+
+/** vendor/drawio/ under root holds the pinned webapp, pruned: filled from the cache, or downloaded, when its stamp does not name the pin. */
+export async function fetchDrawio({ root, env = process.env, download = downloadWar, pin = DRAWIO_PIN, cache = drawioCacheDir(process.platform, env, homedir()) }) {
   if (env[SKIP_ENV] === '1') return; // the test lanes: no network and no 50 MB per lane
   const target = join(root, 'vendor', 'drawio');
   const stamp = `${pin.version} ${pin.sha256}`;
   if (readStamp(target) === stamp) return;
-  const war = await download(pin.url);
-  const got = createHash('sha256').update(war).digest('hex');
-  if (got !== pin.sha256) fail(`SHA-256 ${got} does not match the pinned ${pin.sha256}`);
-  install(target, prunedEntries(readZip(war)), stamp);
+  install(target, prunedEntries(readZip(await pinnedWar(cache, pin, download))), stamp);
 }
 
-if (import.meta.main) await fetchDrawio({ root: process.cwd() });
+/** What both entry points do with a failure: the message says what to do, a stack trace only buries it. */
+export function reportFailure(error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
+
+if (import.meta.main) await fetchDrawio({ root: process.cwd() }).catch(reportFailure);
