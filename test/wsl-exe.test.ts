@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { MachineError } from '../src/machine.js';
-import { CWD_WRAPPER, listDistros, wslArgv, wslEnv, wslExec, type WslDeps } from '../src/wsl/wsl-exe.js';
+import { CWD_WRAPPER, defaultDistro, listDistros, wslArgv, wslEnv, wslExec, type WslDeps } from '../src/wsl/wsl-exe.js';
 import { tempDir } from './temp-dir.js';
 
 const FAKE = fileURLToPath(new URL('./fake-wsl.js', import.meta.url));
@@ -63,6 +63,31 @@ test('listDistros with running asks wsl.exe -l --running -q, and the fake lists 
   assert.deepEqual(argv, [['wsl.exe', '-l', '--running', '-q']]);
   const both = deps({ env: { ...process.env, FAKE_WSL_DISTROS: 'Debian,Ubuntu', FAKE_WSL_RUNNING: 'Ubuntu' } });
   assert.deepEqual([await listDistros(both), await listDistros(both, { running: true })], [['Debian', 'Ubuntu'], ['Ubuntu']]);
+});
+
+test('listDistros drops a line that is no distro name, so a stub\'s help text printed with exit 0 is no distro (#1323)', async () => {
+  const printing = (text: string): WslDeps => ({ command: ['wsl.exe'], run: async () => ({ stdout: utf16(text), stderr: Buffer.alloc(0) }), env: {} });
+  assert.deepEqual(await listDistros(printing('Windows Subsystem for Linux is not installed.\r\nUsage:\r\n')), []);
+  assert.deepEqual(await listDistros(printing('There are no running distributions.\r\n'), { running: true }), []);
+  assert.deepEqual(await listDistros(printing('Debian\r\na line of text\r\nUbuntu-22.04\r\n')), ['Debian', 'Ubuntu-22.04']);
+});
+
+test('defaultDistro names the marked row of wsl.exe -l -v, whatever the header\'s language (#1323)', async () => {
+  const argv: string[][] = [];
+  const table = '  NOM             ÉTAT            VERSION\r\n  Ubuntu          Stopped         2\r\n* Ubuntu-24.04    Running         2\r\n';
+  const run1: WslDeps['run'] = async (file, args) => {
+    argv.push([file, ...args]);
+    return { stdout: utf16(table), stderr: Buffer.alloc(0) };
+  };
+  assert.equal(await defaultDistro({ command: ['wsl.exe'], run: run1, env: {} }), 'Ubuntu-24.04');
+  assert.deepEqual(argv, [['wsl.exe', '-l', '-v']]);
+  assert.equal(await defaultDistro(deps({ env: { ...process.env, FAKE_WSL_DISTROS: 'Debian,Ubuntu', FAKE_WSL_DEFAULT: 'Ubuntu' } })), 'Ubuntu');
+});
+
+test('defaultDistro is undefined with no marked row, a missing command or a failed run (#1323)', async () => {
+  assert.equal(await defaultDistro(withDistros('Debian')), undefined);
+  assert.equal(await defaultDistro(deps({ command: ['/no/such/wsl.exe'] })), undefined);
+  assert.equal(await defaultDistro(deps()), undefined);
 });
 
 test('wslExec runs the argv in the distro and answers its stdout (#939)', async () => {
