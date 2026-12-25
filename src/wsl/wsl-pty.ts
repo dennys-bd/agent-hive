@@ -2,11 +2,12 @@
 // by wsl.exe in a pty of the Hive's. The host cannot reach the distro's disk with node:fs, and the distro cannot read the host's paths, so
 // every path here is the distro's (machine.paths) and every value that is not one rides the env by name through WSLENV, never the argv.
 import { AGENTS } from '../agents.js';
+import { type AgentRole, CODEX_PLUGIN, machineCodexHome, machineRoles } from '../agents/codex-home.js';
 import { runners } from '../agents/registry.js';
 import type { AgentRun, McpServer } from '../agents/runner.js';
 import { claudeEnvLine, commandShimsEnvFile } from '../command-shim.js';
 import { PROMPTS_DIR } from '../hooks-settings.js';
-import type { Machine, MachinePty, RunSpec } from '../machine.js';
+import type { Machine, MachinePty, RunInputs, RunSpec } from '../machine.js';
 import { requirePlainName } from '../machine-local-pty.js';
 import type { Pty, PtyHost, SpawnPty } from '../pty-host.js';
 import { argvSafe, ptyCommand, runTmpDir } from '../spawn.js';
@@ -64,8 +65,32 @@ function distroPath(machine: Machine, spec: RunSpec): string {
   return [spec.env?.PATH ?? info.path, machine.paths.join(info.homedir, '.local', 'bin')].join(':');
 }
 
+interface PluginCopy { dir: string; roles: readonly AgentRole[] }
+
+// The distro's copy of the plugin and, for a run that names them, its agents (#1331): read there, before the synchronous launch, so a name, a
+// description, a role file and a body all come from one copy whose paths are the distro's
+async function pluginCopy(deps: WslPtyDeps, { workspace }: RunSpec, { id, run }: AgentSpec): Promise<PluginCopy> {
+  const dir = await deps.pluginDir(workspace, id);
+  const needsRoles = id === 'codex' || run.specializedAgent !== undefined;
+  return { dir, roles: needsRoles ? await machineRoles(deps.machine, dir) : [] };
+}
+
+// The server read the specialized agent from the host's render, where the plugin's folder is a host path (#1331): its words are taken again from
+// the distro's copy. Its name, tools and model hold no path
+function distroInputs(run: RunInputs, roles: readonly AgentRole[]): RunInputs {
+  const asked = run.specializedAgent;
+  if (asked === undefined) return run;
+  const role = roles.find((r) => `${CODEX_PLUGIN}:${r.name}` === asked.name);
+  if (role === undefined) throw new Error(`specialized agent ${asked.name} is no longer in the Hive plugin`); // launchRun's words
+  return { ...run, specializedAgent: { ...asked, description: role.description, instructions: role.instructions } };
+}
+
+// #1331: the run starts with no login shell, so a CODEX_HOME exported in ~/.profile reaches the helper and not the run, which would miss the
+// plugin and the login that are there
+const codexVars = (machine: Machine): Record<string, string> => ({ CODEX_HOME: machineCodexHome(machine.info(), machine.paths) });
+
 // The prompt, the MCP config (none when the runner has none, #927), the protocol, #800's env file and the runner's own files (#1330), all at the distro's paths
-function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyLaunch, pluginDir: string): Part {
+function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyLaunch, copy: PluginCopy): Part {
   const { machine, home, relayPort: port } = deps;
   const { ptyId, cwd } = spec;
   const runner = runners[agent.id];
@@ -79,8 +104,8 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   const protocol = protocolFile === undefined || spec.protocol === undefined ? {} : { protocolPath: protocolFile.path, protocolText: spec.protocol };
   // no lspPluginDir: a distro has no language servers in this cut (#944)
   const run: AgentRun = {
-    ...agent.run, ptyId, cwd, port, paths: machine.paths, runDir: runDirOf(deps, ptyId), hooksPath: home.hooksPath,
-    ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir, ...protocol,
+    ...distroInputs(agent.run, copy.roles), ptyId, cwd, port, paths: machine.paths, runDir: runDirOf(deps, ptyId), hooksPath: home.hooksPath,
+    ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir: copy.dir, ...(agent.id === 'codex' ? { roles: copy.roles } : {}), ...protocol,
   };
   const argv = agent.copy ? runner.copy(run, agent.copy.from, agent.copy.name) : runner.launch(run);
   if (argv === undefined) throw new Error(`${AGENTS[agent.id].label} cannot copy a session`);
@@ -90,7 +115,7 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   const ownFiles = runner.runFiles(run).map(({ path, content }): RunFile => ({ path, text: content })); // e.g. Copilot's protocol, under run.runDir
   const script: RunFile = { path: machine.paths.join(run.runDir, RUN_SCRIPT), text: ptyCommand(launch) };
   const files = [promptFile, mcpFile, protocolFile, envFile, script, ...ownFiles].filter((f): f is RunFile => f !== undefined);
-  const vars = { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run) };
+  const vars = { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run), ...(agent.id === 'codex' ? codexVars(machine) : {}) };
   return { start: ['sh', script.path], vars, path: `${home.commandShims}:${distroPath(machine, spec)}`, files };
 }
 
@@ -113,7 +138,7 @@ async function planRun(deps: WslPtyDeps, spec: RunSpec, tmp: string): Promise<Pl
   const base: PtyLaunch = { ptyId: spec.ptyId, slug: spec.slug, cwd: spec.cwd, port: deps.relayPort, ...(spec.terminal ? { terminal: true as const } : {}), ...(spec.run ? { run: spec.run } : {}) };
   const part: Part = spec.agent === undefined
     ? { start: ['sh', '-c', ptyCommand(base)], vars: {}, path: distroPath(deps.machine, spec), files: [] }
-    : agentPart(deps, spec, spec.agent, base, await deps.pluginDir(spec.workspace, spec.agent.id));
+    : agentPart(deps, spec, spec.agent, base, await pluginCopy(deps, spec, spec.agent));
   const env = wslEnv(runVars(deps, spec, tmp, part.vars), deps.hostEnv);
   const { file, args } = wslArgv(deps.command, deps.distro, ['env', `PATH=${part.path}`, ...part.start]);
   return { files: part.files, argv: [file, ...args], env };

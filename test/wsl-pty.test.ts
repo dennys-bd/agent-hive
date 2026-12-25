@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import type { Stats } from 'node:fs';
-import { posix } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, posix } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { marketplaceName } from '../src/agents/codex-home.js';
 import { runners } from '../src/agents/registry.js';
 import type { AgentRun, McpServer } from '../src/agents/runner.js';
-import { MachineError, type MachineFs, type RunInputs, type RunSpec } from '../src/machine.js';
+import { MachineError, type MachineFs, type MachineInfo, type RunInputs, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
 import { ptyCommand } from '../src/spawn.js';
 import { createWslPty, type WslPtyDeps, withoutConptyTitle } from '../src/wsl/wsl-pty.js';
-import { fakeMachine } from './fake-machine.js';
+import { fakeMachine, HOST_PATHS } from './fake-machine.js';
 import { fakePtys } from './fakes.js';
+import { tempDir } from './temp-dir.js';
 
 // The distro's paths are POSIX strings on purpose: the fake machine is linux and nothing here touches the host's disk
 const WSL = ['C:\\Windows\\System32\\wsl.exe'];
@@ -31,12 +34,17 @@ const HANDLERS = { onExit: (): void => {}, onError: (): void => {} };
 
 const stats = (dir: boolean): Stats => ({ isDirectory: () => dir, isFile: () => !dir }) as unknown as Stats;
 
+const agentFile = (name: string, body: string): string => `---\nname: ${name}\ndescription: ${name} works.\n---\n${body}\n`;
+const PLANNER_BODY = `Read ${PLUGIN}/skills/plan/SKILL.md`; // as the sync rewrites it
+const AGENT_FILES: Record<string, string> = { 'designer.md': agentFile('designer', 'Design.'), 'planner.md': agentFile('planner', PLANNER_BODY) };
+
 // An in-memory distro disk: the folders that exist, what was written and removed
 function distroDisk() {
   const dirs = new Set([CWD]);
   const files = new Map<string, string>();
   const removed: string[] = [];
   const writes = new Map<string, { mode: unknown; flag: unknown; afterRm: boolean }>();
+  const plugin = new Map(Object.entries(AGENT_FILES).map(([name, text]) => [`${PLUGIN}/agents/${name}`, text])); // the copy the sync made; not a file of the run
   const fs: Partial<MachineFs> = {
     stat: async (p) => {
       if (!dirs.has(p)) throw new MachineError(`ENOENT ${p}`, { code: 'ENOENT' });
@@ -49,12 +57,22 @@ function distroDisk() {
       files.set(p, String(data));
     },
     rm: async (p) => { removed.push(p); files.delete(p); dirs.delete(p); },
+    readdir: (async (p: string) => {
+      const names = [...plugin.keys()].filter((file) => file.startsWith(`${p}/`)).map((file) => file.slice(p.length + 1));
+      if (names.length === 0) throw new MachineError(`ENOENT ${p}`, { code: 'ENOENT' });
+      return names;
+    }) as unknown as MachineFs['readdir'],
+    readFile: (async (p: string) => {
+      const text = plugin.get(p);
+      if (text === undefined) throw new MachineError(`ENOENT ${p}`, { code: 'ENOENT' });
+      return text;
+    }) as unknown as MachineFs['readFile'],
   };
-  return { dirs, files, removed, writes, fs };
+  return { dirs, files, plugin, removed, writes, fs };
 }
 
-function setup(over: Partial<WslPtyDeps> = {}, disk = distroDisk()) {
-  const machine = fakeMachine({ fs: disk.fs, info: { platform: 'linux', homedir: DISTRO_HOME, tmpdir: '/tmp', path: '/usr/bin:/bin' } });
+function setup(over: Partial<WslPtyDeps> = {}, disk = distroDisk(), facts: Partial<MachineInfo> = {}) {
+  const machine = fakeMachine({ env: {}, fs: disk.fs, info: { platform: 'linux', homedir: DISTRO_HOME, tmpdir: '/tmp', path: '/usr/bin:/bin', ...facts } });
   const fake = fakePtys();
   const deps: WslPtyDeps = {
     command: WSL, distro: DISTRO, machine, ptys: createPtyHost(fake.spawnPty), home: HOME, relayPort: RELAY, secret: SECRET,
@@ -224,6 +242,82 @@ test('a line longer than Windows takes in a command line starts as a short one (
   await pty.spawn(agentSpec({ agent: { id: 'claude', run: { ...RUN, extraArgs: ['x'.repeat(45_000)] } } }), HANDLERS).started;
   assert.ok((disk.files.get(RUN_SH) ?? '').length > 45_000);
   assert.ok((fake.ptys[0]?.args.join(' ').length ?? Number.POSITIVE_INFINITY) < 2_000);
+});
+
+const codexSpec = (run: Partial<RunInputs> = {}, more: Partial<RunSpec> = {}): RunSpec =>
+  agentSpec({ agent: { id: 'codex', run: { ...RUN, ...run } }, protocol: 'End with hive_done.', ...more });
+// The key of every -c pair of a line, in order. A marketplace is named after its folder's hash, which differs between two machines
+const keysOf = (line: string): string[] => [...line.matchAll(/ -c '([^=']+)=/g)].map((m) => (m[1] ?? '').replace(/agent-hive-[0-9a-f]{8}/, 'agent-hive'));
+
+test('a Codex run in a distro has a local run\'s -c keys, in the same order, and names the distro\'s paths alone (#1331)', async (t) => {
+  const folder = await tempDir(t, 'codex-local-');
+  await mkdir(join(folder, 'agents'));
+  await Promise.all(Object.entries(AGENT_FILES).map(([name, text]) => writeFile(join(folder, 'agents', name), text)));
+  const local: AgentRun = { ...RUN, ptyId: 'P1', cwd: '/repo', port: 4242, paths: HOST_PATHS, runDir: '/t/runs/P1', hooksPath: '/h/hooks.json', pluginDir: folder, protocolText: 'End with hive_done.' };
+  const localLine = ptyCommand({ ptyId: 'P1', slug: 'hive-1-task', cwd: '/repo', port: 4242, agent: { command: 'codex', argv: runners.codex.launch(local) } });
+  const { disk, pty } = setup();
+  await pty.spawn(codexSpec(), HANDLERS).started;
+  const line = disk.files.get(RUN_SH) ?? '';
+  assert.deepEqual(keysOf(line), keysOf(localLine));
+  assert.ok(keysOf(line).includes('agents.hive:planner'), keysOf(line).join(' '));
+  assert.ok(line.includes(`plugins.hive@${marketplaceName(PLUGIN)}.enabled=true`), 'the marketplace of the folder the sync copied to');
+  assert.ok(line.includes(`agents.hive:planner={description="planner works.",config_file="${ROOT}/plugins/.codex/acme/planner.toml"}`), line);
+  assert.ok(line.includes(`projects={"${CWD}"=`));
+  assert.doesNotMatch(line, /[A-Za-z]:\\/);
+});
+
+test('a Codex run gets the CODEX_HOME its plugin copy went to, by name, over the workspace\'s own; a claude run gets none (#1331)', async () => {
+  const cases: [Partial<MachineInfo>, string][] = [[{}, `${DISTRO_HOME}/.codex`], [{ codexHome: '/srv/codex' }, '/srv/codex']];
+  for (const [facts, expected] of cases) {
+    const { fake, pty } = setup({}, distroDisk(), facts);
+    await pty.spawn(codexSpec({}, { env: { CODEX_HOME: '/mine' } }), HANDLERS).started;
+    const env = fake.ptys[0]?.options.env ?? {};
+    assert.equal(env.CODEX_HOME, expected);
+    assert.ok(String(env.WSLENV).split(':').includes('CODEX_HOME'));
+  }
+  const claude = setup();
+  await claude.pty.spawn(agentSpec(), HANDLERS).started;
+  assert.equal(claude.fake.ptys[0]?.options.env.CODEX_HOME, undefined);
+});
+
+test('a Codex copy forks through the same file (#1331)', async () => {
+  const { disk, fake, pty } = setup();
+  await pty.spawn(codexSpec({}, { agent: { id: 'codex', run: RUN, copy: { from: 'S0' } } }), HANDLERS).started;
+  const line = disk.files.get(RUN_SH) ?? '';
+  assert.ok(line.includes(`'codex' 'fork' 'S0' -c '`), line);
+  assert.deepEqual(fake.ptys[0]?.args.slice(5), ['sh', RUN_SH]);
+});
+
+// What the server hands over: read from the host's render, where the plugin's folder is a Windows path
+const HOST_PLANNER = { name: 'hive:planner', description: 'host words', instructions: 'Read C:\\h\\plugins\\acme/skills/plan/SKILL.md', tools: ['Read'], model: 'sonnet' };
+
+test('a run as a specialized agent carries the distro copy\'s words and body, never the host\'s, and keeps its tools and model (#1331)', async () => {
+  for (const id of ['codex', 'claude'] as const) {
+    const { disk, pty } = setup();
+    await pty.spawn(agentSpec({ agent: { id, run: { ...RUN, specializedAgent: HOST_PLANNER } } }), HANDLERS).started;
+    const line = disk.files.get(RUN_SH) ?? '';
+    assert.ok(line.includes(PLANNER_BODY), `${id}: ${line}`);
+    assert.ok(!line.includes('host words') && !line.includes('C:'), id);
+    if (id === 'claude') assert.ok(line.includes('--tools=Read') && line.includes('"model":"sonnet"'), line);
+  }
+});
+
+test('a 45,000-character agent body stays off the command line (#1331)', async () => {
+  const disk = distroDisk();
+  disk.plugin.set(`${PLUGIN}/agents/planner.md`, agentFile('planner', 'x'.repeat(45_000)));
+  const { fake, pty } = setup({}, disk);
+  await pty.spawn(codexSpec({ specializedAgent: HOST_PLANNER }), HANDLERS).started;
+  assert.ok((disk.files.get(RUN_SH) ?? '').length > 45_000);
+  assert.ok((fake.ptys[0]?.args.join(' ').length ?? Number.POSITIVE_INFINITY) < 2_000);
+});
+
+test('an agent the copy lacks, or a copy that cannot be read, rejects started with nothing written (#1331)', async () => {
+  const gone = setup();
+  const spec = agentSpec({ agent: { id: 'claude', run: { ...RUN, specializedAgent: { ...HOST_PLANNER, name: 'hive:gone' } } } });
+  await assert.rejects(gone.pty.spawn(spec, HANDLERS).started, /hive:gone/);
+  const unread = setup({ pluginDir: async () => '/nowhere' });
+  await assert.rejects(unread.pty.spawn(codexSpec(), HANDLERS).started, { code: 'ENOENT' });
+  for (const { disk, fake } of [gone, unread]) assert.deepEqual([disk.files.size, disk.dirs.size, fake.ptys.length], [0, 1, 0]);
 });
 
 test('a lent value named WSLENV or Path rejects started and leaves nothing on the disk', async () => {
