@@ -19,8 +19,11 @@ const infoWith = (workspaces: ReturnType<typeof ws>[]): SettingsInfo => ({
   },
 });
 
-const LOCAL: MachineStatus = { id: 'local', status: 'ready' };
-const readyDistro = (extra: Partial<MachineStatus> = {}): MachineStatus => ({ id: 'wsl:Ubuntu', status: 'ready', agents: [{ agent: 'claude', available: true, loggedIn: true }], gh: true, ...extra });
+const LOCAL: MachineStatus = { id: 'local', status: 'ready', used: true, lacks: [] };
+const readyDistro = (extra: Partial<MachineStatus> = {}): MachineStatus => ({
+  id: 'wsl:Ubuntu', status: 'ready', used: true, lacks: [], tools: [{ tool: 'gh', available: true }],
+  agents: [{ agent: 'claude', available: true }], logins: { claude: { loggedIn: true }, gh: { loggedIn: true } }, ...extra,
+});
 let machines: unknown = { machines: [LOCAL] };
 const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
   const url = String(input);
@@ -91,9 +94,10 @@ test.each([
   ['en', { status: 'stopped' }, 'Ubuntu is stopped: run wsl -d Ubuntu on Windows'],
   ['en', { status: 'node_old' }, 'Node is older than 24: update it inside Ubuntu'],
   ['en', { status: 'helper_failed' }, 'Ubuntu cannot be reached (helper_failed)'],
-  ['en', { agents: [{ agent: 'claude', available: false }] }, 'claude is not installed: install it inside Ubuntu'],
-  ['en', { agents: [{ agent: 'claude', available: true, loggedIn: false }] }, 'agent claude is not logged in on Ubuntu: run claude inside the distro and log in'],
-  ['en', { gh: false }, 'gh is missing or not logged in: install it and run gh auth login inside Ubuntu'],
+  ['en', { agents: [{ agent: 'claude', available: false }], logins: {} }, 'claude is not installed: install it inside Ubuntu'],
+  ['en', { logins: { claude: { loggedIn: false } } }, 'agent claude is not logged in on Ubuntu: run claude inside the distro and log in'],
+  ['en', { tools: [{ tool: 'gh', available: false }] }, 'gh is missing or not logged in: install it and run gh auth login inside Ubuntu'],
+  ['en', { logins: { gh: { loggedIn: false } } }, 'gh is missing or not logged in: install it and run gh auth login inside Ubuntu'],
 ] as const)('a distro line in %s for %j', async (lang, extra, line) => {
   machines = { machines: [LOCAL, readyDistro(extra as Partial<MachineStatus>)] };
   setLanguage(lang);
@@ -104,6 +108,14 @@ test.each([
 
 test('a ready distro with nothing missing shows no line, and neither does the local machine', async () => {
   machines = { machines: [LOCAL, readyDistro()] };
+  render(<Settings info={infoWith([ws('hive', 'wsl:Ubuntu')])} onSaved={vi.fn()} />);
+  await userEvent.setup().click(screen.getByRole('button', { name: t('settings.section.workspaces') }));
+  await screen.findByRole('combobox', { name: t('settings.workspaces.machine') });
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+test('a distro that was not read shows no line (#1324)', async () => {
+  machines = { machines: [LOCAL, { id: 'wsl:Ubuntu', status: 'not_checked', used: false, lacks: [] }] };
   render(<Settings info={infoWith([ws('hive', 'wsl:Ubuntu')])} onSaved={vi.fn()} />);
   await userEvent.setup().click(screen.getByRole('button', { name: t('settings.section.workspaces') }));
   await screen.findByRole('combobox', { name: t('settings.workspaces.machine') });

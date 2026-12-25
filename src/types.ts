@@ -1229,20 +1229,18 @@ export interface MachineLack {
   url: string; // the tool's page
 }
 
-/** An agent on one machine as GET /machines reports it (#946): loggedIn is checked on a distro only, and is absent on local and when a
- *  Claude account is selected (its token rides in the run's env). */
-export interface MachineAgent extends AgentAvailability {
-  loggedIn?: boolean;
-}
-
-/** One machine as GET /machines reports it (#946). */
+/** One machine as GET /machines reports it (#946, #1324). A member that is absent was not read, which never means missing. */
 export interface MachineStatus {
   id: MachineId; // 'local' or 'wsl:<distro>'
-  /** 'ready'; 'stopped' for a distro that is not running; else the MachineError reason (node_missing, node_old, helper_failed, distro_missing, ...) */
+  /** 'ready'; 'stopped' for a distro that is not running; 'not_checked' for a running one no workspace uses; else the MachineError reason
+   *  (node_missing, node_old, helper_failed, distro_missing, ...) */
   status: string;
-  wslVersion?: 1 | 2 | null; // a running distro's only
-  agents?: MachineAgent[]; // absent when the machine is not ready
-  gh?: boolean; // a ready distro's only
+  used: boolean; // a saved workspace names this machine
+  wslVersion?: 1 | 2 | null; // a distro that was read
+  tools?: MachineTool[]; // absent also when the read failed
+  agents?: AgentAvailability[]; // a distro whose helper cannot start has them too
+  logins?: { claude?: MachineLogin; gh?: MachineLogin }; // a ready machine's; a key is absent when it was not checked: no CLI, or an account chosen
+  lacks: MachineLack[]; // [] when nothing was read
 }
 
 /** What the host has beside its machines (#1323): both absent off win32. */

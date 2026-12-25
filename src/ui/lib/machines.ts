@@ -3,7 +3,7 @@ import type { MessageKey } from '../i18n.js';
 import { getJson } from './api.js';
 import { LOCAL_MACHINE, type MachineId, type MachineStatus, WSL_MACHINE_PREFIX } from '../../types.js';
 
-const LOCAL_ONLY: readonly MachineStatus[] = [{ id: LOCAL_MACHINE, status: 'ready' }];
+const LOCAL_ONLY: readonly MachineStatus[] = [{ id: LOCAL_MACHINE, status: 'ready', used: false, lacks: [] }];
 const AGENT = 'claude'; // the one agent a workspace's worker needs on a distro
 
 /** A copy line of a distro's problems: its i18n key and params. */
@@ -31,16 +31,18 @@ export function useMachines(): readonly MachineStatus[] | undefined {
 
 export const distroOf = (id: MachineId): string => id.slice(WSL_MACHINE_PREFIX.length);
 
-/** What stops a worker on this distro, one line each; none for the local machine, an unlisted one or a ready distro with nothing missing. */
+/** What stops a worker on this distro, one line each; none for the local machine, an unlisted one, one that was not read (#1324) or a ready
+ *  distro with nothing missing. */
 export function machineProblems(machine: MachineStatus | undefined): MachineProblem[] {
-  if (machine === undefined || machine.id === LOCAL_MACHINE) return [];
+  if (machine === undefined || machine.id === LOCAL_MACHINE || machine.status === 'not_checked') return [];
   const distro = distroOf(machine.id);
   if (machine.status === 'stopped' || machine.status === 'node_missing' || machine.status === 'node_old') return [{ key: `machine.status.${machine.status}` as const, vars: { distro } }];
   if (machine.status !== 'ready') return [{ key: 'machine.status.unreachable' as const, vars: { distro, reason: machine.status } }];
-  const claude = machine.agents?.find((a) => a.agent === AGENT);
+  const hasNoAgent = machine.agents?.some((a) => a.agent === AGENT && !a.available) ?? false;
+  const hasNoGh = machine.tools?.some((tool) => tool.tool === 'gh' && !tool.available) ?? false;
   return [
-    ...(claude?.available === false ? [{ key: 'machine.status.noAgent' as const, vars: { distro, agent: AGENT } }] : []),
-    ...(claude?.available !== false && claude?.loggedIn === false ? [{ key: 'machine.agentLoggedOut' as const, vars: { agent: AGENT, machine: distro } }] : []),
-    ...(machine.gh === false ? [{ key: 'machine.status.noGh' as const, vars: { distro } }] : []),
+    ...(hasNoAgent ? [{ key: 'machine.status.noAgent' as const, vars: { distro, agent: AGENT } }] : []),
+    ...(!hasNoAgent && machine.logins?.claude?.loggedIn === false ? [{ key: 'machine.agentLoggedOut' as const, vars: { agent: AGENT, machine: distro } }] : []),
+    ...(hasNoGh || machine.logins?.gh?.loggedIn === false ? [{ key: 'machine.status.noGh' as const, vars: { distro } }] : []),
   ];
 }
