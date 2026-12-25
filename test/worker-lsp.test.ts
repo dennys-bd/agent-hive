@@ -100,11 +100,12 @@ test('renderWorkerLsp follows each language\'s server scope: a workspace outside
 });
 
 test('settles: a server\'s installed, absent, failed or requires state rewrites the plugins; an installing tick and a syntax package do not (#803)', () => {
-  const pyright = { kind: 'server', id: 'pyright' } as const;
+  const pyright = { kind: 'server', id: 'pyright', machine: 'local' } as const;
   const settled = [{ state: 'installed', version: '1' }, { state: 'absent' }, { state: 'failed', version: '1', step: 'npm', log: '' }, { state: 'requires', tool: 'node' }] as const;
   for (const state of settled) assert.equal(settles({ ...pyright, state }), true, state.state);
   assert.equal(settles({ ...pyright, state: { state: 'installing', percent: 40 } }), false);
-  assert.equal(settles({ kind: 'syntax', id: 'vscode.go', state: { state: 'installed', version: '1' } }), false);
+  assert.equal(settles({ kind: 'syntax', id: 'vscode.go', machine: 'local', state: { state: 'installed', version: '1' } }), false);
+  assert.equal(settles({ kind: 'server', id: 'pyright', machine: 'wsl:Debian', state: { state: 'installed', version: '1' } }), false, 'a distro\'s server changes nothing the host\'s runs launch (#1346)');
 });
 
 const TWO = [{ name: WORKSPACE, path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }, { name: 'site', path: '/site', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }];

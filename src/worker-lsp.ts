@@ -14,7 +14,7 @@ import { type Arch, inScope, LANGUAGES, type Launch, lspLanguageId, runtimeTools
 import type { Logger } from './log.js';
 import { LSP_MUX_JS, type MuxChecker, type MuxManifest, muxManifestName } from './lsp-mux-manifest.js';
 import { replaceFile } from './replace-file.js';
-import { AGENT_IDS, type Config, type EditorConfig, type EditorInstallEvent, type LanguageId, type State, type Worker, type Workspace } from './types.js';
+import { AGENT_IDS, type Config, type EditorConfig, type EditorInstallEvent, type LanguageId, LOCAL_MACHINE, type State, type Worker, type Workspace } from './types.js';
 import { runners } from './agents/registry.js';
 import type { LspServerEntry } from './agents/runner.js';
 
@@ -152,7 +152,7 @@ export const serverNames = ({ servers, manifests }: WorkerLspFiles): string[] =>
 
 /** Whether an install event changes what the workers' plugins can launch (#803): a server's settled state, never an installing tick nor a
  * syntax package. */
-export const settles = (event: EditorInstallEvent): boolean => event.kind === 'server' && event.state.state !== 'installing';
+export const settles = (event: EditorInstallEvent): boolean => event.kind === 'server' && event.machine === LOCAL_MACHINE && event.state.state !== 'installing';
 
 export const LSP_DIR = 'lsp'; // <home>/lsp/<workspace>: the workers' language-server plugins (#803)
 const DIR_MODE = 0o700; // under the home, this user's only

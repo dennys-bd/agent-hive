@@ -49,7 +49,8 @@ async function ensureDir(machine: Machine, path: string, mode: number): Promise<
   await machine.fs.chmod(path, mode);
 }
 
-const distroRoot = (distro: Machine): string => distro.paths.join(distro.info().homedir, ...HOME_PARTS);
+/** The Hive's folder in the distro. The machine must have answered once: before its first hello info() throws. */
+export const distroRoot = (distro: Machine): string => distro.paths.join(distro.info().homedir, ...HOME_PARTS);
 const distroHooksPath = (distro: Machine): string => distro.paths.join(distroRoot(distro), 'hooks.json');
 
 function checkedWord(word: string): string {

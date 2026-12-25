@@ -65,7 +65,7 @@ export async function machinesAnswer(deps: MachineRouteDeps, check?: { machine?:
 }
 
 /** Why the machine a request names cannot be read, from a fresh listing; undefined for none and for local, which every check reads. Shared
- *  with a distro's installs (#1338), so both say it in the same words and neither wakes a stopped distro. */
+ *  with a distro's installs (#1338) and its editor installs (#1346), so all say it in the same words and none wakes a stopped distro. */
 export async function distroRefusal({ platform, wsl, language }: Pick<MachineRouteDeps, 'platform' | 'wsl' | 'language'>, machine: unknown): Promise<Refusal | undefined> {
   if (machine === undefined || machine === LOCAL_MACHINE) return undefined;
   if (typeof machine !== 'string') return { status: HTTP_BAD_REQUEST, message: 'machine must be a string' };

@@ -53,7 +53,8 @@ export const LANGUAGES: readonly LanguageDef[] = [
   lang('other', '.vue .graphql'),
 ];
 
-const MAC_ARCH: Record<Arch, string> = { arm64: 'aarch64', x64: 'x86_64' }; // rust-analyzer's and taplo's names for the two Macs
+// rust-analyzer's, taplo's and ruff's names for the two arches, on a Mac and on Linux
+const UNAME_ARCH: Record<Arch, string> = { arm64: 'aarch64', x64: 'x86_64' };
 
 // A path under the install folder with the platform's separator (#635): no node:path here, since the page bundles this file
 const under = (at: Installed, ...parts: string[]): string => [at.dir, ...parts].join(at.platform === 'win32' ? '\\' : '/');
@@ -69,9 +70,10 @@ const npm = (id: ServerId, packages: string[], binaries: string[], args: string[
 });
 /** One platform's release of a GitHub binary: its asset, and where its archive puts the binary, with / (a lone .gz goes to bin/<binary>). */
 interface Release { asset(version: string, arch: Arch): string; path(version: string, arch: Arch): string }
-// darwin's release, or win32's x64 one whatever the arch (#635: Windows on arm64 runs x64 binaries); ruff's folder names the Mac's arch (#782)
-const github = (id: ServerId, repo: string, mac: Release, win: Release, args: string[] = []): ServerDef => {
-  const of = (platform: NodeJS.Platform): Release => (platform === 'win32' ? win : mac);
+// darwin's release, win32's x64 one whatever the arch (#635: Windows on arm64 runs x64 binaries), or linux's (#1346), which every other
+// platform gets too; ruff's folder names the arch (#782). An asset upstream does not publish is ''
+const github = (id: ServerId, repo: string, releases: { mac: Release; win: Release; linux: Release }, args: string[] = []): ServerDef => {
+  const of = (platform: NodeJS.Platform): Release => (platform === 'win32' ? releases.win : platform === 'darwin' ? releases.mac : releases.linux);
   return {
     id, install: 'github', source: repo, binaries: [id], args,
     asset: (version, arch, platform) => of(platform).asset(version, arch),
@@ -82,25 +84,33 @@ const github = (id: ServerId, repo: string, mac: Release, win: Release, args: st
 const system = (id: ServerId, tool: string, args: string[]): ServerDef => ({
   id, install: 'system', source: tool, requires: tool, binaries: [tool], args, launch: () => ({ command: tool, args }),
 });
-const TFLINT_ARCH: Record<Arch, string> = { arm64: 'arm64', x64: 'amd64' };
+const GO_ARCH: Record<Arch, string> = { arm64: 'arm64', x64: 'amd64' };
 
 export const SERVERS: readonly ServerDef[] = [
   // typescript 7 ships no tsserver, and the server refuses to start without one: stay on 6
   npm('typescript-language-server', ['typescript-language-server', 'typescript@6'], ['typescript-language-server'], ['--stdio']),
   npm('pyright', ['pyright'], ['pyright-langserver'], ['--stdio']),
   { id: 'gopls', install: 'toolchain', source: 'golang.org/x/tools/gopls', requires: 'go', binaries: ['gopls'], args: [], launch: (at) => ({ command: under(at, 'bin', at.platform === 'win32' ? 'gopls.exe' : 'gopls'), args: [] }) },
-  github('rust-analyzer', 'rust-lang/rust-analyzer',
-    { asset: (_v, arch) => `rust-analyzer-${MAC_ARCH[arch]}-apple-darwin.gz`, path: () => 'bin/rust-analyzer' },
-    { asset: () => 'rust-analyzer-x86_64-pc-windows-msvc.zip', path: () => 'rust-analyzer.exe' }),
-  github('clangd', 'clangd/clangd',
-    { asset: (v) => `clangd-mac-${v}.zip`, path: (v) => `clangd_${v}/bin/clangd` },
-    { asset: (v) => `clangd-windows-${v}.zip`, path: (v) => `clangd_${v}/bin/clangd.exe` }),
-  github('lua-language-server', 'LuaLS/lua-language-server',
-    { asset: (v, arch) => `lua-language-server-${v}-darwin-${arch}.tar.gz`, path: () => 'bin/lua-language-server' },
-    { asset: (v) => `lua-language-server-${v}-win32-x64.zip`, path: () => 'bin/lua-language-server.exe' }),
-  github('taplo', 'tamasfe/taplo',
-    { asset: (_v, arch) => `taplo-darwin-${MAC_ARCH[arch]}.gz`, path: () => 'bin/taplo' },
-    { asset: () => 'taplo-windows-x86_64.gz', path: () => 'bin/taplo.exe' }, ['lsp', 'stdio']),
+  github('rust-analyzer', 'rust-lang/rust-analyzer', {
+    mac: { asset: (_v, arch) => `rust-analyzer-${UNAME_ARCH[arch]}-apple-darwin.gz`, path: () => 'bin/rust-analyzer' },
+    win: { asset: () => 'rust-analyzer-x86_64-pc-windows-msvc.zip', path: () => 'rust-analyzer.exe' },
+    linux: { asset: (_v, arch) => `rust-analyzer-${UNAME_ARCH[arch]}-unknown-linux-gnu.gz`, path: () => 'bin/rust-analyzer' }, // no musl build for arm64
+  }),
+  github('clangd', 'clangd/clangd', {
+    mac: { asset: (v) => `clangd-mac-${v}.zip`, path: (v) => `clangd_${v}/bin/clangd` },
+    win: { asset: (v) => `clangd-windows-${v}.zip`, path: (v) => `clangd_${v}/bin/clangd.exe` },
+    linux: { asset: (v, arch) => (arch === 'x64' ? `clangd-linux-${v}.zip` : ''), path: (v) => `clangd_${v}/bin/clangd` }, // published for x64 only
+  }),
+  github('lua-language-server', 'LuaLS/lua-language-server', {
+    mac: { asset: (v, arch) => `lua-language-server-${v}-darwin-${arch}.tar.gz`, path: () => 'bin/lua-language-server' },
+    win: { asset: (v) => `lua-language-server-${v}-win32-x64.zip`, path: () => 'bin/lua-language-server.exe' },
+    linux: { asset: (v, arch) => `lua-language-server-${v}-linux-${arch}.tar.gz`, path: () => 'bin/lua-language-server' },
+  }),
+  github('taplo', 'tamasfe/taplo', {
+    mac: { asset: (_v, arch) => `taplo-darwin-${UNAME_ARCH[arch]}.gz`, path: () => 'bin/taplo' },
+    win: { asset: () => 'taplo-windows-x86_64.gz', path: () => 'bin/taplo.exe' },
+    linux: { asset: (_v, arch) => `taplo-linux-${UNAME_ARCH[arch]}.gz`, path: () => 'bin/taplo' },
+  }, ['lsp', 'stdio']),
   npm('yaml-language-server', ['yaml-language-server'], ['yaml-language-server'], ['--stdio']),
   npm('bash-language-server', ['bash-language-server'], ['bash-language-server'], ['start']),
   npm('vscode-langservers-extracted', ['vscode-langservers-extracted'], ['vscode-html-language-server', 'vscode-css-language-server', 'vscode-json-language-server'], ['--stdio']),
@@ -108,12 +118,17 @@ export const SERVERS: readonly ServerDef[] = [
   npm('biome', ['@biomejs/biome'], ['biome'], ['lsp-proxy']),
   npm('eslint', ['vscode-langservers-extracted'], ['vscode-eslint-language-server'], ['--stdio']),
   npm('oxlint', ['oxlint'], ['oxlint'], ['--lsp']),
-  github('ruff', 'astral-sh/ruff',
-    { asset: (_v, arch) => `ruff-${MAC_ARCH[arch]}-apple-darwin.tar.gz`, path: (_v, arch) => `ruff-${MAC_ARCH[arch]}-apple-darwin/ruff` },
-    { asset: () => 'ruff-x86_64-pc-windows-msvc.zip', path: () => 'ruff.exe' }, ['server']),
-  github('tflint', 'terraform-linters/tflint',
-    { asset: (_v, arch) => `tflint_darwin_${TFLINT_ARCH[arch]}.zip`, path: () => 'tflint' },
-    { asset: () => 'tflint_windows_amd64.zip', path: () => 'tflint.exe' }, ['--langserver']),
+  github('ruff', 'astral-sh/ruff', {
+    mac: { asset: (_v, arch) => `ruff-${UNAME_ARCH[arch]}-apple-darwin.tar.gz`, path: (_v, arch) => `ruff-${UNAME_ARCH[arch]}-apple-darwin/ruff` },
+    win: { asset: () => 'ruff-x86_64-pc-windows-msvc.zip', path: () => 'ruff.exe' },
+    // musl: a static binary, so any distro runs it
+    linux: { asset: (_v, arch) => `ruff-${UNAME_ARCH[arch]}-unknown-linux-musl.tar.gz`, path: (_v, arch) => `ruff-${UNAME_ARCH[arch]}-unknown-linux-musl/ruff` },
+  }, ['server']),
+  github('tflint', 'terraform-linters/tflint', {
+    mac: { asset: (_v, arch) => `tflint_darwin_${GO_ARCH[arch]}.zip`, path: () => 'tflint' },
+    win: { asset: () => 'tflint_windows_amd64.zip', path: () => 'tflint.exe' },
+    linux: { asset: (_v, arch) => `tflint_linux_${GO_ARCH[arch]}.zip`, path: () => 'tflint' },
+  }, ['--langserver']),
   system('dart', 'dart', ['language-server', '--protocol=lsp']),
 ];
 
@@ -172,6 +187,14 @@ export const languagesOfServer = (id: ServerId): LanguageId[] => LANGUAGES.filte
 export function requiredTools(server: ServerDef): string[] {
   if (server.install === 'npm') return ['node', 'npm'];
   return server.install === 'toolchain' || server.install === 'system' ? [server.requires ?? server.source] : [];
+}
+
+/** The program a GitHub server's asset is unpacked with (#1346), by its name's end; undefined with no asset to unpack. */
+export function unpackTool(server: ServerDef, arch: Arch, platform: NodeJS.Platform): 'unzip' | 'tar' | 'gzip' | undefined {
+  const asset = server.asset?.('0', arch, platform) ?? ''; // the version never changes how the name ends
+  if (asset.endsWith('.zip')) return 'unzip';
+  if (asset.endsWith('.tar.gz')) return 'tar';
+  return asset.endsWith('.gz') ? 'gzip' : undefined;
 }
 
 /** What a server's process needs on PATH to run (#780): node for an npm one, its own tool for a system one (#782). */

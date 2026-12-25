@@ -22,12 +22,14 @@ const exists = (path: string): Promise<boolean> => stat(path).then(() => true, (
 
 const BINARY = '#!/bin/sh\necho server\n';
 const server = (id: ServerId) => ({ kind: 'server', id }) as const;
+// x64 on every lane: clangd publishes no Linux arm64 build (#1346)
+const ARCH = 'x64' as const;
 // The host's own tar and unzip (#635): PATH's, and Git's usr\bin on win32; no stub stands in for them
-const host = (t: TestContext, extra: Partial<InstallerDeps> = {}): Promise<Rig> => rig(t, [], { env: () => process.env, ...extra });
-const assetOf = (id: ServerId, version: string): string => serverDef(id).asset?.(version, 'arm64', process.platform) ?? '';
+const host = (t: TestContext, extra: Partial<InstallerDeps> = {}): Promise<Rig> => rig(t, [], { env: () => process.env, arch: ARCH, ...extra });
+const assetOf = (id: ServerId, version: string): string => serverDef(id).asset?.(version, ARCH, process.platform) ?? '';
 // Where the host's launch looks for the binary: what the archive must leave there
 const launchPath = (r: Rig, id: ServerId, version: string): string =>
-  serverDef(id).launch({ dir: editorDir(r.home, server(id)), arch: 'arm64', platform: process.platform, version }, id).command;
+  serverDef(id).launch({ dir: editorDir(r.home, server(id)), arch: ARCH, platform: process.platform, version }, id).command;
 
 // `id`'s latest release with the host's asset at /dl/<id>: by default an archive holding the binary at its launch path
 function release(r: Rig, id: ServerId, version: string, body?: (res: ServerResponse) => void): void {
@@ -161,4 +163,11 @@ test('a download that stalls ends with a stall error and installs nothing (#780)
   await r.installer.act(RA, 'install');
   assert.match(await failureOf(r, 'rust-analyzer'), /stalled/);
   assert.equal(await exists(editorDir(r.home, RA)), false);
+});
+
+test('a platform the server publishes no build for fails at the lookup, naming the platform (#1346)', async (t) => {
+  const r = await host(t, { arch: 'arm64', platform: 'linux' });
+  r.routes.set('/gh/repos/clangd/clangd/releases/latest', json({ tag_name: '21.1.0', assets: [] }));
+  await r.installer.act(server('clangd'), 'install');
+  assert.equal(await failureOf(r, 'clangd'), 'clangd/clangd 21.1.0 has no asset for linux arm64');
 });

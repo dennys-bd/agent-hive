@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHECKERS } from '../src/checkers.js';
 import { FORMATTERS } from '../src/formatters.js';
-import { type Arch, extensionOf, inScope, LANGUAGES, type Launch, languageOf, languagesOfServer, lspLanguageId, requiredTools, runtimeTools, type ServerDef, serverDef, SERVERS, serverFor, SYNTAXES } from '../src/languages.js';
+import { type Arch, extensionOf, inScope, LANGUAGES, type Launch, languageOf, languagesOfServer, lspLanguageId, requiredTools, runtimeTools, type ServerDef, serverDef, SERVERS, serverFor, SYNTAXES, unpackTool } from '../src/languages.js';
 import type { ServerId } from '../src/types.js';
 import { LANGUAGE_IDS, SERVER_IDS, SYNTAX_IDS } from '../src/types.js';
 
@@ -152,4 +152,28 @@ test('win32 launch paths join the folder with backslashes: the archive\'s .exe, 
   ]);
   assert.deepEqual(serverDef('biome').launch(at, 'biome'), { command: 'node', args: [`${W}\\node_modules\\@biomejs\\biome\\dist\\cli.js`, 'lsp-proxy'] });
   assert.deepEqual(serverDef('dart').launch(at, 'dart'), { command: 'dart', args: ['language-server', '--protocol=lsp'] });
+});
+
+// Checked against each repository's latest release on 2026-12-25 (#1346). clangd's Linux build is x64 only
+const LINUX_ASSET: Partial<Record<ServerId, Record<Arch, string>>> = {
+  'rust-analyzer': { arm64: 'rust-analyzer-aarch64-unknown-linux-gnu.gz', x64: 'rust-analyzer-x86_64-unknown-linux-gnu.gz' },
+  clangd: { arm64: '', x64: 'clangd-linux-21.1.0.zip' },
+  'lua-language-server': { arm64: 'lua-language-server-21.1.0-linux-arm64.tar.gz', x64: 'lua-language-server-21.1.0-linux-x64.tar.gz' },
+  taplo: { arm64: 'taplo-linux-aarch64.gz', x64: 'taplo-linux-x86_64.gz' },
+  ruff: { arm64: 'ruff-aarch64-unknown-linux-musl.tar.gz', x64: 'ruff-x86_64-unknown-linux-musl.tar.gz' },
+  tflint: { arm64: 'tflint_linux_arm64.zip', x64: 'tflint_linux_amd64.zip' },
+};
+
+test('on linux each GitHub server answers its Linux asset, and launches from where that archive puts it (#1346)', () => {
+  for (const { server, arch } of ROWS) assert.equal(server.asset?.(V, arch, 'linux'), LINUX_ASSET[server.id]?.[arch], `${server.id} ${arch}`);
+  const commandOf = (id: ServerId, arch: Arch): string => serverDef(id).launch({ dir: D, arch, platform: 'linux', version: V }, serverDef(id).binaries[0]).command;
+  const ids: ServerId[] = ['rust-analyzer', 'clangd', 'lua-language-server', 'taplo', 'tflint'];
+  assert.deepEqual(ids.map((id) => commandOf(id, 'x64')), [`${D}/bin/rust-analyzer`, `${D}/clangd_21.1.0/bin/clangd`, `${D}/bin/lua-language-server`, `${D}/bin/taplo`, `${D}/tflint`]);
+  assert.deepEqual(ARCHES.map((arch) => commandOf('ruff', arch)), [`${D}/ruff-aarch64-unknown-linux-musl/ruff`, `${D}/ruff-x86_64-unknown-linux-musl/ruff`]);
+});
+
+test('unpackTool names what the asset needs; no asset, or a server that is not a GitHub one, needs nothing (#1346)', () => {
+  const toolOf = (id: ServerId, arch: Arch = 'x64') => unpackTool(serverDef(id), arch, 'linux');
+  assert.deepEqual([toolOf('clangd'), toolOf('tflint'), toolOf('ruff'), toolOf('taplo')], ['unzip', 'unzip', 'tar', 'gzip']);
+  assert.deepEqual([toolOf('clangd', 'arm64'), toolOf('pyright'), toolOf('gopls'), toolOf('dart')], [undefined, undefined, undefined, undefined]);
 });
