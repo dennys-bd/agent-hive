@@ -4,7 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createServer, type HiveServer } from '../src/server.js';
-import type { Source, SourceItem, SourceTaskProps, Stage, Exec, OpenResult, Workspace, SettingsBody } from '../src/types.js';
+import type { Source, SourceItem, SourceTaskProps, Stage, Exec, OpenResult, Workspace, SettingsBody, AgentAvailability } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../src/types.js';
 import { worktreePath } from '../src/worktree.js';
 import { activityOf } from '../src/activities.js';
@@ -310,8 +310,9 @@ const loggedOut: Exec = async (file) => {
   return { stdout: '' };
 };
 
-test('a start on a distro whose claude is logged out answers 409 agent_logged_out naming the agent and the machine; a codex pick there, on its PATH, is 409 agent_unavailable; neither dispatches (#946)', async (t) => {
-  const two = await startTwo(t, {}, 0, STAGES, (local) => wslMachines(local, { X: fakeWsl('X', { exec: loggedOut }) }));
+test('a start on a distro whose claude is logged out answers 409 agent_logged_out naming the agent and the machine; a codex pick there, which its PATH lacks, is 409 agent_unavailable; neither dispatches (#946, #1330)', async (t) => {
+  const agents: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }];
+  const two = await startTwo(t, {}, 0, STAGES, (local) => wslMachines(local, { X: fakeWsl('X', { agents, exec: loggedOut }) }));
   await siteOnX(two);
   two.listed.push(item('1', 'site'));
   await two.server.poll();
