@@ -27,6 +27,7 @@ import { isEmptyOrNonNegativeInt, limitFrom, numberField, optional, type StageDr
 import { type TransitionDraft, transitionDraft } from './settings-transitions.js';
 import { type FlowDraft, flowDrafts, flowsFrom, flowsProblem, stagesProblem, transitionsDraftProblem } from './settings-flows.js';
 import { waitsProblem } from './settings-wait.js';
+import { edited, type RowProblem } from './workspace-row.js';
 import { flatten } from '../../flows.js';
 
 export { emptyStage, type StageDraft } from './settings-stages.js';
@@ -38,7 +39,7 @@ export type { FlowDraft } from './settings-flows.js';
 // savedName (#1326): the name the row was loaded with, '' on a new row, what toSettingsBody reads a rename from; never shown, as a source row's (#278).
 // A workspace row of Settings › workspaces (#179, #511); id is its React key and what a command's workspaces hold, never sent. Its env
 // (#348) is edited in its card; setup and setupTimeout are its worktree setup (#299), teardown and teardownTimeout its worktree teardown (#654), the same way: as typed, an empty field sends no key. fork (#854) is the config's value as it is, edited by the repository section; baseBranch the workspace's own base, '' = the general one. memoryCap (#73) as typed, sent as a number. color (#78) as the config holds it, sent as is. nestedRepos (#653) one row per path, notNestedRepos as the config holds it. benchmarkPrIn (#477) as the config holds it, sent as is.
-export interface WorkspaceDraft { id: string; name: string; savedName: string; path: string; env: EnvRowDraft[]; setup: string; setupTimeout: string; teardown: string; teardownTimeout: string; fork: WorkspaceFork | false | null; baseBranch: string; memoryCap: string; color: string; nestedRepos: NestedRepoDraft[]; notNestedRepos: string[]; benchmarkPrIn: BenchmarkPrIn; machine: MachineId }
+export interface WorkspaceDraft { id: string; name: string; savedName: string; path: string; env: EnvRowDraft[]; setup: string; setupTimeout: string; teardown: string; teardownTimeout: string; fork: WorkspaceFork | false | null; baseBranch: string; memoryCap: string; color: string; nestedRepos: NestedRepoDraft[]; notNestedRepos: string[]; benchmarkPrIn: BenchmarkPrIn; machine?: MachineId; /* absent (#1327): a WSL UNC folder the rule has not placed; the body omits it and the server decides */ problem?: RowProblem /* the folder's, since the rule last ran; gone on an edit */ }
 /** A row of Settings › flow's sources list (#180); id is its React key and the key the stage drafts use, never sent. */
 export type { JiraDraft } from './settings-jira.js';
 export { filterOptionsUrl, projectsUrl, sourceColumnsUrl } from './settings-source-urls.js';
@@ -93,8 +94,9 @@ const workspaceDraft = (p: Workspace): WorkspaceDraft => ({
   fork: p.fork, baseBranch: p.baseBranch ?? '', memoryCap: String(p.memoryCap), color: p.color, benchmarkPrIn: p.benchmarkPrIn, machine: p.machine,
   nestedRepos: p.nestedRepos.map((path) => ({ id: crypto.randomUUID(), path })), notNestedRepos: p.notNestedRepos,
 });
-// A first setup's one row: the folder the Hive started in, named after it (#202, #179), else empty.
-const proposedRow = (path?: string): WorkspaceDraft => ({ ...emptyWorkspace(), ...(path === undefined ? {} : { name: workspaceNameFor(path), path }) });
+// A first setup's one row: the folder the Hive started in, named after it (#202, #179), else empty. As if typed (#1327): a proposed WSL UNC
+// folder is one to place, not a switch turned off.
+const proposedRow = (path?: string): WorkspaceDraft => (path === undefined ? emptyWorkspace() : edited({ ...emptyWorkspace(), name: workspaceNameFor(path) }, path));
 
 const isNonNegativeInt = (text: string): boolean => /^\d+$/.test(text.trim());
 
@@ -318,7 +320,7 @@ const workspaceFrom = (p: WorkspaceDraft): SettingsWorkspace => ({
   memoryCap: Number(p.memoryCap.trim()), // #73: always sent; only the memory dialog changes it, through a route that checks it (#115)
   color: p.color, // #78: always sent; the parser requires it
   benchmarkPrIn: p.benchmarkPrIn, // #477: always sent; the parser requires it
-  machine: p.machine, // #931: always sent; the parser requires it
+  ...(p.machine === undefined ? {} : { machine: p.machine }), // #931; #1327: absent, the server places the folder
   ...(p.baseBranch.trim() === '' ? {} : { baseBranch: p.baseBranch.trim() }),
   ...(p.setup.trim() === '' ? {} : { setup: p.setup }),
   ...(p.setupTimeout.trim() === '' ? {} : { setupTimeout: p.setupTimeout.trim() }),

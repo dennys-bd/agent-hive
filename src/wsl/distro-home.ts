@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { rolesDir, tomlString } from '../agents/codex-home.js';
+import { machineCodexHome, pluginCacheDir, rolesDir, tomlString } from '../agents/codex-home.js';
 import { copilotPluginDir } from '../agents/copilot-plugin.js';
 import { renderHooksSettings } from '../agents/claude-home.js';
 import { commandShimSource, renderCommandShim } from '../command-shim.js';
 import type { Machine } from '../machine.js';
 import type { PluginRender } from '../plugin-render.js';
-import type { Language } from '../types.js';
+import type { AgentId, Language } from '../types.js';
 
 // The Hive's folder inside a WSL distro (#943): hooks, the secret header, the command shims and the plugin copy, all written through the
 // distro's own fs, since the host cannot reach it with node:fs. Every call is safe to repeat: a file is written only when its text differs.
@@ -177,9 +177,13 @@ async function syncFolder(distro: Machine, host: Machine, { from, to, isOptional
   await distro.fs.writeFile(manifestPath, `${JSON.stringify(Object.fromEntries(fresh), null, 2)}\n`); // last: a copy cut short is redone
 }
 
+// Codex loads a plugin only from its own cache (#934), so a Codex run needs the folder there too (#1331); no other agent's run may make a ~/.codex
+const codexCopy = (distro: Machine, hostDir: string, dest: string): Folder =>
+  ({ from: hostDir, to: pluginCacheDir(machineCodexHome(distro.info(), distro.paths), dest, distro.paths), isOptional: false });
+
 /** Copies the workspace's rendered plugin into the distro, by hash, with its Codex roles and its Copilot copy (#1330), which the render keeps
- * beside it, and answers the distro folder. */
-export async function distroPluginDir(distro: Machine, host: Machine, plugins: Pick<PluginRender, 'dir'>, workspace: string): Promise<string> {
+ * beside it, and for `codex` its copy in the distro's Codex home (#1331). Answers the distro folder. */
+export async function distroPluginDir(distro: Machine, host: Machine, plugins: Pick<PluginRender, 'dir'>, workspace: string, agent: AgentId): Promise<string> {
   const name = encodeURIComponent(workspace);
   if (name === '' || name.startsWith('.')) throw new Error('workspace name outside the plugins folder');
   const hostDir = plugins.dir(workspace);
@@ -188,6 +192,7 @@ export async function distroPluginDir(distro: Machine, host: Machine, plugins: P
     { from: hostDir, to: dest, isOptional: false },
     { from: rolesDir(hostDir, host.paths), to: rolesDir(dest, distro.paths), isOptional: true },
     { from: copilotPluginDir(hostDir, host.paths), to: copilotPluginDir(dest, distro.paths), isOptional: true },
+    ...(agent === 'codex' ? [codexCopy(distro, hostDir, dest)] : []),
   ];
   const rewrite = rewriteFor(hostDir, dest);
   await serialised(distro, dest, async () => { for (const folder of folders) await syncFolder(distro, host, folder, rewrite); });

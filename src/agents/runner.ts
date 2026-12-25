@@ -7,6 +7,7 @@ import type { ShimInstall } from '../shim.js';
 import type { Credentials, HookPayload, LaunchArg, RateLimits } from '../types.js';
 import type { TranscriptTurn } from '../usage.js';
 import type { PlanLimitsDeps } from './claude-limits.js';
+import type { AgentRole } from './codex-home.js';
 
 export type { LaunchArg };
 
@@ -30,6 +31,7 @@ export interface AgentRun {
   external: readonly RunMcpServer[]; // #333: the external MCP servers of the run's workspace (Codex renders its -c overrides from the run)
   hooksPath: string;
   pluginDir: string; // #947: the machine fills it from RunSpec.workspace, so RunInputs omits it; the capture route sets its own
+  roles?: readonly Pick<AgentRole, 'name' | 'description'>[]; // #1331: the plugin's agents as a distro's machine read them; absent: the runner reads pluginDir on this computer
   mcpPath?: string;
   lspPluginDir?: string; // #803, #947: the workspace's language-server plugin, filled as pluginDir is
   protocolPath?: string;

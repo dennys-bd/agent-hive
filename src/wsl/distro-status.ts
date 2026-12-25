@@ -1,6 +1,7 @@
 // What a machine can run (#946, node 5.4 of #942): its agents, its tools and logins (#1324), the status GET /machines lists, and the
 // refusal of a run whose agent its machine cannot start. One place, so the page's list and every start and spawn read the same agents.
 import { isAvailable, notOnPathRefusal } from '../agents.js';
+import { machineCodexHome } from '../agents/codex-home.js';
 import type { GhToken } from '../github-token.js';
 import type { Machine } from '../machine.js';
 import { placeRefusal } from '../machine-refusals.js';
@@ -13,7 +14,7 @@ import type { DistroTools } from './distro-tools.js';
 import { tIn } from '../ui/i18n.js';
 import { HELPER_FAILED } from './helper-install.js';
 
-export const AUTH_TIMEOUT_MS = 15_000; // decision 3: a claude auth status that hangs reads as logged out instead of holding the start
+export const AUTH_TIMEOUT_MS = 15_000; // decision 3: a login check that hangs reads as logged out instead of holding the start
 export const READY = 'ready';
 export const NOT_CHECKED = 'not_checked'; // #1324: a running distro no workspace uses, read only when asked
 export const AGENT_UNAVAILABLE = 'agent_unavailable';
@@ -22,7 +23,7 @@ const ROOT = '/'; // a distro's disk always has it: the stat only waits for the 
 
 /** A distro's machine as the registry builds it (#945): the last hello's WSL version, and what it has now (#1324). Any other machine has neither. */
 export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null; readTools?(): Promise<DistroTools | undefined> };
-export interface AgentCheck { language: Language; skipLogin: boolean }
+export interface AgentCheck { language: Language; skipClaudeLogin: boolean } // a chosen Claude account says nothing of Codex's login (#1331)
 export interface AgentRefusal { message: string; code: typeof AGENT_UNAVAILABLE | typeof AGENT_LOGGED_OUT; agent: AgentId; machine: MachineId }
 /** Where a spawn runs (decisions 6 and 8): its machine, the workspace's folder there, whose stat waits for a distro's helper, and the workspace's name. */
 export type RunPlace = AgentCheck & { machine: Machine; folder: string; workspace: string };
@@ -30,7 +31,7 @@ export type RunPlace = AgentCheck & { machine: Machine; folder: string; workspac
 const onDistro = (machine: Pick<Machine, 'id'>): boolean => machine.id.startsWith(WSL_MACHINE_PREFIX);
 
 /** What the agent check reads of the config (decision 2): a selected Claude account carries its token in the run's env, so no login check. */
-export const agentCheck = (config: Pick<Config, 'accounts'>, language: Language): AgentCheck => ({ language, skipLogin: config.accounts.claude !== undefined });
+export const agentCheck = (config: Pick<Config, 'accounts'>, language: Language): AgentCheck => ({ language, skipClaudeLogin: config.accounts.claude !== undefined });
 
 /** Whether the machine's claude is logged in (decision 3), read on every call: exit 0 with loggedIn true; anything else is logged out. */
 export async function loginOf(machine: Pick<Machine, 'exec'>): Promise<boolean> {
@@ -41,6 +42,36 @@ export async function loginOf(machine: Pick<Machine, 'exec'>): Promise<boolean> 
   } catch {
     return false; // exit 1, output that is not its JSON, a timeout
   }
+}
+
+const CODEX_CONFIG_MAX = 1 << 20;
+const OPENAI = 'openai'; // Codex's own provider, the one its login is for
+// A line of config.toml that sets the provider, in a profile's table too. Matched, not parsed as TOML: a wrong match only lets a start through
+// to Codex's own login screen
+const PROVIDER_LINE = /^[ \t]*model_provider[ \t]*=[ \t]*(?:"([^"\n]+)"|'([^'\n]+)')/gm;
+
+// Codex answers "Not logged in" for a model provider of the user's own, which has no OpenAI login to make (#1331). The file is only read
+async function hasOwnProvider({ info, fs, paths }: Pick<Machine, 'info' | 'fs' | 'paths'>): Promise<boolean> {
+  const path = paths.join(machineCodexHome(info(), paths), 'config.toml');
+  const text = await fs.readFile(path, { maxBytes: CODEX_CONFIG_MAX, encoding: 'utf8' }).catch(() => ''); // missing or unreadable: no provider
+  return [...text.matchAll(PROVIDER_LINE)].some((line) => (line[1] ?? line[2]) !== OPENAI);
+}
+
+/** Whether the machine's codex can start without its login screen (#1331), read on every call: `codex login status` exits 0, or its
+ *  config.toml names a provider other than OpenAI. A timeout counts as a failed status. */
+export async function codexLoginOf(machine: Pick<Machine, 'exec' | 'info' | 'fs' | 'paths'>): Promise<boolean> {
+  try {
+    await machine.exec('codex', ['login', 'status'], { timeout: AUTH_TIMEOUT_MS });
+    return true;
+  } catch {
+    return hasOwnProvider(machine);
+  }
+}
+
+type LoginMachine = Pick<Machine, 'id' | 'info' | 'exec' | 'fs' | 'paths'>;
+async function isLoggedIn(agent: AgentId, machine: LoginMachine, skipClaudeLogin: boolean): Promise<boolean> {
+  if (agent === 'claude') return skipClaudeLogin || loginOf(machine);
+  return agent !== 'codex' || codexLoginOf(machine); // copilot's is not asked yet (#1332)
 }
 
 /** What a status reads of the accounts (#1324): a chosen one skips its own check, since every call then answers for it. gh: the machine's holder. */
@@ -84,13 +115,13 @@ export async function distroStatus(machine: VersionedMachine, checks: LoginCheck
 }
 
 /** Why `agent` cannot run on `machine` (decisions 7 to 9), or undefined. Called after a call that waited for a distro's helper (decision 6),
- *  so info() answers. Local keeps agentRefusal's words and has no login check. On a distro the login asked is claude's, for claude alone (#1330). */
-export async function agentOnMachine(agent: AgentId, machine: Pick<Machine, 'id' | 'info' | 'exec'>, { language, skipLogin }: AgentCheck): Promise<AgentRefusal | undefined> {
+ *  so info() answers. Local keeps agentRefusal's words and has no login check. On a distro the login asked is the agent's own (#1331). */
+export async function agentOnMachine(agent: AgentId, machine: LoginMachine, { language, skipClaudeLogin }: AgentCheck): Promise<AgentRefusal | undefined> {
   const named = { agent, machine: machine.id };
   if (!isAvailable(agent, machine.info().agents)) {
     return { message: onDistro(machine) ? tIn(language, 'machine.agentUnavailable', named) : notOnPathRefusal(agent), code: AGENT_UNAVAILABLE, ...named };
   }
-  if (agent !== 'claude' || !onDistro(machine) || skipLogin || (await loginOf(machine))) return undefined;
+  if (!onDistro(machine) || (await isLoggedIn(agent, machine, skipClaudeLogin))) return undefined;
   return { message: tIn(language, 'machine.agentLoggedOut', named), code: AGENT_LOGGED_OUT, ...named };
 }
 

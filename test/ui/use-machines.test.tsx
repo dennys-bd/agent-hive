@@ -1,93 +1,75 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { setLanguage } from '@/i18n';
+import { t } from '@/i18n';
 import { useMachines } from '@/lib/machines';
-import type { MachinesAnswer, MachineStatus } from '../../src/types';
+import { toast } from '@/lib/toast';
 import { jsonResponse } from '../fakes';
 
-vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
-const LOCAL: MachineStatus = { id: 'local', status: 'ready', used: false, lacks: [] };
-const UBUNTU: MachineStatus = { id: 'wsl:Ubuntu', status: 'not_checked', used: false, lacks: [] };
-const READ: MachineStatus = { ...UBUNTU, status: 'ready', tools: [{ tool: 'git', available: true }] };
-const answer = (...machines: MachineStatus[]): MachinesAnswer => ({ machines, wsl: true, defaultDistro: 'Ubuntu', winget: true });
-const HOST = { wsl: true, defaultDistro: 'Ubuntu', winget: true };
-
-let listed: () => Promise<Response>;
-let checks: { body: unknown; status?: number }[] = [];
-const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
-  if (String(input) === '/machines') return listed();
-  const next = checks.shift();
-  if (next === undefined) throw new Error('an unexpected check');
-  return jsonResponse(next.body, next.status);
-});
-const posted = (): unknown[] => fetchMock.mock.calls.filter(([url]) => url === '/tools/check').map(([, init]) => (init?.body === undefined ? undefined : JSON.parse(String(init.body))));
-
-beforeEach(() => {
-  setLanguage('en');
-  listed = async () => jsonResponse(answer(LOCAL, UBUNTU));
-  checks = [];
-  fetchMock.mockClear();
-  vi.stubGlobal('fetch', fetchMock);
-});
+// #1327: the host's WSL facts beside the machines
+const LOCAL = { id: 'local', status: 'ready', used: true, lacks: [] };
+const distro = (name: string, status = 'ready') => ({ id: `wsl:${name}`, status, used: false, lacks: [] });
+let machines: unknown;
+let checked: Promise<unknown>;
+const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => jsonResponse(String(input) === '/machines' ? machines : await checked));
+beforeEach(() => { fetchMock.mockClear(); vi.mocked(toast.error).mockClear(); vi.stubGlobal('fetch', fetchMock); });
 afterEach(() => vi.unstubAllGlobals());
 
-async function opened() {
+const read = async () => {
   const { result } = renderHook(() => useMachines());
+  expect(result.current.facts).toBeUndefined();
   await waitFor(() => expect(result.current.machines).toBeDefined());
   return result;
-}
+};
 
-test('the host\'s facts come with the machines; before the answer and after a failed read there are none (#1343)', async () => {
-  const { result } = renderHook(() => useMachines());
-  expect([result.current.machines, result.current.host]).toEqual([undefined, {}]);
-  await waitFor(() => expect(result.current.host).toEqual(HOST));
-  listed = async () => jsonResponse({ error: 'down' }, 500);
-  const failed = await opened();
-  expect([failed.current.machines, failed.current.host]).toEqual([[LOCAL], {}]);
+test('the facts are the answer\'s wsl and default distro, with the names of the listed distros', async () => {
+  machines = { machines: [LOCAL, distro('Ubuntu'), distro('Debian')], wsl: true, defaultDistro: 'Debian' };
+  expect((await read()).current.facts).toEqual({ wsl: true, distros: ['Ubuntu', 'Debian'], defaultDistro: 'Debian' });
+  machines = { machines: [LOCAL], wsl: false };
+  expect((await read()).current.facts).toEqual({ wsl: false, distros: [] });
 });
 
-test('a re-check names the distro it is given, and one refused as stopped or gone is asked again with no machine (#1343)', async () => {
-  const result = await opened();
-  checks = [{ body: answer(LOCAL, READ) }];
-  await act(() => result.current.recheck('wsl:Ubuntu'));
-  expect(posted()).toEqual([{ machine: 'wsl:Ubuntu' }]);
-  expect(result.current.machines).toEqual([LOCAL, READ]);
-  for (const status of [409, 404]) {
-    fetchMock.mockClear();
-    const stopped: MachineStatus = { ...UBUNTU, status: 'stopped' };
-    checks = [{ body: { error: 'refused' }, status }, { body: answer(LOCAL, stopped) }];
-    await act(() => result.current.recheck('wsl:Ubuntu'));
-    expect(posted(), String(status)).toEqual([{ machine: 'wsl:Ubuntu' }, undefined]);
-    expect(result.current.machines, String(status)).toEqual([LOCAL, stopped]);
+test('no facts off Windows, on a malformed answer or a malformed fact', async () => {
+  for (const answer of [{ machines: [LOCAL] }, {}, { machines: [LOCAL], wsl: 'yes' }, { machines: [LOCAL], wsl: true, defaultDistro: 3 }]) {
+    machines = answer;
+    expect((await read()).current.facts).toBeUndefined();
   }
 });
 
-test('a re-check that fails rejects and keeps the machines and the host (#1343)', async () => {
-  const result = await opened();
-  for (const failure of [{ body: { error: 'down' }, status: 500 }, { body: {} }]) {
-    checks = [failure];
-    await act(() => expect(result.current.recheck()).rejects.toThrow());
-    expect([result.current.machines, result.current.host]).toEqual([[LOCAL, UBUNTU], HOST]);
-  }
+test('a check updates the facts with the list, and a second one of the same distro while it runs asks for nothing', async () => {
+  machines = { machines: [LOCAL, distro('Ubuntu', 'not_checked')], wsl: true };
+  let answer: (value: unknown) => void = () => {};
+  checked = new Promise((resolve) => { answer = resolve; });
+  const result = await read();
+  let both: Promise<unknown> = Promise.resolve();
+  act(() => { both = Promise.all([result.current.check('wsl:Ubuntu'), result.current.check('wsl:Ubuntu')]); });
+  answer({ machines: [LOCAL, distro('Ubuntu')], wsl: true, defaultDistro: 'Ubuntu' });
+  await act(async () => { await both; });
+  expect(fetchMock.mock.calls.filter(([url]) => url === '/tools/check')).toHaveLength(1);
+  expect(result.current.facts).toEqual({ wsl: true, distros: ['Ubuntu'], defaultDistro: 'Ubuntu' });
 });
 
-test('the first list, answered after a re-check, does not replace what the re-check read (#1343)', async () => {
-  let release = (_res: Response): void => undefined;
-  listed = () => new Promise((resolve) => { release = resolve; });
-  const { result } = renderHook(() => useMachines());
-  checks = [{ body: answer(LOCAL, READ) }];
-  await act(() => result.current.recheck('wsl:Ubuntu'));
-  await act(async () => { release(jsonResponse(answer(LOCAL, UBUNTU))); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-  expect(result.current.machines).toEqual([LOCAL, READ]);
+test('a malformed answer of a check is a toast and leaves the list and the facts as they were (#1324)', async () => {
+  machines = { machines: [LOCAL, distro('Ubuntu', 'not_checked')], wsl: true };
+  checked = Promise.resolve({});
+  const result = await read();
+  const before = result.current;
+  await act(() => result.current.check('wsl:Ubuntu'));
+  expect(toast.error).toHaveBeenCalledWith(t('settings.workspaces.machineCheckFailed'));
+  expect(result.current.machines).toEqual(before.machines);
+  expect(result.current.facts).toEqual(before.facts);
 });
 
-test('check still reads one distro, keeps the host and marks one that stopped (#1324, #1343)', async () => {
-  const result = await opened();
-  checks = [{ body: answer(LOCAL, READ) }];
+test('a distro that is stopped when read is marked so with no toast, and another\'s check makes it readable again (#1324)', async () => {
+  machines = { machines: [LOCAL, distro('Ubuntu', 'not_checked'), distro('Debian', 'not_checked')], wsl: true };
+  const result = await read();
+  const statuses = () => result.current.machines?.map((m) => m.status);
+  fetchMock.mockImplementationOnce(async () => jsonResponse({ error: 'Ubuntu is stopped', reason: 'stopped' }, 409));
   await act(() => result.current.check('wsl:Ubuntu'));
-  expect([result.current.machines, result.current.host]).toEqual([[LOCAL, READ], HOST]);
-  checks = [{ body: { error: 'stopped', reason: 'stopped' }, status: 409 }];
-  await act(() => result.current.check('wsl:Ubuntu'));
-  expect(result.current.machines?.[1]?.status).toBe('stopped');
+  expect(statuses()).toEqual(['ready', 'stopped', 'not_checked']);
+  expect(toast.error).not.toHaveBeenCalled();
+  checked = Promise.resolve({ machines: [LOCAL, distro('Ubuntu', 'not_checked'), distro('Debian')], wsl: true });
+  await act(() => result.current.check('wsl:Debian'));
+  expect(statuses()).toEqual(['ready', 'not_checked', 'ready']);
 });
