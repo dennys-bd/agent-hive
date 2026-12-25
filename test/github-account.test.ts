@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { saveGithubCredential } from '../src/credentials.js';
 import { createGithubAccount, defaultGithubToken, ghEnvOf, ghMachines, withGhEnv, NO_TOKEN_MESSAGE, selectionOf, switchSelection, type GithubAccount, type GithubSelection } from '../src/github-account.js';
-import type { GhToken } from '../src/github-token.js';
+import { NO_GH_TOKEN_MESSAGE, type GhToken } from '../src/github-token.js';
 import type { ExecOptions, MachineExec } from '../src/machine.js';
-import type { Credentials } from '../src/types.js';
+import { isNotConnected } from '../src/source-errors.js';
+import type { CombConfig, Credentials } from '../src/types.js';
 import { fakeMachine, fakeMachines } from './fake-machine.js';
+import { workspacesAt } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 
 const ALICE = `test-${randomUUID()}`;
@@ -123,8 +125,8 @@ test('switchSelection applies the next selection, undo puts the previous back, c
 });
 
 test('selectionOf reads auth.github, cli when absent, and accounts.github (#959)', () => {
-  assert.deepEqual(selectionOf({ accounts: {} }), { auth: 'cli' });
-  assert.deepEqual(selectionOf({ auth: { github: 'api' }, accounts: { github: 'alice', claude: 'work' } }), { auth: 'api', github: 'alice' });
+  assert.deepEqual(selectionOf({ accounts: {}, comb: combOf() }), { auth: 'cli' });
+  assert.deepEqual(selectionOf({ auth: { github: 'api' }, accounts: { github: 'alice', claude: 'work' }, comb: combOf() }), { auth: 'api', github: 'alice' });
 });
 
 const GH_TEST = 'gho_test'; // a placeholder, never a real token
@@ -189,4 +191,78 @@ test('ghMachines hands a machine that is not the local one only the selection\'s
   const machines = ghMachines({ local: fakeMachine(), for: () => remote }, async () => ({ GH_TOKEN: GH_TEST }));
   await machines.for({ machine: 'wsl:Ubuntu' }).exec('gh', ['api', 'user'], { timeout: 5 });
   assert.deepEqual(r.calls[0]?.opts, { timeout: 5, env: { GH_TOKEN: GH_TEST } });
+});
+
+function combOf(...machines: string[]): CombConfig {
+  const [workspace] = workspacesAt('/repo');
+  return { prefix: 'HIVE', workspaces: machines.map((machine, i) => ({ ...workspace, name: `w${i}`, machine })), sources: [], flows: [], commands: [], hiveSource: true, createIn: 'hive' };
+}
+const X_TOKEN = `test-${randomUUID()}`;
+const Y_TOKEN = `test-${randomUUID()}`;
+// gh's holder that can be logged out ('' is no token), recording under `name` each call it gets
+function holder(name: string, token: () => string, calls: string[]): GhToken {
+  return {
+    login: async () => { calls.push(`${name} login`); return token() === '' ? '' : `${name}-user`; },
+    token: async () => { calls.push(`${name} token`); if (token() === '') throw new Error(NO_GH_TOKEN_MESSAGE); return token(); },
+    invalidate: () => { calls.push(`${name} invalidate`); },
+  };
+}
+// The account of a host whose gh prints `tokens.host`, over the distros X and Y
+function onDistros(tokens: { host: string; x: string; y: string }, selection: GithubSelection, isReady = true) {
+  const calls: string[] = [];
+  const account = createGithubAccount({ machine: holder('host', () => tokens.host, calls), credentials: async (): Promise<Credentials> => ({ github: { alice: { token: ALICE } } }) });
+  account.use(selection);
+  const distros: Record<string, GhToken> = { 'wsl:X': holder('x', () => tokens.x, calls), 'wsl:Y': holder('y', () => tokens.y, calls) };
+  if (isReady) account.readDistros((machine) => distros[machine]);
+  return { account, calls };
+}
+const BOTH: GithubSelection = { auth: 'cli', distros: ['wsl:X', 'wsl:Y'] };
+
+test('selectionOf names the config\'s distros in the Comb\'s order, each once, and leaves the key out with none (#1329)', () => {
+  assert.deepEqual(selectionOf({ accounts: {}, comb: combOf('wsl:Y', 'local', 'wsl:X', 'wsl:Y') }), { auth: 'cli', distros: ['wsl:Y', 'wsl:X'] });
+  assert.deepEqual(selectionOf({ accounts: {}, comb: combOf('local') }), { auth: 'cli' });
+});
+
+test('a host with a login answers itself and wakes no distro (#1329)', async () => {
+  const { account, calls } = onDistros({ host: GH, x: X_TOKEN, y: Y_TOKEN }, BOTH);
+  assert.deepEqual([await account.selected.token(), await account.selected.login()], [GH, 'host-user']);
+  assert.ok(calls.every((call) => call.startsWith('host')));
+});
+
+test('a host with no login reads with the first distro that answers, in order, asked again on each call (#1329)', async () => {
+  const tokens = { host: '', x: '', y: Y_TOKEN };
+  const { account, calls } = onDistros(tokens, BOTH);
+  assert.deepEqual([await account.selected.token(), await account.selected.login()], [Y_TOKEN, 'y-user']);
+  tokens.x = X_TOKEN;
+  assert.deepEqual([await account.selected.token(), await account.selected.login()], [X_TOKEN, 'x-user']);
+  account.selected.invalidate();
+  assert.deepEqual(calls.slice(-3), ['host invalidate', 'x invalidate', 'y invalidate']);
+  assert.equal(await account.selected.refusal(), undefined);
+});
+
+test('no distro with a login answers the host\'s own message and no login (#1329)', async () => {
+  const { account } = onDistros({ host: '', x: '', y: '' }, BOTH);
+  await assert.rejects(account.selected.token(), { message: NO_GH_TOKEN_MESSAGE });
+  assert.equal(await account.selected.login(), '');
+});
+
+test('before the machines exist a host with no login is not connected, which defers the source; with no distro it fails as today (#1329)', async () => {
+  const tokens = { host: '', x: X_TOKEN, y: '' };
+  const { account } = onDistros(tokens, BOTH, false);
+  await assert.rejects(account.selected.token(), (err) => isNotConnected(err));
+  assert.equal(await account.selected.login(), '');
+  account.use({ auth: 'cli' });
+  await assert.rejects(account.selected.token(), { message: NO_GH_TOKEN_MESSAGE });
+});
+
+test('a chosen account or auth.github api asks no distro, and neither account.machine nor ghEnvOf ever answers a distro\'s token (#1329)', async () => {
+  const tokens = { host: '', x: X_TOKEN, y: Y_TOKEN };
+  for (const selection of [{ ...BOTH, github: 'alice' }, { ...BOTH, auth: 'api' as const }]) {
+    const { account, calls } = onDistros(tokens, selection);
+    assert.equal(await account.selected.token(), ALICE);
+    assert.deepEqual(calls, []);
+  }
+  const { account } = onDistros(tokens, BOTH);
+  await assert.rejects(account.machine.token(), { message: NO_GH_TOKEN_MESSAGE });
+  assert.deepEqual(await ghEnvOf(account), {});
 });

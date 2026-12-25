@@ -86,7 +86,7 @@ export interface LiveNamesDeps {
   live(): { config: Pick<Config, 'comb' | 'gitlabHosts'>; state: State } | undefined; // undefined in setup mode
   machineFor: Parameters<typeof listRepositories>[2];
   credentialsEnv?: NodeJS.ProcessEnv;
-  ghLogin(): Promise<string>; // gh's own login, '' with none
+  ghLogins(): Promise<string[]>; // the host gh's login and the one the Hive reads as, a distro's too (#1329); '' for none
   machine(): Pick<KnownNames, 'user' | 'machines'>;
 }
 
@@ -94,14 +94,14 @@ export interface LiveNamesDeps {
  * service hosts are the saved self-hosted GitLab hosts, the stored GitLab accounts' hosts (known in setup mode too) and the Jira sites. */
 export async function liveNames(deps: LiveNamesDeps): Promise<ReportName[]> {
   const live = deps.live();
-  const [refs, credentials, ghLogin] = await Promise.all([
+  const [refs, credentials, ghLogins] = await Promise.all([
     live === undefined ? [] : listRepositories(live.config, live.state, deps.machineFor),
     readCredentials(deps.credentialsEnv),
-    deps.ghLogin(),
+    deps.ghLogins(),
   ]);
   const known: KnownNames = {
     repositories: refs.map((r) => r.repository),
-    accounts: [...accountNames(credentials), ghLogin],
+    accounts: [...accountNames(credentials), ...new Set(ghLogins)],
     hosts: [...new Set([...(live?.config.gitlabHosts ?? []), ...Object.keys(credentials.gitlab ?? {}), ...Object.keys(credentials.jira ?? {})])],
     ...deps.machine(),
   };

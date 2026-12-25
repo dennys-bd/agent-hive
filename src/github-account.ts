@@ -2,19 +2,23 @@
 import { readCredentials } from './credentials.js';
 import type { GhToken } from './github-token.js';
 import type { Machine, MachineExec, Machines } from './machine.js';
-import { type Config, type Credentials, type GithubAuth, LOCAL_MACHINE } from './types.js';
+import { SourceNotConnectedError } from './source-errors.js';
+import { type Config, type Credentials, type GithubAuth, LOCAL_MACHINE, type MachineId } from './types.js';
 
 export const NO_TOKEN_MESSAGE = 'no GitHub token: run `hive login` or connect in settings';
 const SEVERAL_MESSAGE = 'several GitHub logins are stored: choose one in "accounts.github"';
 const NONE = ''; // no login: accessFor answers undefined, as today
 
-export interface GithubSelection { auth: GithubAuth; github?: string } // config.auth.github and config.accounts.github
+// config.auth.github and config.accounts.github; distros (#1329): the wsl machines of its workspaces, absent with none
+export interface GithubSelection { auth: GithubAuth; github?: string; distros?: readonly MachineId[] }
+type HolderOf = (machine: MachineId) => GhToken;
 /** The selected login as a GhToken, plus why a 401 happened: a stored login's refusal names it; the machine's answers undefined. */
 export interface SelectedGithub extends GhToken { refusal(): Promise<string | undefined> }
 export interface GithubAccount {
   use(selection: GithubSelection): void; // hive.ts with the boot config, then the server on every applied config
   selection(): GithubSelection; // what use() last set: the save path's undo reads it
   selected: SelectedGithub; // what the Hive's own reads use
+  readDistros(holderOf: (machine: MachineId) => GhToken): void; // the server's, once its machines exist (#1329)
   machine: GhToken; // gh's login and token, whatever the selection (#962 reads it)
   tokenOf(login: string): Promise<string>; // a stored login's token; rejects naming the login when it is absent
 }
@@ -44,6 +48,36 @@ async function storedLoginOf(selection: GithubSelection, read: () => Promise<Log
   if (selection.github !== undefined) return selection.github;
   if (selection.auth === 'cli') return undefined;
   return onlyLogin(await read());
+}
+
+// The machine's login for the Hive's own reads (#1329): the host's gh when it has a token, else the first distro's that does, picked on each
+// call so a login made meanwhile takes the next one. Never lent to a machine (ghEnvOf) and never Copilot's (account.machine)
+function machineOrDistro(machine: GhToken, current: () => GithubSelection, holders: () => HolderOf | undefined): GhToken {
+  const distros = (): readonly MachineId[] => current().distros ?? [];
+  const pick = async (): Promise<GhToken> => {
+    if (distros().length === 0) return machine;
+    try {
+      await machine.token();
+      return machine;
+    } catch (err) {
+      const holderOf = holders();
+      if (holderOf === undefined) throw new SourceNotConnectedError('github'); // at boot: the source resolves on its first poll (decision 12)
+      for (const id of distros()) {
+        const holder = holderOf(id);
+        if (await holder.token().then(() => true, () => false)) return holder; // in order, so no later distro is woken
+      }
+      throw err; // the host's own instruction
+    }
+  };
+  return {
+    token: async () => (await pick()).token(),
+    login: () => pick().then((holder) => holder.login(), () => NONE),
+    invalidate: () => {
+      machine.invalidate();
+      const holderOf = holders();
+      if (holderOf !== undefined) for (const id of distros()) holderOf(id).invalidate();
+    },
+  };
 }
 
 // The selected login as a holder. A stored token is read per call, never held, so a remove or a new login takes the next call
@@ -86,10 +120,13 @@ export function createGithubAccount(deps: GithubAccountDeps): GithubAccount {
     return Object.hasOwn(logins, login) ? logins[login].token : undefined;
   };
   let current: GithubSelection = { auth: 'cli' };
+  let holderOf: HolderOf | undefined;
+  const reads = machineOrDistro(deps.machine, () => current, () => holderOf);
   return {
     use: (selection) => { current = { ...selection }; },
     selection: () => current,
-    selected: selectedOf(deps.machine, () => current, read, stored),
+    selected: selectedOf(reads, () => current, read, stored),
+    readDistros: (given) => { holderOf = given; },
     machine: deps.machine,
     tokenOf: async (login) => {
       const token = await stored(login);
@@ -99,9 +136,12 @@ export function createGithubAccount(deps: GithubAccountDeps): GithubAccount {
   };
 }
 
-/** The selection a config makes: auth.github (cli without a GitHub source) and accounts.github. */
-export const selectionOf = ({ auth, accounts }: Pick<Config, 'auth' | 'accounts'>): GithubSelection =>
-  ({ auth: auth?.github ?? 'cli', ...(accounts.github === undefined ? {} : { github: accounts.github }) });
+/** The selection a config makes: auth.github (cli without a GitHub source), accounts.github and the distros its workspaces are on, in the
+ * Comb's order, each once (#1329). */
+export function selectionOf({ auth, accounts, comb }: Pick<Config, 'auth' | 'accounts' | 'comb'>): GithubSelection {
+  const distros = [...new Set(comb.workspaces.map((w) => w.machine).filter((machine) => machine !== LOCAL_MACHINE))];
+  return { auth: auth?.github ?? 'cli', ...(accounts.github === undefined ? {} : { github: accounts.github }), ...(distros.length === 0 ? {} : { distros }) };
+}
 
 /** A save's switch (#959): `next` now, so the save's check reads as the login that will read; undo() puts the previous one back. changed:
  * accounts.github moved, which kicks a read round once the save applied. */

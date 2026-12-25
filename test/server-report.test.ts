@@ -143,10 +143,10 @@ const STATE: State = {
 test('liveNames: the comb\'s, the state\'s, the repositories\', the accounts\', the service hosts\' and the machine\'s names; the stored GitLab accounts\' hosts too; in setup mode no comb, state, repository or saved GitLab host (#736)', async (t) => {
   const env = { XDG_CONFIG_HOME: await tempDir(t, 'report-names-') };
   await writeCredentials(CREDENTIALS, env);
-  const base = { machineFor: () => fakeMachine({ exec }), credentialsEnv: env, ghLogin: async () => 'ana-machine', machine: () => ({ user: 'ana', machines: ['ana-mbp.local', 'ana-mbp'] }) };
+  const base = { machineFor: () => fakeMachine({ exec }), credentialsEnv: env, ghLogins: async () => ['ana-machine', 'ana-distro', 'ana-machine'], machine: () => ({ user: 'ana', machines: ['ana-mbp.local', 'ana-mbp'] }) };
   const of = (names: ReportName[], kind: ReportName['kind']): string[] => names.filter((n) => n.kind === kind).map((n) => n.value);
   const live = await liveNames({ ...base, live: () => ({ config: { comb: COMB, gitlabHosts: ['git.example.com'] }, state: STATE }) });
-  assert.deepEqual(of(live, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'Ana Click', 'ana-machine', 'acme']);
+  assert.deepEqual(of(live, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'Ana Click', 'ana-machine', 'ana-distro', 'acme']);
   assert.deepEqual(of(live, 'repo'), ['acme/widgets']);
   assert.deepEqual(of(live, 'host'), ['git.example.com', 'gitlab.com', 'acme.atlassian.net']);
   assert.deepEqual(of(live, 'workspace'), ['hive', 'board']);
@@ -156,5 +156,5 @@ test('liveNames: the comb\'s, the state\'s, the repositories\', the accounts\', 
   assert.deepEqual(of(setup, 'workspace'), []);
   assert.deepEqual(of(setup, 'repo'), []);
   assert.deepEqual(of(setup, 'host'), ['gitlab.com', 'acme.atlassian.net']);
-  assert.deepEqual(of(setup, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'Ana Click', 'ana-machine']);
+  assert.deepEqual(of(setup, 'account'), ['ana-gh', 'work-max', 'ana.gl', 'ana@example.com', 'Ana Lima', 'Ana Click', 'ana-machine', 'ana-distro']);
 });

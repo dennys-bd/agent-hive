@@ -21,7 +21,7 @@ import { awaitDeviceLogin, requestDeviceCode, store as storeGithubLogin, type De
 import { createExec } from './exec-path.js';
 import { type Exec as GhExec, gqlFor, selectedGhExec } from './sources/github-gql.js';
 import { createGithubAccount, ghEnvOf, ghMachines, selectionOf, switchSelection, withGhEnv, type GhEnv, type GithubAccount } from './github-account.js';
-import { createGhToken } from './github-token.js';
+import { createDistroGhToken, createGhToken, type GhToken } from './github-token.js';
 import { listFilterOptions, listProjects } from './sources/github.js';
 import { branchFor, sessionsOf, taskId, taskLabel, itemSource } from './tasks.js';
 import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker } from './activities.js';
@@ -183,6 +183,7 @@ import {
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
+  type MachineId,
 } from './types.js';
 import { flatten } from './flows.js';
 
@@ -434,6 +435,13 @@ export function createServer(deps: ServerDeps): HiveServer {
   const registry = createMachines({ local: localMachine, platform: process.platform, wsl });
   const machines = ghMachines(deps.machines ?? registry, ghEnv);
   const machineFor: MachineFor = (activity) => machines.for(activity);
+  // #1329: a distro's token, one holder per machine kept for the daemon's life, for a host whose gh has no login
+  const distroTokens = new Map<MachineId, GhToken>();
+  account.readDistros((machine) => {
+    const holder = distroTokens.get(machine) ?? createDistroGhToken({ exec: machineFor({ machine }).exec });
+    distroTokens.set(machine, holder);
+    return holder;
+  });
   // The language servers (#780): processes of the Hive, on the console like the runs; the config and state are read per socket
   const lsp = createLspHost({ home, consoleStore, log, machineFor, schemas: createSchemaCatalog(), live: () => (live ? { config: live.runtime.config, state: live.state } : undefined) });
   const treeWatch = deps.treeWatch ?? createTreeWatch({ log, notify: notifyTree });
@@ -1621,7 +1629,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     home, log, version: appVersion, os: () => osLabel(osFacts(process.platform)), platform: process.platform, userHome: homedir(),
     names: () => liveNames({
       live: () => (live === undefined ? undefined : { config: live.runtime.config, state: live.state }),
-      machineFor, credentialsEnv: deps.credentialsEnv, ghLogin: () => account.machine.login().catch(() => ''), machine: machineNames,
+      machineFor, credentialsEnv: deps.credentialsEnv, ghLogins: () => Promise.all([account.machine, account.selected].map((holder) => holder.login().catch(() => ''))), machine: machineNames,
     }),
   });
 

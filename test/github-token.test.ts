@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { bearer, childEnv, cliEnv, createGhToken, hostsPath, loginFromHosts, NO_GH_TOKEN_MESSAGE } from '../src/github-token.js';
+import { bearer, childEnv, cliEnv, createDistroGhToken, createGhToken, hostsPath, loginFromHosts, NO_GH_TOKEN_MESSAGE } from '../src/github-token.js';
 import type { Exec } from '../src/types.js';
 
 const TOKEN_RUN = ['gh', 'auth', 'token', '--hostname', 'github.com'];
@@ -130,4 +130,48 @@ test('a failed hosts.yml read is retried on the next call, not cached (#503)', a
   assert.equal(await ghToken.login(), '');
   fail = false;
   assert.equal(await ghToken.login(), 'bia');
+});
+
+// A distro's gh: `token` is what gh auth token prints ('' logged out), `login` what gh api user does
+function distroGh(answer: { token: string; login: string }) {
+  const runs: string[] = [];
+  let at = 0;
+  const holder = createDistroGhToken({
+    exec: async (file, args, opts) => {
+      runs.push([file, ...args].join(' '));
+      assert.deepEqual([opts?.timeout, opts?.env], [10_000, undefined], 'no env of the host reaches the distro');
+      if (args[0] === 'auth' && answer.token === '') throw new Error('gh: not logged in, path /home/u/.config/gh');
+      return { stdout: `${args[0] === 'auth' ? answer.token : answer.login}\n` };
+    },
+    now: () => at,
+  });
+  return { holder, runs, advance: (ms: number) => { at += ms; } };
+}
+const LOGIN_RUN = 'gh api user --hostname github.com --jq .login';
+
+test('a distro\'s token is asked once within 60 s, and its login again only for a new token (#1329)', async () => {
+  const answer = { token: `test-${randomUUID()}`, login: 'ana' };
+  const { holder, runs, advance } = distroGh(answer);
+  assert.deepEqual(await Promise.all([holder.token(), holder.token()]), [answer.token, answer.token]);
+  assert.deepEqual([await holder.login(), await holder.login()], ['ana', 'ana']);
+  assert.deepEqual(runs, [TOKEN_RUN.join(' '), LOGIN_RUN]);
+  advance(60_000);
+  assert.equal(await holder.login(), 'ana');
+  assert.deepEqual(runs.slice(2), [TOKEN_RUN.join(' ')], 'the same token keeps its login');
+  Object.assign(answer, { token: `test-${randomUUID()}`, login: 'bia' });
+  advance(60_000);
+  assert.equal(await holder.login(), 'bia');
+  holder.invalidate();
+  await holder.login();
+  assert.equal(runs.filter((r) => r === LOGIN_RUN).length, 3, 'invalidate drops the login too');
+});
+
+test('a distro with no login rejects with the instruction alone and is asked again; its login is none (#1329)', async () => {
+  const answer = { token: '', login: 'ana' };
+  const { holder, runs } = distroGh(answer);
+  await assert.rejects(holder.token(), { message: NO_GH_TOKEN_MESSAGE });
+  assert.equal(await holder.login(), '');
+  assert.equal(runs.length, 2);
+  answer.token = `test-${randomUUID()}`;
+  assert.equal(await holder.token(), answer.token);
 });
