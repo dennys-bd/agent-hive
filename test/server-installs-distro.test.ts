@@ -51,7 +51,7 @@ async function rig(t: TestContext, { platform = 'win32', release = DEBIAN, readi
   const installs = createDistroInstalls({
     machines: {
       machines: { local, for: ({ machine }) => machineOf(String(machine)) }, platform, wsl: { command: ['wsl.exe'], run, env: { HOST: '1' } },
-      config: () => undefined, detected: fixedDetected(ALL_AGENTS, []), language: () => 'en',
+      config: () => undefined, detected: fixedDetected(ALL_AGENTS, []), language: () => 'en', onDetected: async () => undefined, hasWinget: () => false,
       ghOf: () => ({ token: async () => 'a-token', login: async () => 'someone', invalidate: () => undefined }),
     },
     ptys: createPtyHost(spawnPty ?? fake.spawnPty), hostCwd: HOST_CWD, onRead: (event) => { events.push(event); }, log,

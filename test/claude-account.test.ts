@@ -26,7 +26,7 @@ async function harness(t: TestContext, save?: (name: string, cred: ClaudeCredent
   const saves: Promise<void>[] = [];
   const store = save ?? ((name: string, cred: ClaudeCredential) => saveClaudeCredential(name, cred, env));
   const add = createClaudeAdd({
-    spawnPty, command: 'claude-test', env: { LANG: 'C' }, cwd: env.XDG_CONFIG_HOME, log,
+    spawnPty, command: () => 'claude-test', env: () => ({ LANG: 'C' }), cwd: env.XDG_CONFIG_HOME, log,
     save: (name, cred) => {
       const done = store(name, cred);
       saves.push(done);
@@ -180,7 +180,7 @@ test('a store that fails answers failed store and logs the error, never the toke
 
 test('a spawn that throws ends the add as failed exited at once (#955)', () => {
   const { log, lines } = fakeLog();
-  const add = createClaudeAdd({ spawnPty: NO_PTY, command: 'claude', env: {}, cwd: '.', log, save: async () => undefined });
+  const add = createClaudeAdd({ spawnPty: NO_PTY, command: () => 'claude', env: () => ({}), cwd: '.', log, save: async () => undefined });
   assert.deepEqual(add.start('ana'), { state: 'failed', name: 'ana', reason: 'exited' });
   assert.deepEqual(add.status(), { state: 'failed', name: 'ana', reason: 'exited' });
   assert.ok(lines.includes('WARN claude account add failed: ana (exited, spawn: no pty in this process)'), lines.join('\n'));
@@ -196,4 +196,21 @@ test('close kills a pending add (#955)', async (t) => {
 test('setupTokenEnv drops the Claude credentials the daemon may carry and keeps the rest (#955)', () => {
   const env = setupTokenEnv({ PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'x', ANTHROPIC_API_KEY: 'y', HOME: '/h' });
   assert.deepEqual(env, { PATH: '/bin', HOME: '/h' });
+});
+
+test('each add reads the command and the env of now: a claude installed since the boot is the one that runs (#1337)', () => {
+  const { log } = fakeLog();
+  const seen: unknown[] = [];
+  let found = 'claude';
+  const add = createClaudeAdd({
+    spawnPty: (file, _args, options) => {
+      seen.push([file, options.env]);
+      throw new Error('not here');
+    },
+    command: () => found, env: () => ({ PATH: found }), cwd: '.', log, save: async () => undefined,
+  });
+  add.start('ana');
+  found = 'C:\\new\\claude.exe';
+  add.start('ana');
+  assert.deepEqual(seen, [['claude', { PATH: 'claude' }], ['C:\\new\\claude.exe', { PATH: 'C:\\new\\claude.exe' }]]);
 });

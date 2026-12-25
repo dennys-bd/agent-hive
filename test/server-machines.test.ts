@@ -35,17 +35,18 @@ const NO_WSL = wslWith({}, ['/no/such/wsl.exe']);
 const configOn = (machines: string[], accounts: AccountsConfig = {}): Config =>
   ({ accounts, defaultAgent: 'claude', comb: { workspaces: machines.map((machine) => ({ machine })), flows: [{ name: 'f', stages: [{ name: 's', prompt: 'x' }], transitions: [] }] } }) as unknown as Config;
 
-interface Over { platform?: NodeJS.Platform; wsl?: WslDeps; config?: Config; gh?: Partial<GhToken>; local?: Parameters<typeof fakeMachine>[0]; reads?: Record<string, DistroTools | undefined> }
-interface Rig { deps: MachineRouteDeps; built: string[]; asked: string[]; calls: string[]; reads: string[]; invalidated: string[] }
+interface Over { platform?: NodeJS.Platform; wsl?: WslDeps; config?: Config; gh?: Partial<GhToken>; local?: Parameters<typeof fakeMachine>[0]; reads?: Record<string, DistroTools | undefined>; winget?: boolean }
+interface Rig { deps: MachineRouteDeps; built: string[]; asked: string[]; calls: string[]; reads: string[]; invalidated: string[]; detections: string[] }
 
 // The registry on win32 (every lane runs it): A is a ready distro whose claude is logged in, any other one whose node is old. `built`: every
 // distro whose machine was made, and `asked`: every machine whose gh holder was, the only ways a call could reach one. Nothing here runs a CLI
-function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local, reads = {} }: Over = {}): Rig {
+function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local, reads = {}, winget = true }: Over = {}): Rig {
   const built: string[] = [];
   const asked: string[] = [];
   const calls: string[] = [];
   const read: string[] = [];
   const invalidated: string[] = [];
+  const detections: string[] = [];
   const execOf = (id: string): Exec => async (file) => {
     calls.push(`${id} ${file}`);
     return { stdout: file === 'claude' ? '{"loggedIn": true}' : '' };
@@ -68,7 +69,7 @@ function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local,
     asked.push(id);
     return { token: async () => 'a-token', login: async () => `gh-of-${id}`, invalidate: () => { invalidated.push(id); }, ...gh };
   };
-  return { deps: { machines, platform, wsl, config: () => config, detected: fixedDetected(LOCAL_AGENTS, LOCAL_TOOLS), ghOf, language: () => 'en' }, built, asked, calls, reads: read, invalidated };
+  return { deps: { machines, platform, wsl, config: () => config, detected: fixedDetected(LOCAL_AGENTS, LOCAL_TOOLS), ghOf, language: () => 'en', onDetected: async () => { detections.push('detected'); }, hasWinget: () => winget }, built, asked, calls, reads: read, invalidated, detections };
 }
 
 async function serve(t: TestContext, deps: MachineRouteDeps): Promise<string> {
@@ -103,14 +104,18 @@ test('GET /machines off win32 answers local alone with its tools, logins and lac
 
 test('GET /machines on win32 with a wsl.exe that fails answers local alone and wsl false; in setup mode no machine is used (#946, #1323)', async (t) => {
   const r = rig({ wsl: NO_WSL });
-  assert.deepEqual(await answered(t, r.deps), { machines: [LOCAL], wsl: false });
+  assert.deepEqual(await answered(t, r.deps), { machines: [LOCAL], wsl: false, winget: true });
   assert.deepEqual(r.built, []);
 });
 
 test('GET /machines on win32 with distros answers wsl true and the default one, a stopped distro included (#1323)', async (t) => {
   const { machines, ...facts } = await answered(t, rig({ wsl: wslWith({ ...THREE, FAKE_WSL_DEFAULT: 'C' }) }).deps);
-  assert.deepEqual(facts, { wsl: true, defaultDistro: 'C' });
+  assert.deepEqual(facts, { wsl: true, defaultDistro: 'C', winget: true });
   assert.deepEqual(machines.map((m) => m.id), ['local', 'wsl:A', 'wsl:B', 'wsl:C']);
+});
+
+test('a Windows with no winget says so (#1337)', async (t) => {
+  assert.equal((await answered(t, rig({ wsl: NO_WSL, winget: false }).deps)).winget, false);
 });
 
 test('a used distro is read: a ready one with its versions and logins, one with an old node with its tools and a blocking lack; a stopped one is never asked (#1324)', async (t) => {
@@ -185,12 +190,14 @@ test('POST /tools/check with no body detects the local machine again, reads the 
   assert.deepEqual(rowsOf(answer).map((m) => [m.id, m.status]), [['local', 'ready'], ['wsl:A', 'ready'], ['wsl:B', 'not_checked'], ['wsl:C', 'stopped']]);
   assert.deepEqual([rowsOf(answer)[0]?.tools, detected.tools()], [after, after]);
   assert.deepEqual([r.reads, r.invalidated.sort()], [['A'], ['local', 'wsl:A']]);
+  assert.deepEqual(r.detections, ['detected']);
 });
 
 test('GET /machines forgets no gh login (#1324)', async (t) => {
   const r = rig({ config: configOn(['wsl:A']) });
   await answered(t, r.deps);
   assert.deepEqual(r.invalidated, []);
+  assert.deepEqual(r.detections, []);
 });
 
 test('POST /tools/check naming a running distro no workspace uses reads that one, and the next GET does not (#1324)', async (t) => {

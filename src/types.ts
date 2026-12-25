@@ -1212,6 +1212,8 @@ export interface AgentAvailability {
 /** The tools the Hive runs besides the agents (#657): git for every worktree, gh and glab for PRs on GitHub and GitLab. */
 export const TOOL_NAMES = ['git', 'gh', 'glab'] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
+/** What winget installs on Windows (#1337); src/winget.ts holds each one's package. */
+export type WingetTool = AgentId | ToolName;
 /** One tool as the tour's tools step reports it (#657): found or not, nothing required. */
 export interface ToolAvailability { tool: ToolName; available: boolean; version?: string }
 export type MachineToolName = ToolName | 'node';
@@ -1246,16 +1248,29 @@ export interface MachineStatus {
   lacks: MachineLack[]; // [] when nothing was read
 }
 
-/** What the host has beside its machines (#1323): both absent off win32. */
+/** What the host has beside its machines (#1323, #1337): each absent off win32. */
 export interface HostFacts {
   wsl?: boolean; // wsl.exe lists at least one distro
   defaultDistro?: string; // one of the listed distros; absent when it cannot be read
+  winget?: boolean; // winget is on the daemon's PATH
 }
 
 /** The answer of GET /machines (#946, #1323). */
 export interface MachinesAnswer extends HostFacts {
   machines: MachineStatus[];
 }
+
+/** An install job's state (#1337). exitCode: winget's, unsigned; null when it did not start or something else ended it. found: false when
+ *  winget ended well and the Hive still does not see the tool. */
+export type MachineInstallState =
+  | { state: 'running' } | { state: 'cancelled' } | { state: 'failed'; exitCode: number | null; lines: string[] } | { state: 'done'; found: boolean };
+
+/** The state stream's machineInstall event (#1337): one tool's new state. */
+export interface MachineInstallEvent { machine: MachineId; tool: WingetTool; state: MachineInstallState }
+
+/** One tool of GET /machines/local/installs (#1337). command: the line a screen shows. state: its last job since the Hive started. */
+export interface MachineInstall { tool: WingetTool; command: string; state?: MachineInstallState }
+export interface MachineInstallsAnswer { installs: MachineInstall[] }
 
 /** The state stream's `machines` event (#1338): the machines read again after an install's terminal on `machine` ended. */
 export interface MachinesEvent extends MachinesAnswer { type: 'machines'; machine: MachineId }

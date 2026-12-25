@@ -98,6 +98,8 @@ import { renderWorkspaceOf, warnGitlabForks } from './fork.js';
 import { registerForkRoutes } from './server-fork.js';
 import { registerCopilotTrustRoute } from './server-copilot-trust.js';
 import { registerNestedRoute } from './server-nested.js';
+import { createWingetJobs, findWinget, isFound } from './machine-local-winget.js';
+import { registerInstallRoutes, type WingetHost } from './server-installs.js';
 import { createDistroInstalls } from './server-installs-distro.js';
 import { distroRefusal, type MachineRouteDeps, registerMachineRoutes } from './server-machines.js';
 import { registerRepoRoutes } from './server-repos.js';
@@ -189,7 +191,7 @@ import {
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
-  type MachineId, type MachinesEvent,
+  type MachineId, type MachineInstallEvent, type MachinesEvent,
 } from './types.js';
 import { flatten } from './flows.js';
 
@@ -256,6 +258,7 @@ export interface ServerDeps {
   benchmarkSeams?: { evaluateRun?: BenchEvaluatorDeps['evaluateRun']; io?: BenchRunnerDeps['io'] }; // #1201: tests hold a run's evaluation or an experiment's loop open
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
   findShell?: FindShell; // #1319: tests inject a Windows without Git for Windows; the default is findPosixShell
+  winget?: WingetHost; // #1337: tests inject a Windows with a fake winget; the default looks on this machine
   isStopped?: IsStopped; // #1320: tests inject a stopped distro; the default asks wsl.exe on win32
   keepAwakeSpawn?: KeepAwakeSpawn; // #226: the keep-awake child's spawn; tests inject a fake, the default starts caffeinate / systemd-inhibit
   /** The Hive's own reading of the plan limits; absent (every test) means it never reads. main.ts / run.ts inject the real one. */
@@ -391,13 +394,13 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #955: claude setup-token in a pty of the daemon's own, never the host's, whose scrollback ring would keep the token. The env and the
   // binary are a worker's: what a child of the Hive must not inherit dropped, claude found where agentCommand finds it
   const claudeAdd = createClaudeAdd({
-    spawnPty: deps.spawnPty ?? NO_PTY, command: agentCommand('claude', process.platform, process.env), env: setupTokenEnv(withoutHiveEnv(process.env)), cwd: home, log,
+    spawnPty: deps.spawnPty ?? NO_PTY, command: () => agentCommand('claude', process.platform, process.env), env: () => setupTokenEnv(withoutHiveEnv(process.env)), cwd: home, log,
     save: (name, cred) => saveClaudeCredential(name, cred, deps.credentialsEnv),
   });
   // #960: gh auth login on pipes, never a pty (a pty makes gh interactive), under a scratch GH_CONFIG_DIR in the home. The env is a
   // worker's: what a child of the Hive must not inherit dropped
   const githubAdd = deps.githubAdd ?? createGithubAdd({
-    spawn, exec: execFileAsync, env: withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm }, log,
+    spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm }, log,
     store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}),
   });
   const reviews = createReviewStore(home, (itemId) => live?.state.tasks.some((c) => taskId(c) === itemId) === true); // one file per task (#591)
@@ -511,13 +514,50 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #798: every semaphore free, its empty entry published; dispatchInBackground reduces before its first await, so a turn reaches the State before the snapshot after it
   // #800, decisions 3 and 4: one install at a time, so an older one finishing late never deletes a newer one's shim; a failure is logged and
   // never fails the boot or the save, since a missing shim only means the command runs without its semaphore
-  let shimsInstall: Promise<void> = Promise.resolve();
-  const installShims = (config: Config): Promise<void> => {
-    shimsInstall = shimsInstall.then(() => installCommandShims(home, config, config.language ?? systemLanguage, shimInstall(process.platform, findShell()))).then(() => undefined, (err: unknown) => { log.error(`command shims: ${errorMessage(err)}`); });
+  let shimsInstall: Promise<boolean> = Promise.resolve(true);
+  // Answers whether every shim was written
+  const installShims = (config: Config): Promise<boolean> => {
+    shimsInstall = shimsInstall.then(() => installCommandShims(home, config, config.language ?? systemLanguage, shimInstall(process.platform, findShell()))).then(() => true, (err: unknown) => { log.error(`command shims: ${errorMessage(err)}`); return false; });
     return shimsInstall;
   };
+  // #1319, #1337: the home's shims and shell init need a shell. isShellAwaited: the last write had none, so the first detection that finds one
+  // writes them. One lookup per write, so the flag says what the files were written with
+  let isShellAwaited = false;
+  const writeHome = async (config: Config, port: number): ReturnType<typeof prepareHome> => {
+    const shell = findShell();
+    const written = await prepareHome(home, port, Object.values(runners), config.mcp.off, config.claudePlanSidebar, () => shell); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
+    isShellAwaited = shell === undefined;
+    return written;
+  };
+  // Never rejects. On the settings chain, with the config read inside it, so it never crosses a save; with no config the first save writes them.
+  // Only the files: a whole activation would render the plugins again and dispatch
+  const writeLateShell = async (): Promise<void> => {
+    if (!isShellAwaited || findShell() === undefined) return;
+    await queueSave(async () => {
+      if (live === undefined || closing || !isShellAwaited) return;
+      const { config, port } = live.runtime;
+      try {
+        await writeHome(config, port);
+        isShellAwaited = !(await installShims(config)); // one that failed is logged there
+      } catch (err) {
+        log.error(`home: the shims were not written: ${errorMessage(err)}`); // still awaited: the next detection tries again
+      }
+    });
+  };
+  // #1337: the Windows installs. A job's end looks at the machine again as a check does: the lists, the gh login held, the files that wait for a shell
+  const wingetHost: WingetHost = deps.winget ?? { platform: process.platform, find: () => findWinget(process.platform, process.env) };
+  const installs = createWingetJobs({
+    find: wingetHost.find, platform: process.platform, env: () => withoutHiveEnv(process.env), cwd: home, log,
+    onState: (tool, state) => notifyMachineInstall({ machine: LOCAL_MACHINE, tool, state }),
+    settle: async (tool) => {
+      const lists = await detected.redetect();
+      account.machine.invalidate();
+      await writeLateShell();
+      return isFound(tool, lists, findShell() !== undefined);
+    },
+  });
   // Answers the install, awaited by the boot so no pty spawns before the shims exist; it never rejects
-  const startSemaphores = (config: Config): Promise<void> => {
+  const startSemaphores = (config: Config): Promise<boolean> => {
     semaphores?.stop();
     semaphores = createSemaphores({ config, dispatch: dispatchInBackground, now: Date.now, pidAlive: isPidAlive });
     return installShims(config);
@@ -621,6 +661,12 @@ export function createServer(deps: ServerDeps): HiveServer {
     const data = `event: editorInstall\ndata: ${JSON.stringify(event)}\n\n`;
     for (const res of clients) res.write(data);
     if (live !== undefined && settles(event)) void workerLsp.write(live.runtime.config);
+  }
+
+  // An install through winget changed (#1337): a named event, as editorInstall
+  function notifyMachineInstall(event: MachineInstallEvent): void {
+    const data = `event: machineInstall\ndata: ${JSON.stringify(event)}\n\n`;
+    for (const res of clients) res.write(data);
   }
 
   // An install's terminal on a distro ended (#1338): a named event, as review's, that carries the answer. A page could not ask for it, since
@@ -1098,7 +1144,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   async function activate(config: Config, sources: Map<string, Source>): Promise<Runtime> {
     if (boundPort === undefined) throw new Error('listen() precisa executar antes de configure()');
     const port = boundPort;
-    const { hooksPath, promptsDir, protocol } = await prepareHome(home, port, Object.values(runners), config.mcp.off, config.claudePlanSidebar, findShell); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
+    const { hooksPath, promptsDir, protocol } = await writeHome(config, port);
     activating = config; // #621: the protocol render reads this config's values
     try {
       await writeMemoryProtocols(memory, config, log); // #797: each workspace's protocol files, its memory under the protocol, before any run reads them
@@ -1655,9 +1701,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   const machineDeps: MachineRouteDeps = {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
     ghOf: (machine) => (machine === LOCAL_MACHINE ? account.machine : distroToken(machine)),
-    language: () => effectiveLanguage(),
+    language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
   };
   registerMachineRoutes(app, machineDeps);
+  registerInstallRoutes(app, { platform: wingetHost.platform, jobs: installs, language: () => effectiveLanguage() }); // #1337: in setup mode too, as GET /machines
   // GET, POST and DELETE /machines/wsl:<distro>/installs (#1338): also in setup mode. On the daemon's host, outside the pool: no State holds them
   const distroInstalls = createDistroInstalls({ machines: machineDeps, ptys, hostCwd: home, onRead: notifyMachines, log });
   distroInstalls.register(app);
@@ -1806,6 +1853,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     githubFlow?.controller.abort(); // a pending login is not a child process; without this it would poll GitHub to expiry after shutdown
     claudeAdd.close(); // #955: a pending setup-token is a child process; it never outlives the daemon
     await githubAdd.close(); // #960: a pending gh is a child process, and its scratch dir holds what gh wrote
+    installs.close(); // #1337: a running winget is a child process; it never outlives the daemon
     // Every stop path is a Quit (#283): POST /stop (its onStop calls this), SIGTERM and SIGINT (run.ts) and the embedded close. Saved before
     // the kills, so their exits are ignored and the next boot resumes the tasks in flight instead of reporting a crash. Once: a second close()
     // finds cleanStop already set.

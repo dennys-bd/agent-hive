@@ -28,7 +28,7 @@ export interface GhLoginFs {
 export interface GithubAddDeps {
   spawn: SpawnGh; // node:child_process's; tests replace it
   exec: Exec; // gh auth token
-  env: NodeJS.ProcessEnv; // the daemon's minus the Hive's own (withoutHiveEnv)
+  env: () => NodeJS.ProcessEnv; // the daemon's minus the Hive's own (withoutHiveEnv), read at each start (#1337)
   platform: NodeJS.Platform; // resolveExec's: on win32 gh is found by its full path
   home: string;
   fs: GhLoginFs;
@@ -169,7 +169,7 @@ function begin(s: AddState, deps: GithubAddDeps): GithubAddStatus {
   deps.log.info('github login add started');
   const dir = scratchDir(deps.home);
   // GH_TOKEN and its kin removed: gh refuses to log in while GH_TOKEN is set; GH_DEBUG would put its HTTP traffic in the output we read
-  const f: Flow = { env: childEnv(deps.env, { ...cliEnv(), GH_DEBUG: undefined, DEBUG: undefined, GH_CONFIG_DIR: dir }), output: '', isEnded: false };
+  const f: Flow = { env: childEnv(deps.env(), { ...cliEnv(), GH_DEBUG: undefined, DEBUG: undefined, GH_CONFIG_DIR: dir }), output: '', isEnded: false };
   s.flow = f;
   f.timer = setTimeout(() => {
     if (f.isEnded) return;

@@ -37,3 +37,21 @@ test('two rechecks at once run one detection and get the same answer; the next o
   await third;
   assert.equal(runs, 2);
 });
+
+test('redetect runs a detection of its own after one already running, which a recheck would join (#1337)', async () => {
+  const releases: (() => void)[] = [];
+  let runs = 0;
+  const detected = createDetected(async () => {
+    runs += 1;
+    const lists = runs === 1 ? BEFORE : AFTER;
+    await new Promise<void>((resolve) => { releases.push(resolve); });
+    return lists;
+  });
+  const first = detected.recheck();
+  const own = detected.redetect();
+  releases[0]?.();
+  assert.deepEqual(await first, BEFORE);
+  while (releases.length < 2) await new Promise((resolve) => setImmediate(resolve));
+  releases[1]?.();
+  assert.deepEqual([await own, detected.agents(), runs], [AFTER, AFTER.agents, 2]);
+});

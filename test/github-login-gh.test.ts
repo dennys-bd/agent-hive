@@ -37,7 +37,7 @@ class FakeChild extends EventEmitter {
 interface Spawned { file: string; args: string[]; options: SpawnOptions; child: FakeChild; hadStale: boolean }
 interface ExecCall { file: string; args: string[]; env: NodeJS.ProcessEnv }
 interface Harness { add: GithubAdd; dir: string; spawned: Spawned[]; execs: ExecCall[]; stored: string[]; lines: string[] }
-interface HarnessOptions { store?: (token: string) => Promise<string>; fs?: GhLoginFs; platform?: NodeJS.Platform }
+interface HarnessOptions { store?: (token: string) => Promise<string>; fs?: GhLoginFs; platform?: NodeJS.Platform; env?: () => NodeJS.ProcessEnv }
 
 // One add over a temp home and a fake gh; gh auth token answers what the scratch hosts.yml holds, and fails when there is none, as gh does
 async function harness(t: TestContext, options: HarnessOptions = {}): Promise<Harness> {
@@ -62,7 +62,7 @@ async function harness(t: TestContext, options: HarnessOptions = {}): Promise<Ha
     stored.push(token);
     return 'alice';
   });
-  const add = createGithubAdd({ spawn, exec, env: INHERITED, platform: options.platform ?? 'darwin', home, fs: options.fs ?? { mkdir, rm }, store, log });
+  const add = createGithubAdd({ spawn, exec, env: options.env ?? (() => INHERITED), platform: options.platform ?? 'darwin', home, fs: options.fs ?? { mkdir, rm }, store, log });
   t.after(() => add.close());
   return { add, dir, spawned, execs, stored, lines };
 }
@@ -284,4 +284,13 @@ test('a close while the token is read after exit 0 stores nothing (#960)', async
   await until(() => h.execs.length === 1, 'gh auth token never ran');
   for (let i = 0; i < 20; i += 1) await turn();
   assert.deepEqual(h.stored, []);
+});
+
+test('each add reads the env of now: gh gets a PATH folder gained since the boot (#1337)', async (t) => {
+  let path = '/old';
+  const h = await harness(t, { env: () => ({ PATH: path }) });
+  path = '/old:/new';
+  h.add.start();
+  await until(() => h.spawned.length === 1, 'gh to start');
+  assert.equal(h.spawned[0]?.options.env?.PATH, '/old:/new');
 });

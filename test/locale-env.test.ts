@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localeEnv, readSystemLang, type SystemReads } from '../src/locale-env.js';
+import { createExec } from '../src/exec-path.js';
+import { localeEnv, readSystemLang, takeDaemonEnv, type SystemReads } from '../src/locale-env.js';
 
 test('a Finder launch on macOS gets LANG from the system and stays UTF-8', () => {
   assert.deepEqual(localeEnv({}, 'darwin', 'pt_BR.UTF-8'), { LANG: 'pt_BR.UTF-8' });
@@ -82,4 +83,22 @@ test('Linux falls back to /etc/default/locale', () => {
 
 test('Linux with neither file has no system locale', () => {
   assert.equal(readSystemLang('linux', reads({})), undefined);
+});
+
+test('takeDaemonEnv edits the env in place: the launcher\'s two keys go, the locale it carried is answered and the additions are there (#1337)', () => {
+  const env: NodeJS.ProcessEnv = { PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', HIVE_LOCALE: 'pt-BR' };
+  assert.equal(takeDaemonEnv(env, 'darwin', 'pt_BR.UTF-8'), 'pt-BR');
+  assert.deepEqual(env, { PATH: '/bin', LANG: 'pt_BR.UTF-8' });
+  assert.equal(takeDaemonEnv({ LANG: 'en_US.UTF-8' }, 'darwin', undefined), undefined);
+});
+
+test('an exec built before takeDaemonEnv finds a tool in a folder PATH gained after it (#1337)', async () => {
+  const env: NodeJS.ProcessEnv = { Path: 'C:\\old', ELECTRON_RUN_AS_NODE: '1' };
+  const exec = createExec({
+    platform: 'win32', env, dirsFor: () => [], isFile: (file) => file === 'C:\\new\\tool.exe', run: async (file) => ({ stdout: file }),
+  });
+  takeDaemonEnv(env, 'win32', undefined);
+  await assert.rejects(exec('tool', []));
+  env.Path = 'C:\\old;C:\\new';
+  assert.equal((await exec('tool', [])).stdout, 'C:\\new\\tool.exe');
 });
