@@ -6,7 +6,7 @@ import { loadConfig } from '../src/config.js';
 import { extractedLaunch } from '../src/daemon-appimage.js';
 import { acquireLock, lockHelper, releaseLock } from '../src/daemon-files.js';
 import { checkHomeAcl } from '../src/home-acl.js';
-import { resolvePosixShell } from '../src/posix-shell.js';
+import { posixShell } from '../src/posix-shell.js';
 import { type Reason, ReasonError } from '../src/reason.js';
 import { tempDir } from './temp-dir.js';
 
@@ -25,8 +25,8 @@ async function reasonFrom(run: () => unknown): Promise<Reason> {
   return assert.fail('nothing was thrown');
 }
 
-test('what refuses a start before the config is read carries its code (#1321)', async () => {
-  assert.deepEqual(await reasonFrom(() => resolvePosixShell('win32', { gitExecPath: () => undefined, exists: () => false })), { kind: 'start', key: 'start.problem.gitMissing' });
+test('what refuses a start before the config is read, or for want of a shell, carries its code (#1321)', async () => {
+  assert.deepEqual(await reasonFrom(() => posixShell(() => undefined)), { kind: 'start', key: 'start.problem.gitMissing' });
   assert.deepEqual(await reasonFrom(() => lockHelper('win32', 'x')), { kind: 'start', key: 'start.problem.lockPlatform', values: { platform: 'win32' } });
   assert.deepEqual(await reasonFrom(() => extractedLaunch('/app', '/cache', '..', '/app/node', '/app/run.js')), { kind: 'start', key: 'start.problem.appImageName', values: { name: '..' } });
 });

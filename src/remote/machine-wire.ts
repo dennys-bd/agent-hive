@@ -26,6 +26,11 @@ export const NO_CAP = null;
 export const capToWire = (maxBytes: number | undefined): number | typeof NO_CAP | undefined => (maxBytes === Number.POSITIVE_INFINITY ? NO_CAP : maxBytes);
 export const capFromWire = (maxBytes: unknown): unknown => (maxBytes === NO_CAP ? Number.POSITIVE_INFINITY : maxBytes);
 const isWatch: Check = (value) => isRecord(value) && typeof value.recursive === 'boolean';
+const isBoolean: Check = (value) => typeof value === 'boolean';
+const isBytes: Check = (value) => value instanceof Uint8Array;
+const isSignal: Check = (value) => isString(value) || isNumber(value);
+const isOutput: Check = (value) => value === 'stdout' || value === 'stderr';
+const isProcess: Check = (value) => isRecord(value) && isString(value.cwd) && isRecord(value.env) && isOptional(isBoolean)(value.windowsVerbatimArguments);
 
 /** Every MachineFs member that crosses, as `fs.<member>`; readLines crosses as readFile (#937). */
 export type FsMethod = Exclude<keyof MachineFs, 'readLines'>;
@@ -39,7 +44,12 @@ export const FS_PARAMS: Record<FsMethod, readonly Check[]> = {
   chmod: [isString, isMode], unlink: [isString], appendFile: [isString, isData, isOptions],
 };
 export const FS_METHODS = Object.keys(FS_PARAMS) as FsMethod[];
-export const CALL_PARAMS: Record<'exec' | 'run' | 'watch', readonly Check[]> = { exec: [isString, isStrings, isOptions], run: [isRun], watch: [isString, isWatch] };
+/** `process` (#1345) stays open for the child's life; the other four act on it through its key, the host's own, their first argument. */
+export const CALL_PARAMS: Record<'exec' | 'run' | 'watch' | 'process' | 'process.read' | 'process.write' | 'process.end' | 'process.kill', readonly Check[]> = {
+  exec: [isString, isStrings, isOptions], run: [isRun], watch: [isString, isWatch],
+  process: [isString, isString, isStrings, isProcess], 'process.read': [isString, isOutput], 'process.write': [isString, isBytes],
+  'process.end': [isString], 'process.kill': [isString, isSignal],
+};
 export type MachineMethod = `fs.${FsMethod}` | keyof typeof CALL_PARAMS;
 
 export const fitsParams = (params: unknown, checks: readonly Check[]): params is unknown[] =>
@@ -70,6 +80,15 @@ export function machineErrorOf(err: unknown): MachineError {
 
 /** An answer that is not its method's. The peer is the Hive's own helper, but what it sends is still checked at the boundary. */
 export const badAnswer = (what: string): MachineError => new MachineError(`the machine answered no ${what}`, { code: 'bad_frame' });
+
+/** A child's exit as its one event carries it (#1345). */
+export interface ExitValues { code: number | null; signal: string | null }
+export function exitOf(wire: unknown): ExitValues {
+  if (!isRecord(wire)) throw badAnswer('exit');
+  const { code, signal } = wire;
+  if (!(code === null || typeof code === 'number') || !(signal === null || isString(signal))) throw badAnswer('exit');
+  return { code, signal };
+}
 
 const STAT_FIELDS = ['dev', 'ino', 'mode', 'nlink', 'uid', 'gid', 'rdev', 'size', 'blksize', 'blocks', 'atimeMs', 'mtimeMs', 'ctimeMs', 'birthtimeMs'] as const;
 type StatField = (typeof STAT_FIELDS)[number];

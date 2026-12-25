@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { PosixShell } from './posix-shell.js';
 import { isUuid } from './uuid.js';
 import { type AgentId, ENV_NAME } from './types.js';
 
@@ -25,9 +26,13 @@ export const shimSource = (): string => fileURLToPath(new URL('../../assets/bin/
 /** `assets/bin/shim.cmd`, the shim's twin on Windows (#645). */
 const shimCmdSource = (): string => fileURLToPath(new URL('../../assets/bin/shim.cmd', import.meta.url));
 
-/** How a home's shims are written (#645): the platform, and the POSIX shell (posixShell().shell) the .cmd twin runs the shim under. The
- * caller reads process, so the win32 branch is tested on every OS. */
+/** How a home's shims are written (#645): the platform, and the POSIX shell the .cmd twin runs the shim under. The caller reads process, so
+ * the win32 branch is tested on every OS. */
 export interface ShimInstall { platform: NodeJS.Platform; sh: string }
+
+/** The install for the shell found (#1319); undefined with none, which every installer takes as "write nothing". */
+export const shimInstall = (platform: NodeJS.Platform, shell: PosixShell | undefined): ShimInstall | undefined =>
+  (shell === undefined ? undefined : { platform, sh: shell.shell });
 
 /** The shim as written: the template with the agent's command, and its subcommands and its flags each as one `case` pattern. The values are
  * AGENTS' own, never the user's. */
@@ -41,8 +46,10 @@ export const shimPath = (home: string, agent: Pick<ShimAgent, 'command'>): strin
 export const shimCmdPath = (home: string, agent: Pick<ShimAgent, 'command'>): string => `${shimPath(home, agent)}.cmd`;
 
 /** Writes <home>/bin/<command>, executable, and on win32 its .cmd twin (#645), which PATHEXT finds for a program outside the Hive's
- * PowerShell; answers the POSIX shim's path. */
-export async function installShim(home: string, agent: ShimAgent, { platform, sh }: ShimInstall): Promise<string> {
+ * PowerShell; answers the POSIX shim's path. With no install (#1319) writes nothing and answers undefined. */
+export async function installShim(home: string, agent: ShimAgent, install: ShimInstall | undefined): Promise<string | undefined> {
+  if (install === undefined) return undefined;
+  const { platform, sh } = install;
   await mkdir(shimDir(home), { recursive: true, mode: BIN_MODE });
   const path = shimPath(home, agent);
   await writeFile(path, renderShim(await readFile(shimSource(), 'utf8'), agent, sh));

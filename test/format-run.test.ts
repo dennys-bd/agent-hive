@@ -6,6 +6,7 @@ import { createConsoleStore, failLine } from '../src/console.js';
 import { type FormatContext, formatForSave, launchOf, runFormatter } from '../src/format-run.js';
 import type { FormatterPick } from '../src/formatters.js';
 import type { RunProcess } from '../src/machine.js';
+import { NO_GIT } from '../src/posix-shell.js';
 import { EDITOR_FILE_MAX, EDITOR_DEFAULTS } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 import { tempDir } from './temp-dir.js';
@@ -169,4 +170,18 @@ test('a RunResult with a failure ends the formatter\'s run with that failure\'s 
   const outcome = await runFormatter(ruff('/repo/wt/.venv/bin/ruff'), 'x\n', ctx);
   assert.ok('error' in outcome);
   assert.equal(outcome.error, 'exit code 3');
+});
+
+test('on a machine with no shell a custom formatter fails with the line naming Git for Windows and starts nothing; a supported one runs (#1319)', async (t) => {
+  const dir = await tempDir(t, 'fmt-run-');
+  const { store, ctx } = setup(dir);
+  const started: RunProcess[] = [];
+  const run = async (p: RunProcess) => { started.push(p); return { code: 0, stdout: Buffer.from('X = 1\n'), stderr: '', tail: '' }; };
+  // win32: elsewhere a custom formatter runs the user's own SHELL, which needs no POSIX shell of the machine
+  const custom = await runFormatter({ kind: 'custom', name: 'sql', command: 'cat' }, 'x\n', { ...ctx, machine: fakeMachine({ info: { platform: 'win32', shell: undefined }, run }) });
+  assert.ok('error' in custom);
+  assert.deepEqual([custom.error, started.length], [NO_GIT, 0]);
+  assert.ok(history(store, 'format:ui:sql').includes(failLine(NO_GIT)));
+  const supported = await runFormatter(ruff(process.execPath), 'x = 1\n', { ...ctx, machine: fakeMachine({ info: { shell: undefined }, run }) });
+  assert.deepEqual([supported, started.length], [{ text: 'X = 1\n' }, 1]);
 });

@@ -47,10 +47,12 @@ export function wslEnv(vars: Record<string, string>, hostEnv: NodeJS.ProcessEnv)
 
 const utf16 = (b: Buffer): string => b.toString('utf16le');
 
-/** The names `wsl.exe -l -q` lists, or with `running` the ones `wsl.exe -l --running -q` lists (#946): both print bare names, so no
- *  localized `-l -v` table is parsed. [] when wsl.exe is missing or fails, which is how no distro installed shows. */
-export async function listDistros(deps: WslDeps, { running = false }: { running?: boolean } = {}): Promise<string[]> {
-  const list = running ? ['-l', '--running', '-q'] : ['-l', '-q'];
+// WSL's own rule for a distro's name. A stub with no WSL behind it may print help text with exit 0: a sentence is never a name
+const DISTRO_NAME = /^[a-zA-Z0-9._-]+$/;
+const DEFAULT_MARK = '*';
+
+/** The trimmed, non-empty lines of one `wsl.exe` listing; [] when wsl.exe is missing, fails or hangs. */
+async function listingLines(deps: WslDeps, list: readonly string[]): Promise<string[]> {
   const { file, args } = { file: deps.command[0] ?? '', args: [...deps.command.slice(1), ...list] };
   try {
     const { stdout } = await deps.run(file, args, { encoding: 'buffer', env: wslEnv({}, deps.env), timeout: LIST_TIMEOUT_MS, windowsHide: true });
@@ -58,6 +60,20 @@ export async function listDistros(deps: WslDeps, { running = false }: { running?
   } catch {
     return [];
   }
+}
+
+/** The names `wsl.exe -l -q` lists, or with `running` the ones `wsl.exe -l --running -q` lists (#946): both print bare names. [] when
+ *  wsl.exe is missing or fails, which is how no distro installed shows. */
+export async function listDistros(deps: WslDeps, { running = false }: { running?: boolean } = {}): Promise<string[]> {
+  const lines = await listingLines(deps, running ? ['-l', '--running', '-q'] : ['-l', '-q']);
+  return lines.filter((line) => DISTRO_NAME.test(line));
+}
+
+/** The default distro (#1323): the row `wsl.exe -l -v` marks. Only the marker and the name are read, never the table's localized header.
+ *  It may name a distro `-l -q` leaves out (one being installed), so the caller checks it against the list. */
+export async function defaultDistro(deps: WslDeps): Promise<string | undefined> {
+  const rows = (await listingLines(deps, ['-l', '-v'])).map((line) => line.split(/\s+/));
+  return rows.find(([mark]) => mark === DEFAULT_MARK)?.[1];
 }
 
 interface RunFailure { code?: string | number; stdout?: Buffer; stderr?: Buffer; killed?: boolean }

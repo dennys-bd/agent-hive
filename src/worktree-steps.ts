@@ -2,7 +2,7 @@ import { commandLine, okLine } from './console.js';
 import type { StepKind } from './facts.js';
 import type { Logger } from './log.js';
 import type { Machine, RunResult } from './machine.js';
-import { posixShellEnv } from './posix-shell.js';
+import { NO_GIT, posixShellEnv } from './posix-shell.js';
 import { describeStep, type SetupStep } from './setup-script.js';
 import { timeoutMs as timeoutMsOf } from './timeout.js';
 import type { Workspace } from './types.js';
@@ -119,8 +119,10 @@ function checkRun(ran: RunResult): void {
 async function doStep(machine: Machine, phase: Phase, worktree: string, step: SetupStep, deps: StepDeps & { timeoutMs?: number; env: NodeJS.ProcessEnv }): Promise<string | undefined> {
   if (step.kind === 'copy') return copyStep(machine, phase, step);
   if (step.kind === 'del') return delStep(machine, worktree, step);
+  const { shell } = machine.info();
+  if (shell === undefined) throw new Error(NO_GIT); // #1319: a Windows without Git for Windows; COPY and DEL above need no shell
   const ran = await machine.run({
-    command: machine.info().shell, args: ['-c', step.arg], cwd: worktree, env: deps.env, timeoutMs: deps.timeoutMs, signal: deps.signal,
+    command: shell, args: ['-c', step.arg], cwd: worktree, env: deps.env, timeoutMs: deps.timeoutMs, signal: deps.signal,
     maxBytes: Number.POSITIVE_INFINITY, tailOnly: true, // as runShell: no cap on the output, and only the tail kept, so a RUN that prints without end holds no memory
     ...(deps.output === undefined ? {} : { onOutput: deps.output }),
   });

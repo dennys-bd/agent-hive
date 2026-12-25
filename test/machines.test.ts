@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { type Machine, MachineError, pathsOf } from '../src/machine.js';
-import { createMachines, machineRefusal, NOT_SUPPORTED, unavailableMachine, unavailableRefusal, whenAvailable } from '../src/machines.js';
+import { createMachines, machineRefusal, needsOf, NOT_SUPPORTED, unavailableMachine, unavailableRefusal, whenAvailable } from '../src/machines.js';
 import type { PtyHandlers } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 
@@ -103,4 +103,9 @@ test('whenAvailable answers `none` for a machine that is unavailable, sync throw
   assert.deepEqual(await whenAvailable(() => down.fs.readdir('/x'), []), []);
   assert.equal(await whenAvailable(async () => down.info().path, 'none'), 'none');
   await assert.rejects(whenAvailable(() => Promise.reject(new Error('git broke')), []), { message: 'git broke' });
+});
+
+test('needsOf names Git for Windows with its link while the local machine has no shell, and nothing once it has one (#1319)', () => {
+  assert.deepEqual(needsOf(fakeMachine({ info: { shell: undefined } })), [{ tool: 'git', url: 'https://gitforwindows.org' }]);
+  assert.deepEqual(needsOf(fakeMachine({ info: { shell: '/bin/sh' } })), []);
 });
