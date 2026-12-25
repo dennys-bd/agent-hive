@@ -993,3 +993,42 @@ test('with a session picked the summary speaks of the run alone, and continua na
   expect(tooltip).toHaveTextContent('continuaclaude · hive:designer · aaaaaaaa');
   expect(tooltip).not.toHaveTextContent('sessão');
 });
+
+const NEEDS_GIT = { error: 'site precisa do Git for Windows: https://gitforwindows.org', code: 'machine_needs', machine: 'local' };
+
+test('refused branches show the machine\'s line in the alert, its URL a link, and the start stays off (#1320)', async () => {
+  fetchMock.mockImplementationOnce(async () => reply(NEEDS_GIT, 409));
+  render(<StartDialog state={state()} taskId="I9" onStarted={vi.fn()} onClose={vi.fn()} />);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('site precisa do Git for Windows: gitforwindows.org');
+  expect(within(alert).getByRole('link', { name: 'gitforwindows.org' })).toHaveAttribute('href', 'https://gitforwindows.org');
+  expect(screen.getByRole('button', { name: /executar etapas/ })).toBeDisabled();
+});
+
+test('a start its machine refuses shows the same line with its link; a line with no URL has none (#1320)', async () => {
+  const user = userEvent.setup();
+  const held = heldStart();
+  render(<StartDialog state={state()} taskId="I9" onStarted={vi.fn()} onClose={vi.fn()} />);
+  await screen.findByRole('combobox', { name: 'origin/main' });
+  await user.click(screen.getByRole('button', { name: /executar etapas/ }));
+  held.answer(reply(NEEDS_GIT, 409));
+  expect(within(await screen.findByRole('alert')).getByRole('link', { name: 'gitforwindows.org' })).toBeInTheDocument();
+  fetchMock.mockImplementationOnce(async () => reply({ error: 'X, onde site roda, está parada: rode wsl -d X no Windows' }, 409));
+  await user.click(screen.getByRole('button', { name: /executar etapas/ }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('X, onde site roda, está parada: rode wsl -d X no Windows'));
+  expect(within(screen.getByRole('alert')).queryByRole('link')).not.toBeInTheDocument();
+});
+
+test('another workspace picked clears the line of the one its machine refused (#1320)', async () => {
+  const user = userEvent.setup();
+  bases = { ...BASES, needsWorkspace: true };
+  render(<StartDialog state={state()} taskId="I9" onStarted={vi.fn()} onClose={vi.fn()} />);
+  await user.click(await screen.findByRole('combobox', { name: 'workspace' }));
+  fetchMock.mockImplementationOnce(async () => reply(NEEDS_GIT, 409));
+  await user.click(await screen.findByRole('option', { name: 'site' }));
+  await screen.findByRole('alert');
+  await user.click(screen.getByRole('combobox', { name: 'workspace' }));
+  fetchMock.mockImplementationOnce(async () => reply(BASES));
+  await user.click(await screen.findByRole('option', { name: 'hive' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});

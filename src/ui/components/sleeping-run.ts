@@ -1,6 +1,5 @@
 // A sleeping run's continue (#672): its session in a new run, through the paths a sleeping line already uses, and the new run taking over its tab.
 import type { AgentId, LaunchPick, OpenResult } from '../../types';
-import { toast } from '@/lib/toast';
 import { continueTaskSession } from '@/components/actions';
 import { forgetRun } from '@/components/close-tab-notice';
 import { continueLocalRun } from '@/components/local-runs';
@@ -10,6 +9,7 @@ import type { CenterOps } from '@/hooks/use-center-layouts';
 import { type Activity, sleepingOf } from '@/lib/activities';
 import { postJson } from '@/lib/api';
 import { keptRef } from '@/lib/copy-targets';
+import { refusalToast } from '@/lib/refusal-toast';
 import { shownSize } from '@/lib/xterm-setup';
 
 /** Continues `sessionId` of the activity in a new run (#614, #672), as its sleeping line does: the task's open route, or a local session's
@@ -55,10 +55,11 @@ export function heldSession(activity: Activity, ptyId: string): string | undefin
 
 const HTTP_CONFLICT = 409;
 
-/** A sleeping terminal wakes in its own id (#696): its line and its tab go through here. A 409 is a wake that lost a
- * harmless race (a double click: already awake, or its old pty still ending): no toast. Any other refusal shows its reason. */
+/** A sleeping terminal wakes in its own id (#696): its line and its tab go through here. A 409 with no code is a wake that lost a harmless
+ * race (a double click: already awake, or its old pty still ending): no toast. Any other refusal shows its reason, a machine that cannot run
+ * it (#1320) included, whose 409 has a code. */
 export const wakeTerminal = (terminalId: string): Promise<OpenResult | undefined> =>
-  postJson<OpenResult>(`/terminals/${encodeURIComponent(terminalId)}/wake`, { size: shownSize() }).catch((err: Error & { status?: number }) => {
-    if (err.status !== HTTP_CONFLICT) toast.error(err.message);
+  postJson<OpenResult>(`/terminals/${encodeURIComponent(terminalId)}/wake`, { size: shownSize() }).catch((err: Error & { status?: number; code?: string }) => {
+    if (err.status !== HTTP_CONFLICT || err.code !== undefined) refusalToast(err);
     return undefined;
   });

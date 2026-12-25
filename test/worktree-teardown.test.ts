@@ -32,7 +32,7 @@ async function harness(t: AfterHost, teardown: string, extra: Partial<Workspace>
     return runResult(0);
   };
   const machine = fakeMachine({ exec, run: run ?? recorded });
-  const deps: TeardownDeps = { log: { info: (line) => lines.push(line) } };
+  const deps: TeardownDeps = { log: { info: (line) => lines.push(line) }, language: () => 'en' };
   return { workspace: { name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', teardown, ...extra }, worktree, gitDir, deps, machine, git, runs, lines };
 }
 

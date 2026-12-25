@@ -6,7 +6,6 @@ import { createConsoleStore, failLine } from '../src/console.js';
 import { type FormatContext, formatForSave, launchOf, runFormatter } from '../src/format-run.js';
 import type { FormatterPick } from '../src/formatters.js';
 import type { RunProcess } from '../src/machine.js';
-import { NO_GIT } from '../src/posix-shell.js';
 import { EDITOR_FILE_MAX, EDITOR_DEFAULTS } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 import { tempDir } from './temp-dir.js';
@@ -27,7 +26,7 @@ const ruff = (binary: string): FormatterPick => ({ kind: 'supported', name: 'ruf
 function setup(dir: string, timeoutMs?: number): { store: Store; ctx: FormatContext } {
   const store = createConsoleStore(() => 5000);
   const ctx: FormatContext = {
-    machine: fakeMachine(), cwd: dir, file: join(dir, 'a.py'), workspace: { name: 'ui', env: { GREETING: 'hi' } }, label: '#HIVE-1 · a.py', consoleStore: store,
+    machine: fakeMachine(), cwd: dir, file: join(dir, 'a.py'), workspace: { name: 'ui', env: { GREETING: 'hi' } }, label: '#HIVE-1 · a.py', consoleStore: store, language: 'en',
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   };
   return { store, ctx };
@@ -158,7 +157,7 @@ test('a formatter runs on the context\'s machine: its run gets the binary, the f
   const seen: RunProcess[] = [];
   const machine = fakeMachine({ info: { platform: 'linux', path: '/machine/bin' }, run: async (p) => { seen.push(p); return { code: 0, stdout: Buffer.from('X\n'), stderr: '', tail: '' }; } });
   const store = createConsoleStore(() => 5000);
-  const ctx: FormatContext = { machine, cwd: '/repo/wt', file: '/repo/wt/a.py', workspace: { name: 'ui', env: { GREETING: 'hi' } }, label: '#HIVE-1 · a.py', consoleStore: store };
+  const ctx: FormatContext = { machine, cwd: '/repo/wt', file: '/repo/wt/a.py', workspace: { name: 'ui', env: { GREETING: 'hi' } }, label: '#HIVE-1 · a.py', consoleStore: store, language: 'en' };
   assert.deepEqual(await runFormatter(ruff('/repo/wt/.venv/bin/ruff'), 'x\n', ctx), { text: 'X\n' });
   const [p] = seen;
   assert.deepEqual([p.command, p.args, p.cwd, p.input, p.maxBytes, p.env.PATH, p.env.GREETING], ['/repo/wt/.venv/bin/ruff', ['format', '--stdin-filename', '/repo/wt/a.py', '-'], '/repo/wt', 'x\n', EDITOR_FILE_MAX, '/machine/bin', 'hi']);
@@ -166,7 +165,7 @@ test('a formatter runs on the context\'s machine: its run gets the binary, the f
 
 test('a RunResult with a failure ends the formatter\'s run with that failure\'s words (#160)', async () => {
   const machine = fakeMachine({ info: { platform: 'linux' }, run: async () => ({ code: 3, stdout: Buffer.alloc(0), stderr: 'bad config', tail: 'bad config', failure: 'exit code 3' }) });
-  const ctx: FormatContext = { machine, cwd: '/repo/wt', file: '/repo/wt/a.py', workspace: { name: 'ui', env: {} }, label: '#HIVE-1 · a.py', consoleStore: createConsoleStore(() => 5000) };
+  const ctx: FormatContext = { machine, cwd: '/repo/wt', file: '/repo/wt/a.py', workspace: { name: 'ui', env: {} }, label: '#HIVE-1 · a.py', consoleStore: createConsoleStore(() => 5000), language: 'en' };
   const outcome = await runFormatter(ruff('/repo/wt/.venv/bin/ruff'), 'x\n', ctx);
   assert.ok('error' in outcome);
   assert.equal(outcome.error, 'exit code 3');
@@ -180,8 +179,9 @@ test('on a machine with no shell a custom formatter fails with the line naming G
   // win32: elsewhere a custom formatter runs the user's own SHELL, which needs no POSIX shell of the machine
   const custom = await runFormatter({ kind: 'custom', name: 'sql', command: 'cat' }, 'x\n', { ...ctx, machine: fakeMachine({ info: { platform: 'win32', shell: undefined }, run }) });
   assert.ok('error' in custom);
-  assert.deepEqual([custom.error, started.length], [NO_GIT, 0]);
-  assert.ok(history(store, 'format:ui:sql').includes(failLine(NO_GIT)));
+  const line = 'ui needs Git for Windows: https://gitforwindows.org';
+  assert.deepEqual([custom.error, started.length], [line, 0]);
+  assert.ok(history(store, 'format:ui:sql').includes(failLine(line)));
   const supported = await runFormatter(ruff(process.execPath), 'x = 1\n', { ...ctx, machine: fakeMachine({ info: { shell: undefined }, run }) });
   assert.deepEqual([supported, started.length], [{ text: 'X = 1\n' }, 1]);
 });

@@ -1,4 +1,6 @@
-import type { MachineFor } from './machine.js';
+import type { Machine, MachineFor } from './machine.js';
+import { placeRefusal, stoppedRefusal } from './machine-refusals.js';
+import type { IsStopped } from './wsl/stopped.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
 import { registerStartRoute } from './server-start.js';
 import { registerDeleteActivityRoute, removeCreatedWorktree } from './activity-delete.js';
@@ -65,6 +67,7 @@ export interface Refusal { status: number; message: string; ref?: CreatedRef; co
 
 export interface TaskRouteDeps {
   machineFor: MachineFor; // #158: the activity's machine; #159, #160 and #161 read it
+  isStopped: IsStopped; // #1320: the start dialog's routes refuse a stopped distro before a call wakes it
   reportRetry: ReportRetry; // #812: a create the source rate limited puts the source in backoff
   startReads: Pick<StartReads, 'forStart'>; // #1256: a manual start's live read of a task of a read-before-start source, sharing the fill's in-flight reads
   treeWatch: Pick<TreeWatch, 'lease' | 'release' | 'watchNested'>; // #502: the files sidebar's leases; the folder route registers the nested repositories it reads (#1)
@@ -114,6 +117,12 @@ export const refuse = (res: Response, refusal: Refusal): void => {
 /** The task's workspace, or the route's answer when it has none (#179): 409 when the name it holds is gone, 400 when no rule answers one. */
 export function workspaceOf(config: Pick<Config, 'comb'>, task: Task, tasks: readonly Task[] = []): Workspace | Refusal {
   return taskWorkspace(config, task, tasks) ?? { status: task.workspace === undefined ? HTTP_BAD_REQUEST : HTTP_CONFLICT, message: noWorkspaceReason(task), ...noWorkspaceFields(task) };
+}
+
+/** Why the start dialog's machine cannot run the workspace (#1320), or undefined: the stopped distro first, before any call reaches it. */
+export async function dialogRefusal({ isStopped, language }: Pick<TaskRouteDeps, 'isStopped' | 'language'>, machine: Machine, workspace: Pick<Workspace, 'name' | 'path'>): Promise<Refusal | undefined> {
+  const stopped = await stoppedRefusal(machine.id, workspace.name, language(), isStopped);
+  return stopped ?? placeRefusal({ machine, folder: workspace.path, workspace: workspace.name, language: language() });
 }
 
 /** A workspace the body names for a task (#179): a Comb workspace, on a task whose workspace may still change. */
@@ -299,9 +308,9 @@ function basesWorkspace(current: LiveView, task: Task, query: unknown): Workspac
 
 // The popup's lists (#131). Read-only, no fetch, so it opens at once; a task that already has its worktree answers hasWorktree and the
 // UI starts it straight away. The other tasks go by slug: the branch shown is the one git lists at each task's worktree path.
-function registerBaseRoute(app: Express, { machineFor, requireLive }: TaskRouteDeps): void {
+function registerBaseRoute(app: Express, deps: TaskRouteDeps): void {
   app.get('/tasks/:id/bases', async (req: Request, res: Response) => {
-    const current = requireLive(res);
+    const current = deps.requireLive(res);
     if (!current) return;
     const task = current.state.tasks.find((c) => c.item.itemId === req.params.id);
     if (!task) {
@@ -313,10 +322,13 @@ function registerBaseRoute(app: Express, { machineFor, requireLive }: TaskRouteD
     const workspace = basesWorkspace(current, task, req.query.workspace);
     if ('hasWorktree' in workspace) return void res.json(NEEDS_WORKSPACE); // basesWorkspace only ever answers NEEDS_WORKSPACE itself here
     if ('status' in workspace) return refuse(res, workspace);
+    const machine = deps.machineFor(activity ?? workspace);
+    const refused = await dialogRefusal(deps, machine, workspace); // #1320: before any git, which would wake a stopped distro
+    if (refused) return refuse(res, refused);
     const others = otherSlugs(current.state, activity);
     try {
       const orphanBranch = activity === undefined ? branchFor(current.runtime.config, task.item) : undefined; // #861: no activity: git's leftovers are an orphan
-      res.json(await baseOptions(machineFor(activity ?? workspace), workspace.path, activity?.slug ?? slugFor(task.item), others, workspaceBase(current.runtime.config, workspace), orphanBranch));
+      res.json(await baseOptions(machine, workspace.path, activity?.slug ?? slugFor(task.item), others, workspaceBase(current.runtime.config, workspace), orphanBranch));
     } catch (err) {
       res.status(HTTP_SERVER_ERROR).json({ error: errorMessage(err) }); // git's own words: not a repo, a broken worktree list
     }

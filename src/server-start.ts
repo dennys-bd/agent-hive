@@ -16,11 +16,10 @@ import { agentCheck, agentOnMachine, machineAgents } from './wsl/distro-status.j
 import { checkBase } from './worktree.js';
 import { sizeIn } from './terminal-wire.js';
 import { hostOnlyRefusal } from './benchmark-guards.js';
-import { machineRefusal } from './machines.js'; // #931: a workspace on a machine the registry cannot serve is refused before anything is dispatched
 import type { HiveEvent, State, Task } from './types.js';
 import {
   DELETING_MESSAGE, OUTSIDE_FLOW_MESSAGE, RUNNING_MESSAGE, SETUP_RUNNING_MESSAGE, UNKNOWN_TASK_MESSAGE,
-  placedTask, refuse, workspaceOf, type LiveView, type Refusal, type TaskRouteDeps,
+  dialogRefusal, placedTask, refuse, workspaceOf, type LiveView, type Refusal, type TaskRouteDeps,
 } from './server-tasks.js';
 
 const HTTP_NOT_FOUND = 404;
@@ -101,8 +100,8 @@ async function startEvent(deps: TaskRouteDeps, current: LiveView, itemId: string
   const remote = stageOf(current.state.stages, task.stage)?.action === 'evaluate' ? hostOnlyRefusal(workspace) : undefined;
   if (remote) return remote;
   const machine = deps.machineFor(activityOf(current.state, itemId) ?? workspace); // a live activity's machine is frozen; else the workspace's
-  const unavailable = await machineRefusal(machine, workspace.path); // #946: on a distro it is also the wait for its helper, before info()
-  if (unavailable) return unavailable;
+  const refused = await dialogRefusal(deps, machine, workspace); // #931, #1320; #946: on a distro it is also the wait for its helper, before info()
+  if (refused) return refused;
   const missing = await machineAgentRefusal(deps, current, task, body, machine);
   if (missing) return missing;
   await deps.plugin.ready(); // #316: a render a save queued lands before the picks read the folder

@@ -33,6 +33,7 @@ export interface InstallerDeps {
   downloads?: DownloadLimits; // a test's: plain http to its local registry, a small cap
   exec?: StepExec; // node's execFile; a test fakes it with a Windows disk (#635)
   beforeSwap?(target: InstallTarget): Promise<void>; // the item's running processes stop here: an update moves the folder they read from
+  refusal?(target: InstallTarget): string | undefined; // #1320: why this machine cannot run an install, asked before anything starts
 }
 export interface Installer {
   installs(): Promise<EditorInstalls>;
@@ -217,6 +218,8 @@ class EditorInstaller implements Installer {
 
   // One install per item: the running entry is set before any await, so a second request meets it
   private async start(target: InstallTarget): Promise<ActOutcome> {
+    const refused = this.deps.refusal?.(target);
+    if (refused !== undefined) return { status: 409, message: refused };
     const key = keyOf(target);
     if (this.running.has(key)) return { status: 409, message: `${target.id} is already installing` };
     const controller = new AbortController();

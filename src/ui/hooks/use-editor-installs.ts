@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { getJson, postJson } from '@/lib/api';
+import { refusalToast } from '@/lib/refusal-toast';
 import { onEditorInstall } from '@/lib/editor-install-events';
 import { withInstallEvent } from '@/lib/settings-languages';
 import type { EditorInstalls, InstallAction, InstallTarget } from '../../types';
@@ -15,7 +16,7 @@ export function useEditorInstalls(): { installs?: EditorInstalls; act(target: In
     return () => { live = false; stop(); };
   }, []);
   const act = (target: InstallTarget, action: InstallAction): void => {
-    void postJson(`/settings/editor/installs/${target.kind}/${encodeURIComponent(target.id)}`, { action }).catch((err: Error) => toast.error(err.message));
+    void postJson(`/settings/editor/installs/${target.kind}/${encodeURIComponent(target.id)}`, { action }).catch((err: Error) => refusalToast(err));
   };
   return { installs, act };
 }

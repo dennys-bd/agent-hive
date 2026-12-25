@@ -2125,6 +2125,11 @@ const en = {
   'startFailure.openLogFailed': 'the log did not open.',
   'startFailure.openConfigFailed': 'hive.config.json did not open.',
   'refusal.workspace_gone': 'workspace {name} no longer exists', // #748: a gone workspace's 409, worded by parseJson
+  'refusal.needsGit': '{what} needs Git for Windows: {url}', // #1320: a machine that cannot run, worded on the server (src/machine-refusals.ts)
+  'refusal.localTerminal': 'the local terminal',
+  'refusal.nodeMissing': 'Node 24 or later is missing in {distro}, where {workspace} runs',
+  'refusal.nodeOld': 'Node is older than 24 in {distro}, where {workspace} runs',
+  'refusal.distroStopped': '{distro}, where {workspace} runs, is stopped: run wsl -d {distro} on Windows',
   'flow.trigger.done': 'done', // #134: the triggers and fixed verdicts as a pill and the card read them
   'flow.trigger.approved': 'approved',
   'flow.trigger.feedback': 'feedback',
@@ -6425,6 +6430,11 @@ const pt: Record<MessageKey, string> = {
   'startFailure.openLogFailed': 'o log não abriu.',
   'startFailure.openConfigFailed': 'o hive.config.json não abriu.',
   'refusal.workspace_gone': 'o workspace {name} não existe mais',
+  'refusal.needsGit': '{what} precisa do Git for Windows: {url}',
+  'refusal.localTerminal': 'o terminal local',
+  'refusal.nodeMissing': 'falta o Node 24 ou mais novo em {distro}, onde {workspace} roda',
+  'refusal.nodeOld': 'o Node é mais antigo que o 24 em {distro}, onde {workspace} roda',
+  'refusal.distroStopped': '{distro}, onde {workspace} roda, está parada: rode wsl -d {distro} no Windows',
   'flow.trigger.done': 'terminou',
   'flow.trigger.approved': 'aprovado',
   'flow.trigger.feedback': 'feedback',

@@ -3,7 +3,8 @@ import { copyNotice, type CopySide, noticeSide, readBranch, sourceSide, targetSi
 import { activityParam, keptTarget } from './activity-routes.js';
 import { copyPending } from './local-sessions.js';
 import type { Machine, MachineFor } from './machine.js';
-import { answerOpen, type TaskRouteDeps, type Refusal } from './server-tasks.js';
+import { needRefusal } from './machine-refusals.js';
+import { answerOpen, type TaskRouteDeps, type Refusal, refuse } from './server-tasks.js';
 import { COPY_PENDING_MESSAGE } from './server-sessions.js';
 import { copyTranscript, dropCopiedTranscript, findTranscript } from './transcript.js';
 import { sizeIn, type TerminalSize } from './terminal-wire.js';
@@ -11,7 +12,7 @@ import type { Session, CopySummary, SessionRef, SessionTarget } from './types.js
 import { runners } from './agents/registry.js';
 import { cleanTitle } from './usage.js';
 
-type Deps = Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'log' | 'machineFor'>;
+type Deps = Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'log' | 'machineFor' | 'language'>;
 // sourceMachine, machine: each end's git runs on its own (#1329); the transcript is found and placed on the target's (#161)
 interface Planned { from: SessionRef; to: SessionTarget; source: CopySide; target: CopySide; session: Session; sourceMachine: Machine; machine: Machine }
 
@@ -24,7 +25,6 @@ const READ_FAILED = 'o histórico desta sessão não pôde ser lido';
 const COPY_FAILED = 'o histórico desta sessão não pôde ser copiado';
 const NO_TRANSCRIPT = 'O histórico desta sessão não existe mais'; // #208's words
 
-const refuse = (res: Response, { status, message }: Refusal): void => { res.status(status).json({ error: message }); };
 // A filesystem failure (#587): the dialog shows the words, the log the reason
 const errCode = (err: unknown): string => (err as NodeJS.ErrnoException)?.code ?? (err instanceof Error ? err.name : 'error');
 function failed(deps: Deps, res: Response, message: string, err: unknown): void {
@@ -123,6 +123,9 @@ export function registerCopyRoutes(app: Express, deps: Deps): void {
     if (!to || typeof notice !== 'boolean' || (name !== undefined && typeof name !== 'string')) return refuse(res, { status: HTTP_BAD_REQUEST, message: BAD_TARGET });
     const planned = plan(deps.machineFor, current, refOf(req), to);
     if ('status' in planned) return refuse(res, planned);
+    const target = current.state.activities.find((a) => a.id === to.activityId);
+    const need = needRefusal(planned.machine, target?.workspace ?? planned.target.label, deps.language()); // #1320: before the transcript is copied
+    if (need) return refuse(res, need);
     await runCopy(deps, planned, { name, notice, size: sizeIn(req.body) }, res);
   });
 }

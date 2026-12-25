@@ -34,8 +34,9 @@ export function baseBody(choice: BaseChoice): Record<string, unknown> {
   };
 }
 
-/** The base of the picked task (redesign 11), read again whenever the pick changes; a failed read goes to `onError`, the dialog's line. */
-export function useStartBase(itemId: string | undefined, onError: (message: string) => void) {
+/** The base of the picked task (redesign 11), read again whenever the pick changes; a failed read goes to `onError`, the dialog's line,
+ * which another workspace clears: it says why the one before cannot run (#1320). */
+export function useStartBase(itemId: string | undefined, onError: (message: string | undefined) => void) {
   const [choice, setChoice] = useState<BaseChoice>(EMPTY);
   const current = useRef(itemId); // an answer for a task no longer picked is dropped
   current.current = itemId;
@@ -50,7 +51,9 @@ export function useStartBase(itemId: string | undefined, onError: (message: stri
     if (itemId !== undefined) read(itemId);
   }, [itemId, read]);
   const pickWorkspace = (workspace: string | undefined): void => {
-    if (itemId !== undefined && workspace !== undefined) read(itemId, workspace);
+    if (itemId === undefined || workspace === undefined) return;
+    onError(undefined);
+    read(itemId, workspace);
   };
   return { choice, setChoice, pickWorkspace };
 }

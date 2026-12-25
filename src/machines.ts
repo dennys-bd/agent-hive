@@ -1,7 +1,7 @@
 // The machines registry (#931, leaf 2.1 of #930): the local machine for 'local', a distro's machine for 'wsl:<distro>' from the factory the
 // server hands on win32 (#945), and for any id it cannot serve a machine that refuses every call, so a caller fails the way any machine call fails.
 import { type Machine, MachineError, type MachineFs, type MachineNeed, type MachinePty, type Machines, pathsOf } from './machine.js';
-import { GIT_FOR_WINDOWS_URL } from './posix-shell.js';
+import { GIT_FOR_WINDOWS_URL } from './git-for-windows.js';
 import type { Refusal } from './server-tasks.js';
 import { LOCAL_MACHINE, type MachineId, WSL_MACHINE_PREFIX } from './types.js';
 

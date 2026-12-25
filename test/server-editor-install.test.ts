@@ -8,7 +8,8 @@ import { editorDir, type Installer } from '../src/editor-install.js';
 import { registerEditorInstallRoutes } from '../src/server-editor-install.js';
 import type { EditorInstalls, InstallAction, InstallTarget } from '../src/types.js';
 import { fakeGh, namedEventDuring, startPrs } from './pr-server.js';
-import { send } from './review-server.js';
+import { fakeLog } from './fakes.js';
+import { send, startReviews } from './review-server.js';
 import { type AfterHost, tempDir } from './temp-dir.js';
 
 async function serve(t: AfterHost): Promise<{ base: string; home: string; calls: string[] }> {
@@ -59,4 +60,12 @@ test('the daemon serves the install routes and streams an install\'s state as a 
   const event = await namedEventDuring(base, 'editorInstall', () => send(base, 'POST', '/settings/editor/installs/syntax/vscode.go', { action: 'remove' }));
   assert.deepEqual(event, { kind: 'syntax', id: 'vscode.go', state: { state: 'absent' } });
   assert.equal((await send(base, 'POST', '/settings/editor/installs/syntax/evil', { action: 'remove' })).status, 404);
+});
+
+test('an install on a Windows without Git for Windows answers 409 with the line, and hive.log gets nothing about it (#1320)', async (t) => {
+  const { log, lines } = fakeLog();
+  const { base } = await startReviews(t, { findShell: () => undefined, log });
+  const res = await send(base, 'POST', '/settings/editor/installs/syntax/vscode.go', { action: 'install' });
+  assert.deepEqual([res.status, await res.json()], [409, { error: 'vscode.go needs Git for Windows: https://gitforwindows.org' }]);
+  assert.deepEqual(lines.filter((line) => line.includes('Git for Windows')), []);
 });

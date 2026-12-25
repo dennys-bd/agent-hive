@@ -16,7 +16,7 @@ import { whenAvailable } from './machines.js';
 import { fileFs, machineCode } from './machine-fs.js';
 import { activityFolders, MISSING_FILE_MESSAGE } from './server-files.js';
 import type { Refusal, TaskRouteDeps } from './server-tasks.js';
-import { type Activity, type Config, EDITOR_FILE_MAX, type EditorConfig, type FileSaved, type FileText, FORMATTER_IDS, IMAGE_TYPES, type FormatterState, type Task, type Workspace } from './types.js';
+import { type Activity, type Config, EDITOR_FILE_MAX, type EditorConfig, type FileSaved, type FileText, FORMATTER_IDS, IMAGE_TYPES, type FormatterState, type Language, type Task, type Workspace } from './types.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
@@ -146,12 +146,14 @@ const DRAWIO_EXTENSION = '.drawio';
 // pane must not reformat it either
 const isDrawio = (file: string, paths: Machine['paths']): boolean => paths.extname(file).toLowerCase() === DRAWIO_EXTENSION;
 
+interface SaveDeps { consoleStore: Store; machineFor: MachineFor; language(): Language }
+
 // #749, #780, #956: the formatter's run when the pane asked for it and format on save covers the workspace; undefined sends the text as typed, always for a .drawio
-function formatted(located: Located, body: SaveBody, consoleStore: Store, editor: EditorConfig): Promise<FormatOutcome | undefined> {
+function formatted(located: Located, body: SaveBody, { consoleStore, language }: Pick<SaveDeps, 'consoleStore' | 'language'>, editor: EditorConfig): Promise<FormatOutcome | undefined> {
   const { workspace } = located;
   const isOn = editor.formatOnSave.enabled && workspace !== undefined && inScope(editor.formatOnSave.workspaces, workspace.name);
   if (!body.format || !isOn || workspace === undefined || isDrawio(located.file, located.machine.paths)) return Promise.resolve(undefined);
-  return formatForSave(editor, body.text, { machine: located.machine, cwd: located.folder, file: located.file, workspace, label: `${located.label} · ${body.path}`, consoleStore });
+  return formatForSave(editor, body.text, { machine: located.machine, cwd: located.folder, file: located.file, workspace, label: `${located.label} · ${body.path}`, consoleStore, language: language() });
 }
 
 // The answer (#749): the formatted text only when it differs from what was sent; a failure's reason and its console run
@@ -165,16 +167,16 @@ function savedAnswer(version: string, sent: string, outcome: FormatOutcome | und
 // pane read; another one answers 409 with it. The format runs before the hash, so nothing touches the disk before the version check.
 // ponytail: the hash is checked, then the rename lands, so an agent writing in between is overwritten; no file lock exists and the window is
 // a few ms. A lock (or a compare in a rename loop) when it ever bites.
-async function saveFile(res: Response, current: Live, id: string, raw: unknown, { consoleStore, machineFor }: { consoleStore: Store; machineFor: MachineFor }): Promise<void> {
+async function saveFile(res: Response, current: Live, id: string, raw: unknown, deps: SaveDeps): Promise<void> {
   const body = saveBody(raw);
   if (body === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: SAVE_BODY_MESSAGE });
   if (Buffer.byteLength(body.text, 'utf8') > EDITOR_FILE_MAX) return refuse(res, { status: HTTP_TOO_LARGE, message: TOO_LARGE_MESSAGE });
-  const located = await locate(current, id, body.path, machineFor);
+  const located = await locate(current, id, body.path, deps.machineFor);
   if ('status' in located) return refuse(res, located);
   const { size, mode } = await located.machine.fs.stat(located.file);
   if (size > EDITOR_FILE_MAX) return refuse(res, { status: HTTP_TOO_LARGE, message: TOO_LARGE_MESSAGE }); // never read what the pane could not have opened
   if ((mode & OWNER_WRITE) === 0) return refuse(res, { status: HTTP_CONFLICT, message: READ_ONLY_MESSAGE }); // the rename would replace what its owner marked unwritable
-  const outcome = await formatted(located, body, consoleStore, current.runtime.config.editor);
+  const outcome = await formatted(located, body, deps, current.runtime.config.editor);
   const text = outcome !== undefined && 'text' in outcome ? outcome.text : body.text;
   // A file that grew past the cap or turned into a folder since the stat answers as a read of it would, not a 500
   const read = await located.machine.fs.readFile(located.file, { maxBytes: EDITOR_FILE_MAX }).catch(readRefusal);
@@ -199,7 +201,7 @@ async function formatterStates(_req: Request, res: Response, current: Live, mach
 }
 
 /** The editor pane's routes (#717) and Settings > editor's detected formatters (#749), behind the same requireLive as files. Whatever the disk throws answers 500 with its message. */
-export function registerEditorRoutes(app: Express, { requireLive, consoleStore, machineFor }: Pick<TaskRouteDeps, 'requireLive' | 'consoleStore' | 'machineFor'>): void {
+export function registerEditorRoutes(app: Express, { requireLive, consoleStore, machineFor, language }: Pick<TaskRouteDeps, 'requireLive' | 'consoleStore' | 'machineFor' | 'language'>): void {
   const route = (handle: Handler) => async (req: Request, res: Response): Promise<void> => {
     const current = requireLive(res);
     if (!current) return;
@@ -216,7 +218,7 @@ export function registerEditorRoutes(app: Express, { requireLive, consoleStore, 
   app.get('/activities/:id/file-version', route((req, res, current) => fileVersion(req, res, current, machineFor)));
   app.get('/activities/:id/image', route((req, res, current) => sendImage(req, res, current, machineFor)));
   app.get('/settings/formatters', route((req, res, current) => formatterStates(req, res, current, machineFor)));
-  app.put(EDITOR_FILE_ROUTE, route((req, res, current) => saveFile(res, current, activityParam(req), req.body, { consoleStore, machineFor })));
+  app.put(EDITOR_FILE_ROUTE, route((req, res, current) => saveFile(res, current, activityParam(req), req.body, { consoleStore, machineFor, language })));
 }
 
 /** express.json's refusal of a body over its 2 MB limit (server.ts), on the editor's save: the cap's own 413 instead of Express's HTML page. */

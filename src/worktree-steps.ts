@@ -1,11 +1,12 @@
 import { commandLine, okLine } from './console.js';
 import type { StepKind } from './facts.js';
 import type { Logger } from './log.js';
+import { needLine } from './machine-refusals.js';
 import type { Machine, RunResult } from './machine.js';
-import { NO_GIT, posixShellEnv } from './posix-shell.js';
+import { posixShellEnv } from './posix-shell.js';
 import { describeStep, type SetupStep } from './setup-script.js';
 import { timeoutMs as timeoutMsOf } from './timeout.js';
-import type { Workspace } from './types.js';
+import type { Language, Workspace } from './types.js';
 import { copyStep, countFiles, readLoad, refuseLinkedParent } from './worktree-copy-step.js';
 import { gitOrWords } from './worktree.js';
 
@@ -48,6 +49,7 @@ export interface Resume { skip: number; passed(done: number): Promise<void> }
 /** What running a script needs (#299, #351, #654). */
 export interface StepDeps {
   log: Pick<Logger, 'info'>;
+  language(): Language; // #1320: a RUN step's line on a machine with no shell
   onStep?(step: string): void; // the step about to run, as describeStep writes it: a task's progress line; a teardown has none
   output?(text: string): void; // the console run (#351): a header per step and a RUN's output whole; never the log
   signal?: AbortSignal; // a stop (#351): the running RUN's tree is killed and it fails with `stopped`; no later step starts
@@ -114,13 +116,17 @@ function checkRun(ran: RunResult): void {
   throw ended ? new RunFailure(code, ran.tail) : new Error(ran.failure ?? `failed to run (${code})`);
 }
 
+// What one step runs with, over the script's deps; workspace: its name, for the line of a machine that cannot run it (#1320)
+type RunDeps = StepDeps & { timeoutMs?: number; env: NodeJS.ProcessEnv; workspace: string };
+
 // One COPY, DEL or RUN (a LOAD never gets here: runSteps expanded it). A COPY and a DEL answer their result line. A RUN is the one shell
 // string of the step runner (see CLAUDE.md): the user's own line, run by the machine's POSIX shell in the worktree, its output live (#351)
-async function doStep(machine: Machine, phase: Phase, worktree: string, step: SetupStep, deps: StepDeps & { timeoutMs?: number; env: NodeJS.ProcessEnv }): Promise<string | undefined> {
+async function doStep(machine: Machine, phase: Phase, worktree: string, step: SetupStep, deps: RunDeps): Promise<string | undefined> {
   if (step.kind === 'copy') return copyStep(machine, phase, step);
   if (step.kind === 'del') return delStep(machine, worktree, step);
   const { shell } = machine.info();
-  if (shell === undefined) throw new Error(NO_GIT); // #1319: a Windows without Git for Windows; COPY and DEL above need no shell
+  // #1319: a Windows without Git for Windows; COPY and DEL above need no shell. Only the local machine can lack one
+  if (shell === undefined) throw new Error(needLine(machine, deps.workspace, deps.language()) ?? 'no shell');
   const ran = await machine.run({
     command: shell, args: ['-c', step.arg], cwd: worktree, env: deps.env, timeoutMs: deps.timeoutMs, signal: deps.signal,
     maxBytes: Number.POSITIVE_INFINITY, tailOnly: true, // as runShell: no cap on the output, and only the tail kept, so a RUN that prints without end holds no memory
@@ -160,7 +166,7 @@ function report(deps: StepDeps, phase: Phase, step: SetupStep, stepReport: StepR
 
 // One step (a LOAD never gets here: runSteps expanded it). One log line per step, the code and never the output, and its report (#742); the
 // console run gets a header line and a RUN's output (#351).
-async function runStep(machine: Machine, phase: Phase, worktree: string, step: SetupStep, place: StepPlace, deps: StepDeps & { timeoutMs?: number; env: NodeJS.ProcessEnv }): Promise<void> {
+async function runStep(machine: Machine, phase: Phase, worktree: string, step: SetupStep, place: StepPlace, deps: RunDeps): Promise<void> {
   if (deps.signal?.aborted) throw new Error(failure(phase, step, STOPPED, place)); // a stop between steps: the next one never starts (#351)
   const described = describeStep(step);
   const began = Date.now();
@@ -195,7 +201,7 @@ export async function runSteps(machine: Machine, phase: Phase, workspace: Worksp
   const skip = deps.resume?.skip ?? 0;
   deps.onPlan?.(expanded.map(describeStep), skip);
   for (const [at, step] of expanded.slice(skip).entries()) {
-    await runStep(machine, phase, worktree, step, { index: skip + at, total: expanded.length }, { ...deps, timeoutMs, env });
+    await runStep(machine, phase, worktree, step, { index: skip + at, total: expanded.length }, { ...deps, timeoutMs, env, workspace: workspace.name });
     // the progress file only saves a resume: one that cannot be written costs the next run its skip, never this setup
     await deps.resume?.passed(skip + at + 1).catch(() => undefined);
   }

@@ -4,7 +4,7 @@ import { lstat, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { commandLine, okLine } from '../src/console.js';
 import type { RunProcess } from '../src/machine.js';
-import { NO_GIT, posixShellEnv } from '../src/posix-shell.js';
+import { posixShellEnv } from '../src/posix-shell.js';
 import { clipStep, runSteps, type StepReport } from '../src/worktree-steps.js';
 import { fakeMachine, runResult } from './fakes.js';
 import { gone, isAlive } from './process-probe.js';
@@ -188,6 +188,7 @@ test('on a machine with no shell a RUN fails with the line naming Git for Window
   const h = await stepHarness(t);
   await writeFile(join(h.main, '.env'), 'A=1\n');
   const machine = fakeMachine({ info: { shell: undefined }, run: async () => assert.fail('a process was started') });
-  await assert.rejects(runSteps(machine, setupPhase(h), h.workspace, h.worktree, steps('COPY .env\nRUN pnpm i'), h.deps), { message: `setup failed at step 2 of 2 (line 2, RUN pnpm i): ${NO_GIT}` });
+  await assert.rejects(runSteps(machine, setupPhase(h), h.workspace, h.worktree, steps('COPY .env\nRUN pnpm i'), h.deps), { message: 'setup failed at step 2 of 2 (line 2, RUN pnpm i): hive needs Git for Windows: https://gitforwindows.org' });
+  await assert.rejects(runSteps(machine, setupPhase(h), h.workspace, h.worktree, steps('RUN pnpm i'), { ...h.deps, language: () => 'pt' }), { message: /: hive precisa do Git for Windows: https:\/\/gitforwindows\.org$/ });
   assert.equal(await readFile(join(h.worktree, '.env'), 'utf8'), 'A=1\n');
 });
