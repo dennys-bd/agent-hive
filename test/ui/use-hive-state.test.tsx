@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { useHiveState } from '@/hooks/use-hive-state';
 import { onConsoleChange } from '@/lib/console-events';
 import { onEditorInstall } from '@/lib/editor-install-events';
+import { onMachineInstall, onMachines } from '@/lib/machine-events';
 import { onPrReviewEvent, onReadModelEvent, onReviewEvent, taskReview } from '@/lib/review-events';
 import { onTreeEvent } from '@/lib/tree-events';
 
@@ -112,4 +113,35 @@ test('a named tree event reaches the tree listeners with its activity and paths,
   expect(heard.mock.calls).toEqual([[{ type: 'tree', activityId: 'a-I1', paths: ['src/a.ts'] }], [{ type: 'tree', activityId: 'a-I1' }]]);
   expect(result.current.state).toBeUndefined();
   stop();
+});
+
+test('the machineInstall and machines events reach their listeners, never the State (#1340)', () => {
+  vi.stubGlobal('EventSource', FakeSource);
+  const installs = vi.fn();
+  const machines = vi.fn();
+  const stops = [onMachineInstall(installs), onMachines(machines)];
+  const { result } = renderHook(() => useHiveState());
+  const send = (type: string, data: unknown): void => FakeSource.last?.listeners[type]?.(new MessageEvent(type, { data: JSON.stringify(data) }));
+  const install = { machine: 'local', tool: 'gh', state: { state: 'running' } };
+  const read = { type: 'machines', machine: 'wsl:Debian', machines: [], wsl: true };
+  send('machineInstall', install);
+  send('machines', read);
+  expect(installs).toHaveBeenCalledWith(install);
+  expect(machines).toHaveBeenCalledWith(read);
+  expect(result.current.state).toBeUndefined();
+  for (const stop of stops) stop();
+});
+
+test('a malformed machineInstall or machines event is dropped (#1340)', () => {
+  vi.stubGlobal('EventSource', FakeSource);
+  const heard = vi.fn();
+  const stops = [onMachineInstall(heard), onMachines(heard)];
+  renderHook(() => useHiveState());
+  const send = (type: string, data: unknown): void => FakeSource.last?.listeners[type]?.(new MessageEvent(type, { data: JSON.stringify(data) }));
+  send('machineInstall', { machine: 'local', tool: 'gh', state: null });
+  send('machineInstall', { machine: 'local', state: { state: 'running' } });
+  send('machines', { machine: 'wsl:Debian' });
+  send('machines', { machines: [] });
+  expect(heard).not.toHaveBeenCalled();
+  for (const stop of stops) stop();
 });

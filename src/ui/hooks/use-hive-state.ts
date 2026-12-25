@@ -1,12 +1,26 @@
 import { useEffect, useState } from 'react';
 import { emitConsoleChange } from '@/lib/console-events';
 import { emitEditorInstall } from '@/lib/editor-install-events';
+import { emitMachineInstall, emitMachines } from '@/lib/machine-events';
 import { emitPrReviewEvent, emitReadModelEvent, emitReviewEvent, localReview, taskReview } from '@/lib/review-events';
 import { emitTreeEvent } from '@/lib/tree-events';
-import type { EditorInstallEvent, EffectiveLimits, EventsPayload, State } from '../../types.js';
+import type { EditorInstallEvent, EffectiveLimits, EventsPayload, MachineInstallEvent, MachinesEvent, State } from '../../types.js';
 
 const RERENDER_MS = 30_000;
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+// The installs on a machine (#1340): a winget job's new state, and the machines read again after a distro install's terminal ended
+function hearMachines(source: EventSource): void {
+  source.addEventListener('machineInstall', (event) => {
+    const parsed = JSON.parse((event as MessageEvent<string>).data) as Partial<MachineInstallEvent>;
+    const hasState = typeof parsed.state === 'object' && parsed.state !== null;
+    if (typeof parsed.machine === 'string' && typeof parsed.tool === 'string' && hasState) emitMachineInstall(parsed as MachineInstallEvent);
+  });
+  source.addEventListener('machines', (event) => {
+    const parsed = JSON.parse((event as MessageEvent<string>).data) as Partial<MachinesEvent>;
+    if (typeof parsed.machine === 'string' && Array.isArray(parsed.machines)) emitMachines(parsed as MachinesEvent);
+  });
+}
 
 /** Owns the EventSource: one State per event, rendered whole. `tick` moves the elapsed() readings between events. */
 export function useHiveState(): { state: State | undefined; effective: EffectiveLimits | undefined; connected: boolean; tick: number } {
@@ -41,6 +55,7 @@ export function useHiveState(): { state: State | undefined; effective: Effective
       const parsed = JSON.parse((event as MessageEvent<string>).data) as Partial<EditorInstallEvent>;
       if (typeof parsed.kind === 'string' && typeof parsed.id === 'string' && typeof parsed.state === 'object' && typeof parsed.machine === 'string') emitEditorInstall(parsed as EditorInstallEvent);
     });
+    hearMachines(source);
     source.addEventListener('console', () => emitConsoleChange()); // a console channel or a run's status changed (#780): the channel list reads again
     source.addEventListener('tree', (event) => { // a leased tree changed (#502): its activity's sidebar decides what to read again
       const { activityId, paths } = JSON.parse((event as MessageEvent<string>).data) as { activityId?: unknown; paths?: unknown };
