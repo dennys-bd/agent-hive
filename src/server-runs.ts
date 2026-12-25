@@ -6,12 +6,13 @@ import { branchFor, continuable, inFlow } from './tasks.js';
 import { taskWorkspace, workspaceByName } from './config.js';
 import { continuableLocal } from './local-sessions.js';
 import { discarded, type RestartPlan, restartPlan, restartWorktree } from './restart.js';
+import { needRefusal } from './machine-refusals.js';
 import { AWAITING_MESSAGE } from './server-approval.js';
 import { recordCheckpoint, registerCheckpointRoutes } from './server-checkpoints.js';
 import { type TaskRouteDeps, type LiveView, workspaceOf, type Refusal, refuse, RUNNING_MESSAGE, SETUP_RUNNING_MESSAGE, UNKNOWN_TASK_MESSAGE } from './server-tasks.js';
 import { removeTranscripts } from './transcript.js';
 import type { Logger } from './log.js';
-import type { Machine, MachineFor } from './machine.js';
+import type { Machine } from './machine.js';
 import type { Activity, ActivityRecord, HiveEvent, Session, Task, State, Worker } from './types.js';
 import { liveShell } from './terminal-runs.js';
 import { sizeIn } from './terminal-wire.js';
@@ -131,9 +132,9 @@ function registerContinueRoute(app: Express, { requireLive, dispatch }: TaskRout
 }
 
 // The task a Restart acts on, its repo and worktree, the branch it is on and the stage's starting commit (#283), or why not.
-interface RestartTarget { task: Task & { stage: string }; activity: Activity; repo: string; worktree: string; branch: string; template: string; commit: string }
+interface RestartTarget { task: Task & { stage: string }; activity: Activity; machine: Machine; repo: string; worktree: string; branch: string; template: string; commit: string }
 
-function restartTarget(current: LiveView, activityId: string, machineFor: MachineFor): RestartTarget | Refusal {
+function restartTarget(current: LiveView, activityId: string, { machineFor, language }: Pick<TaskRouteDeps, 'machineFor' | 'language'>): RestartTarget | Refusal {
   const target = taskTarget(current.state, activityId);
   if ('status' in target) return target;
   const { task, activity } = target;
@@ -145,21 +146,24 @@ function restartTarget(current: LiveView, activityId: string, machineFor: Machin
   if (mode.live !== undefined || liveRuns(task, current.state).length > 0) return { status: HTTP_CONFLICT, message: RUNS_OPEN_MESSAGE };
   const workspace = workspaceOf(current.runtime.config, task);
   if ('status' in workspace) return workspace;
+  const machine = machineFor(activity);
+  const need = needRefusal(machine, workspace.name, language()); // #1320: before any git resets the worktree
+  if (need) return need;
   const template = branchFor(current.runtime.config, task.item);
-  return { task, activity, repo: workspace.path, worktree: workDir(machineFor(activity).paths, workspace.path, task, activity), branch: taskBranch(activity, template), template, commit: activity.stageStart.commit };
+  return { task, activity, machine, repo: workspace.path, worktree: workDir(machine.paths, workspace.path, task, activity), branch: taskBranch(activity, template), template, commit: activity.stageStart.commit };
 }
 
 // Restart (#283): GET is the confirmation's preview; POST marks the task, runs the git, then dispatches. The server runs the git, never the
 // worker; a failure is git's words as a 409, the mark goes and the task is left as it was. A restart the reducer ignores is a 409 too.
 function registerRestartRoutes(app: Express, deps: TaskRouteDeps): void {
-  const { requireLive, dispatch, machineFor } = deps;
+  const { requireLive, dispatch } = deps;
   app.get('/activities/:id/restart', async (req: Request, res: Response) => {
     const current = requireLive(res);
     if (!current) return;
-    const target = restartTarget(current, activityParam(req), machineFor);
+    const target = restartTarget(current, activityParam(req), deps);
     if ('status' in target) return refuse(res, target);
     try {
-      const machine = machineFor(target.activity);
+      const { machine } = target;
       const plan = await restartPlan(machine, target.repo, target.branch, target.template, target.commit);
       res.json({ ...plan, branch: target.branch, ...(await discarded(machine, target.worktree, target.branch, target.commit, plan)) });
     } catch (err) {
@@ -170,7 +174,7 @@ function registerRestartRoutes(app: Express, deps: TaskRouteDeps): void {
     const current = requireLive(res);
     if (!current) return;
     const activityId = activityParam(req);
-    const target = restartTarget(current, activityId, machineFor);
+    const target = restartTarget(current, activityId, deps);
     if ('status' in target) return refuse(res, target);
     await dispatch({ type: 'restarting', activityId }); // marked before any git: nothing else may start on the worktree meanwhile
     const marked = requireLive(res)?.state;
@@ -179,7 +183,7 @@ function registerRestartRoutes(app: Express, deps: TaskRouteDeps): void {
     await recordCheckpoint(deps, { repo: target.repo, activity: target.activity, task: target.task, stage: target.task.stage, ended: 'restart' });
     let plan: RestartPlan;
     try {
-      const machine = machineFor(target.activity);
+      const { machine } = target;
       plan = await restartPlan(machine, target.repo, target.branch, target.template, target.commit);
       await restartWorktree(machine, target.worktree, target.branch, target.commit, plan);
     } catch (err) {

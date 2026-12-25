@@ -163,7 +163,7 @@ async function openTaskSession(deps: OpenDeps, current: LiveView, record: Activi
   const workspace = taskWorkspace(current.runtime.config, task); // workspaceOf's rule (#179)
   if (!workspace) return refuse(res, { status: task.workspace === undefined ? HTTP_BAD_REQUEST : HTTP_CONFLICT, message: noWorkspaceReason(task), ...noWorkspaceFields(task) });
   const activity = activityOf(current.state, task.item.itemId);
-  const machine = deps.machineFor(activity ?? {});
+  const machine = deps.machineFor(activity ?? workspace); // a kept session's new activity is born on the workspace's machine
   const need = needRefusal(machine, workspace.name, deps.language()); // #1320: before adoptTranscript moves a file
   if (need) return refuse(res, need);
   const dir = workDir(machine.paths, workspace.path, task, activity, record); // a kept session's transcript waits there until adopted (#208, #629)

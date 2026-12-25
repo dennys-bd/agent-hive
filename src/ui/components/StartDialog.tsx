@@ -196,7 +196,7 @@ function useStart({ state, taskId, initialMode = 'stages', workspace, title, onS
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const done = useRef(false); // started or closed: a late answer changes nothing
-  const onError = useCallback((message: string) => setError(message), []);
+  const onError = useCallback((message: string | undefined) => setError(message), []);
   const { picked, setPicked, mode: pickedMode, setMode, pick, task } = useTaskPick(state, taskId, initialMode, setError);
   const { choices, created, held, create, pickTask } = useCreateRow(workspace, done, onError, pick, () => setPicked(undefined));
   const dest = useStartDestination(state, task, held.entry, initialMode);

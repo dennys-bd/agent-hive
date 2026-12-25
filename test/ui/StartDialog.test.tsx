@@ -1018,3 +1018,17 @@ test('a start its machine refuses shows the same line with its link; a line with
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('X, onde site roda, está parada: rode wsl -d X no Windows'));
   expect(within(screen.getByRole('alert')).queryByRole('link')).not.toBeInTheDocument();
 });
+
+test('another workspace picked clears the line of the one its machine refused (#1320)', async () => {
+  const user = userEvent.setup();
+  bases = { ...BASES, needsWorkspace: true };
+  render(<StartDialog state={state()} taskId="I9" onStarted={vi.fn()} onClose={vi.fn()} />);
+  await user.click(await screen.findByRole('combobox', { name: 'workspace' }));
+  fetchMock.mockImplementationOnce(async () => reply(NEEDS_GIT, 409));
+  await user.click(await screen.findByRole('option', { name: 'site' }));
+  await screen.findByRole('alert');
+  await user.click(screen.getByRole('combobox', { name: 'workspace' }));
+  fetchMock.mockImplementationOnce(async () => reply(BASES));
+  await user.click(await screen.findByRole('option', { name: 'hive' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});

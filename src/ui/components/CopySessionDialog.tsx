@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useRef, useState } from 'react';
 import { taskOfActivity } from '../../activities.js';
 import type { CopySummary, OpenResult, SessionRef, SessionTarget, State } from '../../types.js';
+import { RefusalText } from '@/components/RefusalText';
 import { attachRun } from '@/components/actions';
 import { ButtonKeyHint } from '@/components/KeyHint';
 import { SwitchRow } from '@/components/StartFields';
@@ -112,7 +113,7 @@ export function CopySessionDialog(props: CopySessionDialogProps) {
         <SummaryGrid summary={summary} />
         {summary && <CodeWarning summary={summary} from={labels.from} />}
         <SwitchRow id={`${id}-notice`} label={t('copy.notice')} checked={notice} onChange={setNotice} />
-        {shownError && <p role="alert" className="text-destructive text-sm">{shownError}</p>}
+        {shownError && <p role="alert" className="text-destructive text-sm"><RefusalText text={shownError} /></p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>{t('base.cancel')}</Button>
           <Button type="button" disabled={pending} onClick={go}>
