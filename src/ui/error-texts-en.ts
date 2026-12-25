@@ -239,6 +239,7 @@ export const errorTextsEn = {
   'start.problem.alreadyRunning': 'another Hive is already running in this home (pid {pid}).',
   'start.problem.lockNotFile': '{lock} is not a regular file. remove it and try again.',
   'start.problem.lockFailed': 'the Hive could not lock its home with {lock}: {detail}',
+  'start.problem.lockHelperExited': 'the Hive could not lock its home with {lock}: {tool} exited with {status}',
   'start.problem.pipeFailed': 'the Hive could not lock its home: {detail}',
   'start.problem.lockPlatform': 'the Hive does not run on {platform}: it cannot lock its home there.',
   'start.problem.configUnread': 'the Hive could not read hive.config.json: {detail}',

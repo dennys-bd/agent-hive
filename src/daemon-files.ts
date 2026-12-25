@@ -133,6 +133,8 @@ const alreadyRunning = (home: string): ReasonError => {
 };
 const notAFile = (lock: string): ReasonError => startError('start.problem.lockNotFile', `${lock} não é um arquivo comum`, { lock });
 const lockFailed = (lock: string, detail: string): ReasonError => startError('start.problem.lockFailed', `Agent Hive não pegou ${lock}: ${detail}`, { lock, detail });
+const helperExited = (lock: string, tool: string, status: string): ReasonError =>
+  startError('start.problem.lockHelperExited', `Agent Hive não pegou ${lock}: ${tool} saiu com ${status}`, { lock, tool, status });
 
 // Created here, not by the helper: exclusive and 0600 from its creation, and refused unless it is a plain file, so a symlink planted at the
 // path is never followed (#466). Never removed, for the reason lockHelper passes -k (#479).
@@ -182,7 +184,7 @@ function spawnHelper(home: string, lock: string, onLost: (status: string) => voi
       const status = String(code ?? signal);
       if (helpers.get(home) !== child) {
         // not taken (after a release, the promise has resolved long ago and this is a no-op)
-        reject(code === LOCK_HELD ? alreadyRunning(home) : lockFailed(lock, `${tool} saiu com ${status}`));
+        reject(code === LOCK_HELD ? alreadyRunning(home) : helperExited(lock, tool, status));
         return;
       }
       helpers.delete(home);

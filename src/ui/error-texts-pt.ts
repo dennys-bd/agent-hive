@@ -239,6 +239,7 @@ export const errorTextsPt: Record<ErrorTextKey, string> = {
   'start.problem.alreadyRunning': 'outro Hive já está em execução nesta home (pid {pid}).',
   'start.problem.lockNotFile': '{lock} não é um arquivo comum. remova e tente de novo.',
   'start.problem.lockFailed': 'o Hive não conseguiu travar a home dele com {lock}: {detail}',
+  'start.problem.lockHelperExited': 'o Hive não conseguiu travar a home dele com {lock}: {tool} saiu com {status}',
   'start.problem.pipeFailed': 'o Hive não conseguiu travar a home dele: {detail}',
   'start.problem.lockPlatform': 'o Hive não executa em {platform}: não dá para travar a home dele lá.',
   'start.problem.configUnread': 'o Hive não conseguiu ler o hive.config.json: {detail}',

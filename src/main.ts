@@ -396,12 +396,20 @@ async function showMainWindow(daemon: DaemonAddress): Promise<BrowserWindow> {
   return win;
 }
 
+// A start after a failed one may run on a hive.config.json just fixed (#1321): whatever the viewer read of the broken one is read again
+async function startSucceeded(): Promise<void> {
+  if (lastError === undefined) return;
+  lastError = undefined;
+  await loadSettings();
+  applySettings();
+}
+
 // Both entry points, the first launch (ready) and every later one (second-instance): the daemon of the home is found or started, then the
 // main window of its port is focused or opened. The viewer names no repo (#202): the settings form's folder field does. The main window is
 // returned for a worker line (#192) to ask for its panel.
 async function open(): Promise<BrowserWindow> {
   const daemon = await startHive();
-  lastError = undefined;
+  await startSucceeded();
   const win = await showMainWindow(daemon);
   startFailure.close(); // #1321: after the main window exists, so the viewer never runs out of windows in between
   return win;
@@ -459,7 +467,7 @@ async function quitHive(): Promise<void> {
 // daemon left moves to the new one (#466).
 async function restartDaemon(): Promise<void> {
   const daemon = await startHive();
-  lastError = undefined;
+  await startSucceeded();
   await followMainWindow(daemon); // none open, none opened
   startFailure.close();
 }
