@@ -3,6 +3,7 @@
 // shared by every call that arrives during it (decision 1): a failed start leaves nothing behind, and an ended helper is started again by
 // the next call (decision 13). No timeout of its own on any call: only the start is bounded (decision 2).
 import { type Machine, MachineError, type MachineInfo, type MachinePty, type MachineWatcher, pathsOf, toMachineError } from '../machine.js';
+import { muxChild } from '../machine-child.js';
 import type { PluginRender } from '../plugin-render.js';
 import type { PtyHost } from '../pty-host.js';
 import { answerRelay } from '../relay/relay-answer.js';
@@ -21,7 +22,6 @@ export const STARTING = 'starting'; // info() before the first hello
 export const CLOSED = 'closed'; // any call after close()
 const BUNDLE_MAX = 16 << 20; // the bundle is a few hundred KiB; the cap only keeps a wrong helperFile from being read whole
 const GH_TOKEN = 'GH_TOKEN';
-const NOT_SUPPORTED = 'not_supported';
 
 export interface WslMachineDeps {
   command: readonly string[]; // wsl.exe and any leading args (a test's fake)
@@ -151,7 +151,7 @@ function stablePty(ready: () => Promise<Live>, token: () => Promise<Record<strin
   };
 }
 
-// Every member but info and close (decision 11): each waits for the helper; exec and run get the lent token
+// Every member but info and close (decision 11): each waits for the helper; exec, run and process get the lent token
 function members(id: string, ready: () => Promise<Live>, token: () => Promise<Record<string, string>>, ptys: PtyHost): Omit<Machine, 'info'> {
   const on = async (): Promise<Machine> => (await ready()).machine;
   return {
@@ -167,9 +167,9 @@ function members(id: string, ready: () => Promise<Live>, token: () => Promise<Re
     },
     watch: (path, options, onEvent, onError) => watchOn(on, path, options, onEvent, onError),
     pty: stablePty(ready, token, ptys),
-    process: () => {
-      throw new MachineError(`machine ${id} runs no long-lived process`, { code: NOT_SUPPORTED });
-    },
+    // answered at once, its streams waiting for the helper (#1345). A caller's empty GH_TOKEN is its own too: the way to run without one
+    process: (command, args, options) => muxChild(async () => (await ready()).link.mux, command, args,
+      async () => ({ ...options, env: withLent(options.env, await token()) ?? options.env })),
   };
 }
 
