@@ -16,14 +16,14 @@ import { gitlabForkLine, isGitlabFork } from './fork.js';
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
 
-const isNameMap = (raw: unknown): raw is Record<string, string> =>
+export const isNameMap = (raw: unknown): raw is Record<string, string> =>
   typeof raw === 'object' && raw !== null && !Array.isArray(raw) && Object.values(raw).every((v) => typeof v === 'string');
 
 // #846: a source rename carries createIn, as the form carries the stages' from by row id; a body that names createIn wins
 const renamedCreateIn = (createIn: string | undefined, renames: unknown): string | undefined =>
   (createIn !== undefined && isNameMap(renames) && Object.hasOwn(renames, createIn) ? renames[createIn] : createIn);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // #134 per flow (#565): a flow sent without transitions gets them from its stages, and onFinish leaves them; a value that is not a list of flows is the parser's to name
 const migratedFlows = (flows: unknown): unknown =>
@@ -219,24 +219,44 @@ export function setupRefusal(next: Config, machineFor: MachineFor): Refusal | un
 }
 
 const RENAMES_SHAPE = 'renames must map source names to source names';
+const WORKSPACE_RENAMES_SHAPE = 'workspaceRenames must map workspace names to workspace names';
 
-const hasSource = (config: Config, name: string): boolean => config.comb.sources.some((b) => b.name === name);
+/** How a rename map's refusals name it: the body's key, what a key must be, and what a value must be. */
+interface RenameWords { field: string; saved: string; noun: string }
+const SOURCE_WORDS: RenameWords = { field: 'renames', saved: 'source of the running Hive', noun: 'source' };
+const WORKSPACE_WORDS: RenameWords = { field: 'workspaceRenames', saved: 'saved workspace', noun: 'workspace' };
 
-// The map itself (#278), first problem wins: each key a source of the running Hive that leaves the saved config or is itself a new name
-// (a swap, a chain), each value a source of the saved config, no two keys onto one value. The form never sends a bad one.
-function renamesProblem(renames: Record<string, string>, next: Config, live: Config): string | undefined {
+// The map itself (#278, #1326), first problem wins: each key a saved name that leaves the config or is itself a new name (a swap, a chain),
+// each value a name of the sent config, no two keys onto one value. The form never sends a bad one.
+function renamesProblem(renames: Record<string, string>, next: readonly string[], saved: readonly string[], words: RenameWords): string | undefined {
   const entries = Object.entries(renames);
   const targets = entries.map(([, to]) => to);
-  const unknown = entries.find(([from]) => !hasSource(live, from));
-  if (unknown) return `renames: ${unknown[0]} is not a source of the running Hive`;
-  const kept = entries.find(([from]) => hasSource(next, from) && !targets.includes(from));
-  if (kept) return `renames: ${kept[0]} is still a source of this config`;
-  const stray = entries.find(([, to]) => !hasSource(next, to));
-  if (stray) return `renames: ${stray[1]} is not a source of this config`;
+  const unknown = entries.find(([from]) => !saved.includes(from));
+  if (unknown) return `${words.field}: ${unknown[0]} is not a ${words.saved}`;
+  const kept = entries.find(([from]) => next.includes(from) && !targets.includes(from));
+  if (kept) return `${words.field}: ${kept[0]} is still a ${words.noun} of this config`;
+  const stray = entries.find(([, to]) => !next.includes(to));
+  if (stray) return `${words.field}: ${stray[1]} is not a ${words.noun} of this config`;
   const at = targets.findIndex((to, i) => targets.indexOf(to) !== i);
   if (at < 0) return undefined;
   const [from, to] = entries[at];
-  return `renames: ${entries[targets.indexOf(to)][0]} and ${from} both rename to ${to}`;
+  return `${words.field}: ${entries[targets.indexOf(to)][0]} and ${from} both rename to ${to}`;
+}
+
+const sourceNames = (config: Config): string[] => config.comb.sources.map((b) => b.name);
+
+// The names of a body's workspaces, undefined when the list is malformed: the parser names that
+const sentNames = (rows: unknown): string[] | undefined =>
+  (Array.isArray(rows) && rows.every((w: unknown) => isRecord(w) && typeof w.name === 'string') ? rows.map((w: { name: string }) => w.name) : undefined);
+
+/** Why a save cannot apply `workspaceRenames` (#1326, 400). sent: the body's raw workspaces, absent when it keeps the saved ones. saved: the
+ * config file's names; with none there is nothing to rename. */
+export function workspaceRenamesRefusal(renames: unknown, sent: unknown, saved: readonly string[] | undefined): Refusal | undefined {
+  const next = sent === undefined ? saved : sentNames(sent);
+  if (renames === undefined || saved === undefined || next === undefined) return undefined;
+  if (!isNameMap(renames)) return { status: HTTP_BAD_REQUEST, message: WORKSPACE_RENAMES_SHAPE };
+  const message = renamesProblem(renames, next, saved, WORKSPACE_WORDS);
+  return message === undefined ? undefined : { status: HTTP_BAD_REQUEST, message };
 }
 
 /** Why a save cannot apply `renames` (#278): a map that is not source names or one the running Hive cannot apply (400), or a new name that a
@@ -245,7 +265,7 @@ function renamesProblem(renames: Record<string, string>, next: Config, live: Con
 export function renamesRefusal(renames: unknown, next: Config, live?: { config: Config; state: State }): Refusal | undefined {
   if (!live || renames === undefined) return undefined;
   if (!isNameMap(renames)) return { status: HTTP_BAD_REQUEST, message: RENAMES_SHAPE };
-  const problem = renamesProblem(renames, next, live.config);
+  const problem = renamesProblem(renames, sourceNames(next), sourceNames(live.config), SOURCE_WORDS);
   if (problem) return { status: HTTP_BAD_REQUEST, message: problem };
   const taken = Object.values(renames).find((to) => !Object.hasOwn(renames, to) && live.state.tasks.some((c) => c.item.source === to));
   if (taken === undefined) return undefined;

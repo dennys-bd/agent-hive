@@ -2347,6 +2347,9 @@ export interface SettingsBody {
   /** Old source name → new source name (#278). The form always sends it ({} when nothing was renamed); an API caller that omits it renames
    * nothing; a first setup ignores it. Never written to hive.config.json. */
   renames?: Record<string, string>;
+  /** Saved workspace name → new name (#1326): how a save tells a rename, which cannot change the machine, from a workspace removed and another
+   * added. The form always sends it ({} when nothing was renamed); an API caller that omits it renames nothing. Never written to hive.config.json. */
+  workspaceRenames?: Record<string, string>;
   /** Saved stage name → new name (#861). The form sends it only when a stage was renamed; an API caller that omits it renames nothing. Never
    * written to hive.config.json. */
   stageRenames?: Record<string, string>;

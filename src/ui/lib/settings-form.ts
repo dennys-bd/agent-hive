@@ -35,9 +35,10 @@ export type { FlowDraft } from './settings-flows.js';
 
 // Every row's id is a React key, generated once when the draft row is created and never sent to the server (toSettingsBody never spreads the
 // draft, only picks named fields), so move/remove never leaves a surviving row showing another row's stale text. Stages: settings-stages.ts (#515).
+// savedName (#1326): the name the row was loaded with, '' on a new row, what toSettingsBody reads a rename from; never shown, as a source row's (#278).
 // A workspace row of Settings › workspaces (#179, #511); id is its React key and what a command's workspaces hold, never sent. Its env
 // (#348) is edited in its card; setup and setupTimeout are its worktree setup (#299), teardown and teardownTimeout its worktree teardown (#654), the same way: as typed, an empty field sends no key. fork (#854) is the config's value as it is, edited by the repository section; baseBranch the workspace's own base, '' = the general one. memoryCap (#73) as typed, sent as a number. color (#78) as the config holds it, sent as is. nestedRepos (#653) one row per path, notNestedRepos as the config holds it. benchmarkPrIn (#477) as the config holds it, sent as is.
-export interface WorkspaceDraft { id: string; name: string; path: string; env: EnvRowDraft[]; setup: string; setupTimeout: string; teardown: string; teardownTimeout: string; fork: WorkspaceFork | false | null; baseBranch: string; memoryCap: string; color: string; nestedRepos: NestedRepoDraft[]; notNestedRepos: string[]; benchmarkPrIn: BenchmarkPrIn; machine: MachineId }
+export interface WorkspaceDraft { id: string; name: string; savedName: string; path: string; env: EnvRowDraft[]; setup: string; setupTimeout: string; teardown: string; teardownTimeout: string; fork: WorkspaceFork | false | null; baseBranch: string; memoryCap: string; color: string; nestedRepos: NestedRepoDraft[]; notNestedRepos: string[]; benchmarkPrIn: BenchmarkPrIn; machine: MachineId }
 /** A row of Settings › flow's sources list (#180); id is its React key and the key the stage drafts use, never sent. */
 export type { JiraDraft } from './settings-jira.js';
 export { filterOptionsUrl, projectsUrl, sourceColumnsUrl } from './settings-source-urls.js';
@@ -85,9 +86,9 @@ export interface SettingsDraft {
 export interface SettingsProblem { section: SettingsSection; message: string; transition?: string; stage?: string; setting?: MessageKey } // transition (#918): the draft id Settings selects on the chart; stage (#482): the stage draft it selects; setting (#1187): the stage's field it lands on
 
 const DEFAULT_OWNER = '@me';
-export const emptyWorkspace = (rows: readonly { color: string }[] = []): WorkspaceDraft => ({ id: crypto.randomUUID(), name: '', path: '', env: [], setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: String(MEMORY_CAP_DEFAULT), color: nextWorkspaceColor(rows), nestedRepos: [], notNestedRepos: [], benchmarkPrIn: BENCHMARK_PR_IN_NEW, machine: LOCAL_MACHINE });
+export const emptyWorkspace = (rows: readonly { color: string }[] = []): WorkspaceDraft => ({ id: crypto.randomUUID(), name: '', savedName: '', path: '', env: [], setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: String(MEMORY_CAP_DEFAULT), color: nextWorkspaceColor(rows), nestedRepos: [], notNestedRepos: [], benchmarkPrIn: BENCHMARK_PR_IN_NEW, machine: LOCAL_MACHINE });
 const workspaceDraft = (p: Workspace): WorkspaceDraft => ({
-  ...emptyWorkspace(), name: p.name, path: p.path, env: envRows(p.env),
+  ...emptyWorkspace(), name: p.name, savedName: p.name, path: p.path, env: envRows(p.env),
   setup: p.setup ?? '', setupTimeout: p.setupTimeout ?? '', teardown: p.teardown ?? '', teardownTimeout: p.teardownTimeout ?? '',
   fork: p.fork, baseBranch: p.baseBranch ?? '', memoryCap: String(p.memoryCap), color: p.color, benchmarkPrIn: p.benchmarkPrIn, machine: p.machine,
   nestedRepos: p.nestedRepos.map((path) => ({ id: crypto.randomUUID(), path })), notNestedRepos: p.notNestedRepos,
@@ -303,8 +304,9 @@ export function sourceFrom(row: SourceDraft, scope: FlowScope): SourceConfig {
   return { ...key, type: 'github', owner: row.owner.trim(), number: Number(row.number), ...optional('repository', row.repository), ...shared, epicDeleteActivity: row.epicDeleteActivity };
 }
 
-// Rows loaded under another name (#278): the server carries their tasks over. A new row (savedName '') renames nothing.
-const renamesFrom = (rows: SourceDraft[]): Record<string, string> =>
+// Rows loaded under another name: the server carries a source's tasks over (#278) and keeps a workspace on its machine (#1326). A new row
+// (savedName '') renames nothing.
+const renamesFrom = (rows: readonly { savedName: string; name: string }[]): Record<string, string> =>
   Object.fromEntries(rows.flatMap((r) => (r.savedName === '' || r.name.trim() === r.savedName ? [] : [[r.savedName, r.name.trim()]])));
 
 // A row as a comb.workspaces entry: the setup untrimmed, so the line numbers POST /settings names are the textarea's (#299); the timeout trimmed,
@@ -336,6 +338,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     commandSemaphores: semaphoresFrom(draft.commandSemaphores), // always sent (#796), [] included
     sources: draft.sources.map((row) => sourceFrom(row, draft)),
     renames: renamesFrom(draft.sources), // always sent (#278), {} included
+    workspaceRenames: renamesFrom(draft.workspaces), // always sent (#1326), {} included
     // only the GitHub adapter logs in: with no GitHub source no auth is sent, and a saved one stays as the server has it
     ...(draft.sources.some((b) => b.type === 'github') ? { auth: { github: draft.auth } } : {}),
     flows: flowsFrom(draft), ...(Object.keys(stageRenames).length === 0 ? {} : { stageRenames }), ...(draft.stages.some((s) => s.takes.length > 0) ? { stageMoves: stageMovesFrom(draft.stages) } : {}), // #368; #565: always sent, every flow

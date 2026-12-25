@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageMovesOf, stageRenamesOf, strandedMessage, strandedTasks, workspacesRefusal } from '../src/settings-save.js';
+import { movedStages, nestedRefusal, renamedRules, renamedSwitchAt, configFrom, stageMovesOf, stageRenamesOf, strandedMessage, strandedTasks, workspaceRenamesRefusal, workspacesRefusal } from '../src/settings-save.js';
 import { AGENT_TIERS_DEFAULT, CLEAN_EXPERIMENT_DEFAULTS } from '../src/types.js';
 import type { AccountsConfig, Flow, SourceConfig, Stage, Task, Workspace } from '../src/types.js';
 import { CONFIG_FILE, parseConfig } from '../src/config.js';
@@ -209,4 +209,22 @@ test('a save keeps the saved variableDefinitions whatever the body says (#1262)'
   await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, variableDefinitions: { e2e: { type: 'text' } } })));
   const body = { prefix: 'HIVE', variableDefinitions: {} } as Parameters<typeof configFrom>[1];
   assert.deepEqual((await configFrom(home, body)).variableDefinitions, { e2e: { type: 'text' } });
+});
+
+test('workspaceRenamesRefusal names the first problem of the map, takes a swap, and has nothing to say with no saved file or a malformed list (#1326)', () => {
+  const rows = (...names: string[]) => names.map((name) => ({ name }));
+  const bad = (renames: unknown, sent: unknown, message: string): void =>
+    assert.deepEqual(workspaceRenamesRefusal(renames, sent, ['hive', 'site']), { status: 400, message }, JSON.stringify(renames));
+  bad(['hive'], rows('hive'), 'workspaceRenames must map workspace names to workspace names');
+  bad({ hive: 3 }, rows('hive'), 'workspaceRenames must map workspace names to workspace names');
+  bad({ nope: 'x' }, rows('x'), 'workspaceRenames: nope is not a saved workspace');
+  bad({ hive: 'app' }, rows('hive', 'app'), 'workspaceRenames: hive is still a workspace of this config');
+  bad({ hive: 'app' }, rows('site'), 'workspaceRenames: app is not a workspace of this config');
+  bad({ hive: 'app', site: 'app' }, rows('app'), 'workspaceRenames: hive and site both rename to app');
+  bad({ hive: 'app' }, undefined, 'workspaceRenames: hive is still a workspace of this config'); // a body with no workspaces keeps the saved ones
+  assert.equal(workspaceRenamesRefusal({ hive: 'site', site: 'hive' }, rows('site', 'hive'), ['hive', 'site']), undefined, 'a swap');
+  assert.equal(workspaceRenamesRefusal({}, rows('hive'), ['hive']), undefined);
+  assert.equal(workspaceRenamesRefusal(undefined, rows('hive'), ['hive']), undefined);
+  assert.equal(workspaceRenamesRefusal({ nope: 'x' }, rows('x'), undefined), undefined, 'no saved file: ignored');
+  for (const sent of ['x', [null], [{ name: 3 }]]) assert.equal(workspaceRenamesRefusal({ nope: 'x' }, sent, ['hive']), undefined, 'the parser names a malformed list');
 });
