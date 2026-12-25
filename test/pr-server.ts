@@ -118,7 +118,7 @@ export interface Prs { base: string; home: string; server: HiveServer; db: ReadM
 export interface StartOpts { worktree?: boolean; prs?: TaskPr[]; kept?: TaskPr[]; distro?: { gh: FakeGh; isDown?: () => boolean } }
 
 // The distro's git names site's origin, a repository no record holds a PR of; the rest is its gh
-const onDistro = (gh: FakeGh): Exec => {
+export const onDistro = (gh: FakeGh): Exec => {
   const run = ghOf(gh);
   return async (file, args, opts) => (file === 'git' && args.includes('get-url') ? { stdout: 'https://github.com/acme/lone.git\n' } : run(file, args, opts));
 };

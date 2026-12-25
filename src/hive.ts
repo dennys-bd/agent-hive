@@ -44,9 +44,9 @@ export interface BootedHive {
   server: HiveServer;
 }
 
-/** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251); `launchPty` and `sourceFactory` only the
- * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh). */
-export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory'> {
+/** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251); the rest of the picked ones only the
+ * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh, a host with no login, #1329). */
+export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory' | 'exec' | 'machines' | 'githubAccount'> {
   posixShell?: () => PosixShell; // tests only: a resolver that throws, as on Windows without Git for Windows (#631)
   locale?: string; // Electron's app.getLocale(); absent (run.js) → the Node process locale
 }
@@ -100,7 +100,7 @@ async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>
   moveEventsFiles(home, log);
   const usage = await openUsageStore(home, log);
   const telemetry = await bootTelemetry(home, log); // #761: in setup mode too; it never rejects
-  const deps: BootDeps = { ...given, detected, secret, usage, telemetry, githubAccount: createGithubAccount({ machine: createGhToken() }) };
+  const deps: BootDeps = { ...given, detected, secret, usage, telemetry, githubAccount: given.githubAccount ?? createGithubAccount({ machine: createGhToken() }) };
   // #190: the model opens before the boot adapters, so each one stores its items there, a reused one included. #401: setup mode gets it too,
   // since the server wires it once: the first Settings save leaves setup mode in place, and its adapters and the read routes need it
   const readModel = await openModel(home, log);
