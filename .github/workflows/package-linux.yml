@@ -1,4 +1,4 @@
-# The Linux AppImage (#1161), called by ci.yml with the smoke and by release.yml without it (#1162). node-pty has no Linux prebuild, so
+# The Linux AppImage (#1161), called by package.yml with the smoke and by release.yml without it (#1162). node-pty has no Linux prebuild, so
 # pnpm install compiles pty.node here and this runner's glibc (2.35) is the oldest the package runs on. FUSE is real (libfuse2): only a
 # real mount proves the daemon outlives it
 name: package-linux
