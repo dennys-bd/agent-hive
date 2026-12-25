@@ -6,6 +6,7 @@ import { reduce } from '../src/orchestrator.js';
 import { createCiReader } from '../src/server-ci.js';
 import type { Effect, HiveEvent, Stage, State, Transition } from '../src/types.js';
 import { fakeGitlabApi } from './fake-gitlab.js';
+import { fakeMachine } from './fake-machine.js';
 import { job, mrCi, pipeline } from './fixtures/gitlab-ci.js';
 import { approve, listed, live, PASSED, polled } from './fixtures/stage-wait.js';
 import { APP, CHANGES, ONLY_REVIEWS, SITE, waiting, WITH_APPROVAL } from './fixtures/stage-wait-reviews.js';
@@ -32,13 +33,15 @@ const DISMISSED = ['REVIEW_REQUIRED', 'DISMISSED'] as const;
 // is still awaited, as a next stage's worktree setup holds it
 function harness(start: State, gql: (query: string) => unknown, slow?: () => Promise<void>, gitlab: GitlabGraphqlAccess = async () => undefined) {
   const h = { state: start, queries: [] as string[], events: [] as HiveEvent[], effects: [] as Effect[], errors: [] as string[] };
+  const client = { gql: async (query: string) => { h.queries.push(query); return gql(query); }, gqlJson: async () => ({}), gh: async () => '' };
+  const machine = fakeMachine({ exec: async () => ({ stdout: '' }) });
   const reader = createCiReader({
-    gql: async (query) => { h.queries.push(query); return gql(query); },
+    github: () => client,
     gitlab: async (host) => {
       const api = await gitlab(host);
       return api === undefined ? undefined : { ...fakeGitlabApi({}).api, ...api };
     },
-    exec: async () => ({ stdout: '' }),
+    machineFor: () => machine,
     dispatch: async (event) => {
       h.events.push(event);
       const { state, effects } = reduce(h.state, event);

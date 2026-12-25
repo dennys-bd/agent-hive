@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { activityOf, resultOf } from '../src/activities.js';
 import { LOG_LINES } from '../src/ci-output.js';
-import { withGhEnv, type GhEnv } from '../src/github-account.js';
+import { withGhMachine, type GhEnv } from '../src/github-account.js';
+import type { GithubClient } from '../src/github-on.js';
 import { initialState } from '../src/orchestrator.js';
-import { createCiReader, type GitlabWaitAccess, GH_TIMEOUT_MS } from '../src/server-ci.js';
+import { createCiReader, type GitlabWaitAccess, GH_TIMEOUT_MS, type CiDeps } from '../src/server-ci.js';
 import { createServer, type HiveServer } from '../src/server.js';
 import { OUTPUT_MAX } from '../src/server-stage-commands.js';
 import { saveState } from '../src/state-store.js';
-import type { Activity, CiCheck, Exec, HiveEvent, Stage, StageCi, State, Task } from '../src/types.js';
+import type { Activity, CiCheck, Exec, Gql, HiveEvent, Stage, StageCi, State, Task } from '../src/types.js';
 import { fakeGitlabApi } from './fake-gitlab.js';
+import { fakeMachine, fakeWsl } from './fake-machine.js';
 import { tempHive, withToplevel } from './fakes.js';
 import { job, mrCi, pipeline } from './fixtures/gitlab-ci.js';
 import { activityIdOf, savedActivityId, withWork } from './fixtures/work.js';
@@ -40,16 +42,21 @@ const rollup = (head: string, nodes: unknown[]) =>
 
 interface Harness { reader: ReturnType<typeof createCiReader>; queries: string[]; events: HiveEvent[]; calls: { args: string[]; timeout?: number }[]; errors: string[] }
 const noGitlab: GitlabWaitAccess = async () => { throw new Error('GitLab is asked nothing'); };
-// The reader over a gql, an exec and a dispatch that only record; `answer` is GitHub's, `logOf` gh's stdout for an argv
-function harness(state: State, answer: (query: string) => unknown = () => ({}), logOf: (args: string[]) => string = () => '', gitlab: GitlabWaitAccess = noGitlab): Harness {
+const clientFor = (gql: Gql): GithubClient => ({ gql, gqlJson: async () => assert.fail('CI writes no GraphQL'), gh: async () => assert.fail('a re-run and a log go through the machine') });
+// A live activity a1 with no PR: a re-run and a log run on its machine
+const LIVE_A1 = stateOf([[task(1), { id: 'a1' }, []]]);
+// The reader over a client, a machine and a dispatch that only record; `answer` is GitHub's, `logOf` gh's stdout for an argv
+function harness(state: State, answer: (query: string) => unknown = () => ({}), logOf: (args: string[]) => string = () => '', gitlab: GitlabWaitAccess = noGitlab, over: Partial<CiDeps> = {}): Harness {
   const h: Omit<Harness, 'reader'> = { queries: [], events: [], calls: [], errors: [] };
+  const client = clientFor(async (query) => { h.queries.push(query); return answer(query); });
+  const machine = fakeMachine({ exec: async (_file, args, opts) => { h.calls.push({ args, timeout: opts?.timeout }); return { stdout: logOf(args) }; } });
   const reader = createCiReader({
-    gql: async (query) => { h.queries.push(query); return answer(query); },
+    github: () => client,
     gitlab,
-    exec: async (_file, args, opts) => { h.calls.push({ args, timeout: opts?.timeout }); return { stdout: logOf(args) }; },
+    machineFor: () => machine,
     dispatch: async (event) => { h.events.push(event); return []; },
     log: { error: (message: string) => { h.errors.push(message); } },
-    state: () => state, now: () => NOW,
+    state: () => state, now: () => NOW, ...over,
   });
   return { reader, ...h };
 }
@@ -130,7 +137,7 @@ test('GitHub failing holds neither an MR\'s task nor one with no open PR (#790)'
 
 test('ciRerun retries a GitLab pipeline through its host\'s account and a GitHub run through gh; a refusal and a host with no account are logged (#790)', async () => {
   const { api, calls } = fakeGitlabApi({ 'POST projects/acme%2Finfra/pipelines/950/retry': {}, 'POST projects/acme%2Fapp/pipelines/900/retry': new Error('gitlab api: HTTP 403') });
-  const h = harness(stateOf([]), undefined, undefined, async (host) => (host === 'gitlab.com' ? api : undefined));
+  const h = harness(LIVE_A1, undefined, undefined, async (host) => (host === 'gitlab.com' ? api : undefined));
   const gitlab = { host: 'gitlab.com', repo: 'acme/app', runId: 900 };
   await h.reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [gitlab, { ...gitlab, host: 'git.example.com' }, { ...gitlab, repo: 'acme/infra', runId: 950 }, { host: 'github.com', repo: 'acme/app', runId: 11 }] });
   assert.deepEqual([calls.length, h.calls.map((c) => c.args[2])], [2, ['11']]);
@@ -139,7 +146,7 @@ test('ciRerun retries a GitLab pipeline through its host\'s account and a GitHub
 
 test('ciCollect takes each failed check\'s log from its own host; a GitLab log that fails says so in its block (#790)', async () => {
   const { api } = fakeGitlabApi({ 'TEXT projects/acme%2Fapp/jobs/1/trace': 'boom\n' });
-  const h = harness(stateOf([]), undefined, () => 'build\tstep\tbroken', async () => api);
+  const h = harness(LIVE_A1, undefined, () => 'build\tstep\tbroken', async () => api);
   const onGitlab = (name: string, id: number): CiCheck => ({ name, pr: MR, state: 'failure', runId: 900, gitlab: { project: 'acme/app', pipeline: 900, job: id } });
   await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed: [{ name: 'build', pr: APP, state: 'failure', runId: 11 }, onGitlab('test', 1), onGitlab('lint', 2)] });
   assert.deepEqual(h.events.map((e) => (e.type === 'ciFailed' ? e.output.split('\n\n') : e.type)), [[
@@ -149,7 +156,7 @@ test('ciCollect takes each failed check\'s log from its own host; a GitLab log t
 
 test('ciCollect reads ten GitLab logs at most and counts the rest; an error\'s text is cleaned (#790)', async () => {
   const { api, calls } = fakeGitlabApi({ 'TEXT projects/acme%2Fapp/jobs/1/trace': new Error('refused\u001b[31m') });
-  const h = harness(stateOf([]), undefined, undefined, async () => api);
+  const h = harness(LIVE_A1, undefined, undefined, async () => api);
   const failed = Array.from({ length: 25 }, (_, i): CiCheck => ({ name: `job ${i + 1}`, pr: MR, state: 'failure', gitlab: { project: 'acme/app', pipeline: 900, job: i + 1 } }));
   await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed });
   const event = h.events[0];
@@ -188,7 +195,7 @@ test('a query that fails logs and only ticks each wait\'s clock; a PR the answer
 });
 
 test('ciRerun runs gh run rerun --failed per run, an argv array with a 60 s timeout; a failure is logged and the next run still goes (#834)', async () => {
-  const h = harness(stateOf([]), undefined, (args) => { if (args[2] === '11') throw new Error('gh run: not found\nmore'); return ''; });
+  const h = harness(LIVE_A1, undefined, (args) => { if (args[2] === '11') throw new Error('gh run: not found\nmore'); return ''; });
   await h.reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ host: 'github.com', repo: 'acme/app', runId: 11 }, { host: 'github.com', repo: 'acme/site', runId: 12 }] });
   assert.deepEqual(h.calls, [
     { args: ['run', 'rerun', '11', '--failed', '-R', 'acme/app'], timeout: GH_TIMEOUT_MS }, { args: ['run', 'rerun', '12', '--failed', '-R', 'acme/site'], timeout: GH_TIMEOUT_MS },
@@ -198,7 +205,7 @@ test('ciRerun runs gh run rerun --failed per run, an argv array with a 60 s time
 
 test('ciCollect keeps the last 80 lines of each failed job, ANSI stripped, a check outside Actions as its name and url, a fetch error in its block, and always answers ciFailed (#834)', async () => {
   const lines = (job: string, n: number): string => Array.from({ length: n }, (_, i) => `${job}\tstep\t\u001b[31mline ${i}\u001b[0m`).join('\n');
-  const h = harness(stateOf([]), undefined, (args) => {
+  const h = harness(LIVE_A1, undefined, (args) => {
     if (args[2] !== '11') throw new Error('HTTP 410: logs expired');
     return `${lines('build', 200)}\n${lines('lint', 5)}`;
   });
@@ -224,7 +231,7 @@ test('ciCollect keeps the last 80 lines of each failed job, ANSI stripped, a che
 
 test('ciCollect caps the output at 16 000 characters, the block keeping its header and its log\'s tail (#834)', async () => {
   const long = Array.from({ length: LOG_LINES }, (_, i) => `build\tstep\t${'x'.repeat(400)} ${i}`).join('\n');
-  const h = harness(stateOf([]), undefined, () => long);
+  const h = harness(LIVE_A1, undefined, () => long);
   await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed: [{ name: 'build', pr: APP, state: 'failure', runId: 11 }] });
   const [event] = h.events;
   assert.ok(event?.type === 'ciFailed');
@@ -233,7 +240,7 @@ test('ciCollect caps the output at 16 000 characters, the block keeping its head
 });
 
 test('ciCollect drops control characters from the logs and turns a check name\'s line breaks into spaces, so no line is forged (#834)', async () => {
-  const h = harness(stateOf([]), undefined, () => 'job\tstep\tbell\u0007 here\r\njob\tstep\tback\u0008space\u007f\u001b[31m!\u001b[0m');
+  const h = harness(LIVE_A1, undefined, () => 'job\tstep\tbell\u0007 here\r\njob\tstep\tback\u0008space\u007f\u001b[31m!\u001b[0m');
   await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed: [{ name: 'build\nfake · #9\r', pr: APP, state: 'failure', runId: 11 }] });
   const [event] = h.events;
   assert.ok(event?.type === 'ciFailed');
@@ -301,7 +308,8 @@ test('there is no CI stop route: the wait\'s own ends a wait checking ci whole (
 async function rerunTokens(ghEnv: GhEnv): Promise<(string | undefined)[]> {
   const tokens: (string | undefined)[] = [];
   const exec: Exec = async (_file, _args, opts) => { tokens.push(opts?.env?.GH_TOKEN); return { stdout: '' }; };
-  const reader = createCiReader({ gql: async () => ({}), gitlab: async () => undefined, exec: withGhEnv(exec, ghEnv), dispatch: async () => [], log: { error: () => undefined }, state: () => stateOf([]), now: () => NOW });
+  const machine = withGhMachine(fakeMachine({ exec }), ghEnv);
+  const reader = createCiReader({ github: () => clientFor(async () => ({})), gitlab: async () => undefined, machineFor: () => machine, dispatch: async () => [], log: { error: () => undefined }, state: () => LIVE_A1, now: () => NOW });
   await reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ host: 'github.com', repo: 'acme/app', runId: 11 }] });
   return tokens;
 }
@@ -309,4 +317,48 @@ async function rerunTokens(ghEnv: GhEnv): Promise<(string | undefined)[]> {
 test('the CI reader\'s gh call runs as the selected login through the gh-aware exec, and with no env on the machine\'s (#961)', async () => {
   assert.deepEqual(await rerunTokens(async () => ({ GH_TOKEN: 'gho_test' })), ['gho_test']);
   assert.deepEqual(await rerunTokens(async () => ({})), [undefined]);
+});
+
+test('PRs on two machines are asked apart and reach their activity in one ciRead; a distro that fails costs only its own PRs (#1329)', async () => {
+  const asked: string[] = [];
+  let isDown = false;
+  const host = clientFor(async (query) => { asked.push(query); return { p0: rollup('h1', [run('build', 'SUCCESS')]) }; });
+  const distro = clientFor(async (query) => {
+    asked.push(query);
+    if (isDown) throw new Error('machine wsl:X is unavailable: closed');
+    return { p0: rollup('h2', [run('test', 'SUCCESS')]) };
+  });
+  const state = stateOf([[task(1), { ci: WAIT }, [APP, SITE]], [task(2), { ci: WAIT }, [APP]]]);
+  const h = harness(state, undefined, undefined, undefined, { github: (url) => (url === SITE ? distro : host) });
+  await h.reader.readAll();
+  assert.equal(asked.length, 2);
+  assert.ok(asked.every((query) => query.includes(APP) !== query.includes(SITE)));
+  assert.deepEqual(said(h.events), [[[APP, 'success'], [SITE, 'success']], [[APP, 'success']]]);
+  isDown = true;
+  h.events.length = 0;
+  await h.reader.readAll();
+  assert.deepEqual(said(h.events), ['ciClock', [[APP, 'success']]]);
+  assert.deepEqual(h.errors, ['ci read: machine wsl:X is unavailable: closed']);
+});
+
+test('a re-run and the failed logs go through the activity\'s own machine, never the host\'s gh (#1329)', async () => {
+  const ran: string[][] = [];
+  const distro = fakeWsl('X', { exec: async (file, args) => { ran.push([file, ...args]); return { stdout: 'build\tstep\tbroken' }; } });
+  const host = fakeMachine({ exec: async () => assert.fail('the host\'s gh') });
+  const state = stateOf([[task(1), { id: 'a1', machine: 'wsl:X' }, []]]);
+  const h = harness(state, undefined, undefined, undefined, { machineFor: ({ machine }) => (machine === 'wsl:X' ? distro : host) });
+  await h.reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ host: 'github.com', repo: 'acme/app', runId: 11 }] });
+  await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed: [{ name: 'build', pr: APP, state: 'failure', runId: 11 }] });
+  assert.deepEqual(ran, [['gh', 'run', 'rerun', '11', '--failed', '-R', 'acme/app'], ['gh', 'run', 'view', '11', '--log-failed', '-R', 'acme/app']]);
+  const [event] = h.events;
+  assert.ok(event?.type === 'ciFailed' && event.output.includes('broken'));
+});
+
+test('an activity gone before its effect runs re-runs nothing, and its collect still ends in ciFailed (#1329)', async () => {
+  const h = harness(stateOf([]));
+  await h.reader.rerun({ type: 'ciRerun', activityId: 'a1', runs: [{ host: 'github.com', repo: 'acme/app', runId: 11 }] });
+  await h.reader.collect({ type: 'ciCollect', activityId: 'a1', failed: [{ name: 'build', pr: APP, state: 'failure', runId: 11 }] });
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.errors, ['ci rerun: activity a1 is gone']);
+  assert.deepEqual(h.events, [{ type: 'ciFailed', activityId: 'a1', names: ['build'], output: 'logs unavailable: activity a1 is gone' }]);
 });

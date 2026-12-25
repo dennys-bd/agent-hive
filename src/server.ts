@@ -479,9 +479,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #1329: gh on the machine of the workspace a call is for. 'local' is the gh above, and the client of every call for no workspace
   const githubOn = createGithubOn({ local: clientOf(gh), machineFor });
   const githubFor: GithubFor = (url, ref) => githubOn(live === undefined ? LOCAL_MACHINE : machineOfPr(live.state, live.runtime.config, url, ref));
-  const prGql = githubOn(LOCAL_MACHINE).gql;
-  // #834: the CI of every task in a wait checking it, read on the timer apart from the poll, with the PR poll's transport
-  const ci = createCiReader({ gql: prGql, gitlab: gitlabAccessOf, exec, dispatch, log, state: () => live?.state });
+  // #834: the CI of every task in a wait checking it, read on the timer apart from the poll, on each PR's machine (#1329)
+  const ci = createCiReader({ github: githubFor, gitlab: gitlabAccessOf, machineFor, dispatch, log, state: () => live?.state });
   // #1240: the end of every approval, the merge of the task's PRs first where its stage asks; the read model is bound once the routes are
   let mergeModel: MergeHostDeps['readModel'];
   const approvals = createApprovalMerger({
