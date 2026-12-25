@@ -19,7 +19,7 @@ import { writeConfigFile } from './config-write.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { awaitDeviceLogin, requestDeviceCode, store as storeGithubLogin, type DeviceCode, type GithubLoginDeps } from './sources/github-auth.js';
 import { createExec } from './exec-path.js';
-import { cliGql, cliGqlJson, type Exec as GhExec, gqlFor, selectedGhExec } from './sources/github-gql.js';
+import { cliGqlJson, type Exec as GhExec, gqlFor, selectedGhExec } from './sources/github-gql.js';
 import { createGithubAccount, ghEnvOf, ghMachines, selectionOf, switchSelection, withGhEnv, type GhEnv, type GithubAccount } from './github-account.js';
 import { createGhToken } from './github-token.js';
 import { listFilterOptions, listProjects } from './sources/github.js';
@@ -82,6 +82,7 @@ import { registerMcpRoutes } from './server-mcp.js';
 import { serversFor } from './mcp-settings.js';
 import type { RunMcpServer } from './agents/runner.js';
 import { createApprovalMerger, mergeHosts } from './approval-merge.js';
+import { clientOf, createGithubOn, type GithubFor, machineOfPr } from './github-on.js';
 import { createCiReader } from './server-ci.js';
 import { createEvaluateRunner } from './server-evaluate.js';
 import { createStageCommandRunner } from './server-stage-commands.js';
@@ -475,13 +476,16 @@ export function createServer(deps: ServerDeps): HiveServer {
   // The PR's transport (#207, #592): gh, as the selected login (#961), source or no source. Through an injected exec, so no test runs gh: a
   // write's stdin reaches it as `input`, and the wrapped exec adds the login's env. The real runner pipes the input itself.
   const gh: GhExec = deps.exec ? async (args, input) => (await exec('gh', args, input === undefined ? undefined : { input })).stdout : selectedGhExec(ghEnv);
-  const prGql = cliGql(gh);
+  // #1329: gh on the machine of the workspace a call is for. 'local' is the gh above, and the client of every call for no workspace
+  const githubOn = createGithubOn({ local: clientOf(gh), machineFor });
+  const githubFor: GithubFor = (url, ref) => githubOn(live === undefined ? LOCAL_MACHINE : machineOfPr(live.state, live.runtime.config, url, ref));
+  const prGql = githubOn(LOCAL_MACHINE).gql;
   // #834: the CI of every task in a wait checking it, read on the timer apart from the poll, with the PR poll's transport
   const ci = createCiReader({ gql: prGql, gitlab: gitlabAccessOf, exec, dispatch, log, state: () => live?.state });
   // #1240: the end of every approval, the merge of the task's PRs first where its stage asks; the read model is bound once the routes are
   let mergeModel: MergeHostDeps['readModel'];
   const approvals = createApprovalMerger({
-    hosts: mergeHosts({ gql: prGql, gqlJson: cliGqlJson(gh), gitlab: gitlabAccessOf, log, notifyPrReview, get readModel() { return mergeModel; } }),
+    hosts: mergeHosts({ github: githubFor, gitlab: gitlabAccessOf, log, notifyPrReview, get readModel() { return mergeModel; } }),
     state: () => live?.state, config: () => live?.runtime.config, dispatch, log,
   });
   let live: Live | undefined; // hive mode: set by listen() once the port is bound (#466); setup mode: by the first POST /settings
@@ -1598,12 +1602,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   // The PR page (#592, #758): its read and review file, then its writes to GitHub; its reads answer from the read model and its writes upsert
   // their answer (#187), so it registers after the read loop
   mergeModel = repoModel.readModel;
-  const prDeps = { requireLive, dispatch, approvals, log, exec, prReviews, notifyPrReview, gql: prGql, gqlJson: cliGqlJson(gh), gh, gitlab: gitlabAccessOf, ...repoModel, machineFor };
+  const prDeps = { requireLive, dispatch, approvals, log, prReviews, notifyPrReview, github: githubFor, gitlab: gitlabAccessOf, ...repoModel, machineFor };
   const changesReader = registerPrRoutes(app, prDeps);
   // #497: hive_pr's preload, over the repositories the Hive lists now (a Settings change takes the next call)
   preloadPr ??= preloaderOf({
-    ...repoModel, log,
-    isListed: async (repository) => live !== undefined && githubRefs(await listRepositories(live.runtime.config, live.state, machineFor)).some((r) => r.repository === repository), // #1045: hive_pr takes GitHub links only until #1051
+    ...repoModel, log, github: githubFor,
+    listed: async (repository) => (live === undefined ? undefined : githubRefs(await listRepositories(live.runtime.config, live.state, machineFor)).find((r) => r.repository === repository)), // #1045: hive_pr takes GitHub links only until #1051
   }, changesReader);
   registerPrGithubRoutes(app, prDeps); // comment, review, reply, resolve, merge (#592)
   registerForkRoutes(app, { requireLive, machineFor }); // POST /workspaces/:name/sync and GET /settings/remotes, a fork workspace's (#854)

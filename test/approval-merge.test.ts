@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activityOf, prsOf } from '../src/activities.js';
-import { type ApprovalMerger, createApprovalMerger, type MergeHosts } from '../src/approval-merge.js';
+import { type ApprovalMerger, createApprovalMerger, type MergeHosts, mergeHosts } from '../src/approval-merge.js';
+import { clientOf } from '../src/github-on.js';
 import { type MergeOutcome, type MergePress, type MergeRead, pressOfBody } from '../src/merge-step.js';
 import { initialState, reduce } from '../src/orchestrator.js';
 import type { ApprovalMerge, CombConfig, HiveEvent, Item, Stage, State, Task, TaskPr, Transition, WaitCondition } from '../src/types.js';
-import { GITHUB_ENTRY } from './fakes.js';
+import { fakeLog, GITHUB_ENTRY } from './fakes.js';
 import { flowed } from './fixtures/main-flow.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
-import { until } from './pr-server.js';
+import { fakeGh, until } from './pr-server.js';
 
 // An approval that merges (#1240), over the real reducer and hosts that answer from a table.
 
@@ -325,4 +326,21 @@ test('a body\'s methods are a record of merge methods and its heads one of commi
   assert.deepEqual([pressOfBody(undefined), pressOfBody({}), pressOfBody({ methods: { 'acme/app': 'squash' }, heads: { [ONE]: HEAD } })], [none, none, { methods: { 'acme/app': 'squash' }, heads: { [ONE]: HEAD } }]);
   for (const methods of [[], 'squash', 7, { 'acme/app': 'fast' }]) assert.equal(pressOfBody({ methods }), undefined, JSON.stringify(methods));
   for (const heads of [[], HEAD, { [ONE]: 'main' }, { [ONE]: 7 }]) assert.equal(pressOfBody({ heads }), undefined, JSON.stringify(heads));
+});
+
+test('an approval shows, reads and merges each GitHub PR through the client its link gives (#1329)', async () => {
+  const asked: string[] = [];
+  const clientNamed = (name: string) => clientOf(async (_args, input) => {
+    asked.push(`${name} ${input === undefined ? 'read' : 'write'}`);
+    return JSON.stringify({ data: input === undefined ? { viewer: { login: 'ana' }, resource: fakeGh().pr } : { ok: true } });
+  });
+  const distro = clientNamed('distro');
+  const host = clientNamed('host');
+  const hosts = mergeHosts({
+    github: (url) => (url.endsWith('/7') ? distro : host), gitlab: async () => undefined, log: fakeLog().log, notifyPrReview: () => undefined,
+  });
+  await hosts.shown('https://github.com/acme/app/pull/9');
+  await hosts.shown('https://github.com/acme/app/pull/7');
+  assert.equal((await hosts.merge('https://github.com/acme/app/pull/7', { method: 'squash', head: HEAD })).kind, 'merged');
+  assert.deepEqual(asked, ['host read', 'distro read', 'distro read', 'distro write']);
 });
