@@ -208,13 +208,13 @@ test('ptyCommand without promptPath starts claude with no prompt argument and st
 
 test('a copy resumes the source as a new session under the reducer\'s id, after the agent\'s own args (#587)', () => {
   const [from, id] = ['a1b2c3d4-0000-4000-8000-000000000001', 'b1b2c3d4-0000-4000-8000-000000000002'];
-  const copy = runners.claude.copy({ ptyId: 'W1', cwd: '/wt', port: 4242, withHive: true, hooksPath: '/h', pluginDir: '/p', session: { id, resume: false }, extraArgs: ['--model', 'sonnet'], external: [] }, from);
+  const copy = runners.claude.copy({ ptyId: 'W1', cwd: '/wt', port: 4242, paths: HOST_PATHS, runDir: '/r', withHive: true, hooksPath: '/h', pluginDir: '/p', session: { id, resume: false }, extraArgs: ['--model', 'sonnet'], external: [] }, from);
   assert.deepEqual(plainArgs({ agent: { command: 'claude', argv: copy ?? [] } }), ['--model', 'sonnet', '--resume', from, '--fork-session', '--session-id', id]);
 });
 
 test('a copy gives the fork the dialog\'s name as its Claude Code title, in the --name= form a leading - cannot turn into an option, and the command quotes it (#587)', () => {
   const [from, id] = ['a1b2c3d4-0000-4000-8000-000000000001', 'b1b2c3d4-0000-4000-8000-000000000002'];
-  const run = { ptyId: 'W1', cwd: '/wt', port: 4242, withHive: true, hooksPath: '/h', pluginDir: '/p', session: { id, resume: false }, extraArgs: [], external: [] };
+  const run = { ptyId: 'W1', cwd: '/wt', port: 4242, paths: HOST_PATHS, runDir: '/r', withHive: true, hooksPath: '/h', pluginDir: '/p', session: { id, resume: false }, extraArgs: [], external: [] };
   assert.deepEqual(plainArgs({ agent: { command: 'claude', argv: runners.claude.copy(run, from, "-x it's mine") ?? [] } }), ['--resume', from, '--fork-session', '--session-id', id, "--name=-x it's mine"]);
   const command = ptyCommand({ ...LAUNCH, agent: { command: 'claude', argv: runners.claude.copy(run, from, "-x it's $HOME") ?? [] } });
   assert.ok(command.includes(shellQuote("--name=-x it's $HOME")), command);
@@ -400,6 +400,6 @@ test('writeRunFiles refuses a file already at the path, a planted symlink includ
 });
 
 test('claude and codex name no prompt flag and write no run file: their prompt is the last word, their protocol rides a flag (#873)', () => {
-  const run = { ptyId: 'W1', cwd: '/wt', port: 4242, withHive: true, external: [], hooksPath: '/h', pluginDir: '/p', protocolText: 'P', extraArgs: [] };
+  const run = { ptyId: 'W1', cwd: '/wt', port: 4242, paths: HOST_PATHS, runDir: '/r', withHive: true, external: [], hooksPath: '/h', pluginDir: '/p', protocolText: 'P', extraArgs: [] };
   assert.deepEqual([runners.claude.promptFlag, runners.codex.promptFlag, runners.claude.runFiles(run), runners.codex.runFiles(run)], [undefined, undefined, [], []]);
 });

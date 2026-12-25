@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { type AgentRole, agentRoles, codexHome, marketplaceName, pluginCacheDir, prepareCodexWorkspace, readAgent, removeCodexWorkspace, renderRole, roleFile, rolesDir, tomlString } from '../../src/agents/codex-home.js';
 import { renderedPlugin } from '../rendered-plugin.js';
 import { tempDir } from '../temp-dir.js';
@@ -27,6 +27,13 @@ test('a plugin folder\'s copy goes to its own marketplace\'s cache, its roles to
   assert.equal(pluginCacheDir('/c', '/h/plugins/a'), join('/c', 'plugins', 'cache', marketplaceName('/h/plugins/a'), 'hive', 'current'));
   assert.equal(rolesDir('/h/plugins/a'), join('/h', 'plugins', '.codex', 'a'));
   assert.equal(roleFile('/h/plugins/a', 'planner'), join('/h', 'plugins', '.codex', 'a', 'planner.toml'));
+});
+
+test('the roles of a folder on another machine are named in that machine\'s paths, on every OS (#1330)', () => {
+  assert.equal(rolesDir('C:\\h\\plugins\\a', win32), 'C:\\h\\plugins\\.codex\\a');
+  assert.equal(roleFile('C:\\h\\plugins\\a', 'planner', win32), 'C:\\h\\plugins\\.codex\\a\\planner.toml');
+  assert.equal(rolesDir('/home/u/plugins/a', posix), '/home/u/plugins/.codex/a');
+  assert.equal(roleFile('/home/u/plugins/a', 'planner', posix), '/home/u/plugins/.codex/a/planner.toml');
 });
 
 test('renderRole writes the instructions as one TOML string, and sandbox_mode only for a read-only agent (#934)', () => {

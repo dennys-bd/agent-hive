@@ -6,13 +6,13 @@ import { unavailableMachine } from '../src/machines.js';
 import type { AgentAvailability, Exec } from '../src/types.js';
 import {
   AGENT_LOGGED_OUT, AGENT_UNAVAILABLE, AUTH_TIMEOUT_MS, type AgentCheck, agentCheck, agentOnMachine, distroStatus, type LoginChecks, localStatus, loginOf,
-  machineAgents, runRefusal, type VersionedMachine,
+  runRefusal, type VersionedMachine,
 } from '../src/wsl/distro-status.js';
 import type { DistroTools } from '../src/wsl/distro-tools.js';
 import { fakeMachine, fakeWsl } from './fake-machine.js';
 
 const EN: AgentCheck = { language: 'en', skipLogin: false };
-const ON_DISTRO: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }];
+const NO_CODEX: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: true }];
 const LOGGED_OUT = 'agent claude is not logged in on wsl:X: run claude inside the distro and log in';
 const FOLDER = '/home/u/site'; // missing on every lane: a stat that fails only as missing refuses nothing
 
@@ -38,13 +38,6 @@ const recording = (answer: MachineExec, seen: (ExecOptions | undefined)[]): Pick
   },
 });
 
-test('machineAgents: a distro runs claude only, whatever its PATH holds; local\'s list is its info().agents unchanged (#946)', () => {
-  assert.deepEqual(machineAgents(fakeWsl('X', { agents: ALL_AGENTS })), ON_DISTRO);
-  const agents: AgentAvailability[] = [{ agent: 'claude', available: false }, { agent: 'codex', available: true }];
-  assert.deepEqual(machineAgents(fakeMachine({ agents })), agents);
-  assert.deepEqual(machineAgents(fakeWsl('X', { agents: [{ agent: 'codex', available: true, version: '0.98.0' }] })), [{ agent: 'codex', available: false }], 'no version of an agent it cannot run');
-});
-
 test('loginOf: exit 0 with loggedIn true is logged in; exit 1, output that is not its JSON, loggedIn false and a timeout are logged out; the call carries AUTH_TIMEOUT_MS (#946)', async () => {
   assert.equal(await loginOf(distro('in')), true);
   assert.equal(await loginOf(distro('out')), false);
@@ -56,11 +49,18 @@ test('loginOf: exit 0 with loggedIn true is logged in; exit 1, output that is no
   assert.deepEqual(seen, [{ timeout: AUTH_TIMEOUT_MS }]);
 });
 
-test('agentOnMachine on a distro: codex is agent_unavailable though its PATH has it, a logged-out claude agent_logged_out, each naming the agent and the machine; a logged-in claude runs (#946)', async () => {
-  assert.deepEqual(await agentOnMachine('codex', distro('in'), EN), { message: 'agent codex is not available on wsl:X', code: AGENT_UNAVAILABLE, agent: 'codex', machine: 'wsl:X' });
+test('agentOnMachine on a distro: an agent its PATH lacks is agent_unavailable, a logged-out claude agent_logged_out, each naming the agent and the machine; a logged-in claude runs (#946, #1330)', async () => {
+  assert.deepEqual(await agentOnMachine('codex', fakeWsl('X', { agents: NO_CODEX }), EN), { message: 'agent codex is not available on wsl:X', code: AGENT_UNAVAILABLE, agent: 'codex', machine: 'wsl:X' });
   assert.deepEqual(await agentOnMachine('claude', distro('out'), EN), { message: LOGGED_OUT, code: AGENT_LOGGED_OUT, agent: 'claude', machine: 'wsl:X' });
   assert.equal((await agentOnMachine('claude', distro('out'), { ...EN, language: 'pt' }))?.message, 'o agente claude não está logado em wsl:X: rode claude dentro da distro e faça login');
   assert.equal(await agentOnMachine('claude', distro('in'), EN), undefined);
+});
+
+test('codex and copilot on a distro\'s PATH run there, and claude\'s login is not asked for them (#1330)', async () => {
+  const calls: string[] = [];
+  const machine = distro('out', calls);
+  assert.deepEqual([await agentOnMachine('codex', machine, EN), await agentOnMachine('copilot', machine, EN)], [undefined, undefined]);
+  assert.deepEqual(calls, []);
 });
 
 test('agentOnMachine asks no login when a Claude account is selected, nor on local, where a missing agent keeps the not-on-PATH words (#946)', async () => {
@@ -77,7 +77,6 @@ test('agentOnMachine asks no login when a Claude account is selected, nor on loc
 
 const CHECKS: LoginChecks = { skipClaude: false, skipGh: false, gh: { token: async () => 'a-token', login: async () => 'bia' } };
 const READ: DistroTools = { path: '/usr/bin', tools: [{ tool: 'gh', available: true }], agents: [{ agent: 'claude', available: true, version: '2.1.334' }, { agent: 'codex', available: true }, { agent: 'copilot', available: false }] };
-const READ_AGENTS: AgentAvailability[] = [{ agent: 'claude', available: true, version: '2.1.334' }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }];
 
 test('distroStatus: a ready distro has the read\'s tools and agents, and its logins; it reads after the helper answered (#1324)', async () => {
   const order: string[] = [];
@@ -87,14 +86,14 @@ test('distroStatus: a ready distro has the read\'s tools and agents, and its log
     readTools: async () => { order.push('read'); return READ; },
   };
   assert.deepEqual(await distroStatus(ready, CHECKS), {
-    id: 'wsl:X', status: 'ready', wslVersion: 2, tools: READ.tools, agents: READ_AGENTS, logins: { claude: { loggedIn: true }, gh: { loggedIn: true, account: 'bia' } },
+    id: 'wsl:X', status: 'ready', wslVersion: 2, tools: READ.tools, agents: READ.agents, logins: { claude: { loggedIn: true }, gh: { loggedIn: true, account: 'bia' } },
   });
   assert.deepEqual(order, ['helper', 'read']);
 });
 
 test('distroStatus: a distro whose helper cannot start has its reason, what the read found and no logins; with no read, the reason alone (#946, #1324)', async () => {
   const broken = unavailableMachine('wsl:B', 'node_missing');
-  assert.deepEqual(await distroStatus({ ...broken, readTools: async () => READ }, CHECKS), { id: 'wsl:B', status: 'node_missing', wslVersion: null, tools: READ.tools, agents: READ_AGENTS });
+  assert.deepEqual(await distroStatus({ ...broken, readTools: async () => READ }, CHECKS), { id: 'wsl:B', status: 'node_missing', wslVersion: null, tools: READ.tools, agents: READ.agents });
   assert.deepEqual(await distroStatus(broken, CHECKS), { id: 'wsl:B', status: 'node_missing', wslVersion: null });
 });
 
@@ -120,6 +119,6 @@ test('runRefusal: a machine that cannot run refuses with its line before any age
   const place = { folder: FOLDER, workspace: 'site', ...EN };
   assert.equal(await runRefusal('claude', { machine: unavailableMachine('wsl:B', 'node_missing'), ...place }), 'Node 24 or later is missing in B, where site runs');
   assert.equal(await runRefusal('claude', { machine: fakeMachine({ info: { shell: undefined } }), ...place }), 'site needs Git for Windows: https://gitforwindows.org');
-  assert.equal(await runRefusal('codex', { machine: distro('in'), ...place }), 'agent codex is not available on wsl:X');
+  assert.equal(await runRefusal('codex', { machine: fakeWsl('X', { agents: NO_CODEX }), ...place }), 'agent codex is not available on wsl:X');
   assert.equal(await runRefusal('claude', { machine: distro('in'), ...place }), undefined);
 });

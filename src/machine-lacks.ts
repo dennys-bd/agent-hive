@@ -6,7 +6,6 @@ import { TOOL_PAGES } from './tool-pages.js';
 import {
   type AgentAvailability, type AgentId, type Config, LOCAL_MACHINE, type MachineId, type MachineLack, type MachineLogin, type MachineTool, type MachineToolName,
 } from './types.js';
-import { DISTRO_AGENT } from './wsl/distro-status.js';
 import { isOldNode, NODE_MISSING, NODE_OLD } from './wsl/helper-install.js';
 
 /** What was read of a machine: a member that is absent was not read, so nothing of it is lacking. */
@@ -38,15 +37,14 @@ function lacksNode({ status, tools }: LackFacts): boolean {
   return node !== undefined && (!node.available || isOldNode(node.version ?? ''));
 }
 
-/** In a fixed order: git, node, the agents, gh, glab, then the logins. On a distro only claude counts among the agents: installing another
- *  would not make it run there, so the lack could never be cleared. */
+/** In a fixed order: git, node, the agents, gh, glab, then the logins. */
 export function lacksOf(facts: LackFacts, needs: LackNeeds): MachineLack[] {
   const isLocal = facts.id === LOCAL_MACHINE;
   const lack = (what: MachineToolName | AgentId, kind: MachineLack['kind'], isNeeded: boolean, url = TOOL_PAGES[what]): MachineLack =>
     ({ what, kind, level: facts.used && isNeeded ? 'blocking' : 'optional', url });
   const missing = (tool: MachineToolName, isNeeded: boolean): MachineLack[] =>
     (facts.tools?.some((t) => t.tool === tool && !t.available) ? [lack(tool, 'install', isNeeded)] : []);
-  const agents = (facts.agents ?? []).filter((a) => !a.available && (isLocal || a.agent === DISTRO_AGENT));
+  const agents = (facts.agents ?? []).filter((a) => !a.available);
   const loggedOut = (what: 'claude' | 'gh', isNeeded: boolean): MachineLack[] =>
     (!isLocal && facts.logins?.[what]?.loggedIn === false ? [lack(what, 'login', isNeeded)] : []);
   return [

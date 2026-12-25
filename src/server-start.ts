@@ -12,7 +12,7 @@ import { parseRunPick } from './run-pick.js';
 import type { Machine } from './machine.js';
 import { isRecord } from './rate-limits.js';
 import { blockedSession } from './task-runs.js';
-import { agentCheck, agentOnMachine, machineAgents } from './wsl/distro-status.js';
+import { agentCheck, agentOnMachine } from './wsl/distro-status.js';
 import { checkBase } from './worktree.js';
 import { sizeIn } from './terminal-wire.js';
 import { hostOnlyRefusal } from './benchmark-guards.js';
@@ -105,7 +105,7 @@ async function startEvent(deps: TaskRouteDeps, current: LiveView, itemId: string
   const missing = await machineAgentRefusal(deps, current, task, body, machine);
   if (missing) return missing;
   await deps.plugin.ready(); // #316: a render a save queued lands before the picks read the folder
-  const picked = parseRunPick(body, current.state, task, machineAgents(machine), deps.language(), () => deps.plugin.dir(workspace.name), current.runtime.config.agentEnabled); // #290: the run picks, before any git; #316: its workspace's agents
+  const picked = parseRunPick(body, current.state, task, machine.info().agents, deps.language(), () => deps.plugin.dir(workspace.name), current.runtime.config.agentEnabled); // #290: the run picks, before any git; #316: its workspace's agents
   if ('status' in picked) return picked;
   const placed = { ...(raw === undefined ? {} : { workspace: task.workspace }), ...picked };
   if (stageOf(current.state.stages, task.stage)?.action === 'deleteActivity') return { type: 'start', itemId, ...placed };

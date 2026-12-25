@@ -17,7 +17,7 @@ import { SECRET } from '../secret-client.js';
 import { codexHook, CODEX_TURN, QUESTION, SUBAGENT } from '../fixtures/codex-hooks.js';
 import { tempDir } from '../temp-dir.js';
 import { assertMode } from '../posix-only.js';
-import { fakeMachine, machineWith } from '../fake-machine.js';
+import { fakeMachine, HOST_PATHS, machineWith } from '../fake-machine.js';
 
 // Codex's argv, word for word (#927, finding.codex-surface §1, §5, §6, §7, §13): every Hive setting is a `-c key=value` pair, the trust
 // bypass, the agent's own args, the model; the prompt is ptyCommand's last word, as Claude's.
@@ -27,7 +27,7 @@ const CWD = '/repo/.hive/worktrees/hive-1-task';
 const PROMPT = '/h/prompts/hive-1-task.md';
 const PROTOCOL = 'Call hive_done when "done".\nA path: C:\\work\\x\tand a tab.';
 const PLUGIN_FOLDER = await renderedPlugin({ after }); // #316, #416: a run's roles are read from its own rendered folder, never from assets/plugin
-const RUN: AgentRun = { ptyId: PTY, cwd: CWD, port: 4242, withHive: true, hooksPath: '/h/hooks.json', pluginDir: PLUGIN_FOLDER, extraArgs: [], external: [] };
+const RUN: AgentRun = { ptyId: PTY, cwd: CWD, port: 4242, paths: HOST_PATHS, runDir: '/t/hive-runs/1', withHive: true, hooksPath: '/h/hooks.json', pluginDir: PLUGIN_FOLDER, extraArgs: [], external: [] };
 
 const hook = (event: string): LaunchArg => ['-c', `hooks.${event}=[{hooks=[{type="command",command=${JSON.stringify(hookCommand(4242))}}]}]`];
 const STOP: LaunchArg = ['-c', `hooks.Stop=[{hooks=[{type="command",command=${JSON.stringify(hookCommand(4242, STOP_HOOK_TIMEOUT_S))},timeout=${STOP_HOOK_TIMEOUT_S}}]}]`];
@@ -281,4 +281,12 @@ test('a headless run outside a repository adds --skip-git-repo-check after -C an
   const outside = codexRunner.headless({ ...HEADLESS, cwd: '/r', outsideRepo: true });
   const at = inRepo.indexOf('-C');
   assert.deepEqual(outside, [...inRepo.slice(0, at + 2), '--skip-git-repo-check', ...inRepo.slice(at + 2)]);
+});
+
+// The roles are read from the host's disk at launch, so the folder is a real one; the mark shows whose join named each role's file
+test('each role\'s file is named with the run\'s paths, not the host\'s (#1330)', () => {
+  const marked = { ...HOST_PATHS, join: (...parts: string[]) => `marked:${HOST_PATHS.join(...parts)}` };
+  const roles = codexRunner.launch({ ...RUN, paths: marked }).flat().filter((word) => word.startsWith('agents.hive:'));
+  assert.equal(roles.length, AGENT_NAMES.length);
+  for (const role of roles) assert.ok(role.includes('config_file="marked:'), role);
 });

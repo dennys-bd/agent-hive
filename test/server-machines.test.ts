@@ -26,7 +26,6 @@ const TOOLS_24: MachineTool[] = [
 ];
 const TOOLS_20 = TOOLS_24.map((tool) => (tool.tool === 'node' ? { ...tool, version: 'v20.19.0' } : tool));
 const FOUND: AgentAvailability[] = [{ agent: 'claude', available: true, version: '2.1.334' }, { agent: 'codex', available: true, version: '0.98.0' }, { agent: 'copilot', available: false }];
-const ON_DISTRO: AgentAvailability[] = [{ agent: 'claude', available: true, version: '2.1.334' }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }];
 const readOf = (tools: MachineTool[]): DistroTools => ({ tools, agents: FOUND, path: '/usr/bin' });
 
 const wslWith = (env: NodeJS.ProcessEnv, command: readonly string[] = [process.execPath, FAKE_WSL]): WslDeps => ({ command, run: runBuffer, env: { ...process.env, ...env } });
@@ -119,10 +118,10 @@ test('a used distro is read: a ready one with its versions and logins, one with 
   const [, ...distros] = await listed(t, r.deps);
   assert.deepEqual(distros, [
     {
-      id: 'wsl:A', status: 'ready', used: true, wslVersion: 2, tools: TOOLS_24, agents: ON_DISTRO,
-      logins: { claude: { loggedIn: true }, gh: { loggedIn: true, account: 'gh-of-wsl:A' } }, lacks: [],
+      id: 'wsl:A', status: 'ready', used: true, wslVersion: 2, tools: TOOLS_24, agents: FOUND,
+      logins: { claude: { loggedIn: true }, gh: { loggedIn: true, account: 'gh-of-wsl:A' } }, lacks: [optional('copilot')],
     },
-    { id: 'wsl:B', status: 'node_old', used: true, wslVersion: null, tools: TOOLS_20, agents: ON_DISTRO, lacks: [{ what: 'node', kind: 'install', level: 'blocking', url: TOOL_PAGES.node }] },
+    { id: 'wsl:B', status: 'node_old', used: true, wslVersion: null, tools: TOOLS_20, agents: FOUND, lacks: [{ what: 'node', kind: 'install', level: 'blocking', url: TOOL_PAGES.node }, optional('copilot')] },
     { id: 'wsl:C', status: 'stopped', used: true, lacks: [] },
   ]);
   assert.deepEqual([r.built.sort(), r.asked.sort()], [['A', 'B'], ['local', 'wsl:A', 'wsl:B']], 'nothing of the stopped distro was made');
@@ -149,7 +148,7 @@ test('a chosen account skips its own login check on every machine (#946, #1324)'
 test('a distro\'s gh with no login is an optional lack; one whose name cannot be read is logged in with no account (#1324)', async (t) => {
   const config = configOn(['wsl:A']);
   const [, out] = await listed(t, rig({ config, gh: { token: async () => { throw new Error('no token'); } } }).deps);
-  assert.deepEqual([out?.logins?.gh, out?.lacks], [{ loggedIn: false }, [{ what: 'gh', kind: 'login', level: 'optional', url: TOOL_PAGES.gh }]]);
+  assert.deepEqual([out?.logins?.gh, out?.lacks], [{ loggedIn: false }, [optional('copilot'), { what: 'gh', kind: 'login', level: 'optional', url: TOOL_PAGES.gh }]]);
   const [, nameless] = await listed(t, rig({ config, gh: { login: async () => '' } }).deps);
   assert.deepEqual(nameless?.logins?.gh, { loggedIn: true });
 });
@@ -158,7 +157,7 @@ test('a read that fails leaves the tools out, the distro ready with the machine\
   const [, a] = await listed(t, rig({ config: configOn(['wsl:A']), reads: { A: undefined } }).deps);
   assert.deepEqual(a, {
     id: 'wsl:A', status: 'ready', used: true, wslVersion: 2, logins: { claude: { loggedIn: true } }, lacks: [],
-    agents: [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: false }],
+    agents: [...ALL_AGENTS],
   });
 });
 

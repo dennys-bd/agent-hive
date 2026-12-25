@@ -24,6 +24,9 @@ const BODY: Omit<SettingsBody, 'workspaces'> = {
   prefix: 'HIVE', auth: AUTH, sources: [GITHUB_ENTRY], flows: bodyFlows(STAGES),
   onClose: 'menuBar', deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, defaultAgent: 'claude', theme: 'system', terminalFont: '', consoleLines: 5000, trustedDomains: [], gitlabHosts: [], shortcuts: {}, fileIcons: { set: 'material', scope: 'all', muted: false }, sidebarsPerView: { left: true, right: true, rightTab: true }, hiveSource: true, createIn: 'hive', notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true, signals: SIGNALS_DEFAULTS, editor: { formatOnSave: { enabled: true, workspaces: 'all' }, languages: {} }, commands: [], commandSemaphores: [],
 };
+// The capture route runs on the host only (#1330): its run's folder is the host's own tmp dir of the run
+const instructionsOf = (runId: string): string => instructionsDir({ paths: HOST_PATHS, runDir: runTmpDir(runId, HOST_PATHS) });
+
 const LOCAL = encodeURIComponent(localActivityId(WORKSPACE));
 
 const postJson = (url: string, body?: unknown): Promise<Response> =>
@@ -288,7 +291,7 @@ test('a bare copilot register answers Copilot\'s env before its launch argv: no 
   const { base, server } = await start(t);
   const id = await openShell(base);
   const { runId, env, argv } = await copilotReply(t, base, id);
-  assert.deepEqual(env, ['COPILOT_AUTO_UPDATE=false', 'COPILOT_DISABLE_RESUME_AUTO_CD=1', `COPILOT_CUSTOM_INSTRUCTIONS_DIRS=${instructionsDir(runId)}`]);
+  assert.deepEqual(env, ['COPILOT_AUTO_UPDATE=false', 'COPILOT_DISABLE_RESUME_AUTO_CD=1', `COPILOT_CUSTOM_INSTRUCTIONS_DIRS=${instructionsOf(runId)}`]);
   const worker = server.getState()?.workers.find((w) => w.runId === runId);
   assert.ok(worker?.sessionId);
   assert.deepEqual([worker.agent, worker.resumed, argv[argv.indexOf('--session-id') + 1]], ['copilot', undefined, worker.sessionId]);
@@ -327,7 +330,7 @@ test('a copilot register writes its instructions under the run\'s own tmp dir; i
   const { base } = await start(t);
   const id = await openShell(base);
   const exited = await copilotReply(t, base, id);
-  const file = join(instructionsDir(exited.runId), 'hive.instructions.md');
+  const file = join(instructionsOf(exited.runId), 'hive.instructions.md');
   assert.ok(file.startsWith(runTmpDir(exited.runId, HOST_PATHS)));
   assert.match(await readFile(file, 'utf8'), /^---\napplyTo: "\*\*"\n---\n\n/, 'the workspace\'s local protocol behind Copilot\'s frontmatter');
   assert.equal((await hiveFetch(`${base}/hooks/exit`, { method: 'POST', headers: { 'x-hive-pty': exited.runId } })).status, 200);

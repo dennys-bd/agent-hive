@@ -42,11 +42,13 @@ test('an unread machine lacks no tool, but git with no shell and node by its sta
   assert.deepEqual(short({ id: 'local', status: 'ready', used: true }, needs([], true)), ['git install blocking']);
 });
 
-test('a missing agent is blocking when a stage runs it, and codex and copilot are never a distro\'s lack (#1324)', () => {
-  assert.deepEqual(short({ ...DISTRO, agents: noAgent('claude') }, needs(['claude'])), ['claude install blocking']);
-  assert.deepEqual(short({ ...DISTRO, agents: noAgent('claude') }, needs(['codex'])), ['claude install optional']);
-  assert.deepEqual(short({ ...DISTRO, agents: noAgent('codex') }, needs(['codex'])), []);
-  assert.deepEqual(short({ ...LOCAL, agents: noAgent('codex') }, needs(['codex'])), ['codex install blocking']);
+test('a missing agent is blocking when a stage runs it, on a distro as on local (#1324, #1330)', () => {
+  for (const facts of [LOCAL, DISTRO]) {
+    assert.deepEqual(short({ ...facts, agents: noAgent('claude') }, needs(['claude'])), ['claude install blocking']);
+    assert.deepEqual(short({ ...facts, agents: noAgent('claude') }, needs(['codex'])), ['claude install optional']);
+    assert.deepEqual(short({ ...facts, agents: noAgent('codex') }, needs(['codex'])), ['codex install blocking']);
+    assert.deepEqual(short({ ...facts, used: false, agents: noAgent('codex') }, needs(['codex'])), ['codex install optional']);
+  }
 });
 
 test('gh, glab and a logged-out gh are optional; a logged-out claude is blocking on a distro whose stages run it, and local lacks no login (#1324)', () => {

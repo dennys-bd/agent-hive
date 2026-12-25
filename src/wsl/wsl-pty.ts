@@ -6,7 +6,7 @@ import { runners } from '../agents/registry.js';
 import type { AgentRun, McpServer } from '../agents/runner.js';
 import { claudeEnvLine, commandShimsEnvFile } from '../command-shim.js';
 import { PROMPTS_DIR } from '../hooks-settings.js';
-import { type Machine, MachineError, type MachinePty, type RunSpec } from '../machine.js';
+import type { Machine, MachinePty, RunSpec } from '../machine.js';
 import { requirePlainName } from '../machine-local-pty.js';
 import type { Pty, PtyHost, SpawnPty } from '../pty-host.js';
 import { argvSafe, ptyCommand, runTmpDir } from '../spawn.js';
@@ -34,6 +34,10 @@ const TMP_RM_RETRY_MS = 100;
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+const RUNS_DIR = 'runs';
+// The run's own files (#1330) are under the Hive's folder, not the run's temp folder: that one is TMPDIR, which everything the run starts writes to
+const runDirOf = ({ machine, home }: Pick<WslPtyDeps, 'machine' | 'home'>, ptyId: string): string => machine.paths.join(home.root, RUNS_DIR, ptyId);
+
 type AgentSpec = NonNullable<RunSpec['agent']>;
 interface RunFile { path: string; text: string }
 // Everything a run needs, settled before the first write: a refused input (a name, an env var, the distro) leaves the distro as it was
@@ -57,7 +61,7 @@ function distroPath(machine: Machine, spec: RunSpec): string {
   return [spec.env?.PATH ?? info.path, machine.paths.join(info.homedir, '.local', 'bin')].join(':');
 }
 
-// The prompt, the MCP config (none when the runner has none, #927), the protocol and #800's env file, all at the distro's paths
+// The prompt, the MCP config (none when the runner has none, #927), the protocol, #800's env file and the runner's own files (#1330), all at the distro's paths
 function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyLaunch, pluginDir: string): Part {
   const { machine, home, relayPort: port } = deps;
   const { ptyId, cwd } = spec;
@@ -71,13 +75,17 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   const envFile = { path: commandShimsEnvFile(home.commandShims, ptyId, machine.paths), text: claudeEnvLine(home.commandShims, 'linux') };
   const protocol = protocolFile === undefined || spec.protocol === undefined ? {} : { protocolPath: protocolFile.path, protocolText: spec.protocol };
   // no lspPluginDir: a distro has no language servers in this cut (#944)
-  const run: AgentRun = { ...agent.run, ptyId, cwd, port, hooksPath: home.hooksPath, ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir, ...protocol };
+  const run: AgentRun = {
+    ...agent.run, ptyId, cwd, port, paths: machine.paths, runDir: runDirOf(deps, ptyId), hooksPath: home.hooksPath,
+    ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir, ...protocol,
+  };
   const argv = agent.copy ? runner.copy(run, agent.copy.from, agent.copy.name) : runner.launch(run);
   if (argv === undefined) throw new Error(`${AGENTS[agent.id].label} cannot copy a session`);
   const promptFlag = runner.promptFlag === undefined ? {} : { promptFlag: runner.promptFlag };
   // the bare name, not agentCommand: that resolves a host .exe, while the distro's PATH finds its own claude
   const launch: PtyLaunch = { ...base, ...(promptFile === undefined ? {} : { promptPath: promptFile.path }), agent: { command: AGENTS[agent.id].command, argv, ...promptFlag } };
-  const files = [promptFile, mcpFile, protocolFile, envFile].filter((f): f is RunFile => f !== undefined);
+  const ownFiles = runner.runFiles(run).map(({ path, content }): RunFile => ({ path, text: content })); // e.g. Copilot's protocol, under run.runDir
+  const files = [promptFile, mcpFile, protocolFile, envFile, ...ownFiles].filter((f): f is RunFile => f !== undefined);
   return { launch, vars: { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run) }, path: `${home.commandShims}:${distroPath(machine, spec)}`, files };
 }
 
@@ -93,15 +101,9 @@ async function requireDir(machine: Machine, cwd: string): Promise<void> {
   if (!stats.isDirectory()) throw new Error(`pty: not a folder: ${cwd}`);
 }
 
-function requireClaude(spec: RunSpec): void {
-  // Claude only in this cut (#944): another agent's runner writes files at host paths
-  if (spec.agent !== undefined && spec.agent.id !== 'claude') throw new MachineError(`${AGENTS[spec.agent.id].label} does not run in a distro yet`, { code: 'not_supported' });
-}
-
 async function planRun(deps: WslPtyDeps, spec: RunSpec, tmp: string): Promise<Plan> {
   requirePlainName(spec.ptyId);
   if (spec.prompt !== undefined) requirePlainName(spec.prompt.name);
-  requireClaude(spec);
   await requireDir(deps.machine, spec.cwd);
   const base: PtyLaunch = { ptyId: spec.ptyId, slug: spec.slug, cwd: spec.cwd, port: deps.relayPort, ...(spec.terminal ? { terminal: true as const } : {}), ...(spec.run ? { run: spec.run } : {}) };
   const part: Part = spec.agent === undefined
@@ -121,16 +123,17 @@ async function writeRun(machine: Machine, tmp: string, files: readonly RunFile[]
   if (failed !== undefined) throw failed.reason;
 }
 
-function removeAll(machine: Machine, tmp: string, files: readonly string[], onError: PtyHandlers['onError']): void {
-  machine.fs.rm(tmp, { recursive: true, force: true, maxRetries: TMP_RM_RETRIES, retryDelay: TMP_RM_RETRY_MS }).catch((err: unknown) => onError(`tmp: ${errorMessage(err)}`));
+function removeAll(machine: Machine, dirs: readonly string[], files: readonly string[], onError: PtyHandlers['onError']): void {
+  for (const dir of dirs) machine.fs.rm(dir, { recursive: true, force: true, maxRetries: TMP_RM_RETRIES, retryDelay: TMP_RM_RETRY_MS }).catch((err: unknown) => onError(`run folder: ${errorMessage(err)}`));
   for (const file of files) machine.fs.rm(file, { force: true }).catch((err: unknown) => onError(`run file: ${errorMessage(err)}`));
 }
 
-/** The run's pty: started, one kill resolving on its exit, the exit reported once; its temp folder and env file go with it (#428, #800).
+/** The run's pty: started, one kill resolving on its exit, the exit reported once; its temp folder, its own folder and its env file go with it (#428, #1330, #800).
  * A start that fails once its plan passed removes everything the plan names, the prompts/ files too, whatever was written before the failure. */
 function spawnRun(deps: WslPtyDeps, spec: RunSpec, handlers: PtyHandlers): PtyHandle {
   const { machine, ptys } = deps;
   const tmp = runTmpDir(spec.ptyId, machine.paths, machine.info().tmpdir);
+  const own = [tmp, ...(spec.agent === undefined ? [] : [runDirOf(deps, spec.ptyId)])]; // the folders that go with the run (#428, #1330); a terminal has no files of its own
   const envFile = commandShimsEnvFile(deps.home.commandShims, spec.ptyId, machine.paths);
   let markGone: () => void = () => {};
   const gone = new Promise<void>((resolve) => { markGone = resolve; });
@@ -138,7 +141,7 @@ function spawnRun(deps: WslPtyDeps, spec: RunSpec, handlers: PtyHandlers): PtyHa
   const exitOnce = (): void => {
     if (isExited) return;
     isExited = true;
-    removeAll(machine, tmp, [envFile], handlers.onError);
+    removeAll(machine, own, [envFile], handlers.onError);
     markGone();
     handlers.onExit();
   };
@@ -154,7 +157,7 @@ function spawnRun(deps: WslPtyDeps, spec: RunSpec, handlers: PtyHandlers): PtyHa
       throw err;
     }
   }).catch((err: unknown) => {
-    if (planned !== undefined) removeAll(machine, tmp, planned.files.map((f) => f.path), handlers.onError);
+    if (planned !== undefined) removeAll(machine, own, planned.files.map((f) => f.path), handlers.onError);
     throw err;
   });
   let killing: Promise<void> | undefined;
