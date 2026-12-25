@@ -46,7 +46,7 @@ async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?
     },
     helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
     plugins: { dir: () => distroHome }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
-    lend: async () => TOKEN, log: (line) => logs.push(line), ...over,
+    lend: async () => ({ GH_TOKEN: TOKEN }), log: (line) => logs.push(line), ...over,
   };
   return { deps, home: distroHome, folder: join(distroHome, '.config', 'agent-hive', 'wsl'), argv, children, logs, fakePty };
 }
@@ -65,6 +65,8 @@ const probes = (r: Rig): number => r.argv.filter((a) => a.includes(PROBE_LINE)).
 const helperFiles = async (folder: string): Promise<string[]> => (await readdir(folder).catch(() => [])).filter((n) => n.startsWith('helper-'));
 const exitOf = (child: ChildProcess | undefined): Promise<void> =>
   child === undefined || child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve()));
+const HANDLERS = { onExit: (): void => {}, onError: (): void => {} };
+const terminal = (ptyId: string, cwd: string, more: Partial<RunSpec> = {}): RunSpec => ({ ptyId, slug: 'hive-945', workspace: 'w', cwd, terminal: true, ...more });
 
 test('the first call probes, installs the helper once in place of any other, starts it and answers; a second call starts nothing (#945)', async (t) => {
   const first = await rigDeps(t);
@@ -129,12 +131,34 @@ test('an exec through the machine sees the lent GH_TOKEN and its PATH, a caller\
   assert.ok(!r.logs.some((line) => line.includes(TOKEN)), 'no log line');
 });
 
-test('a lend that rejects lets the call through without GH_TOKEN, and the log says there was none (#945)', async (t) => {
-  const r = await rig(t, { lend: async () => { throw new Error('no GitHub token'); } });
+test('a lend that answers {} puts no GH_TOKEN in an exec, a run or a pty, and logs nothing (#1329)', async (t) => {
+  const r = await rig(t, { lend: async () => ({}) });
   const gh = join(r.home, 'gh.js');
   await writeFile(gh, GH_SCRIPT);
   assert.equal((await r.machine.exec(process.execPath, [gh])).stdout, 'unset|path');
-  assert.ok(r.logs.includes(`wsl ${DISTRO}: no GitHub token to lend`), r.logs.join('\n'));
+  const ran = await r.machine.run({ command: process.execPath, args: [gh], cwd: r.home, env: {} });
+  assert.equal(ran.stdout.toString(), 'unset|path');
+  await r.machine.pty.spawn(terminal('P1329', r.home), HANDLERS).started;
+  assert.equal(r.fakePty.ptys[0]?.options.env.GH_TOKEN, undefined);
+  assert.ok(!r.logs.some((line) => line.includes('GitHub')), r.logs.join('\n'));
+  for (const pty of r.fakePty.ptys) pty.exit(0);
+});
+
+test('a run through the machine gets the lent GH_TOKEN (#1329)', async (t) => {
+  const r = await rig(t);
+  const gh = join(r.home, 'gh.js');
+  await writeFile(gh, GH_SCRIPT);
+  const ran = await r.machine.run({ command: process.execPath, args: [gh], cwd: r.home, env: {} });
+  assert.equal(ran.stdout.toString(), `${TOKEN}|path`);
+});
+
+test('a lend that rejects lets the call through without GH_TOKEN, and the log says the chosen account has none, never a value (#945, #1329)', async (t) => {
+  const r = await rig(t, { lend: async () => { throw new Error(`no token, not even ${TOKEN}`); } });
+  const gh = join(r.home, 'gh.js');
+  await writeFile(gh, GH_SCRIPT);
+  assert.equal((await r.machine.exec(process.execPath, [gh])).stdout, 'unset|path');
+  assert.ok(r.logs.includes(`wsl ${DISTRO}: the chosen GitHub account has no token to lend`), r.logs.join('\n'));
+  assert.ok(!r.logs.some((line) => line.includes(TOKEN)));
 });
 
 test('close() ends the helper, and a call after it rejects with closed and spawns nothing (#945)', async (t) => {
@@ -211,9 +235,6 @@ test('a helper that never says hello fails the start with helper_failed once the
   await exitOf(helper);
   assert.equal(helper.killed, true);
 });
-
-const HANDLERS = { onExit: (): void => {}, onError: (): void => {} };
-const terminal = (ptyId: string, cwd: string, more: Partial<RunSpec> = {}): RunSpec => ({ ptyId, slug: 'hive-945', workspace: 'w', cwd, terminal: true, ...more });
 
 test('a pty through the machine starts once the helper has, with GH_TOKEN in its lent env and in no argv; a caller\'s own lent value wins (#945)', async (t) => {
   const r = await rig(t);

@@ -420,14 +420,14 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
   const wslDeps: WslDeps = { command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), env: process.env };
-  // #945: a distro's machine on win32 only; every process dependency is the server's, the token is the selected login's (#961), and the
+  // #945: a distro's machine on win32 only; every process dependency is the server's, the env lent is the chosen login's (#961, #1329), and the
   // shims and the language are read at each start from the live config
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
     claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
     shimWords: () => (live === undefined ? [] : shimWords(live.runtime.config, 'linux')), plugins: pluginRender, host: localMachine, ptys,
-    hostCwd: home, lend: () => account.selected.token(), log: (line) => log.info(line),
+    hostCwd: home, lend: ghEnv, log: (line) => log.info(line),
   });
   // kept before ghMachines wraps it, so close() reaches every machine it made (decision 14)
   const registry = createMachines({ local: localMachine, platform: process.platform, wsl });
