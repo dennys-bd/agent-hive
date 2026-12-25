@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAuth, parseConfig, parseSource, requireInt } from '../src/config.js';
-import { type Reason, ReasonError } from '../src/reason.js';
+import { failWith, isProblem, type Reason, ReasonError } from '../src/reason.js';
 import type { ErrorTextKey, TextValues } from '../src/ui/error-texts.js';
 import { parseAgentArgs } from '../src/config-agent-args.js';
 import { parseBenchmarkPrIn } from '../src/config-benchmark-pr.js';
@@ -13,15 +13,25 @@ import { requireWorkspacePath } from '../src/config-machines.js';
 import { parseNestedRepos } from '../src/config-nested.js';
 import { refuseRetired } from '../src/config-stage-agent.js';
 import { parseTransitions } from '../src/config-transitions.js';
-import { parseVariables } from '../src/config-variables.js';
+import { parseDefinitions, parseVariables } from '../src/config-variables.js';
+import { parseAccounts } from '../src/accounts-config.js';
+import { parseEditorConfig } from '../src/editor-config.js';
+import { parseMcp } from '../src/mcp-settings.js';
+import { parseReviewer } from '../src/reviewer-config.js';
+import { parseSignals } from '../src/signals-config.js';
 import { parseFork } from '../src/fork.js';
 import { parseTimeout } from '../src/run-commands.js';
 import { parseShortcuts } from '../src/shortcuts.js';
 import { parseSourceTaskProps } from '../src/task-props.js';
-import { BENCHMARK_PR_IN } from '../src/types.js';
+import { ACCOUNT_PROVIDERS, BENCHMARK_PR_IN } from '../src/types.js';
 
 // One bad value per validator (#1321): the error carries its key and its values. The messages are the validators' own tests'
 const reason = (key: ErrorTextKey, values?: TextValues): Reason => (values === undefined ? { kind: 'config', key } : { kind: 'config', key, values });
+
+// A validator that returns its problem: thrown as config.ts throws it, so one loop checks both kinds
+const returned = (value: object): void => {
+  if (isProblem(value)) failWith(value);
+};
 
 const CASES: [what: string, run: () => unknown, reason: Reason][] = [
   ['config.ts', () => requireInt(-1, 'n'), reason('config.problem.nonNegativeInt', { field: 'n' })],
@@ -44,6 +54,12 @@ const CASES: [what: string, run: () => unknown, reason: Reason][] = [
   ['task-props.ts', () => parseSourceTaskProps(1, 'p', []), reason('config.problem.taskProps', { field: 'p' })],
   ['fork.ts', () => parseFork(1, 'f'), reason('config.problem.fork', { field: 'f' })],
   ['shortcuts.ts', () => parseShortcuts([], false), reason('config.problem.shortcuts', { field: 'shortcuts' })],
+  ['mcp-settings.ts', () => returned(parseMcp(1, [], 'linux')), reason('config.problem.mcp', { field: 'mcp' })],
+  ['signals-config.ts', () => returned(parseSignals(1)), reason('config.problem.objectWith', { field: 'signals', keys: 'green, yellow, red, onOpen' })],
+  ['reviewer-config.ts', () => returned(parseReviewer({ on: 1 })), reason('config.problem.trueOrFalse', { field: 'reviewer.on' })],
+  ['accounts-config.ts', () => returned(parseAccounts(1)), reason('config.problem.accounts', { field: 'accounts', values: ACCOUNT_PROVIDERS.join(', ') })],
+  ['editor-config.ts', () => returned(parseEditorConfig(undefined, [])), reason('config.problem.editorRequired', { field: 'editor' })],
+  ['template-declaration.ts', () => parseDefinitions({ a: { type: 'number' } }), reason('config.problem.definitionType', { field: 'variableDefinitions.a' })],
 ];
 
 for (const [what, run, expected] of CASES) {

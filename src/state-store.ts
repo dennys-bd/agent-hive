@@ -7,6 +7,7 @@ import { isLocalActivityId, pruneRecords } from './activities.js';
 import { savedAgent } from './agents.js';
 import { replaceFile } from './replace-file.js';
 import { parseAccounts } from './accounts-config.js';
+import { isProblem } from './reason.js';
 import { isCount, isDate, isJsonObject, isRule, isStringArray, loadActivity, loadRecord, loadTrees, SLUG } from './state-guards.js';
 import { MOVED_TASK_KEYS, migrateLocals, migrateWork, migrateWorker } from './state-migrate.js';
 import type { WorkspaceNames } from './tasks.js';
@@ -191,7 +192,7 @@ function normalize(parsed: State, hiveDir: string, scope?: WorkspaceNames): Stat
     ? parsed.workers.map((w) => onLoadedWork(normalizeWorker((pre629 ? migrateWorker(w, work) : w) as Worker), loadedIds))
     : initialState(maxConcurrent).workers;
   const readings = loadPlanReadings(rateLimits);
-  const accounts = parseAccounts(savedAccounts); // #957: the config's own guard; a string is its reason, so the key is absent
+  const accounts = parseAccounts(savedAccounts); // #957: the config's own guard; a problem means the key is absent
   // #672: a sleeping run's transcript lived in the pty host, which died with the Hive: its record is dropped with it
   return {
     ...rest,
@@ -223,7 +224,7 @@ function normalize(parsed: State, hiveDir: string, scope?: WorkspaceNames): Stat
     terminals: Array.isArray(terminals) ? terminals.filter((x) => isTerminal(x) && loadedIds.has(x.activityId)).map(loadTerminal) : [], // #283, #292, #378; on a loaded activity (#629)
     benchmark: loadBenchmark(parsed.benchmark, hiveDir), // #458: through its own guard and boot rule; a file from before it has no experiment
     ...(cleanStop === true ? { cleanStop } : {}), ...(isCrash(crash) ? { crash: { at: crash.at, tasks: crash.tasks } } : {}), // #283
-    ...(typeof accounts === 'string' ? {} : { accounts }), // #957: boot compares it with config.accounts; a wrong shape or a pre-#957 file is no key
+    ...(isProblem(accounts) ? {} : { accounts }), // #957: boot compares it with config.accounts; a wrong shape or a pre-#957 file is no key
     ...(readings === undefined ? {} : { rateLimits: readings }), // #929: per agent; a wrong shape or a pre-#929 file is no key
   };
 }

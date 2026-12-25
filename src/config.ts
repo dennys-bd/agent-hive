@@ -30,7 +30,7 @@ import { parseBenchmarkPrIn } from './config-benchmark-pr.js';
 import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
 import { parseAccounts } from './accounts-config.js';
-import { type ConfigProblem, type ConfigProblemName, failConfig, failField, failWith, problem } from './reason.js';
+import { type ConfigProblem, type ConfigProblemName, failConfig, failField, failWith, problem, isProblem } from './reason.js';
 import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
 
 export const CONFIG_FILE = 'hive.config.json';
@@ -533,35 +533,35 @@ function requireSidebarsPerView(raw: unknown): SidebarsPerView {
 // Required, no default (#727): the parse is signals-config.ts'. No migration: a file from before the key boots the settings form prefilled (hive.ts)
 function requireSignals(raw: unknown): SignalSettings {
   const signals = parseSignals(raw);
-  if (typeof signals === 'string') throw new Error(`${CONFIG_FILE}: ${signals}`);
+  if (isProblem(signals)) failWith(signals);
   return signals;
 }
 
 // Required (#333): a first save writes MCP_DEFAULTS (configFrom); scopes are checked against the Comb's workspaces; the parse is mcp-settings.ts', for this platform's paths (#642)
 function requireMcp(raw: unknown, workspaces: readonly string[], platform: NodeJS.Platform): McpSettings {
   const mcp = parseMcp(raw, workspaces, platform);
-  if (typeof mcp === 'string') throw new Error(`${CONFIG_FILE}: ${mcp}`);
+  if (isProblem(mcp)) failWith(mcp);
   return mcp;
 }
 
 // Required, no default (#952): the parse is accounts-config.ts'. No prefill in hive.ts: the one file is fixed by hand
 function requireAccounts(raw: unknown): AccountsConfig {
   const accounts = parseAccounts(raw);
-  if (typeof accounts === 'string') throw new Error(`${CONFIG_FILE}: ${accounts}`);
+  if (isProblem(accounts)) failWith(accounts);
   return accounts;
 }
 
 // Optional (#328): absent reads as REVIEWER_DEFAULTS, no migration; the parse is reviewer-config.ts'
 function requireReviewer(raw: unknown): ReviewerConfig {
   const reviewer = parseReviewer(raw);
-  if (typeof reviewer === 'string') throw new Error(`${CONFIG_FILE}: ${reviewer}`);
+  if (isProblem(reviewer)) failWith(reviewer);
   return reviewer;
 }
 
 // Required, no default (#780): no migration, the one file is fixed by hand; scopes are checked against the Comb's workspaces
 function requireEditor(raw: unknown, workspaces: readonly string[]): EditorConfig {
   const editor = parseEditorConfig(raw, workspaces);
-  if (typeof editor === 'string') throw new Error(`${CONFIG_FILE}: ${editor}`);
+  if (isProblem(editor)) failWith(editor);
   return editor;
 }
 

@@ -1,12 +1,11 @@
 import { BUILT_INS, isVariableName } from './template.js';
 import { definitionProblem } from './template-declaration.js';
 import type { VariableDefinition, VariableValue } from './types.js';
-import { failField } from './reason.js';
+import { failField, failWith } from './reason.js';
 
 // The variable values: a workspace's (#621) or the global ones at the top level (#1173), out of config.ts, which is past 400 lines. Required, {} for none: config-migrate.ts gives the key to a
 // file from before it. A name is one a template may declare; the value is checked against the templates that
 // read it by the lint, not here (decision 6)
-const FILE = 'hive.config.json';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isValue = (value: unknown): value is VariableValue => value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isSafeInteger(value);
@@ -31,8 +30,8 @@ export function parseDefinitions(raw: unknown): Record<string, VariableDefinitio
   if (!isRecord(raw)) return failField(at, 'variableDefinitions');
   return Object.fromEntries(Object.entries(raw).map(([name, definition]): [string, VariableDefinition] => {
     if (!isVariableName(name)) return failName(at, name);
-    const problem = definitionProblem(definition);
-    if (problem !== undefined) throw new Error(`${FILE}: "${at}.${name}" ${problem}`);
+    const found = definitionProblem(`${at}.${name}`, definition);
+    if (found !== undefined) failWith(found);
     return [name, definition as VariableDefinition]; // definitionProblem checked every key
   }));
 }

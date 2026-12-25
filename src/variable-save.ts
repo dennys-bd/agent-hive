@@ -1,7 +1,7 @@
 // A whole variable saved or removed (#1262): why a save is refused, naming the field Settings marks, and the config it writes. Pure: the route
 // (server-variables.ts) queues it and writes the file.
 import { BUILT_INS, isVariableName } from './template.js';
-import { definitionProblem } from './template-declaration.js';
+import { definitionProblemText } from './template-declaration.js';
 import { definitionsOf, type Variable, valueProblem } from './template-variables.js';
 import type { Config, VariableDefinition, VariableValue } from './types.js';
 
@@ -54,7 +54,7 @@ export function saveRefusal(config: Config, hive: readonly Variable[], name: str
     return valuesRefusal(config, name, { type, values, min, max }, body);
   }
   const definition = body.definition ?? ownOf(config.variableDefinitions, name);
-  const problem = definitionProblem(definition);
+  const problem = definitionProblemText(definition);
   if (definition === undefined || problem !== undefined) return refusal('definition', 'definition', problem ?? '');
   if (definition.type === 'integer' && definition.required !== true && body.global === undefined) {
     return refusal('noValue', 'global', 'an integer needs a global value or required: true');
