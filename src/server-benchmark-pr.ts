@@ -3,7 +3,7 @@
 // A refusal the dialog shows answers 409 with a BenchPrRefusal; a git or gh failure 502 with its step; the rest { error } as refuse does.
 import { join } from 'node:path';
 import type { Express, Request, Response } from 'express';
-import { experimentDir } from './benchmark-guards.js';
+import { experimentDir, hostOnlyRefusal } from './benchmark-guards.js';
 import { inDir, type Run } from './benchmark/exec.js';
 import { isPlainRef, ORIGIN_DIR } from './benchmark/git.js';
 import { errorClass, type FetchedRun, fetchRun, type GitlabTarget, openPr, PrStepError, prBody } from './benchmark/pr.js';
@@ -65,6 +65,8 @@ function runOf(deps: BenchmarkPrDeps, req: Request, res: Response): Found | unde
   const config = deps.getConfig();
   const workspace = config === undefined ? undefined : workspaceByName(config, experiment.seed.workspace);
   if (config === undefined || workspace === undefined) return void refuse(res, HTTP_NOT_FOUND, NO_WORKSPACE);
+  const remote = hostOnlyRefusal(workspace, 'the benchmark'); // #1329: a round never ran there, and its git and gh here are the host's
+  if (remote) return void res.status(remote.status).json({ error: remote.message, code: remote.code, machine: remote.machine });
   if (!isEnded(run)) return void refusal(res, { error: 'not-ended' });
   return { experiment, run, workspace, config };
 }

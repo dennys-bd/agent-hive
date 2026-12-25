@@ -1,7 +1,8 @@
 // The machine on the far side of a mux (#937): each member is one request on channel 1 and the rebuild of its answer, so a caller cannot
-// tell it from the local machine. info comes from the hello and the pty from the caller (#945); a long-lived process is refused. No direct
-// node: import, as the rest of src/remote/; ../machine.js brings node:path, so it loads on Node only.
+// tell it from the local machine. info comes from the hello and the pty from the caller (#945); a long-lived process is machine-child.ts'
+// (#1345). No direct node: import, as the rest of src/remote/; ../machine.js and ../machine-child.js bring some, so it loads on Node only.
 import { keepTail, type Machine, MachineError, type MachineFs, type MachineInfo, type MachinePty, pathsOf, type ReadOptions, type RunResult, tailOf } from '../machine.js';
+import { muxChild } from '../machine-child.js';
 import { CHANNEL, isRecord, isString } from './frames.js';
 import {
   asBuffer, asString, asStrings, badAnswer, type BigIntStats, capToWire, type Dirent, direntsOf, type MachineMethod, machineErrorOf, splitLines, type Stats,
@@ -142,9 +143,6 @@ export function createMuxMachine(mux: Mux, { id, pty, info }: MuxMachineOptions)
   const ask = askOver(mux);
   return {
     id, pty, fs: muxFs(ask), exec: execOver(ask), run: runOver(ask), watch: watchOver(ask), info: () => info, paths: pathsOf(info.platform),
-    // a long-lived child's three pipes do not cross the mux: MachineChild's comment in machine.ts
-    process: () => {
-      throw new MachineError(`machine ${id} runs no long-lived process over the mux`, { code: NOT_SUPPORTED });
-    },
+    process: (command, args, options) => muxChild(async () => mux, command, args, async () => options),
   };
 }

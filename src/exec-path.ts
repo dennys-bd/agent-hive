@@ -114,16 +114,27 @@ export interface CreateExecOptions {
   readonly platform: NodeJS.Platform;
   readonly env: NodeJS.ProcessEnv; // the daemon's: the lookup's env when a call passes none
   readonly dirsFor: (name: string) => readonly string[];
-  readonly run?: ExecRun; // the tests' seam; the promisified execFile otherwise
+  readonly run?: ExecRun; // the tests' seam; execFileInput otherwise
   readonly isFile?: (file: string) => boolean; // the tests' fake file system
 }
 
-const execFileAsync: ExecRun = promisify(execFile);
+const execFileAsync = promisify(execFile);
+
+/** The promisified execFile that also writes `input` to the child's stdin (#1329): `gh api graphql --input -` waits on it. */
+export async function execFileInput(file: string, args: string[], { input, ...opts }: ExecRunOptions = {}): Promise<{ stdout: string }> {
+  const run = execFileAsync(file, args, opts);
+  if (input !== undefined) {
+    // A child gone before it read the body is an EPIPE here; its exit status carries the failure, and an unhandled one would kill the server
+    run.child.stdin?.on('error', () => undefined);
+    run.child.stdin?.end(input);
+  }
+  return run;
+}
 
 /** One Exec for `platform` (#633): every name it runs, git included, goes through resolveExec on each call. The lookup reads the call's env
  *  when it has one, since that is the PATH the child gets, else the daemon's. A name found nowhere, or an argument the .cmd runner refuses,
  *  is a rejection, never a synchronous throw: detectAgents reads it as "not installed", and every gh caller already handles a failed gh. */
-export function createExec({ platform, env, dirsFor, run = execFileAsync, isFile }: CreateExecOptions): Exec {
+export function createExec({ platform, env, dirsFor, run = execFileInput, isFile }: CreateExecOptions): Exec {
   return async (file, args, opts) => {
     const command = resolveExec(file, args, { platform, env: opts?.env ?? env, dirs: dirsFor(file), isFile });
     const extra = command.env === undefined ? {} : { env: { ...(opts?.env ?? env), ...command.env } };

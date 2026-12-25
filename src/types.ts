@@ -2544,8 +2544,8 @@ export interface Source {
 export type SourceSpec = Pick<Config, 'auth'> & { source: SourceConfig; stages: Stage[]; transitions: Transition[] };
 
 /** `execFile` promisified. The git, gh and pkill calls take one, so tests never run a command. `maxBuffer` reaches execFile as is:
- * the task diff (#270) raises it past the 1 MB default and tells an overflow apart. `input` is what a PR write sends to gh's stdin (#592):
- * only a test's exec reads it, since the real gh runner is ghExec, which pipes it itself. */
+ * the task diff (#270) raises it past the 1 MB default and tells an overflow apart. `input` goes to the child's stdin (#592, #1329): a PR
+ * write's body, through createExec's run and a distro's helper alike. */
 export type Exec = (file: string, args: string[], opts?: { env?: NodeJS.ProcessEnv; maxBuffer?: number; input?: string; timeout?: number }) => Promise<{ stdout: string }>; // timeout: #834's gh calls, ms
 
 /** What the server hands a spawner besides the launch: the daemon's pty host (#251) and the absolute path of hive.secret, which reaches the

@@ -10,7 +10,7 @@ import { registerDecompositionRoutes } from '../src/server-decomposition.js';
 import { CREATE_PULL_REQUEST, PROJECT_FIELDS, REPOSITORY_BRANCH } from '../src/sources/github-queries.js';
 import { worktreePath } from '../src/worktree.js';
 import type { BlockerChange, CombConfig, DecompositionPreview, Exec, HiveEvent, Source, SourceConfig, Stage, State, Task, Transition } from '../src/types.js';
-import { CLICKUP_ENTRY, fakeGqlJson, fakeLog, GITHUB_ENTRY, goneItem, JIRA_ENTRY } from './fakes.js';
+import { CLICKUP_ENTRY, fakeGqlJson, fakeLog, GITHUB_ENTRY, goneItem, JIRA_ENTRY, githubOver } from './fakes.js';
 import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { EXAMPLE } from './fixtures/decomposition.js';
@@ -85,7 +85,7 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
   const { hosts, merged } = readyHosts();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, exec, gql, log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: githubOver(gql), log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(goal.item.itemId))}/decomposition`;

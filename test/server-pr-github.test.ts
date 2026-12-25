@@ -200,19 +200,20 @@ test('mergear without push rights on the PR\'s repository is 403 before any muta
   assert.equal(mutations(gh).length, 0);
 });
 
+const checkRun = (name: string, conclusion: string, runId: number) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion, detailsUrl: null, completedAt: AT, checkSuite: { workflowRun: { databaseId: runId } } });
+const ciOf = (permission: string) => ({
+  repository: { viewerPermission: permission }, baseRef: { refUpdateRule: null },
+  headCommit: { nodes: [{ commit: { oid: HEAD, checkSuites: { nodes: [] }, statusCheckRollup: { state: 'FAILURE', contexts: { nodes: [checkRun('build', 'FAILURE', 11), checkRun('test', 'FAILURE', 11), checkRun('lint', 'FAILURE', 12), checkRun('docs', 'SUCCESS', 13)] } } } }] },
+});
+
 test('re-executar falhas re-runs each failed Actions run of the head once, by argv; without push rights it is 403 and runs nothing (#854)', async (t) => {
   const gh = fakeGh();
-  const run = (name: string, conclusion: string, runId: number) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion, detailsUrl: null, completedAt: AT, checkSuite: { workflowRun: { databaseId: runId } } });
-  const ci = (permission: string) => ({
-    repository: { viewerPermission: permission }, baseRef: { refUpdateRule: null },
-    headCommit: { nodes: [{ commit: { oid: HEAD, checkSuites: { nodes: [] }, statusCheckRollup: { state: 'FAILURE', contexts: { nodes: [run('build', 'FAILURE', 11), run('test', 'FAILURE', 11), run('lint', 'FAILURE', 12), run('docs', 'SUCCESS', 13)] } } } }] },
-  });
-  gh.ci = ci('WRITE');
+  gh.ci = ciOf('WRITE');
   const { base } = await startPrs(t, gh);
   assert.deepEqual(await (await send(base, 'POST', `${PATH}/checks/rerun`)).json(), { ok: true, runs: 2 });
   const reruns = (): string[][] => gh.calls.filter((c) => c.args[0] === 'run').map((c) => c.args);
   assert.deepEqual(reruns(), [['run', 'rerun', '11', '--failed', '-R', 'acme/app'], ['run', 'rerun', '12', '--failed', '-R', 'acme/app']]);
-  gh.ci = ci('READ');
+  gh.ci = ciOf('READ');
   const refused = await send(base, 'POST', `${PATH}/checks/rerun`);
   assert.deepEqual([refused.status, await refused.json()], [403, { error: 'sem permissão para re-executar neste repositório' }]);
   assert.equal(reruns().length, 2);
@@ -302,4 +303,43 @@ test('a title edit and an inline comment upsert their answer too (#187)', async 
   assert.equal((await pageOf(base)).title, 'New title');
   assert.equal((await send(base, 'POST', `${PATH}/comment`, { head: HEAD, anchor: ANCHOR, text: 'why?' })).status, 200);
   assert.deepEqual((await pageOf(base)).reviews.map((r) => [r.id, r.kind]), [['PRR_2', 'commented']]);
+});
+
+// What the page itself asks of a gh: its writes, its REST reads and its re-runs. The polls' own queries are left out
+const asked = (gh: FakeGh): string[][] => gh.calls.filter((c) => c.input !== undefined || c.args[0] === 'run' || c.args[1]?.startsWith('repos/')).map((c) => c.args);
+
+test('a WSL workspace\'s PR is read, reviewed, re-run and merged by the distro\'s gh, never by the host\'s (#1329)', async (t) => {
+  const host = fakeGh();
+  const distro = fakeGh();
+  distro.ci = ciOf('WRITE');
+  const { base } = await startPrs(t, host, undefined, { distro: { gh: distro } });
+  const changes = await hiveFetch(`${base}${PATH}/changes`);
+  assert.deepEqual([changes.status, ((await changes.json()) as { head: string }).head], [200, HEAD]);
+  assert.equal((await send(base, 'POST', `${PATH}/review`, { head: HEAD, event: 'approve' })).status, 200);
+  assert.deepEqual(await (await send(base, 'POST', `${PATH}/checks/rerun`)).json(), { ok: true, runs: 2 });
+  assert.equal((await send(base, 'POST', `${PATH}/merge`, { method: 'squash', head: HEAD })).status, 200);
+  assert.deepEqual((mutations(distro) as { query: string }[]).map((m) => m.query), [REVIEW_MUTATION, MERGE_MUTATION]);
+  assert.deepEqual(asked(distro).filter((args) => args[0] === 'run').map((args) => args[2]), ['11', '12']);
+  assert.deepEqual(asked(host), []);
+});
+
+test('beside a WSL workspace, a local one\'s PR stays on the host\'s gh, and a PR with no task goes by its repository\'s workspace (#1329)', async (t) => {
+  const host = fakeGh();
+  const distro = fakeGh();
+  const { base } = await startPrs(t, host, undefined, { distro: { gh: distro } });
+  assert.equal((await send(base, 'POST', `${PATH2}/comments`, { body: 'from the host' })).status, 200);
+  assert.deepEqual([mutations(host).length, mutations(distro).length], [1, 0]);
+  assert.equal((await send(base, 'POST', '/repositories/github.com/acme%2Flone/pulls/3/comments', { body: 'from the distro' })).status, 200);
+  assert.deepEqual([mutations(host).length, mutations(distro).length], [1, 1]);
+});
+
+test('a PR of a distro that stopped answers 409 with the machine\'s words, never GitHub\'s 502 (#1329)', async (t) => {
+  let isDown = false;
+  const { base } = await startPrs(t, fakeGh(), undefined, { distro: { gh: fakeGh(), isDown: () => isDown } });
+  isDown = true;
+  const expected = [409, { error: 'machine wsl:X is unavailable: not_windows', code: 'machine_unavailable' }];
+  const changes = await hiveFetch(`${base}${PATH}/changes`);
+  assert.deepEqual([changes.status, await changes.json()], expected);
+  const merge = await send(base, 'POST', `${PATH}/merge`, { method: 'squash', head: HEAD });
+  assert.deepEqual([merge.status, await merge.json()], expected);
 });

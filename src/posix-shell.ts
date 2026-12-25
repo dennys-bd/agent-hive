@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { win32 } from 'node:path';
 import { findExec } from './exec-path.js';
+import { startError } from './reason.js';
 
 export interface PosixShell { shell: string; gitRoot?: string } // gitRoot on win32 only: 3.2 and 3.5 find usr\bin's unzip and tar under it
 export interface ShellLookups {
@@ -68,9 +69,9 @@ export function createFindShell(platform: NodeJS.Platform, lookups: ShellLookups
 export const findPosixShell: FindShell = createFindShell(process.platform, REAL_LOOKUPS);
 
 /** The shell for a caller that cannot go on without one: a missing one throws the line naming Git for Windows. */
-export function posixShell(): PosixShell {
-  const found = findPosixShell();
-  if (found === undefined) throw new Error(NO_GIT);
+export function posixShell(find: FindShell = findPosixShell): PosixShell {
+  const found = find();
+  if (found === undefined) throw startError('start.problem.gitMissing', NO_GIT);
   return found;
 }
 

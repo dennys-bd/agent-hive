@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import {
   ARCHIVE_ITEM, CLOSE_ISSUE, COMMENTS, DELETE_ISSUE, DELETE_ITEM, ISSUE_BY_NUMBER, ISSUE_ID, ITEMS, PROBE, PROJECTS, PROJECT_FIELDS, ITEM_FIELDS, SELECT_FIELDS, SET_OPTION, REPOSITORY_ID, CREATE_ISSUE, ADD_PROJECT_ITEM, REPOSITORY_LABELS, VIEWER,
 } from '../src/sources/github-queries.js';
+import type { GithubOn } from '../src/github-on.js';
 import { type LegacyStage, stripLegacy, transitionsOf } from '../src/config-migrate.js';
 import { citedColumns, onSource } from '../src/tasks.js';
 import { flatten, MAIN_FLOW } from '../src/flows.js';
@@ -171,6 +172,11 @@ export function fakeGqlJson(answer: (query: string, variables: Record<string, un
   };
   return { calls, gql };
 }
+
+/** Every machine's gh client over one fake of the writes' GraphQL (#1329); a bare gh call fails its test. */
+export const githubOver = (gqlJson: GqlJson): GithubOn => () => ({
+  gqlJson, gql: (query, variables) => gqlJson(query, variables ?? {}), gh: async () => { throw new Error('a bare gh call'); },
+});
 
 /** The name every single-source fixture gives its source (#180): what the server namespaces its items with (`board:I1`). */
 export const SOURCE = 'board';

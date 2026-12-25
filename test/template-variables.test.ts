@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { definitionProblem } from '../src/template-declaration.js';
+import { definitionProblemText } from '../src/template-declaration.js';
 import { parseTemplate } from '../src/template.js';
 import { definitionsOf, namesRead, savedValueProblem, valueFor, valueProblem, valueSource, type Variable } from '../src/template-variables.js';
 
@@ -52,7 +52,7 @@ test('definitionProblem names the first thing wrong with a definition (#1262)', 
     [{ type: 'text', values: ['a'] }, 'values are for a list'], [{ type: 'text', min: 1 }, 'min and max are for an integer'],
     [{ type: 'integer', min: 0.5 }, 'min must be an integer'], [{ type: 'integer', max: 'x' }, 'max must be an integer'], [{ type: 'integer', min: 2, max: 1 }, 'min must not be above max'],
   ];
-  for (const [raw, problem] of cases) assert.equal(definitionProblem(raw), problem, JSON.stringify(raw));
+  for (const [raw, problem] of cases) assert.equal(definitionProblemText(raw), problem, JSON.stringify(raw));
 });
 
 test('namesRead answers every name the body reads in any branch, each with its file lines, and nothing for a body that does not parse (#1262)', () => {

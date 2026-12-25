@@ -82,7 +82,7 @@ test('the host resolves the folder and starts the server on the activity\'s mach
 
 test('a machine that runs no long-lived process closes the socket as out of scope, with no console run and no error logged (#932)', async (t) => {
   const base = fakeMachine();
-  const machine: Machine = { ...base, id: 'wsl:X', process: () => { throw new MachineError('machine wsl:X runs no long-lived process over the mux', { code: 'not_supported' }); } };
+  const machine: Machine = { ...base, process: () => { throw new MachineError('the machine runs no long-lived process', { code: 'not_supported' }); } };
   const logged: string[] = [];
   const { lsp, store } = await host(t, EDITOR_DEFAULTS, 60_000, {}, { error: (line) => logged.push(line) }, catalog({ associations: [] }), machine);
   const socket = new FakeSocket();
@@ -90,9 +90,20 @@ test('a machine that runs no long-lived process closes the socket as out of scop
   assert.deepEqual([socket.closed, store.channels(), logged], [{ code: 4403, reason: 'no language server on this machine' }, [], []]);
 });
 
+test('a distro closes the socket as out of scope though it runs a process: no start, no console run, no error logged (#1345)', async (t) => {
+  const base = fakeMachine();
+  const started: string[] = [];
+  const machine: Machine = { ...base, id: 'wsl:X', process: (command, args, options) => { started.push(command); return base.process(command, args, options); } };
+  const logged: string[] = [];
+  const { lsp, store } = await host(t, EDITOR_DEFAULTS, 60_000, {}, { error: (line) => logged.push(line) }, catalog({ associations: [] }), machine);
+  const socket = new FakeSocket();
+  await lsp.attach(socket, ACTIVITY, 'pyright', 'pyright-langserver');
+  assert.deepEqual([socket.closed, started, store.channels(), logged], [{ code: 4403, reason: 'no language server on this machine' }, [], [], []]);
+});
+
 test('an unavailable machine closes the socket as out of scope, with no error logged (#932)', async (t) => {
   const logged: string[] = [];
-  const { lsp, store } = await host(t, EDITOR_DEFAULTS, 60_000, {}, { error: (line) => logged.push(line) }, catalog({ associations: [] }), unavailableMachine('wsl:X', 'not_windows'));
+  const { lsp, store } = await host(t, EDITOR_DEFAULTS, 60_000, {}, { error: (line) => logged.push(line) }, catalog({ associations: [] }), unavailableMachine('gone', 'not_windows'));
   const socket = new FakeSocket();
   await lsp.attach(socket, ACTIVITY, 'pyright', 'pyright-langserver');
   assert.deepEqual([socket.closed, store.channels(), logged], [{ code: 4403, reason: 'no language server on this machine' }, [], []]);

@@ -9,6 +9,8 @@ export const GITHUB_HOST = 'github.com'; // the repository routes know no other 
 export const NO_GH_TOKEN_MESSAGE = 'no GitHub token: run gh auth login';
 const TOKEN_ARGS = ['auth', 'token', '--hostname', GITHUB_HOST];
 const TOKEN_TIMEOUT_MS = 10_000;
+const LOGIN_ARGS = ['api', 'user', '--hostname', GITHUB_HOST, '--jq', '.login'];
+const DISTRO_TOKEN_MS = 60_000; // no hosts.yml of the distro is watched, so an account switched there is seen within a minute (#1329)
 const MISSING = -1; // hosts.yml absent: a stat key no real mtime takes
 // A header value holds visible ASCII only: fetch would otherwise reject it quoting the whole value, bearer included, into a log line
 export const TOKEN_CHARS = /^[\x21-\x7e]+$/;
@@ -53,6 +55,12 @@ export function loginFromHosts(text: string): string {
   return /^\s*user:\s*["']?([^"'\s#]+)["']?\s*(#.*)?$/.exec(user ?? '')?.[1] ?? '';
 }
 
+function checkedToken(stdout: string): string {
+  const token = stdout.trim();
+  if (!TOKEN_CHARS.test(token)) throw new Error(NO_GH_TOKEN_MESSAGE);
+  return token;
+}
+
 /** One holder per daemon: login() is a stat per call and a read only when hosts.yml changed (a logout or a switch rewrites it, and drops
  * the token); token() runs gh once until invalidated. Memory only: the credential store is the api login's. */
 export function createGhToken(given: Partial<GhTokenDeps> = {}): GhToken {
@@ -67,9 +75,7 @@ export function createGhToken(given: Partial<GhTokenDeps> = {}): GhToken {
   const readToken = async (): Promise<string> => {
     // gh's words may echo a request: only the instruction travels
     const { stdout } = await deps.exec('gh', TOKEN_ARGS, { env: childEnv(deps.env, cliEnv()), timeout: TOKEN_TIMEOUT_MS }).catch(() => ({ stdout: '' }));
-    const token = stdout.trim();
-    if (!TOKEN_CHARS.test(token)) throw new Error(NO_GH_TOKEN_MESSAGE);
-    return token;
+    return checkedToken(stdout);
   };
   const readLogin = async (): Promise<string> => {
     const mtime = await deps.stat(path).then((s) => s.mtimeMs, () => MISSING);
@@ -95,6 +101,39 @@ export function createGhToken(given: Partial<GhTokenDeps> = {}): GhToken {
         if (held === reading) held = undefined; // a failure is not held: the next request asks gh again
       });
       return reading;
+    },
+  };
+}
+
+/** A distro's gh as the credential (#1329), for a host with none: its token held for a minute, its login while the token stays the same.
+ * Memory only. No path of the distro is read, so a moved GH_CONFIG_DIR works. exec is the machine's own: its env is never replaced. */
+export function createDistroGhToken({ exec, now = Date.now }: { exec: Exec; now?(): number }): GhToken {
+  let held: { token: Promise<string>; at: number } | undefined;
+  let named: { token: string; login: string } | undefined;
+  // gh's words may echo a request or a path of the distro: a failure is an empty answer
+  const answer = async (args: string[]): Promise<string> => (await exec('gh', args, { timeout: TOKEN_TIMEOUT_MS }).catch(() => ({ stdout: '' }))).stdout;
+  const token = async (): Promise<string> => {
+    if (held !== undefined && now() - held.at < DISTRO_TOKEN_MS) return held.token;
+    const reading = { token: answer(TOKEN_ARGS).then(checkedToken), at: now() };
+    held = reading;
+    reading.token.catch(() => {
+      if (held === reading) held = undefined; // a failure is not held, as the host's
+    });
+    return reading.token;
+  };
+  return {
+    token,
+    login: async () => {
+      const current = await token().catch(() => '');
+      if (current === '') return '';
+      if (named?.token === current) return named.login;
+      const login = (await answer(LOGIN_ARGS)).trim();
+      if (login !== '') named = { token: current, login };
+      return login;
+    },
+    invalidate: () => {
+      held = undefined;
+      named = undefined;
     },
   };
 }

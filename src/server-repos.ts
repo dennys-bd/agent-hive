@@ -1,4 +1,6 @@
 import type { Express, Request, Response } from 'express';
+import { workspaceByName } from './config.js';
+import type { GithubOn } from './github-on.js';
 import { inBackoff } from './polling.js';
 import { comment, type CommentAnswer, editIssue, IssueChanged, type IssueEdit, setLabels, UnknownLabel } from './repos/github-repos.js';
 import { issueUrl, taskOfIssue } from './repos/issue-task.js';
@@ -13,7 +15,7 @@ import { listRepositories, type RepoRef } from './repos/repositories.js';
 import type { GqlJson } from './sources/github-gql.js';
 import { quotaFrom } from './sources/github-pages.js';
 import type { GhRateLimit } from './sources/github-queries.js';
-import type { Config, RepoIssues, SourceQuota, State } from './types.js';
+import { type Config, LOCAL_MACHINE, type MachineId, type RepoIssues, type SourceQuota, type State } from './types.js';
 import type { MachineFor } from './machine.js';
 import { GITHUB_HOST } from './repo-host.js';
 
@@ -45,7 +47,7 @@ const QUOTA_MESSAGE = 'GitHub quota is low';
 export interface RepoRouteDeps {
   requireLive(res: Response): { state: State; runtime: { config: Pick<Config, 'comb' | 'gitlabHosts'> } } | undefined; // #1045: the list reads the GitLab hosts
   machineFor: MachineFor; // #932: each workspace's git remote get-url, on its machine, on each request
-  gql: GqlJson; // the writes' GraphQL (gh api graphql --input -): the Hive's own login, as the PR page's writes (#592, #758); a repository is no source's
+  githubOn: GithubOn; // the writes' GraphQL (gh api graphql --input -) on the repository's machine (#1329): its login, as the PR page's writes (#592, #758); a repository is no source's
   poll(names: string[]): Promise<void>; // /sources/refresh's path, for these sources only: after a write on a task's issue
   log: Pick<Logger, 'error'>;
   readModel?: RepoReadModel; // absent: the daemon could not open the model, or setup mode (#181)
@@ -71,36 +73,42 @@ const refuse = (res: Response, refusal: Refusal): void => {
   res.status(refusal.status).json({ error: refusal.message });
 };
 
-// What every route shares: the deps and the client that keeps the last quota reading. One reading for the Hive's login, in memory: lost on
-// restart, and with none yet every route reads
-interface RepoContext { deps: RepoRouteDeps; gql: GqlJson; quota(): SourceQuota | undefined }
+// One machine's writes (#1329): its GraphQL, which keeps its last quota reading. Two machines may be two logins, so neither's reading stops the other
+interface Writer { gql: GqlJson; quota(): SourceQuota | undefined }
+// What every route shares: the deps and each machine's writer. The readings are in memory: lost on restart, and with none yet every write goes
+interface RepoContext { deps: RepoRouteDeps; writerOn(machine: MachineId): Writer }
 
 function contextOf(deps: RepoRouteDeps): RepoContext {
-  let quota: SourceQuota | undefined;
-  const gql: GqlJson = async (query, variables) => {
-    const data = await deps.gql(query, variables);
-    quota = quotaFrom((data as { rateLimit?: GhRateLimit | null } | null)?.rateLimit) ?? quota;
-    return data;
-  };
-  return { deps, gql, quota: () => quota };
+  const quotas = new Map<MachineId, SourceQuota>();
+  const writerOn = (machine: MachineId): Writer => ({
+    quota: () => quotas.get(machine),
+    gql: async (query, variables) => {
+      const data = await deps.githubOn(machine).gqlJson(query, variables);
+      const quota = quotaFrom((data as { rateLimit?: GhRateLimit | null } | null)?.rateLimit);
+      if (quota !== undefined) quotas.set(machine, quota);
+      return data;
+    },
+  });
+  return { deps, writerOn };
 }
 
 // The live state and the repositories it lists, or undefined once the refusal is out: no config (requireLive's 409)
-async function listed(ctx: RepoContext, res: Response): Promise<{ state: State; refs: RepoRef[] } | undefined> {
+async function listed(ctx: RepoContext, res: Response): Promise<{ state: State; config: Pick<Config, 'comb'>; refs: RepoRef[] } | undefined> {
   const live = ctx.deps.requireLive(res);
   if (!live) return undefined;
-  return { state: live.state, refs: await listRepositories(live.runtime.config, live.state, ctx.deps.machineFor) };
+  const { config } = live.runtime;
+  return { state: live.state, config, refs: await listRepositories(config, live.state, ctx.deps.machineFor) };
 }
 
 // The repository a route's :host and :repository name (#1045, decision 7: both exactly, the path decoded from its one segment), one
 // listRepositories gives, with its ref (#186: an original's role and pair), or undefined once the 404 is out: the Hive's login reads and
 // writes only the repositories the Hive lists, and a host it does not list is no different from a repository it does not list
-async function named(ctx: RepoContext, req: Request, res: Response): Promise<{ state: State; repository: string; ref: RepoRef } | undefined> {
+async function named(ctx: RepoContext, req: Request, res: Response): Promise<{ state: State; config: Pick<Config, 'comb'>; repository: string; ref: RepoRef } | undefined> {
   const found = await listed(ctx, res);
   if (!found) return undefined;
   const { host, repository } = req.params as { host: string; repository: string };
   const ref = found.refs.find((r) => r.host === host && r.repository === repository);
-  if (ref !== undefined) return { state: found.state, repository: ref.repository, ref };
+  if (ref !== undefined) return { state: found.state, config: found.config, repository: ref.repository, ref };
   refuse(res, { status: HTTP_NOT_FOUND, message: UNKNOWN_REPOSITORY_MESSAGE });
   return undefined;
 }
@@ -117,10 +125,12 @@ function answeredGitlab(res: Response, ref: RepoRef, empty?: unknown): boolean {
   return true;
 }
 
-// A write's repository (#1045): named, and on GitHub, whose login every write goes with
-async function namedWrite(ctx: RepoContext, req: Request, res: Response): Promise<{ state: State; repository: string; ref: RepoRef } | undefined> {
+// A write's repository (#1045): named, and on GitHub, with the gh of its workspace's machine (#1329), whose login the write goes with
+async function namedWrite(ctx: RepoContext, req: Request, res: Response): Promise<Omit<Target, 'number'> | undefined> {
   const found = await named(ctx, req, res);
-  return found && !answeredGitlab(res, found.ref) ? found : undefined;
+  if (!found || answeredGitlab(res, found.ref)) return undefined;
+  const machine = workspaceByName(found.config, found.ref.workspace)?.machine ?? LOCAL_MACHINE;
+  return { state: found.state, repository: found.repository, on: ctx.writerOn(machine) };
 }
 
 // The route's :number, a positive integer, or undefined
@@ -142,7 +152,7 @@ export function editOf(raw: unknown): { edit: IssueEdit; updatedAt: string } | u
 const isNames = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === 'string');
 const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
 
-interface Target { state: State; repository: string; number: number }
+interface Target { state: State; repository: string; number: number; on: Writer }
 
 // After a write on an issue that is a task of a source: that source polled, so the flow shows the new title or labels at once (#757)
 async function pollOwner(ctx: RepoContext, { state, repository, number }: Target): Promise<void> {
@@ -178,7 +188,7 @@ export async function storeWriteAnswer(deps: Pick<RepoRouteDeps, 'readModel' | '
 // A write's answer: { ok: true } once GitHub took it and its answer is in the read model (#183); the poll when `pollAfter` runs after the
 // answer, so a slow or failing poll never turns a write GitHub took into a refusal; its failure the refusal it maps to
 async function write(ctx: RepoContext, res: Response, target: Target, run: () => Promise<AnswerOf | undefined>, pollAfter: boolean): Promise<void> {
-  if (inQuotaBackoff(ctx, res)) return;
+  if (inQuotaBackoff(target.on, res)) return;
   let answerOf: AnswerOf | undefined;
   try {
     answerOf = await run();
@@ -194,14 +204,14 @@ async function write(ctx: RepoContext, res: Response, target: Target, run: () =>
   }
 }
 
-// The issue page's writes (#757), each straight to GitHub with the Hive's login, the body checked before GitHub is asked; each answer upserted into the read model (#183)
+// The issue page's writes (#757), each straight to GitHub with the login of the repository's machine, the body checked before GitHub is asked; each answer upserted into the read model (#183)
 function registerWriteRoutes(app: Express, ctx: RepoContext): void {
   app.post('/repositories/:host/:repository/issues/:number', async (req: Request, res: Response) => {
     const number = numberOf(req);
     const body = editOf(req.body);
     if (number === undefined || body === undefined) return refuse(res, { status: HTTP_BAD_REQUEST, message: EDIT_MESSAGE });
     const found = await namedWrite(ctx, req, res);
-    if (found) await write(ctx, res, { ...found, number }, async () => issueAnswer(found.repository, await editIssue(ctx.gql, found.repository, number, body.edit, body.updatedAt)), true);
+    if (found) await write(ctx, res, { ...found, number }, async () => issueAnswer(found.repository, await editIssue(found.on.gql, found.repository, number, body.edit, body.updatedAt)), true);
   });
   app.post('/repositories/:host/:repository/issues/:number/labels', async (req: Request, res: Response) => {
     const number = numberOf(req);
@@ -210,7 +220,7 @@ function registerWriteRoutes(app: Express, ctx: RepoContext): void {
     const found = await namedWrite(ctx, req, res);
     if (!found) return;
     await write(ctx, res, { ...found, number }, async () => {
-      const labelable = await setLabels(ctx.gql, found.repository, number, add, remove);
+      const labelable = await setLabels(found.on.gql, found.repository, number, add, remove);
       return labelable === undefined ? undefined : issueAnswer(found.repository, labelable); // nothing sent: nothing to store
     }, true);
   });
@@ -220,13 +230,13 @@ function registerWriteRoutes(app: Express, ctx: RepoContext): void {
     const { body } = bodyOf(req);
     if (number === undefined || typeof body !== 'string' || body.trim() === '' || body.length > BODY_MAX) return refuse(res, { status: HTTP_BAD_REQUEST, message: COMMENT_MESSAGE });
     const found = await namedWrite(ctx, req, res);
-    if (found) await write(ctx, res, { ...found, number }, async () => commentAnswer(found.repository, await comment(ctx.gql, found.repository, number, body)), false);
+    if (found) await write(ctx, res, { ...found, number }, async () => commentAnswer(found.repository, await comment(found.on.gql, found.repository, number, body)), false);
   });
 }
 
 // The writes' GraphQL backoff (#757): under QUOTA_RESERVE_RATIO of the limit before its reset a write is refused; the reads make no GraphQL call (#181)
-function inQuotaBackoff(ctx: RepoContext, res: Response): boolean {
-  const quota = ctx.quota();
+function inQuotaBackoff(on: Writer, res: Response): boolean {
+  const quota = on.quota();
   if (!inBackoff({ quota }, Date.now())) return false;
   res.status(HTTP_TOO_MANY_REQUESTS).json({ error: QUOTA_MESSAGE, resetsAt: quota?.resetsAt });
   return true;
@@ -333,7 +343,7 @@ function registerReadRoutes(app: Express, ctx: RepoContext): void {
   });
 }
 
-/** The repositories' routes (#757): read from the read model (#181), written with the Hive's own login (#757). */
+/** The repositories' routes (#757): read from the read model (#181), written with the gh login of the repository's machine (#757, #1329). */
 export function registerRepoRoutes(app: Express, deps: RepoRouteDeps): void {
   const ctx = contextOf(deps);
   registerReadRoutes(app, ctx);

@@ -1,14 +1,15 @@
 // The distro's helper (#941): the program a distro's node runs as `node wsl-helper.mjs <folder>`, speaking the mux over its stdin and
 // stdout. It serves its own disk and processes on channel 1 and relays hooks on channel 2. Only node: imports may end up under it: the
 // bundle (scripts/build-wsl-helper.mjs) is copied into a distro with no node_modules, so it builds its machine from machine-local-disk.ts.
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { agentsOnPath } from '../agents.js';
-import { type Machine, type MachineInfo, type MachinePty, pathsOf } from '../machine.js';
+import { execFileInput } from '../exec-path.js';
+import { killTree, treeSpawnOptions } from '../kill-tree.js';
+import { type Machine, type MachineChild, type MachineInfo, type MachinePty, pathsOf } from '../machine.js';
 import { infoOf, localDisk } from '../machine-local-disk.js';
 import { localWatch } from '../machine-local-fs.js';
 import { runDetached } from '../machine-run.js';
@@ -94,14 +95,18 @@ export const overOwnEnv = (exec: Exec, own: NodeJS.ProcessEnv): Exec => (file, a
   exec(file, args, opts?.env === undefined ? opts : { ...opts, env: { ...own, ...opts.env } });
 
 /** The distro's own machine (#941): the local disk and exec, runDetached and the local watch, composed here rather than through
- *  createLocalMachine, whose pty half is a native module. serveMachine serves only fs, exec, run and watch. env: what a call's env lays
- *  over, for exec and run alike: a run's env is as whole as execFile's. */
+ *  createLocalMachine, whose pty half is a native module. env: what a call's env lays over, for exec, run and process alike: each one's
+ *  env is as whole as execFile's. A process (#1345) leads a group of its own, so the helper's end reaches what it started (endTree). */
 export function helperMachine(info: MachineInfo, env: NodeJS.ProcessEnv = process.env): Machine {
   return {
-    id: LOCAL_MACHINE, ...localDisk(overOwnEnv(promisify(execFile), env)), run: (p) => runDetached({ ...p, env: { ...env, ...p.env } }), watch: localWatch, paths: pathsOf(info.platform),
-    info: () => info, process: refuse('process'), pty: refusingPty(),
+    id: LOCAL_MACHINE, ...localDisk(overOwnEnv(execFileInput, env)), run: (p) => runDetached({ ...p, env: { ...env, ...p.env } }), watch: localWatch, paths: pathsOf(info.platform),
+    process: (command, args, { cwd, env: added, windowsVerbatimArguments }) =>
+      spawn(command, args, { cwd, env: { ...env, ...added }, windowsVerbatimArguments, ...treeSpawnOptions(process.platform) }),
+    info: () => info, pty: refusingPty(),
   };
 }
+
+const endTree = (child: MachineChild): void => { void killTree(child.pid, process.platform); };
 
 const isAddressInUse = (err: unknown): boolean => typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'EADDRINUSE';
 
@@ -155,9 +160,12 @@ async function main(): Promise<void> {
   const agents = agentsOnPath({ path: process.env.PATH ?? '', home: homedir(), isExecutable: isExecutableFile });
   const info = infoOf(process.env, process.platform, agents);
   const mux = createMux((data) => { process.stdout.write(encodeStdioFrame(data)); }, { side: 'machine' });
-  serveMachine(mux, helperMachine(info));
+  serveMachine(mux, helperMachine(info), { endTree });
   const relay = await listenKept(mux, folder);
-  wire(mux, stopper(mux, relay));
+  const stop = stopper(mux, relay);
+  wire(mux, stop);
+  // the default action would end the helper with its processes left running (#1345)
+  for (const signal of ['SIGTERM', 'SIGHUP'] as const) process.on(signal, () => stop(0));
   const found = agents.filter((a) => a.available).map((a) => a.agent);
   log(`folder ${folder}`);
   log(`relay on 127.0.0.1:${relay.port}`);

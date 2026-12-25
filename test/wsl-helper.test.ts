@@ -1,21 +1,24 @@
 import { before, type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { agentsOnPath } from '../src/agents.js';
-import type { MachineInfo } from '../src/machine.js';
+import type { Machine, MachineInfo } from '../src/machine.js';
 import { localFs, localWatch } from '../src/machine-local-fs.js';
 import { unavailableMachine } from '../src/machines.js';
 import { createMuxMachine } from '../src/remote/machine-client.js';
 import { CHANNEL, createMux, type Mux, REMOTE_PROTOCOL_VERSION, RemoteError } from '../src/remote/protocol.js';
 import { createStdioDecoder, encodeStdioFrame } from '../src/remote/stdio-frames.js';
 import { type HelperHello, helperMachine, isExecutableFile, keepPort, keptPort, RELAY_PORT_FILE, wslVersionOf } from '../src/wsl/helper-main.js';
-import { NO_POSIX_FAULTS } from './posix-only.js';
+import { hear, untilGone } from './hear-child.js';
+import { NO_POSIX_FAULTS, NO_POSIX_SIGNALS, NO_PROCESS_GROUP } from './posix-only.js';
 import { tempDir } from './temp-dir.js';
 
 test('wslVersionOf reads osrelease: 2 for WSL2 (with or without the -WSL2 suffix), 1 for WSL1, null for plain Linux and for a read that fails (#941)', () => {
@@ -47,16 +50,23 @@ test('keepPort creates the folder, writes the port and a line break, and replace
   assert.deepEqual(await readdir(folder), [RELAY_PORT_FILE]);
 });
 
-test('helperMachine is the local disk, a run and the local watch under the id local, with the info it was given; process and pty refuse with not_supported (#941)', () => {
-  const info: MachineInfo = { platform: 'linux', arch: 'x64', homedir: '/home/u', tmpdir: '/tmp', path: '/usr/bin', shell: '/bin/sh', agents: [] };
-  const machine = helperMachine(info);
+const INFO: MachineInfo = { platform: 'linux', arch: 'x64', homedir: '/home/u', tmpdir: '/tmp', path: '/usr/bin', shell: '/bin/sh', agents: [] };
+
+test('helperMachine is the local disk, a run and the local watch under the id local, with the info it was given; pty refuses with not_supported (#941)', () => {
+  const machine = helperMachine(INFO);
   assert.deepEqual(
     [machine.id, machine.fs === localFs, typeof machine.run, machine.watch === localWatch, machine.paths === path.posix, machine.info()],
-    ['local', true, 'function', true, true, info],
+    ['local', true, 'function', true, true, INFO],
   );
-  const refused = (err: unknown): boolean => err instanceof RemoteError && err.code === 'not_supported';
-  assert.throws(() => machine.process(process.execPath, [], { cwd: '/', env: {} }), refused);
-  assert.throws(() => machine.pty.has('p1'), refused);
+  assert.throws(() => machine.pty.has('p1'), (err: unknown) => err instanceof RemoteError && err.code === 'not_supported');
+});
+
+test('helperMachine\'s process runs with the call\'s env over the helper\'s own (#1345)', async () => {
+  const machine = helperMachine(INFO, { ...process.env, OWN_1345: 'own', BOTH_1345: 'own' });
+  const script = 'process.stdout.write([process.env.OWN_1345, process.env.BOTH_1345].join("|"))';
+  const heard = hear(machine.process(process.execPath, ['-e', script], { cwd: tmpdir(), env: { BOTH_1345: 'call' } }));
+  await heard.closed;
+  assert.equal(heard.stdout().toString(), 'own|call');
 });
 
 test('helperMachine\'s exec lays a call\'s env over the helper\'s own, so a lent GH_TOKEN keeps PATH and HOME; no env runs with the process\'s whole (#945)', async () => {
@@ -98,7 +108,7 @@ before(async () => {
   await promisify(execFile)(process.execPath, [join(ROOT, 'scripts', 'build-wsl-helper.mjs')], { cwd: ROOT });
 });
 
-interface Helper { host: Mux; hello: Promise<HelperHello>; exited: Promise<number | null>; write(bytes: Uint8Array): void; end(): Promise<number | null> }
+interface Helper { host: Mux; hello: Promise<HelperHello>; exited: Promise<number | null>; write(bytes: Uint8Array): void; signal(name: NodeJS.Signals): void; end(): Promise<number | null> }
 
 // The helper on `args`, with the host's side of its mux over the child's pipes, as #945 drives it. hello rejects if the child exits first
 function startHelper(t: TestContext, args: readonly string[], env: NodeJS.ProcessEnv): Helper {
@@ -116,6 +126,7 @@ function startHelper(t: TestContext, args: readonly string[], env: NodeJS.Proces
   return {
     host, exited, hello: Promise.race([greeted, died]),
     write: (bytes) => { child.stdin.write(bytes); },
+    signal: (name) => { child.kill(name); },
     end: () => { child.stdin.end(); return exited; },
   };
 }
@@ -154,9 +165,59 @@ test('a helper on a folder says hello, answers fs.readFile and exec, relays a ho
   const machine = createMuxMachine(helper.host, { id: 'wsl:X', pty: unavailableMachine('wsl:X', 'test').pty, info: hello.info });
   assert.equal(await machine.fs.readFile(join(home, 'note.txt'), { maxBytes: 1024, encoding: 'utf8' }), 'from the distro\'s disk');
   assert.equal((await machine.exec(process.execPath, ['-e', 'process.stdout.write("ran")'])).stdout, 'ran');
+  // #1329: a gh body crosses the mux and reaches the child's stdin
+  assert.equal((await machine.exec(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], { input: '{"query":"q"}', timeout: 10_000 })).stdout, '{"query":"q"}');
   assert.equal(await postHook(hello.relayPort), 204);
   assert.deepEqual(relayed.map(({ method, params }) => [method, (params as { method: string }).method, (params as { path: string }).path]), [['http', 'POST', '/hooks/event']]);
   assert.equal(await helper.end(), 0);
+});
+
+const machineOf = (helper: Helper, hello: HelperHello): Machine =>
+  createMuxMachine(helper.host, { id: 'wsl:X', pty: unavailableMachine('wsl:X', 'test').pty, info: hello.info });
+// A process that ignores its stdin, and a child of its own that holds none of its pipes: both pids on one line
+const FAMILY = 'const { spawn } = require("node:child_process"); const held = "setInterval(() => undefined, 1000)"; '
+  + 'const kid = spawn(process.execPath, ["-e", held], { stdio: "ignore" }); console.log(process.pid + " " + kid.pid); eval(held);';
+
+test('a process through the helper echoes over 1 MiB byte for byte while another call is answered (#1345)', async (t) => {
+  const home = await tempDir(t, 'wsl-home-');
+  await writeFile(join(home, 'note.txt'), 'beside it');
+  const helper = startHelper(t, [join(home, '.hive')], helperEnv(home));
+  const machine = machineOf(helper, await helper.hello);
+  const bytes = randomBytes((2 << 20) + 7);
+  const child = machine.process(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], { cwd: home, env: {} });
+  const heard = hear(child);
+  child.stdin.write(bytes);
+  assert.equal(await machine.fs.readFile(join(home, 'note.txt'), { maxBytes: 1024, encoding: 'utf8' }), 'beside it');
+  child.stdin.end();
+  await heard.closed;
+  assert.ok(heard.stdout().equals(bytes));
+  assert.deepEqual(heard.events, [['exit', 0, null], ['close', 0, null]]);
+  assert.equal(await helper.end(), 0);
+});
+
+test('the helper ending on its stdin ends a process that ignores its own, with what it started, and the caller is told once (#1345)', async (t) => {
+  const home = await tempDir(t, 'wsl-home-');
+  const helper = startHelper(t, [join(home, '.hive')], helperEnv(home));
+  const machine = machineOf(helper, await helper.hello);
+  const heard = hear(machine.process(process.execPath, ['-e', FAMILY], { cwd: tmpdir(), env: {} }));
+  const [pid, kid] = (await heard.line()).split(' ').map(Number) as [number, number];
+  t.after(() => { try { process.kill(kid); } catch { /* gone, as the test wants */ } });
+  assert.equal(await helper.end(), 0);
+  await heard.closed;
+  assert.deepEqual(heard.events, [['error', 'machine_unavailable', 'link_closed'], ['close', null, null]]);
+  await untilGone(pid);
+  await t.test('its child is gone too', { skip: NO_PROCESS_GROUP }, () => untilGone(kid));
+});
+
+test('a SIGTERM to the helper ends its processes too (#1345)', { skip: NO_POSIX_SIGNALS }, async (t) => {
+  const home = await tempDir(t, 'wsl-home-');
+  const helper = startHelper(t, [join(home, '.hive')], helperEnv(home));
+  const machine = machineOf(helper, await helper.hello);
+  const heard = hear(machine.process(process.execPath, ['-e', FAMILY], { cwd: tmpdir(), env: {} }));
+  const pids = (await heard.line()).split(' ').map(Number);
+  helper.signal('SIGTERM');
+  assert.equal(await helper.exited, 0);
+  await Promise.all(pids.map(untilGone));
 });
 
 test('the hello speaks the mux\'s protocol version: a host of another version is closed with version_mismatch (#941)', async (t) => {

@@ -24,10 +24,13 @@ import { GITLAB_NOT_READ_MESSAGE, readingOf, type Reading, type RepoReadModel } 
 import { awaitsCreation } from './server-approval.js';
 import { type ChangesReader, changesReaderOf, dropStale, GitHubUnreachable, HeadMoved } from './server-pr-changes.js';
 import { badRequest, errorMessage, refuse } from './server-review.js';
+import { refuse as refuseWithCode } from './server-tasks.js';
 import type { LiveView, Refusal, TaskRouteDeps } from './server-tasks.js';
-import type { Exec as GhExec, GqlJson } from './sources/github-gql.js';
+import type { GithubClient, GithubFor } from './github-on.js';
+import { MachineError } from './machine.js';
+import { isUnavailable } from './machines.js';
 import type { Logger } from './log.js';
-import { type Gql, type PrChecksRead, type PrData, type PrDraft, type PrReviewFile, REVIEW_TEXT_MAX, type State, type Task } from './types.js';
+import { type PrChecksRead, type PrData, type PrDraft, type PrReviewFile, REVIEW_TEXT_MAX, type State, type Task } from './types.js';
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
@@ -64,22 +67,25 @@ const UNKNOWN_DRAFT_MESSAGE = 'rascunho desconhecido';
  * its number. */
 export const PR_ROUTE = '/repositories/:host/:repository/pulls/:number';
 
-/** What the PR routes read (#592, #758): the live state, the dispatch (a merge), git (the repositories' origins, the conflicted files), the
- * PR review files and their event, and gh, whatever auth.github says: the login the workers open their PRs with. */
-export interface PrRouteDeps extends Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'exec' | 'machineFor'> {
+/** What the PR routes read (#592, #758): the live state, the dispatch (a merge), each workspace's machine (the repositories' origins, the
+ * conflicted files), the PR review files and their event, and gh on the PR's machine (#1329), whatever auth.github says: the login the workers
+ * open their PRs with. */
+export interface PrRouteDeps extends Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'machineFor'> {
   log: Pick<Logger, 'debug' | 'error' | 'info' | 'warn'>; // warn: a refused GitHub call (#849)
   prReviews: PrReviewStore;
   notifyPrReview(url: string): void; // the named `prReview` event on /events after every write
-  gql: Gql; // the reads: gh api graphql with its flags
-  gqlJson: GqlJson; // the writes: gh api graphql --input -
-  gh: GhExec; // the diff's gh api call
+  github: GithubFor; // the reads, the writes over stdin and the diff's gh api call, bound to a PR by boundTo
   gitlab: GitlabAccess; // #1058: a GitLab host's account, which reads an MR's changes
   approvals: Pick<ApprovalMerger, 'finish'>; // #1240: how a merge that settles an approval ends it
   readModel?: RepoReadModel; // #187: the page's reads and the writes' answers; absent (setup mode, a failed open): the reads answer 503
 }
 
 /** What a merge on a PR's host takes (#1240): an approval's merge has no request, so it carries no more than this. */
-export type MergeHostDeps = Pick<PrRouteDeps, 'gql' | 'gqlJson' | 'gitlab' | 'log' | 'readModel' | 'notifyPrReview'>;
+export type MergeHostDeps = Pick<PrRouteDeps, 'github' | 'gitlab' | 'log' | 'readModel' | 'notifyPrReview'>;
+
+/** `deps` with the gh of the machine `url`'s PR is on (#1329): bound once while the url is known, since a write names a node id only. Called
+ * on a GitHub PR alone. ref: its listed repository, for a PR no record holds. */
+export const boundTo = <D extends { github: GithubFor }>(deps: D, url: string, ref?: Pick<RepoRef, 'workspace'>): D & GithubClient => ({ ...deps, ...deps.github(url, ref) });
 
 /** A failed GitHub read or write as its answer (#592): no PR, a moving head, an oversized diff, or GitHub's own message as a 502. gh prints
  * no token, so the message carries none. */
@@ -89,6 +95,7 @@ export function githubFailure(err: unknown): Refusal {
   if (err instanceof GitlabUnreachable) return { status: HTTP_SERVICE_UNAVAILABLE, message: GITLAB_UNREACHABLE_MESSAGE };
   if (err instanceof HeadMoved) return { status: HTTP_CONFLICT, message: HEAD_MOVED_MESSAGE };
   if (err instanceof DiffTooLarge) return { status: HTTP_TOO_LARGE, message: TOO_LARGE_MESSAGE };
+  if (isUnavailable(err)) return { status: HTTP_CONFLICT, message: err.message, code: MachineError.UNAVAILABLE }; // #1329: the PR's distro, not GitHub
   return { status: HTTP_BAD_GATEWAY, message: errorMessage(err) };
 }
 
@@ -98,7 +105,7 @@ export function githubRefusal(deps: Pick<PrRouteDeps, 'log'>, res: Response, err
   const refusal = githubFailure(err);
   const name = host === GITHUB_HOST ? 'GitHub' : 'GitLab';
   if (refusal.status === HTTP_BAD_GATEWAY) deps.log.warn(`${subject}: ${name} refused the ${what}: ${refusal.message.replace(/\s+/g, ' ')}`); // one line: a host echoes names (a ref) that may hold a newline
-  refuse(res, refusal);
+  refuseWithCode(res, refusal);
 }
 
 /** The repository a route's :host and :repository name (#758, #1045 decision 7: both exactly): one GET /repositories lists, #757's guard, with
@@ -271,7 +278,7 @@ function registerReadRoutes(app: Express, deps: PrRouteDeps): ChangesReader {
     const reading = found && (await readingOf(deps, res, found.ref));
     if (!found || !reading) return;
     try {
-      const { changes: answer, isLatest } = await changes.read(reading, found.url, req.query.fresh === '1');
+      const { changes: answer, isLatest } = await changes.read(reading, found.url, req.query.fresh === '1', deps.github(found.url, found.ref));
       res.json(answer);
       if (isLatest()) await dropStale(deps, found.url, answer.files);
     } catch (err) {

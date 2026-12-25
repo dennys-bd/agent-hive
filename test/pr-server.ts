@@ -17,7 +17,7 @@ import { NO_GQL } from './read-model/fixtures.js';
 import { send, settingsBody } from './review-server.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { savedActivityId, withKeptRecord, withWork } from './fixtures/work.js';
-import { HOST_PATHS } from './fake-machine.js';
+import { fakeMachine, fakeWsl, HOST_PATHS, wslMachines } from './fake-machine.js';
 
 export const PR = 'https://github.com/acme/app/pull/7'; // task 1's, awaiting approval
 export const PR2 = 'https://github.com/acme/app/pull/9'; // task 2's
@@ -113,21 +113,29 @@ function ghOf(gh: FakeGh): Exec {
 
 export interface Prs { base: string; home: string; server: HiveServer; db: ReadModel }
 
-/** `worktree`: task 1's worktree is on disk (#758). `prs`: its live record's PRs; `kept`: a kept record of task 1 with these PRs (#261). */
-export interface StartOpts { worktree?: boolean; prs?: TaskPr[]; kept?: TaskPr[] }
+/** `worktree`: task 1's worktree is on disk (#758). `prs`: its live record's PRs; `kept`: a kept record of task 1 with these PRs (#261).
+ * `distro`: task 1 works in the workspace site, on wsl:X, whose origin is acme/lone and whose gh is this one (#1329). */
+export interface StartOpts { worktree?: boolean; prs?: TaskPr[]; kept?: TaskPr[]; distro?: { gh: FakeGh; isDown?: () => boolean } }
+
+// The distro's git names site's origin, a repository no record holds a PR of; the rest is its gh
+export const onDistro = (gh: FakeGh): Exec => {
+  const run = ghOf(gh);
+  return async (file, args, opts) => (file === 'git' && args.includes('get-url') ? { stdout: 'https://github.com/acme/lone.git\n' } : run(file, args, opts));
+};
 
 /** A Comb with no source and two local tasks in fila (#592): 1 awaits approval and holds PR (or `opts.prs`), 2 holds PR2. gh is `gh`. */
 export async function startPrs(t: TestContext, gh: FakeGh, log?: Logger, opts: StartOpts = {}): Promise<Prs> {
-  const { worktree = false, prs = [{ url: PR, state: 'open' }], kept } = opts;
+  const { worktree = false, prs = [{ url: PR, state: 'open' }], kept, distro } = opts;
   const { home, repo } = await tempHive(t);
   const path = worktreePath(HOST_PATHS, repo, 'hive-1-task');
   if (worktree) await mkdir(path, { recursive: true });
   const task = (n: number, more: Partial<Task>): Task => ({
     item: { itemId: `local:${n}`, id: `HIVE-${n}`, title: `Task ${n}`, body: '', url: '' }, stage: 'fila', boardColumn: '', auto: true, created: true, workspace: 'hive', ...more,
   });
-  const tasks = [task(1, {}), task(2, {})];
+  const onX = distro === undefined ? {} : { workspace: 'site', machine: 'wsl:X' };
+  const tasks = [task(1, distro === undefined ? {} : { workspace: 'site' }), task(2, {})];
   // #629: the PRs are the records', the approval task 1's live activity's
-  const work = { id: savedActivityId(1), approval: { since: '2026-09-30T09:00:00.000Z' }, ...(worktree ? { slug: 'hive-1-task', worktree: path } : {}) };
+  const work = { id: savedActivityId(1), approval: { since: '2026-09-30T09:00:00.000Z' }, ...onX, ...(worktree ? { slug: 'hive-1-task', worktree: path } : {}) };
   const one = withWork({ ...initialState(0), localCount: 2, tasks }, 'local:1', work, { prs });
   const withKept = kept ? withKeptRecord(one, 'local:1', 'r1', { prs: kept }) : one;
   await saveState(home, withKeptRecord(withKept, 'local:2', 'r2', { prs: [{ url: PR2, state: 'open' }] }));
@@ -135,11 +143,15 @@ export async function startPrs(t: TestContext, gh: FakeGh, log?: Logger, opts: S
   db.setRepo({ source: PR_SOURCE, repository: REPOSITORY, url: 'https://github.com/acme/app', canPush: true, issuesEnabled: true, forkParent: null, pushedAt: null, methods: ['merge', 'squash'] });
   for (const n of [7, 8, 9]) seedPr(db, n);
   const readAccess = async () => ({ source: PR_SOURCE, rest: (path: string, etag?: string) => (gh.rest ?? UNCHANGED)(path, etag), gql: NO_GQL });
-  const server = createServer({ secret: SECRET, home, exec: withToplevel(ghOf(gh)), readModel: db, readAccess, ...(log ? { log } : {}) });
+  const host = withToplevel(ghOf(gh));
+  const machines = distro && wslMachines(fakeMachine({ exec: host }), { X: fakeWsl('X', { exec: onDistro(distro.gh), isDown: distro.isDown }) });
+  const server = createServer({ secret: SECRET, home, exec: host, readModel: db, readAccess, ...(machines ? { machines } : {}), ...(log ? { log } : {}) });
   const port = await server.listen(0);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${port}`;
-  assert.equal((await send(base, 'POST', '/settings', settingsBody(repo, STAGES))).status, 200);
+  const body = settingsBody(repo, STAGES);
+  const site = { ...body.workspaces[0], name: 'site', path: '/home/u/site', machine: 'wsl:X' };
+  assert.equal((await send(base, 'POST', '/settings', distro === undefined ? body : { ...body, workspaces: [...body.workspaces, site] })).status, 200);
   return { base, home, server, db };
 }
 

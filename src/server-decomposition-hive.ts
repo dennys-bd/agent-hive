@@ -9,7 +9,7 @@ import { checkoutKind, checkoutPreview, deliverDecomposition, type DeliverDeps, 
 import { type MergePress, pressOfBody } from './merge-step.js';
 import { approvalMerges } from './on-approve.js';
 import { entryStage, hiveEntries, type HiveWriteTarget, originTaken, suggestedEntry, writeHiveDecomposition } from './decomposition-write-hive.js';
-import type { DecompositionRouteDeps, Goal, Live } from './server-decomposition.js';
+import type { DecompositionRouteDeps, Goal, GoalRouteDeps, Live } from './server-decomposition.js';
 import type { Refusal } from './server-tasks.js';
 import { HIVE_SOURCE } from './tasks.js';
 import { issueUrl } from './repos/issue-task.js';
@@ -21,7 +21,7 @@ const errorMessage = messageOf;
 const isHiveGoal = (goal: Goal): boolean => goal.task.item.source === undefined;
 
 /** #1053: what readDelivery takes: the Hive's GitHub login, the live config's GitLab hosts, read at this request, and each host's account. */
-export const deliveryDeps = (deps: Pick<DecompositionRouteDeps, 'gql' | 'gitlabAccess'>, current: Live): DeliveryReadDeps =>
+export const deliveryDeps = (deps: Pick<GoalRouteDeps, 'gql' | 'gitlabAccess'>, current: Live): DeliveryReadDeps =>
   ({ gql: deps.gql, gitlabHosts: current.runtime.config.gitlabHosts, gitlabAccess: deps.gitlabAccess });
 
 /** #1240: in a stage that merges, the decomposition's PR joins the task's, so the approval merges it with them: `press` is the body's, with the
@@ -94,7 +94,7 @@ function checkHive(current: Live, goal: Goal, body: unknown): { stage?: string }
 
 // The checkout the file is delivered from; none when it stays local (#741, decision 5) or pr is recorded; or the GitHub target's refusal.
 // Any other read error is thrown, to the write's catch
-async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<Delivery | Refusal | undefined> {
+async function shippedOf(deps: GoalRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<Delivery | Refusal | undefined> {
   if (recorded[PR_KEY] !== undefined) return undefined;
   const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
   if ('error' in read) {
@@ -126,7 +126,7 @@ const linkOf = (goal: Goal): string | undefined =>
   (isHiveGoal(goal) || goal.number === undefined || goal.repository === undefined ? undefined : issueUrl(goal.repository, goal.number));
 
 // Decision 16: 502 with the hive code; the words go to hive.log
-function failed(deps: DecompositionRouteDeps, goal: Goal, message: string): HiveAnswer {
+function failed(deps: GoalRouteDeps, goal: Goal, message: string): HiveAnswer {
   deps.log.warn(`decomposition #${goal.task.item.id}: the hive write stopped: ${message}`);
   return { status: HTTP_BAD_GATEWAY, message, code: HIVE_CODE };
 }
@@ -135,7 +135,7 @@ function failed(deps: DecompositionRouteDeps, goal: Goal, message: string): Hive
  * recorded with the root's local number; then the stage's end (#1240, approval-end.ts): a hive goal stamped the root epic, every goal approved,
  * never closed (decisions 11, 13). A refused press records nothing; a
  * failure leaves what was recorded for the next press. */
-export async function writeHive(deps: DecompositionRouteDeps, current: Live, goal: Goal, d: Decomposition, activityId: string, body: unknown): Promise<HiveAnswer> {
+export async function writeHive(deps: GoalRouteDeps, current: Live, goal: Goal, d: Decomposition, activityId: string, body: unknown): Promise<HiveAnswer> {
   const checked = checkHive(current, goal, body);
   if ('status' in checked) return checked;
   const taskId = goal.task.item.itemId;

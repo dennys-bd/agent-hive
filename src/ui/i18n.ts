@@ -3,8 +3,10 @@
 import type { Language, WorkerEvent, WorkerEventKind } from '../types.js';
 import type { TaskState } from './lib/status.js';
 import { isMac, isWindows } from './lib/shortcut-bindings.js';
+import { errorTextsEn, errorTextsPt, fill } from './error-texts.js';
 
 const en = {
+  ...errorTextsEn, // #1321: a config's problems and a start's failures
   'footer.max': 'max.',
   'header.sourceError': 'source {name}: {error}',
   'header.brand': 'hive', // #533
@@ -2110,6 +2112,18 @@ const en = {
   'start.failed.account_github_mismatch': 'the GitHub login chosen in Settings was refused: add it again or choose another',
   'start.failed.account_github_unreachable': 'could not reach GitHub to check the login chosen in Settings: try again',
   'start.failed.details': 'details', // #945: the toggle that reveals the raw message
+  'startFailure.title': 'The Hive did not start', // #1321: the window of a start that failed; its reasons' texts are in error-texts.ts
+  'startFailure.config': 'the configuration has an invalid value: {problem}. fix {file} and try again.',
+  'startFailure.timeout': 'the Hive did not answer in 30 seconds. it may still be opening: trying again waits 30 more seconds.',
+  'startFailure.silent': 'the Hive closed before it finished opening, without saying why. the log\'s last lines may help.',
+  'startFailure.uncoded': 'the Hive did not start because of an unexpected error: {message}',
+  'startFailure.logLines': 'last lines of the log',
+  'startFailure.openLog': 'open the log',
+  'startFailure.close': 'close',
+  'startFailure.retry': 'try again',
+  'startFailure.retrying': 'starting…',
+  'startFailure.openLogFailed': 'the log did not open.',
+  'startFailure.openConfigFailed': 'hive.config.json did not open.',
   'refusal.workspace_gone': 'workspace {name} no longer exists', // #748: a gone workspace's 409, worded by parseJson
   'flow.trigger.done': 'done', // #134: the triggers and fixed verdicts as a pill and the card read them
   'flow.trigger.approved': 'approved',
@@ -4301,6 +4315,7 @@ const en = {
 export type MessageKey = keyof typeof en;
 
 const pt: Record<MessageKey, string> = {
+  ...errorTextsPt,
   'footer.max': 'máx.',
   'header.sourceError': 'source {name}: {error}',
   'header.sourceWaiting': 'source {name}: aguardando até {time}',
@@ -6397,6 +6412,18 @@ const pt: Record<MessageKey, string> = {
   'start.failed.account_github_mismatch': 'o login do GitHub escolhido na configuração foi recusado: adicione de novo ou escolha outro',
   'start.failed.account_github_unreachable': 'não deu para falar com o GitHub para verificar o login escolhido na configuração: tente de novo',
   'start.failed.details': 'detalhes',
+  'startFailure.title': 'O Hive não iniciou',
+  'startFailure.config': 'a configuração tem um valor inválido: {problem}. corrija o {file} e tente de novo.',
+  'startFailure.timeout': 'o Hive não respondeu em 30 segundos. ele ainda pode estar abrindo: tentar de novo espera mais 30 segundos.',
+  'startFailure.silent': 'o Hive fechou antes de terminar de abrir, sem dizer por quê. as últimas linhas do log podem ajudar.',
+  'startFailure.uncoded': 'o Hive não iniciou por um erro inesperado: {message}',
+  'startFailure.logLines': 'últimas linhas do log',
+  'startFailure.openLog': 'abrir o log',
+  'startFailure.close': 'fechar',
+  'startFailure.retry': 'tentar de novo',
+  'startFailure.retrying': 'iniciando…',
+  'startFailure.openLogFailed': 'o log não abriu.',
+  'startFailure.openConfigFailed': 'o hive.config.json não abriu.',
   'refusal.workspace_gone': 'o workspace {name} não existe mais',
   'flow.trigger.done': 'terminou',
   'flow.trigger.approved': 'aprovado',
@@ -8582,7 +8609,6 @@ const pt: Record<MessageKey, string> = {
 
 export const MESSAGES: Record<Language, Record<MessageKey, string>> = { en, pt };
 export const LOCALE: Record<Language, string> = { pt: 'pt-BR', en: 'en-US' };
-const PLACEHOLDER = /\{(\w+)\}/g;
 const STATUS_KEY: Record<TaskState, MessageKey> = { new: 'status.new', empty: 'status.empty', working: 'status.working', waiting: 'status.waiting', approval: 'status.approval', external: 'status.external', backoff: 'status.backoff' };
 const EVENT_KEY: Record<Exclude<WorkerEventKind, 'tool'>, MessageKey> = {
   starting: 'event.starting', manualStart: 'event.manualStart', prompt: 'event.prompt', waiting: 'event.waiting', pr: 'event.pr', turn: 'event.turn',
@@ -8620,9 +8646,7 @@ const platformKey = (key: MessageKey): MessageKey => {
 
 /** `key`'s text in `language`, `{name}` placeholders filled from `vars` (#689: the Settings search reads the current language and English at once). */
 export function tIn(language: Language, key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = MESSAGES[language][platformKey(key)];
-  if (!vars) return text; // the prompt hint carries literal {id} / {number}: untouched
-  return text.replace(PLACEHOLDER, (match, name: string) => (Object.hasOwn(vars, name) ? String(vars[name]) : match));
+  return fill(MESSAGES[language][platformKey(key)], vars); // no vars: the prompt hint carries literal {id} / {number}, untouched
 }
 
 /** The text for `key` in the current language; `{name}` placeholders are filled from `vars` and left alone when there is none. */

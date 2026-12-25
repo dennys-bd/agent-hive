@@ -1,10 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMcp, serversFor } from '../src/mcp-settings.js';
+import { parseMcp as parseMcpKey, serversFor } from '../src/mcp-settings.js';
+import { isProblem, problemText } from '../src/reason.js';
 import { MCP_DEFAULTS, type McpSettings } from '../src/types.js';
 
 // The mcp key (#333): the parse in the shape of reviewer-config.ts (the key, or the first problem as a sentence), and a run's servers
 const WORKSPACES = ['hive', 'hive-site'];
+const parseMcp = (...args: Parameters<typeof parseMcpKey>): McpSettings | string => {
+  const parsed = parseMcpKey(...args);
+  return isProblem(parsed) ? problemText(parsed) : parsed;
+};
 const EXAMPLE = {
   off: ['hive_remember'],
   servers: [

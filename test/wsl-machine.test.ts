@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MachineError, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
+import { grepArgs, type GrepLine, runGrep } from '../src/server-search.js';
 import { wslVersionOf } from '../src/wsl/helper-main.js';
 import { helperHash, INSTALL_LINE, PROBE_LINE } from '../src/wsl/helper-install.js';
 import { SPAWN_LINE } from '../src/wsl/helper-link.js';
@@ -13,6 +14,7 @@ import { createWslMachine, type WslMachine, type WslMachineDeps, wslFactory } fr
 import { buildHelperBundle, DISTRO, fakeWslDeps, MUTE_HELPER } from './fake-distro.js';
 import { fakeMachine } from './fake-machine.js';
 import { fakePtys } from './fakes.js';
+import { hear } from './hear-child.js';
 import { tempDir } from './temp-dir.js';
 
 const BUNDLE = await buildHelperBundle({ after });
@@ -46,7 +48,7 @@ async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?
     },
     helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
     plugins: { dir: () => distroHome }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
-    lend: async () => TOKEN, log: (line) => logs.push(line), ...over,
+    lend: async () => ({ GH_TOKEN: TOKEN }), log: (line) => logs.push(line), ...over,
   };
   return { deps, home: distroHome, folder: join(distroHome, '.config', 'agent-hive', 'wsl'), argv, children, logs, fakePty };
 }
@@ -65,6 +67,8 @@ const probes = (r: Rig): number => r.argv.filter((a) => a.includes(PROBE_LINE)).
 const helperFiles = async (folder: string): Promise<string[]> => (await readdir(folder).catch(() => [])).filter((n) => n.startsWith('helper-'));
 const exitOf = (child: ChildProcess | undefined): Promise<void> =>
   child === undefined || child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve()));
+const HANDLERS = { onExit: (): void => {}, onError: (): void => {} };
+const terminal = (ptyId: string, cwd: string, more: Partial<RunSpec> = {}): RunSpec => ({ ptyId, slug: 'hive-945', workspace: 'w', cwd, terminal: true, ...more });
 
 test('the first call probes, installs the helper once in place of any other, starts it and answers; a second call starts nothing (#945)', async (t) => {
   const first = await rigDeps(t);
@@ -129,12 +133,98 @@ test('an exec through the machine sees the lent GH_TOKEN and its PATH, a caller\
   assert.ok(!r.logs.some((line) => line.includes(TOKEN)), 'no log line');
 });
 
-test('a lend that rejects lets the call through without GH_TOKEN, and the log says there was none (#945)', async (t) => {
-  const r = await rig(t, { lend: async () => { throw new Error('no GitHub token'); } });
+test('a lend that answers {} puts no GH_TOKEN in an exec, a run or a pty, and logs nothing (#1329)', async (t) => {
+  const r = await rig(t, { lend: async () => ({}) });
   const gh = join(r.home, 'gh.js');
   await writeFile(gh, GH_SCRIPT);
   assert.equal((await r.machine.exec(process.execPath, [gh])).stdout, 'unset|path');
-  assert.ok(r.logs.includes(`wsl ${DISTRO}: no GitHub token to lend`), r.logs.join('\n'));
+  const ran = await r.machine.run({ command: process.execPath, args: [gh], cwd: r.home, env: {} });
+  assert.equal(ran.stdout.toString(), 'unset|path');
+  await r.machine.pty.spawn(terminal('P1329', r.home), HANDLERS).started;
+  assert.equal(r.fakePty.ptys[0]?.options.env.GH_TOKEN, undefined);
+  assert.ok(!r.logs.some((line) => line.includes('GitHub')), r.logs.join('\n'));
+  for (const pty of r.fakePty.ptys) pty.exit(0);
+});
+
+test('a run through the machine gets the lent GH_TOKEN (#1329)', async (t) => {
+  const r = await rig(t);
+  const gh = join(r.home, 'gh.js');
+  await writeFile(gh, GH_SCRIPT);
+  const ran = await r.machine.run({ command: process.execPath, args: [gh], cwd: r.home, env: {} });
+  assert.equal(ran.stdout.toString(), `${TOKEN}|path`);
+});
+
+test('a lend that rejects lets the call through without GH_TOKEN, and the log says the chosen account has none, never a value (#945, #1329)', async (t) => {
+  const r = await rig(t, { lend: async () => { throw new Error(`no token, not even ${TOKEN}`); } });
+  const gh = join(r.home, 'gh.js');
+  await writeFile(gh, GH_SCRIPT);
+  assert.equal((await r.machine.exec(process.execPath, [gh])).stdout, 'unset|path');
+  assert.ok(r.logs.includes(`wsl ${DISTRO}: the chosen GitHub account has no token to lend`), r.logs.join('\n'));
+  assert.ok(!r.logs.some((line) => line.includes(TOKEN)));
+});
+
+const ECHO = 'process.stdin.pipe(process.stdout)';
+const UP = 'console.log("up"); setInterval(() => undefined, 1000)';
+
+test('process as the first call starts the helper, and what was written before its hello is echoed (#1345)', async (t) => {
+  const r = await rig(t);
+  const child = r.machine.process(process.execPath, ['-e', ECHO], { cwd: r.home, env: {} });
+  const heard = hear(child);
+  child.stdin.end('before the hello');
+  await heard.closed;
+  assert.equal(heard.stdout().toString(), 'before the hello');
+  assert.deepEqual([heard.events, probes(r)], [[['exit', 0, null], ['close', 0, null]], 1]);
+});
+
+test('a process on a machine whose start fails, or that is closed, is one error with the reason, then close (#1345)', async (t) => {
+  const r = await rig(t, { node: 'no-such-node-945' });
+  const failed = hear(r.machine.process('x', [], { cwd: r.home, env: {} }));
+  await failed.closed;
+  assert.deepEqual(failed.events, [['error', 'machine_unavailable', 'node_missing'], ['close', null, null]]);
+  r.machine.close();
+  const late = hear(r.machine.process('x', [], { cwd: r.home, env: {} }));
+  await late.closed;
+  assert.deepEqual(late.events, [['error', 'machine_unavailable', 'closed'], ['close', null, null]]);
+});
+
+test('the helper dying tells a running process\'s caller, and the next process starts the helper again (#1345)', async (t) => {
+  const r = await rig(t);
+  const heard = hear(r.machine.process(process.execPath, ['-e', UP], { cwd: r.home, env: {} }));
+  await heard.line();
+  spawnedWith(r, SPAWN_LINE)[0]?.kill();
+  await heard.closed;
+  assert.deepEqual(heard.events, [['error', 'machine_unavailable', 'link_closed'], ['close', null, null]]);
+  const child = r.machine.process(process.execPath, ['-e', ECHO], { cwd: r.home, env: {} });
+  const again = hear(child);
+  child.stdin.end('again');
+  await again.closed;
+  assert.deepEqual([again.stdout().toString(), spawnedWith(r, SPAWN_LINE).length], ['again', 2]);
+});
+
+test('a process sees the lent GH_TOKEN and its PATH; a caller\'s own wins, the empty one too; the token is in no argv and no log line (#1345)', async (t) => {
+  const r = await rig(t);
+  const gh = join(r.home, 'gh.js');
+  await writeFile(gh, GH_SCRIPT);
+  const seen = async (env: NodeJS.ProcessEnv): Promise<string> => {
+    const heard = hear(r.machine.process(process.execPath, [gh], { cwd: r.home, env }));
+    await heard.closed;
+    return heard.stdout().toString();
+  };
+  assert.deepEqual([await seen({}), await seen({ GH_TOKEN: 'caller-945' }), await seen({ GH_TOKEN: '' })], [`${TOKEN}|path`, 'caller-945|path', '|path']);
+  assert.ok(!r.argv.flat().some((arg) => arg.includes(TOKEN)), 'no argv wsl.exe got');
+  assert.ok(!r.logs.some((line) => line.includes(TOKEN)), 'no log line');
+});
+
+test('the search\'s git grep runs through the machine and answers its match (#1345)', async (t) => {
+  const r = await rig(t);
+  const repo = join(r.home, 'repo');
+  await mkdir(repo);
+  await writeFile(join(repo, 'a.txt'), 'one\nthe port\n');
+  await r.machine.exec('git', ['init', '-q'], { cwd: repo });
+  const lines: GrepLine[] = [];
+  const args = grepArgs(repo, { q: 'port', isCaseSensitive: true, isWholeWord: false, isRegex: false });
+  const outcome = await runGrep(r.machine, repo, args, (line) => { lines.push(line); return true; }, new AbortController().signal);
+  assert.deepEqual([outcome, lines.map(({ file, line }) => [file, line])], [{ kind: 'done' }, [['a.txt', 2]]]);
 });
 
 test('close() ends the helper, and a call after it rejects with closed and spawns nothing (#945)', async (t) => {
@@ -211,9 +301,6 @@ test('a helper that never says hello fails the start with helper_failed once the
   await exitOf(helper);
   assert.equal(helper.killed, true);
 });
-
-const HANDLERS = { onExit: (): void => {}, onError: (): void => {} };
-const terminal = (ptyId: string, cwd: string, more: Partial<RunSpec> = {}): RunSpec => ({ ptyId, slug: 'hive-945', workspace: 'w', cwd, terminal: true, ...more });
 
 test('a pty through the machine starts once the helper has, with GH_TOKEN in its lent env and in no argv; a caller\'s own lent value wins (#945)', async (t) => {
   const r = await rig(t);

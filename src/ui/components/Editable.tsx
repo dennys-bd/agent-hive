@@ -8,6 +8,7 @@ import { isMac } from '@/lib/shortcut-bindings';
 
 const MUTED = 'text-muted-foreground';
 const HTTP_CONFLICT = 409;
+const MACHINE_UNAVAILABLE = 'machine_unavailable'; // #1329: a 409 of the PR's stopped distro, not of a newer PR
 
 export type SaveResult = 'saved' | 'changed' | 'failed';
 
@@ -18,7 +19,8 @@ export function fieldSaver(path: string, changed: string, onChanged: () => Promi
     try {
       await postJson(path, { [field]: text, updatedAt });
     } catch (err) {
-      const isChanged = (err as { status?: number }).status === HTTP_CONFLICT;
+      const { status, code } = err as { status?: number; code?: string };
+      const isChanged = status === HTTP_CONFLICT && code !== MACHINE_UNAVAILABLE;
       toast.error(isChanged ? changed : err instanceof Error ? err.message : String(err));
       if (!isChanged) return 'failed';
       await onChanged();

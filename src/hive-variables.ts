@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import type { Logger } from './log.js';
 import { isVariableName } from './template.js';
-import { definitionProblem } from './template-declaration.js';
+import { definitionProblemText } from './template-declaration.js';
 import { valueProblem, type Variable } from './template-variables.js';
 import type { VariableDefinition, VariableValue } from './types.js';
 
@@ -15,9 +15,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 function variableOf(name: string, raw: unknown): Variable {
   if (!isVariableName(name)) throw new Error(`"${name}" is not a variable name`);
-  if (!isRecord(raw)) throw new Error(`"${name}" ${definitionProblem(raw) ?? ''}`);
+  if (!isRecord(raw)) throw new Error(`"${name}" ${definitionProblemText(raw) ?? ''}`);
   const { default: written, ...rest } = raw;
-  const problem = definitionProblem(rest);
+  const problem = definitionProblemText(rest);
   if (problem !== undefined) throw new Error(`"${name}" ${problem}`);
   const { required, ...definition } = rest as unknown as VariableDefinition; // definitionProblem checked every key
   if (required === true && written !== undefined && written !== null) throw new Error(`"${name}" is required and has a default`); // the default would hide every missing value

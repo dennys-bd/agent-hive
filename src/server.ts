@@ -19,9 +19,9 @@ import { writeConfigFile } from './config-write.js';
 import { createSource, createSources, resolveSources } from './source.js';
 import { awaitDeviceLogin, requestDeviceCode, store as storeGithubLogin, type DeviceCode, type GithubLoginDeps } from './sources/github-auth.js';
 import { createExec } from './exec-path.js';
-import { cliGql, cliGqlJson, type Exec as GhExec, gqlFor, selectedGhExec } from './sources/github-gql.js';
-import { createGithubAccount, ghEnvOf, ghMachines, selectionOf, switchSelection, withGhEnv, type GhEnv, type GithubAccount } from './github-account.js';
-import { createGhToken } from './github-token.js';
+import { type Exec as GhExec, gqlFor, selectedGhExec } from './sources/github-gql.js';
+import { createGithubAccount, ghEnvOf, ghLoginsOf, ghMachines, selectionOf, switchSelection, withGhEnv, type GhEnv, type GithubAccount } from './github-account.js';
+import { createDistroGhToken, createGhToken, type GhToken } from './github-token.js';
 import { listFilterOptions, listProjects } from './sources/github.js';
 import { branchFor, sessionsOf, taskId, taskLabel, itemSource } from './tasks.js';
 import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker } from './activities.js';
@@ -83,6 +83,7 @@ import { registerMcpRoutes } from './server-mcp.js';
 import { serversFor } from './mcp-settings.js';
 import type { RunMcpServer } from './agents/runner.js';
 import { createApprovalMerger, mergeHosts } from './approval-merge.js';
+import { clientOf, createGithubOn, type GithubFor, machineOfPr } from './github-on.js';
 import { createCiReader } from './server-ci.js';
 import { createEvaluateRunner } from './server-evaluate.js';
 import { createStageCommandRunner } from './server-stage-commands.js';
@@ -185,6 +186,7 @@ import {
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
+  type MachineId,
 } from './types.js';
 import { flatten } from './flows.js';
 
@@ -425,19 +427,27 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
   const wslDeps: WslDeps = { command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), env: process.env };
-  // #945: a distro's machine on win32 only; every process dependency is the server's, the token is the selected login's (#961), and the
+  // #945: a distro's machine on win32 only; every process dependency is the server's, the env lent is the chosen login's (#961, #1329), and the
   // shims and the language are read at each start from the live config
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
     claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
     shimWords: () => (live === undefined ? [] : shimWords(live.runtime.config, 'linux')), plugins: pluginRender, host: localMachine, ptys,
-    hostCwd: home, lend: () => account.selected.token(), log: (line) => log.info(line),
+    hostCwd: home, lend: ghEnv, log: (line) => log.info(line),
   });
   // kept before ghMachines wraps it, so close() reaches every machine it made (decision 14)
   const registry = createMachines({ local: localMachine, platform: process.platform, wsl });
   const machines = ghMachines(deps.machines ?? registry, ghEnv);
   const machineFor: MachineFor = (activity) => machines.for(activity);
+  // #1329: a distro's token, one holder per machine kept for the daemon's life, for a host whose gh has no login
+  const distroTokens = new Map<MachineId, GhToken>();
+  const distroToken = (machine: MachineId): GhToken => {
+    const holder = distroTokens.get(machine) ?? createDistroGhToken({ exec: machineFor({ machine }).exec });
+    distroTokens.set(machine, holder);
+    return holder;
+  };
+  account.readDistros(distroToken);
   // The language servers (#780): processes of the Hive, on the console like the runs; the config and state are read per socket
   const lsp = createLspHost({ home, consoleStore, log, machineFor, schemas: createSchemaCatalog(), live: () => (live ? { config: live.runtime.config, state: live.state } : undefined) });
   const treeWatch = deps.treeWatch ?? createTreeWatch({ log, notify: notifyTree });
@@ -480,13 +490,15 @@ export function createServer(deps: ServerDeps): HiveServer {
   // The PR's transport (#207, #592): gh, as the selected login (#961), source or no source. Through an injected exec, so no test runs gh: a
   // write's stdin reaches it as `input`, and the wrapped exec adds the login's env. The real runner pipes the input itself.
   const gh: GhExec = deps.exec ? async (args, input) => (await exec('gh', args, input === undefined ? undefined : { input })).stdout : selectedGhExec(ghEnv);
-  const prGql = cliGql(gh);
-  // #834: the CI of every task in a wait checking it, read on the timer apart from the poll, with the PR poll's transport
-  const ci = createCiReader({ gql: prGql, gitlab: gitlabAccessOf, exec, dispatch, log, state: () => live?.state });
+  // #1329: gh on the machine of the workspace a call is for. 'local' is the gh above, and the client of every call for no workspace
+  const githubOn = createGithubOn({ local: clientOf(gh), machineFor });
+  const githubFor: GithubFor = (url, ref) => githubOn(live === undefined ? LOCAL_MACHINE : machineOfPr(live.state, live.runtime.config, url, ref));
+  // #834: the CI of every task in a wait checking it, read on the timer apart from the poll, on each PR's machine (#1329)
+  const ci = createCiReader({ github: githubFor, gitlab: gitlabAccessOf, machineFor, dispatch, log, state: () => live?.state });
   // #1240: the end of every approval, the merge of the task's PRs first where its stage asks; the read model is bound once the routes are
   let mergeModel: MergeHostDeps['readModel'];
   const approvals = createApprovalMerger({
-    hosts: mergeHosts({ gql: prGql, gqlJson: cliGqlJson(gh), gitlab: gitlabAccessOf, log, notifyPrReview, get readModel() { return mergeModel; } }),
+    hosts: mergeHosts({ github: githubFor, gitlab: gitlabAccessOf, log, notifyPrReview, get readModel() { return mergeModel; } }),
     state: () => live?.state, config: () => live?.runtime.config, dispatch, log,
   });
   let live: Live | undefined; // hive mode: set by listen() once the port is bound (#466); setup mode: by the first POST /settings
@@ -977,7 +989,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // a failure is logged and every PR keeps its last known state; the next poll tries again
   async function refreshPrStates(): Promise<void> {
     const gitlab = deps.gitlab ?? gitlabAccessOf;
-    await pollPrStates({ state: () => live?.state, gql: prGql, gitlab, dispatch, log, pollPrActivity: wiring.pollPrActivity });
+    await pollPrStates({ state: () => live?.state, github: githubFor, gitlab, dispatch, log, pollPrActivity: wiring.pollPrActivity });
   }
 
   // Info, not error: an API-key user has no OAuth token by design and sees the reason in hive.log once, not every 5 min. The reason never
@@ -1259,7 +1271,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const copyDocument = documentCopier({ live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), dispatch, retryOf, log });
   let preloadPr = deps.preloadPr; // #497: bound after the PR routes, which own the changes' reader
   // The worker's tools (#99): hive_done, hive_pr, hive_ask, hive_create_task, hive_stop (#314) and its block (#294, the blockers route's own write), hive_reply (#591). State and sources are read at call time: a POST /settings may replace them.
-  mountMcp(app, { exec, copyDocument: (id, kind) => void copyDocument(id, kind), live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
+  mountMcp(app, { machineFor, copyDocument: (id, kind) => void copyDocument(id, kind), live: () => (live ? { state: live.state, config: live.runtime.config, sources: live.runtime.sources } : undefined), poll, dispatch, canClose: (itemId) => live !== undefined && canCloseTask(live.state, live.runtime.config.comb.sources, itemId),
     relate: (itemId, change) => relateItem({ dispatch, latest: () => live?.state, log, reportRetry }, live, itemId, change), canRelate: (itemId) => live !== undefined && canRelateItem(live, itemId),
     reviews, notifyReview, localReviews, notifyLocalReview, facts: wiring.facts, memory, preloadPr: (url) => preloadPr?.(url) ?? Promise.resolve(),
     benchmark: drafter({ dispatch, home, pluginSource: shippedPlugin, exec, log, version: benchVersion, now: () => new Date(), queue: benchQueue,
@@ -1549,7 +1561,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // GET /worktrees, GET /activities/worktrees and POST /worktrees/:workspace/:slug/remove (#181): the Settings tab's worktrees, behind the same
   // host/origin middleware; before every /activities/:id/* route (#629), so `worktrees` is never read as an activity id
   registerWorktreeRoutes(app, { log, requireLive, ptys, consoleStore, dispatch, facts: wiring.facts, machineFor });
-  registerHoldingsRoute(app, { exec, log, requireLive, gitlabHosts: () => live?.runtime.config.gitlabHosts ?? [], gitlabAccess: gitlabAccessOf }); // GET /workspaces/:name/holdings (#750): what a workspace still holds, for its removal dialog; #1053: a merged MR through its host's account
+  registerHoldingsRoute(app, { machineFor, log, requireLive, gitlabHosts: () => live?.runtime.config.gitlabHosts ?? [], gitlabAccess: gitlabAccessOf }); // GET /workspaces/:name/holdings (#750): what a workspace still holds, for its removal dialog; #1053: a merged MR through its host's account
   registerTaskRoutes(app, taskDeps);
   registerTimelineRoute(app, { usage: deps.usage, log }); // GET /tasks/:id/timeline (#960): from usage.sqlite by item id; 503 with no store
   registerDesignFrameMint(app, { requireLive, tokens: designFrames, exec, machineFor }); // GET /activities/:id/design-frame (#108): behind the gate, like the editor's file routes
@@ -1571,7 +1583,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerTerminalRoutes(app, { requireLive, live: () => live, running: pool.has, dispatch, started: pool.started, secret: deps.secret, home, recordStart: spawner.recordStart, lspDir: workerLsp.dir, plugin: pluginRender, externalMcp, machineFor, dropRunTmp: dropCapturedTmp, accountEnv: accountSeam, runAccounts }); // wake, forget (#696); the shim's register under /hooks/
   registerSemaphoreRoutes(app, { state: () => live?.state, semaphores: () => semaphores }); // #798: the shim's acquire and release under /hooks/, run now under /api/
   registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
-  registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, exec, gql: cliGqlJson(gh), log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
+  registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
   registerConsoleRoutes(app, { requireLive, consoleStore }); // GET /console and /console/:id (#353)
   // Settings › editor's installs and the syntax packages' files (#780); a removed server's processes stop first
   registerEditorInstallRoutes(app, { home, installer: createInstaller({ home, onState: notifyEditorInstall, beforeSwap: (t) => (t.kind === 'server' ? lsp.stopServer(t.id) : Promise.resolve()) }), stopServer: (id) => lsp.stopServer(id) });
@@ -1610,16 +1622,16 @@ export function createServer(deps: ServerDeps): HiveServer {
   const repoModel = deps.readModel === undefined || readLoop === undefined ? {} : {
     readModel: { db: deps.readModel, source: readSource, refetch: readLoop.refetch, refetchGitlab: readLoop.refetchGitlab, notify: notifyReadModel },
   };
-  registerRepoRoutes(app, { requireLive, machineFor, gql: cliGqlJson(gh), poll, log, ...repoModel });
+  registerRepoRoutes(app, { requireLive, machineFor, githubOn, poll, log, ...repoModel });
   // The PR page (#592, #758): its read and review file, then its writes to GitHub; its reads answer from the read model and its writes upsert
   // their answer (#187), so it registers after the read loop
   mergeModel = repoModel.readModel;
-  const prDeps = { requireLive, dispatch, approvals, log, exec, prReviews, notifyPrReview, gql: prGql, gqlJson: cliGqlJson(gh), gh, gitlab: gitlabAccessOf, ...repoModel, machineFor };
+  const prDeps = { requireLive, dispatch, approvals, log, prReviews, notifyPrReview, github: githubFor, gitlab: gitlabAccessOf, ...repoModel, machineFor };
   const changesReader = registerPrRoutes(app, prDeps);
   // #497: hive_pr's preload, over the repositories the Hive lists now (a Settings change takes the next call)
   preloadPr ??= preloaderOf({
-    ...repoModel, log,
-    isListed: async (repository) => live !== undefined && githubRefs(await listRepositories(live.runtime.config, live.state, machineFor)).some((r) => r.repository === repository), // #1045: hive_pr takes GitHub links only until #1051
+    ...repoModel, log, github: githubFor,
+    listed: async (repository) => (live === undefined ? undefined : githubRefs(await listRepositories(live.runtime.config, live.state, machineFor)).find((r) => r.repository === repository)), // #1045: hive_pr takes GitHub links only until #1051
   }, changesReader);
   registerPrGithubRoutes(app, prDeps); // comment, review, reply, resolve, merge (#592)
   registerForkRoutes(app, { requireLive, machineFor }); // POST /workspaces/:name/sync and GET /settings/remotes, a fork workspace's (#854)
@@ -1634,7 +1646,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     home, log, version: appVersion, os: () => osLabel(osFacts(process.platform)), platform: process.platform, userHome: homedir(),
     names: () => liveNames({
       live: () => (live === undefined ? undefined : { config: live.runtime.config, state: live.state }),
-      machineFor, credentialsEnv: deps.credentialsEnv, ghLogin: () => account.machine.login().catch(() => ''), machine: machineNames,
+      machineFor, credentialsEnv: deps.credentialsEnv, ghLogins: () => ghLoginsOf(account, distroToken), machine: machineNames,
     }),
   });
 

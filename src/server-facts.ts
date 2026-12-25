@@ -1,12 +1,13 @@
 import { correlationOf, deriveFacts, endedStageRuns, prCorrelation, signalRecords, startedFreeRuns, startedRuns, visibleId } from './fact-derive.js';
 import type { NextFunction, Request, Response } from 'express';
 import type { Correlation, FactLog, RecordInput } from './facts.js';
+import { type GithubClient, type GithubFor, groupByMachine } from './github-on.js';
 import { createHumanSignals, type HumanSignals } from './human-signals.js';
 import type { Logger } from './log.js';
 import { taskOfActivity } from './activities.js';
 import { taskId } from './tasks.js';
 import { NO_PR_SEEN, parsePrActivity, prActivityQuery, prActivityRecords, type PrActivity, type PrSeen } from './pull-requests.js';
-import type { Effect, Gql, HiveEvent, HookPayload, Signal, SourceItem, State, Worker } from './types.js';
+import type { Effect, HiveEvent, HookPayload, Signal, SourceItem, State, Worker } from './types.js';
 import type { TurnUsage } from './usage.js';
 
 /** The server's side of facts.jsonl (#742): what server.ts calls, so it does not grow. The derivation runs after every dispatch, beside
@@ -20,9 +21,9 @@ export interface ServerFacts {
   typed(ptyId: string): void; // an input effect's text reached the pty: its UserPromptSubmit is the Hive's
   usageSince(ptyId: string): number | undefined; // the open stage run's start: what the turn-end read counts usage from
   prActivity(state: State | undefined, reads: PrActivity[], open?: readonly string[]): void; // pr.checks once per run, pr.commits on a change
-  // The PR poll's activity: the GitHub query of `urls` (commits and check runs, #742), after the state query and failure-isolated from it, and
+  // The PR poll's activity: the GitHub queries of `urls`, one per machine (#1329), (commits and check runs, #742), after the state query and failure-isolated from it, and
   // the GitLab MRs' reads (#1052), written in one prActivity pruned to `open`, every open link of both hosts, so neither prunes the other's
-  pollPrActivity(state: State | undefined, urls: string[], gql: Gql, gitlab?: PrActivity[], open?: readonly string[]): Promise<void>;
+  pollPrActivity(state: State | undefined, urls: string[], github: GithubFor, gitlab?: PrActivity[], open?: readonly string[]): Promise<void>;
   // A source write's outcome as source.action (warn when it failed) and a listing's as source.polled (debug) or source.poll_failed (warn): each
   // wraps the call's promise and hands it back settled the same way, so server.ts keeps its own lines
   sourceAction<T>(state: State | undefined, taskId: string, action: string, work: Promise<T>): Promise<T>;
@@ -137,19 +138,21 @@ function prRecorders(log: ErrorLog, write: Write): Pick<ServerFacts, 'prActivity
     seenPrs = seen;
     write(records);
   }, undefined);
+  // One machine's PRs (#1329); undefined when its query failed, which logs the state query's own kind of line
+  const readGroup = async ([client, urls]: [GithubClient, string[]]): Promise<PrActivity[] | undefined> => {
+    try {
+      return guard(log, 'parsePrActivity', parsePrActivity, [])(urls, await client.gql(prActivityQuery(urls) ?? ''));
+    } catch (err) {
+      log.error(`pr activity: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
+  };
   return {
     prActivity,
-    pollPrActivity: async (state, urls, gql, gitlab = [], open = urls) => {
-      const query = prActivityQuery(urls);
-      if (query === undefined && gitlab.length === 0) return;
-      let github: PrActivity[] = [];
-      try {
-        if (query !== undefined) github = guard(log, 'parsePrActivity', parsePrActivity, [])(urls, await gql(query));
-      } catch (err) {
-        log.error(`pr activity: ${err instanceof Error ? err.message : String(err)}`); // the state query's own line, as it logs its failure
-        if (gitlab.length === 0) return; // as before #1052: a failed query alone writes nothing
-      }
-      prActivity(state, [...github, ...gitlab], open);
+    pollPrActivity: async (state, urls, github, gitlab = [], open = urls) => {
+      const reads = await Promise.all(groupByMachine(urls, (url) => github(url)).map(readGroup));
+      if (gitlab.length === 0 && reads.every((read) => read === undefined)) return; // as before #1052: a failed query alone writes nothing, nor does no PR
+      prActivity(state, [...reads.flatMap((read) => read ?? []), ...gitlab], open);
     },
   };
 }
