@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { tomlString } from '../src/agents/codex-home.js';
+import { marketplaceName, tomlString } from '../src/agents/codex-home.js';
 import { commandShimSource } from '../src/command-shim.js';
 import type { Machine, MachineFs } from '../src/machine.js';
+import type { AgentId } from '../src/types.js';
 import { distroPluginDir, prepareDistroHome, syncDistroHooks } from '../src/wsl/distro-home.js';
 import { fakeMachine } from './fake-machine.js';
 
@@ -57,10 +58,10 @@ const SECRET = `x-hive-secret: ${'ab'.repeat(32)}`;
 const TEMPLATE = 'shim __HIVE_COMMAND__ __HIVE_LANGUAGE__ __HIVE_PLATFORM__\n';
 const opts = { relayPort: 5151, secretLine: SECRET, shimWords: ['pnpm', 'git'], language: 'en' as const, planSidebar: false };
 
-function setup(hostFiles: Record<string, string> = {}) {
+function setup(hostFiles: Record<string, string> = {}, codexHome?: string) {
   const distroDisk = memoryDisk();
   const hostDisk = memoryDisk({ [commandShimSource()]: TEMPLATE, ...hostFiles });
-  const distro = fakeMachine({ fs: distroDisk.fs, info: { platform: 'linux', homedir: '/home/u' } });
+  const distro = fakeMachine({ env: {}, fs: distroDisk.fs, info: { platform: 'linux', homedir: '/home/u', ...(codexHome === undefined ? {} : { codexHome }) } });
   const host = fakeMachine({ fs: hostDisk.fs, info: { platform: 'linux', homedir: '/h' } });
   return { distro, host, distroDisk, hostDisk };
 }
@@ -144,7 +145,7 @@ const DEST = `${DISTRO_PLUGINS}/ws`;
 const ROLES = `${DISTRO_PLUGINS}/.codex/ws`;
 const COPILOT = `${DISTRO_PLUGINS}/.copilot/ws`;
 
-const copy = (distro: Machine, host: Machine) => distroPluginDir(distro, host, plugins, 'ws');
+const copy = (distro: Machine, host: Machine, agent: AgentId = 'claude') => distroPluginDir(distro, host, plugins, 'ws', agent);
 const writes = (d: ReturnType<typeof memoryDisk>) => d.ops.filter((o) => o.kind === 'write' && !o.path.endsWith('.hive-new')).map((o) => o.path).sort();
 
 test('distroPluginDir copies the folder, its manifest included, and the Codex and Copilot ones beside it, once, and answers the distro folder (#1330)', async () => {
@@ -168,6 +169,56 @@ test('a role removed on the host goes from the distro; a per-agent folder the ho
   await copy(distro, host);
   assert.deepEqual([distroDisk.files.has(`${ROLES}/tdd.toml`), distroDisk.files.has(`${ROLES}/planner.toml`), distroDisk.files.has(`${COPILOT}/skills/x/SKILL.md`)], [false, true, false]);
   assert.ok(distroDisk.files.has(`${DEST}/plugin.json`));
+});
+
+const CODEX = '/home/u/.codex';
+const cacheIn = (codexHome: string): string => `${codexHome}/plugins/cache/${marketplaceName(DEST)}/hive/current`;
+const skillFiles = { ...pluginFiles, [`${PLUGIN}/skills/x/SKILL.md`]: `Read ${PLUGIN}/reference/a.md` };
+
+test('for codex the plugin also goes to its cache in the distro\'s Codex home, the default or the configured one, naming the distro\'s folder (#1331)', async () => {
+  for (const codexHome of [undefined, '/srv/codex']) {
+    const { distro, host, distroDisk, hostDisk } = setup(skillFiles, codexHome);
+    const cache = cacheIn(codexHome ?? CODEX);
+    assert.equal(await copy(distro, host, 'codex'), DEST);
+    const written = writes(distroDisk).filter((path) => !path.startsWith(`${HOME}/`));
+    assert.deepEqual(written, ['.claude-plugin/plugin.json', '.hive-manifest.json', 'plugin.json', 'skills/x/SKILL.md'].map((rel) => `${cache}/${rel}`));
+    assert.equal(distroDisk.text(`${cache}/skills/x/SKILL.md`), `Read ${DEST}/reference/a.md`);
+    assert.deepEqual(hostDisk.ops, [], 'nothing on the host is touched');
+  }
+});
+
+test('codex\'s copy is by hash: a second run writes nothing, a skill gone from the host goes, a deleted Codex home is copied again (#1331)', async () => {
+  const { distro, host, distroDisk, hostDisk } = setup(skillFiles);
+  const cache = cacheIn(CODEX);
+  await copy(distro, host, 'codex');
+  distroDisk.ops.length = 0;
+  await copy(distro, host, 'codex');
+  assert.deepEqual(distroDisk.ops.filter((o) => o.kind === 'write' || o.kind === 'rm'), []);
+  for (const path of [...distroDisk.files.keys()]) if (path.startsWith(`${CODEX}/`)) distroDisk.files.delete(path);
+  await copy(distro, host, 'codex');
+  assert.equal(distroDisk.text(`${cache}/plugin.json`), 'a');
+  hostDisk.files.delete(`${PLUGIN}/skills/x/SKILL.md`);
+  await copy(distro, host, 'codex');
+  assert.deepEqual([distroDisk.files.has(`${cache}/skills/x/SKILL.md`), distroDisk.files.has(`${cache}/plugin.json`)], [false, true]);
+});
+
+test('codex\'s copy touches its own folder alone: the user\'s config.toml and another marketplace stay (#1331)', async () => {
+  const { distro, host, distroDisk, hostDisk } = setup(skillFiles);
+  const theirs = { [`${CODEX}/config.toml`]: 'model = "theirs"\n', [`${CODEX}/plugins/cache/agent-hive-00000000/hive/current/plugin.json`]: 'theirs' };
+  for (const [path, text] of Object.entries(theirs)) distroDisk.files.set(path, { data: Buffer.from(text), mode: 0o600 });
+  await copy(distro, host, 'codex');
+  hostDisk.files.delete(`${PLUGIN}/skills/x/SKILL.md`);
+  await copy(distro, host, 'codex');
+  for (const [path, text] of Object.entries(theirs)) assert.equal(distroDisk.text(path), text);
+  assert.ok(distroDisk.ops.every((o) => o.path.startsWith(HOME) || o.path.startsWith(cacheIn(CODEX))), JSON.stringify(distroDisk.ops));
+});
+
+test('a claude or a copilot run leaves the distro\'s Codex home alone (#1331)', async () => {
+  for (const agent of ['claude', 'copilot'] as const) {
+    const { distro, host, distroDisk } = setup(skillFiles);
+    await copy(distro, host, agent);
+    assert.ok(distroDisk.ops.every((o) => o.path.startsWith(HOME)), agent);
+  }
 });
 
 test('a workspace with no folder, or a per-agent folder that cannot be read, rejects (#1330)', async () => {
@@ -212,8 +263,8 @@ test('distroPluginDir treats an unparsable manifest as empty and refuses a dot w
   distroDisk.files.set(`${DEST}/.hive-manifest.json`, { data: Buffer.from('{nope'), mode: 0o644 });
   await copy(distro, host);
   assert.ok(distroDisk.files.has(`${DEST}/plugin.json`));
-  await assert.rejects(distroPluginDir(distro, host, plugins, '.x'));
-  await assert.rejects(distroPluginDir(distro, host, plugins, ''));
+  await assert.rejects(distroPluginDir(distro, host, plugins, '.x', 'claude'));
+  await assert.rejects(distroPluginDir(distro, host, plugins, '', 'claude'));
 });
 
 test('prepareDistroHome repairs a drifted mode on a file whose text already matches', async () => {
@@ -277,7 +328,7 @@ test('distroPluginDir from a win32 host writes /-separated distro paths and mani
   const distroDisk = memoryDisk();
   const distro = fakeMachine({ fs: distroDisk.fs, info: { platform: 'linux', homedir: '/home/u' } });
   const host = fakeMachine({ fs: hostFs as unknown as Partial<MachineFs>, info: { platform: 'win32', homedir: 'C:\\h' } });
-  await distroPluginDir(distro, host, { dir: () => root }, 'ws');
+  await distroPluginDir(distro, host, { dir: () => root }, 'ws', 'claude');
   assert.ok(distroDisk.ops.every((o) => !o.path.includes('\\')));
   assert.deepEqual(Object.keys(JSON.parse(distroDisk.text(`${DEST}/.hive-manifest.json`) ?? '{}')).sort(), ['.claude-plugin/plugin.json', 'agents/planner.md', 'scripts/a.mjs', 'skills/x/SKILL.md']);
   assert.equal(distroDisk.text(`${DEST}/skills/x/SKILL.md`), 'b');

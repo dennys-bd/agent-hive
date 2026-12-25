@@ -375,7 +375,7 @@ test('an agent installed after the hello is the machine\'s from the next read on
   assert.equal(hasClaude(r.machine), false, 'the hello\'s list is as old as the helper');
   await r.machine.readTools();
   assert.equal(hasClaude(r.machine), true);
-  assert.equal(await agentOnMachine('claude', r.machine, { language: 'en', skipLogin: true }), undefined, 'a start is let through');
+  assert.equal(await agentOnMachine('claude', r.machine, { language: 'en', skipClaudeLogin: true }), undefined, 'a start is let through');
   await rm(join(r.home, 'bin', 'claude'));
   const [helper] = spawnedWith(r, SPAWN_LINE);
   helper?.kill();

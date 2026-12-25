@@ -1,17 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ALL_AGENTS } from '../src/agents.js';
-import { type ExecOptions, type Machine, MachineError, type MachineExec } from '../src/machine.js';
+import { type ExecOptions, type Machine, MachineError, type MachineExec, type MachineFs } from '../src/machine.js';
 import { unavailableMachine } from '../src/machines.js';
 import type { AgentAvailability, Exec } from '../src/types.js';
 import {
   AGENT_LOGGED_OUT, AGENT_UNAVAILABLE, AUTH_TIMEOUT_MS, type AgentCheck, agentCheck, agentOnMachine, distroStatus, type LoginChecks, localStatus, loginOf,
-  runRefusal, type VersionedMachine,
+  codexLoginOf, runRefusal, type VersionedMachine,
 } from '../src/wsl/distro-status.js';
 import type { DistroTools } from '../src/wsl/distro-tools.js';
 import { fakeMachine, fakeWsl } from './fake-machine.js';
 
-const EN: AgentCheck = { language: 'en', skipLogin: false };
+const EN: AgentCheck = { language: 'en', skipClaudeLogin: false };
 const NO_CODEX: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: true }];
 const LOGGED_OUT = 'agent claude is not logged in on wsl:X: run claude inside the distro and log in';
 const FOLDER = '/home/u/site'; // missing on every lane: a stat that fails only as missing refuses nothing
@@ -56,11 +56,62 @@ test('agentOnMachine on a distro: an agent its PATH lacks is agent_unavailable, 
   assert.equal(await agentOnMachine('claude', distro('in'), EN), undefined);
 });
 
-test('codex and copilot on a distro\'s PATH run there, and claude\'s login is not asked for them (#1330)', async () => {
+test('copilot on a distro\'s PATH runs there, and no login is asked for it (#1330)', async () => {
   const calls: string[] = [];
-  const machine = distro('out', calls);
-  assert.deepEqual([await agentOnMachine('codex', machine, EN), await agentOnMachine('copilot', machine, EN)], [undefined, undefined]);
+  assert.equal(await agentOnMachine('copilot', distro('out', calls), EN), undefined);
   assert.deepEqual(calls, []);
+});
+
+const CODEX_CONFIG = '/home/u/.codex/config.toml';
+const NOT_THERE = new MachineError('ENOENT config.toml', { code: 'ENOENT' });
+// wsl:X whose `codex login status` answers as `auth` says; `config`: its config.toml's text, or what reading it fails with
+function codexDistro(auth: 'in' | 'out' | 'hangs', config: string | Error = NOT_THERE, calls: string[] = []): Machine {
+  const exec: Exec = async (file, args) => {
+    calls.push([file, ...args].join(' '));
+    if (auth === 'in') return { stdout: '' };
+    throw Object.assign(new Error('Command failed: codex login status'), auth === 'out' ? { code: 1, stdout: '' } : { killed: true });
+  };
+  const readFile = async (path: string): Promise<string> => {
+    assert.equal(path, CODEX_CONFIG);
+    if (typeof config !== 'string') throw config;
+    return config;
+  };
+  return fakeWsl('X', { agents: ALL_AGENTS, env: {}, exec, fs: { readFile: readFile as unknown as MachineFs['readFile'] }, info: { platform: 'linux', homedir: '/home/u' } });
+}
+
+test('a logged-out codex on a distro is agent_logged_out, naming it and the machine, in both languages; a logged-in one runs (#1331)', async () => {
+  const message = 'agent codex is not logged in on wsl:X: run codex inside the distro and log in';
+  assert.deepEqual(await agentOnMachine('codex', codexDistro('out'), EN), { message, code: AGENT_LOGGED_OUT, agent: 'codex', machine: 'wsl:X' });
+  assert.equal((await agentOnMachine('codex', codexDistro('out'), { ...EN, language: 'pt' }))?.message, 'o agente codex não está logado em wsl:X: rode codex dentro da distro e faça login');
+  const calls: string[] = [];
+  assert.equal(await agentOnMachine('codex', codexDistro('in', NOT_THERE, calls), EN), undefined);
+  assert.deepEqual(calls, ['codex login status']);
+});
+
+test('a chosen Claude account says nothing of codex\'s login, and claude\'s start never asks codex\'s (#1331)', async () => {
+  const chosen = agentCheck({ accounts: { claude: 'work' } }, 'en');
+  assert.equal((await agentOnMachine('codex', codexDistro('out'), chosen))?.code, AGENT_LOGGED_OUT);
+  const calls: string[] = [];
+  assert.equal(await agentOnMachine('claude', distro('in', calls), EN), undefined);
+  assert.deepEqual(calls, ['claude']);
+});
+
+test('a codex with a model provider of the user\'s own needs no login; openai\'s, a commented line, no file or one over the cap still do (#1331)', async () => {
+  const tooLarge = new MachineError('too large', { code: MachineError.TOO_LARGE });
+  const cases: [string | Error, boolean][] = [
+    ['model = "m"\nmodel_provider = "corp"\n', true], ['[profiles.work]\n  model_provider=\'corp\'\n', true], ['model_provider = "openai"\r\n', false],
+    ['# model_provider = "corp"\n', false], ['model = "m"\n', false], [NOT_THERE, false], [tooLarge, false],
+  ];
+  for (const auth of ['out', 'hangs'] as const) {
+    for (const [config, isIn] of cases) assert.equal(await codexLoginOf(codexDistro(auth, config)), isIn, `${auth}: ${String(config)}`);
+  }
+});
+
+test('codex\'s login check carries AUTH_TIMEOUT_MS (#1331)', async () => {
+  const seen: (ExecOptions | undefined)[] = [];
+  const machine = codexDistro('in');
+  assert.equal(await codexLoginOf({ ...machine, ...recording(async () => ({ stdout: '' }), seen) }), true);
+  assert.deepEqual(seen, [{ timeout: AUTH_TIMEOUT_MS }]);
 });
 
 test('agentOnMachine asks no login when a Claude account is selected, nor on local, where a missing agent keeps the not-on-PATH words (#946)', async () => {
@@ -72,7 +123,7 @@ test('agentOnMachine asks no login when a Claude account is selected, nor on loc
   assert.deepEqual(await agentOnMachine('claude', local, EN), { message: 'agent claude is not on PATH: install it, then restart the Hive', code: AGENT_UNAVAILABLE, agent: 'claude', machine: 'local' });
   assert.equal(await agentOnMachine('codex', local, EN), undefined);
   assert.deepEqual(onHost, [], 'local has no login check');
-  assert.deepEqual(agentCheck({ accounts: {} }, 'pt'), { language: 'pt', skipLogin: false });
+  assert.deepEqual(agentCheck({ accounts: {} }, 'pt'), { language: 'pt', skipClaudeLogin: false });
 });
 
 const CHECKS: LoginChecks = { skipClaude: false, skipGh: false, gh: { token: async () => 'a-token', login: async () => 'bia' } };
