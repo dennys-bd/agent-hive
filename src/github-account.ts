@@ -172,6 +172,11 @@ export async function ghEnvOf(account: Pick<GithubAccount, 'selection' | 'select
   return { GH_TOKEN: await account.selected.token() };
 }
 
+/** Every login a gh call of the Hive may go out as, for the report to mask (#1329): the host's, the selected one and each distro's own, whose
+ * name GitHub's refusals carry into the log. '' for one that has none or cannot be asked. */
+export const ghLoginsOf = (account: Pick<GithubAccount, 'machine' | 'selected' | 'selection'>, holderOf: HolderOf): Promise<string[]> =>
+  Promise.all([account.machine, account.selected, ...(account.selection().distros ?? []).map(holderOf)].map((holder) => holder.login().catch(() => '')));
+
 /** An exec whose gh calls follow the selection (#961). A gh call with an env of its own (GhToken's, #960's login, Copilot's limits) and
  * any other file pass through; on the machine's login the options stay as given, so today's calls are byte for byte today's. */
 // base: what the env replaces. The local execFile replaces the whole env, so it gets the daemon's under the selection's; another machine

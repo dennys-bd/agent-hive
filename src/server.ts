@@ -20,7 +20,7 @@ import { createSource, createSources, resolveSources } from './source.js';
 import { awaitDeviceLogin, requestDeviceCode, store as storeGithubLogin, type DeviceCode, type GithubLoginDeps } from './sources/github-auth.js';
 import { createExec } from './exec-path.js';
 import { type Exec as GhExec, gqlFor, selectedGhExec } from './sources/github-gql.js';
-import { createGithubAccount, ghEnvOf, ghMachines, selectionOf, switchSelection, withGhEnv, type GhEnv, type GithubAccount } from './github-account.js';
+import { createGithubAccount, ghEnvOf, ghLoginsOf, ghMachines, selectionOf, switchSelection, withGhEnv, type GhEnv, type GithubAccount } from './github-account.js';
 import { createDistroGhToken, createGhToken, type GhToken } from './github-token.js';
 import { listFilterOptions, listProjects } from './sources/github.js';
 import { branchFor, sessionsOf, taskId, taskLabel, itemSource } from './tasks.js';
@@ -437,11 +437,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   const machineFor: MachineFor = (activity) => machines.for(activity);
   // #1329: a distro's token, one holder per machine kept for the daemon's life, for a host whose gh has no login
   const distroTokens = new Map<MachineId, GhToken>();
-  account.readDistros((machine) => {
+  const distroToken = (machine: MachineId): GhToken => {
     const holder = distroTokens.get(machine) ?? createDistroGhToken({ exec: machineFor({ machine }).exec });
     distroTokens.set(machine, holder);
     return holder;
-  });
+  };
+  account.readDistros(distroToken);
   // The language servers (#780): processes of the Hive, on the console like the runs; the config and state are read per socket
   const lsp = createLspHost({ home, consoleStore, log, machineFor, schemas: createSchemaCatalog(), live: () => (live ? { config: live.runtime.config, state: live.state } : undefined) });
   const treeWatch = deps.treeWatch ?? createTreeWatch({ log, notify: notifyTree });
@@ -1629,7 +1630,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     home, log, version: appVersion, os: () => osLabel(osFacts(process.platform)), platform: process.platform, userHome: homedir(),
     names: () => liveNames({
       live: () => (live === undefined ? undefined : { config: live.runtime.config, state: live.state }),
-      machineFor, credentialsEnv: deps.credentialsEnv, ghLogins: () => Promise.all([account.machine, account.selected].map((holder) => holder.login().catch(() => ''))), machine: machineNames,
+      machineFor, credentialsEnv: deps.credentialsEnv, ghLogins: () => ghLoginsOf(account, distroToken), machine: machineNames,
     }),
   });
 

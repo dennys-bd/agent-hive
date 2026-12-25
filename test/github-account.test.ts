@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { saveGithubCredential } from '../src/credentials.js';
-import { createGithubAccount, defaultGithubToken, ghEnvOf, ghMachines, withGhEnv, NO_TOKEN_MESSAGE, selectionOf, switchSelection, type GithubAccount, type GithubSelection } from '../src/github-account.js';
+import { createGithubAccount, defaultGithubToken, ghEnvOf, ghLoginsOf, ghMachines, withGhEnv, NO_TOKEN_MESSAGE, selectionOf, switchSelection, type GithubAccount, type GithubSelection } from '../src/github-account.js';
 import { NO_GH_TOKEN_MESSAGE, type GhToken } from '../src/github-token.js';
 import type { ExecOptions, MachineExec } from '../src/machine.js';
 import { isNotConnected } from '../src/source-errors.js';
@@ -254,6 +254,13 @@ test('no distro with a login answers the host\'s own message and no login (#1329
   const { account } = onDistros({ host: '', x: '', y: '' }, BOTH);
   await assert.rejects(account.selected.token(), { message: NO_GH_TOKEN_MESSAGE });
   assert.equal(await account.selected.login(), '');
+});
+
+test('ghLoginsOf names the host\'s login and every distro\'s, each failure an empty name, so the report masks them all (#1329)', async () => {
+  const { account } = onDistros({ host: GH, x: X_TOKEN, y: '' }, BOTH);
+  const down: GhToken = { login: async () => { throw new Error('unavailable'); }, token: async () => Y_TOKEN, invalidate: () => undefined };
+  const distros: Record<string, GhToken> = { 'wsl:X': holder('x', () => X_TOKEN, []), 'wsl:Y': down };
+  assert.deepEqual(await ghLoginsOf(account, (machine) => distros[machine]), ['host-user', 'host-user', 'x-user', '']);
 });
 
 test('before the machines exist a host with no login is not connected, which defers the source; with no distro it fails as today (#1329)', async () => {

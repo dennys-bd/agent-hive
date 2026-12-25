@@ -86,7 +86,7 @@ export interface LiveNamesDeps {
   live(): { config: Pick<Config, 'comb' | 'gitlabHosts'>; state: State } | undefined; // undefined in setup mode
   machineFor: Parameters<typeof listRepositories>[2];
   credentialsEnv?: NodeJS.ProcessEnv;
-  ghLogins(): Promise<string[]>; // the host gh's login and the one the Hive reads as, a distro's too (#1329); '' for none
+  ghLogins(): Promise<string[]>; // the host gh's login, the one the Hive reads as and each distro's (#1329); '' for none
   machine(): Pick<KnownNames, 'user' | 'machines'>;
 }
 
