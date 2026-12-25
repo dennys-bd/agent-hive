@@ -66,7 +66,7 @@ test('serveMachine answers unknown_method for a method it does not serve and bad
   const { host, machine: far } = pair();
   serveMachine(far, fakeMachine({ fs: { unlink: async (path) => { calls.push(path); } } }));
   const refused = [
-    ['fs.readLines', ['/a', { maxBytes: 1 }], 'unknown_method'], ['toString', [], 'unknown_method'], ['process', ['node', []], 'unknown_method'],
+    ['fs.readLines', ['/a', { maxBytes: 1 }], 'unknown_method'], ['toString', [], 'unknown_method'], ['process', ['node', []], 'bad_params'],
     ['fs.unlink', [42], 'bad_params'], ['fs.unlink', ['/a', 'extra'], 'bad_params'], ['fs.unlink', { path: '/a' }, 'bad_params'],
     ['fs.readFile', ['/a', {}], 'bad_params'], ['exec', ['git', 'status'], 'bad_params'], ['run', [{ command: 'x' }], 'bad_params'],
     ['watch', ['/a'], 'bad_params'],

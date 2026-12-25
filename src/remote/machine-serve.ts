@@ -8,9 +8,10 @@ import {
   type Stats,
 } from './machine-wire.js';
 import type { Mux, RequestContext } from './protocol.js';
+import { type EndTree, serveProcesses } from './process-serve.js';
 
-type Serve = (machine: Machine, args: unknown[], ctx: RequestContext) => Promise<unknown>;
-type Served = { checks: readonly Check[]; serve: Serve };
+export type Serve = (machine: Machine, args: unknown[], ctx: RequestContext) => Promise<unknown>;
+export type Served = { checks: readonly Check[]; serve: Serve };
 type FsCall = (...args: unknown[]) => Promise<unknown>;
 
 // JSON would cross a Stats or a Dirent without its is*: each crosses as machine-wire.ts encodes it
@@ -68,10 +69,15 @@ const SERVED = new Map<string, Served>([
   ['watch', { checks: CALL_PARAMS.watch, serve: serveWatch }],
 ]);
 
+/** endTree (#1345): what ends a process when its link or its caller is gone; absent, SIGKILL to the process alone. */
+export interface ServeOptions { endTree?: EndTree }
+const endAlone: EndTree = (child) => { child.kill('SIGKILL'); };
+
 /** Answers channel 1 of `mux` with `machine` (#937): the helper (#941) serves its distro's local machine with it. */
-export function serveMachine(mux: Mux, machine: Machine): void {
+export function serveMachine(mux: Mux, machine: Machine, { endTree = endAlone }: ServeOptions = {}): void {
+  const methods = new Map([...SERVED, ...serveProcesses(endTree)]); // a process outlives its request's turn: its table is this mux's own
   mux.onRequest(CHANNEL.machine, async (method, params, ctx) => {
-    const served = SERVED.get(method);
+    const served = methods.get(method);
     if (served === undefined) throw new RemoteError('unknown_method', `the machine serves no ${method.slice(0, MAX_ECHOED_METHOD)}`);
     // checked here, so a bad frame never reaches the machine with undefined arguments
     if (!fitsParams(params, served.checks)) throw new RemoteError('bad_params', `the params of ${method} are not its shape`);
