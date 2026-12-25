@@ -13,7 +13,7 @@ export const READY = 'ready';
 export const STOPPED = 'stopped'; // decision 1: a distro wsl.exe does not list as running
 export const AGENT_UNAVAILABLE = 'agent_unavailable';
 export const AGENT_LOGGED_OUT = 'agent_logged_out';
-const DISTRO_AGENT: AgentId = 'claude'; // decision 5: Codex's and Copilot's runners write home files on the host, which nothing writes in a distro
+export const DISTRO_AGENT: AgentId = 'claude'; // decision 5: Codex's and Copilot's runners write home files on the host, which nothing writes in a distro
 const ROOT = '/'; // a distro's disk always has it: the stat only waits for the helper (decision 6)
 
 /** A distro's machine as the registry builds it (#945): the last hello's WSL version. Any other machine has no such member. */

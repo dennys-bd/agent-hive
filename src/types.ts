@@ -1218,6 +1218,17 @@ export type MachineToolName = ToolName | 'node';
 /** One tool of a machine (#1324). node is a distro's only: the Hive brings its own on the local machine. */
 export interface MachineTool { tool: MachineToolName; available: boolean; version?: string }
 
+/** A login of a machine's own (#1324). account: gh's only, absent when its name could not be read. */
+export interface MachineLogin { loggedIn: boolean; account?: string }
+
+/** What a machine lacks (#1324): what to install, or to log in to. blocking: a workspace there cannot run without it. It only reports. */
+export interface MachineLack {
+  what: MachineToolName | AgentId;
+  kind: 'install' | 'login';
+  level: 'blocking' | 'optional';
+  url: string; // the tool's page
+}
+
 /** An agent on one machine as GET /machines reports it (#946): loggedIn is checked on a distro only, and is absent on local and when a
  *  Claude account is selected (its token rides in the run's env). */
 export interface MachineAgent extends AgentAvailability {

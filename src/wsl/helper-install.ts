@@ -47,6 +47,12 @@ export const PROBE_JS = `const os = require('node:os'); const fs = require('node
 // sh.exe (the Windows lane's fake distro) is denied changing a profile temp folder's permissions, which a real distro never is
 export const INSTALL_LINE = '(umask 077 && mkdir -p "$1") && { chmod 700 "$1" || [ -O "$1" ]; } && cat > "$2.tmp" && { [ "$(wc -c < "$2.tmp")" -eq "$3" ] || { rm -f -- "$2.tmp"; exit 1; }; } && mv -f "$2.tmp" "$2" && for f in "$1"/helper-*.mjs; do [ "$f" = "$2" ] || rm -f -- "$f"; done';
 
+/** Whether a node's version is under what the helper needs; one that is not a version is not known to be old. */
+export const isOldNode = (version: string): boolean => {
+  const major = MAJOR.exec(version)?.[1];
+  return major !== undefined && Number(major) < NODE_MIN_MAJOR;
+};
+
 export type Probe = { folder: string; nodeVersion: string; isInstalled: boolean } | { reason: string };
 
 /** The probe's lines: the node version first, so a node that prints only its version still reads as node_old. */
@@ -55,7 +61,7 @@ export function parseProbe(stdout: string): Probe {
   if (version === undefined) return { reason: NODE_MISSING };
   const major = MAJOR.exec(version)?.[1];
   if (major === undefined) return { reason: HELPER_FAILED };
-  if (Number(major) < NODE_MIN_MAJOR) return { reason: NODE_OLD };
+  if (isOldNode(version)) return { reason: NODE_OLD };
   if (folder === undefined || !folder.endsWith(FOLDER_TAIL) || (installed !== 'yes' && installed !== 'no')) return { reason: HELPER_FAILED };
   return { folder, nodeVersion: version, isInstalled: installed === 'yes' };
 }
