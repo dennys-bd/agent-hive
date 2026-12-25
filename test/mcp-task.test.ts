@@ -14,6 +14,8 @@ import { initialState } from '../src/orchestrator.js';
 import { MCP_DEFAULTS } from '../src/types.js';
 import type { Config, Exec, Item, OptionalTool, Source, State, Task, TaskComment, Worker, Workspace } from '../src/types.js';
 import { fakeFacts } from './fakes.js';
+import { fakeMachine, fakeWsl } from './fake-machine.js';
+import type { MachineFor } from '../src/machine.js';
 import { activityIdOf, withKeptRecord, withLocal, withWork } from './fixtures/work.js';
 
 const ITEM_ID = 'gh:I7';
@@ -116,15 +118,15 @@ const NO_SOURCES: Sources = new Map();
 const APP: Workspace = { name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' };
 // git -C /repo remote get-url origin: the workspace's GitHub origin
 const exec: Exec = async (_file, args) => ({ stdout: args[1] === '/repo' ? 'https://github.com/acme/r.git\n' : '' });
-const configWith = (off: OptionalTool[]): Config =>
-  ({ mcp: { ...MCP_DEFAULTS, off }, comb: { prefix: 'HIVE', sources: [], transitions: [], stages: [], commands: [], hiveSource: true, createIn: 'hive', workspaces: [APP] } }) as unknown as Config;
+const configWith = (off: OptionalTool[], workspace: Workspace = APP): Config =>
+  ({ mcp: { ...MCP_DEFAULTS, off }, comb: { prefix: 'HIVE', sources: [], transitions: [], stages: [], commands: [], hiveSource: true, createIn: 'hive', workspaces: [workspace] } }) as unknown as Config;
 
-async function harness(t: TestContext, state: State, sources: Sources, off: OptionalTool[] = [], ptyId = 'p1'): Promise<Client> {
+async function harness(t: TestContext, state: State, sources: Sources, off: OptionalTool[] = [], ptyId = 'p1', machineFor: MachineFor = () => fakeMachine({ exec }), workspace: Workspace = APP): Promise<Client> {
   const { facts } = fakeFacts();
   const unused = async (): Promise<never> => { throw new Error('unused'); };
   const app = express().use(express.json());
   mountMcp(app, {
-    exec, live: () => ({ state, config: configWith(off), sources }), poll: async () => undefined, dispatch: async () => [],
+    machineFor, live: () => ({ state, config: configWith(off, workspace), sources }), poll: async () => undefined, dispatch: async () => [],
     canClose: () => false, relate: unused, canRelate: () => false, facts, memory: { read: unused, update: unused },
     reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, benchmark: { draft: unused },
   });
@@ -170,4 +172,14 @@ test('mcp.off with hive_task leaves it out of tools/list, and a call gets the SD
   const answer = await call(client);
   assert.equal(answer.isError, true);
   assert.match(answer.text, /Tool hive_task not found/);
+});
+
+test('hive_task reads the repository on the workspace\'s machine, and leaves it out while that machine is unavailable (#1329)', async (t) => {
+  let isDown = false;
+  const distro = fakeWsl('X', { exec, isDown: () => isDown });
+  const machineFor: MachineFor = ({ machine }) => (machine === 'wsl:X' ? distro : fakeMachine({ exec: async () => assert.fail('the host\'s git') }));
+  const client = await harness(t, stateWith([LEAF]), new Map([['gh', { comments: async () => [COMMENT] }]]), [], 'p1', machineFor, { ...APP, machine: 'wsl:X' });
+  assert.deepEqual(JSON.parse((await call(client)).text) as unknown, { task: { ...LEAF_ANSWER, repository: 'acme/r', comments: [COMMENT] } });
+  isDown = true;
+  assert.deepEqual(JSON.parse((await call(client)).text) as unknown, { task: { ...LEAF_ANSWER, comments: [COMMENT] } });
 });

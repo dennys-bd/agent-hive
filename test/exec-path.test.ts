@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentDirs } from '../src/agents/command.js';
-import { createExec, type ExecRunOptions, findExec, resolveExec } from '../src/exec-path.js';
+import { createExec, execFileInput, type ExecRunOptions, findExec, resolveExec } from '../src/exec-path.js';
 import { posixShell, posixShellEnv } from '../src/posix-shell.js';
 import { ptyCommand } from '../src/spawn.js';
 import { tempDir } from './temp-dir.js';
@@ -148,4 +148,27 @@ test('on the Windows lane Git\'s sh.exe -c runs a ptyCommand whose agent is node
   // spawnSync, not execFileSync: the line ends with the trailer's curl, whose failure on the closed port is the exit code
   const ran = spawnSync(posixShell().shell, ['-c', line], { env: { ...process.env, ...posixShellEnv('win32') }, encoding: 'utf8', timeout: 30_000 });
   assert.deepEqual(JSON.parse(ran.stdout), ['a b'], ran.stderr);
+});
+
+const ECHO = 'process.stdin.pipe(process.stdout)';
+const BIG_BODY = 'x'.repeat(2 * 1024 * 1024); // over any pipe buffer, so an unread one is an EPIPE
+
+test('execFileInput writes input to the child\'s stdin and ends it (#1329)', async () => {
+  assert.equal((await execFileInput(process.execPath, ['-e', ECHO], { input: '{"a":1}', timeout: 10_000 })).stdout, '{"a":1}');
+});
+
+test('a child that exits without reading its input fails with its own exit code, and the process survives the EPIPE (#1329)', async () => {
+  await assert.rejects(execFileInput(process.execPath, ['-e', 'process.exit(3)'], { input: BIG_BODY }), (err: unknown) => (err as { code?: unknown }).code === 3);
+  await new Promise((resolve) => setTimeout(resolve, 50)); // the EPIPE lands after the exit: an uncaught one fails the run
+});
+
+test('with no input the options reach execFile as given (#1329)', async () => {
+  const env = { ...process.env, ONLY_1329: 'yes' };
+  assert.equal((await execFileInput(process.execPath, ['-e', 'process.stdout.write(process.env.ONLY_1329 ?? "unset")'], { env })).stdout, 'yes');
+  await assert.rejects(execFileInput(process.execPath, ['-e', 'process.stdout.write("x".repeat(64))'], { maxBuffer: 8 }), /maxBuffer/);
+});
+
+test('createExec\'s own run writes the input too, so the local machine\'s exec does (#1329)', async () => {
+  const exec = createExec({ platform: process.platform, env: process.env, dirsFor: () => [] });
+  assert.equal((await exec(process.execPath, ['-e', ECHO], { input: 'a body', timeout: 10_000 })).stdout, 'a body');
 });

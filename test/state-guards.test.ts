@@ -134,3 +134,12 @@ test('savedApproval keeps an approval\'s merge field by field, and drops the who
     assert.deepEqual(savedApproval({ since, merge: bad }), { approval: { since } }, JSON.stringify(bad));
   }
 });
+
+test('an activity keeps the machine it was born on across a restart, a task\'s and a local one; an id no workspace could have is dropped (#1329)', () => {
+  const task = { id: '00000000-0000-4000-8000-000000000001', kind: 'task', workspace: 'site', slug: 'hive-1-task' };
+  const local = { id: 'local:site', kind: 'local', workspace: 'site' };
+  for (const activity of [task, local]) {
+    assert.deepEqual(loadActivity({ ...activity, machine: 'wsl:X' }), { ...activity, machine: 'wsl:X' });
+    for (const machine of ['ssh:X', 'wsl:', '--exec', 7]) assert.deepEqual(loadActivity({ ...activity, machine }), activity, String(machine));
+  }
+});

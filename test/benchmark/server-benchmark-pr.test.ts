@@ -20,17 +20,17 @@ const BODY_MESSAGE = { error: 'the body must be { branch: string, withSummary: b
 const BRANCH_MESSAGE = { error: 'branch must be a plain branch name' };
 
 // The main config of the fixtures (workspace hive at /work/hive, base develop) with every workspace's benchmarkPrIn set
-const configWith = (via: BenchmarkPrIn): Config => {
+const configWith = (via: BenchmarkPrIn, machine = 'local'): Config => {
   const config = mainConfig();
-  return { ...config, comb: { ...config.comb, workspaces: config.comb.workspaces.map((w) => ({ ...w, benchmarkPrIn: via })) } };
+  return { ...config, comb: { ...config.comb, workspaces: config.comb.workspaces.map((w) => ({ ...w, benchmarkPrIn: via, machine })) } };
 };
 
-interface Options { now?: () => number; answer?: (call: Call) => string | Error; via?: BenchmarkPrIn; gh?: Run; gitlab?: GitlabAccess }
+interface Options { now?: () => number; answer?: (call: Call) => string | Error; via?: BenchmarkPrIn; gh?: Run; gitlab?: GitlabAccess; machine?: string }
 interface Harness { base: string; calls: Call[]; bodies: string[]; lines: string[] }
 
 // The PR routes alone on a bare express app, as server-benchmark-report.test.ts builds its own: git and gh recorded on one list, each PR
 // body read while gh runs
-function routes(t: TestContext, { answer = prAnswers(), via = 'worktree', gh, now = () => NOW, gitlab }: Options = {}): Harness {
+function routes(t: TestContext, { answer = prAnswers(), via = 'worktree', gh, now = () => NOW, gitlab, machine }: Options = {}): Harness {
   const bodies: string[] = [];
   const { run: exec, calls } = fakeRun((call) => {
     if (call.file === 'gh') bodies.push(readFileSync(call.args[call.args.indexOf('--body-file') + 1], 'utf8'));
@@ -39,7 +39,7 @@ function routes(t: TestContext, { answer = prAnswers(), via = 'worktree', gh, no
   const { log, lines } = fakeLog();
   const app = express();
   app.use(express.json());
-  registerBenchmarkPrRoutes(app, { getState: () => stateWith(EXP), getConfig: () => configWith(via), hiveDir: '/hive', exec, gh: gh ?? exec, now, log, gitlabAccess: gitlab ?? (async () => undefined) });
+  registerBenchmarkPrRoutes(app, { getState: () => stateWith(EXP), getConfig: () => configWith(via, machine), hiveDir: '/hive', exec, gh: gh ?? exec, now, log, gitlabAccess: gitlab ?? (async () => undefined) });
   const server = app.listen(0);
   t.after(() => server.close());
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, bodies, lines };
@@ -177,4 +177,12 @@ test('a GitLab origin with no account: the preview and the POST answer 409 no-ac
   assert.deepEqual(await call(h.base, AT), [409, { error: 'no-account', host: 'gitlab.com' }]);
   assert.deepEqual(await post(h.base, AT, OPEN), [409, { error: 'no-account', host: 'gitlab.com' }]);
   assert.deepEqual(h.calls.map(line), ['git -C /work/hive remote get-url origin', 'git -C /work/hive remote get-url origin'], 'no fetch, no push, no gh');
+});
+
+test('a workspace on a distro: the preview and the PR answer 409 machine_remote before any git or gh runs (#1329)', async (t) => {
+  const h = routes(t, { machine: 'wsl:X' });
+  const refused = [409, { error: 'the benchmark runs on this computer only; the workspace is on wsl:X', code: 'machine_remote', machine: 'wsl:X' }];
+  assert.deepEqual(await call(h.base, AT), refused);
+  assert.deepEqual(await post(h.base, AT, { branch: 'feat/x', withSummary: false }), refused);
+  assert.deepEqual(h.calls, []);
 });

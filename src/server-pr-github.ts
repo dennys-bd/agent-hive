@@ -13,8 +13,9 @@ import { commentFromGql, pullFromGql, reviewFromGql } from './read-model/normali
 import type { WriteAnswer } from './read-model/write-answer.js';
 import { aliasOf, prNumber, prRepo } from './pull-requests.js';
 import { parseLineAnchor } from './review-bodies.js';
+import type { GithubClient } from './github-on.js';
 import {
-  answerMerge, CHANGED_MESSAGE, clearSentDrafts, githubRefusal, MERGE_NO_PERMISSION, type MergeHostDeps, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE, PR_ROUTE,
+  answerMerge, boundTo, CHANGED_MESSAGE, clearSentDrafts, githubRefusal, MERGE_NO_PERMISSION, type MergeHostDeps, METHOD_MESSAGE, NOT_OPEN_MESSAGE, OWN_MESSAGE, PR_ROUTE,
   type PrRouteDeps, type PrTarget, prTarget, readPrFile, RERUN_NO_PERMISSION, STALE_MESSAGE, UNKNOWN_THREAD_MESSAGE,
 } from './server-pr.js';
 import { gitlabComment, gitlabEdit, gitlabLineComment, gitlabMerge, gitlabReply, gitlabRerun, gitlabResolve, gitlabReview } from './server-pr-gitlab.js';
@@ -39,10 +40,11 @@ const PR_COMMENT_MESSAGE = `body must be 1 to ${PR_BODY_MAX} characters`;
 const SUBMITTING_MESSAGE = 'a revisão já está sendo enviada';
 
 const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
+type Bound = PrRouteDeps & GithubClient; // a route's deps once its PR is named (#1329)
 
 // The PR as GitHub answers it on this request, open, and at `head` when one is given: never comment on code the page did not show. A lean read
 // (#187): the guards' fields only. Undefined once the refusal is out
-async function openPr(deps: PrRouteDeps, res: Response, url: string, head?: string): Promise<PrGuard | undefined> {
+async function openPr(deps: Bound, res: Response, url: string, head?: string): Promise<PrGuard | undefined> {
   let view: PrGuard;
   try {
     view = parseGuard(await deps.gql(PR_GUARD_QUERY, { url }));
@@ -63,7 +65,7 @@ function closedOrMoved(view: PrGuard, head: string | undefined): Refusal | undef
 
 // A mutation through gh: its data, or undefined once GitHub's refusal is out as the 502 with its message as it came (a missing scope, a merge
 // queue, a moved head), logged too (#849)
-async function mutate(deps: PrRouteDeps, res: Response, url: string, query: string, variables: Record<string, unknown>): Promise<{ data: unknown } | undefined> {
+async function mutate(deps: Bound, res: Response, url: string, query: string, variables: Record<string, unknown>): Promise<{ data: unknown } | undefined> {
   try {
     return { data: await deps.gqlJson(query, variables) };
   } catch (err) {
@@ -111,8 +113,9 @@ function registerCommentRoute(app: Express, deps: PrRouteDeps): void {
     const text = prTextOf(bodyOf(req).text);
     if (!isOid(head) || !anchor || text === undefined) return badRequest(res, COMMENT_MESSAGE);
     if (found.ref.host !== GITHUB_HOST) return gitlabLineComment(deps, res, found, head, anchor, text);
-    const view = await openPr(deps, res, found.url, head);
-    const sent = view && (await mutate(deps, res, found.url, REVIEW_MUTATION, reviewVariables(view.id, head, 'comment', '', [{ anchor, text }])));
+    const on = boundTo(deps, found.url, found.ref);
+    const view = await openPr(on, res, found.url, head);
+    const sent = view && (await mutate(on, res, found.url, REVIEW_MUTATION, reviewVariables(view.id, head, 'comment', '', [{ anchor, text }])));
     if (sent) await doneWith(deps, res, found.url, reviewAnswer(found.url, sent.data));
   });
 }
@@ -129,10 +132,11 @@ async function submitReview(deps: PrRouteDeps, res: Response, found: PrTarget, a
   if (!file) return;
   if (ask.event === 'comment' && file.drafts.length === 0 && ask.body === '') return refuse(res, { status: HTTP_CONFLICT, message: NOTHING_MESSAGE });
   if (found.ref.host !== GITHUB_HOST) return gitlabReview(deps, res, found, ask, file.drafts);
-  const view = await openPr(deps, res, url, ask.head);
+  const on = boundTo(deps, url, found.ref);
+  const view = await openPr(on, res, url, ask.head);
   if (!view) return;
   if (ask.event !== 'comment' && view.author === view.viewer) return badRequest(res, OWN_MESSAGE);
-  const sent = await mutate(deps, res, url, REVIEW_MUTATION, reviewVariables(view.id, ask.head, ask.event, ask.body, file.drafts));
+  const sent = await mutate(on, res, url, REVIEW_MUTATION, reviewVariables(view.id, ask.head, ask.event, ask.body, file.drafts));
   if (!sent) return;
   await storeWriteAnswer(deps, prRepo(url), reviewAnswer(url, sent.data));
   await clearSentDrafts(deps, url, file.drafts);
@@ -161,7 +165,7 @@ function registerReviewRoute(app: Express, deps: PrRouteDeps): void {
 }
 
 // The conversation a route names, one of the PR's as GitHub answers it now; undefined once the refusal is out
-async function threadOn(deps: PrRouteDeps, req: Request, res: Response, url: string): Promise<string | undefined> {
+async function threadOn(deps: Bound, req: Request, res: Response, url: string): Promise<string | undefined> {
   if (!(await openPr(deps, res, url))) return undefined;
   let ids: string[];
   try {
@@ -185,8 +189,9 @@ function registerThreadRoutes(app: Express, deps: PrRouteDeps): void {
     const text = prTextOf(bodyOf(req).text);
     if (text === undefined) return badRequest(res, TEXT_MESSAGE);
     if (found.ref.host !== GITHUB_HOST) return gitlabReply(deps, res, found, String(req.params.thread), text);
-    const thread = await threadOn(deps, req, res, found.url);
-    if (thread !== undefined && (await mutate(deps, res, found.url, REPLY_MUTATION, { thread, body: text }))) done(deps, res, found.url);
+    const on = boundTo(deps, found.url, found.ref);
+    const thread = await threadOn(on, req, res, found.url);
+    if (thread !== undefined && (await mutate(on, res, found.url, REPLY_MUTATION, { thread, body: text }))) done(deps, res, found.url);
   });
   app.post(`${PR_ROUTE}/threads/:thread/resolve`, async (req: Request, res: Response) => {
     const found = await prTarget(deps, req, res, { gitlab: true });
@@ -194,8 +199,9 @@ function registerThreadRoutes(app: Express, deps: PrRouteDeps): void {
     const { resolved } = bodyOf(req);
     if (typeof resolved !== 'boolean') return badRequest(res, RESOLVE_MESSAGE);
     if (found.ref.host !== GITHUB_HOST) return gitlabResolve(deps, res, found, String(req.params.thread), resolved);
-    const thread = await threadOn(deps, req, res, found.url);
-    if (thread !== undefined && (await mutate(deps, res, found.url, resolved ? RESOLVE_MUTATION : UNRESOLVE_MUTATION, { thread }))) done(deps, res, found.url);
+    const on = boundTo(deps, found.url, found.ref);
+    const thread = await threadOn(on, req, res, found.url);
+    if (thread !== undefined && (await mutate(on, res, found.url, resolved ? RESOLVE_MUTATION : UNRESOLVE_MUTATION, { thread }))) done(deps, res, found.url);
   });
 }
 
@@ -208,7 +214,7 @@ function mergeRefusal(view: PrGuard, { method, head }: MergeAsk): Refusal | unde
 }
 
 /** A merge on GitHub (#592, #1240): the guard read now, then the merge at the head asked. A PR GitHub already merged is 'already' (#849). */
-export async function mergeOnGithub(deps: MergeHostDeps, url: string, ask: MergeAsk): Promise<MergeOutcome> {
+export async function mergeOnGithub(deps: Omit<MergeHostDeps, 'github' | 'gitlab'> & GithubClient, url: string, ask: MergeAsk): Promise<MergeOutcome> {
   let what: 'read' | 'write' = 'read';
   try {
     const view = parseGuard(await deps.gql(PR_GUARD_QUERY, { url }));
@@ -230,7 +236,7 @@ export async function mergeOnGithub(deps: MergeHostDeps, url: string, ask: Merge
 
 /** A GitHub PR as an approval's merge decides on it (#1240): the guard, then its merge state and checks in one answer. A check it cannot read throws,
  * so the approval asks again rather than decide without it. */
-export async function readGithubMerge({ gql }: Pick<PrRouteDeps, 'gql'>, url: string): Promise<MergeRead> {
+export async function readGithubMerge({ gql }: Pick<GithubClient, 'gql'>, url: string): Promise<MergeRead> {
   const { state, head, canPush, methods, branch } = parseGuard(await gql(PR_GUARD_QUERY, { url }));
   const guard = { state, head, canPush, methods, ...(branch === undefined ? {} : { branch }) };
   if (state !== 'open') return { ...guard, mergeState: 'unknown' };
@@ -243,7 +249,7 @@ export async function readGithubMerge({ gql }: Pick<PrRouteDeps, 'gql'>, url: st
 }
 
 /** What the approval's list shows of a GitHub PR now (#1240): its commit and the methods its repository allows. */
-export async function githubShown({ gql }: Pick<PrRouteDeps, 'gql'>, url: string): Promise<Pick<MergeRead, 'head' | 'methods'>> {
+export async function githubShown({ gql }: Pick<GithubClient, 'gql'>, url: string): Promise<Pick<MergeRead, 'head' | 'methods'>> {
   const { head, methods } = parseGuard(await gql(PR_GUARD_QUERY, { url }));
   return { head, methods };
 }
@@ -258,7 +264,7 @@ function registerMergeRoute(app: Express, deps: PrRouteDeps): void {
     if (!isMergeMethod(method) || !isOid(head)) return badRequest(res, MERGE_MESSAGE);
     if (found.task !== undefined && mergesPr(activityOf(found.state, found.task.item.itemId), found.url)) return refuse(res, { status: HTTP_CONFLICT, message: MERGING_MESSAGE }); // #1240
     if (found.ref.host !== GITHUB_HOST) return gitlabMerge(deps, res, found, { method, head });
-    await answerMerge(deps, res, found, await mergeOnGithub(deps, found.url, { method, head }));
+    await answerMerge(deps, res, found, await mergeOnGithub(boundTo(deps, found.url, found.ref), found.url, { method, head }));
   });
 }
 
@@ -271,10 +277,11 @@ function registerPageWrites(app: Express, deps: PrRouteDeps): void {
     const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     if (found.ref.host !== GITHUB_HOST) return gitlabEdit(deps, res, found, asked);
-    const view = await openPr(deps, res, found.url);
+    const on = boundTo(deps, found.url, found.ref);
+    const view = await openPr(on, res, found.url);
     if (!view) return;
     if (view.updatedAt !== asked.updatedAt) return refuse(res, { status: HTTP_CONFLICT, message: CHANGED_MESSAGE });
-    const sent = await mutate(deps, res, found.url, EDIT_MUTATION, { pr: view.id, ...asked.edit });
+    const sent = await mutate(on, res, found.url, EDIT_MUTATION, { pr: view.id, ...asked.edit });
     if (sent) await doneWith(deps, res, found.url, prAnswer(found.url, at(sent.data, 'updatePullRequest', 'pullRequest')));
   });
   app.post(`${PR_ROUTE}/comments`, async (req: Request, res: Response) => {
@@ -283,8 +290,9 @@ function registerPageWrites(app: Express, deps: PrRouteDeps): void {
     const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     if (found.ref.host !== GITHUB_HOST) return gitlabComment(deps, res, found, body);
-    const view = await openPr(deps, res, found.url);
-    const sent = view && (await mutate(deps, res, found.url, COMMENT_MUTATION, { pr: view.id, body }));
+    const on = boundTo(deps, found.url, found.ref);
+    const view = await openPr(on, res, found.url);
+    const sent = view && (await mutate(on, res, found.url, COMMENT_MUTATION, { pr: view.id, body }));
     if (sent) await doneWith(deps, res, found.url, commentAnswer(found.url, sent.data));
   });
 }
@@ -295,11 +303,12 @@ function registerRerunRoute(app: Express, deps: PrRouteDeps): void {
     const found = await prTarget(deps, req, res, { gitlab: true });
     if (!found) return;
     if (found.ref.host !== GITHUB_HOST) return gitlabRerun(deps, res, found);
-    if (await openPr(deps, res, found.url) === undefined) return;
+    const on = boundTo(deps, found.url, found.ref);
+    if (await openPr(on, res, found.url) === undefined) return;
     const subject = `pr #${prNumber(found.url)}`;
     let read: ReturnType<typeof parseCi>[number] | undefined;
     try {
-      [read] = parseCi([found.url], await deps.gql(ciQuery([found.url]) ?? ''));
+      [read] = parseCi([found.url], await on.gql(ciQuery([found.url]) ?? ''));
     } catch (err) {
       return githubRefusal(deps, res, err, subject);
     }
@@ -308,7 +317,7 @@ function registerRerunRoute(app: Express, deps: PrRouteDeps): void {
     const runs = [...new Set(read.checks.flatMap((c) => (c.state === 'failure' && c.runId !== undefined ? [c.runId] : [])))];
     for (const runId of runs) {
       try {
-        await deps.gh(['run', 'rerun', String(runId), '--failed', '-R', prRepo(found.url)]);
+        await on.gh(['run', 'rerun', String(runId), '--failed', '-R', prRepo(found.url)]);
       } catch (err) {
         return githubRefusal(deps, res, err, subject, 'write');
       }

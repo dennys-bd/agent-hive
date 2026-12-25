@@ -1,6 +1,7 @@
 // The PR page's changes (#497): what only the host holds of a PR (its diff, its review threads, the compare and the review-request times), read
 // beside the fields the model answers and kept in pull_changes per open PR; GitHub's through gh, a GitLab MR's through its host's account (#1058)
 import { DIFF_MAX_BYTES, DiffTooLarge, parseDiff, withHash } from './diff.js';
+import type { GithubClient, GithubFor } from './github-on.js';
 import type { GitlabApi } from './gitlab/api.js';
 import { GitlabUnreachable, readMrChanges, revalidateMrChanges } from './gitlab/changes.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
@@ -13,12 +14,16 @@ import { REFETCH_COOLDOWN_MS, type RefetchOutcome } from './read-model/loop.js';
 import { GITHUB_HOST, parsePrLink, type PrLink } from './repo-host.js';
 import { type PrPage, type PullChangesRow, sourceLogin } from './read-model/rows.js';
 import { prDataOf, type StoredPr } from './read-model/views.js';
+import type { RepoRef } from './repos/repositories.js';
 import type { Reading, RepoReadModel } from './server-repos.js';
-import type { Exec as GhExec } from './sources/github-gql.js';
-import type { FileDiff, Gql, PrChanges } from './types.js';
+import type { FileDiff, PrChanges } from './types.js';
 
-/** What the changes' reads need (#497); PrRouteDeps carries all of it. gitlab (#1058): a GitLab host's account, which reads an MR's. */
-export interface ChangesDeps { gql: Gql; gh: GhExec; gitlab: GitlabAccess; log: Pick<Logger, 'debug' | 'error'>; prReviews: Pick<PrReviewStore, 'read' | 'update'>; notifyPrReview(url: string): void }
+/** What a read's GitHub half runs on (#1329): the PR's machine's gh, handed with each read. */
+export type ChangesClient = Pick<GithubClient, 'gql' | 'gh'>;
+/** What the reader keeps (#497); PrRouteDeps carries all of it. gitlab (#1058): a GitLab host's account, which reads an MR's. */
+export interface ReaderDeps { gitlab: GitlabAccess; log: Pick<Logger, 'debug' | 'error'>; prReviews: Pick<PrReviewStore, 'read' | 'update'>; notifyPrReview(url: string): void }
+/** What one read works with. */
+export type ChangesDeps = ReaderDeps & ChangesClient;
 
 /** A head that moved twice while the changes were read (#592): the route's 409. */
 export class HeadMoved extends Error {
@@ -64,7 +69,7 @@ async function timesOf(deps: ChangesDeps, url: string, data: StoredPr): Promise<
 
 // The marks whose file changed or left the diff go once the answer is out (#592), broadcast only when some went; a fixed log line, since a
 // JSON error of the file quotes its content
-export async function dropStale(deps: ChangesDeps, url: string, files: FileDiff[]): Promise<void> {
+export async function dropStale(deps: ReaderDeps, url: string, files: FileDiff[]): Promise<void> {
   try {
     const current = await deps.prReviews.read(url);
     if (dropStalePrMarks(current, files) === current) return;
@@ -173,12 +178,13 @@ export function changesOf(stored: Pick<StoredPr, 'reviewRequests'>, row: PullCha
 }
 
 export interface ChangesReader {
-  read(reading: Reading, url: string, fresh: boolean): Promise<{ changes: PrChanges; isLatest(): boolean }>;
-  preload(reading: Reading, url: string): Promise<void>; // #497: the full read, stored; the route's own read when one is in flight
+  read(reading: Reading, url: string, fresh: boolean, client: ChangesClient): Promise<{ changes: PrChanges; isLatest(): boolean }>;
+  preload(reading: Reading, url: string, client: ChangesClient): Promise<void>; // #497: the full read, stored; the route's own read when one is in flight
 }
 
-/** What the preload needs beyond the reader (#497): the model (absent: setup mode or a failed open), whether the Hive lists a repository, the log. */
-export interface PreloadDeps { readModel?: RepoReadModel; isListed(repository: string): Promise<boolean>; log: Pick<Logger, 'debug'> }
+/** What the preload needs beyond the reader (#497): the model (absent: setup mode or a failed open), the ref of a repository the Hive lists,
+ * whose workspace's machine reads a PR no record holds yet (#1329), and the log. */
+export interface PreloadDeps { readModel?: RepoReadModel; listed(repository: string): Promise<RepoRef | undefined>; github: GithubFor; log: Pick<Logger, 'debug'> }
 
 // A moved head's diff (#497): the model refetched first, so the next fields read names the head the diff was read at
 async function movedDiff(deps: ChangesDeps, reading: Reading, url: string): Promise<string> {
@@ -224,12 +230,12 @@ async function revalidate(deps: ChangesDeps, reading: Reading, url: string, late
   }
 }
 
-interface Revalidations { start(reading: Reading, url: string, fresh: boolean): Promise<void>; stamp(url: string): void }
+interface Revalidations { start(deps: ChangesDeps, reading: Reading, url: string, fresh: boolean): Promise<void>; stamp(url: string): void }
 
 // One revalidation per PR in flight, its promise shared, and REFETCH_COOLDOWN_MS from its last start, as the refetch's: reopening a page within
 // it makes no GitHub call. fresh goes past the cooldown, as the refetch's `again`; with one in flight it chains one more run after it (the
 // running one may have read the threads before the write), shared by every fresh read that arrives meanwhile
-function revalidationsOf(deps: ChangesDeps, now: () => number, latestOf: (url: string) => number): Revalidations {
+function revalidationsOf(now: () => number, latestOf: (url: string) => number): Revalidations {
   const inFlight = new Map<string, Promise<void>>();
   const rerun = new Map<string, Promise<void>>();
   const started = new Map<string, number>();
@@ -238,47 +244,47 @@ function revalidationsOf(deps: ChangesDeps, now: () => number, latestOf: (url: s
     for (const [other, start] of started) if (at - start >= REFETCH_COOLDOWN_MS) started.delete(other); // pruned on each call: only the last 10 s
     started.set(url, at);
   };
-  const run = (reading: Reading, url: string): Promise<void> => {
+  const run = (deps: ChangesDeps, reading: Reading, url: string): Promise<void> => {
     const promise = revalidate(deps, reading, url, latestOf).finally(() => { if (inFlight.get(url) === promise) inFlight.delete(url); });
     inFlight.set(url, promise);
     return promise;
   };
-  const chain = (reading: Reading, url: string, after: Promise<void>): Promise<void> => {
+  const chain = (deps: ChangesDeps, reading: Reading, url: string, after: Promise<void>): Promise<void> => {
     const next = after.then(() => {
       rerun.delete(url);
       stamp(url);
-      return run(reading, url);
+      return run(deps, reading, url);
     });
     rerun.set(url, next);
     return next;
   };
   return {
     stamp,
-    start: (reading, url, fresh) => {
+    start: (deps, reading, url, fresh) => {
       const running = inFlight.get(url);
       if (running !== undefined && !fresh) return running;
-      if (running !== undefined) return rerun.get(url) ?? chain(reading, url, running);
+      if (running !== undefined) return rerun.get(url) ?? chain(deps, reading, url, running);
       const last = started.get(url);
       if (!fresh && last !== undefined && now() - last < REFETCH_COOLDOWN_MS) return Promise.resolve();
       stamp(url);
-      return run(reading, url);
+      return run(deps, reading, url);
     },
   };
 }
 
 /** GET …/pulls/:number/changes' reads (#497): a row at the model's head answers at once and is revalidated behind the answer; otherwise the full
  * read, stored when the PR is open. Only the latest read of a PR drops marks. ponytail: one entry per link, never pruned */
-export function changesReaderOf(deps: ChangesDeps, now: () => number = Date.now): ChangesReader {
+export function changesReaderOf(deps: ReaderDeps, now: () => number = Date.now): ChangesReader {
   const latest = new Map<string, number>();
   const latestOf = (url: string): number => latest.get(url) ?? 0;
-  const revalidations = revalidationsOf(deps, now, latestOf);
+  const revalidations = revalidationsOf(now, latestOf);
   // One full read per PR in flight, shared by the route and hive_pr's preload (#497), so the two never read GitHub twice for one head
   const fulls = new Map<string, Promise<{ stored: StoredPr; row: PullChangesRow }>>();
-  const fullRead = (reading: Reading, url: string): Promise<{ stored: StoredPr; row: PullChangesRow }> => {
+  const fullRead = (on: ChangesDeps, reading: Reading, url: string): Promise<{ stored: StoredPr; row: PullChangesRow }> => {
     const running = fulls.get(url);
     if (running !== undefined) return running;
     revalidations.stamp(url); // a full read counts as the PR's last read for the cooldown
-    const promise = readFresh(deps, reading, url).then((read) => {
+    const promise = readFresh(on, reading, url).then((read) => {
       const { repository, number } = linkOf(url);
       reading.model.db.setPrChanges(reading.source, repository, number, read.row); // the table takes only an open PR's
       return read;
@@ -287,8 +293,9 @@ export function changesReaderOf(deps: ChangesDeps, now: () => number = Date.now)
     return promise;
   };
   return {
-    preload: async (reading, url) => { await fullRead(reading, url); },
-    read: async (reading, url, fresh) => {
+    preload: async (reading, url, { gql, gh }) => { await fullRead({ ...deps, gql, gh }, reading, url); },
+    read: async (reading, url, fresh, { gql, gh }) => {
+      const on: ChangesDeps = { ...deps, gql, gh };
       const mine = latestOf(url) + 1;
       latest.set(url, mine);
       const isLatest = (): boolean => latestOf(url) === mine;
@@ -296,10 +303,10 @@ export function changesReaderOf(deps: ChangesDeps, now: () => number = Date.now)
       const page = await pageOf(reading, link);
       const kept = reading.model.db.prChanges(reading.source, link.repository, link.number);
       if (kept !== undefined && kept.head === page.pull?.headSha) {
-        void revalidations.start(reading, url, fresh); // never rejects: revalidate logs its own failure
+        void revalidations.start(on, reading, url, fresh); // never rejects: revalidate logs its own failure
         return { changes: changesOf(prDataOf(page, sourceLogin(reading.source), link.host), kept), isLatest };
       }
-      const { stored, row } = await fullRead(reading, url);
+      const { stored, row } = await fullRead(on, reading, url);
       return { changes: changesOf(stored, row), isLatest };
     },
   };
@@ -320,11 +327,12 @@ export function preloaderOf(deps: PreloadDeps, reader: ChangesReader): (url: str
     try {
       const model = deps.readModel;
       if (model === undefined) return skip('no read model');
-      if (!(await deps.isListed(repository))) return skip('its repository is not listed');
+      const ref = await deps.listed(repository);
+      if (ref === undefined) return skip('its repository is not listed');
       const source = await model.source({ host: GITHUB_HOST }); // hive_pr's preload takes GitHub links only (#1045)
       if (source === undefined) return skip('no GitHub login');
       await model.refetch(repository, number);
-      await reader.preload({ model, source }, url);
+      await reader.preload({ model, source }, url, deps.github(url, ref));
     } catch (err) {
       skip(errorName(err));
     }

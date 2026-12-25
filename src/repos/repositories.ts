@@ -76,8 +76,8 @@ function prRef(url: string, gitlabHosts: readonly string[]): Located | undefined
   return link === undefined || hostKind(link.host, gitlabHosts) === undefined ? undefined : { host: link.host.toLowerCase(), repository: link.repository };
 }
 
-// The workspace a record's PRs belong to (#757): its live activity's; a deleted activity's record has none, so its task's
-function recordWorkspace(config: Pick<Config, 'comb'>, state: Pick<State, 'tasks' | 'activities'>, record: ActivityRecord): string | undefined {
+/** The workspace a record's work ran in: its live activity's, else its task's. Shared with machineOfPr (#1329). */
+export function recordWorkspace(config: Pick<Config, 'comb'>, state: Pick<State, 'tasks' | 'activities'>, record: ActivityRecord): string | undefined {
   const live = state.activities.find((a) => a.id === record.id);
   if (live) return live.workspace;
   const task = state.tasks.find((t) => record.taskIds.includes(t.item.itemId));

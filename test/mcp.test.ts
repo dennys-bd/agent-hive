@@ -27,7 +27,7 @@ import type { RecordInput } from '../src/facts.js';
 import { SECRET_HEADER } from '../src/secret.js';
 import { reviewEventDuring, send } from './review-server.js';
 import { hiveFetch, SECRET } from './secret-client.js';
-import { HOST_PATHS } from './fake-machine.js';
+import { fakeMachine, HOST_PATHS } from './fake-machine.js';
 
 // One worker: the fake source's task runs in it, so its worker is the live one. `later` is a second Comb stage without a prompt.
 const MCP_STAGES = [...STAGES, { name: 'later', from: {} }];
@@ -396,7 +396,7 @@ test('a handler that throws still writes mcp.call with outcome error at error, a
   const app = express().use(express.json());
   const unused = async (): Promise<never> => { throw new Error('unused'); };
   mountMcp(app, {
-    exec: async () => ({ stdout: '' }),
+    machineFor: () => fakeMachine(),
     live: () => ({ state, config: { mcp: MCP_DEFAULTS } as Config, sources: new Map() }), poll: async () => undefined, dispatch: async () => { throw new Error('reducer'); }, canClose: () => false,
     relate: unused, canRelate: () => false,
     reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, facts, memory: { read: unused, update: unused }, benchmark: { draft: unused },

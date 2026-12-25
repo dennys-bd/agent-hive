@@ -1,13 +1,13 @@
 // The distro's helper (#941): the program a distro's node runs as `node wsl-helper.mjs <folder>`, speaking the mux over its stdin and
 // stdout. It serves its own disk and processes on channel 1 and relays hooks on channel 2. Only node: imports may end up under it: the
 // bundle (scripts/build-wsl-helper.mjs) is copied into a distro with no node_modules, so it builds its machine from machine-local-disk.ts.
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { agentsOnPath } from '../agents.js';
+import { execFileInput } from '../exec-path.js';
 import { killTree, treeSpawnOptions } from '../kill-tree.js';
 import { type Machine, type MachineChild, type MachineInfo, type MachinePty, pathsOf } from '../machine.js';
 import { infoOf, localDisk } from '../machine-local-disk.js';
@@ -99,7 +99,7 @@ export const overOwnEnv = (exec: Exec, own: NodeJS.ProcessEnv): Exec => (file, a
  *  env is as whole as execFile's. A process (#1345) leads a group of its own, so the helper's end reaches what it started (endTree). */
 export function helperMachine(info: MachineInfo, env: NodeJS.ProcessEnv = process.env): Machine {
   return {
-    id: LOCAL_MACHINE, ...localDisk(overOwnEnv(promisify(execFile), env)), run: (p) => runDetached({ ...p, env: { ...env, ...p.env } }), watch: localWatch, paths: pathsOf(info.platform),
+    id: LOCAL_MACHINE, ...localDisk(overOwnEnv(execFileInput, env)), run: (p) => runDetached({ ...p, env: { ...env, ...p.env } }), watch: localWatch, paths: pathsOf(info.platform),
     process: (command, args, { cwd, env: added, windowsVerbatimArguments }) =>
       spawn(command, args, { cwd, env: { ...env, ...added }, windowsVerbatimArguments, ...treeSpawnOptions(process.platform) }),
     info: () => info, pty: refusingPty(),

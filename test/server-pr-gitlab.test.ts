@@ -18,6 +18,7 @@ import { closesPath, fakeGitlab, type GitlabCall, type GitlabCiAnswers, GL_HEAD,
 // acme/platform/app on gitlab.com, the lab workspace's origin, read under ana's account through a real loop and a fake GitLab
 const workspace = (name: string): Workspace => ({ name, path: `/code/${name}`, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' });
 const COMB: CombConfig = { prefix: 'HIVE', workspaces: [workspace('lab')], sources: [], flows: [], commands: [], hiveSource: true, createIn: 'lab' };
+const noGh = async (): Promise<never> => assert.fail('gh on a GitLab MR');
 const exec: Exec = async () => ({ stdout: 'https://gitlab.com/acme/platform/app.git\n' });
 const PAGE = '/repositories/gitlab.com/acme%2Fplatform%2Fapp/pulls/7';
 const REST: Record<string, unknown> = { [GL_PROJECT_PATH]: GL_SETTINGS, [closesPath(7)]: [] };
@@ -65,7 +66,9 @@ async function serve(t: TestContext, answers: unknown[], options: ServeOptions =
   const prReviews = { read: async () => review, update: async (_url: string, edit: (file: PrReviewFile) => PrReviewFile) => { review = edit(review); } };
   const deps = {
     requireLive: () => ({ state: options.state ?? initialState(0), runtime: { config: { comb: COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec: options.exec ?? exec }), log: quiet, readModel,
-    prReviews, notifyPrReview: () => undefined, gitlab: async () => (options.account === false ? undefined : api),
+    prReviews, notifyPrReview: () => undefined,
+    github: () => ({ gql: noGh, gqlJson: noGh, gh: noGh }), // an MR never reaches gh
+    gitlab: async () => (options.account === false ? undefined : api),
   } as unknown as PrRouteDeps;
   const app = express();
   registerPrRoutes(app, deps);

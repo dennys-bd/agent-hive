@@ -6,7 +6,7 @@ import { approvalMerges, approvalPrs, isApprovalMerging, MERGING_MESSAGE, pendin
 import { MERGE_METHODS, PrNotFound } from './pr-github.js';
 import { prNumber, prRepo } from './pull-requests.js';
 import { GITHUB_HOST, parsePrLink } from './repo-host.js';
-import { githubFailure, type MergeHostDeps } from './server-pr.js';
+import { boundTo, githubFailure, type MergeHostDeps } from './server-pr.js';
 import { githubShown, mergeOnGithub, readGithubMerge } from './server-pr-github.js';
 import { gitlabShown, mergeOnGitlab, readGitlabMerge } from './server-pr-gitlab.js';
 import type { Refusal } from './server-tasks.js';
@@ -47,7 +47,7 @@ const NOTHING_SHOWN: MergePress = { methods: {}, heads: {} };
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Each PR's host by its link: GitHub's through gh, a GitLab one's through its account. */
+/** Each PR's host by its link: GitHub's through gh on the PR's machine (#1329), a GitLab one's through its account. */
 export function mergeHosts(deps: MergeHostDeps): MergeHosts {
   const linkOf = (url: string): NonNullable<ReturnType<typeof parsePrLink>> => {
     const link = parsePrLink(url);
@@ -59,9 +59,9 @@ export function mergeHosts(deps: MergeHostDeps): MergeHosts {
     return link.host === GITHUB_HOST ? github() : gitlab(link);
   };
   return {
-    read: (url) => on(url, () => readGithubMerge(deps, url), (link) => readGitlabMerge(deps, link, url)),
-    shown: (url) => on(url, () => githubShown(deps, url), (link) => gitlabShown(deps, link)),
-    merge: (url, ask) => on(url, () => mergeOnGithub(deps, url, ask), (link) => mergeOnGitlab(deps, link, url, ask)),
+    read: (url) => on(url, () => readGithubMerge(deps.github(url), url), (link) => readGitlabMerge(deps, link, url)),
+    shown: (url) => on(url, () => githubShown(deps.github(url), url), (link) => gitlabShown(deps, link)),
+    merge: (url, ask) => on(url, () => mergeOnGithub(boundTo(deps, url), url, ask), (link) => mergeOnGitlab(deps, link, url, ask)),
   };
 }
 

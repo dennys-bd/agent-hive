@@ -39,7 +39,7 @@ export interface WslMachineDeps {
   host: Machine;
   ptys: PtyHost; // the daemon's
   hostCwd: string; // where a pty's wsl.exe starts on the host
-  lend(): Promise<string>; // the GitHub token, read per call; rejects when there is none
+  lend(): Promise<Record<string, string>>; // the chosen GitHub account's env (ghEnvOf), read per call; {} with none chosen, so the distro's own gh login answers (#1329)
   log(line: string): void;
   helloTimeoutMs?: number; // HELLO_TIMEOUT_MS; a test's is short
 }
@@ -96,12 +96,12 @@ async function startLive(ctx: StartContext): Promise<Live> {
   }
 }
 
-// Read per call, never held (decision 3); no token is no GH_TOKEN, and the log names its absence, never a value
+// Read per call, never held (decision 3). A chosen account with no stored token lends nothing, and the log says so, never a value
 async function lent(deps: Pick<WslMachineDeps, 'lend' | 'log'>, distro: string): Promise<Record<string, string>> {
   try {
-    return { [GH_TOKEN]: await deps.lend() };
+    return await deps.lend();
   } catch {
-    deps.log(`wsl ${distro}: no GitHub token to lend`);
+    deps.log(`wsl ${distro}: the chosen GitHub account has no token to lend`);
     return {};
   }
 }

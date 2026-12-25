@@ -15,6 +15,7 @@ import type { Config, HiveEvent, Stage, State, Task, Transition, Worker } from '
 import { fakeFacts } from './fakes.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
 import { flowed } from './fixtures/main-flow.js';
+import { fakeMachine } from './fake-machine.js';
 
 // hive_done on a task in a wait checking ci whose only exit is passed (#339). dispatch runs the real reducer, so the test reads what the call left
 const ITEM_ID = 'gh:I1';
@@ -36,7 +37,7 @@ async function harness(t: TestContext, freeSession = true, stages: Stage[] = STA
   const unused = async (): Promise<never> => { throw new Error('unused'); };
   const app = express().use(express.json());
   mountMcp(app, {
-    exec: async () => ({ stdout: '' }), live: () => ({ state, config: { mcp: MCP_DEFAULTS } as Config, sources: new Map() }), poll: async () => undefined,
+    machineFor: () => fakeMachine(), live: () => ({ state, config: { mcp: MCP_DEFAULTS } as Config, sources: new Map() }), poll: async () => undefined,
     dispatch: async (event) => { dispatched.push(event); state = reduce(state, event).state; return []; }, canClose: () => true, relate: unused, canRelate: () => false,
     reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, facts, memory: { read: unused, update: unused }, benchmark: { draft: unused },
   });

@@ -7,12 +7,13 @@ import { answerOpen, type TaskRouteDeps, type Refusal } from './server-tasks.js'
 import { COPY_PENDING_MESSAGE } from './server-sessions.js';
 import { copyTranscript, dropCopiedTranscript, findTranscript } from './transcript.js';
 import { sizeIn, type TerminalSize } from './terminal-wire.js';
-import type { Session, CopySummary, Exec, SessionRef, SessionTarget } from './types.js';
+import type { Session, CopySummary, SessionRef, SessionTarget } from './types.js';
 import { runners } from './agents/registry.js';
 import { cleanTitle } from './usage.js';
 
-type Deps = Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'exec' | 'log' | 'machineFor'>;
-interface Planned { from: SessionRef; to: SessionTarget; source: CopySide; target: CopySide; session: Session; machine: Machine }
+type Deps = Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'log' | 'machineFor'>;
+// sourceMachine, machine: each end's git runs on its own (#1329); the transcript is found and placed on the target's (#161)
+interface Planned { from: SessionRef; to: SessionTarget; source: CopySide; target: CopySide; session: Session; sourceMachine: Machine; machine: Machine }
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
@@ -44,25 +45,29 @@ function plan(machineFor: MachineFor, current: NonNullable<ReturnType<Deps['requ
   if ('status' in found) return found;
   const target = targetSide(current.state, current.runtime.config, to, from, machineFor);
   if ('status' in target) return target;
-  // #161: one machine for both ends, the target activity's; a copy across two machines waits for #130
-  const machine = machineFor(current.state.activities.find((a) => a.id === to.activityId) ?? {});
+  // #161: the transcript stays on one machine, the target activity's; carrying it across two waits for #130
+  const machineOf = (id: string): Machine => machineFor(current.state.activities.find((a) => a.id === id) ?? {});
+  const machine = machineOf(to.activityId);
   if (copyPending(current.state.workers, from.sessionId, runners[found.session.agent].transcriptDir(machine, target.cwd))) return { status: HTTP_CONFLICT, message: COPY_PENDING_MESSAGE };
-  return { from, to, source: found.side, target, session: found.session, machine };
+  return { from, to, source: found.side, target, session: found.session, sourceMachine: machineOf(from.activityId), machine };
 }
 
-async function summarize({ source, target, session, machine }: Planned, exec: Exec): Promise<CopySummary | undefined> {
+const branchesOf = ({ source, target, sourceMachine, machine }: Planned): Promise<[string | null, string | null]> =>
+  Promise.all([source.onDisk ? readBranch(source.cwd, sourceMachine.exec) : null, readBranch(target.cwd, machine.exec)]);
+
+async function summarize(planned: Planned): Promise<CopySummary | undefined> {
+  const { source, target, session, sourceMachine, machine } = planned;
   const transcript = await findTranscript(machine, source.transcriptCwds, session.id, session.agent);
   if (transcript === undefined) return undefined;
-  const [fromBranch, toBranch, changes, messages] = await Promise.all([
-    source.onDisk ? readBranch(source.cwd, exec) : null, readBranch(target.cwd, exec),
-    source.onDisk ? uncommitted(source.cwd, exec) : 0, runners[session.agent].countMessages(machine, transcript),
+  const [[fromBranch, toBranch], changes, messages] = await Promise.all([
+    branchesOf(planned), source.onDisk ? uncommitted(source.cwd, sourceMachine.exec) : 0, runners[session.agent].countMessages(machine, transcript),
   ]);
   return { from: { path: source.cwd, branch: fromBranch }, to: { path: target.cwd, branch: toBranch }, messages, tokens: session.tokens ?? 0, uncommitted: changes };
 }
 
-async function noticeFor({ source, target }: Planned, exec: Exec): Promise<string> {
-  const [fromBranch, toBranch] = await Promise.all([source.onDisk ? readBranch(source.cwd, exec) : null, readBranch(target.cwd, exec)]);
-  return copyNotice(noticeSide(source, fromBranch), noticeSide(target, toBranch));
+async function noticeFor(planned: Planned): Promise<string> {
+  const [fromBranch, toBranch] = await branchesOf(planned);
+  return copyNotice(noticeSide(planned.source, fromBranch), noticeSide(planned.target, toBranch));
 }
 
 // The copy (#587): the transcript where --resume looks, then the dispatch; a dispatch the reducer refused (a race) leaves no stray copy
@@ -77,7 +82,7 @@ async function runCopy(deps: Deps, planned: Planned, body: { name?: unknown; not
   const dir = runners[planned.session.agent].transcriptDir(planned.machine, planned.target.cwd);
   const placed = copied === 'copied' ? dir : undefined; // #933: an agent without a dir answers same: nothing placed, no copyOf mark
   const name = cleanTitle(body.name);
-  const notice = body.notice ? await noticeFor(planned, deps.exec) : undefined;
+  const notice = body.notice ? await noticeFor(planned) : undefined;
   const effects = await deps.dispatch({
     type: 'copySession', from: planned.from, to: planned.to,
     ...(name === undefined ? {} : { name }), ...(notice === undefined ? {} : { notice }), ...(placed === undefined ? {} : { copied: placed }),
@@ -101,7 +106,7 @@ export function registerCopyRoutes(app: Express, deps: Deps): void {
     if ('status' in planned) return refuse(res, planned);
     let summary: CopySummary | undefined;
     try {
-      summary = await summarize(planned, deps.exec);
+      summary = await summarize(planned);
     } catch (err) {
       return failed(deps, res, READ_FAILED, err);
     }

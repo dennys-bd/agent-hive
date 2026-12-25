@@ -45,8 +45,8 @@ export async function loginOf(machine: Pick<Machine, 'exec'>): Promise<boolean> 
   }
 }
 
-/** Whether gh is on the machine's PATH (decision 10): only the binary, since the Hive lends GH_TOKEN to every call on a distro. The login
- *  check's bound, so one stuck distro cannot hold GET /machines. */
+/** Whether gh is on the machine's PATH (decision 10): only the binary. The Hive lends GH_TOKEN to a distro only for a chosen account
+ *  (#1329), so a gh that is here may still be logged out. The login check's bound, so one stuck distro cannot hold GET /machines. */
 export const hasGh = (machine: Pick<Machine, 'exec'>): Promise<boolean> =>
   machine.exec('gh', ['--version'], { timeout: AUTH_TIMEOUT_MS }).then(() => true, () => false);
 

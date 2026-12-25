@@ -6,7 +6,7 @@ import { initialState } from '../src/orchestrator.js';
 import { registerRepoRoutes, type RepoRouteDeps } from '../src/server-repos.js';
 import { ADD_COMMENT, ADD_LABELS, REPO_LABELS, UPDATE_ISSUE } from '../src/repos/github-repo-queries.js';
 import type { CombConfig, Exec, State, Task } from '../src/types.js';
-import { fakeGqlJson } from './fakes.js';
+import { fakeGqlJson, githubOver } from './fakes.js';
 import { fakeMachine } from './fake-machine.js';
 
 const COMB: CombConfig = { prefix: 'HIVE', workspaces: [{ name: 'hive', path: '/code/hive', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: [], flows: [], commands: [], hiveSource: true, createIn: 'hive' };
@@ -15,13 +15,14 @@ const RATE = { limit: 5000, remaining: 4000, resetAt: '2999-01-01T00:00:00Z' };
 type Answer = (query: string, variables: Record<string, unknown>) => unknown;
 
 // The repository routes alone over this state, GitHub answering `answer`; `polls` records every poll. Answers the base URL
-function routes(t: TestContext, answer: Answer, extra: Partial<State> = {}, polls: string[][] = [], poll?: RepoRouteDeps['poll'], errors: string[] = []): string {
+function routes(t: TestContext, answer: Answer, extra: Partial<State> = {}, polls: string[][] = [], poll?: RepoRouteDeps['poll'], errors: string[] = [], over: Partial<RepoRouteDeps> = {}): string {
   const app = express();
   app.use(express.json());
   const state: State = { ...initialState(0), ...extra };
   const deps: RepoRouteDeps = {
-    requireLive: () => ({ state, runtime: { config: { comb: COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec }), gql: fakeGqlJson(answer).gql,
+    requireLive: () => ({ state, runtime: { config: { comb: COMB, gitlabHosts: [] } } }), machineFor: () => fakeMachine({ exec }), githubOn: githubOver(fakeGqlJson(answer).gql),
     poll: poll ?? (async (names) => { polls.push(names); }), log: { error: (message: string) => { errors.push(message); } },
+    ...over,
   };
   registerRepoRoutes(app, deps);
   const server = app.listen(0);
@@ -121,4 +122,22 @@ test('a poll that throws after a write still answers ok, and the failure is logg
 test('an issue number is digits only, no leading zero, at most ten: 1e2, 0x10 and 01 are 400 (#757)', async (t) => {
   const base = routes(t, () => ({ rateLimit: RATE, repository: { issue: { id: 'I_1', updatedAt: U1 } } }));
   for (const bad of ['1e2', '0x10', '01', '12345678901']) assert.equal((await fetch(`${base}/repositories/github.com/acme%2Fhive/issues/${bad}`)).status, 400, bad);
+});
+
+test('an issue write goes through the gh of its repository\'s machine, and that machine\'s low quota never stops the host\'s writes (#1329)', async (t) => {
+  const asked: string[] = [];
+  const [hive] = COMB.workspaces;
+  assert.ok(hive);
+  const comb = { ...COMB, workspaces: [hive, { ...hive, name: 'linux', path: '/home/u/linux', machine: 'wsl:X' as const }] };
+  const base = routes(t, () => ({}), {}, [], undefined, [], {
+    requireLive: () => ({ state: initialState(0), runtime: { config: { comb, gitlabHosts: [] } } }),
+    machineFor: ({ machine }) => fakeMachine({ exec: async () => ({ stdout: `git@github.com:acme/${machine === 'wsl:X' ? 'linux' : 'hive'}.git\n` }) }),
+    githubOn: (machine) => githubOver(async () => {
+      asked.push(machine);
+      return { rateLimit: machine === 'local' ? RATE : { ...RATE, remaining: 499 }, repository: { issue: { id: 'I_12', updatedAt: U1 } } };
+    })(machine),
+  });
+  const commentOn = async (repo: string): Promise<number> => (await post(`${base}/repositories/github.com/acme%2F${repo}/issues/12/comments`, { body: 'one' })).status;
+  assert.deepEqual([await commentOn('linux'), await commentOn('linux'), await commentOn('hive')], [200, 429, 200]);
+  assert.deepEqual(asked, ['wsl:X', 'wsl:X', 'local', 'local']); // each write reads the issue's id, then sends the comment
 });

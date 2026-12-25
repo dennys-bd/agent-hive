@@ -20,10 +20,11 @@ import { NOT_AWAITING_MESSAGE } from './server-approval.js';
 import { accountRefusal, deliveryDeps, type HiveAnswer, hivePreview, mergesToo, writeHive } from './server-decomposition-hive.js';
 import { activityFolders, MISSING_FILE_MESSAGE } from './server-files.js';
 import type { Refusal } from './server-tasks.js';
+import type { GithubOn } from './github-on.js';
 import type { GqlJson } from './sources/github-gql.js';
 import { fetchStatusField, type GithubSourceConfig } from './sources/github.js';
 import { HIVE_SOURCE } from './tasks.js';
-import type { Config, Decomposition, DecompositionPreview, DecompositionSource, Exec, Gql, HiveEvent, Source, SourceConfig, Stage, State, Task } from './types.js';
+import type { Config, Decomposition, DecompositionPreview, DecompositionSource, Gql, HiveEvent, Source, SourceConfig, Stage, State, Task } from './types.js';
 import { flatten } from './flows.js';
 
 const HTTP_BAD_REQUEST = 400;
@@ -53,12 +54,16 @@ export interface DecompositionRouteDeps {
   dispatch(event: HiveEvent): Promise<unknown>; // each step's decompositionIssue, and decompositionPr (#1240)
   approvals: Pick<ApprovalMerger, 'finish'>; // #1240: the stage's end, once everything is written: markEpic (#556), approve or closeTask, the merge first where the stage asks
   latest(): State | undefined; // #783: the state after each hive step's dispatch, which checks the step landed
-  exec: Exec; // git remote get-url origin: a local goal's repository; the file's checkout, and the delivery's status, add, commit and push (#936)
-  gql: GqlJson; // gh api graphql --input -: the Hive's own login, as the issue page's writes (#757)
+  githubOn: GithubOn; // gh api graphql --input - on the goal's machine (#1329), with its login, as the issue page's writes (#757)
   gitlabAccess: GitlabAccess; // #1053: a GitLab host's account: a checkout on GitLab reads its project and opens its merge request with it
   log: Logger; // #702: gh's words for a write that gave up on a transient error; the dialog shows its own copy
   sleep?(ms: number): Promise<void>; // the write's retry wait (#702); absent: a real timer. Tests pass a no-op
 }
+
+/** The deps once the goal's machine is known (#1329): exec, git remote get-url origin (a local goal's repository), the file's checkout and the
+ * delivery's status, add, commit and push (#936); gql, the issues, the statuses and the PR. */
+export type GoalRouteDeps = DecompositionRouteDeps & { exec: Machine['exec']; gql: GqlJson };
+const onMachine = (deps: DecompositionRouteDeps, machine: Machine): GoalRouteDeps => ({ ...deps, exec: machine.exec, gql: deps.githubOn(machine.id).gqlJson });
 
 export type Live = NonNullable<ReturnType<DecompositionRouteDeps['requireLive']>>;
 
@@ -114,7 +119,7 @@ const goalMachine = (deps: DecompositionRouteDeps, current: Live, id: string): M
 
 // The live task awaiting approval, its decomposition.md parsed, and where its issues go: the goal issue's repository, else a local goal's
 // workspace origin (absent when it is not on GitHub)
-async function readGoal(deps: DecompositionRouteDeps, current: Live, activityId: string, machine: Machine): Promise<Goal | Refusal> {
+async function readGoal(deps: GoalRouteDeps, current: Live, activityId: string, machine: Machine): Promise<Goal | Refusal> {
   const target = taskTarget(current.state, activityId);
   if ('status' in target) return target;
   if (!target.activity.approval) return { status: HTTP_CONFLICT, message: NOT_AWAITING_MESSAGE };
@@ -213,7 +218,7 @@ async function sourceChoice(current: Live, goal: Goal, body: unknown): Promise<{
 }
 
 // As the GitHub target reads it: a read error is thrown (a 502), a refused delivery writes nothing, a file git ignores stays local (#741)
-async function shippedOf(deps: DecompositionRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<{ delivery?: Delivery } | Refusal> {
+async function shippedOf(deps: GoalRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<{ delivery?: Delivery } | Refusal> {
   if (recorded[PR_KEY] !== undefined) return {};
   const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
   if ('error' in read) return accountRefusal(read.error); // #1053: no GitLab account is a 409; any other read error is thrown, a 502
@@ -227,7 +232,7 @@ const ownEntry = (config: Pick<Config, 'comb'>, task: Task): SourceConfig | unde
 
 // #832, #1260: a goal's write into its own source, in the spec's order: the checks, the delivery's refusal, the tree through the source, the delivery, then done
 // and the stage's end (#1240)
-async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Goal & { key: string }, d: Decomposition, activityId: string, body: unknown): Promise<SourceAnswer> {
+async function writeSource(deps: GoalRouteDeps, current: Live, goal: Goal & { key: string }, d: Decomposition, activityId: string, body: unknown): Promise<SourceAnswer> {
   const own = ownEntry(current.runtime.config, goal.task);
   const chosen = await sourceChoice(current, goal, body);
   if ('status' in chosen) return chosen;
@@ -260,7 +265,7 @@ async function writeSource(deps: DecompositionRouteDeps, current: Live, goal: Go
 // (#1240, approval-end.ts), past the approve route's guard. An error is a 502 with GitHub's words, and the steps done stay
 async function write(base: DecompositionRouteDeps, current: Live, activityId: string, body: unknown, res: Response): Promise<void> {
   const machine = goalMachine(base, current, activityId);
-  const deps = { ...base, exec: machine.exec }; // the goal's git runs on its machine
+  const deps = onMachine(base, machine); // the goal's git and gh run on its machine
   const goal = await readGoal(deps, current, activityId, machine);
   if ('status' in goal) return refuse(res, goal);
   const tree = pendingTree(goal);
@@ -312,14 +317,14 @@ export function registerDecompositionRoutes(app: Express, deps: DecompositionRou
     if (!current) return;
     try {
       const machine = goalMachine(deps, current, activityParam(req));
-      const on = { ...deps, exec: machine.exec };
+      const on = onMachine(deps, machine);
       const goal = await readGoal(on, current, activityParam(req), machine);
       if ('status' in goal) return refuse(res, goal);
       const recorded = recordedIssues(goal.result);
       // #783: read once, for both targets; nothing once pr is recorded
-      const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file) : undefined;
+      const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(on, current), goal.file) : undefined;
       const name = goal.task.item.source ?? '';
-      const sources = goal.key === undefined ? await sourcesOf(current.runtime.config, deps.gql, goal.task.item.source) : await ownSourceOf(current, name);
+      const sources = goal.key === undefined ? await sourcesOf(current.runtime.config, on.gql, goal.task.item.source) : await ownSourceOf(current, name);
       const shown = preview(goal, sources, deliveryPreview(read, recorded));
       const target = decompositionTarget(goal.result); // #783: answered whatever hiveSource is, so a write under way stays locked
       res.json({ ...shown, ...(target === undefined ? {} : { target }), ...(current.runtime.config.comb.hiveSource ? { hive: hivePreview(current.state, goal, read) } : {}) });

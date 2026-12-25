@@ -16,6 +16,7 @@ import { MCP_DEFAULTS } from '../src/types.js';
 import type { BlockerChange, Config, HiveEvent, State, Task, Worker } from '../src/types.js';
 import { fakeFacts } from './fakes.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
+import { fakeMachine } from './fake-machine.js';
 
 // hive_stop with block (#294) over a fake relate: a ref in `refused` is refused, one in `closed` is written closed, any other is written open
 // and gates the task as relate's itemRead would
@@ -42,7 +43,7 @@ async function harness(t: TestContext, { refused = [], closed = [], canRelate = 
   };
   const app = express().use(express.json());
   mountMcp(app, {
-    exec: async () => ({ stdout: '' }), live: () => ({ state, config: { mcp: MCP_DEFAULTS } as Config, sources: new Map() }), poll: async () => undefined,
+    machineFor: () => fakeMachine(), live: () => ({ state, config: { mcp: MCP_DEFAULTS } as Config, sources: new Map() }), poll: async () => undefined,
     dispatch: async (event) => { dispatched.push(event); return []; }, canClose: () => true, relate: custom ?? relate, canRelate: () => canRelate,
     reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, facts, memory: { read: unused, update: unused }, benchmark: { draft: unused },
   });

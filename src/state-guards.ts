@@ -5,6 +5,7 @@ import { cleanTitle } from './usage.js';
 import { addUsage, localActivityId } from './activities.js';
 import { knownAgent, savedAgent } from './agents.js';
 import { savedLaunch } from './launch-pick.js';
+import { machineQuery } from './config-machines.js';
 import { savedCopies, savedDocuments } from './document-guards.js';
 import { AGENT_IDS, APPROVAL_PR_STATES, type ApprovalMergePr, FEEDBACK_MAX, MERGE_REFUSALS, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd, type MemberReason, type SourceTree, type TreeMember } from './types.js';
 
@@ -360,9 +361,11 @@ export function loadActivity(value: unknown): Activity | undefined {
   if (!isJsonObject(value)) return undefined;
   const { id, kind, workspace, slug } = value;
   if (typeof id !== 'string' || typeof workspace !== 'string') return undefined;
-  if (kind === 'local') return id === localActivityId(workspace) ? { id, kind, workspace } : undefined;
+  const machine = machineQuery(value.machine); // #1329: frozen at the birth, so a restart never moves a distro's work to the host; it reaches wsl.exe's argv
+  const born = machine === undefined ? {} : { machine };
+  if (kind === 'local') return id === localActivityId(workspace) ? { id, kind, workspace, ...born } : undefined;
   if (kind !== 'task' || !isUuid(id) || typeof slug !== 'string' || !SLUG.test(slug)) return undefined;
-  return { id, kind, workspace, slug, ...savedWork(value) };
+  return { id, kind, workspace, slug, ...born, ...savedWork(value) };
 }
 
 /** A saved record (#629): an id, its tasks' item ids and the record's fields in their written shapes. */

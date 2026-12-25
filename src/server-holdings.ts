@@ -2,11 +2,12 @@ import type { Express, Request, Response } from 'express';
 import { activityOf, recordOf, taskOfActivity, workersIn } from './activities.js';
 import { workspaceByName } from './config.js';
 import { UNKNOWN_WORKSPACE_MESSAGE } from './server-memory.js';
-import { pathsOf } from './machine.js';
-import { localFs } from './machine-local-fs.js';
+import type { Machine } from './machine.js';
+import { machineRefusal, unavailableRefusal } from './machines.js';
+import { refuse } from './server-tasks.js';
 import { workspaceRows, type WorktreeRouteDeps } from './server-worktrees.js';
 import { removalBlocker, taskId, taskLabel } from './tasks.js';
-import type { Activity, Exec, HeldActivity, HoldingBlocker, State, Task, TaskPr, UnmergedBranch, Workspace, WorkspaceHoldings, WorktreeRow } from './types.js';
+import type { Activity, HeldActivity, HoldingBlocker, State, Task, TaskPr, UnmergedBranch, Workspace, WorkspaceHoldings, WorktreeRow } from './types.js';
 import { wordsOf } from './worktree.js';
 import { mergedByPr, refuseUnmerged } from './worktree-remove.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
@@ -48,21 +49,22 @@ export const isRunningIn = (state: Pick<State, 'workers' | 'activities'>, name: 
 const HTTP_NOT_FOUND = 404;
 const HTTP_SERVER_ERROR = 500;
 
-/** #1053: gitlabHosts, the live config's at each request; gitlabAccess, a GitLab host's account for a merged MR. */
-export type HoldingsRouteDeps = Pick<WorktreeRouteDeps, 'log' | 'requireLive'> & { exec: Exec; gitlabHosts(): readonly string[]; gitlabAccess: GitlabAccess };
+/** machineFor (#1329): the workspace's, whose git, gh and disk answer. #1053: gitlabHosts, the live config's at each request; gitlabAccess, a
+ *  GitLab host's account for a merged MR. */
+export type HoldingsRouteDeps = Pick<WorktreeRouteDeps, 'log' | 'requireLive' | 'machineFor'> & { gitlabHosts(): readonly string[]; gitlabAccess: GitlabAccess };
 
 // Decision 1: what delete activity would refuse. refuseUnmerged's rule (the upstream, or HEAD), then the PRs for a squash merge; a refusal
 // that is not unmerged is git failing, the route's 500. #1053: a host with no account only logs, and the row stays
-async function unmergedOf(repo: string, row: WorktreeRow, prs: readonly TaskPr[], { exec, log, gitlabHosts, gitlabAccess }: HoldingsRouteDeps): Promise<UnmergedBranch[]> {
+async function unmergedOf(machine: Machine, repo: string, row: WorktreeRow, prs: readonly TaskPr[], { log, gitlabHosts, gitlabAccess }: HoldingsRouteDeps): Promise<UnmergedBranch[]> {
   const { branch } = row;
   if (branch === null) return []; // detached: no branch to refuse
   try {
-    await refuseUnmerged({ exec }, repo, branch);
+    await refuseUnmerged(machine, repo, branch);
     return [];
   } catch (err) {
     const refusal = err instanceof RemovalRefusal ? err.refusal : undefined;
     if (refusal?.reason !== 'unmerged') throw err;
-    const { tip } = await mergedByPr({ exec }, repo, branch, prs, { gitlabHosts: gitlabHosts(), gitlabAccess }, log);
+    const { tip } = await mergedByPr(machine, repo, branch, prs, { gitlabHosts: gitlabHosts(), gitlabAccess }, log);
     return tip === undefined ? [{ slug: row.slug, branch, target: refusal.target }] : [];
   }
 }
@@ -71,16 +73,16 @@ async function unmergedOf(repo: string, row: WorktreeRow, prs: readonly TaskPr[]
 const prsOfRow = (state: Pick<State, 'activityRecords'>, row: WorktreeRow): readonly TaskPr[] =>
   (row.task === undefined ? [] : recordOf(state, row.task.activityId)?.prs ?? []);
 
-async function holdingsOf(workspace: Workspace, state: State, deps: HoldingsRouteDeps): Promise<WorkspaceHoldings> {
-  const worktrees = await workspaceRows({ exec: deps.exec, fs: localFs, paths: pathsOf(process.platform) }, workspace, state); // decision 7: GET /worktrees' rows; the holdings read runs on the host's git and disk
-  const branches = await Promise.all(worktrees.map((row) => unmergedOf(workspace.path, row, prsOfRow(state, row), deps))); // the listing's order
+async function holdingsOf(machine: Machine, workspace: Workspace, state: State, deps: HoldingsRouteDeps): Promise<WorkspaceHoldings> {
+  const worktrees = await workspaceRows(machine, workspace, state); // decision 7: GET /worktrees' rows
+  const branches = await Promise.all(worktrees.map((row) => unmergedOf(machine, workspace.path, row, prsOfRow(state, row), deps))); // the listing's order
   const { name } = workspace;
   return { activities: heldActivities(state, name), worktrees, branches: branches.flat(), tasks: heldTasks(state, name), running: isRunningIn(state, name) };
 }
 
 /** GET /workspaces/:name/holdings (#750): what a saved workspace still holds, for its removal dialog (#751), read from the state and git on
- * demand, never kept. Any git failure is a 500 `unexpected` with git's words in hive.log (#660's rule); a failing gh read only counts as
- * not merged. */
+ * its machine (#1329) on demand, never kept. A machine that cannot be reached is a 409; any other git failure is a 500 `unexpected` with git's
+ * words in hive.log (#660's rule); a failing gh read only counts as not merged. */
 export function registerHoldingsRoute(app: Express, deps: HoldingsRouteDeps): void {
   app.get('/workspaces/:name/holdings', async (req: Request, res: Response) => {
     const current = deps.requireLive(res);
@@ -88,9 +90,14 @@ export function registerHoldingsRoute(app: Express, deps: HoldingsRouteDeps): vo
     const name = String(req.params.name);
     const workspace = workspaceByName(current.runtime.config, name); // a name from the URL is only looked up, never a path (#179)
     if (!workspace) return void res.status(HTTP_NOT_FOUND).json({ error: UNKNOWN_WORKSPACE_MESSAGE });
+    const machine = deps.machineFor(workspace);
+    const unreachable = await machineRefusal(machine, workspace.path); // #1329: a stopped distro is its own 409, never git's 500
+    if (unreachable) return refuse(res, unreachable);
     try {
-      res.json(await holdingsOf(workspace, current.state, deps));
+      res.json(await holdingsOf(machine, workspace, current.state, deps));
     } catch (err) {
+      const stopped = unavailableRefusal(err, machine.id); // it stopped during the read
+      if (stopped) return refuse(res, stopped);
       deps.log.error(`holdings ${name}: ${wordsOf(err)}`);
       res.status(HTTP_SERVER_ERROR).json({ error: UNEXPECTED });
     }

@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
+import { toast } from '@/lib/toast';
 import { AT, fakePrHive, type FakePrHive, prCalls, prData, renderPage, ROUTE } from './pr-harness';
 
 let hive: FakePrHive;
@@ -41,6 +42,21 @@ test('a 409 says the PR changed, reads it again and keeps the draft in the field
   expect(await screen.findByText('o PR mudou no GitHub; recarregado, seu texto foi mantido')).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'título' })).toHaveValue('The PR again');
   await waitFor(() => expect(reads()).toBe(2));
+});
+
+test('a 409 of the PR\'s stopped machine says so, never that the PR changed, and keeps the draft (#1329)', async () => {
+  const user = userEvent.setup();
+  const failed = vi.spyOn(toast, 'error');
+  hive.answers[`POST ${ROUTE}`] = { status: 409, body: { error: 'machine wsl:X is unavailable: stopped', code: 'machine_unavailable' } };
+  renderPage();
+  await screen.findByRole('heading', { name: 'The PR' });
+  await user.click(screen.getAllByRole('button', { name: 'editar' })[0]);
+  await user.type(screen.getByRole('textbox', { name: 'título' }), ' again');
+  await user.click(screen.getByRole('button', { name: 'salvar' }));
+  await waitFor(() => expect(failed).toHaveBeenCalledWith('machine wsl:X is unavailable: stopped'));
+  expect(screen.queryByText('o PR mudou no GitHub; recarregado, seu texto foi mantido')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'título' })).toHaveValue('The PR again');
+  expect(reads()).toBe(1);
 });
 
 test('a refresh with a newer updatedAt while a draft is open does not re-arm the save: it goes with the updatedAt the edit started on, so GitHub can 409 (#758)', async () => {
