@@ -99,6 +99,8 @@ import { registerForkRoutes } from './server-fork.js';
 import { registerCopilotTrustRoute } from './server-copilot-trust.js';
 import { registerNestedRoute } from './server-nested.js';
 import { registerMachineRoutes } from './server-machines.js';
+import { createWingetJobs, findWinget, isFound } from './machine-local-winget.js';
+import { registerInstallRoutes, type WingetHost } from './server-installs.js';
 import { registerRepoRoutes } from './server-repos.js';
 import { accessFor, gitlabSourceOf, type ReadAccess } from './read-model/access.js';
 import type { ReadModel, SyncKind } from './read-model/db.js';
@@ -188,7 +190,7 @@ import {
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
-  type MachineId,
+  type MachineId, type MachineInstallEvent,
 } from './types.js';
 import { flatten } from './flows.js';
 
@@ -255,6 +257,7 @@ export interface ServerDeps {
   benchmarkSeams?: { evaluateRun?: BenchEvaluatorDeps['evaluateRun']; io?: BenchRunnerDeps['io'] }; // #1201: tests hold a run's evaluation or an experiment's loop open
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
   findShell?: FindShell; // #1319: tests inject a Windows without Git for Windows; the default is findPosixShell
+  winget?: WingetHost; // #1337: tests inject a Windows with a fake winget; the default looks on this machine
   isStopped?: IsStopped; // #1320: tests inject a stopped distro; the default asks wsl.exe on win32
   keepAwakeSpawn?: KeepAwakeSpawn; // #226: the keep-awake child's spawn; tests inject a fake, the default starts caffeinate / systemd-inhibit
   /** The Hive's own reading of the plan limits; absent (every test) means it never reads. main.ts / run.ts inject the real one. */
@@ -539,6 +542,18 @@ export function createServer(deps: ServerDeps): HiveServer {
       }
     });
   };
+  // #1337: the Windows installs. A job's end looks at the machine again as a check does: the lists, the gh login held, the files that wait for a shell
+  const wingetHost: WingetHost = deps.winget ?? { platform: process.platform, find: () => findWinget(process.platform, process.env) };
+  const installs = createWingetJobs({
+    find: wingetHost.find, platform: process.platform, env: () => withoutHiveEnv(process.env), log,
+    onState: (tool, state) => notifyMachineInstall({ machine: LOCAL_MACHINE, tool, state }),
+    settle: async (tool) => {
+      const lists = await detected.redetect();
+      account.machine.invalidate();
+      await writeLateShell();
+      return isFound(tool, lists, findShell() !== undefined);
+    },
+  });
   // Answers the install, awaited by the boot so no pty spawns before the shims exist; it never rejects
   const startSemaphores = (config: Config): Promise<void> => {
     semaphores?.stop();
@@ -644,6 +659,12 @@ export function createServer(deps: ServerDeps): HiveServer {
     const data = `event: editorInstall\ndata: ${JSON.stringify(event)}\n\n`;
     for (const res of clients) res.write(data);
     if (live !== undefined && settles(event)) void workerLsp.write(live.runtime.config);
+  }
+
+  // An install through winget changed (#1337): a named event, as editorInstall
+  function notifyMachineInstall(event: MachineInstallEvent): void {
+    const data = `event: machineInstall\ndata: ${JSON.stringify(event)}\n\n`;
+    for (const res of clients) res.write(data);
   }
 
   // A task the reduction dropped from the State takes its review file with it (#591), whatever route or rule dropped it, a stage change aside
@@ -1667,8 +1688,9 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerMachineRoutes(app, {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
     ghOf: (machine) => (machine === LOCAL_MACHINE ? account.machine : distroToken(machine)),
-    language: () => effectiveLanguage(), onDetected: writeLateShell,
+    language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
   });
+  registerInstallRoutes(app, { platform: wingetHost.platform, jobs: installs, language: () => effectiveLanguage() }); // #1337: in setup mode too, as GET /machines
   // POST /report (#736): also in setup mode; the names it masks are read on each request
   registerReportRoutes(app, {
     home, log, version: appVersion, os: () => osLabel(osFacts(process.platform)), platform: process.platform, userHome: homedir(),
@@ -1814,6 +1836,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     githubFlow?.controller.abort(); // a pending login is not a child process; without this it would poll GitHub to expiry after shutdown
     claudeAdd.close(); // #955: a pending setup-token is a child process; it never outlives the daemon
     await githubAdd.close(); // #960: a pending gh is a child process, and its scratch dir holds what gh wrote
+    installs.close(); // #1337: a running winget is a child process; it never outlives the daemon
     // Every stop path is a Quit (#283): POST /stop (its onStop calls this), SIGTERM and SIGINT (run.ts) and the embedded close. Saved before
     // the kills, so their exits are ignored and the next boot resumes the tasks in flight instead of reporting a crash. Once: a second close()
     // finds cleanStop already set.

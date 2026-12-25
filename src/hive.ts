@@ -48,7 +48,7 @@ export interface BootedHive {
 /** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251); the rest of the picked ones only the
  * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh, a Windows without Git, #1319, a host with no
  * login, #1329). */
-export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory' | 'findShell' | 'exec' | 'machines' | 'githubAccount'> {
+export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory' | 'findShell' | 'exec' | 'machines' | 'githubAccount' | 'winget'> {
   locale?: string; // Electron's app.getLocale(); absent (run.js) → the Node process locale
 }
 

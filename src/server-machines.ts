@@ -29,6 +29,7 @@ export interface MachineRouteDeps {
   ghOf(machine: MachineId): GhToken; // the machine's own gh login. A distro's is made on the first ask, so only a distro that is read is asked
   language(): Language; // a refusal's words
   onDetected(): Promise<void>; // after a detection the person asked for (#1337): a Git found since lets the home's waiting files be written
+  hasWinget(): boolean; // asked on win32 only (#1337)
 }
 
 // What a workspace on the machine needs of it, over what was read
@@ -62,7 +63,7 @@ export async function machinesAnswer(deps: MachineRouteDeps, check?: { machine?:
     return distroStatus(machine, checksOf(id)).catch(() => ({ id, status: HELPER_FAILED }));
   };
   const listed = distros.map(async (distro) => wholeOf(deps, config, await readingOf(distro)));
-  return { machines: await Promise.all([local, ...listed]), ...facts };
+  return { machines: await Promise.all([local, ...listed]), ...facts, winget: deps.hasWinget() };
 }
 
 // Why the machine a check names cannot be read, from a fresh listing; undefined for none and for local, which every check reads
