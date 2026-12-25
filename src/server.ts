@@ -515,6 +515,30 @@ export function createServer(deps: ServerDeps): HiveServer {
     shimsInstall = shimsInstall.then(() => installCommandShims(home, config, config.language ?? systemLanguage, shimInstall(process.platform, findShell()))).then(() => undefined, (err: unknown) => { log.error(`command shims: ${errorMessage(err)}`); });
     return shimsInstall;
   };
+  // #1319, #1337: the home's shims and shell init need a shell. isShellAwaited: the last write had none, so the first detection that finds one
+  // writes them. One lookup per write, so the flag says what the files were written with
+  let isShellAwaited = false;
+  const writeHome = async (config: Config, port: number): ReturnType<typeof prepareHome> => {
+    const shell = findShell();
+    const written = await prepareHome(home, port, Object.values(runners), config.mcp.off, config.claudePlanSidebar, () => shell); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
+    isShellAwaited = shell === undefined;
+    return written;
+  };
+  // Never rejects. On the settings chain, with the config read inside it, so it never crosses a save; with no config the first save writes them.
+  // Only the files: a whole activation would render the plugins again and dispatch
+  const writeLateShell = async (): Promise<void> => {
+    if (!isShellAwaited || findShell() === undefined) return;
+    await queueSave(async () => {
+      if (live === undefined || closing || !isShellAwaited) return;
+      const { config, port } = live.runtime;
+      try {
+        await writeHome(config, port);
+        await installShims(config);
+      } catch (err) {
+        log.error(`home: the shims were not written: ${errorMessage(err)}`); // still awaited: the next detection tries again
+      }
+    });
+  };
   // Answers the install, awaited by the boot so no pty spawns before the shims exist; it never rejects
   const startSemaphores = (config: Config): Promise<void> => {
     semaphores?.stop();
@@ -1090,7 +1114,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   async function activate(config: Config, sources: Map<string, Source>): Promise<Runtime> {
     if (boundPort === undefined) throw new Error('listen() precisa executar antes de configure()');
     const port = boundPort;
-    const { hooksPath, promptsDir, protocol } = await prepareHome(home, port, Object.values(runners), config.mcp.off, config.claudePlanSidebar, findShell); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
+    const { hooksPath, promptsDir, protocol } = await writeHome(config, port);
     activating = config; // #621: the protocol render reads this config's values
     try {
       await writeMemoryProtocols(memory, config, log); // #797: each workspace's protocol files, its memory under the protocol, before any run reads them
@@ -1643,7 +1667,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerMachineRoutes(app, {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
     ghOf: (machine) => (machine === LOCAL_MACHINE ? account.machine : distroToken(machine)),
-    language: () => effectiveLanguage(),
+    language: () => effectiveLanguage(), onDetected: writeLateShell,
   });
   // POST /report (#736): also in setup mode; the names it masks are read on each request
   registerReportRoutes(app, {

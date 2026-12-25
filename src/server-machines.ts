@@ -28,6 +28,7 @@ export interface MachineRouteDeps {
   detected: Detected; // the local machine's lists, the ones GET /settings answers
   ghOf(machine: MachineId): GhToken; // the machine's own gh login. A distro's is made on the first ask, so only a distro that is read is asked
   language(): Language; // a refusal's words
+  onDetected(): Promise<void>; // after a detection the person asked for (#1337): a Git found since lets the home's waiting files be written
 }
 
 // What a workspace on the machine needs of it, over what was read
@@ -90,6 +91,7 @@ export function registerMachineRoutes(app: Express, deps: MachineRouteDeps): voi
       return;
     }
     await deps.detected.recheck();
+    await deps.onDetected();
     res.json(await machinesAnswer(deps, typeof machine === 'string' ? { machine } : {}));
   });
 }

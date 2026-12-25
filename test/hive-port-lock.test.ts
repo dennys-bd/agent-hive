@@ -7,13 +7,13 @@ import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import { acquireLock, readDaemonPort, readDaemonSecret, readLockPid, releaseLock, removeDaemonSecret, writeDaemonPort } from '../src/daemon-files.js';
 import { bootHive } from '../src/hive.js';
-import { createFindShell, type FindShell } from '../src/posix-shell.js';
 import { pwshQuote } from '../src/pwsh-quote.js';
 import { SECRET_HEADER } from '../src/secret.js';
 import { combConfig, getFreePort, LOCAL_STAGES, tempHive } from './fakes.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
 import { fixedDetected } from './fixtures/detected.js';
+import { GIT_SH, lateGit } from './fixtures/late-git.js';
 
 // The daemon's port and lock in its home (#466), through the real boot: a Comb with no source on a temp git repo, zero workers, no gh, no claude.
 async function hiveWithConfig(t: AfterHost, extra: Record<string, unknown> = {}): Promise<{ home: string; repo: string }> {
@@ -153,15 +153,6 @@ test('bootHive hands the server the secret it wrote: a request with hive.secret\
   assert.equal((await fetch(url)).status, 403);
 });
 
-// #1319: a Windows whose Git for Windows appears while the Hive runs, on any OS
-const GIT_SH = 'C:\\Program Files\\Git\\bin\\sh.exe';
-function lateGit(): { findShell: FindShell; install(): void } {
-  let isInstalled = false;
-  const findShell = createFindShell('win32', {
-    gitExecPath: () => (isInstalled ? 'C:/Program Files/Git/mingw64/libexec/git-core' : undefined), exists: (path) => path === GIT_SH,
-  });
-  return { findShell, install: () => { isInstalled = true; } };
-}
 const localMachineOf = async (home: string, port: number): Promise<{ id?: string; status?: string } | undefined> => {
   const res = await fetch(`http://127.0.0.1:${port}/machines`, { headers: { [SECRET_HEADER]: readDaemonSecret(home) ?? '' } });
   assert.equal(res.status, 200);
