@@ -199,6 +199,14 @@ test('a half-typed UNC path is not called wrong, and is placed when the field is
   expect(folder()).toHaveValue('/home/me/api');
 });
 
+test('while a UNC path is typed the remotes are read with the path it has in the distro, never the UNC one', async () => {
+  const user = await openNew();
+  await user.type(folder(), UNC);
+  const reads = fetchMock.mock.calls.map(([url]) => new URL(String(url), 'http://hive')).filter((url) => url.pathname === '/settings/remotes').map((url) => Object.fromEntries(url.searchParams));
+  expect(reads).toContainEqual({ path: '/home/me/api', machine: 'wsl:Ubuntu' });
+  expect(reads.filter(({ path, machine }) => machine !== 'local' && path!.startsWith('\\\\'))).toEqual([]);
+});
+
 test('a pick places its folder, names an unnamed row and keeps an edit made while the dialog was open', async () => {
   let picked: (path: string) => void = () => {};
   vi.stubGlobal('hive', { chooseFolder: () => new Promise<string>((resolve) => { picked = resolve; }) });

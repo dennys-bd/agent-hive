@@ -18,7 +18,7 @@ import { type SavedWorkspace, useWorkspaceRows, type WorkspaceRows } from '@/hoo
 import type { WorkspaceDraft } from '@/lib/settings-form';
 import { settingAnchor } from '@/lib/settings-search';
 import { nestedPaths, oldSetupPath } from '@/lib/settings-nested';
-import { machineOf } from '@/lib/workspace-row';
+import { machineOf, placed } from '@/lib/workspace-row';
 import type { State } from '../../../types';
 
 interface WorkspacesEditorProps { workspaces: WorkspaceDraft[]; saved: readonly SavedWorkspace[]; state?: State; onChange(workspaces: WorkspaceDraft[]): void; onCapSaved(workspace: string, cap: number): void }
@@ -97,7 +97,8 @@ function WorkspaceCard({ row, n, rows, canRemove, saved, state, onCapSaved }: Wo
   const flagId = `${id}-old-setup`;
   const linesId = `${id}-lines`;
   const oldSetup = oldSetupPath(row.setup, nestedPaths(row)); // #653: a step that would now fail; saving stays allowed
-  const placedRow = { ...row, machine: machineOf(row, facts) }; // the folder's reads go to the machine the card shows
+  // the folder's reads go to the machine the card shows, with the path it has there: a UNC path still being typed is none inside its distro
+  const placedRow = { ...placed(row, undefined, facts), machine: machineOf(row, facts) };
   // the line's button goes with its line: the switch it turned takes the focus
   const turnOn = (): void => { rows.turn(row.id, true); switchRef.current?.focus(); };
   return (
