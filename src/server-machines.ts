@@ -4,7 +4,8 @@
 import type { Express, Request, Response } from 'express';
 import type { Machines } from './machine.js';
 import { type AccountsConfig, type MachinesAnswer, type MachineStatus, WSL_MACHINE_PREFIX } from './types.js';
-import { distroStatus, localStatus, STOPPED, type VersionedMachine } from './wsl/distro-status.js';
+import { distroStatus, localStatus, type VersionedMachine } from './wsl/distro-status.js';
+import { STOPPED } from './wsl/stopped.js';
 import { HELPER_FAILED } from './wsl/helper-install.js';
 import { listDistros, type WslDeps } from './wsl/wsl-exe.js';
 import { wslHost } from './wsl/wsl-host.js';

@@ -10,7 +10,6 @@ import { HELPER_FAILED } from './helper-install.js';
 
 export const AUTH_TIMEOUT_MS = 15_000; // decision 3: a claude auth status that hangs reads as logged out instead of holding the start
 export const READY = 'ready';
-export const STOPPED = 'stopped'; // decision 1: a distro wsl.exe does not list as running
 export const AGENT_UNAVAILABLE = 'agent_unavailable';
 export const AGENT_LOGGED_OUT = 'agent_logged_out';
 const DISTRO_AGENT: AgentId = 'claude'; // decision 5: Codex's and Copilot's runners write home files on the host, which nothing writes in a distro
