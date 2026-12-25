@@ -146,15 +146,23 @@ async function leftoversOf(disk: InstallDisk, paths: Machine['paths'], dir: stri
   return all.filter((name) => name.startsWith(`.${paths.basename(dir)}.tmp-`)).map((name) => paths.join(parent, name));
 }
 
-// The old folder goes back when the item has none, the rest is removed; one that cannot be, a file locked on Windows, waits for the next
-// install. One install per item runs at a time, so none of it is in use
+// Best effort: a folder that cannot go, a file locked on Windows, waits for the next install. Only a machine that is gone is told
+const removeLeftover = (disk: InstallDisk, folder: string): Promise<void> =>
+  disk.rm(folder, REMOVE).catch((err: unknown) => { if (isUnavailable(err)) throw err; });
+
+// The old folder a cut swap left goes back when the item has none, the rest is removed. One that lost its installed.json is no install: a
+// removal began on it. The slot in `running` is held, so none of it is in use
 async function settleLeftovers(disk: InstallDisk, paths: Machine['paths'], dir: string): Promise<void> {
   const left = await leftoversOf(disk, paths, dir);
   if (left.length === 0) return;
-  const hasInstall = await disk.stat(dir).then(() => true, (err: unknown) => { if (isMissing(err)) return false; throw err; });
-  const kept = hasInstall ? undefined : left.find((folder) => folder.endsWith('.old'));
-  if (kept !== undefined) await disk.rename(kept, dir);
-  await Promise.all(left.filter((folder) => folder !== kept).map((folder) => disk.rm(folder, REMOVE).catch((err: unknown) => { if (isUnavailable(err)) throw err; })));
+  const has = (file: string): Promise<boolean> => disk.stat(file).then(() => true, (err: unknown) => { if (isMissing(err)) return false; throw err; });
+  let kept: string | undefined;
+  if (!(await has(dir))) {
+    for (const folder of left.filter((name) => name.endsWith('.old'))) if (kept === undefined && (await has(paths.join(folder, INSTALLED)))) kept = folder;
+  }
+  // locked, it stays where it is, and the install goes on without it
+  if (kept !== undefined) await disk.rename(kept, dir).catch((err: unknown) => { if (isUnavailable(err)) throw err; });
+  await Promise.all(left.filter((folder) => folder !== kept).map((folder) => removeLeftover(disk, folder)));
 }
 
 // A program's failure in the log's last line: never Node's message, which holds the whole command line
@@ -270,16 +278,22 @@ class EditorInstaller implements Installer {
     return { status, state };
   }
 
+  // The item's slot: while it is held no other install starts, and a remove waits for its end
+  private hold(key: string): { controller: AbortController; end: () => void } {
+    const controller = new AbortController();
+    let end = (): void => undefined;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    this.running.set(key, { controller, ended });
+    return { controller, end };
+  }
+
   // One install per item: the running entry is set before any await, so a second request meets it
   private async start(target: InstallTarget): Promise<ActOutcome> {
     const refused = this.deps.refusal?.(target);
     if (refused !== undefined) return { status: 409, message: refused };
     const key = keyOf(target);
     if (this.running.has(key)) return { status: 409, message: `${target.id} is already installing` };
-    const controller = new AbortController();
-    let end = (): void => undefined;
-    const ended = new Promise<void>((resolve) => { end = resolve; });
-    this.running.set(key, { controller, ended });
+    const { controller, end } = this.hold(key);
     if ((await this.missingTool(target)) !== undefined) {
       this.running.delete(key);
       end();
@@ -291,14 +305,26 @@ class EditorInstaller implements Installer {
   }
 
   private async remove(target: InstallTarget): Promise<void> {
-    const run = this.running.get(keyOf(target));
-    run?.controller.abort();
-    await run?.ended; // a cancelled job past its last step still swaps its folder in, and would bring the item back (#1346)
-    this.failed.delete(keyOf(target));
-    const dir = editorDir(this.deps.home, target, this.paths);
-    await this.disk.rm(dir, REMOVE);
-    // else a cut install's old folder would bring it back later: one that stays is an error the user sees
-    await Promise.all((await leftoversOf(this.disk, this.paths, dir)).map((folder) => this.disk.rm(folder, REMOVE)));
+    const key = keyOf(target);
+    // a cancelled job past its last step still swaps its folder in, and would bring the item back (#1346)
+    for (let run = this.running.get(key); run !== undefined; run = this.running.get(key)) {
+      run.controller.abort();
+      await run.ended;
+    }
+    const { end } = this.hold(key);
+    try {
+      this.failed.delete(key);
+      const dir = editorDir(this.deps.home, target, this.paths);
+      await this.disk.rm(dir, REMOVE);
+      // the record first: without it a folder that cannot go is never taken for an install
+      await Promise.all((await leftoversOf(this.disk, this.paths, dir)).map(async (folder) => {
+        await this.disk.rm(this.paths.join(folder, INSTALLED), REMOVE);
+        await removeLeftover(this.disk, folder);
+      }));
+    } finally {
+      this.running.delete(key);
+      end();
+    }
   }
 
   private progress(target: InstallTarget, percent: number): void {

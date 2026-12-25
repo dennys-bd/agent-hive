@@ -270,7 +270,7 @@ test('remove waits for the job it cancels, so a swap under way never brings the 
   assert.deepEqual(await readdir(dirname(editorDir(r.home, PYRIGHT))), []);
 });
 
-test('an update whose old folder stays is installed, and that folder blocks neither the next one nor a remove\'s own folder (#1346)', async (t) => {
+test('an update whose old folder stays is installed, and that folder blocks neither an install nor a remove, nor comes back (#1346)', async (t) => {
   let isLocked = true;
   const disk: InstallDisk = { ...HOST_DISK, rm: async (path, options) => { if (isLocked && String(path).endsWith('.old')) throw new Error('locked'); await HOST_DISK.rm(path, options); } };
   const r = await withPyright(t, disk);
@@ -278,8 +278,23 @@ test('an update whose old folder stays is installed, and that folder blocks neit
     await r.installer.act(PYRIGHT, 'update');
     assert.deepEqual((await settled(r, 'pyright')).state, { state: 'installed', version: '1.2.3' });
   }
-  await assert.rejects(r.installer.act(PYRIGHT, 'remove'), /locked/, 'a folder that could come back is told');
-  isLocked = false;
   assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+  assert.equal((await leftoversOf(r.home)).length, 2);
+  await writeStub(r.bin, 'npm', 'process.exit(1);\n');
+  await r.installer.act(PYRIGHT, 'install');
+  await settled(r, 'pyright');
+  await assert.rejects(versionOf(r.home), { code: 'ENOENT' }, 'the removed item stays removed though the install failed');
+  isLocked = false;
+  await r.installer.act(PYRIGHT, 'remove');
   assert.deepEqual(await leftoversOf(r.home), []);
+});
+
+test('an install asked for while the item is being removed is refused, never cut by the removal (#1346)', async (t) => {
+  let second: Promise<unknown> | undefined;
+  const disk: InstallDisk = { ...HOST_DISK, rm: async (path, options) => { if (isRemoving) second ??= r.installer.act(PYRIGHT, 'install'); await HOST_DISK.rm(path, options); } };
+  let isRemoving = false;
+  const r = await withPyright(t, disk);
+  isRemoving = true;
+  assert.deepEqual(await r.installer.act(PYRIGHT, 'remove'), { status: 200, state: { state: 'absent' } });
+  assert.deepEqual(await second, { status: 409, message: 'pyright is already installing' });
 });
