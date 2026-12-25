@@ -1,7 +1,6 @@
 // What the registries say (#780): the latest version of a server or a syntax package, and where to download it. Unauthenticated GETs: every
 // registry and repository here is public. A lookup that fails throws; the listing turns that into no latest.
-import { createWriteStream } from 'node:fs';
-import { Readable, Transform } from 'node:stream';
+import { Readable, Transform, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { type Arch, type ServerDef, serverDef, syntaxDef } from './languages.js';
@@ -83,9 +82,9 @@ export const DOWNLOAD_MAX_BYTES = 500 * 1024 * 1024;
 const DOWNLOAD_IDLE_MS = 30_000; // no byte for this long: the connection is dead
 const DOWNLOAD_TOTAL_MS = 10 * 60_000;
 
-/** `url` into `file` (#780), the percent of its content-length reported each time it moves; aborting `signal` stops it. Only https (a redirect
- * included), at most `maxBytes`, and it ends when no byte comes for `idleMs` or the whole takes more than `totalMs`. */
-export async function download(url: string, file: string, signal: AbortSignal, onPercent: (percent: number) => void, limits: DownloadLimits = {}): Promise<void> {
+/** `url` into what `open` answers (#780, #1346), opened once the response is accepted, the percent of its
+ * content-length reported each time it moves; aborting `signal` stops it. Only https (a redirect included), at most `maxBytes`, and it ends when no byte comes for `idleMs` or the whole takes more than `totalMs`. */
+export async function download(url: string, open: () => Writable, signal: AbortSignal, onPercent: (percent: number) => void, limits: DownloadLimits = {}): Promise<void> {
   const { allowHttp = false, maxBytes = DOWNLOAD_MAX_BYTES, idleMs = DOWNLOAD_IDLE_MS, totalMs = DOWNLOAD_TOTAL_MS } = limits;
   const isSecure = (address: string): boolean => allowHttp || new URL(address).protocol === 'https:';
   if (!isSecure(url)) throw new Error(`${url}: not an https URL`);
@@ -112,7 +111,7 @@ export async function download(url: string, file: string, signal: AbortSignal, o
         done(null, chunk);
       },
     });
-    await pipeline(Readable.fromWeb(res.body as ReadableStream<Uint8Array>), counter, createWriteStream(file), { signal: any });
+    await pipeline(Readable.fromWeb(res.body as ReadableStream<Uint8Array>), counter, open(), { signal: any });
   } catch (err) {
     throw signal.aborted ? err : (any.reason instanceof Error ? any.reason : err); // a stall or the total's timeout says so, not "aborted"
   } finally {

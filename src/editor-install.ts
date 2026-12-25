@@ -1,16 +1,20 @@
 // The editor's installs (#780): language servers and syntax packages in folders the Hive manages under <hiveHome>/editor/, never in the
 // config. An install builds in a temp folder beside its target and is renamed into place at the end, so a failure or a cancel leaves the
-// previous install as it was. The requires check and every step run with the daemon's env.
+// previous install as it was. The requires check and every step run with the env,
+// on the disk and with the programs its deps name: the host's, or a distro's (#1346, editor-machines.ts).
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, win32 } from 'node:path';
+import { createWriteStream } from 'node:fs';
+import path, { win32 } from 'node:path';
+import type { Writable } from 'node:stream';
+import type { Machine, MachineFs } from './machine.js';
+import { localFs } from './machine-local-fs.js';
+import { isUnavailable } from './machines.js';
 import { download, type DownloadLimits, type Latest, latestOf, REGISTRIES, type Registries } from './editor-fetch.js';
 import { type ExecCommand, type ExecLookup, findExec, resolveExec } from './exec-path.js';
 import { githubStep, npmStep, openVsxStep, type StepContext, toolchainStep } from './editor-unpack.js';
 import { findOnPath } from './formatter-detect.js';
-import { HOST } from './host-fs.js';
-import { type Arch, requiredTools, serverDef } from './languages.js';
+import { type Arch, requiredTools, serverDef, unpackTool } from './languages.js';
 import { posixShell } from './posix-shell.js';
 import { type EditorInstallEvent, type EditorInstalls, type InstallAction, type InstallState, type InstallTarget, SERVER_IDS, type ServerId, SYNTAX_IDS, type SyntaxId } from './types.js';
 
@@ -23,6 +27,9 @@ export interface StepExec {
 }
 export interface InstalledFile { version: string; installedAt: string }
 export type ActOutcome = { status: 200 | 202; state: InstallState } | { status: 409; message: string };
+/** The disk an install is written on (#1346). sink: where a download's bytes go. */
+export type InstallDisk = Pick<MachineFs, 'access' | 'stat' | 'readdir' | 'readFile' | 'writeFile' | 'mkdir' | 'rename' | 'rm' | 'chmod'> & { sink(file: string): Writable };
+export const HOST_DISK: InstallDisk = { ...localFs, sink: (file) => createWriteStream(file) };
 export interface InstallerDeps {
   home: string;
   onState(event: EditorInstallEvent): void; // the state stream's editorInstall
@@ -34,13 +41,19 @@ export interface InstallerDeps {
   exec?: StepExec; // node's execFile; a test fakes it with a Windows disk (#635)
   beforeSwap?(target: InstallTarget): Promise<void>; // the item's running processes stop here: an update moves the folder they read from
   refusal?(target: InstallTarget): string | undefined; // #1320: why this machine cannot run an install, asked before anything starts
+  disk?: InstallDisk; // HOST_DISK; a distro's (#1346)
+  paths?: Machine['paths']; // node:path; never read off platform, which a test sets to win32 over a POSIX disk
+  usesOwnTools?: boolean; // a distro (#1346): what unpacks an asset counts in requires, and is the distro's own
 }
 export interface Installer {
+  servers(): Promise<EditorInstalls['servers']>; // all a distro has (#1346)
   installs(): Promise<EditorInstalls>;
   act(target: InstallTarget, action: InstallAction): Promise<ActOutcome>;
 }
 
 const INSTALLED = 'installed.json';
+const RECORD_MAX = 64 * 1024; // installed.json holds a version and a date
+const REMOVE = { recursive: true, force: true, maxRetries: 5 }; // a cancelled program in a distro can still write for a moment (#1346)
 const LATEST_CAP_MS = 5_000;
 const RUN_OUTPUT_MAX = 16 * 1024 * 1024;
 const VERSION_CAP_MS = 5_000;
@@ -69,8 +82,8 @@ function resolveStep(command: string, args: string[], lookup: ExecLookup): ExecC
 }
 
 // A server that ships with its SDK (#782): installed while its tool is on PATH, at the version the tool prints; nothing of the Hive's on disk
-async function systemState(tool: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform, exec: StepExec): Promise<InstallState> {
-  const binary = await findOnPath(HOST.fs, tool, env.PATH ?? '', { platform, isFile: exec.isFile });
+async function systemState(tool: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform, exec: StepExec, disk: InstallDisk): Promise<InstallState> {
+  const binary = await findOnPath(disk, tool, env.PATH ?? '', { platform, isFile: exec.isFile });
   if (binary === undefined) return { state: 'requires', tool };
   const printed = await new Promise<string>((resolve) => {
     const run = resolveStep(binary, ['--version'], { platform, env, isFile: exec.isFile }); // a dart.bat runs through cmd.exe
@@ -84,15 +97,16 @@ async function systemState(tool: string, env: NodeJS.ProcessEnv, platform: NodeJ
 }
 
 /** Where an item lives (#780): <hiveHome>/editor/servers/<id> or <hiveHome>/editor/syntax/<id>. */
-export const editorDir = (home: string, target: InstallTarget): string => join(home, 'editor', target.kind === 'server' ? 'servers' : 'syntax', target.id);
+export const editorDir = (home: string, target: InstallTarget, paths: Machine['paths'] = path): string =>
+  paths.join(home, 'editor', target.kind === 'server' ? 'servers' : 'syntax', target.id);
 
 const isInstalledFile = (raw: unknown): raw is InstalledFile =>
   typeof raw === 'object' && raw !== null && typeof (raw as InstalledFile).version === 'string' && typeof (raw as InstalledFile).installedAt === 'string';
 
 /** An item's installed.json, undefined for none or one that does not read (#780). */
-export async function readInstalled(home: string, target: InstallTarget): Promise<InstalledFile | undefined> {
+export async function readInstalled(home: string, target: InstallTarget, disk: InstallDisk = HOST_DISK, paths: Machine['paths'] = path): Promise<InstalledFile | undefined> {
   try {
-    const raw: unknown = JSON.parse(await readFile(join(editorDir(home, target), INSTALLED), 'utf8'));
+    const raw: unknown = JSON.parse(await disk.readFile(paths.join(editorDir(home, target, paths), INSTALLED), { maxBytes: RECORD_MAX, encoding: 'utf8' }));
     return isInstalledFile(raw) ? raw : undefined;
   } catch {
     return undefined;
@@ -107,16 +121,36 @@ const withCap = <T>(promise: Promise<T>, ms: number): Promise<T | undefined> => 
   promise.then((value) => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(undefined); });
 });
 
-// The finished temp folder in place of the old install, which goes only once the new one is there
-async function swapInto(tmp: string, dir: string): Promise<void> {
+const isMissing = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'ENOENT';
+
+// The finished temp folder in place of the old install, which goes only once the new one is there, and comes back when it cannot be. A
+// machine that is gone (#1346) cannot take it back now: the item's next install does
+async function swapInto(disk: InstallDisk, tmp: string, dir: string): Promise<void> {
   const old = `${tmp}.old`;
-  const hadOld = await rename(dir, old).then(() => true, (err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return false; throw err; });
-  await rename(tmp, dir);
-  if (hadOld) await rm(old, { recursive: true, force: true });
+  const hadOld = await disk.rename(dir, old).then(() => true, (err: unknown) => { if (isMissing(err)) return false; throw err; });
+  await disk.rename(tmp, dir).catch(async (err: unknown) => {
+    if (hadOld && !isUnavailable(err)) await disk.rename(old, dir);
+    throw err;
+  });
+  if (hadOld) await disk.rm(old, REMOVE);
+}
+
+// What a cut install left beside `dir` (#1346): the old folder goes back when the item has none, the rest is removed. One install per item
+// runs at a time, so none of it is in use
+async function settleLeftovers(disk: InstallDisk, paths: Machine['paths'], dir: string): Promise<void> {
+  const parent = paths.dirname(dir);
+  const all = await disk.readdir(parent).catch((err: unknown) => { if (isMissing(err)) return []; throw err; });
+  const left = all.filter((name) => name.startsWith(`.${paths.basename(dir)}.tmp-`));
+  if (left.length === 0) return;
+  const hasInstall = await disk.stat(dir).then(() => true, (err: unknown) => { if (isMissing(err)) return false; throw err; });
+  const kept = hasInstall ? undefined : left.find((name) => name.endsWith('.old'));
+  if (kept !== undefined) await disk.rename(paths.join(parent, kept), dir);
+  await Promise.all(left.filter((name) => name !== kept).map((name) => disk.rm(paths.join(parent, name), REMOVE)));
 }
 
 // A program's failure in the log's last line: never Node's message, which holds the whole command line
 function stepError(command: string, err: Error & { code?: string | number | null }): Error {
+  if (isUnavailable(err)) return err; // the machine is gone, not the program: job() asks which (#1346)
   if (err.code === 'ENOENT') return new Error(`${command} not found`);
   if (err.name === 'AbortError') return new Error('cancelled');
   return new Error(typeof err.code === 'number' ? `${command} exited with code ${err.code}` : `${command} failed`);
@@ -152,6 +186,8 @@ class EditorInstaller implements Installer {
   private readonly arch: Arch;
   private readonly platform: NodeJS.Platform;
   private readonly exec: StepExec;
+  private readonly disk: InstallDisk;
+  private readonly paths: Machine['paths'];
 
   constructor(deps: InstallerDeps) {
     this.deps = deps;
@@ -159,14 +195,20 @@ class EditorInstaller implements Installer {
     this.arch = deps.arch ?? (process.arch === 'arm64' ? 'arm64' : 'x64');
     this.platform = deps.platform ?? process.platform;
     this.exec = deps.exec ?? NODE_EXEC;
+    this.disk = deps.disk ?? HOST_DISK;
+    this.paths = deps.paths ?? path;
   }
 
   private env(): NodeJS.ProcessEnv { return this.deps.env?.() ?? process.env; }
 
-  async installs(): Promise<EditorInstalls> {
+  async servers(): Promise<EditorInstalls['servers']> {
     const servers = await Promise.all(SERVER_IDS.map(async (id) => [id, await this.listed({ kind: 'server', id })] as const));
-    const syntaxes = await Promise.all(SYNTAX_IDS.map(async (id) => [id, await this.listed({ kind: 'syntax', id })] as const));
-    return { servers: Object.fromEntries(servers) as Record<ServerId, InstallState>, syntaxes: Object.fromEntries(syntaxes) as Record<SyntaxId, InstallState> };
+    return Object.fromEntries(servers) as Record<ServerId, InstallState>;
+  }
+
+  async installs(): Promise<EditorInstalls> {
+    const [servers, syntaxes] = await Promise.all([this.servers(), Promise.all(SYNTAX_IDS.map(async (id) => [id, await this.listed({ kind: 'syntax', id })] as const))]);
+    return { servers, syntaxes: Object.fromEntries(syntaxes) as Record<SyntaxId, InstallState> };
   }
 
   // A listed item: an installed one gains the latest version, looked up within LATEST_CAP_MS
@@ -181,23 +223,25 @@ class EditorInstaller implements Installer {
   private async stateOf(target: InstallTarget): Promise<InstallState> {
     if (target.kind === 'server') {
       const def = serverDef(target.id);
-      if (def.install === 'system') return systemState(def.source, this.env(), this.platform, this.exec);
+      if (def.install === 'system') return systemState(def.source, this.env(), this.platform, this.exec, this.disk);
     }
     const run = this.running.get(keyOf(target));
     if (run) return run.percent === undefined ? { state: 'installing' } : { state: 'installing', percent: run.percent };
     const tool = await this.missingTool(target);
     if (tool !== undefined) return { state: 'requires', tool };
-    const failure = this.failed.get(keyOf(target));
-    if (failure) return { state: 'failed', ...failure };
-    const installed = await readInstalled(this.deps.home, target);
+    const failure = this.failedState(target);
+    if (failure) return failure;
+    const installed = await readInstalled(this.deps.home, target, this.disk, this.paths);
     return installed ? { state: 'installed', version: installed.version } : { state: 'absent' };
   }
 
   private async missingTool(target: InstallTarget): Promise<string | undefined> {
     if (target.kind !== 'server') return undefined;
     const path = this.env().PATH ?? '';
-    for (const tool of requiredTools(serverDef(target.id))) {
-      if ((await findOnPath(HOST.fs, tool, path, { platform: this.platform, isFile: this.exec.isFile })) === undefined) return tool;
+    const def = serverDef(target.id);
+    const unpack = this.deps.usesOwnTools === true ? unpackTool(def, this.arch, this.platform) : undefined;
+    for (const tool of [...requiredTools(def), ...(unpack === undefined ? [] : [unpack])]) {
+      if ((await findOnPath(this.disk, tool, path, { platform: this.platform, isFile: this.exec.isFile })) === undefined) return tool;
     }
     return undefined;
   }
@@ -212,7 +256,7 @@ class EditorInstaller implements Installer {
 
   private async answer(target: InstallTarget, status: 200 | 202): Promise<ActOutcome> {
     const state = await this.stateOf(target);
-    this.deps.onState({ ...target, state } as EditorInstallEvent);
+    this.report(target, state);
     return { status, state };
   }
 
@@ -234,9 +278,13 @@ class EditorInstaller implements Installer {
   }
 
   private async remove(target: InstallTarget): Promise<void> {
-    this.running.get(keyOf(target))?.controller.abort();
+    const run = this.running.get(keyOf(target));
+    run?.controller.abort();
     this.failed.delete(keyOf(target));
-    await rm(editorDir(this.deps.home, target), { recursive: true, force: true });
+    const dir = editorDir(this.deps.home, target, this.paths);
+    // else a cut install's old folder would bring the item back later (#1346); a running job has settled them and cleans up its own
+    if (run === undefined) await settleLeftovers(this.disk, this.paths, dir);
+    await this.disk.rm(dir, REMOVE);
   }
 
   private progress(target: InstallTarget, percent: number): void {
@@ -246,35 +294,50 @@ class EditorInstaller implements Installer {
     this.deps.onState({ ...target, state: { state: 'installing', percent } } as EditorInstallEvent);
   }
 
+  private report(target: InstallTarget, state: InstallState): void {
+    this.deps.onState({ ...target, state } as EditorInstallEvent);
+  }
+
   private async job(target: InstallTarget, controller: AbortController): Promise<void> {
-    const dir = editorDir(this.deps.home, target);
-    const tmp = join(dirname(dir), `.${target.id}.tmp-${randomBytes(4).toString('hex')}`);
+    const dir = editorDir(this.deps.home, target, this.paths);
+    const tmp = this.paths.join(this.paths.dirname(dir), `.${target.id}.tmp-${randomBytes(4).toString('hex')}`);
     const job: Job = { log: [], step: 'lookup', version: '' };
+    let isMachineGone = false;
     try {
+      await settleLeftovers(this.disk, this.paths, dir);
       const latest = await latestOf(target, this.registries, this.arch, this.platform, controller.signal);
       job.version = latest.version;
-      await mkdir(tmp, { recursive: true });
+      await this.disk.mkdir(tmp, { recursive: true });
       const version = await this.step(target, latest, this.context(target, tmp, controller.signal, job));
       job.step = 'move';
-      await writeFile(join(tmp, INSTALLED), JSON.stringify({ version, installedAt: new Date().toISOString() } satisfies InstalledFile));
+      await this.disk.writeFile(this.paths.join(tmp, INSTALLED), JSON.stringify({ version, installedAt: new Date().toISOString() } satisfies InstalledFile));
       await this.deps.beforeSwap?.(target);
-      await swapInto(tmp, dir);
+      await swapInto(this.disk, tmp, dir);
     } catch (err) {
-      await rm(tmp, { recursive: true, force: true });
       const line = err instanceof Error ? err.message : String(err);
+      // before the cleanup, which can fail too
       if (!controller.signal.aborted) this.failed.set(keyOf(target), { version: job.version, step: job.step, log: [...job.log, line].join('\n') });
+      isMachineGone = isUnavailable(err);
+      if (!isMachineGone) await this.disk.rm(tmp, REMOVE).catch((failure: unknown) => { isMachineGone = isUnavailable(failure); });
     } finally {
       this.running.delete(keyOf(target));
+      // A machine that is gone is not asked again (#1346): any call would wake a distro the user has just shut down
+      if (isMachineGone) this.report(target, this.failedState(target) ?? { state: 'absent' });
       // this chain is voided: a throw here (the state read) would be an unhandled rejection
-      await this.answer(target, 200).catch(() => undefined);
+      else await this.answer(target, 200).catch(() => undefined);
     }
+  }
+
+  private failedState(target: InstallTarget): InstallState | undefined {
+    const failure = this.failed.get(keyOf(target));
+    return failure && { state: 'failed', ...failure };
   }
 
   private context(target: InstallTarget, tmp: string, signal: AbortSignal, job: Job): StepContext {
     return {
-      tmp, arch: this.arch, platform: this.platform, env: this.env(),
+      tmp, arch: this.arch, platform: this.platform, env: this.env(), disk: this.disk, paths: this.paths, usesOwnTools: this.deps.usesOwnTools === true,
       run: (command, args, options = {}) => runStep(command, args, { env: options.env ?? this.env(), cwd: options.cwd, signal, platform: this.platform, exec: this.exec }, job),
-      download: (url, file) => { job.step = 'download'; return download(url, file, signal, (percent) => this.progress(target, percent), this.deps.downloads); },
+      download: (url, file) => { job.step = 'download'; return download(url, () => this.disk.sink(file), signal, (percent) => this.progress(target, percent), this.deps.downloads); },
     };
   }
 

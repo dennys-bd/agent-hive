@@ -16,6 +16,7 @@ async function serve(t: AfterHost): Promise<{ base: string; home: string; calls:
   const home = await tempDir(t, 'syntax-home-');
   const calls: string[] = [];
   const installer: Installer = {
+    servers: async () => ({}) as unknown as EditorInstalls['servers'],
     installs: async () => ({ servers: {}, syntaxes: {} }) as unknown as EditorInstalls,
     act: async (target: InstallTarget, action: InstallAction) => { calls.push(`act ${target.kind} ${target.id} ${action}`); return { status: 202, state: { state: 'installing', percent: 0 } }; },
   };
