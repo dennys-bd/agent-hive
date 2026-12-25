@@ -1,11 +1,8 @@
 // GitHub Copilot CLI behind the runner contract (#873, node 1 of #608). Everything reaches a run by flags and env (spike §1): the workspace's
 // plugin and the Hive's hooks plugin as two --plugin-dir, the MCP servers in the run's 0600 file, the protocol as an instructions file in the
-// run's own tmp dir. Nothing is written into the user's Copilot home. Hooks, headless, transcripts and limits are their modules' (nodes 2, 5, 6, 7).
-import { dirname, join } from 'node:path';
+// run's own folder. Nothing is written into the user's Copilot home. Hooks, headless, transcripts and limits are their modules' (nodes 2, 5, 6, 7).
 import { AGENTS } from '../agents.js';
 import { MCP_ROUTE, mcpConfigPattern } from '../hooks-settings.js';
-import { pathsOf } from '../machine.js';
-import { runTmpDir } from '../run-tmp.js';
 import { SECRET_HEADER } from '../secret.js';
 import { installShim } from '../shim.js';
 import { HEADLESS_MCP, headless, headlessAnswer, headlessEnv, headlessPrompt } from './copilot-headless.js';
@@ -24,8 +21,8 @@ const INSTRUCTIONS_FILE = 'hive.instructions.md'; // only *.instructions.md load
 const APPLY_TO_ALL = '---\napplyTo: "**"\n---\n\n';
 const ALL_TOOLS: readonly string[] = ['*']; // which of a server's tools load, not which are approved (spike §1)
 
-/** The run's instructions folder, in its own tmp dir (#428), so it goes with the run. */
-export const instructionsDir = (ptyId: string): string => join(runTmpDir(ptyId, pathsOf(process.platform)), 'copilot-instructions');
+/** The run's instructions folder, in the run's own folder (#428, #1330), so it goes with the run. */
+export const instructionsDir = ({ paths, runDir }: Pick<AgentRun, 'paths' | 'runDir'>): string => paths.join(runDir, 'copilot-instructions');
 
 type McpEntry =
   | { type: 'http'; url: string; headers?: Record<string, string>; tools: readonly string[] }
@@ -47,11 +44,11 @@ const mcpConfig = (server: McpServer): string => `${JSON.stringify({
 const flag = (name: string, value: string | undefined): LaunchArg[] => (value === undefined ? [] : [[name, value]]);
 
 // The hooks plugin sits in the Hive's home, whose only path a run carries is hooksPath (<home>/hooks.json, hooksPath())
-const hooksPlugin = (run: AgentRun): string => copilotHooksPlugin(dirname(run.hooksPath));
+const hooksPlugin = (run: AgentRun): string => copilotHooksPlugin(run.paths.dirname(run.hooksPath), run.paths);
 
 // The Hive's flags first, as Claude's: both plugins, the MCP file as one @<path> value, the Hive's tools allowed
 const hiveFlags = (run: AgentRun): LaunchArg[] => [
-  ...flag('--plugin-dir', copilotPluginDir(run.pluginDir)), ...flag('--plugin-dir', hooksPlugin(run)), // #1130: its own copy, never Claude's folder
+  ...flag('--plugin-dir', copilotPluginDir(run.pluginDir, run.paths)), ...flag('--plugin-dir', hooksPlugin(run)), // #1130: its own copy, never Claude's folder
   ...flag('--additional-mcp-config', run.mcpPath === undefined ? undefined : `@${run.mcpPath}`),
   ...(run.withHive ? [ALLOW_HIVE] : []),
 ];
@@ -76,13 +73,13 @@ function instructionsText({ protocolText, notice }: AgentRun): string | undefine
 // Appended to Copilot's own prompt, frontmatter and all (spike §1)
 function runFiles(run: AgentRun): { path: string; content: string }[] {
   const text = instructionsText(run);
-  return text === undefined ? [] : [{ path: join(instructionsDir(run.ptyId), INSTRUCTIONS_FILE), content: `${APPLY_TO_ALL}${text}` }];
+  return text === undefined ? [] : [{ path: run.paths.join(instructionsDir(run), INSTRUCTIONS_FILE), content: `${APPLY_TO_ALL}${text}` }];
 }
 
 // No update check at start, a resume stays in the folder the Hive started it in (spike §3, §8), and the instructions folder only with its file
 const copilotEnv = (run: AgentRun): Record<string, string> => ({
   COPILOT_AUTO_UPDATE: 'false', COPILOT_DISABLE_RESUME_AUTO_CD: '1',
-  ...(instructionsText(run) === undefined ? {} : { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: instructionsDir(run.ptyId) }),
+  ...(instructionsText(run) === undefined ? {} : { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: instructionsDir(run) }),
 });
 
 // #875: no fork flag, and --resume is refused beside --session-id (spike §3): the source resumed, and /fork run at start behind the one -i

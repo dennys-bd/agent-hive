@@ -1,8 +1,9 @@
 // Copilot's hooks (#874, node 2 of #608). The Hive's hooks plugin is one folder of its home that every run loads with a second --plugin-dir
 // (spike §1). Its hooks.json is in Claude's format, so the payloads come in Claude's field names (spike §2)
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import hostPaths, { join } from 'node:path';
 import { hookCommand, STOP_HOOK_TIMEOUT_S } from '../hooks-settings.js';
+import type { Machine } from '../machine.js';
 import { isRecord } from '../rate-limits.js';
 import type { HookPayload } from '../types.js';
 import { markForm, messageText } from './question-form.js';
@@ -19,8 +20,8 @@ const asFile = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 const STOP = (port: number) => ({ type: 'command', command: hookCommand(port, STOP_HOOK_TIMEOUT_S), timeout: STOP_HOOK_TIMEOUT_S, timeoutSec: STOP_HOOK_TIMEOUT_S });
 const entry = (event: string, port: number) => ({ hooks: [event === 'Stop' ? STOP(port) : { type: 'command', command: hookCommand(port) }] });
 
-/** <home>/copilot/hooks-plugin: what every run's second --plugin-dir names. No I/O. */
-export const copilotHooksPlugin = (home: string): string => join(home, 'copilot', 'hooks-plugin');
+/** <home>/copilot/hooks-plugin: what every run's second --plugin-dir names, in the flavour of the home's machine (#1330). No I/O. */
+export const copilotHooksPlugin = (home: string, paths: Machine['paths'] = hostPaths): string => paths.join(home, 'copilot', 'hooks-plugin');
 
 /** The hooks plugin, rewritten on every boot as Claude's hooks.json is, since the command carries the port. One file serves every run: the
  * command reads the pty id and the secret file from the run's env. */

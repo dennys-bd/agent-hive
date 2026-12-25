@@ -5,7 +5,7 @@ import { runners } from '../src/agents/registry.js';
 import { AGENT_IDS, DEFAULT_AGENT, type AgentId, type Exec } from '../src/types.js';
 import { agentCommand, agentDirs } from '../src/agents/command.js';
 import { resumeOf } from '../src/shim.js';
-import { fakeMachine } from './fake-machine.js';
+import { fakeMachine, HOST_PATHS } from './fake-machine.js';
 
 const REFUSAL = 'agent claude is not on PATH: install it, then restart the Hive';
 
@@ -102,7 +102,7 @@ test('every agent has a probe command, a label and its subcommands; Claude\'s pr
     assert.ok(AGENTS[id].label.length > 0, id);
     assert.ok(AGENTS[id].subcommands.length > 0, id);
   }
-  const argv = runners.claude.launch({ ptyId: 'W1', cwd: '/wt', port: 4242, withHive: true, external: [], hooksPath: '/h', pluginDir: '/p', protocolPath: '/s.md', extraArgs: [] });
+  const argv = runners.claude.launch({ ptyId: 'W1', cwd: '/wt', port: 4242, paths: HOST_PATHS, runDir: '/r', withHive: true, external: [], hooksPath: '/h', pluginDir: '/p', protocolPath: '/s.md', extraArgs: [] });
   assert.deepEqual(argv.at(-1), ['--append-system-prompt-file', '/s.md'], 'appends to Claude Code\'s own system prompt, in interactive runs and with --resume');
 });
 

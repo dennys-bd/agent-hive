@@ -34,6 +34,10 @@ const TMP_RM_RETRY_MS = 100;
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+const RUNS_DIR = 'runs';
+// The run's own files (#1330) are under the Hive's folder, not the run's temp folder: that one is TMPDIR, which everything the run starts writes to
+const runDirOf = ({ machine, home }: Pick<WslPtyDeps, 'machine' | 'home'>, ptyId: string): string => machine.paths.join(home.root, RUNS_DIR, ptyId);
+
 type AgentSpec = NonNullable<RunSpec['agent']>;
 interface RunFile { path: string; text: string }
 // Everything a run needs, settled before the first write: a refused input (a name, an env var, the distro) leaves the distro as it was
@@ -71,7 +75,10 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   const envFile = { path: commandShimsEnvFile(home.commandShims, ptyId, machine.paths), text: claudeEnvLine(home.commandShims, 'linux') };
   const protocol = protocolFile === undefined || spec.protocol === undefined ? {} : { protocolPath: protocolFile.path, protocolText: spec.protocol };
   // no lspPluginDir: a distro has no language servers in this cut (#944)
-  const run: AgentRun = { ...agent.run, ptyId, cwd, port, hooksPath: home.hooksPath, ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir, ...protocol };
+  const run: AgentRun = {
+    ...agent.run, ptyId, cwd, port, paths: machine.paths, runDir: runDirOf(deps, ptyId), hooksPath: home.hooksPath,
+    ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir, ...protocol,
+  };
   const argv = agent.copy ? runner.copy(run, agent.copy.from, agent.copy.name) : runner.launch(run);
   if (argv === undefined) throw new Error(`${AGENTS[agent.id].label} cannot copy a session`);
   const promptFlag = runner.promptFlag === undefined ? {} : { promptFlag: runner.promptFlag };

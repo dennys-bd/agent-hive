@@ -134,8 +134,8 @@ const TAIL_CHARS = 8192; // output with no newlines (a progress bar) is bounded 
 export const keepTail = (text: string): string => text.slice(-TAIL_CHARS).split('\n').slice(-(TAIL_LINES + 1)).join('\n');
 export const tailOf = (text: string): string => text.trimEnd().split('\n').slice(-TAIL_LINES).join('\n');
 
-/** An agent run's inputs: AgentRun without what the machine fills from its own disk and daemon, its plugin folders included (#947). */
-export type RunInputs = Omit<AgentRun, 'ptyId' | 'cwd' | 'port' | 'hooksPath' | 'mcpPath' | 'protocolPath' | 'protocolText' | 'pluginDir' | 'lspPluginDir'>;
+/** An agent run's inputs: AgentRun without what the machine fills from its own disk and daemon, its plugin folders (#947), its path flavour and the run's own folder (#1330) included. */
+export type RunInputs = Omit<AgentRun, 'ptyId' | 'cwd' | 'port' | 'paths' | 'runDir' | 'hooksPath' | 'mcpPath' | 'protocolPath' | 'protocolText' | 'pluginDir' | 'lspPluginDir'>;
 
 /** A pty launch with no host path in it (#158): the files' contents instead, which the machine writes on its own disk. */
 export interface RunSpec {
