@@ -196,7 +196,11 @@ test('src/template.ts imports nothing from node, so the UI can bundle it as is (
   const imports = (file: string): string[] => [...readFileSync(fileURLToPath(new URL(`../../src/${file}`, import.meta.url)), 'utf8').matchAll(/from '([^']+)'/g)].map((match) => match[1] ?? '');
   const source = readFileSync(fileURLToPath(new URL('../../src/template.ts', import.meta.url)), 'utf8');
   assert.deepEqual(imports('template.ts'), ['liquidjs', 'yaml', './types.js', './repo-host.js', './template-tier.js', './template-variables.js']);
-  assert.deepEqual(imports('template-declaration.ts'), []);
+  assert.deepEqual(imports('template-declaration.ts'), ['./reason.js'], 'its problems carry a code (#1321)');
+  assert.deepEqual(imports('reason.ts'), ['./ui/error-texts.js']);
+  assert.deepEqual(imports('ui/error-texts.ts'), ['./error-texts-en.js', './error-texts-pt.js']);
+  assert.deepEqual(imports('ui/error-texts-en.ts'), []);
+  assert.deepEqual(imports('ui/error-texts-pt.ts'), ['./error-texts-en.js']);
   assert.deepEqual(imports('template-tier.ts'), ['./types.js'], 'types.ts imports only types, so its TIERS bundles node-free (#1131)');
   assert.deepEqual(imports('repo-host.ts'), ['./trusted-hosts.js']);
   assert.deepEqual(imports('trusted-hosts.ts'), []);

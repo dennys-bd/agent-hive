@@ -2,6 +2,7 @@
 // a header value lives in credentials.json, which no answer ever carries (GET says hasValue, never the value).
 import type { Express, Request, Response } from 'express';
 import { runServer, parseMcp } from './mcp-settings.js';
+import { isProblem, problemText } from './reason.js';
 import type { Probe } from './mcp-probe.js';
 import { type Config, type Credentials, type ExternalMcpServer, LOCKED_TOOLS, type McpServerState, type McpSettings, OPTIONAL_TOOLS, type OptionalTool, type SettingsBody } from './types.js';
 
@@ -67,7 +68,7 @@ function changer({ requireLive, queueSave, saveSettings }: McpRouteDeps) {
       const changed = change(mcp);
       if (changed === undefined) return fail(res, HTTP_NOT_FOUND, UNKNOWN_SERVER); // only a server route has an unknown name
       const parsed = parseMcp(changed, comb.workspaces.map((w) => w.name), process.platform);
-      if (typeof parsed === 'string') return fail(res, HTTP_BAD_REQUEST, parsed);
+      if (isProblem(parsed)) return fail(res, HTTP_BAD_REQUEST, problemText(parsed));
       await saveSettings({ prefix: comb.prefix, mcp: parsed }, res, afterSave && (() => afterSave(parsed)));
     });
 }

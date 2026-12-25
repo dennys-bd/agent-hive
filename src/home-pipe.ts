@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import path from 'node:path';
+import { startError } from './reason.js';
 
 /** The pipe that stands for a home: one name for every spelling of the path (separators, drive letter and folder case). Pure, so it is tested
  *  on every OS. */
@@ -25,7 +26,7 @@ export function holdPipe(home: string, refuse: () => Error): Promise<void> {
   return new Promise((resolve, reject) => {
     server.once('error', (err: NodeJS.ErrnoException) => {
       servers.delete(home);
-      reject(err.code === 'EADDRINUSE' ? refuse() : new Error(`Agent Hive não pegou o pipe ${name}: ${err.message}`));
+      reject(err.code === 'EADDRINUSE' ? refuse() : startError('start.problem.pipeFailed', `Agent Hive não pegou o pipe ${name}: ${err.message}`, { detail: err.message }));
     });
     server.listen(name, () => {
       server.removeAllListeners('error');

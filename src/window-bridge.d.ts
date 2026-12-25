@@ -70,6 +70,18 @@ interface HiveWindow {
   restartApp?(): Promise<boolean>;
 }
 
+/** What the start failure window's preload exposes as `window.startFailure` (#1321): present only on that page. No path and no URL crosses. */
+interface StartFailureBridge {
+  view(): Promise<import('./start-failure-view.js').FailureView>;
+  retry(): Promise<void>;
+  openLog(): Promise<boolean>; // false: the system did not open it
+  openConfig(): Promise<boolean>;
+  close(): Promise<void>;
+  // startFailure:changed, at each new failure and each try. Returns the unsubscribe
+  onChange(callback: (view: import('./start-failure-view.js').FailureView) => void): () => void;
+}
+
 interface Window {
   hive?: HiveWindow;
+  startFailure?: StartFailureBridge;
 }

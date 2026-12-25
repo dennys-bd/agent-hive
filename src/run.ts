@@ -1,3 +1,4 @@
+import { writeBootError } from './daemon-boot-error.js';
 import { releaseLock, removeDaemonSecret } from './daemon-files.js';
 import { bootHive } from './hive.js';
 import { hiveHome } from './home.js';
@@ -46,7 +47,14 @@ const onSignal = (): void => (stopping ? process.exit(1) : shutdown('signal'));
 process.on('SIGTERM', onSignal);
 process.on('SIGINT', onSignal);
 // hiveHome() inside the promise: a relative HIVE_HOME (#310) throws, and the catch below turns it into one line instead of a stack trace
-const booted = Promise.resolve().then(() => bootHive(hiveHome(), { readPlanLimits: planLimitsReading, onStop: () => shutdown('stop'), spawnPty: nodePtySpawn, ...(locale ? { locale } : {}) })); // none or '': the Node locale
+const booted = Promise.resolve().then(() => {
+  const home = hiveHome();
+  return bootHive(home, { readPlanLimits: planLimitsReading, onStop: () => shutdown('stop'), spawnPty: nodePtySpawn, ...(locale ? { locale } : {}) }) // none or '': the Node locale
+    .catch((err: Error) => {
+      writeBootError(home, err); // #1321: before the exit the launcher waits for
+      throw err;
+    });
+});
 booted.catch((err: Error) => {
   log.error(err.message);
   process.exit(1);

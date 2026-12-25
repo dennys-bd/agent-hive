@@ -3,26 +3,22 @@ import { ID } from './sources/clickup-queries.js';
 import { nestedScopes } from './sources/clickup-scope.js';
 import { parseSourceTaskProps } from './task-props.js';
 import type { ClickupScopePath, ClickupSourceFields, FilterRule, SourceConfig, TaskFilter } from './types.js';
+import { failField } from './reason.js';
 
-// A ClickUp source's keys in hive.config.json (#1247), out of config.ts as config-jira.ts is. The prefix is config.ts's CONFIG_FILE written
-// out, and the filter parser comes by argument: config.ts calls this file, so importing it back would make the two import each other.
-const FILE = 'hive.config.json';
+// A ClickUp source's keys in hive.config.json (#1247), out of config.ts as config-jira.ts is. The filter parser comes by argument: config.ts calls this file, so importing it back would make the two import each other.
 // A criterion a ClickUp task cannot hold would never match, so it is refused when the file is read
 const NOT_CLICKUP_CRITERIA: readonly FilterRule['field'][] = ['milestone', 'repository'];
 
-const fail = (field: string, what: string): never => {
-  throw new Error(`${FILE}: "${field}" ${what}`);
-};
 const isId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
-const id = (value: unknown, field: string): string => (isId(value) ? value : fail(field, 'must be a ClickUp id'));
+const id = (value: unknown, field: string): string => (isId(value) ? value : failField(field, 'clickupId'));
 
 function folders(value: unknown, field: string): string[] {
   const ids: unknown[] = Array.isArray(value) ? value : [undefined];
-  return ids.every(isId) && new Set(ids).size === ids.length ? [...ids] : fail(field, 'must be an array of distinct ClickUp ids, from the top Folder down');
+  return ids.every(isId) && new Set(ids).size === ids.length ? [...ids] : failField(field, 'clickupFolders');
 }
 
 function scopePath(value: unknown, field: string): ClickupScopePath {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail(field, 'must be { "space": id, "folders": [ids], "list": id or absent }');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return failField(field, 'clickupScope');
   const raw = value as Record<string, unknown>;
   return { space: id(raw.space, `${field}.space`), folders: folders(raw.folders, `${field}.folders`), ...(raw.list === undefined ? {} : { list: id(raw.list, `${field}.list`) }) };
 }
@@ -30,12 +26,12 @@ function scopePath(value: unknown, field: string): ClickupScopePath {
 // Any other scope's Lists are known to ClickUp alone, so resolveFields checks createList there
 function createList(value: unknown, scope: ClickupScopePath, field: string): string {
   const list = id(value, field);
-  return scope.list === undefined || scope.list === list ? list : fail(field, "must be the scope's own list");
+  return scope.list === undefined || scope.list === list ? list : failField(field, 'clickupOwnList');
 }
 
 function clickupFilter(filter: TaskFilter, field: string): TaskFilter {
   const i = filter.findIndex((rule) => NOT_CLICKUP_CRITERIA.includes(rule.field));
-  return i === -1 ? filter : fail(`${field}[${i}].field`, `"${filter[i].field}" is not a criterion of a clickup source`);
+  return i === -1 ? filter : failField(`${field}[${i}].field`, 'notCriterion', { criterion: filter[i].field, source: 'clickup' });
 }
 
 /** Every key required but scope.list, none defaulted (#1247), each refusal naming its key. */
@@ -48,7 +44,7 @@ export function parseClickupSource(raw: Record<string, unknown>, field: string, 
     filter: clickupFilter(parseFilter(raw.filter, `${field}.filter`), `${field}.filter`),
     taskProps: parseSourceTaskProps(raw.taskProps, `${field}.taskProps`, workspaces),
     ...parseEpicKeys(raw, field),
-    subtasks: typeof raw.subtasks === 'boolean' ? raw.subtasks : fail(`${field}.subtasks`, 'must be a boolean'),
+    subtasks: typeof raw.subtasks === 'boolean' ? raw.subtasks : failField(`${field}.subtasks`, 'boolean'),
   };
 }
 
@@ -59,5 +55,5 @@ export function refuseNestedScopes(sources: readonly SourceConfig[]): void {
   const first = nestedScopes(clickup)[0];
   if (first === undefined) return;
   const inner = clickup.find((s) => s.name === first.inner);
-  fail(`comb.sources[${inner?.i}].scope`, `of ${first.inner} is inside the scope of ${first.outer}: both would list the same tasks. Give them the same scope, or two that do not overlap`);
+  failField(`comb.sources[${inner?.i}].scope`, 'nestedScopes', { inner: first.inner, outer: first.outer });
 }
