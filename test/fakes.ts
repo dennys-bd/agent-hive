@@ -434,7 +434,7 @@ function idlePty(): MachinePty {
 const IDLE_WATCH: Machine['watch'] = () => ({ close: () => undefined });
 
 /** A Machine for a test (#159): fake-machine.ts' local machine (the real disk, the given exec turned into MachineError, an exec not given
- * answering '', the facts read from process.env at the first info()), with a pty that spawns nothing unless one is given and each given part
+ * answering '', the facts read from process.env at each info()), with a pty that spawns nothing unless one is given and each given part
  * over it, and a watch that never fires unless one is given. */
 export function fakeMachine(parts: FakeMachineParts = {}): Machine {
   const base = localMachine(parts.exec === undefined ? {} : { exec: parts.exec });

@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import { acquireLock, readDaemonPort, readDaemonSecret, readLockPid, releaseLock, removeDaemonSecret, writeDaemonPort } from '../src/daemon-files.js';
 import { bootHive } from '../src/hive.js';
+import { createFindShell, type FindShell } from '../src/posix-shell.js';
+import { pwshQuote } from '../src/pwsh-quote.js';
 import { SECRET_HEADER } from '../src/secret.js';
 import { combConfig, getFreePort, LOCAL_STAGES, tempHive } from './fakes.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
@@ -150,9 +152,52 @@ test('bootHive hands the server the secret it wrote: a request with hive.secret\
   assert.equal((await fetch(url)).status, 403);
 });
 
-test('a boot whose POSIX shell cannot be resolved, Windows without Git for Windows, rejects with that one line and never takes hive.lock (#631)', async (t) => {
-  const { home } = await hiveWithConfig(t);
-  const message = 'Agent Hive needs Git for Windows (git and its sh.exe) on PATH: https://gitforwindows.org';
-  await assert.rejects(bootHive(home, { posixShell: () => { throw new Error(message); } }), { message });
-  assert.equal(existsSync(join(home, 'hive.lock')), false, 'no lock taken: the home stays free for the next start');
+// #1319: a Windows whose Git for Windows appears while the Hive runs, on any OS
+const GIT_SH = 'C:\\Program Files\\Git\\bin\\sh.exe';
+function lateGit(): { findShell: FindShell; install(): void } {
+  let isInstalled = false;
+  const findShell = createFindShell('win32', {
+    gitExecPath: () => (isInstalled ? 'C:/Program Files/Git/mingw64/libexec/git-core' : undefined), exists: (path) => path === GIT_SH,
+  });
+  return { findShell, install: () => { isInstalled = true; } };
+}
+const localMachineOf = async (home: string, port: number): Promise<{ id?: string; status?: string } | undefined> => {
+  const res = await fetch(`http://127.0.0.1:${port}/machines`, { headers: { [SECRET_HEADER]: readDaemonSecret(home) ?? '' } });
+  assert.equal(res.status, 200);
+  return ((await res.json()) as { machines: { id?: string; status?: string }[] }).machines[0];
+};
+
+test('a Windows without Git for Windows boots, activates its config and answers GET /machines, with no shim, shell init or command shim and no error; the first save that finds Git writes them (#1319)', async (t) => {
+  const { home } = await hiveWithConfig(t, {
+    commandSemaphores: [{ name: 'memory', limit: 1, reservation: '1m' }],
+    commands: [{ name: 'test', impls: [{ workspace: null, command: 'pnpm test', semaphore: 'memory' }], menu: true, env: {} }],
+  });
+  const git = lateGit();
+  const hive = await bootHive(home, { findShell: git.findShell });
+  t.after(() => hive.server.close());
+  const local = await localMachineOf(home, hive.port);
+  assert.deepEqual([local?.id, local?.status], ['local', 'ready']);
+  assert.equal(readLockPid(home), process.pid);
+  assert.equal(existsSync(join(home, 'hooks.json')), true, 'the config was activated');
+  for (const folder of ['bin', 'shell', 'command-shims']) assert.equal(existsSync(join(home, folder)), false, folder);
+  assert.deepEqual((await readFile(join(home, 'hive.log'), 'utf8')).split('\n').filter((line) => / ERROR /.test(line)), []);
+
+  git.install();
+  const saved = await fetch(`http://127.0.0.1:${hive.port}/settings`, {
+    method: 'POST', headers: { [SECRET_HEADER]: readDaemonSecret(home) ?? '', 'content-type': 'application/json', 'x-hive-ui': '1' },
+    body: JSON.stringify({ prefix: 'HIVE' }), // the one key a save never takes from the file; the rest is kept
+  });
+  assert.equal(saved.status, 200, await saved.text());
+  for (const file of ['bin/claude', 'bin/codex', 'bin/copilot', 'command-shims/pnpm']) {
+    assert.equal(existsSync(join(home, file)), true, file);
+    assert.equal(existsSync(join(home, `${file}.cmd`)), process.platform === 'win32', `${file}.cmd`); // the twin is the real platform's
+  }
+  assert.ok((await readFile(join(home, 'shell', 'pwsh', 'profile.ps1'), 'utf8')).includes(pwshQuote(GIT_SH)));
+});
+
+test('a Windows without Git for Windows opens in setup mode too (#1319)', async (t) => {
+  const { home } = await hiveWithConfig(t, SETUP_MODE);
+  const setup = await bootHive(home, { findShell: lateGit().findShell });
+  t.after(() => setup.server.close());
+  assert.equal((await localMachineOf(home, setup.port))?.status, 'ready');
 });

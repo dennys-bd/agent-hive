@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { AGENTS } from '../src/agents.js';
@@ -53,7 +53,7 @@ test('renderShellInit renders the PowerShell profile: the shim folder put back f
 
 test('installShellInit writes every init file under <home>/shell/, its folders for this user only, a function per agent of AGENTS calling its shim, no placeholder left, and rewrites them on every boot (#259)', async (t) => {
   const home = await tempDir(t, 'home-');
-  const dir = await installShellInit(home, INSTALL);
+  const dir = (await installShellInit(home, INSTALL)) ?? assert.fail('skipped');
   assert.equal(dir, join(home, 'shell'));
   for (const file of SHELL_INIT_FILES) assert.doesNotMatch(await readFile(join(dir, file), 'utf8'), /__HIVE_[A-Z]+__/, file);
   // each file holds the shim's path as its own shell quotes it: fish escapes a Windows path's backslashes
@@ -79,7 +79,7 @@ test('renderShellInit puts the command shims\' folder in its placeholder, quoted
 
 test('each POSIX init file puts the command shims back first on PATH after the user\'s rc ran (#800)', async (t) => {
   const home = await tempDir(t, 'home-');
-  const dir = await installShellInit(home, INSTALL);
+  const dir = (await installShellInit(home, INSTALL)) ?? assert.fail('skipped');
   const line = `PATH=${shellQuote(commandShimDir(home))}:$PATH`;
   for (const [file, rc] of [['zsh/.zshrc', 'source "$ZDOTDIR/.zshrc"'], ['bash/rc', '. ~/.bashrc']]) {
     const text = await readFile(join(dir, file), 'utf8');
@@ -197,4 +197,10 @@ test('bash: a command typed in a terminal whose ~/.bashrc puts another first on 
   await executable(join(r.fakes, 'pnpm'), 'echo rc:pnpm');
   await writeFile(join(r.home, '.bashrc'), shRc(r.fakes));
   assert.deepEqual(await typeIn(r, { name: 'bash', binary: BASH ?? '', flags: '-i' }, 'pnpm'), [RC_LOADED, 'shim:pnpm']);
+});
+
+test('installShellInit with no shell writes nothing, not even its folder (#1319)', async (t) => {
+  const home = await tempDir(t, 'home-');
+  assert.equal(await installShellInit(home, undefined), undefined);
+  assert.equal(existsSync(join(home, 'shell')), false);
 });

@@ -61,7 +61,8 @@ import { createKeepAwake, type KeepAwakeSpawn, spawnKeepAwake } from './keep-awa
 import { syncsFor, treesFor, effectiveLimits, isChildSession, reduce, SIGNALS } from './orchestrator.js';
 import { shutdownCommand } from './platform-commands.js';
 import { POLL_INTERVAL_MS, shouldPoll } from './polling.js';
-import { posixShell } from './posix-shell.js';
+import { type FindShell, findPosixShell } from './posix-shell.js';
+import { shimInstall } from './shim.js';
 import { prNumber } from './pull-requests.js';
 import type { GitlabReadAccess } from './gitlab/pr-states.js';
 import { pollPrStates } from './server-pr-states.js';
@@ -249,6 +250,7 @@ export interface ServerDeps {
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
   benchmarkSeams?: { evaluateRun?: BenchEvaluatorDeps['evaluateRun']; io?: BenchRunnerDeps['io'] }; // #1201: tests hold a run's evaluation or an experiment's loop open
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
+  findShell?: FindShell; // #1319: tests inject a Windows without Git for Windows; the default is findPosixShell
   keepAwakeSpawn?: KeepAwakeSpawn; // #226: the keep-awake child's spawn; tests inject a fake, the default starts caffeinate / systemd-inhibit
   /** The Hive's own reading of the plan limits; absent (every test) means it never reads. main.ts / run.ts inject the real one. */
   readPlanLimits?: PlanLimitsReader;
@@ -416,9 +418,10 @@ export function createServer(deps: ServerDeps): HiveServer {
     if (boundPort === undefined) throw new Error('machine: listen() has not bound the port yet');
     return boundPort;
   };
+  const findShell = deps.findShell ?? findPosixShell; // #1319: the machine's facts and what an activation writes read one lookup
   const localMachine = createLocalMachine({
     exec: baseExec, launch, ...spawnOptions, home, secret: deps.secret, agents: detected.agents, pluginDir: pluginRender.dir, lspDir: workerLsp.dir, // #947: what a RunSpec's workspace resolves to
-    port: hivePort,
+    port: hivePort, findShell,
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
   const wslDeps: WslDeps = { command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), env: process.env };
@@ -503,7 +506,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // never fails the boot or the save, since a missing shim only means the command runs without its semaphore
   let shimsInstall: Promise<void> = Promise.resolve();
   const installShims = (config: Config): Promise<void> => {
-    shimsInstall = shimsInstall.then(() => installCommandShims(home, config, config.language ?? systemLanguage, { platform: process.platform, sh: posixShell().shell })).then(() => undefined, (err: unknown) => { log.error(`command shims: ${errorMessage(err)}`); });
+    shimsInstall = shimsInstall.then(() => installCommandShims(home, config, config.language ?? systemLanguage, shimInstall(process.platform, findShell()))).then(() => undefined, (err: unknown) => { log.error(`command shims: ${errorMessage(err)}`); });
     return shimsInstall;
   };
   // Answers the install, awaited by the boot so no pty spawns before the shims exist; it never rejects
@@ -1081,7 +1084,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   async function activate(config: Config, sources: Map<string, Source>): Promise<Runtime> {
     if (boundPort === undefined) throw new Error('listen() precisa executar antes de configure()');
     const port = boundPort;
-    const { hooksPath, promptsDir, protocol } = await prepareHome(home, port, Object.values(runners), config.mcp.off, config.claudePlanSidebar); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
+    const { hooksPath, promptsDir, protocol } = await prepareHome(home, port, Object.values(runners), config.mcp.off, config.claudePlanSidebar, findShell); // #924: every agent's own files, found or not, as hooks.json always was; #336: the global files drop a turned-off tool's block
     activating = config; // #621: the protocol render reads this config's values
     try {
       await writeMemoryProtocols(memory, config, log); // #797: each workspace's protocol files, its memory under the protocol, before any run reads them

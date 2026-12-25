@@ -1142,7 +1142,7 @@ test('GET / serves the built index.html and its hashed asset through express.sta
   const page = await hiveFetch(`${base}/`);
   assert.equal(page.status, 200);
   const html = await page.text();
-  const asset = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
+  const asset = /src="\.(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
   assert.ok(asset, `no /assets/*.js script in:\n${html}`);
   const js = await hiveFetch(`${base}${asset}`);
   assert.equal(js.status, 200);

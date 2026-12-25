@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEditorConfig } from '../src/editor-config.js';
-import { EDITOR_DEFAULTS } from '../src/types.js';
+import { parseEditorConfig as parseEditorKey } from '../src/editor-config.js';
+import { isProblem, problemText } from '../src/reason.js';
+import { EDITOR_DEFAULTS, type EditorConfig } from '../src/types.js';
 
 const W = ['hive', 'web'];
+const parseEditorConfig = (...args: Parameters<typeof parseEditorKey>): EditorConfig | string => {
+  const parsed = parseEditorKey(...args);
+  return isProblem(parsed) ? problemText(parsed) : parsed;
+};
 const SQL = { name: 'sqlfluff', command: 'sqlfluff format -', extensions: ['.sql'], workspaces: 'all' };
 const withLanguages = (languages: unknown): unknown => ({ ...EDITOR_DEFAULTS, languages });
 

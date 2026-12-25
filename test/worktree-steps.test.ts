@@ -4,7 +4,7 @@ import { lstat, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { commandLine, okLine } from '../src/console.js';
 import type { RunProcess } from '../src/machine.js';
-import { posixShellEnv } from '../src/posix-shell.js';
+import { NO_GIT, posixShellEnv } from '../src/posix-shell.js';
 import { clipStep, runSteps, type StepReport } from '../src/worktree-steps.js';
 import { fakeMachine, runResult } from './fakes.js';
 import { gone, isAlive } from './process-probe.js';
@@ -182,4 +182,12 @@ test('a RUN the machine could not start fails with the machine\'s words; a timeo
   const late = fakeMachine({ run: async () => runResult('timeout', 'slow') });
   await assert.rejects(runSteps(late, { ...setupPhase(h), timeout: '5m' }, h.workspace, h.worktree, steps('RUN sleep 600'), { ...h.deps, onStepEnd: (r) => reports.push(r) }), { message: /timed out after 5m\nslow$/ });
   assert.equal(reports[0]?.code, 'timeout');
+});
+
+test('on a machine with no shell a RUN fails with the line naming Git for Windows and starts nothing; the COPY before it ran (#1319)', async (t) => {
+  const h = await stepHarness(t);
+  await writeFile(join(h.main, '.env'), 'A=1\n');
+  const machine = fakeMachine({ info: { shell: undefined }, run: async () => assert.fail('a process was started') });
+  await assert.rejects(runSteps(machine, setupPhase(h), h.workspace, h.worktree, steps('COPY .env\nRUN pnpm i'), h.deps), { message: `setup failed at step 2 of 2 (line 2, RUN pnpm i): ${NO_GIT}` });
+  assert.equal(await readFile(join(h.worktree, '.env'), 'utf8'), 'A=1\n');
 });

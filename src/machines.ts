@@ -1,6 +1,7 @@
 // The machines registry (#931, leaf 2.1 of #930): the local machine for 'local', a distro's machine for 'wsl:<distro>' from the factory the
 // server hands on win32 (#945), and for any id it cannot serve a machine that refuses every call, so a caller fails the way any machine call fails.
-import { type Machine, MachineError, type MachineFs, type MachinePty, type Machines, pathsOf } from './machine.js';
+import { type Machine, MachineError, type MachineFs, type MachineNeed, type MachinePty, type Machines, pathsOf } from './machine.js';
+import { GIT_FOR_WINDOWS_URL } from './posix-shell.js';
 import type { Refusal } from './server-tasks.js';
 import { LOCAL_MACHINE, type MachineId, WSL_MACHINE_PREFIX } from './types.js';
 
@@ -18,6 +19,11 @@ export function unavailableRefusal(err: unknown, machineId: MachineId): Refusal 
   if (!isUnavailable(err)) return undefined;
   return { status: HTTP_CONFLICT, message: err.message, code: MachineError.UNAVAILABLE, machine: machineId, ...(err.reason === undefined ? {} : { reason: err.reason }) };
 }
+
+/** What the local machine lacks to run anything (#1319): Git for Windows, whose sh.exe is its POSIX shell, on a Windows without it. Asked of
+ *  the local machine only: a distro has its own shell, and an unavailable machine's info() throws. */
+export const needsOf = (local: Pick<Machine, 'info'>): MachineNeed[] =>
+  (local.info().shell === undefined ? [{ tool: 'git', url: GIT_FOR_WINDOWS_URL }] : []);
 
 /** Whether a workspace's machine can be reached at all, before anything runs on it (#931): one stat of its folder. A folder that is only
  *  missing refuses nothing here; the caller's own check names it. */

@@ -2,8 +2,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, type BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, type MenuItemConstructorOptions, type NativeImage, nativeImage, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { appMenuTemplate } from './app-menu.js';
-import { loadConfigIfPresent } from './config.js';
-import { configuredTheme, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, ourDaemon, livePtys, setSignal, stopDaemon, workToStop } from './daemon.js';
+import { CONFIG_FILE, loadConfigIfPresent } from './config.js';
+import { configuredTheme, DaemonBootError, type DaemonAddress, type DaemonStatus, daemonStatus, ensureDaemon, ourDaemon, livePtys, readHiveLog, setSignal, stopDaemon, workToStop } from './daemon.js';
 import { type DetachedWindows, registerDetachIpc } from './detach-ipc.js';
 import { type FrameKeySettings, forwardFrameKeys } from './frame-keys.js';
 import { createDetachedWindowsFor, externalLinksToBrowser, runWindowBuilder, WINDOW_PRELOAD } from './detached-window.js';
@@ -33,6 +33,12 @@ import { type MainWindow, registerWindowIpc } from './window-ipc.js';
 import { homeLog } from './home-log.js';
 import { startLoginPath } from './login-path.js';
 import { isAppImage } from './daemon-appimage.js';
+import { guardLinks } from './external-url.js';
+import { LOG_FILE } from './log.js';
+import { causeOf, failureLines } from './start-failure.js';
+import { createStartFailureWindow } from './start-failure-window.js';
+import { createStartHive } from './start-hive.js';
+import { causeLine } from './ui/lib/start-failure-text.js';
 
 const APP_NAME = 'Agent Hive';
 const DETACHED_BOUNDS_FILE = 'detached-window-bounds.json'; // under userData: where the last detached window closed (#552; not terminal-bounds.json, not migrated)
@@ -63,6 +69,13 @@ const STOP_TEXT_WIDTH = 420; // macOS only: its box is narrow by default and wou
 const REASON_MAX = 80;
 const log = homeLog(); // #742: the main process's errors reach hive.log, not only a terminal it was started from
 const applyLoginPath = startLoginPath((line) => log.error(line)); // #1163: read at module load, applied before ensureDaemon
+// #1321: every start of the viewer, one at a time. A daemon started here resolves the system language as the viewer does (#242)
+const startHive = createStartHive({
+  ensure: async (pending) => {
+    await applyLoginPath();
+    return ensureDaemon(hiveHome(), app.getLocale(), pending);
+  },
+});
 // #1161: Ubuntu 24.04 restricts unprivileged user namespaces and an AppImage cannot carry a SUID chrome-sandbox, so Chromium refuses to start.
 // The renderer only loads the Hive's own UI from 127.0.0.1 and sends external links to the browser; everywhere else keeps the sandbox.
 // A switch only counts when appended before ready.
@@ -350,9 +363,9 @@ function applySettings(): void {
 
 // No main window left: with the menu bar icon the viewer stays there without a Dock icon. Without it, the last main window's close already went through
 // before-quit (#513), so this quit only runs when a main window went away some other way (an error box, a tray that failed to load), and it quits
-// alone: an error box here must not loop through quitHive.
+// alone: an error box here must not loop through quitHive. Nor while the start failure window is open (#1321): its close comes here.
 function whenNoMainWindow(): void {
-  if (mainWindows.size > 0) return;
+  if (mainWindows.size > 0 || startFailure.isOpen()) return;
   if (tray) {
     app.dock?.hide();
     return;
@@ -383,19 +396,33 @@ async function showMainWindow(daemon: DaemonAddress): Promise<BrowserWindow> {
   return win;
 }
 
+// A start after a failed one may run on a hive.config.json just fixed (#1321): whatever the viewer read of the broken one is read again
+async function startSucceeded(): Promise<void> {
+  if (lastError === undefined) return;
+  lastError = undefined;
+  await loadSettings();
+  applySettings();
+}
+
 // Both entry points, the first launch (ready) and every later one (second-instance): the daemon of the home is found or started, then the
 // main window of its port is focused or opened. The viewer names no repo (#202): the settings form's folder field does. The main window is
 // returned for a worker line (#192) to ask for its panel.
 async function open(): Promise<BrowserWindow> {
-  await applyLoginPath();
-  const daemon = await ensureDaemon(hiveHome(), app.getLocale()); // a daemon started here resolves the system language as the viewer does (#242)
-  lastError = undefined;
-  return showMainWindow(daemon);
+  const daemon = await startHive();
+  await startSucceeded();
+  const win = await showMainWindow(daemon);
+  startFailure.close(); // #1321: after the main window exists, so the viewer never runs out of windows in between
+  return win;
 }
 
-// A daemon that failed to boot, or whose home another one holds (#466): its message in a box, and kept as the menu's reason (#194).
+// A daemon that did not start opens the start failure window (#1321), its cause kept as the menu's reason (#194); any other error, a box.
 // The viewer stays in the menu bar, where Show Hive or Restart retries (#191); without a main window there is no Dock icon to keep.
 function reportError(err: Error): void {
+  if (err instanceof DaemonBootError) {
+    lastError = causeLine(causeOf(err));
+    startFailure.show(err);
+    return;
+  }
   lastError = err.message;
   dialog.showErrorBox(APP_NAME, err.message);
   whenNoMainWindow();
@@ -439,10 +466,10 @@ async function quitHive(): Promise<void> {
 // A start after a stop: Restart's second half (#194), and what a failed install falls back to (#1166). A main window open on a port the
 // daemon left moves to the new one (#466).
 async function restartDaemon(): Promise<void> {
-  await applyLoginPath();
-  const daemon = await ensureDaemon(hiveHome(), app.getLocale());
-  lastError = undefined;
+  const daemon = await startHive();
+  await startSucceeded();
   await followMainWindow(daemon); // none open, none opened
+  startFailure.close();
 }
 
 // The menu's Restart (#194): Quit's confirm and stop, then a start; the viewer stays. A failure rejects to reportError, which keeps it as the
@@ -523,7 +550,7 @@ function statusLines(status: DaemonStatus): MenuItemConstructorOptions[] {
   return reason ? [line, { label: menuLine(reason), enabled: false }] : [line];
 }
 
-// A reason as one menu line: its first line, cut to 80 characters. The full text is in the error box of Show Hive or Restart.
+// A reason as one menu line: its first line, cut to 80 characters. The full text is in the start failure window or the error box of Show Hive or Restart.
 function menuLine(text: string): string {
   const first = text.split('\n')[0];
   return first.length > REASON_MAX ? `${first.slice(0, REASON_MAX - 1)}…` : first;
@@ -611,6 +638,31 @@ registerUpdateIpc({ handle: (channel, listener) => ipcMain.handle(channel, liste
 
 // The Developer Tools card's restart (#937): its order lives in restart-app.ts
 registerRestartIpc({ handle: (channel, listener) => ipcMain.handle(channel, listener), senderWindow, restart: restartApp });
+
+// The window of a start that failed (#1321): its order and its sender check live in start-failure-window.ts
+const FAILURE_FILES = { log: LOG_FILE, config: CONFIG_FILE } as const;
+const startFailure = createStartFailureWindow({
+  page: new URL('./ui/start-failure.html', import.meta.url),
+  look: () => ({ theme: windowTheme(), language: settings.language }),
+  build: (options) => {
+    const win = new BrowserWindow(options);
+    if (process.platform === 'win32') win.setMenuBarVisibility(false); // #648: hidden, its accelerators stay
+    showDock();
+    return win;
+  },
+  handle: (channel, listener) => ipcMain.handle(channel, listener),
+  guardLinks: (contents, origin) => guardLinks(contents, origin, (url) => shell.openExternal(url), log),
+  readLines: () => failureLines(readHiveLog(hiveHome())),
+  retry: () => open().then(() => undefined, reportError),
+  openFile: async (file) => {
+    const refused = await shell.openPath(join(hiveHome(), FAILURE_FILES[file])); // '' when it opened
+    if (refused !== '') log.error(`start failure window: ${FAILURE_FILES[file]} did not open`);
+    return refused === '';
+  },
+  showBox: (message) => dialog.showErrorBox(APP_NAME, message),
+  onClosed: whenNoMainWindow,
+  log,
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit(); // the running viewer gets second-instance and opens or focuses its main window

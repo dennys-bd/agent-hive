@@ -30,7 +30,7 @@ async function topLevelIn(machine: NestedMachine, workspacePath: string, dir: st
  * a git repository at all (a plain folder answers the workspace's own top level: no repository), its own top level (naming it), a
  * submodule, tracked by the workspace's git, ignored by it. */
 export async function nestedRepoProblem(machine: NestedMachine, workspacePath: string, path: string): Promise<NestedProblem | undefined> {
-  if (nestedPathProblem(path) !== undefined) return { cause: 'badPath' };
+  if (nestedPathProblem(path, path) !== undefined) return { cause: 'badPath' };
   const top = await topLevelIn(machine, workspacePath, machine.paths.join(workspacePath, path));
   if (top === undefined) return { cause: 'notRepo' };
   if (!top.isDir) return { cause: 'notTopLevel', root: top.root };

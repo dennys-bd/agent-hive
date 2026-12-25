@@ -3,6 +3,7 @@
 // window, the settings form and the config parser, so it has no Node or Electron import: the UI bundles it. A binding is an Electron accelerator
 // (CmdOrCtrl is Cmd on macOS, Ctrl elsewhere), stored normalized so equal bindings compare equal.
 import { FIXED_SHORTCUTS, type FixedShortcut, type ShortcutDef, type ShortcutScope, SHORTCUTS, shortcutDef, YIELDS_TO_DIALOGS } from './shortcut-registry.js';
+import { failField } from './reason.js';
 import type { OperationId, Shortcuts } from './types.js';
 
 export type Bindings = Record<OperationId, string | null>;
@@ -17,7 +18,6 @@ export interface KeyLike { key: string; code: string; metaKey: boolean; ctrlKey:
  * and the detail panel read them here. */
 export const FIXED_BINDINGS = { settings: 'CmdOrCtrl+,', newline: 'Shift+Enter', closePanel: 'Escape' } as const;
 
-const FILE = 'hive.config.json'; // config.ts's CONFIG_FILE, which this module cannot import: config.ts reads the disk (as in run-commands.ts)
 const MODIFIERS = ['CmdOrCtrl', 'Ctrl', 'Alt', 'Shift'] as const; // the normalized order
 type Modifier = (typeof MODIFIERS)[number];
 const PUNCTUATION = [',', '.', '/', ';', "'", '[', ']', '\\', '-', '=', '`'];
@@ -202,31 +202,28 @@ const IDS: readonly string[] = SHORTCUTS.map((s) => s.id);
 const isOperationId = (id: string): id is OperationId => IDS.includes(id);
 
 function parseBinding(id: string, value: unknown): string | null {
-  if (!isOperationId(id)) throw new Error(`${FILE}: "shortcuts" names "${id}", which is no shortcut (${IDS.join(', ')})`);
-  if (shortcutDef(id).soon) throw new Error(`${FILE}: "shortcuts.${id}" is not available yet`); // #585: its operation does not exist yet
+  if (!isOperationId(id)) return failField('shortcuts', 'unknownShortcut', { id, values: IDS.join(', ') });
+  if (shortcutDef(id).soon) failField(`shortcuts.${id}`, 'shortcutSoon'); // #585: its operation does not exist yet
   if (value === null) return null;
   const binding = typeof value === 'string' ? normalizeBinding(value) : undefined;
-  if (binding === undefined) {
-    throw new Error(`${FILE}: "shortcuts.${id}" must be null (off) or a key binding like CmdOrCtrl+Shift+J; a letter, digit or punctuation key needs CmdOrCtrl, Ctrl or Alt`);
-  }
-  return binding;
+  return binding ?? failField(`shortcuts.${id}`, 'shortcutBinding');
 }
 
-function collisionMessage([id, other]: Collision, binding: string | null): string {
-  if (other === 'reserved') return `${FILE}: "shortcuts.${id}" is ${binding}, which the Edit or app menu keeps`;
-  if (typeof other === 'object') return `${FILE}: "shortcuts.${id}" is ${binding}, which the fixed key "${other.id}" holds`;
-  return `${FILE}: "shortcuts.${id}" and "shortcuts.${other}" are both ${binding}`;
+function failCollision([id, other]: Collision, bound: string | null): never {
+  const field = `shortcuts.${id}`;
+  const binding = String(bound);
+  if (other === 'reserved') return failField(field, 'shortcutReserved', { binding });
+  if (typeof other === 'object') return failField(field, 'shortcutFixed', { binding, other: other.id });
+  return failField(field, 'shortcutTwice', { binding, other: `shortcuts.${other}` });
 }
 
 /** hive.config.json's "shortcuts" (#449): required, the user's changes only, each binding normalized, over the defaults of the platform it
  * is parsed on (#585). A soon id may not be named. Two keys that meet never both work, a menu role's key is how copy and paste reach a page,
  * and a fixed key never changes, so each is refused by name. */
 export function parseShortcuts(raw: unknown, isMac: boolean): Shortcuts {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new Error(`${FILE}: "shortcuts" must be an object of shortcut ids to a key binding or null ({} = every default)`);
-  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return failField('shortcuts', 'shortcuts');
   const shortcuts = Object.fromEntries(Object.entries(raw as Record<string, unknown>).map(([id, value]) => [id, parseBinding(id, value)])) as Shortcuts;
   const [clash] = collisions(shortcuts, isMac);
   if (clash === undefined) return shortcuts;
-  throw new Error(collisionMessage(clash, effectiveBindings(shortcuts, isMac)[clash[0]]));
+  return failCollision(clash, effectiveBindings(shortcuts, isMac)[clash[0]]);
 }

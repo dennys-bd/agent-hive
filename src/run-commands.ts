@@ -1,22 +1,17 @@
 import { TIMEOUT, timeoutMs } from './timeout.js';
 import { isLaunchModel, isSpecializedAgent } from './launch-pick.js';
 import { rubricLines, SCORE_MAX } from './stage-agent.js';
+import { failField } from './reason.js';
 import { AGENT_IDS, CI_CHECKS, WAIT_CONDITIONS, type WaitCondition, type AgentId, type CiChecks, type EvaluateRow, ENV_NAME, ON_MISSING, RESERVED_ENV_NAMES, type Command, type CommandImpl, type CommandSemaphore, type OnMissing, type Stage } from './types.js';
 
-// The Comb's run commands in hive.config.json (#300, #511), out of config.ts, which is over 400 lines. The prefix is config.ts's CONFIG_FILE,
-// written out: importing it would make config.ts, which calls this parser, and this file import each other.
-const FILE = 'hive.config.json';
-
-function fail(field: string, what: string): never {
-  throw new Error(`${FILE}: "${field}" ${what}`);
-}
+// The Comb's run commands in hive.config.json (#300, #511), out of config.ts, which is over 400 lines.
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isEnv = (value: unknown): value is Record<string, string> => isRecord(value) && Object.values(value).every((v) => typeof v === 'string');
 
 function trimmed(value: unknown, field: string): string {
   const text = typeof value === 'string' ? value.trim() : '';
-  return text === '' ? fail(field, 'must be a non-empty string') : text;
+  return text === '' ? failField(field, 'nonEmptyString') : text;
 }
 
 // A comparison, not a regex class: Biome's noControlCharactersInRegex refuses one in a pattern (see tasks.ts's BAD_SEGMENT).
@@ -25,25 +20,25 @@ function trimmed(value: unknown, field: string): string {
 export const isControlExceptTab =(c: string): boolean => (c < ' ' && c !== '\t') || c === '\u007f';
 
 function noControlChars(value: string, field: string): string {
-  return [...value].some(isControlExceptTab) ? fail(field, 'must not contain control characters') : value;
+  return [...value].some(isControlExceptTab) ? failField(field, 'controlCharacters') : value;
 }
 
 // A name reaches `export NAME=` unquoted, so it is checked here; a value is any string, shellQuoted by ptyCommand. Exported for a workspace's
 // own env (#348), which follows the same rules.
 export function parseEnv(raw: unknown, field: string): Record<string, string> {
-  if (!isEnv(raw)) return fail(field, 'must be an object of strings');
+  if (!isEnv(raw)) return failField(field, 'objectOfStrings');
   const bad = Object.keys(raw).find((name) => !ENV_NAME.test(name));
-  if (bad !== undefined) fail(`${field}.${bad}`, 'must be a variable name: letters, digits and _, not starting with a digit');
+  if (bad !== undefined) failField(`${field}.${bad}`, 'envName');
   // #738: a workspace's env now reaches every run, under ptyEnv's names: one of those would be dropped without a word, so it is refused here
   const reserved = Object.keys(raw).find((name) => RESERVED_ENV_NAMES.some((r) => r === name));
-  if (reserved !== undefined) fail(`${field}.${reserved}`, 'is set by the Hive and cannot be overridden');
+  if (reserved !== undefined) failField(`${field}.${reserved}`, 'envReserved');
   for (const [name, value] of Object.entries(raw)) noControlChars(value, `${field}.${name}`);
   return { ...raw };
 }
 
 /** A timeout key (#511): TIMEOUT's exact text, at most a day; shared by a workspace's setup and a run command. */
 export function parseTimeout(raw: unknown, field: string): string {
-  return typeof raw === 'string' && TIMEOUT.test(raw) && timeoutMs(raw) !== undefined ? raw : fail(field, 'must be a timeout like "30s", "10m" or "1h", up to 24h');
+  return typeof raw === 'string' && TIMEOUT.test(raw) && timeoutMs(raw) !== undefined ? raw : failField(field, 'timeout');
 }
 
 // Is `value` a line's workspace (#755): a name of comb.workspaces, or null for the other workspaces
@@ -52,20 +47,20 @@ const isWorkspace = (value: unknown, workspaces: readonly string[]): value is st
 
 // #796: a line's semaphore names one of commandSemaphores exactly; absent = the line runs at once, and the line gets no key
 function parseImpl(raw: unknown, field: string, workspaces: readonly string[], semaphores: readonly string[]): CommandImpl {
-  if (!isRecord(raw)) return fail(field, 'must be an object');
+  if (!isRecord(raw)) return failField(field, 'object');
   const { workspace, command, semaphore } = raw;
-  if (!isWorkspace(workspace, workspaces)) return fail(`${field}.workspace`, 'must be a workspace of comb.workspaces, or null for the other workspaces');
+  if (!isWorkspace(workspace, workspaces)) return failField(`${field}.workspace`, 'lineWorkspace');
   const isNamed = typeof semaphore === 'string' && semaphores.includes(semaphore);
-  if (semaphore !== undefined && !isNamed) fail(`${field}.semaphore`, 'must name a semaphore of commandSemaphores');
+  if (semaphore !== undefined && !isNamed) failField(`${field}.semaphore`, 'lineSemaphore');
   return { workspace, command: noControlChars(trimmed(command, `${field}.command`), `${field}.command`), ...(typeof semaphore === 'string' ? { semaphore } : {}) };
 }
 
 // A command's lines (#755): at least one, each workspace once, null at most once
 function parseImpls(raw: unknown, field: string, workspaces: readonly string[], semaphores: readonly string[]): CommandImpl[] {
-  if (!Array.isArray(raw) || raw.length === 0) return fail(field, 'must be a non-empty array of { "workspace", "command" }');
+  if (!Array.isArray(raw) || raw.length === 0) return failField(field, 'impls');
   const impls = raw.map((entry, i) => parseImpl(entry, `${field}[${i}]`, workspaces, semaphores));
   const twice = impls.findIndex((impl, i) => impls.findIndex((other) => other.workspace === impl.workspace) !== i);
-  if (twice !== -1) fail(`${field}[${twice}].workspace`, 'must be unique');
+  if (twice !== -1) failField(`${field}[${twice}].workspace`, 'unique');
   return impls;
 }
 
@@ -73,11 +68,11 @@ function parseImpls(raw: unknown, field: string, workspaces: readonly string[], 
 const GONE_KEYS = ['command', 'workspaces'] as const;
 
 function parseCommand(raw: unknown, field: string, workspaces: readonly string[], semaphores: readonly string[]): Command {
-  if (!isRecord(raw)) return fail(field, 'must be an object');
+  if (!isRecord(raw)) return failField(field, 'object');
   const gone = GONE_KEYS.find((key) => raw[key] !== undefined);
-  if (gone !== undefined) fail(`${field}.${gone}`, 'is gone: a command holds "impls" (one { "workspace", "command" } per workspace, null for the other workspaces) and "menu"');
+  if (gone !== undefined) failField(`${field}.${gone}`, 'commandKeyGone');
   const { menu } = raw;
-  if (typeof menu !== 'boolean') return fail(`${field}.menu`, 'must be true or false');
+  if (typeof menu !== 'boolean') return failField(`${field}.menu`, 'trueOrFalse');
   return {
     name: noControlChars(trimmed(raw.name, `${field}.name`), `${field}.name`), // #755: a name reaches log lines and console headers
     impls: parseImpls(raw.impls, `${field}.impls`, workspaces, semaphores),
@@ -90,10 +85,10 @@ function parseCommand(raw: unknown, field: string, workspaces: readonly string[]
 /** The Comb's commands (#300, #511, #755): required, [] = nothing to run; names unique in the Comb, compared trimmed; each with its lines over
  * `workspaces`, a line's semaphore one of `semaphores` (#796). */
 export function parseCommands(raw: unknown, field: string, workspaces: readonly string[], semaphores: readonly string[]): Command[] {
-  if (!Array.isArray(raw)) return fail(field, 'must be an array');
+  if (!Array.isArray(raw)) return failField(field, 'array');
   const commands = raw.map((entry, i) => parseCommand(entry, `${field}[${i}]`, workspaces, semaphores));
   const twice = commands.findIndex((c, i) => commands.findIndex((d) => d.name === c.name) !== i);
-  if (twice !== -1) fail(`${field}[${twice}].name`, 'must be unique');
+  if (twice !== -1) failField(`${field}[${twice}].name`, 'unique');
   return commands;
 }
 
@@ -101,22 +96,22 @@ export function parseCommands(raw: unknown, field: string, workspaces: readonly 
 export const SEMAPHORE_NAME = /^[A-Za-z0-9_-]+$/;
 
 function parseSemaphore(raw: unknown, field: string): CommandSemaphore {
-  if (!isRecord(raw)) return fail(field, 'must be an object');
+  if (!isRecord(raw)) return failField(field, 'object');
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
-  if (!SEMAPHORE_NAME.test(name)) fail(`${field}.name`, 'must be one word of letters, digits, - and _');
+  if (!SEMAPHORE_NAME.test(name)) failField(`${field}.name`, 'semaphoreName');
   const { limit } = raw;
   // no upper bound: a huge limit only means the semaphore never refuses
-  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return fail(`${field}.limit`, 'must be an integer of 1 or more');
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return failField(`${field}.limit`, 'integerOneOrMore');
   return { name, limit, reservation: parseTimeout(raw.reservation, `${field}.reservation`) };
 }
 
 /** The Hive's Command Semaphores (#796): required, [] = none; names unique, compared trimmed. undefined gets the array message, so a file
  * without the key names it. */
 export function parseCommandSemaphores(raw: unknown, field = 'commandSemaphores'): CommandSemaphore[] {
-  if (!Array.isArray(raw)) return fail(field, 'must be an array');
+  if (!Array.isArray(raw)) return failField(field, 'array');
   const semaphores = raw.map((entry, i) => parseSemaphore(entry, `${field}[${i}]`));
   const twice = semaphores.findIndex((s, i) => semaphores.findIndex((other) => other.name === s.name) !== i);
-  if (twice !== -1) fail(`${field}[${twice}].name`, 'must be unique');
+  if (twice !== -1) failField(`${field}[${twice}].name`, 'unique');
   return semaphores;
 }
 
@@ -154,19 +149,19 @@ const COMMANDS_KEYS = ['commands', 'stopOnFailure', 'onMissing'] as const;
 export function parseStageCommands(raw: Record<string, unknown>, field: string): { commands?: string[]; stopOnFailure?: boolean; onMissing?: OnMissing } {
   if (raw.action !== 'commands') {
     for (const key of COMMANDS_KEYS) {
-      if (raw[key] !== undefined) fail(`${field}.${key}`, 'needs "action": "commands"');
+      if (raw[key] !== undefined) failField(`${field}.${key}`, 'needs', { other: '"action": "commands"' });
     }
     return {};
   }
   for (const key of ['model', 'session'] as const) {
-    if (raw[key] !== undefined) fail(`${field}.${key}`, 'cannot be combined with "action": "commands"');
+    if (raw[key] !== undefined) failField(`${field}.${key}`, 'notWith', { other: '"action": "commands"' });
   }
   const names = Array.isArray(raw.commands) ? raw.commands.map((name: unknown) => (typeof name === 'string' ? name.trim() : '')) : [];
-  if (names.length === 0 || names.includes('') || new Set(names).size !== names.length) fail(`${field}.commands`, 'must be a non-empty array of distinct command names');
+  if (names.length === 0 || names.includes('') || new Set(names).size !== names.length) failField(`${field}.commands`, 'commandNames');
   for (const name of names) noControlChars(name, `${field}.commands`);
   const { stopOnFailure, onMissing } = raw;
-  if (typeof stopOnFailure !== 'boolean') return fail(`${field}.stopOnFailure`, 'must be true or false');
-  if (!isOnMissing(onMissing)) return fail(`${field}.onMissing`, 'must be "fail" or "skip"');
+  if (typeof stopOnFailure !== 'boolean') return failField(`${field}.stopOnFailure`, 'trueOrFalse');
+  if (!isOnMissing(onMissing)) return failField(`${field}.onMissing`, 'failOrSkip');
   return { commands: names, stopOnFailure, onMissing };
 }
 
@@ -176,7 +171,7 @@ const CI_KEYS = ['ciChecks', 'checks', 'rerunOnce', 'timeout', 'queueTimeout'] a
 // The list under ciChecks list (#834): names or patterns, trimmed, distinct, non-empty; a check's name reaches log lines and the output
 function parseCheckList(raw: unknown, field: string): string[] {
   const names = Array.isArray(raw) ? raw.map((name: unknown) => (typeof name === 'string' ? name.trim() : '')) : [];
-  if (names.length === 0 || names.includes('') || new Set(names).size !== names.length) fail(field, 'must be a non-empty array of distinct check names or patterns');
+  if (names.length === 0 || names.includes('') || new Set(names).size !== names.length) failField(field, 'checkNames');
   for (const name of names) noControlChars(name, field);
   return names;
 }
@@ -189,19 +184,21 @@ const isCiWait = (raw: Record<string, unknown>): boolean => raw.action === 'wait
 export function parseStageCi(raw: Record<string, unknown>, field: string): Pick<Stage, 'ciChecks' | 'checks' | 'rerunOnce' | 'timeout' | 'queueTimeout'> {
   if (!isCiWait(raw)) {
     for (const key of CI_KEYS) {
-      if (raw[key] !== undefined) fail(`${field}.${key}`, raw.action === 'wait' ? 'needs "ci" in "conditions"' : 'needs "action": "wait" with "ci" in "conditions"');
+      if (raw[key] === undefined) continue;
+      if (raw.action === 'wait') failField(`${field}.${key}`, 'needsIn', { item: 'ci', list: 'conditions' });
+      failField(`${field}.${key}`, 'needsCiWait');
     }
     return {};
   }
   const { ciChecks, rerunOnce } = raw;
-  if (!isCiChecks(ciChecks)) return fail(`${field}.ciChecks`, 'must be "required", "all" or "list"');
-  if (typeof rerunOnce !== 'boolean') return fail(`${field}.rerunOnce`, 'must be true or false');
+  if (!isCiChecks(ciChecks)) return failField(`${field}.ciChecks`, 'ciChecks');
+  if (typeof rerunOnce !== 'boolean') return failField(`${field}.rerunOnce`, 'trueOrFalse');
   const limits = {
     ...(raw.timeout === undefined ? {} : { timeout: parseTimeout(raw.timeout, `${field}.timeout`) }),
     ...(raw.queueTimeout === undefined ? {} : { queueTimeout: parseTimeout(raw.queueTimeout, `${field}.queueTimeout`) }), // #598
   };
   if (ciChecks === 'list') return { ciChecks, checks: parseCheckList(raw.checks, `${field}.checks`), rerunOnce, ...limits };
-  if (raw.checks !== undefined) fail(`${field}.checks`, 'needs "ciChecks": "list"');
+  if (raw.checks !== undefined) failField(`${field}.checks`, 'needs', { other: '"ciChecks": "list"' });
   return { ciChecks, rerunOnce, ...limits };
 }
 
@@ -216,10 +213,10 @@ export const isRepositoryPath = (path: string): boolean => {
 function parseReviewsExcept(raw: unknown, field: string): string[] {
   const repos = Array.isArray(raw) ? raw.map((repo: unknown) => (typeof repo === 'string' ? repo.trim() : '')) : [];
   repos.forEach((repo, i) => {
-    if (!isRepositoryPath(repo)) fail(`${field}[${i}]`, 'must be a repository path, as "owner/name"');
+    if (!isRepositoryPath(repo)) failField(`${field}[${i}]`, 'repositoryPath');
     noControlChars(repo, `${field}[${i}]`);
   });
-  if (repos.length === 0 || new Set(repos.map((r) => r.toLowerCase())).size !== repos.length) fail(field, 'must be a non-empty list of distinct repositories');
+  if (repos.length === 0 || new Set(repos.map((r) => r.toLowerCase())).size !== repos.length) failField(field, 'repositories');
   return repos;
 }
 
@@ -228,24 +225,24 @@ function parseReviewsExcept(raw: unknown, field: string): string[] {
  * next to it (no agent runs); the CI keys are parseStageCi's. */
 export function parseStageWait(raw: Record<string, unknown>, field: string): Pick<Stage, 'conditions' | 'reviewsExcept'> {
   if (raw.action !== 'wait') {
-    if (raw.conditions !== undefined) fail(`${field}.conditions`, 'needs "action": "wait"');
-    if (raw.reviewsExcept !== undefined) fail(`${field}.reviewsExcept`, 'needs "reviews" in "conditions"');
+    if (raw.conditions !== undefined) failField(`${field}.conditions`, 'needs', { other: '"action": "wait"' });
+    if (raw.reviewsExcept !== undefined) failField(`${field}.reviewsExcept`, 'needsIn', { item: 'reviews', list: 'conditions' });
     return {};
   }
   for (const key of ['model', 'session'] as const) {
-    if (raw[key] !== undefined) fail(`${field}.${key}`, 'cannot be combined with "action": "wait"');
+    if (raw[key] !== undefined) failField(`${field}.${key}`, 'notWith', { other: '"action": "wait"' });
   }
   const list: unknown = raw.conditions;
-  if (list === undefined) return fail(`${field}.conditions`, 'is required with "action": "wait"');
-  if (!Array.isArray(list) || list.length === 0) return fail(`${field}.conditions`, 'must be a non-empty list');
+  if (list === undefined) return failField(`${field}.conditions`, 'conditionsRequired');
+  if (!Array.isArray(list) || list.length === 0) return failField(`${field}.conditions`, 'nonEmptyList');
   list.forEach((name: unknown, i: number) => {
-    if (!WAIT_CONDITIONS.some((c) => c === name)) fail(`${field}.conditions[${i}]`, `must be one of ${WAIT_CONDITIONS.join(', ')}`);
+    if (!WAIT_CONDITIONS.some((c) => c === name)) failField(`${field}.conditions[${i}]`, 'trigger', { values: WAIT_CONDITIONS.join(', ') });
   });
   const conditions = list as WaitCondition[];
   const ordered = WAIT_CONDITIONS.filter((c) => conditions.includes(c));
-  if (ordered.length !== conditions.length || ordered.some((c, i) => c !== conditions[i])) fail(`${field}.conditions`, `must list conditions in the order ${WAIT_CONDITIONS.join(', ')}, each once`);
+  if (ordered.length !== conditions.length || ordered.some((c, i) => c !== conditions[i])) failField(`${field}.conditions`, 'conditionsOrder', { values: WAIT_CONDITIONS.join(', ') });
   if (raw.reviewsExcept === undefined) return { conditions };
-  if (!conditions.includes('reviews')) fail(`${field}.reviewsExcept`, 'needs "reviews" in "conditions"');
+  if (!conditions.includes('reviews')) failField(`${field}.reviewsExcept`, 'needsIn', { item: 'reviews', list: 'conditions' });
   return { conditions, reviewsExcept: parseReviewsExcept(raw.reviewsExcept, `${field}.reviewsExcept`) };
 }
 
@@ -255,11 +252,11 @@ const isAgentId = (value: unknown): value is AgentId => AGENT_IDS.some((a) => a 
 // One reviewer or the judge (#877): an agent, its optional model and specialized agent as LaunchPick takes them, and a reviewer's focus. The
 // model and the agent's name reach an argv, so they get the run picks' own shape checks
 function parseRow(raw: unknown, field: string, isJudge: boolean): EvaluateRow {
-  if (!isRecord(raw)) return fail(field, 'must be an object');
-  if (!isAgentId(raw.agent)) return fail(`${field}.agent`, `must be one of: ${AGENT_IDS.join(', ')}`);
-  if (raw.model !== undefined && !isLaunchModel(raw.model)) fail(`${field}.model`, 'must be a model name');
-  if (raw.specializedAgent !== undefined && !isSpecializedAgent(raw.specializedAgent)) fail(`${field}.specializedAgent`, 'must be hive:<name>, lowercase letters, digits and hyphens');
-  if (isJudge && raw.focus !== undefined) fail(`${field}.focus`, 'is a reviewer\'s: the judge has none');
+  if (!isRecord(raw)) return failField(field, 'object');
+  if (!isAgentId(raw.agent)) return failField(`${field}.agent`, 'oneOf', { values: AGENT_IDS.join(', ') });
+  if (raw.model !== undefined && !isLaunchModel(raw.model)) failField(`${field}.model`, 'modelName');
+  if (raw.specializedAgent !== undefined && !isSpecializedAgent(raw.specializedAgent)) failField(`${field}.specializedAgent`, 'specializedAgent');
+  if (isJudge && raw.focus !== undefined) failField(`${field}.focus`, 'judgeFocus');
   const picks = { agent: raw.agent, ...(typeof raw.model === 'string' ? { model: raw.model } : {}), ...(typeof raw.specializedAgent === 'string' ? { specializedAgent: raw.specializedAgent } : {}) };
   return isJudge ? picks : { ...picks, focus: trimmed(raw.focus, `${field}.focus`) };
 }
@@ -270,18 +267,18 @@ function parseRow(raw: unknown, field: string, isJudge: boolean): EvaluateRow {
 export function parseStageEvaluate(raw: Record<string, unknown>, field: string): Pick<Stage, 'reviewers' | 'judge' | 'threshold' | 'rubric'> {
   if (raw.action !== 'evaluate') {
     for (const key of EVALUATE_KEYS) {
-      if (raw[key] !== undefined) fail(`${field}.${key}`, 'needs "action": "evaluate"');
+      if (raw[key] !== undefined) failField(`${field}.${key}`, 'needs', { other: '"action": "evaluate"' });
     }
     return {};
   }
   for (const key of ['model', 'session'] as const) {
-    if (raw[key] !== undefined) fail(`${field}.${key}`, 'cannot be combined with "action": "evaluate"');
+    if (raw[key] !== undefined) failField(`${field}.${key}`, 'notWith', { other: '"action": "evaluate"' });
   }
-  if (!Array.isArray(raw.reviewers)) return fail(`${field}.reviewers`, 'must be an array of reviewers');
+  if (!Array.isArray(raw.reviewers)) return failField(`${field}.reviewers`, 'reviewers');
   const reviewers = raw.reviewers.map((row: unknown, i) => parseRow(row, `${field}.reviewers[${i}]`, false));
   const judge = parseRow(raw.judge, `${field}.judge`, true);
   const { threshold, rubric } = raw;
-  if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > SCORE_MAX) return fail(`${field}.threshold`, `must be an integer from 0 to ${SCORE_MAX}`);
-  if (typeof rubric !== 'string' || rubricLines(rubric).length === 0) return fail(`${field}.rubric`, 'must hold at least one dimension: a non-blank line');
+  if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 0 || threshold > SCORE_MAX) return failField(`${field}.threshold`, 'intRange', { min: 0, max: SCORE_MAX });
+  if (typeof rubric !== 'string' || rubricLines(rubric).length === 0) return failField(`${field}.rubric`, 'rubric');
   return { reviewers, judge, threshold, rubric };
 }

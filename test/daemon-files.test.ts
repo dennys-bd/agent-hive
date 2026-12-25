@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { acquireLock, LOCK_FILE, lockHelper, pidExists, PORT_FILE, readDaemonPort, readDaemonSecret, readLockPid, releaseLock, removeDaemonSecret, SECRET_FILE, writeDaemonPort, writeDaemonSecret } from '../src/daemon-files.js';
+import type { ReasonError } from '../src/reason.js';
 import { homePipeName } from '../src/home-pipe.js';
 import { newSecret } from '../src/secret.js';
 import { tempDir } from './temp-dir.js';
@@ -148,6 +149,7 @@ test('a helper that exits before taking the lock for any reason but a holder is 
     assert.ok(err.message.startsWith(prefix), err.message);
     assert.match(err.message.slice(prefix.length), /^\d+$/);
     assert.notEqual(err.message.slice(prefix.length), '75', 'nobody holds it');
+    assert.deepEqual((err as ReasonError).reason, { kind: 'start', key: 'start.problem.lockHelperExited', values: { lock, tool, status: err.message.slice(prefix.length) } });
     return true;
   });
 });

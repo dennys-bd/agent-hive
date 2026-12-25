@@ -4,7 +4,6 @@
 import { dirname, join } from 'node:path';
 import { AGENTS } from '../agents.js';
 import { MCP_ROUTE, mcpConfigPattern } from '../hooks-settings.js';
-import { posixShell } from '../posix-shell.js';
 import { pathsOf } from '../machine.js';
 import { runTmpDir } from '../run-tmp.js';
 import { SECRET_HEADER } from '../secret.js';
@@ -109,8 +108,8 @@ export const copilotRunner: AgentRunner = {
   runFiles,
   hookPayload,
   // its shim (#932's pattern), then the hooks plugin every run's second --plugin-dir names; nothing in the user's Copilot home
-  prepareHome: async (home, port) => {
-    await installShim(home, AGENTS.copilot, { platform: process.platform, sh: posixShell().shell });
+  prepareHome: async (home, port, _planSidebar, install) => {
+    await installShim(home, AGENTS.copilot, install);
     await writeCopilotHooksPlugin(home, port); // #874: the hook command carries the boot's port
   },
   mcpConfig,

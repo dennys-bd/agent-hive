@@ -134,7 +134,7 @@ test('prepareHome writes the codex shim and removes the old <home>/codex/agents;
   t.after(() => { if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; });
   await mkdir(join(home, 'codex', 'agents'), { recursive: true });
   await writeFile(join(home, 'codex', 'agents', 'tdd.toml'), 'old');
-  await codexRunner.prepareHome(home, 4242, false);
+  await codexRunner.prepareHome(home, 4242, false, { platform: process.platform, sh: '/bin/sh' });
   const path = shimPath(home, AGENTS.codex);
   await assertMode(t, path, 0o755); // win32: no POSIX mode bits
   assert.match(await readFile(path, 'utf8'), /^cli=codex$/m);

@@ -6,6 +6,7 @@ import { detectTools } from './tools.js';
 import { agentDirs } from './agents/command.js';
 import { writeConfigFile } from './config-write.js';
 import { startingConfig } from './starting-config.js';
+import { startError } from './reason.js';
 import { createExec } from './exec-path.js';
 import { createGithubAccount, selectionOf, type GithubAccount, type SelectedGithub } from './github-account.js';
 import { createGhToken } from './github-token.js';
@@ -19,7 +20,6 @@ import { PROMPTS_DIR } from './hooks-settings.js';
 import { languageFrom, systemLanguage } from './language.js';
 import { checkHome } from './home-acl.js';
 import { createLogger, type Logger } from './log.js';
-import { posixShell, type PosixShell } from './posix-shell.js';
 import { predatesTaskProps } from './task-props.js';
 import { accessFor } from './read-model/access.js';
 import { openReadModel, READ_MODEL_FILE, type ReadModel, type SyncKind } from './read-model/db.js';
@@ -45,21 +45,17 @@ export interface BootedHive {
 }
 
 /** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251); the rest of the picked ones only the
- * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh, a host with no login, #1329). */
-export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory' | 'exec' | 'machines' | 'githubAccount'> {
-  posixShell?: () => PosixShell; // tests only: a resolver that throws, as on Windows without Git for Windows (#631)
+ * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh, a Windows without Git, #1319, a host with no
+ * login, #1329). */
+export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'onStop' | 'detected' | 'sourceFactory' | 'findShell' | 'exec' | 'machines' | 'githubAccount'> {
   locale?: string; // Electron's app.getLocale(); absent (run.js) → the Node process locale
 }
 
 /** What both modes' createServer get: the options plus this boot's secret (#467). */
-type BootDeps = Omit<BootOptions, 'locale' | 'posixShell'> & Pick<ServerDeps, 'secret' | 'usage' | 'telemetry'> & { githubAccount: GithubAccount };
+type BootDeps = Omit<BootOptions, 'locale'> & Pick<ServerDeps, 'secret' | 'usage' | 'telemetry'> & { githubAccount: GithubAccount };
 
 export async function bootHive(home: string, options: BootOptions = {}): Promise<BootedHive> {
-  const { posixShell: resolveShell = posixShell, ...rest } = options;
   const log = createLogger(home); // before anything else: it creates the home, and a config that fails to parse and setup mode log too
-  // #631: the shell every pty, RUN and formatter line runs through, resolved and kept before the lock: a Windows machine without Git for
-  // Windows ends the boot with the resolver's one line (run.ts logs err.message) and leaves the home free
-  resolveShell();
   // #628: a home others can read is refused before it is locked (win32 only; a no-op elsewhere)
   checkHome(home);
   // One daemon per home (#466), under an OS lock a helper holds for the daemon's lifetime (#479): before the prompts sweep and the bind.
@@ -68,7 +64,7 @@ export async function bootHive(home: string, options: BootOptions = {}): Promise
   try {
     // A new secret per boot (#467): the daemon never answers without one, and every older copy stops opening it. On disk only after the
     // bind (listenAndRecord), or a client would send it to the old port hive.port still names, which another account may hold by then
-    return await bootLocked(home, rest, log, newSecret());
+    return await bootLocked(home, options, log, newSecret());
   } catch (err) {
     removeDaemonSecret(home); // before releaseLock: once the lock is free, the next daemon writes its own secret
     releaseLock(home); // a failed boot frees the home for the next start at once (#479)
@@ -76,7 +72,7 @@ export async function bootHive(home: string, options: BootOptions = {}): Promise
   }
 }
 
-async function bootLocked(home: string, options: Omit<BootOptions, 'posixShell'>, log: Logger, secret: string): Promise<BootedHive> {
+async function bootLocked(home: string, options: BootOptions, log: Logger, secret: string): Promise<BootedHive> {
   const { locale, ...given } = options;
   const language = locale === undefined ? systemLanguage() : languageFrom(locale);
   // Only a launch reads a prompt file ($(cat …) in the worker command) and every spawn rewrites it: a previous run's files are dead
@@ -134,7 +130,7 @@ async function writeStartingConfig(home: string, log: Logger): Promise<Config> {
   const config = startingConfig();
   await writeConfigFile(home, config).catch((err: Error) => {
     log.error(`config: the starting config was not written: ${err.message}`);
-    throw err;
+    throw startError('start.problem.configUnwritten', err.message, { detail: err.message }, { cause: err });
   });
   startTour(home, log);
   log.info(`boot home=${home} mode=starting-config`);

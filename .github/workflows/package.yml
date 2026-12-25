@@ -37,6 +37,7 @@ on:
       - src/main-window-guards.ts
       - src/notify-viewer.ts
       - src/window-preload.cts
+      - src/start-failure-preload.cts
 
 # nothing here writes back to the repo; the token stays read-only
 permissions:
