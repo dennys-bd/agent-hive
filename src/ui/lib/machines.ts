@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { type MessageKey, t } from '../i18n.js';
 import { getJson, postJson } from './api.js';
 import { toast } from './toast.js';
-import { LOCAL_MACHINE, type MachineId, type MachineStatus, WSL_MACHINE_PREFIX } from '../../types.js';
+import { AGENT_IDS, LOCAL_MACHINE, type MachineId, type MachineStatus, WSL_MACHINE_PREFIX } from '../../types.js';
 
 const LOCAL_ONLY: readonly MachineStatus[] = [{ id: LOCAL_MACHINE, status: 'ready', used: false, lacks: [] }];
-const AGENT = 'claude'; // the one agent a workspace's worker needs on a distro
+const AGENT = 'claude'; // the agent named on a distro with none at all, and the only one whose login is read
 
 /** A copy line of a distro's problems: its i18n key and params. */
 export interface MachineProblem { key: MessageKey; vars: Record<string, string> }
 
-const isStatus = (m: unknown): m is MachineStatus => typeof m === 'object' && m !== null && typeof (m as { id?: unknown }).id === 'string' && typeof (m as { status?: unknown }).status === 'string';
-// a row without a string id or status would throw in render, so any such row makes the whole answer malformed
+const isStatus = (m: unknown): m is MachineStatus => typeof m === 'object' && m !== null && typeof (m as { id?: unknown }).id === 'string'
+  && typeof (m as { status?: unknown }).status === 'string' && Array.isArray((m as { lacks?: unknown }).lacks);
+// a row without a string id or status, or with no lacks, would throw in render, so any such row makes the whole answer malformed
 const isList = (answer: unknown): answer is { machines: MachineStatus[] } => {
   const machines = typeof answer === 'object' && answer !== null ? (answer as { machines?: unknown }).machines : undefined;
   return Array.isArray(machines) && machines.every(isStatus);
@@ -54,6 +55,18 @@ export function useMachines(): MachinesRead {
 
 export const distroOf = (id: MachineId): string => id.slice(WSL_MACHINE_PREFIX.length);
 
+const isAgent = (what: string): boolean => (AGENT_IDS as readonly string[]).includes(what);
+const isBlocking = ({ kind, level }: MachineStatus['lacks'][number], wanted: 'install' | 'login'): boolean => kind === wanted && level === 'blocking';
+
+// #1330: the agents a stage runs, once a workspace is there. Before that no lack is blocking, and any one agent is enough to start with
+function missingAgents({ used, lacks, agents = [] }: MachineStatus): string[] {
+  if (used) return lacks.filter((lack) => isBlocking(lack, 'install') && isAgent(lack.what)).map((lack) => lack.what);
+  return agents.length > 0 && !agents.some((a) => a.available) ? [AGENT] : [];
+}
+
+const isClaudeOut = ({ used, lacks, logins }: MachineStatus): boolean =>
+  (used ? lacks.some((lack) => isBlocking(lack, 'login') && lack.what === AGENT) : logins?.claude?.loggedIn === false);
+
 /** What stops a worker on this distro, one line each; none for the local machine, an unlisted one, one that was not read (#1324) or a ready
  *  distro with nothing missing. */
 export function machineProblems(machine: MachineStatus | undefined): MachineProblem[] {
@@ -61,11 +74,10 @@ export function machineProblems(machine: MachineStatus | undefined): MachineProb
   const distro = distroOf(machine.id);
   if (machine.status === 'stopped' || machine.status === 'node_missing' || machine.status === 'node_old') return [{ key: `machine.status.${machine.status}` as const, vars: { distro } }];
   if (machine.status !== 'ready') return [{ key: 'machine.status.unreachable' as const, vars: { distro, reason: machine.status } }];
-  const hasNoAgent = machine.agents?.some((a) => a.agent === AGENT && !a.available) ?? false;
   const hasNoGh = machine.tools?.some((tool) => tool.tool === 'gh' && !tool.available) ?? false;
   return [
-    ...(hasNoAgent ? [{ key: 'machine.status.noAgent' as const, vars: { distro, agent: AGENT } }] : []),
-    ...(!hasNoAgent && machine.logins?.claude?.loggedIn === false ? [{ key: 'machine.agentLoggedOut' as const, vars: { agent: AGENT, machine: distro } }] : []),
+    ...missingAgents(machine).map((agent) => ({ key: 'machine.status.noAgent' as const, vars: { distro, agent } })),
+    ...(isClaudeOut(machine) ? [{ key: 'machine.agentLoggedOut' as const, vars: { agent: AGENT, machine: distro } }] : []),
     ...(hasNoGh || machine.logins?.gh?.loggedIn === false ? [{ key: 'machine.status.noGh' as const, vars: { distro } }] : []),
   ];
 }
