@@ -2,8 +2,9 @@ import { before, type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { isBuiltin } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
@@ -103,6 +104,7 @@ test('isExecutableFile, as the helper passes it to agentsOnPath: an executable f
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url)); // this file runs from dist/test/: the repo is two levels up
 const HELPER = join(ROOT, 'dist', 'wsl-helper.mjs');
+const MUX = join(ROOT, 'dist', 'wsl-lsp-mux.mjs');
 
 // Built here, not only by pnpm build:tests: the CI lanes run tsc and vite build alone, and a bundle left from an older build would test old code
 before(async () => {
@@ -278,4 +280,18 @@ test('the bundle is one file whose every import, re-export, dynamic import and r
   assert.ok(fromSpecifiers.length > 0, 'the bundle imports node: modules');
   assert.deepEqual([...fromSpecifiers, ...bareImports].filter((name) => !name.startsWith('node:')), []);
   assert.deepEqual(calls.filter((arg) => !/^["']node:/.test(arg)), []);
+});
+
+test('the LSP mux\'s bundle is one file that imports only Node\'s own modules, and starts from a folder with no node_modules (#1348)', async (t) => {
+  const text = await readFile(MUX, 'utf8');
+  const imported = [...text.matchAll(/^import\b[^'"`;]*?\bfrom\s*["']([^"']+)["']/gm)].map(([, name]) => name!);
+  assert.ok(imported.length > 0, 'the bundle imports Node\'s modules');
+  assert.deepEqual(imported.filter((name) => !isBuiltin(name)), []);
+  const alone = join(await tempDir(t, 'wsl-mux-'), 'lsp-mux.mjs');
+  await copyFile(MUX, alone);
+  const child = spawn(process.execPath, [alone], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+  const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+  assert.deepEqual([code, stderr], [2, 'hive lsp mux: no manifest given\n']);
 });

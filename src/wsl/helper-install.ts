@@ -18,8 +18,10 @@ const FOLDER_TAIL = '/.config/agent-hive/wsl';
 const NO_DISTRO = /DISTRO_NOT_FOUND|no distribution/i;
 const MAJOR = /^v?(\d+)\./;
 
-/** The packaged bundle, dist/wsl-helper.mjs: this file runs from dist/src/wsl/. */
+/** The packaged bundles, dist/wsl-helper.mjs and dist/wsl-lsp-mux.mjs (#1348): this file runs from dist/src/wsl/. */
 export const helperBundle = (): string => fileURLToPath(new URL('../../wsl-helper.mjs', import.meta.url));
+export const lspMuxBundle = (): string => fileURLToPath(new URL('../../wsl-lsp-mux.mjs', import.meta.url));
+export const BUNDLE_MAX = 16 << 20; // a bundle is a few hundred KiB; the cap only keeps a wrong path from being read whole
 
 /** node:child_process' spawn as the server hands it: stdin, stdout and stderr piped. */
 export type SpawnChild = (file: string, args: readonly string[], options: { env: NodeJS.ProcessEnv; windowsHide: true }) => MachineChild;

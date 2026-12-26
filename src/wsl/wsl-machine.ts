@@ -11,7 +11,7 @@ import { createMuxMachine } from '../remote/machine-client.js';
 import { type AgentId, type Language, WSL_MACHINE_PREFIX } from '../types.js';
 import { distroPluginDir, prepareDistroHome, syncDistroHooks } from './distro-home.js';
 import { type DistroTools, readDistroTools } from './distro-tools.js';
-import { HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
+import { BUNDLE_MAX, HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
 import { type HelperLink, startLink } from './helper-link.js';
 import type { HelperHello } from './helper-main.js';
 import { stableFs } from './stable-fs.js';
@@ -21,7 +21,6 @@ import { createWslPty } from './wsl-pty.js';
 export const HELLO_TIMEOUT_MS = 30_000; // the probe, the install and the hello together: a cold distro's boot is the one wait the machine owns
 export const STARTING = 'starting'; // info() before the first hello
 export const CLOSED = 'closed'; // any call after close()
-const BUNDLE_MAX = 16 << 20; // the bundle is a few hundred KiB; the cap only keeps a wrong helperFile from being read whole
 const GH_TOKEN = 'GH_TOKEN';
 
 export interface WslMachineDeps {
