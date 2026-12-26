@@ -123,7 +123,7 @@ function open(r: Reader): () => void {
   const n = ++r.started;
   void readMachines().then((answer) => {
     if (answer !== undefined) take(r, n, answer);
-    else if (claim(r, n)) r.set((before) => ({ ...before, machines: LOCAL_ONLY }));
+    else if (claim(r, n)) r.set((before) => ({ ...before, machines: before.machines ?? LOCAL_ONLY }));
   });
   return () => {
     r.isLive = false;

@@ -117,6 +117,20 @@ test('a check of every machine that a newer event overtook reads the list again 
   expect(result.current.machines).toEqual([WITH_GH]);
 });
 
+test('a recheck that names an unused distro keeps its read when a newer event overtook it (#1340, #1343)', async () => {
+  const unread = { id: 'wsl:A', status: 'not_checked', used: false, lacks: [] };
+  const read = { ...UBUNTU, id: 'wsl:A', used: false };
+  const slow = held();
+  serve({ 'GET /machines': { body: answerOf([LOCAL, unread]) }, [JOBS]: installs(), 'POST /tools/check': slow.promise });
+  const { result } = renderHook(() => useMachines());
+  await waitFor(() => expect(result.current.machines).toHaveLength(2));
+  let recheck: Promise<void> = Promise.resolve();
+  act(() => { recheck = result.current.recheck('wsl:A'); });
+  await act(async () => emitMachines({ type: 'machines', machine: UBUNTU.id, ...answerOf([LOCAL, unread]) }));
+  await act(async () => { slow.settle({ body: answerOf([LOCAL, read]) }); await recheck; });
+  expect(result.current.machines).toEqual([LOCAL, read]);
+});
+
 test('install shows running at once and posts; a refusal is a toast and the jobs are read again', async () => {
   const answers: Parameters<typeof serve>[0] = {
     'GET /machines': { body: answerOf([LOCAL]) }, [JOBS]: installs(),
