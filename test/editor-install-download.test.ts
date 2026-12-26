@@ -1,13 +1,17 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, constants, readdir, readFile, stat } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { access, constants, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
-import { dirname, join, relative, sep } from 'node:path';
+import path, { dirname, join, relative, sep } from 'node:path';
+import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { editorDir, type InstallerDeps } from '../src/editor-install.js';
+import { editorDir, HOST_DISK, type InstallerDeps } from '../src/editor-install.js';
+import { githubStep, type StepContext } from '../src/editor-unpack.js';
 import { serverDef } from '../src/languages.js';
 import type { ServerId } from '../src/types.js';
-import { assetBody, json, type Rig, rig, settled, zipOf } from './editor-stubs.js';
+import { assetBody, json, type Rig, rig, settled, tarGzOf, zipOf } from './editor-stubs.js';
+import { tempDir } from './temp-dir.js';
 
 const serve = (body: string | Buffer, halves = false) => (res: ServerResponse): void => {
   const bytes = Buffer.from(body);
@@ -24,7 +28,7 @@ const BINARY = '#!/bin/sh\necho server\n';
 const server = (id: ServerId) => ({ kind: 'server', id }) as const;
 // x64 on every lane: clangd publishes no Linux arm64 build (#1346)
 const ARCH = 'x64' as const;
-// The host's own tar and unzip (#635): PATH's, and Git's usr\bin on win32; no stub stands in for them
+// The host's own programs (#635, #1349): PATH's tar and unzip, System32's tar.exe on win32; no stub stands in for them
 const host = (t: TestContext, extra: Partial<InstallerDeps> = {}): Promise<Rig> => rig(t, [], { env: () => process.env, arch: ARCH, ...extra });
 const assetOf = (id: ServerId, version: string): string => serverDef(id).asset?.(version, ARCH, process.platform) ?? '';
 // Where the host's launch looks for the binary: what the archive must leave there
@@ -75,6 +79,37 @@ test('a .zip and a .tar.gz asset unpack whole, the binary at its launch path; a 
   }
   const taplo = (await settled(r, 'taplo')).state;
   assert.ok(taplo.state === 'failed' && taplo.step === 'lookup' && taplo.log.includes(`has no asset ${assetOf('taplo', '0.10.0')}`), JSON.stringify(taplo));
+});
+
+// No win32 asset of the catalog is a .tar.gz, so the step is asked for one directly (#1349)
+const TAR_GZ = { ...serverDef('tflint'), asset: () => 'server.tar.gz' };
+const TAR_GZ_LATEST = { version: '1.0.0', url: 'https://example.com/server.tar.gz' };
+const stepContext = (tmp: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv, run: StepContext['run']): StepContext => ({
+  tmp, arch: ARCH, platform, env, run, disk: HOST_DISK, paths: path, usesOwnTools: false,
+  download: (_url, file) => writeFile(file, tarGzOf({ 'bin/server': BINARY })),
+});
+
+test('a .tar.gz is unpacked from inside the temp folder by System32\'s tar.exe on win32, by its full path, and by tar elsewhere (#1349)', async (t) => {
+  const programOn = async (platform: NodeJS.Platform): Promise<unknown[]> => {
+    const tmp = await tempDir(t, 'editor-step-');
+    const calls: unknown[] = [];
+    await githubStep(TAR_GZ, TAR_GZ_LATEST, stepContext(tmp, platform, { SystemRoot: 'C:\\Windows' }, async (command, args, options) => {
+      calls.push([command, args, options?.cwd === tmp]);
+      return '';
+    }));
+    return calls;
+  };
+  const argv = ['-xzf', 'server.tar.gz', '-C', '.'];
+  assert.deepEqual(await programOn('win32'), [['C:\\Windows\\System32\\tar.exe', argv, true]]);
+  assert.deepEqual(await programOn('linux'), [['tar', argv, true]]);
+});
+
+test('the host\'s own program unpacks a .tar.gz: on the Windows lane, the runner\'s tar.exe (#1349)', async (t) => {
+  const tmp = await tempDir(t, 'editor-step-');
+  const run: StepContext['run'] = async (command, args, options) => (await promisify(execFile)(command, args, { cwd: options?.cwd })).stdout;
+  assert.equal(await githubStep(TAR_GZ, TAR_GZ_LATEST, stepContext(tmp, process.platform, process.env, run)), '1.0.0');
+  assert.equal(await readFile(join(tmp, 'bin', 'server'), 'utf8'), BINARY);
+  assert.equal(await exists(join(tmp, 'server.tar.gz')), false, 'the archive goes once unpacked');
 });
 
 const MANIFEST = { contributes: { grammars: [{ language: 'python', scopeName: 'source.python', path: './syntaxes/MagicPython.tmLanguage.json' }], languages: [{ id: 'python', extensions: ['.py'], configuration: './language-configuration.json' }] } };

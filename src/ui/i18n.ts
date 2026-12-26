@@ -2160,6 +2160,7 @@ const en = {
   'startFailure.openConfigFailed': 'hive.config.json did not open.',
   'refusal.workspace_gone': 'workspace {name} no longer exists', // #748: a gone workspace's 409, worded by parseJson
   'refusal.needsGit': '{what} needs Git for Windows: {url}', // #1320: a machine that cannot run, worded on the server (src/machine-refusals.ts)
+  'refusal.needsTar': '{what} needs tar.exe, which comes with Windows 10 1803 or later: {path} was not found', // #1349: an editor install that only unpacks
   'refusal.localTerminal': 'the local terminal',
   'refusal.installIn': 'install in settings › {section}', // #1342: the toast's way to where Git for Windows is installed
   'refusal.nodeMissing': 'Node 24 or later is missing in {distro}, where {workspace} runs',
@@ -6561,6 +6562,7 @@ const pt: Record<MessageKey, string> = {
   'startFailure.openConfigFailed': 'o hive.config.json não abriu.',
   'refusal.workspace_gone': 'o workspace {name} não existe mais',
   'refusal.needsGit': '{what} precisa do Git for Windows: {url}',
+  'refusal.needsTar': '{what} precisa do tar.exe, que vem com o Windows 10 1803 ou mais novo: {path} não foi encontrado',
   'refusal.localTerminal': 'o terminal local',
   'refusal.installIn': 'instalar em configurações › {section}',
   'refusal.nodeMissing': 'falta o Node 24 ou mais novo em {distro}, onde {workspace} roda',

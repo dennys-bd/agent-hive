@@ -46,8 +46,8 @@ export async function toolchainStep(def: ServerDef, latest: Latest, ctx: StepCon
 
 const GZ = '.gz';
 
-// Windows' own bsdtar, which reads a zip (#635): a Git for Windows may have no unzip.exe (2.56.1(2) on CI's image had none), and Git's GNU
-// tar, found first as `tar`, reads no zip. Its full path, as cmd.exe's is found (exec-path.ts)
+// What unpacks on win32 (#635, #1349): Windows' own bsdtar, which reads a zip and a .tar.gz, so no install that only unpacks needs Git for
+// Windows. Its full path, as cmd.exe's is found (exec-path.ts): a tar.exe on PATH never takes a step
 export function systemTar(env: NodeJS.ProcessEnv): string {
   const root = envValue(env, 'SYSTEMROOT');
   return win32.join(root !== undefined && win32.isAbsolute(root) ? root : 'C:\\Windows', 'System32', 'tar.exe');
@@ -88,8 +88,8 @@ export async function githubStep(def: ServerDef, latest: Latest, ctx: StepContex
   if (latest.url === undefined || asset === '') throw new Error(`${def.id}: no asset to download`);
   const file = ctx.paths.join(ctx.tmp, asset);
   await ctx.download(latest.url, file);
-  // From inside the folder with bare names: Git's GNU tar reads C:\… as a remote host, and bsdtar takes the same argv (#635)
-  if (asset.endsWith('.tar.gz')) await ctx.run('tar', ['-xzf', asset, '-C', '.'], { cwd: ctx.tmp });
+  // From inside the folder with bare names: a tar may read C:\… as a remote host (#635)
+  if (asset.endsWith('.tar.gz')) await ctx.run(ctx.platform === 'win32' ? systemTar(ctx.env) : 'tar', ['-xzf', asset, '-C', '.'], { cwd: ctx.tmp });
   else if (asset.endsWith('.zip')) await zip.extract(ctx, asset);
   else if (asset.endsWith(GZ)) await gunzipBinary(asset, def.binaries[0], ctx);
   else throw new Error(`${asset}: not a .tar.gz, .zip or .gz`);
