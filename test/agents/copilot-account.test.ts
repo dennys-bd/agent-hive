@@ -95,8 +95,15 @@ test('a selected login with no stored token, and gh logged out or without a toke
   const noToken = async (): Promise<string> => { throw new Error(`gh: no token ${MACHINE_TOKEN}`); };
   const cases: [string, AccountCtx][] = [
     ['absent', ctx('gone')], ['an inherited name', ctx('toString')], ['empty', ctx('work', machine(), empty)], ['no GitHub logins', ctx('work', machine(), async () => ({}))],
-    ['gh logged out', ctx(undefined, machine(''))], ['gh without a token', ctx(undefined, machine('octo', noToken))],
+    ['gh logged out', ctx(undefined, machine('', noToken))], ['gh without a token', ctx(undefined, machine('octo', noToken))],
   ];
   for (const [label, given] of cases) await refuses(copilotAccountEnv(given, fake), 'missing', label);
+  assert.equal(fake.calls.length, 0);
+});
+
+test('gh with a token but no login it can name is copilot/unreachable, not missing, and nothing is fetched: a distro\'s login takes a request, which fails offline (#1332)', async () => {
+  const fake = answering(200, user('octo'));
+  await refuses(copilotAccountEnv(ctx(undefined, machine('')), fake), 'unreachable', 'no login name');
+  await assert.rejects(copilotAccountEnv(ctx(undefined, machine('')), fake), { reason: 'gh did not name its login' });
   assert.equal(fake.calls.length, 0);
 });
