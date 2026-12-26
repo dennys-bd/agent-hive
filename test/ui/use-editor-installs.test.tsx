@@ -1,7 +1,7 @@
 // .tsx without JSX: vitest.config.ts only picks test/ui/**/*.test.tsx. The toast is mocked so its text is observable without a Toaster.
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { useEditorInstalls } from '@/hooks/use-editor-installs';
+import { useDistroInstalls, useEditorInstalls } from '@/hooks/use-editor-installs';
 import { toast } from '@/lib/toast';
 import { emitEditorInstall } from '@/lib/editor-install-events';
 
@@ -28,4 +28,27 @@ test('the list follows this computer\'s installs, never a distro\'s (#1346)', as
   expect(result.current.installs?.servers.pyright).toEqual({ state: 'absent' });
   act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'local', state: { state: 'installed', version: '1.2.3' } }));
   expect(result.current.installs?.servers.pyright).toEqual({ state: 'installed', version: '1.2.3' });
+});
+
+const DISTRO_LIST = '/settings/editor/installs?machine=wsl%3ADebian';
+
+test('a distro\'s servers are read for it, follow its own events alone, and its actions name it (#1347)', async () => {
+  const fetched = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => reply({ servers: { pyright: { state: 'absent' } } }));
+  vi.stubGlobal('fetch', fetched);
+  const { result } = renderHook(() => useDistroInstalls('wsl:Debian'));
+  await waitFor(() => expect(result.current.servers).toBeDefined());
+  expect(fetched.mock.calls.map(([url]) => url)).toEqual([DISTRO_LIST]);
+  for (const machine of ['local', 'wsl:Alpine']) act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine, state: { state: 'installed', version: '9.9.9' } }));
+  expect(result.current.servers?.pyright).toEqual({ state: 'absent' });
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'wsl:Debian', state: { state: 'installed', version: '1.2.3' } }));
+  expect(result.current.servers?.pyright).toEqual({ state: 'installed', version: '1.2.3' });
+  result.current.act('pyright', 'remove');
+  await waitFor(() => expect(fetched).toHaveBeenLastCalledWith('/settings/editor/installs/server/pyright', expect.objectContaining({ method: 'POST', body: JSON.stringify({ action: 'remove', machine: 'wsl:Debian' }) })));
+});
+
+test('a distro that refuses the read shows its line and has no states (#1347)', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => reply({ error: 'Debian is stopped', code: 'machine_unavailable', machine: 'wsl:Debian', reason: 'stopped' }, 409)));
+  const { result } = renderHook(() => useDistroInstalls('wsl:Debian'));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Debian is stopped'));
+  expect(result.current.servers).toBeUndefined();
 });

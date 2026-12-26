@@ -20,11 +20,11 @@ import { agentModelsFrom } from '@/lib/settings-agents';
 import type { SettingEntry } from '@/lib/settings-search';
 import type { SettingsSection } from '@/lib/settings-sections';
 import { type SourceDraft, emptyWorkspace, type SettingsDraft } from '@/lib/settings-form';
-import type { AgentAvailability, LanguageId, SettingsInfo, State } from '../../../types';
+import type { AgentAvailability, LanguageId, MachineId, SettingsInfo, State } from '../../../types';
 
 interface SectionContentProps {
   section: SettingsSection; protocol: Protocol; variables: Variables; forms: VariableForms; onSection(section: SettingsSection): void; draft: SettingsDraft; info: SettingsInfo; state?: State; error?: string; source?: SourceDraft;
-  flow: FlowProps; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void; onCapSaved(workspace: string, cap: number): void;
+  flow: FlowProps; language?: LanguageId; machine?: MachineId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void; onCapSaved(workspace: string, cap: number): void;
   onOpenWorkspaces(): void; // #803: the semaphores card's link to workspaces › commands
   onOpenRules(): void; // #804: the commands card's link to rules › Command Semaphores
   tours?: ToursProps; // #937: app's tour and tips card
@@ -77,7 +77,7 @@ function headingAction(section: SettingsSection, { draft, onChange, variables, f
 }
 
 // One component per section (#510); #511–#516 swap these one by one. flow carries what only the flow section needs (#514).
-function body(section: SettingsSection, source: SourceDraft | undefined, { draft, info, state, protocol, variables, forms, onSection, flow, language, onLanguage, onChange, onCapSaved, onOpenWorkspaces, onOpenRules, tours }: Omit<SectionContentProps, 'section' | 'error' | 'source'>): ReactNode {
+function body(section: SettingsSection, source: SourceDraft | undefined, { draft, info, state, protocol, variables, forms, onSection, flow, language, machine, onLanguage, onChange, onCapSaved, onOpenWorkspaces, onOpenRules, tours }: Omit<SectionContentProps, 'section' | 'error' | 'source'>): ReactNode {
   switch (section) {
     case 'workspaces': return <WorkspacesSection draft={draft} state={state} saved={info.config?.comb.workspaces ?? []} onChange={onChange} onCapSaved={onCapSaved} onOpenRules={onOpenRules} />;
     case 'flow': return <FlowSection draft={draft} source={source} flow={flow} agents={offeredAgents(info.agents, draft.agentEnabled)} launchWorkspace={info.config?.comb.workspaces[0]?.name} onChange={onChange} />;
@@ -86,7 +86,7 @@ function body(section: SettingsSection, source: SourceDraft | undefined, { draft
     case 'variables': return <VariablesSection variables={variables} forms={forms} workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} onSection={onSection} />;
     case 'rules': return <RulesTab draft={draft} state={state} locale={LOCALE[info.language]} onChange={onChange} onOpenWorkspaces={onOpenWorkspaces} />;
     case 'app': return <AppSection draft={draft} onChange={onChange} tours={tours} />;
-    case 'editor': return <EditorSection draft={draft} language={language} onLanguage={onLanguage} onChange={onChange} />;
+    case 'editor': return <EditorSection draft={draft} language={language} machine={machine} onLanguage={onLanguage} onChange={onChange} />;
     case 'shortcuts': return <ShortcutsTab shortcuts={draft.shortcuts} onChange={(shortcuts) => onChange({ shortcuts })} />;
     case 'maintenance': return <WorktreesTab state={state} />;
   }
