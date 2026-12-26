@@ -1,23 +1,25 @@
-// The daemon's language servers (#780) and the checkers' own (#782): one process per (activity folder, server binary), started when a page's
+// The daemon's language servers (#780) and the checkers' own (#782): one process per (machine, activity folder, server binary), run on the activity's machine from what is installed there (#1347), started when a page's
 // socket asks for it if the server is installed (or the project has its own copy of a checker), its runtime on PATH and the workspace in its scope; stopped LSP_IDLE_MS after its last client, on remove and with the
 // Hive. Its clients are the editor pages' sockets and the workers' bridges (F5F62API-2, through the worker route): both share the one process,
 // and the idle stop counts both, so it runs until the last page and the last worker have gone. The JSON server gets SchemaStore's file name → schema associations (#794). The folder is the activity's as activityFolders resolves it: the worktree, else the workspace.
 import { liveTarget } from './activity-routes.js';
 import { checkerArgs, checkerOfServer, checkerOn } from './checkers.js';
 import { taskWorkspace, workspaceByName } from './config.js';
+import { distroDirs } from './agents.js';
 import { type ConsoleStore, lspChannel } from './console.js';
-import { findCandidate } from './formatter-detect.js';
+import { type ExecHost, findCandidate } from './formatter-detect.js';
 import { HOST } from './host-fs.js';
 import type { CatalogLoad, SchemaCatalog } from './json-schemas.js';
 import type { Logger } from './log.js';
-import { MachineError, type MachineFor } from './machine.js';
+import { type Machine, MachineError, type MachineFor } from './machine.js';
 import { NOT_SUPPORTED } from './machines.js';
 import { type Arch, inScope, isServerId, type Launch, languagesOfServer, type ServerDef, serverDef } from './languages.js';
 import { configurationOf } from './lsp-answers.js';
 import { createLspProcess, type LspPeer, type LspProcess, type ProcessSpec } from './lsp-process.js';
 import { activityFolders } from './server-files.js';
+import { distroRoot } from './wsl/distro-home.js';
 import { withoutHiveEnv } from './spawn.js';
-import { hiveLaunch, hostArch } from './worker-lsp.js';
+import { hiveLaunch, hostArch, type LspDisk } from './worker-lsp.js';
 import { type Config, LSP_CLOSE, LSP_IDLE_MS, type LspHello, type MachineId, type ServerId, type State, WSL_MACHINE_PREFIX } from './types.js';
 
 export interface HostSocket {
@@ -70,13 +72,35 @@ const jsonSchemas = (loaded: CatalogLoad): Pick<ProcessSpec, 'afterInitialized' 
   ? { notice: `JSON schemas unavailable: ${loaded.failure}` }
   : { afterInitialized: [{ method: 'json/schemaAssociations', params: loaded.associations }] });
 
+/** Where a server is looked for and runs (#1347): this computer, or the activity's distro. All that differs between the two is here. */
+interface ServerPlace {
+  home: string; // what holds editor/servers
+  arch: Arch;
+  platform: NodeJS.Platform;
+  env: NodeJS.ProcessEnv;
+  disk?: LspDisk; // absent: the host's
+  project: ExecHost; // where a checker's project copy is looked for
+}
+
+// A distro's info() throws before its helper's hello, so the folder's realpath, which waits for it, runs first. Its env has nothing of the
+// daemon's, which is Windows': its own folders on PATH, so a Windows node is never taken for its, and an empty GH_TOKEN, since the machine
+// lends the chosen account's to a call that names none
+function placeOf(deps: LspHostDeps, machine: Machine, workspaceEnv: Record<string, string>): ServerPlace {
+  if (!machine.id.startsWith(WSL_MACHINE_PREFIX)) {
+    return { home: deps.home, arch: deps.arch ?? hostArch(), platform: process.platform, env: { ...withoutHiveEnv(deps.env ?? process.env), ...workspaceEnv }, project: HOST };
+  }
+  const { arch, homedir, path } = machine.info();
+  const PATH = distroDirs(workspaceEnv.PATH ?? path, homedir).join(':');
+  return { home: distroRoot(machine), arch: arch === 'arm64' ? 'arm64' : 'x64', platform: 'linux', env: { GH_TOKEN: '', ...workspaceEnv, PATH }, disk: machine, project: machine };
+}
+
 // What runs (#780, #782): a checker's own copy in the project wins; else the Hive's install, or a system server's tool on PATH, its runtime
 // found (hiveLaunch, shared with the workers' plugins, #803)
-async function launchOf(deps: LspHostDeps, server: ServerDef, binary: string, root: string, env: NodeJS.ProcessEnv): Promise<Launch | { code: number; reason: string }> {
+async function launchOf(place: ServerPlace, server: ServerDef, binary: string, root: string): Promise<Launch | { code: number; reason: string }> {
   const checker = checkerOfServer(server.id);
-  const own = checker?.launchesProject ? await findCandidate(HOST, checker.project, root, '') : undefined;
+  const own = checker?.launchesProject ? await findCandidate(place.project, checker.project, root, '') : undefined;
   if (own !== undefined) return { command: own, args: [...server.args] };
-  const launch = await hiveLaunch(deps.home, server, binary, env.PATH ?? '', deps.arch ?? hostArch());
+  const launch = await hiveLaunch(place.home, server, binary, place.env.PATH ?? '', place.arch, place.platform, place.disk);
   return 'reason' in launch ? { code: LSP_CLOSE.absent, reason: launch.reason } : launch;
 }
 
@@ -89,17 +113,15 @@ async function resolve(deps: LspHostDeps, activityId: string, id: string, binary
   if (!server.binaries.includes(binary)) return refused(`${id} has no binary ${binary}`);
   const target = liveTarget(live.state, activityId);
   if ('status' in target) return refused(target.message);
-  const machine = deps.machineFor(target.activity); // #161: the folder and the process are the activity's machine's; the install stays on the host
+  const machine = deps.machineFor(target.activity); // #161, #1347: the folder, the server and its process are the activity's machine's
   const folders = activityFolders(live.config, target, machine.paths);
   if ('status' in folders) return refused(folders.message);
   const workspace = target.task ? taskWorkspace(live.config, target.task) : workspaceByName(live.config, target.activity.workspace);
   if (workspace === undefined) return refused('no workspace');
   if (!isOn(live.config.editor, id, workspace.name)) return { code: LSP_CLOSE.outOfScope, reason: `${id} is off in ${workspace.name}` };
-  // #1345: a distro runs processes, but what is resolved below is the host's install. Temporary: #1347 starts the distro's own and removes this
-  if (machine.id.startsWith(WSL_MACHINE_PREFIX)) return NO_PROCESS;
-  const env = { ...withoutHiveEnv(deps.env ?? process.env), ...workspace.env };
   const root = await machine.fs.realpath(folders.worktree ?? folders.workspace); // a server reports real paths: the page's URIs must match them
-  const launch = await launchOf(deps, server, binary, root, env);
+  const place = placeOf(deps, machine, workspace.env);
+  const launch = await launchOf(place, server, binary, root);
   if ('code' in launch) return launch;
   const checker = checkerOfServer(id);
   const extra = checker === undefined ? [] : checkerArgs(live.config.editor, checker);
@@ -108,10 +130,11 @@ async function resolve(deps: LspHostDeps, activityId: string, id: string, binary
   const label = target.task ? `#${target.task.item.id}` : workspace.name;
   const configuration = configurationOf(id, root);
   const settings = configuration === undefined ? {} : { configuration };
-  const key = [root, binary, ...extra].join('\0'); // new args, a new process
+  const key = [machine.id, root, binary, ...extra].join('\0'); // two distros can hold the same path; new args, a new process
   // Only a start waits for the catalog (bounded by its timeout): a running server already has what it got
   const schemas = binary === JSON_BINARY && !isRunning(key) ? jsonSchemas(await deps.schemas.load()) : {};
-  return { key, server: id, spec: { command: launch.command, args, machine, cwd: root, env, root, shown, channel: lspChannel(workspace.name, id), label, ...settings, ...schemas } };
+  const { env, platform } = place;
+  return { key, server: id, spec: { command: launch.command, args, machine, platform, cwd: root, env, root, shown, channel: lspChannel(workspace.name, id), label, ...settings, ...schemas } };
 }
 
 /** The daemon's language servers (#780). */
