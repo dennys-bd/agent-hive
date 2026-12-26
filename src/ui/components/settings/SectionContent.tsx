@@ -86,7 +86,7 @@ function body(section: SettingsSection, source: SourceDraft | undefined, { draft
     case 'variables': return <VariablesSection variables={variables} forms={forms} workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} onSection={onSection} />;
     case 'rules': return <RulesTab draft={draft} state={state} locale={LOCALE[info.language]} onChange={onChange} onOpenWorkspaces={onOpenWorkspaces} />;
     case 'app': return <AppSection draft={draft} onChange={onChange} tours={tours} />;
-    case 'editor': return <EditorSection draft={draft} language={language} onLanguage={onLanguage} onChange={onChange} />;
+    case 'editor': return <EditorSection draft={draft} savedWorkspaces={info.config?.comb.workspaces} language={language} onLanguage={onLanguage} onChange={onChange} onOpenMachines={() => onSection('execution')} />;
     case 'shortcuts': return <ShortcutsTab shortcuts={draft.shortcuts} onChange={(shortcuts) => onChange({ shortcuts })} />;
     case 'maintenance': return <WorktreesTab state={state} />;
   }

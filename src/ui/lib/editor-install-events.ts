@@ -1,5 +1,5 @@
 // The state stream's editorInstall events (#780): useHiveState's one EventSource hears them; Settings and the LSP sessions listen here.
-import type { EditorInstallEvent } from '../../types';
+import type { EditorInstallEvent } from '../../types.js';
 
 const listeners = new Set<(event: EditorInstallEvent) => void>();
 
