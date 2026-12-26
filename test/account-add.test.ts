@@ -59,3 +59,10 @@ test('a link that does not parse as an https URL is dropped (#965)', () => {
   assert.deepEqual(claudeAddStatus({ state: 'pending', name: 'work', url: 'https://' }), { state: 'pending', name: 'work' });
   assert.deepEqual(claudeAddStatus({ state: 'pending', name: 'work', url: 'javascript:alert(1)' }), { state: 'pending', name: 'work' });
 });
+
+test('a tool no machine has is a reason of both adds, worded by one key (#1335)', () => {
+  const claude = { state: 'failed', name: 'work', reason: 'missing' } as const;
+  const github = { state: 'failed', reason: 'missing' } as const;
+  assert.deepEqual([claudeAddStatus(claude), githubAddStatus(github)], [claude, github]);
+  assert.deepEqual([failedKey(claude), failedKey(github)], ['settings.accounts.add.failed.missing', 'settings.accounts.add.failed.missing']);
+});

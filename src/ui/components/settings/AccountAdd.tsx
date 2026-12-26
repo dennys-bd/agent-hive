@@ -6,6 +6,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAccountAdd } from '@/hooks/use-account-add';
 import { type MessageKey, t } from '@/i18n';
 import { failedKey, type NameRefusal, REFUSAL_KEY } from '@/lib/account-add';
+import { agentName } from '../../../agents';
 import { CLAUDE_ACCOUNT_NAME_MAX } from '../../../types';
 
 // The accounts card's adds (#965, the handoff): an action at the right of Claude's and GitHub's headers and the flow at the group's foot,
@@ -27,6 +28,16 @@ export function FailedLine({ text, children }: { text: string; children?: ReactN
 
 export function TextButton({ onClick, children }: { onClick(): void; children: ReactNode }) {
   return <button type="button" className="text-review" onClick={onClick}>{children}</button>;
+}
+
+// A failed add at the group's foot. onRetry absent (#1335): trying again would find the same missing tool
+function FailedAdd({ text, onRetry, onClose }: { text: string; onRetry?(): void; onClose(): void }) {
+  return (
+    <div className="flex items-center gap-2">
+      {onRetry === undefined ? <FailedLine text={text} /> : <FailedLine text={`${text} ·`}><TextButton onClick={onRetry}>{t('settings.accounts.retry')}</TextButton></FailedLine>}
+      <Button type="button" variant="ghost" size="xs" className="ml-auto" onClick={onClose}>{t('settings.accounts.add.close')}</Button>
+    </div>
+  );
 }
 
 // Hidden in place while its flow is open, so the header's hint never reflows. name: an accessible name of its own, for an add whose words
@@ -106,7 +117,8 @@ export function ClaudeAccountAdd({ onConnected, render }: AddProps) {
   useEffect(() => { if (status.state === 'pending') setNaming(false); }, [status.state]);
   const submit = (name: string): void => { void add.start(name).then((outcome) => setNaming(outcome === 'refused')); };
   const close = (): void => { setNaming(false); add.dismiss(); };
-  const isFormOpen = status.state === 'failed' || (status.state === 'idle' && isNaming);
+  const isMissing = status.state === 'failed' && status.reason === 'missing'; // #1335: no name can help, so the form stays closed
+  const isFormOpen = (status.state === 'failed' && !isMissing) || (status.state === 'idle' && isNaming);
   const foot = (
     <>
       {isFormOpen && (
@@ -115,11 +127,12 @@ export function ClaudeAccountAdd({ onConnected, render }: AddProps) {
           failure={status.state === 'failed' ? failedKey(status) : undefined} onSubmit={submit} onCancel={close}
         />
       )}
+      {isMissing && <FailedAdd text={t('settings.accounts.add.failed.missing', { tool: agentName('claude') })} onClose={close} />}
       {status.state === 'pending' && <PendingRow label={status.name} hint={claudeHint(status.url)} onCancel={add.cancel} />}
       <Done name={add.added} />
     </>
   );
-  const action = <HeaderAdd label="settings.accounts.add.claude" isHidden={isFormOpen || status.state === 'pending'} onClick={() => setNaming(true)} />;
+  const action = <HeaderAdd label="settings.accounts.add.claude" isHidden={isFormOpen || status.state !== 'idle'} onClick={() => setNaming(true)} />;
   return render({ action, foot });
 }
 
@@ -151,10 +164,7 @@ export function GithubLoginAdd({ onConnected, render }: AddProps) {
     <>
       {status.state === 'pending' && <GithubPending code={status.code} url={status.url} onCancel={add.cancel} />}
       {status.state === 'failed' && (
-        <div className="flex items-center gap-2">
-          <FailedLine text={`${t(failedKey(status))} ·`}><TextButton onClick={start}>{t('settings.accounts.retry')}</TextButton></FailedLine>
-          <Button type="button" variant="ghost" size="xs" className="ml-auto" onClick={add.dismiss}>{t('settings.accounts.add.close')}</Button>
-        </div>
+        <FailedAdd text={t(failedKey(status), { tool: 'gh' })} onRetry={status.reason === 'missing' ? undefined : start} onClose={add.dismiss} />
       )}
       <Done name={add.added} />
     </>
