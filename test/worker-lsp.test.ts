@@ -1,15 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, posix, relative } from 'node:path';
 import { parseConfig } from '../src/config.js';
 import { editorDir } from '../src/editor-install.js';
 import { type Launch, serverDef } from '../src/languages.js';
-import { EDITOR_DEFAULTS, type EditorConfig, type ServerId } from '../src/types.js';
+import { EDITOR_DEFAULTS, type EditorConfig, type ServerId, type State, type Worker } from '../src/types.js';
 import { LSP_MUX_JS } from '../src/lsp-mux-manifest.js';
-import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderWorkerLsp, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
+import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderDistroLsp, renderWorkerLsp, runLspServers, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
 import { assertMode } from './posix-only.js';
 import { combConfig, fakeLog, LOCAL_STAGES, WORKSPACE } from './fakes.js';
+import { installRecord, memoryDisk } from './memory-disk.js';
 import { npmScriptPath, writeNpmEntry } from './npm-server.js';
 import { tempDir } from './temp-dir.js';
 
@@ -296,4 +297,54 @@ test('servers() lists each attached checker as <binary>+<checker>; a manifest wh
   assert.deepEqual(lsp.servers(WORKSPACE).filter((n) => n.startsWith('typescript')), ['typescript-language-server', 'typescript-language-server+eslint']);
   await lsp.write(configOf(NO_CHECKERS, [TWO[0]]));
   assert.deepEqual([lsp.servers(WORKSPACE).filter((n) => n.startsWith('typescript')), await gone(manifest)], [['typescript-language-server'], true]);
+});
+
+const DISTRO_ROOT = '/home/u/.config/agent-hive/wsl';
+
+test('workerLaunches on another disk reads its records and PATH there, with its paths and its platform\'s launches (#1348)', async () => {
+  const { fs } = memoryDisk(Object.fromEntries([installRecord(DISTRO_ROOT, 'pyright'), installRecord(DISTRO_ROOT, 'gopls'), ['/usr/bin/node', '']]));
+  const disk = { fs, paths: posix };
+  const launches = await workerLaunches(DISTRO_ROOT, '/opt/none:/usr/bin', 'x64', 'linux', disk);
+  assert.deepEqual([...launches].sort(([a], [b]) => (a < b ? -1 : 1)), [
+    ['gopls/gopls', { command: `${DISTRO_ROOT}/editor/servers/gopls/bin/gopls`, args: [] }],
+    ['pyright/pyright-langserver', { command: '/usr/bin/node', args: [`${DISTRO_ROOT}/editor/servers/pyright/node_modules/.bin/pyright-langserver`, '--stdio'] }],
+  ]);
+  assert.deepEqual([...(await workerLaunches(DISTRO_ROOT, '/opt/none', 'x64', 'linux', disk)).keys()], ['gopls/gopls'], 'no node there: the host\'s is never taken');
+});
+
+const RUN_LSP = `${DISTRO_ROOT}/runs/P1/lsp`;
+const DISTRO_MUX: Launch = { command: '/usr/bin/node', args: [`${DISTRO_ROOT}/lsp-mux.mjs`] };
+const NO_HIVE = { CLAUDE_CODE_OAUTH_TOKEN: '', GH_TOKEN: '', GITLAB_TOKEN: '', HIVE_PORT: '', HIVE_PTY_ID: '', HIVE_SECRET_FILE: '' };
+
+test('renderDistroLsp: a plain entry is the installed server\'s own launch, with the Hive\'s variables empty (#1348)', () => {
+  const files = renderDistroLsp(editor(NO_CHECKERS), WORKSPACE, ALL, DISTRO_MUX, RUN_LSP, posix);
+  assert.deepEqual(files?.manifests, {});
+  assert.deepEqual(files?.servers['typescript-language-server'], { command: '/n/node', args: ['--stdio'], env: NO_HIVE, extensionToLanguage: TS_EXTENSIONS });
+  assert.deepEqual(files?.servers.clangd.command, '/h/clangd');
+});
+
+test('renderDistroLsp: an entry with a checker runs the distro\'s mux on its manifest, whose primary is the server; without a mux it is plain (#1348)', () => {
+  const config = editor(only({ typescript: { checkers: { eslint: on(['--x']) } } }));
+  const files = renderDistroLsp(config, WORKSPACE, ALL, DISTRO_MUX, RUN_LSP, posix);
+  assert.deepEqual(files?.servers['typescript-language-server'], {
+    command: '/usr/bin/node', args: [`${DISTRO_ROOT}/lsp-mux.mjs`, `${RUN_LSP}/mux-typescript-language-server.json`], env: NO_HIVE, extensionToLanguage: TS_EXTENSIONS,
+  });
+  assert.deepEqual(files?.manifests, { 'mux-typescript-language-server.json': {
+    primary: { command: '/n/node', args: ['--stdio'] }, checkers: [{ id: 'eslint', hive: { command: '/n/eslint', args: ['--stdio', '--x'] } }],
+  } });
+  const plain = renderDistroLsp(config, WORKSPACE, ALL, undefined, RUN_LSP, posix);
+  assert.deepEqual([plain?.manifests, plain?.servers['typescript-language-server'].command], [{}, '/n/node']);
+});
+
+test('renderDistroLsp answers nothing when no server is left for the workspace (#1348)', () => {
+  assert.equal(renderDistroLsp(editor(), WORKSPACE, new Map(), DISTRO_MUX, RUN_LSP, posix), undefined);
+});
+
+test('run.spawned names no language server for a run on a distro, whose servers are not the host\'s, and the workspace\'s for a local one (#1348)', () => {
+  const fieldsOf = (machine: Record<string, string>): unknown => {
+    const state = { tasks: [], activityRecords: [], activities: [{ id: 'A1', workspace: WORKSPACE, ...machine }] } as unknown as State;
+    return runLspServers({ servers: () => ['gopls'] }, () => undefined)(state, { activityId: 'A1' } as unknown as Worker);
+  };
+  assert.deepEqual(fieldsOf({ machine: 'wsl:Debian' }), {});
+  assert.deepEqual(fieldsOf({}), { lsp_servers: ['gopls'] });
 });

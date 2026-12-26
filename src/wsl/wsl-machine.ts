@@ -8,10 +8,11 @@ import type { PluginRender } from '../plugin-render.js';
 import type { PtyHost } from '../pty-host.js';
 import { answerRelay } from '../relay/relay-answer.js';
 import { createMuxMachine } from '../remote/machine-client.js';
-import { type AgentId, type Language, WSL_MACHINE_PREFIX } from '../types.js';
+import { type AgentId, type EditorConfig, type Language, WSL_MACHINE_PREFIX } from '../types.js';
 import { distroPluginDir, prepareDistroHome, syncDistroHooks } from './distro-home.js';
+import { distroLsp, muxCopy } from './distro-lsp.js';
 import { type DistroTools, readDistroTools } from './distro-tools.js';
-import { HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
+import { BUNDLE_MAX, HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
 import { type HelperLink, startLink } from './helper-link.js';
 import type { HelperHello } from './helper-main.js';
 import { stableFs } from './stable-fs.js';
@@ -21,7 +22,6 @@ import { createWslPty } from './wsl-pty.js';
 export const HELLO_TIMEOUT_MS = 30_000; // the probe, the install and the hello together: a cold distro's boot is the one wait the machine owns
 export const STARTING = 'starting'; // info() before the first hello
 export const CLOSED = 'closed'; // any call after close()
-const BUNDLE_MAX = 16 << 20; // the bundle is a few hundred KiB; the cap only keeps a wrong helperFile from being read whole
 const GH_TOKEN = 'GH_TOKEN';
 
 export interface WslMachineDeps {
@@ -36,6 +36,8 @@ export interface WslMachineDeps {
   shimWords(): readonly string[];
   language(): Language;
   claudePlanSidebar(): boolean; // #1261: the live config's
+  editor(): EditorConfig | undefined; // the live config's: which language servers and checkers a run gets (#1348)
+  lspMuxFile: string; // the packaged dist/wsl-lsp-mux.mjs, read on the host
   plugins: Pick<PluginRender, 'dir'>;
   host: Machine;
   ptys: PtyHost; // the daemon's
@@ -69,9 +71,10 @@ async function joined({ id, deps, stable }: StartContext, link: HelperLink, hell
     await syncDistroHooks(stable, hello.relayPort, deps.claudePlanSidebar());
     return distroPluginDir(stable, deps.host, deps.plugins, workspace, agent);
   };
+  const muxFile = muxCopy(stable, deps.host, deps.lspMuxFile); // per helper start, so an updated Hive's mux replaces the older copy
   const pty = createWslPty({
     command: deps.command, distro: deps.distro, machine: stable, ptys: deps.ptys, home, relayPort: hello.relayPort, secret: deps.secret,
-    pluginDir, hostEnv: deps.env, hostCwd: deps.hostCwd,
+    pluginDir, lsp: (run) => distroLsp({ machine: stable, editor: deps.editor, muxFile, log: deps.log }, run), hostEnv: deps.env, hostCwd: deps.hostCwd,
   });
   // the hello crosses a pipe: anything but 1 or 2 is no version the page can show
   const wslVersion = hello.wslVersion === 1 || hello.wslVersion === 2 ? hello.wslVersion : null;

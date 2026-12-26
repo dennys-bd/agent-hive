@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { type ExecOptions, type Machine, MachineError, type RunSpec } from '../../src/machine.js';
 import { createPtyHost } from '../../src/pty-host.js';
 import { nodePtySpawn } from '../../src/pty-spawn.js';
-import { helperBundle } from '../../src/wsl/helper-install.js';
+import { helperBundle, lspMuxBundle } from '../../src/wsl/helper-install.js';
 import { createWslMachine, type WslMachine, type WslMachineDeps } from '../../src/wsl/wsl-machine.js';
 import { fakeMachine } from '../fake-machine.js';
 import { SECRET } from '../secret-client.js';
@@ -43,6 +43,7 @@ function laneDeps(t: TestContext, hivePort: () => number): WslMachineDeps {
   return {
     command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), spawn: (file, args, opts) => spawn(file, args, opts),
     env: process.env, helperFile: helperBundle(), node: 'node', hivePort, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
+    editor: () => undefined, lspMuxFile: lspMuxBundle(),
     plugins: { dir: () => assert.fail('the lane machine runs no agent') }, host: fakeMachine(), ptys: createPtyHost(nodePtySpawn),
     hostCwd: tmpdir(), lend: async () => ({}), log: (line) => t.diagnostic(line),
   };

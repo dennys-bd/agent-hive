@@ -107,7 +107,7 @@ const isInstalledFile = (raw: unknown): raw is InstalledFile =>
   typeof raw === 'object' && raw !== null && typeof (raw as InstalledFile).version === 'string' && typeof (raw as InstalledFile).installedAt === 'string';
 
 /** An item's installed.json, undefined for none or one that does not read (#780). */
-export async function readInstalled(home: string, target: InstallTarget, disk: InstallDisk = HOST_DISK, paths: Machine['paths'] = path): Promise<InstalledFile | undefined> {
+export async function readInstalled(home: string, target: InstallTarget, disk: Pick<InstallDisk, 'readFile'> = HOST_DISK, paths: Machine['paths'] = path): Promise<InstalledFile | undefined> {
   try {
     const raw: unknown = JSON.parse(await disk.readFile(paths.join(editorDir(home, target, paths), INSTALLED), { maxBytes: RECORD_MAX, encoding: 'utf8' }));
     return isInstalledFile(raw) ? raw : undefined;

@@ -37,3 +37,6 @@ export const NO_SIGWINCH: string | false = process.platform === 'win32' && 'win3
 export const NO_PROCESS_GROUP: string | false = process.platform === 'win32' && 'win32 has no process group: taskkill cannot find the child of a parent already gone';
 // #1338: these lines run under a login shell with /bin/sh behind it; the wsl-* lanes run them in a real distro from Windows
 export const NO_LOGIN_SHELL: string | false = process.platform === 'win32' && 'win32 has no login shell of its own: the wsl-* lanes run these lines in a real distro';
+
+// #1348: a distro's own paths are POSIX, and wsl-machine.test.ts' distro has a temp folder as its home, a C:\ path on the lane. The wsl-* lanes run it for real
+export const POSIX_DISTRO_HOME: string | false = process.platform === 'win32' && 'the fake distro\'s home on win32 is a C:\\ path, which no POSIX rule calls absolute';

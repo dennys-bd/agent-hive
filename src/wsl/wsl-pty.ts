@@ -14,6 +14,7 @@ import type { Pty, PtyHost, SpawnPty } from '../pty-host.js';
 import { argvSafe, ptyCommand, runTmpDir } from '../spawn.js';
 import type { AgentId, PtyHandle, PtyHandlers, PtyLaunch } from '../types.js';
 import type { DistroHome } from './distro-home.js';
+import type { DistroLsp, DistroLspRun } from './distro-lsp.js';
 import { wslArgv, wslEnv } from './wsl-exe.js';
 
 export interface WslPtyDeps {
@@ -25,6 +26,7 @@ export interface WslPtyDeps {
   relayPort: number; // the distro reaches the Hive through the relay, never the daemon's own port
   secret: string; // the MCP config's header (#467)
   pluginDir(workspace: string, agent: AgentId): Promise<string>; // distroPluginDir, bound by the caller
+  lsp(run: DistroLspRun): Promise<DistroLsp | undefined>; // distroLsp, bound by the caller: the run's language servers (#1348)
   hostEnv: NodeJS.ProcessEnv; // what wsl.exe itself starts with
   hostCwd: string; // where wsl.exe starts on the host: the distro's cwd means nothing to Windows, ptyCommand's own cd takes it there
 }
@@ -94,8 +96,11 @@ function homeVars(id: AgentId, { info, paths }: Pick<Machine, 'info' | 'paths'>)
   return id === 'copilot' ? { COPILOT_HOME: copilotHomeOf(info(), paths) } : {};
 }
 
-// The prompt, the MCP config (none when the runner has none, #927), the protocol, #800's env file and the runner's own files (#1330), all at the distro's paths
-function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyLaunch, copy: PluginCopy): Part {
+interface FromDistro { copy: PluginCopy; lsp: DistroLsp | undefined }
+
+// The prompt, the MCP config (none when the runner has none, #927), the protocol, #800's env file, the language servers' plugin (#1348) and the
+// runner's own files (#1330), all at the distro's paths
+function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyLaunch, { copy, lsp }: FromDistro): Part {
   const { machine, home, relayPort: port } = deps;
   const { ptyId, cwd } = spec;
   const runner = runners[agent.id];
@@ -107,10 +112,10 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   const protocolFile = spec.protocol === undefined ? undefined : { path: at(`${ptyId}.protocol.md`), text: spec.protocol };
   const envFile = { path: commandShimsEnvFile(home.commandShims, ptyId, machine.paths), text: claudeEnvLine(home.commandShims, 'linux') };
   const protocol = protocolFile === undefined || spec.protocol === undefined ? {} : { protocolPath: protocolFile.path, protocolText: spec.protocol };
-  // no lspPluginDir: a distro has no language servers in this cut (#944)
   const run: AgentRun = {
     ...distroInputs(agent.run, copy.roles), ptyId, cwd, port, paths: machine.paths, runDir: runDirOf(deps, ptyId), hooksPath: home.hooksPath,
-    ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir: copy.dir, ...(agent.id === 'codex' ? { roles: copy.roles } : {}), ...protocol,
+    ...(mcpFile === undefined ? {} : { mcpPath: mcpFile.path }), pluginDir: copy.dir, ...(lsp === undefined ? {} : { lspPluginDir: lsp.dir }),
+    ...(agent.id === 'codex' ? { roles: copy.roles } : {}), ...protocol,
   };
   const argv = agent.copy ? runner.copy(run, agent.copy.from, agent.copy.name) : runner.launch(run);
   if (argv === undefined) throw new Error(`${AGENTS[agent.id].label} cannot copy a session`);
@@ -119,7 +124,7 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   const launch: PtyLaunch = { ...base, ...(promptFile === undefined ? {} : { promptPath: promptFile.path }), agent: { command: AGENTS[agent.id].command, argv, ...promptFlag } };
   const ownFiles = runner.runFiles(run).map(({ path, content }): RunFile => ({ path, text: content })); // e.g. Copilot's protocol, under run.runDir
   const script: RunFile = { path: machine.paths.join(run.runDir, RUN_SCRIPT), text: ptyCommand(launch) };
-  const files = [promptFile, mcpFile, protocolFile, envFile, script, ...ownFiles].filter((f): f is RunFile => f !== undefined);
+  const files = [promptFile, mcpFile, protocolFile, envFile, script, ...ownFiles, ...(lsp?.files ?? [])].filter((f): f is RunFile => f !== undefined);
   const vars = { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run), ...homeVars(agent.id, machine) };
   return { start: ['sh', script.path], vars, path: `${home.commandShims}:${distroPath(machine, spec)}`, files };
 }
@@ -136,6 +141,18 @@ async function requireDir(machine: Machine, cwd: string): Promise<void> {
   if (!stats.isDirectory()) throw new Error(`pty: not a folder: ${cwd}`);
 }
 
+const LSP_DIR = 'lsp'; // under the run's own folder, so it goes with the run
+
+// What an agent's run reads in the distro before its synchronous launch
+async function fromDistro(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec): Promise<FromDistro> {
+  const dir = deps.machine.paths.join(runDirOf(deps, spec.ptyId), LSP_DIR);
+  const [copy, lsp] = await Promise.all([
+    pluginCopy(deps, spec, agent),
+    deps.lsp({ agent: agent.id, workspace: spec.workspace, path: distroPath(deps.machine, spec), dir }),
+  ]);
+  return { copy, lsp };
+}
+
 async function planRun(deps: WslPtyDeps, spec: RunSpec, tmp: string): Promise<Plan> {
   requirePlainName(spec.ptyId);
   if (spec.prompt !== undefined) requirePlainName(spec.prompt.name);
@@ -143,7 +160,7 @@ async function planRun(deps: WslPtyDeps, spec: RunSpec, tmp: string): Promise<Pl
   const base: PtyLaunch = { ptyId: spec.ptyId, slug: spec.slug, cwd: spec.cwd, port: deps.relayPort, ...(spec.terminal ? { terminal: true as const } : {}), ...(spec.run ? { run: spec.run } : {}) };
   const part: Part = spec.agent === undefined
     ? { start: ['sh', '-c', ptyCommand(base)], vars: {}, path: distroPath(deps.machine, spec), files: [] }
-    : agentPart(deps, spec, spec.agent, base, await pluginCopy(deps, spec, spec.agent));
+    : agentPart(deps, spec, spec.agent, base, await fromDistro(deps, spec, spec.agent));
   const env = wslEnv(runVars(deps, spec, tmp, part.vars), deps.hostEnv);
   const { file, args } = wslArgv(deps.command, deps.distro, ['env', `PATH=${part.path}`, ...part.start]);
   return { files: part.files, argv: [file, ...args], env };

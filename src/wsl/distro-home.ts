@@ -137,8 +137,9 @@ export function syncDistroHooks(distro: Machine, relayPort: number, planSidebar:
   return serialised(distro, path, () => putText(distro, path, text, PRIVATE_FILE));
 }
 
-// tmp + rename: a running agent reading a skill mid-copy sees the old file or the new one, never half
-async function putFile(distro: Machine, target: string, data: Buffer): Promise<void> {
+/** Writes `data` through a temp file and a rename: a running agent reading a skill mid-copy, or a mux just starting (#1348), sees the old file or
+ * the new one, never half. */
+export async function putFile(distro: Machine, target: string, data: Buffer): Promise<void> {
   const dir = distro.paths.dirname(target);
   await ensureDir(distro, dir, PRIVATE_DIR);
   const tmp = distro.paths.join(dir, `.${distro.paths.basename(target)}.hive-new`);
