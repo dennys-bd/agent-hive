@@ -16,7 +16,7 @@ const MUX = `${ROOT}/lsp-mux.mjs`;
 const NODE: [string, string] = ['/usr/bin/node', ''];
 const TS_SCRIPT = `${ROOT}/editor/servers/typescript-language-server/node_modules/.bin/typescript-language-server`;
 const RUN: DistroLspRun = { agent: 'claude', workspace: 'acme', path: '/usr/bin:/bin', dir: DIR };
-const NO_HIVE = { GH_TOKEN: '', HIVE_PORT: '', HIVE_PTY_ID: '', HIVE_SECRET_FILE: '' };
+const NO_HIVE = { CLAUDE_CODE_OAUTH_TOKEN: '', GH_TOKEN: '', GITLAB_TOKEN: '', HIVE_PORT: '', HIVE_PTY_ID: '', HIVE_SECRET_FILE: '' };
 const OFF = { enabled: false, args: [] as string[], workspaces: 'all' as const };
 const NO_CHECKERS: EditorConfig['languages'] = { typescript: { checkers: { biome: OFF, eslint: OFF, oxlint: OFF } } };
 

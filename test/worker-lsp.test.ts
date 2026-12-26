@@ -314,7 +314,7 @@ test('workerLaunches on another disk reads its records and PATH there, with its 
 
 const RUN_LSP = `${DISTRO_ROOT}/runs/P1/lsp`;
 const DISTRO_MUX: Launch = { command: '/usr/bin/node', args: [`${DISTRO_ROOT}/lsp-mux.mjs`] };
-const NO_HIVE = { GH_TOKEN: '', HIVE_PORT: '', HIVE_PTY_ID: '', HIVE_SECRET_FILE: '' };
+const NO_HIVE = { CLAUDE_CODE_OAUTH_TOKEN: '', GH_TOKEN: '', GITLAB_TOKEN: '', HIVE_PORT: '', HIVE_PTY_ID: '', HIVE_SECRET_FILE: '' };
 
 test('renderDistroLsp: a plain entry is the installed server\'s own launch, with the Hive\'s variables empty (#1348)', () => {
   const files = renderDistroLsp(editor(NO_CHECKERS), WORKSPACE, ALL, DISTRO_MUX, RUN_LSP, posix);
