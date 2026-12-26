@@ -1,24 +1,20 @@
 // Codex's plan limits (#929): the rate_limits each token_count of a rollout carries (finding §9). The newest rollout that has one speaks for
-// the account: it also sees the user's own Codex use outside the Hive.
-import { lstat } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { localFs } from '../machine-local-fs.js';
-import { type Machine, pathsOf } from '../machine.js';
+// the account: it also sees the user's own Codex use outside the Hive. #1334: read on the machine that has Codex, which the server picks.
+import type { Machine } from '../machine.js';
+import { isUnavailable } from '../machines.js';
 import { collectWindows, isPercent, isRecord, PERCENT_MAX } from '../rate-limits.js';
 import type { RateLimits, RateLimitWindow } from '../types.js';
-import type { PlanLimitsDeps } from './claude-limits.js';
 import { dateFolders, parseRolloutLine, rolloutsIn, sessionsRoot } from './codex-transcript.js';
 import { eachLine } from './jsonl.js';
 
-// The host's own disk and Codex home (#161): plan limits are the account's, read where the Hive runs, never on a task's machine
-const HOST: Pick<Machine, 'fs' | 'paths'> = { fs: localFs, paths: pathsOf(process.platform) };
-const hostRoot = (env: NodeJS.ProcessEnv | undefined): string => sessionsRoot({ homedir: homedir(), ...(env?.CODEX_HOME === undefined ? {} : { codexHome: env.CODEX_HOME }) }, HOST.paths);
+type CodexDisk = Pick<Machine, 'fs' | 'paths' | 'info'>;
 
 const MS_PER_SECOND = 1000;
 // ponytail: only the durations seen or assumed: the free plan's 30 days (finding §9), a paid plan's 5 h and week (unverified). Any other is
 // dropped; add its key here once a plan shows one
 const WINDOW_KEYS: ReadonlyMap<number, string> = new Map([[300, 'five_hour'], [10_080, 'seven_day'], [43_200, 'thirty_day']]);
-// ponytail: the newest 5 rollouts, each read whole every 5 minutes; past them a reading is stale anyway. Tail-read if rollouts ever weigh
+// ponytail: the newest 5 rollouts, each read whole every 5 minutes; past them a reading is stale anyway. A distro's rollout over the link's
+// 64 MiB frame fails and is skipped. Tail-read if rollouts ever weigh
 const PLAN_FILES_MAX = 5;
 
 // `used_percent` from 0 (clamped to 100) and `resets_at` as positive integer epoch seconds. A past reset is kept (#557): Codex writes
@@ -43,10 +39,17 @@ export function parseCodexRateLimits(raw: unknown, now: Date): RateLimits | unde
   return collectWindows(Object.fromEntries(keyed), parseWindow, now);
 }
 
+// `fallback` for a file that fails to read. A machine that went away is no file's failure: the next call would start its helper again and
+// wake a distro that was shut down, so the reading ends
+const unlessGone = <T>(fallback: T) => (err: unknown): T => {
+  if (isUnavailable(err)) throw err;
+  return fallback;
+};
+
 // A rollout's last token_count that carries rate_limits; only a line naming the key is parsed
-async function lastRateLimits(path: string): Promise<unknown> {
+async function lastRateLimits(machine: CodexDisk, path: string): Promise<unknown> {
   let last: unknown;
-  await eachLine(HOST, path, (text) => {
+  await eachLine(machine, path, (text) => {
     if (!text.includes('"rate_limits"')) return;
     const line = parseRolloutLine(text);
     if (line?.type === 'event_msg' && line.payload.type === 'token_count' && isRecord(line.payload.rate_limits)) last = line.payload.rate_limits;
@@ -55,32 +58,32 @@ async function lastRateLimits(path: string): Promise<unknown> {
 }
 
 // The file Codex wrote last speaks first
-async function newestFirst(files: string[]): Promise<string[]> {
-  const times = await Promise.all(files.map((file) => lstat(file).then((s) => s.mtimeMs, () => -1)));
+async function newestFirst({ fs }: CodexDisk, files: string[]): Promise<string[]> {
+  const times = await Promise.all(files.map((file) => fs.lstat(file).then((s) => s.mtimeMs).catch(unlessGone(-1))));
   return files.map((file, i) => ({ file, at: times[i] })).sort((a, b) => b.at - a.at).map(({ file }) => file);
 }
 
 // Up to `max` rollouts: the newest date folder first and, inside one, the newest file first
-async function newestRollouts(root: string, max: number): Promise<string[]> {
+async function newestRollouts(machine: CodexDisk, max: number): Promise<string[]> {
   let picked: string[] = [];
-  for (const folder of [...(await dateFolders(HOST, root))].reverse()) {
+  for (const folder of [...(await dateFolders(machine, sessionsRoot(machine.info(), machine.paths)))].reverse()) {
     if (picked.length >= max) break;
-    picked = [...picked, ...(await newestFirst(await rolloutsIn(HOST, folder)))];
+    picked = [...picked, ...(await newestFirst(machine, await rolloutsIn(machine, folder)))];
   }
   return picked.slice(0, max);
 }
 
-/** The newest rollout's plan reading (#929): its last rate_limits; a newer rollout without any hands over to the next. A rollout that fails
- * to read is skipped. No reading throws its reason (#557), which planLimitsReading turns into the agent's failure and hive.log shows: no
- * rollout, none among the newest PLAN_FILES_MAX with rate_limits, or one whose windows are all of unknown length. No reason names a path. */
-export async function readCodexPlanLimits(deps: Pick<PlanLimitsDeps, 'env' | 'now'> = {}): Promise<RateLimits> {
-  const now = deps.now?.() ?? new Date();
-  const files = await newestRollouts(hostRoot(deps.env ?? process.env), PLAN_FILES_MAX);
+/** The newest rollout's plan reading on `machine` (#929, #1334): its last rate_limits; a newer rollout without any hands over to the next. A
+ * rollout that fails to read is skipped. No reading throws its reason (#557), which planLimitsReading turns into the agent's failure and
+ * hive.log shows: no rollout, none among the newest PLAN_FILES_MAX with rate_limits, one whose windows are all of unknown length, or a
+ * machine that went away. No reason of its own names a path. */
+export async function readCodexPlanLimits(machine: CodexDisk, now: () => Date = () => new Date()): Promise<RateLimits> {
+  const files = await newestRollouts(machine, PLAN_FILES_MAX);
   if (files.length === 0) throw new Error('no Codex rollout found');
   for (const file of files) {
-    const raw = await lastRateLimits(file).catch(() => undefined);
+    const raw = await lastRateLimits(machine, file).catch(unlessGone(undefined));
     if (raw === undefined) continue;
-    const reading = parseCodexRateLimits(raw, now);
+    const reading = parseCodexRateLimits(raw, now());
     if (reading === undefined) throw new Error('rate_limits carries no known window');
     return reading;
   }

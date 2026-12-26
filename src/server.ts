@@ -1075,9 +1075,13 @@ export function createServer(deps: ServerDeps): HiveServer {
     // #949: an agent Settings turns off is never read, nor its failure logged; with none left no endpoint was asked, so nothing failed
     // #957: nor Claude while a named account is selected: the usage endpoint refuses its setup token, and its workers' status lines are the reading
     const { agentEnabled: enabled, accounts } = live.runtime.config;
-    const asked = planLimitAgents(agents).filter((agent) => enabled[agent] && !(agent === 'claude' && accounts.claude !== undefined));
+    const wanted = planLimitAgents(agents).filter((agent) => enabled[agent] && !(agent === 'claude' && accounts.claude !== undefined));
+    // #1334: Codex's reading is on the machine that has it; with none, Codex is not asked, as a disabled agent is not
+    const picked = wanted.includes('codex') ? await pickMachine('codex') : undefined;
+    const codexMachine = picked !== undefined && 'machine' in picked ? picked.machine : undefined;
+    const asked = codexMachine === undefined ? wanted.filter((agent) => agent !== 'codex') : wanted;
     if (asked.length === 0) return undefined;
-    const { readings, failures } = await read(asked, accountDeps()); // #962: the live selection, the store and gh's login, as a run reads them
+    const { readings, failures } = await read(asked, accountDeps(), codexMachine); // #962: the live selection, the store and gh's login, as a run reads them
     for (const agent of asked) notePlanReason(agent, failures.find((f) => f.agent === agent)?.reason);
     for (const { agent, rateLimits } of readings) await dispatch({ type: 'rateLimits', agent, rateLimits, replace });
     if (readings.length > 0) return undefined;
