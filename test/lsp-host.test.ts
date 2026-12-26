@@ -13,7 +13,7 @@ import { type Machine, MachineError } from '../src/machine.js';
 import { unavailableMachine } from '../src/machines.js';
 import { serverDef } from '../src/languages.js';
 import { initialState } from '../src/orchestrator.js';
-import { EDITOR_DEFAULTS, type EditorConfig, type ServerId } from '../src/types.js';
+import { EDITOR_DEFAULTS, type EditorConfig, LOCAL_MACHINE, type ServerId } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 import { combConfig, LOCAL_STAGES } from './fakes.js';
 import { withLocal } from './fixtures/work.js';
@@ -165,11 +165,13 @@ test('a throw while resolving closes the socket as refused and is logged, never 
   assert.equal(logged.length, 1);
 });
 
-test('removing a server closes its clients as absent (4404), not as an ordinary stop (#780)', async (t) => {
+test('removing a server closes its clients as absent (4404), not as an ordinary stop (#780); another machine\'s removal leaves them (#1347)', async (t) => {
   const { lsp } = await host(t);
   const socket = new FakeSocket();
   await lsp.attach(socket, ACTIVITY, 'pyright', 'pyright-langserver');
-  await lsp.stopServer('pyright');
+  await lsp.stopServer('pyright', 'wsl:X');
+  assert.equal(socket.closed, undefined);
+  await lsp.stopServer('pyright', LOCAL_MACHINE);
   assert.deepEqual(socket.closed, { code: 4404, reason: 'removed' });
 });
 

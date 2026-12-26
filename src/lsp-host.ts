@@ -18,7 +18,7 @@ import { createLspProcess, type LspPeer, type LspProcess, type ProcessSpec } fro
 import { activityFolders } from './server-files.js';
 import { withoutHiveEnv } from './spawn.js';
 import { hiveLaunch, hostArch } from './worker-lsp.js';
-import { type Config, LSP_CLOSE, LSP_IDLE_MS, type LspHello, type ServerId, type State, WSL_MACHINE_PREFIX } from './types.js';
+import { type Config, LSP_CLOSE, LSP_IDLE_MS, type LspHello, type MachineId, type ServerId, type State, WSL_MACHINE_PREFIX } from './types.js';
 
 export interface HostSocket {
   readonly readyState: number;
@@ -41,7 +41,7 @@ export interface LspHostDeps {
 }
 export interface LspHost {
   attach(socket: HostSocket, activityId: string, server: string, binary: string): Promise<void>;
-  stopServer(id: ServerId): Promise<void>; // its clients close as the server being gone (4404), not as an ordinary stop
+  stopServer(id: ServerId, machine: MachineId): Promise<void>; // that machine's alone (#1347); its clients close as the server being gone (4404), not as an ordinary stop
   stopAll(): Promise<void>;
 }
 
@@ -116,13 +116,13 @@ async function resolve(deps: LspHostDeps, activityId: string, id: string, binary
 
 /** The daemon's language servers (#780). */
 export function createLspHost(deps: LspHostDeps): LspHost {
-  const entries = new Map<string, { proc: LspProcess; server: ServerId }>();
+  const entries = new Map<string, { proc: LspProcess; server: ServerId; machine: MachineId }>();
   const idles = new Map<string, NodeJS.Timeout>();
   const forget = (key: string): void => { entries.delete(key); clearTimeout(idles.get(key)); idles.delete(key); };
   const stopKey = async (key: string, closing?: { code: number; reason: string }): Promise<void> => { const entry = entries.get(key); forget(key); await entry?.proc.stop(closing); };
   const start = (key: string, server: ServerId, spec: Spec): LspProcess => {
     const proc = createLspProcess({ ...spec, consoleStore: deps.consoleStore, onGone: () => { if (entries.get(key)?.proc === proc) forget(key); } });
-    entries.set(key, { proc, server });
+    entries.set(key, { proc, server, machine: spec.machine.id });
     return proc;
   };
   const connect = (socket: HostSocket, key: string, proc: LspProcess, root: string): void => {
@@ -159,7 +159,10 @@ export function createLspHost(deps: LspHostDeps): LspHost {
       }
       connect(socket, resolved.key, proc, resolved.spec.root);
     },
-    stopServer: async (id) => { await Promise.all([...entries].filter(([, e]) => e.server === id).map(([key]) => stopKey(key, { code: LSP_CLOSE.absent, reason: 'removed' }))); },
+    stopServer: async (id, machine) => {
+      const gone = [...entries].filter(([, e]) => e.server === id && e.machine === machine);
+      await Promise.all(gone.map(([key]) => stopKey(key, { code: LSP_CLOSE.absent, reason: 'removed' })));
+    },
     stopAll: async () => { await Promise.all([...entries.keys()].map((key) => stopKey(key))); },
   };
 }

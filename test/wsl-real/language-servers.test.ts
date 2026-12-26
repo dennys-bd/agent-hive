@@ -30,7 +30,7 @@ async function installServer(t: TestContext, rig: RealWsl): Promise<void> {
   const events: EditorInstallEvent[] = [];
   const editors = createEditorMachines({
     local: { home: await tempDir(t, 'lane-editor-') }, machines: { local: machine, for: () => machine },
-    check: async () => undefined, onState: (event) => events.push(event),
+    check: async () => undefined, onState: (event) => events.push(event), stopServer: async () => undefined,
   });
   const installer = await editors.at(`wsl:${DISTRO}`);
   assert.ok('act' in installer, JSON.stringify(installer));
