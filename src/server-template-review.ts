@@ -3,13 +3,14 @@
 // output and stderr reach hive.log only. The checks, the run and the guard are those of ask the agent (#330), reused from server-assist.ts.
 import type { Express, Response } from 'express';
 import { z } from 'zod';
-import { agentRefusal, withDefaultModel } from './agents.js';
+import { withDefaultModel } from './agents.js';
 import { isRefusal, mainFiles } from './custom-versions.js';
 import { type HeadlessInput, type HeadlessResult, runHeadless } from './headless-run.js';
 import type { ItemSources } from './item-sources.js';
 import { readCatalogue, readItem } from './items-catalogue.js';
+import type { Machine } from './machine.js';
 import { parseAnnotations, REVIEW_SCHEMA, REVIEWER_ID, REVIEWER_NAME, reviewPrompt } from './reviewer.js';
-import { type AssistRouteDeps, cancelOnClose, openFile, variablesOf } from './server-assist.js';
+import { type AssistRouteDeps, cancelOnClose, machineOf, openFile, variablesOf } from './server-assist.js';
 import { bodyOf, ITEMS_ERROR_MESSAGE } from './server-plugins.js';
 import { deliveredHeader, NO_BUILT_INS, parseTemplate, renderTemplate } from './template.js';
 import type { Variable } from './template-variables.js';
@@ -38,7 +39,7 @@ export interface TemplateReviewRouteDeps extends Omit<AssistRouteDeps, 'requireL
   requireLive(res: Response): { runtime: { config: ReviewConfig } } | undefined;
 }
 
-interface Prepared { agent: AgentId; model?: string; prompt: string; text: string } // text: the posted buffer, which a fix's span is checked against (#981)
+interface Prepared { agent: AgentId; model?: string; prompt: string; text: string; machine: Machine } // text: the posted buffer, which a fix's span is checked against (#981)
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const clip = (text: string): string => text.slice(0, DETAIL_MAX);
@@ -67,8 +68,8 @@ async function prepare(res: Response, deps: TemplateReviewRouteDeps, sources: It
   if (!read) return undefined;
   const { reviewer } = config;
   const agent = reviewer.agent ?? config.defaultAgent;
-  const refused = agentRefusal(agent, deps.agents(), config.agentEnabled);
-  if (refused !== undefined) return void fail(res, HTTP_CONFLICT, refused, 'agent_unavailable');
+  const machine = await machineOf(res, deps, agent, config.agentEnabled);
+  if (!machine) return undefined;
   const instructions = await reviewerInstructions(sources, reviewer.version, deps.hive);
   if ('reason' in instructions) {
     deps.log.warn(`review: ${id} reviewer unavailable: ${instructions.reason}`);
@@ -77,14 +78,14 @@ async function prepare(res: Response, deps: TemplateReviewRouteDeps, sources: It
   const others = read.files.filter((file) => file.path !== body.path).map(({ path, text }) => ({ path, text }));
   const catalogue = await readCatalogue(sources);
   const prompt = reviewPrompt({ instructions: instructions.text, path: body.path, kind: read.item.kind, text: body.text, others, variables: variablesOf(read, deps.hive, config), catalogue });
-  return { ...withDefaultModel({ agent, ...(reviewer.model === null ? {} : { model: reviewer.model }) }, config), prompt, text: body.text }; // #482: null = the agent's default model
+  return { ...withDefaultModel({ agent, ...(reviewer.model === null ? {} : { model: reviewer.model }) }, config), prompt, text: body.text, machine }; // #482: null = the agent's default model
 }
 
 async function runAndAnswer(res: Response, deps: TemplateReviewRouteDeps, id: string, run: Prepared, signal: AbortSignal): Promise<void> {
-  const input: HeadlessInput = { agent: run.agent, ...(run.model === undefined ? {} : { model: run.model }), prompt: run.prompt, schema: REVIEW_SCHEMA, signal };
+  const input: HeadlessInput = { agent: run.agent, ...(run.model === undefined ? {} : { model: run.model }), prompt: run.prompt, schema: REVIEW_SCHEMA, signal, machine: run.machine };
   const result = signal.aborted
     ? undefined
-    : await (deps.runHeadless ?? ((i: HeadlessInput) => runHeadless(i, { account: deps.accountDeps() })))(input).catch((err: unknown): HeadlessResult => ({ failure: 'could not start', detail: errorMessage(err) }));
+    : await (deps.runHeadless ?? ((i: HeadlessInput) => runHeadless(i, { account: deps.accountDeps(run.machine.id) })))(input).catch((err: unknown): HeadlessResult => ({ failure: 'could not start', detail: errorMessage(err) }));
   if (result === undefined || signal.aborted) return void deps.log.info(`review: ${id} cancelled`);
   if ('failure' in result) {
     deps.log.warn(`review: ${id} ${run.agent} run failed: ${result.failure}: ${clip(result.detail)}`);

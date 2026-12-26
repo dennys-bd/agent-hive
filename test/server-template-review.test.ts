@@ -8,11 +8,15 @@ import type { HeadlessInput, HeadlessResult } from '../src/headless-run.js';
 import { REVIEW_SCHEMA, REVIEWER_ID } from '../src/reviewer.js';
 import { createServer } from '../src/server.js';
 import { registerTemplateReviewRoutes } from '../src/server-template-review.js';
-import { type AgentAvailability, type Config, REVIEWER_DEFAULTS, type ReviewerConfig } from '../src/types.js';
+import { type AgentAvailability, type AgentId, type Config, REVIEWER_DEFAULTS, type ReviewerConfig } from '../src/types.js';
 import { assertUntouched, BUILD, type Fixture, fixture, put, snapshot } from './custom-fixture.js';
 import { fakeLog } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
+import type { AgentMachine } from '../src/agent-machine.js';
+import { isAvailable } from '../src/agents.js';
+import { claudeAnswer, headlessDistro } from './fake-headless-distro.js';
+import { fakeMachine } from './fake-machine.js';
 import { NO_ACCOUNTS } from './fixtures/accounts.js';
 
 type Answer = (input: HeadlessInput) => Promise<HeadlessResult>;
@@ -40,26 +44,32 @@ async function reviewFixture(t: TestContext): Promise<Fixture> {
   return { ...f, initial: { ...f.initial, plugin: await snapshot(f.pluginSource) } };
 }
 
-interface Served { base: string; lines: string[]; calls: HeadlessInput[]; use(reviewer: Partial<ReviewerConfig>): void }
+const LOCAL = fakeMachine();
+type PickMachine = (agent: AgentId) => Promise<AgentMachine>;
+interface Served { base: string; lines: string[]; calls: HeadlessInput[]; accountsOf: string[]; use(reviewer: Partial<ReviewerConfig>): void }
 const AGENT_CONFIG: Pick<Config, 'agentModels' | 'agentEnabled'> = { agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false } };
 
-async function serve(t: TestContext, f: Fixture, run: Answer, agents = BOTH, agentConfig = AGENT_CONFIG): Promise<Served> {
+// run undefined: the route's own runHeadless. pick: by default that of a computer with no distro
+async function serve(t: TestContext, f: Fixture, run: Answer | undefined, agents = BOTH, agentConfig = AGENT_CONFIG, pick?: PickMachine): Promise<Served> {
   const app = express();
   app.use(express.json());
   const { log, lines } = fakeLog();
   const calls: HeadlessInput[] = [];
+  const accountsOf: string[] = [];
   let reviewer = REVIEWER_DEFAULTS;
   registerTemplateReviewRoutes(app, {
     requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, reviewer, variableDefinitions: { lang: { type: 'text' as const } }, comb: { workspaces: f.workspaces } } } }),
     hive: [{ name: 'rounds', owner: 'hive', type: 'integer', default: 2, required: false }],
-    home: f.home, pluginSource: f.pluginSource, agents: () => agents, log, accountDeps: () => NO_ACCOUNTS,
-    runHeadless: (input) => { calls.push(input); return run(input); },
+    home: f.home, pluginSource: f.pluginSource, language: () => 'en', log,
+    pick: pick ?? (async (agent) => (isAvailable(agent, agents) ? { machine: LOCAL } : { asked: ['local'] })),
+    accountDeps: (machine) => { accountsOf.push(machine); return NO_ACCOUNTS; },
+    ...(run === undefined ? {} : { runHeadless: (input: HeadlessInput) => { calls.push(input); return run(input); } }),
   });
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const use = (next: Partial<ReviewerConfig>): void => { reviewer = { ...REVIEWER_DEFAULTS, ...next }; };
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, lines, calls, use };
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, lines, calls, accountsOf, use };
 }
 
 const at = (id: string): string => `/api/items/${encodeURIComponent(id)}/review`;
@@ -196,4 +206,25 @@ test('the reviewer\'s instructions render for no workspace: no fork, no base bra
   const { base, calls } = await serve(t, f, async () => answer([]));
   assert.equal((await review(base, BUILD, BODY))[0], 200);
   assert.ok(calls[0].prompt.startsWith('no fork, base [], 0 nested.\n\n'), calls[0].prompt.slice(0, 80));
+});
+
+test('with claude only in a distro the review runs through that machine, on its accounts, and answers as a local one (#1333)', async (t) => {
+  const f = await reviewFixture(t);
+  const distro = headlessDistro({ result: { stdout: claudeAnswer({ annotations: [NOTE] }) } });
+  const { base, accountsOf } = await serve(t, f, undefined, [], AGENT_CONFIG, async () => ({ machine: distro.machine }));
+  const [status, body] = await review(base, BUILD, BODY);
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.deepEqual(body, { annotations: [{ ...NOTE, source: 'agent', kind: 'advice' }] });
+  assert.deepEqual([distro.runs.map((run) => run.command), accountsOf], [['claude'], ['wsl:Ubuntu']]);
+});
+
+test('with the reviewer\'s agent on no machine the refusal names the ones asked and nothing runs; a disabled one asks none (#1333)', async (t) => {
+  const f = await reviewFixture(t);
+  const none = await serve(t, f, async () => answer([]), [], AGENT_CONFIG, async () => ({ asked: ['local', 'wsl:Ubuntu'] }));
+  const [status, body] = await review(none.base, BUILD, BODY);
+  assert.deepEqual([status, body], [409, { error: 'agent claude is not available on local, wsl:Ubuntu', code: 'agent_unavailable' }]);
+  assert.equal(none.calls.length, 0);
+  const off = await serve(t, f, async () => answer([]), BOTH, AGENT_CONFIG, () => assert.fail('no pick'));
+  off.use({ agent: 'copilot' });
+  assert.equal((await review(off.base, BUILD, BODY))[0], 409);
 });

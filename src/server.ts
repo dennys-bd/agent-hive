@@ -45,6 +45,7 @@ import { excludeFromGit, pluginSource, type ProtocolPaths } from './hooks-settin
 import { prepareHome } from './home-hooks.js';
 import { createDetected, type Detected, type DetectedLists } from './detected.js';
 import { AGENTS, ALL_AGENTS, knownAgent, planLimitAgents, ranAgent } from './agents.js';
+import { agentMachine, type Wanted } from './agent-machine.js';
 import { agentCommand, agentDirs } from './agents/command.js';
 import { runners } from './agents/registry.js';
 import { createStartReads } from './start-reads.js';
@@ -470,13 +471,16 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #953: the accounts each pty's run resolved, for its life; the seam reads the live selection and the credential store at every spawn
   const runAccounts = createRunAccounts();
   // #962: the host's gh login rides with the selection: Copilot's account when accounts.copilot names none, never accounts.github's. Plan limits
-  // and headless runs, which are the host's, read it as is; a run's seam puts its own machine's in its place (#1332). #1049: a
+  // and the evaluations, which are the host's, read it as is; accountDepsOn puts the run's own machine's in its place (#1332, #1333). #1049: a
   // workspace's GitLab origin is read on its own machine against the live gitlabHosts, at every spawn
   const accountDeps = (): AccountEnvDeps => ({
     accounts: live?.runtime.config.accounts ?? {}, credentials: () => readCredentials(deps.credentialsEnv), machineGithub: account.machine,
     gitlabOrigin: (workspace) => gitlabOriginHost(machineFor(workspace), workspace.path, live?.runtime.config.gitlabHosts ?? []),
   });
-  const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, { ...accountDeps(), machineGithub: ghOf(run.machine) });
+  const accountDepsOn = (machine: MachineId): AccountEnvDeps => ({ ...accountDeps(), machineGithub: ghOf(machine) });
+  const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, accountDepsOn(run.machine));
+  // #1333: the machine that has an agent or gh, for what belongs to no workspace
+  const pickMachine = (wanted: Wanted) => agentMachine({ machines, platform: process.platform, wsl: wslDeps, detected, workspaces: () => live?.runtime.config.comb.workspaces ?? [] }, wanted);
   const startup = startupGuard(deps.runMode, { dispatch, log, worker: (ptyId) => workerOf(ptyId) }); // #1083; workerOf is declared below, read only once a run starts
   const spawner = createRunSpawner({ accountEnv: accountSeam, runAccounts, pool, log, dispatch, exitOf: (ptyId) => exitEvent(live, ptyId, machineFor), fail, isLive: (ptyId) => workerOf(ptyId) !== undefined, ptys, consoleStore, language: () => effectiveLanguage(), home, facts: wiring.facts, plugin: pluginRender, externalMcp, machineFor, startup }); // dispatch and fail are hoisted; workerOf is called later
   // #755: a commands stage's commands, each in a pty of its own; a Stop during index 0's setup is read off the live State once it ends
@@ -1601,10 +1605,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerDocumentRoutes(app, { requireLive, queueSave, log, saveConfig, copy: copyDocument, dispatch });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
-  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. the agents are the holder's, read at each request (#657)
-  registerAssistRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. #1333: on the machine that has the agent, asked at each request
+  registerAssistRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, pick: pickMachine, language: effectiveLanguage, accountDeps: accountDepsOn });
   // The template reviewer (#328): a headless run of hive:template-reviewer over an item's open file, answering its annotations; nothing is written
-  registerTemplateReviewRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  registerTemplateReviewRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, pick: pickMachine, language: effectiveLanguage, accountDeps: accountDepsOn });
   // The memory dialog's routes (#797): GET/POST /workspaces/:name/memory, GET …/stats, PUT/DELETE …/:id, saved at once; PUT …/cap (#115) on
   // the same chain and saveSettings as POST /settings
   registerMemoryRoutes(app, { requireLive, memory, facts: wiring.facts, log, home, queueSave, saveSettings });
