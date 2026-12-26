@@ -6,8 +6,8 @@ import { InstallButton, Running, useWingetAction } from '@/components/settings/W
 import { t } from '@/i18n';
 import type { AgentPlaces } from '@/lib/machine-facts';
 import type { MachinesRead } from '@/lib/machines';
-import { agentName } from '../../../agents';
-import { type AgentId, LOCAL_MACHINE, type MachineId } from '../../../types';
+import { agentName } from '../../../agents.js';
+import { type AgentId, LOCAL_MACHINE, type MachineId } from '../../../types.js';
 
 const JOIN = ' · ';
 const HINT = 'min-w-0 text-muted-foreground text-xs';
