@@ -2446,6 +2446,7 @@ const en = {
   'settings.accounts.add.failed.token': 'GitHub sent no token back',
   'settings.accounts.add.failed.timeout': 'the sign-in took too long and was stopped',
   'settings.accounts.add.failed.store': 'signed in, but the account couldn\'t be stored',
+  'settings.accounts.add.failed.missing': 'the Hive does not find {tool}', // #1335: no machine that is on has it
   'settings.accounts.add.done': '{name} added', // a screen reader's only: the new row is the eye's
   'settings.accounts.remove.label': 'remove {name}',
   'settings.accounts.remove.confirm': 'remove?',
@@ -6859,6 +6860,7 @@ const pt: Record<MessageKey, string> = {
   'settings.accounts.add.failed.token': 'o GitHub não devolveu um token',
   'settings.accounts.add.failed.timeout': 'o login demorou demais e foi cancelado',
   'settings.accounts.add.failed.store': 'o login deu certo, mas não deu para guardar a conta',
+  'settings.accounts.add.failed.missing': 'o Hive não encontra o {tool}',
   'settings.accounts.add.done': '{name} adicionada',
   'settings.accounts.remove.label': 'remover {name}',
   'settings.accounts.remove.confirm': 'remover?',

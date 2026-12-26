@@ -16,8 +16,8 @@ export type NameRefusal = Extract<ClaudeAccountError, `name-${string}`>;
 export type StartFailure = { kind: 'refused'; refusal: NameRefusal } | { kind: 'pending' } | { kind: 'failed' };
 
 const NAME_REFUSALS: readonly NameRefusal[] = ['name-empty', 'name-too-long', 'name-taken'];
-const CLAUDE_REASONS: readonly Extract<ClaudeAddStatus, { state: 'failed' }>['reason'][] = ['exited', 'timeout', 'store'];
-const GITHUB_REASONS: readonly Extract<GithubAddStatus, { state: 'failed' }>['reason'][] = ['exited', 'token', 'store', 'timeout'];
+const CLAUDE_REASONS: readonly Extract<ClaudeAddStatus, { state: 'failed' }>['reason'][] = ['exited', 'timeout', 'store', 'missing'];
+const GITHUB_REASONS: readonly Extract<GithubAddStatus, { state: 'failed' }>['reason'][] = ['exited', 'token', 'store', 'timeout', 'missing'];
 
 export const REFUSAL_KEY: Readonly<Record<NameRefusal, MessageKey>> = {
   'name-empty': 'settings.accounts.add.refused.name-empty',
@@ -26,10 +26,11 @@ export const REFUSAL_KEY: Readonly<Record<NameRefusal, MessageKey>> = {
 };
 const CLAUDE_FAILED: Readonly<Record<(typeof CLAUDE_REASONS)[number], MessageKey>> = {
   exited: 'settings.accounts.add.failed.exited', timeout: 'settings.accounts.add.failed.timeout', store: 'settings.accounts.add.failed.store',
+  missing: 'settings.accounts.add.failed.missing',
 };
 const GITHUB_FAILED: Readonly<Record<(typeof GITHUB_REASONS)[number], MessageKey>> = {
   exited: 'settings.accounts.add.failed.ghExited', token: 'settings.accounts.add.failed.token', store: 'settings.accounts.add.failed.store',
-  timeout: 'settings.accounts.add.failed.timeout',
+  timeout: 'settings.accounts.add.failed.timeout', missing: 'settings.accounts.add.failed.missing',
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
