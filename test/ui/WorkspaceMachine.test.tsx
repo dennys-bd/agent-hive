@@ -309,6 +309,11 @@ test.each<['en' | 'pt', Partial<MachineStatus>, string]>([
   ['en', { lacks: [lack('codex', 'install')] }, 'codex is not installed: install it inside Ubuntu'],
   ['en', { tools: [{ tool: 'gh', available: false }] }, 'gh is missing or not logged in: install it and run gh auth login inside Ubuntu'],
   ['en', { logins: { gh: { loggedIn: false } } }, 'gh is missing or not logged in: install it and run gh auth login inside Ubuntu'],
+  ['en', { status: 'node_downloading' }, 'the Hive is downloading Node for Ubuntu: tasks start when it finishes'],
+  ['pt', { status: 'node_downloading' }, 'o Hive está baixando o Node para Ubuntu: as tarefas iniciam quando terminar'],
+  ['en', { status: 'node_failed' }, 'Node could not be downloaded to Ubuntu: check again, or install Node 24 there · how to install'],
+  ['en', { status: 'node_needed' }, 'the Hive brings its own Node to Ubuntu when a workspace uses it'],
+  ['pt', { status: 'node_needed' }, 'o Hive leva o próprio Node para Ubuntu quando um workspace a usar'],
 ])('a distro line in %s for %j', async (lang, extra, text) => {
   machines = withWsl(LOCAL, readyDistro(extra));
   setLanguage(lang);
@@ -449,4 +454,10 @@ test('with WSL, or with Git, no such line shows (#1342)', async () => {
     expect(screen.queryByText(t('settings.git.card'))).not.toBeInTheDocument();
     unmount();
   }
+});
+
+test('a Node on its way is a note in the row, with no alert (#1314)', async () => {
+  machines = withWsl(LOCAL, readyDistro({ status: 'node_downloading' }));
+  await openSaved();
+  expect((await within(card(1)).findByRole('status')).querySelector('svg')).toBeNull();
 });

@@ -69,6 +69,16 @@ function check(r: Reader, id: MachineId): void {
   void read(r, id);
 }
 
+// The banner's button. A Node that failed is remembered until a check asks for it again (#1314), so a read alone would answer the same. Never on
+// an event: with no network, each failure would then start the next download
+async function checkAgain(r: Reader, id: MachineId): Promise<void> {
+  const machine = r.held.installs.machines.find((m) => m.id === id);
+  if (machine?.read !== 'refused' || machine.reason !== 'node_failed') return check(r, id);
+  setMachine(r, { id, read: 'reading', was: machine.reason });
+  await postJson('/tools/check', { machine: id }).catch(() => undefined); // the read says what is wrong
+  await read(r, id);
+}
+
 const mark = (r: Reader, key: string, isChecking: boolean): void =>
   update(r, (held) => ({ ...held, checking: new Set([...held.checking].filter((other) => other !== key).concat(isChecking ? [key] : [])) }));
 
@@ -106,6 +116,6 @@ export function readerOf(machines: readonly MachineId[]) {
     held: r.held,
     open: (ids: readonly MachineId[], show: (held: Held) => void) => open(r, ids, show),
     act: (target: InstallTarget, action: InstallAction, machine?: MachineId): void => { void act(r, target, action, machine); },
-    check: (machine: MachineId): void => check(r, machine),
+    check: (machine: MachineId): void => { void checkAgain(r, machine); },
   };
 }

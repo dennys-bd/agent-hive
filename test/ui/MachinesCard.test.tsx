@@ -151,3 +151,23 @@ test('a check again that fails is a toast, and the button is back (#1340)', asyn
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Erro inesperado'));
   expect(again).toBeEnabled();
 });
+
+test('a distro whose Node is on its way or failed keeps its versions; only the failure has the alert (#1314)', async () => {
+  const { unmount } = show(answerOf([LOCAL, { ...UBUNTU, status: 'node_downloading' }]));
+  const coming = await screen.findByText('o Hive está baixando o Node para Ubuntu-24.04: as tarefas iniciam quando terminar');
+  expect(coming.closest('p')?.querySelector('svg')).toBeNull();
+  expect(versions('Ubuntu-24.04')).toHaveLength(4);
+  unmount();
+  show(answerOf([LOCAL, { ...UBUNTU, status: 'node_failed' }]));
+  const failed = await screen.findByText('não foi possível baixar o Node para Ubuntu-24.04: verifique de novo ou instale o Node 24 nela');
+  expect(failed.closest('p')?.querySelector('svg')).not.toBeNull();
+});
+
+test('a distro on the Hive\'s Node says so under its versions, and one on its own says nothing (#1314)', async () => {
+  const { unmount } = show(answerOf([LOCAL, { ...UBUNTU, hiveNode: '24.22.3' }]));
+  expect(await screen.findByText('o Hive roda no próprio Node 24.22.3 aqui')).toBeInTheDocument();
+  unmount();
+  show(answerOf([LOCAL, UBUNTU]));
+  await screen.findByRole('group', { name: 'Ubuntu-24.04' });
+  expect(screen.queryByText(/o Hive roda no próprio Node/)).not.toBeInTheDocument();
+});

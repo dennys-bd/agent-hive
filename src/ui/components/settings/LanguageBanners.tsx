@@ -4,7 +4,7 @@ import { NO_NODE } from '@/components/settings/language-machines';
 import { PageLink } from '@/components/settings/MachineRow';
 import { t } from '@/i18n';
 import { GIT_SITE } from '@/lib/git-link';
-import { distroOf } from '@/lib/machines';
+import { distroOf, nodeProblem } from '@/lib/machines';
 import type { MachineRead, PageInstalls } from '@/lib/settings-languages';
 import { GIT_FOR_WINDOWS_URL } from '../../../git-for-windows.js';
 import { LOCAL_MACHINE, type MachineId } from '../../../types.js';
@@ -14,8 +14,9 @@ interface LanguageBannersProps { installs: PageInstalls; needsGit: boolean; hasW
 
 const JOIN = ' · ';
 
-function Banner({ children }: { children: ReactNode }) {
-  return <p className="flex items-start gap-1.5 border-b px-5 py-3 text-xs"><CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-destructive" /><span>{children}</span></p>;
+// isNote: nothing is wrong, so no alert (#1314)
+function Banner({ isNote = false, children }: { isNote?: boolean; children: ReactNode }) {
+  return <p className="flex items-start gap-1.5 border-b px-5 py-3 text-xs">{!isNote && <CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-destructive" />}<span>{children}</span></p>;
 }
 
 function LinkButton({ isBusy = false, onClick, children }: { isBusy?: boolean; onClick(): void; children: ReactNode }) {
@@ -33,6 +34,8 @@ function DistroBanner({ machine, reason, onCheck, onMachines }: Pick<LanguageBan
   const distro = distroOf(machine.id);
   const isReading = machine.read === 'reading';
   const again = <LinkButton isBusy={isReading} onClick={() => onCheck(machine.id)}>{t(isReading ? 'settings.install.checking' : 'settings.install.do.recheck')}</LinkButton>;
+  const ofNode = reason === 'node_needed' ? undefined : nodeProblem(reason, distro); // a used distro is never node_needed for long
+  if (ofNode !== undefined) return <Banner isNote={ofNode.isNote}>{t(ofNode.key, ofNode.vars)}{JOIN}{again}</Banner>;
   if (NO_NODE.includes(reason)) return <Banner>{t('settings.languages.node', { distro })}{' '}<LinkButton onClick={onMachines}>{t('settings.machines.how')}</LinkButton>{JOIN}{again}</Banner>;
   return <Banner>{reason === 'stopped' ? t('settings.languages.stopped', { distro }) : t('settings.languages.unreachable', { distro, reason })}{JOIN}{again}</Banner>;
 }

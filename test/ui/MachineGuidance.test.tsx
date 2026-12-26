@@ -44,13 +44,13 @@ test('Windows shows the route\'s command for its first lack, and Git for Windows
 test('a distro shows its own command and no link; with no command, the link alone (#1343)', async () => {
   const { unmount } = render(<MachineGuidance machine={UBUNTU} hasWinget />);
   expect(await screen.findByText('node the route says')).toBeInTheDocument();
-  expect(screen.getByText('para workspaces em Ubuntu, instale o Node 24, executando dentro dela:')).toBeInTheDocument();
+  expect(screen.getByText('para language servers do npm em Ubuntu, instale o Node 24:')).toBeInTheDocument();
   expect(screen.queryByRole('button')).toBeNull();
   unmount();
   answers = { '/machines/wsl%3AUbuntu/installs': installs({ tool: 'node', url: PAGE }) };
   const { container } = render(<MachineGuidance machine={UBUNTU} hasWinget />);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-  expect(screen.getByText('para workspaces em Ubuntu, instale o Node 24:')).toBeInTheDocument();
+  expect(screen.getByText('para language servers do npm em Ubuntu, instale o Node 24:')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: t('tour.tools.page') })).toBeInTheDocument();
   expect(container.querySelector('code')).toBeNull();
 });
@@ -117,4 +117,26 @@ test('a distro that was not read says why; one with nothing missing says nothing
   rerender(<MachineGuidance machine={machine('wsl:Ubuntu', { logins: { gh: { loggedIn: false } } })} hasWinget />);
   expect(container).toBeEmptyDOMElement();
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test('a distro says where its Node is, above what it lacks; only the failure has the alert (#1314)', async () => {
+  const cases: [string, string, boolean][] = [
+    ['node_downloading', 'o Hive está baixando o Node para Ubuntu: as tarefas iniciam quando terminar', false],
+    ['node_needed', 'o Hive leva o próprio Node para Ubuntu quando um workspace a usar', false],
+    ['node_failed', 'não foi possível baixar o Node para Ubuntu: verifique de novo ou instale o Node 24 nela', true],
+  ];
+  for (const [status, text, hasAlert] of cases) {
+    const { unmount } = render(<MachineGuidance machine={{ ...UBUNTU, status }} hasWinget />);
+    expect(screen.getByText(text).closest('p')?.querySelector('svg') !== null).toBe(hasAlert);
+    expect(await screen.findByText('node the route says')).toBeInTheDocument();
+    unmount();
+    const bare = render(<MachineGuidance machine={machine('wsl:Ubuntu', { status })} hasWinget />);
+    expect(bare.container).toHaveTextContent(text);
+    bare.unmount();
+  }
+});
+
+test('where the helper needs the distro\'s own Node, the text is for its workspaces, not for language servers (#1314)', async () => {
+  render(<MachineGuidance machine={{ ...UBUNTU, status: 'node_missing' }} hasWinget />);
+  expect(await screen.findByText('para workspaces em Ubuntu, instale o Node 24, executando dentro dela:')).toBeInTheDocument();
 });

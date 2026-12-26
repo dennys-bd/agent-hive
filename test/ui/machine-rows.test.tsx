@@ -34,6 +34,9 @@ test.each<[string, Partial<MachineStatus>, string | undefined]>([
   ['stopped', { status: 'stopped', tools: undefined, agents: undefined, lacks: [] }, 'settings.machines.stopped'],
   ['a helper that failed', { status: 'helper_failed' }, 'machine.status.unreachable'],
   ['ready with its tools not read', { tools: undefined }, 'settings.machines.unread'],
+  ['a Node on its way', { status: 'node_downloading' }, 'machine.status.nodeDownloading'],
+  ['a Node that failed', { status: 'node_failed' }, 'machine.status.nodeFailed'],
+  ['on the Hive\'s Node', { hiveNode: '24.22.3' }, undefined],
 ])('the line of a distro: %s', (_name, change, key) => {
   const [block] = blocks([{ ...UBUNTU, ...change }]).blocks;
   expect(block?.line?.key).toBe(key);
@@ -66,6 +69,7 @@ test('the hint of each lack, in English', () => {
   expect(hintOf(lack('glab'), nobody)).toBe('optional · for PRs on GitLab');
   expect(hintOf(lack('git', 'blocking'), ubuntu!)).toBe('no task of agent-hive starts without it');
   expect(hintOf(lack('node', 'blocking'), ubuntu!)).toBe('no task of agent-hive starts without it · the distro has 20.19.0');
+  expect(hintOf(lack('node'), ubuntu!)).toBe('optional · for the language servers that come from npm');
   expect(hintOf(lack('claude', 'blocking', 'login'), ubuntu!)).toBe('not logged in: run claude inside Ubuntu-24.04 and log in');
   expect(hintOf(lack('gh', 'optional', 'login'), ubuntu!)).toBe('optional · not logged in: run gh auth login inside Ubuntu-24.04');
 });
@@ -77,5 +81,6 @@ test('the drawn hints in Portuguese, with one workspace or two', () => {
   expect(usersOf(local!)).toBe('core-api, site e o terminal local');
   expect(hintOf(lack('claude'), local!)).toBe('opcional · para etapas de core-api e site que usam o claude');
   expect(hintOf(lack('git', 'blocking'), local!)).toBe('sem ele não funcionam core-api, site, o terminal local, os agentes no Windows e as instalações do editor');
+  expect(hintOf(lack('node'), ubuntu!)).toBe('opcional · para os language servers que vêm do npm');
   expect(hintOf(lack('gh'), ubuntu!)).toBe('opcional · para PRs de agent-hive no GitHub');
 });

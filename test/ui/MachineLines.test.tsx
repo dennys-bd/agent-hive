@@ -41,6 +41,7 @@ test('a machine that is read, stopped, without Node or out of reach says so, wit
   const refused = (reason: string): MachineRead => ({ id: 'wsl:Debian', read: 'refused', reason });
   const cases: [MachineRead, string][] = [
     [{ id: 'wsl:Debian', read: 'reading' }, 'lendo…'], [refused('stopped'), 'distro parada'], [refused('node_missing'), 'distro sem Node 24'], [refused('node_old'), 'distro sem Node 24'],
+    [refused('node_downloading'), 'baixando o Node'], [refused('node_needed'), 'distro fora de alcance'], [refused('node_failed'), 'distro fora de alcance'],
     [refused('helper_failed'), 'distro fora de alcance'], [{ id: 'local', read: 'refused', reason: 'unknown' }, '—'],
   ];
   for (const [read, text] of cases) {

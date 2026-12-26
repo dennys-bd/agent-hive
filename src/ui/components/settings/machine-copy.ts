@@ -38,6 +38,7 @@ function installHint({ what, level }: MachineLack, block: MachineBlock): string 
   const isUsed = workspaces.length > 0;
   // the used git sentence goes on after the names, so they are joined by commas alone
   if (what === 'git' && id === LOCAL_MACHINE) return isUsed ? t('settings.machines.git.used', { workspaces: workspaces.join(', ') }) : t('settings.machines.git.unused');
+  if (what === 'node' && level === 'optional') return t('settings.machines.nodeNpm'); // the Hive's own runs the helper (#1314)
   if (what === 'git' || what === 'node') return neededHint(what, block);
   const forge = FORGE[what];
   const of = (used: MessageKey, any: MessageKey, vars: Record<string, string>): string => (isUsed ? t(used, { ...vars, workspaces: listOf(workspaces) }) : t(any, vars));

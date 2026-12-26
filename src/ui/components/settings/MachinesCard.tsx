@@ -36,6 +36,12 @@ function Versions({ versions }: Pick<MachineBlock, 'versions'>) {
   );
 }
 
+function BlockLine({ line }: { line: NonNullable<MachineBlock['line']> }) {
+  const text = t(line.key, line.vars);
+  if (line.isNote) return <p className="text-muted-foreground text-xs">{text}</p>;
+  return <p className="flex items-start gap-1.5 text-xs"><CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-destructive" /><span>{text}</span></p>;
+}
+
 function WindowsRows({ block, read }: { block: MachineBlock; read: MachinesRead }) {
   if (block.lacks.length === 0) return null;
   return (
@@ -63,9 +69,8 @@ export function MachinesCard({ read, workspaces, terminalFont }: MachinesCardPro
         <fieldset key={block.id} aria-label={machineName(block.id)} className="m-0 flex min-w-0 flex-col gap-3 border-0 border-t px-5 py-4 first:border-t-0">
           <BlockHeader block={block} />
           <Versions versions={block.versions} />
-          {block.line && (
-            <p className="flex items-start gap-1.5 text-xs"><CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-destructive" /><span>{t(block.line.key, block.line.vars)}</span></p>
-          )}
+          {block.hiveNode !== undefined && <p className="text-muted-foreground text-xs">{t('settings.machines.hiveNode', { version: block.hiveNode })}</p>}
+          {block.line && <BlockLine line={block.line} />}
           {block.id === LOCAL_MACHINE
             ? <WindowsRows block={block} read={read} />
             : <DistroRows block={block} isChecking={isChecking} fontFamily={terminalFontStack(terminalFont)} reload={reload} />}
