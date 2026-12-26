@@ -8,7 +8,7 @@ import { MachineError, type Machines } from './machine.js';
 import { lacksOf, neededAgents } from './machine-lacks.js';
 import { needsOf } from './machines.js';
 import type { Refusal } from './server-tasks.js';
-import { type AgentId, type Config, type Language, LOCAL_MACHINE, type MachineId, type MachinesAnswer, type MachineStatus, WSL_MACHINE_PREFIX } from './types.js';
+import { type AgentId, type Config, type Language, LOCAL_MACHINE, type MachineId, type MachinesAnswer, type MachinesEvent, type MachineStatus, WSL_MACHINE_PREFIX } from './types.js';
 import { tIn } from './ui/i18n.js';
 import { distroStatus, type LoginChecks, localStatus, type MachineReading, NOT_CHECKED, type VersionedMachine } from './wsl/distro-status.js';
 import { STOPPED } from './wsl/stopped.js';
@@ -89,6 +89,20 @@ export async function distroRefusal({ platform, wsl, language, stateOf }: Pick<M
   if (running.includes(distro) || stateOf(machine) !== undefined) return undefined;
   return { status: HTTP_CONFLICT, message: tIn(language(), 'machine.status.stopped', { distro }), code: MachineError.UNAVAILABLE, machine, reason: STOPPED };
 }
+
+export interface NodeTellerDeps { machines: MachineRouteDeps; isClosing(): boolean; send(event: MachinesEvent): void; fail(line: string): void }
+
+/** What the store calls when a distro's job starts or ends (#1314): the page gets the machines read again. No check, so a failure stays
+ *  remembered and nothing is downloaded for it. Never rejects. */
+export const nodeTeller = ({ machines, isClosing, send, fail }: NodeTellerDeps) => async (machine: MachineId): Promise<void> => {
+  if (isClosing()) return;
+  try {
+    const answer = await machinesAnswer(machines, { machine });
+    if (!isClosing()) send({ type: 'machines', machine, ...answer });
+  } catch (err) {
+    fail(`machines ${machine}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+};
 
 export function registerMachineRoutes(app: Express, deps: MachineRouteDeps): void {
   app.get('/machines', async (_req: Request, res: Response) => {

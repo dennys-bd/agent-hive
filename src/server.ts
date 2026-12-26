@@ -102,7 +102,7 @@ import { registerNestedRoute } from './server-nested.js';
 import { createWingetJobs, findWinget, isFound } from './machine-local-winget.js';
 import { registerInstallRoutes, type WingetHost } from './server-installs.js';
 import { createDistroInstalls } from './server-installs-distro.js';
-import { distroRefusal, type MachineRouteDeps, registerMachineRoutes } from './server-machines.js';
+import { distroRefusal, type MachineRouteDeps, nodeTeller, registerMachineRoutes } from './server-machines.js';
 import { registerRepoRoutes } from './server-repos.js';
 import { accessFor, gitlabSourceOf, type ReadAccess } from './read-model/access.js';
 import type { ReadModel, SyncKind } from './read-model/db.js';
@@ -174,7 +174,7 @@ import { createMachines } from './machines.js';
 import { helperBundle, lspMuxBundle } from './wsl/helper-install.js';
 import type { WslDeps } from './wsl/wsl-exe.js';
 import { wslHost } from './wsl/wsl-host.js';
-import { createIsStopped, type IsStopped } from './wsl/stopped.js';
+import { createIsStopped, type IsStopped, unlessHeld } from './wsl/stopped.js';
 import { wslFactory } from './wsl/wsl-machine.js';
 import { createHiveNodes, HIVE_NODE } from './wsl/hive-node.js';
 import { type MachineFor, type Machines, pathsOf } from './machine.js';
@@ -426,11 +426,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
   const wslDeps: WslDeps = { command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), env: process.env };
-  const isStopped = deps.isStopped ?? createIsStopped({ platform: process.platform, wsl: wslDeps }); // #1320
+  // #1314: the Hive's own Node for a distro without one: one archive for every distro. Nothing is read or fetched until a distro needs it
+  let tellNode = (_machine: MachineId): void => undefined; // set with machineDeps below
+  const nodes = createHiveNodes({ home, pin: HIVE_NODE, onNode: (machine) => tellNode(machine), log: (line) => log.info(line) });
+  const isStopped = unlessHeld(deps.isStopped ?? createIsStopped({ platform: process.platform, wsl: wslDeps }), nodes.stateOf); // #1320, #1314
   // #945: a distro's machine on win32 only; every process dependency is the server's, the env lent is the chosen login's (#961, #1329), and the
   // shims and the language are read at each start from the live config
-  // #1314: the Hive's own Node for a distro without one: one archive for every distro. Nothing is read or fetched until a distro needs it
-  const nodes = createHiveNodes({ home, pin: HIVE_NODE, onNode: () => undefined, log: (line) => log.info(line) }); // onNode: temporary, Task 7 tells the page
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
@@ -1717,6 +1718,8 @@ export function createServer(deps: ServerDeps): HiveServer {
     language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
   };
   registerMachineRoutes(app, machineDeps);
+  const teller = nodeTeller({ machines: machineDeps, isClosing: () => closing, send: notifyMachines, fail: (line) => log.error(line) });
+  tellNode = (machine) => void teller(machine); // #1314: the machines card changes by itself
   registerInstallRoutes(app, { platform: wingetHost.platform, jobs: installs, language: () => effectiveLanguage() }); // #1337: in setup mode too, as GET /machines
   // GET, POST and DELETE /machines/wsl:<distro>/installs (#1338): also in setup mode. On the daemon's host, outside the pool: no State holds them
   const distroInstalls = createDistroInstalls({ machines: machineDeps, ptys, hostCwd: home, onRead: notifyMachines, log });

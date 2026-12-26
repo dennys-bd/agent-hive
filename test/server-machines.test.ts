@@ -7,9 +7,9 @@ import { ALL_AGENTS } from '../src/agents.js';
 import { createDetected } from '../src/detected.js';
 import type { GhToken } from '../src/github-token.js';
 import { createMachines, unavailableMachine } from '../src/machines.js';
-import { type MachineRouteDeps, machinesAnswer, registerMachineRoutes } from '../src/server-machines.js';
+import { type MachineRouteDeps, machinesAnswer, nodeTeller, registerMachineRoutes } from '../src/server-machines.js';
 import { TOOL_PAGES } from '../src/tool-pages.js';
-import type { AccountsConfig, AgentAvailability, Config, Exec, MachinesAnswer, MachineStatus, MachineTool, ToolAvailability } from '../src/types.js';
+import type { AccountsConfig, AgentAvailability, Config, Exec, MachinesAnswer, MachinesEvent, MachineStatus, MachineTool, ToolAvailability } from '../src/types.js';
 import type { VersionedMachine } from '../src/wsl/distro-status.js';
 import type { DistroTools } from '../src/wsl/distro-tools.js';
 import type { WslDeps } from '../src/wsl/wsl-exe.js';
@@ -259,4 +259,26 @@ test('what is held of a distro no workspace uses shows only when it is named (#1
   assert.deepEqual([statusOf(rows, 'wsl:B'), statusOf(rows, 'wsl:C')], ['not_checked', 'stopped']);
   const named = await machinesAnswer(r.deps, { machine: 'wsl:C' });
   assert.deepEqual([statusOf(named.machines, 'wsl:C'), r.invalidated, r.forgotten], ['node_downloading', [], []], 'naming is not a check');
+});
+
+test('a job\'s start and end are told with the distro\'s row, though no workspace uses it, and with no check (#1314)', async () => {
+  const r = rig({ config: configOn(['local']), held: { 'wsl:C': 'node_downloading' } });
+  const events: MachinesEvent[] = [];
+  const errors: string[] = [];
+  let isClosing = false;
+  const tell = nodeTeller({ machines: r.deps, isClosing: () => isClosing, send: (event) => { events.push(event); }, fail: (line) => { errors.push(line); } });
+  await tell('wsl:C');
+  assert.deepEqual([events[0]?.type, events[0]?.machine, statusOf(events[0]?.machines ?? [], 'wsl:C')], ['machines', 'wsl:C', 'node_downloading']);
+  assert.deepEqual([r.forgotten, r.invalidated], [[], []]);
+  isClosing = true;
+  await tell('wsl:C');
+  assert.deepEqual([events.length, errors], [1, []]);
+});
+
+test('a read that fails after a job is one log line and no event (#1314)', async () => {
+  const r = rig({ config: configOn(['local']) });
+  const errors: string[] = [];
+  const machines = { ...r.deps, config: () => { throw new Error('no config'); } };
+  await nodeTeller({ machines, isClosing: () => false, send: () => assert.fail('no event'), fail: (line) => { errors.push(line); } })('wsl:C');
+  assert.deepEqual(errors, ['machines wsl:C: no config']);
 });
