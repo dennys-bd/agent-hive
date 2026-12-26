@@ -1,7 +1,8 @@
 // Step 1's table on a Windows with WSL (#1343): a row per agent and tool, a column per machine. tour.hv.html is authoritative for its layout.
 import { AGENT_IDS, LOCAL_MACHINE, type MachineId, type MachineStatus, TOOL_NAMES } from '../../../types';
-import { foundOn, nameOf, type ToolId, versionOf } from '@/components/tour/tool-rows';
+import { nameOf, versionOf } from '@/components/tour/tool-rows';
 import { t } from '@/i18n';
+import { foundOn, type ToolId } from '@/lib/machine-facts';
 import { distroOf } from '@/lib/machines';
 
 const ROWS: readonly ToolId[] = [...AGENT_IDS, ...TOOL_NAMES, 'node'];

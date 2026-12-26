@@ -1,9 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, test } from 'vitest';
-import { columnsOf, shownLack, unusedDefault, versionOf } from '@/components/tour/tool-rows';
+import { shownLack, versionOf } from '@/components/tour/tool-rows';
 import { ToolsTable } from '@/components/tour/ToolsTable';
 import { TourCard } from '@/components/tour/TourCard';
 import { setLanguage, t } from '@/i18n';
+import { columnsOf, unusedDefault } from '@/lib/machine-facts';
 import type { MachineLack, MachineStatus } from '../../src/types';
 
 beforeEach(() => setLanguage('pt'));
