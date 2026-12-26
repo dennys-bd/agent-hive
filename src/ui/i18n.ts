@@ -1823,7 +1823,7 @@ const en = {
   // #1350: with several machines in use
   'settings.languages.hint.machines': 'syntax, language server, formatters and checkers for each language · a language server is installed on each machine and serves all of its workspaces; the chips say which workspaces each one is on in',
   'settings.languages.only': '{server} only {place}', 'settings.languages.some': '{server} on {n} of {total}', 'settings.languages.nothingOn': 'nothing installed {place}',
-  'settings.languages.git': 'installing on Windows needs Git for Windows, which brings unzip and tar:',
+  'settings.languages.git': 'on Windows, servers from npm and go need Git for Windows:',
   'settings.languages.stopped': '{distro} is stopped, so the Hive does not know which language servers it has: run wsl -d {distro} on Windows',
   'settings.languages.node': '{distro} lacks Node 24 or newer, so the Hive neither reads nor installs language servers there:',
   'settings.languages.unreachable': '{distro} cannot be reached ({reason}), so the Hive does not know which language servers it has',
@@ -2174,6 +2174,7 @@ const en = {
   'startFailure.openConfigFailed': 'hive.config.json did not open.',
   'refusal.workspace_gone': 'workspace {name} no longer exists', // #748: a gone workspace's 409, worded by parseJson
   'refusal.needsGit': '{what} needs Git for Windows: {url}', // #1320: a machine that cannot run, worded on the server (src/machine-refusals.ts)
+  'refusal.needsTar': '{what} needs tar.exe, which comes with Windows 10 1803 or later: {path} was not found', // #1349: an editor install that only unpacks
   'refusal.localTerminal': 'the local terminal',
   'refusal.installIn': 'install in settings › {section}', // #1342: the toast's way to where Git for Windows is installed
   'refusal.nodeMissing': 'Node 24 or later is missing in {distro}, where {workspace} runs',
@@ -2331,7 +2332,7 @@ const en = {
   'settings.agents.installed': 'installed',
   'settings.git.workspaces': 'workspaces need Git for Windows, and no task starts without it:', // #1342: a Windows with no WSL, which these never name
   'settings.git.card': 'it needs Git for Windows, and no task starts here without it:',
-  'settings.git.languages': 'installing needs Git for Windows, which brings unzip and tar:',
+  'settings.git.languages': 'servers from npm and go need Git for Windows:',
   'settings.git.failed': 'winget stopped before it finished: try again, or install from the site',
   'settings.git.notFound': 'winget finished, but the Hive does not find Git for Windows: try again, or install from the site',
   'settings.machines': 'machines', // #1340: execution's first card, on a Windows with WSL only
@@ -6239,7 +6240,7 @@ const pt: Record<MessageKey, string> = {
   'settings.languages.hint': 'sintaxe, language server e formatadores de cada linguagem · instalar vale para o Hive todo; os chips dizem em quais workspaces cada um fica ligado',
   'settings.languages.hint.machines': 'sintaxe, language server, formatadores e checkers de cada linguagem · um language server se instala em cada máquina e vale para todos os workspaces dela; os chips dizem em quais workspaces cada um fica ligado',
   'settings.languages.only': '{server} só {place}', 'settings.languages.some': '{server} em {n} de {total}', 'settings.languages.nothingOn': 'nada instalado {place}',
-  'settings.languages.git': 'instalar no Windows precisa do Git for Windows, que traz o unzip e o tar:',
+  'settings.languages.git': 'no Windows, os servidores que vêm do npm e do go precisam do Git for Windows:',
   'settings.languages.stopped': '{distro} está parada, então o Hive não sabe quais language servers ela tem: rode wsl -d {distro} no Windows',
   'settings.languages.node': 'falta o Node 24 ou mais novo em {distro}, então o Hive não lê nem instala language servers nela:',
   'settings.languages.unreachable': 'não foi possível alcançar {distro} ({reason}), então o Hive não sabe quais language servers ela tem',
@@ -6587,6 +6588,7 @@ const pt: Record<MessageKey, string> = {
   'startFailure.openConfigFailed': 'o hive.config.json não abriu.',
   'refusal.workspace_gone': 'o workspace {name} não existe mais',
   'refusal.needsGit': '{what} precisa do Git for Windows: {url}',
+  'refusal.needsTar': '{what} precisa do tar.exe, que vem com o Windows 10 1803 ou mais novo: {path} não foi encontrado',
   'refusal.localTerminal': 'o terminal local',
   'refusal.installIn': 'instalar em configurações › {section}',
   'refusal.nodeMissing': 'falta o Node 24 ou mais novo em {distro}, onde {workspace} roda',
@@ -6744,7 +6746,7 @@ const pt: Record<MessageKey, string> = {
   'settings.agents.default': 'padrão',
   'settings.git.workspaces': 'os workspaces precisam do Git for Windows, e nenhuma tarefa inicia sem ele:', // #1342
   'settings.git.card': 'precisa do Git for Windows, e nenhuma tarefa daqui inicia sem ele:',
-  'settings.git.languages': 'instalar precisa do Git for Windows, que traz o unzip e o tar:',
+  'settings.git.languages': 'os servidores que vêm do npm e do go precisam do Git for Windows:',
   'settings.git.failed': 'o winget parou antes de terminar: tente de novo, ou instale pelo site',
   'settings.git.notFound': 'o winget terminou, mas o Hive não encontra o Git for Windows: tente de novo, ou instale pelo site',
   'settings.machines': 'máquinas', // #1340

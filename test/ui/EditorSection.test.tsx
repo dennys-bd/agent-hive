@@ -194,7 +194,7 @@ test('on a Windows without WSL or Git the languages card says what installing ne
   const { unmount } = render(<Settings info={editorInfo()} onSaved={vi.fn()} />);
   await openEditor(user);
   const languages = () => within(screen.getByRole('region', { name: t('settings.languages') }));
-  expect(await languages().findByText('instalar precisa do Git for Windows, que traz o unzip e o tar:')).toBeInTheDocument();
+  expect(await languages().findByText('os servidores que vêm do npm e do go precisam do Git for Windows:')).toBeInTheDocument();
   expect(languages().getByRole('link', { name: 'gitforwindows.org' })).toBeInTheDocument();
   unmount();
   machines = { ...without, machines: [LOCAL] };
@@ -346,13 +346,15 @@ test('a stopped distro that is the only machine keeps today\'s rows under its ba
 
 test('a Windows without Git for Windows says so above the list, with install only through winget (#1350)', async () => {
   const noGit = { ...LOCAL, lacks: [lack('git')] };
-  const GIT = /instalar no Windows precisa do Git for Windows, que traz o unzip e o tar:/;
+  const GIT = /no Windows, os servidores que vêm do npm e do go precisam do Git for Windows:/;
   const { user } = openOn({ 'GET /machines': { body: answerOf([noGit, UBUNTU]) } }, 'local', 'wsl:Ubuntu-24.04');
   const line = within((await screen.findByText(GIT)).closest('p')!);
   expect(line.getByRole('link', { name: 'gitforwindows.org' })).toHaveAttribute('href', 'https://gitforwindows.org');
   await user.click(summary(/^Rust/));
-  expect(await screen.findByRole('button', { name: 'instalar rust-analyzer no Windows' })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: 'instalar rust-analyzer no Windows' })).toBeEnabled(); // it only unpacks (#1349)
   expect(screen.getByRole('button', { name: 'instalar rust-analyzer em Ubuntu-24.04' })).toBeEnabled();
+  await user.click(summary(/^TypeScript/));
+  expect(await screen.findByRole('button', { name: 'instalar typescript-language-server no Windows' })).toBeDisabled();
   await user.click(line.getByRole('button', { name: 'instalar' }));
   expect(screen.getByRole('heading', { level: 1, name: t('settings.section.execution') })).toBeInTheDocument();
   cleanup();
@@ -385,6 +387,6 @@ test('one Git line at most: none for a lone Windows with WSL, and without WSL th
   cleanup();
   // a distro still saved after WSL went
   openOn({ [THERE]: REFUSED('distro_missing'), 'GET /machines': { body: answerOf([noGit], { wsl: false, defaultDistro: undefined }) } }, 'local', 'wsl:Ubuntu-24.04');
-  expect(await screen.findByText('instalar precisa do Git for Windows, que traz o unzip e o tar:')).toBeInTheDocument();
+  expect(await screen.findByText('os servidores que vêm do npm e do go precisam do Git for Windows:')).toBeInTheDocument();
   expect(lines()).toHaveLength(1);
 });

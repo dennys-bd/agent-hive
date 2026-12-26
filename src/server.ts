@@ -30,7 +30,7 @@ import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWor
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
 import { createEditorMachines } from './editor-machines.js';
-import { needLine } from './machine-refusals.js';
+import { installRefusal } from './machine-refusals.js';
 import { createSchemaCatalog } from './json-schemas.js';
 import { createLspHost, type LspHost } from './lsp-host.js';
 import { createWorkerLsp, runLspServers, settles } from './worker-lsp.js';
@@ -1649,7 +1649,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a server's processes on that machine stop before its folder goes (#1347)
   const stopServer: LspHost['stopServer'] = (id, machine) => lsp.stopServer(id, machine);
   const editors = createEditorMachines({
-    local: { home, refusal: (target) => needLine(localMachine, target.id, effectiveLanguage()) }, stopServer,
+    local: { home, refusal: (target) => installRefusal(localMachine, target, effectiveLanguage(), { platform: process.platform, env: process.env }) }, stopServer,
     machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage }, machine), onState: notifyEditorInstall,
   });
   registerEditorInstallRoutes(app, { home, editors, stopServer });

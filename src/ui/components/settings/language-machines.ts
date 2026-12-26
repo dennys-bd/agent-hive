@@ -9,7 +9,7 @@ export interface LanguageMachines {
   installs: PageInstalls; // in the machines card's order
   checking: ReadonlySet<string>; // the lines being rechecked, by lineKey
   workspaces: readonly SavedWorkspace[];
-  needsGit: boolean; // Windows has no Git for Windows, so nothing installs there
+  needsGit: boolean; // Windows has no Git for Windows, so no npm or go server installs there (#1349)
   act(target: InstallTarget, action: InstallAction, machine: MachineId): void;
 }
 
@@ -19,6 +19,6 @@ export const onlyMachine = ({ installs }: Pick<LanguageMachines, 'installs'>): M
 /** The refusals that mean a distro has no Node 24 (#1350): its lines and its banner word them alike. */
 export const NO_NODE: readonly string[] = ['node_missing', 'node_old'];
 
-/** Whether this Windows has no Git for Windows, which the server refuses an install for. Its page tells it from a git the shell just lacks. */
+/** Whether this Windows has no Git for Windows, which the server refuses an npm or go server's install for. Its page tells it from a git the shell just lacks. */
 export const lacksGit = (machines: readonly MachineStatus[] | undefined): boolean =>
   gitLack(machines)?.url === GIT_FOR_WINDOWS_URL;

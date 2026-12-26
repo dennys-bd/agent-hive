@@ -63,7 +63,7 @@ test('progress and log are under their own line; a missing tool is asked for on 
   expect(line(2).getByText('instale o unzip em Ubuntu e verifique de novo')).toBeInTheDocument();
 });
 
-test('without Git for Windows nothing installs on Windows, with the reason; remove and the distro stay', () => {
+test('without Git for Windows no npm server installs on Windows, with the reason; remove, the distro and what only unpacks stay', () => {
   const update: InstallState = { ...DONE, latest: '1.3.0' };
   const { unmount } = render(lines([readMachine('local', { pyright: update }), readMachine('wsl:Debian', { pyright: update })], { needsGit: true }));
   expect(line(0).getByRole('button', { name: 'atualizar pyright no Windows' })).toBeDisabled();
@@ -77,7 +77,11 @@ test('without Git for Windows nothing installs on Windows, with the reason; remo
     expect(line(0).getByText(second)).toBeInTheDocument();
     view.unmount();
   }
-  render(lines([readMachine('local', { pyright: DONE })], { needsGit: true }));
+  const done = render(lines([readMachine('local', { pyright: DONE })], { needsGit: true }));
+  expect(line(0).queryByText(/Git for Windows/)).not.toBeInTheDocument();
+  done.unmount();
+  render(lines([readMachine('local', { clangd: { state: 'absent' } })], { needsGit: true }, 'clangd')); // tar.exe unpacks it (#1349)
+  expect(line(0).getByRole('button', { name: 'instalar clangd no Windows' })).toBeEnabled();
   expect(line(0).queryByText(/Git for Windows/)).not.toBeInTheDocument();
 });
 

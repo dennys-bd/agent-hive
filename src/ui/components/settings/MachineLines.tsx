@@ -16,7 +16,7 @@ type Actions = ReturnType<typeof installActions>;
 
 const JOIN = ' · ';
 const RECHECK = installActions({ state: 'requires', tool: '' });
-const INSTALLS: readonly string[] = ['install', 'update']; // the actions the server refuses on a Windows without Git; a retry is an install
+const INSTALLS: readonly string[] = ['install', 'update']; // the actions the server refuses on a Windows without Git, for what does not only unpack (#1349); a retry is an install
 
 function unreadText(reason: string): string {
   if (reason === 'stopped') return t('settings.install.stopped');
@@ -60,7 +60,7 @@ function MachineLine({ server, isOff, machines, read }: LineProps) {
   const state = read.read === 'read' ? read.servers[server] : undefined;
   const isChecking = read.read === 'read' && machines.checking.has(lineKey(id, server));
   const actions = actionsOf(server, state, isChecking);
-  const isHeld = id === LOCAL_MACHINE && machines.needsGit && (state?.state === 'absent' || state?.state === 'failed' || (state !== undefined && isUpdate(state)));
+  const isHeld = id === LOCAL_MACHINE && machines.needsGit && serverDef(server).install !== 'github' && (state?.state === 'absent' || state?.state === 'failed' || (state !== undefined && isUpdate(state)));
   const { box, focus } = useLineFocus(`${state?.state} ${actions.map((a) => a.action).join(' ')}`);
   const names = { server, place: placeOf(id) };
   const logLabel = t(isLogShown ? 'settings.install.hideLog' : 'settings.install.showLog');
