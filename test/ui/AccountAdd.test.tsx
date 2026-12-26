@@ -4,6 +4,7 @@ import { AccountsCard } from '@/components/settings/AccountsCard';
 import { setLanguage, t } from '@/i18n';
 import { draftFrom } from '@/lib/settings-form';
 import type { ClaudeAddStatus, GithubAddStatus } from '../../src/types';
+import { ONE_MACHINE } from './machines-fixtures';
 
 beforeEach(() => { setLanguage('pt'); vi.useFakeTimers({ shouldAdvanceTime: true }); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -34,7 +35,7 @@ function daemon(): Daemon {
 }
 const count = (d: Daemon, call: string): number => d.calls.filter((c) => c === call).length;
 const tick = (): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-const renderCard = (onChange = vi.fn()) => render(<AccountsCard draft={draftFrom(undefined)} saved={{}} onChange={onChange} onOpenFlow={vi.fn()} />);
+const renderCard = (onChange = vi.fn()) => render(<AccountsCard draft={draftFrom(undefined)} saved={{}} read={ONE_MACHINE} onChange={onChange} onOpenFlow={vi.fn()} />);
 const read = () => screen.findByRole('radio', { name: 'personal' });
 const radios = (name: string): HTMLElement => screen.getByRole('radiogroup', { name });
 const nameField = (): HTMLElement => screen.getByRole('textbox', { name: t('settings.accounts.add.name.label') });

@@ -5,16 +5,19 @@ import { AgentIcon } from '@/components/SessionLabel';
 import { type AddSlots, ClaudeAccountAdd, FailedLine, GithubLoginAdd, TextButton } from '@/components/settings/AccountAdd';
 import { scrollToConnections } from '@/components/settings/ConnectionsGroup';
 import { GitlabAccountsGroup } from '@/components/settings/GitlabAccountsGroup';
+import { machineName } from '@/components/settings/machine-copy';
 import { RemoveAction } from '@/components/settings/RemoveAction';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { type Accounts, type RemoveOutcome, useAccounts } from '@/hooks/use-accounts';
-import { t } from '@/i18n';
-import { type AccountRow, accountRows, hasRemove, isRemovable, listOf, shownValue } from '@/lib/settings-accounts';
+import { type MessageKey, t } from '@/i18n';
+import type { LoginState, MachinesHeld } from '@/lib/machine-facts';
+import { type AccountRow, accountRows, hasRemove, isRemovable, type LoginsMode, listOf, listsIn, machineLogins, shownValue } from '@/lib/settings-accounts';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { type SettingEntry, settingAnchor } from '@/lib/settings-search';
+import { isWindows } from '@/lib/shortcut-bindings';
 import { agentName } from '../../../agents';
 import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsConfig } from '../../../types';
 
@@ -26,8 +29,9 @@ import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsConfig } from '..
 
 type Patch = (patch: Partial<SettingsDraft>) => void;
 // gitlabHosts (#1048): the saved config's, the GitLab connect form's choices after gitlab.com; none before a first save
-interface AccountsCardProps { draft: SettingsDraft; saved: AccountsConfig; gitlabHosts?: readonly string[]; onChange: Patch; onOpenFlow(): void }
-interface GroupProps extends AccountsCardProps { provider: AccountProvider; accounts: Accounts; slots?: AddSlots }
+// read (#1341): the section's machines; on a Windows with WSL each has a login of its own
+interface AccountsCardProps { draft: SettingsDraft; saved: AccountsConfig; read: MachinesHeld; gitlabHosts?: readonly string[]; onChange: Patch; onOpenFlow(): void }
+interface GroupProps extends AccountsCardProps { provider: AccountProvider; accounts: Accounts; mode: LoginsMode; slots?: AddSlots }
 /** A remove the route did not do, worded under the list. */
 interface RemoveRefusal { outcome: Exclude<RemoveOutcome, 'removed'>; name: string }
 
@@ -60,12 +64,28 @@ function GroupHeader({ provider, nameId, action, onOpenFlow }: { provider: Accou
   );
 }
 
-// A radio dot, its name, an optional muted note and, on a stored account, its remove at the end; selection shows as the dot's fill (shape,
-// not colour), the ring muted-foreground for 3:1.
-function Row({ row, end }: { row: AccountRow; end?: ReactNode }) {
+const LOGIN_TEXT: Readonly<Record<Exclude<LoginState['state'], 'loggedIn' | 'noCli'>, MessageKey>> = {
+  loggedOut: 'settings.accounts.on.loggedOut', stopped: 'settings.accounts.on.stopped', notChecked: 'settings.accounts.on.notChecked',
+};
+function loginText(provider: AccountProvider, login: LoginState): string {
+  if (login.state === 'loggedIn') return login.account ?? t('settings.accounts.on.loggedIn');
+  if (login.state === 'noCli') return t(provider === 'claude' ? 'settings.accounts.on.notInstalled' : 'settings.accounts.on.noGh');
+  return t(LOGIN_TEXT[login.state]);
+}
+const loginsText = (provider: AccountProvider, read: MachinesHeld, saved: AccountsConfig): string =>
+  machineLogins(provider, read, saved).map(({ id, login }) => t('settings.accounts.on', { machine: machineName(id), login: loginText(provider, login) })).join(' · ');
+
+// The machine's row (value ''). logins (#1341): what each machine has, '' for nothing to say; undefined where there is one machine
+function machineWords({ login }: AccountRow, logins: string | undefined): { label: string; note?: string } {
+  if (logins !== undefined) return { label: t('settings.accounts.eachMachine'), note: logins || undefined };
+  return login === undefined ? { label: t('settings.accounts.machine') } : { label: login, note: t('settings.accounts.machine') };
+}
+
+// A radio dot, its name, an optional muted note, which wraps since it may name several machines, and, on a stored account, its remove at the
+// end; selection shows as the dot's fill (shape, not colour), the ring muted-foreground for 3:1.
+function Row({ row, logins, end }: { row: AccountRow; logins?: string; end?: ReactNode }) {
   const id = useId();
-  const label = row.value === '' ? (row.login ?? t('settings.accounts.machine')) : row.value;
-  const note = row.value === '' && row.login !== undefined ? t('settings.accounts.machine') : undefined;
+  const { label, note } = row.value === '' ? machineWords(row, logins) : { label: row.value, note: undefined };
   return (
     <div className="flex min-h-8 items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent/50">
       <RadioGroup.Item
@@ -75,7 +95,7 @@ function Row({ row, end }: { row: AccountRow; end?: ReactNode }) {
         <RadioGroup.Indicator className="block size-2 rounded-full bg-primary" />
       </RadioGroup.Item>
       <label id={`${id}-label`} htmlFor={id} className="cursor-pointer whitespace-nowrap text-sm">{label}</label>
-      {note && <span id={`${id}-note`} className="truncate text-muted-foreground text-xs">{note}</span>}
+      {note && <span id={`${id}-note`} className="min-w-0 text-muted-foreground text-xs">{note}</span>}
       {row.isGone && <span id={`${id}-gone`} className="truncate text-destructive text-xs">{t('settings.accounts.gone')}</span>}
       {end !== undefined && <span className="ml-auto flex shrink-0 items-center">{end}</span>}
     </div>
@@ -110,12 +130,14 @@ function RemoveLine({ refused, onRetry }: { refused: RemoveRefusal; onRetry(): v
   );
 }
 
-function AccountGroup({ provider, accounts, draft, saved, onChange, onOpenFlow, slots }: GroupProps) {
+function AccountGroup({ provider, accounts, mode, draft, saved, read, onChange, onOpenFlow, slots }: GroupProps) {
   const nameId = useId();
   const [refused, setRefused] = useState<RemoveRefusal>();
   const list = listOf(provider);
+  const lists = listsIn(mode, accounts);
+  const logins = mode === 'each' ? loginsText(provider, read, saved) : undefined;
   const isFailed = accounts.errors[list];
-  const isLoading = !isFailed && accounts[list] === undefined;
+  const isLoading = !isFailed && lists[list] === undefined;
   const pick = (value: string): void => onChange({ accounts: { ...draft.accounts, [provider]: value } });
   const remove = async (name: string): Promise<boolean> => {
     setRefused(undefined);
@@ -136,8 +158,8 @@ function AccountGroup({ provider, accounts, draft, saved, onChange, onOpenFlow, 
           <TextButton onClick={accounts.refetch}>{t('settings.accounts.retry')}</TextButton>
         </FailedLine>
       )}
-      <RadioGroup.Root aria-labelledby={nameId} value={shownValue(provider, accounts, draft.accounts[provider])} onValueChange={pick} className="-mx-2 flex flex-col gap-0.5">
-        {accountRows(provider, accounts, saved[provider]).map((row) => <Row key={row.value} row={row} end={endOf(row)} />)}
+      <RadioGroup.Root aria-labelledby={nameId} value={shownValue(provider, lists, draft.accounts[provider])} onValueChange={pick} className="-mx-2 flex flex-col gap-0.5">
+        {accountRows(provider, lists, saved[provider]).map((row) => <Row key={row.value} row={row} logins={logins} end={endOf(row)} />)}
       </RadioGroup.Root>
       {refused !== undefined && <RemoveLine refused={refused} onRetry={() => { void remove(refused.name); }} />}
       {slots?.foot}
@@ -145,14 +167,21 @@ function AccountGroup({ provider, accounts, draft, saved, onChange, onOpenFlow, 
   );
 }
 
-export function AccountsCard({ draft, saved, gitlabHosts = [], onChange, onOpenFlow }: AccountsCardProps) {
+// Before the machines answer, only a Windows may turn out to have several (#1341)
+function modeOf({ machines, host }: MachinesHeld): LoginsMode {
+  if (host.wsl === true) return 'each';
+  return machines === undefined && isWindows() ? 'waiting' : 'one';
+}
+
+export function AccountsCard({ draft, saved, read, gitlabHosts = [], onChange, onOpenFlow }: AccountsCardProps) {
   const accounts = useAccounts();
+  const mode = modeOf(read);
   // A provider's group, which an add wraps to hand it the header's action and the foot; the order is ACCOUNT_PROVIDERS'
   const group = (provider: AccountProvider) => (slots?: AddSlots): ReactNode => (
-    <AccountGroup provider={provider} accounts={accounts} draft={draft} saved={saved} onChange={onChange} onOpenFlow={onOpenFlow} slots={slots} />
+    <AccountGroup provider={provider} accounts={accounts} mode={mode} draft={draft} saved={saved} read={read} onChange={onChange} onOpenFlow={onOpenFlow} slots={slots} />
   );
   return (
-    <SettingsGroup title="settings.accounts" hint="settings.accounts.hint" flush>
+    <SettingsGroup title="settings.accounts" hint={mode === 'each' ? 'settings.accounts.hint.machines' : 'settings.accounts.hint'} flush>
       <ClaudeAccountAdd onConnected={accounts.refetch} render={group('claude')} />
       {group('copilot')()}
       <GithubLoginAdd onConnected={accounts.refetch} render={group('github')} />

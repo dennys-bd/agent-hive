@@ -1,9 +1,8 @@
 import { ArrowUpRightIcon, CircleAlertIcon } from 'lucide-react';
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { hintOf, toolName } from '@/components/settings/machine-copy';
 import type { MachineBlock } from '@/components/settings/machine-rows';
-import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
+import { InstallButton, Running, useWingetAction } from '@/components/settings/WingetAction';
 import { t } from '@/i18n';
 import { GIT_SITE } from '@/lib/git-link';
 import type { WingetJobs } from '@/lib/machines';
@@ -33,35 +32,6 @@ export function PageLink({ url, label }: { url: string; label: string }) {
   return <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-review">{label}<ArrowUpRightIcon aria-hidden className="size-3" /></a>;
 }
 
-// install and cancel take each other's place, so the focus of whoever pressed one would be lost. Only then: a job that ends later never
-// takes the focus from what the person moved on to
-function useKeptFocus(isRunning: boolean): { button: RefObject<HTMLButtonElement | null>; press(): void } {
-  const button = useRef<HTMLButtonElement>(null);
-  const isPressed = useRef(false);
-  const wasRunning = useRef(isRunning);
-  useEffect(() => {
-    if (wasRunning.current === isRunning) return;
-    wasRunning.current = isRunning;
-    if (isPressed.current && document.activeElement === document.body) button.current?.focus();
-  }, [isRunning]);
-  return { button, press: () => { isPressed.current = true; } };
-}
-
-// cancelled comes only after the server's own detection, so the button waits for it
-function Running({ button, onCancel }: { button: RefObject<HTMLButtonElement | null>; onCancel(): Promise<boolean> }) {
-  const [isCancelling, setCancelling] = useState(false);
-  const cancel = async (): Promise<void> => {
-    setCancelling(true);
-    if (!(await onCancel())) setCancelling(false);
-  };
-  return (
-    <span role="status" className="flex items-center gap-2 text-muted-foreground">
-      <span className="text-working"><Spinner /></span>{t('settings.machines.installing')}
-      <Button ref={button} type="button" variant="ghost" size="xs" disabled={isCancelling} onClick={() => void cancel()}>{t('settings.install.do.cancel')}</Button>
-    </span>
-  );
-}
-
 function Failure({ text, url, onRetry, isDisabled }: { text: string; url: string; onRetry(): void; isDisabled: boolean }) {
   return (
     <p role="alert" className="flex items-start gap-1.5 text-xs">
@@ -83,26 +53,19 @@ interface WindowsLackRowProps {
 export function WindowsLackRow({ lack, block, hasWinget, jobs, onInstall, onCancel }: WindowsLackRowProps) {
   const { what, url } = lack;
   const tool = isWingetTool(what) ? what : undefined; // node alone is not one, and Windows never lacks it
-  const job = tool === undefined ? undefined : jobs[tool];
-  const isRunning = job?.state === 'running';
-  const isBusy = Object.values(jobs).some((each) => each?.state === 'running');
-  const { button, press } = useKeptFocus(isRunning);
+  const action = useWingetAction(tool, { jobs, install: onInstall, cancel: onCancel });
   const name = toolName(what, block.id);
   const canInstall = hasWinget && tool !== undefined;
-  const install = (): void => { if (tool !== undefined) { press(); onInstall(tool); } };
-  const failure = job?.state === 'failed' ? t('settings.machines.failed') : job?.state === 'done' && !job.found ? t('settings.machines.notFound', { tool: name }) : undefined;
+  const failure = action.failure && (action.failure === 'failed' ? t('settings.machines.failed') : t('settings.machines.notFound', { tool: name }));
   const idle = (
     <>
       {(what === 'git' || !canInstall) && <PageLink url={url} label={what === 'git' ? GIT_SITE : t('settings.machines.page')} />}
-      {canInstall && <Button ref={button} type="button" variant="outline" size="sm" disabled={isBusy} onClick={install}>{t('settings.install.do.install')}</Button>}
+      {canInstall && <InstallButton action={action} />}
     </>
   );
   return (
-    <MachineRow
-      isBlocking={lack.level === 'blocking'} name={name} hint={hintOf(lack, block)}
-      action={isRunning && tool !== undefined ? <Running button={button} onCancel={() => { press(); return onCancel(tool); }} /> : idle}
-    >
-      {canInstall && failure !== undefined ? <Failure text={failure} url={url} isDisabled={isBusy} onRetry={install} /> : undefined}
+    <MachineRow isBlocking={lack.level === 'blocking'} name={name} hint={hintOf(lack, block)} action={action.isRunning ? <Running action={action} /> : idle}>
+      {canInstall && failure !== undefined ? <Failure text={failure} url={url} isDisabled={action.isBusy} onRetry={action.install} /> : undefined}
     </MachineRow>
   );
 }

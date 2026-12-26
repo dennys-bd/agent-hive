@@ -151,3 +151,12 @@ test('on a Windows with WSL the machines card comes first and names the saved wo
   expect(screen.getByText('core-api e o terminal local')).toBeInTheDocument();
   vi.unstubAllGlobals();
 });
+
+test('one read of the machines serves the three cards that name them (#1341)', async () => {
+  const { asked } = serve({ 'GET /machines': { body: answerOf([LOCAL, UBUNTU]) } });
+  render(<ExecutionSection draft={draftFrom(undefined)} agents={FOUND} savedWorkspaces={[{ name: 'core-api', machine: 'local' }]} onChange={vi.fn()} onOpenFlow={vi.fn()} />);
+  expect(await screen.findByText('em Ubuntu-24.04 · falta no Windows')).toBeInTheDocument();
+  expect(screen.getByText(t('settings.accounts.hint.machines'))).toBeInTheDocument();
+  expect(asked.filter((route) => route === 'GET /machines')).toHaveLength(1);
+  vi.unstubAllGlobals();
+});
