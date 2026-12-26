@@ -64,10 +64,11 @@ export async function machinesAnswer(deps: MachineRouteDeps, { check, machine: n
     const isAsked = named === id || (config?.comb.workspaces.some((w) => w.machine === id) ?? false);
     if (!isAsked) return { id, status: isRunning ? NOT_CHECKED : STOPPED };
     const held = deps.stateOf(id);
+    const isChecked = check === true && (named === undefined || named === id); // a check of one distro tries no other again
     // not running: its machine is not asked, so nothing can wake it. A check of a failed Node is a try again, which does (#1314)
-    const isRetry = check === true && held !== undefined && held !== NODE_DOWNLOADING;
+    const isRetry = isChecked && held !== undefined && held !== NODE_DOWNLOADING;
     if (!isRunning && !isRetry) return { id, status: held ?? STOPPED };
-    if (check) deps.forget(id);
+    if (isChecked) deps.forget(id);
     const machine: VersionedMachine = deps.machines.for({ machine: id });
     // one distro's failure is its own row, never the whole answer's
     return distroStatus(machine, checksOf(id)).catch(() => ({ id, status: HELPER_FAILED }));

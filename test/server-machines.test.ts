@@ -253,6 +253,16 @@ test('a check forgets a failure and reads the distro though it is stopped; a run
   assert.deepEqual([answer.status, statusOf(rowsOf(answer), 'wsl:C'), running.reads], [200, 'node_downloading', []], 'not refused as stopped');
 });
 
+test('a check of one distro tries no other again; one that names none tries every used one (#1314)', async (t) => {
+  const given = { config: configOn(['wsl:B', 'wsl:C']), held: { 'wsl:C': 'node_failed' } };
+  const one = rig(given);
+  await check(t, one.deps, { machine: 'wsl:B' });
+  assert.deepEqual([one.forgotten, one.reads], [['wsl:B'], ['B']]);
+  const all = rig(given);
+  await check(t, all.deps);
+  assert.deepEqual([[...all.forgotten].sort(), [...all.reads].sort()], [['wsl:B', 'wsl:C'], ['B', 'C']]);
+});
+
 test('what is held of a distro no workspace uses shows only when it is named (#1314)', async (t) => {
   const r = rig({ config: configOn(['local']), held: { 'wsl:C': 'node_downloading', 'wsl:B': 'node_downloading' } });
   const rows = await listed(t, r.deps);

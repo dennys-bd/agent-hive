@@ -30,10 +30,10 @@ export class NodeUnfit extends Error {}
 
 // $1 the folder, $2 the entry, $3 the version. tar reads the whole archive, so a cut pipe fails it and nothing is renamed. The rename is what
 // lets the file change under a helper that runs on it. One temporary folder by a fixed name, so what a copy cut by a shutdown left goes here.
-// umask and the chmod as INSTALL_LINE's
+// umask and the chmod as INSTALL_LINE's. tar's o: as root it would keep the archive's owner, which may be a user of the distro
 export const BRING_LINE = [
   'umask 077; new="$1/.node-new"; mkdir -p "$1" && { chmod 700 "$1" || [ -O "$1" ]; } && rm -rf -- "$new" && mkdir "$new" || exit 1; code=1;',
-  `if tar -xzf - -C "$new" "$2"; then if [ "$("$new/$2" --version </dev/null 2>/dev/null)" = "v$3" ]; then mv -f "$new/$2" "$1/node" && code=0; else code=${UNFIT_CODE}; fi; fi;`,
+  `if tar -xzof - -C "$new" "$2"; then if [ "$("$new/$2" --version </dev/null 2>/dev/null)" = "v$3" ]; then mv -f "$new/$2" "$1/node" && code=0; else code=${UNFIT_CODE}; fi; fi;`,
   'rm -rf -- "$new"; exit "$code"',
 ].join(' ');
 
