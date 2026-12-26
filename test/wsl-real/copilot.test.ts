@@ -49,8 +49,9 @@ test('a stage of a WSL workspace runs the distro\'s Copilot to its hive_done on 
   const home = await homeOf(machine);
   const copilotHome = machine.paths.join(home, '.copilot');
   const config = machine.paths.join(copilotHome, 'config.json');
-  // The whole folder goes after the test, so one with somebody's login or settings is refused
-  await assert.rejects(machine.fs.stat(config), { code: 'ENOENT' }, `${config} is already there: run the lane on a distro of its own`);
+  // The whole folder goes after the test, so one with anything of somebody's is refused. `copilot --version`, which the lane runs, makes its logs
+  const held = (await machine.fs.readdir(copilotHome).catch(() => [])).filter((name) => name !== 'logs');
+  assert.deepEqual(held, [], `${copilotHome} is somebody's: run the lane on a distro of its own`);
   rig.removeAfter(copilotHome);
   await machine.fs.mkdir(copilotHome, { recursive: true });
   await machine.fs.writeFile(config, configFor([repo]));
