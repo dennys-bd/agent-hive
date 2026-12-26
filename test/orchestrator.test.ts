@@ -3066,6 +3066,16 @@ test('boot after a quit: each stage worker closes with its task\'s activity kept
   assert.deepEqual(polled(booted, many(1)).effects.map((e) => e.type), ['spawn'], 'yellow resumes a started task');
 });
 
+test('boot after a quit forgets the session of a run no hook ever came from, so a continue stage starts a new one; a run that opened keeps its own (#1314)', () => {
+  const first = filled(1, 1).state;
+  const { runId } = first.workers[0];
+  const booted = (state: State): State => reduce(reduce(state, { type: 'quit' }).state, { type: 'boot' }).state;
+  const unopened = booted(first);
+  assert.deepEqual([sessionsN(unopened, 1), holds(unopened, 1, 'sessionId')], [[], false]);
+  const opened = booted(hook(first, runId!, { hook_event_name: 'SessionStart' }).state);
+  assert.deepEqual([sessionsN(opened, 1).length, holds(opened, 1, 'sessionId')], [1, true]);
+});
+
 test('boot after a crash: each task a stage worker held is stopped and listed in crash; dismissCrash drops it; a boot with no stage run reports nothing (#283)', () => {
   const two = filled(2, 3).state; // 1 and 2 run, 3 waits
   const booted = reduce(two, { type: 'boot' }).state;

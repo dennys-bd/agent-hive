@@ -4,7 +4,7 @@ import { withoutHold } from './approval.js';
 import { withLaunch } from './launch-pick.js';
 import { pendingEnd, withoutPending } from './handoff.js';
 import { activityOf, ensureLocal, localActivityId, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withLocalActivities } from './activities.js';
-import { markFreeRun, runSessionId, sessionBaseline, touchFreeSession, forgetSession, withResult } from './record-kit.js';
+import { forgetFailedSession, markFreeRun, runSessionId, sessionBaseline, touchFreeSession, forgetSession, withResult } from './record-kit.js';
 import { canOpenSession, inAction, inFlow, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
 import { forgetTerminals, slept, terminalSlug } from './terminal-runs.js';
 import { capturable, liveRuns, stageSession, startMode } from './task-runs.js';
@@ -128,7 +128,10 @@ export function boot(state: State): Reduced {
   });
   const terminals = state.terminals.flatMap((t): Terminal[] => (t.command === undefined ? [{ ...t, asleep: true }] : [])); // #696: kept, with no pty
   const start: State = { ...rest, signal: openingSignal(state.signal, state.signals.onOpen), terminals }; // #727
-  const closed = occupied.reduce((acc, worker) => closeRun(acc, worker, Date.parse(worker.seenAt ?? worker.startedAt ?? ''), !cleanStop && !holding(worker)), start);
+  // #1314: a run the Quit found before its first hook (its distro's Node was on its way) has no transcript, so the stage never continues it
+  const unopened = cleanStop ? occupied.filter((s) => !s.freeSession && s.seenAt === undefined) : [];
+  const opened = unopened.reduce((acc, worker) => { const task = taskOfWorker(acc, worker); return task ? forgetFailedSession(acc, task, worker) : acc; }, start);
+  const closed = occupied.reduce((acc, worker) => closeRun(acc, worker, Date.parse(worker.seenAt ?? worker.startedAt ?? ''), !cleanStop && !holding(worker)), opened);
   const held = new Set(closed.workers.flatMap((s) => (s.status !== 'empty' ? [s.id] : [])));
   const tasks = closed.tasks.map(({ leaving: _leaving, ...c }) => c);
   const activities = closed.activities.map(bootedWork).map((a) => (a.workerId !== undefined && !held.has(a.workerId) ? { ...a, workerId: undefined } : a)).map((a) => bootedWait(closed, a)); // #1191
