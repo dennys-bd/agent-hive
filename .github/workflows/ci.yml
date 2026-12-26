@@ -164,6 +164,22 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           wsl.exe -d Debian-13 -u root --exec sh -c $env:INSTALL_CODEX sh $env:CODEX_VERSION
+      # The real Copilot, for test/wsl-real/copilot.test.ts (#1332): one exact version, as root, on every shell's PATH. Only on WSL 2: it was
+      # not tried on WSL 1. No package script runs: its binary comes as an optional dependency
+      - name: Install Copilot in the distro
+        if: matrix.wsl == 2
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          COPILOT_VERSION: 1.0.129
+          INSTALL_COPILOT: |
+            set -eu
+            npm install --global --ignore-scripts --no-audit --no-fund "@github/copilot@$1"
+            version="$(COPILOT_AUTO_UPDATE=false copilot --version)"
+            case "$version" in "GitHub Copilot CLI $1."*) ;; *) echo "not $1: $version"; exit 1 ;; esac
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          wsl.exe -d Debian-13 -u root --exec sh -c $env:INSTALL_COPILOT sh $env:COPILOT_VERSION
       # A normal user, not root: Debian's /etc/skel/.profile puts ~/.local/bin on the login PATH only for a user whose folder exists at
       # login, and the Hive folder's 0600 / 0700 modes hold only for a user who is not root
       - name: Make hive the distro's default user
