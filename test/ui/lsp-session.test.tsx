@@ -12,7 +12,7 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 // #780's tests keep one socket per file: the language-server checkers, on by default, are switched off here
 const OFF = { enabled: false, args: [], workspaces: 'all' as const };
 const NO_CHECKERS: EditorConfig = { ...EDITOR_DEFAULTS, languages: { typescript: { checkers: { biome: OFF, eslint: OFF, oxlint: OFF } }, python: { checkers: { ruff: OFF } } } };
-const input = (path: string, model: FakeModel, editor: EditorConfig = NO_CHECKERS) => ({ activityId: 'a1', workspace: 'hive', path, model: model as never, editor });
+const input = (path: string, model: FakeModel, editor: EditorConfig = NO_CHECKERS, machine = 'local') => ({ activityId: 'a1', workspace: 'hive', path, model: model as never, editor, machine });
 const R = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
 const ready = async (socket: FakeSocket, capabilities: object): Promise<void> => {
   socket.hello('/w/root');
@@ -61,10 +61,21 @@ test('a server installed after its client found it absent gets a new socket (#78
   FakeSocket.all[0].closeWith(4404, 'not installed');
   expect(store.activityStatus('a1')).toMatchObject([{ name: 'pyright', phase: 'absent', reason: 'not installed' }]);
   emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'wsl:Debian', state: { state: 'installed', version: '1.2.3' } });
-  expect(FakeSocket.all).toHaveLength(1); // a distro's install is no server of this file's (#1346)
+  expect(FakeSocket.all).toHaveLength(1); // a distro's install is no server of this computer's file (#1346)
   emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'local', state: { state: 'installed', version: '1.2.3' } });
   expect(FakeSocket.all).toHaveLength(2);
   expect(store.activityStatus('a1')).toMatchObject([{ name: 'pyright', phase: 'starting' }]);
+});
+
+test('an install in a distro starts again the sessions of that distro alone (#1347)', () => {
+  attach(input('a.py', new FakeModel('x', 'python'), NO_CHECKERS, 'wsl:Debian'));
+  FakeSocket.all[0].closeWith(4404, 'not installed');
+  expect(store.activityStatus('a1')).toMatchObject([{ name: 'pyright', phase: 'absent', machine: 'wsl:Debian' }]);
+  for (const machine of ['local', 'wsl:Alpine']) emitEditorInstall({ kind: 'server', id: 'pyright', machine, state: { state: 'installed', version: '1.2.3' } });
+  expect(FakeSocket.all).toHaveLength(1);
+  emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'wsl:Debian', state: { state: 'installed', version: '1.2.3' } });
+  expect(FakeSocket.all).toHaveLength(2);
+  expect(store.activityStatus('a1')).toMatchObject([{ name: 'pyright', phase: 'starting', machine: 'wsl:Debian' }]);
 });
 
 test('when its server dies the squiggles go with it: the model\'s lsp markers are cleared (#780)', async () => {

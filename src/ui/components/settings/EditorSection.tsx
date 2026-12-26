@@ -18,9 +18,9 @@ import { inMachinesOrder, machinesInUse } from '@/lib/settings-languages';
 import { contextEntries, type SettingEntry, type SettingText, settingAnchor, settingEntry } from '@/lib/settings-search';
 import { formattersOf } from '../../../formatters';
 import { LANGUAGES, type LanguageDef, languageDef } from '../../../languages';
-import type { LanguageId } from '../../../types';
+import type { LanguageId, MachineId } from '../../../types.js';
 
-interface EditorSectionProps { draft: SettingsDraft; savedWorkspaces?: readonly SavedWorkspace[]; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void; onOpenMachines(): void }
+interface EditorSectionProps { draft: SettingsDraft; savedWorkspaces?: readonly SavedWorkspace[]; language?: LanguageId; machine?: MachineId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void; onOpenMachines(): void }
 interface FormatOnSaveProps { names: readonly string[]; value: EditorDraft['formatOnSave']; onChange(value: EditorDraft['formatOnSave']): void }
 
 // formatar ao salvar (#780): one switch for the Hive
@@ -39,8 +39,9 @@ function FormatOnSaveCard({ names, value, onChange }: FormatOnSaveProps) {
 
 /** Settings › editor (#780): the format on save card and the languages card, drafted under the `editor` key. Install actions act at once;
  * the switches, chips, args and custom formatters wait for the footer. */
-export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGES[0].id, onLanguage, onChange, onOpenMachines }: EditorSectionProps) {
-  const used = machinesInUse(savedWorkspaces); // the saved ones: an unsaved workspace runs nowhere yet
+export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGES[0].id, machine, onLanguage, onChange, onOpenMachines }: EditorSectionProps) {
+  // the saved ones: an unsaved workspace runs nowhere yet. And the distro an editor asked an install for (#1347), whose workspace may have moved
+  const used = machinesInUse([...savedWorkspaces, ...(machine === undefined ? [] : [{ machine }])]);
   const isSeveral = used.length > 1;
   const { installs: held, checking, act, check } = useEditorInstalls(used);
   const read = useMachines(); // the machines' order, and whether an install can unpack on this Windows (#1342)

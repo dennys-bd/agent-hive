@@ -1,8 +1,9 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t } from '@/i18n';
+import { emitEditorInstall } from '@/lib/editor-install-events';
 import type { EditorConfig, EditorInstalls, InstallState, MachineId, SettingsInfo } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SERVER_IDS, SHUTDOWN_IDLE_DEFAULT, SYNTAX_IDS } from '../../src/types';
 import { jsonResponse } from '../fakes';
@@ -31,6 +32,7 @@ const STATES = [{ id: 'ruff', found: ['hive'] }, { id: 'black', found: [] }];
 let machines: unknown = {};
 const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
   if (url === '/settings/editor/installs') return jsonResponse(INSTALLS);
+  if (url === '/settings/editor/installs?machine=wsl%3ADebian') return jsonResponse({ servers: { ...INSTALLS.servers, pyright: ABSENT } });
   if (url === '/settings/formatters') return jsonResponse(STATES);
   if (url === '/machines') return jsonResponse(machines);
   return jsonResponse({});
@@ -201,6 +203,37 @@ test('on a Windows without WSL or Git the languages card says what installing ne
   await openEditor(user);
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/machines/local/installs')).toBe(true)); // read after the machines answered
   expect(languages().queryByRole('link', { name: 'gitforwindows.org' })).not.toBeInTheDocument();
+});
+
+const DEBIAN = 'wsl:Debian';
+const posted = (): unknown[] => fetchMock.mock.calls.filter(([url, init]) => url === '/settings/editor/installs/server/pyright' && init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
+
+test('opened for a distro no saved workspace uses, the language\'s server has the distro\'s line, with its own state and actions (#1347, #1350)', async () => {
+  const user = userEvent.setup();
+  render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python', machine: DEBIAN }} onSaved={vi.fn()} />);
+  const list = within(screen.getByRole('list', { name: 'pyright em cada máquina' }));
+  await user.click(await list.findByRole('button', { name: 'instalar pyright em Debian' }));
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: DEBIAN, state: { state: 'installing', percent: 40 } }));
+  expect(list.getByText('instalando… 40%')).toBeInTheDocument();
+  await user.click(list.getByRole('button', { name: 'cancelar pyright em Debian' }));
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: DEBIAN, state: { state: 'failed', version: '1.2.3', step: 'npm install', log: 'E404' } }));
+  await user.click(list.getByRole('button', { name: 'tentar de novo pyright em Debian' }));
+  await waitFor(() => expect(posted()).toEqual([{ action: 'install', machine: DEBIAN }, { action: 'cancel', machine: DEBIAN }, { action: 'install', machine: DEBIAN }]));
+  expect(list.getByText('instalado · v1.2.3')).toBeInTheDocument(); // this computer's line never moved
+});
+
+test('choosing another language drops the distro\'s line; Settings opened with no machine asks for no distro (#1347)', async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python', machine: DEBIAN }} onSaved={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: 'instalar pyright em Debian' })).toBeInTheDocument();
+  await user.click(screen.getByRole('option', { name: /^Go/ }));
+  await user.click(screen.getByRole('option', { name: /^Python/ }));
+  expect(screen.queryByRole('list', { name: 'pyright em cada máquina' })).not.toBeInTheDocument();
+  unmount();
+  fetchMock.mockClear();
+  render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python' }} onSaved={vi.fn()} />);
+  expect(await screen.findByText('instalado · v1.2.3')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([url]) => url.includes('machine='))).toEqual([]);
 });
 
 // #1350: the languages card with the workspaces on several machines

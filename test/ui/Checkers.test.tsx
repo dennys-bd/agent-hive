@@ -65,7 +65,7 @@ test('the language\'s server absent reads sem language server with instalar…, 
   const user = userEvent.setup();
   const openLanguage = vi.fn();
   act(() => {
-    store.setClient('k', A, 'typescript-language-server', { phase: 'absent', reason: 'not installed' });
+    store.setClient('k', A, 'typescript-language-server', { phase: 'absent', reason: 'not installed' }, undefined, undefined, 'wsl:Debian');
     store.bindFile(A, 'a.ts', 'k', 'typescript');
     store.setClient('e', A, 'eslint', { phase: 'absent', reason: 'not installed' }, undefined, 'eslint');
   });
@@ -73,7 +73,7 @@ test('the language\'s server absent reads sem language server with instalar…, 
   expect(screen.getByText('sem language server')).toHaveAttribute('title', 'not installed');
   expect(screen.queryByText(/eslint/)).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'instalar typescript-language-server…' }));
-  expect(openLanguage).toHaveBeenCalledWith('typescript');
+  expect(openLanguage).toHaveBeenCalledWith('typescript', 'wsl:Debian'); // #1347: installed where the file is
 });
 
 test('the group renders nothing without a shown file, and only the file\'s own items with one (#295)', () => {

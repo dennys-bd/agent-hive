@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { draftFrom } from '../src/ui/lib/settings-form.js';
-import { isFormSection, SETTINGS_SECTIONS, unsavedKeys, unsavedSections } from '../src/ui/lib/settings-sections.js';
+import { isFormSection, SETTINGS_SECTIONS, unsavedKeys, unsavedSections, languageView } from '../src/ui/lib/settings-sections.js';
 
 const saved = draftFrom({ configured: false, home: '/home', language: 'pt', tools: [], agents: [{ agent: 'claude', available: true }] });
 
@@ -44,4 +44,10 @@ test('a group\'s choice marks execution unsaved; choosing back the saved one is 
   assert.deepEqual(unsavedKeys(saved, picked), ['accounts']);
   assert.deepEqual(unsavedSections(unsavedKeys(saved, picked)), ['execution']);
   assert.deepEqual(unsavedKeys(saved, { ...picked, accounts: { ...picked.accounts, github: '' } }), [], 'back on the machine\'s login');
+});
+
+test('a language opened for a distro carries it; for this computer, or for none, the view has no machine (#1347)', () => {
+  assert.deepEqual(languageView('python', 'wsl:Debian'), { section: 'editor', language: 'python', machine: 'wsl:Debian' });
+  assert.deepEqual(languageView('python', 'local'), { section: 'editor', language: 'python' });
+  assert.deepEqual(languageView('python'), { section: 'editor', language: 'python' });
 });

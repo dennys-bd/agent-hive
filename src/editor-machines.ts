@@ -7,7 +7,7 @@ import { type Machine, type Machines, toMachineError } from './machine.js';
 import { machineRefusal } from './machines.js';
 import { ABORT_ERR } from './remote/machine-wire.js';
 import type { Refusal } from './server-tasks.js';
-import { type EditorInstallEvent, LOCAL_MACHINE, type MachineId } from './types.js';
+import { type EditorInstallEvent, type InstallTarget, LOCAL_MACHINE, type MachineId, type ServerId } from './types.js';
 import { distroRoot } from './wsl/distro-home.js';
 import type { VersionedMachine } from './wsl/distro-status.js';
 
@@ -16,11 +16,13 @@ export interface EditorMachines {
   at(machine: unknown): Promise<Installer | Refusal>;
 }
 export interface EditorMachinesDeps {
-  local: Omit<InstallerDeps, 'onState'>;
+  local: Omit<InstallerDeps, 'onState' | 'beforeSwap'>;
   machines: Machines;
   check(machine: unknown): Promise<Refusal | undefined>; // server-machines.ts' distroRefusal: from wsl.exe's listings alone
   onState(event: EditorInstallEvent): void;
+  stopServer(id: ServerId, machine: MachineId): Promise<void>; // the editor's processes of a server, before a swap moves the folder they run from (#1347)
 }
+type OnMachine = Required<Pick<InstallerDeps, 'onState' | 'beforeSwap'>>;
 
 const ROOT = '/'; // a distro's disk always has it: the stat only waits for the helper
 const BATCH = 1024 * 1024; // a frame holds 64 MiB, and the ptys share the link: small enough to let them through
@@ -69,10 +71,10 @@ const envOf = (machine: Machine): NodeJS.ProcessEnv => {
   return { PATH: distroDirs(path, homedir).join(':'), GH_TOKEN: '' };
 };
 
-function distroInstaller(machine: VersionedMachine, { registries, downloads }: EditorMachinesDeps['local'], onState: InstallerDeps['onState']): Installer {
+function distroInstaller(machine: VersionedMachine, { registries, downloads }: EditorMachinesDeps['local'], on: OnMachine): Installer {
   const installer = createInstaller({
     home: distroRoot(machine), platform: 'linux', arch: machine.info().arch === 'arm64' ? 'arm64' : 'x64', usesOwnTools: true,
-    env: () => envOf(machine), disk: diskOf(machine), paths: machine.paths, exec: execOf(machine), registries, downloads, onState,
+    env: () => envOf(machine), disk: diskOf(machine), paths: machine.paths, exec: execOf(machine), registries, downloads, ...on,
   });
   return {
     servers: () => installer.servers(),
@@ -85,8 +87,11 @@ function distroInstaller(machine: VersionedMachine, { registries, downloads }: E
 }
 
 export function createEditorMachines(deps: EditorMachinesDeps): EditorMachines {
-  const emit = (machine: MachineId) => (event: InstallerEvent): void => deps.onState({ ...event, machine });
-  const local = createInstaller({ ...deps.local, onState: emit(LOCAL_MACHINE) });
+  const on = (machine: MachineId): OnMachine => ({
+    onState: (event: InstallerEvent) => deps.onState({ ...event, machine }),
+    beforeSwap: async (target: InstallTarget) => { if (target.kind === 'server') await deps.stopServer(target.id, machine); },
+  });
+  const local = createInstaller({ ...deps.local, ...on(LOCAL_MACHINE) });
   const distros = new Map<MachineId, Installer>(); // kept: what runs and what failed lives in the installer
   return {
     at: async (asked) => {
@@ -98,7 +103,7 @@ export function createEditorMachines(deps: EditorMachinesDeps): EditorMachines {
       // before anything is read: a disk that does not answer reads as one with no tool and no install
       const unavailable = await machineRefusal(machine, ROOT);
       if (unavailable !== undefined) return unavailable;
-      const known = distros.get(id) ?? distroInstaller(machine, deps.local, emit(id));
+      const known = distros.get(id) ?? distroInstaller(machine, deps.local, on(id));
       distros.set(id, known);
       return known;
     },
