@@ -69,11 +69,13 @@ function check(r: Reader, id: MachineId): void {
   void read(r, id);
 }
 
+const REMEMBERED: readonly string[] = ['node_failed', 'node_missing', 'node_old']; // what a failed job leaves: the last two when its Node does not run there
+
 // The banner's button. A Node that failed is remembered until a check asks for it again (#1314), so a read alone would answer the same. Never on
 // an event: with no network, each failure would then start the next download
 async function checkAgain(r: Reader, id: MachineId): Promise<void> {
   const machine = r.held.installs.machines.find((m) => m.id === id);
-  if (machine?.read !== 'refused' || machine.reason !== 'node_failed') return check(r, id);
+  if (machine?.read !== 'refused' || !REMEMBERED.includes(machine.reason)) return check(r, id);
   setMachine(r, { id, read: 'reading', was: machine.reason });
   await postJson('/tools/check', { machine: id }).catch(() => undefined); // the read says what is wrong
   await read(r, id);

@@ -270,12 +270,45 @@ test('an automatic start waits for its distro, and one stopped meanwhile makes n
   assert.deepEqual([xGit.filter(makesWorktree), onX.length], [[], 0]);
 });
 
+const COMMANDS: Stage = { name: 'fila', from: { [SOURCE]: ['Ready'] }, action: 'commands', commands: ['front'], stopOnFailure: true, onMissing: 'fail' };
+
 test('a commands stage waits for its distro before its git (#1314)', async (t) => {
   const { wait, end } = held();
-  const stage: Stage = { name: 'fila', from: { [SOURCE]: ['Ready'] }, action: 'commands', commands: ['front'], stopOnFailure: true, onMissing: 'fail' };
-  const { xGit, waits } = await start(t, { machine: 'wsl:X', cap: 1, wait, stage });
+  const { xGit, waits } = await start(t, { machine: 'wsl:X', cap: 1, wait, stage: COMMANDS });
   await waitFor(() => waits.length > 0);
   assert.deepEqual(xGit.filter(makesWorktree), []);
   end();
   await waitFor(() => xGit.some(makesWorktree));
+});
+
+test('a commands stage stopped while it waits leaves the worktree, or a local task\'s own checkout, alone (#1314)', async (t) => {
+  for (const local of [false, true]) {
+    const { wait, end } = held();
+    const { server, xGit, waits } = await start(t, { machine: 'wsl:X', wait, stage: COMMANDS });
+    const started = server.dispatch({ type: 'start', itemId: TASK, base: null, local }); // not the route, whose own check would wait first
+    await waitFor(() => activityOf(server.getState()!, TASK)?.commands !== undefined && waits.length > 0);
+    const activity = activityOf(server.getState()!, TASK)!;
+    assert.equal(activity.local === true, local);
+    xGit.length = 0;
+    await server.dispatch({ type: 'stop', ptyId: activity.commands!.ptyId });
+    end();
+    await started;
+    await sleep(100); // what a run that went on would take to reach its git
+    assert.deepEqual(xGit, [], `local: ${local}`);
+  }
+});
+
+test('a Quit while a start waits for its distro is no failure: the task is left for the next boot to resume (#1314, #283)', async (t) => {
+  for (const stage of [undefined, COMMANDS]) {
+    let close = (): void => undefined;
+    const wait = new Promise<void>((_resolve, reject) => { close = () => reject(new MachineError('machine wsl:X is unavailable: closed', { code: MachineError.UNAVAILABLE, reason: 'closed' })); });
+    const { server, waits } = await start(t, { machine: 'wsl:X', cap: 1, wait, stage });
+    await waitFor(() => waits.length > 0);
+    const closed = server.close();
+    close(); // as the store's close() ends every wait, before anything else of the Quit
+    await closed;
+    const activity = activityOf(server.getState()!, TASK);
+    assert.ok(activity);
+    assert.deepEqual([activity.error, activity.stopped], [undefined, undefined], stage?.name ?? 'an agent stage');
+  }
 });

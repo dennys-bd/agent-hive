@@ -402,4 +402,9 @@ test('the banner says where the distro\'s Node is; check again after a failure a
   await user.click(screen.getByRole('button', { name: 'verificar de novo' }));
   await waitFor(() => expect(asked.filter((route) => route === THERE)).toHaveLength(2));
   expect(bodies[asked.indexOf('POST /tools/check')]).toEqual({ machine: 'wsl:Ubuntu-24.04' });
+  cleanup();
+  // the Hive's Node does not run there: the store remembers the distro's own reason, which a read alone would hear again
+  const old = openOn({ [THERE]: REFUSED('node_old') }, 'local', 'wsl:Ubuntu-24.04');
+  await old.user.click(await screen.findByRole('button', { name: 'verificar de novo' }));
+  await waitFor(() => expect(old.asked).toContain('POST /tools/check'));
 });

@@ -221,6 +221,7 @@ const FORBIDDEN_SECRET_MESSAGE = 'segredo inválido';
 const SIGNAL_MESSAGE = `signal must be one of: ${SIGNALS.join(', ')}`;
 const ARMED_MESSAGE = 'armed must be true or false';
 const ON_MESSAGE = 'on must be a boolean';
+const FAILED_STARTS: readonly string[] = ['spawnFailed', 'stageCommandsRefused', 'evaluateBroken'] satisfies HiveEvent['type'][]; // why a run never got to work; dropped once the Hive is closing (#1314)
 const TURN_END_EVENTS: readonly string[] = ['Stop', 'StopFailure', 'SessionEnd']; // the only stable points to read a transcript; a failed turn's tokens count too (#805)
 
 export type SourceFactory = (spec: SourceSpec, items?: ItemStore) => Source; // one entry's spec (#180); items: the read model's store, when there is one (#190)
@@ -713,6 +714,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   // other dispatch (a nested exit, a background one, a later one) carries it
   async function dispatch(event: HiveEvent, size?: TerminalSize): Promise<Effect[]> {
     if (!live) return [];
+    // #1314: a Quit ends what a start waits for. That is no failure of the run: recorded as one, the next boot would not resume it (#283)
+    if (closing && FAILED_STARTS.includes(event.type)) { log.info(`${event.type} dropped: closing`); return []; }
     log.debug(describeEvent(event));
     const prev = live.state;
     const result = reduce(prev, event);
