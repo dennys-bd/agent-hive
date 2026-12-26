@@ -23,13 +23,18 @@ export function useEditorInstalls(): { installs?: EditorInstalls; act(target: In
 }
 
 /** A distro's servers for Settings › editor (#1347): read once, then kept by that machine's events; its actions name it. A refused read, a
- * stopped distro's, leaves no state. */
+ * stopped distro's, leaves no state. The read waits for the registries, so an event that came before its answer is newer and stays. */
 export function useDistroInstalls(machine: MachineId): { servers?: DistroInstalls['servers']; act(id: ServerId, action: InstallAction): void } {
   const [servers, setServers] = useState<DistroInstalls['servers']>();
   useEffect(() => {
     let live = true;
-    getJson<DistroInstalls>(`/settings/editor/installs?${new URLSearchParams({ machine })}`).then((value) => { if (live) setServers(value.servers); }, (err: Error) => toast.error(err.message));
-    const stop = onEditorInstall((event) => { if (event.machine === machine && event.kind === 'server') setServers((current) => current && { ...current, [event.id]: event.state }); });
+    let newer: Partial<DistroInstalls['servers']> = {};
+    getJson<DistroInstalls>(`/settings/editor/installs?${new URLSearchParams({ machine })}`).then((value) => { if (live) setServers({ ...value.servers, ...newer }); }, (err: Error) => toast.error(err.message));
+    const stop = onEditorInstall((event) => {
+      if (event.machine !== machine || event.kind !== 'server') return;
+      newer = { ...newer, [event.id]: event.state };
+      setServers((current) => current && { ...current, [event.id]: event.state });
+    });
     return () => { live = false; stop(); };
   }, [machine]);
   const act = (id: ServerId, action: InstallAction): void => {

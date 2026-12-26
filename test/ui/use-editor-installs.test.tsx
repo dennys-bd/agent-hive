@@ -52,3 +52,12 @@ test('a distro that refuses the read shows its line and has no states (#1347)', 
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Debian is stopped'));
   expect(result.current.servers).toBeUndefined();
 });
+
+test('a distro\'s event that comes before the read\'s answer is newer than it, and stays (#1347)', async () => {
+  let answer = (_value: Response): void => undefined;
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+  const { result } = renderHook(() => useDistroInstalls('wsl:Debian'));
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: 'wsl:Debian', state: { state: 'installed', version: '1.2.3' } }));
+  answer(reply({ servers: { pyright: { state: 'installing', percent: 90 }, gopls: { state: 'absent' } } }));
+  await waitFor(() => expect(result.current.servers).toEqual({ pyright: { state: 'installed', version: '1.2.3' }, gopls: { state: 'absent' } }));
+});

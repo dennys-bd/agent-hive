@@ -137,9 +137,15 @@ async function resolve(deps: LspHostDeps, activityId: string, id: string, binary
   return { key, server: id, spec: { command: launch.command, args, machine, platform, cwd: root, env, root, shown, channel: lspChannel(workspace.name, id), label, ...settings, ...schemas } };
 }
 
+interface Entry { proc: LspProcess; server: ServerId; machine: MachineId }
+const REMOVED = { code: LSP_CLOSE.absent, reason: 'removed' };
+// The keys of a server's processes on one machine (#1347): another's run from another folder
+const keysOf = (entries: ReadonlyMap<string, Entry>, id: ServerId, machine: MachineId): string[] =>
+  [...entries].filter(([, e]) => e.server === id && e.machine === machine).map(([key]) => key);
+
 /** The daemon's language servers (#780). */
 export function createLspHost(deps: LspHostDeps): LspHost {
-  const entries = new Map<string, { proc: LspProcess; server: ServerId; machine: MachineId }>();
+  const entries = new Map<string, Entry>();
   const idles = new Map<string, NodeJS.Timeout>();
   const forget = (key: string): void => { entries.delete(key); clearTimeout(idles.get(key)); idles.delete(key); };
   const stopKey = async (key: string, closing?: { code: number; reason: string }): Promise<void> => { const entry = entries.get(key); forget(key); await entry?.proc.stop(closing); };
@@ -182,10 +188,7 @@ export function createLspHost(deps: LspHostDeps): LspHost {
       }
       connect(socket, resolved.key, proc, resolved.spec.root);
     },
-    stopServer: async (id, machine) => {
-      const gone = [...entries].filter(([, e]) => e.server === id && e.machine === machine);
-      await Promise.all(gone.map(([key]) => stopKey(key, { code: LSP_CLOSE.absent, reason: 'removed' })));
-    },
+    stopServer: async (id, machine) => { await Promise.all(keysOf(entries, id, machine).map((key) => stopKey(key, REMOVED))); },
     stopAll: async () => { await Promise.all([...entries.keys()].map((key) => stopKey(key))); },
   };
 }
