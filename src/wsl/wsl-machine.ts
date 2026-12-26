@@ -14,6 +14,7 @@ import { distroLsp, muxCopy } from './distro-lsp.js';
 import { type DistroTools, readDistroTools } from './distro-tools.js';
 import { BUNDLE_MAX, HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
 import { type HelperLink, startLink } from './helper-link.js';
+import { HIVE_NODE } from './hive-node.js';
 import type { HelperHello } from './helper-main.js';
 import { stableFs } from './stable-fs.js';
 import { type RunFile, wslExec } from './wsl-exe.js';
@@ -86,12 +87,13 @@ async function startLive(ctx: StartContext): Promise<Live> {
   const { id, deps } = ctx;
   const signal = AbortSignal.any([ctx.closing, AbortSignal.timeout(deps.helloTimeoutMs ?? HELLO_TIMEOUT_MS)]);
   const { hash, bytes } = await ctx.bundle();
-  const probe = await probeHelper(wslExec(deps, deps.distro), deps.node, hash, signal);
+  const probe = await probeHelper(wslExec(deps, deps.distro), deps.node, hash, HIVE_NODE.version, signal);
   if ('reason' in probe) throw unavailable(id, probe.reason);
+  if ('bring' in probe) throw unavailable(id, probe.fallback); // temporary: Task 3 brings the Hive's Node here
   if (!probe.isInstalled) {
     await installHelper(deps, probe.folder, hash, bytes, signal).catch((err: unknown) => { throw unavailable(id, startReason(err), err); });
   }
-  const link = startLink(deps, id, probe.folder, hash, signal);
+  const link = startLink({ ...deps, node: probe.node }, id, probe.folder, hash, signal);
   const hello = await link.hello;
   try {
     return await joined(ctx, link, hello);

@@ -97,7 +97,7 @@ test('a distro with no node rejects with node_missing, one with node 20 with nod
   await assert.rejects(missing.machine.exec('ls', []), refusedWith('node_missing'));
   assert.equal(probes(missing), 2, 'a failed start leaves nothing behind');
   const old = join(await tempDir(t, 'wsl-node-'), 'node');
-  await writeFile(old, '#!/bin/sh\necho 20.11.0\n');
+  await writeFile(old, '#!/bin/sh\necho own.version=20.11.0\n');
   await chmod(old, 0o755);
   const aged = await rig(t, { node: old });
   await assert.rejects(aged.machine.fs.stat(aged.home), refusedWith('node_old'));
