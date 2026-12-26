@@ -3,7 +3,7 @@
 // reader re-renders on the version. A server's problems show only while it is ready; a check's stay while it runs again or after it failed,
 // stale. Grouping, ordering and dedup are problems.ts's.
 import { type Counts, countsOf, dedupe, groupProblems, type Problem, type ProblemGroup } from '@/lib/problems';
-import type { CheckDiagnostic, CheckerId, CliCheckerId, FormatLog, LanguageId, ServerId } from '../../types';
+import type { CheckDiagnostic, CheckerId, CliCheckerId, FormatLog, LanguageId, MachineId, ServerId } from '../../types';
 
 export type { Counts, Problem, ProblemGroup } from '@/lib/problems';
 /** A client's state (#780): off is a workspace out of the server's scope, which shows nothing. */
@@ -14,7 +14,7 @@ export type CheckOutcome =
 export type CheckPhase = 'running' | 'done' | 'failed' | 'absent';
 /** A command-line checker of the activity (#782): at is when its last done answer came, what the list's running line names. */
 export interface CheckStatus { checker: CliCheckerId; phase: CheckPhase; at?: number; reason?: string; log?: FormatLog }
-interface Client { activityId: string; server: ServerId; checker?: CheckerId; state: ServerPhase; log?: FormatLog; problems: ReadonlyMap<string, readonly Problem[]> }
+interface Client { activityId: string; server: ServerId; checker?: CheckerId; machine?: MachineId; state: ServerPhase; log?: FormatLog; problems: ReadonlyMap<string, readonly Problem[]> }
 type TargetState = Omit<CheckStatus, 'checker'>;
 // targets: a file checker's phase per file, a project checker's under '' (its target): one file's answer never touches another's
 interface Check { activityId: string; checker: CliCheckerId; problems: readonly Problem[]; targets: ReadonlyMap<string, TargetState> }
@@ -33,12 +33,13 @@ const notify = (): void => {
   for (const listener of listeners) listener();
 };
 
-/** A client's state (#780); its problems go when it leaves ready, and its log is kept from the hello. checker: a checker's own server (#782). */
-export function setClient(key: string, activityId: string, server: ServerId, state: ServerPhase, log?: FormatLog, checker?: CheckerId): void {
+/** A client's state (#780); its problems go when it leaves ready, and its log is kept from the hello. checker: a checker's own server (#782).
+ * machine: the one the server runs on (#1347). */
+export function setClient(key: string, activityId: string, server: ServerId, state: ServerPhase, log?: FormatLog, checker?: CheckerId, machine?: MachineId): void {
   const kept = clients.get(key);
   const problems = state.phase === 'ready' ? (kept?.problems ?? new Map<string, readonly Problem[]>()) : new Map<string, readonly Problem[]>();
   const shown = log ?? kept?.log;
-  clients.set(key, { activityId, server, state, problems, ...(shown ? { log: shown } : {}), ...(checker ? { checker } : {}) });
+  clients.set(key, { activityId, server, state, problems, ...(shown ? { log: shown } : {}), ...(checker ? { checker } : {}), ...(machine ? { machine } : {}) });
   notify();
 }
 
@@ -177,9 +178,9 @@ export const answeredSources = (activityId: string | undefined): string[] =>
   [...new Set([...readyOf(activityId).map((c) => c.checker ?? c.server), ...checksOf(activityId).filter((c) => [...c.targets.values()].some((t) => t.phase === 'done')).map((c) => c.checker)])];
 
 /** One item of the footer's checkers (#225). kind: a language-server client (the language's own server, or a checker server) or a
- * command-line checker; language: the language's own server's, what its install button opens in Settings. */
+ * command-line checker; language: the language's own server's, what its install button opens in Settings; machine: a server's (#1347). */
 export interface ActivitySource {
-  name: string; kind: 'server' | 'checker'; phase: 'starting' | 'ready' | 'failed' | 'absent'; language?: LanguageId; reason?: string; log?: FormatLog;
+  name: string; kind: 'server' | 'checker'; phase: 'starting' | 'ready' | 'failed' | 'absent'; language?: LanguageId; reason?: string; log?: FormatLog; machine?: MachineId;
 }
 
 const languageOfKey = (key: string): LanguageId | undefined => [...bound.values()].map((keys) => keys.get(key)).find((l) => l !== undefined);
@@ -192,7 +193,7 @@ function clientSource([key, client]: [string, Client]): ActivitySource[] {
   const language = client.checker === undefined ? languageOfKey(key) : undefined;
   return [{
     name: client.checker ?? client.server, kind: 'server', phase,
-    ...(language === undefined ? {} : { language }), ...(reason === undefined ? {} : { reason }), ...(client.log ? { log: client.log } : {}),
+    ...(language === undefined ? {} : { language }), ...(reason === undefined ? {} : { reason }), ...(client.log ? { log: client.log } : {}), ...(client.machine ? { machine: client.machine } : {}),
   }];
 }
 
