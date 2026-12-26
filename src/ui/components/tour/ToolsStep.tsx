@@ -6,11 +6,12 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { type AgentAvailability, LOCAL_MACHINE, type MachineTool, type ToolAvailability } from '../../../types';
 import { INSTALL, installOs } from '@/components/tour/install-guide';
 import { InstallBlock, MachineGuidance } from '@/components/tour/MachineGuidance';
-import { columnsOf, type Found, nameOf, type ToolId, unusedDefault, versionOf } from '@/components/tour/tool-rows';
+import { nameOf, versionOf } from '@/components/tour/tool-rows';
 import { ToolsTable } from '@/components/tour/ToolsTable';
 import { TourCard } from '@/components/tour/TourCard';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
+import { columnsOf, type Found, type ToolId, unusedDefault } from '@/lib/machine-facts';
 import { useMachines } from '@/lib/machines';
 import { isWindows } from '@/lib/shortcut-bindings';
 import { toast } from '@/lib/toast';
