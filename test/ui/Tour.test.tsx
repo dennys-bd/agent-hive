@@ -7,6 +7,7 @@ import type { DevTools } from '@/hooks/use-dev-tools';
 import type { Telemetry } from '@/hooks/use-telemetry';
 import { setLanguage, t } from '@/i18n';
 import { readView, resetViewState } from '@/lib/view-state';
+import { jsonResponse } from '../fakes';
 import { reached } from '@/components/tour/tour-steps';
 import type { SettingsInfo, TelemetryStatus } from '../../src/types';
 import { FIRST_TOUR_STEPS, NEW_TOUR, TOUR_STEPS, type TourStep } from '../../src/view-state';
@@ -29,8 +30,11 @@ const INFO: SettingsInfo = { configured: false, home: '/home', language: 'en', t
 const card = (n: number, total = 7) => screen.queryByRole('dialog', { name: t('tour.step', { n, total }) });
 const tour = (facts = NONE, devTools = OFF, telemetry = BLOCKED) => <Tour info={INFO} facts={facts} devTools={devTools} telemetry={telemetry} agents={AGENTS} tools={[]} onChecked={vi.fn(async () => undefined)} />;
 
-beforeEach(() => setLanguage('en'));
-afterEach(() => resetViewState());
+beforeEach(() => {
+  setLanguage('en');
+  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ machines: [{ id: 'local', status: 'ready', used: false, lacks: [] }] }))); // #1343: the tools step reads the machines
+});
+afterEach(() => { vi.unstubAllGlobals(); resetViewState(); });
 
 test('on the progress a new home\'s boot writes, the tour opens on the tools step, 1 of 7, with the tools list (#657)', () => {
   resetViewState({ tour: at('tools') });
