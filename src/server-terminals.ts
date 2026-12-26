@@ -26,7 +26,7 @@ import { inFlow } from './tasks.js';
 import { strayAgents } from './shell-procs.js';
 import { capturedCwd, liveShell } from './terminal-runs.js';
 import { sizeIn, type TerminalSize } from './terminal-wire.js';
-import { AGENT_IDS, type Activity, type AgentId, type Config, type Effect, type HiveEvent, type Language, type SessionRef, type State, type Task, type Worker, type Workspace } from './types.js';
+import { AGENT_IDS, LOCAL_MACHINE, type Activity, type AgentId, type Config, type Effect, type HiveEvent, type Language, type SessionRef, type State, type Task, type Worker, type Workspace } from './types.js';
 
 // The routes of one kept terminal (#696): wake and forget, from its sidebar line, its sleeping tab and its activity's pick; and the agent
 // shim's register, which captures an agent typed in it as a free session.
@@ -232,7 +232,8 @@ function registerCapture(app: Express, deps: TerminalRouteDeps): void {
     let account: AccountEnvAnswer;
     try {
       const workspace = captureWorkspace(after, worker);
-      account = await deps.accountEnv({ agent, ...(workspace === undefined ? {} : { workspace }) }); // #953: before anything of the run's is recorded or written
+      // #953: before anything of the run's is recorded or written. #1332: the shims are the host's alone, so a captured run is on this machine
+      account = await deps.accountEnv({ agent, ...(workspace === undefined ? {} : { workspace }), machine: LOCAL_MACHINE });
       deps.runAccounts.set(runId, account.accounts);
     } catch (err) {
       return unregister(refused(seamRefusalLine(err)));
