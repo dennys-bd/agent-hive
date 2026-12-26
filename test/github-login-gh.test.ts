@@ -8,7 +8,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { setImmediate as turn } from 'node:timers/promises';
-import { createGithubAdd, GH_ADD_TIMEOUT_MS, GH_LOGIN_ARGS, type GhLoginFs, type GithubAdd, scratchDir, type SpawnGh } from '../src/github-login-gh.js';
+import { createGithubAdd, GH_ADD_TIMEOUT_MS, GH_CLOSE_MS, GH_LOGIN_ARGS, type GhLoginFs, type GhLoginPlace, type GithubAdd, localGhPlace, scratchDir, type SpawnGh } from '../src/github-login-gh.js';
 import type { Exec, GithubAddStatus } from '../src/types.js';
 import { fakeLog } from './fakes.js';
 import { assertMode } from './posix-only.js';
@@ -37,7 +37,7 @@ class FakeChild extends EventEmitter {
 interface Spawned { file: string; args: string[]; options: SpawnOptions; child: FakeChild; hadStale: boolean }
 interface ExecCall { file: string; args: string[]; env: NodeJS.ProcessEnv }
 interface Harness { add: GithubAdd; dir: string; spawned: Spawned[]; execs: ExecCall[]; stored: string[]; lines: string[] }
-interface HarnessOptions { store?: (token: string) => Promise<string>; fs?: GhLoginFs; platform?: NodeJS.Platform; env?: () => NodeJS.ProcessEnv }
+interface HarnessOptions { store?: (token: string) => Promise<string>; fs?: GhLoginFs; platform?: NodeJS.Platform; env?: () => NodeJS.ProcessEnv; place?: () => Promise<GhLoginPlace | undefined> }
 
 // One add over a temp home and a fake gh; gh auth token answers what the scratch hosts.yml holds, and fails when there is none, as gh does
 async function harness(t: TestContext, options: HarnessOptions = {}): Promise<Harness> {
@@ -62,7 +62,8 @@ async function harness(t: TestContext, options: HarnessOptions = {}): Promise<Ha
     stored.push(token);
     return 'alice';
   });
-  const add = createGithubAdd({ spawn, exec, env: options.env ?? (() => INHERITED), platform: options.platform ?? 'darwin', home, fs: options.fs ?? { mkdir, rm }, store, log });
+  const local = { spawn, exec, env: options.env ?? (() => INHERITED), platform: options.platform ?? 'darwin', home, fs: options.fs ?? { mkdir, rm } } as const;
+  const add = createGithubAdd({ place: options.place ?? (async () => localGhPlace(local)), store, log });
   t.after(() => add.close());
   return { add, dir, spawned, execs, stored, lines };
 }
@@ -293,4 +294,68 @@ test('each add reads the env of now: gh gets a PATH folder gained since the boot
   h.add.start();
   await until(() => h.spawned.length === 1, 'gh to start');
   assert.equal(h.spawned[0]?.options.env?.PATH, '/old:/new');
+});
+
+// A place in a distro: what the add asked of it, in order
+function remotePlace(over: Partial<GhLoginPlace> = {}): { place: GhLoginPlace; asked: string[] } {
+  const asked: string[] = [];
+  const place: GhLoginPlace = {
+    machine: 'wsl:A', makeDir: async () => { asked.push('makeDir'); }, removeDir: async () => { asked.push('removeDir'); },
+    spawn: () => { asked.push('spawn'); return new FakeChild() as unknown as ChildProcess; }, token: async () => '', ...over,
+  };
+  return { place, asked };
+}
+
+test('an add is pending while its machine is picked: a second start is refused, and a cancel, a timeout or a close starts nothing (#1335)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ends: [string, (add: GithubAdd) => unknown][] = [
+    ['cancelled', (add) => add.cancel()], ['failed', () => t.mock.timers.tick(GH_ADD_TIMEOUT_MS)], ['idle', (add) => add.close()],
+  ];
+  for (const [state, end] of ends) {
+    const remote = remotePlace();
+    let answer: (place: GhLoginPlace) => void = () => undefined;
+    const h = await harness(t, { place: () => new Promise((resolve) => { answer = resolve; }) });
+    assert.deepEqual(h.add.start(), { state: 'pending' });
+    assert.equal(h.add.start(), undefined);
+    await turn();
+    await end(h.add); // a close that waited for the pick would hang here
+    answer(remote.place);
+    for (let i = 0; i < 20; i += 1) await turn();
+    assert.deepEqual([h.add.status().state, remote.asked], [state, []]);
+  }
+});
+
+test('no machine with gh ends the add as failed missing; a pick that throws as failed exited (#1335)', async (t) => {
+  const none = await harness(t, { place: async () => undefined });
+  none.add.start();
+  await ended(none);
+  assert.deepEqual(none.add.status(), { state: 'failed', reason: 'missing' });
+  assert.ok(none.lines.includes('WARN github login add failed (missing)'), none.lines.join('\n'));
+  const thrown = await harness(t, { place: async () => { throw new Error('boom'); } });
+  thrown.add.start();
+  await ended(thrown);
+  assert.deepEqual(thrown.add.status(), { state: 'failed', reason: 'exited' });
+});
+
+test('a folder that cannot be made ends the add as failed exited, and the machine is named in the log (#1335)', async (t) => {
+  const remote = remotePlace({ makeDir: async () => { throw new Error('read only'); } });
+  const h = await harness(t, { place: async () => remote.place });
+  h.add.start();
+  await ended(h);
+  assert.deepEqual(h.add.status(), { state: 'failed', reason: 'exited' });
+  assert.ok(h.lines.includes('INFO github login add on wsl:A'), h.lines.join('\n'));
+  assert.ok(h.lines.includes('WARN github login add failed (exited, scratch: read only)'), h.lines.join('\n'));
+});
+
+test('close waits for a distro\'s removal at most 2 s (#1335)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const remote = remotePlace({ removeDir: () => new Promise(() => undefined) });
+  const { log } = fakeLog();
+  const add = createGithubAdd({ place: async () => remote.place, store: async () => 'alice', log });
+  add.start();
+  await until(() => remote.asked.includes('spawn'), 'gh was never spawned');
+  const closing = add.close();
+  t.mock.timers.tick(GH_CLOSE_MS);
+  await closing;
+  assert.equal(GH_CLOSE_MS, 2_000);
 });

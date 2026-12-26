@@ -163,7 +163,7 @@ import { registerHoldingsRoute } from './server-holdings.js';
 import { registerWorktreeRoutes } from './server-worktrees.js';
 import { createTreeWatch, type TreeWatch } from './tree-watch.js';
 import { registerGithubAccountRoutes } from './server-github-accounts.js';
-import { createGithubAdd, type GithubAdd } from './github-login-gh.js';
+import { createGithubAdd, type GithubAdd, localGhPlace } from './github-login-gh.js';
 import { accountsRefusal } from './accounts-config.js';
 import { AccountError, accountEnv, createRunAccounts, refusalLine, reportedAccount, type AccountEnvDeps, type AccountSeam } from './account-env.js';
 import { configFrom, forkRefusal, hiveSourceRefusal, movedStages, nestedRefusal, workspacesRefusal, renamesRefusal, setupRefusal, strandedRefusal } from './settings-save.js';
@@ -403,8 +403,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #960: gh auth login on pipes, never a pty (a pty makes gh interactive), under a scratch GH_CONFIG_DIR in the home. The env is a
   // worker's: what a child of the Hive must not inherit dropped
   const githubAdd = deps.githubAdd ?? createGithubAdd({
-    spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm }, log,
-    store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}),
+    place: async () => localGhPlace({ spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm } }),
+    log, store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}),
   });
   const reviews = createReviewStore(home, (itemId) => live?.state.tasks.some((c) => taskId(c) === itemId) === true); // one file per task (#591)
   const localReviews = createLocalReviewStore(home, (workspace) => live?.state.workspaces.includes(workspace) === true); // one file per workspace's local (#344)
