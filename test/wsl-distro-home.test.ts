@@ -373,3 +373,14 @@ test('distroPluginDir replaces a folder that became a file', async () => {
   assert.equal(distroDisk.text(`${DEST}/skills/x`), 'now a file');
   assert.ok(distroDisk.ops.some((o) => o.kind === 'rm' && o.path === `${DEST}/skills/x`));
 });
+
+test('what a login left behind goes when the folder is prepared, and a removal that fails stops nothing (#1335)', async () => {
+  const { distro, host, distroDisk } = setup();
+  const left = `${HOME}/logins/a-crash`;
+  distroDisk.files.set(left, { data: Buffer.from('x'), mode: 0o600 });
+  await prepareDistroHome(distro, host, opts);
+  assert.equal(distroDisk.files.has(left), false);
+  distroDisk.files.set(left, { data: Buffer.from('x'), mode: 0o600 });
+  const broken: Machine = { ...distro, fs: { ...distro.fs, rm: async () => { throw new Error('busy'); } } };
+  assert.equal((await prepareDistroHome(broken, host, opts)).root, HOME);
+});
