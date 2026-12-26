@@ -10,7 +10,7 @@ import type { LanguageDraft } from '@/lib/settings-format';
 import { serverStateOn } from '@/lib/settings-languages';
 import { settingAnchor } from '@/lib/settings-search';
 import { type LanguageDef, serverDef } from '../../../languages';
-import { type CheckerState, type FormatterState, LOCAL_MACHINE } from '../../../types';
+import { type CheckerState, type FormatterState, LOCAL_MACHINE } from '../../../types.js';
 
 interface LanguageDetailProps {
   language: LanguageDef; draft: LanguageDraft; names: readonly string[]; machines: LanguageMachines; states?: FormatterState[]; checkerStates?: CheckerState[];

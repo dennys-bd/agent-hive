@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { t } from '@/i18n';
 import { isUpdate, lineKey, type MachineRead } from '@/lib/settings-languages';
-import { serverDef } from '../../../languages';
-import { type InstallState, LOCAL_MACHINE, type ServerId } from '../../../types';
+import { serverDef } from '../../../languages.js';
+import { type InstallState, LOCAL_MACHINE, type ServerId } from '../../../types.js';
 
 interface MachineLinesProps { server: ServerId; isOff: boolean; machines: LanguageMachines }
 interface LineProps extends MachineLinesProps { read: MachineRead }

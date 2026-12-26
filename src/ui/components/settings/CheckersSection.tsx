@@ -13,7 +13,7 @@ import { type CheckerDraft, DEFAULT_FORMATTER_DRAFT, type LanguageDraft } from '
 import { isServerInstalled, listOf, serverStateOn } from '@/lib/settings-languages';
 import { type CheckerDef, checkersOf, shownCommand } from '../../../checkers';
 import { inScope, type LanguageDef, serverDef } from '../../../languages';
-import type { CheckerId, CheckerState, InstallAction, InstallState, ServerId } from '../../../types';
+import type { CheckerId, CheckerState, InstallAction, InstallState, ServerId } from '../../../types.js';
 
 interface CheckersSectionProps {
   language: LanguageDef; draft: LanguageDraft; names: readonly string[]; machines: LanguageMachines; states?: CheckerState[]; onChange(draft: LanguageDraft): void;

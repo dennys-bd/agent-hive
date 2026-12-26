@@ -6,8 +6,8 @@ import { t } from '@/i18n';
 import { GIT_SITE } from '@/lib/git-link';
 import { distroOf } from '@/lib/machines';
 import type { MachineRead, PageInstalls } from '@/lib/settings-languages';
-import { GIT_FOR_WINDOWS_URL } from '../../../git-for-windows';
-import { LOCAL_MACHINE, type MachineId } from '../../../types';
+import { GIT_FOR_WINDOWS_URL } from '../../../git-for-windows.js';
+import { LOCAL_MACHINE, type MachineId } from '../../../types.js';
 
 interface LanguageBannersProps { installs: PageInstalls; needsGit: boolean; hasWinget: boolean; onCheck(machine: MachineId): void; onMachines(): void }
 

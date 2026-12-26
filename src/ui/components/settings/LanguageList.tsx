@@ -4,8 +4,8 @@ import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { t } from '@/i18n';
 import { attentionCount, emptyOn, type LanguageShow, type LanguageStatus, languageStatus, type PageInstalls, shownLanguages, type Summary, summaryOf } from '@/lib/settings-languages';
-import type { LanguageDef } from '../../../languages';
-import type { FormatterState, LanguageId } from '../../../types';
+import type { LanguageDef } from '../../../languages.js';
+import type { FormatterState, LanguageId } from '../../../types.js';
 
 interface LanguageListProps { selected: LanguageId; installs: PageInstalls; states?: FormatterState[]; onSelect(language: LanguageId): void }
 

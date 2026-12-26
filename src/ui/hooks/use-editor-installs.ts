@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type Held, readerOf } from '@/lib/editor-installs-read';
-import type { InstallAction, InstallTarget, MachineId } from '../../types';
+import type { InstallAction, InstallTarget, MachineId } from '../../types.js';
 
 export interface EditorInstallsRead extends Held {
   act(target: InstallTarget, action: InstallAction, machine?: MachineId): void; // absent is this computer; the event answers
