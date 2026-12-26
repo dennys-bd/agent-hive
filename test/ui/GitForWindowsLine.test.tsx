@@ -6,8 +6,8 @@ import { setLanguage } from '@/i18n';
 import { emitMachineInstall } from '@/lib/machine-events';
 import { useMachines } from '@/lib/machines';
 import { toast } from '@/lib/toast';
-import type { HostFacts, MachineInstallState, MachineStatus, WingetTool } from '../../src/types';
-import { type Answers, answerOf, lack, LOCAL, type Reply, serve } from './machines-fixtures';
+import type { HostFacts, MachineInstallState, MachineStatus, WingetTool } from '../../src/types.js';
+import { type Answers, answerOf, lack, LOCAL, type Reply, serve } from './machines-fixtures.js';
 
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 beforeEach(() => { setLanguage('en'); vi.mocked(toast.error).mockClear(); });

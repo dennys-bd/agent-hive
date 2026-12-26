@@ -8,7 +8,7 @@ import { OpenSettingsContext } from '@/lib/open-settings';
 import { gitTitle, refusalToast } from '@/lib/refusal-toast';
 import type { SettingsView } from '@/lib/settings-sections';
 import { toast } from '@/lib/toast';
-import { GIT_FOR_WINDOWS_URL } from '../../git-for-windows';
+import { GIT_FOR_WINDOWS_URL } from '../../git-for-windows.js';
 
 const MACHINE_NEEDS = 'machine_needs'; // src/machine-refusals.ts's code, declared here: its file would pull the server into the page
 const TOAST_ID = 'machine-needs'; // one at a time: each new refusal says the same need

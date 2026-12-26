@@ -5,7 +5,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { setLanguage } from '@/i18n';
 import { OpenSettingsContext } from '@/lib/open-settings';
 import { toast } from '@/lib/toast';
-import { answerOf, LOCAL, type Reply, serve } from './machines-fixtures';
+import { answerOf, LOCAL, type Reply, serve } from './machines-fixtures.js';
 
 const openSettings = vi.fn();
 beforeEach(() => { setLanguage('en'); openSettings.mockClear(); });
