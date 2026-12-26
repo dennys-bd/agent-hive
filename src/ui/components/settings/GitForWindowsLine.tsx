@@ -46,7 +46,8 @@ function Line({ read, place, url }: GitForWindowsLineProps & { url: string }) {
       <CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-destructive" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
         <span>{t(SENTENCE[place])}</span>{' '}
-        {hasWinget && action.isRunning ? <Running action={action} isQuiet={isQuiet} /> : (
+        {/* -my-1: cancel is taller than the line, and would push the text off the alert's height */}
+        {hasWinget && action.isRunning ? <span className="-my-1"><Running action={action} isQuiet={isQuiet} /></span> : (
           <span>
             <PageLink url={url} label={GIT_SITE} onOpen={armCheck} />
             {hasWinget && <>{' · '}<button ref={action.button} type="button" className="text-review hover:underline disabled:opacity-50" disabled={action.isBusy} onClick={action.install}>{t('settings.install.do.install')}</button></>}

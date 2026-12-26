@@ -9,7 +9,7 @@ import { answerOf, LOCAL, type Reply, serve } from './machines-fixtures';
 
 const openSettings = vi.fn();
 beforeEach(() => { setLanguage('en'); openSettings.mockClear(); });
-// The toast's buttons are clicked with fireEvent: jsdom gives a focus coming from body the document as relatedTarget, which sonner then tries to focus
+// The toast's buttons are clicked with fireEvent: once the focused element was removed, jsdom gives the next focus the document as relatedTarget, which sonner then tries to focus; a browser gives null
 // sonner keeps its toasts outside React: one left open would show in the next test
 afterEach(() => { act(() => { toast.dismiss(); }); vi.unstubAllGlobals(); });
 
