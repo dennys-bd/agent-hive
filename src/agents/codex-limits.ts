@@ -68,6 +68,7 @@ async function newestRollouts(machine: CodexDisk, max: number): Promise<string[]
   let picked: string[] = [];
   for (const folder of [...(await dateFolders(machine, sessionsRoot(machine.info(), machine.paths)))].reverse()) {
     if (picked.length >= max) break;
+    await machine.fs.lstat(folder).catch(unlessGone(undefined)); // rolloutsIn reads a machine that went away as an empty folder, and the next one would wake it
     picked = [...picked, ...(await newestFirst(machine, await rolloutsIn(machine, folder)))];
   }
   return picked.slice(0, max);

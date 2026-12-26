@@ -10,6 +10,8 @@ import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DE
 import { bodyFlows, AUTH, GITHUB_ENTRY, STAGES, fakeSourceFactory, fakeSpawn, workspacesAt, tempHive, claudePlan, claudePlanFailure, fakeLog, withToplevel } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { saveClaudeCredential } from '../src/credentials.js';
+import { initialState } from '../src/orchestrator.js';
+import { saveState } from '../src/state-store.js';
 import { fixedDetected } from './fixtures/detected.js';
 import { tempDir } from './temp-dir.js';
 
@@ -268,4 +270,22 @@ test('with Codex on no machine nobody reads it, no reason is logged, its ↻ ans
   assert.deepEqual(asked.slice(before).filter((list) => list.includes('codex')), []);
   assert.deepEqual(server.getState()?.rateLimits?.codex, CODEX_READING);
   assert.deepEqual(lines.filter((line) => line.includes('plan limits')), []);
+});
+
+test('Codex\'s first reading of a boot replaces the held one, maybe another machine\'s login; the next on the same machine merge (#1334)', async (t) => {
+  let percent = 40;
+  const readPlanLimits: PlanLimitsReader = async (agents) =>
+    ({ readings: (agents ?? []).map((agent) => ({ agent, rateLimits: reading(percent, HIGH.at) })), failures: [] });
+  const { home, repo } = await tempHive(t);
+  await saveState(home, { ...initialState(0), rateLimits: { claude: HIGH, codex: HIGH } });
+  const server = createServer({ secret: SECRET, home, sourceFactory: fakeSourceFactory().factory, launchPty: fakeSpawn().spawn, exec: withToplevel(async () => ({ stdout: '' })), readPlanLimits });
+  const base = `http://127.0.0.1:${await server.listen(0)}`;
+  t.after(() => server.close());
+  const held = (agent: AgentId): number | undefined => server.getState()?.rateLimits?.[agent]?.windows.seven_day?.usedPercent;
+  assert.equal((await postJson(`${base}/settings`, { workspaces: workspacesAt(repo), ...BODY })).status, 200);
+  await waitFor(() => held('codex') === 40);
+  assert.equal(held('claude'), 95, 'Claude\'s merges, as before');
+  percent = 10;
+  await server.refreshPlanLimits();
+  assert.equal(held('codex'), 40, 'the same machine: the higher percent of the same window stands');
 });

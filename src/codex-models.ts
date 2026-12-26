@@ -38,11 +38,12 @@ interface CacheState { models: readonly LaunchOption[]; readAt?: number; isRefre
 /** Codex's list as the server keeps it (#694). */
 export interface CodexModelsCache { list(): readonly LaunchOption[] }
 
-// On a distro, the folders the pick looked in, so a codex that is only in ~/.local/bin starts. On this computer no env: execFile would take it whole
+// On a distro, the folders the pick looked in, so a codex that is only in ~/.local/bin starts, and an empty GH_TOKEN, so the
+// machine lends it none (src/wsl/wsl-machine.ts). On this computer no env: execFile would take it whole
 function optionsOn(machine: Pick<Machine, 'id' | 'info'>): ExecOptions {
   if (isLocal(machine)) return { timeout: CODEX_MODELS_TIMEOUT_MS };
   const { path, homedir } = machine.info();
-  return { timeout: CODEX_MODELS_TIMEOUT_MS, env: { PATH: distroDirs(path, homedir).join(':') } };
+  return { timeout: CODEX_MODELS_TIMEOUT_MS, env: { PATH: distroDirs(path, homedir).join(':'), GH_TOKEN: '' } };
 }
 
 /** The cache GET /launch-options reads (#694). Creating it reads nothing (#1334): the server's first list(), once it has booted, does. list()

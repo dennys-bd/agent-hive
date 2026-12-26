@@ -70,7 +70,7 @@ const gone = (): never => { throw new MachineError('the link closed', { code: Ma
 
 // A distro holding `files` only, in memory, so its POSIX paths read the same on every lane; the last one listed is the newest. env: {}, so
 // the CODEX_HOME the test runner sets is not the distro's. onStat and onOpen see a file before it answers and may throw
-function codexDistro(files: Readonly<Record<string, readonly string[]>>, { onStat, onOpen }: { onStat?: () => void; onOpen?: (path: string) => void } = {}): { machine: Machine; opened: string[] } {
+function codexDistro(files: Readonly<Record<string, readonly string[]>>, { onStat, onFolder, onOpen }: { onStat?: () => void; onFolder?: () => void; onOpen?: (path: string) => void } = {}): { machine: Machine; opened: string[] } {
   const opened: string[] = [];
   const paths = Object.keys(files);
   const isFile = (path: string): boolean => paths.includes(path);
@@ -80,7 +80,10 @@ function codexDistro(files: Readonly<Record<string, readonly string[]>>, { onSta
     return [...names].map((name) => ({ name, isFile: () => isFile(`${folder}/${name}`), isDirectory: () => !isFile(`${folder}/${name}`) }));
   };
   const lstat = async (path: string): Promise<unknown> => {
-    if (!isFile(path)) return statsOf('folder');
+    if (!isFile(path)) {
+      onFolder?.();
+      return statsOf('folder');
+    }
     onStat?.();
     return { ...statsOf('file'), mtimeMs: paths.indexOf(path) };
   };
@@ -106,6 +109,11 @@ test('a machine that goes away while a rollout or its time is read ends the read
   const listing = codexDistro(TWO_ROLLOUTS, { onStat: gone });
   await assert.rejects(readCodexPlanLimits(listing.machine, now), { code: MachineError.UNAVAILABLE });
   assert.deepEqual(listing.opened, []);
+  let folders = 0;
+  const older = '/home/u/.codex/sessions/2026/10/11/rollout-c.jsonl';
+  const dated = codexDistro({ [older]: TWO_ROLLOUTS[OLDER], ...TWO_ROLLOUTS }, { onFolder: () => { folders += 1; gone(); } });
+  await assert.rejects(readCodexPlanLimits(dated.machine, now), { code: MachineError.UNAVAILABLE });
+  assert.equal(folders, 1, 'the older folder is not asked');
 });
 
 test('a rollout that cannot be read for another reason is skipped, and one whose time cannot be read is still tried (#929)', async () => {

@@ -583,6 +583,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   let planLimitsTimer: NodeJS.Timeout | undefined;
   let readModel = deps.readModel; // #180: close() closes it once
   let usage = deps.usage; // #271: close() closes it once
+  let codexReadOn: MachineId | undefined; // #1334: the machine of Codex's last reading; none since the boot
   let planLimitsReasons: Partial<Record<AgentId, string>> = {}; // #929: the last failure logged per agent; a repeat is silent, a change and the recovery are one line each
   const clients = new Set<Response>();
   let saveChain: Promise<void> = Promise.resolve();
@@ -1085,7 +1086,13 @@ export function createServer(deps: ServerDeps): HiveServer {
     if (asked.length === 0) return undefined;
     const { readings, failures } = await read(asked, accountDeps(), codexMachine); // #962: the live selection, the store and gh's login, as a run reads them
     for (const agent of asked) notePlanReason(agent, failures.find((f) => f.agent === agent)?.reason);
-    for (const { agent, rateLimits } of readings) await dispatch({ type: 'rateLimits', agent, rateLimits, replace });
+    for (const { agent, rateLimits } of readings) {
+      // #1334: another machine may be another login, whose windows never merge into the held ones. The saved reading does not say its machine, so
+      // the first one after a boot replaces it too
+      const isMoved = agent === 'codex' && codexReadOn !== codexMachine?.id;
+      if (agent === 'codex') codexReadOn = codexMachine?.id;
+      await dispatch({ type: 'rateLimits', agent, rateLimits, replace: replace || isMoved });
+    }
     if (readings.length > 0) return undefined;
     return failures[0]?.reason ?? (replace ? NO_PLAN_READING : undefined); // the refresh says so; the timer just has nothing to merge
   }

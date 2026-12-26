@@ -276,7 +276,7 @@ function step(state: State, event: HiveEvent): Reduced {
 // Hive's own carries none (the endpoint refuses a setup token), so it counts only on the machine's login, and a worker started before a switch
 // carries the old account. From a worker it needs a live worker, as with hooks (any local process can post to the route); the Hive's own
 // reading never passes through a route. The plan rules read it through limits(); the reducer wraps it in fill. `replace` is the user's
-// refresh: a fresh read taken whole, because the merge keeps the higher percent inside a window and a bigger plan lowers it without moving the
+// refresh, or Codex's first reading from another machine (#1334): a fresh read taken whole, because the merge keeps the higher percent inside a window and a bigger plan lowers it without moving the
 // reset. A worker's snapshot can be hours old, so it is always merged. Only the event's own agent's reading changes.
 function setRateLimits(state: State, { agent, ptyId, rateLimits, replace = false, account }: Extract<HiveEvent, { type: 'rateLimits' }>): Reduced {
   if (agent === 'claude' && account !== state.accounts?.claude) return none(state);

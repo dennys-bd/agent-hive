@@ -60,13 +60,13 @@ test('creating the cache reads nothing; the first list() answers [] and starts o
   assert.deepEqual(lines, []);
 });
 
-test('a distro\'s codex is looked for in the folders the pick looked in: ~/.local/bin, and no Windows drive (#1334)', async () => {
+test('a distro\'s codex is looked for in the folders the pick looked in: ~/.local/bin, and no Windows drive; it is lent no GitHub token (#1334)', async () => {
   const { exec, calls } = heldExec();
   const machine = fakeWsl('Ubuntu', { exec, info: { platform: 'linux', homedir: '/home/u', path: '/opt/bin:/mnt/c/npm:/usr/bin' } });
   const cache = codexModelsCache(async () => ({ machine }), quiet, clock().now);
   cache.list();
   await settled();
-  assert.deepEqual(calls.map((c) => [c.file, c.args, c.opts]), [['codex', ['debug', 'models'], { timeout: CODEX_MODELS_TIMEOUT_MS, env: { PATH: '/opt/bin:/usr/bin:/home/u/.local/bin' } }]]);
+  assert.deepEqual(calls.map((c) => [c.file, c.args, c.opts]), [['codex', ['debug', 'models'], { timeout: CODEX_MODELS_TIMEOUT_MS, env: { PATH: '/opt/bin:/usr/bin:/home/u/.local/bin', GH_TOKEN: '' } }]]);
   calls[0].answer(LISTED);
   await settled();
   assert.deepEqual(cache.list(), TERRA);
