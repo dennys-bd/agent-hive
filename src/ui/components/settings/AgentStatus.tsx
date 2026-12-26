@@ -5,7 +5,7 @@ import { PageLink } from '@/components/settings/MachineRow';
 import { InstallButton, Running, useWingetAction } from '@/components/settings/WingetAction';
 import { t } from '@/i18n';
 import type { AgentPlaces } from '@/lib/machine-facts';
-import type { MachinesRead } from '@/lib/machines';
+import { gitLack, type MachinesRead } from '@/lib/machines';
 import { agentName } from '../../../agents.js';
 import { type AgentId, LOCAL_MACHINE, type MachineId } from '../../../types.js';
 
@@ -59,7 +59,7 @@ function MissingOnWindows({ agent, isDefault, read }: Pick<AgentStatusProps, 'ag
             {isDefault && `${JOIN}${t('settings.agents.missingDefault')}`}
           </span>
         )
-        : <span className={HINT}>{missingText(agent, isDefault, installs.some((lack) => lack.what === 'git'))}</span>}
+        : <span className={HINT}>{missingText(agent, isDefault, gitLack(read.machines) !== undefined)}</span>}
       {hasWinget ? <InstallButton action={action} /> : page && <span className="shrink-0">{page}</span>}
     </span>
   );

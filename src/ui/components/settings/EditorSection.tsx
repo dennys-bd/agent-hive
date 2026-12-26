@@ -1,3 +1,4 @@
+import { GitForWindowsLine } from '@/components/settings/GitForWindowsLine';
 import { LanguageDetail } from '@/components/settings/LanguageDetail';
 import { LanguageList } from '@/components/settings/LanguageList';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
@@ -7,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { useEditorInstalls } from '@/hooks/use-editor-installs';
 import { useCheckerStates, useFormatterStates } from '@/hooks/use-formatter-states';
 import { t } from '@/i18n';
+import { useMachines } from '@/lib/machines';
 import { type EditorDraft, emptyLanguageDraft, type LanguageDraft } from '@/lib/settings-format';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { contextEntries, type SettingEntry, type SettingText, settingAnchor, settingEntry } from '@/lib/settings-search';
@@ -37,12 +39,14 @@ export function EditorSection({ draft, language = LANGUAGES[0].id, onLanguage, o
   const { installs, act } = useEditorInstalls();
   const states = useFormatterStates();
   const checkerStates = useCheckerStates();
+  const machines = useMachines(); // #1342: whether an install can unpack on this Windows
   const names = draft.workspaces.map((w) => w.name.trim()).filter((name) => name !== '');
   const setLanguageDraft = (next: LanguageDraft): void => onChange({ editor: { ...draft.editor, languages: { ...draft.editor.languages, [language]: next } } });
   return (
     <>
       <FormatOnSaveCard value={draft.editor.formatOnSave} names={names} onChange={(formatOnSave) => onChange({ editor: { ...draft.editor, formatOnSave } })} />
       <SettingsGroup title="settings.languages" hint="settings.languages.hint" flush>
+        <GitForWindowsLine read={machines} place="languages" />
         <div className="grid min-h-[600px] grid-cols-[18rem_minmax(0,1fr)]">
           <LanguageList selected={language} installs={installs} states={states} onSelect={onLanguage} />
           <LanguageDetail key={language} language={languageDef(language)} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} installs={installs} states={states} checkerStates={checkerStates} onAct={act} onChange={setLanguageDraft} />
