@@ -40,3 +40,6 @@ export const NO_LOGIN_SHELL: string | false = process.platform === 'win32' && 'w
 
 // #1348: a distro's own paths are POSIX, and wsl-machine.test.ts' distro has a temp folder as its home, a C:\ path on the lane. The wsl-* lanes run it for real
 export const POSIX_DISTRO_HOME: string | false = process.platform === 'win32' && 'the fake distro\'s home on win32 is a C:\\ path, which no POSIX rule calls absolute';
+
+// #1314: the fixture archive's node is a #!/bin/sh file the distro's lines run by its path; the wsl-* lanes bring the real one from Windows
+export const NO_SCRIPT_NODE: string | false = process.platform === 'win32' && 'the fixture\'s node is a sh file run by its path: the wsl-* lanes bring the real Node from Windows';
