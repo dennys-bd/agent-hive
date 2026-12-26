@@ -10,6 +10,9 @@ const FORGE: Partial<Record<MachineLack['what'], string>> = { gh: 'GitHub', glab
 export const listOf = (names: readonly string[]): string => new Intl.ListFormat(LOCALE[currentLanguage()], { type: 'conjunction' }).format(names);
 
 export const machineName = (id: MachineId): string => (id === LOCAL_MACHINE ? 'Windows' : distroOf(id));
+/** Where, inside a sentence (#1350): on Windows, in Debian. */
+export const placeOf = (id: MachineId): string => (id === LOCAL_MACHINE ? t('settings.install.place.windows') : t('settings.install.place.distro', { distro: distroOf(id) }));
+export const placesOf = (ids: readonly MachineId[]): string => listOf(ids.map(placeOf));
 
 export function usersOf({ id, workspaces, isDefault }: MachineBlock): string {
   if (id === LOCAL_MACHINE) return listOf([...workspaces, t('settings.machines.localTerminal')]);

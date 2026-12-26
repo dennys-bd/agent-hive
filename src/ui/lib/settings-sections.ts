@@ -10,7 +10,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const OWN_SAVE = ['mcp', 'variables', 'maintenance'] as const;
 export type FormSection = Exclude<SettingsSection, (typeof OWN_SAVE)[number]>;
 export const isFormSection = (section: SettingsSection): section is FormSection => !(OWN_SAVE as readonly SettingsSection[]).includes(section);
-/** Where the page is (#514): a section, and inside flow optionally one source's detail, by row id; language (#780): editor opens on it. machine (#1347): the distro whose install row shows under that language's server; never this computer, whose row always shows. */
+/** Where the page is (#514): a section, and inside flow optionally one source's detail, by row id; language (#780): editor opens on it. machine (#1347): the distro an install was asked for, which then shows as one in use; never this computer. */
 /** `stage` is a stage's draft row id (#689). `newFlow` (#565): flow opens with the + fluxo form shown, its field focused. `variable` (#1262): the variable whose form opens; '' a new one's. `from` (#1262): the template whose variables column led here: the way back names it, and `list` puts a variable created on the way in its header. */
 export interface SettingsView { section: SettingsSection; source?: string; language?: LanguageId; machine?: MachineId; stage?: string; newFlow?: true; variable?: string; from?: { template: string; list?(name: string): void } }
 /** Settings on a language (#780), with the distro whose install is asked for (#1347). */
