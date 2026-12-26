@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import path, { win32 } from 'node:path';
+import path from 'node:path';
 import type { Writable } from 'node:stream';
 import type { Machine, MachineFs } from './machine.js';
 import { localFs } from './machine-local-fs.js';
@@ -15,7 +15,6 @@ import { type ExecCommand, type ExecLookup, findExec, resolveExec } from './exec
 import { githubStep, npmStep, openVsxStep, type StepContext, toolchainStep } from './editor-unpack.js';
 import { findOnPath } from './formatter-detect.js';
 import { type Arch, requiredTools, serverDef, unpackTool } from './languages.js';
-import { posixShell } from './posix-shell.js';
 import { type EditorInstalls, type InstallAction, type InstallState, type InstallTarget, SERVER_IDS, type ServerId, SYNTAX_IDS, type SyntaxId } from './types.js';
 
 /** What an installer reports (#1346): it knows no machine, which who made it adds. */
@@ -65,12 +64,6 @@ const isSystem = (target: InstallTarget): boolean => target.kind === 'server' &&
 
 const NODE_EXEC: StepExec = {
   execFile: (file, args, options, done) => { execFile(file, args, { ...options, encoding: 'utf8' }, done); },
-};
-
-// Git for Windows' own unzip and tar (#631, #635): searched before PATH, so a Windows tar.exe on PATH never takes a step
-const gitUsrBin = (platform: NodeJS.Platform): string[] => {
-  const root = platform === 'win32' ? posixShell().gitRoot : undefined;
-  return root === undefined ? [] : [win32.join(root, 'usr', 'bin')];
 };
 
 // What execFile gets for a program (#635): npm.cmd through cmd.exe on win32. One found nowhere fails as an ENOENT does (stepError's line);
@@ -182,7 +175,7 @@ function runStep(command: string, args: string[], run: StepRun, job: Job): Promi
   job.step = [command, args[0]].filter((part) => part !== undefined).join(' ');
   job.log.push(`> ${job.step}`);
   return new Promise((resolve, reject) => {
-    const resolved = resolveStep(command, args, { platform: run.platform, env: run.env, dirs: gitUsrBin(run.platform), isFile: run.exec.isFile });
+    const resolved = resolveStep(command, args, { platform: run.platform, env: run.env, isFile: run.exec.isFile });
     if (resolved instanceof Error) {
       reject(resolved);
       return;
