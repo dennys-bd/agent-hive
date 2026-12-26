@@ -57,8 +57,9 @@ const distroHooksPath = (distro: Machine): string => distro.paths.join(distroRoo
 /** Where an account's login keeps what it needs while it runs (#1335), one folder each. */
 export const loginsDir = (distro: Machine): string => distro.paths.join(distroRoot(distro), 'logins');
 
-// What a login left when its distro or the Hive went away: gh's holds a token. No login runs yet when the folder is prepared, since each
-// one goes through the helper that is starting. One that cannot go is tried again at the next start
+// What a login left when its distro or the Hive went away: gh's holds a token. No gh login runs while the folder is prepared, since it ends
+// with its helper. A claude login has a pty of its own and may outlive it: it goes on without its folder, so a link not read yet never
+// comes. What cannot go is tried again at the next start
 async function clearLogins(distro: Machine): Promise<void> {
   const dir = loginsDir(distro);
   const left = await distro.fs.readdir(dir).catch(() => []); // missing: no login ran
