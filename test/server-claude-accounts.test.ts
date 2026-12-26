@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { createClaudeAdd } from '../src/claude-account.js';
+import { createClaudeAdd, localClaudePlace } from '../src/claude-account.js';
 import { readCredentials, saveClaudeCredential, writeCredentials } from '../src/credentials.js';
 import { registerClaudeAccountRoutes } from '../src/server-claude-accounts.js';
 import { createServer } from '../src/server.js';
@@ -28,7 +28,8 @@ async function routes(t: TestContext): Promise<Harness> {
   const env = { XDG_CONFIG_HOME: await tempDir(t, 'claude-routes-') };
   const { log, lines } = fakeLog();
   const { spawnPty, ptys } = fakePtys();
-  const add = createClaudeAdd({ spawnPty, command: () => 'claude', env: () => ({}), cwd: env.XDG_CONFIG_HOME, log, save: (name, cred) => saveClaudeCredential(name, cred, env) });
+  const place = localClaudePlace({ spawnPty, command: () => 'claude', env: () => ({}), cwd: env.XDG_CONFIG_HOME });
+  const add = createClaudeAdd({ place: async () => place, log, save: (name, cred) => saveClaudeCredential(name, cred, env) });
   t.after(() => add.close());
   const saved: Harness['saved'] = {};
   let chain: Promise<void> = Promise.resolve();

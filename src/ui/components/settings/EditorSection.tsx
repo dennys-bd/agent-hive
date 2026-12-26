@@ -44,7 +44,7 @@ export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGE
   const used = machinesInUse([...savedWorkspaces, ...(machine === undefined ? [] : [{ machine }])]);
   const isSeveral = used.length > 1;
   const { installs: held, checking, act, check } = useEditorInstalls(used);
-  const read = useMachines(); // the machines' order, and whether an install can unpack on this Windows (#1342)
+  const read = useMachines(); // the machines' order, and whether this Windows lacks Git (#1342)
   const installs = { ...held, machines: inMachinesOrder(held.machines, read.machines) };
   const machines: LanguageMachines = { installs, checking, workspaces: savedWorkspaces, needsGit: isSeveral && lacksGit(read.machines), act };
   const states = useFormatterStates();

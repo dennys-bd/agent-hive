@@ -70,11 +70,11 @@ test('the daemon serves the install routes and streams an install\'s state as a 
   assert.equal((await send(base, 'POST', '/settings/editor/installs/syntax/evil', { action: 'remove' })).status, 404);
 });
 
-test('an install on a Windows without Git for Windows answers 409 with the line, and hive.log gets nothing about it (#1320)', async (t) => {
+test('an npm server\'s install on a Windows without Git for Windows answers 409 with the line, and hive.log gets nothing about it (#1320, #1349)', async (t) => {
   const { log, lines } = fakeLog();
   const { base } = await startReviews(t, { findShell: () => undefined, log });
-  const res = await send(base, 'POST', '/settings/editor/installs/syntax/vscode.go', { action: 'install' });
-  assert.deepEqual([res.status, await res.json()], [409, { error: 'vscode.go needs Git for Windows: https://gitforwindows.org' }]);
+  const res = await send(base, 'POST', '/settings/editor/installs/server/pyright', { action: 'install' });
+  assert.deepEqual([res.status, await res.json()], [409, { error: 'pyright needs Git for Windows: https://gitforwindows.org' }]);
   assert.deepEqual(lines.filter((line) => line.includes('Git for Windows')), []);
 });
 

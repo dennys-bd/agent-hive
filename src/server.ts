@@ -30,7 +30,7 @@ import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWor
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
 import { createEditorMachines } from './editor-machines.js';
-import { needLine } from './machine-refusals.js';
+import { installRefusal } from './machine-refusals.js';
 import { createSchemaCatalog } from './json-schemas.js';
 import { createLspHost, type LspHost } from './lsp-host.js';
 import { createWorkerLsp, runLspServers, settles } from './worker-lsp.js';
@@ -137,6 +137,7 @@ import { registerOpenRoute, registerResolveRoute } from './server-open.js';
 import { EDITOR_FILE_ROUTE, editorBodyTooLarge } from './server-editor.js';
 import { registerRuleRoutes } from './server-rules.js';
 import { createClaudeAdd, setupTokenEnv } from './claude-account.js';
+import { accountPlaces } from './account-places.js';
 import { registerClaudeAccountRoutes } from './server-claude-accounts.js';
 import { type ClickupRouteDeps, registerClickupRoutes } from './server-clickup.js';
 import { clickupColumns, clickupFilterOptions, registerClickupSettingsRoutes } from './server-clickup-settings.js';
@@ -393,18 +394,6 @@ export function createServer(deps: ServerDeps): HiveServer {
   const sourceFactory: SourceFactory = deps.sourceFactory ?? ((spec, items) => createSource(spec, { log, ghToken, ...(items === undefined ? {} : { items }) }));
   // The daemon's ptys (#251) reach every spawn.
   const ptys = createPtyHost(deps.spawnPty ?? NO_PTY, (message) => log.error(message), (message) => log.debug(message)); // #696: a ring that cannot be written; #1216: the grids
-  // #955: claude setup-token in a pty of the daemon's own, never the host's, whose scrollback ring would keep the token. The env and the
-  // binary are a worker's: what a child of the Hive must not inherit dropped, claude found where agentCommand finds it
-  const claudeAdd = createClaudeAdd({
-    spawnPty: deps.spawnPty ?? NO_PTY, command: () => agentCommand('claude', process.platform, process.env), env: () => setupTokenEnv(withoutHiveEnv(process.env)), cwd: home, log,
-    save: (name, cred) => saveClaudeCredential(name, cred, deps.credentialsEnv),
-  });
-  // #960: gh auth login on pipes, never a pty (a pty makes gh interactive), under a scratch GH_CONFIG_DIR in the home. The env is a
-  // worker's: what a child of the Hive must not inherit dropped
-  const githubAdd = deps.githubAdd ?? createGithubAdd({
-    spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm }, log,
-    store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}),
-  });
   const reviews = createReviewStore(home, (itemId) => live?.state.tasks.some((c) => taskId(c) === itemId) === true); // one file per task (#591)
   const localReviews = createLocalReviewStore(home, (workspace) => live?.state.workspaces.includes(workspace) === true); // one file per workspace's local (#344)
   // One file per PR link (#592), kept for a PR with no task too (#758)
@@ -484,6 +473,18 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #1333: the machine that has an agent or gh, for what belongs to no workspace
   const pickMachine = (wanted: Wanted) => agentMachine({ machines, platform: process.platform, wsl: wslDeps, detected, workspaces: () => live?.runtime.config.comb.workspaces ?? [] }, wanted);
   const codexModels = codexModelsCache(() => pickMachine('codex'), log); // #694: one per server; boot() starts its first read (#1334)
+  // #1335: each account's login runs on the machine that has its CLI, this computer first. #955: claude setup-token in a pty of the daemon's
+  // own, never the host's, whose scrollback ring would keep the token. #960: gh auth login on pipes, never a pty (a pty makes gh interactive),
+  // under a scratch GH_CONFIG_DIR. Their env is a worker's: what a child of the Hive must not inherit dropped
+  const places = accountPlaces({
+    detected, pick: pickMachine, wsl: wslDeps, isStopped, log,
+    local: {
+      claude: { spawnPty: deps.spawnPty ?? NO_PTY, command: () => agentCommand('claude', process.platform, process.env), env: () => setupTokenEnv(withoutHiveEnv(process.env)), cwd: home },
+      gh: { spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm } },
+    },
+  });
+  const claudeAdd = createClaudeAdd({ place: places.claude, save: (name, cred) => saveClaudeCredential(name, cred, deps.credentialsEnv), log });
+  const githubAdd = deps.githubAdd ?? createGithubAdd({ place: places.gh, store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}), log });
   const startup = startupGuard(deps.runMode, { dispatch, log, worker: (ptyId) => workerOf(ptyId) }); // #1083; workerOf is declared below, read only once a run starts
   const spawner = createRunSpawner({ accountEnv: accountSeam, runAccounts, pool, log, dispatch, exitOf: (ptyId) => exitEvent(live, ptyId, machineFor), fail, isLive: (ptyId) => workerOf(ptyId) !== undefined, ptys, consoleStore, language: () => effectiveLanguage(), home, facts: wiring.facts, plugin: pluginRender, externalMcp, machineFor, startup }); // dispatch and fail are hoisted; workerOf is called later
   // #755: a commands stage's commands, each in a pty of its own; a Stop during index 0's setup is read off the live State once it ends
@@ -1663,7 +1664,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a server's processes on that machine stop before its folder goes (#1347)
   const stopServer: LspHost['stopServer'] = (id, machine) => lsp.stopServer(id, machine);
   const editors = createEditorMachines({
-    local: { home, refusal: (target) => needLine(localMachine, target.id, effectiveLanguage()) }, stopServer,
+    local: { home, refusal: (target) => installRefusal(localMachine, target, effectiveLanguage(), { platform: process.platform, env: process.env }) }, stopServer,
     machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage }, machine), onState: notifyEditorInstall,
   });
   registerEditorInstallRoutes(app, { home, editors, stopServer });

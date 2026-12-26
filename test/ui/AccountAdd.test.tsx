@@ -255,3 +255,32 @@ test('a wait resumed on mount closes a name field opened before it; its end leav
   await waitFor(() => expect(screen.queryByText(t('settings.accounts.add.claude.pending'), { exact: false })).toBeNull());
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+test('a tool no machine has is named after the click, with close and no try again, in both languages (#1335)', async () => {
+  const words = { en: (tool: string) => `the Hive does not find ${tool}`, pt: (tool: string) => `o Hive não encontra o ${tool}` };
+  for (const language of ['en', 'pt'] as const) {
+    setLanguage(language);
+    const d = daemon();
+    const shown = renderCard();
+    await read();
+    await startClaude(d, 'work');
+    d.claudeAdd = { state: 'failed', name: 'work', reason: 'missing' };
+    await tick();
+    expect(await screen.findByText(words[language]('claude'))).toBeInTheDocument();
+    expect(screen.queryByRole('textbox'), 'the name form does not reopen').toBeNull();
+    expect(screen.queryByRole('button', { name: t('settings.accounts.retry') })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.add.close') }));
+    expect(screen.queryByText(words[language]('claude'))).toBeNull();
+    expect(screen.getByRole('button', { name: t('settings.accounts.add.claude') })).not.toHaveClass('invisible');
+    d.githubAdd = { state: 'pending' };
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.add.github') }));
+    await screen.findByText(t('settings.accounts.add.github.waiting'));
+    d.githubAdd = { state: 'failed', reason: 'missing' };
+    await tick();
+    expect(await screen.findByText(words[language]('gh'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: t('settings.accounts.retry') })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.add.close') }));
+    expect(screen.getByRole('button', { name: t('settings.accounts.add.github') })).not.toHaveClass('invisible');
+    shown.unmount();
+  }
+});

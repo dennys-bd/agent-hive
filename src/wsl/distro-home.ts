@@ -54,6 +54,18 @@ async function ensureDir(machine: Machine, path: string, mode: number): Promise<
 export const distroRoot = (distro: Machine): string => distro.paths.join(distro.info().homedir, ...HOME_PARTS);
 const distroHooksPath = (distro: Machine): string => distro.paths.join(distroRoot(distro), 'hooks.json');
 
+/** Where an account's login keeps what it needs while it runs (#1335), one folder each. */
+export const loginsDir = (distro: Machine): string => distro.paths.join(distroRoot(distro), 'logins');
+
+// What a login left when its distro or the Hive went away: gh's holds a token. No gh login runs while the folder is prepared, since it ends
+// with its helper. A claude login has a pty of its own and may outlive it: it goes on without its folder, so a link not read yet never
+// comes. What cannot go is tried again at the next start
+async function clearLogins(distro: Machine): Promise<void> {
+  const dir = loginsDir(distro);
+  const left = await distro.fs.readdir(dir).catch(() => []); // missing: no login ran
+  await Promise.all(left.map((name) => distro.fs.rm(distro.paths.join(dir, name), { recursive: true, force: true }).catch(() => undefined)));
+}
+
 function checkedWord(word: string): string {
   if (word === '' || word === '.' || word === '..' || word.includes('/')) throw new Error('command shim word is not a plain file name');
   return word;
@@ -87,6 +99,7 @@ export async function prepareDistroHome(distro: Machine, host: Machine, opts: Di
   const root = distroRoot(distro);
   const home: DistroHome = { root, hooksPath: distroHooksPath(distro), secretFile: paths.join(root, 'hive.secret'), commandShims: paths.join(root, 'bin') };
   await ensureDir(distro, root, PRIVATE_DIR);
+  await clearLogins(distro);
   await syncDistroHooks(distro, opts.relayPort, opts.planSidebar);
   await syncCopilotHooks(distro, root, opts.relayPort);
   await putText(distro, home.secretFile, `${opts.secretLine}\n`, PRIVATE_FILE);

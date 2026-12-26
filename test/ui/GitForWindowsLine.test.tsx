@@ -46,12 +46,12 @@ test('each place says why it needs Git, with the site and install, and never nam
     en: {
       workspaces: 'workspaces need Git for Windows, and no task starts without it:',
       card: 'it needs Git for Windows, and no task starts here without it:',
-      languages: 'installing needs Git for Windows, which brings unzip and tar:',
+      languages: 'servers from npm and go need Git for Windows:',
     },
     pt: {
       workspaces: 'os workspaces precisam do Git for Windows, e nenhuma tarefa inicia sem ele:',
       card: 'precisa do Git for Windows, e nenhuma tarefa daqui inicia sem ele:',
-      languages: 'instalar precisa do Git for Windows, que traz o unzip e o tar:',
+      languages: 'os servidores que vêm do npm e do go precisam do Git for Windows:',
     },
   };
   for (const [language, install] of [['en', 'install'], ['pt', 'instalar']] as const) {

@@ -11,7 +11,7 @@ import type { Exec } from './types.js';
 export interface ExecLookup {
   readonly platform: NodeJS.Platform;
   readonly env: NodeJS.ProcessEnv;
-  /** Folders searched before PATH: an agent's install folder, Git's usr\bin. */
+  /** Folders searched before PATH: an agent's install folder. */
   readonly dirs?: readonly string[];
   readonly isFile?: (file: string) => boolean;
 }

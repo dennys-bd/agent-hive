@@ -154,6 +154,28 @@ test('on win32 a .zip is unpacked by Windows\' own tar.exe, from inside the temp
   assert.deepEqual(calls.map((call) => [call.file, call.args]), [[tar, ['-xf', 'tflint_windows_amd64.zip', '-C', '.']]]);
 });
 
+test('on win32 a syntax package installs with System32\'s tar.exe alone on the disk: listed, its manifest read, its files extracted (#1349)', async (t) => {
+  const tar = 'C:\\Windows\\System32\\tar.exe';
+  const manifest = 'extension/package.json';
+  const grammar = 'extension/syntaxes/go.json';
+  const answers: Record<string, string> = {
+    '-tf': `${manifest}\r\n${grammar}\r\nextension/main.js\r\n`,
+    '-xOf': JSON.stringify({ contributes: { grammars: [{ language: 'go', scopeName: 'source.go', path: './syntaxes/go.json' }] } }),
+  };
+  const calls: [string, readonly string[]][] = [];
+  const execFile: StepExec['execFile'] = (file, args, _options, done) => { calls.push([file, args]); done(null, answers[args[0]] ?? '', ''); };
+  const r = await rig(t, [], { platform: 'win32', env: () => ({ PATH: 'C:\\node', SystemRoot: 'C:\\Windows' }), exec: { execFile, isFile: onDisk(tar) } });
+  r.routes.set('/ovsx/vscode/go/latest', json({ version: '1.95.0', files: { download: `${r.base}/dl/go.vsix` } }));
+  r.routes.set('/dl/go.vsix', (res) => { res.writeHead(200); res.end('vsix'); });
+  await r.installer.act({ kind: 'syntax', id: 'vscode.go' }, 'install');
+  assert.deepEqual((await settled(r, 'vscode.go')).state, { state: 'installed', version: '1.95.0' });
+  assert.deepEqual(calls, [
+    [tar, ['-tf', 'package.vsix']],
+    [tar, ['-xOf', 'package.vsix', manifest]],
+    [tar, ['-xf', 'package.vsix', '-C', '.', manifest, grammar]],
+  ]);
+});
+
 test('an install or update the machine cannot run is refused before it starts: no event, no registry asked, the installed item stays; remove works (#1320)', async (t) => {
   let line: string | undefined;
   const r = await rig(t, undefined, { refusal: (target) => (line === undefined ? undefined : `${target.id} ${line}`) });

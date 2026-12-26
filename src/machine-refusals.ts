@@ -1,9 +1,12 @@
 // Why a machine cannot run what was asked, as one line in the Hive's language (#1320): the only place that words a need or a machine's reason.
 // The entry points ask it before anything runs. machineRefusal keeps its raw text for the routes that only read or save.
+import { systemTar } from './editor-unpack.js';
+import { findExec } from './exec-path.js';
+import { serverDef, unpackTool } from './languages.js';
 import { type Machine, MachineError } from './machine.js';
 import { machineRefusal, needsOf } from './machines.js';
 import type { Refusal } from './server-tasks.js';
-import { type Language, LOCAL_MACHINE, type MachineId, WSL_MACHINE_PREFIX } from './types.js';
+import { type InstallTarget, type Language, LOCAL_MACHINE, type MachineId, WSL_MACHINE_PREFIX } from './types.js';
 import { tIn } from './ui/i18n.js';
 import { NODE_MISSING, NODE_OLD } from './wsl/helper-install.js';
 import { type IsStopped, STOPPED } from './wsl/stopped.js';
@@ -24,6 +27,25 @@ export function needLine(machine: Pick<Machine, 'id' | 'info'>, what: string, la
 export function needRefusal(machine: Pick<Machine, 'id' | 'info'>, what: string, language: Language): Refusal | undefined {
   const message = needLine(machine, what, language);
   return message === undefined ? undefined : { status: HTTP_CONFLICT, message, code: MACHINE_NEEDS, machine: machine.id };
+}
+
+/** Where a local install would run (#1349): the platform and env its steps get. isFile: a test's disk. */
+export interface InstallHost { platform: NodeJS.Platform; env: NodeJS.ProcessEnv; isFile?(file: string): boolean }
+
+// Whether tar.exe unpacks the item on win32. A lone .gz goes through node:zlib; no win32 asset depends on the architecture
+function needsTar(target: InstallTarget): boolean {
+  if (target.kind === 'syntax') return true;
+  const tool = unpackTool(serverDef(target.id), 'x64', 'win32');
+  return tool === 'unzip' || tool === 'tar';
+}
+
+/** What this computer lacks to install `target`, or undefined (#1349). npm and go servers need what a run needs; what only unpacks needs no
+ *  Git for Windows, just the tar.exe Windows ships. */
+export function installRefusal(machine: Pick<Machine, 'id' | 'info'>, target: InstallTarget, language: Language, host: InstallHost): string | undefined {
+  if (target.kind === 'server' && serverDef(target.id).install !== 'github') return needLine(machine, target.id, language);
+  if (host.platform !== 'win32' || !needsTar(target)) return undefined;
+  const tar = systemTar(host.env);
+  return findExec(tar, host) === undefined ? tIn(language, 'refusal.needsTar', { what: target.id, path: tar }) : undefined;
 }
 
 /** Where a run goes: its machine and the workspace's folder there. what: the Git line's subject; absent, the workspace. */

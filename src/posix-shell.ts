@@ -8,7 +8,7 @@ import { findExec } from './exec-path.js';
 import { GIT_FOR_WINDOWS_URL } from './git-for-windows.js';
 import { startError } from './reason.js';
 
-export interface PosixShell { shell: string; gitRoot?: string } // gitRoot on win32 only: 3.2 and 3.5 find usr\bin's unzip and tar under it
+export interface PosixShell { shell: string; gitRoot?: string } // gitRoot on win32 only: the folder Git for Windows is installed in
 export interface ShellLookups {
   gitExecPath(): string | undefined; // `git --exec-path`, trimmed; undefined when git is missing or fails
   exists(path: string): boolean;
