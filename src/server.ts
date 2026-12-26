@@ -102,7 +102,7 @@ import { registerNestedRoute } from './server-nested.js';
 import { createWingetJobs, findWinget, isFound } from './machine-local-winget.js';
 import { registerInstallRoutes, type WingetHost } from './server-installs.js';
 import { createDistroInstalls } from './server-installs-distro.js';
-import { distroRefusal, type MachineRouteDeps, registerMachineRoutes } from './server-machines.js';
+import { distroRefusal, type MachineRouteDeps, nodeTeller, registerMachineRoutes } from './server-machines.js';
 import { registerRepoRoutes } from './server-repos.js';
 import { accessFor, gitlabSourceOf, type ReadAccess } from './read-model/access.js';
 import type { ReadModel, SyncKind } from './read-model/db.js';
@@ -175,8 +175,9 @@ import { createMachines } from './machines.js';
 import { helperBundle, lspMuxBundle } from './wsl/helper-install.js';
 import type { WslDeps } from './wsl/wsl-exe.js';
 import { wslHost } from './wsl/wsl-host.js';
-import { createIsStopped, type IsStopped } from './wsl/stopped.js';
+import { createIsStopped, type IsStopped, unlessHeld } from './wsl/stopped.js';
 import { wslFactory } from './wsl/wsl-machine.js';
+import { createHiveNodes, HIVE_NODE } from './wsl/hive-node.js';
 import { type MachineFor, type Machines, pathsOf } from './machine.js';
 import { killStray, runTmpDir, withoutHiveEnv, writePrompt } from './spawn.js';
 import { launchInternalPty } from './spawn-internal.js';
@@ -191,6 +192,7 @@ import { isTranscriptIn, isTranscriptPath, isWorkerTranscript, type TranscriptTu
 import { createViewStore, readViewState } from './view-store.js';
 import {
   CONSOLE_LINES_DEFAULT, GITHUB_AUTHS, isLeaving, LOCAL_MACHINE, MAX_CONCURRENT_MAX, NEW_SOURCE_EPICS, SWITCH_AT_DEFAULT,
+  WSL_MACHINE_PREFIX,
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
@@ -220,6 +222,7 @@ const FORBIDDEN_SECRET_MESSAGE = 'segredo inválido';
 const SIGNAL_MESSAGE = `signal must be one of: ${SIGNALS.join(', ')}`;
 const ARMED_MESSAGE = 'armed must be true or false';
 const ON_MESSAGE = 'on must be a boolean';
+const FAILED_STARTS: readonly string[] = ['spawnFailed', 'stageCommandsRefused', 'evaluateBroken'] satisfies HiveEvent['type'][]; // why a run never got to work; dropped once the Hive is closing (#1314)
 const TURN_END_EVENTS: readonly string[] = ['Stop', 'StopFailure', 'SessionEnd']; // the only stable points to read a transcript; a failed turn's tokens count too (#805)
 
 export type SourceFactory = (spec: SourceSpec, items?: ItemStore) => Source; // one entry's spec (#180); items: the read model's store, when there is one (#190)
@@ -425,12 +428,16 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
   // wsl.exe and its runner, the server's: the distros' machines on win32 (#945) and GET /machines' listing (#946) share them
   const wslDeps: WslDeps = { command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), env: process.env };
-  const isStopped = deps.isStopped ?? createIsStopped({ platform: process.platform, wsl: wslDeps }); // #1320
+  // #1314: the Hive's own Node for a distro without one: one archive for every distro. Nothing is read or fetched until a distro needs it
+  let tellNode = (_machine: MachineId): void => undefined; // set with machineDeps below
+  const nodes = createHiveNodes({ home, pin: HIVE_NODE, onNode: (machine) => tellNode(machine), log: (line) => log.info(line) });
+  const isStopped = unlessHeld(deps.isStopped ?? createIsStopped({ platform: process.platform, wsl: wslDeps }), nodes.stateOf); // #1320, #1314
   // #945: a distro's machine on win32 only; every process dependency is the server's, the env lent is the chosen login's (#961, #1329), and the
   // shims and the language are read at each start from the live config
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
+    hiveNodes: nodes, isUsed: (distro) => live?.runtime.config.comb.workspaces.some((w) => w.machine === `${WSL_MACHINE_PREFIX}${distro}`) ?? false,
     claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
     editor: () => live?.runtime.config.editor, lspMuxFile: lspMuxBundle(), // #1348: read before each agent run
     shimWords: () => (live === undefined ? [] : shimWords(live.runtime.config, 'linux')), plugins: pluginRender, host: localMachine, ptys,
@@ -710,6 +717,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   // other dispatch (a nested exit, a background one, a later one) carries it
   async function dispatch(event: HiveEvent, size?: TerminalSize): Promise<Effect[]> {
     if (!live) return [];
+    // #1314: a Quit ends what a start waits for. That is no failure of the run: recorded as one, the next boot would not resume it (#283)
+    if (closing && FAILED_STARTS.includes(event.type)) { log.info(`${event.type} dropped: closing`); return []; }
     log.debug(describeEvent(event));
     const prev = live.state;
     const result = reduce(prev, event);
@@ -1665,7 +1674,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const stopServer: LspHost['stopServer'] = (id, machine) => lsp.stopServer(id, machine);
   const editors = createEditorMachines({
     local: { home, refusal: (target) => installRefusal(localMachine, target, effectiveLanguage(), { platform: process.platform, env: process.env }) }, stopServer,
-    machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage }, machine), onState: notifyEditorInstall,
+    machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage, stateOf: nodes.stateOf }, machine), onState: notifyEditorInstall,
   });
   registerEditorInstallRoutes(app, { home, editors, stopServer });
 
@@ -1722,10 +1731,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   // GET /machines (#946, #1324) and POST /tools/check (#657): also in setup mode, for the Settings field of #933 and the tour
   const machineDeps: MachineRouteDeps = {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
-    ghOf,
+    ghOf, stateOf: nodes.stateOf, forget: nodes.forget,
     language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
   };
   registerMachineRoutes(app, machineDeps);
+  const teller = nodeTeller({ machines: machineDeps, isClosing: () => closing, send: notifyMachines, fail: (line) => log.error(line) });
+  tellNode = (machine) => void teller(machine); // #1314: the machines card changes by itself
   registerInstallRoutes(app, { platform: wingetHost.platform, jobs: installs, language: () => effectiveLanguage() }); // #1337: in setup mode too, as GET /machines
   // GET, POST and DELETE /machines/wsl:<distro>/installs (#1338): also in setup mode. On the daemon's host, outside the pool: no State holds them
   const distroInstalls = createDistroInstalls({ machines: machineDeps, ptys, hostCwd: home, onRead: notifyMachines, log });
@@ -1863,6 +1874,7 @@ export function createServer(deps: ServerDeps): HiveServer {
 
   async function close(reason = 'close'): Promise<void> {
     closing = true;
+    nodes.close(); // #1314: before anything awaited, so a caller waiting for a download never holds the quit
     if (pollTimer) clearInterval(pollTimer);
     if (planLimitsTimer) clearInterval(planLimitsTimer);
     evaluator.abortAll(); // #877: a Quit ignores what its aborts cause (cleanStop)

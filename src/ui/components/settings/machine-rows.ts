@@ -1,5 +1,5 @@
 // The machines card's content (#1340), from the one answer of GET /machines and the saved workspaces. Pure: machine-copy.ts words it.
-import { distroOf, type MachineProblem } from '@/lib/machines';
+import { distroOf, type MachineProblem, nodeProblem } from '@/lib/machines';
 import { type HostFacts, LOCAL_MACHINE, type MachineId, type MachineLack, type MachineStatus, type Workspace } from '../../../types.js';
 
 export type SavedWorkspace = Pick<Workspace, 'name' | 'machine'>;
@@ -9,6 +9,7 @@ export interface MachineBlock {
   workspaces: readonly string[]; // the saved ones that run there
   isDefault: boolean;
   versions: readonly { name: string; version?: string }[]; // what was found
+  hiveNode?: string; // the version of the Hive's own Node, when the helper runs on it (#1314)
   line?: MachineProblem;
   lacks: readonly MachineLack[];
 }
@@ -30,6 +31,8 @@ function lineOf({ id, status, tools }: MachineStatus): MachineProblem | undefine
   if (id === LOCAL_MACHINE) return undefined;
   const distro = distroOf(id);
   if (status === 'stopped') return { key: 'settings.machines.stopped', vars: { distro } };
+  const ofNode = nodeProblem(status, distro);
+  if (ofNode !== undefined) return ofNode;
   if (!READ.includes(status)) return { key: 'machine.status.unreachable', vars: { distro, reason: status } };
   return status === 'ready' && tools === undefined ? { key: 'settings.machines.unread', vars: {} } : undefined;
 }
@@ -40,7 +43,7 @@ export function blocksOf({ machines, host }: { machines: readonly MachineStatus[
   const blocks = machines.filter(isShown).map((m): MachineBlock => ({
     id: m.id, workspaces: workspaces.filter((w) => w.machine === m.id).map((w) => w.name),
     isDefault: m.id !== LOCAL_MACHINE && distroOf(m.id) === host.defaultDistro,
-    versions: versionsOf(m), line: lineOf(m), lacks: m.lacks,
+    versions: versionsOf(m), hiveNode: m.hiveNode, line: lineOf(m), lacks: m.lacks,
   }));
   return { blocks, unused: machines.filter((m) => !isShown(m)).map((m) => distroOf(m.id)) };
 }

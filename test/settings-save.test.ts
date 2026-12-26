@@ -240,3 +240,14 @@ test('workspaceRenamesRefusal names the first problem of the map, takes a swap, 
   assert.equal(workspaceRenamesRefusal({ nope: 'x' }, rows('x'), undefined), undefined, 'no saved file: ignored');
   for (const sent of ['x', [null], [{ name: 3 }]]) assert.equal(workspaceRenamesRefusal({ nope: 'x' }, sent, ['hive']), undefined, 'the parser names a malformed list');
 });
+
+test('a save waits for the distro of a workspace it adds, and not for one it leaves as it was (#1314)', async () => {
+  let waits = 0;
+  const distro = { ...fakeWsl('X', { fs: { realpath: slashless } }), whenReady: async () => { waits += 1; } };
+  const machineFor: MachineFor = (w) => (w.machine === 'wsl:X' ? distro : host);
+  const next = configOf([at('site', '/home/u/r', 'wsl:X')]);
+  assert.equal(await workspacesRefusal(next, machineFor, { config: next, state: initialState(0) }), undefined);
+  assert.equal(waits, 0);
+  assert.equal(await workspacesRefusal(next, machineFor, { config: configOf([]), state: initialState(0) }), undefined);
+  assert.equal(waits, 1);
+});

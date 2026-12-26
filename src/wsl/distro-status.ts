@@ -21,8 +21,9 @@ export const AGENT_UNAVAILABLE = 'agent_unavailable';
 export const AGENT_LOGGED_OUT = 'agent_logged_out';
 const ROOT = '/'; // a distro's disk always has it: the stat only waits for the helper (decision 6)
 
-/** A distro's machine as the registry builds it (#945): the last hello's WSL version, and what it has now (#1324). Any other machine has neither. */
-export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null; readTools?(): Promise<DistroTools | undefined> };
+/** A distro's machine as the registry builds it (#945): the last hello's WSL version, the version of the Hive's Node it runs on (#1314), and
+ *  what it has now (#1324). Any other machine has none of them. */
+export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null; hiveNode?(): string | undefined; readTools?(): Promise<DistroTools | undefined> };
 /** A chosen account skips its own agent's login check only: Claude's says nothing of Codex's (#1331), nor of the gh login Copilot runs on (#1332). */
 export interface AgentCheck { language: Language; skipClaudeLogin: boolean; skipCopilotLogin: boolean }
 export interface AgentRefusal { message: string; code: typeof AGENT_UNAVAILABLE | typeof AGENT_LOGGED_OUT; agent: AgentId; machine: MachineId }
@@ -117,7 +118,8 @@ export async function distroStatus(machine: VersionedMachine, checks: LoginCheck
   const wslVersion = machine.wslVersion?.() ?? null;
   if (refused !== undefined) return { id: machine.id, status: refused.reason ?? HELPER_FAILED, wslVersion, ...found };
   const has = { agents: machine.info().agents, ...found };
-  return { id: machine.id, status: READY, wslVersion, ...has, logins: await loginsOf(machine, has, checks) };
+  const hiveNode = machine.hiveNode?.();
+  return { id: machine.id, status: READY, wslVersion, ...(hiveNode === undefined ? {} : { hiveNode }), ...has, logins: await loginsOf(machine, has, checks) };
 }
 
 /** Why `agent` cannot run on `machine` (decisions 7 to 9), or undefined. Called after a call that waited for a distro's helper (decision 6),

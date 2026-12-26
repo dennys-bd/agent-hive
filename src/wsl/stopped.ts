@@ -1,5 +1,6 @@
 // Whether a machine is a stopped distro (#1320), read from wsl.exe's listings alone: a call on the distro would wake it.
 import { type MachineId, WSL_MACHINE_PREFIX } from '../types.js';
+import type { NodeStore } from './hive-node.js';
 import { listDistros, type WslDeps } from './wsl-exe.js';
 
 export const STOPPED = 'stopped'; // #946, decision 1: a distro wsl.exe does not list as running
@@ -14,3 +15,8 @@ export const createIsStopped = ({ platform, wsl }: { platform: NodeJS.Platform; 
   const [installed, running] = await Promise.all([listDistros(wsl), listDistros(wsl, { running: true })]);
   return installed.includes(distro) && !running.includes(distro);
 };
+
+/** False for a distro the store holds something of (#1314): a start during its Node's download waits, and one after a failure tries again,
+ *  in place of being refused as stopped. */
+export const unlessHeld = (isStopped: IsStopped, stateOf: NodeStore['stateOf']): IsStopped => async (machine) =>
+  stateOf(machine) === undefined && isStopped(machine);

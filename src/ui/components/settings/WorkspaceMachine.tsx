@@ -105,7 +105,7 @@ function lackLines(row: WorkspaceDraft, machines: readonly MachineStatus[], fact
   if (id !== LOCAL_MACHINE && machine === undefined) return [<Line key="missing" tone="bad">{t('settings.workspaces.machineMissing', { distro: distroOf(id) })}</Line>];
   if (id !== LOCAL_MACHINE) {
     return machineProblems(machine).map((p) => (
-      <Line key={`${p.key} ${p.vars.agent ?? ''}`} tone="bad">
+      <Line key={`${p.key} ${p.vars.agent ?? ''}`} tone={p.isNote ? 'plain' : 'bad'}>
         {t(p.key, p.vars)}{p.isNode && <> · <NodeInstall key={id} machine={id} /></>}
       </Line>
     ));

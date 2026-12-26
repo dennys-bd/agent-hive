@@ -36,6 +36,19 @@ export async function machineRefusal(machine: Pick<Machine, 'id' | 'fs'>, path: 
   }
 }
 
+/** machineRefusal for what a person or a run asked for (#1314): waits for the Node the Hive is bringing to the distro, or brings it. A wait
+ *  that fails is the refusal, with no second try. A read that only shows something never comes here. */
+export async function waitRefusal(machine: Pick<Machine, 'id' | 'fs' | 'whenReady'>, path: string): Promise<Refusal | undefined> {
+  try {
+    await machine.whenReady?.();
+  } catch (err) {
+    const refusal = unavailableRefusal(err, machine.id);
+    if (refusal === undefined) throw err;
+    return refusal;
+  }
+  return machineRefusal(machine, path);
+}
+
 /** One workspace's share of a read over many (#932): a workspace whose machine is unavailable answers `none`, never the whole answer's
  *  failure. `work` is a thunk so a sync throw (an unavailable machine's info()) is caught too. */
 export async function whenAvailable<T>(work: () => Promise<T>, none: T): Promise<T> {

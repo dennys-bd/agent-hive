@@ -200,3 +200,9 @@ test('runRefusal: a machine that cannot run refuses with its line before any age
   assert.equal(await runRefusal('codex', { machine: fakeWsl('X', { agents: NO_CODEX }), ...place }), 'agent codex is not available on wsl:X');
   assert.equal(await runRefusal('claude', { machine: distro('in'), ...place }), undefined);
 });
+
+test('distroStatus: a ready distro whose helper runs on the Hive\'s Node says which version (#1314)', async () => {
+  const machine = distro('in');
+  assert.equal((await distroStatus({ ...machine, hiveNode: () => '24.22.3' }, CHECKS)).hiveNode, '24.22.3');
+  assert.ok(!('hiveNode' in (await distroStatus({ ...machine, hiveNode: () => undefined }, CHECKS))));
+});

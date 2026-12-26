@@ -12,16 +12,17 @@ import { type AgentId, type EditorConfig, type Language, WSL_MACHINE_PREFIX } fr
 import { distroPluginDir, prepareDistroHome, syncDistroHooks } from './distro-home.js';
 import { distroLsp, muxCopy } from './distro-lsp.js';
 import { type DistroTools, readDistroTools } from './distro-tools.js';
-import { BUNDLE_MAX, HELPER_FAILED, helperHash, installHelper, probeHelper, type SpawnChild, startReason, unavailable } from './helper-install.js';
+import { BUNDLE_MAX, CLOSED, HELPER_FAILED, helperHash, installHelper, probeHelper, type RunProbe, type SpawnChild, startReason, unavailable } from './helper-install.js';
 import { type HelperLink, startLink } from './helper-link.js';
+import type { NodeStore } from './hive-node.js';
 import type { HelperHello } from './helper-main.js';
+import { createMachineNode, type MachineNode } from './machine-node.js';
 import { stableFs } from './stable-fs.js';
 import { type RunFile, wslExec } from './wsl-exe.js';
 import { createWslPty } from './wsl-pty.js';
 
 export const HELLO_TIMEOUT_MS = 30_000; // the probe, the install and the hello together: a cold distro's boot is the one wait the machine owns
 export const STARTING = 'starting'; // info() before the first hello
-export const CLOSED = 'closed'; // any call after close()
 const GH_TOKEN = 'GH_TOKEN';
 
 export interface WslMachineDeps {
@@ -31,6 +32,8 @@ export interface WslMachineDeps {
   env: NodeJS.ProcessEnv; // the host's: what wsl.exe itself starts with
   helperFile: string; // the packaged dist/wsl-helper.mjs, read on the host
   node: string; // the distro's node command, found on its login PATH
+  hiveNodes: NodeStore; // the server's one store (#1314): the archive, and each distro's job
+  isUsed(distro: string): boolean; // a saved workspace is on it, from the live config: only then does a call bring the Hive's Node
   hivePort(): number; // what the relay repeats a request against
   secret: string; // this boot's: hive.secret's header line and the MCP config
   shimWords(): readonly string[];
@@ -48,18 +51,21 @@ export interface WslMachineDeps {
 }
 
 /** A distro's machine (decision 14): close() is the quit's, after which every call rejects with closed. wslVersion() (#946): the last
- *  hello's, null before the first; GET /machines reads it after a call that waited for the helper. readTools() (#1324): what the distro has
- *  now, read without the helper and starting none; undefined when it could not be read. */
-export type WslMachine = Machine & { close(): void; wslVersion(): WslVersion; readTools(): Promise<DistroTools | undefined> };
+ *  hello's, null before the first; GET /machines reads it after a call that waited for the helper. hiveNode() (#1314): the version of the
+ *  Hive's own Node when the last helper runs on it. readTools() (#1324): what the distro has now, read without the helper and starting none;
+ *  undefined when it could not be read. */
+export type WslMachine = Machine & {
+  close(): void; wslVersion(): WslVersion; whenReady(): Promise<void>; hiveNode(): string | undefined; readTools(): Promise<DistroTools | undefined>;
+};
 
 type WslVersion = 1 | 2 | null;
-interface Live { link: HelperLink; machine: Machine; pty: MachinePty; info: MachineInfo; wslVersion: WslVersion }
+interface Live { link: HelperLink; machine: Machine; pty: MachinePty; info: MachineInfo; wslVersion: WslVersion; probe: RunProbe }
 interface Bundle { hash: string; bytes: Buffer }
-interface StartContext { id: string; deps: WslMachineDeps & { distro: string }; stable: Machine; closing: AbortSignal; bundle(): Promise<Bundle> }
+interface StartContext { id: string; deps: WslMachineDeps & { distro: string }; stable: Machine; closing: AbortSignal; node: MachineNode; bundle(): Promise<Bundle> }
 
 // After the hello (decision 10): the relay answered against the Hive's port, the Hive's folder rendered for the port the helper listens on,
 // and the distro's pty (#944) over that folder. The pty and the plugin copy get the stable machine: distro-home keys its queue by identity
-async function joined({ id, deps, stable }: StartContext, link: HelperLink, hello: HelperHello): Promise<Live> {
+async function joined({ id, deps, stable }: StartContext, link: HelperLink, hello: HelperHello, probe: RunProbe): Promise<Live> {
   answerRelay(link.mux, { port: deps.hivePort() });
   const machine = createMuxMachine(link.mux, { id, pty: stable.pty, info: hello.info });
   const secretLine = `x-hive-secret: ${deps.secret}`;
@@ -72,13 +78,14 @@ async function joined({ id, deps, stable }: StartContext, link: HelperLink, hell
     return distroPluginDir(stable, deps.host, deps.plugins, workspace, agent);
   };
   const muxFile = muxCopy(stable, deps.host, deps.lspMuxFile); // per helper start, so an updated Hive's mux replaces the older copy
+  const hiveNode = (): string | undefined => (probe.isHiveNode ? probe.node : undefined);
   const pty = createWslPty({
     command: deps.command, distro: deps.distro, machine: stable, ptys: deps.ptys, home, relayPort: hello.relayPort, secret: deps.secret,
-    pluginDir, lsp: (run) => distroLsp({ machine: stable, editor: deps.editor, muxFile, log: deps.log }, run), hostEnv: deps.env, hostCwd: deps.hostCwd,
+    pluginDir, lsp: (run) => distroLsp({ machine: stable, editor: deps.editor, muxFile, log: deps.log, hiveNode }, run), hostEnv: deps.env, hostCwd: deps.hostCwd,
   });
   // the hello crosses a pipe: anything but 1 or 2 is no version the page can show
   const wslVersion = hello.wslVersion === 1 || hello.wslVersion === 2 ? hello.wslVersion : null;
-  return { link, machine, pty, info: hello.info, wslVersion };
+  return { link, machine, pty, info: hello.info, wslVersion, probe };
 }
 
 // Probe, install and hello under one timeout, which close() also ends; each step is one wsl.exe call, so a failure names its step
@@ -86,15 +93,16 @@ async function startLive(ctx: StartContext): Promise<Live> {
   const { id, deps } = ctx;
   const signal = AbortSignal.any([ctx.closing, AbortSignal.timeout(deps.helloTimeoutMs ?? HELLO_TIMEOUT_MS)]);
   const { hash, bytes } = await ctx.bundle();
-  const probe = await probeHelper(wslExec(deps, deps.distro), deps.node, hash, signal);
+  const probe = await probeHelper(wslExec(deps, deps.distro), deps.node, hash, deps.hiveNodes.pin.version, signal);
   if ('reason' in probe) throw unavailable(id, probe.reason);
+  if ('bring' in probe) throw unavailable(id, ctx.node.missing(probe));
   if (!probe.isInstalled) {
     await installHelper(deps, probe.folder, hash, bytes, signal).catch((err: unknown) => { throw unavailable(id, startReason(err), err); });
   }
-  const link = startLink(deps, id, probe.folder, hash, signal);
+  const link = startLink({ ...deps, node: probe.node }, id, probe.folder, hash, signal);
   const hello = await link.hello;
   try {
-    return await joined(ctx, link, hello);
+    return await joined(ctx, link, hello, probe);
   } catch (err) {
     link.stop();
     throw err;
@@ -192,6 +200,8 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
   let seen: DistroTools | undefined; // the last read's (#1324), over the hello's facts until a newer hello
   let starting: Promise<Live> | undefined;
   let bundle: Promise<Bundle> | undefined;
+  const node = createMachineNode({ id, install: { ...deps, distro }, store: deps.hiveNodes, isUsed: () => deps.isUsed(distro), closing: closing.signal, log: deps.log });
+  let lastProbe: RunProbe | undefined;
   // the hash is read once per machine (decision 8); a read that failed is read again by the next start
   const readBundle = (): Promise<Bundle> => {
     bundle ??= deps.host.fs.readFile(deps.helperFile, { maxBytes: BUNDLE_MAX }).then((bytes) => ({ hash: helperHash(bytes), bytes }));
@@ -206,6 +216,8 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
     current = live;
     lastInfo = live.info;
     lastVersion = live.wslVersion;
+    lastProbe = live.probe;
+    node.started(live.probe);
     seen = undefined; // the new helper looked just now
     return live;
   };
@@ -216,7 +228,9 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
   const ready = (): Promise<Live> => {
     if (closing.signal.aborted) return Promise.reject(unavailable(id, CLOSED));
     if (current !== undefined && !current.link.isEnded()) return Promise.resolve(current);
-    starting ??= startLive({ id, deps: { ...deps, distro }, stable, closing: closing.signal, bundle: readBundle }).then(adopt, drop);
+    const held = node.held(); // #1314: its Node is on its way, or could not be brought: nothing is probed
+    if (held !== undefined) return Promise.reject(unavailable(id, held));
+    starting ??= startLive({ id, deps: { ...deps, distro }, stable, closing: closing.signal, node, bundle: readBundle }).then(adopt, drop);
     return starting;
   };
   const stable: WslMachine = {
@@ -229,6 +243,8 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
       throw unavailable(id, STARTING);
     },
     wslVersion: () => lastVersion, // never starts the helper: a caller that needs it fresh makes a call first (#946 decision 6)
+    whenReady: () => node.whenReady(ready),
+    hiveNode: () => (lastProbe?.isHiveNode ? lastProbe.nodeVersion : undefined),
     readTools: async () => {
       if (closing.signal.aborted) return undefined;
       const read = await readDistroTools(wslExec(deps, distro));

@@ -3,7 +3,7 @@
 import { machineQuery } from './config-machines.js';
 import { LANGUAGES } from './language.js';
 import type { MachineFor } from './machine.js';
-import { machineRefusal, unavailableRefusal } from './machines.js';
+import { unavailableRefusal, waitRefusal } from './machines.js';
 import type { Refusal } from './server-tasks.js';
 import { isNameMap, isRecord, workspaceRenamesRefusal } from './settings-save.js';
 import { type Language, type MachineId, type SettingsBody, type Workspace, WSL_MACHINE_PREFIX } from './types.js';
@@ -86,7 +86,7 @@ async function factsFor(path: string, machine: MachineId | undefined, isSaved: b
 async function atHome({ machine: id, path }: Place, machineFor: MachineFor): Promise<{ path: string } | { refusal: Refusal }> {
   if (distroOf(id) === undefined || !path.startsWith(HOME)) return { path };
   const machine = machineFor({ machine: id });
-  const refusal = await machineRefusal(machine, '/');
+  const refusal = await waitRefusal(machine, '/');
   if (refusal) return { refusal };
   try {
     return { path: machine.paths.join(machine.info().homedir, path.slice(HOME.length)) };

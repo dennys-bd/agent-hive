@@ -206,13 +206,16 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
       for (const line of await prepareNested(on, workspace, prepared, branch, activity.local === true, base.remote, run?.nested)) log.info(line); // #653, #450: before the setup, in its console run, each repo its row
       return prepared.path;
     };
-    if (activity.local) return ensure(machine);
     const controller = new AbortController();
     setups.set(ptyId, controller);
     try {
+      // #1314: the commands and evaluate runners come here with no refusal check before, so the wait for the distro's Node is here too
+      await machine.whenReady?.();
+      controller.signal.throwIfAborted(); // a Stop during that wait touches no worktree and no checkout
+      if (activity.local) return await ensure(machine);
       return await runTaskSetup(machine, { log, language: deps.language, dispatch, ptys, consoleStore, facts }, task, activity.id, workspace, taskDir(machine.paths, workspace.path, activity), ensure, { branch, base: shownBase(activity.base?.ref, base), signal: controller.signal }); // #390: the branch row's
     } catch (err) {
-      throw controller.signal.aborted ? err : withReused(err, reused); // a Stop is no failure the branch could explain
+      throw controller.signal.aborted || activity.local ? err : withReused(err, reused); // a Stop is no failure the branch could explain, and a checkout has no setup to fail
     } finally {
       setups.delete(ptyId);
     }
@@ -231,6 +234,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
       await dispatch({ type: 'spawnFailed', ptyId, message: launch.refusal });
       return;
     }
+    if (!isLive(ptyId)) return; // #1314: stopped while the launch waited for the distro's Node: no worktree
     const { agent } = launch; // the agent the reducer recorded on the worker (#925), a manual start's pick included (#290)
     const machine = machineFor(activity);
     let cwd: string;

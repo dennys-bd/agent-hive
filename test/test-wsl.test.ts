@@ -16,6 +16,7 @@ const PASSING = "import { test } from 'node:test';\ntest('wsl lane probe', () =>
 // A dist/-shaped tree: two lane tests, the lane's helper beside them, and a test of the other lanes
 const TREE: Readonly<Record<string, string>> = {
   'test/wsl-real/b.test.js': PASSING, 'test/wsl-real/a.test.js': PASSING, 'test/wsl-real/real-wsl.js': '', 'test/a.test.js': PASSING,
+  'test/wsl-real/bare/c.test.js': PASSING,
 };
 
 async function distRoot(t: TestContext, files: Readonly<Record<string, string>>): Promise<string> {
@@ -27,10 +28,10 @@ async function distRoot(t: TestContext, files: Readonly<Record<string, string>>)
   return root;
 }
 
-async function runLane(root: string, distro?: string): Promise<{ code: number | null; stderr: string }> {
+async function runLane(root: string, distro?: string, more: readonly string[] = []): Promise<{ code: number | null; stderr: string }> {
   // inherited, NODE_TEST_CONTEXT would make the inner node --test report to this run instead of running; HIVE_WSL_DISTRO is the case's own
   const { NODE_TEST_CONTEXT: _runner, HIVE_WSL_DISTRO: _distro, ...env } = process.env;
-  const child = spawn(process.execPath, [fileURLToPath(RUNNER), `--root=${root}`], {
+  const child = spawn(process.execPath, [fileURLToPath(RUNNER), `--root=${root}`, ...more], {
     env: distro === undefined ? env : { ...env, HIVE_WSL_DISTRO: distro }, stdio: ['ignore', 'ignore', 'pipe'],
   });
   let stderr = '';
@@ -65,4 +66,19 @@ test('with a distro and its tests the lane runs them under node --test and exits
   const root = await distRoot(t, TREE);
   const { code, stderr } = await runLane(root, 'Debian-13');
   assert.equal(code, 0, stderr);
+});
+
+test('--bare picks only the bare tests, and the plain run never does (#1314)', async (t) => {
+  const root = await distRoot(t, TREE);
+  assert.deepEqual(wslFiles(root, true), ['test/wsl-real/bare/c.test.js']);
+  assert.ok(!wslFiles(root).some((file) => file.includes('bare')));
+  const { code, stderr } = await runLane(root, 'Debian-13', ['--bare']);
+  assert.equal(code, 0, stderr);
+});
+
+test('--bare refuses an empty distro name and an empty selection, though the suite has tests (#1314)', async (t) => {
+  const root = await distRoot(t, { 'test/wsl-real/a.test.js': PASSING });
+  assert.equal((await runLane(root, '', ['--bare'])).stderr.trim(), 'test-wsl: HIVE_WSL_DISTRO is empty: the lane has no distro to test');
+  const { code, stderr } = await runLane(root, 'Debian-13', ['--bare']);
+  assert.deepEqual([code, stderr.trim()], [1, `test-wsl: no *.test.js under ${join(root, 'test', 'wsl-real', 'bare')}`]);
 });

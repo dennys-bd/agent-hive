@@ -20,6 +20,7 @@ const INSTALLS: readonly string[] = ['install', 'update']; // the actions the se
 
 function unreadText(reason: string): string {
   if (reason === 'stopped') return t('settings.install.stopped');
+  if (reason === 'node_downloading') return t('settings.install.nodeDownloading');
   return NO_NODE.includes(reason) ? t('settings.install.noNode') : t('settings.install.outOfReach');
 }
 

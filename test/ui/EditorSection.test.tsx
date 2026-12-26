@@ -390,3 +390,21 @@ test('one Git line at most: none for a lone Windows with WSL, and without WSL th
   expect(await screen.findByText('os servidores que vêm do npm e do go precisam do Git for Windows:')).toBeInTheDocument();
   expect(lines()).toHaveLength(1);
 });
+
+test('the banner says where the distro\'s Node is; check again after a failure asks for it again (#1314)', async () => {
+  openOn({ [THERE]: REFUSED('node_downloading') }, 'local', 'wsl:Ubuntu-24.04');
+  const coming = await screen.findByText(/o Hive está baixando o Node para Ubuntu-24.04: as tarefas iniciam quando terminar/);
+  expect(coming.closest('p')?.querySelector('svg')).toBeNull();
+  cleanup();
+  const { user, asked, bodies } = openOn({ [THERE]: REFUSED('node_failed') }, 'local', 'wsl:Ubuntu-24.04');
+  const failed = await screen.findByText(/não foi possível baixar o Node para Ubuntu-24.04: verifique de novo ou instale o Node 24 nela/);
+  expect(failed.closest('p')?.querySelector('svg')).not.toBeNull();
+  await user.click(screen.getByRole('button', { name: 'verificar de novo' }));
+  await waitFor(() => expect(asked.filter((route) => route === THERE)).toHaveLength(2));
+  expect(bodies[asked.indexOf('POST /tools/check')]).toEqual({ machine: 'wsl:Ubuntu-24.04' });
+  cleanup();
+  // the Hive's Node does not run there: the store remembers the distro's own reason, which a read alone would hear again
+  const old = openOn({ [THERE]: REFUSED('node_old') }, 'local', 'wsl:Ubuntu-24.04');
+  await old.user.click(await screen.findByRole('button', { name: 'verificar de novo' }));
+  await waitFor(() => expect(old.asked).toContain('POST /tools/check'));
+});

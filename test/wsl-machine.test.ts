@@ -1,75 +1,28 @@
-import { after, type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MachineError, type RunSpec } from '../src/machine.js';
-import { createPtyHost } from '../src/pty-host.js';
 import { EDITOR_DEFAULTS } from '../src/types.js';
 import { agentOnMachine } from '../src/wsl/distro-status.js';
 import { grepArgs, type GrepLine, runGrep } from '../src/server-search.js';
 import { wslVersionOf } from '../src/wsl/wsl-version.js';
-import { helperHash, INSTALL_LINE, PROBE_LINE } from '../src/wsl/helper-install.js';
+import { helperHash, INSTALL_LINE } from '../src/wsl/helper-install.js';
 import { SPAWN_LINE } from '../src/wsl/helper-link.js';
-import { createWslMachine, type WslMachine, type WslMachineDeps, wslFactory } from '../src/wsl/wsl-machine.js';
-import { buildHelperBundle, DISTRO, fakeWslDeps, MUTE_HELPER, ownPath, standIns } from './fake-distro.js';
-import { fakeMachine } from './fake-machine.js';
-import { fakePtys } from './fakes.js';
+import { createWslMachine, type WslMachine, wslFactory } from '../src/wsl/wsl-machine.js';
+import { DISTRO, MUTE_HELPER, ownPath, standIns } from './fake-distro.js';
 import { hear } from './hear-child.js';
 import { installRecord } from './memory-disk.js';
 import { POSIX_DISTRO_HOME } from './posix-only.js';
 import { tempDir } from './temp-dir.js';
+import { BUNDLE, probes, refusedWith, rig, rigDeps, spawnedWith, TOKEN } from './wsl-machine-rig.js';
 
-const BUNDLE = await buildHelperBundle({ after });
-const TOKEN = 'fake-token-945';
-const SECRET = '0'.repeat(64); // hive.secret's header takes 64 hex characters
 const MUTE_TIMEOUT_MS = 3_000; // over the probe and the install on the slowest lane, so the wait that times out is the hello's
 const GH_SCRIPT = 'process.stdout.write((process.env.GH_TOKEN ?? "unset") + "|" + (process.env.PATH === undefined ? "no path" : "path"))\n';
 const PENDING_SCRIPT = 'process.stdin.on("end", () => process.exit(0)); process.stdin.resume();'; // ends with the helper, whose pipe it holds
 
-interface Rig {
-  deps: WslMachineDeps; home: string; folder: string; argv: string[][]; logs: string[];
-  children: { args: readonly string[]; child: ChildProcess }[]; fakePty: ReturnType<typeof fakePtys>;
-}
-
-// The machine's deps over the fake wsl.exe, with every argv it ran and every child and log line it made
-async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?: string): Promise<Rig> {
-  const distroHome = home ?? (await tempDir(t, 'wsl-distro-'));
-  const pluginFolder = await tempDir(t, 'wsl-plugin-'); // never distroHome: the copy takes dot entries (#1330), the Hive's own .config folder there included
-  const wsl = fakeWslDeps(distroHome);
-  const argv: string[][] = [];
-  const children: Rig['children'] = [];
-  const logs: string[] = [];
-  const fakePty = fakePtys();
-  const deps: WslMachineDeps = {
-    ...wsl,
-    run: (file, args, opts) => { argv.push([file, ...args]); return wsl.run(file, args, opts); },
-    spawn: (file, args, opts) => {
-      argv.push([file, ...args]);
-      const child = spawn(file, args, opts);
-      children.push({ args, child });
-      return child;
-    },
-    helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
-    editor: () => undefined, lspMuxFile: 'no-mux.mjs', // a run gets no language servers unless its test installs one (#1348)
-    plugins: { dir: () => pluginFolder }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
-    lend: async () => ({ GH_TOKEN: TOKEN }), log: (line) => logs.push(line), ...over,
-  };
-  return { deps, home: distroHome, folder: join(distroHome, '.config', 'agent-hive', 'wsl'), argv, children, logs, fakePty };
-}
-
-async function rig(t: TestContext, over: Partial<WslMachineDeps> = {}, home?: string): Promise<Rig & { machine: WslMachine }> {
-  const r = await rigDeps(t, over, home);
-  const machine = createWslMachine(DISTRO, r.deps);
-  t.after(() => machine.close());
-  return { ...r, machine };
-}
-
-const refusedWith = (reason: string) => (err: unknown): boolean =>
-  err instanceof MachineError && err.code === MachineError.UNAVAILABLE && err.reason === reason;
-const spawnedWith = (r: Rig, line: string): ChildProcess[] => r.children.filter((c) => c.args.includes(line)).map((c) => c.child);
-const probes = (r: Rig): number => r.argv.filter((a) => a.includes(PROBE_LINE)).length;
 const helperFiles = async (folder: string): Promise<string[]> => (await readdir(folder).catch(() => [])).filter((n) => n.startsWith('helper-'));
 const exitOf = (child: ChildProcess | undefined): Promise<void> =>
   child === undefined || child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve()));
@@ -93,19 +46,22 @@ test('the first call probes, installs the helper once in place of any other, sta
 
 test('a distro with no node rejects with node_missing, one with node 20 with node_old; neither copies the helper, and the next call probes again (#945)', async (t) => {
   const missing = await rig(t, { node: 'no-such-node-945' });
+  await ownPath(missing.home); // no uname there, so the Hive's Node is not for it (#1314)
   await assert.rejects(missing.machine.fs.stat(missing.home), refusedWith('node_missing'));
   await assert.rejects(missing.machine.exec('ls', []), refusedWith('node_missing'));
   assert.equal(probes(missing), 2, 'a failed start leaves nothing behind');
   const old = join(await tempDir(t, 'wsl-node-'), 'node');
-  await writeFile(old, '#!/bin/sh\necho 20.11.0\n');
+  await writeFile(old, '#!/bin/sh\necho own.version=20.11.0\n');
   await chmod(old, 0o755);
   const aged = await rig(t, { node: old });
+  await ownPath(aged.home);
   await assert.rejects(aged.machine.fs.stat(aged.home), refusedWith('node_old'));
   for (const r of [missing, aged]) assert.deepEqual([spawnedWith(r, INSTALL_LINE).length, await helperFiles(r.folder)], [0, []]);
 });
 
 test('a watch on a machine whose start fails reports the reason through onError, once, and no event (#945)', async (t) => {
   const r = await rig(t, { node: 'no-such-node-945' });
+  await ownPath(r.home);
   const errors = await new Promise<unknown[]>((resolve) => {
     const seen: unknown[] = [];
     r.machine.watch(r.home, { recursive: false }, () => assert.fail('no event'), (err) => { seen.push(err); resolve(seen); });
@@ -184,6 +140,7 @@ test('process as the first call starts the helper, and what was written before i
 
 test('a process on a machine whose start fails, or that is closed, is one error with the reason, then close (#1345)', async (t) => {
   const r = await rig(t, { node: 'no-such-node-945' });
+  await ownPath(r.home);
   const failed = hear(r.machine.process('x', [], { cwd: r.home, env: {} }));
   await failed.closed;
   assert.deepEqual(failed.events, [['error', 'machine_unavailable', 'node_missing'], ['close', null, null]]);
@@ -340,6 +297,7 @@ test('a plan sidebar switch changed after the helper started reaches the next ag
 
 test('a pty on a machine whose start fails rejects started with the reason, and its kill resolves (#945)', async (t) => {
   const r = await rig(t, { node: 'no-such-node-945' });
+  await ownPath(r.home);
   const handle = r.machine.pty.spawn(terminal('P947', r.home), HANDLERS);
   await assert.rejects(handle.started, refusedWith('node_missing'));
   await handle.kill();

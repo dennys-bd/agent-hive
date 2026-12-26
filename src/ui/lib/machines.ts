@@ -14,8 +14,9 @@ const LOCAL_ONLY: readonly MachineStatus[] = [{ id: LOCAL_MACHINE, status: 'read
 const AGENT = 'claude'; // the agent named on a distro with none at all, and the only one whose login is read
 const WINGET_INSTALLS = `/machines/${LOCAL_MACHINE}/installs`;
 
-/** A copy line of a distro's problems: its i18n key and params. isNode (#1327): the card adds how to install it. */
-export interface MachineProblem { key: MessageKey; vars: Record<string, string>; isNode?: true }
+/** A copy line of a distro's problems: its i18n key and params. isNode (#1327): the card adds how to install it. isNote (#1314): nothing is
+ *  wrong, so the line has no alert. */
+export interface MachineProblem { key: MessageKey; vars: Record<string, string>; isNode?: true; isNote?: true }
 
 export const distroOf = (id: MachineId): string => id.slice(WSL_MACHINE_PREFIX.length);
 
@@ -228,6 +229,14 @@ function missingAgents({ used, lacks, agents = [] }: MachineStatus): string[] {
 const isClaudeOut = ({ used, lacks, logins }: MachineStatus): boolean =>
   (used ? lacks.some((lack) => isBlocking(lack, 'login') && lack.what === AGENT) : logins?.claude?.loggedIn === false);
 
+/** What a distro's status says of the Hive's own Node (#1314); undefined for every other status. */
+export function nodeProblem(status: string, distro: string): MachineProblem | undefined {
+  const vars = { distro };
+  if (status === 'node_downloading') return { key: 'machine.status.nodeDownloading', vars, isNote: true };
+  if (status === 'node_needed') return { key: 'machine.status.nodeNeeded', vars, isNote: true };
+  return status === 'node_failed' ? { key: 'machine.status.nodeFailed', vars, isNode: true } : undefined;
+}
+
 /** What stops a worker on this distro, one line each; none for the local machine, an unlisted one, one that was not read (#1324) or a ready
  *  distro with nothing missing. */
 export function machineProblems(machine: MachineStatus | undefined): MachineProblem[] {
@@ -235,6 +244,8 @@ export function machineProblems(machine: MachineStatus | undefined): MachineProb
   const distro = distroOf(machine.id);
   if (machine.status === 'stopped') return [{ key: 'machine.status.stopped', vars: { distro } }];
   if (machine.status === 'node_missing' || machine.status === 'node_old') return [{ key: 'settings.workspaces.place.node', vars: { distro }, isNode: true }];
+  const ofNode = nodeProblem(machine.status, distro);
+  if (ofNode !== undefined) return [ofNode];
   if (machine.status !== 'ready') return [{ key: 'machine.status.unreachable' as const, vars: { distro, reason: machine.status } }];
   const hasNoGh = machine.tools?.some((tool) => tool.tool === 'gh' && !tool.available) ?? false;
   return [

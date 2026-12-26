@@ -3,7 +3,7 @@ import type { Express, Request, Response } from 'express';
 import { workspaceByName } from './config.js';
 import { machineQuery } from './config-machines.js';
 import { forkRepos, remotesOf, syncFork, workspaceBase } from './fork.js';
-import { machineRefusal } from './machines.js';
+import { waitRefusal } from './machines.js';
 import { refuse as refuseWith } from './server-tasks.js';
 import type { Config, ForkSyncAnswer, Workspace } from './types.js';
 import { gitOrWords, workspacePathProblem } from './worktree.js';
@@ -47,7 +47,7 @@ export function registerForkRoutes(app: Express, deps: ForkRouteDeps): void {
     if (!workspace) return refuse(res, HTTP_NOT_FOUND, UNKNOWN_WORKSPACE_MESSAGE);
     if (!workspace.fork || workspace.fork.pr === 'original' || workspace.fork.sync !== 'manual') return refuse(res, HTTP_CONFLICT, NOT_MANUAL_MESSAGE);
     const machine = deps.machineFor(workspace); // #932: the clone is on the workspace's machine
-    const unavailable = await machineRefusal(machine, workspace.path);
+    const unavailable = await waitRefusal(machine, workspace.path);
     if (unavailable) return refuseWith(res, unavailable);
     res.json(await manualSync(machine, workspace, live.runtime.config)); // syncFork never throws: gh's refusal is its error
   });
@@ -58,7 +58,7 @@ export function registerForkRoutes(app: Express, deps: ForkRouteDeps): void {
     if (id === undefined) return refuse(res, HTTP_BAD_REQUEST, MACHINE_MESSAGE);
     if (typeof path !== 'string') return refuse(res, HTTP_BAD_REQUEST, PATH_MESSAGE);
     const machine = deps.machineFor({ machine: id });
-    const unavailable = await machineRefusal(machine, path);
+    const unavailable = await waitRefusal(machine, path);
     if (unavailable) return refuseWith(res, unavailable);
     const problem = await workspacePathProblem(machine, path);
     if (problem) return refuse(res, HTTP_BAD_REQUEST, problem);

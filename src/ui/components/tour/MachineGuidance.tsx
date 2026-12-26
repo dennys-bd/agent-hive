@@ -1,15 +1,16 @@
 // How to install what one machine lacks, on the tour's first step (#1343): the command its installs route answers (#1337, #1338), shown as text
 // for the user to copy, and the tool's page. A distro that was not read says why instead.
+import { CircleAlertIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { GIT_FOR_WINDOWS_URL } from '../../../git-for-windows';
-import { LOCAL_MACHINE, type MachineStatus } from '../../../types';
+import { LOCAL_MACHINE, type MachineLack, type MachineStatus } from '../../../types';
 import { WINGET } from '../../../winget';
 import { nameOf, shownLack } from '@/components/tour/tool-rows';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import { getJson } from '@/lib/api';
 import type { ToolId } from '@/lib/machine-facts';
-import { distroOf, machineProblems } from '@/lib/machines';
+import { distroOf, type MachineProblem, machineProblems, nodeProblem } from '@/lib/machines';
 import { toast } from '@/lib/toast';
 
 interface Install { tool: ToolId; command?: string } // what both routes answer of a tool
@@ -53,12 +54,23 @@ function toolName(id: ToolId, isLocal: boolean): string {
   return isLocal && id === 'git' ? WINGET.git.name : nameOf(id);
 }
 
-function textOf(machine: MachineStatus, id: ToolId, { isOnly, hasCommand }: { isOnly: boolean; hasCommand: boolean }): string {
+const NEEDS_OWN: readonly string[] = ['node_missing', 'node_old', 'node_failed']; // the helper runs on the distro's own Node or not at all (#1314)
+
+function textOf(machine: MachineStatus, { what, level }: MachineLack, { isOnly, hasCommand }: { isOnly: boolean; hasCommand: boolean }): string {
   const isLocal = machine.id === LOCAL_MACHINE;
-  const name = toolName(id, isLocal);
-  if (isOnly) return t(id === 'git' ? 'tour.tools.install.git' : 'tour.tools.install', { name });
+  const name = toolName(what, isLocal);
+  if (isOnly) return t(what === 'git' ? 'tour.tools.install.git' : 'tour.tools.install', { name });
   if (isLocal) return t('tour.tools.install.windows', { name });
-  return t(hasCommand ? 'tour.tools.install.distroCommand' : 'tour.tools.install.distro', { distro: distroOf(machine.id), name });
+  const distro = distroOf(machine.id);
+  if (what === 'node' && level === 'optional' && !NEEDS_OWN.includes(machine.status)) return t('tour.tools.install.nodeNpm', { distro, name });
+  return t(hasCommand ? 'tour.tools.install.distroCommand' : 'tour.tools.install.distro', { distro, name });
+}
+
+// Where the distro's Node is (#1314); a failure has the alert
+function NodeLine({ problem }: { problem: MachineProblem }) {
+  const text = t(problem.key, problem.vars);
+  if (problem.isNote) return <p className="text-xs">{text}</p>;
+  return <p className="flex items-start gap-1.5 text-xs"><CircleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-destructive" /><span>{text}</span></p>;
 }
 
 interface MachineGuidanceProps { machine: MachineStatus; hasWinget: boolean; isOnly?: boolean } // isOnly: the one list, which names no machine
@@ -68,10 +80,18 @@ export function MachineGuidance({ machine, hasWinget, isOnly = false }: MachineG
   const isLocal = machine.id === LOCAL_MACHINE;
   const canRun = !isLocal || hasWinget; // the Windows commands are winget's
   const installs = useInstalls(machine, lack !== undefined && canRun);
+  const ofNode = isLocal ? undefined : nodeProblem(machine.status, distroOf(machine.id));
+  const line = ofNode && <NodeLine problem={ofNode} />;
   if (lack === undefined) {
+    if (line !== undefined) return line;
     if (machine.tools !== undefined || machine.agents !== undefined) return null;
     return machineProblems(machine).map(({ key, vars }) => <p key={key} className="text-xs">{t(key, vars)}</p>);
   }
   const command = canRun ? installs.find((install) => install.tool === lack.what)?.command : undefined;
-  return <InstallBlock text={textOf(machine, lack.what, { isOnly, hasCommand: command !== undefined })} command={command} url={isLocal || command === undefined ? lack.url : undefined} />;
+  return (
+    <>
+      {line}
+      <InstallBlock text={textOf(machine, lack, { isOnly, hasCommand: command !== undefined })} command={command} url={isLocal || command === undefined ? lack.url : undefined} />
+    </>
+  );
 }
