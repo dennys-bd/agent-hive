@@ -7,7 +7,7 @@ import { ALL_AGENTS } from '../src/agents.js';
 import { createDetected } from '../src/detected.js';
 import type { GhToken } from '../src/github-token.js';
 import { createMachines, unavailableMachine } from '../src/machines.js';
-import { type MachineRouteDeps, registerMachineRoutes } from '../src/server-machines.js';
+import { type MachineRouteDeps, machinesAnswer, registerMachineRoutes } from '../src/server-machines.js';
 import { TOOL_PAGES } from '../src/tool-pages.js';
 import type { AccountsConfig, AgentAvailability, Config, Exec, MachinesAnswer, MachineStatus, MachineTool, ToolAvailability } from '../src/types.js';
 import type { VersionedMachine } from '../src/wsl/distro-status.js';
@@ -35,18 +35,21 @@ const NO_WSL = wslWith({}, ['/no/such/wsl.exe']);
 const configOn = (machines: string[], accounts: AccountsConfig = {}): Config =>
   ({ accounts, defaultAgent: 'claude', comb: { workspaces: machines.map((machine) => ({ machine })), flows: [{ name: 'f', stages: [{ name: 's', prompt: 'x' }], transitions: [] }] } }) as unknown as Config;
 
-interface Over { platform?: NodeJS.Platform; wsl?: WslDeps; config?: Config; gh?: Partial<GhToken>; local?: Parameters<typeof fakeMachine>[0]; reads?: Record<string, DistroTools | undefined>; winget?: boolean }
-interface Rig { deps: MachineRouteDeps; built: string[]; asked: string[]; calls: string[]; reads: string[]; invalidated: string[]; detections: string[] }
+interface Over { platform?: NodeJS.Platform; wsl?: WslDeps; config?: Config; gh?: Partial<GhToken>; local?: Parameters<typeof fakeMachine>[0]; reads?: Record<string, DistroTools | undefined>; winget?: boolean; held?: Record<string, string> }
+interface Rig { deps: MachineRouteDeps; built: string[]; asked: string[]; calls: string[]; reads: string[]; invalidated: string[]; detections: string[]; forgotten: string[] }
 
 // The registry on win32 (every lane runs it): A is a ready distro whose claude is logged in, any other one whose node is old. `built`: every
 // distro whose machine was made, and `asked`: every machine whose gh holder was, the only ways a call could reach one. Nothing here runs a CLI
-function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local, reads = {}, winget = true }: Over = {}): Rig {
+function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local, reads = {}, winget = true, held = {} }: Over = {}): Rig {
   const built: string[] = [];
   const asked: string[] = [];
   const calls: string[] = [];
   const read: string[] = [];
   const invalidated: string[] = [];
   const detections: string[] = [];
+  const states = new Map(Object.entries(held));
+  const forgotten: string[] = [];
+  const store = { stateOf: (id: string) => states.get(id), forget: (id: string) => { forgotten.push(id); if (states.get(id) !== 'node_downloading') states.delete(id); } };
   const execOf = (id: string): Exec => async (file) => {
     calls.push(`${id} ${file}`);
     return { stdout: file === 'claude' ? '{"loggedIn": true}' : '' };
@@ -69,7 +72,7 @@ function rig({ platform = 'win32', wsl = wslWith(THREE), config, gh = {}, local,
     asked.push(id);
     return { token: async () => 'a-token', login: async () => `gh-of-${id}`, invalidate: () => { invalidated.push(id); }, ...gh };
   };
-  return { deps: { machines, platform, wsl, config: () => config, detected: fixedDetected(LOCAL_AGENTS, LOCAL_TOOLS), ghOf, language: () => 'en', onDetected: async () => { detections.push('detected'); }, hasWinget: () => winget }, built, asked, calls, reads: read, invalidated, detections };
+  return { deps: { machines, platform, wsl, config: () => config, detected: fixedDetected(LOCAL_AGENTS, LOCAL_TOOLS), ghOf, language: () => 'en', onDetected: async () => { detections.push('detected'); }, hasWinget: () => winget, ...store }, built, asked, calls, reads: read, invalidated, detections, forgotten };
 }
 
 async function serve(t: TestContext, deps: MachineRouteDeps): Promise<string> {
@@ -223,4 +226,37 @@ test('POST /tools/check off win32: local is a plain check, a distro is not found
   const r = rig({ platform: 'darwin', wsl: NO_WSL, config: configOn(['local']) });
   assert.deepEqual(rowsOf(await check(t, r.deps, { machine: 'local' })), [{ ...LOCAL, used: true }]);
   assert.equal((await check(t, r.deps, { machine: 'wsl:A' })).status, 404);
+});
+
+const statusOf = (rows: MachineStatus[], id: string): string | undefined => rows.find((m) => m.id === id)?.status;
+
+test('a stopped distro shows what the store holds of it, and is not read (#1314)', async (t) => {
+  for (const state of ['node_downloading', 'node_failed']) {
+    const r = rig({ config: configOn(['wsl:C']), held: { 'wsl:C': state } });
+    assert.equal(statusOf(await listed(t, r.deps), 'wsl:C'), state);
+    assert.deepEqual([r.built, r.forgotten], [[], []], 'a listing wakes nothing and forgets nothing');
+  }
+});
+
+test('a running distro with something held is read, and its tools listed (#1314)', async (t) => {
+  const r = rig({ config: configOn(['wsl:B']), held: { 'wsl:B': 'node_downloading' } });
+  const row = (await listed(t, r.deps)).find((m) => m.id === 'wsl:B');
+  assert.deepEqual([row?.tools, r.reads, r.forgotten], [TOOLS_20, ['B'], []]);
+});
+
+test('a check forgets a failure and reads the distro though it is stopped; a running download is left alone (#1314)', async (t) => {
+  const failed = rig({ config: configOn(['wsl:C']), held: { 'wsl:C': 'node_failed' } });
+  await check(t, failed.deps, { machine: 'wsl:C' });
+  assert.deepEqual([failed.forgotten, failed.reads], [['wsl:C'], ['C']]);
+  const running = rig({ config: configOn(['wsl:C']), held: { 'wsl:C': 'node_downloading' } });
+  const answer = await check(t, running.deps, { machine: 'wsl:C' });
+  assert.deepEqual([answer.status, statusOf(rowsOf(answer), 'wsl:C'), running.reads], [200, 'node_downloading', []], 'not refused as stopped');
+});
+
+test('what is held of a distro no workspace uses shows only when it is named (#1314)', async (t) => {
+  const r = rig({ config: configOn(['local']), held: { 'wsl:C': 'node_downloading', 'wsl:B': 'node_downloading' } });
+  const rows = await listed(t, r.deps);
+  assert.deepEqual([statusOf(rows, 'wsl:B'), statusOf(rows, 'wsl:C')], ['not_checked', 'stopped']);
+  const named = await machinesAnswer(r.deps, { machine: 'wsl:C' });
+  assert.deepEqual([statusOf(named.machines, 'wsl:C'), r.invalidated, r.forgotten], ['node_downloading', [], []], 'naming is not a check');
 });

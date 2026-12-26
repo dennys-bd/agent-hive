@@ -12,7 +12,8 @@ import { type AgentId, type Config, type Language, LOCAL_MACHINE, type MachineId
 import { tIn } from './ui/i18n.js';
 import { distroStatus, type LoginChecks, localStatus, type MachineReading, NOT_CHECKED, type VersionedMachine } from './wsl/distro-status.js';
 import { STOPPED } from './wsl/stopped.js';
-import { HELPER_FAILED } from './wsl/helper-install.js';
+import { HELPER_FAILED, NODE_DOWNLOADING } from './wsl/helper-install.js';
+import type { NodeStore } from './wsl/hive-node.js';
 import { listDistros, type WslDeps } from './wsl/wsl-exe.js';
 import { wslHost } from './wsl/wsl-host.js';
 
@@ -20,7 +21,7 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 
-export interface MachineRouteDeps {
+export interface MachineRouteDeps extends Pick<NodeStore, 'stateOf' | 'forget'> { // #1314: what the server holds of each distro's Node
   machines: Machines;
   platform: NodeJS.Platform;
   wsl: WslDeps; // the server's wsl.exe and runner, the ones the distros' machines use
@@ -42,13 +43,16 @@ function wholeOf({ machines }: MachineRouteDeps, config: Config | undefined, rea
   return { ...facts, lacks: lacksOf(facts, needs) };
 }
 
-/** Every machine's status and the host's WSL facts: local alone off win32, or when wsl.exe is missing or fails (listDistros answers []).
- *  check: the person asked for it (#1324), so no gh login held is trusted, and the distro it names is read though no workspace uses it. */
-export async function machinesAnswer(deps: MachineRouteDeps, check?: { machine?: MachineId }): Promise<MachinesAnswer> {
+/** check (#1324, #1314): a person asked, so no gh login held and no failed Node remembered is trusted. machine: a distro read though no
+ *  workspace uses it. */
+export interface MachineAsk { check?: true; machine?: MachineId }
+
+/** Every machine's status and the host's WSL facts: local alone off win32, or when wsl.exe is missing or fails (listDistros answers []). */
+export async function machinesAnswer(deps: MachineRouteDeps, { check, machine: named }: MachineAsk = {}): Promise<MachinesAnswer> {
   const config = deps.config();
   const checksOf = (id: MachineId): LoginChecks => {
     const gh = deps.ghOf(id);
-    if (check !== undefined) gh.invalidate();
+    if (check) gh.invalidate();
     return { skipClaude: config?.accounts.claude !== undefined, skipGh: config?.accounts.github !== undefined, gh };
   };
   const local = localStatus(deps.machines.local, deps.detected.tools(), checksOf(LOCAL_MACHINE)).then((reading) => wholeOf(deps, config, reading));
@@ -56,8 +60,14 @@ export async function machinesAnswer(deps: MachineRouteDeps, check?: { machine?:
   const [{ distros, ...facts }, running] = await Promise.all([wslHost(deps), listDistros(deps.wsl, { running: true })]);
   const readingOf = async (distro: string): Promise<MachineReading> => {
     const id = `${WSL_MACHINE_PREFIX}${distro}`;
-    if (!running.includes(distro)) return { id, status: STOPPED }; // its machine is never built, so nothing can wake it
-    if (check?.machine !== id && !config?.comb.workspaces.some((w) => w.machine === id)) return { id, status: NOT_CHECKED };
+    const isRunning = running.includes(distro);
+    const isAsked = named === id || (config?.comb.workspaces.some((w) => w.machine === id) ?? false);
+    if (!isAsked) return { id, status: isRunning ? NOT_CHECKED : STOPPED };
+    const held = deps.stateOf(id);
+    // not running: its machine is not asked, so nothing can wake it. A check of a failed Node is a try again, which does (#1314)
+    const isRetry = check === true && held !== undefined && held !== NODE_DOWNLOADING;
+    if (!isRunning && !isRetry) return { id, status: held ?? STOPPED };
+    if (check) deps.forget(id);
     const machine: VersionedMachine = deps.machines.for({ machine: id });
     // one distro's failure is its own row, never the whole answer's
     return distroStatus(machine, checksOf(id)).catch(() => ({ id, status: HELPER_FAILED }));
@@ -67,15 +77,16 @@ export async function machinesAnswer(deps: MachineRouteDeps, check?: { machine?:
 }
 
 /** Why the machine a request names cannot be read, from a fresh listing; undefined for none and for local, which every check reads. Shared
- *  with a distro's installs (#1338) and its editor installs (#1346), so all say it in the same words and none wakes a stopped distro. */
-export async function distroRefusal({ platform, wsl, language }: Pick<MachineRouteDeps, 'platform' | 'wsl' | 'language'>, machine: unknown): Promise<Refusal | undefined> {
+ *  with a distro's installs (#1338) and its editor installs (#1346), so all say it in the same words and none wakes a stopped distro. One
+ *  whose Node is on its way, or failed, is not refused as stopped (#1314): what the store holds of it is the answer. */
+export async function distroRefusal({ platform, wsl, language, stateOf }: Pick<MachineRouteDeps, 'platform' | 'wsl' | 'language' | 'stateOf'>, machine: unknown): Promise<Refusal | undefined> {
   if (machine === undefined || machine === LOCAL_MACHINE) return undefined;
   if (typeof machine !== 'string') return { status: HTTP_BAD_REQUEST, message: 'machine must be a string' };
   const isDistro = machine.startsWith(WSL_MACHINE_PREFIX);
   const distro = isDistro ? machine.slice(WSL_MACHINE_PREFIX.length) : machine;
   const [listed, running] = isDistro && platform === 'win32' ? await Promise.all([listDistros(wsl), listDistros(wsl, { running: true })]) : [[], []];
   if (!listed.includes(distro)) return { status: HTTP_NOT_FOUND, message: tIn(language(), 'settings.workspaces.machineMissing', { distro }) };
-  if (running.includes(distro)) return undefined;
+  if (running.includes(distro) || stateOf(machine) !== undefined) return undefined;
   return { status: HTTP_CONFLICT, message: tIn(language(), 'machine.status.stopped', { distro }), code: MachineError.UNAVAILABLE, machine, reason: STOPPED };
 }
 
@@ -94,6 +105,6 @@ export function registerMachineRoutes(app: Express, deps: MachineRouteDeps): voi
     }
     await deps.detected.recheck();
     await deps.onDetected();
-    res.json(await machinesAnswer(deps, typeof machine === 'string' ? { machine } : {}));
+    res.json(await machinesAnswer(deps, { check: true, ...(typeof machine === 'string' ? { machine } : {}) }));
   });
 }

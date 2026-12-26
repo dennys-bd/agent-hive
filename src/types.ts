@@ -1242,10 +1242,11 @@ export interface DistroInstall { tool: MachineToolName | AgentId; url: string; c
 export interface MachineStatus {
   id: MachineId; // 'local' or 'wsl:<distro>'
   /** 'ready'; 'stopped' for a distro that is not running; 'not_checked' for a running one no workspace uses; else the MachineError reason
-   *  (node_missing, node_old, helper_failed, distro_missing, ...) */
+   *  (node_missing, node_old, node_needed, node_downloading, node_failed, helper_failed, distro_missing, ...) */
   status: string;
   used: boolean; // a saved workspace names this machine
   wslVersion?: 1 | 2 | null; // a distro that was read
+  hiveNode?: string; // #1314: the version of the Hive's own Node, when the distro's helper runs on it
   tools?: MachineTool[]; // absent also when the read failed
   agents?: AgentAvailability[]; // a distro whose helper cannot start has them too
   logins?: { claude?: MachineLogin; gh?: MachineLogin }; // a ready machine's; a key is absent when it was not checked: no CLI, or an account chosen

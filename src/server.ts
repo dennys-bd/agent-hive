@@ -1656,7 +1656,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const stopServer: LspHost['stopServer'] = (id, machine) => lsp.stopServer(id, machine);
   const editors = createEditorMachines({
     local: { home, refusal: (target) => installRefusal(localMachine, target, effectiveLanguage(), { platform: process.platform, env: process.env }) }, stopServer,
-    machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage }, machine), onState: notifyEditorInstall,
+    machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage, stateOf: nodes.stateOf }, machine), onState: notifyEditorInstall,
   });
   registerEditorInstallRoutes(app, { home, editors, stopServer });
 
@@ -1713,7 +1713,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // GET /machines (#946, #1324) and POST /tools/check (#657): also in setup mode, for the Settings field of #933 and the tour
   const machineDeps: MachineRouteDeps = {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
-    ghOf,
+    ghOf, stateOf: nodes.stateOf, forget: nodes.forget,
     language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
   };
   registerMachineRoutes(app, machineDeps);

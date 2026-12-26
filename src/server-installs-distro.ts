@@ -50,7 +50,7 @@ async function releaseOf({ machines, log }: Held, machine: MachineId): Promise<D
 
 // A helper's start already running as the terminal ended still answers for the old node: only a node install that ended well reads twice
 async function readAgain(h: Held, machine: MachineId, isNodeInstalled: boolean): Promise<void> {
-  const read = (): Promise<MachinesAnswer> => machinesAnswer(h.machines, { machine });
+  const read = (): Promise<MachinesAnswer> => machinesAnswer(h.machines, { check: true, machine });
   const lacksNode = ({ machines }: MachinesAnswer): boolean => machines.some((m) => m.id === machine && (m.status === NODE_MISSING || m.status === NODE_OLD));
   try {
     const first = await read();

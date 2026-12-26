@@ -24,12 +24,12 @@ const FEDORA = 'ID=fedora\n5.15.167.4-microsoft-standard-WSL2\n';
 const COMMANDS = new Map(installsFor({ isApt: true, wslVersion: 2 }).map((i) => [i.tool, i.command]));
 const HOST_CWD = 'host-cwd';
 
-interface Over { platform?: NodeJS.Platform; release?: string | Error; reading?: Promise<void>; missing?: number; spawnPty?: SpawnPty }
-interface Rig { base: string; installs: DistroInstalls; ptys: FakePty[]; events: MachinesEvent[]; asked: string[]; ran: string[]; lines: string[] }
+interface Over { platform?: NodeJS.Platform; release?: string | Error; reading?: Promise<void>; missing?: number; spawnPty?: SpawnPty; stateOf?: (id: string) => string | undefined }
+interface Rig { base: string; installs: DistroInstalls; ptys: FakePty[]; events: MachinesEvent[]; asked: string[]; ran: string[]; lines: string[]; forgotten: string[] }
 
 // wsl.exe's listings, A and B running and C stopped, and the one cat a release is read by. `ran`: every call that reached a distro. `asked`:
 // every machine the registry was asked for, the only way to a helper. `missing`: how many of those answers have no node yet
-async function rig(t: TestContext, { platform = 'win32', release = DEBIAN, reading, missing = 0, spawnPty }: Over = {}): Promise<Rig> {
+async function rig(t: TestContext, { platform = 'win32', release = DEBIAN, reading, missing = 0, spawnPty, stateOf = () => undefined }: Over = {}): Promise<Rig> {
   const [asked, ran, events]: [string[], string[], MachinesEvent[]] = [[], [], []];
   const listing = (args: string[]): string => (args.includes('-v') ? '' : args.includes('--running') ? 'A\r\nB\r\n' : 'A\r\nB\r\nC\r\n');
   const run: WslDeps['run'] = async (_file, args) => {
@@ -39,6 +39,7 @@ async function rig(t: TestContext, { platform = 'win32', release = DEBIAN, readi
     if (release instanceof Error) throw release;
     return { stdout: Buffer.from(release), stderr: Buffer.alloc(0) };
   };
+  const forgotten: string[] = [];
   let left = missing;
   const machineOf = (id: string): Machine => {
     asked.push(id);
@@ -53,6 +54,7 @@ async function rig(t: TestContext, { platform = 'win32', release = DEBIAN, readi
       machines: { local, for: ({ machine }) => machineOf(String(machine)) }, platform, wsl: { command: ['wsl.exe'], run, env: { HOST: '1' } },
       config: () => undefined, detected: fixedDetected(ALL_AGENTS, []), language: () => 'en', onDetected: async () => undefined, hasWinget: () => false,
       ghOf: () => ({ token: async () => 'a-token', login: async () => 'someone', invalidate: () => undefined }),
+      stateOf, forget: (id) => { forgotten.push(id); },
     },
     ptys: createPtyHost(spawnPty ?? fake.spawnPty), hostCwd: HOST_CWD, onRead: (event) => { events.push(event); }, log,
   });
@@ -62,7 +64,7 @@ async function rig(t: TestContext, { platform = 'win32', release = DEBIAN, readi
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, installs, ptys: fake.ptys, events, asked, ran, lines };
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, installs, ptys: fake.ptys, events, asked, ran, lines, forgotten };
 }
 
 interface Answer { status: number; body: { ptyId?: string; error?: string; installs?: DistroInstall[] } }
@@ -244,4 +246,12 @@ test('the server has the routes before its first configuration (#1338)', async (
     assert.equal(res.status, 404);
     assert.match(((await res.json()) as { error: string }).error, /^hive-1338-none \(/);
   }
+});
+
+test('a stopped distro whose Node failed can have it installed, and the read after forgets the failure (#1314)', async (t) => {
+  const r = await rig(t, { stateOf: (id) => (id === 'wsl:C' ? 'node_failed' : undefined) });
+  assert.equal((await call(r, 'POST', 'wsl:C', 'node')).status, 200);
+  r.ptys[0]?.exit(0);
+  await until(() => r.events.length === 1);
+  assert.deepEqual(r.forgotten, ['wsl:C']);
 });
