@@ -21,6 +21,7 @@ export interface DistroLspDeps {
   editor(): EditorConfig | undefined; // the live config's; undefined: no plugin
   muxFile(): Promise<string>; // the mux's path in the distro, copied on first need (muxCopy)
   log(line: string): void;
+  hiveNode?(): string | undefined; // the Hive's own Node there (#1314), when the helper runs on it
 }
 
 // The class and the code only: an fs error's message holds a path of the user's
@@ -30,9 +31,10 @@ function errorName(err: unknown): string {
   return typeof code === 'string' || typeof code === 'number' ? `${err.name} ${code}` : err.name;
 }
 
-// node on the mux's copy; undefined leaves every entry plain, since a checker never costs the agent its language server
-async function muxLaunch({ machine, muxFile, log }: DistroLspDeps, workspace: string, path: string): Promise<Launch | undefined> {
-  const node = await findOnPath(machine.fs, 'node', path, { platform: 'linux' });
+// The Hive's Node when the helper runs on it (#1314): the distro's own is missing, older or broken then. Otherwise the PATH's, on the mux's
+// copy; undefined leaves every entry plain, since a checker never costs the agent its language server
+async function muxLaunch({ machine, muxFile, log, hiveNode }: DistroLspDeps, workspace: string, path: string): Promise<Launch | undefined> {
+  const node = hiveNode?.() ?? await findOnPath(machine.fs, 'node', path, { platform: 'linux' });
   if (node === undefined) return undefined;
   try {
     return { command: node, args: [await muxFile()] };

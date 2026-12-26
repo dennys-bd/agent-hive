@@ -141,3 +141,12 @@ test('muxCopy writes the host\'s bundle into the distro\'s Hive folder once for 
   assert.equal(await copy(), MUX);
   assert.deepEqual([reads, [...files]], [2, [[MUX, 'the mux']]]);
 });
+
+test('the mux runs on the Hive\'s Node when the helper does, and on the PATH\'s otherwise; the server stays on the distro\'s own (#1314)', async () => {
+  const files = [NODE, installRecord(ROOT, 'typescript-language-server')] as [string, string][];
+  for (const [hiveNode, command] of [[`${ROOT}/node`, `${ROOT}/node`], [undefined, '/usr/bin/node']] as const) {
+    const lsp = await distroLsp(rig(files, {}, { hiveNode: () => hiveNode }).deps, RUN);
+    assert.equal(entriesOf(lsp)['typescript-language-server']?.command, command);
+    assert.equal(manifestOf(lsp, 'typescript-language-server').primary.command, '/usr/bin/node');
+  }
+});

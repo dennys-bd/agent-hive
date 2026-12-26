@@ -78,9 +78,10 @@ async function joined({ id, deps, stable }: StartContext, link: HelperLink, hell
     return distroPluginDir(stable, deps.host, deps.plugins, workspace, agent);
   };
   const muxFile = muxCopy(stable, deps.host, deps.lspMuxFile); // per helper start, so an updated Hive's mux replaces the older copy
+  const hiveNode = (): string | undefined => (probe.isHiveNode ? probe.node : undefined);
   const pty = createWslPty({
     command: deps.command, distro: deps.distro, machine: stable, ptys: deps.ptys, home, relayPort: hello.relayPort, secret: deps.secret,
-    pluginDir, lsp: (run) => distroLsp({ machine: stable, editor: deps.editor, muxFile, log: deps.log }, run), hostEnv: deps.env, hostCwd: deps.hostCwd,
+    pluginDir, lsp: (run) => distroLsp({ machine: stable, editor: deps.editor, muxFile, log: deps.log, hiveNode }, run), hostEnv: deps.env, hostCwd: deps.hostCwd,
   });
   // the hello crosses a pipe: anything but 1 or 2 is no version the page can show
   const wslVersion = hello.wslVersion === 1 || hello.wslVersion === 2 ? hello.wslVersion : null;
