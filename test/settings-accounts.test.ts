@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountRows, accountsDraft, accountsFrom, hasRemove, isRemovable, listOf, machineLogin, shownValue } from '../src/ui/lib/settings-accounts.js';
+import { accountRows, accountsDraft, accountsFrom, hasRemove, isRemovable, listOf, listsIn, machineLogin, machineLogins, shownValue } from '../src/ui/lib/settings-accounts.js';
+import type { MachineStatus } from '../src/types.js';
 
 const READ = { claude: ['personal', 'work'], github: ['alice', 'gh-user'], machine: 'gh-user' };
 
@@ -50,4 +51,31 @@ test('remove is locked on the saved choice and on the drafted one; a github logi
   assert.deepEqual(['work', 'personal', 'home'].map((name) => isRemovable('claude', name, saved, draft)), [false, false, true]);
   assert.deepEqual(['alice', 'bob', 'carol', 'dave'].map((name) => isRemovable('github', name, saved, draft)), [false, false, false, true]);
   assert.equal(isRemovable('github', 'work', saved, draft), true, 'a claude name locks no github login');
+});
+
+test('with each machine\'s login, gh\'s own is an account like any other: its own row, chosen as itself; before the machines answer GitHub\'s list waits (#1341)', () => {
+  const each = listsIn('each', READ);
+  assert.deepEqual(accountRows('github', each, 'gh-user'), [{ value: '' }, { value: 'alice' }, { value: 'gh-user' }]);
+  assert.equal(shownValue('copilot', each, 'gh-user'), 'gh-user');
+  const waiting = listsIn('waiting', READ);
+  assert.deepEqual(accountRows('github', waiting, 'alice'), [{ value: '' }, { value: 'alice', isGone: false }]);
+  assert.deepEqual(accountRows('claude', waiting, undefined), accountRows('claude', READ, undefined));
+  assert.deepEqual(accountRows('github', listsIn('one', READ), undefined), accountRows('github', READ, undefined));
+});
+
+test('each counted machine has an entry, the distros first; an account saved for that login leaves its groups with none (#1341)', () => {
+  const machine = (id: string, extra: Partial<MachineStatus>): MachineStatus => ({ id, status: 'ready', used: true, lacks: [], ...extra });
+  const machines = [
+    machine('local', { agents: [{ agent: 'claude', available: false }], tools: [{ tool: 'gh', available: true }], logins: { gh: { loggedIn: true, account: 'alice' } } }),
+    machine('wsl:Ubuntu', { status: 'stopped' }),
+    machine('wsl:Debian', { used: false }),
+  ];
+  const held = { machines, host: { wsl: true } };
+  assert.deepEqual(machineLogins('claude', held, {}), [{ id: 'wsl:Ubuntu', login: { state: 'stopped' } }, { id: 'local', login: { state: 'noCli' } }]);
+  const gh = [{ id: 'wsl:Ubuntu', login: { state: 'stopped' } }, { id: 'local', login: { state: 'loggedIn', account: 'alice' } }];
+  assert.deepEqual(machineLogins('github', held, {}), gh);
+  assert.deepEqual(machineLogins('copilot', held, { copilot: 'alice', claude: 'work' }), gh, 'only the login\'s own account counts');
+  assert.deepEqual(machineLogins('claude', held, { claude: 'work' }), []);
+  assert.deepEqual(['copilot', 'github'].map((provider) => machineLogins(provider as 'copilot' | 'github', held, { github: 'alice' })), [[], []]);
+  assert.deepEqual(machineLogins('claude', { machines: undefined, host: {} }, {}), []);
 });

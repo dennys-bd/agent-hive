@@ -6,7 +6,9 @@ import { setLanguage, t } from '@/i18n';
 import { draftFrom, type SettingsDraft } from '@/lib/settings-form';
 import { removeRoute } from '@/hooks/use-accounts';
 import { settingAnchor } from '@/lib/settings-search';
-import type { AccountsConfig } from '../../src/types';
+import type { MachinesHeld } from '@/lib/machine-facts';
+import type { AccountsConfig, MachineStatus } from '../../src/types';
+import { LOCAL, ONE_MACHINE, readOf, UBUNTU } from './machines-fixtures';
 
 beforeEach(() => setLanguage('pt'));
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -28,9 +30,9 @@ function answer(claude: unknown = CLAUDE, github: unknown = GITHUB, replies: Rec
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
-const renderCard = (accounts: Partial<SettingsDraft['accounts']> = {}, saved: AccountsConfig = {}, onChange = vi.fn(), onOpenFlow = vi.fn()) => {
+const renderCard = (accounts: Partial<SettingsDraft['accounts']> = {}, saved: AccountsConfig = {}, onChange = vi.fn(), onOpenFlow = vi.fn(), machines: MachinesHeld = ONE_MACHINE) => {
   const draft = draftFrom(undefined);
-  return render(<AccountsCard draft={{ ...draft, accounts: { ...draft.accounts, ...accounts } }} saved={saved} onChange={onChange} onOpenFlow={onOpenFlow} />);
+  return render(<AccountsCard draft={{ ...draft, accounts: { ...draft.accounts, ...accounts } }} saved={saved} read={machines} onChange={onChange} onOpenFlow={onOpenFlow} />);
 };
 const group = (name: string): HTMLElement => screen.getByRole('radiogroup', { name });
 const names = (name: string): string[] =>
@@ -237,4 +239,90 @@ test('the gitlab group follows github\'s, with no radio group of its own (#1048)
   expect(github.compareDocumentPosition(gitlab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(gitlab).queryByRole('radiogroup')).toBeNull();
   expect(screen.getAllByRole('radiogroup')).toHaveLength(3);
+});
+
+// #1341: three machines, one login state each. LOCAL has neither claude nor gh
+const DEBIAN: MachineStatus = {
+  id: 'wsl:Debian', status: 'ready', used: true, agents: [{ agent: 'claude', available: true }], tools: [{ tool: 'gh', available: false }], logins: { claude: { loggedIn: false } }, lacks: [],
+};
+const EACH = readOf([LOCAL, { ...UBUNTU, logins: { claude: { loggedIn: true }, gh: { loggedIn: true, account: 'gh-user' } } }, DEBIAN], { wsl: true });
+const machineRow = (provider: string): HTMLElement => within(group(provider)).getByRole('radio', { name: t('settings.accounts.eachMachine') });
+
+test('with WSL the machine\'s row is each machine\'s login and lists them, distros first, in both languages; the hint says which one is used (#1341)', async () => {
+  const copy = {
+    en: ['Ubuntu-24.04: logged in · Debian: no login · Windows: not installed', 'Ubuntu-24.04: gh-user · Debian: no gh · Windows: no gh'],
+    pt: ['Ubuntu-24.04: logado · Debian: sem login · Windows: não instalado', 'Ubuntu-24.04: gh-user · Debian: sem gh · Windows: sem gh'],
+  } as const;
+  for (const language of ['en', 'pt'] as const) {
+    setLanguage(language);
+    answer();
+    const { unmount } = renderCard({}, {}, vi.fn(), vi.fn(), EACH);
+    await read();
+    expect(machineRow('claude')).toHaveAccessibleDescription(copy[language][0]);
+    for (const provider of ['copilot', 'github']) expect(machineRow(provider)).toHaveAccessibleDescription(copy[language][1]);
+    expect(screen.getByText(copy[language][0])).not.toHaveClass('truncate');
+    expect(screen.getByText(t('settings.accounts.hint.machines'))).toBeInTheDocument();
+    expect(screen.queryByText(t('settings.accounts.hint'))).toBeNull();
+    unmount();
+  }
+});
+
+test('a stopped distro and one that was not read say so (#1341)', async () => {
+  setLanguage('en');
+  answer();
+  renderCard({}, {}, vi.fn(), vi.fn(), readOf([{ ...UBUNTU, status: 'stopped' }, { ...DEBIAN, status: 'helper_failed' }], { wsl: true }));
+  await read();
+  expect(machineRow('claude')).toHaveAccessibleDescription('Ubuntu-24.04: stopped, not checked · Debian: not checked');
+});
+
+test('a saved Claude account hides claude\'s machines only, a saved GitHub one copilot\'s and github\'s; the draft\'s choice hides none (#1341)', async () => {
+  answer();
+  const { unmount } = renderCard({ claude: 'work' }, { claude: 'work' }, vi.fn(), vi.fn(), EACH);
+  await read();
+  expect(machineRow('claude')).not.toHaveAccessibleDescription();
+  expect(machineRow('github')).toHaveAccessibleDescription();
+  unmount();
+  renderCard({ claude: 'work', github: 'alice' }, { github: 'alice' }, vi.fn(), vi.fn(), EACH);
+  await read();
+  expect(machineRow('claude')).toHaveAccessibleDescription();
+  for (const provider of ['copilot', 'github']) expect(machineRow(provider)).not.toHaveAccessibleDescription();
+});
+
+test('with WSL gh\'s own login, also stored, has a row of its own: it can be chosen, and shows as chosen when saved (#1341)', async () => {
+  answer();
+  const onChange = vi.fn();
+  const { unmount } = renderCard({}, {}, onChange, vi.fn(), EACH);
+  await read();
+  expect(names('github')).toEqual([t('settings.accounts.eachMachine'), 'alice', 'gh-user']);
+  fireEvent.click(within(group('github')).getByRole('radio', { name: 'gh-user' }));
+  expect(onChange).toHaveBeenLastCalledWith({ accounts: { claude: '', copilot: '', github: 'gh-user' } });
+  unmount();
+  renderCard({ github: 'gh-user' }, { github: 'gh-user' }, vi.fn(), vi.fn(), EACH);
+  await read();
+  expect(within(group('github')).getByRole('radio', { name: 'gh-user' })).toBeChecked();
+});
+
+test('on Windows, until the machines answer, copilot\'s and github\'s groups are still reading; after a failed read they show as on one machine (#1341)', async () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+  answer();
+  const { unmount } = renderCard({}, {}, vi.fn(), vi.fn(), readOf(undefined));
+  await read();
+  for (const provider of ['copilot', 'github']) {
+    expect(within(document.getElementById(settingAnchor('settings.accounts', provider))!).getByText(t('settings.accounts.loading'))).toBeInTheDocument();
+    expect(names(provider)).toEqual([t('settings.accounts.machine')]);
+  }
+  unmount();
+  renderCard();
+  await read();
+  expect(names('github')).toEqual(['gh-user', 'alice']);
+});
+
+test('without WSL the rows and the hint are the one machine\'s, and no machine is named (#1341)', async () => {
+  answer();
+  renderCard({}, {}, vi.fn(), vi.fn(), readOf([LOCAL], { wsl: false, winget: true }));
+  await read();
+  expect(names('claude')[0]).toBe(t('settings.accounts.machine'));
+  expect(names('github')).toEqual(['gh-user', 'alice']);
+  expect(screen.getByText(t('settings.accounts.hint'))).toBeInTheDocument();
+  expect(screen.queryByText(/Windows|Ubuntu/)).toBeNull();
 });
