@@ -13,3 +13,6 @@ export interface LanguageMachines {
 
 /** The one machine in use, whose servers are drawn as before there were several; undefined when there are more. */
 export const onlyMachine = ({ installs }: Pick<LanguageMachines, 'installs'>): MachineId | undefined => (installs.machines.length === 1 ? installs.machines[0].id : undefined);
+
+/** The refusals that mean a distro has no Node 24 (#1350): its lines and its banner word them alike. */
+export const NO_NODE: readonly string[] = ['node_missing', 'node_old'];
