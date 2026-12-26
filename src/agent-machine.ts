@@ -24,7 +24,8 @@ export interface AgentMachineDeps {
 }
 
 interface Lists { agents: readonly AgentAvailability[]; tools: readonly MachineTool[] }
-const has = ({ agents, tools }: Lists, wanted: Wanted): boolean =>
+/** Whether a machine's lists have `wanted`. */
+export const holds = ({ agents, tools }: Lists, wanted: Wanted): boolean =>
   (wanted === 'gh' ? tools.some(({ tool, available }) => tool === wanted && available) : isAvailable(wanted, agents));
 
 const runningIds = async (wsl: WslDeps): Promise<MachineId[]> =>
@@ -35,7 +36,7 @@ const runningIds = async (wsl: WslDeps): Promise<MachineId[]> =>
 async function serves(machine: VersionedMachine, wanted: Wanted): Promise<boolean> {
   try {
     const read = await machine.readTools?.();
-    return read !== undefined && has(read, wanted) && (await machineRefusal(machine, ROOT)) === undefined;
+    return read !== undefined && holds(read, wanted) && (await machineRefusal(machine, ROOT)) === undefined;
   } catch {
     return false;
   }
@@ -44,7 +45,7 @@ async function serves(machine: VersionedMachine, wanted: Wanted): Promise<boolea
 /** Which machine has `wanted`. Never rejects. The distros are asked one at a time, and listed again before each after the first: one that
  *  stopped meanwhile would be woken by its read. */
 export async function agentMachine({ machines, platform, wsl, detected, workspaces }: AgentMachineDeps, wanted: Wanted): Promise<AgentMachine> {
-  if (has({ agents: detected.agents(), tools: detected.tools() }, wanted)) return { machine: machines.local };
+  if (holds({ agents: detected.agents(), tools: detected.tools() }, wanted)) return { machine: machines.local };
   let asked: MachineId[] = [LOCAL_MACHINE];
   if (platform !== 'win32') return { asked };
   const running = await runningIds(wsl);

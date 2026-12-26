@@ -135,7 +135,8 @@ import { NO_OPEN_WORK, stoppedByQuit } from './open-work.js';
 import { registerOpenRoute, registerResolveRoute } from './server-open.js';
 import { EDITOR_FILE_ROUTE, editorBodyTooLarge } from './server-editor.js';
 import { registerRuleRoutes } from './server-rules.js';
-import { createClaudeAdd, localClaudePlace, setupTokenEnv } from './claude-account.js';
+import { createClaudeAdd, setupTokenEnv } from './claude-account.js';
+import { accountPlaces } from './account-places.js';
 import { registerClaudeAccountRoutes } from './server-claude-accounts.js';
 import { type ClickupRouteDeps, registerClickupRoutes } from './server-clickup.js';
 import { clickupColumns, clickupFilterOptions, registerClickupSettingsRoutes } from './server-clickup-settings.js';
@@ -163,7 +164,7 @@ import { registerHoldingsRoute } from './server-holdings.js';
 import { registerWorktreeRoutes } from './server-worktrees.js';
 import { createTreeWatch, type TreeWatch } from './tree-watch.js';
 import { registerGithubAccountRoutes } from './server-github-accounts.js';
-import { createGithubAdd, type GithubAdd, localGhPlace } from './github-login-gh.js';
+import { createGithubAdd, type GithubAdd } from './github-login-gh.js';
 import { accountsRefusal } from './accounts-config.js';
 import { AccountError, accountEnv, createRunAccounts, refusalLine, reportedAccount, type AccountEnvDeps, type AccountSeam } from './account-env.js';
 import { configFrom, forkRefusal, hiveSourceRefusal, movedStages, nestedRefusal, workspacesRefusal, renamesRefusal, setupRefusal, strandedRefusal } from './settings-save.js';
@@ -392,20 +393,6 @@ export function createServer(deps: ServerDeps): HiveServer {
   const sourceFactory: SourceFactory = deps.sourceFactory ?? ((spec, items) => createSource(spec, { log, ghToken, ...(items === undefined ? {} : { items }) }));
   // The daemon's ptys (#251) reach every spawn.
   const ptys = createPtyHost(deps.spawnPty ?? NO_PTY, (message) => log.error(message), (message) => log.debug(message)); // #696: a ring that cannot be written; #1216: the grids
-  // #955: claude setup-token in a pty of the daemon's own, never the host's, whose scrollback ring would keep the token. The env and the
-  // binary are a worker's: what a child of the Hive must not inherit dropped, claude found where agentCommand finds it
-  const claudeAdd = createClaudeAdd({
-    place: async () => localClaudePlace({
-      spawnPty: deps.spawnPty ?? NO_PTY, command: () => agentCommand('claude', process.platform, process.env), env: () => setupTokenEnv(withoutHiveEnv(process.env)), cwd: home,
-    }),
-    log, save: (name, cred) => saveClaudeCredential(name, cred, deps.credentialsEnv),
-  });
-  // #960: gh auth login on pipes, never a pty (a pty makes gh interactive), under a scratch GH_CONFIG_DIR in the home. The env is a
-  // worker's: what a child of the Hive must not inherit dropped
-  const githubAdd = deps.githubAdd ?? createGithubAdd({
-    place: async () => localGhPlace({ spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm } }),
-    log, store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}),
-  });
   const reviews = createReviewStore(home, (itemId) => live?.state.tasks.some((c) => taskId(c) === itemId) === true); // one file per task (#591)
   const localReviews = createLocalReviewStore(home, (workspace) => live?.state.workspaces.includes(workspace) === true); // one file per workspace's local (#344)
   // One file per PR link (#592), kept for a PR with no task too (#758)
@@ -484,6 +471,18 @@ export function createServer(deps: ServerDeps): HiveServer {
   const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, accountDepsOn(run.machine));
   // #1333: the machine that has an agent or gh, for what belongs to no workspace
   const pickMachine = (wanted: Wanted) => agentMachine({ machines, platform: process.platform, wsl: wslDeps, detected, workspaces: () => live?.runtime.config.comb.workspaces ?? [] }, wanted);
+  // #1335: each account's login runs on the machine that has its CLI, this computer first. #955: claude setup-token in a pty of the daemon's
+  // own, never the host's, whose scrollback ring would keep the token. #960: gh auth login on pipes, never a pty (a pty makes gh interactive),
+  // under a scratch GH_CONFIG_DIR. Their env is a worker's: what a child of the Hive must not inherit dropped
+  const places = accountPlaces({
+    detected, pick: pickMachine, wsl: wslDeps, isStopped, log,
+    local: {
+      claude: { spawnPty: deps.spawnPty ?? NO_PTY, command: () => agentCommand('claude', process.platform, process.env), env: () => setupTokenEnv(withoutHiveEnv(process.env)), cwd: home },
+      gh: { spawn, exec: execFileAsync, env: () => withoutHiveEnv(process.env), platform: process.platform, home, fs: { mkdir, rm } },
+    },
+  });
+  const claudeAdd = createClaudeAdd({ place: places.claude, save: (name, cred) => saveClaudeCredential(name, cred, deps.credentialsEnv), log });
+  const githubAdd = deps.githubAdd ?? createGithubAdd({ place: places.gh, store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}), log });
   const startup = startupGuard(deps.runMode, { dispatch, log, worker: (ptyId) => workerOf(ptyId) }); // #1083; workerOf is declared below, read only once a run starts
   const spawner = createRunSpawner({ accountEnv: accountSeam, runAccounts, pool, log, dispatch, exitOf: (ptyId) => exitEvent(live, ptyId, machineFor), fail, isLive: (ptyId) => workerOf(ptyId) !== undefined, ptys, consoleStore, language: () => effectiveLanguage(), home, facts: wiring.facts, plugin: pluginRender, externalMcp, machineFor, startup }); // dispatch and fail are hoisted; workerOf is called later
   // #755: a commands stage's commands, each in a pty of its own; a Stop during index 0's setup is read off the live State once it ends
