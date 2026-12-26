@@ -1,7 +1,7 @@
 // One language server process (#780), shared by every client of its (folder, binary). The host rewrites each client's request ids so answers
 // go back to their sender, sends initialize once with the root, answers every request the server makes itself, and keeps the process's end:
 // a client's shutdown and exit never reach the server.
-// The process is the machine's and the command is resolved on the host (#635, #161).
+// The process is its machine's; the command is resolved for the spec's platform, on this computer's disk only when that is win32 (#635, #161).
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { type ChannelInfo, type ConsoleStore, commandLine, crlf, failLine, runHeader } from './console.js';
@@ -11,12 +11,12 @@ import { answerServerRequest } from './lsp-answers.js';
 import { createDecoder, frame } from './lsp-framing.js';
 import type { Machine, MachineChild } from './machine.js';
 import { fileUri } from './lsp-uri.js';
-import { type FormatLog, LSP_CLOSE } from './types.js';
+import { type FormatLog, LOCAL_MACHINE, LSP_CLOSE } from './types.js';
 
 export interface LspPeer { send(message: object): void; close(code: number, reason: string): void }
 export interface ProcessSpec {
   command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv;
-  machine: Pick<Machine, 'process'>; // #161: where the server runs; commandOf still resolves on the host
+  machine: Pick<Machine, 'id' | 'process'>; // #161: where the server runs
   root: string; // initialize's root
   shown: string; // the run's command line: the catalog's binary and its args, never an install path
   channel: ChannelInfo; label: string; consoleStore: Pick<ConsoleStore, 'begin' | 'append' | 'end'>;
@@ -25,7 +25,7 @@ export interface ProcessSpec {
   configuration?: unknown; // what the host answers each workspace/configuration item with; null when absent (#782: eslint's settings)
   afterInitialized?: object[]; // notifications the host writes once, right after the first initialized (#794: the JSON server's schemas)
   notice?: string; // a line of the run after the command (#794: why the JSON schemas are missing)
-  platform?: NodeJS.Platform; // the host's by default; a test passes win32 to drive the resolver's branch on any OS
+  platform?: NodeJS.Platform; // of the machine it runs on (#1347): a distro's command is never looked for as a Windows one. The host's by default
 }
 export interface LspProcess {
   readonly log: FormatLog;
@@ -195,7 +195,9 @@ class ServerProcess implements LspProcess {
     this.isInitializing = true;
     const root = this.spec.root;
     const folders = [{ uri: fileUri(root), name: basename(root) }];
-    this.write({ id: INIT_ID, method: 'initialize', params: { ...(isRecord(params) ? params : {}), processId: process.pid, rootPath: root, rootUri: fileUri(root), workspaceFolders: folders } });
+    // a server ends itself when this pid is gone, and the Hive's means nothing in a distro (#1347)
+    const processId = this.spec.machine.id === LOCAL_MACHINE ? process.pid : null;
+    this.write({ id: INIT_ID, method: 'initialize', params: { ...(isRecord(params) ? params : {}), processId, rootPath: root, rootUri: fileUri(root), workspaceFolders: folders } });
   }
 
   private answerInit({ peer, id }: Asked): void {
