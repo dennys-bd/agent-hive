@@ -7,7 +7,7 @@ import { editorDir } from '../src/editor-install.js';
 import { type Launch, serverDef } from '../src/languages.js';
 import { EDITOR_DEFAULTS, type EditorConfig, type ServerId } from '../src/types.js';
 import { LSP_MUX_JS } from '../src/lsp-mux-manifest.js';
-import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderWorkerLsp, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
+import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderDistroLsp, renderWorkerLsp, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
 import { assertMode } from './posix-only.js';
 import { combConfig, fakeLog, LOCAL_STAGES, WORKSPACE } from './fakes.js';
 import { installRecord, memoryDisk } from './memory-disk.js';
@@ -310,4 +310,32 @@ test('workerLaunches on another disk reads its records and PATH there, with its 
     ['pyright/pyright-langserver', { command: '/usr/bin/node', args: [`${DISTRO_ROOT}/editor/servers/pyright/node_modules/.bin/pyright-langserver`, '--stdio'] }],
   ]);
   assert.deepEqual([...(await workerLaunches(DISTRO_ROOT, '/opt/none', 'x64', 'linux', disk)).keys()], ['gopls/gopls'], 'no node there: the host\'s is never taken');
+});
+
+const RUN_LSP = `${DISTRO_ROOT}/runs/P1/lsp`;
+const DISTRO_MUX: Launch = { command: '/usr/bin/node', args: [`${DISTRO_ROOT}/lsp-mux.mjs`] };
+const NO_HIVE = { GH_TOKEN: '', HIVE_PORT: '', HIVE_PTY_ID: '', HIVE_SECRET_FILE: '' };
+
+test('renderDistroLsp: a plain entry is the installed server\'s own launch, with the Hive\'s variables empty (#1348)', () => {
+  const files = renderDistroLsp(editor(NO_CHECKERS), WORKSPACE, ALL, DISTRO_MUX, RUN_LSP, posix);
+  assert.deepEqual(files?.manifests, {});
+  assert.deepEqual(files?.servers['typescript-language-server'], { command: '/n/node', args: ['--stdio'], env: NO_HIVE, extensionToLanguage: TS_EXTENSIONS });
+  assert.deepEqual(files?.servers.clangd.command, '/h/clangd');
+});
+
+test('renderDistroLsp: an entry with a checker runs the distro\'s mux on its manifest, whose primary is the server; without a mux it is plain (#1348)', () => {
+  const config = editor(only({ typescript: { checkers: { eslint: on(['--x']) } } }));
+  const files = renderDistroLsp(config, WORKSPACE, ALL, DISTRO_MUX, RUN_LSP, posix);
+  assert.deepEqual(files?.servers['typescript-language-server'], {
+    command: '/usr/bin/node', args: [`${DISTRO_ROOT}/lsp-mux.mjs`, `${RUN_LSP}/mux-typescript-language-server.json`], env: NO_HIVE, extensionToLanguage: TS_EXTENSIONS,
+  });
+  assert.deepEqual(files?.manifests, { 'mux-typescript-language-server.json': {
+    primary: { command: '/n/node', args: ['--stdio'] }, checkers: [{ id: 'eslint', hive: { command: '/n/eslint', args: ['--stdio', '--x'] } }],
+  } });
+  const plain = renderDistroLsp(config, WORKSPACE, ALL, undefined, RUN_LSP, posix);
+  assert.deepEqual([plain?.manifests, plain?.servers['typescript-language-server'].command], [{}, '/n/node']);
+});
+
+test('renderDistroLsp answers nothing when no server is left for the workspace (#1348)', () => {
+  assert.equal(renderDistroLsp(editor(), WORKSPACE, new Map(), DISTRO_MUX, RUN_LSP, posix), undefined);
 });
