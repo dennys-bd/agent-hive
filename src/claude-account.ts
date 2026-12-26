@@ -4,7 +4,7 @@ import type { ClaudeCredential } from './credentials.js';
 import type { Logger } from './log.js';
 import type { Pty, SpawnPty } from './pty-host.js';
 import { plainScreen } from './screen-text.js';
-import { CLAUDE_ACCOUNT_NAME_MAX, type ClaudeAccountError, type ClaudeAddStatus } from './types.js';
+import { CLAUDE_ACCOUNT_NAME_MAX, type ClaudeAccountError, type ClaudeAddStatus, LOCAL_MACHINE, type MachineId } from './types.js';
 
 export const SETUP_TOKEN_COLS = 512; // the 108-character token never wraps: at 80 columns the stripped line breaks glued the next line onto it
 export const SETUP_TOKEN_ROWS = 50;
@@ -13,6 +13,8 @@ export const CURSOR_ANSWER = '\x1b[1;1R';
 const CURSOR_QUERY = '\x1b[6n'; // the CLI's renderer waits for its answer before drawing (spike appendix A)
 const SCREEN_CHARS = 64 * 1024;
 const RESERVED_NAME = 'add'; // DELETE /settings/accounts/claude/add is the cancel: an account by that name could never be removed
+export const SETUP_TOKEN_ARGS: readonly string[] = ['setup-token'];
+export const LINK_POLL_MS = 500; // how often a distro is asked for the link its claude handed to BROWSER (#1335)
 
 // At least 80 characters and a boundary after it: a run that touches the end of the buffer may still be arriving in the next chunk
 const TOKEN = /sk-ant-oat01-[\w-]{67,}(?=[^\w-])/;
@@ -37,11 +39,32 @@ export function nameRefusal(raw: unknown, names: readonly string[]): ClaudeAccou
   return folded === RESERVED_NAME || names.some((stored) => stored.toLowerCase() === folded) ? 'name-taken' : undefined;
 }
 
-export interface ClaudeAddDeps {
+/** Where one `claude setup-token` runs (#1335): this computer, or a distro (src/wsl/distro-login.ts). */
+export interface ClaudeLoginPlace {
+  machine: MachineId; // for the log
+  prepare(): Promise<void>;
+  spawn(): Pty; // synchronous, so the add listens in the same turn
+  link?(): Promise<string | undefined>; // the link the CLI handed to BROWSER, undefined until it did. Absent: read off the screen
+  clear(): Promise<void>; // what prepare made goes; never rejects
+}
+
+export interface LocalClaudeDeps {
   spawnPty: SpawnPty; // the daemon's node-pty, never the pty host
   command: () => string; // agentCommand's: the word a worker's claude starts with, read at each start (#1337): it may be installed since the boot
   env: () => NodeJS.ProcessEnv;
   cwd: string;
+}
+
+/** This computer: the CLI opens the browser itself, and nothing is written. */
+export const localClaudePlace = ({ spawnPty, command, env, cwd }: LocalClaudeDeps): ClaudeLoginPlace => ({
+  machine: LOCAL_MACHINE,
+  prepare: async () => undefined,
+  spawn: () => spawnPty(command(), [...SETUP_TOKEN_ARGS], { cwd, env: env(), cols: SETUP_TOKEN_COLS, rows: SETUP_TOKEN_ROWS }),
+  clear: async () => undefined,
+});
+
+export interface ClaudeAddDeps {
+  place: () => Promise<ClaudeLoginPlace | undefined>; // asked at each start; undefined: no ready machine has claude
   save: (name: string, cred: ClaudeCredential) => Promise<void>;
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
 }
@@ -54,9 +77,11 @@ export interface ClaudeAdd {
 }
 
 type Ended = Extract<ClaudeAddStatus, { state: 'connected' | 'failed' | 'cancelled' }>;
+type FailReason = Extract<ClaudeAddStatus, { state: 'failed' }>['reason'];
 
-// One add's process state. isEnded: captured, cancelled, timed out or exited, so a late chunk, exit or timer changes nothing
-interface Flow { name: string; pty?: Pty; screen: string; url?: string; timer?: ReturnType<typeof setTimeout>; isEnded: boolean }
+// One add's process state. isEnded: captured, cancelled, timed out or exited, so a late place, chunk, exit or timer changes nothing.
+// used: the place from its prepare on, until it is cleared
+interface Flow { name: string; pty?: Pty; used?: { place: ClaudeLoginPlace; prepared: Promise<void> }; screen: string; url?: string; timer?: ReturnType<typeof setTimeout>; isEnded: boolean }
 // The flow while one runs (or stores its token), else how the last one ended, until the next start
 interface AddState { flow?: Flow; ended: ClaudeAddStatus }
 
@@ -68,12 +93,21 @@ function logEnd(log: ClaudeAddDeps['log'], next: Ended, detail: string): void {
   else log.info(`claude account add ${next.state}: ${next.name}`);
 }
 
+// Once per add, and only after prepare settled: an end during it would otherwise remove a folder that is made a moment later
+function clear(f: Flow): void {
+  const { used } = f;
+  if (used === undefined) return;
+  f.used = undefined;
+  void used.prepared.catch(() => undefined).then(() => used.place.clear());
+}
+
 // The one move out of pending, only for the flow that is still the add's: an identity guard, as githubFlow === flow
 function finish(s: AddState, f: Flow, next: Ended, log: ClaudeAddDeps['log'], detail = ''): void {
   if (s.flow !== f) return;
   s.flow = undefined; // the screen goes with it
   s.ended = next;
   logEnd(log, next, detail);
+  clear(f);
 }
 
 // Marked ended before the kill, since a pty may exit inside kill()
@@ -88,6 +122,12 @@ function stop(f: Flow, log: ClaudeAddDeps['log']): void {
   }
 }
 
+function fail(s: AddState, deps: ClaudeAddDeps, f: Flow, reason: FailReason, detail = ''): void {
+  if (f.isEnded) return;
+  stop(f, deps.log);
+  finish(s, f, { state: 'failed', name: f.name, reason }, deps.log, detail);
+}
+
 function capture(s: AddState, deps: ClaudeAddDeps, f: Flow, token: string): void {
   stop(f, deps.log);
   void deps.save(f.name, { token }).then(
@@ -99,45 +139,55 @@ function capture(s: AddState, deps: ClaudeAddDeps, f: Flow, token: string): void
   );
 }
 
-function feed(s: AddState, deps: ClaudeAddDeps, f: Flow, chunk: string): void {
+// hasLink: the place answers the link itself. The one on the screen then ends in a code to paste, which the card has no field for (#1335)
+function feed(s: AddState, deps: ClaudeAddDeps, f: Flow, chunk: string, hasLink: boolean): void {
   if (f.isEnded) return;
   if (chunk.includes(CURSOR_QUERY)) f.pty?.write(CURSOR_ANSWER); // ponytail: a query split across two chunks goes unanswered; the CLI writes it whole
   // ponytail: counts UTF-16 units and the cut may split an escape at the head; the token is at the tail
   f.screen = (f.screen + chunk).slice(-SCREEN_CHARS);
   const plain = plainScreen(f.screen);
-  f.url ??= urlFrom(plain);
+  if (!hasLink) f.url ??= urlFrom(plain);
   const token = tokenFrom(plain);
   if (token !== undefined) capture(s, deps, f, token);
 }
 
-function begin(s: AddState, deps: ClaudeAddDeps, name: string): ClaudeAddStatus {
-  deps.log.info(`claude account add started: ${name}`);
-  const f: Flow = { name, screen: '', isEnded: false };
-  let pty: Pty;
-  try {
-    pty = deps.spawnPty(deps.command(), ['setup-token'], { cwd: deps.cwd, env: deps.env(), cols: SETUP_TOKEN_COLS, rows: SETUP_TOKEN_ROWS });
-  } catch (err) {
-    const failed: Ended = { state: 'failed', name, reason: 'exited' };
-    s.ended = failed;
-    logEnd(deps.log, failed, `, spawn: ${errorMessage(err)}`);
-    return failed;
+async function followLink(f: Flow, link: () => Promise<string | undefined>): Promise<void> {
+  while (!f.isEnded && f.url === undefined) {
+    f.url = await link();
+    if (f.url === undefined) await new Promise((resolve) => { setTimeout(resolve, LINK_POLL_MS); });
   }
+}
+
+// The machine, its preparation, then the pty; an end during any of them starts nothing more
+async function run(s: AddState, deps: ClaudeAddDeps, f: Flow): Promise<void> {
+  const place = await deps.place();
+  if (f.isEnded) return;
+  if (place === undefined) return fail(s, deps, f, 'missing');
+  deps.log.info(`claude account add: ${f.name} on ${place.machine}`);
+  const prepared = place.prepare();
+  f.used = { place, prepared };
+  await prepared;
+  if (f.isEnded) return;
+  const pty = place.spawn();
   f.pty = pty;
-  s.flow = f;
-  // armed before the listeners, so an exit inside onExit's registration still finds a timer to clear
-  f.timer = setTimeout(() => {
-    if (f.isEnded) return;
-    stop(f, deps.log);
-    finish(s, f, { state: 'failed', name, reason: 'timeout' }, deps.log);
-  }, ADD_TIMEOUT_MS);
-  pty.onData((chunk) => feed(s, deps, f, chunk));
+  const { link } = place;
+  pty.onData((chunk) => feed(s, deps, f, chunk, link !== undefined));
   pty.onExit(({ exitCode }) => {
     if (f.isEnded) return;
     f.isEnded = true; // no kill: the process is gone
     f.screen = '';
     clearTimeout(f.timer);
-    finish(s, f, { state: 'failed', name, reason: 'exited' }, deps.log, ` ${exitCode}`);
+    finish(s, f, { state: 'failed', name: f.name, reason: 'exited' }, deps.log, ` ${exitCode}`);
   });
+  if (link !== undefined) followLink(f, link).catch((err: unknown) => fail(s, deps, f, 'exited', `, link: ${errorMessage(err)}`));
+}
+
+function begin(s: AddState, deps: ClaudeAddDeps, name: string): ClaudeAddStatus {
+  deps.log.info(`claude account add started: ${name}`);
+  const f: Flow = { name, screen: '', isEnded: false };
+  s.flow = f;
+  f.timer = setTimeout(() => fail(s, deps, f, 'timeout'), ADD_TIMEOUT_MS); // it bounds the pick too
+  run(s, deps, f).catch((err: unknown) => fail(s, deps, f, 'exited', `, spawn: ${errorMessage(err)}`));
   return pendingOf(f);
 }
 
@@ -158,6 +208,7 @@ export function createClaudeAdd(deps: ClaudeAddDeps): ClaudeAdd {
       if (f === undefined) return;
       if (!f.isEnded) stop(f, deps.log);
       s.flow = undefined;
+      clear(f);
     },
   };
 }
