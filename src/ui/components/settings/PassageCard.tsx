@@ -65,7 +65,7 @@ function PassageVariables({ text }: { text: string }) {
     <div role="group" aria-label={t('settings.section.variables')} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
       <span aria-hidden="true">{t('settings.section.variables')}</span>
       {names.map((name) => (
-        <Button key={name} type="button" size="xs" variant="outline" aria-label={`${t('variables.edit')} ${name}`} className="font-mono" onClick={() => openSettings({ section: 'variables', variable: name })}>{name}</Button>
+        <Button key={name} type="button" size="xs" variant="outline" aria-label={`${t('variables.edit')} ${name}`} className="font-mono" onClick={() => openSettings?.({ section: 'variables', variable: name })}>{name}</Button>
       ))}
     </div>
   );

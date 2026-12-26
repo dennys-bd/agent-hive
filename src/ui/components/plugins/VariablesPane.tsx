@@ -30,7 +30,7 @@ function PaneBody({ editor, annotations, workspaces, path }: BodyProps) {
   useEffect(() => { latest.current = list; });
   const template = editor.item?.name ?? '';
   const open = (name: string): void =>
-    openSettings({ section: 'variables', variable: name, from: { template, ...(name === '' ? { list: (created: string) => latest.current(created) } : {}) } });
+    openSettings?.({ section: 'variables', variable: name, from: { template, ...(name === '' ? { list: (created: string) => latest.current(created) } : {}) } });
   return (
     <>
       {editor.item?.kind === 'specialist' && <TierPicker editor={editor} path={path} />}
