@@ -22,7 +22,7 @@ const SOURCE = 'const answer = 42;\nexport const twice = answer * 2;\n';
 const USE = { line: 1, character: 21 }; // `answer` in the second line; its definition is in the first
 
 interface Entry { command: string; args: string[]; env: Record<string, string> }
-interface Message { id?: number; method?: string; result?: unknown }
+interface Message { id?: number; method?: string; result?: unknown; error?: unknown }
 
 async function installServer(t: TestContext, rig: RealWsl): Promise<void> {
   const { machine } = rig;
@@ -55,7 +55,9 @@ async function definitionOf(t: TestContext, machine: Machine, entry: Entry, work
     const isAnswer = (m: Message): boolean => m.id === id && m.method === undefined; // the server's own requests have ids too
     send({ id, method, params });
     await within(ANSWER_MS, async () => got.some(isAnswer), `the answer to ${method}`, () => log);
-    return got.find(isAnswer)?.result;
+    const answer = got.find(isAnswer);
+    assert.equal(answer?.error, undefined, `${method}: ${JSON.stringify(answer?.error)}\n${log}`); // the lane's log is all there is to read
+    return answer?.result;
   };
   await request(1, 'initialize', { processId: null, rootUri: fileUri(worktree), capabilities: {} });
   send({ method: 'initialized', params: {} });
