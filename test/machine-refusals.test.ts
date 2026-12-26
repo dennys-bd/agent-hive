@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MACHINE_NEEDS, needLine, needRefusal, placeRefusal, stoppedRefusal } from '../src/machine-refusals.js';
+import { installRefusal, type InstallHost, MACHINE_NEEDS, needLine, needRefusal, placeRefusal, stoppedRefusal } from '../src/machine-refusals.js';
 import { unavailableMachine } from '../src/machines.js';
+import type { InstallTarget } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 
 const NO_SHELL = fakeMachine({ info: { shell: undefined } });
@@ -51,4 +52,31 @@ test('a stopped distro is refused with the command that starts it, in both langu
   });
   assert.equal((await stoppedRefusal('wsl:X', 'site', 'pt', stopped))?.message, 'X, onde site roda, está parada: rode wsl -d X no Windows');
   assert.equal(await stoppedRefusal('wsl:X', 'site', 'en', async () => false), undefined);
+});
+
+const hostWith = (hasTar: boolean, platform: NodeJS.Platform = 'win32'): InstallHost => ({
+  platform, env: { SystemRoot: 'C:\\Windows' }, isFile: (file) => hasTar && file === 'C:\\Windows\\System32\\tar.exe',
+});
+const GO_SYNTAX: InstallTarget = { kind: 'syntax', id: 'vscode.go' };
+const needsTar = (id: string): string => `${id} needs tar.exe, which comes with Windows 10 1803 or later: C:\\Windows\\System32\\tar.exe was not found`;
+const needsGit = (id: string): string => `${id} needs Git for Windows: https://gitforwindows.org`;
+
+test('on win32 an install is refused for what that item needs: tar.exe to unpack, Git for Windows for npm and go, nothing for a lone .gz (#1349)', () => {
+  const linesOf = (target: InstallTarget): (string | undefined)[] => [
+    installRefusal(NO_SHELL, target, 'en', hostWith(true)), installRefusal(NO_SHELL, target, 'en', hostWith(false)),
+    installRefusal(WITH_SHELL, target, 'en', hostWith(true)), installRefusal(WITH_SHELL, target, 'en', hostWith(false)),
+  ];
+  assert.deepEqual(linesOf(GO_SYNTAX), [undefined, needsTar('vscode.go'), undefined, needsTar('vscode.go')]);
+  assert.deepEqual(linesOf({ kind: 'server', id: 'tflint' }), [undefined, needsTar('tflint'), undefined, needsTar('tflint')]);
+  assert.deepEqual(linesOf({ kind: 'server', id: 'taplo' }), [undefined, undefined, undefined, undefined]);
+  for (const id of ['pyright', 'gopls'] as const) assert.deepEqual(linesOf({ kind: 'server', id }), [needsGit(id), needsGit(id), undefined, undefined], id);
+});
+
+test('the missing tar.exe is worded in Portuguese too; off win32 what only unpacks is never refused (#1349)', () => {
+  assert.equal(installRefusal(WITH_SHELL, GO_SYNTAX, 'pt', hostWith(false)),
+    'vscode.go precisa do tar.exe, que vem com o Windows 10 1803 ou mais novo: C:\\Windows\\System32\\tar.exe não foi encontrado');
+  for (const platform of ['darwin', 'linux'] as const) {
+    assert.equal(installRefusal(NO_SHELL, GO_SYNTAX, 'en', hostWith(false, platform)), undefined, platform);
+    assert.equal(installRefusal(NO_SHELL, { kind: 'server', id: 'tflint' }, 'en', hostWith(false, platform)), undefined, platform);
+  }
 });
