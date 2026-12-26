@@ -288,6 +288,42 @@ test('a Codex copy forks through the same file (#1331)', async () => {
   assert.deepEqual(fake.ptys[0]?.args.slice(5), ['sh', RUN_SH]);
 });
 
+const copilotSpec = (more: Partial<RunSpec> = {}): RunSpec => agentSpec({ agent: { id: 'copilot', run: RUN }, protocol: 'End with hive_done.', ...more });
+
+test('a Copilot run in a distro loads its plugin copy and the hooks plugin there, and its files and command hold no host path (#1332)', async () => {
+  const { disk, fake, pty } = setup();
+  await pty.spawn(copilotSpec(), HANDLERS).started;
+  const line = disk.files.get(RUN_SH) ?? '';
+  assert.deepEqual([...line.matchAll(/--plugin-dir '([^']*)'/g)].map((m) => m[1]), [`${ROOT}/plugins/.copilot/acme`, `${ROOT}/copilot/hooks-plugin`]);
+  assert.equal(flagValue(line, '--additional-mcp-config'), `@${ROOT}/prompts/P1.mcp.json`);
+  const instructions = `${RUN_DIR}/copilot-instructions`;
+  assert.ok(disk.files.has(`${ROOT}/prompts/P1.mcp.json`));
+  assert.match(disk.files.get(`${instructions}/hive.instructions.md`) ?? '', /End with hive_done\./);
+  const env = fake.ptys[0]?.options.env ?? {};
+  assert.equal(env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, instructions);
+  const texts = [...disk.files.keys(), ...disk.files.values(), ...(fake.ptys[0]?.args ?? []), ...Object.values(env).map(String)];
+  assert.deepEqual(texts.filter((text) => text.includes(HOST_CWD) || /[A-Za-z]:\\/.test(text)), []);
+});
+
+test('a Copilot run and its copy get the distro\'s COPILOT_HOME, by name, over the workspace\'s own; a claude run and a terminal keep the workspace\'s (#1332)', async () => {
+  const mine = { env: { COPILOT_HOME: '/mine' } };
+  const cases: [Partial<MachineInfo>, string][] = [[{}, `${DISTRO_HOME}/.copilot`], [{ copilotHome: '/srv/copilot' }, '/srv/copilot'], [{ copilotHome: 'relative' }, `${DISTRO_HOME}/.copilot`]];
+  for (const [facts, expected] of cases) {
+    for (const spec of [copilotSpec(mine), copilotSpec({ ...mine, agent: { id: 'copilot', run: RUN, copy: { from: 'S0' } } })]) {
+      const { fake, pty } = setup({}, distroDisk(), facts);
+      await pty.spawn(spec, HANDLERS).started;
+      const env = fake.ptys[0]?.options.env ?? {};
+      assert.equal(env.COPILOT_HOME, expected);
+      assert.ok(String(env.WSLENV).split(':').includes('COPILOT_HOME'));
+    }
+  }
+  for (const spec of [agentSpec(), agentSpec(mine), { ptyId: 'T1', slug: 'hive-1-task', workspace: 'acme', cwd: CWD, terminal: true as const }]) {
+    const { fake, pty } = setup();
+    await pty.spawn(spec, HANDLERS).started;
+    assert.equal(fake.ptys[0]?.options.env.COPILOT_HOME, spec.env?.COPILOT_HOME);
+  }
+});
+
 // What the server hands over: read from the host's render, where the plugin's folder is a Windows path
 const HOST_PLANNER = { name: 'hive:planner', description: 'host words', instructions: 'Read C:\\h\\plugins\\acme/skills/plan/SKILL.md', tools: ['Read'], model: 'sonnet' };
 

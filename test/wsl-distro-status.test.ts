@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { ALL_AGENTS } from '../src/agents.js';
 import { type ExecOptions, type Machine, MachineError, type MachineExec, type MachineFs } from '../src/machine.js';
 import { unavailableMachine } from '../src/machines.js';
@@ -11,7 +12,7 @@ import {
 import type { DistroTools } from '../src/wsl/distro-tools.js';
 import { fakeMachine, fakeWsl } from './fake-machine.js';
 
-const EN: AgentCheck = { language: 'en', skipClaudeLogin: false };
+const EN: AgentCheck = { language: 'en', skipClaudeLogin: false, skipCopilotLogin: false };
 const NO_CODEX: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: false }, { agent: 'copilot', available: true }];
 const LOGGED_OUT = 'agent claude is not logged in on wsl:X: run claude inside the distro and log in';
 const FOLDER = '/home/u/site'; // missing on every lane: a stat that fails only as missing refuses nothing
@@ -56,10 +57,36 @@ test('agentOnMachine on a distro: an agent its PATH lacks is agent_unavailable, 
   assert.equal(await agentOnMachine('claude', distro('in'), EN), undefined);
 });
 
-test('copilot on a distro\'s PATH runs there, and no login is asked for it (#1330)', async () => {
+// wsl:X whose gh prints a token, or fails as a logged-out one (and one that is not installed) does. `calls`: every command it ran
+function ghDistro(auth: 'in' | 'out', calls: string[] = []): Machine {
+  const exec: Exec = async (file, args) => {
+    calls.push([file, ...args].join(' '));
+    if (auth === 'in') return { stdout: `test-${randomUUID()}\n` };
+    throw Object.assign(new Error('Command failed: gh auth token, path /home/u/.config/gh'), { code: 1 });
+  };
+  return fakeWsl('X', { agents: ALL_AGENTS, exec });
+}
+
+test('copilot on a distro whose gh has no login is refused with words of its own, in both languages; with one it runs, on one question to gh (#1332)', async () => {
+  const message = 'copilot uses gh\'s login on wsl:X, and there is none: run gh auth login inside the distro, or choose an account for copilot in Settings';
+  assert.deepEqual(await agentOnMachine('copilot', ghDistro('out'), EN), { message, code: AGENT_LOGGED_OUT, agent: 'copilot', machine: 'wsl:X' });
+  assert.equal((await agentOnMachine('copilot', ghDistro('out'), { ...EN, language: 'pt' }))?.message,
+    'o copilot usa o login do gh em wsl:X, e não há nenhum: rode gh auth login dentro da distro, ou escolha uma conta para o copilot na configuração');
   const calls: string[] = [];
-  assert.equal(await agentOnMachine('copilot', distro('out', calls), EN), undefined);
-  assert.deepEqual(calls, []);
+  assert.equal(await agentOnMachine('copilot', ghDistro('in', calls), EN), undefined);
+  assert.deepEqual(calls, ['gh auth token --hostname github.com']);
+});
+
+test('gh is not asked with a Copilot account chosen, nor for claude, nor on the local machine; a chosen Claude account does not skip it (#1332)', async () => {
+  const calls: string[] = [];
+  const chosen = agentCheck({ accounts: { copilot: 'octo' } }, 'en');
+  assert.equal(await agentOnMachine('copilot', ghDistro('out', calls), chosen), undefined);
+  const claudeCalls: string[] = [];
+  assert.equal(await agentOnMachine('claude', distro('in', claudeCalls), EN), undefined);
+  const local = fakeMachine({ agents: ALL_AGENTS, exec: async (file) => { calls.push(file); return { stdout: '' }; } });
+  assert.equal(await agentOnMachine('copilot', local, EN), undefined);
+  assert.deepEqual([calls, claudeCalls], [[], ['claude']]);
+  assert.equal((await agentOnMachine('copilot', ghDistro('out'), agentCheck({ accounts: { claude: 'work' } }, 'en')))?.code, AGENT_LOGGED_OUT);
 });
 
 const CODEX_CONFIG = '/home/u/.codex/config.toml';
@@ -123,7 +150,7 @@ test('agentOnMachine asks no login when a Claude account is selected, nor on loc
   assert.deepEqual(await agentOnMachine('claude', local, EN), { message: 'agent claude is not on PATH: install it, then restart the Hive', code: AGENT_UNAVAILABLE, agent: 'claude', machine: 'local' });
   assert.equal(await agentOnMachine('codex', local, EN), undefined);
   assert.deepEqual(onHost, [], 'local has no login check');
-  assert.deepEqual(agentCheck({ accounts: {} }, 'pt'), { language: 'pt', skipClaudeLogin: false });
+  assert.deepEqual(agentCheck({ accounts: {} }, 'pt'), { language: 'pt', skipClaudeLogin: false, skipCopilotLogin: false });
 });
 
 const CHECKS: LoginChecks = { skipClaude: false, skipGh: false, gh: { token: async () => 'a-token', login: async () => 'bia' } };

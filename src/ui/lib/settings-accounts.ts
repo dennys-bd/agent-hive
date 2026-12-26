@@ -1,6 +1,7 @@
 // Settings › execution › accounts (#964): the draft's account per provider and what the form sends. Out of settings-form.ts, which is near
 // 400 lines; the card's rows join it, pure so node:test checks them.
-import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsConfig } from '../../types.js';
+import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsConfig, LOCAL_MACHINE, type MachineId } from '../../types.js';
+import { columnsOf, type LoginState, loginOn, type MachinesHeld } from './machine-facts.js';
 
 /** One name per provider; '' = the machine's login, which the config writes as a member left out (#952): no sentinel name reaches hive.config.json. */
 export type AccountsDraft = Record<AccountProvider, string>;
@@ -20,6 +21,30 @@ export interface AccountLists { claude?: readonly string[]; github?: readonly st
 export interface AccountRow { value: string; login?: string; isGone?: boolean }
 
 export const listOf = (provider: AccountProvider): AccountList => (provider === 'claude' ? 'claude' : 'github');
+
+/** Whose login the machine's row is (#1341): this one machine's; each one's, on a Windows with WSL; or not known yet, on a Windows whose
+ *  machines have not answered. */
+export type LoginsMode = 'one' | 'each' | 'waiting';
+
+/** The lists a group shows. each: gh's login here is no longer the machine's row, so an equal stored one keeps its own. waiting: GitHub's list
+ *  counts as still loading, or that row would fold and then unfold. */
+export function listsIn(mode: LoginsMode, { claude, github, machine }: AccountLists): AccountLists {
+  if (mode === 'one') return { claude, github, machine };
+  return mode === 'each' ? { claude, github } : { claude };
+}
+
+export interface MachineLoginEntry { id: MachineId; login: LoginState }
+
+/** Each counted machine's login for a group, Windows last. None while the saved config has an account for that login: the server does not read
+ *  it then. The draft's choice does not matter. */
+export function machineLogins(provider: AccountProvider, { machines, host }: MachinesHeld, saved: AccountsConfig): MachineLoginEntry[] {
+  const list = listOf(provider);
+  if (machines === undefined || saved[list] !== undefined) return [];
+  const counted = columnsOf(machines, host);
+  const isLocal = ({ id }: { id: MachineId }): boolean => id === LOCAL_MACHINE;
+  return [...counted.filter((machine) => !isLocal(machine)), ...counted.filter(isLocal)]
+    .map((machine) => ({ id: machine.id, login: loginOn(machine, list === 'claude' ? 'claude' : 'gh') }));
+}
 
 /** gh's login for GitHub's and Copilot's machine row; none for Claude's, whose machine login no route answers. */
 export const machineLogin = (provider: AccountProvider, lists: AccountLists): string | undefined => (provider === 'claude' ? undefined : lists.machine);

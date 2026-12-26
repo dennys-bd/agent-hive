@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '@/App';
 import { setLanguage, t } from '@/i18n';
 import { loadViewState, resetViewState } from '@/lib/view-state';
+import { emitMachineInstall } from '@/lib/machine-events';
+import { toast } from '@/lib/toast';
+import { answerOf, LOCAL } from './machines-fixtures';
 import type { DevToolsInfo, Stage, SettingsInfo, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
@@ -15,19 +18,16 @@ let currentState: State | undefined;
 
 // A mutable box read by the mocked hook below (#294): tests that need `info.configured` false, or a save that
 // resolves onSaved's `reload()`, swap it in before rendering. vi.hoisted keeps it reachable from the hoisted vi.mock.
-const setupInfoBox = vi.hoisted(() => ({
-  info: { configured: true, home: '/home', language: 'pt', agents: [{ agent: 'claude', available: true }] } as SettingsInfo,
-}));
+const setupInfoBox = vi.hoisted(() => {
+  const box = { info: { configured: true, home: '/home', language: 'pt', agents: [{ agent: 'claude', available: true }] } as SettingsInfo, reload: vi.fn(async (): Promise<SettingsInfo> => box.info) };
+  return box;
+});
 
 vi.mock('@/hooks/use-hive-state', () => ({
   useHiveState: () => ({ state: currentState, connected: true, tick: 0 }),
 }));
 vi.mock('@/hooks/use-settings-info', () => ({
-  useSettingsInfo: () => ({
-    info: setupInfoBox.info,
-    error: undefined,
-    reload: vi.fn(async () => setupInfoBox.info),
-  }),
+  useSettingsInfo: () => ({ info: setupInfoBox.info, error: undefined, reload: setupInfoBox.reload }),
 }));
 const devToolsBox = vi.hoisted((): { known: DevToolsInfo } => ({ known: { supported: false } }));
 vi.mock('@/hooks/use-dev-tools', () => ({ useDevTools: () => ({ info: devToolsBox.known, known: devToolsBox.known, refresh: async () => undefined }) })); // #937
@@ -51,7 +51,7 @@ const savableSetupInfo: SettingsInfo = {
   },
 };
 
-beforeEach(() => { setLanguage('pt'); currentState = undefined; setupInfoBox.info = defaultSetupInfo; devToolsBox.known = { supported: false }; });
+beforeEach(() => { setLanguage('pt'); currentState = undefined; setupInfoBox.info = defaultSetupInfo; devToolsBox.known = { supported: false }; setupInfoBox.reload.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
 const stages: Stage[] = [{ name: 'dev', from: { board: ['Ready'] }, prompt: '/hive-build {url}' }];
@@ -276,6 +276,7 @@ test('a save closes the settings page (#294)', async () => {
   await user.click(screen.getByRole('button', { name: t('settings.save') }));
 
   await waitFor(() => expect(screen.queryByText('configuração')).not.toBeInTheDocument());
+  expect(setupInfoBox.reload).toHaveBeenCalledTimes(1); // the save's own (#1341)
 });
 
 test('a row edited in the automação section posts the table with the config\'s prefix, no Settings opened (#573)', async () => {
@@ -375,4 +376,66 @@ test('replay tour closes Settings, opens the activities view and starts on the f
   expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: t('tour.step', { n: 1, total: 7 }) })).toHaveTextContent(t('tour.tools.title'));
   expect(screen.getByRole('button', { name: 'atividades' })).toHaveAttribute('aria-current', 'page');
+});
+
+const emptyAnswers = (): void => { vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }))); };
+
+test('leaving Settings without a save reads the info again, by Esc, by a task of the menu bar and by the tour\'s replay (#1341)', async () => {
+  const user = userEvent.setup();
+  emptyAnswers();
+  setupInfoBox.info = savableSetupInfo;
+  const select = stubBridge();
+  currentState = state([task('1', 's1')], worker('I1'));
+  render(<App />);
+  select({ taskId: 'I1' }); // Settings is not open: nothing to read again
+  expect(setupInfoBox.reload).not.toHaveBeenCalled();
+  select({ view: 'settings' });
+  await user.keyboard('{Escape}');
+  expect(setupInfoBox.reload).toHaveBeenCalledTimes(1);
+  select({ view: 'settings' });
+  select({ taskId: 'I1' });
+  expect(setupInfoBox.reload).toHaveBeenCalledTimes(2);
+  select({ view: 'settings' });
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  await user.click(screen.getByRole('button', { name: t('settings.tours.replay') }));
+  expect(setupInfoBox.reload).toHaveBeenCalledTimes(3);
+});
+
+test('a read that fails after Settings closed is a toast, and Settings stays closed (#1341)', async () => {
+  const user = userEvent.setup();
+  emptyAnswers();
+  const error = vi.spyOn(toast, 'error');
+  setupInfoBox.info = savableSetupInfo;
+  setupInfoBox.reload.mockRejectedValueOnce(new Error('offline'));
+  const select = stubBridge();
+  currentState = state([], worker());
+  render(<App />);
+  select({ view: 'settings' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(error).toHaveBeenCalledWith('offline'));
+  expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument();
+  error.mockRestore();
+});
+
+test('an install that ends while Settings is open shows in its row and leaves the unsaved edits alone (#1341)', async () => {
+  const user = userEvent.setup();
+  const facts = { wsl: false, defaultDistro: undefined };
+  const withClaude = { ...LOCAL, agents: LOCAL.agents?.map((a) => (a.agent === 'claude' ? { ...a, available: true } : a)) };
+  let machines = answerOf([withClaude], facts);
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+    new Response(String(input) === '/machines' ? JSON.stringify(machines) : '[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  setupInfoBox.info = savableSetupInfo;
+  const select = stubBridge();
+  currentState = state([], worker());
+  render(<App />);
+  select({ view: 'settings' });
+  await user.click(screen.getByRole('button', { name: t('settings.section.execution') }));
+  await user.type(screen.getByLabelText(t('settings.agentArgs', { agent: 'claude' })), '--verbose');
+  await screen.findAllByRole('button', { name: t('settings.install.do.install') });
+  expect(screen.queryByLabelText(t('settings.agentArgs', { agent: 'copilot' }))).not.toBeInTheDocument();
+  machines = answerOf([{ ...withClaude, agents: withClaude.agents?.map((a) => ({ ...a, available: true })), lacks: [] }], facts);
+  act(() => emitMachineInstall({ machine: 'local', tool: 'copilot', state: { state: 'done', found: true } }));
+  expect(await screen.findByLabelText(t('settings.agentArgs', { agent: 'copilot' }))).toBeInTheDocument();
+  expect(screen.getByLabelText(t('settings.agentArgs', { agent: 'claude' }))).toHaveValue('--verbose');
+  expect(setupInfoBox.reload).not.toHaveBeenCalled();
 });

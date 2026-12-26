@@ -323,6 +323,21 @@ test('a start on a distro whose claude is logged out answers 409 agent_logged_ou
   assert.deepEqual([two.workers.length, activityOf(two.server.getState()!, 'board:I1')], [0, undefined], 'nothing dispatched: no worker, no activity');
 });
 
+test('a Copilot start on a distro whose gh is logged out answers 409 agent_logged_out with its own words, and dispatches nothing (#1332)', async (t) => {
+  const noGh: Exec = async (file) => {
+    if (file === 'gh') throw Object.assign(new Error('Command failed: gh auth token'), { code: 1 });
+    return { stdout: '' };
+  };
+  const two = await startTwo(t, {}, 0, STAGES, (local) => wslMachines(local, { X: fakeWsl('X', { exec: noGh }) }));
+  await siteOnX(two);
+  two.listed.push(item('1', 'site'));
+  await two.server.poll();
+  const refused = await postJson(`${two.base}/tasks/board:I1/start`, { base: null, agent: 'copilot' });
+  const error = 'copilot uses gh\'s login on wsl:X, and there is none: run gh auth login inside the distro, or choose an account for copilot in Settings';
+  assert.deepEqual([refused.status, await refused.json()], [409, { error, code: 'agent_logged_out', agent: 'copilot', machine: 'wsl:X' }]);
+  assert.deepEqual([two.workers.length, activityOf(two.server.getState()!, 'board:I1')], [0, undefined], 'nothing dispatched: no worker, no activity');
+});
+
 test('a save keeps a workspace whose machine went unavailable when it is unchanged: trusted domains still save; a new workspace on an unavailable machine is 409 (#932)', async (t) => {
   let isDown = false;
   const two = await startTwo(t, {}, 0, STAGES, (local) => wslMachines(local, { X: fakeWsl('X', { isDown: () => isDown }) }));

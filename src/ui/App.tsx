@@ -61,6 +61,14 @@ export function App() {
   const openSettings = useCallback((view: SettingsView): void => { setSettingsView(view); setSettingsOpen(true); }, []);
   const openLanguage = useCallback((language: LanguageId) => openSettings({ section: 'editor', language }), [openSettings]);
   const setup = useAppSetup({ info, reload, state, connected, openLanguage });
+  // #1341: an agent installed in Settings is in the menus once it closes. Never while it is open: a new info resets its draft. A save reads the
+  // info itself. The ref is for the menu bar's listener, which is set once and may be called with Settings closed
+  const isSettingsOpen = useRef(false);
+  useEffect(() => { isSettingsOpen.current = settingsOpen; }, [settingsOpen]);
+  const leaveSettings = useCallback((): void => {
+    if (isSettingsOpen.current) reload().catch((err: Error) => { toast.error(err.message); });
+    setSettingsOpen(false);
+  }, [reload]);
   // The panel follows its task: gone from the Hive → closed. A task id is never reused by another task, so a stale selection can never open
   // on someone else's task.
   useEffect(() => {
@@ -74,10 +82,10 @@ export function App() {
     window.hive?.onSelect((selection) => {
       if (isSettingsRequest(selection)) { setSettingsOpen(true); return; }
       if (!isTaskSelection(selection)) return;
-      setSettingsOpen(false);
+      leaveSettings();
       setPending(selection);
     });
-  }, []);
+  }, [leaveSettings]); // one function for the page's life, as reload is: the bridge adds a listener on each call
   useEffect(() => listenFrameKeys(), []); // #906: a global key pressed inside the design or diagram frame
   useEffect(() => {
     if (!pending || !state) return;
@@ -113,7 +121,7 @@ export function App() {
 
   // #937: every step again, over the activities view, where the first of them point
   function replayTour(): void {
-    setSettingsOpen(false);
+    leaveSettings();
     setSettingsView(undefined);
     setReplay(TOUR_STEPS[0]);
     runShortcut('viewActivities');
@@ -146,7 +154,7 @@ export function App() {
         </SetupProviders>
       </div>
       </FullScreenContext.Provider>
-      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { setSettingsOpen(false); setSettingsView(undefined); }} />}
+      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { leaveSettings(); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
       {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} telemetry={telemetry} replay={replay} onReplay={setReplay} flowPick={flowPick} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       <Toaster theme={setup.theme} />

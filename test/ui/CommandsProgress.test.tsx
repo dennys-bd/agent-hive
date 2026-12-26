@@ -29,7 +29,7 @@ test('an evaluation reads avaliando · n revisores, then julgando; its failures 
 
 test('the bar translates an account refusal only; any other error stays as the state holds it (#953)', () => {
   setLanguage('en');
-  expect(barError('account copilot unreachable')).toBe('could not check the account chosen for Copilot: try again');
+  expect(barError('account copilot unreachable')).toBe('could not check the account Copilot runs with: try again');
   expect(barError('workspace "api" não existe mais')).toBe('workspace "api" não existe mais');
 });
 

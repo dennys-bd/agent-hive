@@ -3,6 +3,7 @@
 // every path here is the distro's (machine.paths) and every value that is not one rides the env by name through WSLENV, never the argv.
 import { AGENTS } from '../agents.js';
 import { type AgentRole, CODEX_PLUGIN, machineCodexHome, machineRoles } from '../agents/codex-home.js';
+import { copilotHomeOf } from '../agents/copilot-home.js';
 import { runners } from '../agents/registry.js';
 import type { AgentRun, McpServer } from '../agents/runner.js';
 import { claudeEnvLine, commandShimsEnvFile } from '../command-shim.js';
@@ -87,9 +88,13 @@ function distroInputs(run: RunInputs, roles: readonly AgentRole[]): RunInputs {
   return { ...run, specializedAgent: { ...asked, description: role.description, instructions: role.instructions } };
 }
 
-// #1331: the run starts with no login shell, so a CODEX_HOME exported in ~/.profile reaches the helper and not the run, which would miss the
-// plugin and the login that are there
-const codexVars = (machine: Machine): Record<string, string> => ({ CODEX_HOME: machineCodexHome(machine.info(), machine.paths) });
+// #1331, #1332: the run starts with no login shell, so a CODEX_HOME or a COPILOT_HOME exported in ~/.profile reaches the helper and not the run,
+// which would miss the plugin, the login or the trusted folders that are there. Laid over the workspace's own, so the run, the transcripts and
+// the trust read name one folder
+function homeVars(id: AgentId, { info, paths }: Pick<Machine, 'info' | 'paths'>): Record<string, string> {
+  if (id === 'codex') return { CODEX_HOME: machineCodexHome(info(), paths) };
+  return id === 'copilot' ? { COPILOT_HOME: copilotHomeOf(info(), paths) } : {};
+}
 
 interface FromDistro { copy: PluginCopy; lsp: DistroLsp | undefined }
 
@@ -120,7 +125,7 @@ function agentPart(deps: WslPtyDeps, spec: RunSpec, agent: AgentSpec, base: PtyL
   const ownFiles = runner.runFiles(run).map(({ path, content }): RunFile => ({ path, text: content })); // e.g. Copilot's protocol, under run.runDir
   const script: RunFile = { path: machine.paths.join(run.runDir, RUN_SCRIPT), text: ptyCommand(launch) };
   const files = [promptFile, mcpFile, protocolFile, envFile, script, ...ownFiles, ...(lsp?.files ?? [])].filter((f): f is RunFile => f !== undefined);
-  const vars = { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run), ...(agent.id === 'codex' ? codexVars(machine) : {}) };
+  const vars = { CLAUDE_ENV_FILE: envFile.path, ...runner.runEnv(server, run), ...homeVars(agent.id, machine) };
   return { start: ['sh', script.path], vars, path: `${home.commandShims}:${distroPath(machine, spec)}`, files };
 }
 

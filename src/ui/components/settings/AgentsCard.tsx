@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { ModelMenu } from '@/components/LaunchMenus';
 import { AgentIcon } from '@/components/SessionLabel';
 import { AgentAdvanced } from '@/components/settings/AgentAdvanced';
+import { AgentStatus } from '@/components/settings/AgentStatus';
 import { FIELD, FIELD_LABEL, MODEL_ROW_FIELD } from '@/components/settings/field-row';
+import type { SavedWorkspace } from '@/components/settings/machine-rows';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,44 +14,44 @@ import { Switch } from '@/components/ui/switch';
 import { useCopilotTrust } from '@/hooks/use-copilot-trust';
 import { useLaunchOptions } from '@/hooks/use-launch-options';
 import { t } from '@/i18n';
+import { type AgentPlaces, agentPlaces, countedMachines } from '@/lib/machine-facts';
+import { distroOf, type MachinesRead } from '@/lib/machines';
 import { trustHintFolders } from '@/lib/settings-agents';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { settingAnchor } from '@/lib/settings-search';
-import { agentName, isAvailable } from '../../../agents';
-import { AGENT_IDS, type AgentAvailability, type AgentId, type AgentLaunchOptions, TIER_CELLS, type TierCell } from '../../../types';
+import { agentName } from '../../../agents';
+import { AGENT_IDS, type AgentAvailability, type AgentId, type AgentLaunchOptions, LOCAL_MACHINE, TIER_CELLS, type TierCell, type UntrustedFolder } from '../../../types';
 
 // Settings › execução's agentes (#482, the handoff): one section per agent, its mark in its own colour (design system "Agent colour"), the
 // default's badge or tornar padrão, the habilitado switch (the default's is locked on), then its default model and its arguments (#924), and
-// under the model its cheap and strong models (#1129). An agent boot did not find shows why and no fields: availability is boot's finding
-// (#516), never written to agentEnabled. Under Copilot, the workspace folders it does not trust yet (#880).
+// under the model its cheap and strong models (#1129). An agent no machine a workspace uses has shows why and no fields (#1341): being there is
+// what was found (#516), never written to agentEnabled. Under Copilot, the workspace folders it does not trust yet (#880).
 
 type Patch = (patch: Partial<SettingsDraft>) => void;
-interface AgentsCardProps { draft: SettingsDraft; agents: readonly AgentAvailability[]; launchWorkspace?: string; onChange: Patch; onOpenFlow(): void }
+// agents: what boot found on this machine, which stands until the machines answer. workspaces: the saved ones, whose distros count before that
+interface AgentsCardProps {
+  draft: SettingsDraft; agents: readonly AgentAvailability[]; read: MachinesRead; workspaces?: readonly SavedWorkspace[]; launchWorkspace?: string;
+  onChange: Patch; onOpenFlow(): void;
+}
 interface SectionProps { agent: AgentId; draft: SettingsDraft; onChange: Patch }
 
-// The line beside the name: why it cannot run, or "installed"
-function statusOf(agent: AgentId, draft: SettingsDraft, isInstalled: boolean): string {
-  const name = agentName(agent);
-  if (!isInstalled) return [t('settings.agents.missing', { agent: name }), ...(draft.defaultAgent === agent ? [t('settings.agents.missingDefault')] : [])].join(' · ');
-  return draft.agentEnabled[agent] ? t('settings.agents.installed') : t('settings.agents.disabled', { agent: name });
-}
-
-function AgentHeader({ agent, draft, isInstalled, onChange }: SectionProps & { isInstalled: boolean }) {
+function AgentHeader({ agent, draft, places, read, onChange }: SectionProps & { places: AgentPlaces; read: MachinesRead }) {
   const isDefault = draft.defaultAgent === agent;
-  const isOn = isInstalled && draft.agentEnabled[agent];
+  const isMissing = places.state === 'missing';
+  const isOn = !isMissing && draft.agentEnabled[agent];
   const id = `settings-agent-enabled-${agent}`;
   return (
     <div id={settingAnchor('settings.agents.enabled.of', agent)} className="flex items-center gap-2">
-      <AgentIcon agent={agent} className="size-4" />
+      <AgentIcon agent={agent} className="size-4 shrink-0" />
       <span className="font-semibold text-sm">{agentName(agent)}</span>
-      <span className="text-muted-foreground text-xs">{statusOf(agent, draft, isInstalled)}</span>
-      <span className="ml-auto flex items-center gap-3">
+      <AgentStatus agent={agent} isDefault={isDefault} isEnabled={draft.agentEnabled[agent]} places={places} read={read} />
+      <span className="ml-auto flex shrink-0 items-center gap-3">
         {isDefault
           ? <Badge variant="secondary">{t('settings.agents.default')}</Badge>
           : isOn && <Button type="button" variant="outline" size="sm" onClick={() => onChange({ defaultAgent: agent })}>{t('settings.agents.makeDefault')}</Button>}
         <Switch
-          id={id} aria-label={t('settings.agents.enabled.of', { agent: agentName(agent) })} checked={isOn} disabled={!isInstalled || isDefault}
-          title={isDefault && isInstalled ? t('settings.agents.lockedDefault') : undefined}
+          id={id} aria-label={t('settings.agents.enabled.of', { agent: agentName(agent) })} checked={isOn} disabled={isMissing || isDefault}
+          title={isDefault && !isMissing ? t('settings.agents.lockedDefault') : undefined}
           onCheckedChange={(on) => onChange({ agentEnabled: { ...draft.agentEnabled, [agent]: on } })}
         />
         <Label htmlFor={id} className="font-normal text-sm">{t('settings.agents.enabled')}</Label>
@@ -105,26 +107,30 @@ function AgentFields({ agent, draft, options, onChange }: SectionProps & { optio
   );
 }
 
-// #880: the folders Copilot would stop in on its trust question, one line each under its header, the path in mono; none when Copilot is off,
-// missing or trusts every workspace. Muted like the status beside the name: a step to take once, not a status colour
-function TrustHint({ folders }: { folders: readonly string[] }) {
+// #880: the folders Copilot would stop in on its trust question, one line each under its header, the path in mono; none when Copilot is off or
+// trusts every workspace. A WSL folder's line names its distro, where Copilot is opened (#1332), also when this computer has no Copilot. Muted
+// like the status beside the name: a step to take once, not a status colour
+function TrustHint({ folders }: { folders: readonly UntrustedFolder[] }) {
   if (folders.length === 0) return null;
   const name = agentName('copilot');
   return (
     <div className="flex flex-col gap-1 text-muted-foreground text-xs">
       <p>{t('settings.agents.trust.hint', { agent: name })}</p>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {folders.map((folder) => (
-          <li key={folder}><span className="font-mono">{folder}</span>{' · '}{t('settings.agents.trust.step', { agent: name })}</li>
+        {folders.map(({ machine, path }) => (
+          <li key={`${machine} ${path}`}>
+            <span className="font-mono">{path}</span>{machine === LOCAL_MACHINE ? '' : ` · ${distroOf(machine)}`}{' · '}{t('settings.agents.trust.step', { agent: name })}
+          </li>
         ))}
       </ul>
     </div>
   );
 }
 
-export function AgentsCard({ draft, agents, launchWorkspace, onChange, onOpenFlow }: AgentsCardProps) {
+export function AgentsCard({ draft, agents, read, workspaces = [], launchWorkspace, onChange, onOpenFlow }: AgentsCardProps) {
   const options = useLaunchOptions(launchWorkspace); // the config's first workspace's lists, as ReviewerMenu reads them
-  const trust = trustHintFolders(draft, agents, useCopilotTrust());
+  const trust = trustHintFolders(draft, useCopilotTrust());
+  const counted = countedMachines(read, agents, workspaces.map(({ machine }) => machine));
   const hint = (
     <span className="text-muted-foreground text-xs">
       {t('settings.agents.hint')}{' '}<button type="button" className="text-review" onClick={onOpenFlow}>{t('settings.section.flow')}</button>
@@ -133,12 +139,12 @@ export function AgentsCard({ draft, agents, launchWorkspace, onChange, onOpenFlo
   return (
     <SettingsGroup title="settings.agents" control={hint} flush>
       {AGENT_IDS.map((agent) => {
-        const isInstalled = isAvailable(agent, agents);
+        const places = agentPlaces(agent, counted);
         return (
           <fieldset key={agent} aria-label={agentName(agent)} className="m-0 flex min-w-0 flex-col gap-3 border-0 border-t px-5 py-4 first:border-t-0">
-            <AgentHeader agent={agent} draft={draft} isInstalled={isInstalled} onChange={onChange} />
+            <AgentHeader agent={agent} draft={draft} places={places} read={read} onChange={onChange} />
             {agent === 'copilot' && <TrustHint folders={trust} />}
-            {isInstalled && <AgentFields agent={agent} draft={draft} options={options?.[agent]} onChange={onChange} />}
+            {places.state !== 'missing' && <AgentFields agent={agent} draft={draft} options={options?.[agent]} onChange={onChange} />}
           </fieldset>
         );
       })}

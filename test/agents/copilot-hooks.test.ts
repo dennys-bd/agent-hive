@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, posix, win32 } from 'node:path';
-import { COPILOT_HOOK_EVENTS, copilotHooksPlugin, hookPayload, writeCopilotHooksPlugin } from '../../src/agents/copilot-hooks.js';
+import { COPILOT_HOOK_EVENTS, copilotHooksFiles, copilotHooksPlugin, hookPayload, writeCopilotHooksPlugin } from '../../src/agents/copilot-hooks.js';
 import { hookCommand, STOP_HOOK_TIMEOUT_S } from '../../src/hooks-settings.js';
 import type { HookPayload } from '../../src/types.js';
 import { tempDir } from '../temp-dir.js';
@@ -29,6 +29,14 @@ test('the plugin keeps its manifest, is rewritten for each boot\'s port, and wri
   assert.equal(JSON.parse(await readFile(join(copilotHooksPlugin(home), '.claude-plugin', 'plugin.json'), 'utf8')).name, 'hive-hooks');
   assert.equal((await hooksOf(home)).PostToolUse[0].hooks[0].command, hookCommand(5151));
   assert.deepEqual([await readdir(root), await readdir(home)], [['home'], ['copilot']]);
+});
+
+test('copilotHooksFiles names the two files the host writes, with their text, relative and with / on every OS (#1332)', async (t) => {
+  const home = join(await tempDir(t, 'copilot-hooks-'), 'home');
+  await writeCopilotHooksPlugin(home, 4242);
+  const files = copilotHooksFiles(4242);
+  assert.deepEqual(files.map((file) => file.path), ['.claude-plugin/plugin.json', 'hooks/hooks.json']);
+  for (const { path, text } of files) assert.equal(await readFile(join(copilotHooksPlugin(home), ...path.split('/')), 'utf8'), text, path);
 });
 
 // Copilot's hook bodies as spike §2 recorded them, converted to Claude's field names where the spike recorded native ones; every id and path

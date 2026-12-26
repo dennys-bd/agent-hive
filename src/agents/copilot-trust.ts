@@ -1,16 +1,22 @@
 // Copilot's folder trust (#880, node 8 of #608): Copilot asks once per folder no trustedFolders entry of <copilot home>/config.json covers, and an
 // entry covers its subfolders (spike §8). Read only: the file is the CLI's managed state and may change shape between versions, so any shape
-// this module does not know reads as unknown (undefined), never as an error and never as a log line
-import { readFile, realpath } from 'node:fs/promises';
-import { join, posix, win32 } from 'node:path';
+// this module does not know reads as unknown (undefined), never as an error and never as a log line. Read through the machine whose Copilot it is (#1332)
+import { posix, win32 } from 'node:path';
+import type { Machine } from '../machine.js';
+import { copilotHomeOf } from './copilot-home.js';
 
 const CONFIG_FILE = 'config.json';
+const CONFIG_MAX = 1 << 20;
+const TOP_COMMENTS = /^(?:[ \t\r]*(?:\/\/[^\n]*)?\n)+/; // Copilot 1.0.129 writes two // lines above the JSON (#1332)
+
+export type TrustMachine = Pick<Machine, 'fs' | 'paths' | 'info'>;
 
 /** trustedFolders' string entries, or undefined when the file is missing, unreadable, not JSON, or holds no trustedFolders array. */
-export async function trustedFolders(home: string): Promise<readonly string[] | undefined> {
+export async function trustedFolders({ fs, paths, info }: TrustMachine): Promise<readonly string[] | undefined> {
   let read: unknown;
   try {
-    read = JSON.parse(await readFile(join(home, CONFIG_FILE), 'utf8'));
+    const text = await fs.readFile(paths.join(copilotHomeOf(info(), paths), CONFIG_FILE), { maxBytes: CONFIG_MAX, encoding: 'utf8' });
+    read = JSON.parse(text.replace(TOP_COMMENTS, ''));
   } catch {
     return undefined; // missing, unreadable or not JSON: unknown by design (spec, "Unreadable state")
   }
@@ -30,13 +36,14 @@ export function covers(entry: string, folder: string, platform: NodeJS.Platform)
 }
 
 // macOS's /tmp vs /private/tmp, a link to the repository: compare where both lead; a path realpath cannot read is compared as written
-const resolved = (path: string): Promise<string> => realpath(path).catch(() => path);
+const resolved = (fs: Machine['fs'], path: string): Promise<string> => fs.realpath(path).catch(() => path);
 
 /** The folders no entry covers, in input order and as passed (not resolved); undefined when the entries are unknown. */
-export async function uncoveredFolders(home: string, folders: readonly string[], platform: NodeJS.Platform): Promise<readonly string[] | undefined> {
-  const entries = await trustedFolders(home);
+export async function uncoveredFolders(machine: TrustMachine, folders: readonly string[]): Promise<readonly string[] | undefined> {
+  const entries = await trustedFolders(machine);
   if (entries === undefined) return undefined;
-  const real = await Promise.all(entries.map(resolved));
-  const checked = await Promise.all(folders.map(async (folder) => ({ folder, path: await resolved(folder) })));
+  const { platform } = machine.info();
+  const real = await Promise.all(entries.map((entry) => resolved(machine.fs, entry)));
+  const checked = await Promise.all(folders.map(async (folder) => ({ folder, path: await resolved(machine.fs, folder) })));
   return checked.filter(({ path }) => !real.some((entry) => covers(entry, path, platform))).map(({ folder }) => folder);
 }

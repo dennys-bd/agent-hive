@@ -1223,6 +1223,10 @@ export interface MachineTool { tool: MachineToolName; available: boolean; versio
 /** A login of a machine's own (#1324). account: gh's only, absent when its name could not be read. */
 export interface MachineLogin { loggedIn: boolean; account?: string }
 
+/** A saved workspace's folder the Copilot of its own machine does not trust yet (#880, #1332): GET /settings/copilot-trust answers
+ *  { uncovered: UntrustedFolder[] }. */
+export interface UntrustedFolder { machine: MachineId; path: string }
+
 /** What a machine lacks (#1324): what to install, or to log in to. blocking: a workspace there cannot run without it. It only reports. */
 export interface MachineLack {
   what: MachineToolName | AgentId;

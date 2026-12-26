@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 import { GIT_FOR_WINDOWS_URL } from '../../../git-for-windows';
 import { LOCAL_MACHINE, type MachineStatus } from '../../../types';
 import { WINGET } from '../../../winget';
-import { nameOf, shownLack, type ToolId } from '@/components/tour/tool-rows';
+import { nameOf, shownLack } from '@/components/tour/tool-rows';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import { getJson } from '@/lib/api';
+import type { ToolId } from '@/lib/machine-facts';
 import { distroOf, machineProblems } from '@/lib/machines';
 import { toast } from '@/lib/toast';
 

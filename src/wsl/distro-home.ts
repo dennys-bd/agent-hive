@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { machineCodexHome, pluginCacheDir, rolesDir, tomlString } from '../agents/codex-home.js';
+import { copilotHooksFiles, copilotHooksPlugin } from '../agents/copilot-hooks.js';
 import { copilotPluginDir } from '../agents/copilot-plugin.js';
 import { renderHooksSettings } from '../agents/claude-home.js';
 import { commandShimSource, renderCommandShim } from '../command-shim.js';
@@ -66,6 +67,17 @@ async function syncShims(distro: Machine, host: Machine, dir: string, names: rea
   await Promise.all(stale.map((name) => distro.fs.rm(distro.paths.join(dir, name), { recursive: true, force: true })));
 }
 
+// Copilot takes its hooks from a plugin of their own (#874). Written with the folder and not per run (#1332): only the relay's port is in it,
+// which holds for the helper's life
+async function syncCopilotHooks(distro: Machine, root: string, relayPort: number): Promise<void> {
+  const plugin = copilotHooksPlugin(root, distro.paths);
+  for (const { path, text } of copilotHooksFiles(relayPort)) {
+    const target = distro.paths.join(plugin, ...path.split('/'));
+    await ensureDir(distro, distro.paths.dirname(target), PRIVATE_DIR);
+    await putText(distro, target, text, PRIVATE_FILE);
+  }
+}
+
 /** Makes the distro's Hive folder match what the host wants there, and answers its paths. */
 export async function prepareDistroHome(distro: Machine, host: Machine, opts: DistroHomeOptions): Promise<DistroHome> {
   if (!Number.isInteger(opts.relayPort) || opts.relayPort < 1 || opts.relayPort > PORT_MAX) throw new Error('relay port out of range'); // it is rendered into hooks.json's shell lines
@@ -76,6 +88,7 @@ export async function prepareDistroHome(distro: Machine, host: Machine, opts: Di
   const home: DistroHome = { root, hooksPath: distroHooksPath(distro), secretFile: paths.join(root, 'hive.secret'), commandShims: paths.join(root, 'bin') };
   await ensureDir(distro, root, PRIVATE_DIR);
   await syncDistroHooks(distro, opts.relayPort, opts.planSidebar);
+  await syncCopilotHooks(distro, root, opts.relayPort);
   await putText(distro, home.secretFile, `${opts.secretLine}\n`, PRIVATE_FILE);
   await syncShims(distro, host, home.commandShims, opts.shimWords, opts.language);
   return home;

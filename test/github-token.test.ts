@@ -146,7 +146,8 @@ function distroGh(answer: { token: string; login: string }) {
   const holder = createDistroGhToken({
     exec: async (file, args, opts) => {
       runs.push([file, ...args].join(' '));
-      assert.deepEqual([opts?.timeout, opts?.env], [10_000, undefined], 'no env of the host reaches the distro');
+      // the machine lends a chosen account's GH_TOKEN to a gh call that names none (#1332), and gh reads an empty one as unset
+      assert.deepEqual([opts?.timeout, opts?.env], [10_000, { GH_TOKEN: '', GITHUB_TOKEN: '' }], 'the two token variables emptied, nothing else of the host');
       if (args[0] === 'auth' && answer.token === '') throw new Error('gh: not logged in, path /home/u/.config/gh');
       return { stdout: `${args[0] === 'auth' ? answer.token : answer.login}\n` };
     },

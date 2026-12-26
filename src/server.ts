@@ -457,6 +457,8 @@ export function createServer(deps: ServerDeps): HiveServer {
     return holder;
   };
   account.readDistros(distroToken);
+  // A machine's own gh login, never the chosen account's nor a distro's that answers for the host (#1324, #1332)
+  const ghOf = (machine: MachineId): GhToken => (machine === LOCAL_MACHINE ? account.machine : distroToken(machine));
   // The language servers (#780): processes of the Hive, on the console like the runs; the config and state are read per socket
   const lsp = createLspHost({ home, consoleStore, log, machineFor, schemas: createSchemaCatalog(), live: () => (live ? { config: live.runtime.config, state: live.state } : undefined) });
   const treeWatch = deps.treeWatch ?? createTreeWatch({ log, notify: notifyTree });
@@ -468,13 +470,14 @@ export function createServer(deps: ServerDeps): HiveServer {
   const gitlabAccessOf: GitlabAccess = (host) => gitlabAccess(host, deps.credentialsEnv);
   // #953: the accounts each pty's run resolved, for its life; the seam reads the live selection and the credential store at every spawn
   const runAccounts = createRunAccounts();
-  // #962: gh's machine login rides with the selection: Copilot's account when accounts.copilot names none, never accounts.github's. #1049: a
+  // #962: the host's gh login rides with the selection: Copilot's account when accounts.copilot names none, never accounts.github's. Plan limits
+  // and headless runs, which are the host's, read it as is; a run's seam puts its own machine's in its place (#1332). #1049: a
   // workspace's GitLab origin is read on its own machine against the live gitlabHosts, at every spawn
   const accountDeps = (): AccountEnvDeps => ({
     accounts: live?.runtime.config.accounts ?? {}, credentials: () => readCredentials(deps.credentialsEnv), machineGithub: account.machine,
     gitlabOrigin: (workspace) => gitlabOriginHost(machineFor(workspace), workspace.path, live?.runtime.config.gitlabHosts ?? []),
   });
-  const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, accountDeps());
+  const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, { ...accountDeps(), machineGithub: ghOf(run.machine) });
   const startup = startupGuard(deps.runMode, { dispatch, log, worker: (ptyId) => workerOf(ptyId) }); // #1083; workerOf is declared below, read only once a run starts
   const spawner = createRunSpawner({ accountEnv: accountSeam, runAccounts, pool, log, dispatch, exitOf: (ptyId) => exitEvent(live, ptyId, machineFor), fail, isLive: (ptyId) => workerOf(ptyId) !== undefined, ptys, consoleStore, language: () => effectiveLanguage(), home, facts: wiring.facts, plugin: pluginRender, externalMcp, machineFor, startup }); // dispatch and fail are hoisted; workerOf is called later
   // #755: a commands stage's commands, each in a pty of its own; a Stop during index 0's setup is read off the live State once it ends
@@ -1694,14 +1697,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerPrGithubRoutes(app, prDeps); // comment, review, reply, resolve, merge (#592)
   registerForkRoutes(app, { requireLive, machineFor }); // POST /workspaces/:name/sync and GET /settings/remotes, a fork workspace's (#854)
   registerNestedRoute(app, { config: () => live?.runtime.config, machineFor }); // GET /settings/nested-repos (#653): also in setup mode, as /settings/remotes; #932: on the draft's machine
-  // GET /settings/copilot-trust (#880): the saved workspaces only, none in setup mode; the local machine's COPILOT_HOME, as its workers inherit
-  // it. #932: only local workspaces' folders, since a distro's Copilot config is its own
-  registerCopilotTrustRoute(app, { workspacePaths: () => live?.runtime.config.comb.workspaces.filter((w) => w.machine === LOCAL_MACHINE).map((w) => w.path) ?? [], info: () => machines.local.info() });
-  // GET /machines (#946, #1324) and POST /tools/check (#657): also in setup mode, for the Settings field of #933 and the tour. The local gh is
-  // the machine's own login, never the chosen account's nor a distro's that answers for it
+  // GET /settings/copilot-trust (#880): the saved workspaces only, none in setup mode, each against its own machine's Copilot (#1332)
+  registerCopilotTrustRoute(app, { workspaces: () => live?.runtime.config.comb.workspaces ?? [], machineFor, isStopped });
+  // GET /machines (#946, #1324) and POST /tools/check (#657): also in setup mode, for the Settings field of #933 and the tour
   const machineDeps: MachineRouteDeps = {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
-    ghOf: (machine) => (machine === LOCAL_MACHINE ? account.machine : distroToken(machine)),
+    ghOf,
     language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
   };
   registerMachineRoutes(app, machineDeps);
