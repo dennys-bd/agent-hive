@@ -6,7 +6,7 @@ import { RefusalText } from '@/components/RefusalText';
 import { NodeInstall } from '@/components/settings/NodeInstall';
 import { Switch } from '@/components/ui/switch';
 import { type MessageKey, t } from '@/i18n';
-import { distroOf, machineProblems } from '@/lib/machines';
+import { distroOf, gitLack, machineProblems } from '@/lib/machines';
 import type { WorkspaceDraft } from '@/lib/settings-form';
 import { machineOf, type RowProblem, uncOf } from '@/lib/workspace-row';
 import { GIT_FOR_WINDOWS_URL } from '../../../git-for-windows';
@@ -110,8 +110,7 @@ function lackLines(row: WorkspaceDraft, machines: readonly MachineStatus[], fact
       </Line>
     ));
   }
-  const hasNoGit = machine?.lacks.some((lack) => lack.what === 'git' && lack.kind === 'install') ?? false; // optional too: no workspace may use it yet
-  return hasNoGit ? [<Line key="git" tone="bad"><RefusalText text={t(gitKey(row), { url: GIT_FOR_WINDOWS_URL })} /></Line>] : [];
+  return gitLack(machines) === undefined ? [] : [<Line key="git" tone="bad"><RefusalText text={t(gitKey(row), { url: GIT_FOR_WINDOWS_URL })} /></Line>];
 }
 
 interface LinesProps { row: WorkspaceDraft; machines: readonly MachineStatus[]; facts: WslFacts; onTurnOn(): void }

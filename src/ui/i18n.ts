@@ -2313,6 +2313,11 @@ const en = {
   'settings.agents': 'agents',
   'settings.agents.hint': 'the model and the arguments of every run that picks no others · each stage can change them in',
   'settings.agents.installed': 'installed',
+  'settings.git.workspaces': 'workspaces need Git for Windows, and no task starts without it:', // #1342: a Windows with no WSL, which these never name
+  'settings.git.card': 'it needs Git for Windows, and no task starts here without it:',
+  'settings.git.languages': 'installing needs Git for Windows, which brings unzip and tar:',
+  'settings.git.failed': 'winget stopped before it finished: try again, or install from the site',
+  'settings.git.notFound': 'winget finished, but the Hive does not find Git for Windows: try again, or install from the site',
   'settings.machines': 'machines', // #1340: execution's first card, on a Windows with WSL only
   'settings.machines.hint': 'what the Hive found on Windows and in each distro a workspace uses',
   'settings.machines.localTerminal': 'the local terminal',
@@ -6707,6 +6712,11 @@ const pt: Record<MessageKey, string> = {
   'settings.agents.hint': 'o modelo e os argumentos de toda execução que não escolhe outros · cada etapa pode trocar em',
   'settings.agents.installed': 'instalado',
   'settings.agents.default': 'padrão',
+  'settings.git.workspaces': 'os workspaces precisam do Git for Windows, e nenhuma tarefa inicia sem ele:', // #1342
+  'settings.git.card': 'precisa do Git for Windows, e nenhuma tarefa daqui inicia sem ele:',
+  'settings.git.languages': 'instalar precisa do Git for Windows, que traz o unzip e o tar:',
+  'settings.git.failed': 'o winget parou antes de terminar: tente de novo, ou instale pelo site',
+  'settings.git.notFound': 'o winget terminou, mas o Hive não encontra o Git for Windows: tente de novo, ou instale pelo site',
   'settings.machines': 'máquinas', // #1340
   'settings.machines.hint': 'o que o Hive encontrou no Windows e em cada distro que um workspace usa',
   'settings.machines.localTerminal': 'o terminal local',
