@@ -131,7 +131,8 @@ test('Codex\'s stray pattern is the pty id; a clear has no argv (it is /clear ty
   assert.equal(codexRunner.ownsTranscript(machineWith({ codexHome: '/codex-home' }), join('/codex-home', 'sessions', '2026', '10', '12', `rollout-x-${ID}.jsonl`), '/repo', ID), true);
   await assert.rejects(codexRunner.readTurn(LOCAL, '/x.jsonl'));
   assert.deepEqual([await codexRunner.countMessages(LOCAL, '/x.jsonl'), codexRunner.statusLimits({}, 0)], [0, undefined]);
-  await assert.rejects(codexRunner.planLimits({ env: { CODEX_HOME: await tempDir(t, 'codex-') } }), { message: 'no Codex rollout found' }); // #557
+  assert.equal(await codexRunner.planLimits(), undefined, 'no machine has Codex: no reading, and never the host\'s by default (#1334)');
+  await assert.rejects(codexRunner.planLimits({ machine: machineWith({ codexHome: await tempDir(t, 'codex-') }) }), { message: 'no Codex rollout found' }); // #557
 });
 
 test('prepareHome writes the codex shim and removes the old <home>/codex/agents; it prepares no plugin folder, since every run loads its workspace\'s render (#932, #317)', async (t) => {

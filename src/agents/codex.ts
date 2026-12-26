@@ -160,7 +160,8 @@ export const codexRunner: AgentRunner = {
   sessionFiles: (machine, cwd, id) => rolloutFiles(machine, id, cwd),
   readTurn: (machine, path, since) => readRollout(machine, path, since),
   countMessages: () => Promise.resolve(0),
-  planLimits: (deps) => readCodexPlanLimits(deps), // #929: from the newest rollout's rate_limits
+  // #929: from the newest rollout's rate_limits. #1334: on the machine that has Codex; with none there is no reading, never the host's by default
+  planLimits: async (deps) => (deps?.machine === undefined ? undefined : readCodexPlanLimits(deps.machine, deps.now)),
   statusLimits: () => undefined,
   strayPattern: (ptyId) => ptyId, // in the x-hive-pty header's literal (§12)
   runEnv: ({ secret, withHive, external }): Record<string, string> => ({ ...(withHive ? { [MCP_SECRET_ENV]: secret } : {}), ...headerEnv(external) }),

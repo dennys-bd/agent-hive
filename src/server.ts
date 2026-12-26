@@ -130,6 +130,7 @@ import { registerConsoleRoutes } from './server-console.js';
 import { createDesignFrameTokens, registerDesignFrameMint, registerDesignFrameRoute } from './server-design-frame.js';
 import { DRAWIO_ROOT, registerDrawioRoute } from './server-drawio.js';
 import { registerEditorInstallRoutes } from './server-editor-install.js';
+import { codexModelsCache } from './codex-models.js';
 import { registerLaunchOptionsRoute } from './launch-options.js';
 import { NO_OPEN_WORK, stoppedByQuit } from './open-work.js';
 import { registerOpenRoute, registerResolveRoute } from './server-open.js';
@@ -471,6 +472,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, accountDepsOn(run.machine));
   // #1333: the machine that has an agent or gh, for what belongs to no workspace
   const pickMachine = (wanted: Wanted) => agentMachine({ machines, platform: process.platform, wsl: wslDeps, detected, workspaces: () => live?.runtime.config.comb.workspaces ?? [] }, wanted);
+  const codexModels = codexModelsCache(() => pickMachine('codex'), log); // #694: one per server; boot() starts its first read (#1334)
   // #1335: each account's login runs on the machine that has its CLI, this computer first. #955: claude setup-token in a pty of the daemon's
   // own, never the host's, whose scrollback ring would keep the token. #960: gh auth login on pipes, never a pty (a pty makes gh interactive),
   // under a scratch GH_CONFIG_DIR. Their env is a worker's: what a child of the Hive must not inherit dropped
@@ -582,6 +584,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   let planLimitsTimer: NodeJS.Timeout | undefined;
   let readModel = deps.readModel; // #180: close() closes it once
   let usage = deps.usage; // #271: close() closes it once
+  let codexReadOn: MachineId | undefined; // #1334: the machine of Codex's last reading; none since the boot
   let planLimitsReasons: Partial<Record<AgentId, string>> = {}; // #929: the last failure logged per agent; a repeat is silent, a change and the recovery are one line each
   const clients = new Set<Response>();
   let saveChain: Promise<void> = Promise.resolve();
@@ -1076,11 +1079,21 @@ export function createServer(deps: ServerDeps): HiveServer {
     // #949: an agent Settings turns off is never read, nor its failure logged; with none left no endpoint was asked, so nothing failed
     // #957: nor Claude while a named account is selected: the usage endpoint refuses its setup token, and its workers' status lines are the reading
     const { agentEnabled: enabled, accounts } = live.runtime.config;
-    const asked = planLimitAgents(agents).filter((agent) => enabled[agent] && !(agent === 'claude' && accounts.claude !== undefined));
+    const wanted = planLimitAgents(agents).filter((agent) => enabled[agent] && !(agent === 'claude' && accounts.claude !== undefined));
+    // #1334: Codex's reading is on the machine that has it; with none, Codex is not asked, as a disabled agent is not
+    const picked = wanted.includes('codex') ? await pickMachine('codex') : undefined;
+    const codexMachine = picked !== undefined && 'machine' in picked ? picked.machine : undefined;
+    const asked = codexMachine === undefined ? wanted.filter((agent) => agent !== 'codex') : wanted;
     if (asked.length === 0) return undefined;
-    const { readings, failures } = await read(asked, accountDeps()); // #962: the live selection, the store and gh's login, as a run reads them
+    const { readings, failures } = await read(asked, accountDeps(), codexMachine); // #962: the live selection, the store and gh's login, as a run reads them
     for (const agent of asked) notePlanReason(agent, failures.find((f) => f.agent === agent)?.reason);
-    for (const { agent, rateLimits } of readings) await dispatch({ type: 'rateLimits', agent, rateLimits, replace });
+    for (const { agent, rateLimits } of readings) {
+      // #1334: another machine may be another login, whose windows never merge into the held ones. The saved reading does not say its machine, so
+      // the first one after a boot replaces it too
+      const isMoved = agent === 'codex' && codexReadOn !== codexMachine?.id;
+      if (agent === 'codex') codexReadOn = codexMachine?.id;
+      await dispatch({ type: 'rateLimits', agent, rateLimits, replace: replace || isMoved });
+    }
     if (readings.length > 0) return undefined;
     return failures[0]?.reason ?? (replace ? NO_PLAN_READING : undefined); // the refresh says so; the timer just has nothing to merge
   }
@@ -1092,6 +1105,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     await dispatch({ type: 'boot' });
     await restoreScrollbacks(home, live?.state.terminals ?? [], ptys.restore); // #696: each sleeping terminal's tab replays its saved ring
     wiring.booted(createdAt);
+    codexModels.list(); // #1334: not sooner: the pick asks the distros of the saved workspaces first, and a distro's helper needs the bound port. Not awaited
   }
 
   // Only the timer asks shouldPoll, per source (#180); /sources/refresh, configure, reconfigure and boot always poll every source: whoever asked
@@ -1639,7 +1653,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerLocalReviewRoutes(app, { requireLive, log, localReviews, notifyLocalReview, deliverLocal: deps.deliverLocalReview ?? createDeliverLocal(deliverDeps) });
   registerOpenRoute(app, taskDeps); // POST /tasks/:id/open and /activities/:id/open, whose first worktree setup runs in the console (#351)
   registerResolveRoute(app, { requireLive, log, deliver: deliverReview }); // POST /tasks/:id/resolve (#379): the merge-from-base prompt into a live session, through #591's deliver
-  registerLaunchOptionsRoute(app, taskDeps); // GET /launch-options: the new session dialog's lists (#257)
+  registerLaunchOptionsRoute(app, { ...taskDeps, codexModels }); // GET /launch-options: the new session dialog's lists (#257)
   // POST /ptys/:id/stop and POST /crash/dismiss (#283, #570): behind the same host / origin middleware
   registerRunRoutes(app, taskDeps);
   registerTerminalRoutes(app, { requireLive, live: () => live, running: pool.has, dispatch, started: pool.started, secret: deps.secret, home, recordStart: spawner.recordStart, lspDir: workerLsp.dir, plugin: pluginRender, externalMcp, machineFor, language: effectiveLanguage, dropRunTmp: dropCapturedTmp, accountEnv: accountSeam, runAccounts }); // wake, forget (#696); the shim's register under /hooks/

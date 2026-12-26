@@ -6,7 +6,7 @@ import type { Express, Request, Response } from 'express';
 import type { AgentRun } from './agents/runner.js';
 import { CLAUDE_ALIASES, CLAUDE_VERSIONS } from './agents/claude-models.js';
 import { agentRoles, CODEX_PLUGIN } from './agents/codex-home.js';
-import { codexModelsCache } from './codex-models.js';
+import type { CodexModelsCache } from './codex-models.js';
 import { foreignModel } from './config-agent-args.js';
 import { isLaunchArgs, isLaunchModel, savedLaunch } from './launch-pick.js';
 import { isRecord } from './rate-limits.js';
@@ -86,8 +86,7 @@ function askedWorkspace(req: Request, config: Pick<Config, 'comb'>): string | un
 
 /** GET /launch-options?workspace=<name> (#257, #316): that workspace's agents. No workspace, or one the config does not have, is a 400 (#317); a
  * plugin agent file that cannot be read, or a workspace with no rendered folder, answers 500 with its reason. */
-export function registerLaunchOptionsRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'exec' | 'log' | 'language' | 'plugin'>): void {
-  const codex = codexModelsCache(deps.exec, deps.log); // #694: one per server, read at boot, never on a request's path
+export function registerLaunchOptionsRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'language' | 'plugin'> & { codexModels: CodexModelsCache }): void {
   app.get('/launch-options', async (req: Request, res: Response) => {
     const current = deps.requireLive(res);
     if (!current) return;
@@ -99,7 +98,7 @@ export function registerLaunchOptionsRoute(app: Express, deps: Pick<TaskRouteDep
     }
     try {
       await deps.plugin.ready(); // a store change the dialog just made is listed
-      res.json(launchOptions(codex.list(), config.agentArgs, deps.plugin.dir(workspace)));
+      res.json(launchOptions(deps.codexModels.list(), config.agentArgs, deps.plugin.dir(workspace)));
     } catch (err) {
       res.status(HTTP_SERVER_ERROR).json({ error: pluginMessage(err, deps.language()) });
     }

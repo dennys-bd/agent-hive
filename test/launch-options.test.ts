@@ -8,12 +8,15 @@ import { CLAUDE_ALIASES, CLAUDE_VERSIONS } from '../src/agents/claude-models.js'
 import { pluginSource } from '../src/hooks-settings.js';
 import { askedLaunch, hasSkill, launchRun, pluginSkills, registerLaunchOptionsRoute, specializedAgents } from '../src/launch-options.js';
 import { createPluginRender, pluginRenderPath, type PluginRender } from '../src/plugin-render.js';
+import { createServer } from '../src/server.js';
 import type { TaskRouteDeps } from '../src/server-tasks.js';
 import { MESSAGES } from '../src/ui/i18n.js';
 import { AGENT_TIERS_DEFAULT, type Exec, type LaunchOptions } from '../src/types.js';
 import { put } from './custom-fixture.js';
+import { tempHive, withToplevel } from './fakes.js';
 import { send, settingsBody, startReviews } from './review-server.js';
 import { renderedPlugin } from './rendered-plugin.js';
+import { SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 
 // #257: what the new session dialog lists, read each time it opens
@@ -74,6 +77,18 @@ test('GET /launch-options answers while codex debug models never settles: Claude
   assert.ok(options.claude.skills.some((s) => s.name === 'plan'), '#710: the workspace\'s skills');
 });
 
+test('Codex\'s models are first read when the Hive boots, not when the server is built: before that the pick knows no workspace (#1334)', async (t) => {
+  const { home, repo } = await tempHive(t);
+  let reads = 0;
+  const exec = withToplevel(withCodex(() => { reads += 1; return CODEX_MODELS; }));
+  const server = createServer({ secret: SECRET, home, exec });
+  const base = `http://127.0.0.1:${await server.listen(0)}`;
+  t.after(() => server.close());
+  assert.equal(reads, 0);
+  assert.equal((await send(base, 'POST', '/settings', settingsBody(repo))).status, 200);
+  assert.equal(reads, 1, 'with no dialog open yet');
+});
+
 test('launchRun puts the config\'s args before the session\'s, the model, and the agent whole: description, body, tools, model; no picks adds only the config\'s (#257, #758)', () => {
   const designer = { name: 'hive:designer', description: 'Designs.', instructions: 'Design.', tools: ['Read', 'mcp__graphify'], model: 'sonnet' };
   const roles = () => [designer];
@@ -114,8 +129,7 @@ test('GET /launch-options?workspace= lists the agents delivered to that workspac
   const app = express();
   registerLaunchOptionsRoute(app, {
     requireLive: (() => ({ runtime: { config: { agentArgs: { claude: [], codex: [], copilot: [] }, comb: { workspaces } } } })) as unknown as TaskRouteDeps['requireLive'],
-    exec: async () => ({ stdout: '[]' }),
-    log: { info: () => undefined, error: () => undefined, debug: () => undefined, warn: () => undefined },
+    codexModels: { list: () => [{ id: 'gpt-x' }] },
     language: () => 'en',
     plugin: render,
   });
@@ -129,6 +143,7 @@ test('GET /launch-options?workspace= lists the agents delivered to that workspac
   const listed = await names('?workspace=b');
   assert.equal(listed.includes('hive:helper'), false);
   assert.ok(listed.includes('hive:designer'));
+  assert.deepEqual(((await (await fetch(`${base}/launch-options?workspace=a`)).json()) as LaunchOptions).codex.versions, [{ id: 'gpt-x' }], 'what the cache holds (#1334)');
   for (const query of ['', '?workspace=gone']) {
     const res = await fetch(`${base}/launch-options${query}`);
     assert.deepEqual([res.status, await res.json()], [400, { error: MESSAGES.en['launch.refused.workspace'] }], query);

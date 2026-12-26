@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import type { Machine } from '../machine.js';
 import { collectWindows, isPercent, isRecord, PERCENT_MAX } from '../rate-limits.js';
 import type { Exec, RateLimits, RateLimitWindow } from '../types.js';
 import type { AccountEnvDeps } from '../account-env.js';
@@ -63,6 +64,7 @@ export interface PlanLimitsDeps {
   platform?: NodeJS.Platform;
   now?: () => Date;
   accounts?: AccountEnvDeps; // #962: the run seam's deps; Copilot reads the account its runs use, Claude and Codex ignore it
+  machine?: Pick<Machine, 'fs' | 'paths' | 'info'>; // #1334: the machine that has Codex, whose rollouts are read there; Claude and Copilot ignore it
 }
 
 // The file and the Keychain item hold the same JSON: { claudeAiOauth: { accessToken, refreshToken, expiresAt, … } }. Claude Code

@@ -5,11 +5,14 @@ import type { AccountEnvDeps } from '../src/account-env.js';
 import { createGithubAccount } from '../src/github-account.js';
 import type { GhToken } from '../src/github-token.js';
 import { createServer, type HiveServer, type ServerDeps } from '../src/server.js';
-import type { AgentId, PlanLimitsReader, PlanLimitsReport, RateLimits, SettingsBody } from '../src/types.js';
+import type { AgentAvailability, AgentId, PlanLimitsReader, PlanLimitsReport, RateLimits, SettingsBody } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../src/types.js';
 import { bodyFlows, AUTH, GITHUB_ENTRY, STAGES, fakeSourceFactory, fakeSpawn, workspacesAt, tempHive, claudePlan, claudePlanFailure, fakeLog, withToplevel } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { saveClaudeCredential } from '../src/credentials.js';
+import { initialState } from '../src/orchestrator.js';
+import { saveState } from '../src/state-store.js';
+import { fixedDetected } from './fixtures/detected.js';
 import { tempDir } from './temp-dir.js';
 
 // POST /plan-limits/refresh: the usage group's ↻ (#223), a reading on demand that replaces the held one instead of merging into it
@@ -224,4 +227,65 @@ test('the reader gets the run seam\'s deps: the credential store and gh\'s machi
   await waitFor(() => seen.length > 0);
   await server.refreshPlanLimits(true);
   assert.ok(seen.every((accounts) => accounts.machineGithub === machine && typeof accounts.credentials === 'function'));
+});
+
+const CODEX_READING: RateLimits = { at: HIGH.at, windows: { thirty_day: { usedPercent: 40, resetsAt: RESET } } };
+
+test('the reader gets the machine that has Codex, and none when codex is not asked (#1334)', async (t) => {
+  const seen: { agents: AgentId[]; machine: string | undefined }[] = [];
+  const readPlanLimits: PlanLimitsReader = async (agents, _accounts, machine) => {
+    seen.push({ agents: [...(agents ?? [])], machine: machine?.id });
+    return claudePlan(HIGH);
+  };
+  const { base } = await start(t, { readPlanLimits });
+  await waitFor(() => seen.length > 0);
+  assert.equal((await postJson(`${base}/plan-limits/refresh`, { agent: 'codex' })).status, 200);
+  assert.deepEqual(seen.at(-1), { agents: ['codex'], machine: 'local' });
+  assert.equal((await postJson(`${base}/plan-limits/refresh`, { agent: 'claude' })).status, 200);
+  assert.deepEqual(seen.at(-1), { agents: ['claude'], machine: undefined }, 'no pick: on Windows it would ask the distros');
+  const agentEnabled: Record<AgentId, boolean> = { claude: true, codex: false, copilot: false };
+  assert.equal((await postJson(`${base}/settings`, { ...BODY, agentEnabled })).status, 200, 'a save that omits workspaces keeps them');
+  assert.equal((await postJson(`${base}/plan-limits/refresh`)).status, 200);
+  assert.deepEqual(seen.at(-1), { agents: ['claude'], machine: undefined }, 'a disabled Codex is not picked for');
+});
+
+test('with Codex on no machine nobody reads it, no reason is logged, its ↻ answers 200 and a held reading stays (#1334)', async (t) => {
+  const { log, lines } = fakeLog();
+  let hasCodex = true;
+  const agents = (): AgentAvailability[] => [{ agent: 'claude', available: true }, { agent: 'codex', available: hasCodex }];
+  const asked: AgentId[][] = [];
+  const readPlanLimits: PlanLimitsReader = async (list) => {
+    asked.push([...(list ?? [])]);
+    return { readings: (list ?? []).map((agent) => ({ agent, rateLimits: agent === 'codex' ? CODEX_READING : HIGH })), failures: [] };
+  };
+  const { base, server } = await start(t, { readPlanLimits, log, detected: { ...fixedDetected([]), agents } });
+  await waitFor(() => server.getState()?.rateLimits?.codex !== undefined);
+  hasCodex = false;
+  const before = asked.length;
+  await server.refreshPlanLimits();
+  const all = await postJson(`${base}/plan-limits/refresh`);
+  const one = await postJson(`${base}/plan-limits/refresh`, { agent: 'codex' });
+  assert.deepEqual([all.status, one.status, await one.json()], [200, 200, { ok: true }]);
+  assert.equal(asked.length, before + 2, 'the timer and ↻ todos; Codex\'s own ↻ asks nobody');
+  assert.deepEqual(asked.slice(before).filter((list) => list.includes('codex')), []);
+  assert.deepEqual(server.getState()?.rateLimits?.codex, CODEX_READING);
+  assert.deepEqual(lines.filter((line) => line.includes('plan limits')), []);
+});
+
+test('Codex\'s first reading of a boot replaces the held one, maybe another machine\'s login; the next on the same machine merge (#1334)', async (t) => {
+  let percent = 40;
+  const readPlanLimits: PlanLimitsReader = async (agents) =>
+    ({ readings: (agents ?? []).map((agent) => ({ agent, rateLimits: reading(percent, HIGH.at) })), failures: [] });
+  const { home, repo } = await tempHive(t);
+  await saveState(home, { ...initialState(0), rateLimits: { claude: HIGH, codex: HIGH } });
+  const server = createServer({ secret: SECRET, home, sourceFactory: fakeSourceFactory().factory, launchPty: fakeSpawn().spawn, exec: withToplevel(async () => ({ stdout: '' })), readPlanLimits });
+  const base = `http://127.0.0.1:${await server.listen(0)}`;
+  t.after(() => server.close());
+  const held = (agent: AgentId): number | undefined => server.getState()?.rateLimits?.[agent]?.windows.seven_day?.usedPercent;
+  assert.equal((await postJson(`${base}/settings`, { workspaces: workspacesAt(repo), ...BODY })).status, 200);
+  await waitFor(() => held('codex') === 40);
+  assert.equal(held('claude'), 95, 'Claude\'s merges, as before');
+  percent = 10;
+  await server.refreshPlanLimits();
+  assert.equal(held('codex'), 40, 'the same machine: the higher percent of the same window stands');
 });
