@@ -209,3 +209,18 @@ test('a disabled agent is refused before any machine is asked (#1333)', async (t
   assert.deepEqual([status, body.code, body.error], [409, 'agent_unavailable', 'agent copilot is disabled: enable it in Settings › execution › agents']);
   assert.equal(calls.length, 0);
 });
+
+test('a client that goes away while the machine is picked frees the item at once, logged as cancelled, and nothing runs (#1333)', async (t) => {
+  const f = await fixture(t);
+  let picks = 0;
+  const never = new Promise<AgentMachine>(() => undefined);
+  const { base, calls, lines } = await serve(t, f, async () => answer(5, 5, 'x'), BOTH, AGENT_CONFIG, async () => { picks += 1; return picks === 1 ? never : { machine: LOCAL }; });
+  const controller = new AbortController();
+  const pending = ask(base, BUILD, BODY, controller.signal).catch(() => 'aborted');
+  await until(() => picks === 1);
+  controller.abort();
+  assert.equal(await pending, 'aborted');
+  await until(() => lines.includes(`INFO assist: ${BUILD} cancelled`));
+  assert.equal(calls.length, 0);
+  assert.equal((await ask(base, BUILD, BODY))[0], 200, 'free again, the first pick still going');
+});

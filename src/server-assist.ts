@@ -79,23 +79,29 @@ export async function openFile(res: Response, sources: ItemSources, id: string, 
 export const variablesOf = (read: ItemRead, hive: readonly Variable[], config: Pick<Config, 'variableDefinitions'>): Variable[] =>
   (read.item.origin === HIVE_ORIGIN ? definitionsOf(hive, config.variableDefinitions) : []);
 
-/** Where `agent` runs (#1333), or undefined once a 409 has answered. A disabled one asks no machine; the template reviewer's route too (#328). */
-export async function machineOf(res: Response, deps: Pick<AssistRouteDeps, 'pick' | 'language'>, agent: AgentId, enabled: Config['agentEnabled']): Promise<Machine | undefined> {
+const gone = (signal: AbortSignal): Promise<undefined> =>
+  new Promise((resolve) => { signal.addEventListener('abort', () => resolve(undefined), { once: true }); });
+
+/** Where `agent` runs (#1333), or undefined once a 409 has answered or the client is gone: a pick can take a distro's whole start, and the item
+ *  would stay busy for nobody. A disabled one asks no machine; the template reviewer's route too (#328). */
+export async function machineOf(res: Response, deps: Pick<AssistRouteDeps, 'pick' | 'language'>, agent: AgentId, enabled: Config['agentEnabled'], signal: AbortSignal): Promise<Machine | undefined> {
   const disabled = disabledRefusal(agent, enabled);
   if (disabled !== undefined) return void fail(res, HTTP_CONFLICT, disabled, 'agent_unavailable');
-  const picked = await deps.pick(agent);
+  if (signal.aborted) return undefined;
+  const picked = await Promise.race([deps.pick(agent), gone(signal)]);
+  if (picked === undefined) return undefined;
   if ('machine' in picked) return picked.machine;
   return void fail(res, HTTP_CONFLICT, noMachineRefusal(agent, picked.asked, deps.language()), 'agent_unavailable');
 }
 
 // Every check before the run, in the contract's order of causes; undefined once one has answered
-async function prepare(res: Response, deps: AssistRouteDeps, sources: ItemSources, id: string, body: AssistBody, config: AssistConfig): Promise<Prepared | undefined> {
+async function prepare(res: Response, deps: AssistRouteDeps, sources: ItemSources, id: string, body: AssistBody, config: AssistConfig, signal: AbortSignal): Promise<Prepared | undefined> {
   const read = await openFile(res, sources, id, body);
   if (!read) return undefined;
   const target = targetOf(body.text, body.selection);
   if (!target) return void fail(res, HTTP_BAD_REQUEST, 'selection: outside the text');
   const agent = body.agent ?? config.defaultAgent;
-  const machine = await machineOf(res, deps, agent, config.agentEnabled);
+  const machine = await machineOf(res, deps, agent, config.agentEnabled, signal);
   if (!machine) return undefined;
   const catalogue = await readCatalogue(sources);
   const prompt = assistPrompt({ request: body.request, path: body.path, kind: read.item.kind, text: body.text, target, variables: variablesOf(read, deps.hive, config), catalogue });
@@ -148,8 +154,9 @@ export function registerAssistRoutes(app: Express, deps: AssistRouteDeps): void 
     inFlight.add(id);
     const signal = cancelOnClose(res);
     try {
-      const run = await prepare(res, deps, { home: deps.home, pluginSource: deps.pluginSource, workspaces: config.comb.workspaces }, id, body, config);
+      const run = await prepare(res, deps, { home: deps.home, pluginSource: deps.pluginSource, workspaces: config.comb.workspaces }, id, body, config, signal);
       if (run) await runAndAnswer(res, deps, id, run, signal);
+      else if (signal.aborted) deps.log.info(`assist: ${id} cancelled`);
     } catch (err) {
       deps.log.error(`assist: ${id} failed: ${errorMessage(err)}`);
       if (!res.headersSent) fail(res, HTTP_SERVER_ERROR, ITEMS_ERROR_MESSAGE);

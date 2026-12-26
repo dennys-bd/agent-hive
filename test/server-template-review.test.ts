@@ -228,3 +228,18 @@ test('with the reviewer\'s agent on no machine the refusal names the ones asked 
   off.use({ agent: 'copilot' });
   assert.equal((await review(off.base, BUILD, BODY))[0], 409);
 });
+
+test('a client that goes away while the machine is picked frees the item at once, logged as cancelled, and nothing runs (#1333)', async (t) => {
+  const f = await reviewFixture(t);
+  let picks = 0;
+  const never = new Promise<AgentMachine>(() => undefined);
+  const { base, calls, lines } = await serve(t, f, async () => answer([]), BOTH, AGENT_CONFIG, async () => { picks += 1; return picks === 1 ? never : { machine: LOCAL }; });
+  const controller = new AbortController();
+  const pending = fetch(`${base}${at(BUILD)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(BODY), signal: controller.signal }).catch(() => 'aborted');
+  await until(() => picks === 1);
+  controller.abort();
+  assert.equal(await pending, 'aborted');
+  await until(() => lines.includes(`INFO review: ${BUILD} cancelled`));
+  assert.equal(calls.length, 0);
+  assert.equal((await review(base, BUILD, BODY))[0], 200, 'free again, the first pick still going');
+});

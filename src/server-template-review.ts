@@ -63,12 +63,12 @@ async function reviewerInstructions(sources: ItemSources, version: string | null
 }
 
 // Every check after busy and off, in the contract's order of causes; undefined once one has answered
-async function prepare(res: Response, deps: TemplateReviewRouteDeps, sources: ItemSources, id: string, body: ReviewBody, config: ReviewConfig): Promise<Prepared | undefined> {
+async function prepare(res: Response, deps: TemplateReviewRouteDeps, sources: ItemSources, id: string, body: ReviewBody, config: ReviewConfig, signal: AbortSignal): Promise<Prepared | undefined> {
   const read = await openFile(res, sources, id, body);
   if (!read) return undefined;
   const { reviewer } = config;
   const agent = reviewer.agent ?? config.defaultAgent;
-  const machine = await machineOf(res, deps, agent, config.agentEnabled);
+  const machine = await machineOf(res, deps, agent, config.agentEnabled, signal);
   if (!machine) return undefined;
   const instructions = await reviewerInstructions(sources, reviewer.version, deps.hive);
   if ('reason' in instructions) {
@@ -117,8 +117,9 @@ export function registerTemplateReviewRoutes(app: Express, deps: TemplateReviewR
     inFlight.add(id);
     const signal = cancelOnClose(res);
     try {
-      const run = await prepare(res, deps, { home: deps.home, pluginSource: deps.pluginSource, workspaces: config.comb.workspaces }, id, body, config);
+      const run = await prepare(res, deps, { home: deps.home, pluginSource: deps.pluginSource, workspaces: config.comb.workspaces }, id, body, config, signal);
       if (run) await runAndAnswer(res, deps, id, run, signal);
+      else if (signal.aborted) deps.log.info(`review: ${id} cancelled`);
     } catch (err) {
       deps.log.error(`review: ${id} failed: ${errorMessage(err)}`);
       if (!res.headersSent) fail(res, HTTP_SERVER_ERROR, ITEMS_ERROR_MESSAGE);
