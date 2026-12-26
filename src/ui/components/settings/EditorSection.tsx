@@ -14,9 +14,9 @@ import type { SettingsDraft } from '@/lib/settings-form';
 import { contextEntries, type SettingEntry, type SettingText, settingAnchor, settingEntry } from '@/lib/settings-search';
 import { formattersOf } from '../../../formatters';
 import { LANGUAGES, type LanguageDef, languageDef } from '../../../languages';
-import type { LanguageId } from '../../../types';
+import type { LanguageId, MachineId } from '../../../types';
 
-interface EditorSectionProps { draft: SettingsDraft; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void }
+interface EditorSectionProps { draft: SettingsDraft; language?: LanguageId; machine?: MachineId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void }
 interface FormatOnSaveProps { names: readonly string[]; value: EditorDraft['formatOnSave']; onChange(value: EditorDraft['formatOnSave']): void }
 
 // formatar ao salvar (#780): one switch for the Hive
@@ -35,7 +35,7 @@ function FormatOnSaveCard({ names, value, onChange }: FormatOnSaveProps) {
 
 /** Settings › editor (#780): the format on save card and the languages card, drafted under the `editor` key. Install actions act at once;
  * the switches, chips, args and custom formatters wait for the footer. */
-export function EditorSection({ draft, language = LANGUAGES[0].id, onLanguage, onChange }: EditorSectionProps) {
+export function EditorSection({ draft, language = LANGUAGES[0].id, machine, onLanguage, onChange }: EditorSectionProps) {
   const { installs, act } = useEditorInstalls();
   const states = useFormatterStates();
   const checkerStates = useCheckerStates();
@@ -49,7 +49,7 @@ export function EditorSection({ draft, language = LANGUAGES[0].id, onLanguage, o
         <GitForWindowsLine read={machines} place="languages" />
         <div className="grid min-h-[600px] grid-cols-[18rem_minmax(0,1fr)]">
           <LanguageList selected={language} installs={installs} states={states} onSelect={onLanguage} />
-          <LanguageDetail key={language} language={languageDef(language)} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} installs={installs} states={states} checkerStates={checkerStates} onAct={act} onChange={setLanguageDraft} />
+          <LanguageDetail key={language} language={languageDef(language)} machine={machine} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} installs={installs} states={states} checkerStates={checkerStates} onAct={act} onChange={setLanguageDraft} />
         </div>
       </SettingsGroup>
     </>

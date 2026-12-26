@@ -165,7 +165,7 @@ export const renderWorkerLsp = (config: Pick<Config, 'editor'>, workspace: strin
 // The run's own, which a server would inherit from the agent: it is other people's code and needs none (#1348). The bridge's servers never see them
 const NO_HIVE_ENV = { CLAUDE_CODE_OAUTH_TOKEN: '', GH_TOKEN: '', GITLAB_TOKEN: '', HIVE_PORT: '', HIVE_PTY_ID: '', HIVE_SECRET_FILE: '' } as const;
 
-/** A distro run's plugin files (#1348), pure: every entry starts the server installed there, since no LSP host of the Hive's reaches a distro.
+/** A distro run's plugin files (#1348), pure: every entry starts the server installed there, since a run there has no bridge to the Hive's LSP host.
  * mux: node on the bundled mux, in the distro; absent, every entry is plain. dir and paths: the distro's. Undefined when no server is left. */
 export const renderDistroLsp = (config: Pick<Config, 'editor'>, workspace: string, launches: ReadonlyMap<string, Launch>, mux: Launch | undefined, dir: string, paths: Machine['paths']): WorkerLspFiles | undefined =>
   renderEntries(config, workspace, launches, {

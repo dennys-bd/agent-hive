@@ -18,7 +18,7 @@ import { refPrefixes } from '@/lib/task-refs';
 import { applyTheme, type ResolvedTheme } from '@/lib/theme';
 import { onTrust, setTrustedDomains } from '@/lib/trusted-links';
 import {
-  CLOSE_TAB_DEFAULTS, DEFAULT_AGENT, EDITOR_DEFAULTS, FILE_ICONS_DEFAULTS, type Language, type LanguageId, SLEEP_NOTICE_DEFAULTS, type SettingsInfo, type SettingsResult, type State, type Theme,
+  CLOSE_TAB_DEFAULTS, DEFAULT_AGENT, EDITOR_DEFAULTS, FILE_ICONS_DEFAULTS, type Language, type LanguageId, type MachineId, SLEEP_NOTICE_DEFAULTS, type SettingsInfo, type SettingsResult, type State, type Theme,
 } from '../types';
 
 // What closing an agent's tab does (#614) and the four sleep notices (#672): the saved choices, the notices' link to Settings › execution, and
@@ -39,14 +39,14 @@ export function closeTabSettings(info: SettingsInfo, reload: () => Promise<unkno
 }
 
 // What the editor pane reads of Settings › editor (#780); a detached window has no Settings to open a language in (#553)
-export const editorLanguagesOf = (info: SettingsInfo | undefined, openLanguage?: (language: LanguageId) => void): EditorLanguages =>
+export const editorLanguagesOf = (info: SettingsInfo | undefined, openLanguage?: EditorLanguages['openLanguage']): EditorLanguages =>
   ({ editor: info?.config?.editor ?? EDITOR_DEFAULTS, ...(openLanguage === undefined ? {} : { openLanguage }) });
 
 // A task reference clicked in a terminal (#588): App opens its panel, a detached window asks the main window to (#553)
 export const taskRefsOf = (info: SettingsInfo, openTask: (taskId: string) => void): TaskRefs =>
   ({ prefixes: info.config ? refPrefixes(info.config) : [], openTask });
 
-export interface AppSetupInput { info?: SettingsInfo; reload(): Promise<SettingsInfo>; state?: State; connected: boolean; openLanguage?(language: LanguageId): void }
+export interface AppSetupInput { info?: SettingsInfo; reload(): Promise<SettingsInfo>; state?: State; connected: boolean; openLanguage?(language: LanguageId, machine?: MachineId): void }
 export interface AppSetup {
   language?: Language; applyLanguage(language: Language): void; theme: Theme; resolvedTheme: ResolvedTheme;
   offered: ReturnType<typeof offeredAgents>; editorLanguages: EditorLanguages;

@@ -24,6 +24,8 @@ test('editorLanguagesOf with no opener leaves openLanguage out, so instalar {ser
   const open = vi.fn();
   editorLanguagesOf(INFO, open).openLanguage?.('typescript');
   expect(open).toHaveBeenCalledWith('typescript');
+  editorLanguagesOf(INFO, open).openLanguage?.('typescript', 'wsl:Debian');
+  expect(open).toHaveBeenCalledWith('typescript', 'wsl:Debian');
 });
 
 test('useAppSetup hands every theme applyTheme resolves to the bridge, so Windows\' caption buttons follow it; with no bridge (a plain browser) nothing breaks (#648)', () => {

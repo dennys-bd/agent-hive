@@ -35,6 +35,7 @@ import * as fileBase from '@/lib/file-base';
 import { STATUS_DOT } from '@/lib/status';
 import { baseName } from '../../base-name';
 import { fullIdentity } from '../../session-name';
+import { LOCAL_MACHINE } from '../../types';
 
 export interface CenterGroupProps {
   group: TabGroup; activity: Activity; groups: TabGroup[]; focused: string; ops: CenterOps; drag: CenterDrag; fileLinks: boolean;
@@ -284,7 +285,7 @@ function TabBody({ item, activity, active, fileLinks, fontFamily, ops, groupId, 
     return <DiffView tab={tab} label={tabLabel(tab)} active={active} activity={activity} onScope={(scope, checkpoint) => ops.retarget(refKey(item), { kind: 'diff', scope, ...(checkpoint === undefined ? {} : { checkpoint }) })} />;
   }
   if (item.kind === 'file') {
-    return <EditorPane activityId={activity.activity.id} path={item.path} label={`${activityTitle(activity)} · ${baseName(item.path)}`} active={active} fontFamily={fontFamily} workspace={activity.activity.workspace} openKey={activityKey(activity)} />;
+    return <EditorPane activityId={activity.activity.id} path={item.path} label={`${activityTitle(activity)} · ${baseName(item.path)}`} active={active} fontFamily={fontFamily} workspace={activity.activity.workspace} machine={activity.activity.machine ?? LOCAL_MACHINE} openKey={activityKey(activity)} />;
   }
   // #533: the pane lives in the design layer, so a view or activity switch keeps its page; only the shown tab holds the slot it covers
   if (item.kind === 'design' || item.kind === 'diagram') return active ? <DesignSlot slotKey={designKey(activity, item.path)} groupId={groupId} onFocus={onFocus} /> : null;

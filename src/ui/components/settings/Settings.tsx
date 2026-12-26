@@ -39,7 +39,7 @@ const AUTH_POLL_MS = 2000; // the login runs on the server; the page asks while 
 // opening names a source by its saved name (a source's configurar, redesign 09); the view holds its row id
 function viewOf(opening: SettingsView | undefined, sources: readonly SourceDraft[]): SettingsView {
   const source = opening?.source === undefined ? undefined : sources.find((b) => b.savedName === opening.source)?.id;
-  return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}) };
+  return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.machine ? { machine: opening.machine } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}) };
 }
 
 export function Settings({ info, state, newSource, view: opening, tours: givenTours, onSaved, onCancel }: SettingsProps) {
@@ -321,7 +321,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
           <div ref={scroller} className="flex-1 overflow-y-auto px-12 py-8">
             <OpenSettingsContext.Provider value={openWithin}>
             <SectionContent
-              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
+              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} machine={view.machine} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none

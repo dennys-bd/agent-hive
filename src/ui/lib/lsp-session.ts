@@ -14,12 +14,14 @@ import { loadMonaco } from '@/lib/editor-models';
 import { LspClient, type LspSocket } from '@/lib/lsp-client';
 import { toMarker, toProblems } from '@/lib/lsp-convert';
 import { enumsOf, type Feature, FEATURES, hasFeature, type MonacoApi, registerFeature, type Route } from '@/lib/lsp-providers';
-import { type CheckerId, type EditorConfig, type LanguageId, LOCAL_MACHINE, type ServerId } from '../../types';
+import type { CheckerId, EditorConfig, LanguageId, MachineId, ServerId } from '../../types';
 
-export interface AttachInput { activityId: string; workspace: string; path: string; model: editor.ITextModel; editor: EditorConfig }
+export interface AttachInput { activityId: string; workspace: string; machine: MachineId; path: string; model: editor.ITextModel; editor: EditorConfig } // machine: the activity's, where its servers run (#1347)
 export type OpenAt = (path: string, at: { line: number; col: number }) => void;
 type Attached = { model: editor.ITextModel; language: LanguageId };
-interface Target { key: string; activityId: string; server: ServerId; binary: string; checker?: CheckerId; args: readonly string[] } // args: a checker's extra ones, which the daemon's process is keyed by
+// args: a checker's extra ones, which the daemon's process is keyed by
+interface ServedBy { server: ServerId; binary: string; checker?: CheckerId; args: readonly string[] }
+interface Target extends ServedBy { key: string; activityId: string; machine: MachineId }
 interface Session extends Target { client: LspClient; docs: Map<string, Attached>; phase: ServerPhase['phase'] }
 
 const CHECKER_FEATURES: readonly Feature[] = ['codeAction']; // a linter's hover or completion would repeat the language's
@@ -88,7 +90,7 @@ function connect(target: Target): Session {
   const holder: { session?: Session } = {};
   const client = new LspClient(makeSocket(socketUrl(target.activityId, target.server, target.binary)), {
     phase: (phase, log) => {
-      store.setClient(target.key, target.activityId, target.server, phase, log, target.checker);
+      store.setClient(target.key, target.activityId, target.server, phase, log, target.checker, target.machine);
       const current = holder.session;
       if (current === undefined) return; // the constructor's first phase, before the session exists
       current.phase = phase.phase;
@@ -114,15 +116,16 @@ function open(session: Session, path: string, attached: Attached): void {
 function reconnect(session: Session): Session {
   clearMarkers(session);
   session.client.dispose();
-  const { key, activityId, server, binary, checker, args } = session;
-  const fresh = connect({ key, activityId, server, binary, args, ...(checker === undefined ? {} : { checker }) });
+  const { key, activityId, machine, server, binary, checker, args } = session;
+  const fresh = connect({ key, activityId, machine, server, binary, args, ...(checker === undefined ? {} : { checker }) });
   for (const [path, attached] of session.docs) open(fresh, path, attached);
   return fresh;
 }
 
-// A server installed in Settings (#780): its clients that found it absent start again with the same files
-function restartAbsent(server: ServerId): void {
-  for (const session of [...sessions.values()]) if (session.server === server && session.phase === 'absent') reconnect(session);
+// A server installed in Settings (#780): its clients that found it absent start again with the same files. That machine's alone (#1347):
+// another's would connect again to a distro that may be stopped, and wake it
+function restartAbsent(server: ServerId, machine: MachineId): void {
+  for (const session of [...sessions.values()]) if (session.server === server && session.machine === machine && session.phase === 'absent') reconnect(session);
 }
 
 function detach(key: string, path: string, model: editor.ITextModel): void {
@@ -145,20 +148,23 @@ const extraArgs = (config: EditorConfig, def: LspCheckerDef): readonly string[] 
   def.languages.map((l) => config.languages[l]?.checkers?.[def.id]?.args).find((args) => args !== undefined && args.length > 0) ?? [];
 
 // The clients that serve a file in a workspace (#780, #782): its language's server when in scope, then its language-server checkers that are on
-function targetsFor(activityId: string, path: string, workspace: string, config: EditorConfig): { language: LanguageId; targets: Target[] } | undefined {
+function servedBy(path: string, workspace: string, config: EditorConfig): { language: LanguageId; servers: ServedBy[] } | undefined {
   const language = languageOf(path, otherExtensions(config));
   if (language === undefined) return undefined;
   const served = serverFor(language, extensionOf(path));
   const own = served !== undefined && inScope(config.languages[language]?.server?.workspaces ?? 'all', workspace) ? [{ server: served.server.id, binary: served.binary, args: [] as readonly string[] }] : [];
   const checkers = lspCheckersOf(language).filter((def) => checkerOn(config, language, def.id, workspace))
     .map((def) => ({ server: def.server, binary: serverDef(def.server).binaries[0], checker: def.id, args: extraArgs(config, def) }));
-  return { language, targets: [...own, ...checkers].map((t) => ({ ...t, activityId, key: `${activityId}\0${t.binary}${t.args.length > 0 ? `\0${JSON.stringify(t.args)}` : ''}` })) };
+  return { language, servers: [...own, ...checkers] };
 }
+
+const targetOf = (served: ServedBy, activityId: string, machine: MachineId): Target =>
+  ({ ...served, activityId, machine, key: `${activityId}\0${served.binary}${served.args.length > 0 ? `\0${JSON.stringify(served.args)}` : ''}` });
 
 /** The binaries that would serve a file (#780, #782) with their checkers' extra args, joined; undefined for none: what the pane keys its attach
  * on, so a Settings save that changes nothing for this file does not reconnect it, and new args do. */
 export function attachKey(path: string, workspace: string, config: EditorConfig): string | undefined {
-  const parts = targetsFor('', path, workspace, config)?.targets.map((t) => (t.args.length > 0 ? `${t.binary}${JSON.stringify(t.args)}` : t.binary)) ?? [];
+  const parts = servedBy(path, workspace, config)?.servers.map((t) => (t.args.length > 0 ? `${t.binary}${JSON.stringify(t.args)}` : t.binary)) ?? [];
   return parts.length === 0 ? undefined : parts.join(' ');
 }
 
@@ -171,13 +177,13 @@ function sessionFor(target: Target): Session {
 }
 
 /** Serves `model` with its language's server and its language-server checkers (#780, #782), each in the config's scope; returns the detach. */
-export function attach({ activityId, workspace, path, model, editor: config }: AttachInput): () => void {
-  // a distro's install starts no server yet (#1346, #1347)
-  stopInstalls ??= onEditorInstall((event) => { if (event.kind === 'server' && event.machine === LOCAL_MACHINE && event.state.state === 'installed') restartAbsent(event.id); });
-  const found = targetsFor(activityId, path, workspace, config);
+export function attach({ activityId, workspace, machine, path, model, editor: config }: AttachInput): () => void {
+  stopInstalls ??= onEditorInstall((event) => { if (event.kind === 'server' && event.state.state === 'installed') restartAbsent(event.id, event.machine); });
+  const found = servedBy(path, workspace, config);
   if (found === undefined) return () => undefined;
-  for (const target of found.targets) open(sessionFor(target), path, { model, language: found.language });
-  return () => { for (const target of found.targets) detach(target.key, path, model); };
+  const targets = found.servers.map((served) => targetOf(served, activityId, machine));
+  for (const target of targets) open(sessionFor(target), path, { model, language: found.language });
+  return () => { for (const target of targets) detach(target.key, path, model); };
 }
 
 /** A save went through (#780): didSave to the file's servers. */

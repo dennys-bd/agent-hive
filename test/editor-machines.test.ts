@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Installer } from '../src/editor-install.js';
 import { createEditorMachines, type EditorMachines, type EditorMachinesDeps } from '../src/editor-machines.js';
+import { serverDef } from '../src/languages.js';
 import { type MachineExec, MachineError, type MachineFs, type ReadOptions } from '../src/machine.js';
 import { localFs } from '../src/machine-local-fs.js';
 import type { Refusal } from '../src/server-tasks.js';
@@ -53,7 +54,7 @@ async function distroDisk(t: TestContext): Promise<Disk> {
 }
 
 interface Ran { file: string; args: string[]; env?: NodeJS.ProcessEnv; cwd?: string }
-interface Distro { r: Rig; disk: Disk; ran: Ran[]; events: EditorInstallEvent[]; editors: EditorMachines; run: { with: MachineExec } }
+interface Distro { r: Rig; disk: Disk; ran: Ran[]; events: EditorInstallEvent[]; stopped: string[]; editors: EditorMachines; run: { with: MachineExec } }
 interface Options { path?: string; tools?: string[]; local?: Partial<EditorMachinesDeps['local']>; check?: EditorMachinesDeps['check']; readTools?: (disk: Disk) => Promise<undefined> }
 
 // npm's own work, on the distro's disk: the package under the prefix it was given
@@ -79,11 +80,14 @@ async function distro(t: TestContext, { path = '/usr/bin:/mnt/c/node', tools = [
   };
   const events: EditorInstallEvent[] = [];
   const registries = { npm: `${r.base}/npm`, github: `${r.base}/gh`, goproxy: `${r.base}/go`, openvsx: `${r.base}/ovsx` };
+  // what stopServer was asked, and whether the distro's earlier install was still in its place then
+  const stopped: string[] = [];
+  const stopServer = async (id: ServerId, on: string): Promise<void> => { stopped.push(`${id} on ${on}: ${(await exists(disk.real(`${SERVERS}/${id}/installed.json`))) ? 'installed' : 'none'}`); };
   const editors = createEditorMachines({
     local: { home: r.home, env: () => ({ PATH: '' }), registries, downloads: { allowHttp: true }, ...local },
-    machines: { local: fakeMachine(), for: () => machine }, check, onState: (event) => events.push(event),
+    machines: { local: fakeMachine(), for: () => machine }, check, onState: (event) => events.push(event), stopServer,
   });
-  return { r, disk, ran, events, editors, run };
+  return { r, disk, ran, events, stopped, editors, run };
 }
 
 async function installerAt(d: Distro, machine: string): Promise<Installer> {
@@ -166,7 +170,7 @@ test('a machine the check refuses, or one that does not answer, is refused befor
   const down = await distro(t);
   down.disk.fs.stat = async () => { throw gone(); };
   const machine = fakeWsl('Debian', { fs: down.disk.fs });
-  const editors = createEditorMachines({ local: { home: down.r.home }, machines: { local: fakeMachine(), for: () => machine }, check: async () => undefined, onState: () => undefined });
+  const editors = createEditorMachines({ local: { home: down.r.home }, machines: { local: fakeMachine(), for: () => machine }, check: async () => undefined, onState: () => undefined, stopServer: async () => undefined });
   assert.deepEqual(await editors.at(DEBIAN), { status: 409, message: gone().message, code: MachineError.UNAVAILABLE, machine: DEBIAN, reason: 'link_closed' });
 });
 
@@ -234,4 +238,24 @@ test('a cancel that meets a lost link reads absent, from memory (#1346)', async 
   await debian.act(PYRIGHT, 'install');
   assert.deepEqual((await done(d, 'pyright')).state, { state: 'absent' });
   assert.equal(d.disk.calls.length, callsAtLoss);
+});
+
+test('an update in a distro stops that server there before its folder is swapped (#1347)', async (t) => {
+  const d = await distro(t);
+  const debian = await installerAt(d, DEBIAN);
+  await debian.act(PYRIGHT, 'install');
+  await done(d, 'pyright');
+  await debian.act(PYRIGHT, 'update');
+  assert.equal((await done(d, 'pyright')).state.state, 'installed');
+  assert.deepEqual(d.stopped, ['pyright on wsl:Debian: none', 'pyright on wsl:Debian: installed']);
+});
+
+test('an install on this computer stops its own server, never a distro\'s (#1347)', async (t) => {
+  const d = await distro(t);
+  const asset = serverDef('taplo').asset?.('0.10.0', process.arch === 'arm64' ? 'arm64' : 'x64', process.platform);
+  d.r.routes.set('/gh/repos/tamasfe/taplo/releases/latest', json({ tag_name: '0.10.0', assets: [{ name: asset, browser_download_url: `${d.r.base}/dl/taplo` }] }));
+  d.r.routes.set('/dl/taplo', (res) => { res.writeHead(200); res.end(gzipSync('a binary')); });
+  await (await installerAt(d, 'local')).act(server('taplo'), 'install');
+  assert.deepEqual((await done(d, 'taplo')).state, { state: 'installed', version: '0.10.0' });
+  assert.deepEqual(d.stopped, ['taplo on local: none']);
 });

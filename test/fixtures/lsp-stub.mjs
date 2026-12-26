@@ -17,7 +17,7 @@ async function handle(m) {
   if (m.method === undefined) { waiting.get(m.id)?.(m.error ?? m.result); waiting.delete(m.id); return; }
   if (m.id === undefined) notified.push({ method: m.method, params: m.params });
   if (m.method === 'hive/notified') { send({ id: m.id, result: notified }); return; }
-  if (m.method === 'initialize') { inits += 1; send({ id: m.id, result: { capabilities: { hoverProvider: true }, rootUri: m.params.rootUri, folders: m.params.workspaceFolders } }); return; }
+  if (m.method === 'initialize') { inits += 1; send({ id: m.id, result: { capabilities: { hoverProvider: true }, rootUri: m.params.rootUri, folders: m.params.workspaceFolders, processId: m.params.processId } }); return; }
   if (m.method === 'hive/count') { send({ id: m.id, result: { inits } }); return; }
   if (m.method === 'hive/echo') { send({ id: m.id, result: { seen: m.id, params: m.params } }); return; }
   if (m.method === 'hive/ask') {
