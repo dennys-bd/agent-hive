@@ -14,7 +14,7 @@ import * as fileBase from '@/lib/file-base';
 import * as checks from '@/lib/check-session';
 import * as lsp from '@/lib/lsp-session';
 import type { OpenEditor } from '@/lib/monaco';
-import type { FormatLog } from '../../types';
+import type { FormatLog, MachineId } from '../../types';
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; model: editor.ITextModel };
 // What the strip says (#717): the disk holds another version than the buffer's base, or no file at all
@@ -25,9 +25,9 @@ type View = RefObject<editor.IStandaloneCodeEditor | undefined>;
 export interface FormatFailure { error: string; log: FormatLog }
 interface File { activityId: string; path: string }
 
-/** label: `{task label} · {file name}`, the section's name (#717). workspace: the activity's, for the language server's scope; openKey: the files
- * tree's key of the activity, what a definition in another file opens with (#780). */
-export interface EditorPaneProps { activityId: string; path: string; label: string; active: boolean; fontFamily: string; workspace: string; openKey: string }
+/** label: `{task label} · {file name}`, the section's name (#717). workspace: the activity's, for the language server's scope; machine: the
+ * activity's, where that server runs (#1347); openKey: the files tree's key of the activity, what a definition in another file opens with (#780). */
+export interface EditorPaneProps { activityId: string; path: string; label: string; active: boolean; fontFamily: string; workspace: string; machine: MachineId; openKey: string }
 
 
 // The file's model from the store, read on its first open (#717), shared with the changes pane (#668)
@@ -128,9 +128,11 @@ export function useDiskWatch({ activityId, path }: File, isWatched: boolean, vie
   });
 }
 
+type Served = Pick<EditorPaneProps, 'workspace' | 'machine' | 'openKey'>;
+
 // The file's language server (#780): attached while the pane holds the model, in the config's scope; a definition in another file opens it as
 // a click in the files tree does
-function useLanguageServer({ activityId, path }: File, workspace: string, openKey: string, load: Load): void {
+function useLanguageServer({ activityId, path }: File, { workspace, machine, openKey }: Served, load: Load): void {
   const { editor } = useEditorLanguages();
   const openFile = useOpenFile();
   const model = load.status === 'ready' ? load.model : undefined;
@@ -138,7 +140,7 @@ function useLanguageServer({ activityId, path }: File, workspace: string, openKe
   const binaries = lsp.attachKey(path, workspace, editor);
   const editorRef = useRef(editor);
   editorRef.current = editor;
-  useEffect(() => (model === undefined || binaries === undefined ? undefined : lsp.attach({ activityId, workspace, path, model, editor: editorRef.current })), [model, activityId, workspace, path, binaries]);
+  useEffect(() => (model === undefined || binaries === undefined ? undefined : lsp.attach({ activityId, workspace, machine, path, model, editor: editorRef.current })), [model, activityId, workspace, machine, path, binaries]);
   useEffect(() => (openFile === undefined ? undefined : lsp.setOpener(activityId, (target, at) => { openFile(openKey, target, at); })), [openFile, activityId, openKey]);
 }
 
@@ -210,7 +212,7 @@ export function useDiskStrip({ activityId, path }: File, view: View): DiskStripS
 }
 
 // The editor's body (#717): its bar, the strip, the loading or error line and the Monaco host; an SVG's source view adds ver imagem (#498)
-function TextBody({ activityId, path, active, fontFamily, workspace, openKey, onViewImage }: EditorPaneProps & { onViewImage?(): void }) {
+function TextBody({ activityId, path, active, fontFamily, workspace, machine, openKey, onViewImage }: EditorPaneProps & { onViewImage?(): void }) {
   const file = { activityId, path };
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<editor.IStandaloneCodeEditor | undefined>(undefined);
@@ -218,7 +220,7 @@ function TextBody({ activityId, path, active, fontFamily, workspace, openKey, on
   const disk = useDiskStrip(file, view);
   const saving = useSave(file, disk.setStrip, view);
   useEditor(host, view, load, file, fontFamily, saving.save);
-  useLanguageServer(file, workspace, openKey, load);
+  useLanguageServer(file, { workspace, machine, openKey }, load);
   useChecks(file, workspace, load);
   useDiskWatch(file, active && load.status === 'ready', view, disk.setStrip);
   const openConsole = useOpenConsole();

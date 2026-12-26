@@ -35,8 +35,8 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   return jsonResponse(read.body, read.status);
 });
 const sent = (method: 'PUT' | 'POST'): string[] => fetchMock.mock.calls.flatMap(([url, init]) => (init?.method === method ? [`${url} ${String(init.body)}`] : []));
-const pane = () => <EditorPane activityId={A} path={PATH} label="#1 Task 1 · a.ts" active fontFamily="ui-monospace, monospace" workspace="hive" openKey="I1" />;
-const paneAt = (path: string) => <EditorPane activityId={A} path={path} label={`#1 Task 1 · ${path}`} active fontFamily="ui-monospace, monospace" workspace="hive" openKey="I1" />;
+const pane = (machine = 'local') => <EditorPane activityId={A} path={PATH} label="#1 Task 1 · a.ts" active fontFamily="ui-monospace, monospace" workspace="hive" machine={machine} openKey="I1" />;
+const paneAt = (path: string) => <EditorPane activityId={A} path={path} label={`#1 Task 1 · ${path}`} active fontFamily="ui-monospace, monospace" workspace="hive" machine="local" openKey="I1" />;
 const ready = async (): Promise<FakeModel> => {
   await waitFor(() => expect(FakeEditor.all).toHaveLength(1));
   return FakeModel.all[0];
@@ -171,12 +171,18 @@ test('without a console (no Dashboard) a failed format shows its words alone (#7
 test('the model attaches to its language server with the editor config; a save tells it (#780)', async () => {
   render(pane());
   const model = await ready();
-  expect(lsp.attach).toHaveBeenCalledWith({ activityId: A, workspace: 'hive', path: PATH, model, editor: EDITOR_DEFAULTS });
+  expect(lsp.attach).toHaveBeenCalledWith({ activityId: A, workspace: 'hive', machine: 'local', path: PATH, model, editor: EDITOR_DEFAULTS });
   act(() => model.type('two\n'));
   act(() => FakeEditor.all[0].onSave());
   await waitFor(() => expect(lsp.notifySaved).toHaveBeenCalledWith(A, PATH));
   expect(checks.attachChecks).toHaveBeenCalledWith({ activityId: A, workspace: 'hive', path: PATH, model, editor: EDITOR_DEFAULTS });
   expect(checks.notifyChecksSaved).toHaveBeenCalledWith(A, PATH);
+});
+
+test('a distro\'s file attaches on its machine (#1347)', async () => {
+  render(pane('wsl:Debian'));
+  await ready();
+  await waitFor(() => expect(lsp.attach).toHaveBeenCalledWith(expect.objectContaining({ path: PATH, machine: 'wsl:Debian' })));
 });
 
 test('a Settings save that leaves this file\'s server as it was does not reconnect it; one that turns it off detaches (#780)', async () => {

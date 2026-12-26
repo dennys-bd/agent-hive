@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t } from '@/i18n';
+import { emitEditorInstall } from '@/lib/editor-install-events';
 import type { EditorConfig, EditorInstalls, InstallState, SettingsInfo } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SERVER_IDS, SHUTDOWN_IDLE_DEFAULT, SYNTAX_IDS } from '../../src/types';
 import { jsonResponse } from '../fakes';
@@ -27,9 +28,11 @@ const INSTALLS = {
   syntaxes: Object.fromEntries(SYNTAX_IDS.map((id) => [id, ABSENT])),
 } as EditorInstalls;
 const STATES = [{ id: 'ruff', found: ['hive'] }, { id: 'black', found: [] }];
+const DEBIAN = 'wsl:Debian';
 let machines: unknown = {};
 const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
   if (url === '/settings/editor/installs') return jsonResponse(INSTALLS);
+  if (url === '/settings/editor/installs?machine=wsl%3ADebian') return jsonResponse({ servers: { ...INSTALLS.servers, pyright: ABSENT } });
   if (url === '/settings/formatters') return jsonResponse(STATES);
   if (url === '/machines') return jsonResponse(machines);
   return jsonResponse({});
@@ -182,6 +185,40 @@ test('a pick in the search while a filter hides the language clears the filter a
   await user.click(within(screen.getByRole('listbox', { name: t('settings.search') })).getByRole('option', { name: /pyright/ }));
   expect(screen.getByRole('searchbox', { name: 'filtrar linguagens' })).toHaveValue('');
   expect(screen.getByRole('option', { name: /^Python/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+const VIA_DEBIAN = 'pacote npm · em Debian';
+const posted = (): unknown[] => fetchMock.mock.calls.filter(([url, init]) => url === '/settings/editor/installs/server/pyright' && init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
+
+test('opened for a distro, the language\'s server has the distro\'s row under this computer\'s, with its own state and actions (#1347)', async () => {
+  const user = userEvent.setup();
+  render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python', machine: DEBIAN }} onSaved={vi.fn()} />);
+  const detail = within(screen.getByRole('region', { name: 'Python' }));
+  const row = within((await detail.findByText(VIA_DEBIAN)).closest('.rounded-md') as HTMLElement);
+  expect(await row.findByText('não instalado')).toBeInTheDocument();
+  expect(row.queryByRole('button', { name: 'workspaces de pyright' })).not.toBeInTheDocument();
+  await user.click(row.getByRole('button', { name: 'instalar' }));
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: DEBIAN, state: { state: 'installing', percent: 40 } }));
+  expect(row.getByText('instalando… 40%')).toBeInTheDocument();
+  await user.click(row.getByRole('button', { name: 'cancelar' }));
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: DEBIAN, state: { state: 'failed', version: '1.2.3', step: 'npm install', log: 'E404' } }));
+  await user.click(row.getByRole('button', { name: 'tentar de novo' }));
+  await waitFor(() => expect(posted()).toEqual([{ action: 'install', machine: DEBIAN }, { action: 'cancel', machine: DEBIAN }, { action: 'install', machine: DEBIAN }]));
+  expect(detail.getByText('instalado · v1.2.3')).toBeInTheDocument(); // this computer's row never moved
+});
+
+test('choosing another language drops the distro\'s row; Settings opened with no machine asks for no distro (#1347)', async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python', machine: DEBIAN }} onSaved={vi.fn()} />);
+  expect(await screen.findByText(VIA_DEBIAN)).toBeInTheDocument();
+  await user.click(screen.getByRole('option', { name: /^Go/ }));
+  await user.click(screen.getByRole('option', { name: /^Python/ }));
+  expect(screen.queryByText(VIA_DEBIAN)).not.toBeInTheDocument();
+  unmount();
+  fetchMock.mockClear();
+  render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python' }} onSaved={vi.fn()} />);
+  expect(await screen.findByText('instalado · v1.2.3')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([url]) => url.includes('machine='))).toEqual([]);
 });
 
 test('on a Windows without WSL or Git the languages card says what installing needs; with Git it does not (#1342)', async () => {

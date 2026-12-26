@@ -1,6 +1,6 @@
 // The Settings page's sections (#510): their order, which one owns each draft field and what is unsaved. Pure, so node:test
 // checks it; the page, the footer and settings-form's problems all read it.
-import type { LanguageId } from '../../types.js';
+import { type LanguageId, LOCAL_MACHINE, type MachineId } from '../../types.js';
 import type { SettingsDraft } from './settings-form.js';
 
 export const SETTINGS_SECTIONS = ['workspaces', 'flow', 'execution', 'mcp', 'variables', 'rules', 'app', 'editor', 'shortcuts', 'maintenance'] as const;
@@ -10,9 +10,12 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const OWN_SAVE = ['mcp', 'variables', 'maintenance'] as const;
 export type FormSection = Exclude<SettingsSection, (typeof OWN_SAVE)[number]>;
 export const isFormSection = (section: SettingsSection): section is FormSection => !(OWN_SAVE as readonly SettingsSection[]).includes(section);
-/** Where the page is (#514): a section, and inside flow optionally one source's detail, by row id; language (#780): editor opens on it. */
+/** Where the page is (#514): a section, and inside flow optionally one source's detail, by row id; language (#780): editor opens on it. machine (#1347): the distro whose install row shows under that language's server; never this computer, whose row always shows. */
 /** `stage` is a stage's draft row id (#689). `newFlow` (#565): flow opens with the + fluxo form shown, its field focused. `variable` (#1262): the variable whose form opens; '' a new one's. `from` (#1262): the template whose variables column led here: the way back names it, and `list` puts a variable created on the way in its header. */
-export interface SettingsView { section: SettingsSection; source?: string; language?: LanguageId; stage?: string; newFlow?: true; variable?: string; from?: { template: string; list?(name: string): void } }
+export interface SettingsView { section: SettingsSection; source?: string; language?: LanguageId; machine?: MachineId; stage?: string; newFlow?: true; variable?: string; from?: { template: string; list?(name: string): void } }
+/** Settings on a language (#780), with the distro whose install is asked for (#1347). */
+export const languageView = (language: LanguageId, machine: MachineId = LOCAL_MACHINE): SettingsView =>
+  ({ section: 'editor', language, ...(machine === LOCAL_MACHINE ? {} : { machine }) });
 
 // A Record over every draft key: a new SettingsDraft field fails tsc until it is given a section.
 export const SECTION_OF: Record<keyof SettingsDraft, FormSection> = {

@@ -29,7 +29,7 @@ async function serve(t: AfterHost): Promise<{ base: string; home: string; calls:
   };
   const app = express();
   app.use(express.json());
-  registerEditorInstallRoutes(app, { home, editors, stopServer: async (id) => { calls.push(`stop ${id}`); } });
+  registerEditorInstallRoutes(app, { home, editors, stopServer: async (id, machine) => { calls.push(`stop ${id} on ${machine}`); } });
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
@@ -57,7 +57,7 @@ test('POST acts on a known item; remove stops the server\'s processes first; a b
   assert.equal((await post('server/pyright', 'install')).status, 202);
   assert.equal((await post('server/pyright', 'remove')).status, 202);
   assert.equal((await post('syntax/vscode.go', 'cancel')).status, 202);
-  assert.deepEqual(calls, ['act server pyright install', 'stop pyright', 'act server pyright remove', 'act syntax vscode.go cancel']);
+  assert.deepEqual(calls, ['act server pyright install', 'stop pyright on local', 'act server pyright remove', 'act syntax vscode.go cancel']);
   assert.equal((await post('server/nope', 'install')).status, 404);
   assert.equal((await post('plugin/pyright', 'install')).status, 404);
   assert.equal((await post('server/pyright', 'explode')).status, 400);
@@ -78,7 +78,7 @@ test('an install on a Windows without Git for Windows answers 409 with the line,
   assert.deepEqual(lines.filter((line) => line.includes('Git for Windows')), []);
 });
 
-test('the routes act on the machine they name: a distro lists its servers alone, stops nothing of this computer\'s, takes no syntax package, and its refusal passes whole (#1346)', async (t) => {
+test('the routes act on the machine they name: a distro lists its servers alone, its remove stops the server there first (#1347), takes no syntax package, and its refusal passes whole (#1346)', async (t) => {
   const { base, calls } = await serve(t);
   const post = (path: string, body: unknown) => fetch(`${base}/settings/editor/installs/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const get = async (query: string): Promise<unknown> => (await fetch(`${base}/settings/editor/installs${query}`)).json();
@@ -86,7 +86,7 @@ test('the routes act on the machine they name: a distro lists its servers alone,
   assert.deepEqual(await get('?machine=wsl:Debian'), { servers: { pyright: { state: 'requires', tool: 'npm' } } });
   assert.equal((await post('server/pyright', { action: 'install', machine: 'wsl:Debian' })).status, 202);
   assert.equal((await post('server/pyright', { action: 'remove', machine: 'wsl:Debian' })).status, 202);
-  assert.deepEqual(calls, ['act Debian server pyright install', 'act Debian server pyright remove']);
+  assert.deepEqual(calls, ['act Debian server pyright install', 'stop pyright on wsl:Debian', 'act Debian server pyright remove']);
   const syntax = await post('syntax/vscode.go', { action: 'install', machine: 'wsl:Debian' });
   assert.deepEqual([syntax.status, await syntax.json()], [400, { error: 'a syntax package is installed on this computer only' }]);
   const refusal = { error: 'Alpine is stopped', code: 'machine_unavailable', machine: 'wsl:Alpine', reason: 'stopped' };

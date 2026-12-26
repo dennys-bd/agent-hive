@@ -3,14 +3,17 @@ import { FormattersEditor } from '@/components/settings/FormattersEditor';
 import { InstallRow } from '@/components/settings/InstallRow';
 import { WorkspaceScopePicker } from '@/components/settings/WorkspaceScopePicker';
 import { CardGroup } from '@/components/settings/WorkspacesEditor';
+import { useDistroInstalls } from '@/hooks/use-editor-installs';
 import { t } from '@/i18n';
+import { distroOf } from '@/lib/machines';
 import type { LanguageDraft } from '@/lib/settings-format';
 import { settingAnchor } from '@/lib/settings-search';
-import { type LanguageDef, serverDef } from '../../../languages';
-import type { CheckerState, EditorInstalls, FormatterState, InstallAction, InstallTarget } from '../../../types';
+import { type LanguageDef, type ServerDef, serverDef } from '../../../languages';
+import type { CheckerState, EditorInstalls, FormatterState, InstallAction, InstallState, InstallTarget, MachineId } from '../../../types';
 
 interface LanguageDetailProps {
   language: LanguageDef; draft: LanguageDraft; names: readonly string[]; installs?: EditorInstalls; states?: FormatterState[]; checkerStates?: CheckerState[];
+  machine?: MachineId; // the distro whose install the footer asked for (#1347)
   onAct(target: InstallTarget, action: InstallAction): void; onChange(draft: LanguageDraft): void;
 }
 
@@ -23,19 +26,33 @@ function SyntaxRow({ language, installs, onAct }: Pick<LanguageDetailProps, 'lan
   return <InstallRow name={syntax} via={t('settings.syntax.source')} state={installs?.syntaxes[syntax]} onAct={(action) => onAct({ kind: 'syntax', id: syntax }, action)} />;
 }
 
-function ServerRow({ language, draft, names, installs, onAct, onChange }: Omit<LanguageDetailProps, 'states' | 'checkerStates'>) {
+const requiresHintOf = ({ id, install }: ServerDef, state?: InstallState): string =>
+  t('settings.install.requiresHint', { server: id, via: VIA_TOOL[install], tool: state?.state === 'requires' ? state.tool : '' });
+
+// The same server in a distro (#1347): its own state and actions; the scope is not per machine, so its chips are the first row's
+function DistroServerRow({ server, machine, isOff }: { server: ServerDef; machine: MachineId; isOff: boolean }) {
+  const { servers, act } = useDistroInstalls(machine);
+  const { id, install } = server;
+  const state = servers?.[id];
+  const via = t('settings.server.viaOn', { via: t(`settings.server.via.${install}`), distro: distroOf(machine) });
+  return <InstallRow name={id} via={via} state={state} isOff={isOff} requiresHint={requiresHintOf(server, state)} onAct={(action) => act(id, action)} />;
+}
+
+function ServerRow({ language, draft, names, installs, machine, onAct, onChange }: Omit<LanguageDetailProps, 'states' | 'checkerStates'>) {
   if (language.server === undefined) return <p className="text-muted-foreground text-xs">{t('settings.server.none')}</p>;
   const server = serverDef(language.server);
   const { id } = server;
   const state = installs?.servers[id];
-  const tool = state?.state === 'requires' ? state.tool : '';
+  const isOff = draft.server !== 'all' && draft.server.length === 0;
   return (
-    <InstallRow
-      name={id} via={t(`settings.server.via.${server.install}`)} state={state} isOff={draft.server !== 'all' && draft.server.length === 0}
-      requiresHint={t('settings.install.requiresHint', { server: id, via: VIA_TOOL[server.install], tool })}
-      scope={<WorkspaceScopePicker label={t('settings.scope.of', { item: id })} scope={draft.server} names={names} onChange={(scope) => onChange({ ...draft, server: scope })} />}
-      onAct={(action) => onAct({ kind: 'server', id }, action)}
-    />
+    <>
+      <InstallRow
+        name={id} via={t(`settings.server.via.${server.install}`)} state={state} isOff={isOff} requiresHint={requiresHintOf(server, state)}
+        scope={<WorkspaceScopePicker label={t('settings.scope.of', { item: id })} scope={draft.server} names={names} onChange={(scope) => onChange({ ...draft, server: scope })} />}
+        onAct={(action) => onAct({ kind: 'server', id }, action)}
+      />
+      {machine !== undefined && <DistroServerRow server={server} machine={machine} isOff={isOff} />}
+    </>
   );
 }
 
