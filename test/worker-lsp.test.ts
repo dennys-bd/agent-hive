@@ -5,9 +5,9 @@ import { basename, dirname, join, posix, relative } from 'node:path';
 import { parseConfig } from '../src/config.js';
 import { editorDir } from '../src/editor-install.js';
 import { type Launch, serverDef } from '../src/languages.js';
-import { EDITOR_DEFAULTS, type EditorConfig, type ServerId } from '../src/types.js';
+import { EDITOR_DEFAULTS, type EditorConfig, type ServerId, type State, type Worker } from '../src/types.js';
 import { LSP_MUX_JS } from '../src/lsp-mux-manifest.js';
-import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderDistroLsp, renderWorkerLsp, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
+import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderDistroLsp, renderWorkerLsp, runLspServers, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
 import { assertMode } from './posix-only.js';
 import { combConfig, fakeLog, LOCAL_STAGES, WORKSPACE } from './fakes.js';
 import { installRecord, memoryDisk } from './memory-disk.js';
@@ -338,4 +338,13 @@ test('renderDistroLsp: an entry with a checker runs the distro\'s mux on its man
 
 test('renderDistroLsp answers nothing when no server is left for the workspace (#1348)', () => {
   assert.equal(renderDistroLsp(editor(), WORKSPACE, new Map(), DISTRO_MUX, RUN_LSP, posix), undefined);
+});
+
+test('run.spawned names no language server for a run on a distro, whose servers are not the host\'s, and the workspace\'s for a local one (#1348)', () => {
+  const fieldsOf = (machine: Record<string, string>): unknown => {
+    const state = { tasks: [], activityRecords: [], activities: [{ id: 'A1', workspace: WORKSPACE, ...machine }] } as unknown as State;
+    return runLspServers({ servers: () => ['gopls'] }, () => undefined)(state, { activityId: 'A1' } as unknown as Worker);
+  };
+  assert.deepEqual(fieldsOf({ machine: 'wsl:Debian' }), {});
+  assert.deepEqual(fieldsOf({}), { lsp_servers: ['gopls'] });
 });

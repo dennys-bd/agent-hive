@@ -76,7 +76,7 @@ function setup(over: Partial<WslPtyDeps> = {}, disk = distroDisk(), facts: Parti
   const fake = fakePtys();
   const deps: WslPtyDeps = {
     command: WSL, distro: DISTRO, machine, ptys: createPtyHost(fake.spawnPty), home: HOME, relayPort: RELAY, secret: SECRET,
-    pluginDir: async (workspace) => `${ROOT}/plugins/${workspace}`, hostEnv: { HOST_ONLY: 'x' }, hostCwd: HOST_CWD, ...over,
+    pluginDir: async (workspace) => `${ROOT}/plugins/${workspace}`, lsp: async () => undefined, hostEnv: { HOST_ONLY: 'x' }, hostCwd: HOST_CWD, ...over,
   };
   return { disk, fake, pty: createWslPty(deps) };
 }
@@ -436,4 +436,32 @@ test('only the first wsl.exe title goes; another pty or another title passes thr
 
 test('a title still open when the pty exits reaches subscribers before the exit', () => {
   assert.equal(received('wsl.exe', ['a\x1b]0;C:\\wsl.ex'], true), 'a\x1b]0;C:\\wsl.ex');
+});
+
+const LSP_DIR = `${RUN_DIR}/lsp`;
+const LSP = { dir: LSP_DIR, files: [{ path: `${LSP_DIR}/.claude-plugin/plugin.json`, text: '{}' }, { path: `${LSP_DIR}/.lsp.json`, text: '{"gopls":{}}' }] };
+
+test('a run\'s language servers are a second --plugin-dir in the run\'s own folder, written as its other files and gone with it (#1348)', async () => {
+  const asked: unknown[] = [];
+  const { disk, fake, pty } = setup({ lsp: async (run) => { asked.push(run); return LSP; } });
+  await pty.spawn(agentSpec({ env: { PATH: '/ws/bin' } }), HANDLERS).started;
+  assert.deepEqual(asked, [{ agent: 'claude', workspace: 'acme', path: `/ws/bin:${DISTRO_HOME}/.local/bin`, dir: LSP_DIR }], 'the workspace\'s own PATH');
+  assert.deepEqual([...(disk.files.get(RUN_SH) ?? '').matchAll(/--plugin-dir '([^']*)'/g)].map((m) => m[1]), [PLUGIN, LSP_DIR]);
+  for (const { path, text } of LSP.files) {
+    assert.equal(disk.files.get(path), text);
+    assert.deepEqual(disk.writes.get(path), { mode: 0o600, flag: 'wx', afterRm: true });
+  }
+  assert.ok(disk.dirs.has(LSP_DIR) && disk.dirs.has(`${LSP_DIR}/.claude-plugin`));
+  assert.ok(!disk.removed.includes(RUN_DIR), 'kept while the run lives');
+  fake.ptys[0]?.exit(0);
+  assert.ok(disk.removed.includes(RUN_DIR), 'the folder that holds them');
+});
+
+test('a start that fails after its writes leaves no language-server file; a terminal asks for none (#1348)', async () => {
+  const failed = setup({ lsp: async () => LSP, ptys: { ...createPtyHost(fakePtys().spawnPty), spawn: () => { throw new Error('no pty'); } } });
+  await assert.rejects(failed.pty.spawn(agentSpec(), HANDLERS).started, /no pty/);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([...failed.disk.files.keys()], []);
+  const terminal = setup({ lsp: () => assert.fail('a terminal runs no agent') });
+  await terminal.pty.spawn({ ptyId: 'T1', slug: 'hive-1-task', workspace: 'acme', cwd: CWD, terminal: true }, HANDLERS).started;
 });

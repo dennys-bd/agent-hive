@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { MachineError, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
+import { EDITOR_DEFAULTS } from '../src/types.js';
 import { agentOnMachine } from '../src/wsl/distro-status.js';
 import { grepArgs, type GrepLine, runGrep } from '../src/server-search.js';
 import { wslVersionOf } from '../src/wsl/wsl-version.js';
@@ -16,6 +17,8 @@ import { buildHelperBundle, DISTRO, fakeWslDeps, MUTE_HELPER, ownPath, standIns 
 import { fakeMachine } from './fake-machine.js';
 import { fakePtys } from './fakes.js';
 import { hear } from './hear-child.js';
+import { installRecord } from './memory-disk.js';
+import { POSIX_DISTRO_HOME } from './posix-only.js';
 import { tempDir } from './temp-dir.js';
 
 const BUNDLE = await buildHelperBundle({ after });
@@ -49,6 +52,7 @@ async function rigDeps(t: TestContext, over: Partial<WslMachineDeps> = {}, home?
       return child;
     },
     helperFile: BUNDLE, node: process.execPath, hivePort: () => 1, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
+    editor: () => undefined, lspMuxFile: 'no-mux.mjs', // a run gets no language servers unless its test installs one (#1348)
     plugins: { dir: () => pluginFolder }, host: fakeMachine(), ptys: createPtyHost(fakePty.spawnPty), hostCwd: distroHome,
     lend: async () => ({ GH_TOKEN: TOKEN }), log: (line) => logs.push(line), ...over,
   };
@@ -415,4 +419,22 @@ test('a read that fails leaves the machine\'s facts as they were and logs one li
   assert.deepEqual(machine.info(), before);
   const hives = base.logs.filter((line) => !line.includes('wsl-helper:')); // the helper's own start lines are not the read's
   assert.deepEqual(hives, [`wsl ${DISTRO}: its tools could not be read`]);
+});
+
+test('a claude run loads the servers installed in the distro, and the packaged mux is copied there for their checkers (#1348)', { skip: POSIX_DISTRO_HOME }, async (t) => {
+  const lspMuxFile = join(await tempDir(t, 'wsl-mux-'), 'mux.mjs');
+  await writeFile(lspMuxFile, 'the mux');
+  const r = await rig(t, { editor: () => EDITOR_DEFAULTS, lspMuxFile });
+  const [record, text] = installRecord(r.folder, 'pyright');
+  await mkdir(dirname(record), { recursive: true });
+  await writeFile(record, text);
+  const run = { withHive: true, external: [], extraArgs: [], session: { id: 'S1348', resume: false } };
+  await r.machine.pty.spawn({ ptyId: 'P1348', slug: 'hive-1348', workspace: 'w', cwd: r.home, env: { PATH: dirname(process.execPath) }, agent: { id: 'claude', run } }, HANDLERS).started;
+  const dir = join(r.folder, 'runs', 'P1348', 'lsp');
+  const entries = JSON.parse(await readFile(join(dir, '.lsp.json'), 'utf8')) as Record<string, { args: string[] }>;
+  const mux = join(r.folder, 'lsp-mux.mjs');
+  assert.deepEqual(entries['pyright-langserver']?.args, [mux, join(dir, 'mux-pyright-langserver.json')]);
+  assert.equal(await readFile(mux, 'utf8'), 'the mux');
+  assert.ok((await readFile(join(r.folder, 'runs', 'P1348', 'run.sh'), 'utf8')).includes(`--plugin-dir '${dir}'`));
+  for (const pty of r.fakePty.ptys) pty.exit(0);
 });

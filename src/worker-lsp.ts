@@ -15,7 +15,7 @@ import type { Logger } from './log.js';
 import { LSP_MUX_JS, type MuxChecker, type MuxManifest, muxManifestName } from './lsp-mux-manifest.js';
 import type { Machine, MachineFs } from './machine.js';
 import { replaceFile } from './replace-file.js';
-import { AGENT_IDS, type Config, type EditorConfig, type EditorInstallEvent, type LanguageId, LOCAL_MACHINE, type State, type Worker, type Workspace } from './types.js';
+import { AGENT_IDS, type Config, type EditorConfig, type EditorInstallEvent, type LanguageId, LOCAL_MACHINE, type State, type Worker, type Workspace, WSL_MACHINE_PREFIX } from './types.js';
 import { runners } from './agents/registry.js';
 import type { LspServerEntry } from './agents/runner.js';
 
@@ -278,12 +278,14 @@ export function createWorkerLsp(deps: WorkerLspDeps): WorkerLsp {
 }
 
 /** run.spawned's lsp_servers (#803): the entries of the plugin the run's workspace had, which is what its launch read. A task's run goes by its
- * task's workspace, a local session by its activity's; [] for none. */
-export function runLspServers(lsp: Pick<WorkerLsp, 'servers'>, config: () => Pick<Config, 'comb'> | undefined): (state: State, worker: Worker) => { lsp_servers: string[] } {
+ * task's workspace, a local session by its activity's; [] for none. Absent for a run on a distro (#1348): its servers are looked up after this. */
+export function runLspServers(lsp: Pick<WorkerLsp, 'servers'>, config: () => Pick<Config, 'comb'> | undefined): (state: State, worker: Worker) => { lsp_servers?: string[] } {
   return (state, worker) => {
+    const activity = activityOfWorker(state, worker);
+    if (activity?.machine?.startsWith(WSL_MACHINE_PREFIX)) return {};
     const current = config();
     const task = taskOfWorker(state, worker);
-    const workspace = task === undefined ? activityOfWorker(state, worker)?.workspace : current === undefined ? undefined : taskWorkspace(current, task)?.name;
+    const workspace = task === undefined ? activity?.workspace : current === undefined ? undefined : taskWorkspace(current, task)?.name;
     return { lsp_servers: workspace === undefined ? [] : lsp.servers(workspace) };
   };
 }

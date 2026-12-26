@@ -169,7 +169,7 @@ import { configFrom, forkRefusal, hiveSourceRefusal, movedStages, nestedRefusal,
 import { placeWorkspaces } from './settings-place.js';
 import { createLocalMachine } from './machine-local.js';
 import { createMachines } from './machines.js';
-import { helperBundle } from './wsl/helper-install.js';
+import { helperBundle, lspMuxBundle } from './wsl/helper-install.js';
 import type { WslDeps } from './wsl/wsl-exe.js';
 import { wslHost } from './wsl/wsl-host.js';
 import { createIsStopped, type IsStopped } from './wsl/stopped.js';
@@ -441,6 +441,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
     claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
+    editor: () => live?.runtime.config.editor, lspMuxFile: lspMuxBundle(), // #1348: read before each agent run
     shimWords: () => (live === undefined ? [] : shimWords(live.runtime.config, 'linux')), plugins: pluginRender, host: localMachine, ptys,
     hostCwd: home, lend: ghEnv, log: (line) => log.info(line),
   });
