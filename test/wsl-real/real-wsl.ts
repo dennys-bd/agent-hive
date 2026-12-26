@@ -47,12 +47,16 @@ export const laneNodes = (t: TestContext): NodeStore => {
   return nodes;
 };
 
-// The process dependencies are the server's own (src/server.ts); the rest is what a machine that runs no agent needs. The host only reads
+/** wsl.exe and how it runs, the server's own (src/server.ts). */
+export const LANE_WSL: Pick<WslMachineDeps, 'command' | 'run' | 'spawn' | 'env'> = {
+  command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), spawn: (file, args, opts) => spawn(file, args, opts), env: process.env,
+};
+
+// The rest is what a machine that runs no agent needs. The host only reads
 // the helper bundle and the command shim's template, so the local machine over a fake exec is enough
 function laneDeps(t: TestContext, hivePort: () => number): WslMachineDeps {
   return {
-    command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), spawn: (file, args, opts) => spawn(file, args, opts),
-    env: process.env, helperFile: helperBundle(), node: 'node', hiveNodes: laneNodes(t), isUsed: () => true, hivePort, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
+    ...LANE_WSL, helperFile: helperBundle(), node: 'node', hiveNodes: laneNodes(t), isUsed: () => true, hivePort, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
     editor: () => undefined, lspMuxFile: lspMuxBundle(),
     plugins: { dir: () => assert.fail('the lane machine runs no agent') }, host: fakeMachine(), ptys: createPtyHost(nodePtySpawn),
     hostCwd: tmpdir(), lend: async () => ({}), log: (line) => t.diagnostic(line),

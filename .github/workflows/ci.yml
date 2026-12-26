@@ -105,7 +105,7 @@ jobs:
             node-build: linux-x64
     name: ci (wsl-${{ matrix.wsl }})
     runs-on: windows-latest
-    timeout-minutes: 25 # WSL 1's install alone takes ~80 s, and a step awaiting wsl.exe once hung a lane for 30 min (#869's spike)
+    timeout-minutes: 30 # WSL 1's install alone takes ~80 s, and a step awaiting wsl.exe once hung a lane for 30 min (#869's spike); the bare step downloads Node and copies it in (#1314)
     env:
       # nothing here launches Electron; skip the ~100MB binary the postinstall would fetch
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
@@ -129,7 +129,34 @@ jobs:
           distribution: Debian-13
           wsl-version: ${{ matrix.wsl }}
           additional-packages: git curl ca-certificates procps xz-utils # xz-utils unpacks Node's tarball
-      # As root, before the user below exists. /usr/local/bin is on every shell's PATH, login or not; the version, the download root and
+      # A normal user, not root: Debian's /etc/skel/.profile puts ~/.local/bin on the login PATH only for a user whose folder exists at
+      # login, and the Hive folder's 0600 / 0700 modes hold only for a user who is not root
+      - name: Make hive the distro's default user
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          ADD_USER: |
+            set -eu
+            useradd -m -s /bin/bash hive
+            printf '[user]\ndefault=hive\n' >> /etc/wsl.conf
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          wsl.exe -d Debian-13 -u root --exec sh -c $env:ADD_USER
+          # wsl.conf is read when the distro starts
+          wsl.exe --terminate Debian-13
+          wsl.exe -d Debian-13 --exec mkdir -p /home/hive/.local/bin
+          $user = (wsl.exe -d Debian-13 --exec id -un | Out-String).Trim()
+          if ($user -ne 'hive') { throw "the distro's default user is $user, not hive" }
+          $path = (wsl.exe -d Debian-13 --exec bash -l -c 'echo $PATH' | Out-String).Trim()
+          if (-not (($path -split ':') -contains '/home/hive/.local/bin')) { throw "no /home/hive/.local/bin on the login PATH: $path" }
+      # #1314: the distro has no Node yet, so the machine brings the Hive's own, on each kernel. The machine reads the packaged
+      # dist/wsl-helper.mjs (helperBundle()), which the node lanes' line does not build; nothing here serves the dashboard, so no vite build
+      - name: The WSL machine against the distro with no Node
+        timeout-minutes: 10
+        env:
+          HIVE_WSL_DISTRO: Debian-13
+        run: pnpm exec tsc && node scripts/build-wsl-helper.mjs && node scripts/test-wsl.mjs --bare
+      # As root: the default user is hive already. /usr/local/bin is on every shell's PATH, login or not; the version, the download root and
       # the build ($1, $2, $3) are positional arguments of sh -c, never part of the line
       - name: Install node in the distro
         timeout-minutes: 5
@@ -180,30 +207,9 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           wsl.exe -d Debian-13 -u root --exec sh -c $env:INSTALL_COPILOT sh $env:COPILOT_VERSION
-      # A normal user, not root: Debian's /etc/skel/.profile puts ~/.local/bin on the login PATH only for a user whose folder exists at
-      # login, and the Hive folder's 0600 / 0700 modes hold only for a user who is not root
-      - name: Make hive the distro's default user
-        timeout-minutes: 5
-        shell: pwsh
-        env:
-          ADD_USER: |
-            set -eu
-            useradd -m -s /bin/bash hive
-            printf '[user]\ndefault=hive\n' >> /etc/wsl.conf
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          wsl.exe -d Debian-13 -u root --exec sh -c $env:ADD_USER
-          # wsl.conf is read when the distro starts
-          wsl.exe --terminate Debian-13
-          wsl.exe -d Debian-13 --exec mkdir -p /home/hive/.local/bin
-          $user = (wsl.exe -d Debian-13 --exec id -un | Out-String).Trim()
-          if ($user -ne 'hive') { throw "the distro's default user is $user, not hive" }
-          $path = (wsl.exe -d Debian-13 --exec bash -l -c 'echo $PATH' | Out-String).Trim()
-          if (-not (($path -split ':') -contains '/home/hive/.local/bin')) { throw "no /home/hive/.local/bin on the login PATH: $path" }
-      # The machine reads the packaged dist/wsl-helper.mjs (helperBundle()), which the node lanes' line does not build; nothing here
-      # serves the dashboard, so no vite build
+      # Built by the bare step above
       - name: The WSL machine against the distro
         timeout-minutes: 15
         env:
           HIVE_WSL_DISTRO: Debian-13
-        run: pnpm exec tsc && node scripts/build-wsl-helper.mjs && node scripts/test-wsl.mjs
+        run: node scripts/test-wsl.mjs
