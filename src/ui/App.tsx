@@ -157,7 +157,8 @@ export function App() {
       {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { leaveSettings(); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
       {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} telemetry={telemetry} replay={replay} onReplay={setReplay} flowPick={flowPick} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
-      <Toaster theme={setup.theme} />
+      {/* #1342: a refused run's toast leads to Settings, so the toasts get the way there too */}
+      <OpenSettingsContext.Provider value={openSettings}><Toaster theme={setup.theme} /></OpenSettingsContext.Provider>
       <DecompositionHost state={state} />
       <MergeToastHost state={state} openTask={openTask} />
       <CopyToastHost state={state} />

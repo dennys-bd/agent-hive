@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useMachines } from '@/lib/machines';
+import { type MachinesRead, useMachines } from '@/lib/machines';
 import type { WorkspaceDraft } from '@/lib/settings-form';
 import { settingAnchor } from '@/lib/settings-search';
 import { edited, machineOf, placed, type SavedPlace, turned } from '@/lib/workspace-row';
@@ -10,6 +10,7 @@ import type { WslFacts } from '../../workspace-place';
 export type SavedWorkspace = SavedPlace & Pick<Workspace, 'name'>;
 
 export interface WorkspaceRows {
+  read: MachinesRead; // #1342: the section's one read, for the line that installs Git for Windows
   machines: readonly MachineStatus[] | undefined;
   facts: WslFacts | undefined;
   update(id: string, patch: Partial<WorkspaceDraft>): void;
@@ -26,7 +27,8 @@ const isTyping = (row: WorkspaceDraft): boolean =>
 /** Every change of the workspaces' rows (#1327), over the rows as they are when it comes: the native picker, a removal's read (#751) and the
  *  machines answer long after the render that asked. */
 export function useWorkspaceRows(workspaces: WorkspaceDraft[], saved: readonly SavedWorkspace[], onChange: (workspaces: WorkspaceDraft[]) => void): WorkspaceRows {
-  const { machines, facts, check } = useMachines(); // once per open of the section, never per card
+  const read = useMachines(); // once per open of the section, never per card
+  const { machines, facts, check } = read;
   const latest = useRef({ workspaces, saved, onChange, machines, facts });
   latest.current = { workspaces, saved, onChange, machines, facts };
 
@@ -52,7 +54,7 @@ export function useWorkspaceRows(workspaces: WorkspaceDraft[], saved: readonly S
   useEffect(() => { if (hasFacts) place((row) => !isTyping(row), ruled); }, [hasFacts]);
 
   return {
-    machines, facts,
+    read, machines, facts,
     update: (id, patch) => { send((row) => (row.id === id ? { ...row, ...patch } : row)); },
     type: (id, path, isPasted) => {
       if (isPasted) place(isRow(id), (row) => ruled(edited(row, path)));

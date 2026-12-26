@@ -28,13 +28,15 @@ const INSTALLS = {
   syntaxes: Object.fromEntries(SYNTAX_IDS.map((id) => [id, ABSENT])),
 } as EditorInstalls;
 const STATES = [{ id: 'ruff', found: ['hive'] }, { id: 'black', found: [] }];
+let machines: unknown = {};
 const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
   if (url === '/settings/editor/installs') return jsonResponse(INSTALLS);
   if (url === '/settings/formatters') return jsonResponse(STATES);
+  if (url === '/machines') return jsonResponse(machines);
   return jsonResponse({});
 });
 
-beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
+beforeEach(() => { setLanguage('pt'); machines = {}; vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
 const openEditor = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
@@ -183,6 +185,24 @@ test('a pick in the search while a filter hides the language clears the filter a
   expect(screen.getByRole('option', { name: /^Python/ })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('on a Windows without WSL or Git the languages card says what installing needs; with Git it does not (#1342)', async () => {
+  const user = userEvent.setup();
+  const without = answerOf([{ ...LOCAL, lacks: [lack('git')] }], { wsl: false, defaultDistro: undefined });
+  machines = without;
+  const { unmount } = render(<Settings info={editorInfo()} onSaved={vi.fn()} />);
+  await openEditor(user);
+  const languages = () => within(screen.getByRole('region', { name: t('settings.languages') }));
+  expect(await languages().findByText('instalar precisa do Git for Windows, que traz o unzip e o tar:')).toBeInTheDocument();
+  expect(languages().getByRole('link', { name: 'gitforwindows.org' })).toBeInTheDocument();
+  unmount();
+  machines = { ...without, machines: [LOCAL] };
+  fetchMock.mockClear();
+  render(<Settings info={editorInfo()} onSaved={vi.fn()} />);
+  await openEditor(user);
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/machines/local/installs')).toBe(true)); // read after the machines answered
+  expect(languages().queryByRole('link', { name: 'gitforwindows.org' })).not.toBeInTheDocument();
+});
+
 // #1350: the languages card with the workspaces on several machines
 const HERE = 'GET /settings/editor/installs';
 const THERE = `${HERE}?machine=wsl%3AUbuntu-24.04`;
@@ -235,18 +255,16 @@ test('three machines count, and a stopped one is left out (#1350)', async () => 
   expect(summary(/^Python/)).toHaveTextContent(/pyright$/);
 });
 
-test('one machine draws today\'s rows and never asks for the machines: this computer, or a distro with its own servers (#1350)', async () => {
+test('one machine draws today\'s rows: this computer, or a distro with its own servers (#1350)', async () => {
   const local = openOn({}, 'local', 'local');
   await local.user.click(summary(/^Python/));
   expect(await screen.findByText('instalado · v1.2.3')).toBeInTheDocument();
   expect(screen.queryByRole('list', { name: /em cada máquina/ })).not.toBeInTheDocument();
-  expect(local.asked).not.toContain('GET /machines');
   cleanup();
   const distro = openOn({ [THERE]: { body: { servers: serversOf({ pyright: { ...DONE, version: '9.9.9' } }) } } }, 'wsl:Ubuntu-24.04');
   await distro.user.click(summary(/^Python/));
   expect(await screen.findByText('instalado · v9.9.9')).toBeInTheDocument();
   expect(screen.getByText(/instalar vale para o Hive todo/)).toBeInTheDocument();
-  expect(distro.asked).not.toContain('GET /machines');
   await distro.user.click(within(screen.getByRole('region', { name: 'Python' })).getAllByRole('button', { name: 'remover' })[0]);
   expect(distro.bodies.at(-1)).toEqual({ action: 'remove', machine: 'wsl:Ubuntu-24.04' });
 });
@@ -286,12 +304,11 @@ test('without Node the banner leads to the machines card; another reason is name
 });
 
 test('a stopped distro that is the only machine keeps today\'s rows under its banner, and claims nothing (#1350)', async () => {
-  const { user, asked } = openOn({ [THERE]: REFUSED('stopped') }, 'wsl:Ubuntu-24.04');
+  const { user } = openOn({ [THERE]: REFUSED('stopped') }, 'wsl:Ubuntu-24.04');
   expect(await screen.findByText(/Ubuntu-24.04 está parada/)).toBeInTheDocument();
   await user.click(summary(/^Rust/));
   expect(summary(/^Rust/)).toHaveTextContent('—');
   expect(screen.queryByRole('list', { name: /em cada máquina/ })).not.toBeInTheDocument();
-  expect(asked).not.toContain('GET /machines');
 });
 
 test('a Windows without Git for Windows says so above the list, with install only through winget (#1350)', async () => {
@@ -324,4 +341,17 @@ test('the card with several machines reads in English (#1350)', async () => {
   expect(summary(/^Rust/)).toHaveTextContent('nothing installed on Windows');
   expect(screen.getByText('distro stopped')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'install rust-analyzer on Windows' })).toBeInTheDocument();
+});
+
+test('one Git line at most: none for a lone Windows with WSL, and without WSL the one that installs it there (#1342, #1350)', async () => {
+  const noGit = { ...LOCAL, lacks: [lack('git')] };
+  const lines = () => screen.queryAllByRole('link', { name: 'gitforwindows.org' });
+  const alone = openOn({ 'GET /machines': { body: answerOf([noGit, UBUNTU]) } }, 'local');
+  await waitFor(() => expect(alone.asked).toContain('GET /machines/local/installs')); // read after the machines answered
+  expect(lines()).toHaveLength(0);
+  cleanup();
+  // a distro still saved after WSL went
+  openOn({ [THERE]: REFUSED('distro_missing'), 'GET /machines': { body: answerOf([noGit], { wsl: false, defaultDistro: undefined }) } }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText('instalar precisa do Git for Windows, que traz o unzip e o tar:')).toBeInTheDocument();
+  expect(lines()).toHaveLength(1);
 });

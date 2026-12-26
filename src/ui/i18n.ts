@@ -2175,6 +2175,7 @@ const en = {
   'refusal.workspace_gone': 'workspace {name} no longer exists', // #748: a gone workspace's 409, worded by parseJson
   'refusal.needsGit': '{what} needs Git for Windows: {url}', // #1320: a machine that cannot run, worded on the server (src/machine-refusals.ts)
   'refusal.localTerminal': 'the local terminal',
+  'refusal.installIn': 'install in settings › {section}', // #1342: the toast's way to where Git for Windows is installed
   'refusal.nodeMissing': 'Node 24 or later is missing in {distro}, where {workspace} runs',
   'refusal.nodeOld': 'Node is older than 24 in {distro}, where {workspace} runs',
   'refusal.distroStopped': '{distro}, where {workspace} runs, is stopped: run wsl -d {distro} on Windows',
@@ -2328,6 +2329,11 @@ const en = {
   'settings.agents': 'agents',
   'settings.agents.hint': 'the model and the arguments of every run that picks no others · each stage can change them in',
   'settings.agents.installed': 'installed',
+  'settings.git.workspaces': 'workspaces need Git for Windows, and no task starts without it:', // #1342: a Windows with no WSL, which these never name
+  'settings.git.card': 'it needs Git for Windows, and no task starts here without it:',
+  'settings.git.languages': 'installing needs Git for Windows, which brings unzip and tar:',
+  'settings.git.failed': 'winget stopped before it finished: try again, or install from the site',
+  'settings.git.notFound': 'winget finished, but the Hive does not find Git for Windows: try again, or install from the site',
   'settings.machines': 'machines', // #1340: execution's first card, on a Windows with WSL only
   'settings.machines.hint': 'what the Hive found on Windows and in each distro a workspace uses',
   'settings.machines.localTerminal': 'the local terminal',
@@ -3174,7 +3180,7 @@ const en = {
   'plugins.head.reviewer.one': 'reviewer · {count} annotation',
   'plugins.head.reviewer.other': 'reviewer · {count} annotations',
   'plugins.head.reviewer.none': 'reviewer · no annotations',
-  'plugins.reviewer.error.agentUnavailable': "the reviewer's agent is not on this machine",
+  'plugins.reviewer.error.agentUnavailable': "the reviewer's agent is not available",
   'plugins.reviewer.error.reviewerUnavailable': "the reviewer's text is unavailable; see hive.log",
   'plugins.reviewer.error.badAnswer': "the reviewer's answer was refused; see hive.log",
   'plugins.reviewer.error.runFailed': 'the review failed; see hive.log',
@@ -6582,6 +6588,7 @@ const pt: Record<MessageKey, string> = {
   'refusal.workspace_gone': 'o workspace {name} não existe mais',
   'refusal.needsGit': '{what} precisa do Git for Windows: {url}',
   'refusal.localTerminal': 'o terminal local',
+  'refusal.installIn': 'instalar em configurações › {section}',
   'refusal.nodeMissing': 'falta o Node 24 ou mais novo em {distro}, onde {workspace} roda',
   'refusal.nodeOld': 'o Node é mais antigo que o 24 em {distro}, onde {workspace} roda',
   'refusal.distroStopped': '{distro}, onde {workspace} roda, está parada: rode wsl -d {distro} no Windows',
@@ -6735,6 +6742,11 @@ const pt: Record<MessageKey, string> = {
   'settings.agents.hint': 'o modelo e os argumentos de toda execução que não escolhe outros · cada etapa pode trocar em',
   'settings.agents.installed': 'instalado',
   'settings.agents.default': 'padrão',
+  'settings.git.workspaces': 'os workspaces precisam do Git for Windows, e nenhuma tarefa inicia sem ele:', // #1342
+  'settings.git.card': 'precisa do Git for Windows, e nenhuma tarefa daqui inicia sem ele:',
+  'settings.git.languages': 'instalar precisa do Git for Windows, que traz o unzip e o tar:',
+  'settings.git.failed': 'o winget parou antes de terminar: tente de novo, ou instale pelo site',
+  'settings.git.notFound': 'o winget terminou, mas o Hive não encontra o Git for Windows: tente de novo, ou instale pelo site',
   'settings.machines': 'máquinas', // #1340
   'settings.machines.hint': 'o que o Hive encontrou no Windows e em cada distro que um workspace usa',
   'settings.machines.localTerminal': 'o terminal local',
@@ -7576,7 +7588,7 @@ const pt: Record<MessageKey, string> = {
   'plugins.head.reviewer.one': 'revisor · {count} anotação',
   'plugins.head.reviewer.other': 'revisor · {count} anotações',
   'plugins.head.reviewer.none': 'revisor · nenhuma anotação',
-  'plugins.reviewer.error.agentUnavailable': 'o agente do revisor não está nesta máquina',
+  'plugins.reviewer.error.agentUnavailable': 'o agente do revisor não está disponível',
   'plugins.reviewer.error.reviewerUnavailable': 'o texto do revisor não está disponível; veja o hive.log',
   'plugins.reviewer.error.badAnswer': 'a resposta do revisor foi recusada; veja o hive.log',
   'plugins.reviewer.error.runFailed': 'a revisão falhou; veja o hive.log',

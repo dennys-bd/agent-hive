@@ -1,3 +1,4 @@
+import { GitForWindowsLine } from '@/components/settings/GitForWindowsLine';
 import { LanguageDetail } from '@/components/settings/LanguageDetail';
 import { LanguageBanners } from '@/components/settings/LanguageBanners';
 import { lacksGit, type LanguageMachines } from '@/components/settings/language-machines';
@@ -42,9 +43,9 @@ export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGE
   const used = machinesInUse(savedWorkspaces); // the saved ones: an unsaved workspace runs nowhere yet
   const isSeveral = used.length > 1;
   const { installs: held, checking, act, check } = useEditorInstalls(used);
-  const { machines: listed, host } = useMachines(isSeveral); // nothing of it shows with one machine
-  const installs = { ...held, machines: inMachinesOrder(held.machines, listed) };
-  const machines: LanguageMachines = { installs, checking, workspaces: savedWorkspaces, needsGit: lacksGit(listed), act };
+  const read = useMachines(); // the machines' order, and whether an install can unpack on this Windows (#1342)
+  const installs = { ...held, machines: inMachinesOrder(held.machines, read.machines) };
+  const machines: LanguageMachines = { installs, checking, workspaces: savedWorkspaces, needsGit: isSeveral && lacksGit(read.machines), act };
   const states = useFormatterStates();
   const checkerStates = useCheckerStates();
   const names = draft.workspaces.map((w) => w.name.trim()).filter((name) => name !== '');
@@ -53,7 +54,8 @@ export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGE
     <>
       <FormatOnSaveCard value={draft.editor.formatOnSave} names={names} onChange={(formatOnSave) => onChange({ editor: { ...draft.editor, formatOnSave } })} />
       <SettingsGroup title="settings.languages" hint={isSeveral ? 'settings.languages.hint.machines' : 'settings.languages.hint'} flush>
-        <LanguageBanners installs={installs} needsGit={machines.needsGit} hasWinget={host.winget === true} onCheck={check} onMachines={onOpenMachines} />
+        <LanguageBanners installs={installs} needsGit={machines.needsGit && read.host.wsl !== false} hasWinget={read.host.winget === true} onCheck={check} onMachines={onOpenMachines} />
+        <GitForWindowsLine read={read} place="languages" />
         <div className="grid min-h-[600px] grid-cols-[18rem_minmax(0,1fr)]">
           <LanguageList selected={language} installs={installs} states={states} onSelect={onLanguage} />
           <LanguageDetail key={language} language={languageDef(language)} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} machines={machines} states={states} checkerStates={checkerStates} onChange={setLanguageDraft} />

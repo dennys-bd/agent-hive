@@ -9,6 +9,7 @@ import type { MachineRead, PageInstalls } from '@/lib/settings-languages';
 import { GIT_FOR_WINDOWS_URL } from '../../../git-for-windows.js';
 import { LOCAL_MACHINE, type MachineId } from '../../../types.js';
 
+// needsGit: with WSL alone; without it, the card's own line (#1342) says so and installs it
 interface LanguageBannersProps { installs: PageInstalls; needsGit: boolean; hasWinget: boolean; onCheck(machine: MachineId): void; onMachines(): void }
 
 const JOIN = ' · ';

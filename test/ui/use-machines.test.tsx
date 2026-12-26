@@ -73,12 +73,3 @@ test('a distro that is stopped when read is marked so with no toast, and another
   await act(() => result.current.check('wsl:Debian'));
   expect(statuses()).toEqual(['ready', 'not_checked', 'ready']);
 });
-
-test('turned off it asks for nothing, and turned on it reads (#1350)', async () => {
-  machines = { machines: [LOCAL] };
-  const { result, rerender } = renderHook((isOn: boolean) => useMachines(isOn), { initialProps: false });
-  expect(fetchMock).not.toHaveBeenCalled();
-  expect(result.current.machines).toBeUndefined();
-  rerender(true);
-  await waitFor(() => expect(result.current.machines).toEqual([LOCAL]));
-});
