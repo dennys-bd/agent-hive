@@ -81,7 +81,7 @@ function body(section: SettingsSection, source: SourceDraft | undefined, { draft
   switch (section) {
     case 'workspaces': return <WorkspacesSection draft={draft} state={state} saved={info.config?.comb.workspaces ?? []} onChange={onChange} onCapSaved={onCapSaved} onOpenRules={onOpenRules} />;
     case 'flow': return <FlowSection draft={draft} source={source} flow={flow} agents={offeredAgents(info.agents, draft.agentEnabled)} launchWorkspace={info.config?.comb.workspaces[0]?.name} onChange={onChange} />;
-    case 'execution': return <ExecutionSection draft={draft} agents={info.agents} launchWorkspace={info.config?.comb.workspaces[0]?.name} savedAccounts={info.config?.accounts} savedGitlabHosts={info.config?.gitlabHosts} onChange={onChange} onOpenFlow={() => flow.onOpenSource(undefined)} />;
+    case 'execution': return <ExecutionSection draft={draft} agents={info.agents} launchWorkspace={info.config?.comb.workspaces[0]?.name} savedAccounts={info.config?.accounts} savedGitlabHosts={info.config?.gitlabHosts} savedWorkspaces={info.config?.comb.workspaces} onChange={onChange} onOpenFlow={() => flow.onOpenSource(undefined)} />;
     case 'mcp': return <McpSection workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} protocol={protocol} />;
     case 'variables': return <VariablesSection variables={variables} forms={forms} workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} onSection={onSection} />;
     case 'rules': return <RulesTab draft={draft} state={state} locale={LOCALE[info.language]} onChange={onChange} onOpenWorkspaces={onOpenWorkspaces} />;

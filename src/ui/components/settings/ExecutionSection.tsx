@@ -1,6 +1,8 @@
 import { AccountsCard, accountsEntries } from '@/components/settings/AccountsCard';
 import { AgentsCard } from '@/components/settings/AgentsCard';
 import { CHILD, FIELD, FIELD_LABEL, FIELD_ROW } from '@/components/settings/field-row';
+import type { SavedWorkspace } from '@/components/settings/machine-rows';
+import { MachinesCard } from '@/components/settings/MachinesCard';
 import { SESSION_SYNONYMS, SessionsTable } from '@/components/settings/SessionsTable';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { SettingSwitch } from '@/components/settings/SettingSwitch';
@@ -9,14 +11,16 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { type MessageKey, t } from '@/i18n';
+import { useMachines } from '@/lib/machines';
 import type { SettingsDraft } from '@/lib/settings-form';
 import { cardEntries, type SettingEntry, settingAnchor, settingEntry } from '@/lib/settings-search';
 import { agentName, isAvailable } from '../../../agents';
 import { AGENT_IDS, type AccountsConfig, type AgentAvailability, type CleanExperimentScope, type DeleteActivityScope, TIER_CELLS } from '../../../types';
 
 // savedAccounts (#964): the saved config's selection, which the accounts card's stale row reads; absent before a first save. savedGitlabHosts
-// (#1048): the saved config's GitLab hosts, the card's GitLab connect choices
-interface ExecutionSectionProps { draft: SettingsDraft; agents: readonly AgentAvailability[]; launchWorkspace?: string; savedAccounts?: AccountsConfig; savedGitlabHosts?: readonly string[]; onChange(patch: Partial<SettingsDraft>): void; onOpenFlow(): void }
+// (#1048): the saved config's GitLab hosts, the card's GitLab connect choices. savedWorkspaces (#1340): who runs on each machine; a workspace
+// not saved yet counts for none, as in the server's answer
+interface ExecutionSectionProps { draft: SettingsDraft; agents: readonly AgentAvailability[]; launchWorkspace?: string; savedAccounts?: AccountsConfig; savedGitlabHosts?: readonly string[]; savedWorkspaces?: readonly SavedWorkspace[]; onChange(patch: Partial<SettingsDraft>): void; onOpenFlow(): void }
 
 // Literal text, never through t(): its placeholder regex would read {id} as a placeholder.
 const BRANCH_TOKENS = ['{id}', '{title}', '{slug}'] as const;
@@ -73,9 +77,11 @@ function SessionsGroup({ draft, onChange }: Pick<ExecutionSectionProps, 'draft' 
 }
 
 // Settings › execution (#510): how each worker starts (#516), waits for you and what goes when its activity is deleted.
-export function ExecutionSection({ draft, agents, launchWorkspace, savedAccounts = {}, savedGitlabHosts, onChange, onOpenFlow }: ExecutionSectionProps) {
+export function ExecutionSection({ draft, agents, launchWorkspace, savedAccounts = {}, savedGitlabHosts, savedWorkspaces = [], onChange, onOpenFlow }: ExecutionSectionProps) {
+  const machines = useMachines(); // once per open of the section, for every card that says what a machine has
   return (
     <>
+      <MachinesCard read={machines} workspaces={savedWorkspaces} terminalFont={draft.terminalFont} />
       <AgentsCard draft={draft} agents={agents} launchWorkspace={launchWorkspace} onChange={onChange} onOpenFlow={onOpenFlow} />
       <AccountsCard draft={draft} saved={savedAccounts} gitlabHosts={savedGitlabHosts} onChange={onChange} onOpenFlow={onOpenFlow} />
       <SessionsGroup draft={draft} onChange={onChange} />
