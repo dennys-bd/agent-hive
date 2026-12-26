@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { marketplaceName, tomlString } from '../src/agents/codex-home.js';
+import { copilotHooksFiles } from '../src/agents/copilot-hooks.js';
 import { commandShimSource } from '../src/command-shim.js';
 import type { Machine, MachineFs } from '../src/machine.js';
 import type { AgentId } from '../src/types.js';
@@ -89,6 +90,23 @@ test('a second prepareDistroHome with the same content writes nothing', async ()
   distroDisk.ops.length = 0;
   await prepareDistroHome(distro, host, opts);
   assert.deepEqual(distroDisk.ops.filter((o) => o.kind === 'write' || o.kind === 'rm'), []);
+});
+
+test('prepareDistroHome writes Copilot\'s hooks plugin for the relay\'s port, private, and again only for another port (#1332)', async () => {
+  const { distro, host, distroDisk } = setup();
+  const plugin = `${HOME}/copilot/hooks-plugin`;
+  const writes = (): string[] => distroDisk.ops.filter((o) => o.kind === 'write' && o.path.startsWith(plugin)).map((o) => o.path);
+  await prepareDistroHome(distro, host, opts);
+  for (const { path, text } of copilotHooksFiles(opts.relayPort)) {
+    assert.deepEqual([distroDisk.text(`${plugin}/${path}`), distroDisk.files.get(`${plugin}/${path}`)?.mode], [text, 0o600], path);
+  }
+  assert.deepEqual([distroDisk.dirs.get(`${plugin}/.claude-plugin`), distroDisk.dirs.get(`${plugin}/hooks`)], [0o700, 0o700]);
+  distroDisk.ops.length = 0;
+  await prepareDistroHome(distro, host, opts);
+  assert.deepEqual(writes(), []);
+  await prepareDistroHome(distro, host, { ...opts, relayPort: 6161 });
+  assert.deepEqual(writes(), [`${plugin}/hooks/hooks.json`], 'the manifest holds no port');
+  assert.match(distroDisk.text(`${plugin}/hooks/hooks.json`) ?? '', /127\.0\.0\.1:6161/);
 });
 
 test('the distro\'s hooks.json turns the plan sidebar off, and says nothing about it once it is allowed (#1261)', async () => {

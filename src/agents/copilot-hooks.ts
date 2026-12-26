@@ -1,7 +1,7 @@
 // Copilot's hooks (#874, node 2 of #608). The Hive's hooks plugin is one folder of its home that every run loads with a second --plugin-dir
 // (spike §1). Its hooks.json is in Claude's format, so the payloads come in Claude's field names (spike §2)
 import { mkdir, writeFile } from 'node:fs/promises';
-import hostPaths, { join } from 'node:path';
+import hostPaths, { dirname, join } from 'node:path';
 import { hookCommand, STOP_HOOK_TIMEOUT_S } from '../hooks-settings.js';
 import type { Machine } from '../machine.js';
 import { isRecord } from '../rate-limits.js';
@@ -23,16 +23,21 @@ const entry = (event: string, port: number) => ({ hooks: [event === 'Stop' ? STO
 /** <home>/copilot/hooks-plugin: what every run's second --plugin-dir names, in the flavour of the home's machine (#1330). No I/O. */
 export const copilotHooksPlugin = (home: string, paths: Machine['paths'] = hostPaths): string => paths.join(home, 'copilot', 'hooks-plugin');
 
+/** The hooks plugin's files, relative to its folder with '/', for a port. No I/O: a distro's are written through its own machine (#1332). */
+export function copilotHooksFiles(port: number): { path: string; text: string }[] {
+  const hooks = Object.fromEntries(COPILOT_HOOK_EVENTS.map((event) => [event, [entry(event, port)]]));
+  return [{ path: '.claude-plugin/plugin.json', text: asFile(MANIFEST) }, { path: 'hooks/hooks.json', text: asFile({ hooks }) }];
+}
+
 /** The hooks plugin, rewritten on every boot as Claude's hooks.json is, since the command carries the port. One file serves every run: the
  * command reads the pty id and the secret file from the run's env. */
 export async function writeCopilotHooksPlugin(home: string, port: number): Promise<void> {
   const dir = copilotHooksPlugin(home);
-  await Promise.all([mkdir(join(dir, '.claude-plugin'), { recursive: true }), mkdir(join(dir, 'hooks'), { recursive: true })]);
-  const hooks = Object.fromEntries(COPILOT_HOOK_EVENTS.map((event) => [event, [entry(event, port)]]));
-  await Promise.all([
-    writeFile(join(dir, '.claude-plugin', 'plugin.json'), asFile(MANIFEST)),
-    writeFile(join(dir, 'hooks', 'hooks.json'), asFile({ hooks })),
-  ]);
+  await Promise.all(copilotHooksFiles(port).map(async ({ path, text }) => {
+    const target = join(dir, ...path.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, text);
+  }));
 }
 
 // PermissionRequest fires under auto-approval too, so it is no wait (spike §2); the pty's exit ends the run, and /clear sends a SessionEnd for a

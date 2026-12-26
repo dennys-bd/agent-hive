@@ -7,7 +7,7 @@ import { AccountError } from './account-error.js';
 import { runners } from './agents/registry.js';
 import { GITLAB_ENV_NAMES, gitlabEnv } from './gitlab/account-env.js';
 import type { GhToken } from './github-token.js';
-import type { AccountProvider, AccountsConfig, AgentId, Credentials, Workspace } from './types.js';
+import type { AccountProvider, AccountsConfig, AgentId, Credentials, MachineId, Workspace } from './types.js';
 
 export { AccountError, type AccountCode } from './account-error.js'; // #962: moved; every caller still imports it from here
 
@@ -29,8 +29,10 @@ export interface AccountEnvDeps {
   gitlabOrigin(workspace: Workspace): Promise<string | undefined>;
 }
 export interface AccountEnvAnswer { env: Record<string, string>; accounts: RunAccounts }
-/** The seam bound to the live selection and store (server.ts): what a start path calls, with the run's workspace when it has one (#1049). */
-export type AccountSeam = (run: { agent?: AgentId; workspace?: Workspace }) => Promise<AccountEnvAnswer>;
+/** The seam bound to the live selection and store (server.ts): what a start path calls, with the run's workspace when it has one (#1049).
+ *  machine (#1332): the one the run starts on, whose gh answers when no Copilot account is chosen. An activity's is frozen, so its
+ *  workspace's may be another; required, so a caller that forgets it does not compile. */
+export type AccountSeam = (run: { agent?: AgentId; workspace?: Workspace; machine: MachineId }) => Promise<AccountEnvAnswer>;
 
 // Which provider an agent's account is (#950: Codex has none). One table, no runner field
 const AGENT_PROVIDER: Record<AgentId, AccountProvider | undefined> = { claude: 'claude', copilot: 'copilot', codex: undefined };
@@ -65,10 +67,10 @@ export function createRunAccounts(): RunAccountsStore {
   return { set: (ptyId, accounts) => void byPty.set(ptyId, accounts), get: (ptyId) => byPty.get(ptyId), drop: (ptyId) => void byPty.delete(ptyId) };
 }
 
-/** A pty run's env (#953): the seam resolved for the run's agent and workspace (#1049), its accounts kept under the pty, the workspace's env
- * laid over the account's so it wins. */
-export async function ptyAccountEnv(deps: { accountEnv: AccountSeam; runAccounts: Pick<RunAccountsStore, 'set'> }, ptyId: string, agent: AgentId | undefined, workspace: Workspace, workspaceEnv: Record<string, string>): Promise<Record<string, string>> {
-  const account = await deps.accountEnv({ ...(agent === undefined ? {} : { agent }), workspace });
+/** A pty run's env (#953): the seam resolved for the run's agent, workspace (#1049) and machine (#1332), its accounts kept under the pty, the
+ * workspace's env laid over the account's so it wins. */
+export async function ptyAccountEnv(deps: { accountEnv: AccountSeam; runAccounts: Pick<RunAccountsStore, 'set'> }, ptyId: string, agent: AgentId | undefined, place: { workspace: Workspace; machine: MachineId }, workspaceEnv: Record<string, string>): Promise<Record<string, string>> {
+  const account = await deps.accountEnv({ ...(agent === undefined ? {} : { agent }), ...place });
   deps.runAccounts.set(ptyId, account.accounts);
   // #1049: a workspace that sets any GitLab variable owns all of them, so the account's token never rides with a host the workspace named
   const ownsGitlab = GITLAB_ENV_NAMES.some((name) => Object.hasOwn(workspaceEnv, name));

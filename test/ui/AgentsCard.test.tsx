@@ -7,7 +7,7 @@ import { emitMachineInstall } from '@/lib/machine-events';
 import { type MachinesRead, useMachines, type WingetJobs } from '@/lib/machines';
 import { draftFrom } from '@/lib/settings-form';
 import { ALL_AGENTS } from '../../src/agents';
-import type { AgentAvailability, MachineStatus } from '../../src/types';
+import type { AgentAvailability, MachineStatus, UntrustedFolder } from '../../src/types';
 import { type Answers, answerOf, lack, LOCAL, ONE_MACHINE, readOf, serve, UBUNTU } from './machines-fixtures';
 
 beforeEach(() => setLanguage('pt'));
@@ -17,8 +17,10 @@ const renderCard = (patch = {}, agents: readonly AgentAvailability[] = ALL_AGENT
 
 const FOLDER = '/a/repo';
 const COPILOT_ON = { agentEnabled: { claude: true, codex: true, copilot: true } };
+const HERE: UntrustedFolder = { machine: 'local', path: FOLDER };
+const NO_COPILOT: AgentAvailability[] = [{ agent: 'claude', available: true }, { agent: 'codex', available: true }];
 // GET /settings/copilot-trust's answer; renderCard passes no launchWorkspace, so it is the card's only fetch
-const trustAnswer = (uncovered: readonly string[]) => vi.stubGlobal('fetch', vi.fn(async () =>
+const trustAnswer = (uncovered: readonly unknown[]) => vi.stubGlobal('fetch', vi.fn(async () =>
   new Response(JSON.stringify({ uncovered }), { status: 200, headers: { 'content-type': 'application/json' } })));
 // one macrotask: the stubbed fetch's answer and its setState have landed, so an absent hint is absent for good
 const settled = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
@@ -86,7 +88,7 @@ test('Settings › execution › agents lists copilot with its mark and its swit
 });
 
 test('with Copilot installed and enabled, each folder it does not trust yet gets a line under Copilot only, its path in mono with the step; both languages name no other agent (#880)', async () => {
-  trustAnswer([FOLDER]);
+  trustAnswer([HERE]);
   for (const language of ['en', 'pt'] as const) {
     setLanguage(language);
     const { unmount } = renderCard(COPILOT_ON);
@@ -95,28 +97,37 @@ test('with Copilot installed and enabled, each folder it does not trust yet gets
     expect(path).toHaveClass('font-mono');
     const hint = within(copilot).getByText(t('settings.agents.trust.hint', { agent: 'copilot' }));
     const line = path.closest('li')?.textContent ?? '';
-    expect(line).toContain(t('settings.agents.trust.step', { agent: 'copilot' }));
+    expect(line).toBe(`${FOLDER} · ${t('settings.agents.trust.step', { agent: 'copilot' })}`); // a local folder's line names no machine
     expect(`${hint.textContent} ${line}`).not.toMatch(/claude|codex/i);
     for (const other of ['claude', 'codex']) expect(within(section(other)).queryByText(FOLDER)).not.toBeInTheDocument();
     unmount();
   }
 });
 
-test('no trust hint when every folder is trusted, when Copilot is disabled in the draft or when it is not installed (#880)', async () => {
+test('no trust hint when every folder is trusted, when Copilot is off in the draft or when the answer is not machine and path pairs (#880, #1332)', async () => {
   const noHint = () => expect(screen.queryByText(t('settings.agents.trust.hint', { agent: 'copilot' }))).not.toBeInTheDocument();
   trustAnswer([]);
   const covered = renderCard(COPILOT_ON);
   await settled();
   noHint();
   covered.unmount();
-  trustAnswer([FOLDER]);
+  trustAnswer([HERE]);
   const off = renderCard({ agentEnabled: { claude: true, codex: true, copilot: false } });
   await settled();
   noHint();
   off.unmount();
-  renderCard(COPILOT_ON, [{ agent: 'claude', available: true }, { agent: 'codex', available: true }]);
+  trustAnswer([FOLDER, null, { path: FOLDER }, { machine: 'local', path: 1 }]);
+  renderCard(COPILOT_ON);
   await settled();
   noHint();
+});
+
+test('with Copilot in distros only, the hint still shows, each line naming its distro: one path in two distros is two lines (#1332)', async () => {
+  trustAnswer([{ machine: 'wsl:Debian', path: FOLDER }, { machine: 'wsl:Ubuntu', path: FOLDER }]);
+  renderCard(COPILOT_ON, NO_COPILOT);
+  const paths = await within(section('copilot')).findAllByText(FOLDER);
+  const step = t('settings.agents.trust.step', { agent: 'copilot' });
+  expect(paths.map((path) => path.closest('li')?.textContent)).toEqual([`${FOLDER} · Debian · ${step}`, `${FOLDER} · Ubuntu · ${step}`]);
 });
 
 test('each installed agent has a cheap and a strong menu, empty as the session\'s model; picking a model patches agentTiers (#1129)', async () => {

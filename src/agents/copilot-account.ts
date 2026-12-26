@@ -30,11 +30,12 @@ async function storedToken(ctx: AccountCtx, login: string): Promise<CopilotToken
   return { token, login, account: login };
 }
 
-// gh's login from hosts.yml and its token: with no gh login there is nothing the Hive can check, and no fallback to Copilot's own login
+// The machine's gh login and its token: with no gh login there is nothing the Hive can check, and no fallback to Copilot's own login. A
+// distro's login takes a request to GitHub, so a token with no name beside it means GitHub did not answer (#1332): try again, not log in
 async function machineToken(ctx: AccountCtx): Promise<CopilotToken> {
   const login = await ctx.machineGithub.login();
-  if (login === '') throw missing('gh has no login');
   const token = await ctx.machineGithub.token().catch(() => { throw missing('gh has no login'); }); // gh's words never travel
+  if (login === '') throw new AccountError('copilot', 'unreachable', 'gh did not name its login');
   return { token, login };
 }
 

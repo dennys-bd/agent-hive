@@ -741,6 +741,7 @@ const en = {
   'runPick.refused.agent': '"agent" must be an agent installed on this machine', // #290: the start route's run picks
   'machine.agentUnavailable': 'agent {agent} is not available on {machine}', // #946: a start's 409 and a spawn's spawnFailed on a distro
   'machine.agentLoggedOut': 'agent {agent} is not logged in on {machine}: run {agent} inside the distro and log in', // #946
+  'machine.copilotNoGhLogin': '{agent} uses gh\'s login on {machine}, and there is none: run gh auth login inside the distro, or choose an account for {agent} in Settings', // #1332
   'runPick.refused.session': '"session" must be new, previous or a session of the task that agent recorded',
   'runPick.refused.action': 'a stage that runs no agent takes no "agent", "session", "model", "specializedAgent" or "args"',
   'runPick.refused.handover': 'the transition already decides the task\'s next run: no "agent", "session", "model", "specializedAgent" or "args"',
@@ -2138,9 +2139,9 @@ const en = {
   'start.failed.account_claude_missing': 'the {agent} account chosen in Settings has no saved token: add it again or choose another',
   'start.failed.account_claude_mismatch': 'the {agent} account chosen in Settings was refused: add it again or choose another',
   'start.failed.account_claude_unreachable': 'could not check the {agent} account chosen in Settings: try again',
-  'start.failed.account_copilot_missing': 'the account chosen for {agent} in Settings has no access to it: choose another',
+  'start.failed.account_copilot_missing': 'the account {agent} runs with has no access to it: choose another in Settings',
   'start.failed.account_copilot_mismatch': 'the account chosen for {agent} in Settings answered as another login: add it again or choose another',
-  'start.failed.account_copilot_unreachable': 'could not check the account chosen for {agent}: try again',
+  'start.failed.account_copilot_unreachable': 'could not check the account {agent} runs with: try again',
   'start.failed.account_github_missing': 'the GitHub login chosen in Settings has no saved token: add it again or choose another',
   'start.failed.account_github_mismatch': 'the GitHub login chosen in Settings was refused: add it again or choose another',
   'start.failed.account_github_unreachable': 'could not reach GitHub to check the login chosen in Settings: try again',
@@ -5145,6 +5146,7 @@ const pt: Record<MessageKey, string> = {
   'runPick.refused.agent': '"agent" precisa ser um agente instalado nesta máquina', // #290: the start route's run picks
   'machine.agentUnavailable': 'o agente {agent} não está disponível em {machine}', // #946: a start's 409 and a spawn's spawnFailed on a distro
   'machine.agentLoggedOut': 'o agente {agent} não está logado em {machine}: rode {agent} dentro da distro e faça login', // #946
+  'machine.copilotNoGhLogin': 'o {agent} usa o login do gh em {machine}, e não há nenhum: rode gh auth login dentro da distro, ou escolha uma conta para o {agent} na configuração', // #1332
   'runPick.refused.session': '"session" precisa ser new, previous ou uma sessão da tarefa registrada por esse agente',
   'runPick.refused.action': 'uma etapa que não executa agente não aceita "agent", "session", "model", "specializedAgent" nem "args"',
   'runPick.refused.handover': 'a transição já decide a próxima execução da tarefa: sem "agent", "session", "model", "specializedAgent" nem "args"',
@@ -6532,9 +6534,9 @@ const pt: Record<MessageKey, string> = {
   'start.failed.account_claude_missing': 'a conta do {agent} escolhida na configuração não tem token salvo: adicione de novo ou escolha outra',
   'start.failed.account_claude_mismatch': 'a conta do {agent} escolhida na configuração foi recusada: adicione de novo ou escolha outra',
   'start.failed.account_claude_unreachable': 'não deu para verificar a conta do {agent} escolhida na configuração: tente de novo',
-  'start.failed.account_copilot_missing': 'a conta escolhida para o {agent} na configuração não tem acesso a ele: escolha outra',
+  'start.failed.account_copilot_missing': 'a conta com que o {agent} roda não tem acesso a ele: escolha outra na configuração',
   'start.failed.account_copilot_mismatch': 'a conta escolhida para o {agent} na configuração respondeu como outro login: adicione de novo ou escolha outra',
-  'start.failed.account_copilot_unreachable': 'não deu para verificar a conta escolhida para o {agent}: tente de novo',
+  'start.failed.account_copilot_unreachable': 'não deu para verificar a conta com que o {agent} roda: tente de novo',
   'start.failed.account_github_missing': 'o login do GitHub escolhido na configuração não tem token salvo: adicione de novo ou escolha outro',
   'start.failed.account_github_mismatch': 'o login do GitHub escolhido na configuração foi recusado: adicione de novo ou escolha outro',
   'start.failed.account_github_unreachable': 'não deu para falar com o GitHub para verificar o login escolhido na configuração: tente de novo',

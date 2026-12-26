@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_AGENTS } from '../src/agents.js';
 import { offeredAgents } from '../src/ui/lib/agent-settings.js';
 import { agentEnabledDraft, agentModelsDraft, agentModelsFrom, agentsProblem, agentTiersDraft, agentTiersFrom, trustHintFolders } from '../src/ui/lib/settings-agents.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
@@ -53,12 +52,11 @@ test('a first setup drafts every agent on but copilot; a saved value wins (#873)
   assert.deepEqual(agentEnabledDraft({ copilot: true }), { claude: true, codex: true, copilot: true });
 });
 
-test('the Copilot trust hint names the uncovered folders only while Copilot is installed and enabled in the draft (#880)', () => {
-  const uncovered = ['/a/repo', '/a/other'];
-  assert.deepEqual(trustHintFolders({ agentEnabled: ON }, ALL_AGENTS, uncovered), uncovered);
-  assert.deepEqual(trustHintFolders({ agentEnabled: { ...ON, copilot: false } }, ALL_AGENTS, uncovered), [], 'a disabled Copilot runs no worker');
-  assert.deepEqual(trustHintFolders({ agentEnabled: ON }, [{ agent: 'claude', available: true }, { agent: 'copilot', available: false }], uncovered), [], 'not installed');
-  assert.deepEqual(trustHintFolders({ agentEnabled: ON }, ALL_AGENTS, []), []);
+test('the Copilot trust hint names the uncovered folders while Copilot is on in the draft, whichever machine has it (#880, #1332)', () => {
+  const uncovered = [{ machine: 'local', path: '/a/repo' }, { machine: 'wsl:Debian', path: '/a/repo' }];
+  assert.deepEqual(trustHintFolders({ agentEnabled: ON }, uncovered), uncovered);
+  assert.deepEqual(trustHintFolders({ agentEnabled: { ...ON, copilot: false } }, uncovered), [], 'a disabled Copilot runs no worker');
+  assert.deepEqual(trustHintFolders({ agentEnabled: ON }, []), []);
 });
 
 test('the tier draft holds each cell as typed, \'\' for null; the payload trims it and sends a blank as null (#1129)', () => {

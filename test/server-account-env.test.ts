@@ -6,12 +6,15 @@ import { localActivityId } from '../src/activities.js';
 import { AccountError } from '../src/account-env.js';
 import type { AccountCtx } from '../src/agents/runner.js';
 import { runners } from '../src/agents/registry.js';
+import { copilotAccountEnv } from '../src/agents/copilot-account.js';
 import { writeCredentials } from '../src/credentials.js';
 import type { RecordInput } from '../src/facts.js';
 import { createGithubAccount } from '../src/github-account.js';
-import type { Exec, OpenResult } from '../src/types.js';
+import type { GhToken } from '../src/github-token.js';
+import type { Exec, LaunchPty, OpenResult } from '../src/types.js';
 import { createServer, type HiveServer, type ServerDeps } from '../src/server.js';
 import { LOGGED_OUT } from './fixtures/accounts.js';
+import { fakeMachine, fakeWsl, wslMachines } from './fake-machine.js';
 import { AUTH, GITHUB_ENTRY, STAGES, WORKSPACE, fakeFacts, fakeLog, fakeSourceFactory, fakeSpawn, type FakeWorker, tempHive, workspacesAt, withToplevel } from './fakes.js';
 import { settingsBody } from './review-server.js';
 import { hiveFetch, SECRET } from './secret-client.js';
@@ -36,9 +39,13 @@ const GL_TEST = `glpat-test-${randomUUID()}`; // the stored GitLab account's tok
 // #1049: git answers the workspace's origin with `remote`; every other command what the default exec answers
 const originAt = (remote: string): Exec => withToplevel(async (file, args) => ({ stdout: file === 'git' && args.includes('get-url') ? `${remote}\n` : '' }));
 
+// What a test that brings its own machines builds them from: the Hive's home, its recording launch and its credential store's env
+interface Made { home: string; spawn: LaunchPty; credentialsEnv: NodeJS.ProcessEnv }
+type Extra = Partial<ServerDeps> | ((made: Made) => Partial<ServerDeps>);
+
 // A Hive whose one workspace has `env`, a credential store holding a Claude token and the GitHub login octo, every log line and fact kept.
 // `settings`: extra members of the saved body (accounts, #961)
-async function start(t: TestContext, env: Record<string, string> = {}, extra: Partial<ServerDeps> = {}, settings: Record<string, unknown> = {}): Promise<Hive> {
+async function start(t: TestContext, env: Record<string, string> = {}, extra: Extra = {}, settings: Record<string, unknown> = {}): Promise<Hive> {
   const { home, repo } = await tempHive(t);
   const { spawn, workers } = fakeSpawn();
   const { log, lines } = fakeLog();
@@ -47,7 +54,7 @@ async function start(t: TestContext, env: Record<string, string> = {}, extra: Pa
   await writeCredentials({ claude: { work: { token: FAKE_TOKEN } }, github: { octo: { token: GH_TEST } }, gitlab: { 'gitlab.com': { token: GL_TEST, username: 'ana' } } }, credentialsEnv);
   const server = createServer({
     secret: SECRET, home, log, facts, credentialsEnv, githubLogin: { env: credentialsEnv }, sourceFactory: fakeSourceFactory().factory, launchPty: spawn,
-    exec: withToplevel(async () => ({ stdout: '' })), ...extra,
+    exec: withToplevel(async () => ({ stdout: '' })), ...(typeof extra === 'function' ? extra({ home, spawn, credentialsEnv }) : extra),
   });
   const port = await server.listen(0);
   t.after(() => server.close());
@@ -264,4 +271,77 @@ test('a captured session in a workspace on gitlab.com exports GITLAB_TOKEN and G
   const [, count = '0', ...rest] = (await (await register(base, id)).text()).split('\n');
   assert.deepEqual(rest.slice(0, Number(count)).filter((line) => line.startsWith('GITLAB_')), [`GITLAB_TOKEN=${GL_TEST}`, 'GITLAB_HOST=gitlab.com']);
   assert.ok(lines.every((line) => !line.includes(GL_TEST)), 'no log line');
+});
+
+const HOST_GH = 'not-a-real-token-1332-host';
+const DISTRO_GH = 'not-a-real-token-1332-distro';
+const LOGIN_OF: Record<string, string> = { [HOST_GH]: 'host-login', [DISTRO_GH]: 'distro-login', [GH_TEST]: 'octo' };
+const hostGh: GhToken = { login: async () => LOGIN_OF[HOST_GH] ?? '', token: async () => HOST_GH, invalidate: () => {} };
+// GitHub's answer to the check (#962): the login the bearer belongs to, entitled
+const githubUser = (async (_url: string | URL | Request, init?: RequestInit) => {
+  const token = (new Headers(init?.headers).get('authorization') ?? '').slice('Bearer '.length);
+  return new Response(JSON.stringify({ login: LOGIN_OF[token], quota_snapshots: { chat: { unlimited: true } } }));
+}) as typeof fetch;
+
+interface Placed extends Hive { asked: (NodeJS.ProcessEnv | undefined)[]; seen: AccountCtx[]; copilot(): Promise<Record<string, string> | undefined> }
+
+// #1332: a Hive with a host's gh logged in and a distro X whose gh has a login of its own, its workspace on `machine`. asked: the env of each
+// gh call X got; seen: what Copilot's own check was given; copilot(): the env of a Copilot session opened in the workspace
+async function placed(t: TestContext, machine: string, settings: Record<string, unknown> = {}): Promise<Placed> {
+  const asked: Placed['asked'] = [];
+  const seen: AccountCtx[] = [];
+  t.mock.method(runners.copilot, 'accountEnv', (ctx: AccountCtx) => { seen.push(ctx); return copilotAccountEnv(ctx, { fetch: githubUser }); });
+  t.mock.method(runners.copilot, 'runFiles', () => []); // no instructions file left in the temp folder: no pty ends here to remove it
+  const onX: Exec = async (file, args, opts) => {
+    if (file !== 'gh') return { stdout: '' };
+    asked.push(opts?.env);
+    return { stdout: args[0] === 'auth' ? `${DISTRO_GH}\n` : `${LOGIN_OF[DISTRO_GH]}\n` };
+  };
+  const workspaces = machine === 'local' ? {} : { workspaces: workspacesAt('/home/u/site').map((w) => ({ ...w, machine })) };
+  const hive = await start(t, {}, ({ home, spawn, credentialsEnv }) => ({
+    githubAccount: createGithubAccount({ machine: hostGh, env: credentialsEnv }),
+    machines: wslMachines(fakeMachine({ exec: async () => ({ stdout: '' }), launch: spawn, home }), { X: fakeWsl('X', { exec: onX, launch: spawn, home }) }),
+  }), { ...COPILOT_ON, ...workspaces, ...settings });
+  const copilot = async (): Promise<Record<string, string> | undefined> => {
+    await hive.server.dispatch({ type: 'newLocalSession', activityId: localActivityId(WORKSPACE), agent: 'copilot' });
+    await waitFor(() => hive.workers.length === 1);
+    return hive.workers[0]?.launch.env;
+  };
+  return { ...hive, asked, seen, copilot };
+}
+const isOwnLogin = (env: NodeJS.ProcessEnv | undefined): boolean => env?.GH_TOKEN === '' && env.GITHUB_TOKEN === '';
+
+test('with no Copilot account chosen, a run on a distro carries the distro\'s gh token and the host\'s holder is not asked; a local run carries the host\'s (#1332)', async (t) => {
+  await t.test('distro', async (s) => {
+    const { copilot, seen } = await placed(s, 'wsl:X');
+    assert.equal((await copilot())?.COPILOT_GITHUB_TOKEN, DISTRO_GH);
+    assert.deepEqual(seen.map((ctx) => ctx.machineGithub === hostGh), [false]);
+  });
+  await t.test('local', async (s) => {
+    const { copilot, seen, asked } = await placed(s, 'local');
+    assert.equal((await copilot())?.COPILOT_GITHUB_TOKEN, HOST_GH);
+    assert.deepEqual([seen.map((ctx) => ctx.machineGithub === hostGh), asked], [[true], []]);
+  });
+});
+
+test('with only a GitHub account chosen, the distro\'s gh is asked with empty token variables: its own token is Copilot\'s, the chosen one stays GH_TOKEN (#1332)', async (t) => {
+  const { copilot, asked } = await placed(t, 'wsl:X', { accounts: { github: 'octo' } });
+  const env = await copilot();
+  assert.deepEqual([env?.COPILOT_GITHUB_TOKEN, env?.GH_TOKEN], [DISTRO_GH, GH_TEST]);
+  assert.ok(asked.length > 0 && asked.every(isOwnLogin), JSON.stringify(asked.map((given) => Object.keys(given ?? {}))));
+});
+
+test('with a Copilot account chosen, a run on a distro carries that account\'s token and the distro\'s gh is not asked (#1332)', async (t) => {
+  const { copilot, asked } = await placed(t, 'wsl:X', { accounts: { copilot: 'octo' } });
+  assert.equal((await copilot())?.COPILOT_GITHUB_TOKEN, GH_TEST);
+  assert.deepEqual(asked, []);
+});
+
+test('an activity frozen on a distro whose workspace is now local uses the distro\'s token (#1332)', async (t) => {
+  const { copilot, server } = await placed(t, 'local');
+  const { workspaces, sourceWorkspaces, commands, workspaceColors } = server.getState()!;
+  const onX = { type: 'setWorkspaces' as const, sourceWorkspaces, commands, workspaceColors, workspaceMachines: { [WORKSPACE]: 'wsl:X' } };
+  await server.dispatch({ ...onX, workspaces: [] }); // the local activity goes, and is born again on X; the config still says local
+  await server.dispatch({ ...onX, workspaces });
+  assert.equal((await copilot())?.COPILOT_GITHUB_TOKEN, DISTRO_GH);
 });

@@ -8,6 +8,7 @@ import { runners } from '../src/agents/registry.js';
 import { APP_WORKSPACE, LOGGED_OUT, OFF_GITLAB } from './fixtures/accounts.js';
 
 const DEPS = { accounts: { claude: 'work', copilot: 'octo' }, credentials: async () => ({}), machineGithub: LOGGED_OUT, gitlabOrigin: OFF_GITLAB };
+const PLACE = { workspace: APP_WORKSPACE, machine: 'local' };
 
 test('with no agent (a terminal) the seam answers no env and no accounts, and asks no runner (#953)', async (t) => {
   const asked = t.mock.method(runners.claude, 'accountEnv');
@@ -59,7 +60,7 @@ test('AccountError says account <provider> <code>, then the reason after a colon
 test('ptyAccountEnv keeps the run\'s accounts under its pty and lays the workspace\'s env over the account\'s, which it wins (#953)', async () => {
   const runAccounts = createRunAccounts();
   const seam = async () => ({ env: { X: '1', Y: 'account' }, accounts: { claude: 'work' } });
-  assert.deepEqual(await ptyAccountEnv({ accountEnv: seam, runAccounts }, 'P1', 'claude', APP_WORKSPACE, { Y: 'workspace' }), { X: '1', Y: 'workspace' });
+  assert.deepEqual(await ptyAccountEnv({ accountEnv: seam, runAccounts }, 'P1', 'claude', PLACE, { Y: 'workspace' }), { X: '1', Y: 'workspace' });
   assert.deepEqual(runAccounts.get('P1'), { claude: 'work' });
 });
 
@@ -108,7 +109,7 @@ test('a named login absent from the store refuses with github / missing before t
 
 test('ptyAccountEnv: a workspace env that sets GH_TOKEN wins over the selected login\'s (#961)', async () => {
   const seam: AccountSeam = (run) => accountEnv(run, SELECTED);
-  const env = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P1', undefined, APP_WORKSPACE, { GH_TOKEN: 'pinned' });
+  const env = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P1', undefined, PLACE, { GH_TOKEN: 'pinned' });
   assert.equal(env.GH_TOKEN, 'pinned');
 });
 
@@ -131,10 +132,17 @@ test('a run in a workspace on a GitLab host gets the GitLab pair beside GH_TOKEN
 test('ptyAccountEnv hands the seam the run\'s workspace, and a workspace env that sets GITLAB_TOKEN wins over the account\'s (#1049)', async () => {
   const asked: (string | undefined)[] = [];
   const seam: AccountSeam = (run) => { asked.push(run.workspace?.name); return accountEnv(run, ON_GITLAB); };
-  const env = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P1', undefined, APP_WORKSPACE, { GITLAB_TOKEN: 'pinned' });
+  const env = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P1', undefined, PLACE, { GITLAB_TOKEN: 'pinned' });
   assert.deepEqual([env.GITLAB_TOKEN, env.GITLAB_HOST, asked], ['pinned', undefined, ['app']]);
-  const hostOnly = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P2', undefined, APP_WORKSPACE, { GITLAB_HOST: 'git.example.com' });
+  const hostOnly = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P2', undefined, PLACE, { GITLAB_HOST: 'git.example.com' });
   assert.deepEqual([hostOnly.GITLAB_TOKEN, hostOnly.GITLAB_HOST], [undefined, 'git.example.com'], 'the origin\'s token never rides with another host');
-  const none = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P3', undefined, APP_WORKSPACE, { Y: '1' });
+  const none = await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P3', undefined, PLACE, { Y: '1' });
   assert.equal(none.GITLAB_HOST, 'gitlab.com', 'a workspace with no GitLab variable keeps the account\'s pair');
+});
+
+test('ptyAccountEnv hands the seam the machine it was given, not the workspace\'s (#1332)', async () => {
+  const asked: (string | undefined)[][] = [];
+  const seam: AccountSeam = async (run) => { asked.push([run.workspace?.machine, run.machine]); return { env: {}, accounts: {} }; };
+  await ptyAccountEnv({ accountEnv: seam, runAccounts: createRunAccounts() }, 'P1', 'copilot', { workspace: APP_WORKSPACE, machine: 'wsl:X' }, {});
+  assert.deepEqual(asked, [['local', 'wsl:X']]);
 });

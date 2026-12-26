@@ -108,13 +108,17 @@ export function createGhToken(given: Partial<GhTokenDeps> = {}): GhToken {
   };
 }
 
+// The machine lends the chosen account's GH_TOKEN to a gh call that names no env, and gh would answer it as the distro's own login (#1332).
+// gh reads an empty variable as unset; the helper lays these over its env, so PATH and HOME stay
+const OWN_LOGIN_ENV = { GH_TOKEN: '', GITHUB_TOKEN: '' };
+
 /** A distro's gh as the credential (#1329), for a host with none: its token held for a minute, its login while the token stays the same.
- * Memory only. No path of the distro is read, so a moved GH_CONFIG_DIR works. exec is the machine's own: its env is never replaced. */
+ * Memory only. No path of the distro is read, so a moved GH_CONFIG_DIR works. exec is the machine's own, which lays an env over the distro's. */
 export function createDistroGhToken({ exec, now = Date.now }: { exec: Exec; now?(): number }): GhToken {
   let held: { token: Promise<string>; at: number } | undefined;
   let named: { token: string; login: string } | undefined;
   // gh's words may echo a request or a path of the distro: a failure is an empty answer
-  const answer = async (args: string[]): Promise<string> => (await exec('gh', args, { timeout: TOKEN_TIMEOUT_MS }).catch(() => ({ stdout: '' }))).stdout;
+  const answer = async (args: string[]): Promise<string> => (await exec('gh', args, { timeout: TOKEN_TIMEOUT_MS, env: OWN_LOGIN_ENV }).catch(() => ({ stdout: '' }))).stdout;
   const token = async (): Promise<string> => {
     if (held !== undefined && now() - held.at < DISTRO_TOKEN_MS) return held.token;
     const reading = { token: answer(TOKEN_ARGS).then(checkedToken), at: now() };
