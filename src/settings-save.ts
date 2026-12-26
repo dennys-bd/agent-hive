@@ -9,7 +9,7 @@ import { parseSetup } from './setup-script.js';
 import { nestedProblemText, nestedRepoProblem } from './nested-check.js';
 import { CLEAN_EXPERIMENT_DEFAULTS, type CombConfig, type Config, type Flow, type Language, type Workspace, type SettingsBody, type SourceConfig, type Stage, type State, type UsageRule } from './types.js';
 import type { MachineFor } from './machine.js';
-import { machineRefusal } from './machines.js';
+import { machineRefusal, waitRefusal } from './machines.js';
 import { workspacePathProblem } from './worktree.js';
 import { gitlabForkLine, isGitlabFork } from './fork.js';
 
@@ -132,9 +132,11 @@ const isUnchanged = (workspace: Workspace, other: Pick<Config, 'comb'> | undefin
 async function reachable(workspaces: readonly Workspace[], machineFor: MachineFor, live: Pick<Config, 'comb'> | undefined): Promise<Workspace[] | Refusal> {
   const kept: Workspace[] = [];
   for (const workspace of workspaces) {
-    const refusal = await machineRefusal(machineFor(workspace), workspace.path);
+    const isKept = isUnchanged(workspace, live);
+    // #1314: what the save adds or changes waits for the distro's Node; a workspace it leaves alone never holds it
+    const refusal = await (isKept ? machineRefusal : waitRefusal)(machineFor(workspace), workspace.path);
     if (refusal === undefined) kept.push(workspace);
-    else if (!isUnchanged(workspace, live)) return refusal;
+    else if (!isKept) return refusal;
   }
   return kept;
 }

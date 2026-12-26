@@ -4,11 +4,11 @@ import { systemTar } from './editor-unpack.js';
 import { findExec } from './exec-path.js';
 import { serverDef, unpackTool } from './languages.js';
 import { type Machine, MachineError } from './machine.js';
-import { machineRefusal, needsOf } from './machines.js';
+import { needsOf, waitRefusal } from './machines.js';
 import type { Refusal } from './server-tasks.js';
 import { type InstallTarget, type Language, LOCAL_MACHINE, type MachineId, WSL_MACHINE_PREFIX } from './types.js';
-import { tIn } from './ui/i18n.js';
-import { NODE_MISSING, NODE_OLD } from './wsl/helper-install.js';
+import { type MessageKey, tIn } from './ui/i18n.js';
+import { NODE_DOWNLOADING, NODE_FAILED, NODE_MISSING, NODE_NEEDED, NODE_OLD } from './wsl/helper-install.js';
 import { type IsStopped, STOPPED } from './wsl/stopped.js';
 
 const HTTP_CONFLICT = 409;
@@ -51,19 +51,23 @@ export function installRefusal(machine: Pick<Machine, 'id' | 'info'>, target: In
 /** Where a run goes: its machine and the workspace's folder there. what: the Git line's subject; absent, the workspace. */
 export interface Place { machine: Machine; folder: string; workspace: string; language: Language; what?: string }
 
+const NODE_LINES: Readonly<Record<string, MessageKey>> = {
+  [NODE_MISSING]: 'refusal.nodeMissing', [NODE_OLD]: 'refusal.nodeOld', [NODE_FAILED]: 'refusal.nodeFailed',
+  [NODE_DOWNLOADING]: 'refusal.nodeComing', [NODE_NEEDED]: 'refusal.nodeComing', // only a call that does not wait hears these two (#1314)
+};
+
 function nodeLine(reason: string | undefined, { machine, workspace, language }: Place): string | undefined {
-  const vars = { distro: distroOf(machine.id), workspace };
-  if (reason === NODE_MISSING) return tIn(language, 'refusal.nodeMissing', vars);
-  return reason === NODE_OLD ? tIn(language, 'refusal.nodeOld', vars) : undefined;
+  const key = reason === undefined ? undefined : NODE_LINES[reason];
+  return key === undefined ? undefined : tIn(language, key, { distro: distroOf(machine.id), workspace });
 }
 
 /** Why nothing can run at `place`, or undefined: what the local machine lacks, else a machine that does not answer. On a distro it is also the
- *  wait for its helper, so it wakes a stopped one. A reason with no line of its own keeps machineRefusal's text. */
+ *  wait for its helper, so it wakes a stopped one. A reason with no line of its own keeps waitRefusal's text. */
 export async function placeRefusal(place: Place): Promise<Refusal | undefined> {
   const { machine, folder, workspace, language, what = workspace } = place;
   const need = needRefusal(machine, what, language);
   if (need !== undefined) return need;
-  const unavailable = await machineRefusal(machine, folder);
+  const unavailable = await waitRefusal(machine, folder);
   return unavailable && { ...unavailable, message: nodeLine(unavailable.reason, place) ?? unavailable.message };
 }
 

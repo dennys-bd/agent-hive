@@ -4,7 +4,9 @@ import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { MachineError } from '../src/machine.js';
 import { createServer } from '../src/server.js';
+import { fakeMachine, fakeWsl, wslMachines } from './fake-machine.js';
 import { tempHive } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 
@@ -32,4 +34,15 @@ test('GET /settings/nested-repos reads each listed path (its repository and base
   assert.equal((await hiveFetch(`${base}?${new URLSearchParams({ path: 'relative', machine: 'local' })}`)).status, 400);
   assert.equal((await hiveFetch(base)).status, 400);
   assert.equal((await hiveFetch(`${base}?${new URLSearchParams({ path: repo })}`)).status, 400, '#932: no machine');
+});
+
+test('GET /settings/nested-repos waits for the distro, and a wait that fails is its answer (#1314)', async (t) => {
+  const { home } = await tempHive(t);
+  const failed = new MachineError('machine wsl:X is unavailable: node_failed', { code: MachineError.UNAVAILABLE, reason: 'node_failed' });
+  const machines = wslMachines(fakeMachine(), { X: { ...fakeWsl('X'), whenReady: async () => { throw failed; } } });
+  const server = createServer({ secret: SECRET, home, machines });
+  const port = await server.listen(0);
+  t.after(() => server.close());
+  const res = await hiveFetch(`http://127.0.0.1:${port}/settings/nested-repos?${new URLSearchParams({ path: '/home/u/r', machine: 'wsl:X' })}`);
+  assert.deepEqual([res.status, ((await res.json()) as { reason?: string }).reason], [409, 'node_failed']);
 });

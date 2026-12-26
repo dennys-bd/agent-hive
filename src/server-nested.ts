@@ -2,7 +2,7 @@ import type { Express, Request, Response } from 'express';
 import { machineQuery } from './config-machines.js';
 import { workspaceBase } from './fork.js';
 import type { Machine, MachineFor } from './machine.js';
-import { machineRefusal } from './machines.js';
+import { waitRefusal } from './machines.js';
 import { readNestedRepos } from './nested-check.js';
 import { MACHINE_MESSAGE } from './server-fork.js';
 import { refuse } from './server-tasks.js';
@@ -40,7 +40,7 @@ export function registerNestedRoute(app: Express, deps: NestedRouteDeps): void {
     if (typeof path !== 'string') return void res.status(HTTP_BAD_REQUEST).json({ error: PATH_MESSAGE });
     const config = deps.config();
     const machine = deps.machineFor({ machine: id });
-    const unavailable = await machineRefusal(machine, path);
+    const unavailable = await waitRefusal(machine, path);
     if (unavailable) return refuse(res, unavailable);
     const problem = savedAt(config, path, id) !== undefined ? undefined : await workspacePathProblem(machine, path);
     if (problem) return void res.status(HTTP_BAD_REQUEST).json({ error: problem });

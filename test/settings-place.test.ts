@@ -18,7 +18,7 @@ const machineFor: MachineFor = ({ machine = 'local' }) => (machine === 'wsl:Ubun
 const at = (name: string, path: string, machine: string): Workspace => ({ ...workspacesAt(path)[0], name, machine });
 const row = (name: string, path: string, machine?: string) => ({ ...workspacesAt(path)[0], name, machine }); // an undefined machine is an absent one
 
-interface Given extends Partial<Pick<PlaceDeps, 'platform' | 'saved' | 'language'>> { known?: WslFacts; renames?: unknown }
+interface Given extends Partial<Pick<PlaceDeps, 'platform' | 'saved' | 'language' | 'machineFor'>> { known?: WslFacts; renames?: unknown }
 /** What the step answers for these rows, malformed ones included: the body it hands on or the refusal, and how many times the facts were read. */
 async function place(rows: unknown, { known = FACTS, renames, ...deps }: Given = {}) {
   let reads = 0;
@@ -161,4 +161,11 @@ test('off win32 the body goes on untouched, and only a bad workspaceRenames is r
   const bad = await place(rows, { platform: 'darwin', saved, renames: { nope: 'site' } });
   assert.deepEqual(bad.refusal, { status: 400, message: 'workspaceRenames: nope is not a saved workspace' });
   assert.equal((await place([row('api', 'C:\\api')], { saved: undefined, renames: ['x'] })).refusal, undefined);
+});
+
+test('a ~ folder waits for its distro before its home is asked (#1314)', async () => {
+  let waits = 0;
+  const waiting = { ...ubuntu, whenReady: async () => { waits += 1; } };
+  const { stored } = await placedAs([row('api', '~/repo')], { machineFor: () => waiting });
+  assert.deepEqual([stored, waits], [[['api', 'wsl:Ubuntu', '/home/me/repo']], 1]);
 });

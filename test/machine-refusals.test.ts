@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installRefusal, type InstallHost, MACHINE_NEEDS, needLine, needRefusal, placeRefusal, stoppedRefusal } from '../src/machine-refusals.js';
 import { unavailableMachine } from '../src/machines.js';
+import { MachineError } from '../src/machine.js';
 import type { InstallTarget } from '../src/types.js';
-import { fakeMachine } from './fake-machine.js';
+import { fakeMachine, fakeWsl } from './fake-machine.js';
 
 const NO_SHELL = fakeMachine({ info: { shell: undefined } });
 const WITH_SHELL = fakeMachine({ info: { shell: '/bin/sh' } });
@@ -79,4 +80,28 @@ test('the missing tar.exe is worded in Portuguese too; off win32 what only unpac
     assert.equal(installRefusal(NO_SHELL, GO_SYNTAX, 'en', hostWith(false, platform)), undefined, platform);
     assert.equal(installRefusal(NO_SHELL, { kind: 'server', id: 'tflint' }, 'en', hostWith(false, platform)), undefined, platform);
   }
+});
+
+test('a Node of the Hive\'s that failed or is still coming is refused in words that name the distro and the workspace (#1314)', async () => {
+  const lines = async (reason: string): Promise<(string | undefined)[]> => Promise.all((['en', 'pt'] as const).map(async (language) =>
+    (await placeRefusal({ machine: unavailableMachine('wsl:X', reason), folder: FOLDER, workspace: 'site', language }))?.message));
+  assert.deepEqual(await lines('node_failed'), [
+    'Node could not be downloaded to X, where site runs: start again, or install Node 24 there',
+    'não foi possível baixar o Node para X, onde site roda: inicie de novo ou instale o Node 24 nela',
+  ]);
+  const coming = ['the Hive is still bringing Node to X, where site runs', 'o Hive ainda está levando o Node para X, onde site roda'];
+  assert.deepEqual([await lines('node_downloading'), await lines('node_needed')], [coming, coming]);
+});
+
+test('placeRefusal waits for the machine first, and a wait that fails is the refusal, with no call after it (#1314)', async () => {
+  const calls: string[] = [];
+  const stat = async (): Promise<never> => { calls.push('stat'); throw new Error('ENOENT'); };
+  const place = { folder: FOLDER, workspace: 'site', language: 'en' } as const;
+  const x = fakeWsl('X', { fs: { stat } });
+  assert.equal(await placeRefusal({ ...place, machine: { ...x, whenReady: async () => { calls.push('wait'); } } }), undefined);
+  assert.deepEqual(calls, ['wait', 'stat']);
+  const failed = new MachineError('machine wsl:X is unavailable: node_failed', { code: MachineError.UNAVAILABLE, reason: 'node_failed' });
+  const refused = await placeRefusal({ ...place, machine: { ...x, whenReady: async () => { throw failed; } } });
+  assert.deepEqual([refused?.status, refused?.reason, calls.length], [409, 'node_failed', 2]);
+  await assert.rejects(placeRefusal({ ...place, machine: { ...x, whenReady: async () => { throw new Error('a bug'); } } }), /a bug/);
 });

@@ -78,17 +78,21 @@ test('a wsl:X workspace\'s sync and remotes run on the distro\'s machine, never 
   const { home, repo } = await tempHive(t);
   const onHost = forkExec(() => '{"ahead_by":0,"behind_by":0}');
   const onX = forkExec(() => '{"ahead_by":0,"behind_by":0}');
-  const machines = wslMachines(fakeMachine({ exec: onHost.exec }), { X: fakeWsl('X', { exec: onX.exec }) });
+  let waits = 0;
+  const x = { ...fakeWsl('X', { exec: onX.exec }), whenReady: async () => { waits += 1; } }; // #1314
+  const machines = wslMachines(fakeMachine({ exec: onHost.exec }), { X: x });
   const server = createServer({ secret: SECRET, home, exec: withToplevel(onHost.exec), machines });
   const base = `http://127.0.0.1:${await server.listen(0)}`;
   t.after(() => server.close());
   const site = { ...workspacesAt(repo)[0], name: 'site', path: '/home/u/site', machine: 'wsl:X', fork: MANUAL };
   assert.equal((await send(base, 'POST', '/settings', { ...settingsBody(repo), workspaces: [workspacesAt(repo)[0], site] })).status, 200);
   onHost.gh.length = 0;
+  waits = 0; // the save's own
   assert.deepEqual(await (await send(base, 'POST', '/workspaces/site/sync')).json(), { mode: 'github', base: 'me:main', result: 'current', commits: 0 });
   assert.deepEqual([onHost.gh.length, onX.gh.length > 0], [0, true], 'gh ran on the distro');
   const read = await hiveFetch(`${base}/settings/remotes?${new URLSearchParams({ path: '/home/u/site', machine: 'wsl:X' })}`);
   assert.deepEqual(await read.json(), [{ name: 'origin', repository: 'me/app' }, { name: 'upstream', repository: 'acme/app' }]);
+  assert.equal(waits, 2, 'the sync and the remotes wait for the distro (#1314)');
   for (const query of [{ path: repo }, { path: repo, machine: 'ssh:x' }] as Record<string, string>[]) {
     const res = await hiveFetch(`${base}/settings/remotes?${new URLSearchParams(query)}`);
     assert.deepEqual([res.status, await res.json()], [400, { error: 'machine must be "local" or "wsl:<distro>"' }], JSON.stringify(query));

@@ -2179,6 +2179,8 @@ const en = {
   'refusal.installIn': 'install in settings › {section}', // #1342: the toast's way to where Git for Windows is installed
   'refusal.nodeMissing': 'Node 24 or later is missing in {distro}, where {workspace} runs',
   'refusal.nodeOld': 'Node is older than 24 in {distro}, where {workspace} runs',
+  'refusal.nodeFailed': 'Node could not be downloaded to {distro}, where {workspace} runs: start again, or install Node 24 there',
+  'refusal.nodeComing': 'the Hive is still bringing Node to {distro}, where {workspace} runs',
   'refusal.distroStopped': '{distro}, where {workspace} runs, is stopped: run wsl -d {distro} on Windows',
   'refusal.installNotWindows': 'installs from the Hive are for Windows only', // #1337: the install routes' refusals, worded on the server (src/server-installs.ts)
   'refusal.noWinget': 'winget was not found, so the Hive cannot install {tool}: {url}',
@@ -6594,6 +6596,8 @@ const pt: Record<MessageKey, string> = {
   'refusal.installIn': 'instalar em configurações › {section}',
   'refusal.nodeMissing': 'falta o Node 24 ou mais novo em {distro}, onde {workspace} roda',
   'refusal.nodeOld': 'o Node é mais antigo que o 24 em {distro}, onde {workspace} roda',
+  'refusal.nodeFailed': 'não foi possível baixar o Node para {distro}, onde {workspace} roda: inicie de novo ou instale o Node 24 nela',
+  'refusal.nodeComing': 'o Hive ainda está levando o Node para {distro}, onde {workspace} roda',
   'refusal.distroStopped': '{distro}, onde {workspace} roda, está parada: rode wsl -d {distro} no Windows',
   'refusal.installNotWindows': 'instalar pelo Hive só funciona no Windows',
   'refusal.noWinget': 'o winget não foi encontrado, então o Hive não pode instalar {tool}: {url}',

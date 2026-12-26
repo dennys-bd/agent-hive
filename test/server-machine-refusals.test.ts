@@ -13,11 +13,11 @@ import { createServer, type HiveServer } from '../src/server.js';
 import { registerSessionRoutes } from '../src/server-sessions.js';
 import { runSessionId } from '../src/record-kit.js';
 import { tempDir } from './temp-dir.js';
-import type { Command, Exec, SettingsBody } from '../src/types.js';
+import type { Command, Exec, SettingsBody, Stage } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, SPAWN_FAILED } from '../src/types.js';
 import type { IsStopped } from '../src/wsl/stopped.js';
 import { fakeMachine, fakeWsl, statsOf, wslMachines } from './fake-machine.js';
-import { AUTH, bodyFlows, fakeSourceFactory, fakeSpawn, type FakeWorker, GITHUB_ENTRY, STAGES, tempHive, withToplevel, WORKSPACE, workspacesAt, writeTranscript } from './fakes.js';
+import { AUTH, bodyFlows, fakeSourceFactory, fakeSpawn, type FakeWorker, GITHUB_ENTRY, SOURCE, STAGES, tempHive, withToplevel, WORKSPACE, workspacesAt, writeTranscript } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { withKeptRecord, workId } from './fixtures/work.js';
 
@@ -38,15 +38,16 @@ const answerOf = async (res: Promise<Response>): Promise<[number, unknown]> => {
   return [got.status, await got.json()];
 };
 
-// facts: what a test changes while the Hive runs. hasShell: the local machine's Git for Windows; down: why X does not answer
-interface Facts { hasShell: boolean; down?: string }
-interface Started { base: string; server: HiveServer; onHost: FakeWorker[]; onX: FakeWorker[]; facts: Facts; xCalls: string[]; hostGit: string[][] }
-interface StartOptions { machine?: 'local' | 'wsl:X'; cap?: number; hasShell?: boolean; isStopped?: IsStopped }
+// facts: what a test changes while the Hive runs. hasShell: the local machine's Git for Windows; down: why X does not answer; wait: what a
+// wait for X ends with, from the save on (#1314)
+interface Facts { hasShell: boolean; down?: string; wait?: Promise<void> }
+interface Started { base: string; server: HiveServer; onHost: FakeWorker[]; onX: FakeWorker[]; facts: Facts; xCalls: string[]; hostGit: string[][]; xGit: string[][]; waits: string[] }
+interface StartOptions { machine?: 'local' | 'wsl:X'; cap?: number; hasShell?: boolean; isStopped?: IsStopped; wait?: Promise<void>; stage?: Stage }
 
 // Every command answers nothing but claude's login and HEAD's commit; hostGit: each git the local machine ran; xCalls: each command and stat that reached X
-async function start(t: TestContext, { machine = 'local', cap = 0, hasShell = true, isStopped = async () => false }: StartOptions = {}): Promise<Started> {
+async function start(t: TestContext, { machine = 'local', cap = 0, hasShell = true, isStopped = async () => false, wait, stage }: StartOptions = {}): Promise<Started> {
   const { home, repo } = await tempHive(t, cap);
-  const [host, x] = [fakeSpawn(), fakeSpawn()];
+  const [host, xSpawn] = [fakeSpawn(), fakeSpawn()];
   const facts: Facts = { hasShell };
   const xCalls: string[] = [];
   const exec: Exec = async (file, args) => ({ stdout: file === 'claude' ? '{"loggedIn": true}' : args.includes('rev-parse') && args.includes('HEAD') ? `${'a'.repeat(40)}\n` : '' });
@@ -57,20 +58,30 @@ async function start(t: TestContext, { machine = 'local', cap = 0, hasShell = tr
     if (facts.down !== undefined) throw new MachineError(`machine wsl:X is unavailable: ${facts.down}`, { code: MachineError.UNAVAILABLE, reason: facts.down });
     return statsOf('folder');
   };
-  const execOnX: Exec = async (file, args, opts) => { xCalls.push(file); return exec(file, args, opts); };
+  const xGit: string[][] = [];
+  const waits: string[] = [];
+  const execOnX: Exec = async (file, args, opts) => { xCalls.push(file); if (file === 'git') xGit.push([...args]); return exec(file, args, opts); };
   const local = fakeMachine({
     exec: execOnHost, launch: host.spawn, home, findShell: () => (facts.hasShell ? findPosixShell() : undefined),
     pluginDir: (name) => pluginRenderPath(home, name), // the rendered folder: a codex launch reads its agents
   });
-  const machines = wslMachines(local, { X: fakeWsl('X', { exec: execOnX, launch: x.spawn, home, fs: { stat } }) });
+  const disk = { stat, appendFile: async (): Promise<void> => undefined }; // .git/info/exclude is written before the first git of a worktree
+  const x = { ...fakeWsl('X', { exec: execOnX, launch: xSpawn.spawn, home, fs: disk }), whenReady: async () => { waits.push('X'); await facts.wait; } };
+  const machines = wslMachines(local, { X: x });
   const server = createServer({ secret: SECRET, home, sourceFactory: fakeSourceFactory().factory, launchPty: host.spawn, exec: withToplevel(exec), machines, isStopped });
   const base = `http://127.0.0.1:${await server.listen(0)}`;
   t.after(() => server.close());
   const workspace = { ...workspacesAt(repo)[0], machine, ...(machine === 'local' ? {} : { path: '/home/u/site' }) };
-  assert.equal((await postJson(`${base}/settings`, { ...BODY, workspaces: [workspace] })).status, 200);
+  const flow = stage === undefined ? {} : { flows: bodyFlows([stage]), commands: [FRONT] };
+  assert.equal((await postJson(`${base}/settings`, { ...BODY, ...flow, workspaces: [workspace] })).status, 200);
+  waits.length = 0; // the save's own
+  facts.wait = wait;
   await server.poll();
-  if (cap > 0) await server.dispatch({ type: 'setSignal', signal: 'green' }); // a new Hive picks up no task until it is green
-  return { base, server, onHost: host.workers, onX: x.workers, facts, xCalls, hostGit };
+  if (cap > 0) {
+    const green = server.dispatch({ type: 'setSignal', signal: 'green' }); // a new Hive picks up no task until it is green
+    if (wait === undefined) await green; // the start it sets off is what waits
+  }
+  return { base, server, onHost: host.workers, onX: xSpawn.workers, facts, xCalls, hostGit, xGit, waits };
 }
 
 const bases = (base: string): Promise<Response> => hiveFetch(`${base}/tasks/${TASK}/bases`);
@@ -236,4 +247,35 @@ test('a restart with no Git for Windows is refused before any git touches the wo
   assert.deepEqual(await answerOf(hiveFetch(activityUrl(base, id, 'restart'))), [409, NEEDS_GIT]);
   assert.deepEqual(await answerOf(postJson(activityUrl(base, id, 'restart'))), [409, NEEDS_GIT]);
   assert.deepEqual([hostGit.filter((args) => args.includes('reset') || args.includes('clean')), activityOf(server.getState()!, TASK)?.deleting, onHost.length], [[], undefined, 1]);
+});
+
+const makesWorktree = (args: string[]): boolean => args.includes('worktree');
+// A wait the test ends
+function held(): { wait: Promise<void>; end(): void } {
+  let end = (): void => undefined;
+  const wait = new Promise<void>((resolve) => { end = resolve; });
+  return { wait, end: () => end() };
+}
+
+test('an automatic start waits for its distro, and one stopped meanwhile makes no worktree (#1314)', async (t) => {
+  const { wait, end } = held();
+  const { server, xGit, onX, waits } = await start(t, { machine: 'wsl:X', cap: 1, wait });
+  await waitFor(() => waits.length > 0);
+  const ptyId = server.getState()?.workers[0]?.runId;
+  assert.ok(ptyId);
+  xGit.length = 0;
+  await server.dispatch({ type: 'stop', ptyId });
+  end();
+  await sleep(100); // what a run that went on would take to reach its git
+  assert.deepEqual([xGit.filter(makesWorktree), onX.length], [[], 0]);
+});
+
+test('a commands stage waits for its distro before its git (#1314)', async (t) => {
+  const { wait, end } = held();
+  const stage: Stage = { name: 'fila', from: { [SOURCE]: ['Ready'] }, action: 'commands', commands: ['front'], stopOnFailure: true, onMissing: 'fail' };
+  const { xGit, waits } = await start(t, { machine: 'wsl:X', cap: 1, wait, stage });
+  await waitFor(() => waits.length > 0);
+  assert.deepEqual(xGit.filter(makesWorktree), []);
+  end();
+  await waitFor(() => xGit.some(makesWorktree));
 });
