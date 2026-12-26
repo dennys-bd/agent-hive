@@ -1698,7 +1698,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerNestedRoute(app, { config: () => live?.runtime.config, machineFor }); // GET /settings/nested-repos (#653): also in setup mode, as /settings/remotes; #932: on the draft's machine
   // GET /settings/copilot-trust (#880): the saved workspaces only, none in setup mode; the local machine's COPILOT_HOME, as its workers inherit
   // it. #932: only local workspaces' folders, since a distro's Copilot config is its own
-  registerCopilotTrustRoute(app, { workspacePaths: () => live?.runtime.config.comb.workspaces.filter((w) => w.machine === LOCAL_MACHINE).map((w) => w.path) ?? [], info: () => machines.local.info() });
+  registerCopilotTrustRoute(app, { workspacePaths: () => live?.runtime.config.comb.workspaces.filter((w) => w.machine === LOCAL_MACHINE).map((w) => w.path) ?? [], machine: () => machines.local });
   // GET /machines (#946, #1324) and POST /tools/check (#657): also in setup mode, for the Settings field of #933 and the tour
   const machineDeps: MachineRouteDeps = {
     machines, platform: process.platform, wsl: wslDeps, config: () => live?.runtime.config, detected,
