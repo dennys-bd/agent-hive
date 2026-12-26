@@ -1,5 +1,6 @@
 import { LanguageDetail } from '@/components/settings/LanguageDetail';
-import type { LanguageMachines } from '@/components/settings/language-machines';
+import { LanguageBanners } from '@/components/settings/LanguageBanners';
+import { lacksGit, type LanguageMachines } from '@/components/settings/language-machines';
 import { LanguageList } from '@/components/settings/LanguageList';
 import type { SavedWorkspace } from '@/components/settings/machine-rows';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
@@ -18,7 +19,7 @@ import { formattersOf } from '../../../formatters';
 import { LANGUAGES, type LanguageDef, languageDef } from '../../../languages';
 import type { LanguageId } from '../../../types';
 
-interface EditorSectionProps { draft: SettingsDraft; savedWorkspaces?: readonly SavedWorkspace[]; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void }
+interface EditorSectionProps { draft: SettingsDraft; savedWorkspaces?: readonly SavedWorkspace[]; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void; onOpenMachines(): void }
 interface FormatOnSaveProps { names: readonly string[]; value: EditorDraft['formatOnSave']; onChange(value: EditorDraft['formatOnSave']): void }
 
 // formatar ao salvar (#780): one switch for the Hive
@@ -37,13 +38,13 @@ function FormatOnSaveCard({ names, value, onChange }: FormatOnSaveProps) {
 
 /** Settings › editor (#780): the format on save card and the languages card, drafted under the `editor` key. Install actions act at once;
  * the switches, chips, args and custom formatters wait for the footer. */
-export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGES[0].id, onLanguage, onChange }: EditorSectionProps) {
+export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGES[0].id, onLanguage, onChange, onOpenMachines }: EditorSectionProps) {
   const used = machinesInUse(savedWorkspaces); // the saved ones: an unsaved workspace runs nowhere yet
   const isSeveral = used.length > 1;
-  const { installs: held, checking, act } = useEditorInstalls(used);
-  const { machines: listed } = useMachines(isSeveral); // for the order alone, and nothing of it shows with one machine
+  const { installs: held, checking, act, check } = useEditorInstalls(used);
+  const { machines: listed, host } = useMachines(isSeveral); // nothing of it shows with one machine
   const installs = { ...held, machines: inMachinesOrder(held.machines, listed) };
-  const machines: LanguageMachines = { installs, checking, workspaces: savedWorkspaces, needsGit: false, act }; // temporary: the next step of #1350 reads Git
+  const machines: LanguageMachines = { installs, checking, workspaces: savedWorkspaces, needsGit: lacksGit(listed), act };
   const states = useFormatterStates();
   const checkerStates = useCheckerStates();
   const names = draft.workspaces.map((w) => w.name.trim()).filter((name) => name !== '');
@@ -52,6 +53,7 @@ export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGE
     <>
       <FormatOnSaveCard value={draft.editor.formatOnSave} names={names} onChange={(formatOnSave) => onChange({ editor: { ...draft.editor, formatOnSave } })} />
       <SettingsGroup title="settings.languages" hint={isSeveral ? 'settings.languages.hint.machines' : 'settings.languages.hint'} flush>
+        <LanguageBanners installs={installs} needsGit={machines.needsGit} hasWinget={host.winget === true} onCheck={check} onMachines={onOpenMachines} />
         <div className="grid min-h-[600px] grid-cols-[18rem_minmax(0,1fr)]">
           <LanguageList selected={language} installs={installs} states={states} onSelect={onLanguage} />
           <LanguageDetail key={language} language={languageDef(language)} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} machines={machines} states={states} checkerStates={checkerStates} onChange={setLanguageDraft} />

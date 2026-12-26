@@ -7,7 +7,7 @@ import type { EditorConfig, EditorInstalls, InstallState, MachineId, SettingsInf
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SERVER_IDS, SHUTDOWN_IDLE_DEFAULT, SYNTAX_IDS } from '../../src/types';
 import { jsonResponse } from '../fakes';
 import { serversOf } from './language-machines-fixtures';
-import { type Answers, answerOf, LOCAL, serve, UBUNTU } from './machines-fixtures';
+import { type Answers, answerOf, lack, LOCAL, serve, UBUNTU } from './machines-fixtures';
 
 // Settings › editor (#780): the format on save card over the one editor config, and what a save sends
 const SAVED: EditorConfig = { ...EDITOR_DEFAULTS, languages: { python: { formatters: { ruff: { enabled: false, args: [], workspaces: 'all' } } } } };
@@ -249,4 +249,79 @@ test('one machine draws today\'s rows and never asks for the machines: this comp
   expect(distro.asked).not.toContain('GET /machines');
   await distro.user.click(within(screen.getByRole('region', { name: 'Python' })).getAllByRole('button', { name: 'remover' })[0]);
   expect(distro.bodies.at(-1)).toEqual({ action: 'remove', machine: 'wsl:Ubuntu-24.04' });
+});
+
+const REFUSED = (reason: string) => ({ status: 409, body: { error: 'x', reason } });
+
+test('a stopped distro is said once above the list; check again reads it, and the line goes when it answers (#1350)', async () => {
+  const answers: Answers = { [THERE]: REFUSED('stopped') };
+  const user = userEvent.setup();
+  const all: Answers = { [HERE]: { body: INSTALLS }, 'GET /machines': { body: answerOf([LOCAL, UBUNTU]) }, ...answers };
+  const { asked } = serve(all);
+  render(<Settings info={infoOn('local', 'wsl:Ubuntu-24.04')} onSaved={vi.fn()} />);
+  await openEditor(user);
+  const text = /Ubuntu-24.04 está parada, então o Hive não sabe quais language servers ela tem: rode wsl -d Ubuntu-24.04 no Windows/;
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  let answer: (reply: { body: unknown }) => void = () => undefined;
+  all[THERE] = new Promise((resolve) => { answer = resolve; });
+  await user.click(screen.getByRole('button', { name: 'verificar de novo' }));
+  const button = screen.getByRole('button', { name: 'verificando…' });
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  expect(button).toHaveFocus();
+  await user.click(button);
+  expect(asked.filter((route) => route === THERE)).toHaveLength(2);
+  expect(asked).not.toContain('POST /tools/check');
+  answer({ body: { servers: serversOf() } });
+  await waitFor(() => expect(screen.queryByText(text)).not.toBeInTheDocument());
+});
+
+test('without Node the banner leads to the machines card; another reason is named (#1350)', async () => {
+  const { user } = openOn({ [THERE]: REFUSED('node_old') }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/falta o Node 24 ou mais novo em Ubuntu-24.04, então o Hive não lê nem instala language servers nela:/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'como instalar' }));
+  expect(screen.getByRole('heading', { level: 1, name: t('settings.section.execution') })).toBeInTheDocument();
+  cleanup();
+  openOn({ [THERE]: REFUSED('helper_failed') }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/não foi possível alcançar Ubuntu-24.04 \(helper_failed\)/)).toBeInTheDocument();
+});
+
+test('a stopped distro that is the only machine keeps today\'s rows under its banner, and claims nothing (#1350)', async () => {
+  const { user, asked } = openOn({ [THERE]: REFUSED('stopped') }, 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/Ubuntu-24.04 está parada/)).toBeInTheDocument();
+  await user.click(summary(/^Rust/));
+  expect(summary(/^Rust/)).toHaveTextContent('—');
+  expect(screen.queryByRole('list', { name: /em cada máquina/ })).not.toBeInTheDocument();
+  expect(asked).not.toContain('GET /machines');
+});
+
+test('a Windows without Git for Windows says so above the list, with install only through winget (#1350)', async () => {
+  const noGit = { ...LOCAL, lacks: [lack('git')] };
+  const GIT = /instalar no Windows precisa do Git for Windows, que traz o unzip e o tar:/;
+  const { user } = openOn({ 'GET /machines': { body: answerOf([noGit, UBUNTU]) } }, 'local', 'wsl:Ubuntu-24.04');
+  const line = within((await screen.findByText(GIT)).closest('p')!);
+  expect(line.getByRole('link', { name: 'gitforwindows.org' })).toHaveAttribute('href', 'https://gitforwindows.org');
+  await user.click(summary(/^Rust/));
+  expect(await screen.findByRole('button', { name: 'instalar rust-analyzer no Windows' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'instalar rust-analyzer em Ubuntu-24.04' })).toBeEnabled();
+  await user.click(line.getByRole('button', { name: 'instalar' }));
+  expect(screen.getByRole('heading', { level: 1, name: t('settings.section.execution') })).toBeInTheDocument();
+  cleanup();
+  openOn({ 'GET /machines': { body: answerOf([noGit, UBUNTU], { winget: false }) } }, 'local', 'wsl:Ubuntu-24.04');
+  expect(within((await screen.findByText(GIT)).closest('p')!).queryByRole('button')).not.toBeInTheDocument();
+  cleanup();
+  // a git the shell lacks is another page, and the server refuses no install for it
+  const otherGit = { ...LOCAL, lacks: [{ ...lack('git'), url: 'https://git-scm.com' }] };
+  openOn({ 'GET /machines': { body: answerOf([otherGit, UBUNTU]) } }, 'local', 'wsl:Ubuntu-24.04');
+  await waitFor(() => expect(summary(/^Python/)).toHaveTextContent('pyright só no Windows'));
+  expect(screen.queryByText(GIT)).not.toBeInTheDocument();
+});
+
+test('the card with several machines reads in English (#1350)', async () => {
+  setLanguage('en');
+  const { user } = openOn({ [THERE]: REFUSED('stopped') }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/Ubuntu-24.04 is stopped, so the Hive does not know which language servers it has: run wsl -d Ubuntu-24.04 on Windows/)).toBeInTheDocument();
+  await user.click(summary(/^Rust/));
+  expect(summary(/^Rust/)).toHaveTextContent('nothing installed on Windows');
+  expect(screen.getByText('distro stopped')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'install rust-analyzer on Windows' })).toBeInTheDocument();
 });
