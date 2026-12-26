@@ -7,9 +7,9 @@ import { lack, LOCAL, UBUNTU } from './machines-fixtures';
 
 beforeEach(() => setLanguage('en'));
 
-const FACTS = { wsl: true, defaultDistro: 'Ubuntu-24.04' };
+const HOST = { wsl: true, defaultDistro: 'Ubuntu-24.04' };
 const WORKSPACES = [{ name: 'core-api', machine: 'local' }, { name: 'agent-hive', machine: 'wsl:Ubuntu-24.04' }];
-const blocks = (machines: MachineStatus[], workspaces = WORKSPACES) => blocksOf({ machines, facts: FACTS }, workspaces);
+const blocks = (machines: MachineStatus[], workspaces = WORKSPACES) => blocksOf({ machines, host: HOST }, workspaces);
 
 test('local always has a block, a used distro has one, and an unused one is only a name, stopped or not checked', () => {
   const unused = (id: string, status: string): MachineStatus => ({ id, status, used: false, lacks: [] });

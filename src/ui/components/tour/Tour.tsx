@@ -109,9 +109,9 @@ export function Tour({ info, agents, tools, onChecked, onShown, children, flowPi
   const nextKey = nextLabel(step, mode);
   const foot = <TourFoot label={label} skip={mode === 'new' ? undefined : t(copy.skip ?? 'tour.skip')} next={nextKey && t(nextKey)} onSkip={finish} onNext={next} />;
   if (step === 'devtools') return devTools.known?.supported ? <DevToolsCard info={devTools.known} refresh={devTools.refresh} foot={foot} /> : null;
+  if (step === 'tools') return <ToolsStep label={label} style={style} foot={foot} agents={agents} tools={tools} onChecked={onChecked} />;
   return (
     <TourCard label={label} style={style} title={t(copy.title)} texts={copy.text.map((key) => t(key, { stage: facts.firstStage }))} foot={foot}>
-      {step === 'tools' && <ToolsStep agents={agents} tools={tools} onChecked={onChecked} />}
       {step === 'telemetry' && <TelemetryStep telemetry={telemetry} isReplay={mode === 'replay'} />}
     </TourCard>
   );

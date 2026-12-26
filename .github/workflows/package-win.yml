@@ -23,7 +23,7 @@ jobs:
   installer:
     name: ci (installer)
     runs-on: windows-latest
-    timeout-minutes: 20 # packaging plus an asar-less install of every node_modules file; a hung step must not hold the runner
+    timeout-minutes: 30 # packaging plus two asar-less installs of every node_modules file; a hung step must not hold the runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,16 +77,39 @@ jobs:
         run: |
           $installers = @(Get-ChildItem -Path release\*.exe -File)
           if ($installers.Count -ne 1) { throw "expected one installer in release\, found $($installers.Count)" }
-          $setup = Start-Process -FilePath $installers[0].FullName -ArgumentList '/S' -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "the installer exited $($setup.ExitCode)" }
-
-          # one-click per-user installs are named after package.json's name, the exe after productName
           $programs = Join-Path $env:LOCALAPPDATA 'Programs'
+          # build/installer.nsh keeps the folder named after package.json's name; the exe is named after productName
           $app = Join-Path $programs 'agent-hive\Agent Hive.exe'
-          if (-not (Test-Path -LiteralPath $app -PathType Leaf)) {
-            Get-ChildItem -Path $programs -Depth 1 -ErrorAction SilentlyContinue | Out-Host
-            throw "no app at $app"
+          $limitMs = 8 * 60 * 1000 # a silent install takes 2 to 3 minutes here; a page shown by mistake would wait for a click forever
+
+          function Install-Silently([string[]] $arguments) {
+            $setup = Start-Process -FilePath $installers[0].FullName -ArgumentList $arguments -PassThru
+            $null = $setup.Handle # without an open handle ExitCode is null once the process is gone
+            if (-not $setup.WaitForExit($limitMs)) {
+              Stop-Process -Id $setup.Id -Force
+              throw "the installer with '$arguments' did not end in $limitMs ms: it may be showing a page"
+            }
+            if ($setup.ExitCode -ne 0) { throw "the installer with '$arguments' exited $($setup.ExitCode)" }
+            if (-not (Test-Path -LiteralPath $app -PathType Leaf)) {
+              Get-ChildItem -Path $programs -Depth 1 -ErrorAction SilentlyContinue | Out-Host
+              throw "no app at $app after '$arguments'"
+            }
+            # assisted mode's own folder name (#1351)
+            if (Test-Path -LiteralPath (Join-Path $programs 'Agent Hive')) { throw "a second folder, 'Agent Hive', after '$arguments'" }
           }
+
+          # never for the whole machine: refused before anything is copied (#1351)
+          $refused = Start-Process -FilePath $installers[0].FullName -ArgumentList '/S', '/allusers' -PassThru
+          $null = $refused.Handle
+          if (-not $refused.WaitForExit($limitMs)) {
+            Stop-Process -Id $refused.Id -Force
+            throw "the installer with /allusers did not end in $limitMs ms"
+          }
+          if ($refused.ExitCode -ne 2) { throw "the installer with /allusers exited $($refused.ExitCode), not 2" }
+
+          Install-Silently @('/S')
+          # what electron-updater passes, without --force-run, which would open the window on the runner
+          Install-Silently @('--updated', '/S')
 
           $drawio = Join-Path $programs 'agent-hive\resources\app\vendor\drawio\index.html'
           if (-not (Test-Path -LiteralPath $drawio -PathType Leaf)) { throw "no draw.io webapp at $drawio" }

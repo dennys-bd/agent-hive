@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import hostPaths, { join } from 'node:path';
-import type { Machine } from '../machine.js';
+import type { Machine, MachineInfo } from '../machine.js';
 
 /** The plugin's name in Codex, and the prefix the skills dispatch every agent under (hive:<name>), as for Claude. */
 export const CODEX_PLUGIN = 'hive';
@@ -18,6 +18,7 @@ const ROLES_DIR = '.codex'; // <parent>/.codex/<folder>: beside the plugin folde
 const READ_ONLY_ROLE = 'sandbox_mode = "read-only"\n';
 const AGENTS_DIR = 'agents';
 const AGENT_SUFFIX = '.md';
+const AGENT_FILE_MAX = 1 << 20; // an agent file is a few KiB: past this it is not one of ours
 const FENCE = '---';
 const AGENT_NAME = /^[a-z0-9-]+$/; // it names a file under the home and a -c key, where '.', '/' or '=' would escape or split it
 const WRITING_CAPABILITIES: ReadonlySet<string> = new Set(['write', 'shell']); // #665: what Codex's workspace sandbox allows and read-only refuses
@@ -42,14 +43,23 @@ export const tomlString = (text: string): string => JSON.stringify(text).replace
 /** Where Codex reads its plugins; the user's auth and sessions stay there too. */
 export const codexHome = (env: NodeJS.ProcessEnv): string => env.CODEX_HOME || join(homedir(), '.codex'); // empty is unset, as Codex reads it: never a cwd-relative tree
 
+/** A machine's Codex home as its helper reported it (#161): absolute, or it would resolve against some process's cwd. */
+export function machineCodexHome(info: Pick<MachineInfo, 'homedir' | 'codexHome'>, paths: Machine['paths']): string {
+  const configured = info.codexHome?.trim();
+  return configured && paths.isAbsolute(configured) ? configured : paths.join(info.homedir, '.codex');
+}
+
 /** One name per plugin folder (#316): every workspace has a marketplace of its own, and two Hives sharing a CODEX_HOME never wipe each other's
  * copy. Hex: no '.', which Codex splits -c keys on. Hashed as given, so the render's folder and the run's pluginDir name the same marketplace. */
 export const marketplaceName = (pluginDir: string): string =>
   `${MARKETPLACE_PREFIX}${createHash('sha256').update(pluginDir).digest('hex').slice(0, MARKETPLACE_HASH_CHARS)}`;
 
-const marketplaceDir = (codexHome: string, pluginDir: string): string => join(codexHome, 'plugins', 'cache', marketplaceName(pluginDir));
+const marketplaceDir = (codexHome: string, pluginDir: string, paths: Machine['paths'] = hostPaths): string =>
+  paths.join(codexHome, 'plugins', 'cache', marketplaceName(pluginDir));
 
-export const pluginCacheDir = (codexHome: string, pluginDir: string): string => join(marketplaceDir(codexHome, pluginDir), CODEX_PLUGIN, PLUGIN_VERSION_DIR);
+/** Codex's copy of a plugin folder. `paths` (#1331): the flavour of the machine both are on, where `pluginDir` is that machine's own folder. */
+export const pluginCacheDir = (codexHome: string, pluginDir: string, paths: Machine['paths'] = hostPaths): string =>
+  paths.join(marketplaceDir(codexHome, pluginDir, paths), CODEX_PLUGIN, PLUGIN_VERSION_DIR);
 
 /** A plugin folder's roles (#316): <home>/plugins/<ws> -> <home>/plugins/.codex/<ws>. `paths` (#1330): the flavour of the machine the folder is on. */
 export const rolesDir = (pluginDir: string, paths: Machine['paths'] = hostPaths): string => paths.join(paths.dirname(pluginDir), ROLES_DIR, paths.basename(pluginDir));
@@ -100,13 +110,21 @@ export function readAgent(file: string, text: string): AgentRole {
   };
 }
 
-// The agent files of the plugin at `source`, sorted: readdir's order differs between macOS and Linux
-const agentFileNames = (source: string): string[] => readdirSync(join(source, AGENTS_DIR)).filter((file) => file.endsWith(AGENT_SUFFIX)).sort();
+// Sorted: readdir's order differs between macOS and Linux
+const agentFiles = (names: readonly string[]): string[] => names.filter((file) => file.endsWith(AGENT_SUFFIX)).sort();
+const agentFileNames = (source: string): string[] => agentFiles(readdirSync(join(source, AGENTS_DIR)));
 const readRole = (source: string, file: string): AgentRole => readAgent(file, readFileSync(join(source, AGENTS_DIR, file), 'utf8'));
 
 /** Every agent of the plugin at `source`, sorted by file name. Synchronous, since launch is. */
 export function agentRoles(source: string): AgentRole[] {
   return agentFileNames(source).map((file) => readRole(source, file));
+}
+
+/** agentRoles through a machine (#1331): the agents of a plugin folder on a disk this process cannot read. */
+export async function machineRoles({ fs, paths }: Pick<Machine, 'fs' | 'paths'>, pluginDir: string): Promise<AgentRole[]> {
+  const dir = paths.join(pluginDir, AGENTS_DIR);
+  const files = agentFiles(await fs.readdir(dir));
+  return Promise.all(files.map(async (file) => readAgent(file, await fs.readFile(paths.join(dir, file), { maxBytes: AGENT_FILE_MAX, encoding: 'utf8' }))));
 }
 
 /** Codex's copy of one plugin folder and its roles' files (#934, #316): wiped and rewritten on every render of the folder, so a skill or an agent

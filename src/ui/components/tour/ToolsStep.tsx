@@ -1,58 +1,104 @@
-// The tour's first step (#657): each agent, then git, gh and glab, found with its version or not found; the install line for this OS and the
-// install page of the first one missing; and check again, which runs the detection again and reloads the info, so every menu reads the new
-// agents. Nothing is required: it only reports. The design handoff of tour.hv.html is authoritative for this layout.
-import { useState } from 'react';
-import { agentName } from '../../../agents';
-import type { AgentAvailability, AgentId, ToolAvailability, ToolName } from '../../../types';
-import { Button } from '@/components/ui/button';
+// The tour's first step (#657): each agent, then git, gh and glab, with its version or not found, how to install what is missing, and check
+// again, which runs the detection again and reloads the info, so every menu reads the new agents. On a Windows with WSL (#1343) it is a table,
+// one column per machine; anywhere else one list. Nothing is required: it only reports. The design handoff of tour.hv.html is authoritative
+// for both layouts.
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type AgentAvailability, LOCAL_MACHINE, type MachineTool, type ToolAvailability } from '../../../types';
 import { INSTALL, installOs } from '@/components/tour/install-guide';
+import { InstallBlock, MachineGuidance } from '@/components/tour/MachineGuidance';
+import { columnsOf, type Found, nameOf, type ToolId, unusedDefault, versionOf } from '@/components/tour/tool-rows';
+import { ToolsTable } from '@/components/tour/ToolsTable';
+import { TourCard } from '@/components/tour/TourCard';
+import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
-import { postJson } from '@/lib/api';
+import { useMachines } from '@/lib/machines';
+import { isWindows } from '@/lib/shortcut-bindings';
 import { toast } from '@/lib/toast';
 
-interface Row { id: AgentId | ToolName; name: string; available: boolean; version?: string }
+const WIDE_TOP = '14%'; // the wide card is taller too, so it starts higher
+const NOTES = ['tour.tools.agents', 'tour.tools.git', 'tour.tools.prs'] as const;
 
-interface ToolsStepProps { agents: readonly AgentAvailability[]; tools: readonly ToolAvailability[]; onChecked(): Promise<unknown> }
-
-const rowsOf = (agents: readonly AgentAvailability[], tools: readonly ToolAvailability[]): Row[] => [
-  ...agents.map(({ agent, available, version }) => ({ id: agent, name: agentName(agent), available, version })),
-  ...tools.map(({ tool, available, version }) => ({ id: tool, name: tool, available, version })),
-];
-
-function statusOf(row: Row): string {
-  if (!row.available) return t('tour.tools.missing');
-  return row.version === undefined ? t('tour.tools.found') : t('tour.tools.version', { version: row.version });
+interface Lists { agents: readonly AgentAvailability[]; tools: readonly MachineTool[] }
+interface ToolsStepProps {
+  label: string; style: CSSProperties; foot: ReactNode;
+  agents: readonly AgentAvailability[]; tools: readonly ToolAvailability[]; // this machine's, from the info: what shows before the machines answer
+  onChecked(): Promise<unknown>;
 }
 
-function Guidance({ row }: { row: Row }) {
-  const guide = INSTALL[row.id];
+// The machines, the one read a default distro no workspace uses needs (GET /machines leaves it out), and check again
+function useStepMachines(onChecked: () => Promise<unknown>) {
+  const { machines, host, check, recheck } = useMachines();
+  const [isChecking, setIsChecking] = useState(false);
+  const [isRead, setIsRead] = useState(false);
+  const hasAsked = useRef(false);
+  const unused = machines === undefined || host.wsl !== true ? undefined : unusedDefault(machines, host);
+  const readingId = !isRead && machines?.some((m) => m.id === unused && m.status === 'not_checked') ? unused : undefined;
+  useEffect(() => {
+    if (readingId === undefined || hasAsked.current) return;
+    hasAsked.current = true; // check is new on every render, and one read is enough
+    void check(readingId).finally(() => setIsRead(true));
+  }, [readingId, check]);
+  const checkAgain = async (): Promise<void> => {
+    setIsChecking(true);
+    try {
+      await recheck(unused);
+      await onChecked();
+    } catch {
+      toast.error(t('settings.workspaces.machineCheckFailed'));
+    } finally {
+      setIsChecking(false);
+    }
+  };
+  return { machines, host, readingId, isBusy: isChecking || readingId !== undefined, checkAgain };
+}
+
+function statusOf({ available, version }: Found): string {
+  if (!available) return t('tour.tools.missing');
+  return version === undefined ? t('tour.tools.found') : t('tour.tools.version', { version: versionOf(version) });
+}
+
+function ToolsList({ agents, tools }: Lists) {
+  const rows: (Found & { id: ToolId })[] = [...agents.map(({ agent, ...found }) => ({ id: agent, ...found })), ...tools.map(({ tool, ...found }) => ({ id: tool, ...found }))];
   return (
-    <div className="flex flex-col gap-1 text-xs">
-      <span>{t('tour.tools.install', { name: row.name })}</span>
-      <code className="rounded bg-muted px-1.5 py-1 font-mono">{guide.commands[installOs()]}</code>
-      <Button type="button" variant="link" size="xs" className="h-auto self-start p-0" onClick={() => window.open(guide.url, '_blank', 'noreferrer')}>{t('tour.tools.page')}</Button>
-    </div>
+    <ul aria-label={t('tour.tools.title')} className="flex flex-col gap-1 text-[13px]">
+      {rows.map((row) => <li key={row.id} className="flex justify-between gap-3"><span className="font-mono">{nameOf(row.id)}</span><span className="text-muted-foreground">{statusOf(row)}</span></li>)}
+    </ul>
   );
 }
 
-export function ToolsStep({ agents, tools, onChecked }: ToolsStepProps) {
-  const [isChecking, setIsChecking] = useState(false);
-  const rows = rowsOf(agents, tools);
-  const missing = rows.find((row) => !row.available);
-  const check = (): void => {
-    setIsChecking(true);
-    void postJson('/tools/check').then(onChecked).catch((err: Error) => toast.error(err.message)).finally(() => setIsChecking(false));
-  };
+// macOS and Linux: the first one missing, from the static guide
+function StaticGuidance({ agents, tools }: Pick<ToolsStepProps, 'agents' | 'tools'>) {
+  const os = installOs();
+  const missing = agents.find((row) => !row.available)?.agent ?? tools.find((row) => !row.available)?.tool;
+  if (os === undefined || missing === undefined) return null;
+  const { url, commands } = INSTALL[missing];
+  return <InstallBlock text={t('tour.tools.install', { name: nameOf(missing) })} command={commands[os]} url={url} />;
+}
+
+export function ToolsStep({ label, style, foot, agents, tools, onChecked }: ToolsStepProps) {
+  const { machines, host, readingId, isBusy, checkAgain } = useStepMachines(onChecked);
+  const hasWinget = host.winget === true;
+  const again = <Button type="button" size="xs" variant="outline" className="self-start" disabled={isBusy} onClick={() => void checkAgain()}>{t(isBusy ? 'tour.tools.checking' : 'tour.tools.check')}</Button>;
+  if (machines !== undefined && host.wsl === true) {
+    const columns = columnsOf(machines, host);
+    return (
+      <TourCard label={label} style={{ ...style, top: WIDE_TOP }} isWide title={t('tour.tools.machines.title')} texts={[t('tour.tools.text')]} foot={foot}>
+        <ToolsTable machines={columns} readingId={readingId} />
+        <p className="text-muted-foreground text-xs">{t('tour.tools.machines.text')}</p>
+        {columns.map((machine) => <MachineGuidance key={machine.id} machine={machine} hasWinget={hasWinget} />)}
+        {again}
+      </TourCard>
+    );
+  }
+  const windows = host.wsl === false ? machines?.find((machine) => machine.id === LOCAL_MACHINE) : undefined;
+  // on Windows the list would flash before the table, so nothing is listed until the machines answer
+  const isWaiting = machines === undefined && isWindows();
   return (
-    <div className="flex flex-col gap-2">
-      <ul aria-label={t('tour.tools.title')} className="flex flex-col gap-1 text-[13px]">
-        {rows.map((row) => (
-          <li key={row.id} className="flex justify-between gap-3"><span className="font-mono">{row.name}</span><span className="text-muted-foreground">{statusOf(row)}</span></li>
-        ))}
-      </ul>
-      {(['tour.tools.agents', 'tour.tools.git', 'tour.tools.prs'] as const).map((key) => <p key={key} className="text-muted-foreground text-xs">{t(key)}</p>)}
-      {missing && <Guidance row={missing} />}
-      <Button type="button" size="xs" variant="outline" className="self-start" disabled={isChecking} onClick={check}>{t(isChecking ? 'tour.tools.checking' : 'tour.tools.check')}</Button>
-    </div>
+    <TourCard label={label} style={style} title={t('tour.tools.title')} texts={[t('tour.tools.text')]} foot={foot}>
+      {isWaiting ? <p role="status" className="text-muted-foreground text-xs">{t('tour.tools.checking')}</p> : <ToolsList agents={windows?.agents ?? agents} tools={windows?.tools ?? tools} />}
+      {NOTES.map((key) => <p key={key} className="text-muted-foreground text-xs">{t(key)}</p>)}
+      {windows === undefined ? <StaticGuidance agents={agents} tools={tools} /> : <MachineGuidance machine={windows} hasWinget={hasWinget} isOnly />}
+      {again}
+    </TourCard>
   );
 }

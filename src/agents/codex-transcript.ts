@@ -4,6 +4,7 @@ import type { Tokens } from '../facts.js';
 import type { Machine, MachineInfo } from '../machine.js';
 import { isRecord } from '../rate-limits.js';
 import type { TranscriptTurn } from '../usage.js';
+import { machineCodexHome } from './codex-home.js';
 import { eachLine, finite, finiteTokens, firstLine, isRealDir, newTally, tally, turnUsage, type UsageEntry, writtenSince } from './jsonl.js';
 
 const DATE_PARTS: readonly RegExp[] = [/^\d{4}$/, /^\d{2}$/, /^\d{2}$/]; // <root>/YYYY/MM/DD, Codex's local date
@@ -19,8 +20,7 @@ export interface RolloutLine { timestamp?: unknown; type?: unknown; payload: Rec
 /** Where Codex keeps its rollouts on a machine: `$CODEX_HOME/sessions`, `<its home>/.codex/sessions` when CODEX_HOME is empty or relative. It would resolve against
  * the daemon's cwd, and removeTranscripts deletes there, as Claude's transcriptDir does with CLAUDE_CONFIG_DIR (#236). */
 export function sessionsRoot(info: Pick<MachineInfo, 'homedir' | 'codexHome'>, paths: Machine['paths']): string {
-  const configured = info.codexHome?.trim();
-  return paths.join(configured && paths.isAbsolute(configured) ? configured : paths.join(info.homedir, '.codex'), 'sessions');
+  return paths.join(machineCodexHome(info, paths), 'sessions');
 }
 
 /** A rollout the run of `sessionId` owns: absolute, directly in a date folder of the sessions root, named after that session. Without a session

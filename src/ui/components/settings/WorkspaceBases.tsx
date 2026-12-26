@@ -7,10 +7,11 @@ import type { SettingsDraft, WorkspaceDraft } from '@/lib/settings-form';
 import { settingAnchor } from '@/lib/settings-search';
 import { repositoryOf } from '@/lib/settings-fork';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
+import { LOCAL_MACHINE } from '../../../types';
 
 // One workspace's base (handoff item 5): its colour and name, the field whose placeholder is the effective base, the hint for its fork
 function BaseRow({ row, general, onChange }: { row: WorkspaceDraft; general: string; onChange(baseBranch: string): void }) {
-  const remotes = useRemotes(row.path, row.machine);
+  const remotes = useRemotes(row.path, row.machine ?? LOCAL_MACHINE);
   const name = row.name.trim();
   const remote = baseRemote({ fork: row.fork });
   const { fork } = row;

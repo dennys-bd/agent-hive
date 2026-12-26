@@ -35,11 +35,11 @@ function lineOf({ id, status, tools }: MachineStatus): MachineProblem | undefine
 }
 
 /** The blocks in the answer's order, local first, and the names of the distros no workspace uses: `used` decides, whatever their status. */
-export function blocksOf({ machines, facts }: { machines: readonly MachineStatus[]; facts: HostFacts }, workspaces: readonly SavedWorkspace[]): { blocks: MachineBlock[]; unused: string[] } {
+export function blocksOf({ machines, host }: { machines: readonly MachineStatus[]; host: HostFacts }, workspaces: readonly SavedWorkspace[]): { blocks: MachineBlock[]; unused: string[] } {
   const isShown = (m: MachineStatus): boolean => m.id === LOCAL_MACHINE || m.used;
   const blocks = machines.filter(isShown).map((m): MachineBlock => ({
     id: m.id, workspaces: workspaces.filter((w) => w.machine === m.id).map((w) => w.name),
-    isDefault: m.id !== LOCAL_MACHINE && distroOf(m.id) === facts.defaultDistro,
+    isDefault: m.id !== LOCAL_MACHINE && distroOf(m.id) === host.defaultDistro,
     versions: versionsOf(m), line: lineOf(m), lacks: m.lacks,
   }));
   return { blocks, unused: machines.filter((m) => !isShown(m)).map((m) => distroOf(m.id)) };

@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import type { MachinesRead } from '@/lib/machines';
+import { toast } from '@/lib/toast';
 import { terminalFontStack } from '@/lib/xterm-setup';
 import { LOCAL_MACHINE } from '../../../types.js';
 
@@ -39,7 +40,7 @@ function WindowsRows({ block, read }: { block: MachineBlock; read: MachinesRead 
   if (block.lacks.length === 0) return null;
   return (
     <ul className={ROWS}>
-      {block.lacks.map((lack) => <WindowsLackRow key={lack.what} lack={lack} block={block} hasWinget={read.facts.winget === true} jobs={read.jobs} onInstall={read.install} onCancel={read.cancel} />)}
+      {block.lacks.map((lack) => <WindowsLackRow key={lack.what} lack={lack} block={block} hasWinget={read.host.winget === true} jobs={read.jobs} onInstall={read.install} onCancel={read.cancel} />)}
     </ul>
   );
 }
@@ -48,12 +49,12 @@ function WindowsRows({ block, read }: { block: MachineBlock; read: MachinesRead 
  *  only: any other system has one machine, and its page says nothing of machines. */
 export function MachinesCard({ read, workspaces, terminalFont }: MachinesCardProps) {
   const [isChecking, setChecking] = useState(false);
-  const { machines, facts, check, reload } = read;
-  if (machines === undefined || facts.wsl !== true) return null;
-  const { blocks, unused } = blocksOf({ machines, facts }, workspaces);
+  const { machines, host, recheck, reload } = read;
+  if (machines === undefined || host.wsl !== true) return null;
+  const { blocks, unused } = blocksOf({ machines, host }, workspaces);
   const checkAgain = (): void => {
     setChecking(true);
-    void check().finally(() => setChecking(false));
+    recheck().catch(() => toast.error(t('settings.workspaces.machineCheckFailed'))).finally(() => setChecking(false));
   };
   const action = <Button type="button" variant="ghost" size="sm" disabled={isChecking} onClick={checkAgain}>{t('settings.install.do.recheck')}</Button>;
   return (

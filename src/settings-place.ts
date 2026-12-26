@@ -6,8 +6,8 @@ import type { MachineFor } from './machine.js';
 import { machineRefusal, unavailableRefusal } from './machines.js';
 import type { Refusal } from './server-tasks.js';
 import { isNameMap, isRecord, workspaceRenamesRefusal } from './settings-save.js';
-import { type Language, LOCAL_MACHINE, type MachineId, type SettingsBody, type Workspace, WSL_MACHINE_PREFIX } from './types.js';
-import { isWslFolder, type Place, placeOf, type PlaceProblem, type WslFacts, wslUncOf } from './workspace-place.js';
+import { type Language, type MachineId, type SettingsBody, type Workspace, WSL_MACHINE_PREFIX } from './types.js';
+import { factsOn, isMoved, isWslFolder, type Place, placeOf, type PlaceProblem, type WslFacts, wslUncOf } from './workspace-place.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
@@ -72,7 +72,6 @@ function savedOf(name: string, saved: readonly Workspace[], renames: Record<stri
   return saved.find((w) => w.name === from);
 }
 
-const onDistro = (distro: string): WslFacts => ({ wsl: true, distros: [distro], defaultDistro: distro });
 const UNREAD: WslFacts = { wsl: true, distros: [] }; // for a folder that is no distro's: the rule answers local before it looks at them
 
 // A workspace saved on a distro is judged against that distro alone, and a new row sent with a distro and a path of its own is already in
@@ -80,22 +79,7 @@ const UNREAD: WslFacts = { wsl: true, distros: [] }; // for a folder that is no 
 async function factsFor(path: string, machine: MachineId | undefined, isSaved: boolean, facts: () => Promise<WslFacts>): Promise<WslFacts> {
   if (!isWslFolder(path)) return UNREAD;
   const distro = distroOf(machine);
-  return distro !== undefined && (isSaved || wslUncOf(path) === undefined) ? onDistro(distro) : facts();
-}
-
-const isSameDistro = (path: string, saved: string): boolean => {
-  const distro = wslUncOf(path)?.distro.toLowerCase();
-  return distro !== undefined && distro === wslUncOf(saved)?.distro.toLowerCase();
-};
-
-// Whether the folder is another machine's than the saved workspace's. One saved on Windows takes a distro's UNC folder only when it is already
-// on one of the same distro: the switch of a saved workspace does not turn off
-function isMoved(place: Place, saved: Workspace): boolean {
-  const code = place.problem?.code;
-  if (saved.machine !== LOCAL_MACHINE) return place.machine !== saved.machine || code === 'unknown_distro';
-  if (place.machine !== LOCAL_MACHINE || code === 'no_default_distro') return true;
-  const isReadable = code === undefined || code === 'unknown_distro';
-  return isReadable && wslUncOf(place.path) !== undefined && !isSameDistro(place.path, saved.path);
+  return distro !== undefined && (isSaved || wslUncOf(path) === undefined) ? factsOn(distro) : facts();
 }
 
 // ~ is the distro's to know. info() answers only after a call has waited for the distro's helper, which the stat is

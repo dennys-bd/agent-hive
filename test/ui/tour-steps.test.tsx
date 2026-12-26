@@ -53,14 +53,19 @@ test('factsOf counts the workspaces and sources of the config and the task activ
   expect(factsOf({ ...info, config: undefined }, undefined, false)).toEqual(NONE);
 });
 
-test('every step\'s copy exists in both languages, and every agent and tool has an https install page and a line per OS (#657)', () => {
+test('every step\'s copy exists in both languages, and every agent and tool has an https install page; the guide holds no winget or apt line (#657, #1343)', () => {
   const keys = Object.values(TOUR_COPY).flatMap((c) => [c.title, ...c.text, ...(c.next ? [c.next] : []), ...(c.skip ? [c.skip] : [])]);
   for (const key of keys) expect([MESSAGES.en[key].trim() !== '', MESSAGES.pt[key].trim() !== ''], key).toEqual([true, true]);
   expect(Object.keys(INSTALL).sort()).toEqual(['claude', 'codex', 'copilot', 'gh', 'git', 'glab']);
   for (const [name, guide] of Object.entries(INSTALL)) {
     expect(guide.url, name).toMatch(/^https:\/\//);
-    expect(Object.keys(guide.commands).sort(), name).toEqual(['linux', 'mac', 'windows']);
+    expect(guide.commands.mac, name).toBeDefined();
+    expect(Object.values(guide.commands).join('\n'), name).not.toMatch(/winget|\bapt\b/);
   }
+});
+
+test('off macOS, where Developer Tools is not supported, the tour has eight steps at most (#1343)', () => {
+  for (const mode of ['first', 'new', 'replay'] as const) expect(stepsFor(OFF, ASKED, mode).length, mode).toBeLessThanOrEqual(8);
 });
 
 test('the Developer Tools step comes second while the permission is missing or waits for a reopen; without it the tour has seven steps (#937)', () => {

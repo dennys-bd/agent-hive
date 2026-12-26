@@ -1,6 +1,6 @@
 // Where a workspace runs, from its folder (#1326): one rule for the page and the save. No node: import, nor a value import of a file that has
 // one, so the page can load it. Nothing here throws: a refused path is undefined or a problem's code, and the words are the caller's.
-import { type HostFacts, LOCAL_MACHINE, type MachineId, WSL_MACHINE_PREFIX } from './types.js';
+import { type HostFacts, LOCAL_MACHINE, type MachineId, type Workspace, WSL_MACHINE_PREFIX } from './types.js';
 
 const LAST_CONTROL = 0x1f;
 const DEL = 0x7f;
@@ -95,4 +95,22 @@ export function placeOf(folder: string, machine: MachineId | undefined, facts: W
   if (!facts.wsl) return { ...given, problem: { code: 'not_windows_folder' } };
   const unc = wslUncOf(path); // before the / rule: //wsl.localhost/… is a UNC path
   return { ...given, ...(unc ? placeUnc(path, unc, machine, facts.distros) : placeInDistro(path, machine, facts.defaultDistro)) };
+}
+
+/** One distro's own facts: a workspace saved on it is judged against that distro alone, listed or not. */
+export const factsOn = (distro: string): WslFacts => ({ wsl: true, distros: [distro], defaultDistro: distro });
+
+const isSameDistro = (path: string, saved: string): boolean => {
+  const distro = wslUncOf(path)?.distro.toLowerCase();
+  return distro !== undefined && distro === wslUncOf(saved)?.distro.toLowerCase();
+};
+
+/** Whether the folder is another machine's than the saved workspace's. One saved on Windows takes a distro's UNC folder only when it is already
+ *  on one of the same distro: the switch of a saved workspace does not turn off. The page and the save share it (#1327). */
+export function isMoved(place: Place, saved: Pick<Workspace, 'machine' | 'path'>): boolean {
+  const code = place.problem?.code;
+  if (saved.machine !== LOCAL_MACHINE) return place.machine !== saved.machine || code === 'unknown_distro';
+  if (place.machine !== LOCAL_MACHINE || code === 'no_default_distro') return true;
+  const isReadable = code === undefined || code === 'unknown_distro';
+  return isReadable && wslUncOf(place.path) !== undefined && !isSameDistro(place.path, saved.path);
 }

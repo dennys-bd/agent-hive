@@ -49,7 +49,7 @@ afterEach(() => vi.unstubAllGlobals());
 // The editor over a saved 'hive' and an unsaved 'scratch'
 function Harness() {
   const [rows, setRows] = useState<WorkspaceDraft[]>(() => [{ ...emptyWorkspace(), name: 'hive', path: '/repo' }, { ...emptyWorkspace(), name: 'scratch', path: '/scratch' }]);
-  return <WorkspacesEditor workspaces={rows} savedNames={['hive']} onChange={setRows} onCapSaved={vi.fn()} />;
+  return <WorkspacesEditor workspaces={rows} saved={[{ name: 'hive', machine: 'local', path: '/repo' }]} onChange={setRows} onCapSaved={vi.fn()} />;
 }
 const xOf = (n: number) => screen.getByRole('button', { name: t('settings.workspaces.remove', { n }), hidden: true });
 const hasCard = (name: string): boolean => screen.queryByRole('region', { name, hidden: true }) !== null;

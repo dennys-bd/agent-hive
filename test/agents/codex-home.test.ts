@@ -4,9 +4,10 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
-import { type AgentRole, agentRoles, codexHome, marketplaceName, pluginCacheDir, prepareCodexWorkspace, readAgent, removeCodexWorkspace, renderRole, roleFile, rolesDir, tomlString } from '../../src/agents/codex-home.js';
+import { type AgentRole, agentRoles, codexHome, machineCodexHome, machineRoles, marketplaceName, pluginCacheDir, prepareCodexWorkspace, readAgent, removeCodexWorkspace, renderRole, roleFile, rolesDir, tomlString } from '../../src/agents/codex-home.js';
 import { renderedPlugin } from '../rendered-plugin.js';
 import { tempDir } from '../temp-dir.js';
+import { fakeMachine } from '../fake-machine.js';
 
 // The Hive's plugin in Codex's shape (#934): where Codex reads it, and the role file each agent becomes.
 const INSTRUCTIONS_KEY = 'developer_instructions = ';
@@ -34,6 +35,19 @@ test('the roles of a folder on another machine are named in that machine\'s path
   assert.equal(roleFile('C:\\h\\plugins\\a', 'planner', win32), 'C:\\h\\plugins\\.codex\\a\\planner.toml');
   assert.equal(rolesDir('/home/u/plugins/a', posix), '/home/u/plugins/.codex/a');
   assert.equal(roleFile('/home/u/plugins/a', 'planner', posix), '/home/u/plugins/.codex/a/planner.toml');
+});
+
+test('machineCodexHome is the machine\'s codexHome, trimmed, when it is absolute, else .codex under its home (#1331)', () => {
+  assert.equal(machineCodexHome({ homedir: '/home/u', codexHome: ' /srv/codex ' }, posix), '/srv/codex');
+  assert.equal(machineCodexHome({ homedir: '/home/u' }, posix), '/home/u/.codex');
+  for (const codexHome of ['', '  ', 'codex', './codex']) assert.equal(machineCodexHome({ homedir: '/home/u', codexHome }, posix), '/home/u/.codex');
+  assert.equal(machineCodexHome({ homedir: 'C:\\Users\\u' }, win32), 'C:\\Users\\u\\.codex');
+});
+
+test('the plugin copy of a folder on another machine is named in that machine\'s paths, on every OS (#1331)', () => {
+  const [linux, windows] = ['/home/u/plugins/a', 'C:\\h\\plugins\\a'];
+  assert.equal(pluginCacheDir('/home/u/.codex', linux, posix), `/home/u/.codex/plugins/cache/${marketplaceName(linux)}/hive/current`);
+  assert.equal(pluginCacheDir('C:\\c', windows, win32), `C:\\c\\plugins\\cache\\${marketplaceName(windows)}\\hive\\current`);
 });
 
 test('renderRole writes the instructions as one TOML string, and sandbox_mode only for a read-only agent (#934)', () => {
@@ -98,6 +112,13 @@ test('agentRoles reads the fourteen agents of the delivered plugin in name order
   assert.deepEqual(roles.map((r) => r.name), AGENT_NAMES);
   assert.deepEqual(roles.filter((r) => r.readOnly).map((r) => r.name), ['architect', 'benchmark-reviewer', 'decomposition-reviewer', 'plan-reviewer', 'spec-reviewer', 'template-reviewer']);
   assert.equal(roles.some((r) => /^(model|tools|name): /m.test(r.instructions.split('\n---\n')[0] ?? '')), false, 'no frontmatter line leaks into a body');
+});
+
+test('machineRoles reads through the machine what agentRoles reads here, in the same order, and skips a file that is no .md (#1331)', async (t) => {
+  const dir = await tempDir(t, 'machine-roles-');
+  await cp(join(RENDERED, 'agents'), join(dir, 'agents'), { recursive: true });
+  await writeFile(join(dir, 'agents', 'notes.txt'), 'no agent');
+  assert.deepEqual(await machineRoles(fakeMachine(), dir), agentRoles(RENDERED));
 });
 
 // #666: no shipped agent has a --- line in its body any more, so a fixture of the test's own keeps the check

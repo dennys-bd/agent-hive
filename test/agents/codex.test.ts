@@ -2,7 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { AGENTS } from '../../src/agents.js';
 import { codexRunner } from '../../src/agents/codex.js';
@@ -71,6 +71,14 @@ test('every Codex launch, resume and copy turns its question form on; a headless
 
 test('a resume is `resume <id>` followed by the same overrides (#927)', () => {
   assert.deepEqual(codexRunner.launch({ ...STAGE_RUN, session: { id: ID, resume: true } }), ['resume', ID, ...HOOKS, ...MCP, ...HIVE_PLUGIN, PROTOCOL_ARG, ...STARTUP, ...TAIL]);
+});
+
+test('a run with the roles its machine read names those, with their files in its own path flavour, and reads no disk (#1331)', () => {
+  const pluginDir = '/home/u/plugins/acme'; // on no lane's disk: a read of it would throw
+  const argv = codexRunner.launch({ ...RUN, paths: posix, pluginDir, roles: [{ name: 'planner', description: 'Plans "it".' }] });
+  const roles = argv.filter((arg) => typeof arg !== 'string' && arg[1].startsWith('agents.'));
+  assert.deepEqual(roles, [['-c', 'agents.hive:planner={description="Plans \\"it\\".",config_file="/home/u/plugins/.codex/acme/planner.toml"}']]);
+  assert.throws(() => codexRunner.launch({ ...RUN, paths: posix, pluginDir }), { code: 'ENOENT' }, 'with none it reads its folder, as a local run does');
 });
 
 test('no model has no -m, no protocol text no developer_instructions, and a run without the Hive\'s server no mcp_servers.hive key (#927)', () => {

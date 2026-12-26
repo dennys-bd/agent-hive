@@ -5,6 +5,7 @@ import { MachinesCard } from '@/components/settings/MachinesCard';
 import { setLanguage } from '@/i18n';
 import { emitMachineInstall, emitMachines } from '@/lib/machine-events';
 import { useMachines } from '@/lib/machines';
+import { toast } from '@/lib/toast';
 import type { MachinesAnswer, MachineStatus } from '../../src/types';
 import { type Answers, answerOf, lack, LOCAL, type Reply, serve, UBUNTU } from './machines-fixtures';
 
@@ -137,8 +138,16 @@ test('check again posts with no machine and waits for its answer', async () => {
   const again = await screen.findByRole('button', { name: 'verificar de novo' });
   await userEvent.setup().click(again);
   expect(again).toBeDisabled();
-  expect(bodies[asked.indexOf('POST /tools/check')]).toEqual({});
+  expect(bodies[asked.indexOf('POST /tools/check')]).toBeUndefined();
   settle({ body: answerOf([LOCAL, UBUNTU]) });
   await waitFor(() => expect(again).toBeEnabled());
   expect(names('Ubuntu-24.04')).toEqual(['codex', 'copilot', 'glab']);
+});
+
+test('a check again that fails is a toast, and the button is back (#1340)', async () => {
+  show(answerOf([LOCAL, UBUNTU]), { 'POST /tools/check': { status: 500, body: { error: 'x' } } });
+  const again = await screen.findByRole('button', { name: 'verificar de novo' });
+  await userEvent.setup().click(again);
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Erro inesperado'));
+  expect(again).toBeEnabled();
 });

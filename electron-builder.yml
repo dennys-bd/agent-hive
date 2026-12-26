@@ -22,9 +22,14 @@ files:
 win:
   target: [{ target: nsis, arch: [x64] }]
 nsis:
-  oneClick: true
+  # assisted: build/installer.nsh adds the page that offers the Windows-side tools (#1351). /S still shows no page
+  oneClick: false
   perMachine: false
-  # a finished install must not boot the window on the CI runner
+  allowElevation: false
+  # the Hive's two languages: a string of ours missing in any other would be a warning, and a warning fails the build
+  installerLanguages: [en_US, pt_BR]
+  include: build/installer.nsh
+  # a finished install must not boot the window on the CI runner: only a click on the last page or --force-run opens the app
   runAfterFinish: false
   artifactName: agent-hive-setup-${version}-x64.${ext}
 mac:
