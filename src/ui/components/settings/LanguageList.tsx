@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { t } from '@/i18n';
-import { attentionCount, type LanguageShow, type LanguageStatus, languageStatus, shownLanguages, summaryOf } from '@/lib/settings-languages';
-import type { EditorInstalls, FormatterState, LanguageId } from '../../../types';
+import { attentionCount, type LanguageShow, type LanguageStatus, languageStatus, type PageInstalls, shownLanguages, summaryOf } from '@/lib/settings-languages';
+import type { LanguageDef } from '../../../languages';
+import type { FormatterState, LanguageId } from '../../../types';
 
-interface LanguageListProps { selected: LanguageId; installs?: EditorInstalls; states?: FormatterState[]; onSelect(language: LanguageId): void }
+interface LanguageListProps { selected: LanguageId; installs: PageInstalls; states?: FormatterState[]; onSelect(language: LanguageId): void }
 
 const TONE: Record<LanguageStatus['kind'], { dot: string; text: string }> = {
   installing: { dot: 'bg-working', text: 'text-working' }, failed: { dot: 'bg-destructive', text: 'text-destructive' },
@@ -16,6 +17,12 @@ const nameOf = (id: LanguageId): string => t(`editor.language.${id}`);
 function StatusWord({ status }: { status: LanguageStatus }) {
   const word = status.kind === 'requires' ? t('settings.languages.status.requires', { tool: status.tool }) : t(`settings.languages.status.${status.kind}`);
   return <span className={`flex items-center gap-1.5 text-xs ${TONE[status.kind].text}`}><span aria-hidden className={`size-1.5 rounded-full ${TONE[status.kind].dot}`} />{word}</span>;
+}
+
+function summaryText(def: LanguageDef, installs: PageInstalls, states?: FormatterState[]): string {
+  const { server, formatters } = summaryOf(def, installs, states);
+  const parts = [...(server === undefined ? [] : [server.id]), ...formatters];
+  return parts.length > 0 ? parts.join(' · ') : t('settings.languages.nothing');
 }
 
 /** The languages of Settings › editor (#780): a filter, todas / instaladas / atenção, and one row per language with its summary and status. */
@@ -41,13 +48,13 @@ export function LanguageList({ selected, installs, states, onSelect }: LanguageL
       <div role="listbox" aria-label={t('settings.languages')} className="flex flex-col gap-0.5">
         {shown.map((def) => {
           const status = languageStatus(def, installs);
-          const summary = summaryOf(def, installs, states);
+          const summary = summaryText(def, installs, states);
           return (
             <button key={def.id} type="button" role="option" aria-selected={def.id === selected} onClick={() => onSelect(def.id)}
               className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2.5 py-2 text-left ${def.id === selected ? 'bg-accent' : 'hover:bg-accent/50'}`}>
               <span className="flex min-w-0 flex-col">
                 <span className="text-sm">{nameOf(def.id)}</span>
-                <span className="truncate text-muted-foreground text-xs">{summary.length > 0 ? summary.join(' · ') : t('settings.languages.nothing')}</span>
+                <span className="truncate text-muted-foreground text-xs">{summary}</span>
               </span>
               {status && <StatusWord status={status} />}
             </button>

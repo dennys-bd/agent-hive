@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { type Described, describeInstall, installActions, StateLine } from '@/components/settings/InstallRow';
+import { type LanguageMachines, onlyMachine } from '@/components/settings/language-machines';
 import { WorkspaceScopePicker } from '@/components/settings/WorkspaceScopePicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,14 +9,13 @@ import { Switch } from '@/components/ui/switch';
 import { t } from '@/i18n';
 import { splitArgs } from '@/lib/new-session';
 import { type CheckerDraft, DEFAULT_FORMATTER_DRAFT, type LanguageDraft } from '@/lib/settings-format';
-import { listOf } from '@/lib/settings-languages';
+import { listOf, serverStateOn } from '@/lib/settings-languages';
 import { type CheckerDef, checkersOf, shownCommand } from '../../../checkers';
 import { inScope, type LanguageDef, serverDef } from '../../../languages';
-import type { CheckerId, CheckerState, EditorInstalls, InstallAction, InstallState, InstallTarget } from '../../../types';
+import { type CheckerId, type CheckerState, type InstallAction, type InstallState, LOCAL_MACHINE } from '../../../types';
 
 interface CheckersSectionProps {
-  language: LanguageDef; draft: LanguageDraft; names: readonly string[]; installs?: EditorInstalls; states?: CheckerState[];
-  onAct(target: InstallTarget, action: InstallAction): void; onChange(draft: LanguageDraft): void;
+  language: LanguageDef; draft: LanguageDraft; names: readonly string[]; machines: LanguageMachines; states?: CheckerState[]; onChange(draft: LanguageDraft): void;
 }
 interface RowProps { def: CheckerDef; setting?: CheckerDraft; state?: CheckerState; install?: InstallState; names: readonly string[]; onAct(action: InstallAction): void; onChange(setting: CheckerDraft): void }
 interface ButtonsProps { install?: InstallState; isLogShown: boolean; onLog(): void; onAct(action: InstallAction): void }
@@ -85,16 +85,17 @@ function CheckerRow({ def, setting, state, install, names, onAct, onChange }: Ro
 }
 
 /** A language's checkers (#782), in the catalog's order: its language-server ones, then its command-line ones. */
-export function CheckersSection({ language, draft, names, installs, states, onAct, onChange }: CheckersSectionProps) {
+export function CheckersSection({ language, draft, names, machines, states, onChange }: CheckersSectionProps) {
   const defs = checkersOf(language.id);
+  const only = onlyMachine(machines) ?? LOCAL_MACHINE;
   const setChecker = (id: CheckerId) => (setting: CheckerDraft): void => onChange({ ...draft, checkers: { ...draft.checkers, [id]: setting } });
   return (
     <div className="flex flex-col rounded-md border">
       {defs.map((def) => (
         <CheckerRow
           key={def.id} def={def} setting={draft.checkers[def.id]} state={states?.find((s) => s.id === def.id)} names={names} onChange={setChecker(def.id)}
-          install={def.kind === 'lsp' ? installs?.servers[def.server] : undefined}
-          onAct={(action) => { if (def.kind === 'lsp') onAct({ kind: 'server', id: def.server }, action); }}
+          install={def.kind === 'lsp' ? serverStateOn(machines.installs, only, def.server) : undefined}
+          onAct={(action) => { if (def.kind === 'lsp') machines.act({ kind: 'server', id: def.server }, action, only); }}
         />
       ))}
       {defs.length === 0 && <p className="p-3 text-muted-foreground text-xs">{t('settings.checkers.none')}</p>}

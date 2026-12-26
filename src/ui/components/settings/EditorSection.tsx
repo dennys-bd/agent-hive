@@ -1,4 +1,5 @@
 import { LanguageDetail } from '@/components/settings/LanguageDetail';
+import type { LanguageMachines } from '@/components/settings/language-machines';
 import { LanguageList } from '@/components/settings/LanguageList';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { WorkspaceScopePicker } from '@/components/settings/WorkspaceScopePicker';
@@ -12,7 +13,7 @@ import type { SettingsDraft } from '@/lib/settings-form';
 import { contextEntries, type SettingEntry, type SettingText, settingAnchor, settingEntry } from '@/lib/settings-search';
 import { formattersOf } from '../../../formatters';
 import { LANGUAGES, type LanguageDef, languageDef } from '../../../languages';
-import type { LanguageId } from '../../../types';
+import { type LanguageId, LOCAL_MACHINE, type MachineId } from '../../../types';
 
 interface EditorSectionProps { draft: SettingsDraft; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void }
 interface FormatOnSaveProps { names: readonly string[]; value: EditorDraft['formatOnSave']; onChange(value: EditorDraft['formatOnSave']): void }
@@ -31,10 +32,13 @@ function FormatOnSaveCard({ names, value, onChange }: FormatOnSaveProps) {
   );
 }
 
+const LOCAL_ONLY: readonly MachineId[] = [LOCAL_MACHINE]; // temporary: the next step of #1350 passes the machines in use
+
 /** Settings › editor (#780): the format on save card and the languages card, drafted under the `editor` key. Install actions act at once;
  * the switches, chips, args and custom formatters wait for the footer. */
 export function EditorSection({ draft, language = LANGUAGES[0].id, onLanguage, onChange }: EditorSectionProps) {
-  const { installs, act } = useEditorInstalls();
+  const { installs, checking, act } = useEditorInstalls(LOCAL_ONLY);
+  const machines: LanguageMachines = { installs, checking, workspaces: [], needsGit: false, act };
   const states = useFormatterStates();
   const checkerStates = useCheckerStates();
   const names = draft.workspaces.map((w) => w.name.trim()).filter((name) => name !== '');
@@ -45,7 +49,7 @@ export function EditorSection({ draft, language = LANGUAGES[0].id, onLanguage, o
       <SettingsGroup title="settings.languages" hint="settings.languages.hint" flush>
         <div className="grid min-h-[600px] grid-cols-[18rem_minmax(0,1fr)]">
           <LanguageList selected={language} installs={installs} states={states} onSelect={onLanguage} />
-          <LanguageDetail key={language} language={languageDef(language)} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} installs={installs} states={states} checkerStates={checkerStates} onAct={act} onChange={setLanguageDraft} />
+          <LanguageDetail key={language} language={languageDef(language)} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} machines={machines} states={states} checkerStates={checkerStates} onChange={setLanguageDraft} />
         </div>
       </SettingsGroup>
     </>
