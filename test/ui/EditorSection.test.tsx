@@ -7,6 +7,7 @@ import { emitEditorInstall } from '@/lib/editor-install-events';
 import type { EditorConfig, EditorInstalls, InstallState, SettingsInfo } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SERVER_IDS, SHUTDOWN_IDLE_DEFAULT, SYNTAX_IDS } from '../../src/types';
 import { jsonResponse } from '../fakes';
+import { answerOf, lack, LOCAL } from './machines-fixtures.js';
 
 // Settings › editor (#780): the format on save card over the one editor config, and what a save sends
 const SAVED: EditorConfig = { ...EDITOR_DEFAULTS, languages: { python: { formatters: { ruff: { enabled: false, args: [], workspaces: 'all' } } } } };
@@ -28,14 +29,16 @@ const INSTALLS = {
 } as EditorInstalls;
 const STATES = [{ id: 'ruff', found: ['hive'] }, { id: 'black', found: [] }];
 const DEBIAN = 'wsl:Debian';
+let machines: unknown = {};
 const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
   if (url === '/settings/editor/installs') return jsonResponse(INSTALLS);
   if (url === '/settings/editor/installs?machine=wsl%3ADebian') return jsonResponse({ servers: { ...INSTALLS.servers, pyright: ABSENT } });
   if (url === '/settings/formatters') return jsonResponse(STATES);
+  if (url === '/machines') return jsonResponse(machines);
   return jsonResponse({});
 });
 
-beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
+beforeEach(() => { setLanguage('pt'); machines = {}; vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
 const openEditor = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
@@ -216,4 +219,22 @@ test('choosing another language drops the distro\'s row; Settings opened with no
   render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python' }} onSaved={vi.fn()} />);
   expect(await screen.findByText('instalado · v1.2.3')).toBeInTheDocument();
   expect(fetchMock.mock.calls.filter(([url]) => url.includes('machine='))).toEqual([]);
+});
+
+test('on a Windows without WSL or Git the languages card says what installing needs; with Git it does not (#1342)', async () => {
+  const user = userEvent.setup();
+  const without = answerOf([{ ...LOCAL, lacks: [lack('git')] }], { wsl: false, defaultDistro: undefined });
+  machines = without;
+  const { unmount } = render(<Settings info={editorInfo()} onSaved={vi.fn()} />);
+  await openEditor(user);
+  const languages = () => within(screen.getByRole('region', { name: t('settings.languages') }));
+  expect(await languages().findByText('instalar precisa do Git for Windows, que traz o unzip e o tar:')).toBeInTheDocument();
+  expect(languages().getByRole('link', { name: 'gitforwindows.org' })).toBeInTheDocument();
+  unmount();
+  machines = { ...without, machines: [LOCAL] };
+  fetchMock.mockClear();
+  render(<Settings info={editorInfo()} onSaved={vi.fn()} />);
+  await openEditor(user);
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/machines/local/installs')).toBe(true)); // read after the machines answered
+  expect(languages().queryByRole('link', { name: 'gitforwindows.org' })).not.toBeInTheDocument();
 });

@@ -36,17 +36,18 @@ const without = <T,>(record: Record<string, T>, key: string): Record<string, T> 
 
 const AUTH_POLL_MS = 2000; // the login runs on the server; the page asks while a flow is pending (the settings screen has no SSE)
 
+// opening names a source by its saved name (a source's configurar, redesign 09); the view holds its row id
+function viewOf(opening: SettingsView | undefined, sources: readonly SourceDraft[]): SettingsView {
+  const source = opening?.source === undefined ? undefined : sources.find((b) => b.savedName === opening.source)?.id;
+  return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.machine ? { machine: opening.machine } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}) };
+}
+
 export function Settings({ info, state, newSource, view: opening, tours: givenTours, onSaved, onCancel }: SettingsProps) {
   // saved vs draft (#510): saved is what a Cancel reverts to and a Save compares against; a later `info` prop resyncs both.
   const [saved, setSaved] = useState(() => draftFrom(info));
   // newSource (#514): a source added from the header's dialog before Settings ever opened; the page starts on it, unsaved.
   const [draft, setDraft] = useState(() => (newSource ? { ...saved, sources: [...saved.sources, newSource.source] } : saved));
-  // opening names a source by its saved name (a source's configurar, redesign 09); the view holds its row id
-  const [view, setView] = useState<SettingsView>(() => {
-    if (newSource) return { section: 'flow', source: newSource.source.id };
-    const source = opening?.source === undefined ? undefined : saved.sources.find((b) => b.savedName === opening.source)?.id;
-    return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.machine ? { machine: opening.machine } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}) };
-  });
+  const [view, setView] = useState<SettingsView>(() => (newSource ? { section: 'flow', source: newSource.source.id } : viewOf(opening, saved.sources)));
   const [saveError, setSaveError] = useState<string | undefined>(); // #739: shown in the footer, which stays in view; `error` is for the section's own actions
   const [focus, setFocus] = useState<TransitionFocus | undefined>(); // #918: the transition a refused save selects on the chart
   const [revision, setRevision] = useState(0);
@@ -95,6 +96,14 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     setView(next);
     if (next.variable !== undefined) forms.show(next.variable);
   };
+  // #1342: a toast's or a notice's link pressed with the page already open asks for another view, by a new object; the draft stays
+  const opened = useRef(opening);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only another view moves the page, never a render or an edit
+  useEffect(() => {
+    if (opening === undefined || opened.current === opening) return;
+    opened.current = opening;
+    openWithin({ ...viewOf(opening, saved.sources), ...(opening.variable === undefined ? {} : { variable: opening.variable }) });
+  }, [opening]);
   const isWriting = Object.keys(protocol.drafts).length > 0 || forms.isWriting;
   const changed = unsavedKeys(saved, draft);
   const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(isFormSection); // the others act on a live Hive (#181, #1262)

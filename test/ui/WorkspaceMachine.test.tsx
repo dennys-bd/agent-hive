@@ -413,7 +413,7 @@ test('on a Windows without WSL there is no switch, a distro\'s folder is refused
   const user = await openSaved([ws('hive', 'wsl:Ubuntu')], onSaved);
   await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
   await waitFor(() => expect(folder()).toHaveAttribute('placeholder', 'C:\\path\\to\\repo'));
-  for (const n of [1, 2]) expect(card(n)).not.toHaveTextContent(/WSL|Ubuntu|Git for Windows/);
+  for (const n of [1, 2]) expect(card(n)).not.toHaveTextContent(/WSL|Ubuntu/);
   await user.type(folder(), '/api');
   await user.tab();
   expect(within(card()).getByRole('alert')).toHaveTextContent('this is not a Windows folder: use a path like C:\\dev\\api, or Choose…');
@@ -421,4 +421,32 @@ test('on a Windows without WSL there is no switch, a distro\'s folder is refused
   await paste(user, 'C:\\dev\\api');
   await saveAs(user, 'api', onSaved);
   expect(posted()).toMatchObject([{ machine: 'wsl:Ubuntu', path: '/hive' }, { machine: 'local', path: 'C:\\dev\\api' }]);
+});
+
+test('without WSL or Git, one line is over the cards and one in the new card, none in a saved one, and no save waits for it (#1342)', async () => {
+  machines = { machines: [NO_GIT], wsl: false };
+  const onSaved = vi.fn();
+  const user = await openSaved([ws('hive', 'local', 'C:\\dev\\hive')], onSaved);
+  const top = await screen.findByText('workspaces need Git for Windows, and no task starts without it:');
+  expect(top.compareDocumentPosition(card(1)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  expect(within(card()).getByText('it needs Git for Windows, and no task starts here without it:')).toBeInTheDocument(); // the folder is still empty
+  expect(card(1)).not.toHaveTextContent('Git for Windows');
+  expect(folder()).not.toHaveAccessibleDescription(/Git for Windows/);
+  await paste(user, 'C:\\dev\\api');
+  await saveAs(user, 'api', onSaved);
+});
+
+test('with WSL, or with Git, no such line shows (#1342)', async () => {
+  for (const answer of [withWsl(NO_GIT, readyDistro()), { machines: [LOCAL], wsl: false }]) {
+    machines = answer;
+    const user = userEvent.setup();
+    const { unmount } = render(<Settings info={infoWith([ws('hive', 'local', 'C:\\dev\\hive')])} onSaved={vi.fn()} />);
+    await openWorkspaces(user);
+    await waitFor(() => expect(folder(1)).toHaveAttribute('placeholder', 'C:\\path\\to\\repo'));
+    await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') })); // a new card, where the line would be
+    expect(screen.queryByText(t('settings.git.workspaces'))).not.toBeInTheDocument();
+    expect(screen.queryByText(t('settings.git.card'))).not.toBeInTheDocument();
+    unmount();
+  }
 });

@@ -70,5 +70,5 @@ test('a wake its machine cannot run is a 409 with a code, and shows its line; th
   vi.mocked(toast.error).mockClear();
   vi.stubGlobal('fetch', vi.fn(async () => json({ error: 'o terminal local precisa do Git for Windows: https://gitforwindows.org', code: 'machine_needs', machine: 'local' }, 409)));
   expect(await wakeTerminal('T1')).toBeUndefined();
-  expect(toast.error).toHaveBeenCalledWith('o terminal local precisa do Git for Windows', { action: expect.objectContaining({ label: 'gitforwindows.org' }) });
+  expect(toast.error).toHaveBeenCalledWith('o terminal local precisa do Git for Windows', expect.objectContaining({ id: 'machine-needs', action: null, closeButton: true, duration: Infinity })); // #1342
 });

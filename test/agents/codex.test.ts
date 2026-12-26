@@ -66,7 +66,7 @@ test('every Codex launch, resume and copy passes allow_login_shell=false, so its
 test('every Codex launch, resume and copy turns its question form on; a headless run, with nobody to answer, does not (#1284)', () => {
   const argvs = [codexRunner.launch(STAGE_RUN), codexRunner.launch({ ...STAGE_RUN, session: { id: ID, resume: true } }), codexRunner.copy(RUN, FROM, 'copy') ?? []];
   for (const argv of argvs) assert.ok(argv.some((arg) => isDeepStrictEqual(arg, FORM_FEATURE)));
-  assert.equal(codexRunner.headless({ dir: '/t', schema: '{}', schemaPath: '/t/schema.json', answerPath: '/t/answer.txt' }).some((word) => word.includes('default_mode_request_user_input')), false);
+  assert.equal(codexRunner.headless({ dir: '/t', schema: '{}', schemaPath: '/t/schema.json', answerPath: '/t/answer.txt', paths: HOST_PATHS }).some((word) => word.includes('default_mode_request_user_input')), false);
 });
 
 test('a resume is `resume <id>` followed by the same overrides (#927)', () => {
@@ -235,7 +235,7 @@ test('a specialized agent\'s instructions follow the protocol after a blank line
   assert.equal(developerText(RUN), undefined);
 });
 
-const HEADLESS: HeadlessRun = { dir: '/t', schema: '{"type":"object"}', schemaPath: '/t/schema.json', answerPath: '/t/answer.txt' };
+const HEADLESS: HeadlessRun = { dir: '/t', schema: '{"type":"object"}', schemaPath: '/t/schema.json', answerPath: '/t/answer.txt', paths: HOST_PATHS };
 
 test('the headless run is exec in a read-only sandbox, no session kept, none of the user config (so none of its MCP servers), the schema and the -o file; -m only when given; the prompt on stdin (#330)', () => {
   const head = ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--output-schema', '/t/schema.json', '-o', '/t/answer.txt'];
