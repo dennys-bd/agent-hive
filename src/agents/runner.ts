@@ -60,6 +60,7 @@ export interface HeadlessRun {
   schema: string;
   schemaPath: string;
   answerPath: string; // where an agent that writes its last message to a file (Codex's -o) puts it
+  paths: Machine['paths']; // #1333: the path flavour of the machine the run is on, as AgentRun's
   model?: string;
   cwd?: string; // #877: the worktree the run reads; absent = dir
   readOnlyTools?: true; // #877: the agent may read files, never write

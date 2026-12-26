@@ -7,11 +7,15 @@ import { ASSIST_SCHEMA, type AssistAnswer } from '../src/assist.js';
 import type { HeadlessInput, HeadlessResult } from '../src/headless-run.js';
 import { createServer } from '../src/server.js';
 import { registerAssistRoutes } from '../src/server-assist.js';
-import type { AgentAvailability, Config } from '../src/types.js';
+import type { AgentAvailability, AgentId, Config } from '../src/types.js';
 import { ARCHITECT, assertUntouched, BUILD, type Fixture, fixture, SKILL, SPECIALIST } from './custom-fixture.js';
 import { fakeLog } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
+import type { AgentMachine } from '../src/agent-machine.js';
+import { isAvailable } from '../src/agents.js';
+import { claudeAnswer, headlessDistro } from './fake-headless-distro.js';
+import { fakeMachine } from './fake-machine.js';
 import { NO_ACCOUNTS } from './fixtures/accounts.js';
 
 type Answer = (input: HeadlessInput) => Promise<HeadlessResult>;
@@ -31,21 +35,30 @@ async function until(check: () => boolean): Promise<void> {
 
 const AGENT_CONFIG: Pick<Config, 'agentModels' | 'agentEnabled'> = { agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false } };
 
-async function serve(t: TestContext, f: Fixture, run: Answer, agents: readonly AgentAvailability[] | (() => readonly AgentAvailability[]) = BOTH, agentConfig = AGENT_CONFIG): Promise<{ base: string; lines: string[]; calls: HeadlessInput[] }> {
+const LOCAL = fakeMachine();
+type PickMachine = (agent: AgentId) => Promise<AgentMachine>;
+// The pick of a computer with no distro, over the agents it has now
+const localPick = (agents: () => readonly AgentAvailability[]): PickMachine => async (agent) => (isAvailable(agent, agents()) ? { machine: LOCAL } : { asked: ['local'] });
+
+interface Served { base: string; lines: string[]; calls: HeadlessInput[]; accountsOf: string[] }
+// run undefined: the route's own runHeadless
+async function serve(t: TestContext, f: Fixture, run: Answer | undefined, agents: readonly AgentAvailability[] | (() => readonly AgentAvailability[]) = BOTH, agentConfig = AGENT_CONFIG, pick?: PickMachine): Promise<Served> {
   const app = express();
   app.use(express.json());
   const { log, lines } = fakeLog();
   const calls: HeadlessInput[] = [];
+  const accountsOf: string[] = [];
   registerAssistRoutes(app, {
     requireLive: () => ({ runtime: { config: { defaultAgent: 'claude', ...agentConfig, variableDefinitions: { lang: { type: 'text' as const } }, comb: { workspaces: f.workspaces } } } }),
     hive: [{ name: 'rounds', owner: 'hive', type: 'integer', default: 2, required: false }],
-    home: f.home, pluginSource: f.pluginSource, agents: typeof agents === 'function' ? agents : () => agents, log, accountDeps: () => NO_ACCOUNTS,
-    runHeadless: (input) => { calls.push(input); return run(input); },
+    home: f.home, pluginSource: f.pluginSource, pick: pick ?? localPick(typeof agents === 'function' ? agents : () => agents), language: () => 'en', log,
+    accountDeps: (machine) => { accountsOf.push(machine); return NO_ACCOUNTS; },
+    ...(run === undefined ? {} : { runHeadless: (input: HeadlessInput) => { calls.push(input); return run(input); } }),
   });
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, lines, calls };
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, lines, calls, accountsOf };
 }
 
 const at = (id: string): string => `/api/items/${encodeURIComponent(id)}/assist`;
@@ -165,4 +178,49 @@ test('a request with no model runs the agent\'s default model; its own model win
   await ask(base, BUILD, BODY);
   await ask(base, ARCHITECT, { version: null, path: 'architect.md', text: SPECIALIST, request: 'r', model: 'haiku' }); // another item: no busy
   assert.deepEqual(calls.map((c) => c.model), ['opus', 'haiku']);
+});
+
+test('with claude only in a distro the request runs through that machine, on its accounts, and answers as a local one (#1333)', async (t) => {
+  const f = await fixture(t);
+  const distro = headlessDistro({ result: { stdout: claudeAnswer({ from: 5, to: 5, text: '# New build' }) } });
+  const { base, accountsOf } = await serve(t, f, undefined, [], AGENT_CONFIG, async () => ({ machine: distro.machine }));
+  const [status, body] = await ask(base, BUILD, BODY);
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.text, SKILL.replace('# build', '# New build'));
+  assert.deepEqual([distro.runs.map((run) => run.command), accountsOf], [['claude'], ['wsl:Ubuntu']]);
+  assert.ok(distro.runs[0].input?.includes('a friendlier title'));
+});
+
+test('the picked machine is the run\'s; with none the refusal names the machines asked and nothing runs (#1333)', async (t) => {
+  const f = await fixture(t);
+  const local = await serve(t, f, async () => answer(5, 5, 'x'));
+  await ask(local.base, BUILD, BODY);
+  assert.equal(local.calls[0].machine, LOCAL);
+  const none = await serve(t, f, async () => answer(5, 5, 'x'), [], AGENT_CONFIG, async () => ({ asked: ['local', 'wsl:Ubuntu'] }));
+  const [status, body] = await ask(none.base, BUILD, BODY);
+  assert.deepEqual([status, body], [409, { error: 'agent claude is not available on local, wsl:Ubuntu', code: 'agent_unavailable' }]);
+  assert.equal(none.calls.length, 0);
+});
+
+test('a disabled agent is refused before any machine is asked (#1333)', async (t) => {
+  const f = await fixture(t);
+  const { base, calls } = await serve(t, f, async () => answer(5, 5, 'x'), BOTH, AGENT_CONFIG, () => assert.fail('no pick'));
+  const [status, body] = await ask(base, BUILD, { ...BODY, agent: 'copilot' });
+  assert.deepEqual([status, body.code, body.error], [409, 'agent_unavailable', 'agent copilot is disabled: enable it in Settings › execution › agents']);
+  assert.equal(calls.length, 0);
+});
+
+test('a client that goes away while the machine is picked frees the item at once, logged as cancelled, and nothing runs (#1333)', async (t) => {
+  const f = await fixture(t);
+  let picks = 0;
+  const never = new Promise<AgentMachine>(() => undefined);
+  const { base, calls, lines } = await serve(t, f, async () => answer(5, 5, 'x'), BOTH, AGENT_CONFIG, async () => { picks += 1; return picks === 1 ? never : { machine: LOCAL }; });
+  const controller = new AbortController();
+  const pending = ask(base, BUILD, BODY, controller.signal).catch(() => 'aborted');
+  await until(() => picks === 1);
+  controller.abort();
+  assert.equal(await pending, 'aborted');
+  await until(() => lines.includes(`INFO assist: ${BUILD} cancelled`));
+  assert.equal(calls.length, 0);
+  assert.equal((await ask(base, BUILD, BODY))[0], 200, 'free again, the first pick still going');
 });
