@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -10,6 +11,7 @@ import { type ExecOptions, type Machine, MachineError, type RunSpec } from '../.
 import { createPtyHost } from '../../src/pty-host.js';
 import { nodePtySpawn } from '../../src/pty-spawn.js';
 import { helperBundle, lspMuxBundle } from '../../src/wsl/helper-install.js';
+import { createHiveNodes, HIVE_NODE, type NodeStore } from '../../src/wsl/hive-node.js';
 import { createWslMachine, type WslMachine, type WslMachineDeps } from '../../src/wsl/wsl-machine.js';
 import { fakeMachine } from '../fake-machine.js';
 import { SECRET } from '../secret-client.js';
@@ -37,12 +39,20 @@ export interface RealWsl {
   reopen(hivePort: () => number): WslMachine;
 }
 
+/** The Hive's Node of the lane (#1314): one fixed folder on the host, so a lane downloads the archive once. */
+export const laneNodes = (t: TestContext): NodeStore => {
+  const log = (line: string): void => t.diagnostic(line);
+  const nodes = createHiveNodes({ home: join(tmpdir(), 'hive-wsl-lane'), pin: HIVE_NODE, onNode: () => undefined, log });
+  t.after(() => nodes.close());
+  return nodes;
+};
+
 // The process dependencies are the server's own (src/server.ts); the rest is what a machine that runs no agent needs. The host only reads
 // the helper bundle and the command shim's template, so the local machine over a fake exec is enough
 function laneDeps(t: TestContext, hivePort: () => number): WslMachineDeps {
   return {
     command: ['wsl.exe'], run: (file, args, opts) => execFileBuffer(file, args, opts), spawn: (file, args, opts) => spawn(file, args, opts),
-    env: process.env, helperFile: helperBundle(), node: 'node', hivePort, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
+    env: process.env, helperFile: helperBundle(), node: 'node', hiveNodes: laneNodes(t), isUsed: () => true, hivePort, secret: SECRET, shimWords: () => [], language: () => 'en', claudePlanSidebar: () => false,
     editor: () => undefined, lspMuxFile: lspMuxBundle(),
     plugins: { dir: () => assert.fail('the lane machine runs no agent') }, host: fakeMachine(), ptys: createPtyHost(nodePtySpawn),
     hostCwd: tmpdir(), lend: async () => ({}), log: (line) => t.diagnostic(line),

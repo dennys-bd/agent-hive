@@ -182,6 +182,9 @@ export interface Machine {
   /** Watches path on this machine's disk (#935). Never throws: a failure, at the start or later, reaches onError once, after which
    *  nothing fires; nothing fires after close(). filename is relative to path, in the machine's separators, null when the OS named none. */
   watch(path: string, options: { recursive: boolean }, onEvent: (filename: string | null) => void, onError: (err: MachineError) => void): MachineWatcher;
+  /** Waits until the machine can run something (#1314): a distro's waits for the Hive's Node on its way there, which every other call is
+   *  refused for at once. Rejects as a call would. Absent on a machine with nothing to wait for. */
+  whenReady?(): Promise<void>;
 }
 
 /** The path flavour of a machine's platform (#927): a distro's disk needs / even when the Hive runs on Windows. */

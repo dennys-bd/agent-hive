@@ -176,6 +176,7 @@ import type { WslDeps } from './wsl/wsl-exe.js';
 import { wslHost } from './wsl/wsl-host.js';
 import { createIsStopped, type IsStopped } from './wsl/stopped.js';
 import { wslFactory } from './wsl/wsl-machine.js';
+import { createHiveNodes, HIVE_NODE } from './wsl/hive-node.js';
 import { type MachineFor, type Machines, pathsOf } from './machine.js';
 import { killStray, runTmpDir, withoutHiveEnv, writePrompt } from './spawn.js';
 import { launchInternalPty } from './spawn-internal.js';
@@ -190,6 +191,7 @@ import { isTranscriptIn, isTranscriptPath, isWorkerTranscript, type TranscriptTu
 import { createViewStore, readViewState } from './view-store.js';
 import {
   CONSOLE_LINES_DEFAULT, GITHUB_AUTHS, isLeaving, LOCAL_MACHINE, MAX_CONCURRENT_MAX, NEW_SOURCE_EPICS, SWITCH_AT_DEFAULT,
+  WSL_MACHINE_PREFIX,
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
   type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
@@ -427,9 +429,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   const isStopped = deps.isStopped ?? createIsStopped({ platform: process.platform, wsl: wslDeps }); // #1320
   // #945: a distro's machine on win32 only; every process dependency is the server's, the env lent is the chosen login's (#961, #1329), and the
   // shims and the language are read at each start from the live config
+  // #1314: the Hive's own Node for a distro without one: one archive for every distro. Nothing is read or fetched until a distro needs it
+  const nodes = createHiveNodes({ home, pin: HIVE_NODE, onNode: () => undefined, log: (line) => log.info(line) }); // onNode: temporary, Task 7 tells the page
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
+    hiveNodes: nodes, isUsed: (distro) => live?.runtime.config.comb.workspaces.some((w) => w.machine === `${WSL_MACHINE_PREFIX}${distro}`) ?? false,
     claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
     editor: () => live?.runtime.config.editor, lspMuxFile: lspMuxBundle(), // #1348: read before each agent run
     shimWords: () => (live === undefined ? [] : shimWords(live.runtime.config, 'linux')), plugins: pluginRender, host: localMachine, ptys,
@@ -1849,6 +1854,7 @@ export function createServer(deps: ServerDeps): HiveServer {
 
   async function close(reason = 'close'): Promise<void> {
     closing = true;
+    nodes.close(); // #1314: before anything awaited, so a caller waiting for a download never holds the quit
     if (pollTimer) clearInterval(pollTimer);
     if (planLimitsTimer) clearInterval(planLimitsTimer);
     evaluator.abortAll(); // #877: a Quit ignores what its aborts cause (cleanStop)

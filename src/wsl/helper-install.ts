@@ -13,6 +13,7 @@ export const NODE_DOWNLOADING = 'node_downloading'; // the Hive's Node is on its
 export const NODE_FAILED = 'node_failed'; // it could not be brought
 export const HELPER_FAILED = 'helper_failed';
 export const DISTRO_MISSING = 'distro_missing';
+export const CLOSED = 'closed'; // any call after the machine's close()
 const NODE_MIN_MAJOR = 24;
 const HASH_CHARS = 16;
 const OUTPUT_MAX = 4096; // what of a failed install's output its error keeps
