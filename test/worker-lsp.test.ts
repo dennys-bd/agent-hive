@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, posix, relative } from 'node:path';
 import { parseConfig } from '../src/config.js';
 import { editorDir } from '../src/editor-install.js';
 import { type Launch, serverDef } from '../src/languages.js';
@@ -10,6 +10,7 @@ import { LSP_MUX_JS } from '../src/lsp-mux-manifest.js';
 import { BRIDGE_JS, createWorkerLsp, hiveLaunch, renderWorkerLsp, serverNames, settles, workerLaunches, workerLspPath } from '../src/worker-lsp.js';
 import { assertMode } from './posix-only.js';
 import { combConfig, fakeLog, LOCAL_STAGES, WORKSPACE } from './fakes.js';
+import { installRecord, memoryDisk } from './memory-disk.js';
 import { npmScriptPath, writeNpmEntry } from './npm-server.js';
 import { tempDir } from './temp-dir.js';
 
@@ -296,4 +297,17 @@ test('servers() lists each attached checker as <binary>+<checker>; a manifest wh
   assert.deepEqual(lsp.servers(WORKSPACE).filter((n) => n.startsWith('typescript')), ['typescript-language-server', 'typescript-language-server+eslint']);
   await lsp.write(configOf(NO_CHECKERS, [TWO[0]]));
   assert.deepEqual([lsp.servers(WORKSPACE).filter((n) => n.startsWith('typescript')), await gone(manifest)], [['typescript-language-server'], true]);
+});
+
+const DISTRO_ROOT = '/home/u/.config/agent-hive/wsl';
+
+test('workerLaunches on another disk reads its records and PATH there, with its paths and its platform\'s launches (#1348)', async () => {
+  const { fs } = memoryDisk(Object.fromEntries([installRecord(DISTRO_ROOT, 'pyright'), installRecord(DISTRO_ROOT, 'gopls'), ['/usr/bin/node', '']]));
+  const disk = { fs, paths: posix };
+  const launches = await workerLaunches(DISTRO_ROOT, '/opt/none:/usr/bin', 'x64', 'linux', disk);
+  assert.deepEqual([...launches].sort(([a], [b]) => (a < b ? -1 : 1)), [
+    ['gopls/gopls', { command: `${DISTRO_ROOT}/editor/servers/gopls/bin/gopls`, args: [] }],
+    ['pyright/pyright-langserver', { command: '/usr/bin/node', args: [`${DISTRO_ROOT}/editor/servers/pyright/node_modules/.bin/pyright-langserver`, '--stdio'] }],
+  ]);
+  assert.deepEqual([...(await workerLaunches(DISTRO_ROOT, '/opt/none', 'x64', 'linux', disk)).keys()], ['gopls/gopls'], 'no node there: the host\'s is never taken');
 });

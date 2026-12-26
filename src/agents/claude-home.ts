@@ -1,7 +1,6 @@
 // Claude Code's own files (#924, out of hooks-settings.ts and worker-lsp.ts): the hooks settings every run's --settings reads, the MCP
 // config each run's --mcp-config reads, the language-server plugin its LSP tool reads at launch (#803), and the shim (#696).
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { AGENTS } from '../agents.js';
 import { hookCommand, hooksPath, MCP_ROUTE, statusCommand, STOP_HOOK_TIMEOUT_S } from '../hooks-settings.js';
 import { SECRET_HEADER } from '../secret.js';
@@ -66,9 +65,10 @@ export const claudeMcpConfig = ({ port, ptyId, secret, withHive, external }: Mcp
   mcpServers: { ...(withHive ? renderMcpConfig(port, ptyId, secret).mcpServers : {}), ...Object.fromEntries(external.map((s) => [s.name, externalEntry(s)])) },
 });
 
-/** A workspace's language-server plugin (#803): its manifest and its .lsp.json, each path relative to the plugin's folder. */
+/** A workspace's language-server plugin (#803): its manifest and its .lsp.json, each path relative to the plugin's folder and written with /,
+ * since a distro's plugin is rendered on a Windows host (#1348). */
 export const claudeLspPlugin = (servers: LspServers): { path: string; content: string }[] => [
-  { path: join('.claude-plugin', 'plugin.json'), content: asFile(LSP_MANIFEST) },
+  { path: '.claude-plugin/plugin.json', content: asFile(LSP_MANIFEST) },
   { path: '.lsp.json', content: asFile(servers) },
 ];
 

@@ -36,3 +36,7 @@ test('the language-server plugin keeps an entry\'s env, which the LSP mux runs u
   const file = claudeLspPlugin(servers).find((f) => f.path === '.lsp.json');
   assert.deepEqual(JSON.parse(file?.content ?? '{}'), servers);
 });
+
+test('the language-server plugin names its files with / on every OS: a distro reads the names as they are (#1348)', () => {
+  assert.deepEqual(claudeLspPlugin({}).map((file) => file.path), ['.claude-plugin/plugin.json', '.lsp.json']);
+});

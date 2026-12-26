@@ -1,18 +1,19 @@
 // The language servers for the workers (#803): the servers the Hive installs for the editor pane (#780), handed to every agent run through a
 // plugin per workspace, <home>/lsp/<workspace>/, in which each runner writes its own files (#924: Claude's LSP tool reads its .lsp.json at
 // launch). Each entry runs the bridge to the LSP host (F5F62API-2), so a worker and the editor pane share one process per binary.
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { activityOfWorker, taskOfWorker } from './activities.js';
 import { checkerArgs, CHECKERS, checkerOn, type LspCheckerDef } from './checkers.js';
 import { taskWorkspace } from './config.js';
-import { editorDir, readInstalled } from './editor-install.js';
+import { editorDir, HOST_DISK, readInstalled } from './editor-install.js';
 import { findOnPath } from './formatter-detect.js';
 import { HOST } from './host-fs.js';
 import { type Arch, inScope, LANGUAGES, type Launch, lspLanguageId, runtimeTools, type ServerDef, serverDef, serverFor } from './languages.js';
 import type { Logger } from './log.js';
 import { LSP_MUX_JS, type MuxChecker, type MuxManifest, muxManifestName } from './lsp-mux-manifest.js';
+import type { Machine, MachineFs } from './machine.js';
 import { replaceFile } from './replace-file.js';
 import { AGENT_IDS, type Config, type EditorConfig, type EditorInstallEvent, type LanguageId, LOCAL_MACHINE, type State, type Worker, type Workspace } from './types.js';
 import { runners } from './agents/registry.js';
@@ -29,11 +30,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isInPackage = (entry: unknown): entry is string =>
   typeof entry === 'string' && entry !== '' && !entry.startsWith('/') && !/[\\:]/.test(entry) && !entry.split('/').includes('..');
 
+/** Whose disk and paths a launch is resolved on (#1348): the host's unless a caller names a distro's. */
+export interface LspDisk { fs: Pick<MachineFs, 'access' | 'stat' | 'readFile'>; paths: Machine['paths'] }
+const hostDisk = (): LspDisk => ({ fs: HOST_DISK, paths: HOST.paths });
+const PACKAGE_MAX = 1 << 20; // a package.json is a few KiB
+
 // An npm server's own script for `binary` (#635): its package.json's bin, read on every launch so a package that moves it is followed; npm's
 // string form is the package's own binary. Undefined for no package.json, no entry, or one that leaves the package
-async function npmEntry(dir: string, source: string, binary: string): Promise<string | undefined> {
+async function npmEntry({ fs, paths }: LspDisk, dir: string, source: string, binary: string): Promise<string | undefined> {
   try {
-    const manifest: unknown = JSON.parse(await readFile(join(dir, 'node_modules', source, 'package.json'), 'utf8'));
+    const manifest: unknown = JSON.parse(await fs.readFile(paths.join(dir, 'node_modules', source, 'package.json'), { maxBytes: PACKAGE_MAX, encoding: 'utf8' }));
     const bin = isRecord(manifest) ? manifest.bin : undefined;
     const entry = typeof bin === 'string' ? (binary === source.split('/').at(-1) ? bin : undefined) : isRecord(bin) ? bin[binary] : undefined;
     return isInPackage(entry) ? entry : undefined;
@@ -45,16 +51,16 @@ async function npmEntry(dir: string, source: string, binary: string): Promise<st
 /** How the Hive's own install of `server` launches `binary` (#780, #803), shared by the LSP host and the workers' plugins: an installed server's
  * record and folder, or a system server's tool; every runtime tool must be on `path`. Otherwise the reason, which the host's close carries:
  * `not installed` (an npm server on win32 also without its package.json's bin entry, #635) or `requires <tool>`. */
-export async function hiveLaunch(home: string, server: ServerDef, binary: string, path: string, arch: Arch, platform: NodeJS.Platform = process.platform): Promise<Launch | { reason: string }> {
+export async function hiveLaunch(home: string, server: ServerDef, binary: string, path: string, arch: Arch, platform: NodeJS.Platform = process.platform, disk: LspDisk = hostDisk()): Promise<Launch | { reason: string }> {
   const target = { kind: 'server', id: server.id } as const;
-  const dir = editorDir(home, target);
-  const installed = server.install === 'system' ? undefined : await readInstalled(home, target);
+  const dir = editorDir(home, target, disk.paths);
+  const installed = server.install === 'system' ? undefined : await readInstalled(home, target, disk.fs, disk.paths);
   if (server.install !== 'system' && installed === undefined) return { reason: 'not installed' };
   // win32 runs node on the package's own entry, not on .bin's shims (#635): a package without one is not installed
   const isNpmOnWin32 = server.install === 'npm' && platform === 'win32';
-  const entry = isNpmOnWin32 ? await npmEntry(dir, server.source, binary) : undefined;
+  const entry = isNpmOnWin32 ? await npmEntry(disk, dir, server.source, binary) : undefined;
   if (isNpmOnWin32 && entry === undefined) return { reason: 'not installed' };
-  for (const tool of runtimeTools(server)) if ((await findOnPath(HOST.fs, tool, path, { platform })) === undefined) return { reason: `requires ${tool}` };
+  for (const tool of runtimeTools(server)) if ((await findOnPath(disk.fs, tool, path, { platform })) === undefined) return { reason: `requires ${tool}` };
   return server.launch({ dir, arch, platform, version: installed?.version ?? '', entry }, binary);
 }
 
@@ -71,19 +77,19 @@ const MUX_RUNTIME = { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1
 
 // .lsp.json refuses a bare command with spaces: a runtime tool (node, a system server's own) becomes the absolute path PATH gives it, which is
 // also the runtime the editor's host runs
-async function absolute(launch: Launch, path: string): Promise<Launch | undefined> {
-  if (isAbsolute(launch.command)) return launch;
-  const found = await findOnPath(HOST.fs, launch.command, path);
-  return found !== undefined && isAbsolute(found) ? { ...launch, command: found } : undefined;
+async function absolute(launch: Launch, path: string, platform: NodeJS.Platform = process.platform, { fs, paths }: LspDisk = hostDisk()): Promise<Launch | undefined> {
+  if (paths.isAbsolute(launch.command)) return launch;
+  const found = await findOnPath(fs, launch.command, path, { platform });
+  return found !== undefined && paths.isAbsolute(found) ? { ...launch, command: found } : undefined;
 }
 
 /** Every language server and checker server binary a worker on `path` could launch (#803), keyed `<server>/<binary>`, its command absolute. */
-export async function workerLaunches(home: string, path: string, arch: Arch): Promise<ReadonlyMap<string, Launch>> {
+export async function workerLaunches(home: string, path: string, arch: Arch, platform: NodeJS.Platform = process.platform, disk: LspDisk = hostDisk()): Promise<ReadonlyMap<string, Launch>> {
   const ids = [...LANGUAGE_SERVERS, ...MUX_CHECKERS.map((def) => def.server)];
   const binaries = ids.flatMap((id) => serverDef(id).binaries.map((binary) => ({ server: serverDef(id), binary })));
   const found = await Promise.all(binaries.map(async ({ server, binary }) => {
-    const launch = await hiveLaunch(home, server, binary, path, arch);
-    return [`${server.id}/${binary}`, 'reason' in launch ? undefined : await absolute(launch, path)] as const;
+    const launch = await hiveLaunch(home, server, binary, path, arch, platform, disk);
+    return [`${server.id}/${binary}`, 'reason' in launch ? undefined : await absolute(launch, path, platform, disk)] as const;
   }));
   return new Map(found.flatMap(([key, launch]) => (launch === undefined ? [] : [[key, launch] as const])));
 }
