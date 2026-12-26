@@ -1820,6 +1820,9 @@ const en = {
   'settings.env.hint': "in the environment of everything the Hive runs in this workspace: workers, sessions, terminals, commands and the worktree setup and teardown; a command's variable wins over the workspace's",
   'settings.languages': 'languages',
   'settings.languages.hint': 'syntax, language server and formatters for each language · installing applies to the whole Hive; the chips say which workspaces each one is on in',
+  // #1350: with several machines in use
+  'settings.languages.hint.machines': 'syntax, language server, formatters and checkers for each language · a language server is installed on each machine and serves all of its workspaces; the chips say which workspaces each one is on in',
+  'settings.languages.only': '{server} only {place}', 'settings.languages.some': '{server} on {n} of {total}', 'settings.languages.nothingOn': 'nothing installed {place}',
   'settings.languages.filter': 'filter languages', 'settings.languages.show': 'show', 'settings.languages.show.all': 'all', 'settings.languages.show.installed': 'installed',
   'settings.languages.show.attention': 'attention · {n}', 'settings.languages.nothing': 'nothing installed', 'settings.languages.none': 'no languages',
   'settings.languages.status.installing': 'installing', 'settings.languages.status.update': 'update', 'settings.languages.status.requires': 'requires {tool}', 'settings.languages.status.failed': 'failed',
@@ -6224,6 +6227,8 @@ const pt: Record<MessageKey, string> = {
   'settings.env.hint': 'no ambiente de tudo o que o Hive executa neste workspace: workers, sessões, terminais, comandos e o setup e o teardown da worktree; a variável de um comando vence a do workspace',
   'settings.languages': 'linguagens',
   'settings.languages.hint': 'sintaxe, language server e formatadores de cada linguagem · instalar vale para o Hive todo; os chips dizem em quais workspaces cada um fica ligado',
+  'settings.languages.hint.machines': 'sintaxe, language server, formatadores e checkers de cada linguagem · um language server se instala em cada máquina e vale para todos os workspaces dela; os chips dizem em quais workspaces cada um fica ligado',
+  'settings.languages.only': '{server} só {place}', 'settings.languages.some': '{server} em {n} de {total}', 'settings.languages.nothingOn': 'nada instalado {place}',
   'settings.languages.filter': 'filtrar linguagens', 'settings.languages.show': 'mostrar', 'settings.languages.show.all': 'todas', 'settings.languages.show.installed': 'instaladas',
   'settings.languages.show.attention': 'atenção · {n}', 'settings.languages.nothing': 'nada instalado', 'settings.languages.none': 'nenhuma linguagem',
   'settings.languages.status.installing': 'instalando', 'settings.languages.status.update': 'atualizar', 'settings.languages.status.requires': 'requer {tool}', 'settings.languages.status.failed': 'falhou',

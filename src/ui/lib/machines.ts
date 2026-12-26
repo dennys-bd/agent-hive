@@ -204,11 +204,12 @@ function readerOf(set: Dispatch<SetStateAction<Held>>) {
 /** GET /machines, read once per mount (#933) and kept by the state stream since (#1340): a winget job's end and a distro install's end both
  *  bring the list again. A failed or malformed first answer is the local machine alone with no facts, so nothing about WSL shows. Undefined
  *  until it answers: a saved distro would otherwise flash as not found. check (#1324) asks for the read of a distro no
- *  workspace uses, which the list leaves unread; recheck (#1343) reads all of them and leaves a failure to its caller. */
-export function useMachines(): MachinesRead {
+ *  workspace uses, which the list leaves unread; recheck (#1343) reads all of them and leaves a failure to its caller.
+ *  isOn false (#1350): a screen that shows one machine reads and hears nothing. */
+export function useMachines(isOn = true): MachinesRead {
   const [held, setHeld] = useState<Held>({ machines: undefined, host: {}, facts: undefined, jobs: {} });
   const [reader] = useState(() => readerOf(setHeld));
-  useEffect(() => reader.open(), [reader]);
+  useEffect(() => (isOn ? reader.open() : undefined), [reader, isOn]);
   return { ...held, ...reader.actions };
 }
 

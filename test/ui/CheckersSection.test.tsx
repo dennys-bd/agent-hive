@@ -54,3 +54,32 @@ test('the switch, the args and the chips go into the draft as the checker\'s set
   render(<CheckersSection language={languageDef('other')} draft={emptyLanguageDraft()} names={NAMES} machines={machinesOf([readMachine('local')])} onChange={vi.fn()} />);
   expect(screen.getByText('nenhum checker suportado para esta linguagem')).toBeInTheDocument();
 });
+
+const WORKSPACES = [{ name: 'core-api', machine: 'local' }, { name: 'agent-hive', machine: 'wsl:Debian' }] as const;
+const HAS_RUFF = { ruff: { state: 'installed', version: '0.13.2' } } as const;
+
+test('with two machines a checker with its own server has a line on each; its switch stays, and a command-line one does not change (#1350)', () => {
+  render(<CheckersSection language={languageDef('python')} draft={emptyLanguageDraft()} names={NAMES} machines={machinesOf([readMachine('local'), readMachine('wsl:Debian', HAS_RUFF)], { workspaces: WORKSPACES })} states={[]} onChange={vi.fn()} />);
+  const ruff = within(row('ruff'));
+  expect(within(ruff.getByRole('list', { name: 'ruff em cada máquina' })).getAllByRole('listitem')).toHaveLength(2);
+  expect(ruff.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['workspaces de ruff', 'instalar ruff no Windows', 'remover ruff em Debian']);
+  expect(ruff.getByRole('switch', { name: 'usar ruff' })).toBeChecked();
+  expect(ruff.getAllByText('instalado · v0.13.2')).toHaveLength(1);
+  expect(within(row('mypy')).queryByRole('list')).not.toBeInTheDocument();
+});
+
+test('the origin note is judged on each workspace\'s own machine; off everywhere is said once (#1350)', () => {
+  const note = (found: string[], machine: 'local' | 'wsl:Debian', workspaces: 'all' | string[] = 'all') => {
+    const other = machine === 'local' ? 'wsl:Debian' : 'local';
+    const draft = { ...emptyLanguageDraft(), checkers: { ruff: { enabled: true, args: '', workspaces } } };
+    const { unmount } = render(<CheckersSection language={languageDef('python')} draft={draft} names={[...NAMES, 'unsaved']} machines={machinesOf([readMachine(machine, HAS_RUFF), readMachine(other)], { workspaces: WORKSPACES })} states={[{ id: 'ruff', found }]} onChange={vi.fn()} />);
+    const text = row('ruff').textContent ?? '';
+    unmount();
+    return text;
+  };
+  expect(note(['core-api'], 'wsl:Debian')).toContain('o do projeto vence em core-api · nos outros, o do Hive');
+  expect(note(['core-api'], 'local')).not.toContain('nos outros, o do Hive');
+  expect(note([], 'local')).toContain('nenhum workspace tem o seu: usa o do Hive');
+  expect(note([], 'local', ['agent-hive'])).toContain('instale, ou adicione ao projeto');
+  expect(note([], 'local', []).match(/desligado em todos/g)).toHaveLength(1);
+});

@@ -2,6 +2,7 @@ import { CheckersSection } from '@/components/settings/CheckersSection';
 import { FormattersEditor } from '@/components/settings/FormattersEditor';
 import { InstallRow } from '@/components/settings/InstallRow';
 import { type LanguageMachines, onlyMachine } from '@/components/settings/language-machines';
+import { MachineLines } from '@/components/settings/MachineLines';
 import { WorkspaceScopePicker } from '@/components/settings/WorkspaceScopePicker';
 import { CardGroup } from '@/components/settings/WorkspacesEditor';
 import { t } from '@/i18n';
@@ -29,15 +30,30 @@ function ServerRow({ language, draft, names, machines, onChange }: Omit<Language
   if (language.server === undefined) return <p className="text-muted-foreground text-xs">{t('settings.server.none')}</p>;
   const server = serverDef(language.server);
   const { id } = server;
-  const only = onlyMachine(machines) ?? LOCAL_MACHINE;
+  const via = t(`settings.server.via.${server.install}`);
+  const isOff = draft.server !== 'all' && draft.server.length === 0;
+  const scope = <WorkspaceScopePicker label={t('settings.scope.of', { item: id })} scope={draft.server} names={names} onChange={(next) => onChange({ ...draft, server: next })} />;
+  const only = onlyMachine(machines);
+  if (only === undefined) {
+    return (
+      <div className="flex flex-col gap-2 rounded-md border px-3 pt-2.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,13rem)] items-center gap-3">
+          <div className="flex min-w-0 flex-col">
+            <span title={id} className="truncate font-mono text-sm">{id}</span>
+            <span className="text-muted-foreground text-xs">{isOff ? `${via} · ${t('settings.install.off')}` : via}</span>
+          </div>
+          {scope}
+        </div>
+        <MachineLines server={id} isOff={isOff} machines={machines} />
+      </div>
+    );
+  }
   const state = serverStateOn(machines.installs, only, id);
   const tool = state?.state === 'requires' ? state.tool : '';
   return (
     <InstallRow
-      name={id} via={t(`settings.server.via.${server.install}`)} state={state} isOff={draft.server !== 'all' && draft.server.length === 0}
-      requiresHint={t('settings.install.requiresHint', { server: id, via: VIA_TOOL[server.install], tool })}
-      scope={<WorkspaceScopePicker label={t('settings.scope.of', { item: id })} scope={draft.server} names={names} onChange={(scope) => onChange({ ...draft, server: scope })} />}
-      onAct={(action) => machines.act({ kind: 'server', id }, action, only)}
+      name={id} via={via} state={state} isOff={isOff} requiresHint={t('settings.install.requiresHint', { server: id, via: VIA_TOOL[server.install], tool })}
+      scope={scope} onAct={(action) => machines.act({ kind: 'server', id }, action, only)}
     />
   );
 }

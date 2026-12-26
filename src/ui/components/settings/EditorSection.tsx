@@ -1,6 +1,7 @@
 import { LanguageDetail } from '@/components/settings/LanguageDetail';
 import type { LanguageMachines } from '@/components/settings/language-machines';
 import { LanguageList } from '@/components/settings/LanguageList';
+import type { SavedWorkspace } from '@/components/settings/machine-rows';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { WorkspaceScopePicker } from '@/components/settings/WorkspaceScopePicker';
 import { Label } from '@/components/ui/label';
@@ -8,14 +9,16 @@ import { Switch } from '@/components/ui/switch';
 import { useEditorInstalls } from '@/hooks/use-editor-installs';
 import { useCheckerStates, useFormatterStates } from '@/hooks/use-formatter-states';
 import { t } from '@/i18n';
+import { useMachines } from '@/lib/machines';
 import { type EditorDraft, emptyLanguageDraft, type LanguageDraft } from '@/lib/settings-format';
 import type { SettingsDraft } from '@/lib/settings-form';
+import { inMachinesOrder, machinesInUse } from '@/lib/settings-languages';
 import { contextEntries, type SettingEntry, type SettingText, settingAnchor, settingEntry } from '@/lib/settings-search';
 import { formattersOf } from '../../../formatters';
 import { LANGUAGES, type LanguageDef, languageDef } from '../../../languages';
-import { type LanguageId, LOCAL_MACHINE, type MachineId } from '../../../types';
+import type { LanguageId } from '../../../types';
 
-interface EditorSectionProps { draft: SettingsDraft; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void }
+interface EditorSectionProps { draft: SettingsDraft; savedWorkspaces?: readonly SavedWorkspace[]; language?: LanguageId; onLanguage(language: LanguageId): void; onChange(patch: Partial<SettingsDraft>): void }
 interface FormatOnSaveProps { names: readonly string[]; value: EditorDraft['formatOnSave']; onChange(value: EditorDraft['formatOnSave']): void }
 
 // formatar ao salvar (#780): one switch for the Hive
@@ -32,13 +35,15 @@ function FormatOnSaveCard({ names, value, onChange }: FormatOnSaveProps) {
   );
 }
 
-const LOCAL_ONLY: readonly MachineId[] = [LOCAL_MACHINE]; // temporary: the next step of #1350 passes the machines in use
-
 /** Settings › editor (#780): the format on save card and the languages card, drafted under the `editor` key. Install actions act at once;
  * the switches, chips, args and custom formatters wait for the footer. */
-export function EditorSection({ draft, language = LANGUAGES[0].id, onLanguage, onChange }: EditorSectionProps) {
-  const { installs, checking, act } = useEditorInstalls(LOCAL_ONLY);
-  const machines: LanguageMachines = { installs, checking, workspaces: [], needsGit: false, act };
+export function EditorSection({ draft, savedWorkspaces = [], language = LANGUAGES[0].id, onLanguage, onChange }: EditorSectionProps) {
+  const used = machinesInUse(savedWorkspaces); // the saved ones: an unsaved workspace runs nowhere yet
+  const isSeveral = used.length > 1;
+  const { installs: held, checking, act } = useEditorInstalls(used);
+  const { machines: listed } = useMachines(isSeveral); // for the order alone, and nothing of it shows with one machine
+  const installs = { ...held, machines: inMachinesOrder(held.machines, listed) };
+  const machines: LanguageMachines = { installs, checking, workspaces: savedWorkspaces, needsGit: false, act }; // temporary: the next step of #1350 reads Git
   const states = useFormatterStates();
   const checkerStates = useCheckerStates();
   const names = draft.workspaces.map((w) => w.name.trim()).filter((name) => name !== '');
@@ -46,7 +51,7 @@ export function EditorSection({ draft, language = LANGUAGES[0].id, onLanguage, o
   return (
     <>
       <FormatOnSaveCard value={draft.editor.formatOnSave} names={names} onChange={(formatOnSave) => onChange({ editor: { ...draft.editor, formatOnSave } })} />
-      <SettingsGroup title="settings.languages" hint="settings.languages.hint" flush>
+      <SettingsGroup title="settings.languages" hint={isSeveral ? 'settings.languages.hint.machines' : 'settings.languages.hint'} flush>
         <div className="grid min-h-[600px] grid-cols-[18rem_minmax(0,1fr)]">
           <LanguageList selected={language} installs={installs} states={states} onSelect={onLanguage} />
           <LanguageDetail key={language} language={languageDef(language)} draft={draft.editor.languages[language] ?? emptyLanguageDraft()} names={names} machines={machines} states={states} checkerStates={checkerStates} onChange={setLanguageDraft} />
