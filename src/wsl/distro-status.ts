@@ -2,7 +2,7 @@
 // refusal of a run whose agent its machine cannot start. One place, so the page's list and every start and spawn read the same agents.
 import { isAvailable, notOnPathRefusal } from '../agents.js';
 import { machineCodexHome } from '../agents/codex-home.js';
-import type { GhToken } from '../github-token.js';
+import { createDistroGhToken, type GhToken } from '../github-token.js';
 import type { Machine } from '../machine.js';
 import { placeRefusal } from '../machine-refusals.js';
 import { machineRefusal } from '../machines.js';
@@ -23,15 +23,17 @@ const ROOT = '/'; // a distro's disk always has it: the stat only waits for the 
 
 /** A distro's machine as the registry builds it (#945): the last hello's WSL version, and what it has now (#1324). Any other machine has neither. */
 export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null; readTools?(): Promise<DistroTools | undefined> };
-export interface AgentCheck { language: Language; skipClaudeLogin: boolean } // a chosen Claude account says nothing of Codex's login (#1331)
+/** A chosen account skips its own agent's login check only: Claude's says nothing of Codex's (#1331), nor of the gh login Copilot runs on (#1332). */
+export interface AgentCheck { language: Language; skipClaudeLogin: boolean; skipCopilotLogin: boolean }
 export interface AgentRefusal { message: string; code: typeof AGENT_UNAVAILABLE | typeof AGENT_LOGGED_OUT; agent: AgentId; machine: MachineId }
 /** Where a spawn runs (decisions 6 and 8): its machine, the workspace's folder there, whose stat waits for a distro's helper, and the workspace's name. */
 export type RunPlace = AgentCheck & { machine: Machine; folder: string; workspace: string };
 
 const onDistro = (machine: Pick<Machine, 'id'>): boolean => machine.id.startsWith(WSL_MACHINE_PREFIX);
 
-/** What the agent check reads of the config (decision 2): a selected Claude account carries its token in the run's env, so no login check. */
-export const agentCheck = (config: Pick<Config, 'accounts'>, language: Language): AgentCheck => ({ language, skipClaudeLogin: config.accounts.claude !== undefined });
+/** What the agent check reads of the config (decision 2): a selected account carries its token in the run's env, so no login check of its agent. */
+export const agentCheck = (config: Pick<Config, 'accounts'>, language: Language): AgentCheck =>
+  ({ language, skipClaudeLogin: config.accounts.claude !== undefined, skipCopilotLogin: config.accounts.copilot !== undefined });
 
 /** Whether the machine's claude is logged in (decision 3), read on every call: exit 0 with loggedIn true; anything else is logged out. */
 export async function loginOf(machine: Pick<Machine, 'exec'>): Promise<boolean> {
@@ -69,9 +71,13 @@ export async function codexLoginOf(machine: Pick<Machine, 'exec' | 'info' | 'fs'
 }
 
 type LoginMachine = Pick<Machine, 'id' | 'info' | 'exec' | 'fs' | 'paths'>;
-async function isLoggedIn(agent: AgentId, machine: LoginMachine, skipClaudeLogin: boolean): Promise<boolean> {
+// Copilot runs on the machine's gh login when no account is chosen (#1332). A holder of its own, read on every call as the others are: the
+// server's keeps a token for a minute, and a logout must be seen at once
+const hasGhLogin = (machine: Pick<Machine, 'exec'>): Promise<boolean> => createDistroGhToken({ exec: machine.exec }).token().then(() => true, () => false);
+
+async function isLoggedIn(agent: AgentId, machine: LoginMachine, { skipClaudeLogin, skipCopilotLogin }: AgentCheck): Promise<boolean> {
   if (agent === 'claude') return skipClaudeLogin || loginOf(machine);
-  return agent !== 'codex' || codexLoginOf(machine); // copilot's is not asked yet (#1332)
+  return agent === 'codex' ? codexLoginOf(machine) : skipCopilotLogin || hasGhLogin(machine);
 }
 
 /** What a status reads of the accounts (#1324): a chosen one skips its own check, since every call then answers for it. gh: the machine's holder. */
@@ -115,14 +121,16 @@ export async function distroStatus(machine: VersionedMachine, checks: LoginCheck
 }
 
 /** Why `agent` cannot run on `machine` (decisions 7 to 9), or undefined. Called after a call that waited for a distro's helper (decision 6),
- *  so info() answers. Local keeps agentRefusal's words and has no login check. On a distro the login asked is the agent's own (#1331). */
-export async function agentOnMachine(agent: AgentId, machine: LoginMachine, { language, skipClaudeLogin }: AgentCheck): Promise<AgentRefusal | undefined> {
+ *  so info() answers. Local keeps agentRefusal's words and has no login check. On a distro the login asked is the agent's own (#1331), and for Copilot gh's (#1332). */
+export async function agentOnMachine(agent: AgentId, machine: LoginMachine, check: AgentCheck): Promise<AgentRefusal | undefined> {
+  const { language } = check;
   const named = { agent, machine: machine.id };
   if (!isAvailable(agent, machine.info().agents)) {
     return { message: onDistro(machine) ? tIn(language, 'machine.agentUnavailable', named) : notOnPathRefusal(agent), code: AGENT_UNAVAILABLE, ...named };
   }
-  if (!onDistro(machine) || (await isLoggedIn(agent, machine, skipClaudeLogin))) return undefined;
-  return { message: tIn(language, 'machine.agentLoggedOut', named), code: AGENT_LOGGED_OUT, ...named };
+  if (!onDistro(machine) || (await isLoggedIn(agent, machine, check))) return undefined;
+  const key = agent === 'copilot' ? 'machine.copilotNoGhLogin' : 'machine.agentLoggedOut'; // "run copilot and log in" would not help: the login is gh's
+  return { message: tIn(language, key, named), code: AGENT_LOGGED_OUT, ...named };
 }
 
 /** A spawn's check (decisions 6 and 8): what the machine lacks and the stat of the workspace's folder, which waits for a distro's helper (#1320), then
