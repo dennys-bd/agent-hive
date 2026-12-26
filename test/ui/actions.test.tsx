@@ -121,3 +121,10 @@ test('act shows a refusal that names Git for Windows with its link button (#1320
   await expect(act('/tasks/I1/open')).resolves.toBeUndefined();
   expect(toast.error).toHaveBeenCalledWith('o terminal local precisa do Git for Windows', { action: expect.objectContaining({ label: 'gitforwindows.org' }) });
 });
+
+test('an action refused for a missing Git for Windows shows the toast that leads to Settings (#1342)', async () => {
+  const body = JSON.stringify({ error: 'o terminal local precisa do Git for Windows: https://gitforwindows.org', code: 'machine_needs', machine: 'local' });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 409, headers: { 'content-type': 'application/json' } })));
+  expect(await act('/workspaces/hive/shell', {})).toBeUndefined();
+  expect(toast.error).toHaveBeenCalledWith('o terminal local precisa do Git for Windows', expect.objectContaining({ id: 'machine-needs' }));
+});

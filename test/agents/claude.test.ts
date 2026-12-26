@@ -175,7 +175,7 @@ test('an agent whose tools are all MCP names gets --tools= with no value: no bui
   assert.deepEqual(argv.slice(at, at + 3), ['--tools=', '--agent', 'hive:designer']);
 });
 
-const HEADLESS: HeadlessRun = { dir: '/t', schema: '{"type":"object"}', schemaPath: '/t/schema.json', answerPath: '/t/answer.txt' };
+const HEADLESS: HeadlessRun = { dir: '/t', schema: '{"type":"object"}', schemaPath: '/t/schema.json', answerPath: '/t/answer.txt', paths: HOST_PATHS };
 
 test('the headless run asks for JSON under the schema, with no tool, MCP server, saved session or slash command; --model only when given (#330)', () => {
   const base = ['-p', '--output-format', 'json', '--json-schema', '{"type":"object"}', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands'];

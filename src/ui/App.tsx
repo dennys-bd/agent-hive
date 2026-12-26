@@ -22,11 +22,11 @@ import type { FlowPickState } from '@/hooks/use-flow-pick';
 import { useSettingsInfo } from '@/hooks/use-settings-info';
 import { LOCALE } from '@/i18n';
 import { OpenSettingsContext } from '@/lib/open-settings';
-import type { SettingsView } from '@/lib/settings-sections';
+import { languageView, type SettingsView } from '@/lib/settings-sections';
 import { listenFrameKeys, runShortcut } from '@/lib/dock-layout';
 import { isViewStateLoaded } from '@/lib/view-state';
 import { terminalFontStack } from '@/lib/xterm-setup';
-import { REVIEWER_DEFAULTS, type LanguageId } from '../types';
+import { REVIEWER_DEFAULTS, type LanguageId, type MachineId } from '../types';
 import { HIVE_SOURCE } from '../tasks';
 import { TOUR_STEPS, type TourStep } from '../view-state';
 
@@ -59,7 +59,7 @@ export function App() {
   const isFullScreen = useFullScreen(); // #295: before any early return, so the setup form's Settings gets its insets too
 
   const openSettings = useCallback((view: SettingsView): void => { setSettingsView(view); setSettingsOpen(true); }, []);
-  const openLanguage = useCallback((language: LanguageId) => openSettings({ section: 'editor', language }), [openSettings]);
+  const openLanguage = useCallback((language: LanguageId, machine?: MachineId) => openSettings(languageView(language, machine)), [openSettings]);
   const setup = useAppSetup({ info, reload, state, connected, openLanguage });
   // #1341: an agent installed in Settings is in the menus once it closes. Never while it is open: a new info resets its draft. A save reads the
   // info itself. The ref is for the menu bar's listener, which is set once and may be called with Settings closed
@@ -157,7 +157,8 @@ export function App() {
       {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { leaveSettings(); setSettingsView(undefined); }} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
       {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} telemetry={telemetry} replay={replay} onReplay={setReplay} flowPick={flowPick} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
-      <Toaster theme={setup.theme} />
+      {/* #1342: a refused run's toast leads to Settings, so the toasts get the way there too */}
+      <OpenSettingsContext.Provider value={openSettings}><Toaster theme={setup.theme} /></OpenSettingsContext.Provider>
       <DecompositionHost state={state} />
       <MergeToastHost state={state} openTask={openTask} />
       <CopyToastHost state={state} />

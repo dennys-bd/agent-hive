@@ -25,13 +25,13 @@ function Failed({ source }: { source: ActivitySource }) {
 // The language's own server not installed: a muted ring, sem language server, and instalar… to Settings; nothing installs from here
 function Absent({ source }: { source: ActivitySource }) {
   const { openLanguage } = useEditorLanguages();
-  const { language } = source;
+  const { language, machine } = source;
   return (
     <span className={ITEM}>
       <span aria-hidden className="size-1.5 shrink-0 rounded-full border border-muted-foreground" />
       <span title={source.reason}>{t('editor.lsp.none')}</span>
       {openLanguage && language && (
-        <Button type="button" variant="outline" size="xs" className="h-5 rounded-sm px-1.5 py-0" onClick={() => openLanguage(language)}>{t('editor.lsp.install', { server: source.name })}</Button>
+        <Button type="button" variant="outline" size="xs" className="h-5 rounded-sm px-1.5 py-0" onClick={() => openLanguage(language, machine)}>{t('editor.lsp.install', { server: source.name })}</Button>
       )}
     </span>
   );

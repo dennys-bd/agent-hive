@@ -1,40 +1,59 @@
 import { CheckersSection } from '@/components/settings/CheckersSection';
 import { FormattersEditor } from '@/components/settings/FormattersEditor';
 import { InstallRow } from '@/components/settings/InstallRow';
+import { type LanguageMachines, onlyMachine } from '@/components/settings/language-machines';
+import { MachineLines } from '@/components/settings/MachineLines';
 import { WorkspaceScopePicker } from '@/components/settings/WorkspaceScopePicker';
 import { CardGroup } from '@/components/settings/WorkspacesEditor';
 import { t } from '@/i18n';
 import type { LanguageDraft } from '@/lib/settings-format';
+import { serverStateOn } from '@/lib/settings-languages';
 import { settingAnchor } from '@/lib/settings-search';
 import { type LanguageDef, serverDef } from '../../../languages';
-import type { CheckerState, EditorInstalls, FormatterState, InstallAction, InstallTarget } from '../../../types';
+import { type CheckerState, type FormatterState, LOCAL_MACHINE } from '../../../types.js';
 
 interface LanguageDetailProps {
-  language: LanguageDef; draft: LanguageDraft; names: readonly string[]; installs?: EditorInstalls; states?: FormatterState[]; checkerStates?: CheckerState[];
-  onAct(target: InstallTarget, action: InstallAction): void; onChange(draft: LanguageDraft): void;
+  language: LanguageDef; draft: LanguageDraft; names: readonly string[]; machines: LanguageMachines; states?: FormatterState[]; checkerStates?: CheckerState[];
+  onChange(draft: LanguageDraft): void;
 }
 
 const VIA_TOOL = { npm: 'npm', toolchain: 'go install', github: '', system: '' } as const; // requer's hint: what the install runs
 
-function SyntaxRow({ language, installs, onAct }: Pick<LanguageDetailProps, 'language' | 'installs' | 'onAct'>) {
+function SyntaxRow({ language, machines }: Pick<LanguageDetailProps, 'language' | 'machines'>) {
   const { syntax } = language;
   if (syntax === 'builtin') return <InstallRow name={t('settings.syntax.monaco')} via={t('settings.syntax.builtinSource')} state={{ state: 'builtin' }} onAct={() => undefined} />;
   if (syntax === undefined) return null;
-  return <InstallRow name={syntax} via={t('settings.syntax.source')} state={installs?.syntaxes[syntax]} onAct={(action) => onAct({ kind: 'syntax', id: syntax }, action)} />;
+  return <InstallRow name={syntax} via={t('settings.syntax.source')} state={machines.installs.syntaxes?.[syntax]} onAct={(action) => machines.act({ kind: 'syntax', id: syntax }, action, LOCAL_MACHINE)} />;
 }
 
-function ServerRow({ language, draft, names, installs, onAct, onChange }: Omit<LanguageDetailProps, 'states' | 'checkerStates'>) {
+function ServerRow({ language, draft, names, machines, onChange }: Omit<LanguageDetailProps, 'states' | 'checkerStates'>) {
   if (language.server === undefined) return <p className="text-muted-foreground text-xs">{t('settings.server.none')}</p>;
   const server = serverDef(language.server);
   const { id } = server;
-  const state = installs?.servers[id];
+  const via = t(`settings.server.via.${server.install}`);
+  const isOff = draft.server !== 'all' && draft.server.length === 0;
+  const scope = <WorkspaceScopePicker label={t('settings.scope.of', { item: id })} scope={draft.server} names={names} onChange={(next) => onChange({ ...draft, server: next })} />;
+  const only = onlyMachine(machines);
+  if (only === undefined) {
+    return (
+      <div className="flex flex-col gap-2 rounded-md border px-3 pt-2.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,13rem)] items-center gap-3">
+          <div className="flex min-w-0 flex-col">
+            <span title={id} className="truncate font-mono text-sm">{id}</span>
+            <span className="text-muted-foreground text-xs">{isOff ? `${via} · ${t('settings.install.off')}` : via}</span>
+          </div>
+          {scope}
+        </div>
+        <MachineLines server={id} isOff={isOff} machines={machines} />
+      </div>
+    );
+  }
+  const state = serverStateOn(machines.installs, only, id);
   const tool = state?.state === 'requires' ? state.tool : '';
   return (
     <InstallRow
-      name={id} via={t(`settings.server.via.${server.install}`)} state={state} isOff={draft.server !== 'all' && draft.server.length === 0}
-      requiresHint={t('settings.install.requiresHint', { server: id, via: VIA_TOOL[server.install], tool })}
-      scope={<WorkspaceScopePicker label={t('settings.scope.of', { item: id })} scope={draft.server} names={names} onChange={(scope) => onChange({ ...draft, server: scope })} />}
-      onAct={(action) => onAct({ kind: 'server', id }, action)}
+      name={id} via={via} state={state} isOff={isOff} requiresHint={t('settings.install.requiresHint', { server: id, via: VIA_TOOL[server.install], tool })}
+      scope={scope} onAct={(action) => machines.act({ kind: 'server', id }, action, only)}
     />
   );
 }
@@ -55,7 +74,7 @@ export function LanguageDetail(props: LanguageDetailProps) {
         <FormattersEditor language={language} draft={draft} names={names} states={states} onChange={onChange} />
       </CardGroup>
       <CardGroup title={t('settings.checkers')} hint={t('settings.checkers.hint')} anchor={settingAnchor('settings.checkers', language.id)}>
-        <CheckersSection language={language} draft={draft} names={names} installs={props.installs} states={props.checkerStates} onAct={props.onAct} onChange={onChange} />
+        <CheckersSection language={language} draft={draft} names={names} machines={props.machines} states={props.checkerStates} onChange={onChange} />
       </CardGroup>
     </section>
   );

@@ -154,3 +154,9 @@ test('fileStatus lists only the clients bound to that file and the command-line 
   expect(store.fileStatus('a1', 'c.txt')).toEqual([]);
   expect(store.fileStatus('a2', 'a.ts')).toEqual([]);
 });
+
+test('a language server\'s source names the machine it runs on when its client does (#1347)', () => {
+  store.setClient('k', 'a1', 'pyright', { phase: 'absent', reason: 'not installed' }, undefined, undefined, 'wsl:Debian');
+  store.bindFile('a1', 'a.py', 'k', 'python');
+  expect(store.fileStatus('a1', 'a.py')).toEqual([{ name: 'pyright', kind: 'server', phase: 'absent', language: 'python', reason: 'not installed', machine: 'wsl:Debian' }]);
+});

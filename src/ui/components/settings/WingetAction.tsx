@@ -26,6 +26,8 @@ function useKeptFocus(isRunning: boolean): { button: RefObject<HTMLButtonElement
     if (wasRunning.current === isRunning) return;
     wasRunning.current = isRunning;
     if (isPressed.current && document.activeElement === document.body) button.current?.focus();
+    // the job ended, so the press is spent: two lines may follow one job (#1342), and an old press here would take the other's focus
+    if (!isRunning) isPressed.current = false;
   }, [isRunning]);
   return { button, press: () => { isPressed.current = true; } };
 }
@@ -55,15 +57,15 @@ export function InstallButton({ action }: { action: WingetAction }) {
   return <Button ref={action.button} type="button" variant="outline" size="sm" disabled={action.isBusy} onClick={action.install}>{t('settings.install.do.install')}</Button>;
 }
 
-// cancelled comes only after the server's own detection, so the button waits for it
-export function Running({ action }: { action: WingetAction }) {
+// cancelled comes only after the server's own detection, so the button waits for it. isQuiet (#1342): another line of the page says it aloud
+export function Running({ action, isQuiet = false }: { action: WingetAction; isQuiet?: boolean }) {
   const [isCancelling, setCancelling] = useState(false);
   const cancel = async (): Promise<void> => {
     setCancelling(true);
     if (!(await action.cancel())) setCancelling(false);
   };
   return (
-    <span role="status" className="flex items-center gap-2 text-muted-foreground">
+    <span role={isQuiet ? undefined : 'status'} className="flex items-center gap-2 text-muted-foreground">
       <span className="text-working"><Spinner /></span>{t('settings.machines.installing')}
       <Button ref={action.button} type="button" variant="ghost" size="xs" disabled={isCancelling} onClick={() => void cancel()}>{t('settings.install.do.cancel')}</Button>
     </span>

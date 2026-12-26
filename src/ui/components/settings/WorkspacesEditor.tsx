@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useRef } from 'react';
 import { toast } from '@/lib/toast';
 import { EnvEditor } from '@/components/settings/EnvEditor';
+import { GitForWindowsLine } from '@/components/settings/GitForWindowsLine';
 import { MemorySection } from '@/components/settings/MemorySection';
 import { WorkspaceBenchmarkPr } from '@/components/settings/WorkspaceBenchmarkPr';
 import { WorkspaceColorPicker } from '@/components/settings/WorkspaceColorPicker';
@@ -128,6 +129,8 @@ function WorkspaceCard({ row, n, rows, canRemove, saved, state, onCapSaved }: Wo
           <WorkspaceRemoveButton name={row.name.trim()} label={remove} isSaved={saved} isDisabled={!canRemove} onRemove={() => rows.remove(row.id)} />
         </div>
         {facts && <WorkspaceLines id={linesId} row={row} machines={machines} facts={facts} onTurnOn={turnOn} />}
+        {/* #1342: outside the folder's lines, so it shows before a folder is typed and is no part of the field's description */}
+        {row.savedName === '' && <GitForWindowsLine read={rows.read} place="card" />}
       </div>
       {/* #854: where the workers' worktrees start from and where their PRs go */}
       <CardGroup title={t('settings.fork.group')} hint={t('settings.fork.hint')} anchor={settingAnchor('settings.fork.group', row.id)}>
@@ -166,6 +169,7 @@ export function WorkspacesEditor({ workspaces, saved, state, onChange, onCapSave
   const rows = useWorkspaceRows(workspaces, saved, onChange);
   return (
     <>
+      <GitForWindowsLine read={rows.read} place="workspaces" />
       {workspaces.map((row, i) => (
         <WorkspaceCard
           key={row.id} row={row} n={i + 1} rows={rows} canRemove={workspaces.length > 1} saved={saved.some((w) => w.name === row.name.trim())} state={state}

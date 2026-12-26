@@ -32,7 +32,7 @@ import { createConsoleStore } from './console.js';
 import { createEditorMachines } from './editor-machines.js';
 import { installRefusal } from './machine-refusals.js';
 import { createSchemaCatalog } from './json-schemas.js';
-import { createLspHost } from './lsp-host.js';
+import { createLspHost, type LspHost } from './lsp-host.js';
 import { createWorkerLsp, runLspServers, settles } from './worker-lsp.js';
 import type { HeadlessSeams } from './headless-run.js';
 import { createHeldStops } from './held-stops.js';
@@ -45,6 +45,7 @@ import { excludeFromGit, pluginSource, type ProtocolPaths } from './hooks-settin
 import { prepareHome } from './home-hooks.js';
 import { createDetected, type Detected, type DetectedLists } from './detected.js';
 import { AGENTS, ALL_AGENTS, knownAgent, planLimitAgents, ranAgent } from './agents.js';
+import { agentMachine, type Wanted } from './agent-machine.js';
 import { agentCommand, agentDirs } from './agents/command.js';
 import { runners } from './agents/registry.js';
 import { createStartReads } from './start-reads.js';
@@ -471,13 +472,16 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #953: the accounts each pty's run resolved, for its life; the seam reads the live selection and the credential store at every spawn
   const runAccounts = createRunAccounts();
   // #962: the host's gh login rides with the selection: Copilot's account when accounts.copilot names none, never accounts.github's. Plan limits
-  // and headless runs, which are the host's, read it as is; a run's seam puts its own machine's in its place (#1332). #1049: a
+  // and the evaluations, which are the host's, read it as is; accountDepsOn puts the run's own machine's in its place (#1332, #1333). #1049: a
   // workspace's GitLab origin is read on its own machine against the live gitlabHosts, at every spawn
   const accountDeps = (): AccountEnvDeps => ({
     accounts: live?.runtime.config.accounts ?? {}, credentials: () => readCredentials(deps.credentialsEnv), machineGithub: account.machine,
     gitlabOrigin: (workspace) => gitlabOriginHost(machineFor(workspace), workspace.path, live?.runtime.config.gitlabHosts ?? []),
   });
-  const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, { ...accountDeps(), machineGithub: ghOf(run.machine) });
+  const accountDepsOn = (machine: MachineId): AccountEnvDeps => ({ ...accountDeps(), machineGithub: ghOf(machine) });
+  const accountSeam: AccountSeam = (run) => (deps.accountEnv ?? accountEnv)(run, accountDepsOn(run.machine));
+  // #1333: the machine that has an agent or gh, for what belongs to no workspace
+  const pickMachine = (wanted: Wanted) => agentMachine({ machines, platform: process.platform, wsl: wslDeps, detected, workspaces: () => live?.runtime.config.comb.workspaces ?? [] }, wanted);
   const startup = startupGuard(deps.runMode, { dispatch, log, worker: (ptyId) => workerOf(ptyId) }); // #1083; workerOf is declared below, read only once a run starts
   const spawner = createRunSpawner({ accountEnv: accountSeam, runAccounts, pool, log, dispatch, exitOf: (ptyId) => exitEvent(live, ptyId, machineFor), fail, isLive: (ptyId) => workerOf(ptyId) !== undefined, ptys, consoleStore, language: () => effectiveLanguage(), home, facts: wiring.facts, plugin: pluginRender, externalMcp, machineFor, startup }); // dispatch and fail are hoisted; workerOf is called later
   // #755: a commands stage's commands, each in a pty of its own; a Stop during index 0's setup is read off the live State once it ends
@@ -1602,10 +1606,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerDocumentRoutes(app, { requireLive, queueSave, log, saveConfig, copy: copyDocument, dispatch });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
-  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. the agents are the holder's, read at each request (#657)
-  registerAssistRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. #1333: on the machine that has the agent, asked at each request
+  registerAssistRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, pick: pickMachine, language: effectiveLanguage, accountDeps: accountDepsOn });
   // The template reviewer (#328): a headless run of hive:template-reviewer over an item's open file, answering its annotations; nothing is written
-  registerTemplateReviewRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, agents: detected.agents, accountDeps });
+  registerTemplateReviewRoutes(app, { requireLive, hive: hiveVariables, home, pluginSource: shippedPlugin, log, pick: pickMachine, language: effectiveLanguage, accountDeps: accountDepsOn });
   // The memory dialog's routes (#797): GET/POST /workspaces/:name/memory, GET …/stats, PUT/DELETE …/:id, saved at once; PUT …/cap (#115) on
   // the same chain and saveSettings as POST /settings
   registerMemoryRoutes(app, { requireLive, memory, facts: wiring.facts, log, home, queueSave, saveSettings });
@@ -1642,12 +1646,13 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
   registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
   registerConsoleRoutes(app, { requireLive, consoleStore }); // GET /console and /console/:id (#353)
-  // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a removed server's processes stop first
+  // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a server's processes on that machine stop before its folder goes (#1347)
+  const stopServer: LspHost['stopServer'] = (id, machine) => lsp.stopServer(id, machine);
   const editors = createEditorMachines({
-    local: { home, refusal: (target) => installRefusal(localMachine, target, effectiveLanguage(), { platform: process.platform, env: process.env }), beforeSwap: (t) => (t.kind === 'server' ? lsp.stopServer(t.id) : Promise.resolve()) },
+    local: { home, refusal: (target) => installRefusal(localMachine, target, effectiveLanguage(), { platform: process.platform, env: process.env }) }, stopServer,
     machines, check: (machine) => distroRefusal({ platform: process.platform, wsl: wslDeps, language: effectiveLanguage }, machine), onState: notifyEditorInstall,
   });
-  registerEditorInstallRoutes(app, { home, editors, stopServer: (id) => lsp.stopServer(id) });
+  registerEditorInstallRoutes(app, { home, editors, stopServer });
 
   app.post('/sources/refresh', async (_req: Request, res: Response) => {
     if (!requireLive(res)) return;
@@ -1872,7 +1877,9 @@ export function createServer(deps: ServerDeps): HiveServer {
     registry.close(); // #945: no distro's helper outlives the Hive; after the kills, as the decision orders
     semaphores?.stop(); // #798: no sweep outlives the server; after the kills, whose exits free permits and could re-arm it
     await shimsInstall; // #800: no install writes into a home that is going away
-    await lsp.stopAll(); // #780: no language server outlives the Hive
+    // #780: no language server outlives the Hive. After registry.close() (#1347): a closed link ends a distro's servers with their trees, while
+    // asking one to stop first could hold the quit on a distro that does not answer. Its console run then ends as failed
+    await lsp.stopAll();
     usage?.close(); // #271: after the quit's records, the last it keeps
     usage = undefined; // a second close() closes nothing twice
     telemetry.close(); // #761: after the quit's records too; what it has not sent goes on the next start

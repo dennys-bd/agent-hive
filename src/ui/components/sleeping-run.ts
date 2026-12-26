@@ -9,7 +9,7 @@ import type { CenterOps } from '@/hooks/use-center-layouts';
 import { type Activity, sleepingOf } from '@/lib/activities';
 import { postJson } from '@/lib/api';
 import { keptRef } from '@/lib/copy-targets';
-import { refusalToast } from '@/lib/refusal-toast';
+import { runRefusalToast } from '@/components/run-refusal-toast';
 import { shownSize } from '@/lib/xterm-setup';
 
 /** Continues `sessionId` of the activity in a new run (#614, #672), as its sleeping line does: the task's open route, or a local session's
@@ -60,6 +60,6 @@ const HTTP_CONFLICT = 409;
  * it (#1320) included, whose 409 has a code. */
 export const wakeTerminal = (terminalId: string): Promise<OpenResult | undefined> =>
   postJson<OpenResult>(`/terminals/${encodeURIComponent(terminalId)}/wake`, { size: shownSize() }).catch((err: Error & { status?: number; code?: string }) => {
-    if (err.status !== HTTP_CONFLICT || err.code !== undefined) refusalToast(err);
+    if (err.status !== HTTP_CONFLICT || err.code !== undefined) runRefusalToast(err);
     return undefined;
   });

@@ -28,8 +28,8 @@ export function MachineRow({ isBlocking, name, hint, action, children }: Machine
   );
 }
 
-export function PageLink({ url, label }: { url: string; label: string }) {
-  return <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-review">{label}<ArrowUpRightIcon aria-hidden className="size-3" /></a>;
+export function PageLink({ url, label, onOpen }: { url: string; label: string; onOpen?(): void }) {
+  return <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-review" onClick={onOpen}>{label}<ArrowUpRightIcon aria-hidden className="size-3" /></a>;
 }
 
 function Failure({ text, url, onRetry, isDisabled }: { text: string; url: string; onRetry(): void; isDisabled: boolean }) {

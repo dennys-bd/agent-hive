@@ -28,7 +28,7 @@ test('taplo\'s .gz installs in the distro and runs from its launch path (#1346)'
   const events: EditorInstallEvent[] = [];
   const editors = createEditorMachines({
     local: { home: r.home, downloads: { allowHttp: true }, registries: { npm: `${r.base}/npm`, github: `${r.base}/gh`, goproxy: `${r.base}/go`, openvsx: `${r.base}/ovsx` } },
-    machines: { local: machine, for: () => machine }, check: async () => undefined, onState: (event) => events.push(event),
+    machines: { local: machine, for: () => machine }, check: async () => undefined, onState: (event) => events.push(event), stopServer: async () => undefined,
   });
   const installer = await editors.at(`wsl:${DISTRO}`);
   assert.ok('act' in installer, JSON.stringify(installer));

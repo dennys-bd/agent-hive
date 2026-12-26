@@ -11,7 +11,7 @@ import { fakeLog } from './fakes.js';
 import { SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 
-const AT = Date.parse('2026-12-19T12:00:00.000Z');
+const AT = Date.now(); // a fixed day passes the store's 7 days for an unsent event, and the daemon's boot prunes it
 async function show(home: string, args: string[] = ['show']): Promise<{ code: number; out: string[]; err: string[] }> {
   const out: string[] = [];
   const err: string[] = [];
@@ -40,7 +40,7 @@ test('show prints the status, the id and each payload oldest first, with the dae
   const { code, out } = await show(home);
   assert.equal(code, 0);
   assert.match(out[0] ?? '', /^status: disabled \((no_key|ci|do_not_track)\)$/); // a checkout has no key; this test's own environment may block first
-  assert.deepEqual(out.slice(1), [`installation id: ${installId}`, '2026-12-19T12:00:00.000Z sent {"n":1}', '2026-12-19T12:00:01.000Z pending {"n":2}']);
+  assert.deepEqual(out.slice(1), [`installation id: ${installId}`, `${new Date(AT).toISOString()} sent {"n":1}`, `${new Date(AT + 1_000).toISOString()} pending {"n":2}`]);
 });
 
 test('with a daemon running, the status is the daemon\'s (#761)', async (t) => {

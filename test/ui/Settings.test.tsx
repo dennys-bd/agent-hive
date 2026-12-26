@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AppSection } from '@/components/settings/AppSection';
 import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t, tPlural } from '@/i18n';
-import type { SettingsSection } from '@/lib/settings-sections';
+import type { SettingsSection, SettingsView } from '@/lib/settings-sections';
 import { draftFrom } from '@/lib/settings-form';
 import { fmt } from '@/lib/usage';
 import type { FilterOptions, SettingsInfo, SourceConfig, State, Task } from '../../src/types';
@@ -931,4 +931,22 @@ test('an Escape that a terminal inside the page took does not leave Settings (#1
   target.removeEventListener('keydown', take);
   fireEvent.keyDown(target, { key: 'Escape' });
   expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+test('a later view moves the open page and keeps its unsaved edits; the same view leaves the page where the person went (#1342)', async () => {
+  const user = userEvent.setup();
+  const first = { section: 'app' } as const;
+  const page = (view: SettingsView) => <Settings info={info} view={view} onSaved={vi.fn()} onCancel={vi.fn()} />;
+  const heading = () => screen.getByRole('heading', { level: 1 });
+  const { rerender } = render(page(first));
+  await user.type(screen.getByLabelText(t('settings.terminalFont')), 'x');
+  await open(user, 'rules');
+  rerender(page(first));
+  expect(heading()).toHaveTextContent(t('settings.section.rules'));
+  rerender(page({ section: 'workspaces' }));
+  expect(heading()).toHaveTextContent(t('settings.section.workspaces'));
+  rerender(page({ section: 'flow', source: 'board' })); // by its saved name, as on opening
+  expect(heading()).toHaveTextContent('board');
+  rerender(page({ section: 'app' }));
+  expect(screen.getByLabelText(t('settings.terminalFont'))).toHaveValue('x');
 });

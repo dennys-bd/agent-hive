@@ -5,27 +5,34 @@
 // settings and hooks never load, nor its CLAUDE.md, which the prompt names instead).
 // A Copilot run gets a Copilot home of its own inside the temp folder (#877): a fresh home trusts no folder, so the worktree's hooks never load,
 // and Copilot's session folder goes with the run. Each agent's flags and answer are its runner's.
+// #1333: with a distro's machine the same run happens there, through that machine: its folder, its process and its answer.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AccountEnvDeps, AccountError, accountEnv, refusalLine } from './account-env.js';
-import { AGENTS } from './agents.js';
+import { AGENTS, distroDirs } from './agents.js';
 import { agentDirs } from './agents/command.js';
 import { runners } from './agents/registry.js';
 import { type ExecLookup, resolveExec } from './exec-path.js';
 import { type Process, type Ran, runOn } from './format-run.js';
+import { type Machine, pathsOf } from './machine.js';
+import { isLocal } from './machine-fs.js';
 import { runDetached } from './machine-run.js';
+import { isUnavailable } from './machines.js';
 import { withoutHiveEnv } from './spawn.js';
-import type { AgentId, Workspace } from './types.js';
+import { type AgentId, EDITOR_FILE_MAX, type Workspace } from './types.js';
 
 export const HEADLESS_TIMEOUT_MS = 180_000;
 const SCHEMA_FILE = 'schema.json';
 const ANSWER_FILE = 'answer.txt';
 const FILE_MODE = 0o600; // the schema; the folder's 0700 already keeps the answer this user's
+const DIR_PREFIX = 'hive-headless-';
+const MACHINE_GONE = 'machine unavailable';
 
 // timeoutMs: the run's own (#877); HeadlessDeps.timeoutMs, the tests' override, still wins over it. workspace: the task's (#1049), whose
 // origin picks the GitLab account; only an evaluation passes one, the one headless run in a task's worktree
-export interface HeadlessInput { agent: AgentId; model?: string; prompt: string; schema: object; signal: AbortSignal; cwd?: string; readOnlyTools?: true; mcpConfig?: string; allowedTools?: readonly string[]; outsideRepo?: true; timeoutMs?: number; workspace?: Workspace }
+// machine (#1333): where the run goes, a cwd being a folder there; absent or local, this computer
+export interface HeadlessInput { agent: AgentId; model?: string; prompt: string; schema: object; signal: AbortSignal; cwd?: string; readOnlyTools?: true; mcpConfig?: string; allowedTools?: readonly string[]; outsideRepo?: true; timeoutMs?: number; workspace?: Workspace; machine?: Machine }
 type HeadlessFailure = { failure: string; detail: string };
 export type HeadlessResult = { answer: string } | HeadlessFailure;
 /** `account` is every caller's (#953): the live selection and the credential store. The rest are the tests' seams: the env (a fake CLI first on
@@ -65,33 +72,93 @@ async function headlessAccount(input: Pick<HeadlessInput, 'agent' | 'workspace'>
   }
 }
 
-/** One headless run of `input.agent`. Never leaves its folder behind; throws only when the folder itself cannot be made or written, or when a
- *  provider fails with anything but AccountError. */
-export async function runHeadless(input: HeadlessInput, deps: HeadlessDeps): Promise<HeadlessResult> {
+// Where a run happens (#1333): its folder, its files and its process. processOf's added is what the run adds: the account's env, then the runner's
+interface Place {
+  paths: Machine['paths'];
+  run: Machine['run'];
+  makeDir(): Promise<string>;
+  write(path: string, text: string): Promise<void>;
+  readAnswer(path: string): Promise<string | undefined>; // only Codex writes one
+  remove(dir: string): Promise<void>;
+  processOf(agent: AgentId, args: string[], added: Record<string, string>): Process | HeadlessFailure;
+}
+
+// #877: what the run adds goes over the Hive-free env before the lookup: the child's PATH and Copilot's own home both come from it
+const localPlace = (deps: HeadlessDeps): Place => ({
+  paths: pathsOf(process.platform),
+  run: runDetached,
+  makeDir: () => mkdtemp(join(deps.tmpRoot ?? tmpdir(), DIR_PREFIX)),
+  write: (path, text) => writeFile(path, text, { mode: FILE_MODE }),
+  readAnswer: (path) => readFile(path, 'utf8').catch(() => undefined),
+  remove: (dir) => rm(dir, { recursive: true, force: true }),
+  processOf: (agent, args, added) =>
+    headlessProcess(agent, args, { ...withoutHiveEnv(deps.env ?? process.env), ...added }, { platform: deps.platform ?? process.platform, isFile: deps.isFile }),
+});
+
+// The helper lays the env over its own, so nothing of this computer's crosses. PATH: the folders the agent was looked for in, so one that is
+// only in ~/.local/bin starts and a shim on a Windows drive does not
+function distroPlace({ fs, paths, run, info }: Machine): Place {
+  const { tmpdir: tmp, path, homedir } = info();
+  const PATH = distroDirs(path, homedir).join(':');
+  return {
+    paths, run,
+    makeDir: () => fs.mkdtemp(paths.join(tmp, DIR_PREFIX)),
+    write: (file, text) => fs.writeFile(file, text, { mode: FILE_MODE }),
+    readAnswer: (file) => fs.readFile(file, { maxBytes: EDITOR_FILE_MAX, encoding: 'utf8' }).catch((err: unknown) => {
+      if (isUnavailable(err)) throw err; // a dead link, not a missing file
+      return undefined;
+    }),
+    remove: (dir) => fs.rm(dir, { recursive: true, force: true }).catch(() => undefined), // what the run answered is worth more than its folder
+    processOf: (agent, args, added) => ({ command: AGENTS[agent].command, args, env: { PATH, ...added } }),
+  };
+}
+
+// The run inside its folder. #953: the account's env under the runner's, so the runner's own home (Copilot) stays last
+async function runIn(place: Place, dir: string, input: HeadlessInput, accountVars: Record<string, string>, timeoutMs: number): Promise<HeadlessResult> {
   const runner = runners[input.agent];
+  const { paths } = place;
+  const schema = JSON.stringify(input.schema);
+  const run = {
+    dir, schema, paths, schemaPath: paths.join(dir, SCHEMA_FILE), answerPath: paths.join(dir, ANSWER_FILE), ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.cwd === undefined ? {} : { cwd: input.cwd }), ...(input.readOnlyTools ? { readOnlyTools: true as const } : {}),
+    ...(input.mcpConfig === undefined ? {} : { mcpConfig: input.mcpConfig }), ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
+    ...(input.outsideRepo ? { outsideRepo: true as const } : {}),
+  };
+  await place.write(run.schemaPath, schema);
+  const proc = place.processOf(input.agent, runner.headless(run), { ...accountVars, ...runner.headlessEnv(run) });
+  if ('failure' in proc) return proc;
+  const ran = await runOn(place.run, proc, runner.headlessPrompt(input.prompt, schema), input.cwd ?? dir, timeoutMs, input.signal);
+  if (ran.failure !== undefined) return { failure: ran.failure, detail: detailOf(ran) };
+  const answer = runner.headlessAnswer(ran.stdout?.toString('utf8') ?? '', await place.readAnswer(run.answerPath));
+  return answer === undefined ? { failure: 'no answer', detail: detailOf(ran) } : { answer };
+}
+
+// The folder made, used and removed. Not after an unavailable machine: any call on a distro starts its helper again, so the cleanup would
+// wake one that was shut down. What stays there holds no token
+async function runAt(place: Place, input: HeadlessInput, accountVars: Record<string, string>, timeoutMs: number): Promise<HeadlessResult> {
+  const dir = await place.makeDir();
+  let isGone = false;
+  try {
+    return await runIn(place, dir, input, accountVars, timeoutMs);
+  } catch (err) {
+    isGone = isUnavailable(err);
+    throw err;
+  } finally {
+    if (!isGone) await place.remove(dir);
+  }
+}
+
+/** One headless run of `input.agent`, on input.machine (#1333) or this computer. Leaves its folder behind only on a machine that went away;
+ *  throws only when the folder itself cannot be made or written, or when a provider fails with anything but AccountError. */
+export async function runHeadless(input: HeadlessInput, deps: HeadlessDeps): Promise<HeadlessResult> {
   const account = await headlessAccount(input, deps.account);
   if ('failure' in account) return account;
-  const dir = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), 'hive-headless-'));
+  const timeoutMs = deps.timeoutMs ?? input.timeoutMs ?? HEADLESS_TIMEOUT_MS;
   try {
-    const schema = JSON.stringify(input.schema);
-    const run = {
-      dir, schema, schemaPath: join(dir, SCHEMA_FILE), answerPath: join(dir, ANSWER_FILE), ...(input.model === undefined ? {} : { model: input.model }),
-      ...(input.cwd === undefined ? {} : { cwd: input.cwd }), ...(input.readOnlyTools ? { readOnlyTools: true as const } : {}),
-      ...(input.mcpConfig === undefined ? {} : { mcpConfig: input.mcpConfig }), ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
-      ...(input.outsideRepo ? { outsideRepo: true as const } : {}),
-    };
-    await writeFile(run.schemaPath, schema, { mode: FILE_MODE });
-    // #877: the runner's env over the Hive-free one, before the lookup: the child's PATH and Copilot's own home both come from it; #953: the
-    // account's between them, so the runner's own home (Copilot) stays last
-    const env = { ...withoutHiveEnv(deps.env ?? process.env), ...account.env, ...runner.headlessEnv(run) };
-    const proc = headlessProcess(input.agent, runner.headless(run), env, { platform: deps.platform ?? process.platform, isFile: deps.isFile });
-    if ('failure' in proc) return proc;
-    const ran = await runOn(runDetached, proc, runner.headlessPrompt(input.prompt, schema), input.cwd ?? dir, deps.timeoutMs ?? input.timeoutMs ?? HEADLESS_TIMEOUT_MS, input.signal);
-    if (ran.failure !== undefined) return { failure: ran.failure, detail: detailOf(ran) };
-    const answerFile = await readFile(run.answerPath, 'utf8').catch(() => undefined); // only Codex writes one
-    const answer = runner.headlessAnswer(ran.stdout?.toString('utf8') ?? '', answerFile);
-    return answer === undefined ? { failure: 'no answer', detail: detailOf(ran) } : { answer };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    const place = input.machine === undefined || isLocal(input.machine) ? localPlace(deps) : distroPlace(input.machine);
+    return await runAt(place, input, account.env, timeoutMs);
+  } catch (err) {
+    if (isUnavailable(err)) return { failure: MACHINE_GONE, detail: err.message };
+    throw err;
   }
 }

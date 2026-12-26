@@ -5,7 +5,7 @@ import { onMachineInstall, onMachines } from './machine-events.js';
 import { refusalToast } from './refusal-toast.js';
 import { toast } from './toast.js';
 import {
-  AGENT_IDS, type HostFacts, LOCAL_MACHINE, type MachineId, type MachineInstallEvent, type MachineInstallsAnswer, type MachineInstallState, type MachinesAnswer, type MachinesEvent, type MachineStatus,
+  AGENT_IDS, type HostFacts, LOCAL_MACHINE, type MachineId, type MachineInstallEvent, type MachineInstallsAnswer, type MachineInstallState, type MachineLack, type MachinesAnswer, type MachinesEvent, type MachineStatus,
   type WingetTool, WSL_MACHINE_PREFIX,
 } from '../../types.js';
 import type { WslFacts } from '../../workspace-place.js';
@@ -211,6 +211,10 @@ export function useMachines(): MachinesRead {
   useEffect(() => reader.open(), [reader]);
   return { ...held, ...reader.actions };
 }
+
+/** Git for Windows, when the local machine lacks it (#1342): at any level, since no workspace may use the machine yet. */
+export const gitLack = (machines: readonly MachineStatus[] | undefined): MachineLack | undefined =>
+  machines?.find(({ id }) => id === LOCAL_MACHINE)?.lacks.find(({ what, kind }) => what === 'git' && kind === 'install');
 
 const isAgent = (what: string): boolean => (AGENT_IDS as readonly string[]).includes(what);
 const isBlocking = ({ kind, level }: MachineStatus['lacks'][number], wanted: 'install' | 'login'): boolean => kind === wanted && level === 'blocking';

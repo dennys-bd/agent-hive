@@ -1,11 +1,14 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t } from '@/i18n';
-import type { EditorConfig, EditorInstalls, InstallState, SettingsInfo } from '../../src/types';
+import { emitEditorInstall } from '@/lib/editor-install-events';
+import type { EditorConfig, EditorInstalls, InstallState, MachineId, SettingsInfo } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SERVER_IDS, SHUTDOWN_IDLE_DEFAULT, SYNTAX_IDS } from '../../src/types';
 import { jsonResponse } from '../fakes';
+import { serversOf } from './language-machines-fixtures';
+import { type Answers, answerOf, lack, LOCAL, serve, UBUNTU } from './machines-fixtures';
 
 // Settings › editor (#780): the format on save card over the one editor config, and what a save sends
 const SAVED: EditorConfig = { ...EDITOR_DEFAULTS, languages: { python: { formatters: { ruff: { enabled: false, args: [], workspaces: 'all' } } } } };
@@ -26,13 +29,16 @@ const INSTALLS = {
   syntaxes: Object.fromEntries(SYNTAX_IDS.map((id) => [id, ABSENT])),
 } as EditorInstalls;
 const STATES = [{ id: 'ruff', found: ['hive'] }, { id: 'black', found: [] }];
+let machines: unknown = {};
 const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
   if (url === '/settings/editor/installs') return jsonResponse(INSTALLS);
+  if (url === '/settings/editor/installs?machine=wsl%3ADebian') return jsonResponse({ servers: { ...INSTALLS.servers, pyright: ABSENT } });
   if (url === '/settings/formatters') return jsonResponse(STATES);
+  if (url === '/machines') return jsonResponse(machines);
   return jsonResponse({});
 });
 
-beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
+beforeEach(() => { setLanguage('pt'); machines = {}; vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
 const openEditor = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
@@ -179,4 +185,208 @@ test('a pick in the search while a filter hides the language clears the filter a
   await user.click(within(screen.getByRole('listbox', { name: t('settings.search') })).getByRole('option', { name: /pyright/ }));
   expect(screen.getByRole('searchbox', { name: 'filtrar linguagens' })).toHaveValue('');
   expect(screen.getByRole('option', { name: /^Python/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('on a Windows without WSL or Git the languages card says what installing needs; with Git it does not (#1342)', async () => {
+  const user = userEvent.setup();
+  const without = answerOf([{ ...LOCAL, lacks: [lack('git')] }], { wsl: false, defaultDistro: undefined });
+  machines = without;
+  const { unmount } = render(<Settings info={editorInfo()} onSaved={vi.fn()} />);
+  await openEditor(user);
+  const languages = () => within(screen.getByRole('region', { name: t('settings.languages') }));
+  expect(await languages().findByText('os servidores que vêm do npm e do go precisam do Git for Windows:')).toBeInTheDocument();
+  expect(languages().getByRole('link', { name: 'gitforwindows.org' })).toBeInTheDocument();
+  unmount();
+  machines = { ...without, machines: [LOCAL] };
+  fetchMock.mockClear();
+  render(<Settings info={editorInfo()} onSaved={vi.fn()} />);
+  await openEditor(user);
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/machines/local/installs')).toBe(true)); // read after the machines answered
+  expect(languages().queryByRole('link', { name: 'gitforwindows.org' })).not.toBeInTheDocument();
+});
+
+const DEBIAN = 'wsl:Debian';
+const posted = (): unknown[] => fetchMock.mock.calls.filter(([url, init]) => url === '/settings/editor/installs/server/pyright' && init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
+
+test('opened for a distro no saved workspace uses, the language\'s server has the distro\'s line, with its own state and actions (#1347, #1350)', async () => {
+  const user = userEvent.setup();
+  render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python', machine: DEBIAN }} onSaved={vi.fn()} />);
+  const list = within(screen.getByRole('list', { name: 'pyright em cada máquina' }));
+  await user.click(await list.findByRole('button', { name: 'instalar pyright em Debian' }));
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: DEBIAN, state: { state: 'installing', percent: 40 } }));
+  expect(list.getByText('instalando… 40%')).toBeInTheDocument();
+  await user.click(list.getByRole('button', { name: 'cancelar pyright em Debian' }));
+  act(() => emitEditorInstall({ kind: 'server', id: 'pyright', machine: DEBIAN, state: { state: 'failed', version: '1.2.3', step: 'npm install', log: 'E404' } }));
+  await user.click(list.getByRole('button', { name: 'tentar de novo pyright em Debian' }));
+  await waitFor(() => expect(posted()).toEqual([{ action: 'install', machine: DEBIAN }, { action: 'cancel', machine: DEBIAN }, { action: 'install', machine: DEBIAN }]));
+  expect(list.getByText('instalado · v1.2.3')).toBeInTheDocument(); // this computer's line never moved
+});
+
+test('choosing another language drops the distro\'s line; Settings opened with no machine asks for no distro (#1347)', async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python', machine: DEBIAN }} onSaved={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: 'instalar pyright em Debian' })).toBeInTheDocument();
+  await user.click(screen.getByRole('option', { name: /^Go/ }));
+  await user.click(screen.getByRole('option', { name: /^Python/ }));
+  expect(screen.queryByRole('list', { name: 'pyright em cada máquina' })).not.toBeInTheDocument();
+  unmount();
+  fetchMock.mockClear();
+  render(<Settings info={editorInfo()} view={{ section: 'editor', language: 'python' }} onSaved={vi.fn()} />);
+  expect(await screen.findByText('instalado · v1.2.3')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([url]) => url.includes('machine='))).toEqual([]);
+});
+
+// #1350: the languages card with the workspaces on several machines
+const HERE = 'GET /settings/editor/installs';
+const THERE = `${HERE}?machine=wsl%3AUbuntu-24.04`;
+const DONE: InstallState = { state: 'installed', version: '1.2.3' };
+const infoOn = (...machines: MachineId[]): SettingsInfo => {
+  const info = editorInfo();
+  const [first] = info.config!.comb.workspaces;
+  return { ...info, config: { ...info.config!, comb: { ...info.config!.comb, workspaces: machines.map((machine, at) => ({ ...first, name: `w${at}`, machine })) } } };
+};
+const openOn = (answers: Answers, ...machines: MachineId[]) => {
+  const user = userEvent.setup();
+  const served = serve({ [HERE]: { body: INSTALLS }, [THERE]: { body: { servers: serversOf() } }, 'GET /machines': { body: answerOf([LOCAL, UBUNTU]) }, ...answers });
+  render(<Settings info={infoOn(...machines)} view={{ section: 'editor' }} onSaved={vi.fn()} />); // at once: the workspaces section asks for the machines
+  return { user, ...served };
+};
+const summary = (language: RegExp) => screen.getByRole('option', { name: language });
+
+test('two machines: a line on each, the per-machine hint, and an install that names the distro (#1350)', async () => {
+  const { user, asked, bodies } = openOn({}, 'local', 'wsl:Ubuntu-24.04');
+  await user.click(summary(/^Python/));
+  const list = within(await screen.findByRole('list', { name: 'pyright em cada máquina' }));
+  expect(await list.findByText('instalado · v1.2.3')).toBeInTheDocument();
+  await user.click(await list.findByRole('button', { name: 'instalar pyright em Ubuntu-24.04' }));
+  expect(asked.at(-1)).toBe('POST /settings/editor/installs/server/pyright');
+  expect(bodies.at(-1)).toEqual({ action: 'install', machine: 'wsl:Ubuntu-24.04' });
+  expect(screen.getByText(/um language server se instala em cada máquina/)).toBeInTheDocument();
+  expect(screen.getByText('vscode.python')).toBeInTheDocument();
+});
+
+test('the list says where a server is when the machines differ, and names what it read when one is not (#1350)', async () => {
+  const { user } = openOn({ [THERE]: { body: { servers: serversOf({ gopls: DONE }) } } }, 'local', 'wsl:Ubuntu-24.04');
+  await waitFor(() => expect(summary(/^Python/)).toHaveTextContent('pyright só no Windows'));
+  expect(summary(/^Go/)).toHaveTextContent('gopls só em Ubuntu-24.04');
+  expect(summary(/^Go/)).toHaveTextContent('requer go');
+  expect(within(summary(/^Go/)).getByTitle('gopls só em Ubuntu-24.04')).toBeInTheDocument();
+  expect(summary(/^Rust/)).toHaveTextContent('nada instalado');
+  await user.click(screen.getByRole('radio', { name: 'instaladas' }));
+  expect(summary(/^Go/)).toBeInTheDocument();
+});
+
+test('three machines count, and a stopped one is left out (#1350)', async () => {
+  const debian = `${HERE}?machine=wsl%3ADebian`;
+  const stopped = { status: 409, body: { error: 'x', reason: 'stopped' } };
+  const both = { [THERE]: { body: { servers: serversOf({ pyright: DONE }) } } };
+  openOn({ ...both, [debian]: { body: { servers: serversOf() } } }, 'local', 'wsl:Ubuntu-24.04', 'wsl:Debian');
+  await waitFor(() => expect(summary(/^Python/)).toHaveTextContent('pyright em 2 de 3'));
+  cleanup();
+  openOn({ [THERE]: stopped }, 'local', 'wsl:Ubuntu-24.04');
+  await waitFor(() => expect(summary(/^Rust/)).toHaveTextContent('nada instalado no Windows'));
+  expect(summary(/^Python/)).toHaveTextContent(/pyright$/);
+});
+
+test('one machine draws today\'s rows: this computer, or a distro with its own servers (#1350)', async () => {
+  const local = openOn({}, 'local', 'local');
+  await local.user.click(summary(/^Python/));
+  expect(await screen.findByText('instalado · v1.2.3')).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: /em cada máquina/ })).not.toBeInTheDocument();
+  cleanup();
+  const distro = openOn({ [THERE]: { body: { servers: serversOf({ pyright: { ...DONE, version: '9.9.9' } }) } } }, 'wsl:Ubuntu-24.04');
+  await distro.user.click(summary(/^Python/));
+  expect(await screen.findByText('instalado · v9.9.9')).toBeInTheDocument();
+  expect(screen.getByText(/instalar vale para o Hive todo/)).toBeInTheDocument();
+  await distro.user.click(within(screen.getByRole('region', { name: 'Python' })).getAllByRole('button', { name: 'remover' })[0]);
+  expect(distro.bodies.at(-1)).toEqual({ action: 'remove', machine: 'wsl:Ubuntu-24.04' });
+});
+
+const REFUSED = (reason: string) => ({ status: 409, body: { error: 'x', reason } });
+
+test('a stopped distro is said once above the list; check again reads it, and the line goes when it answers (#1350)', async () => {
+  const answers: Answers = { [THERE]: REFUSED('stopped') };
+  const user = userEvent.setup();
+  const all: Answers = { [HERE]: { body: INSTALLS }, 'GET /machines': { body: answerOf([LOCAL, UBUNTU]) }, ...answers };
+  const { asked } = serve(all);
+  render(<Settings info={infoOn('local', 'wsl:Ubuntu-24.04')} onSaved={vi.fn()} />);
+  await openEditor(user);
+  const text = /Ubuntu-24.04 está parada, então o Hive não sabe quais language servers ela tem: rode wsl -d Ubuntu-24.04 no Windows/;
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  let answer: (reply: { body: unknown }) => void = () => undefined;
+  all[THERE] = new Promise((resolve) => { answer = resolve; });
+  await user.click(screen.getByRole('button', { name: 'verificar de novo' }));
+  const button = screen.getByRole('button', { name: 'verificando…' });
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  expect(button).toHaveFocus();
+  await user.click(button);
+  expect(asked.filter((route) => route === THERE)).toHaveLength(2);
+  expect(asked).not.toContain('POST /tools/check');
+  answer({ body: { servers: serversOf() } });
+  await waitFor(() => expect(screen.queryByText(text)).not.toBeInTheDocument());
+});
+
+test('without Node the banner leads to the machines card; another reason is named (#1350)', async () => {
+  const { user } = openOn({ [THERE]: REFUSED('node_old') }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/falta o Node 24 ou mais novo em Ubuntu-24.04, então o Hive não lê nem instala language servers nela:/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'como instalar' }));
+  expect(screen.getByRole('heading', { level: 1, name: t('settings.section.execution') })).toBeInTheDocument();
+  cleanup();
+  openOn({ [THERE]: REFUSED('helper_failed') }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/não foi possível alcançar Ubuntu-24.04 \(helper_failed\)/)).toBeInTheDocument();
+});
+
+test('a stopped distro that is the only machine keeps today\'s rows under its banner, and claims nothing (#1350)', async () => {
+  const { user } = openOn({ [THERE]: REFUSED('stopped') }, 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/Ubuntu-24.04 está parada/)).toBeInTheDocument();
+  await user.click(summary(/^Rust/));
+  expect(summary(/^Rust/)).toHaveTextContent('—');
+  expect(screen.queryByRole('list', { name: /em cada máquina/ })).not.toBeInTheDocument();
+});
+
+test('a Windows without Git for Windows says so above the list, with install only through winget (#1350)', async () => {
+  const noGit = { ...LOCAL, lacks: [lack('git')] };
+  const GIT = /no Windows, os servidores que vêm do npm e do go precisam do Git for Windows:/;
+  const { user } = openOn({ 'GET /machines': { body: answerOf([noGit, UBUNTU]) } }, 'local', 'wsl:Ubuntu-24.04');
+  const line = within((await screen.findByText(GIT)).closest('p')!);
+  expect(line.getByRole('link', { name: 'gitforwindows.org' })).toHaveAttribute('href', 'https://gitforwindows.org');
+  await user.click(summary(/^Rust/));
+  expect(await screen.findByRole('button', { name: 'instalar rust-analyzer no Windows' })).toBeEnabled(); // it only unpacks (#1349)
+  expect(screen.getByRole('button', { name: 'instalar rust-analyzer em Ubuntu-24.04' })).toBeEnabled();
+  await user.click(summary(/^TypeScript/));
+  expect(await screen.findByRole('button', { name: 'instalar typescript-language-server no Windows' })).toBeDisabled();
+  await user.click(line.getByRole('button', { name: 'instalar' }));
+  expect(screen.getByRole('heading', { level: 1, name: t('settings.section.execution') })).toBeInTheDocument();
+  cleanup();
+  openOn({ 'GET /machines': { body: answerOf([noGit, UBUNTU], { winget: false }) } }, 'local', 'wsl:Ubuntu-24.04');
+  expect(within((await screen.findByText(GIT)).closest('p')!).queryByRole('button')).not.toBeInTheDocument();
+  cleanup();
+  // a git the shell lacks is another page, and the server refuses no install for it
+  const otherGit = { ...LOCAL, lacks: [{ ...lack('git'), url: 'https://git-scm.com' }] };
+  openOn({ 'GET /machines': { body: answerOf([otherGit, UBUNTU]) } }, 'local', 'wsl:Ubuntu-24.04');
+  await waitFor(() => expect(summary(/^Python/)).toHaveTextContent('pyright só no Windows'));
+  expect(screen.queryByText(GIT)).not.toBeInTheDocument();
+});
+
+test('the card with several machines reads in English (#1350)', async () => {
+  setLanguage('en');
+  const { user } = openOn({ [THERE]: REFUSED('stopped') }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText(/Ubuntu-24.04 is stopped, so the Hive does not know which language servers it has: run wsl -d Ubuntu-24.04 on Windows/)).toBeInTheDocument();
+  await user.click(summary(/^Rust/));
+  expect(summary(/^Rust/)).toHaveTextContent('nothing installed on Windows');
+  expect(screen.getByText('distro stopped')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'install rust-analyzer on Windows' })).toBeInTheDocument();
+});
+
+test('one Git line at most: none for a lone Windows with WSL, and without WSL the one that installs it there (#1342, #1350)', async () => {
+  const noGit = { ...LOCAL, lacks: [lack('git')] };
+  const lines = () => screen.queryAllByRole('link', { name: 'gitforwindows.org' });
+  const alone = openOn({ 'GET /machines': { body: answerOf([noGit, UBUNTU]) } }, 'local');
+  await waitFor(() => expect(alone.asked).toContain('GET /machines/local/installs')); // read after the machines answered
+  expect(lines()).toHaveLength(0);
+  cleanup();
+  // a distro still saved after WSL went
+  openOn({ [THERE]: REFUSED('distro_missing'), 'GET /machines': { body: answerOf([noGit], { wsl: false, defaultDistro: undefined }) } }, 'local', 'wsl:Ubuntu-24.04');
+  expect(await screen.findByText('os servidores que vêm do npm e do go precisam do Git for Windows:')).toBeInTheDocument();
+  expect(lines()).toHaveLength(1);
 });

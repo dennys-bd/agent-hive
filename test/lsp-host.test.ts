@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { chmod, copyFile, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { localActivityId } from '../src/activities.js';
 import { createConsoleStore } from '../src/console.js';
-import type { CatalogLoad, SchemaCatalog } from '../src/json-schemas.js';
+import type { SchemaCatalog } from '../src/json-schemas.js';
 import { parseConfig } from '../src/config.js';
 import { editorDir } from '../src/editor-install.js';
 import { createLspHost, type LspHost } from '../src/lsp-host.js';
@@ -13,22 +12,13 @@ import { type Machine, MachineError } from '../src/machine.js';
 import { unavailableMachine } from '../src/machines.js';
 import { serverDef } from '../src/languages.js';
 import { initialState } from '../src/orchestrator.js';
-import { EDITOR_DEFAULTS, type EditorConfig, type ServerId } from '../src/types.js';
+import { EDITOR_DEFAULTS, type EditorConfig, LOCAL_MACHINE, type ServerId } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 import { combConfig, LOCAL_STAGES } from './fakes.js';
 import { withLocal } from './fixtures/work.js';
-import { LSP_STUB, until } from './lsp-helpers.js';
+import { catalog, FakeSocket, LSP_STUB, until } from './lsp-helpers.js';
 import { writeCmdTwin, writeNpmEntry } from './npm-server.js';
 import { type AfterHost, tempDir } from './temp-dir.js';
-
-class FakeSocket extends EventEmitter {
-  readyState = 1;
-  sent: Record<string, unknown>[] = [];
-  closed?: { code: number; reason: string };
-  send(data: string): void { this.sent.push(JSON.parse(data) as Record<string, unknown>); }
-  close(code: number, reason: string): void { if (this.closed) return; this.closed = { code, reason }; this.readyState = 3; this.emit('close'); }
-  fromPage(message: object): void { this.emit('message', Buffer.from(JSON.stringify(message)), false); }
-}
 
 const ACTIVITY = localActivityId('hive');
 
@@ -50,12 +40,6 @@ async function script(path: string, body: string): Promise<void> {
   await writeCmdTwin(path);
 }
 const STUB_SCRIPT = `#!/bin/sh\nexec "${process.execPath}" "${LSP_STUB}" "$@"\n`;
-
-// A catalog that answers every load with `loaded` and counts the loads
-const catalog = (loaded: CatalogLoad): SchemaCatalog & { loads: number } => {
-  const stub = { loads: 0, load: async (): Promise<CatalogLoad> => { stub.loads += 1; return loaded; } };
-  return stub;
-};
 
 // A home with pyright (an npm server: node runs its .bin) and clangd (a GitHub binary) installed as the stub, a workspace at a temp repo
 async function host(t: AfterHost, editor: EditorConfig = EDITOR_DEFAULTS, idleMs = 60_000, env: NodeJS.ProcessEnv = {}, log?: { error(line: string): void }, schemas: SchemaCatalog = catalog({ associations: [] }), machine: Machine = fakeMachine()): Promise<{ lsp: LspHost; store: ReturnType<typeof createConsoleStore>; root: string; home: string }> {
@@ -88,17 +72,6 @@ test('a machine that runs no long-lived process closes the socket as out of scop
   const socket = new FakeSocket();
   await lsp.attach(socket, ACTIVITY, 'pyright', 'pyright-langserver');
   assert.deepEqual([socket.closed, store.channels(), logged], [{ code: 4403, reason: 'no language server on this machine' }, [], []]);
-});
-
-test('a distro closes the socket as out of scope though it runs a process: no start, no console run, no error logged (#1345)', async (t) => {
-  const base = fakeMachine();
-  const started: string[] = [];
-  const machine: Machine = { ...base, id: 'wsl:X', process: (command, args, options) => { started.push(command); return base.process(command, args, options); } };
-  const logged: string[] = [];
-  const { lsp, store } = await host(t, EDITOR_DEFAULTS, 60_000, {}, { error: (line) => logged.push(line) }, catalog({ associations: [] }), machine);
-  const socket = new FakeSocket();
-  await lsp.attach(socket, ACTIVITY, 'pyright', 'pyright-langserver');
-  assert.deepEqual([socket.closed, started, store.channels(), logged], [{ code: 4403, reason: 'no language server on this machine' }, [], [], []]);
 });
 
 test('an unavailable machine closes the socket as out of scope, with no error logged (#932)', async (t) => {
@@ -165,11 +138,13 @@ test('a throw while resolving closes the socket as refused and is logged, never 
   assert.equal(logged.length, 1);
 });
 
-test('removing a server closes its clients as absent (4404), not as an ordinary stop (#780)', async (t) => {
+test('removing a server closes its clients as absent (4404), not as an ordinary stop (#780); another machine\'s removal leaves them (#1347)', async (t) => {
   const { lsp } = await host(t);
   const socket = new FakeSocket();
   await lsp.attach(socket, ACTIVITY, 'pyright', 'pyright-langserver');
-  await lsp.stopServer('pyright');
+  await lsp.stopServer('pyright', 'wsl:X');
+  assert.equal(socket.closed, undefined);
+  await lsp.stopServer('pyright', LOCAL_MACHINE);
   assert.deepEqual(socket.closed, { code: 4404, reason: 'removed' });
 });
 

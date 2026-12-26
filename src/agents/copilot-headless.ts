@@ -1,7 +1,6 @@
 // Copilot's headless runs (#877, node 5 of #608). The prompt on stdin asks for the schema's JSON (Copilot has no schema flag, spike §4), and
 // -s prints the answer alone on stdout. Every run gets a Copilot home of its own in the run's temp folder (headlessEnv); the flags keep the
 // worktree's instructions, the built-in GitHub server and the question form out, and offer the narrowest tool set the run needs
-import { join } from 'node:path';
 import type { HeadlessRun } from './runner.js';
 
 export const HEADLESS_MCP = true; // #474: --additional-mcp-config loads the tester's file
@@ -57,5 +56,5 @@ export const headlessPrompt = (prompt: string, schema: string): string => `${pro
 // A fresh home trusts no folder, so a worktree's repository hooks never load (probes A, B, D), and it holds the session folder Copilot always
 // writes (no --no-session-persistence, spike §4), which goes with the run's folder. COPILOT_ALLOW_ALL exactly "true" would trust the cwd
 // again (`copilot help environment`); empty is off, whatever was inherited. No update check per run, as #873's workers
-export const headlessEnv = ({ dir }: HeadlessRun): Record<string, string> =>
-  ({ COPILOT_HOME: join(dir, HOME_DIR), COPILOT_AUTO_UPDATE: 'false', COPILOT_ALLOW_ALL: '' });
+export const headlessEnv = ({ dir, paths }: HeadlessRun): Record<string, string> =>
+  ({ COPILOT_HOME: paths.join(dir, HOME_DIR), COPILOT_AUTO_UPDATE: 'false', COPILOT_ALLOW_ALL: '' });

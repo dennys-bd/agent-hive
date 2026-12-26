@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '@/App';
+import { runRefusalToast } from '@/components/run-refusal-toast';
 import { setLanguage, t } from '@/i18n';
 import { loadViewState, resetViewState } from '@/lib/view-state';
 import { emitMachineInstall } from '@/lib/machine-events';
@@ -438,4 +439,29 @@ test('an install that ends while Settings is open shows in its row and leaves th
   expect(await screen.findByLabelText(t('settings.agentArgs', { agent: 'copilot' }))).toBeInTheDocument();
   expect(screen.getByLabelText(t('settings.agentArgs', { agent: 'claude' }))).toHaveValue('--verbose');
   expect(setupInfoBox.reload).not.toHaveBeenCalled();
+});
+
+test('a refused terminal\'s toast opens Settings on workspaces, also over an open page, whose unsaved edit stays (#1342)', async () => {
+  const user = userEvent.setup();
+  const machines = answerOf([LOCAL], { wsl: false, defaultDistro: undefined });
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+    new Response(String(input) === '/machines' ? JSON.stringify(machines) : '[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  setupInfoBox.info = savableSetupInfo;
+  stubBridge();
+  currentState = state([], worker());
+  render(<App />);
+  const refuse = (): void => { act(() => runRefusalToast(Object.assign(new Error('o terminal local precisa do Git for Windows: https://gitforwindows.org'), { code: 'machine_needs' }))); };
+  // fireEvent: once the focused element was removed, jsdom gives the next focus the document as relatedTarget, which sonner then tries to focus; a browser gives null
+  const follow = async (): Promise<void> => { fireEvent.click(await screen.findByRole('button', { name: 'instalar em configurações › workspaces' })); };
+  refuse();
+  await follow();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('workspaces');
+  await waitFor(() => expect(screen.queryByText('o terminal local precisa do Git for Windows')).not.toBeInTheDocument());
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  await user.type(screen.getByLabelText(t('settings.terminalFont')), 'x');
+  refuse();
+  await follow();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('workspaces');
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  expect(screen.getByLabelText(t('settings.terminalFont'))).toHaveValue('x');
 });
