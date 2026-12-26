@@ -3,14 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AgentsCard } from '@/components/settings/AgentsCard';
 import { setLanguage, t } from '@/i18n';
+import { emitMachineInstall } from '@/lib/machine-events';
+import { type MachinesRead, useMachines, type WingetJobs } from '@/lib/machines';
 import { draftFrom } from '@/lib/settings-form';
 import { ALL_AGENTS } from '../../src/agents';
-import type { AgentAvailability } from '../../src/types';
+import type { AgentAvailability, MachineStatus } from '../../src/types';
+import { type Answers, answerOf, lack, LOCAL, ONE_MACHINE, readOf, serve, UBUNTU } from './machines-fixtures';
 
 beforeEach(() => setLanguage('pt'));
 const section = (agent: string): HTMLElement => screen.getByRole('group', { name: agent });
-const renderCard = (patch = {}, agents: readonly AgentAvailability[] = ALL_AGENTS, onChange = vi.fn()) =>
-  render(<AgentsCard draft={{ ...draftFrom(undefined), ...patch }} agents={agents} onChange={onChange} onOpenFlow={vi.fn()} />);
+const renderCard = (patch = {}, agents: readonly AgentAvailability[] = ALL_AGENTS, onChange = vi.fn(), read: MachinesRead = ONE_MACHINE, workspaces: { name: string; machine: string }[] = []) =>
+  render(<AgentsCard draft={{ ...draftFrom(undefined), ...patch }} agents={agents} read={read} workspaces={workspaces} onChange={onChange} onOpenFlow={vi.fn()} />);
 
 const FOLDER = '/a/repo';
 const COPILOT_ON = { agentEnabled: { claude: true, codex: true, copilot: true } };
@@ -180,4 +183,147 @@ test('a disabled claude keeps its advanced section inert with its value; a claud
   off.unmount();
   renderCard({}, [{ agent: 'claude', available: false }, { agent: 'codex', available: true }]);
   expect(screen.queryByText(t('settings.agents.advanced'))).not.toBeInTheDocument();
+});
+
+// #1341: where each agent is, on a Windows with WSL. LOCAL has codex alone, UBUNTU claude alone
+const WSL = { wsl: true, defaultDistro: 'Ubuntu-24.04', winget: true };
+const NO_WSL = { wsl: false, winget: true };
+const STOPPED: MachineStatus = { id: 'wsl:Ubuntu-24.04', status: 'stopped', used: true, lacks: [] };
+const argsOf = (agent: string): HTMLElement | null => within(section(agent)).queryByLabelText(t('settings.agentArgs', { agent }));
+const buttonOf = (agent: string, name: string): HTMLElement | null => within(section(agent)).queryByRole('button', { name });
+
+test('with WSL each agent keeps its fields and says where it is and where it is missing, in both languages (#1341)', () => {
+  const copy = { en: ['in Ubuntu-24.04 · missing on Windows', 'on Windows · missing in Ubuntu-24.04'], pt: ['em Ubuntu-24.04 · falta no Windows', 'no Windows · falta em Ubuntu-24.04'] } as const;
+  for (const language of ['en', 'pt'] as const) {
+    setLanguage(language);
+    const { unmount } = renderCard({}, [], vi.fn(), readOf([LOCAL, UBUNTU], WSL));
+    expect(within(section('claude')).getByText(copy[language][0])).toBeInTheDocument();
+    expect(within(section('codex')).getByText(copy[language][1])).toBeInTheDocument();
+    for (const agent of ['claude', 'codex']) expect(argsOf(agent)).toBeInTheDocument();
+    unmount();
+  }
+});
+
+test('an agent on both machines names Windows first, and the distros as one list; disabled, it says that instead (#1341)', () => {
+  setLanguage('en');
+  const debian = { ...UBUNTU, id: 'wsl:Debian' };
+  const both = { ...LOCAL, agents: ALL_AGENTS.map((a) => ({ ...a })) };
+  const { unmount } = renderCard({}, [], vi.fn(), readOf([both, UBUNTU, debian], WSL));
+  expect(within(section('claude')).getByText('on Windows and in Ubuntu-24.04 and Debian')).toBeInTheDocument();
+  unmount();
+  renderCard({ agentEnabled: { claude: true, codex: false, copilot: false } }, [], vi.fn(), readOf([both, UBUNTU], WSL));
+  expect(within(section('codex')).getByText('disabled: stages and sessions do not offer codex')).toBeInTheDocument();
+});
+
+test('an agent on no used machine reads not installed, though an unused Windows has it; with WSL nothing installs here (#1341)', () => {
+  setLanguage('en');
+  renderCard({}, ALL_AGENTS, vi.fn(), readOf([{ ...LOCAL, used: false }, UBUNTU], WSL));
+  expect(section('codex')).toHaveTextContent('not installed · the Hive looks for codex on PATH when it opens');
+  expect(argsOf('codex')).toBeNull();
+  expect(buttonOf('codex', 'install')).toBeNull();
+  expect(within(section('codex')).queryByRole('link')).toBeNull();
+});
+
+test('a stopped distro is named as not checked and never as missing, so the agent keeps its fields (#1341)', () => {
+  setLanguage('en');
+  renderCard({}, [], vi.fn(), readOf([LOCAL, STOPPED], WSL));
+  expect(within(section('claude')).getByText('missing on Windows · Ubuntu-24.04 stopped, not checked')).toBeInTheDocument();
+  expect(argsOf('claude')).toBeInTheDocument();
+});
+
+test('a distro that could not be read is not checked, and is not said to be stopped (#1341)', () => {
+  setLanguage('en');
+  renderCard({}, [], vi.fn(), readOf([LOCAL, { ...STOPPED, status: 'helper_failed' }], WSL));
+  expect(within(section('codex')).getByText('on Windows · Ubuntu-24.04 not checked')).toBeInTheDocument();
+});
+
+test('before the answer an agent of a workspace\'s distro is being checked, after a failed one it is not checked; both keep its fields (#1341)', () => {
+  setLanguage('en');
+  const codexHere: AgentAvailability[] = [{ agent: 'codex', available: true }];
+  const workspaces = [{ name: 'core-api', machine: 'wsl:Ubuntu-24.04' }];
+  const { unmount } = renderCard({}, codexHere, vi.fn(), readOf(undefined), workspaces);
+  expect(within(section('claude')).getByText(t('tour.tools.checking'))).toBeInTheDocument();
+  expect(within(section('codex')).getByText('installed')).toBeInTheDocument();
+  expect(argsOf('claude')).toBeInTheDocument();
+  unmount();
+  renderCard({}, codexHere, vi.fn(), readOf([{ id: 'local', status: 'ready', used: false, lacks: [] }]), workspaces);
+  expect(within(section('claude')).getByText('not checked')).toBeInTheDocument();
+  expect(argsOf('claude')).toBeInTheDocument();
+  expect(screen.queryByText(/Windows|Ubuntu/)).toBeNull();
+});
+
+test('without WSL a missing agent is installed in its row, and a job that ends well turns it into an installed one (#1341)', async () => {
+  setLanguage('en');
+  const facts = { wsl: false, defaultDistro: undefined };
+  const answers: Answers = { 'GET /machines': { body: answerOf([LOCAL], facts) } };
+  const { asked } = serve(answers);
+  function Live() {
+    return <AgentsCard draft={{ ...draftFrom(undefined), ...COPILOT_ON }} agents={[]} read={useMachines()} onChange={vi.fn()} onOpenFlow={vi.fn()} />;
+  }
+  render(<Live />);
+  await userEvent.setup().click(await within(section('copilot')).findByRole('button', { name: 'install' }));
+  expect(asked).toContain('POST /machines/local/installs/copilot');
+  expect(within(section('copilot')).getByRole('status')).toHaveTextContent('installing through winget…');
+  expect(section('copilot')).not.toHaveTextContent('not installed');
+  expect(buttonOf('copilot', 'cancel')).toHaveFocus();
+  expect(buttonOf('claude', 'install')).toBeDisabled(); // the server runs one job at a time
+  answers['GET /machines'] = { body: answerOf([{ ...LOCAL, agents: ALL_AGENTS.map((a) => ({ ...a })), lacks: [] }], facts) };
+  act(() => emitMachineInstall({ machine: 'local', tool: 'copilot', state: { state: 'done', found: true } }));
+  expect(await within(section('copilot')).findByText('installed')).toBeInTheDocument();
+  expect(argsOf('copilot')).toBeInTheDocument();
+});
+
+test('cancel takes one press, and can be pressed again when its request failed (#1341)', async () => {
+  setLanguage('en');
+  const user = userEvent.setup();
+  let settle: (isCancelled: boolean) => void = () => undefined;
+  const cancel = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve; }));
+  renderCard({}, [], vi.fn(), readOf([LOCAL], NO_WSL, { jobs: { copilot: { state: 'running' } }, cancel }));
+  await user.click(buttonOf('copilot', 'cancel')!);
+  expect(cancel).toHaveBeenCalledWith('copilot');
+  expect(buttonOf('copilot', 'cancel')).toBeDisabled();
+  await act(async () => settle(false));
+  expect(buttonOf('copilot', 'cancel')).toBeEnabled();
+});
+
+test.each<[string, WingetJobs, string]>([
+  ['failed', { claude: { state: 'failed', exitCode: 5, lines: ['secret detail'] } }, 'winget stopped before it finished: try again, or use the install page'],
+  ['done and not found', { claude: { state: 'done', found: false } }, 'winget finished, but the Hive does not find claude: try again, or use the install page'],
+])('an install that %s says so in place of the hint, with the agent\'s page and install beside it (#1341)', async (_name, jobs, text) => {
+  setLanguage('en');
+  const install = vi.fn();
+  renderCard({}, [], vi.fn(), readOf([LOCAL], NO_WSL, { jobs, install }));
+  const alert = within(section('claude')).getByRole('alert');
+  expect(alert).toHaveTextContent(`${text} · it is the default agent: make another one the default`);
+  expect(alert).not.toHaveTextContent('secret detail');
+  expect(within(alert).getByRole('link', { name: 'install page' })).toHaveAttribute('href', 'https://example.com/claude');
+  expect(section('claude')).not.toHaveTextContent('not installed');
+  await userEvent.setup().click(buttonOf('claude', 'install')!);
+  expect(install).toHaveBeenCalledWith('claude');
+});
+
+test('with no winget only the agent\'s page is left, whatever the last job said; with no Git for Windows the hint says so (#1341)', () => {
+  setLanguage('en');
+  const jobs: WingetJobs = { copilot: { state: 'failed', exitCode: 1, lines: [] } };
+  const { unmount } = renderCard({}, [], vi.fn(), readOf([LOCAL], { wsl: false, winget: false }, { jobs }));
+  expect(within(section('copilot')).getByRole('link', { name: 'install page' })).toHaveAttribute('href', 'https://example.com/copilot');
+  expect(buttonOf('copilot', 'install')).toBeNull();
+  expect(within(section('copilot')).queryByRole('alert')).toBeNull();
+  expect(section('copilot')).not.toHaveTextContent('Git for Windows');
+  unmount();
+  renderCard({}, [], vi.fn(), readOf([{ ...LOCAL, lacks: [lack('git', 'blocking'), ...LOCAL.lacks] }], NO_WSL));
+  expect(section('copilot')).toHaveTextContent('not installed · the Hive looks for copilot on PATH when it opens · it also needs Git for Windows');
+  expect(section('claude')).toHaveTextContent('it also needs Git for Windows · it is the default agent: make another one the default');
+  expect(within(section('copilot')).queryByRole('link')).toBeNull();
+  expect(within(section('copilot')).getByRole('switch')).toBeDisabled();
+});
+
+test('off Windows a missing agent has no install and no page, and no machine is named (#1341)', () => {
+  setLanguage('en');
+  renderCard({}, [], vi.fn(), readOf([LOCAL]));
+  expect(within(section('codex')).getByText('installed')).toBeInTheDocument();
+  expect(section('copilot')).toHaveTextContent('not installed · the Hive looks for copilot on PATH when it opens');
+  expect(screen.queryByRole('button', { name: 'install' })).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByText(/Windows/)).toBeNull();
 });

@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { MachinesRead } from '../../src/ui/lib/machines';
 import type { HostFacts, MachineLack, MachinesAnswer, MachineStatus } from '../../src/types';
 
 /** What the machine routes answer, for the tests of useMachines and of the machines card (#1340). */
@@ -38,3 +39,10 @@ export function serve(answers: Answers): { asked: string[]; bodies: unknown[] } 
   }));
   return { asked, bodies };
 }
+
+/** A read as useMachines holds it, for a card that takes one (#1341). machines undefined: before the first answer. */
+export const readOf = (machines: readonly MachineStatus[] | undefined, host: HostFacts = {}, rest: Partial<MachinesRead> = {}): MachinesRead => ({
+  machines, host, facts: undefined, jobs: {}, check: async () => undefined, recheck: async () => undefined, reload: async () => undefined, install: () => undefined, cancel: async () => true, ...rest,
+});
+/** One machine with no facts, as off Windows: the agents are the ones the card is given. */
+export const ONE_MACHINE = readOf([{ id: 'local', status: 'ready', used: true, lacks: [] }]);

@@ -82,7 +82,7 @@ export function ExecutionSection({ draft, agents, launchWorkspace, savedAccounts
   return (
     <>
       <MachinesCard read={machines} workspaces={savedWorkspaces} terminalFont={draft.terminalFont} />
-      <AgentsCard draft={draft} agents={agents} launchWorkspace={launchWorkspace} onChange={onChange} onOpenFlow={onOpenFlow} />
+      <AgentsCard draft={draft} agents={agents} read={machines} workspaces={savedWorkspaces} launchWorkspace={launchWorkspace} onChange={onChange} onOpenFlow={onOpenFlow} />
       <AccountsCard draft={draft} saved={savedAccounts} gitlabHosts={savedGitlabHosts} onChange={onChange} onOpenFlow={onOpenFlow} />
       <SessionsGroup draft={draft} onChange={onChange} />
       <SettingsGroup title="settings.group.branches" hint="settings.group.branches.hint">

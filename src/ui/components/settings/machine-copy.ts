@@ -7,7 +7,7 @@ import { LOCAL_MACHINE, type MachineId, type MachineLack } from '../../../types.
 
 const JOIN = ' · ';
 const FORGE: Partial<Record<MachineLack['what'], string>> = { gh: 'GitHub', glab: 'GitLab' };
-const listOf = (names: readonly string[]): string => new Intl.ListFormat(LOCALE[currentLanguage()], { type: 'conjunction' }).format(names);
+export const listOf = (names: readonly string[]): string => new Intl.ListFormat(LOCALE[currentLanguage()], { type: 'conjunction' }).format(names);
 
 export const machineName = (id: MachineId): string => (id === LOCAL_MACHINE ? 'Windows' : distroOf(id));
 
