@@ -9,7 +9,7 @@ import type { AgentId, HiveEvent, Worker } from '../src/types.js';
 import { fakeLog } from './fakes.js';
 
 const RUN = 'W1';
-// Claude Code 2.1.334's folder-trust screen as its renderer draws it, split so the first phrase crosses the chunks: "No, exit" comes first,
+// Claude Code 2.1.334's folder-trust screen as its renderer draws it, split inside its question: "No, exit" comes first,
 // under the cursor, so Enter alone would leave
 const TRUST_CHUNKS = [
   '\x1b[2J\x1b[1;1H\x1b[1mQuick safety check:\x1b[0m Is this a project you created or one you ',
@@ -17,6 +17,11 @@ const TRUST_CHUNKS = [
 ];
 // An older layout, with "Yes" first under the cursor
 const YES_FIRST = 'Is this a project you created or one you trust?\r\n\x1b[36m\u276f 1. Yes, I trust this folder\x1b[0m\r\n  2. No, exit\r\n';
+// Claude Code 2.1.358's, captured from the binary in a pty (only the folder's path changed), split between its two options
+const REWORDED_CHUNKS = [
+  '\x1b7\x1b[r\x1b8\x1b[?25h\x1b[?25l\x1b[?2004h\x1b[?2031h\x1b[?1004h\r\r\n\x1b[38;5;220m\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\x1b[m\r\r\n \x1b[38;5;220;1mTrust this folder?\x1b[m\r\r\n\r\n \x1b[1m/h/benchmark/e1/clone\x1b[m\r\r\n\r\n Files here can run code without asking. \x1b]8;id=tq3bj3;https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust\x07\x1b[38;5;248mLearn more: https://code.claude.com/docs/en/permissions\x1b]8;;\x07\x1b[m\r\r\n\r\n \x1b[38;5;153m\u276f \x1b[4GNo, exit',
+  '\x1b[m\r\r\n   Yes, I trust this folder\r\r\n\r\n \x1b[38;5;248menter to confirm \u00b7 \x1b[21Gesc to cancel\x1b[m\r\r\n\x1b[2G\x1b[4A\x1b[>0q\x1b[?u\x1b]7501;?\x07\x1b[c\x1b[c',
+];
 const PICK_YES = ['\x1b[B', '\r'];
 const SIGN_OF_LIFE = '2026-12-01T10:00:00.000Z';
 
@@ -94,13 +99,24 @@ function rig(agent: AgentId = 'claude', flavour: (typeof FLAVOURS)[number] = POS
   };
 }
 
+test('the trust screen Claude Code 2.1.358 reworded is answered with Down then Enter once both its options are drawn', () => {
+  const r = rig();
+  watchStartup(r.deps, r.run);
+  r.emit(REWORDED_CHUNKS[0]);
+  r.tick();
+  assert.deepEqual(r.writes, [], 'one option so far');
+  r.emit(REWORDED_CHUNKS[1]);
+  r.tick();
+  assert.deepEqual(r.writes, PICK_YES);
+});
+
 test('a Claude run whose screen shows the trust prompt, in two chunks with escapes, gets Down then Enter once the output settles; later output with the same words writes nothing (#1083)', () => {
   for (const flavour of FLAVOURS) {
     const r = rig('claude', flavour);
     watchStartup(r.deps, r.run);
     r.emit(TRUST_CHUNKS[0]);
     r.tick();
-    assert.deepEqual(r.writes, [], `${flavour.name}: one phrase so far`);
+    assert.deepEqual(r.writes, [], `${flavour.name}: no option so far`);
     r.emit(TRUST_CHUNKS[1]);
     assert.deepEqual(r.writes, [], `${flavour.name}: nothing while the screen may still be drawing`);
     r.tick();
@@ -202,7 +218,7 @@ test('a Codex or Copilot run is never answered (#1083)', () => {
 test('output with only one of the two phrases is not answered (#1083)', () => {
   const first = rig();
   watchStartup(first.deps, first.run);
-  first.emit('Is this a project you created or one you trust?\r\n');
+  first.emit('No, exit\r\n');
   first.tick();
   const second = rig();
   watchStartup(second.deps, second.run);
@@ -214,7 +230,7 @@ test('output with only one of the two phrases is not answered (#1083)', () => {
 test('only the last SCREEN_TAIL_CHARS of the output are matched: a phrase that scrolled out of the tail no longer counts (#1083)', () => {
   const r = rig();
   watchStartup(r.deps, r.run);
-  r.emit('Is this a project you created or one you trust?');
+  r.emit('No, exit');
   r.tick();
   r.emit('x'.repeat(SCREEN_TAIL_CHARS));
   r.tick();

@@ -9,8 +9,9 @@ import type { AgentId, Effect, HiveEvent, Worker } from '../types.js';
 import { runClone } from './git.js';
 import type { RunMode } from './run-mode.js';
 
-/** Both must appear: one alone could be any output that quotes the prompt. */
-export const TRUST_SCREEN_PHRASES = ['Is this a project you created or one you trust', 'trust this folder'] as const;
+/** The screen's two options, not its question: 2.1.358 reworded the question and kept them. Both must appear: one alone could be any output
+ *  that quotes the prompt. */
+export const TRUST_SCREEN_PHRASES = ['No, exit', 'Yes, I trust this folder'] as const;
 export const STARTUP_LIVENESS_MS = 5 * 60_000;
 export const SCREEN_TAIL_CHARS = 16 * 1024;
 // A key sent while the screen still draws is lost: the answer waits until the output has been quiet this long
