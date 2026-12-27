@@ -22,6 +22,11 @@ const REWORDED_CHUNKS = [
   '\x1b7\x1b[r\x1b8\x1b[?25h\x1b[?25l\x1b[?2004h\x1b[?2031h\x1b[?1004h\r\r\n\x1b[38;5;220m\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\x1b[m\r\r\n \x1b[38;5;220;1mTrust this folder?\x1b[m\r\r\n\r\n \x1b[1m/h/benchmark/e1/clone\x1b[m\r\r\n\r\n Files here can run code without asking. \x1b]8;id=tq3bj3;https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust\x07\x1b[38;5;248mLearn more: https://code.claude.com/docs/en/permissions\x1b]8;;\x07\x1b[m\r\r\n\r\n \x1b[38;5;153m\u276f \x1b[4GNo, exit',
   '\x1b[m\r\r\n   Yes, I trust this folder\r\r\n\r\n \x1b[38;5;248menter to confirm \u00b7 \x1b[21Gesc to cancel\x1b[m\r\r\n\x1b[2G\x1b[4A\x1b[>0q\x1b[?u\x1b]7501;?\x07\x1b[c\x1b[c',
 ];
+// The same version's in a git worktree with a run's flags, captured the same way: it asks about the repository
+const REPOSITORY_CHUNKS = [
+  '\x1b7\x1b[r\x1b8\x1b[?25h\x1b[?25l\x1b[?2004h\x1b[?2031h\x1b[?1004h\r\r\n\x1b[38;5;220m\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\x1b[m\r\r\n \x1b[38;5;220;1mTrust this repository?\x1b[m\r\r\n\r\n \x1b[1m/h/benchmark/e1/clone\x1b[m\r\r\n\r\n Files here can run code without asking. \x1b]8;id=tq3bj3;https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust\x07\x1b[38;5;248mLearn more: https://code.claude.com/docs/en/permissions\x1b]8;;\x07\x1b[m\r\r\n\r\n \x1b[38;5;153m\u276f \x1b[4GNo, exit',
+  '\x1b[m\r\r\n   Yes, I trust this repository\r\r\n\r\n \x1b[38;5;248menter to confirm \u00b7 \x1b[21Gesc to cancel\x1b[m\r\r\n\x1b[2G\x1b[4A\x1b[>0q\x1b[?u\x1b]7501;?\x07\x1b[c\x1b[c',
+];
 const PICK_YES = ['\x1b[B', '\r'];
 const SIGN_OF_LIFE = '2026-12-01T10:00:00.000Z';
 
@@ -99,15 +104,17 @@ function rig(agent: AgentId = 'claude', flavour: (typeof FLAVOURS)[number] = POS
   };
 }
 
-test('the trust screen Claude Code 2.1.358 reworded is answered with Down then Enter once both its options are drawn', () => {
-  const r = rig();
-  watchStartup(r.deps, r.run);
-  r.emit(REWORDED_CHUNKS[0]);
-  r.tick();
-  assert.deepEqual(r.writes, [], 'one option so far');
-  r.emit(REWORDED_CHUNKS[1]);
-  r.tick();
-  assert.deepEqual(r.writes, PICK_YES);
+test('the trust screens Claude Code 2.1.358 reworded, a folder\'s and a worktree\'s, are answered with Down then Enter once both options are drawn', () => {
+  for (const [name, chunks] of [['folder', REWORDED_CHUNKS], ['repository', REPOSITORY_CHUNKS]] as const) {
+    const r = rig();
+    watchStartup(r.deps, r.run);
+    r.emit(chunks[0]);
+    r.tick();
+    assert.deepEqual(r.writes, [], `${name}: one option so far`);
+    r.emit(chunks[1]);
+    r.tick();
+    assert.deepEqual(r.writes, PICK_YES, name);
+  }
 });
 
 test('a Claude run whose screen shows the trust prompt, in two chunks with escapes, gets Down then Enter once the output settles; later output with the same words writes nothing (#1083)', () => {
