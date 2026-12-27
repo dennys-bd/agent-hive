@@ -9,9 +9,11 @@ import type { AgentId, Effect, HiveEvent, Worker } from '../types.js';
 import { runClone } from './git.js';
 import type { RunMode } from './run-mode.js';
 
-/** The screen's two options, not its question: 2.1.358 reworded the question and kept them. Both must appear: one alone could be any output
- *  that quotes the prompt. */
-export const TRUST_SCREEN_PHRASES = ['No, exit', 'Yes, I trust this folder'] as const;
+const NO = 'No, exit';
+const YES = 'Yes, I trust this'; // "folder", or "repository" in a git worktree, where every worker of a run starts (2.1.358)
+/** The screen's two options, not its question, which 2.1.358 reworded. Both must appear: one alone could be any output that quotes the
+ *  prompt. */
+export const TRUST_SCREEN_PHRASES = [NO, YES] as const;
 export const STARTUP_LIVENESS_MS = 5 * 60_000;
 export const SCREEN_TAIL_CHARS = 16 * 1024;
 // A key sent while the screen still draws is lost: the answer waits until the output has been quiet this long
@@ -27,12 +29,12 @@ export const isTrustScreen = (plain: string): boolean => {
   return TRUST_SCREEN_PHRASES.every((phrase) => words.includes(phrase));
 };
 
-/** The keys that pick "Yes, I trust this folder": Claude Code 2.1.334 lists "No, exit" first, under the cursor, so Enter alone would leave.
+/** The keys that pick "Yes": Claude Code 2.1.334 lists "No, exit" first, under the cursor, so Enter alone would leave.
  *  The last render counts, since the tail may hold an older one. */
 export const trustKeys = (plain: string): string[] => {
   const words = plain.replace(/\s+/g, ' ');
-  const no = words.lastIndexOf('No, exit');
-  return no !== -1 && no < words.lastIndexOf('trust this folder') ? [DOWN, ENTER] : [ENTER];
+  const no = words.lastIndexOf(NO);
+  return no !== -1 && no < words.lastIndexOf(YES) ? [DOWN, ENTER] : [ENTER];
 };
 
 export type SetTimer = (fire: () => void, ms: number) => () => void;
