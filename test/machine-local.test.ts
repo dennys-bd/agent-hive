@@ -14,6 +14,7 @@ import { localDeps as deps, fakeMachine as fakeLocal, machineWith } from './fake
 import { fakeMachine } from './fakes.js';
 import { assertMode, NO_POSIX_FAULTS } from './posix-only.js';
 import { tempDir } from './temp-dir.js';
+import { NO_FILE_EVENTS } from './no-sandbox.js';
 
 test('fs.readFile refuses a file over maxBytes with too_large, and answers one at the cap whole, as bytes or as text (#158)', async (t) => {
   const dir = await tempDir(t, 'machine-');
@@ -203,7 +204,7 @@ function writeUntil(file: string, heard: Promise<void>): Promise<boolean> {
   });
 }
 
-test('the local machine\'s watch reports a file written under the watched folder, and nothing after close() (#935)', async (t) => {
+test('the local machine\'s watch reports a file written under the watched folder, and nothing after close() (#935)', { skip: NO_FILE_EVENTS }, async (t) => {
   const dir = await tempDir(t, 'watch-');
   const machine = createLocalMachine(deps());
   const first = hearing('a.txt');

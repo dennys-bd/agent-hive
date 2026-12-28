@@ -6,6 +6,7 @@ import { nodePtySpawn } from '../src/pty-spawn.js';
 import type { TerminalSize } from '../src/terminal-wire.js';
 import { fakePtys } from './fakes.js';
 import { NO_SIGWINCH } from './posix-only.js';
+import { NO_PTY } from './no-sandbox.js';
 
 const GRID = { cols: 100, rows: 30 };
 const WAIT_MS = 10_000;
@@ -21,7 +22,7 @@ async function until(read: () => string, marker: string): Promise<void> {
   }
 }
 
-test('a redraw asked at the pty\'s own grid reaches a real node program as a resize event, which it only sees if the pty stays off size for a while (#1216)', { skip: NO_SIGWINCH, timeout: 30_000 }, async (t) => {
+test('a redraw asked at the pty\'s own grid reaches a real node program as a resize event, which it only sees if the pty stays off size for a while (#1216)', { skip: NO_SIGWINCH || NO_PTY, timeout: 30_000 }, async (t) => {
   const host = createPtyHost(nodePtySpawn);
   host.spawn('P1', [process.execPath, '-e', `${PROGRAM} setInterval(() => {}, 1000)`], process.cwd(), { ...process.env }, undefined, GRID);
   t.after(() => { host.kill('P1'); });

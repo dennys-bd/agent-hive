@@ -14,6 +14,7 @@ import type { HeadlessInput, HeadlessResult } from '../../src/headless-run.js';
 import type { BenchEvaluation, BenchScenario, BenchSeed } from '../../src/types.js';
 import { tempDir } from '../temp-dir.js';
 import { experiment, run } from './fixtures.js';
+import { NO_SHORT_TMP } from '../no-sandbox.js';
 
 const TOKEN = 'tok1a';
 const BRANCH = `neutral/${TOKEN}`;
@@ -102,7 +103,7 @@ function depsOf(folder: string, exec: Run, headless: EvaluateDeps['headless'], o
 
 const removed = (calls: { line: string }[], home: string): boolean => calls.some((c) => c.line === `git worktree remove --force ${join(home, 'eval', 'worktree')}`);
 
-test('evaluateRun reviews, walks and judges the run branch: one result per collector, per scenario over the walks and per rubric line; every file written, the worktree removed (#474)', async (t) => {
+test('evaluateRun reviews, walks and judges the run branch: one result per collector, per scenario over the walks and per rubric line; every file written, the worktree removed (#474)', { skip: NO_SHORT_TMP }, async (t) => {
   const { folder, home, ctx } = await setup(t);
   const git = fakeGit();
   const agents = fakeAgents();
@@ -132,7 +133,7 @@ test('evaluateRun reviews, walks and judges the run branch: one result per colle
   assert.ok(git.calls.some((c) => c.line === `git worktree add --detach ${join(evalDir, 'worktree')} origin/${BRANCH}` && c.cwd === join(folder, 'clone')));
 });
 
-test('a failing collector is error with its reason and the other collectors and the judge go on (#474)', async (t) => {
+test('a failing collector is error with its reason and the other collectors and the judge go on (#474)', { skip: NO_SHORT_TMP }, async (t) => {
   const { folder, ctx } = await setup(t);
   const evaluation = await evaluateRun(ctx, depsOf(folder, fakeGit().exec, fakeAgents({ collectorFails: true }).headless).deps);
   assert.deepEqual(evaluation?.collectors.map((c) => [c.status, c.summary]), [['error', 'timed out after 1200000 ms'], ['warn', '1 findings']]);
@@ -202,7 +203,7 @@ test('an aborted signal stops the remaining steps and still removes the worktree
   assert.ok(removed(git.calls, home));
 });
 
-test('a judge that fails answers undefined, writes no judge.json and still removes the worktree (#474)', async (t) => {
+test('a judge that fails answers undefined, writes no judge.json and still removes the worktree (#474)', { skip: NO_SHORT_TMP }, async (t) => {
   const { folder, home, ctx } = await setup(t);
   const git = fakeGit();
   const d = depsOf(folder, git.exec, fakeAgents({ judge: { failure: 'timed out after 1200000 ms', detail: 'evidence' } }).headless);
@@ -222,7 +223,7 @@ test('with dynamic off there is no scenario, no tester and no sample (#474)', as
   assert.deepEqual([d.spawned.length, d.chromiumAsked(), agents.inputs.filter((i) => i.schema === TESTER_SCHEMA).length], [0, 0, 0]);
 });
 
-test("with a test command the suite runs first, alone, in the eval worktree; its outcome is the evaluation's tests, tests.log and the bundle's tests.json (#1100)", async (t) => {
+test("with a test command the suite runs first, alone, in the eval worktree; its outcome is the evaluation's tests, tests.log and the bundle's tests.json (#1100)", { skip: NO_SHORT_TMP }, async (t) => {
   const { folder, home, ctx } = await setup(t, {}, TESTS);
   const agents = fakeAgents();
   const d = depsOf(folder, fakeGit().exec, agents.headless);
@@ -243,7 +244,7 @@ test("with a test command the suite runs first, alone, in the eval worktree; its
   assert.equal(d.lines.some((l) => l.includes('pnpm test')), false, 'no command line in the log');
 });
 
-test('a failing suite is red with its exit code; a seed with no test command runs none and a re-evaluation leaves no tests.log (#1100)', async (t) => {
+test('a failing suite is red with its exit code; a seed with no test command runs none and a re-evaluation leaves no tests.log (#1100)', { skip: NO_SHORT_TMP }, async (t) => {
   const failing = await setup(t, {}, TESTS);
   const red = await evaluateRun(failing.ctx, depsOf(failing.folder, fakeGit().exec, fakeAgents().headless, { testsExit: 1 }).deps);
   assert.deepEqual(red?.tests, { passed: false, exitCode: 1, tail: '12 passed' });
@@ -268,7 +269,7 @@ test('a run with no run branch has a red suite when the seed has a test command,
   assert.equal('tests' in none, false);
 });
 
-test('a run diff past PATCH_MAX reaches the judge whole in diff.patch, the collectors and the prompt cut, the judge\'s cut pointing at diff.patch (#1117)', async (t) => {
+test('a run diff past PATCH_MAX reaches the judge whole in diff.patch, the collectors and the prompt cut, the judge\'s cut pointing at diff.patch (#1117)', { skip: NO_SHORT_TMP }, async (t) => {
   const { folder, home, ctx } = await setup(t);
   const diff = Array.from({ length: 30 }, (_, i) => `diff --git a/f${i}.ts b/f${i}.ts\n+${'x'.repeat(4_000)}\n`).join('');
   const agents = fakeAgents();

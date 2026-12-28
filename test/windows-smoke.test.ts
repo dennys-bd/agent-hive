@@ -16,6 +16,7 @@ import { killQuietly } from './daemon-boot.js';
 import { HOST_PATHS } from './fake-machine.js';
 import { combConfig } from './fakes.js';
 import { tempDir } from './temp-dir.js';
+import { NO_PTY } from './no-sandbox.js';
 
 // The daemon smoke of the Windows lane (#653): the compiled run.js booted as a real process on a home built from nothing, a task whose only
 // stage runs one command in its worktree, the single-instance refusal, the stop, and a reboot on the freed home. No token, no agent.
@@ -130,7 +131,7 @@ async function runStage(d: Daemon): Promise<{ output: string; activity: Activity
   });
 }
 
-test('the daemon boots, runs a stage command in a task worktree, refuses a second instance, stops cleanly and boots again on the freed home (#653)', async (t) => {
+test('the daemon boots, runs a stage command in a task worktree, refuses a second instance, stops cleanly and boots again on the freed home (#653)', { skip: NO_PTY }, async (t) => {
   const { home, cwdFile } = await fixtureHome(t);
   const first = await boot(t, home);
 

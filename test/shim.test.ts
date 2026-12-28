@@ -18,6 +18,7 @@ import { SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 import { assertMode, MSYS_TTY } from './posix-only.js';
 import { HOST_PATHS } from './fake-machine.js';
+import { NO_PTY } from './no-sandbox.js';
 
 const run = promisify(execFile);
 // #876: the shim in a pty of its own, as inTerminal (test/command-shim-rig.ts) runs the command shim: its stdin is a terminal, as in a Hive one
@@ -331,14 +332,14 @@ test('a copilot whose stdin is a pipe (a headless prompt, spike §4) runs the re
   assert.deepEqual(hive.seen, []);
 });
 
-test('a copilot typed in a terminal registers, runs the real copilot with the Hive\'s args before the user\'s, then reports its exit (#876)', { skip: MSYS_TTY }, async (t) => {
+test('a copilot typed in a terminal registers, runs the real copilot with the Hive\'s args before the user\'s, then reports its exit (#876)', { skip: MSYS_TTY || NO_PTY }, async (t) => {
   const hive = await fakeHive(t, { status: 200, body: answer(['--session-id', 'S1'], ['COPILOT_AUTO_UPDATE=false']) });
   const copilot = await shimmed(t, hive.port, {}, AGENTS.copilot, true);
   assert.deepEqual(await copilot('-i', 'a prompt'), [`pty=${RUN_ID}`, '--session-id', 'S1', '-i', 'a prompt']);
   assert.deepEqual([hive.seen.map((s) => s.url), hive.args, hive.forms[0]?.agent], [['/hooks/terminals/T1/session', '/hooks/exit'], [['-i', 'a prompt']], 'copilot']);
 });
 
-test('in a terminal too, copilot --connect and every copilot passthrough flag and subcommand run as typed, unregistered (#876)', { skip: MSYS_TTY }, async (t) => {
+test('in a terminal too, copilot --connect and every copilot passthrough flag and subcommand run as typed, unregistered (#876)', { skip: MSYS_TTY || NO_PTY }, async (t) => {
   const hive = await fakeHive(t, { status: 200, body: answer(['--session-id', 'S1']) });
   const copilot = await shimmed(t, hive.port, {}, AGENTS.copilot, true);
   const typed = [['--connect', 'x'], ['--connect=x'], ...AGENTS.copilot.subcommands.map((word) => [word, 'x']), ...AGENTS.copilot.shimFlags.map((flag) => ['-i', 'a prompt', flag])];

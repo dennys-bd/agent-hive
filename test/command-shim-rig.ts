@@ -23,7 +23,9 @@ export const RELEASE = '/hooks/semaphores/release';
 export const FAKE_EXIT = 7;
 export const REFUSED_EXIT = 75;
 export const SHIM_TIMEOUT_MS = 10_000;
-export const NO_ANSWER_MS = 3_000; // the shim's -m 2, plus the binary's own run
+// The shim's -m 2 plus the starts of sh, curl and the binary, which a loaded machine stretches past 2 s more. Under SHIM_TIMEOUT_MS, where a
+// shim that waits for good is killed
+export const NO_ANSWER_MS = 8_000;
 
 // The real binary the shim finds: each arg on a line, then its stdin, a mark that it ended, and exit 7. With FAKE_PID_FILE: its pid there
 // and a long sleep, for a signal to end

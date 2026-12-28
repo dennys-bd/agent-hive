@@ -87,7 +87,9 @@ export const ensureDaemon = async (home) => answer('ensureDaemon', home);
 export const stopDaemon = async (home) => answer('stopDaemon', home);
 `;
 
-/** A package tree with the script and a fake dist (main.js + daemon.js + login.js, the real home.js); `withElectron` adds a fake electron package resolving to node. */
+/** A package tree with the script and a fake dist (main.js + daemon.js + login.js, the real home.js); `withElectron` adds a fake electron package resolving to node.
+ * Without it the package is there and fails to load: a tree with none at all would let Node look above it, and a `node_modules` left in the
+ * temp folder answers with the real Electron, which this test would then open. */
 async function setupRoot(t: AfterHost, withElectron: boolean): Promise<string> {
   const root = await tempDir(t, 'cli-');
   await mkdir(join(root, 'bin'));
@@ -99,12 +101,10 @@ async function setupRoot(t: AfterHost, withElectron: boolean): Promise<string> {
   await writeFile(join(root, 'dist', 'src', 'telemetry-cli.js'), FAKE_TELEMETRY_JS);
   await copyFile(HOME_JS, join(root, 'dist', 'src', 'home.js'));
   await copyFile(HIVE_BIN, join(root, 'bin', 'hive.js'));
-  if (withElectron) {
-    // require('electron') resolves to the node binary; the "Electron" child is node running fake main.js
-    await mkdir(join(root, 'node_modules', 'electron'), { recursive: true });
-    await writeFile(join(root, 'node_modules', 'electron', 'package.json'), '{ "type": "commonjs", "main": "index.js" }\n');
-    await writeFile(join(root, 'node_modules', 'electron', 'index.js'), 'module.exports = process.execPath;\n');
-  }
+  await mkdir(join(root, 'node_modules', 'electron'), { recursive: true });
+  await writeFile(join(root, 'node_modules', 'electron', 'package.json'), '{ "type": "commonjs", "main": "index.js" }\n');
+  // require('electron') resolves to the node binary; the "Electron" child is node running fake main.js
+  await writeFile(join(root, 'node_modules', 'electron', 'index.js'), withElectron ? 'module.exports = process.execPath;\n' : "throw new Error('electron is not installed');\n");
   return root;
 }
 

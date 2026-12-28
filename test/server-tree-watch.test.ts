@@ -12,6 +12,7 @@ import { workPath } from './fixtures/work.js';
 import { eventDuring, send } from './review-server.js';
 import { hiveFetch } from './secret-client.js';
 import { HOST_PATHS } from './fake-machine.js';
+import { NO_FILE_EVENTS } from './no-sandbox.js';
 
 // POST and DELETE /activities/:id/tree/watch (#502), over the tree routes' test server, with the tree watch faked unless said otherwise
 const LOCAL = `/activities/${encodeURIComponent(localActivityId('hive'))}`;
@@ -88,7 +89,7 @@ test('GET /activities/:id/tree/folder registers the nested repository a folder l
   assert.deepEqual(fake.calls, [['watchNested', 'local', wt, 'docs']]);
 });
 
-test('a change in a leased worktree reaches /events as a named tree event for its activity (#502)', async (t) => {
+test('a change in a leased worktree reaches /events as a named tree event for its activity (#502)', { skip: NO_FILE_EVENTS }, async (t) => {
   const f = await startTree(t, (repo) => [task(1, { worktree: worktreePath(HOST_PATHS, repo, 'hive-1-task') })]);
   const path = workPath(f.server, 'local:1');
   const wt = worktreePath(HOST_PATHS, f.repo, 'hive-1-task');
