@@ -8,6 +8,7 @@ import type { TreeChange } from '../src/types.js';
 import { fakeMachine } from './fake-machine.js';
 import { gitAt, realExec } from './fixtures/tree-repo.js';
 import { tempDir } from './temp-dir.js';
+import { NO_FILE_EVENTS } from './no-sandbox.js';
 
 const WAIT_MS = 2_000; // Linux's inotify and macOS's FSEvents both answer well inside it; CI runners are slow
 const STEP_MS = 25;
@@ -22,7 +23,7 @@ async function waitFor(check: () => boolean): Promise<boolean> {
   return true;
 }
 
-test('on a real worktree an edit, git add, git commit and git switch each push a tree event, git\'s own with no paths; an idle tree pushes nothing and runs no git (#502)', async (t) => {
+test('on a real worktree an edit, git add, git commit and git switch each push a tree event, git\'s own with no paths; an idle tree pushes nothing and runs no git (#502)', { skip: NO_FILE_EVENTS }, async (t) => {
   const repo = await tempDir(t, 'watch-repo-');
   await realExec('git', ['init', '--quiet', '--initial-branch=main', repo]);
   await writeFile(join(repo, 'a.txt'), 'a');

@@ -9,6 +9,7 @@ import { ensureChromium, keepShots, mcpBinary, mcpConfig, parseClicks, type Samp
 import type { HeadlessInput, HeadlessResult } from '../../src/headless-run.js';
 import type { BenchScenario } from '../../src/types.js';
 import { tempDir } from '../temp-dir.js';
+import { NO_SHORT_TMP } from '../no-sandbox.js';
 
 test("mcpConfig runs the Playwright MCP's bin with this Node, headless and isolated on the sample's origin, its shots in the output dir; no storage state unless given (#105, #474)", () => {
   const server = mcpConfig({ bin: '/pkg/mcp/cli.js', outputDir: '/review/screens', origin: 'http://127.0.0.1:5173', chromiumPath: '/pw/chromium/chrome', socketsDir: '/tmp/hive-pw-x1' }).mcpServers.playwright;
@@ -96,7 +97,7 @@ test('stopSample skips SIGKILL once the group is gone before the grace ends, and
   await stopSample(fakeChild(7), { kill: (_pid, signal) => { if (signal === 'SIGKILL') throw new Error('boom'); }, graceMs: 10 });
 });
 
-test('a walk whose headless run rejects counts its scenarios failed and the other walks still count (#474)', async (t) => {
+test('a walk whose headless run rejects counts its scenarios failed and the other walks still count (#474)', { skip: NO_SHORT_TMP }, async (t) => {
   const dir = await tempDir(t, 'walk-');
   const lines: string[] = [];
   const headless = async (): Promise<HeadlessResult> => { throw new Error('spawn claude ENOENT /secret/path'); };
@@ -109,7 +110,7 @@ test('a walk whose headless run rejects counts its scenarios failed and the othe
   assert.equal(lines.some((l) => l.includes('/secret/path')), false);
 });
 
-test('walkScenarios stops between walks once the signal aborted (#474)', async (t) => {
+test('walkScenarios stops between walks once the signal aborted (#474)', { skip: NO_SHORT_TMP }, async (t) => {
   const dir = await tempDir(t, 'walk-');
   const controller = new AbortController();
   let calls = 0;
@@ -154,7 +155,7 @@ test('the tester is refused for an agent whose headless run takes no MCP config 
   assert.equal(testerRefusal('codex'), 'codex cannot run the tester (no MCP config in a headless run)');
 });
 
-test("walkScenarios runs one tester per walk in a bare temp folder holding only the MCP config, keeps each walk's shots under its number and counts the walks per scenario (#474)", async (t) => {
+test("walkScenarios runs one tester per walk in a bare temp folder holding only the MCP config, keeps each walk's shots under its number and counts the walks per scenario (#474)", { skip: NO_SHORT_TMP }, async (t) => {
   const dir = await tempDir(t, 'walk-');
   const tmpRoot = join(dir, 'tmp');
   await mkdir(tmpRoot);
@@ -184,7 +185,7 @@ test("walkScenarios runs one tester per walk in a bare temp folder holding only 
   assert.ok(TESTER_TOOLS.every((name) => name.startsWith('mcp__playwright__browser_')) && !TESTER_TOOLS.some((name) => /evaluate|run_code|file_upload|install|cookie|storage|network/.test(name)));
 });
 
-test('a walk that fails or answers no JSON counts each of its scenarios failed with the reason; the other walks still count (#474)', async (t) => {
+test('a walk that fails or answers no JSON counts each of its scenarios failed with the reason; the other walks still count (#474)', { skip: NO_SHORT_TMP }, async (t) => {
   const dir = await tempDir(t, 'walk-');
   const lines: string[] = [];
   let n = 0;

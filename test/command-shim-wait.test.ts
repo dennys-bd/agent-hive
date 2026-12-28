@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { commandShimSource, renderCommandShim } from '../src/command-shim.js';
 import { NO_POSIX_SIGNALS, NO_POSIX_TTY } from './posix-only.js';
 import { ACQUIRE, type Answer, FAKE_EXIT, fakeOut, inTerminal, RELEASE, runShim, type Seen, SHIM_TIMEOUT_MS, setup, startShim, until } from './command-shim-rig.js';
+import { NO_PTY } from './no-sandbox.js';
 
 // #801: a terminal answered wait stays in place, asking again every second, until run <name> is its turn
 const NOW = 'now=true';
@@ -58,7 +59,7 @@ for (const [signal, code] of [['SIGINT', INT_EXIT], ['SIGTERM', 143]] as const) 
   });
 }
 
-test('in a terminal r runs it now: the next acquire carries now, the binary runs and the terminal is back in canonical mode (#801)', { skip: NO_POSIX_TTY, timeout: SHIM_TIMEOUT_MS }, async (t) => {
+test('in a terminal r runs it now: the next acquire carries now, the binary runs and the terminal is back in canonical mode (#801)', { skip: NO_POSIX_TTY || NO_PTY, timeout: SHIM_TIMEOUT_MS }, async (t) => {
   const { r, seen } = await setup(t, (_n, body) => (body.includes(NOW) ? 'run memory' : 'wait memory 3'));
   const shell = inTerminal(r);
   await until(() => shell.output().includes('r runs it now'));
@@ -75,7 +76,7 @@ test('in a terminal r runs it now: the next acquire carries now, the binary runs
   assert.equal(seen.at(-1)?.path, RELEASE);
 });
 
-test('in a terminal Ctrl-C while waiting ends the shim and sends the release (#801)', { skip: NO_POSIX_SIGNALS, timeout: SHIM_TIMEOUT_MS }, async (t) => {
+test('in a terminal Ctrl-C while waiting ends the shim and sends the release (#801)', { skip: NO_POSIX_SIGNALS || NO_PTY, timeout: SHIM_TIMEOUT_MS }, async (t) => {
   const { r, seen } = await setup(t, 'wait memory 1');
   const shell = inTerminal(r);
   await until(() => shell.output().includes('Ctrl-C leaves'));
