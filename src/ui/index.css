@@ -124,12 +124,13 @@
 
 /* The editor's change marks (#668), VS Code's quick diff in status colours: added working, modified waiting, deleted destructive; the diff-add / diff-del tints are
    backgrounds, too dark to read as a 3px bar. Monaco
-   sizes the .cldr box of its lines-decorations column; the bar is 3px of it, the triangle a border at the top of the line after the deletion. */
+   sizes the .cldr box of its lines-decorations column; the bar is 3px of it, the triangle a border at the top of the line after the deletion.
+   At the column's left edge: from 4px on, Monaco's fold control takes the click. */
 .monaco-editor .hive-change-add, .monaco-editor .hive-change-modify, .monaco-editor .hive-change-delete { cursor: pointer; }
-.monaco-editor .hive-change-add::before, .monaco-editor .hive-change-modify::before { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; }
+.monaco-editor .hive-change-add::before, .monaco-editor .hive-change-modify::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; }
 .monaco-editor .hive-change-add::before { background: var(--working); }
 .monaco-editor .hive-change-modify::before { background: var(--waiting); }
-.monaco-editor .hive-change-delete::before { content: ''; position: absolute; top: -4px; left: 3px; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 4px solid var(--destructive); }
+.monaco-editor .hive-change-delete::before { content: ''; position: absolute; top: -4px; left: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 4px solid var(--destructive); }
 
 /* #319: the skill editor's template marks (handoff 11b, 11m): neutrals only, colour stays for status */
 .monaco-editor .template-pill { background: var(--accent); border-radius: 3px; }
