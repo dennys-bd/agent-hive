@@ -167,12 +167,19 @@ export function isDue(task: Task, stage: Stage, now: number): boolean {
 export const canRunIn = (stage: Pick<Stage, 'action' | 'prompt' | 'skill'>, activity?: Pick<Activity, 'handover' | 'handoffPending'>): boolean =>
   runsAgent(stage) || (stage.action === 'wait' && activity?.handover !== undefined && activity.handoffPending !== undefined);
 
+/** The task without an end that failed (#1393): a move, leave-flow and a new run replace it. The same object when there is none. */
+export function withoutEnding(task: Task): Task {
+  if (task.ending === undefined) return task;
+  const { ending: _ending, ...rest } = task;
+  return rest;
+}
+
 /** The only way a task changes stage: `after` counts from this moment, and the pin goes with the old stage (a new queue is a new claim). What
  * the stage left behind on the work (a stopped mark, an awaited approval, queued feedback) is settleEntries' (#629). */
-export const enter = ({ pinned: _pinned, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
+export const enter = ({ pinned: _pinned, ending: _ending, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
 
 /** The reducer's half of leaveFlow (#566): what only means something inside a stage goes with it; the activity's own fields are leaveFlow's. */
-export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, ...task }: Task): Task => task;
+export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, ending: _ending, ...task }: Task): Task => task;
 
 /** A stage action in flight on the activity (#755, #834, #877, #1181): a commands stage running, an evaluation or a wait, whose CI read (#1183) is part of it. It holds
  * the task as a worker does: not due again, not moved, no workspace change, no start. One rule, so they never drift. */

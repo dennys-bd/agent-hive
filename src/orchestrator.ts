@@ -1,5 +1,5 @@
 
-import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
+import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, withoutEnding, workersOf } from './tasks.js';
 import { stampRead } from './fresh-blockers.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
@@ -7,13 +7,13 @@ import { openRunOf, withBase, withLocal, withRunPick } from './task-runs.js';
 import { withColumnWrite } from './column-write.js';
 import { activityOf, activityOfWorker, resultOf, liveTaskId, pruneWork, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withForkSync, withLocalActivities } from './activities.js';
 import { stageRunLaunch } from './launch-pick.js';
-import { forgetFailedFreeRun, forgetFailedSession, forgetUnwritten, keepRecord, touchSession, withDecompositionIssue, withEpic, withoutPr, withPr, withCopy, withCopyDismissed, withDocument, withResult, withTurn } from './record-kit.js';
+import { forgetFailedFreeRun, forgetFailedSession, forgetUnwritten, touchSession, withDecompositionIssue, withEpic, withoutPr, withPr, withCopy, withCopyDismissed, withDocument, withResult, withTurn } from './record-kit.js';
 import { liveDefaultAgent, ranAgent } from './agents.js';
 import { decompositionTarget, decompositionWritten, TARGET_KEY } from './decomposition.js';
 import { mergeRateLimits } from './rate-limits.js';
 import { withPrStates } from './pull-requests.js';
 import { isTrackedPrUrl } from './repo-host.js';
-import type { AccountsConfig, Activity, ActivityRecord, SourceSync, SourceTree, Task, TaskBase, TaskPr, PrSlice, Flow, Effect, HiveEvent, HookPayload, RateLimits, Signal, Worker, State, Status, Item, RunPick } from './types.js';
+import type { AccountsConfig, ActivityRecord, SourceSync, SourceTree, Task, TaskBase, TaskPr, PrSlice, Flow, Effect, HiveEvent, HookPayload, RateLimits, Signal, Worker, State, Status, Item, RunPick } from './types.js';
 import { APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, SHUTDOWN_IDLE_DEFAULT, SIGNALS_DEFAULTS, SPAWN_FAILED } from './types.js';
 import { pruneUsage } from './usage.js';
 import { disableRule, dropExpiredDisables, enableRule, namedDisables } from './usage-rules.js';
@@ -23,10 +23,10 @@ import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extend
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
 import { answersForm, asked, formOpened, hasOpenQuestion, keepsQuestion } from './question-wait.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
-import { advance, clearedRun, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
+import { advance, atEnd, clearedRun, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
 import { exitOf, transitionByKey } from './transitions.js';
 import { leaveFlow } from './leave-flow.js';
-import { beingDeleted, clearedError, deletingOf, continueInPlace, dropActivity, dropWorker, keptMarks, ensureActivity, emptyWorker, takeWorker, releaseWorker, liveWorker, none, occupiedCount, occupy, workerCount, patch, type Reduced, releaseRun, settleEntries, shouldWrite, slugTaken, unmarked, withError, withTask } from './reducer-kit.js';
+import { beingDeleted, clearedError, deletingOf, continueInPlace, dropActivity, dropWorker, ensureActivity, emptyWorker, takeWorker, releaseWorker, liveWorker, none, occupiedCount, occupy, workerCount, patch, type Reduced, releaseRun, settleEntries, shouldWrite, slugTaken, unmarked, withError, withTask } from './reducer-kit.js';
 import { clearLocalSession, copySession, dropCopiesAtBoot, forgetFailedLocal, forgetUnforked, forgetUnopenedLocal, newLocalSession, openLocalSession, settleCopy, withLocalTurn } from './session-copy.js';
 import { clearSession, renameSession } from './session-clear.js';
 import { canContinue, continueIntoHeld, fill, gateOf, startHeldRun } from './fill.js';
@@ -43,7 +43,7 @@ import { renameStages } from './stage-rename.js';
 import { placeVanished } from './vanished-stages.js';
 import { flatten } from './flows.js';
 import { followEpics } from './epic-follow.js';
-import { startDeleteActivity } from './delete-activity.js';
+import { deleteWork, startDeleteActivity } from './delete-activity.js';
 import { blockerSet, closeLeftChildren, closeRefsTo, linkParent, settleRefs } from './hive-blockers.js';
 import { isUuid } from './uuid.js';
 
@@ -306,7 +306,9 @@ function setAccounts(state: State, accounts: AccountsConfig): Reduced {
 // with the start (#179).
 function start(state: State, itemId: string, taskBase?: TaskBase | null, workspace?: string, local?: boolean, runPick?: RunPick): Reduced {
   const found = state.tasks.find((c) => taskId(c) === itemId);
-  const placed = found && workspace !== undefined ? withWorkspace(state, found, workspace) : found && { state, task: found }; // the popup's choice (#179)
+  const picked = found && workspace !== undefined ? withWorkspace(state, found, workspace) : found && { state, task: found }; // the popup's choice (#179)
+  // #1393: a manual start replaces an end that failed
+  const placed = picked?.task.ending === undefined ? picked : { state: withTask(picked.state, withoutEnding(picked.task)), task: withoutEnding(picked.task) };
   const task = placed?.task;
   const stage = task && stageOf(state.stages, task.stage);
   const activity = activityOf(state, itemId);
@@ -690,17 +692,17 @@ function stageEnd(state: State, ptyId: string, task: Task): Reduced {
   return needsHandoff(state, task, fired) ? askHandoff(state, task, fired, ptyId) : finish(state, ptyId, end);
 }
 
-// Delete activity on the state (#629): the records' sessions move to the main repo (or go, under scope.session), then the activity goes and
-// what it kept for the task lands on a fresh one, as main's forget kept it on the task
-const deleteWork = (state: State, task: Task, activity: Activity): State => keptMarks(dropActivity(keepRecord(state, task, state.deleteActivity), task), task, activity);
-
 // The deleteActivity effect ended well: the task advances as after a prompt, minus what the scope removed (#236). A later continue stage's spawn
 // recreates a removed worktree itself, through ensureWorktree, the same way any spawn does; without the session id (#208) or with the sessions dropped it starts a new one.
 // The next stage may be a due delete-activity stage too: it starts here (#284).
 function activityDeleted(state: State, activityId: string): Reduced {
   const activity = beingDeleted(state, activityId);
   const task = activity && taskOfActivity(state, activity.id);
-  if (!task) return none(state);
+  if (!activity || !task) return none(state);
+  if (task.ending !== undefined) { // #1393: the end's own deletion, not a stage's: its source actions next, no transition taken again
+    const out = atEnd(clearedError(deleteWork(state, task, activity), task), task, task.ending);
+    return runActions(out.state, out.effects);
+  }
   const { state: advanced, effects } = advance(deleteWork(state, task, activity), task, { trigger: 'done' });
   return runActions(advanced, effects);
 }

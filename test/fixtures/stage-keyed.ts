@@ -13,7 +13,7 @@ export const keyOf = (from: string): string => transitionKey({ from, when: 'done
 
 const TASK: Task = {
   item: { itemId: 'board:I1', id: '1', title: 'T', body: '', url: '', source: 'board', epic: { follows: 'ahead', switchAt: 'A', deleteActivity: false } },
-  stage: 'A', boardColumn: 'Ready', auto: true,
+  stage: 'A', boardColumn: 'Ready', auto: true, ending: keyOf('A'),
 };
 const ACTIVITY: Activity = {
   id: 'a1', kind: 'task', workspace: 'hive', slug: 'hive-1-t',
@@ -52,6 +52,7 @@ export const STAGE_KEYED_FIELDS: StageKeyedField[] = [
   { field: 'State.stages[].name', read: (s) => s.stages.map((c) => c.name), before: ['A', 'B'], after: ['Z', 'Y'] },
   { field: 'Transition.from / .to', read: (s) => s.transitions.map((t) => [t.from, t.to]), before: [['A', 'B']], after: [['Z', 'Y']] },
   { field: 'Task.stage', read: (s) => s.tasks[0]?.stage, before: 'A', after: 'Z' },
+  { field: 'Task.ending (transitionKey)', read: (s) => s.tasks[0]?.ending, before: keyOf('A'), after: keyOf('Z') }, // #1393
   { field: 'Item.epic.switchAt', read: (s) => s.tasks[0]?.item.epic?.switchAt, before: 'A', after: 'Z' },
   { field: 'Activity.stageStart.stage', read: (s) => activity(s)?.stageStart?.stage, before: 'A', after: 'Z' },
   { field: 'Activity.stageStart.after', read: (s) => activity(s)?.stageStart?.after, before: 'B', after: 'Y' },

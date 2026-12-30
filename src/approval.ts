@@ -7,7 +7,7 @@ import { createsPending } from './on-approve.js';
 import { runsAgent } from './stage-agent.js';
 import { activityOf, slugOf, taskOfWorker, withActivity } from './activities.js';
 import { continueInPlace, dropWorker, releaseWorker, none, patchedWorker, type Reduced, releaseRun, withTask } from './reducer-kit.js';
-import { APPROVAL_HOLD_MAX_MIN, END, type Activity, type HiveEvent, type Task, type TaskApproval, type Stage, type Transition, type Worker, type State } from './types.js';
+import { APPROVAL_HOLD_MAX_MIN, END, type Activity, type Effect, type HiveEvent, type Task, type TaskApproval, type Stage, type Transition, type Worker, type State } from './types.js';
 
 // A stage that ended in an approval stage (#268): the task waits for the user's approve or feedback. Pure and immutable, like the reducer
 // that calls these; the server holds the Stop's HTTP answer (hold / release) and runs the rest.
@@ -130,7 +130,8 @@ export function answer(state: State, id: string, end: EndOf, canContinue: CanCon
     return continueInPlace(freed, worker, worker.runId, moved, next, effects, handover?.prompt, next.name === task.stage);
   }
   const ended = endRun(advanced, worker, worker.runId, slugOf(state, taskId(task))); // endRun frees the worker itself
-  return { state: ended.state, effects: [...effects, ...ended.effects] };
+  const isDeletion = (e: Effect): boolean => e.type === 'deleteActivity'; // #1393: the end's, after the kill: git never runs under a session
+  return { state: ended.state, effects: [...effects.filter((e) => !isDeletion(e)), ...ended.effects, ...effects.filter(isDeletion)] };
 }
 
 /** Aprovar (#268): the transition the approval's verdict fires, else the approved one (#134, #693). Tries count as for any verdict end. */

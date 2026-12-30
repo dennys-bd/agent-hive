@@ -757,6 +757,8 @@ export const TRIES_OUT = 'tries out: ';
 /** How a task halted because the stage its run started in was deleted, or its stage is unknown, starts on its activity's error (#861), that
  * stage's name after it: the card shows it in the viewer's language. */
 export const STAGE_GONE = 'stage gone: ';
+/** The end would delete the activity while a free session still runs on it (#1393): git never runs under one. */
+export const SESSION_RUNNING = 'a session is still running';
 /** What a transition tells its destination's next run (#134): the composed, rendered prompt and the session it resumes; none = a new one. */
 export interface Handover { prompt: string; sessionId?: string }
 
