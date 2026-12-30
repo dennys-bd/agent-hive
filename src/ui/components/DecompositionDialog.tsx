@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useState } from 'react';
 import type { DecompositionHive, DecompositionPreview, DecompositionProblem, DecompositionSource, State, TaskEntry } from '../../types';
 import { HIVE_SOURCE } from '../../tasks';
-import { mergingLine, MergeRow, refusedLine } from '@/components/DecompositionMerge';
+import { createdLine, mergingLine, MergeRow, refusedLine } from '@/components/DecompositionMerge';
 import { ButtonKeyHint } from '@/components/KeyHint';
 import { approvalMark } from '@/components/MergeToastHost';
 import { Button } from '@/components/ui/button';
@@ -13,8 +13,9 @@ import { closeDecomposition, createLabel, type DecompositionChoice, type Decompo
 import { t, tPlural } from '@/i18n';
 import { getJson } from '@/lib/api';
 import { approveTask } from '@/lib/approve';
+import { usePressed } from '@/lib/approve-press';
 import { type DialogMerge, dialogMerge, dialogMergeRows, mergeRepositories } from '@/lib/decomposition-merge';
-import { shownHeads } from '@/lib/approval-prs';
+import { readApprovalPrs, shownHeads } from '@/lib/approval-prs';
 import { rememberedMethods } from '@/lib/merge-method';
 import { pressed } from '@/lib/shortcut-bindings';
 
@@ -215,11 +216,15 @@ const closeWithEsc = (onClose: () => void) => (
 // nothing to create, so only fechar; while the preview loads the primary is disabled and has no hint, since its key does nothing yet
 interface FooterProps {
   isRunning: boolean; isRead: boolean; hasReadFailed: boolean; canWrite: boolean; words: Words; isMerge: boolean; phase: DialogMerge['phase'];
+  isSent: boolean; hasPrs: boolean;
   onWrite(): void; onApprove(): void; onClose(): void;
 }
-function Footer({ isRunning, isRead, hasReadFailed, canWrite, words, isMerge, phase, onWrite, onApprove, onClose }: FooterProps) {
-  // #1240: the merge goes on without the dialog, and after a refusal the primary is the approval again
-  if (phase === 'refused') return <DialogFooter>{closeWithEsc(onClose)}<Button type="button" onClick={onApprove}>{t('approval.approveMerge')}<ButtonKeyHint id="confirm" /></Button></DialogFooter>;
+function Footer({ isRunning, isRead, hasReadFailed, canWrite, words, isMerge, phase, isSent, hasPrs, onWrite, onApprove, onClose }: FooterProps) {
+  // #1240: the merge goes on without the dialog. After a refusal, or once everything is created (#1352), the primary is the approval alone
+  if (phase === 'refused' || phase === 'created') {
+    const label = t(phase === 'refused' || hasPrs ? 'approval.approveMerge' : 'approval.approve');
+    return <DialogFooter>{closeWithEsc(onClose)}<Button type="button" onClick={onApprove} disabled={isSent}>{isSent && <Spinner />}{label}{!isSent && <ButtonKeyHint id="confirm" />}</Button></DialogFooter>;
+  }
   if (isRunning || phase === 'merging') {
     const busy = phase === 'merging' ? 'approval.merge.merging' : words === 'tasks' ? 'decomposition.creatingHive' : 'decomposition.creating';
     return <DialogFooter>{closeWithEsc(onClose)}<Button type="button" disabled><Spinner />{t(busy)}</Button></DialogFooter>;
@@ -257,18 +262,22 @@ function usePreview(activityId: string) {
 // #1240: what the stage merges over the chosen target's delivery, what the press sends, and where the merge is. The dialog closes by
 // itself once the approval it began has ended
 function useDialogMerge(activityId: string, state: State | undefined, write: DecompositionWrite, delivery: DeliveryRow | undefined) {
-  const at = dialogMerge(state, activityId, write);
+  const [wasCreated, setWasCreated] = useState(false); // #1352: a dialog that showed the tasks created closes when its task leaves the State
+  const at = dialogMerge(state, activityId, { ...write, hasCreated: write.hasCreated === true || wasCreated });
   const rows = dialogMergeRows(state, at.task, delivery);
-  const { isOver } = at;
+  const { isOver, phase } = at;
+  useEffect(() => { if (phase !== 'idle') setWasCreated(true); }, [phase]);
+  useEffect(() => { if (phase === 'created') readApprovalPrs(activityId).catch(() => undefined); }, [phase, activityId]); // the write may have pushed since the last read
   useEffect(() => { if (isOver) closeDecomposition(activityId); }, [isOver, activityId]);
   const asked = () => rows && { methods: rememberedMethods(mergeRepositories(rows)), heads: shownHeads(activityId, rows.urls) }; // at the press: the read may end after this render
   const approve = (): void => { if (state !== undefined && at.task !== undefined) approveTask(at.task, state, activityId); };
-  return { at, rows, asked, approve };
+  return { at, rows, asked, approve, isSent: usePressed(activityId), hasPrs: (rows?.urls.length ?? 0) > 0 };
 }
 
 // The error under the dialog: the merge's refusal (#1240), else a failed read first (#916), since it is why nothing can be created, else the write's
-function errorOf(refused: string | undefined, phase: DialogMerge['phase'], readFailure: string | undefined, writeFailure: string | undefined): string | undefined {
+function errorOf(refused: string | undefined, phase: DialogMerge['phase'], readFailure: string | undefined, writeFailure: string | undefined, isMergeRefusal: boolean): string | undefined {
   if (phase === 'merging') return undefined;
+  if (phase === 'created') return isMergeRefusal ? writeFailure : undefined; // #1352: the file may be gone, and an older write's error is over
   if (phase === 'refused') return refused ?? writeFailure;
   return readFailure === undefined ? writeFailure : t('decomposition.readFailed', { error: readFailure });
 }
@@ -281,7 +290,7 @@ function DecompositionDialog({ activityId, state }: { activityId: string; state?
   const run = useDecompositionWrite(activityId);
   const { preview, choice, setChoice, readFailure } = usePreview(activityId);
   const hive = choice.source === HIVE_SOURCE ? preview?.hive : undefined; // #784: the hive chosen, and offered
-  const { at, rows, asked, approve } = useDialogMerge(activityId, state, run, hive === undefined ? preview?.delivery : hive.delivery);
+  const { at, rows, asked, approve, isSent, hasPrs } = useDialogMerge(activityId, state, run, hive === undefined ? preview?.delivery : hive.delivery);
   const { phase } = at;
   const isIdle = phase === 'idle';
   const isRead = preview !== undefined;
@@ -290,34 +299,35 @@ function DecompositionDialog({ activityId, state }: { activityId: string; state?
   const words = wordsOf(isRead, hive, lastChoice(activityId));
   const isHive = words === 'tasks';
   // #1240: the stage merges, and there is or will be a PR; before the preview says which, the stage's word is enough
-  const isMerge = rows !== undefined && (!isRead || !isIdle || rows.opens !== undefined || rows.urls.length > 0);
+  const isMerge = rows !== undefined && (phase === 'created' ? hasPrs : !isRead || !isIdle || rows.opens !== undefined || hasPrs);
   const created = preview && { n: hive === undefined ? preview.issues : hive.tasks, isHive };
   const isBusy = run.isRunning || phase === 'merging';
   const canWrite = preview !== undefined && !isBusy && isIdle && isWritable(preview, choice);
   const write = (): void => { void writeDecomposition(activityId, choice, isMerge ? asked() : undefined); };
   const close = (): void => closeDecomposition(activityId);
-  const confirm = phase === 'refused' ? approve : canWrite ? write : undefined;
+  const confirm = phase === 'refused' || phase === 'created' ? (isSent ? undefined : approve) : canWrite ? write : undefined;
   // the confirm shortcut, as every other dialog's (#585); only while the primary is enabled
   const onKeyDown = (e: KeyboardEvent): void => {
     if (confirm !== undefined && pressed(e.nativeEvent, 'confirm')) { e.preventDefault(); confirm(); }
   };
-  const error = errorOf(refusedLine(at, created), phase, readFailure, run.error);
-  const title = t(TITLE[words]);
+  const error = errorOf(refusedLine(at, created), phase, readFailure, run.error, run.hasCreated === true);
+  const line = phase === 'merging' ? mergingLine(at, created) : phase === 'created' && error === undefined ? createdLine(created, hasPrs) : undefined;
   return (
     <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent {...approvalMark(activityId)} aria-busy={isBusy || isLoading} onKeyDown={onKeyDown}>
         <DialogHeader>
-          <DialogTitle>{isMerge && words !== 'neutral' ? t('decomposition.andMerge', { label: title }) : title}</DialogTitle>
+          <DialogTitle>{isMerge && words !== 'neutral' ? t('decomposition.andMerge', { label: t(TITLE[words]) }) : t(TITLE[words])}</DialogTitle>
           <DialogDescription>{preview?.title ?? ''}</DialogDescription>
         </DialogHeader>
         {preview && <Summary preview={preview} hive={hive} />}
         {preview && <Target preview={preview} hive={hive} />}
         {preview && rows && isIdle && <MergeRow activityId={activityId} {...rows} />}
+        {rows && phase === 'created' && <MergeRow activityId={activityId} urls={rows.urls} />}
         {preview && isIdle && <Sources preview={preview} choice={choice} isRunning={run.isRunning} onChoice={setChoice} />}
-        <StatusLine isRunning={run.isRunning} isLoading={isLoading} isHive={isHive} isMerge={isMerge} merging={phase === 'merging' ? mergingLine(at, created) : undefined} />
+        <StatusLine isRunning={run.isRunning} isLoading={isLoading} isHive={isHive} isMerge={isMerge} merging={line} />
         {isLoading && <LoadingSkeleton isHive={isHive} />}
-        {error && <p role="alert" className={`text-sm ${phase === 'refused' ? '' : 'text-destructive'}`}>{error}</p>}
-        <Footer isRunning={run.isRunning} isRead={isRead} hasReadFailed={readFailure !== undefined} canWrite={canWrite} words={words} isMerge={isMerge} phase={phase} onWrite={write} onApprove={approve} onClose={close} />
+        {error && <p role="alert" className={`text-sm ${phase === 'refused' || phase === 'created' ? '' : 'text-destructive'}`}>{error}</p>}
+        <Footer isRunning={run.isRunning} isRead={isRead} hasReadFailed={readFailure !== undefined} canWrite={canWrite} words={words} isMerge={isMerge} phase={phase} isSent={isSent} hasPrs={hasPrs} onWrite={write} onApprove={approve} onClose={close} />
       </DialogContent>
     </Dialog>
   );

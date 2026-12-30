@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DecompositionHost } from '@/components/DecompositionDialog';
@@ -6,6 +6,7 @@ import { approvalMark, MergeToastHost } from '@/components/MergeToastHost';
 import { closeDecomposition, openDecomposition, resetDecompositionWrites, writeDecomposition } from '@/hooks/use-decomposition-write';
 import { setLanguage } from '@/i18n';
 import { approveTask } from '@/lib/approve';
+import { isPressed } from '@/lib/approve-press';
 import { MERGE_METHOD_KEY } from '@/lib/merge-method';
 import { forgetMerge } from '@/lib/merge-press';
 import { toast } from '@/lib/toast';
@@ -26,10 +27,12 @@ const PREVIEW: DecompositionPreview = {
 };
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 let preview: DecompositionPreview = PREVIEW;
+let previewStatus = 200;
 let answer: () => Response | Promise<Response> = () => json({ ok: true });
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   if (init?.method === 'POST') return answer();
-  return json(String(input).endsWith('/approval/merge') ? { prs: [{ url: APP_PR, methods: ['merge', 'squash'], head: 'a'.repeat(40) }] } : preview);
+  if (String(input).endsWith('/approval/merge')) return json({ prs: [{ url: APP_PR, methods: ['merge', 'squash'], head: 'a'.repeat(40) }] });
+  return json(previewStatus === 200 ? preview : { error: 'no file' }, previewStatus);
 });
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [String(url), JSON.parse(String(init?.body))]);
 const button = (name: string): HTMLElement => screen.getByRole('button', { name });
@@ -45,7 +48,7 @@ async function open(setup: Awaiting = BOTH, name = 'Criar issues e mergear', ope
 
 beforeEach(() => {
   setLanguage('pt'); localStorage.clear(); resetDecompositionWrites(); forgetMerge(ACTIVITY_ID);
-  preview = PREVIEW; answer = () => json({ ok: true });
+  preview = PREVIEW; previewStatus = 200; answer = () => json({ ok: true });
   vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); vi.mocked(toast.error).mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -148,7 +151,7 @@ test('closed, the refusal is one toast in the window that pressed, with what was
   expect(openTask).toHaveBeenCalledWith('I1');
 });
 
-test('an approval pressed again tells only its own refusal, none another window pressed, and none its status box shows (#1240)', () => {
+test('an approval pressed again tells only its own refusal, none another window pressed, and none its status box shows (#1240)', async () => {
   const { rerender } = render(hosts(REFUSED));
   expect(toast.error).not.toHaveBeenCalled(); // not pressed here
   approveTask(AWAITED, REFUSED, ACTIVITY_ID);
@@ -158,6 +161,7 @@ test('an approval pressed again tells only its own refusal, none another window 
   rerender(hosts(REFUSED));
   expect(toast.error).toHaveBeenCalledTimes(1);
   expect(vi.mocked(toast.error).mock.calls[0]![1]).toEqual({ description: 'Um check obrigatório falhou. Corrija e aprove de novo.' });
+  await waitFor(() => expect(isPressed(ACTIVITY_ID)).toBe(false)); // the first press was answered, so the next one is sent
   approveTask(AWAITED, MERGING, ACTIVITY_ID);
   rerender(<><div {...approvalMark(ACTIVITY_ID)} />{hosts(REFUSED)}</>);
   expect(toast.error).toHaveBeenCalledTimes(1);
@@ -169,4 +173,74 @@ test('a write that fails names the button as the dialog does (#1240)', async () 
   closeDecomposition(ACTIVITY_ID);
   await writeDecomposition(ACTIVITY_ID, { source: 'board', column: 'Ready' }, { methods: {}, heads: {} });
   expect(vi.mocked(toast.error).mock.calls[0]![1]?.description).toContain('clique em "criar issues e mergear" de novo');
+});
+
+// The dialog opened, in a window that wrote nothing, on a goal whose issues all exist
+async function reopened(setup: Awaiting = WRITTEN) {
+  openDecomposition(ACTIVITY_ID, '#1');
+  const view = render(hosts(awaitingState(setup)));
+  await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'false'));
+  return { show: (state: State) => view.rerender(hosts(state)) };
+}
+
+test('with every issue created and the merge left, the State alone shows it: no pickers, and the primary approves without writing again (#1352)', async () => {
+  await reopened();
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^7 issues criadas\. Falta mergear os PRs\.$/));
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('dialog')).toHaveTextContent(/merge #88.*, depois #517/); // the decomposition's PR first
+  expect(screen.queryByRole('button', { name: 'criar issues e mergear' })).toBeNull();
+  fireEvent.click(button('aprovar e mergear'));
+  expect(posts().map(([url]) => url)).toEqual([`/activities/${ACTIVITY_ID}/approve`]);
+});
+
+test('with the file gone the created step leaves the count out and shows no read error (#1352)', async () => {
+  previewStatus = 404;
+  await reopened();
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/decomposition'))).toBe(true));
+  await act(async () => undefined);
+  expect(screen.getByRole('status')).toHaveTextContent(/^Tudo foi criado\. Falta mergear os PRs\.$/);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(button('aprovar e mergear')).toBeEnabled();
+});
+
+test('created with no PR left, the line says only what was created and the button only approves (#1352)', async () => {
+  await reopened({ ...WRITTEN, prs: [] });
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^7 issues criadas\.$/));
+  expect(button('aprovar')).toBeEnabled();
+});
+
+test('the created step closes with its approval, and with its task gone (#1352)', async () => {
+  const { show } = await reopened();
+  const state = awaitingState(WRITTEN);
+  show({ ...state, tasks: [], activities: [] });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('two clicks in one tick send one request, on create and on approve and merge; a refusal gives the button back (#1352)', async () => {
+  const { show } = await open();
+  let release = (): void => undefined;
+  answer = () => new Promise((resolve) => { release = () => resolve(json({ error: 'GitHub is down', code: 'merge' }, 409)); });
+  const create = button('criar issues e mergear');
+  fireEvent.click(create);
+  fireEvent.click(create);
+  expect(posts()).toHaveLength(1);
+  await act(async () => release());
+  show(awaitingState(WRITTEN));
+  const approve = button('aprovar e mergear');
+  fireEvent.click(approve);
+  fireEvent.click(approve);
+  expect(posts()).toHaveLength(2);
+  expect(approve).toBeDisabled();
+  await act(async () => release());
+  await waitFor(() => expect(button('aprovar e mergear')).toBeEnabled());
+});
+
+test('a write whose answer was lost leaves no error over what was created (#1352)', async () => {
+  const { show } = await open();
+  answer = () => Promise.reject(new TypeError('Failed to fetch'));
+  await act(async () => { fireEvent.click(button('criar issues e mergear')); });
+  await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Failed to fetch'));
+  show(awaitingState(WRITTEN));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^7 issues criadas\. Falta mergear os PRs\.$/));
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('Failed to fetch');
 });

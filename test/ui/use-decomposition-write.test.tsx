@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { closeDecomposition, openDecomposition, useDecompositionWrite, useOpenDecomposition, writeDecomposition } from '@/hooks/use-decomposition-write';
 import { setLanguage } from '@/i18n';
+import { forgetApprovalPrs, readApprovalPrs, shownHeads } from '@/lib/approval-prs';
 
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 
@@ -103,4 +104,31 @@ test('a hive write posts the hive and its entry; failing with the hive code it k
   act(() => openDecomposition(ID, 'HIVE-1'));
   await act(() => writeDecomposition(ID, HIVE_CHOICE));
   expect(result.current.write.error).toBe('as tarefas desta decomposição já estão sendo criadas');
+});
+
+test('any failed write that also merges reads the PRs again: it may have pushed before it stopped; one that only creates does not (#1352)', async () => {
+  const reads = (): number => fetchMock.mock.calls.filter((call) => String((call as unknown[])[0]).endsWith('/approval/merge')).length;
+  answer = () => json({ error: 'Bad credentials' }, 502);
+  act(() => openDecomposition(ID, '#1'));
+  await act(() => writeDecomposition(ID, CHOICE));
+  expect(reads()).toBe(0);
+  await act(() => writeDecomposition(ID, CHOICE, { methods: {}, heads: {} }));
+  expect(reads()).toBe(1);
+});
+
+test('a failed write leaves the commit already shown, so a push nobody saw refuses the next press; the merge\'s own refusal takes the new one (#1352)', async () => {
+  const PR = 'https://github.com/acme/docs/pull/88';
+  let head = 'a';
+  let failure = (): Response => json({ error: 'GitHub is down' }, 502);
+  fetchMock.mockImplementation((async (url: string) => (url.endsWith('/approval/merge') ? json({ prs: [{ url: PR, methods: ['squash'], head }] }) : failure())) as unknown as typeof fetchMock);
+  forgetApprovalPrs();
+  await readApprovalPrs(ID);
+  head = 'b';
+  await act(() => writeDecomposition(ID, CHOICE, { methods: {}, heads: {} }));
+  await act(async () => undefined);
+  expect(shownHeads(ID, [PR])).toEqual({ [PR]: 'a' });
+  failure = () => json({ error: 'the PR changed', code: 'merge' }, 409);
+  await act(() => writeDecomposition(ID, CHOICE, { methods: {}, heads: {} }));
+  await vi.waitFor(() => expect(shownHeads(ID, [PR])).toEqual({ [PR]: 'b' }));
+  fetchMock.mockImplementation(async () => answer());
 });

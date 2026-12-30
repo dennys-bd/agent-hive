@@ -12,6 +12,7 @@ import type { StartMode } from '@/components/StartFields';
 import { CreateTargetsContext } from '@/lib/create-targets';
 import { isMac } from '@/lib/shortcut-bindings';
 import { approveAction, takesFeedback } from '@/lib/approve';
+import { usePressed } from '@/lib/approve-press';
 
 type Direction = 'up' | 'down' | 'left' | 'right';
 export type TaskLetter = 'runStages' | 'freeSession' | 'approve' | 'feedback' | 'openActivity' | 'autoTask' | 'taskMenu';
@@ -107,6 +108,7 @@ export function useTaskMenuKeys(task: Task, state: State, open: TaskMenuOpeners)
   const { hiveSource } = useContext(CreateTargetsContext); // #784: State does not carry it
   const path = `/tasks/${encodeURIComponent(task.item.itemId)}`;
   const activity = activityOf(state, task.item.itemId);
+  usePressed(activity?.id); // #1352: approveAction reads the press, so A comes back with its answer, which may change no State
   const items: Partial<Record<TaskLetter, () => void>> = {
     runStages: canOpenSession(task, activity) ? () => open.start('stages') : undefined,
     freeSession: canOpenSession(task, activity) ? () => open.start('free') : undefined,

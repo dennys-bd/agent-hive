@@ -30,7 +30,7 @@ export interface ApprovalMergerDeps {
   state(): State | undefined;
   config(): Pick<Config, 'comb'> | undefined;
   dispatch(event: HiveEvent): Promise<unknown>;
-  log: Pick<Logger, 'error' | 'warn'>;
+  log: Pick<Logger, 'error' | 'warn' | 'info'>;
 }
 
 export interface ApprovalMerger {
@@ -82,6 +82,11 @@ const queued = (url: string, read: MergeRead, asked: MergeMethod | undefined): A
 export function createApprovalMerger({ hosts, state, config, dispatch, log }: ApprovalMergerDeps): ApprovalMerger {
   const starting = new Set<string>(); // activities whose PRs are being read for a press, so a second one starts nothing
   const advancing = new Set<string>(); // one walk per activity: a tick never joins one under way
+  // #1352: hive.log's lines of a merge: the task's shown id and PR numbers, never a title or a link
+  const say = (activityId: string, words: string): string => {
+    const current = state();
+    return `approval merge #${(current && taskOfActivity(current, activityId)?.item.id) ?? '?'}: ${words}`;
+  };
 
   const drop = ({ activity, since }: Running): Promise<unknown> => dispatch({ type: 'approvalMerge', activityId: activity.id, since });
 
@@ -89,9 +94,11 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     const [current, settings] = [state(), config()];
     const task = current && taskOfActivity(current, activityId);
     if (!current || !settings || !task) return;
+    const ended = runningIn(current, activityId) === undefined ? undefined : say(activityId, 'stage ended'); // worded now: the end may take the task out of State
     for (const event of approvalEnd(current, task, activityId, settings)) await dispatch(event);
-    const stuck = state()?.cleanStop === undefined ? runningIn(state(), activityId) : undefined; // a quit takes no transition: the next boot ends it. Else the stage lost its way on during the run: the approval is the user's again, and approving says why
-    if (stuck === undefined) return;
+    if (state()?.cleanStop !== undefined) return; // a quit takes no transition: the next boot ends it
+    const stuck = runningIn(state(), activityId); // the stage lost its way on during the run: the approval is the user's again, and approving says why
+    if (stuck === undefined) return ended === undefined ? undefined : log.info(ended);
     log.warn('approval merge: merged, but the stage has no transition to take');
     await drop(stuck);
   }
@@ -104,11 +111,13 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
   }
 
   const refuse = async (run: Running, pr: ApprovalMergePr, refusal: MergeRefusal, base?: string): Promise<false> => {
+    log.warn(say(run.activity.id, `refused: PR #${prNumber(pr.url)} (${refusal})`));
     await write(run, pr, { state: 'refused', refusal, ...(refusal === 'conflict' && base !== undefined ? { base } : {}) }, 'refused');
     return false;
   };
 
   const merged = async (run: Running, pr: ApprovalMergePr): Promise<boolean> => {
+    log.info(say(run.activity.id, `PR #${prNumber(pr.url)} merged`));
     await dispatch({ type: 'prStates', states: [{ url: pr.url, state: 'merged' }] });
     return write(run, pr, { state: 'merged' });
   };
@@ -175,7 +184,10 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
     // stale: one tick for a host that retargets it by itself when the branch is deleted. The wait holds only what would merge: a refusal is told at once,
     // and a push must be, since no later CI pass is on the commit approved
     if (step === 'wait' || isStale || (step === 'merge' && isHeldByWait(now, pr))) {
-      if (pr.state !== 'checks') await write(now, pr, { state: 'checks' });
+      if (pr.state !== 'checks') {
+        log.info(say(now.activity.id, `PR #${prNumber(pr.url)} waits for its checks`));
+        await write(now, pr, { state: 'checks' });
+      }
       return false;
     }
     if (step !== 'merge') return refuse(now, pr, step, read.base);
@@ -212,8 +224,12 @@ export function createApprovalMerger({ hosts, state, config, dispatch, log }: Ap
       return githubFailure(err);
     }
     const unseen = prs.find((pr) => heads[pr.url] !== pr.head);
-    if (unseen !== undefined) return { status: HTTP_CONFLICT, message: `o PR #${prNumber(unseen.url)} tem commits que a lista não mostrou` };
+    if (unseen !== undefined) {
+      log.warn(say(activityId, `refused: PR #${prNumber(unseen.url)} (unseen)`));
+      return { status: HTTP_CONFLICT, message: `o PR #${prNumber(unseen.url)} tem commits que a lista não mostrou` };
+    }
     await dispatch({ type: 'approvalMerge', activityId, since, merge: { state: 'running', prs } });
+    log.info(say(activityId, `started: PR ${prs.map((pr) => `#${prNumber(pr.url)}`).join(', ')}`));
     void advance(activityId); // never rejects: the press is answered, the run goes on
     return undefined;
   }

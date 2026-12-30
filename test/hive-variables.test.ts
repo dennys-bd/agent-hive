@@ -6,16 +6,20 @@ import { HIVE_VARIABLES_FILE, readHiveVariables } from '../src/hive-variables.js
 import { pluginSource } from '../src/hooks-settings.js';
 import { fakeLog } from './fakes.js';
 import { tempDir } from './temp-dir.js';
+import { valueProblem } from '../src/template-variables.js';
 
 // The plugin's variables.yaml (#1262): the Hive's own definitions, read and checked
-test('the shipped file reads with no error: 21 of the Hive\'s variables, each with its type and default (#1262)', () => {
+test('the shipped file reads with no error: 22 of the Hive\'s variables, each with its type and default (#1262)', () => {
   const { log, lines } = fakeLog();
   const read = readHiveVariables(pluginSource(), log);
   assert.deepEqual(lines, []);
-  assert.equal(read.length, 21);
+  assert.equal(read.length, 22);
   assert.ok(read.every((v) => v.owner === 'hive' && !v.required));
   assert.deepEqual(read.find((v) => v.name === 'featureFlags'), { name: 'featureFlags', owner: 'hive', type: 'list', values: ['none', 'always'], default: 'none', required: false });
   assert.deepEqual(read.find((v) => v.name === 'fixTries'), { name: 'fixTries', owner: 'hive', type: 'integer', min: 1, default: 3, required: false });
+  const docsDelivery = read.find((v) => v.name === 'docsDelivery');
+  assert.deepEqual(docsDelivery, { name: 'docsDelivery', owner: 'hive', type: 'list', values: ['none', 'commit', 'push', 'pr'], default: 'commit', required: false }); // #1352
+  assert.ok(docsDelivery !== undefined && valueProblem(docsDelivery, 'all') !== undefined && valueProblem(docsDelivery, 'pr') === undefined, 'any other value is a finding');
   assert.equal(read.find((v) => v.name === 'testCommand')?.default, null);
 });
 

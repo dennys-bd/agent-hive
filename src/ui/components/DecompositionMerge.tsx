@@ -38,6 +38,13 @@ export function mergingLine({ merge }: DialogMerge, created: Created | undefined
   return [...(created === undefined ? [] : [tPlural(created.isHive ? 'decomposition.createdTasks' : 'decomposition.createdIssues', created.n, { n: created.n })]), line].join(' ');
 }
 
+/** The line once everything is created and only the approval is left (#1352), with no count when the preview could not be read. */
+export function createdLine(created: Created | undefined, hasPrs: boolean): string {
+  if (created === undefined) return t(hasPrs ? 'decomposition.createdLeftAll' : 'decomposition.createdAll');
+  const [left, alone] = created.isHive ? ['decomposition.createdLeftTasks', 'decomposition.createdTasks'] as const : ['decomposition.createdLeft', 'decomposition.createdIssues'] as const;
+  return tPlural(hasPrs ? left : alone, created.n, { n: created.n });
+}
+
 /** Why the merge stopped, after what was created and stays; undefined while nothing was refused. */
 export function refusedLine({ merge }: DialogMerge, created: Created | undefined): string | undefined {
   const words = refusalWords(merge);

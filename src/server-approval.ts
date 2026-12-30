@@ -20,7 +20,7 @@ const FEEDBACK_MESSAGE = `feedback precisa ser texto de 1 a ${FEEDBACK_MAX} cara
 const START_MESSAGE = 'start precisa ser true ou false';
 // #134: an answer no transition takes would leave the task with nowhere to go; the reducer keeps it awaiting, the route says why
 type UserTrigger = Extract<Trigger, 'approved' | 'feedback'>;
-const NO_EXIT_MESSAGE: Record<UserTrigger, string> = { approved: 'nenhuma transição sai desta etapa ao aprovar', feedback: 'nenhuma transição sai desta etapa com feedback' };
+export const NO_EXIT_MESSAGE: Record<UserTrigger, string> = { approved: 'nenhuma transição sai desta etapa ao aprovar', feedback: 'nenhuma transição sai desta etapa com feedback' };
 /** Start, Continue and Restart on a task awaiting approval (#268): the user approves or sends feedback instead. */
 export const AWAITING_MESSAGE = 'tarefa aguarda aprovação: aprove ou envie feedback';
 /** Aprovar on a task whose decomposition is not written yet (#865): its create button writes it and ends the stage itself. #784: no "GitHub",
@@ -32,7 +32,7 @@ const refuse = (res: Response, refusal: Refusal): void => {
 };
 
 /** A task awaiting approval and the approval it holds (#268, #693): what the routes check an answer against. */
-interface Awaiting { task: Task; approval: TaskApproval; isWaiting: boolean }
+export interface Awaiting { task: Task; approval: TaskApproval; isWaiting: boolean }
 
 // The task a route acts on (#268): a live task activity's (#629), awaiting approval, and with a held session when `held` asks for one.
 function awaiting(state: State, activityId: string, held: boolean): Awaiting | Refusal {
@@ -44,7 +44,7 @@ function awaiting(state: State, activityId: string, held: boolean): Awaiting | R
 }
 
 // #134, #693: feedback goes where its transition does; an approve where the approval's verdict leads, the rule the reducer's answer reads
-const hasExit = (state: State, { task, approval, isWaiting }: Awaiting, trigger: UserTrigger): boolean =>
+export const hasExit = (state: State, { task, approval, isWaiting }: Awaiting, trigger: UserTrigger): boolean =>
   (trigger === 'approved' ? approvable(state, task, approval, isWaiting) : answerable(state, task, trigger, isWaiting));
 
 // The feedback the body asks for, or why not: its text, or the prompt a key names (#379: mergeBase, rendered on the task's base remote as
