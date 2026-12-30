@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { HeaderSlotProvider, useHeaderSlotRef } from '@/components/HeaderSlot';
 import { MainDock } from '@/components/MainDock';
@@ -6,6 +7,7 @@ import type { HeaderShell } from '@/hooks/use-header-shell';
 import { setLanguage } from '@/i18n';
 import { readMonitorFocus, resetMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
 import { resetViewState } from '@/lib/view-state';
+import { MONITOR_WORK } from './monitor-fixtures.js';
 import { FakeWebSocket, resetFakes } from './xterm-fakes';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
@@ -22,12 +24,12 @@ function SlotHeader({ shell }: { shell: HeaderShell }) {
   );
 }
 
-function Window() {
+function Window(work: Partial<ComponentProps<typeof MainDock>>) {
   return (
     <HeaderSlotProvider>
       <MainDock
         fileLinks={false} fontFamily="ui-monospace, monospace" workspaces={['hive']} tasks={[]} workers={[]} terminals={[]}
-        onSelect={vi.fn()} detail={() => <p>detalhes</p>} automation={() => <p>automação</p>} header={(shell) => <SlotHeader shell={shell} />}
+        onSelect={vi.fn()} detail={() => <p>detalhes</p>} automation={() => <p>automação</p>} header={(shell) => <SlotHeader shell={shell} />} {...work}
       >
         <main>fluxo</main>
       </MainDock>
@@ -79,12 +81,16 @@ test('in the monitor every pane is off, and panel-right opens an empty right col
   expect(screen.queryByText('detalhes')).not.toBeInTheDocument();
 });
 
-test('panel-left opens the monitor\'s own sidebar, empty until its leaf (#963)', () => {
-  render(<Window />);
+test('panel-left opens the monitor\'s own sidebar on atividades, every activity under its workspace (#969)', () => {
+  const { tasks, workers, workspaces, activities, activityRecords } = MONITOR_WORK;
+  render(<Window tasks={tasks} workers={workers} workspaces={workspaces} liveActivities={activities} activityRecords={activityRecords} />);
   key('3');
   fireEvent.keyDown(document.body, { key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true }); // toggleLeft off macOS
   expect(region('left')).toBeVisible();
-  expect(region('left')).toBeEmptyDOMElement();
+  const sidebar = within(region('left'));
+  expect(sidebar.getByRole('button', { name: 'seção atividades · 5' })).toHaveAttribute('aria-expanded', 'true');
+  expect(within(sidebar.getByRole('region', { name: 'hive' })).getAllByRole('switch')).toHaveLength(3);
+  expect(within(sidebar.getByRole('region', { name: 'site' })).getAllByRole('switch')).toHaveLength(2);
 });
 
 // ⌃3 on macOS; true when the key went on to the page

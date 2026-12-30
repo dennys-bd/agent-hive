@@ -3194,6 +3194,16 @@ const en = {
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'No pinned activity',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
+  'monitor.sidebar.activities': 'activities · {n}',
+  'monitor.sidebar.workspace': '{name} activities',
+  'monitor.sidebar.local': 'local · {branch}',
+  'monitor.sidebar.cpu': 'cpu',
+  'monitor.sidebar.ram': 'ram',
+  'monitor.sidebar.proc': 'proc',
+  'monitor.sidebar.processes': 'processes',
+  'monitor.pin': 'pin to the monitor',
+  'monitor.unpin': 'unpin',
+  'monitor.pinName': 'pin {name} to the monitor',
   'plugins.search': 'search',
   'plugins.loadFailed': 'could not read the plugins; see hive.log',
   'plugins.legend': 'states',
@@ -7718,6 +7728,16 @@ const pt: Record<MessageKey, string> = {
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'Nenhuma atividade fixada',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
+  'monitor.sidebar.activities': 'atividades · {n}',
+  'monitor.sidebar.workspace': 'atividades de {name}',
+  'monitor.sidebar.local': 'local · {branch}',
+  'monitor.sidebar.cpu': 'cpu',
+  'monitor.sidebar.ram': 'ram',
+  'monitor.sidebar.proc': 'proc',
+  'monitor.sidebar.processes': 'processos',
+  'monitor.pin': 'fixar no monitor',
+  'monitor.unpin': 'desafixar',
+  'monitor.pinName': 'fixar {name} no monitor',
   'plugins.search': 'buscar',
   'plugins.loadFailed': 'não foi possível ler os plugins; veja o hive.log',
   'plugins.legend': 'estados',
