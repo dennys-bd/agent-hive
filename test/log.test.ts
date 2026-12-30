@@ -553,3 +553,8 @@ test('describeEvent counts each semaphore\'s runs and line, and names a turn\'s 
   const turn = describeEvent({ type: 'semaphoreTurn', ptyId: 'b1c2d3e4-0000-4000-8000-000000000001', semaphore: 'memory', argv: ['pnpm', 'test', '--token=x'] });
   assert.equal(turn, 'semaphoreTurn pty=b1c2d3e4 semaphore=memory');
 });
+
+test('describeEvent names a taskDeleted by its task, and says when it is kept out (#1392)', () => {
+  assert.equal(describeEvent({ type: 'taskDeleted', taskId: 'board:1' }), 'taskDeleted #board:1');
+  assert.equal(describeEvent({ type: 'taskDeleted', taskId: 'board:1', keepOut: true }), 'taskDeleted #board:1 keptOut');
+});

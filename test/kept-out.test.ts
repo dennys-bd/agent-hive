@@ -2,12 +2,14 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { activityOf, recordsOf, withActivity } from '../src/activities.js';
 import { followEpics } from '../src/epic-follow.js';
 import { keptOutFor } from '../src/kept-out.js';
 import { initialState, reduce } from '../src/orchestrator.js';
 import { loadState, saveState } from '../src/state-store.js';
-import type { Item, KeptOutTask, SourceItem, SourceTree, Stage, State, Task, TreeMember } from '../src/types.js';
+import type { Activity, Item, KeptOutTask, SourceItem, SourceTree, Stage, State, Task, TreeMember } from '../src/types.js';
 import { flowed } from './fixtures/main-flow.js';
+import { withWork } from './fixtures/work.js';
 import { tempDir } from './temp-dir.js';
 
 // #1392: the source's tasks the user deleted and kept out: left out of every poll, shown as members of their tree, let back in by hand
@@ -97,4 +99,59 @@ test('keptOut survives a save and a load with its members; a malformed entry or 
   };
   assert.deepEqual((await load({ board: [...kept('1'), { itemId: 3, id: '3' }, null, { itemId: 'x' }], notes: 'x' })).keptOut, { board: kept('1') });
   for (const wrong of [undefined, null, 5, []]) assert.equal('keptOut' in (await load(wrong)), false, JSON.stringify(wrong));
+});
+
+const WORKTREE = '/repo/.hive/worktrees/hive-1-task-1';
+const del = (state: State, id: string, keepOut?: true): State => reduce(state, { type: 'taskDeleted', taskId: `board:${id}`, ...(keepOut ? { keepOut } : {}) }).state;
+const marking = (state: State, id = '1'): State => reduce(state, { type: 'deletingTask', taskId: `board:${id}` }).state;
+const workOn = (state: State, work: Partial<Activity>): State => withWork(state, 'board:1', work, { sessions: [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', startedAt: '2026-12-30T10:00:00.000Z', stages: ['dev'], agent: 'claude', lastUsedAt: '2026-12-30T10:00:00.000Z' }] });
+
+test('taskDeleted with keepOut drops the task, its activity and its records, and records the entry and the member at once; the next poll adds nothing', () => {
+  const state = workOn(poll(base(), [listed('1'), listed('2')]), { worktree: WORKTREE });
+  const gone = del(marking(state), '1', true);
+  assert.deepEqual([ids(gone), activityOf(gone, 'board:1'), recordsOf(gone, 'board:1')], [['2'], undefined, []]);
+  assert.deepEqual([gone.keptOut, gone.trees.board.members], [{ board: kept('1') }, [member('1')]]);
+  assert.deepEqual(ids(poll(gone, [listed('1'), listed('2')])), ['2'], 'a poll read before the delete is no different');
+});
+
+test('without keepOut nothing is recorded, and the next poll adds the task as new with none of its old work', () => {
+  const gone = del(marking(workOn(poll(base(), [listed('1')]), { worktree: WORKTREE })), '1');
+  assert.deepEqual([ids(gone), 'keptOut' in gone, gone.trees], [[], false, {}]);
+  const back = poll(gone, [listed('1')]);
+  assert.deepEqual([ids(back), activityOf(back, 'board:1'), recordsOf(back, 'board:1')], [['1'], undefined, []]);
+});
+
+test('the last deleted comes first, once per item, and its member reads closed from its parent', () => {
+  const state = poll(base({ board: kept('9', '1') }), [listed('2')]);
+  assert.deepEqual(del(state, '2', true).keptOut, { board: kept('2', '9', '1') });
+  const listedAgain: State = { ...state, tasks: [{ item: node('1'), boardColumn: 'Ready', auto: true }] };
+  assert.deepEqual(del(listedAgain, '1', true).keptOut, { board: kept('1', '9') });
+  const family = poll(base(), [listed('3', { children: ['board:4'], closedChildren: ['board:4'] }), listed('4', { parent: 'board:3' })]);
+  assert.deepEqual(del(family, '4', true).trees.board.members, [member('4', { closed: true })]);
+});
+
+test('keepOut on a created task or on one whose source is gone records nothing; the task still goes', () => {
+  const made: Task = { item: { itemId: 'local:1', id: 'HIVE-1', title: 'Local', body: '', url: '' }, boardColumn: '', auto: true, created: true };
+  const orphan: Task = { item: node('1'), boardColumn: 'Ready', auto: true, outOfListing: 'gone' };
+  for (const task of [made, orphan]) {
+    const gone = reduce({ ...base(), tasks: [task] }, { type: 'taskDeleted', taskId: task.item.itemId, keepOut: true }).state;
+    assert.deepEqual([ids(gone), 'keptOut' in gone], [[], false], task.item.id);
+  }
+});
+
+test('deletingTask and an unmarked taskDeleted are no-ops on a task a run holds, being set up or leaving; a worktree with no mark is never dropped', () => {
+  const own = workOn(poll(base(), [listed('1')]), { worktree: WORKTREE });
+  const bare = workOn(poll(base(), [listed('1')]), {});
+  const on = (state: State, work: Partial<Activity>): State => withActivity(state, { ...activityOf(state, 'board:1')!, ...work });
+  const leaving = (state: State): State => ({ ...state, tasks: state.tasks.map((task) => ({ ...task, leaving: true as const })) });
+  const setup: Partial<Activity> = { setup: { consoleId: 'C1', rows: [] } };
+  for (const held of [on(own, { workerId: 's1' }), on(own, setup), on(own, { deleting: true }), leaving(own)]) assert.equal(marking(held), held);
+  for (const held of [on(bare, { workerId: 's1' }), on(bare, setup), leaving(bare), own]) assert.equal(del(held, '1', true), held);
+  assert.deepEqual(ids(del(on(own, { local: true }), '1')), [], 'a local activity needs no mark: no git runs');
+});
+
+test('a poll or a leaving action between the mark and the answer does not keep the task', () => {
+  const marked = marking(workOn(poll(base(), [listed('1')]), { worktree: WORKTREE }));
+  assert.deepEqual(ids(del(poll(marked, [listed('1')]), '1', true)), []);
+  assert.deepEqual(ids(del({ ...marked, tasks: marked.tasks.map((task) => ({ ...task, leaving: true as const })) }, '1', true)), []);
 });

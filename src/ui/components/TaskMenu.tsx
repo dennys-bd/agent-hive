@@ -1,7 +1,7 @@
 import { CheckIcon } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { canDiff, canRunCommand, commandsOf, liveCommand, openFeedbackSession, startMode } from '../../task-runs';
-import { canMoveToStage, canOpenSession, canSetWorkspace, createdRemovalBlocker, inFlow, resolveWorkspace, type Runs } from '../../tasks';
+import { canMoveToStage, canOpenSession, canSetWorkspace, taskRemovalBlocker, inFlow, resolveWorkspace, type Runs } from '../../tasks';
 import { nextPr } from '../../pull-requests';
 import { activityOf, prsOf } from '../../activities';
 import type { Task, State } from '../../types';
@@ -136,12 +136,12 @@ function Reasoned({ label, reason }: { label: string; reason?: string }) {
   );
 }
 
-// excluir task… (#355, #542): a Hive task only (#132), disabled with the reason while createdRemovalBlocker answers. Its confirm, beside the
+// excluir task… (#355, #542): a Hive task only (#132), disabled with the reason while taskRemovalBlocker answers. Its confirm, beside the
 // menu for useSleepMenu's reason, says the worktree and the branch go too: POST close removes them before the task (server-tasks.ts)
 function useDeleteTask(task: Task, runs: Runs): { item: ReactNode; dialog: ReactNode } {
   const [isConfirming, setIsConfirming] = useState(false);
   if (!task.created) return { item: null, dialog: null };
-  const blocker = createdRemovalBlocker(task, runs);
+  const blocker = taskRemovalBlocker(task, runs);
   const label = t('task.delete');
   const item = (
     <ContextMenuItem className={DESTRUCTIVE} disabled={blocker !== undefined} onSelect={() => setIsConfirming(true)}>

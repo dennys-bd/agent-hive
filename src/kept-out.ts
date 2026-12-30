@@ -1,7 +1,7 @@
 // The source's tasks the user deleted and kept out (#1392): the list a poll leaves out, and their place in the source's tree. Pure; the
 // reducer, the let-back-in route and Settings read it.
 import { onSource } from './tasks.js';
-import type { Item, KeptOutTask, SourceItem, SourceTree, State, TreeMember } from './types.js';
+import type { Item, KeptOutTask, SourceItem, SourceTree, State, Task, TreeMember } from './types.js';
 
 const NO_TREE: SourceTree = { members: [], children: {} };
 
@@ -55,5 +55,21 @@ export function letBackIn(state: State, source: string, itemId: string): State {
   return {
     ...state, keptOut: Object.fromEntries(left.length === 0 ? others : [...others, [source, left]]),
     ...(tree === undefined ? {} : { trees: { ...state.trees, [source]: withoutMembers(tree, (m) => m.reason === 'keptOut' && m.itemId === itemId) } }),
+  };
+}
+
+/** A task a poll could bring back: one of a source that still has it. */
+export const canKeepOut = (task: Task): boolean => task.item.source !== undefined && !task.created && task.outOfListing !== 'gone';
+
+/** `state` with a deleted task kept out: at the head of its source's list, once, and in its tree at once, before any poll. `tasks` are the ones
+ * before the delete: a parent there may say its issue is closed. A task canKeepOut refuses changes nothing. */
+export function withKeptOut(state: State, task: Task, tasks: readonly Task[]): State {
+  const { source, itemId, id } = task.item;
+  if (source === undefined || !canKeepOut(task)) return state;
+  const closed = new Set(tasks.flatMap((t) => t.item.closedChildren ?? []));
+  const list = [{ itemId, id }, ...keptOutOf(state, source).filter((k) => k.itemId !== itemId)];
+  return {
+    ...state, keptOut: { ...state.keptOut, [source]: list },
+    trees: { ...state.trees, [source]: replaceMembers(onSource(state.trees, source) ?? NO_TREE, [{ item: task.item, column: task.boardColumn }], closed) },
   };
 }

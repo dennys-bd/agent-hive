@@ -1,5 +1,5 @@
 
-import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
+import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, taskRemovalBlocker, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
 import { stampRead } from './fresh-blockers.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
@@ -45,7 +45,7 @@ import { flatten } from './flows.js';
 import { followEpics } from './epic-follow.js';
 import { startDeleteActivity } from './delete-activity.js';
 import { blockerSet, closeLeftChildren, closeRefsTo, linkParent, settleRefs } from './hive-blockers.js';
-import { keptOutFor, letBackIn, splitPoll } from './kept-out.js';
+import { keptOutFor, letBackIn, splitPoll, withKeptOut } from './kept-out.js';
 import { isUuid } from './uuid.js';
 
 export { isFree } from './reducer-kit.js';
@@ -241,7 +241,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'activityRemoved': return fill(activityRemoved(state, liveTaskId(state, event.activityId))); // the task may be a candidate again, here or in the stage it advanced to (#210)
     case 'activityKept': return activityKept(state, liveTaskId(state, event.activityId)); // no fill: nothing freed, nothing loosened
     case 'deletingTask': return deletingTask(state, event.taskId); // no fill: nothing freed, one task less to pick
-    case 'taskDeleted': return fill(taskDeleted(state, event.taskId)); // one task less: what it held frees
+    case 'taskDeleted': return fill(taskDeleted(state, event)); // one task less: what it held frees
     case 'moveTask': return fill(none({ ...state, tasks: moveTask(state.tasks, event.taskId, event.before) })); // a new position can change who takes the next free worker
     case 'resetOrder': return fill(none({ ...state, tasks: resetOrder(state.tasks, event.stage, state.sourceOrder, state) })); // idem; the source is read, never written
     case 'createTask': return fill(createTask(state, event)); // a new task in a prompt stage may take a free worker at once
@@ -844,20 +844,27 @@ function activityRemoved(state: State, id: string): Reduced {
   return none(deleteWork(state, task, activity));
 }
 
-// excluir task… (#542) is about to run git on a created task's worktree: the mark holds the fill, a start and an open off until the answer,
+// excluir tarefa… (#542, #1392) is about to run git on a task's worktree: the mark holds the fill, a start and an open off until the answer,
 // and its terminals are closed first (#573). The scope never blocks it: the worktree and its branch always go.
 function deletingTask(state: State, id: string): Reduced {
   const task = state.tasks.find((c) => taskId(c) === id);
   const activity = activityOf(state, id);
-  if (!task || activity?.worktree === undefined || activity.local || !canRemoveCreated(task, state)) return none(state);
+  if (!task || activity?.worktree === undefined || activity.local || taskRemovalBlocker(task, state) !== undefined) return none(state);
   const closed = closeTerminals(state, task);
   return { state: withActivity(closed.state, { ...(activityOf(closed.state, id) ?? activity), deleting: true }), effects: closed.effects }; // #755: as closeTerminals left it
 }
 
-// git removed it (#542): the task goes in this same reduction, so no fill between git and the close can hand it a worker again.
-function taskDeleted(state: State, id: string): Reduced {
-  const task = deletingOf(state, id) && state.tasks.find((c) => taskId(c) === id);
-  return task?.created ? dropTask(state, task) : none(state);
+// The delete's end (#542, #1392), in one reduction, so no fill between git and the close can hand the task a worker again. A worktree of its
+// own needs deletingTask's mark: git already ran under it, so nothing that arrived meanwhile keeps the task. With none, or in the user's own
+// checkout, no git ran and nothing was marked: the shared check answers here.
+function taskDeleted(state: State, { taskId: id, keepOut }: Extract<HiveEvent, { type: 'taskDeleted' }>): Reduced {
+  const task = state.tasks.find((c) => taskId(c) === id);
+  if (!task) return none(state);
+  const activity = activityOf(state, id);
+  const hasOwnWorktree = activity?.worktree !== undefined && !activity.local;
+  if (hasOwnWorktree ? !activity.deleting : taskRemovalBlocker(task, state) !== undefined) return none(state);
+  const dropped = dropTask(state, task);
+  return keepOut ? { ...dropped, state: withKeptOut(dropped.state, task, state.tasks) } : dropped;
 }
 
 // A session's stop frees its worker only on the exit, which fills (#283); a commands run's stop frees it here with no exit to follow, so it

@@ -2148,8 +2148,8 @@ export type HiveEvent =
   | { type: 'deletingActivity'; activityId: string } // the delete-activity route is about to run git: the task is marked deleting (#182, #573)
   | { type: 'activityRemoved'; activityId: string } // git removed it: the task forgets its worktree, branch and session id, its sessions move to the main repo (#208), and in a delete-activity stage it advances (#210)
   | { type: 'activityKept'; activityId: string } // git refused or failed: only the mark goes
-  | { type: 'deletingTask'; taskId: string } // excluir task… is about to remove a local task's worktree (#542): the task is marked deleting, whatever the delete-activity scope
-  | { type: 'taskDeleted'; taskId: string } // git removed it: the marked local task leaves the Hive in the same reduction (#542); a failure answers worktreeKept
+  | { type: 'deletingTask'; taskId: string } // excluir tarefa… is about to remove a task's worktree (#542, #1392): the task is marked deleting, whatever the delete-activity scope
+  | { type: 'taskDeleted'; taskId: string; keepOut?: true } // git removed it, or there was nothing to remove: the task leaves the Hive in the same reduction (#542); keepOut (#1392): its source's polls leave it out. A failure answers activityKept
   | { type: 'setAuto'; taskId: string; auto: boolean } // the auto switch (#164, #573): into (true) or out of (false) the orchestrator's hands
   | { type: 'copySession'; from: SessionRef; to: SessionTarget; name?: string; notice?: string; copied?: string } // #587; name: the dialog's, as the route cleaned it; copied: the transcript dir the route put a temporary <from>.jsonl in
   | { type: 'openLocalSession'; activityId: string; sessionId: string } // continue a local session (#587)

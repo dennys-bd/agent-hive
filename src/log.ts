@@ -247,7 +247,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'activityRemoved': return `activityRemoved ${act(event.activityId)}`;
     case 'activityKept': return `activityKept ${act(event.activityId)}`;
     case 'deletingTask': return `deletingTask #${event.taskId}`;
-    case 'taskDeleted': return `taskDeleted #${event.taskId}`;
+    case 'taskDeleted': return `taskDeleted #${event.taskId}${event.keepOut ? ' keptOut' : ''}`;
     case 'moveTask': return `moveTask #${event.taskId} before=${event.before === undefined ? 'end' : `#${event.before}`}`;
     case 'resetOrder': return `resetOrder stage=${event.stage}`;
     case 'createTask': return `createTask stage=${event.stage ?? 'none'} prefix=${event.prefix}${event.pr === undefined ? '' : ' pr=yes'}`; // the title is the user's text and the link a third party's: never logged

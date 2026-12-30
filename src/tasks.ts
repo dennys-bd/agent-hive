@@ -518,16 +518,23 @@ export function canDeleteActivity(task: Task, state: Pick<State, 'workers' | 'st
   return removalBlocker(task, state) === undefined;
 }
 
-/** Why a created task may not be removed (#132, #355), a run first: its stage run or a session (#164); a terminal does not hold it,
- * deleting closes it (#542, #573); or its activity is being deleted. What the task menu shows beside a disabled excluir task…. */
-export function createdRemovalBlocker(task: Task, runs: Runs): 'running' | 'deleting' | undefined {
+/** Why a task may not be deleted now (#132, #355, #1392), a run first: its stage run or a session (#164); a terminal does not hold it,
+ * deleting closes it (#542, #573). Then its activity being deleted, its worktree being set up (#351: a setup holds no worker, so a delete
+ * would leave its worktree behind), and an action in flight on its source, which must still find its task (#286). */
+export type TaskRemovalBlocker = 'running' | 'deleting' | 'setup' | 'leaving';
+
+/** The first TaskRemovalBlocker a task hits, whatever its source: the reducer, the close route (its 409) and the task menu (its reason) share it. */
+export function taskRemovalBlocker(task: Task, runs: Runs): TaskRemovalBlocker | undefined {
   if (hasSessionRun(task, runs)) return 'running';
-  return activityOf(runs, taskId(task))?.deleting ? 'deleting' : undefined;
+  const activity = activityOf(runs, taskId(task));
+  if (activity?.deleting) return 'deleting';
+  if (activity?.setup) return 'setup';
+  return task.leaving ? 'leaving' : undefined;
 }
 
-/** A created task the user may remove (#132): nothing blocks it. The reducer, the route and the task menu share this one rule (#355). */
+/** A created task the user may remove (#132): nothing blocks it. */
 export function canRemoveCreated(task: Task, runs: Runs): boolean {
-  return task.created === true && createdRemovalBlocker(task, runs) === undefined;
+  return task.created === true && taskRemovalBlocker(task, runs) === undefined;
 }
 
 /** How a task is named on screen: `#12 Title` for a source task, `HIVE-3 Title` for a local one (#132): there is no issue number to point at. */

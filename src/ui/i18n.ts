@@ -322,6 +322,8 @@ const en = {
   'detail.deleteActivityBlocked.running': 'a worker or session is running on this task',
   'detail.deleteActivityBlocked.deleting': 'the activity is already being deleted',
   'detail.deleteActivityBlocked.nothingToDelete': 'nothing to delete',
+  'detail.deleteActivityBlocked.leaving': 'an action on its source is under way', // #1392: delete task… only
+  'detail.deleteActivityBlocked.setup': 'its worktree is being set up',
   'detail.sessions': 'sessions',
   'detail.sessionHeld': 'opened',
   'detail.lastUsed': 'last used {time}',
@@ -4773,6 +4775,8 @@ const pt: Record<MessageKey, string> = {
   'detail.deleteActivityBlocked.running': 'um worker ou sessão está executando nessa tarefa',
   'detail.deleteActivityBlocked.deleting': 'a atividade já está sendo excluída',
   'detail.deleteActivityBlocked.nothingToDelete': 'nada para excluir',
+  'detail.deleteActivityBlocked.leaving': 'uma ação na source está em andamento',
+  'detail.deleteActivityBlocked.setup': 'a worktree dela está sendo preparada',
   'detail.sessions': 'sessões',
   'detail.sessionHeld': 'aberta',
   'detail.lastUsed': 'último uso {time}',
