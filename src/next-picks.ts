@@ -39,8 +39,8 @@ const isConsidered = (state: State, task: Task): boolean =>
   isQueued({ ...task, auto: true, item: { ...task.item, blockedBy: [], inheritedBlockedBy: [] } }, state.stages, state);
 
 function delayHold(task: Task, stage: Stage): StartHold {
-  const due = Date.parse(task.enteredAt ?? '') + (durationMs(stage.after ?? '') ?? Number.NaN);
-  return Number.isNaN(due) ? { kind: 'delay' } : { kind: 'delay', dueAt: new Date(due).toISOString() };
+  const due = new Date(Date.parse(task.enteredAt ?? '') + (durationMs(stage.after ?? '') ?? Number.NaN)); // a delay has no upper bound, a Date does, and toISOString throws past it
+  return Number.isNaN(due.getTime()) ? { kind: 'delay' } : { kind: 'delay', dueAt: due.toISOString() };
 }
 
 const signalHold = (state: State, gate: Gate, task: Task): StartHold =>

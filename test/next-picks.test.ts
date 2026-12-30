@@ -94,6 +94,7 @@ test('each hold appears alone for a task only it holds (#1394)', () => {
     ['blocked', hive([{ ...task, item: { ...task.item, blockedBy: ['9'] } }]), { kind: 'blocked' }],
     ['blocked by an ancestor\'s blocker', hive([{ ...task, item: { ...task.item, inheritedBlockedBy: [{ id: '9', via: '3' }] } }]), { kind: 'blocked' }],
     ['delay', hive([{ ...task, enteredAt: entered }], late), { kind: 'delay', dueAt: iso(NOW + 12 * MINUTE_MS) }],
+    ['delay, past the last date there is', hive([{ ...task, enteredAt: entered }], patched('build', { after: '999999999d' })), { kind: 'delay' }],
     ['delay, no poll yet', hive([task], late), { kind: 'delay' }],
     ['stage limit', hive([task], patched('build', { maxWorkers: 0 })), { kind: 'stageLimit', used: 0, ahead: 0, limit: 0 }],
     ['signal, a new task under red', under(hive([task]), 'red'), { kind: 'signal', effect: 'noNewTasks' }],
