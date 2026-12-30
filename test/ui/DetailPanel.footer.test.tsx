@@ -98,7 +98,7 @@ test('⋯ on a GitHub task lists abrir issue no GitHub, copiar link da tarefa, c
   const user = userEvent.setup();
   render(panel(undefined, movedWork({ ...state, tasks: [WORKTREE] })));
   const items = [...(await menu(user)).querySelectorAll('[role^="menuitem"]')]; // menuitem and the switch's menuitemcheckbox
-  expect(items.map((item) => item.textContent)).toEqual(['abrir issue no GitHub', 'copiar link da tarefa', 'copiar branch', 'começar sozinho', 'excluir atividade']);
+  expect(items.map((item) => item.textContent)).toEqual(['abrir issue no GitHub', 'copiar link da tarefa', 'copiar branch', 'começar sozinho', 'priorizar', 'despriorizar', 'excluir atividade']);
 });
 
 test('⋯ on a ClickUp task names ClickUp, not its host (#1247)', async () => {

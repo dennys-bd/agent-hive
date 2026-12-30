@@ -18,6 +18,7 @@ import { act, actThen, attachRun } from '@/components/actions';
 import { ApprovalActions, ApprovalVerdict } from '@/components/ApprovalActions';
 import { CommandsLine } from '@/components/CommandsProgress';
 import { SessionName } from '@/components/SessionLabel';
+import { StartHoldLines, useStartWord } from '@/components/StartHold';
 import { Confirm } from '@/components/Confirm';
 import { RestartDialog } from '@/components/RestartDialog';
 import { type OpenPr, useOpenFile, useOpenIssue, useOpenPr, useOpenRun, useOpenStarted } from '@/components/terminal-tabs';
@@ -26,6 +27,7 @@ import { statusText, t } from '@/i18n';
 import { postJson } from '@/lib/api';
 import { sessionPath } from '@/lib/copy-targets';
 import { isMarkdownPath } from '@/lib/doc-links';
+import { byYou } from '@/lib/picks';
 import { stageStopPath } from '@/lib/stage-stop';
 import { stateWord } from '@/lib/state-word';
 import { answerableActivity, backoffUntil, isPrOpen, type TaskStateInput, taskState } from '@/lib/task-state';
@@ -107,11 +109,12 @@ function StopWait({ task, state }: { task: Task; state: State }) {
 /** The status box (redesign 06): the status word and the stage, then under Atividades the running sessions, and while the approval is the
  * user's to answer its actions (#268, #829: never while a session of the task works, waits or backs off; the user answers there), keyed by
  * `since` so a new stage end mounts an empty feedback box; on a stopped task the time since the stop, continuar and reiniciar etapa… (#580). */
-export function StatusBox({ task, state, isActivity }: { task: Task; state: State; isActivity: boolean }) {
+export function StatusBox({ task, state, isActivity, onOpenTask }: { task: Task; state: State; isActivity: boolean; onOpenTask?(itemId: string): void }) {
   const status = taskState(task, state); // the task's state (#663): parada with its since-time when empty
   const live = activityOf(state, task.item.itemId);
   const answerable = answerableActivity(task, state);
-  const word = statusWord(task, state, Date.now()); // #805
+  const startWord = useStartWord(task); // #1394: next, or that it does not start; the timeline keeps the state's own word
+  const word = startWord ?? statusWord(task, state, Date.now()); // #805
   const { title } = stateWord(task, state);
   // Since the stop (#580): refreshed by each state broadcast, no timer of its own; a task stopped before stoppedAt existed reads as before
   const stoppedAt = live?.stoppedAt;
@@ -119,9 +122,10 @@ export function StatusBox({ task, state, isActivity }: { task: Task; state: Stat
   return (
     <section aria-label={word} className={`flex flex-col gap-2.5 rounded-lg border p-2.5 ${STATUS_BOX[status]}`}>
       <div className="flex items-center gap-2 text-xs">
-        <span className={`font-medium ${statusTone(task, state)}`} title={title}>{word}</span>
+        <span className={`font-medium ${startWord === undefined ? statusTone(task, state) : MUTED}`} title={title}>{word}</span>
         <span className={`ml-auto ${MUTED}`}>{[...(inFlow(task) ? [t('detail.stage', { stage: task.stage })] : []), ...since].join(' · ')}</span>
       </div>
+      <StartHoldLines task={task} state={state} onOpenTask={onOpenTask} />
       {answerable?.approval && <ApprovalVerdict key={`verdict:${task.item.itemId}:${answerable.approval.since}`} task={task} state={state} approval={answerable.approval} />} {/* #693: under the head, a new stage end mounts it closed; #763: a key of its own, never the actions' */}
       {isActivity && <RunLines task={task} state={state} />}
       <CommandsLine task={task} state={state} /> {/* #755: a commands stage's progress or failure, with ver saída; a wait's CI is the word above (#1268) */}
@@ -272,6 +276,13 @@ function ParentValue({ parent, onOpenTask }: { parent: Task; onOpenTask(itemId: 
   );
 }
 
+// Who starts the task; with its auto on and a priority, who put it first or last (#1394)
+function startText(task: Task): string {
+  if (!task.auto) return t('detail.start.byYou');
+  const who = byYou(task);
+  return who === undefined ? t('detail.start.auto') : `${t('flow.auto')} · ${who}`;
+}
+
 // hasPrs (#65): false on an issue page, whose block lists the task's PRs under the this issue box
 interface MetaGridProps { task: Task; state: Work & Pick<State, 'tasks'>; isActivity: boolean; onOpenTask?(itemId: string): void; hasPrs?: boolean }
 
@@ -283,7 +294,7 @@ export function MetaGrid({ task, state, isActivity, onOpenTask, hasPrs = true }:
   const parent = parentOf(state.tasks, task.item.itemId);
   return (
     <dl className={`grid ${columns} gap-x-2 gap-y-1.5 text-xs`}>
-      <Row label={t('detail.start')}>{task.auto ? t('detail.start.auto') : t('detail.start.byYou')}</Row>
+      <Row label={t('detail.start')}>{startText(task)}</Row>
       {hasPrs && <Row label={t('detail.prs')}><PrValue task={task} state={state} /></Row>}
       {!task.created && <Row label={t('detail.issue')}><IssueValue task={task} /></Row>}
       {parent && onOpenTask && <Row label={t('detail.parent')}><ParentValue parent={parent} onOpenTask={onOpenTask} /></Row>}

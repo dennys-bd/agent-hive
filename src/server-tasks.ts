@@ -31,6 +31,7 @@ import { registerFileBaseRoutes } from './server-file-base.js';
 import { registerCopyRoutes } from './server-copy.js';
 import { registerSessionRoutes } from './server-sessions.js';
 import { registerDismissErrorRoute, registerPrUnlinkRoute, registerRetryRoute } from './server-retry.js';
+import { registerPriorityRoute } from './server-priority.js';
 import { registerFlowRoutes } from './server-task-flow.js';
 import type { Activity, BaseOptions, Source, Task, Config, CreatedRef, Effect, Exec, HiveEvent, Language, Workspace, State } from './types.js';
 import { baseOptions, } from './worktree.js';
@@ -205,6 +206,7 @@ export function registerTaskRoutes(app: Express, deps: TaskRouteDeps): void {
   registerBaseRoute(app, deps);
   registerDeleteActivityRoute(app, deps);
   registerAutoRoutes(app, deps);
+  registerPriorityRoute(app, deps); // POST /tasks/:id/priority (#1394)
   registerFlowRoutes(app, deps); // POST /tasks/:id/move-to (#366) and /leave-flow (#566)
   registerRetryRoute(app, deps); // POST /tasks/:id/retry (#915)
   registerDismissErrorRoute(app, deps); // POST /tasks/:id/dismiss-error (#354)

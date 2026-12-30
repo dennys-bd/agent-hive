@@ -3,6 +3,7 @@ import { heldRun, taskOfActivity, withActivity } from './activities.js';
 import { withResult, withRun } from './record-kit.js';
 import { ensureActivity, none, type Reduced, releaseWorker, slugTaken, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
 import { onSource, sourceOf, resolveWorkspace, stageOf } from './tasks.js';
+import { unprioritized } from './priority.js';
 import { advance, haltGone } from './transit.js';
 import { exitOf } from './transitions.js';
 import { CHECKS_FAILED, type Activity, type CommandFailure, type Effect, type HiveEvent, type Stage, type StageCommands, type State, type Task, type Worker, type WorkerEventKind } from './types.js';
@@ -29,7 +30,7 @@ export function heldStart(given: State, task: Task, index: number, kind: WorkerE
   if (!born || !slot || stage?.action !== action) return none(given); // the fill and start only pass a task with a workspace
   const written = sourceWrites(task, onSource(stage.onStart, sourceOf(task)));
   const workspace = resolveWorkspace(task, born.state.workspaces, born.state.sourceWorkspaces, born.state.tasks); // frozen as a spawn freezes it (#179)
-  const started: Task = { ...written.task, ...(workspace === undefined ? {} : { workspace }) };
+  const started: Task = { ...unprioritized(written.task), ...(workspace === undefined ? {} : { workspace }) }; // #1394: past the slug check, so a refused start keeps it
   const { stopped: _stopped, stoppedAt: _stoppedAt, ...unstopped } = born.activity;
   const worker: Worker = { id: slot.id, status: 'working', stage: stage.name, startedAt: new Date().toISOString(), lastEvent: { kind }, ...(slot.draining ? { draining: true } : {}) };
   const held: State = { ...born.state, workers: born.state.workers.map((w, i) => (i === index ? worker : w)) };

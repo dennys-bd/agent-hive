@@ -7,6 +7,7 @@ import type { Task, State } from '../../types';
 import { act } from '@/components/actions';
 import { DETAIL_OUTLINE } from '@/components/ApprovalActions';
 import { DROPDOWN_KIT, type MenuKit } from '@/components/menu-kit';
+import { PriorityItems } from '@/components/PriorityItems';
 import { DeleteActivity, deletionBlocker, taskDeletionUrl } from '@/components/DeleteActivity';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -75,6 +76,7 @@ export function DetailMenu({ task, state }: { task: Task; state: State }) {
           <DropdownMenuItem disabled={branch === undefined} onSelect={() => branch && copy(branch)}>{t('detail.menu.copyBranch')}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <AutoStartItem task={task} />
+          <PriorityItems task={task} state={state} />
           {!live?.local && (
             <>
               <DropdownMenuSeparator />

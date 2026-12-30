@@ -66,11 +66,15 @@ function mayStartNew(state: State, behaviour: SignalBehaviour, task: Task): bool
   return treeStarted(state.tasks, taskId(task), started);
 }
 
-// The tasks the fill may start, best first (#224, #727): a started one only by its row's resume, a new one only by mayStartNew, so a row that
-// starts new tasks never hands a started one a worker its `stay` / `continueOnly` withholds; `keep` (the task a continuation asks about)
-// passes whatever the resume says. Only a task whose stage has room under its cap (#475), counted on `state`.
-function startable(state: State, gate: Gate, now: number, keep?: string): Task[] {
-  const allowed = (c: Task): boolean => taskId(c) === keep || (isStarted(state, c) ? mayResume(gate.behaviour) : mayStartNew(state, gate.behaviour, c));
+/** Whether the gate's row lets the fill start the task (#727): a started one only by its row's resume, a new one only by mayStartNew, so a row
+ * that starts new tasks never hands a started one a worker its `stay` / `continueOnly` withholds. */
+export const signalAllows = (state: State, gate: Gate, task: Task): boolean =>
+  (isStarted(state, task) ? mayResume(gate.behaviour) : mayStartNew(state, gate.behaviour, task));
+
+/** The tasks the fill may start, best first (#224, #727); `keep` (the task a continuation asks about) passes whatever the signal says. Only a
+ * task whose stage has room under its cap (#475), counted on `state`. The next picks read it too (#1394), so a place is never a second order. */
+export function startable(state: State, gate: Gate, now: number, keep?: string): Task[] {
+  const allowed = (c: Task): boolean => taskId(c) === keep || signalAllows(state, gate, c);
   return candidates(state, now).filter((c) => inFlow(c) && allowed(c) && stageHasRoom(state, c.stage, gate.stageCaps));
 }
 

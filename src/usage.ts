@@ -25,7 +25,8 @@ export function usageTotals(usage: UsageSample[], now: number): { hour: number; 
   }, { hour: 0, day: 0 });
 }
 
-const withinLimit = (total: number, limit: number | undefined): boolean => limit === undefined || limit <= 0 || total < limit;
+/** One budget window under its limit; an absent or 0 limit never restricts. */
+export const withinLimit = (total: number, limit: number | undefined): boolean => limit === undefined || limit <= 0 || total < limit;
 
 /** The budget gate `fill` consults next to `canStart`: both windows under their limit (an absent or 0 limit never restricts). */
 export function hasBudget(usage: UsageSample[], budget: Budget, now: number): boolean {

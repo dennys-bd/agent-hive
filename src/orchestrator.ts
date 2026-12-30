@@ -1,5 +1,6 @@
 
 import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, taskRemovalBlocker, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf } from './tasks.js';
+import { setPriority } from './priority.js';
 import { stampRead } from './fresh-blockers.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
@@ -246,6 +247,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'resetOrder': return fill(none({ ...state, tasks: resetOrder(state.tasks, event.stage, state.sourceOrder, state) })); // idem; the source is read, never written
     case 'createTask': return fill(createTask(state, event)); // a new task in a prompt stage may take a free worker at once
     case 'setAuto': return event.auto ? fill(setAuto(state, event.taskId, true)) : setAuto(state, event.taskId, false); // turning auto on may hand a free worker the task at once
+    case 'setPriority': return none(setPriority(state, event.taskId, event.to)); // #1394: no fill: an order change makes no task startable
     case 'openSession': return openSession(state, event); // no fill: a session appends a worker of its own and frees none (#459)
     case 'openTerminal': return openTerminal(state, event); // no fill: a terminal takes no worker (#283, #570)
     case 'copySession': return copySession(state, event); // no fill: a copy appends a worker of its own and frees none (#459, #587)

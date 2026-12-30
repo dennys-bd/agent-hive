@@ -21,4 +21,5 @@ test('M on a focused task opens its right-click menu (#585)', async () => {
   render(<Flow state={state} flow={firstFlow(state)} />);
   fireEvent.keyDown(screen.getByText('#1 Task 1').closest('li')!, { key: 'm' });
   expect(await screen.findByRole('menuitem', { name: 'executar etapas…' })).toBeInTheDocument();
+  for (const name of ['priorizar', 'despriorizar']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument(); // #1394: the keyboard's way to them
 });

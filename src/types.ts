@@ -815,9 +815,14 @@ export interface Task {
   autoByHand?: true; // #688: the user switched auto; the task properties never set it again
   auto: boolean; // a worker may pick it up on its own (#164, #573: was manual?: true, inverted); off, the fill never starts it and a delete-activity stage takes it only under nonAutoTasks (#496); every run by hand works on it as on any task
   workspace?: string; // a Comb workspace's name: chosen by hand, or frozen when the worktree was created (#179)
+  priority?: number; // #1394: a non-zero integer; > 0 goes ahead of every other task, < 0 after them; the higher the earlier. Absent = the normal order
   blockersReadAt?: string; // #1256: ISO time of the last start read (or its failed attempt) on a read-before-start source; the fill starts the task only while this is FRESH_READ_MS old or less
   columnWrite?: ColumnWrite; // set with every setColumn effect, cleared by the poll that confirms, overrides or outlives it (#889)
 }
+
+/** Where the user puts a task in the automation's whole order (#1394): ahead of every other, after them, or back where its stage and position put it. */
+export const PRIORITY_MOVES = ['first', 'last', 'normal'] as const;
+export type PriorityMove = (typeof PRIORITY_MOVES)[number];
 
 /** Where an activity's worktree and runs are (#158): `'local'`, the host itself, or `'wsl:<distro>'` (#931); a paired machine's id stays #171's. */
 export type MachineId = string;
@@ -2151,6 +2156,7 @@ export type HiveEvent =
   | { type: 'deletingTask'; taskId: string } // excluir tarefa… is about to remove a task's worktree (#542, #1392): the task is marked deleting, whatever the delete-activity scope
   | { type: 'taskDeleted'; taskId: string; keepOut?: true } // git removed it, or there was nothing to remove: the task leaves the Hive in the same reduction (#542); keepOut (#1392): its source's polls leave it out. A failure answers activityKept
   | { type: 'setAuto'; taskId: string; auto: boolean } // the auto switch (#164, #573): into (true) or out of (false) the orchestrator's hands
+  | { type: 'setPriority'; taskId: string; to: PriorityMove } // prioritize, deprioritize or back to the normal order (#1394)
   | { type: 'copySession'; from: SessionRef; to: SessionTarget; name?: string; notice?: string; copied?: string } // #587; name: the dialog's, as the route cleaned it; copied: the transcript dir the route put a temporary <from>.jsonl in
   | { type: 'openLocalSession'; activityId: string; sessionId: string } // continue a local session (#587)
   | { type: 'clearLocalSession'; activityId: string; sessionId: string } // its limpar (#587)
@@ -2432,8 +2438,26 @@ export interface OpenResult {
   ptyId?: string;
 }
 
-/** What `GET /events` streams: the whole State plus the server-computed effective signal, or a marker while the Hive has no config yet. */
-export type EventsPayload = (State & { effective: EffectiveLimits }) | { configured: false };
+/** Why the fill does not start an idle task (#1394): codes and data, never text. Listed in the order they are told: what the user must do first. */
+export type StartHold =
+  | { kind: 'autoOff' }
+  | { kind: 'noWorkspace' }
+  | { kind: 'blocked' }
+  | { kind: 'delay'; dueAt?: string } // ISO; absent until a poll stamps enteredAt
+  | { kind: 'stageLimit'; used: number; ahead: number; limit: number } // ahead: earlier picks that will run in the stage
+  | { kind: 'signal'; effect: 'noNewTasks' | 'newTasksFromTree' | 'noResume' }
+  | { kind: 'budget'; window: 'hour' | 'day'; used: number; limit: number }
+  | { kind: 'workerLimit' }; // the limit in force is 0
+
+/** The automation's next picks (#1394), both keyed by item id; a task is in at most one of them. Derived at each send, never saved. */
+export interface NextPicks {
+  places: Record<string, number>; // 1-based: how many tasks start up to this one
+  holds: Record<string, StartHold[]>; // never empty; in the order of StartHold above
+}
+
+/** What `GET /events` streams: the whole State plus what the server derives from it and the clock (the effective limits, and the automation's
+ * next picks, #1394), or a marker while the Hive has no config yet. */
+export type EventsPayload = (State & { effective: EffectiveLimits; picks: NextPicks }) | { configured: false };
 
 /** One comment on a task, as the source shows it. */
 export interface TaskComment {
