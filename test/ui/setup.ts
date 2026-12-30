@@ -42,6 +42,10 @@ vi.mock('overlayscrollbars-react', async () => {
 // the panel's other tests. Every file gets an empty timeline that reads nothing; use-timeline's and TimelineSection's own tests take the real one
 vi.mock('@/hooks/use-timeline', () => ({ useTimeline: () => ({ read: { kind: 'list', timeline: { events: [] } }, retry: () => {} }) }));
 
+// An error toast reports itself to POST /ui-errors: that request would shift the fetch counts and mockImplementationOnce chains of the many files
+// that stub fetch and let the real toast run. ui-error-log's own test takes the real one
+vi.mock('@/lib/ui-error-log', () => ({ reportUiError: vi.fn(async () => undefined), flushUiErrors: vi.fn(async () => undefined), resetUiErrors: vi.fn() }));
+
 class ResizeObserverStub {
   observe(): void {}
   unobserve(): void {}

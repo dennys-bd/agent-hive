@@ -1,11 +1,14 @@
 // Thin fetch + JSON wrappers shared by every UI action. No DOM beyond fetch/Response, so node:test imports it from dist/src/ui/lib.
+import { UI_ERRORS_PATH } from '../../ui-errors.js';
 import { t } from '../i18n.js';
+import { noteFailure } from './failed-requests.js';
 
 export async function parseJson<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({ error: res.statusText }))) as T & { error?: string; code?: unknown; workspace?: unknown };
   if (res.ok) return data;
   // #748: a gone workspace is worded here, in the page's language, never with the server's English sentence
   const message = data.code === 'workspace_gone' && typeof data.workspace === 'string' ? t('refusal.workspace_gone', { name: data.workspace }) : (data.error ?? res.statusText);
+  if (URL.canParse(res.url)) noteFailure(message, { path: new URL(res.url).pathname, status: res.status }); // for the report of the toast that shows it
   // the status, for a caller that tells refusals apart; the refusal's code too when the route names one (#797),
   // and the whole body for a refusal that carries more than its words (#686: a failed field write's re-read item)
   throw Object.assign(new Error(message), { status: res.status, body: data, ...(typeof data.code === 'string' ? { code: data.code } : {}) });
@@ -28,10 +31,11 @@ let writeGate: WriteGate | undefined;
 /** Set once by run mode's boot (#469); a normal Hive never sets it. */
 export const setWriteGate = (gate: WriteGate | undefined): void => { writeGate = gate; };
 
-/** `send` behind the gate (#469). No gate, the view state or POST /report (#736): at once, in the same tick, as every write went out before run mode. */
+/** `send` behind the gate (#469). No gate, the view state, POST /report (#736) or a toast's own report: at once, in the same tick, as every
+ * write went out before run mode. */
 export function gated<T>(path: string, send: () => Promise<T>): Promise<T> {
   const gate = writeGate;
-  if (gate === undefined || path.startsWith(VIEW_STATE_PREFIX) || path === REPORT_PATH) return send();
+  if (gate === undefined || path.startsWith(VIEW_STATE_PREFIX) || path === REPORT_PATH || path === UI_ERRORS_PATH) return send();
   return gate.ask(path).then(() => send().finally(() => gate.written()));
 }
 
