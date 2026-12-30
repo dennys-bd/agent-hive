@@ -1,8 +1,8 @@
 import { ranAgent } from './agents.js';
-import { activityOf, keptTerminalsIn, localActivityId } from './activities.js';
+import { activityOf, keptTerminalsIn, localActivityId, recordOf } from './activities.js';
 import { stageRunLaunch, withLaunch } from './launch-pick.js';
 import { localSessionsOf } from './local-sessions.js';
-import { canOpenSession, inAction, taskId, stageOf, isBlocked, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions } from './tasks.js';
+import { canOpenSession, inAction, taskId, stageOf, inFlow, isBlocked, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions, type WorkersState } from './tasks.js';
 import { idOrTitle, type SessionIdentity, tabName } from './session-name.js';
 import { hiveAction, runsAgent } from './stage-agent.js';
 import type { Activity, AgentId, LaunchPick, RunPick, Stage, Task, TaskBase, Session, DiffScope, SessionPolicy, Terminal, Worker, SpawnRun, State } from './types.js';
@@ -50,6 +50,15 @@ export function openRunOf(task: Task, state: Pick<State, 'workers' | 'activities
   if (!session) return undefined;
   return state.workers.find((s): s is Worker & { runId: string } =>
     s.freeSession === true && s.status !== 'empty' && s.activityId === activityOf(state, taskId(task))?.id && s.runId !== undefined && s.sessionId === session.id);
+}
+
+/** What open brings back outside the flow (#1393): the session of the live activity used last, that no run holds and whose worktree is on disk.
+ * In a flow, continue is the stage's. */
+export function resumableSession(task: Task, state: WorkersState): Session | undefined {
+  const live = activityOf(state, taskId(task));
+  if (live === undefined || inFlow(task) || task.item.epic !== undefined || !canOpenSession(task, live)) return undefined;
+  const own = new Set((recordOf(state, live.id)?.sessions ?? []).map((s) => s.id)); // an earlier activity's session belongs to a worktree that went
+  return worktreeSessions(task, state).filter((s) => own.has(s.id)).reduce<Session | undefined>((last, s) => (last === undefined || s.lastUsedAt > last.lastUsedAt ? s : last), undefined);
 }
 
 /** The user's own session open on the conversation feedback would resume (#483), feedbackSession's. The reducer and the UI share it. None in a

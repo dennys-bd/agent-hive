@@ -66,7 +66,8 @@ test('a task outside the flow: abrir to its session while one is live, abrir to 
   const live = stageless({ workerId: 's1' });
   expect(taskAction(live, state(live, [working()]))).toBe('open');
   const stopped = stageless({ stopped: true, branch: 'hive/1-task-1' });
-  expect(taskAction(stopped, state(stopped, [], { activityRecords: records }))).toBe('details'); // /continue refuses a stageless task
+  expect(taskAction(stopped, state(stopped, [], { activityRecords: records }))).toBe('resume'); // #1393: its asleep session comes back
+  expect(taskAction(stopped, state(stopped))).toBe('details'); // none to resume
   expect(taskAction(stageless(), state(stageless()))).toBe('start');
   expect(taskAction(task({ stopped: true }), state(task({ stopped: true }), [], { activityRecords: records }))).toBe('continue');
   const epic = stageless({ item: { ...task().item, children: ['C1'], epic: { follows: 'behind', switchAt: 'dev', deleteActivity: false } } });

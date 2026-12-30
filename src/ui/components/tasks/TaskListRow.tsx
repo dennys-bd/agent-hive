@@ -46,7 +46,7 @@ function StatusCell({ task, state }: { task: Task; state: State }) {
  * keys work on it (#585). Not draggable: moving between stages stays the flowchart's and the menu's. */
 export function TaskListRow({ row, state, onOpen }: TaskListRowProps) {
   const { task } = row;
-  const openActivity = useOpenActivity(task, state);
+  const openActivity = useOpenActivity(task, state, onOpen);
   const onKeyDown = useTaskNavKeys(task, state, onOpen, openActivity);
   return (
     <TaskMenu task={task} state={state}>
