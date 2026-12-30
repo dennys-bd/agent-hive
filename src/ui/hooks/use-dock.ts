@@ -6,6 +6,10 @@ import {
 } from '@/lib/dock-layout';
 
 type PerSide = Record<Side, boolean>;
+
+/** Every side shared, as before #821: what the terminal's harness and a dock with no setting get. The monitor starts closed all the same (#963):
+ * its flags differ from the other views' until the first change of that side, which writes every view. */
+export const SHARED_SIDEBARS: SidebarsPerView = { left: false, right: false, rightTab: false };
 // view: the one source of truth for the center's view (#821), beside the layout it picks from; perView: the setting as last applied
 interface DockState { layout: DockLayout; view: ViewId; perView: PerSide; active: ActiveTabs }
 

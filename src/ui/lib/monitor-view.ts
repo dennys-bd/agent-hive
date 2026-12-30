@@ -1,0 +1,169 @@
+// What the monitor keeps between openings (#963): its pins, filter, columns, the session each panel shows, "pin by itself" and the left sidebar's
+// sections, one value in the view state (#484), never a setting. An activity is named by its activityKey. Entries of an activity no longer listed
+// stay: pruning would wipe every pin at boot, before the first state arrives; the readers skip them. The focus is monitor-focus.ts's, never stored.
+import { useSyncExternalStore } from 'react';
+import { readView, writeView } from './view-state.js';
+
+export type MonitorFilter = 'pinned' | 'active' | 'needsYou';
+/** Columns x rows. */
+export type PanelSize = '1x1' | '2x1' | '1x2' | '2x2';
+export type MonitorColumns = 2 | 3 | 4;
+export type MonitorSection = 'machine' | 'daemon' | 'activities';
+/** activity: its activityKey. The array's order is the grid's. */
+export interface MonitorPin { activity: string; size: PanelSize }
+/** Both ids: the session's survives a sleep and a continue, the pty's covers a terminal, which has no session. */
+export interface ShownSession { ptyId: string; sessionId?: string }
+/** height: px; absent, its content's. */
+export interface SectionView { isOpen: boolean; height?: number }
+export interface MonitorView {
+  pins: readonly MonitorPin[];
+  filter: MonitorFilter;
+  columns: MonitorColumns;
+  shown: Readonly<Record<string, ShownSession>>; // by activityKey, pinned or not: the active filter shows panels that are not
+  autoPin: boolean;
+  sections: Readonly<Record<MonitorSection, SectionView>>;
+}
+
+const OPEN: SectionView = { isOpen: true };
+export const DEFAULT_MONITOR_VIEW: MonitorView = {
+  pins: [], filter: 'pinned', columns: 3, shown: {}, autoPin: false, sections: { machine: OPEN, daemon: OPEN, activities: OPEN },
+};
+
+// Every operation returns the same view when nothing changes, so updateMonitorView writes and renders nothing
+const isPinned = (view: MonitorView, activity: string): boolean => view.pins.some((pin) => pin.activity === activity);
+
+export const withPin = (view: MonitorView, activity: string): MonitorView =>
+  (isPinned(view, activity) ? view : { ...view, pins: [...view.pins, { activity, size: '1x1' }] });
+
+/** Its `shown` entry stays: pinned again, or shown by another filter, it opens on the same session. */
+export const withoutPin = (view: MonitorView, activity: string): MonitorView =>
+  (isPinned(view, activity) ? { ...view, pins: view.pins.filter((pin) => pin.activity !== activity) } : view);
+
+export const withSize = (view: MonitorView, activity: string, size: PanelSize): MonitorView =>
+  (view.pins.some((pin) => pin.activity === activity && pin.size !== size)
+    ? { ...view, pins: view.pins.map((pin) => (pin.activity === activity ? { ...pin, size } : pin)) }
+    : view);
+
+export const withFilter = (view: MonitorView, filter: MonitorFilter): MonitorView => (view.filter === filter ? view : { ...view, filter });
+
+export const withAutoPin = (view: MonitorView, isOn: boolean): MonitorView => (view.autoPin === isOn ? view : { ...view, autoPin: isOn });
+
+export function withShown(view: MonitorView, activity: string, session: ShownSession): MonitorView {
+  const before = view.shown[activity];
+  const isSame = before !== undefined && before.ptyId === session.ptyId && before.sessionId === session.sessionId;
+  return isSame ? view : { ...view, shown: { ...view.shown, [activity]: session } };
+}
+
+/** The order, the sizes and the columns at once: what arranging the grid ends with. */
+export function withLayout(view: MonitorView, pins: readonly MonitorPin[], columns: MonitorColumns): MonitorView {
+  const isSame = view.columns === columns && view.pins.length === pins.length
+    && pins.every((pin, i) => pin.activity === view.pins[i].activity && pin.size === view.pins[i].size);
+  return isSame ? view : { ...view, pins, columns };
+}
+
+export function withSection(view: MonitorView, section: MonitorSection, change: Partial<SectionView>): MonitorView {
+  const before = view.sections[section];
+  const next = { ...before, ...change };
+  return next.isOpen === before.isOpen && next.height === before.height ? view : { ...view, sections: { ...view.sections, [section]: next } };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isName = (value: unknown): value is string => typeof value === 'string' && value !== '';
+// Each parser answers undefined for a malformed value
+type Parser<T> = (value: unknown) => T | undefined;
+const oneOf = <T>(values: readonly T[]): Parser<T> => (value) => values.find((known) => known === value);
+// A field a later version adds is missing from an older value: it takes its own default, so the pins are kept
+const field = <T>(value: unknown, fallback: T, parse: Parser<T>): T | undefined => (value === undefined ? fallback : parse(value));
+
+const parseFilter = oneOf<MonitorFilter>(['pinned', 'active', 'needsYou']);
+const parseSize = oneOf<PanelSize>(['1x1', '2x1', '1x2', '2x2']);
+const parseColumns = oneOf<MonitorColumns>([2, 3, 4]);
+const parseFlag = oneOf<boolean>([true, false]);
+
+function parsePin(value: unknown): MonitorPin | undefined {
+  if (!isRecord(value)) return undefined;
+  const { activity } = value;
+  const size = parseSize(value.size);
+  return isName(activity) && size !== undefined ? { activity, size } : undefined;
+}
+
+function parsePins(value: unknown): MonitorPin[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const pins = value.flatMap((entry) => parsePin(entry) ?? []);
+  const isUnique = new Set(pins.map((pin) => pin.activity)).size === pins.length;
+  return pins.length === value.length && isUnique ? pins : undefined;
+}
+
+function parseSession(value: unknown): ShownSession | undefined {
+  if (!isRecord(value)) return undefined;
+  const { ptyId, sessionId } = value;
+  if (!isName(ptyId)) return undefined;
+  if (sessionId === undefined) return { ptyId };
+  return isName(sessionId) ? { ptyId, sessionId } : undefined;
+}
+
+function parseShown(value: unknown): Record<string, ShownSession> | undefined {
+  if (!isRecord(value)) return undefined;
+  const stored = Object.entries(value);
+  const entries = stored.flatMap(([activity, entry]) => {
+    const session = parseSession(entry);
+    return session === undefined ? [] : [[activity, session] as const];
+  });
+  return entries.length === stored.length ? Object.fromEntries(entries) : undefined;
+}
+
+// The height is not clamped here, so a change of bounds never costs the pins: the sidebar clamps when it draws
+function parseSection(value: unknown): SectionView | undefined {
+  if (!isRecord(value)) return undefined;
+  const { isOpen, height } = value;
+  if (typeof isOpen !== 'boolean') return undefined;
+  if (height === undefined) return { isOpen };
+  return typeof height === 'number' && Number.isFinite(height) && height > 0 ? { isOpen, height } : undefined;
+}
+
+function parseSections(value: unknown): MonitorView['sections'] | undefined {
+  if (!isRecord(value)) return undefined;
+  const machine = field(value.machine, OPEN, parseSection);
+  const daemon = field(value.daemon, OPEN, parseSection);
+  const activities = field(value.activities, OPEN, parseSection);
+  return machine && daemon && activities ? { machine, daemon, activities } : undefined;
+}
+
+/** A stored value rebuilt from the known keys only; the defaults whole when it is no plain object or a field present is malformed. */
+export function parseMonitorView(value: unknown): MonitorView {
+  if (!isRecord(value)) return DEFAULT_MONITOR_VIEW;
+  const defaults = DEFAULT_MONITOR_VIEW;
+  const pins = field(value.pins, defaults.pins, parsePins);
+  const filter = field(value.filter, defaults.filter, parseFilter);
+  const columns = field(value.columns, defaults.columns, parseColumns);
+  const shown = field(value.shown, defaults.shown, parseShown);
+  const autoPin = field(value.autoPin, defaults.autoPin, parseFlag);
+  const sections = field(value.sections, defaults.sections, parseSections);
+  return pins && filter && columns && shown && autoPin !== undefined && sections ? { pins, filter, columns, shown, autoPin, sections } : defaults;
+}
+
+// The view state's snapshot is the one copy: the parse is kept by the raw value's identity, so useSyncExternalStore gets a stable object
+let parsed: { raw: unknown; view: MonitorView } = { raw: undefined, view: DEFAULT_MONITOR_VIEW };
+
+export function readMonitorView(): MonitorView {
+  const raw = readView('monitor');
+  if (raw !== parsed.raw) parsed = { raw, view: parseMonitorView(raw) };
+  return parsed.view;
+}
+
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+/** Writes what `change` answers and tells every reader; the same view back writes nothing. */
+export function updateMonitorView(change: (view: MonitorView) => MonitorView): void {
+  const before = readMonitorView();
+  const next = change(before);
+  if (next === before) return;
+  writeView('monitor', next);
+  for (const listener of listeners) listener();
+}
+
+export const useMonitorView = (): MonitorView => useSyncExternalStore(subscribe, readMonitorView);

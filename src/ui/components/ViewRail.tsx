@@ -22,10 +22,11 @@ export interface ViewRailProps {
 /** The rail's width in px (#220): the header's left column adds it to the left group's share of the frame (#221). */
 export const RAIL_WIDTH = 44;
 
-// Keyed by VIEW_SHORTCUTS' tabs, so the rail and ⌘1 to ⌘4 read one list
+// Keyed by VIEW_SHORTCUTS' tabs, so the rail and ⌘1 to ⌘5 read one list
 const VIEW: Record<CenterMode, { Icon: LucideIcon; label: MessageKey }> = {
   activities: { Icon: LayersIcon, label: 'rail.activities' },
   automation: { Icon: WaypointsIcon, label: 'rail.flow' },
+  monitor: { Icon: BoxesIcon, label: 'rail.monitor' },
   plugins: { Icon: PuzzleIcon, label: 'rail.plugins' },
   benchmark: { Icon: FlaskConicalIcon, label: 'rail.benchmark' },
 };
@@ -60,7 +61,7 @@ function RailButton({ Icon, label, keys, isActive = false, isDimmed = false, dis
   );
 }
 
-/** The window's view rail (#220): the views, the monitor to come, then report a problem, the shortcut map and Settings at the bottom. One dot on activities
+/** The window's view rail (#220): the views, then report a problem, the shortcut map and Settings at the bottom. One dot on activities
  * while any session needs the user, whatever its status: the home lists which. */
 export function ViewRail({ center, onView, hasWaiting, onOpenShortcuts, onOpenSettings }: ViewRailProps) {
   const isRun = useRunHive() !== undefined;
@@ -75,7 +76,6 @@ export function ViewRail({ center, onView, hasWaiting, onOpenShortcuts, onOpenSe
           </RailButton>
         );
       })}
-      <RailButton Icon={BoxesIcon} label={t('rail.monitor')} keys={null} disabled />
       <div aria-hidden="true" className="flex-1" />
       {!isRun && <RailButton Icon={MessageSquareIcon} label={t('rail.report')} keys={null} onClick={() => openReport()} />}
       {!isRun && onOpenShortcuts && <RailButton Icon={KeyboardIcon} label={t('rail.shortcutMap')} keys={binding('shortcutMap')} onClick={onOpenShortcuts} />}

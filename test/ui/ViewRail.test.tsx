@@ -14,10 +14,10 @@ const button = (name: string): HTMLElement => within(rail()).getByRole('button',
 beforeEach(() => setLanguage('pt'));
 afterEach(() => setShortcuts({}));
 
-test('activities, flow and monitor at the top, a spacer, then report a problem, the shortcut map and Settings at the bottom (#220, #736)', () => {
+test('the views at the top, monitor third, a spacer, then report a problem, the shortcut map and Settings at the bottom (#220, #736, #963)', () => {
   render(<ViewRail {...props()} />);
-  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'plugins', 'benchmark', 'monitor · em breve', 'reportar problema', 'mapa de atalhos', 'configurações']);
-  expect(button('monitor · em breve').nextElementSibling?.tagName).toBe('DIV'); // the spacer that pushes the last two down
+  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'monitor', 'plugins', 'benchmark', 'reportar problema', 'mapa de atalhos', 'configurações']);
+  expect(button('benchmark').nextElementSibling?.tagName).toBe('DIV'); // the spacer that pushes the last ones down
 });
 
 test('the shown view\'s button is the current page with the inset marker, the other muted; switching center moves both (#220)', () => {
@@ -45,24 +45,16 @@ test('a click on activities or flow calls onView with its tab (#220)', async () 
   expect(onView.mock.calls).toEqual([['automation'], ['activities']]);
 });
 
-test('monitor is disabled, titled as coming soon in Portuguese and in English, and a click calls nothing (#220)', async () => {
+test('monitor is a view as the others: enabled, named the same in both languages, the current page when shown, and a click calls onView with its tab (#963)', async () => {
   const user = userEvent.setup();
   const onView = vi.fn();
-  const onOpenShortcuts = vi.fn();
-  const onOpenSettings = vi.fn();
-  const all = props({ onView, onOpenShortcuts, onOpenSettings });
-  const { rerender } = render(<ViewRail {...all} />);
-  const monitor = button('monitor · em breve');
-  expect(monitor).toBeDisabled();
-  expect(monitor).toHaveAttribute('title', 'monitor · em breve');
-  expect(monitor).not.toHaveAttribute('aria-current');
-  await user.click(monitor);
-  expect(onView).not.toHaveBeenCalled();
-  expect(onOpenShortcuts).not.toHaveBeenCalled();
-  expect(onOpenSettings).not.toHaveBeenCalled();
+  const { rerender } = render(<ViewRail {...props({ onView })} />);
+  expect(button('monitor')).toBeEnabled();
+  await user.click(button('monitor'));
+  expect(onView.mock.calls).toEqual([['monitor']]);
   setLanguage('en');
-  rerender(<ViewRail {...all} />);
-  expect(button('monitor · soon')).toHaveAttribute('title', 'monitor · soon');
+  rerender(<ViewRail {...props({ onView, center: 'monitor' })} />);
+  expect(button('monitor')).toHaveAttribute('aria-current', 'page');
 });
 
 test('the activities button carries the waiting dot with hasWaiting, and none without (#220)', () => {
@@ -79,7 +71,7 @@ test('the keyboard and settings buttons call their openers; each title is the na
   const onOpenSettings = vi.fn();
   const { rerender } = render(<ViewRail {...props({ onOpenShortcuts, onOpenSettings })} />);
   // jsdom runs as off macOS: CmdOrCtrl reads Ctrl
-  expect(buttons().map((b) => b.title)).toEqual(['atividades Ctrl+1', 'tarefas Ctrl+2', 'plugins Ctrl+3', 'benchmark Ctrl+4', 'monitor · em breve', 'reportar problema', 'mapa de atalhos Ctrl+/', 'configurações Ctrl+,']);
+  expect(buttons().map((b) => b.title)).toEqual(['atividades Ctrl+1', 'tarefas Ctrl+2', 'monitor Ctrl+3', 'plugins Ctrl+4', 'benchmark Ctrl+5', 'reportar problema', 'mapa de atalhos Ctrl+/', 'configurações Ctrl+,']);
   await user.click(button('mapa de atalhos'));
   await user.click(button('configurações'));
   expect(onOpenShortcuts).toHaveBeenCalledOnce();
@@ -92,5 +84,5 @@ test('the keyboard and settings buttons call their openers; each title is the na
 
 test('without an opener its button does not render; report a problem needs none (#220, #736)', () => {
   render(<ViewRail center="activities" onView={vi.fn()} hasWaiting={false} />);
-  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'plugins', 'benchmark', 'monitor · em breve', 'reportar problema']);
+  expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['atividades', 'tarefas', 'monitor', 'plugins', 'benchmark', 'reportar problema']);
 });

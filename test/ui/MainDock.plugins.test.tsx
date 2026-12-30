@@ -52,11 +52,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test('Ctrl+3 opens plugins: the catalogue read on entering, the sidebar on the left, the skills list in the centre and its head in the header (#313)', async () => {
+test('Ctrl+4 opens plugins: the catalogue read on entering, the sidebar on the left, the skills list in the centre and its head in the header (#313)', async () => {
   const fetchMock = stubFetch();
   render(<Window />);
   expect(fetchMock.mock.calls.some(([path]) => path === '/api/items')).toBe(false);
-  key('3');
+  key('4');
   await waitFor(() => expect(within(head()).getByText('skills')).toBeInTheDocument());
   expect(head()).toHaveTextContent('da hive (plugin) e de cada workspace (a pasta skills dele)');
   expect(listGroups()).toEqual(['hive', 'agent-hive', 'hive-site']);
@@ -72,7 +72,7 @@ test("the head's workspace filter keeps hive and that workspace; nova skill crea
     return json(created, 201);
   }, () => catalogue);
   render(<Window />);
-  key('3');
+  key('4');
   await user.click(await within(head()).findByRole('combobox', { name: 'workspaces' }));
   await user.click(await screen.findByRole('option', { name: 'hive-site' }));
   expect(listGroups()).toEqual(['hive', 'hive-site']);
@@ -87,7 +87,7 @@ test("an item opens its empty screen under its head: the mono name, the state ch
   const user = userEvent.setup();
   stubFetch();
   render(<Window />);
-  key('3');
+  key('4');
   expect(within(sidebar()).queryAllByRole('group')).toEqual([]); // beside the list the side holds the sections alone
   await user.click(await within(screen.getByRole('region', { name: 'skills' })).findByRole('button', { name: /^plan/ }));
   expect(within(sidebar()).getByRole('button', { name: /^plan/, current: true })).toBeInTheDocument();
@@ -101,7 +101,7 @@ test("in plugins arquivos and detalhes are off and the right group holds the emp
   const user = userEvent.setup();
   stubFetch();
   render(<Window />);
-  key('3');
+  key('4');
   await waitFor(() => expect(within(head()).getByText('skills')).toBeInTheDocument());
   expect(screen.getByRole('button', { name: 'pane files' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'pane details' })).toBeDisabled();
@@ -121,7 +121,7 @@ test('the right side is hidden on the plugins list and update screens and shown 
   const variables = (): HTMLElement => screen.getByRole('region', { name: 'variáveis', hidden: true });
   stubFetch();
   render(<Window />);
-  key('3');
+  key('4');
   await waitFor(() => expect(within(head()).getByText('skills')).toBeInTheDocument());
   fireEvent.keyDown(document.body, { key: 'B', ctrlKey: true, shiftKey: true, altKey: true }); // the saved layout opens the right side
   expect(variables()).not.toBeVisible(); // hidden, not closed: the saved layout keeps it open

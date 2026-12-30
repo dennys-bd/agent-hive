@@ -33,13 +33,13 @@ test('a dashboard whose GET /benchmark-run answers renders the run: run <token>,
   expect(screen.queryByRole('button', { name: t('header.openRight') })).toBeNull(); // no right sidebar
 });
 
-test('in run mode the rail dims plugins and benchmark, inert at .35, keeps atividades and fluxo, and drops its bottom icons (#469)', async () => {
+test('in run mode the rail dims plugins and benchmark, inert at .35, keeps atividades, fluxo and monitor, and drops its bottom icons (#469)', async () => {
   await dashboard(RUN);
   for (const name of ['plugins', 'benchmark']) {
     expect(within(rail()).getByRole('button', { name })).toBeDisabled();
     expect(within(rail()).getByRole('button', { name })).toHaveClass('opacity-35');
   }
-  for (const name of ['atividades', 'tarefas']) expect(within(rail()).getByRole('button', { name })).toBeEnabled();
+  for (const name of ['atividades', 'tarefas', 'monitor']) expect(within(rail()).getByRole('button', { name })).toBeEnabled();
   expect(within(rail()).queryByRole('button', { name: t('rail.shortcutMap') })).toBeNull();
 });
 

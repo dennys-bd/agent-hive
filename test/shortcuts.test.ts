@@ -120,24 +120,32 @@ test('confirm and feedbackQueue keep one default on every platform, never in a t
   assert.throws(() => parseShortcuts({ feedbackStart: 'Alt+Enter' }, MAC), { message: `hive.config.json: "shortcuts" names "feedbackStart", which is no shortcut (${IDS})` });
 });
 
-test('the registry is the map: the ten scopes in order, every row in its scope, the soon ones marked, and inTerminal for the global and activity keys (#585)', () => {
+test('the registry is the map: the eleven scopes in order, every row in its scope, the soon ones marked, and inTerminal for the global, activity and monitor keys (#585)', () => {
   assert.deepEqual([...new Set(SHORTCUT_MAP.map((row) => row.scope))], [...SHORTCUT_SCOPES], 'contiguous, in scope order');
   const rows = (scope: ShortcutScope): string[] => SHORTCUT_MAP.filter((row) => row.scope === scope).map((row) => ('keys' in row ? `fixed:${row.id}` : row.id));
-  assert.deepEqual(rows('global'), ['viewActivities', 'viewFlow', 'viewPlugins', 'viewBenchmark', 'search', 'searchOperations', 'newActivity', 'runCommand', 'toggleConsole', 'problems', 'fixed:signal', 'toggleLeft', 'toggleRight', 'fixed:settings', 'shortcutMap', 'fullScreen', 'closeWindow', 'fixed:quit']);
+  assert.deepEqual(rows('global'), ['viewActivities', 'viewFlow', 'viewMonitor', 'viewPlugins', 'viewBenchmark', 'search', 'searchOperations', 'newActivity', 'runCommand', 'toggleConsole', 'problems', 'fixed:signal', 'toggleLeft', 'toggleRight', 'fixed:settings', 'shortcutMap', 'fullScreen', 'closeWindow', 'fixed:quit']);
   assert.deepEqual(rows('activities'), ['newTerminal', 'newSession', 'newSessionDialog', 'openDiff', 'newFile', 'close', 'nextTab', 'prevTab', 'fixed:goToTab', 'fixed:copy', 'fixed:paste', 'fixed:selectAll', 'splitSame', 'splitTerminalVertical', 'splitTerminalHorizontal', 'clear', 'findInTerminal', 'searchInFiles', 'replaceInFiles', 'nextPane', 'prevPane', 'nextActivity', 'prevActivity', 'toggleSideTab', 'sleepSession', 'sleepAll']);
   assert.deepEqual(rows('files'), ['treeNewFile', 'treeNewFolder', 'treeRename', 'treeDelete', 'treeReveal', 'treeOpenTerminal', 'treeCopyPath', 'treeCopyRelativePath', 'treeCopyCheckoutPath', 'fixed:treeCut', 'fixed:treeCopy', 'fixed:treePaste']);
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
   assert.deepEqual(rows('markdown'), ['foldAll', 'unfoldAll']);
   assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
+  assert.deepEqual(rows('monitor'), ['fixed:focusPanel']);
   assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent', 'toggleEditorMode']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
   assert.deepEqual(rows('dialogs'), ['confirm', 'feedbackQueue', 'switchStartMode', 'fixed:cancel']);
   assert.deepEqual(rows('settings'), ['searchSettings']);
   assert.deepEqual(SHORTCUTS.filter((s) => s.soon).map((s) => s.id), ['nextTab', 'prevTab', 'nextPane', 'prevPane', 'nextActivity', 'prevActivity']);
   assert.deepEqual(FIXED_SHORTCUTS.filter((f) => f.soon).map((f) => f.id), ['goToTab']);
-  for (const def of SHORTCUTS) assert.equal(def.inTerminal, def.scope === 'global' || def.scope === 'activities', def.id);
+  for (const def of SHORTCUTS) assert.equal(def.inTerminal, ['global', 'activities', 'monitor'].includes(def.scope), def.id);
   assert.deepEqual([pair('fullScreen'), pair('closeWindow'), pair('refreshFlow'), pair('nextActivity')], [['CmdOrCtrl+Ctrl+F', 'F11'], ['CmdOrCtrl+Shift+W', 'CmdOrCtrl+Alt+Shift+W'], ['CmdOrCtrl+Alt+R', 'F5'], ['CmdOrCtrl+Alt+Down', 'CmdOrCtrl+Shift+PageDown']]);
   assert.deepEqual([fixedShortcut('signal').keys, fixedShortcut('taskMenu').keys], [{ mac: ['CmdOrCtrl+Alt+1', 'CmdOrCtrl+Alt+2', 'CmdOrCtrl+Alt+3'], other: ['CmdOrCtrl+Shift+1', 'CmdOrCtrl+Shift+2', 'CmdOrCtrl+Shift+3'] }, { mac: ['M'], other: ['M', 'Shift+F10'] }]);
+});
+
+test('focusPanel is Ctrl+1 to Ctrl+9 on macOS and Alt+1 to Alt+9 off it, live, meeting neither goToTab nor the tasks entries (#963)', () => {
+  const nine = (prefix: string): string[] => ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => `${prefix}${digit}`);
+  assert.deepEqual(fixedShortcut('focusPanel').keys, { mac: nine('Ctrl+'), other: nine('Alt+') });
+  assert.deepEqual([fixedShortcut('focusPanel').scope, fixedShortcut('focusPanel').soon], ['monitor', undefined]);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
 });
 
 test('findInTerminal is Cmd+F on macOS and F3 elsewhere; Ctrl+Shift+F off macOS and ⌘⇧F on it are searchInFiles, ⌘⇧H / Ctrl+Shift+H replaceInFiles (#12, #868)', () => {
@@ -319,8 +327,8 @@ test('searchSettings is CmdOrCtrl+F on both tables, in the settings scope, out o
   assert.deepEqual(parseShortcuts({ searchSettings: null }, MAC), { searchSettings: null });
 });
 
-test("viewPlugins is CmdOrCtrl+3, a global key; searchPlugins is CmdOrCtrl+F in the plugins scope, out of the terminal, meeting no other scope's ⌘F (#313)", () => {
-  assert.deepEqual([pair('viewPlugins'), pair('searchPlugins')], [['CmdOrCtrl+3', 'CmdOrCtrl+3'], ['CmdOrCtrl+F', 'CmdOrCtrl+F']]);
+test("viewPlugins is CmdOrCtrl+4, a global key; searchPlugins is CmdOrCtrl+F in the plugins scope, out of the terminal, meeting no other scope's ⌘F (#313)", () => {
+  assert.deepEqual([pair('viewPlugins'), pair('searchPlugins')], [['CmdOrCtrl+4', 'CmdOrCtrl+4'], ['CmdOrCtrl+F', 'CmdOrCtrl+F']]);
   assert.deepEqual([shortcutDef('viewPlugins').scope, shortcutDef('searchPlugins').scope], ['global', 'plugins']);
   assert.equal(shortcutDef('searchPlugins').inTerminal, false);
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
@@ -328,13 +336,21 @@ test("viewPlugins is CmdOrCtrl+3, a global key; searchPlugins is CmdOrCtrl+F in 
   assert.deepEqual(collisions({ searchPlugins: 'CmdOrCtrl+J' }, MAC), [['toggleConsole', 'searchPlugins']], 'a global key reaches the plugins view');
 });
 
-test("viewBenchmark is CmdOrCtrl+4, a global key; benchmarkSearch is CmdOrCtrl+F in the benchmark scope, out of the terminal; both live since the view exists (#458, #461)", () => {
-  assert.deepEqual([pair('viewBenchmark'), pair('benchmarkSearch')], [['CmdOrCtrl+4', 'CmdOrCtrl+4'], ['CmdOrCtrl+F', 'CmdOrCtrl+F']]);
+test("viewBenchmark is CmdOrCtrl+5, a global key; benchmarkSearch is CmdOrCtrl+F in the benchmark scope, out of the terminal; both live since the view exists (#458, #461)", () => {
+  assert.deepEqual([pair('viewBenchmark'), pair('benchmarkSearch')], [['CmdOrCtrl+5', 'CmdOrCtrl+5'], ['CmdOrCtrl+F', 'CmdOrCtrl+F']]);
   assert.deepEqual([shortcutDef('viewBenchmark').scope, shortcutDef('benchmarkSearch').scope], ['global', 'benchmark']);
   assert.deepEqual([shortcutDef('viewBenchmark').soon, shortcutDef('benchmarkSearch').soon], [undefined, undefined]);
   assert.equal(shortcutDef('benchmarkSearch').inTerminal, false);
-  assert.deepEqual(collisions({ searchPlugins: 'CmdOrCtrl+4' }, MAC), [['viewBenchmark', 'searchPlugins']], 'a global key reaches the plugins view');
+  assert.deepEqual(collisions({ searchPlugins: 'CmdOrCtrl+5' }, MAC), [['viewBenchmark', 'searchPlugins']], 'a global key reaches the plugins view');
   assert.deepEqual(parseShortcuts({ viewBenchmark: 'CmdOrCtrl+Alt+4' }, MAC), { viewBenchmark: 'CmdOrCtrl+Alt+4' }, 'a live row may be rebound');
+});
+
+test('viewMonitor is CmdOrCtrl+3, a live global key; a change saved on a key the shift took is refused, naming both (#963)', () => {
+  assert.deepEqual(pair('viewMonitor'), ['CmdOrCtrl+3', 'CmdOrCtrl+3']);
+  assert.deepEqual([shortcutDef('viewMonitor').scope, shortcutDef('viewMonitor').soon], ['global', undefined]);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+  assert.throws(() => parseShortcuts({ search: 'CmdOrCtrl+5' }, MAC), { message: 'hive.config.json: "shortcuts.viewBenchmark" and "shortcuts.search" are both CmdOrCtrl+5' });
+  assert.throws(() => parseShortcuts({ viewBenchmark: 'CmdOrCtrl+3' }, MAC), { message: 'hive.config.json: "shortcuts.viewMonitor" and "shortcuts.viewBenchmark" are both CmdOrCtrl+3' });
 });
 
 test('askAgent is CmdOrCtrl+I on both platforms in the plugins scope, out of the terminal, colliding with no default (#331)', () => {
