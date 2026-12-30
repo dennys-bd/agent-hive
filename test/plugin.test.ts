@@ -390,6 +390,12 @@ test('/hive:spec rendered with a value for each variable carries each where it i
   assert.ok(!other.includes('Talk in') && other.includes('`docs/hive/specs/<YYYY-MM-DD>-<slug>-design.md`') && !other.includes('## Feature flags') && other.includes('No gate in chat'), 'b keeps the defaults');
 });
 
+// Measured (#1133, #1157): on the cheap tier the security reviewer missed the same leak in all three rounds and the code reviewer a bug in two
+test('only hive:plan-reviewer, hive:spec-reviewer and hive:tdd ship on the cheap tier (#1133, #1157)', async () => {
+  const texts = await Promise.all(AGENTS.map(async (name) => ({ name, text: await agentText(name) })));
+  assert.deepEqual(texts.filter(({ text }) => /^tier: cheap$/m.test(text)).map(({ name }) => name), ['plan-reviewer', 'spec-reviewer', 'tdd']);
+});
+
 test("hive:spec-reviewer checks what /hive:spec writes: the sources of a closed decision and the flag section, no slices (#434); reads the repository's rules, names what is an Issue (#443)", async () => {
   const text = await agentText('spec-reviewer');
   assert.doesNotMatch(text, /slice|sliceSize|## Delivery|resolved/i);
