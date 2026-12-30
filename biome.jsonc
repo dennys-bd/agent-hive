@@ -78,6 +78,7 @@
       "includes": [
         "src/agents/**", "!src/agents/claude-transcript.ts", "!src/agents/codex-limits.ts", "!src/agents/codex-transcript.ts", "!src/agents/copilot-transcript.ts", "!src/agents/copilot-home.ts", "!src/agents/jsonl.ts", // #161, #928: the transcripts are the machine's; #1334: so are Codex's plan limits
         "src/benchmark/**", "src/read-model/**", "src/sources/**",
+        "src/health/**", // #975: the machine's own figures, read by the daemon's sampling thread
         "src/*-store.ts", "src/config.ts", "src/config-write.ts", "src/config-machines.ts", "src/credentials.ts", "src/github-token.ts", "src/daemon*.ts", "src/hive.ts", "src/hive-variables.ts", "src/home-*.ts",
         "src/log.ts", "src/facts.ts", "src/editor-*.ts", "src/server-editor-install.ts", "src/plugin-render.ts", "src/plugin-changelog.ts",
         "src/launch-options.ts",
