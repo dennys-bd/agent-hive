@@ -43,3 +43,6 @@ export const POSIX_DISTRO_HOME: string | false = process.platform === 'win32' &&
 
 // #1314: the fixture archive's node is a #!/bin/sh file the distro's lines run by its path; the wsl-* lanes bring the real one from Windows
 export const NO_SCRIPT_NODE: string | false = process.platform === 'win32' && 'the fixture\'s node is a sh file run by its path: the wsl-* lanes bring the real Node from Windows';
+
+// #971: the hangup and the group it goes to; on win32 the stop is taskkill, which kill-tree.test.ts checks through its exec
+export const NO_HANGUP: string | false = process.platform === 'win32' && 'win32 has no SIGHUP and no process group: a stop there is taskkill';

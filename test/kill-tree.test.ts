@@ -1,7 +1,10 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { killTree, treeSpawnOptions } from '../src/kill-tree.js';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { killTree, STOP_GRACE_MS, stopTree, treeSpawnOptions } from '../src/kill-tree.js';
 import type { Exec } from '../src/types.js';
+import { NO_HANGUP } from './posix-only.js';
 import { childWithGrandchild, gone } from './process-probe.js';
 
 test('on win32 killTree runs taskkill /T /F /PID through the exec, and a failing taskkill never rejects (#637)', async () => {
@@ -46,4 +49,51 @@ test('on the Windows lane: killTree kills a child and the grandchild it started 
   assert.equal(await gone(pid), true, 'the child');
   assert.equal(await gone(grandchild), true, 'the grandchild, through the parent tree');
   await killTree(pid, process.platform); // taskkill exits 128, swallowed
+});
+
+// `line` under sh in a group of its own, returned once it printed `ready`: its pid, what it printed, and how long a stop of it took
+async function group(t: TestContext, line: string): Promise<{ pid: number; output(): string; stop(): Promise<number> }> {
+  const child = spawn('sh', ['-c', line], { stdio: ['ignore', 'pipe', 'ignore'], ...treeSpawnOptions(process.platform) });
+  t.after(async () => { if (child.exitCode === null && child.signalCode === null) await killTree(child.pid, process.platform); });
+  const pid = child.pid ?? assert.fail('the child did not start');
+  const stdout = child.stdout ?? assert.fail('no stdout');
+  let output = '';
+  stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+  while (!output.includes('ready')) await once(stdout, 'data');
+  const stop = async (): Promise<number> => {
+    const from = performance.now();
+    await stopTree(pid, process.platform);
+    return performance.now() - from;
+  };
+  return { pid, output: () => output, stop };
+}
+
+test('stopTree on win32 is taskkill at once, and a pid killTree refuses does nothing (#971)', async () => {
+  const calls: [string, string[]][] = [];
+  const exec: Exec = async (file, args) => { calls.push([file, args]); return { stdout: '' }; };
+  await stopTree(4242, 'win32', exec);
+  assert.deepEqual(calls, [['taskkill', ['/T', '/F', '/PID', '4242']]]);
+  for (const pid of [undefined, 0, -1, 1.5]) await stopTree(pid, 'win32', exec);
+  await stopTree(undefined, 'linux', exec);
+  assert.equal(calls.length, 1);
+});
+
+test('stopTree returns well before the grace when the whole group ends on the hangup, and a group already gone is no error (#971)', { skip: NO_HANGUP, timeout: 30_000 }, async (t) => {
+  const run = await group(t, 'sleep 300 & echo ready; wait');
+  assert.ok(await run.stop() < STOP_GRACE_MS);
+  assert.equal(await gone(run.pid), true);
+  await stopTree(run.pid, process.platform);
+});
+
+test('stopTree lets a child that handles the hangup finish its handler (#971)', { skip: NO_HANGUP, timeout: 30_000 }, async (t) => {
+  const run = await group(t, 'trap "sleep 0.5; echo cleaned; exit 0" HUP; echo ready; while :; do sleep 0.1; done');
+  assert.ok(await run.stop() < STOP_GRACE_MS);
+  assert.equal(await gone(run.pid), true);
+  assert.match(run.output(), /cleaned/);
+});
+
+test('stopTree kills a child that ignores the hangup, only after the grace (#971)', { skip: NO_HANGUP, timeout: 30_000 }, async (t) => {
+  const run = await group(t, 'trap "" HUP; echo ready; while :; do sleep 0.1; done');
+  assert.ok(await run.stop() >= STOP_GRACE_MS);
+  assert.equal(await gone(run.pid), true);
 });
