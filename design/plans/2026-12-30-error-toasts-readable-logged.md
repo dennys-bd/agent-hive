@@ -77,7 +77,7 @@
 
 **Interfaces:**
 - Consumes: `maskPaths(message, platform, home)` from `src/home-log.ts`, `maskTokens(text)` from `src/report-mask.ts`, `isJsonObject(value)` from `src/state-guards.ts`, `Logger` from `src/log.ts`.
-- Produces: `UI_ERRORS_PATH = '/ui-errors'`, `interface FailedRequest { path: string; status: number }`, `interface UiError { title: string; description: string; window: 'main' | 'detached'; origin: string; at: string; request?: FailedRequest }`, all from `src/ui-errors.ts`.
+- Produces: `UI_ERRORS_PATH = '/ui-errors'`, `interface FailedRequest { path: string; status: number }`, `interface UiError { title: string; description: string; window: 'main' | 'detached'; origin: string; at: string; request?: FailedRequest }`, `firstLine(text: string): string` and `requestLabel(path: string): string`, all from `src/ui-errors.ts`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -147,6 +147,13 @@ test('a token, a link and a home path in the text are masked on linux and on win
   assert.ok(win32.endsWith(": open '<path>' with <token>, see <url>"), win32);
 });
 
+test('only the first line of each text is logged: a failed setup\'s output is on the lines below it', () => {
+  const failed = 'step 2 of 3 `RUN ./setup.sh` failed: the command exited with code 1\nDATABASE_URL=postgres://app:hunter2@db/x';
+  const line = uiErrorLine(uiError({ request: undefined, title: failed, description: 'why\r\nhunter2' }), 'linux', HOME);
+  assert.match(line, /exited with code 1: why$/);
+  assert.ok(!line.includes('hunter2'), line);
+});
+
 test('the request keeps two segments, with no query, no fragment and no token', () => {
   const requestOf = (path: string): string | undefined => / request=(\S*) /.exec(uiErrorLine(uiError({ request: { path, status: 500 } }), 'linux', HOME))?.[1];
   assert.equal(requestOf('/activities/a1/secret-file?q=secret#secret'), '/activities/a1');
@@ -162,6 +169,7 @@ test('a malformed body is a 400 and writes nothing', async (t) => {
     [], {}, { ...uiError(), title: 1 }, { ...uiError(), description: undefined }, { ...uiError(), window: 'other' }, { ...uiError(), origin: 'a b' },
     { ...uiError(), origin: '' }, { ...uiError(), origin: 'x'.repeat(121) }, { ...uiError(), at: 'yesterday' }, { ...uiError(), at: '2026-12-30' }, { ...uiError(), at: 5 },
     { ...uiError(), request: null }, { ...uiError(), request: { path: 'tasks', status: 409 } }, { ...uiError(), request: { path: '/a b', status: 409 } },
+    { ...uiError(), request: { path: '/tasks/a\u0000status=200', status: 409 } }, { ...uiError(), request: { path: '/tasks/\u202ea', status: 409 } },
     { ...uiError(), request: { path: '/tasks', status: 99 } }, { ...uiError(), request: { path: '/tasks', status: 600 } }, { ...uiError(), request: { path: '/tasks', status: '409' } },
   ];
   for (const body of bad) assert.deepEqual(await post(body), [400, { error: 'body must be a UI error' }], JSON.stringify(body));
@@ -171,7 +179,7 @@ test('a malformed body is a 400 and writes nothing', async (t) => {
 test('in hive.log a text with line breaks is one line, and a very long one is cut after the origin, whatever the level', async (t) => {
   const home = await tempDir(t, 'ui-errors-');
   const post = await routes(t, createLogger(home, 'warn', { stderr: () => undefined }));
-  await post(uiError({ description: 'first\nsecond' }));
+  await post(uiError({ description: 'first\u2028second' })); // a separator no first-line cut sees: the logger's own cleaning
   await post(uiError({ title: 'x'.repeat(5000) }));
   const lines = (await readFile(join(home, LOG_FILE), 'utf8')).trimEnd().split('\n');
   assert.equal(lines.length, 2);
@@ -235,8 +243,10 @@ Create `src/ui-errors.ts`:
 
 ```ts
 // An error toast as the page reports it to hive.log. Pure, no Node import: the page and the server share it.
+import { maskTokens } from './report-mask.js';
 
 export const UI_ERRORS_PATH = '/ui-errors';
+const REQUEST_MAX = 120; // characters of the request's path a report carries
 
 /** The request whose refusal the toast shows. */
 export interface FailedRequest { path: string; status: number }
@@ -251,6 +261,18 @@ export interface UiError {
   at: string;
   request?: FailedRequest;
 }
+
+// Both below run on the page, before a report is sent or stored, and again on the server, so no client can skip them
+
+/** All a report keeps of a text: a failed setup's or teardown's output follows the first line, and is never logged (#299, #654). */
+export const firstLine = (text: string): string => text.split(/[\r\n]/, 1)[0] ?? '';
+
+/** All a report keeps of a request's path. Two segments name the route and its id; what follows, and the query, can carry a file or the user's
+ * text. Not through maskPaths, which would read the whole path as one of the disk's. */
+export function requestLabel(path: string): string {
+  const segments = (path.split(/[?#]/, 1)[0] ?? '').split('/').slice(1, 3);
+  return maskTokens(`/${segments.join('/')}`).slice(0, REQUEST_MAX);
+}
 ```
 
 Create `src/server-ui-errors.ts`:
@@ -261,15 +283,14 @@ import { maskPaths } from './home-log.js';
 import type { Logger } from './log.js';
 import { maskTokens } from './report-mask.js';
 import { isJsonObject } from './state-guards.js';
-import { type FailedRequest, UI_ERRORS_PATH, type UiError } from './ui-errors.js';
+import { type FailedRequest, firstLine, requestLabel, UI_ERRORS_PATH, type UiError } from './ui-errors.js';
 
 const HTTP_BAD_REQUEST = 400;
 const STATUS_MIN = 100;
 const STATUS_MAX = 599;
-const REQUEST_MAX = 120; // characters of the request's path a line carries
 const WINDOWS: readonly unknown[] = ['main', 'detached'];
 const ORIGIN = /^[\w./-]{1,120}$/;
-const PATH = /^\/\S*$/; // a space would let a path read as the line's next field
+const PATH = /^\/[\x21-\x7e]*$/; // a space, or a control the logger turns into one, would let a path read as the line's next field
 const BAD_BODY = 'body must be a UI error';
 const NO_TEXT = '(no text)';
 
@@ -293,18 +314,11 @@ const isUiError = (body: unknown): boolean =>
   isJsonObject(body) && typeof body.title === 'string' && typeof body.description === 'string' && WINDOWS.includes(body.window)
   && typeof body.origin === 'string' && ORIGIN.test(body.origin) && isIsoDate(body.at) && (body.request === undefined || isRequest(body.request));
 
-// Two segments name the route and its id; what follows, and the query, can carry a file or the user's text. Not through maskPaths, which
-// would read the whole path as one of the disk's
-function requestLabel(path: string): string {
-  const segments = path.split(/[?#]/, 1)[0].split('/').slice(1, 3);
-  return maskTokens(`/${segments.join('/')}`).slice(0, REQUEST_MAX);
-}
-
 /** The hive.log line of an error toast. The origin comes before the text, since the logger cuts a long line at its end. */
 export function uiErrorLine(error: UiError, platform: NodeJS.Platform, userHome: string): string {
   const { title, description, window, origin, at, request } = error;
   const failed = request === undefined ? '' : ` request=${requestLabel(request.path)} status=${request.status}`;
-  const text = [title, description].filter((part) => part !== '').join(': ') || NO_TEXT;
+  const text = [title, description].map(firstLine).filter((part) => part !== '').join(': ') || NO_TEXT;
   return `ui.error window=${window} from=${origin}${failed} shown=${at}: ${maskPaths(maskTokens(text), platform, userHome)}`;
 }
 
@@ -383,7 +397,7 @@ git commit -m "feat: log a UI error to hive.log through POST /ui-errors"
 - Test: `test/ui/failed-requests.test.tsx`, `test/ui/ui-error-log.test.tsx` (new), `test/ui/api-write-gate.test.tsx`
 
 **Interfaces:**
-- Consumes: `UI_ERRORS_PATH`, `FailedRequest`, `UiError` from `src/ui-errors.ts`; `maskTokens(text: string): string` from `src/report-mask.ts` (it imports only types, so it is safe in the page).
+- Consumes: `UI_ERRORS_PATH`, `FailedRequest`, `UiError`, `firstLine`, `requestLabel` from `src/ui-errors.ts`; `maskTokens(text: string): string` from `src/report-mask.ts` (it imports only types, so it is safe in the page).
 - Produces: `noteFailure(message: string, request: FailedRequest): void`, `failureOf(text: string): FailedRequest | undefined`, `resetFailures(): void` from `src/ui/lib/failed-requests.ts`; `reportUiError(error: UiError): Promise<void>`, `flushUiErrors(): Promise<void>`, `resetUiErrors(): void` from `src/ui/lib/ui-error-log.ts`. Both promises never reject. `test/ui/setup.ts` replaces that last module with `vi.fn` stubs in every test file but its own.
 
 - [ ] **Step 1: Write the failing tests**
@@ -517,6 +531,14 @@ test('a token is masked before it is stored, one across the cut included, and ea
   expect(JSON.stringify(queued())).not.toContain('ghp_');
 });
 
+test('neither the wire nor the queue holds a text\'s lines below the first, nor a request\'s third segment', async () => {
+  fetchMock.mockImplementation(down);
+  await reportUiError(error('setup failed\nPASSWORD=hunter2', { description: 'why\nhunter2', request: { path: '/worktrees/ws/slug/remove', status: 500 } }));
+  const safe = error('setup failed', { description: 'why', request: { path: '/worktrees/ws', status: 500 } });
+  expect(sent()).toEqual([safe]);
+  expect(queued()).toEqual([safe]);
+});
+
 test('storage or a fetch that throws never reaches the caller', async () => {
   fetchMock.mockImplementation(() => { throw new Error('no network'); });
   const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
@@ -619,7 +641,7 @@ Create `src/ui/lib/ui-error-log.ts`:
 // so any of them sends what the others left. ponytail: a daemon back on another port leaves the entries on the old one's origin; main.ts would
 // have to carry them over, if that loss ever matters. Nothing here raises a toast or rejects: a report about a report would loop.
 import { maskTokens } from '../../report-mask.js';
-import { UI_ERRORS_PATH, type UiError } from '../../ui-errors.js';
+import { firstLine, requestLabel, UI_ERRORS_PATH, type UiError } from '../../ui-errors.js';
 import { postJson } from './api.js';
 
 const KEY_PREFIX = 'hive.ui-error.';
@@ -632,7 +654,11 @@ type Outcome = 'sent' | 'dropped' | 'waiting';
 let isFlushing = false;
 
 // Masked before it is cut, or a token across the cut would leave its head
-const safeText = (text: string): string => maskTokens(text).slice(0, TEXT_MAX);
+const safeText = (text: string): string => maskTokens(firstLine(text)).slice(0, TEXT_MAX);
+const safeError = (error: UiError): UiError => ({
+  ...error, title: safeText(error.title), description: safeText(error.description),
+  ...(error.request === undefined ? {} : { request: { ...error.request, path: requestLabel(error.request.path) } }),
+});
 const queuedKeys = (): string[] => Object.keys(localStorage).filter((key) => key.startsWith(KEY_PREFIX)).sort();
 
 // One key per entry, so two windows never overwrite each other's; the time first, so the keys sort by it
@@ -689,7 +715,7 @@ export async function flushUiErrors(): Promise<void> {
 
 /** Reports an error toast just shown. Never rejects. */
 export async function reportUiError(error: UiError): Promise<void> {
-  const safe: UiError = { ...error, title: safeText(error.title), description: safeText(error.description) };
+  const safe = safeError(error);
   const outcome = await deliver(safe);
   if (outcome === 'waiting') enqueue(keyOf(safe), safe);
   if (outcome === 'sent') await flushUiErrors();
@@ -1284,7 +1310,7 @@ Checked by reading only: no code was run, built or type-checked while planning.
 - **Spec coverage:** the route, its masking and its exemptions are Task 1; the failed request, the queue and the test stub are Task 2; duration, close, copy, `cancel: null` and the report are Task 3; the lost connection and the flush are Task 4; the origin is Task 5. Hover pause needs no task: sonner 2.0.8 has it.
 - **Done items 2 to 5** of the spec need the running app. The build stage's UI check covers them after Task 5; until then a line's origin reads `unknown`, which the server accepts.
 - **Consistency:** `toastFrom`, `failureOf`, `noteFailure`, `resetFailures`, `reportUiError`, `flushUiErrors`, `resetUiErrors`, `UI_ERRORS_PATH` and `UiError` have one spelling and one signature across the tasks.
-- **Assumed:** a request path with white space is refused with a 400, which the spec does not say. A browser encodes it, and a raw space could pass for the line's next field.
+- **Changed after the security review:** only the first line of each text is reported, since a failed setup's output follows it; the page cuts the request's path before it sends or stores it; and a path takes printable ASCII only, as a browser encodes the rest and the logger would turn a control into a space.
 - **Assumed:** a queued key ends in `Math.random()` characters rather than a uuid. It only separates two entries of the same millisecond.
 - **Assumed:** `test/ui/setup.ts` stubs the reporter for every file, where the spec says the tests that need it mock it. Over 200 files stub `fetch` and let the real toast run, and `use-timeline` is already stubbed there for the same reason.
 - **Assumed:** RED steps run a single file, since `pnpm test:affected` builds the page first. Every GREEN step runs the repository's own command.

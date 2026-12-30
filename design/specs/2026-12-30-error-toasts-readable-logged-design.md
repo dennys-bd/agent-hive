@@ -75,7 +75,12 @@ export interface UiError {
   at: string;               // ISO, when the toast was shown
   request?: FailedRequest;
 }
+export const firstLine: (text: string) => string;
+export function requestLabel(path: string): string;
 ```
+
+`firstLine` and `requestLabel` say what a report keeps of a text and of a request's path. The page applies both before it sends or stores a
+report, and the server applies them again, so no client can skip them.
 
 `src/types.ts` does not change.
 
@@ -88,10 +93,11 @@ export interface UiError {
     and writes nothing.
   - Valid means: `title` and `description` are strings; `window` is one of the two values; `origin` matches `/^[\w./-]{1,120}$/`; `at`
     is exactly what `new Date(at).toISOString()` gives back (an invalid date is a 400, never a throw); `request`, when present, has a
-    string `path` starting with `/` and an integer `status` from 100 to 599. Unknown fields are ignored.
+    string `path` starting with `/`, of printable ASCII only, and an integer `status` from 100 to 599. Unknown fields are ignored.
   - `uiErrorLine(error, platform, userHome)` is pure and exported. It writes the fields in the order of the example: `MESSAGE_MAX` cuts the
     end of a line, so the origin comes before the text. `request=` and `status=` are left out when there is no request. The text is
-    `title`, or `title: description`, or `(no text)` when both are empty.
+    `title`, or `title: description`, or `(no text)` when both are empty, and only the first line of each: a failed setup's or teardown's
+    output follows its first line, and `src/log.ts` never logs it (#299, #654).
   - Only the text goes through `maskPaths(maskTokens(text))`. `maskPaths` would turn the request's path into `<path>`, so that path is
     instead cut to its first two segments without query or fragment, passed through `maskTokens`, and cut to 120 characters.
   - The line is written with `log.record('error', line)`: it passes every `logLevel` and does not echo to stderr. The logger already
@@ -108,7 +114,8 @@ export interface UiError {
 - **`src/ui/lib/api.ts`**: `parseJson` calls `noteFailure` with the message it is about to throw, `res.url`'s pathname and `res.status`. An
   empty or unparsable `res.url` notes nothing. `gated` lets `UI_ERRORS_PATH` through at once.
 - **`src/ui/lib/ui-error-log.ts`** (new): the reporter.
-  - `reportUiError(error)` first passes `title` and `description` through `maskTokens` (`src/report-mask.ts`, which imports only types), then
+  - `reportUiError(error)` first cuts the request's path with `requestLabel`, passes the first line of `title` and `description` through
+    `maskTokens` (`src/report-mask.ts`, which imports only types), then
     cuts each to 1000 characters: a browser refuses a `keepalive` body over about 64 KiB, and the log line holds 1000 anyway. The mask comes
     before the cut, so no half token gets past it. It then posts with `keepalive: true`. It never throws, never rejects and never raises a
     toast.
@@ -166,7 +173,7 @@ Server (`node:test`):
 - A token (built at run time), a link and a home path in the text come out masked, for `linux` and `win32`; the request's query and third
   segment never appear.
 - Each malformed field answers 400 and writes nothing, an invalid date included.
-- A description with a line break gives one line in the file; a very long text is cut and the origin survives.
+- Only the first line of a title and of a description is logged. A text with a line separator gives one line in the file; a very long text is cut and the origin survives.
 - The route writes no `ui.action`; a frozen run answers it 200, and an open run records no intervention.
 - `POST /ui-errors` answers in setup mode, and 403 without `x-hive-ui`.
 - `stampToast` rewrites both import forms, leaves other modules and `lib/toast.ts` alone, handles a Windows id, and throws on another form.
@@ -184,6 +191,7 @@ Page (vitest):
 - Entries left in `localStorage`, one by a main window and one by a detached one, are both sent when a page loads, each with its own
   `window`; an unreadable one is removed.
 - A token in a queued text is masked in `localStorage`, one that crosses the 1000-character cut included.
+- Neither the request sent nor the queue holds a text's lines below the first, or a path's third segment.
 - The lost-connection toast is dismissed on reconnection, and the queue is flushed then.
 
 Existing tests change only where they assert the arguments sonner receives, the lost-connection toast or the report dialog's clipboard
