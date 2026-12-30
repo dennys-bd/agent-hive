@@ -1,17 +1,17 @@
 import { CheckIcon } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useState } from 'react';
 import { canDiff, canRunCommand, commandsOf, liveCommand, openFeedbackSession, startMode } from '../../task-runs';
-import { canMoveToStage, canOpenSession, canSetWorkspace, createdRemovalBlocker, inFlow, resolveWorkspace, type Runs } from '../../tasks';
+import { canMoveToStage, canOpenSession, canSetWorkspace, taskRemovalBlocker, inFlow, resolveWorkspace } from '../../tasks';
 import { nextPr } from '../../pull-requests';
 import { activityOf, prsOf } from '../../activities';
 import type { Task, State } from '../../types';
 import { act, runCommand } from '@/components/actions';
 import { FeedbackDialog } from '@/components/ApprovalActions';
-import { Confirm } from '@/components/Confirm';
 import { AutoStartItem, deleteActivityMessage } from '@/components/DetailMenu';
 import { CONTEXT_KIT, type MenuKit } from '@/components/menu-kit';
 import { MoveItems } from '@/components/MoveItems';
 import { DeleteActivity, deletionBlocker, taskDeletionUrl } from '@/components/DeleteActivity';
+import { DeleteTaskDialog } from '@/components/DeleteTaskDialog';
 import { RestartDialog } from '@/components/RestartDialog';
 import { useCommandStop } from '@/components/RunCommands';
 import { StartDialog } from '@/components/StartDialog';
@@ -138,29 +138,17 @@ function Reasoned({ label, reason }: { label: string; reason?: string }) {
   );
 }
 
-// excluir task… (#355, #542): a Hive task only (#132), disabled with the reason while createdRemovalBlocker answers. Its confirm, beside the
-// menu for useSleepMenu's reason, says the worktree and the branch go too: POST close removes them before the task (server-tasks.ts)
-function useDeleteTask(task: Task, runs: Runs): { item: ReactNode; dialog: ReactNode } {
+// excluir tarefa… (#355, #542, #1392): on every task, last in the menu, red; muted, with the reason, while taskRemovalBlocker answers. Its confirm
+// goes beside the menu for useSleepMenu's reason, and mounts on each open
+function useDeleteTask(task: Task, state: State): { item: ReactNode; dialog: ReactNode } {
   const [isConfirming, setIsConfirming] = useState(false);
-  if (!task.created) return { item: null, dialog: null };
-  const blocker = createdRemovalBlocker(task, runs);
-  const label = t('task.delete');
+  const blocker = taskRemovalBlocker(task, state);
   const item = (
-    <ContextMenuItem className={DESTRUCTIVE} disabled={blocker !== undefined} onSelect={() => setIsConfirming(true)}>
-      <Reasoned label={label} reason={blocker && t(`detail.deleteActivityBlocked.${blocker}`)} />
+    <ContextMenuItem className={blocker === undefined ? DESTRUCTIVE : 'text-muted-foreground'} disabled={blocker !== undefined} onSelect={() => setIsConfirming(true)}>
+      <Reasoned label={t('task.delete')} reason={blocker && t(`detail.deleteActivityBlocked.${blocker}`)} />
     </ContextMenuItem>
   );
-  const dialog = isConfirming && (
-    <Confirm
-      open
-      onOpenChange={(open) => { if (!open) setIsConfirming(false); }}
-      title={t('confirm.title.deleteTask')}
-      message={t('confirm.removeLocal')}
-      confirmLabel={t('task.delete.confirm')}
-      onConfirm={() => void act(`/tasks/${encodeURIComponent(task.item.itemId)}/close`)}
-    />
-  );
-  return { item, dialog };
+  return { item, dialog: isConfirming && <DeleteTaskDialog task={task} state={state} onClose={() => setIsConfirming(false)} /> };
 }
 
 // mover para › (#164, #366, #708, #1176): on every task, auto on or off, disabled while canMoveToStage refuses, as the route and the drag do (#566),
@@ -226,8 +214,8 @@ function WorkspaceSub({ task, state, id }: { task: Task; state: State; id: strin
  * awaits approval (#268, #315); executar etapas… and abrir sessão livre…, the Start dialog on the task in either mode (#543), disabled while
  * canOpenSession says no; reiniciar etapa…, today's restart dialog, only when startMode offers it (#283); executar › (#300) and dormir › (the
  * task's agent sessions, #343); the two diffs (#270); in the flow (#576) começar sozinho and mover para › (its stages by flow, then tirar do fluxo), outside it (#566) levar ao fluxo… in their place, with
- * executar etapas… reaching #580's destination block; then trocar workspace ›; excluir atividade… and,
- * on a Hive task, excluir task…. Every dialog and confirm lives beside the menu, which closes on the pick, so a click in them never reaches
+ * executar etapas… reaching #580's destination block; then trocar workspace ›; excluir atividade… and
+ * excluir tarefa…. Every dialog and confirm lives beside the menu, which closes on the pick, so a click in them never reaches
  * the task. */
 export function TaskMenu({ task, state, children }: { task: Task; state: State; children: ReactNode }) {
   const [dialog, setDialog] = useState<StartMode | 'restart' | 'takeToFlow'>();
@@ -261,7 +249,7 @@ export function TaskMenu({ task, state, children }: { task: Task; state: State; 
           <ContextMenuSeparator />
           <FlowItems task={task} state={state} onTakeToFlow={() => setDialog('takeToFlow')} />
           <WorkspaceSub task={task} state={state} id={id} />
-          {(deleteActivity.item || deleteTask.item) && <ContextMenuSeparator />}
+          <ContextMenuSeparator />
           {deleteActivity.item}
           {deleteTask.item}
         </ContextMenuContent>

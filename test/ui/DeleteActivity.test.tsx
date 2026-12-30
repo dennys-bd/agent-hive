@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { DeleteActivity, type Refusal } from '@/components/DeleteActivity';
+import { DeleteActivity } from '@/components/DeleteActivity';
+import type { Refusal } from '@/lib/removal-refusal';
 import { setLanguage } from '@/i18n';
 
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));

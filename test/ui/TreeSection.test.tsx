@@ -170,3 +170,14 @@ test('a row of an idle task with an open PR reads PR aberto (#1268)', () => {
   render(<Section s={{ ...base, activityRecords: [...base.activityRecords, pr] }} open="I1" />);
   expect(within(rows()[1]).getByText('PR aberto')).toHaveClass('text-external');
 });
+
+test('a kept-out member says so in both languages, as a link with nothing to run (#1392)', () => {
+  const tree = { members: [member('2', { closed: false, reason: 'keptOut', status: 'Ready' })], children: { I1: ['I2'] } };
+  const { unmount } = render(<Section s={withTree([node('1')], tree)} open="I1" />);
+  expect(within(rows()[1]).getByRole('link')).toHaveTextContent('◌ mantida fora do Hive');
+  expect(within(rows()[1]).queryByRole('button')).not.toBeInTheDocument();
+  unmount();
+  setLanguage('en');
+  render(<Section s={withTree([node('1')], tree)} open="I1" />);
+  expect(screen.getByText('◌ kept out of the Hive')).toBeInTheDocument();
+});

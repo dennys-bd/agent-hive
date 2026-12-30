@@ -3,13 +3,13 @@ import { placeRefusal, stoppedRefusal } from './machine-refusals.js';
 import type { IsStopped } from './wsl/stopped.js';
 import type { GitlabAccess } from './gitlab/merge-requests.js';
 import { registerStartRoute } from './server-start.js';
-import { registerDeleteActivityRoute, removeCreatedWorktree } from './activity-delete.js';
+import { registerDeleteActivityRoute, removeTaskWorktree } from './activity-delete.js';
 import type { Express, Request, Response } from 'express';
 import { activityOf, otherSlugs, } from './activities.js';
 import { createTask, UNKNOWN_STAGE_MESSAGE, UNKNOWN_WORKSPACE_MESSAGE } from './create-task.js';
 import type { ReportRetry } from './source-errors.js';
 import type { StartReads } from './start-reads.js';
-import { branchFor, inFlow, slugFor, canOpenSession, canRemoveCreated, canSetWorkspace, stageOf, type RemovalBlocker, removalBlocker, spawnedRun } from './tasks.js';
+import { branchFor, inFlow, slugFor, canOpenSession, canSetWorkspace, stageOf, type RemovalBlocker, removalBlocker, spawnedRun, taskRemovalBlocker, type TaskRemovalBlocker } from './tasks.js';
 import { taskWorkspace, noWorkspaceReason, noWorkspaceFields, workspaceByName } from './config.js';
 import { workspaceBase } from './fork.js';
 import { LOCAL_BASES, } from './server-local.js';
@@ -35,6 +35,8 @@ import { registerFlowRoutes } from './server-task-flow.js';
 import type { Activity, BaseOptions, Source, Task, Config, CreatedRef, Effect, Exec, HiveEvent, Language, Workspace, State } from './types.js';
 import { baseOptions, } from './worktree.js';
 import type { Logger } from './log.js';
+import type { Refusal as RemovalAnswer } from './worktree-base.js';
+import { registerKeptOutRoute } from './server-kept-out.js';
 import type { ConsoleStore } from './console.js';
 import type { PtyHost } from './pty-host.js';
 import type { FactLog } from './facts.js';
@@ -47,7 +49,6 @@ const HTTP_BAD_GATEWAY = 502; // the source failed a read the UI asked for
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CREATED = 201;
 export const UNKNOWN_TASK_MESSAGE = 'tarefa desconhecida';
-const TASK_ON_SOURCE_MESSAGE = 'tarefa ainda está na source';
 export const RUNNING_MESSAGE = 'tarefa já está executando';
 export const SETUP_RUNNING_MESSAGE = 'o setup desta tarefa ainda está em andamento'; // #351: one worktree, one setup at a time
 export const LEAVING_MESSAGE = 'tarefa saindo da source'; // #491: an archive, remove or delete of the source is in flight on it (#286)
@@ -62,8 +63,12 @@ const NEEDS_WORKSPACE: BaseOptions = { hasWorktree: false, defaultRef: '', tasks
 const REMOVAL_MESSAGE: Record<RemovalBlocker, string> = {
   running: RUNNING_MESSAGE, deleting: DELETING_MESSAGE, nothingToDelete: NOTHING_TO_DELETE_MESSAGE,
 };
+// The 409 for each reason excluir tarefa… is disabled with (#1392)
+const TASK_REMOVAL_MESSAGE: Record<TaskRemovalBlocker, string> = {
+  running: RUNNING_MESSAGE, deleting: DELETING_MESSAGE, setup: SETUP_RUNNING_MESSAGE, leaving: LEAVING_MESSAGE,
+};
 
-export interface Refusal { status: number; message: string; ref?: CreatedRef; code?: string; workspace?: string; resetsAt?: string; machine?: string; reason?: string; agent?: string; url?: string; tool?: string } // #812: a source's rate limit, when to retry; #767/#811: the item a failed create left behind; #748: a gone workspace's code and name; #931: an unavailable machine's id and why; #946: the agent its machine cannot run; #1338: the page of a tool with no command, the tool whose terminal is open
+export interface Refusal { status: number; message: string; ref?: CreatedRef; code?: string; workspace?: string; resetsAt?: string; machine?: string; reason?: string; agent?: string; url?: string; tool?: string; refused?: RemovalAnswer } // #812: a source's rate limit, when to retry; #767/#811: the item a failed create left behind; #748: a gone workspace's code and name; #931: an unavailable machine's id and why; #946: the agent its machine cannot run; #1338: the page of a tool with no command, the tool whose terminal is open
 
 export interface TaskRouteDeps {
   machineFor: MachineFor; // #158: the activity's machine; #159, #160 and #161 read it
@@ -99,19 +104,17 @@ export type LiveView = NonNullable<ReturnType<TaskRouteDeps['requireLive']>>;
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** Why a close would be a no-op in the reducer: a source task closes once it is out of the listing (#568), gone included, a local one (#132) once it stopped. */
+/** Why a delete would be a no-op in the reducer (#1392): one check for every task, listed, out of the listing or created. */
 function closeRefusal(state: State, itemId: string): Refusal | undefined {
   const task = state.tasks.find((c) => c.item.itemId === itemId);
   if (!task) return { status: HTTP_NOT_FOUND, message: UNKNOWN_TASK_MESSAGE };
-  if (activityOf(state, itemId)?.deleting) return { status: HTTP_CONFLICT, message: DELETING_MESSAGE }; // git is removing its worktree (#182)
-  if (task.outOfListing !== undefined || canRemoveCreated(task, state)) return undefined;
-  if (!task.created) return { status: HTTP_CONFLICT, message: TASK_ON_SOURCE_MESSAGE };
-  return { status: HTTP_CONFLICT, message: RUNNING_MESSAGE }; // a run of any kind holds it (#164, #283); deleting was refused above
+  const blocker = taskRemovalBlocker(task, state);
+  return blocker && { status: HTTP_CONFLICT, message: TASK_REMOVAL_MESSAGE[blocker] };
 }
 
 export const refuse = (res: Response, refusal: Refusal): void => {
   // #767: a failed create that left an issue says which, so the client does not retry it into a second one. #748: a gone workspace's code and name, which the page words; undefined drops out of the JSON
-  res.status(refusal.status).json({ error: refusal.message, code: refusal.code, workspace: refusal.workspace, machine: refusal.machine, reason: refusal.reason, agent: refusal.agent, ...(refusal.ref === undefined ? {} : { ref: refusal.ref }), ...(refusal.resetsAt === undefined ? {} : { resetsAt: refusal.resetsAt }) });
+  res.status(refusal.status).json({ error: refusal.message, code: refusal.code, workspace: refusal.workspace, machine: refusal.machine, reason: refusal.reason, agent: refusal.agent, ...(refusal.ref === undefined ? {} : { ref: refusal.ref }), ...(refusal.resetsAt === undefined ? {} : { resetsAt: refusal.resetsAt }), ...(refusal.refused === undefined ? {} : { refused: refusal.refused }) });
 };
 
 /** The task's workspace, or the route's answer when it has none (#179): 409 when the name it holds is gone, 400 when no rule answers one. */
@@ -174,7 +177,7 @@ function moveRefusal(state: State, itemId: string, before: string | undefined): 
   return before === undefined ? undefined : beforeRefusal(state, before, task.stage);
 }
 
-// The human override on a stopped task (start), the remove of a task out of the listing (close), the removal of a stopped task's worktree (delete-activity) and the Hive's own order
+// The human override on a stopped task (start), the delete of a task (close), the removal of a stopped task's worktree (delete-activity) and the Hive's own order
 // (move / reset-order). The checks answer what the reducer would ignore in silence, so the UI is never left without an answer; a race between the check and the dispatch is a no-op in the
 // reducer, never a spawn or a close it should not do.
 export function registerTaskRoutes(app: Express, deps: TaskRouteDeps): void {
@@ -182,18 +185,17 @@ export function registerTaskRoutes(app: Express, deps: TaskRouteDeps): void {
 
   registerStartRoute(app, deps);
 
+  // excluir tarefa… (#542, #1392): the Hive's own record goes, never the source's item. keepOut: only a literal true leaves the task out of the polls
   app.post('/tasks/:id/close', async (req: Request, res: Response) => {
     const current = requireLive(res);
     if (!current) return;
     const taskId = req.params.id as string;
     const refusal = closeRefusal(current.state, taskId);
-    if (refusal) {
-      res.status(refusal.status).json({ error: refusal.message });
-      return;
-    }
-    const removal = await removeCreatedWorktree(deps, current, taskId); // #542: git before the task goes
-    if (typeof removal === 'object') return refuse(res, removal);
-    if (removal === undefined) await dispatch({ type: 'closeTask', taskId });
+    if (refusal) return refuse(res, refusal);
+    const keepOut = (req.body as { keepOut?: unknown } | undefined)?.keepOut === true;
+    const failed = await removeTaskWorktree(deps, current, taskId); // git before the task goes
+    if (failed) return refuse(res, failed);
+    await dispatch({ type: 'taskDeleted', taskId, ...(keepOut ? { keepOut } : {}) });
     res.json({ ok: true });
   });
 
@@ -206,6 +208,7 @@ export function registerTaskRoutes(app: Express, deps: TaskRouteDeps): void {
   registerFlowRoutes(app, deps); // POST /tasks/:id/move-to (#366) and /leave-flow (#566)
   registerRetryRoute(app, deps); // POST /tasks/:id/retry (#915)
   registerDismissErrorRoute(app, deps); // POST /tasks/:id/dismiss-error (#354)
+  registerKeptOutRoute(app, deps); // DELETE /sources/:name/kept-out/:itemId (#1392)
   registerPrUnlinkRoute(app, deps); // POST /tasks/:id/prs/unlink (#1082)
   registerSessionRoutes(app, deps);
   registerCopyRoutes(app, deps); // GET, POST …/sessions/:session/copy (#587)

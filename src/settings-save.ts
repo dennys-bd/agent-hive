@@ -62,6 +62,7 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
     agentModels: body.agentModels ?? current?.agentModels ?? DEFAULT_CONFIG.agentModels, // #482: the form always sends it; an API caller that omits it keeps the saved one
     agentEnabled: body.agentEnabled ?? current?.agentEnabled ?? DEFAULT_CONFIG.agentEnabled, // #482: the same
     claudePlanSidebar: body.claudePlanSidebar ?? current?.claudePlanSidebar ?? DEFAULT_CONFIG.claudePlanSidebar, // #1261: the same
+    keepDeletedOut: body.keepDeletedOut ?? current?.keepDeletedOut ?? DEFAULT_CONFIG.keepDeletedOut, // #1392: the same
     agentTiers: body.agentTiers ?? current?.agentTiers ?? DEFAULT_CONFIG.agentTiers, // #1129: the same rule as agentModels
     agentArgs: body.agentArgs ?? current?.agentArgs ?? DEFAULT_CONFIG.agentArgs, // the form always sends it (#924); an API caller that omits it keeps the saved lists
     branch: body.branch ?? current?.branch, // the form always sends it (empty field = key absent); an API caller that omits it keeps the current template

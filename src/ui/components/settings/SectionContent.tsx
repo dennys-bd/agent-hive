@@ -80,7 +80,7 @@ function headingAction(section: SettingsSection, { draft, onChange, variables, f
 function body(section: SettingsSection, source: SourceDraft | undefined, { draft, info, state, protocol, variables, forms, onSection, flow, language, machine, onLanguage, onChange, onCapSaved, onOpenWorkspaces, onOpenRules, tours }: Omit<SectionContentProps, 'section' | 'error' | 'source'>): ReactNode {
   switch (section) {
     case 'workspaces': return <WorkspacesSection draft={draft} state={state} saved={info.config?.comb.workspaces ?? []} onChange={onChange} onCapSaved={onCapSaved} onOpenRules={onOpenRules} />;
-    case 'flow': return <FlowSection draft={draft} source={source} flow={flow} agents={offeredAgents(info.agents, draft.agentEnabled)} launchWorkspace={info.config?.comb.workspaces[0]?.name} onChange={onChange} />;
+    case 'flow': return <FlowSection draft={draft} source={source} flow={flow} agents={offeredAgents(info.agents, draft.agentEnabled)} launchWorkspace={info.config?.comb.workspaces[0]?.name} state={state} onChange={onChange} />;
     case 'execution': return <ExecutionSection draft={draft} agents={info.agents} launchWorkspace={info.config?.comb.workspaces[0]?.name} savedAccounts={info.config?.accounts} savedGitlabHosts={info.config?.gitlabHosts} savedWorkspaces={info.config?.comb.workspaces} onChange={onChange} onOpenFlow={() => flow.onOpenSource(undefined)} />;
     case 'mcp': return <McpSection workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} protocol={protocol} />;
     case 'variables': return <VariablesSection variables={variables} forms={forms} workspaces={(info.config?.comb.workspaces ?? []).map((w) => w.name)} onSection={onSection} />;

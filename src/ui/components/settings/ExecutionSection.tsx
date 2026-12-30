@@ -106,6 +106,12 @@ export function ExecutionSection({ draft, agents, launchWorkspace, savedAccounts
       <SettingsGroup title="settings.deleteActivity" hint="settings.deleteActivity.hint">
         <DeleteActivitySwitches scope={draft.deleteActivity} onChange={(deleteActivity) => onChange({ deleteActivity })} />
       </SettingsGroup>
+      <SettingsGroup title="settings.deleteTask" hint="settings.deleteTask.hint">
+        <SettingSwitch
+          id="settings-keep-deleted-out" label="settings.deleteTask.keepOut" hint="settings.deleteTask.keepOut.hint"
+          checked={draft.keepDeletedOut} onCheckedChange={(keepDeletedOut) => onChange({ keepDeletedOut })}
+        />
+      </SettingsGroup>
       <SettingsGroup title="settings.cleanExperiment" hint="settings.cleanExperiment.hint">
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 font-medium text-sm sr-only">{t('settings.cleanExperiment')}</legend>
@@ -137,6 +143,7 @@ export function searchEntries(agents: readonly AgentAvailability[]): SettingEntr
     ...SESSION_SYNONYMS.map(([row, keys]) => settingEntry(`settings.sessions.${row}`, 'execution', 'settings.group.waiting', keys)),
     ...cardEntries('execution', 'settings.group.branches', ['settings.branch', 'settings.baseBranch', 'settings.baseBranch.perWorkspace']),
     ...cardEntries('execution', 'settings.deleteActivity', ['settings.deleteActivity.session', 'settings.deleteActivity.transcripts', 'settings.deleteActivity.nonAutoTasks']),
+    ...cardEntries('execution', 'settings.deleteTask', ['settings.deleteTask.keepOut']), // #1392
     ...cardEntries('execution', 'settings.cleanExperiment', []), // #1110: its rows share the delete activity card's labels, which that card's entries already find
   ];
 }

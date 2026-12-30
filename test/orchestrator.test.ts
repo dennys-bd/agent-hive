@@ -3457,7 +3457,7 @@ function deletable(): State {
 }
 const localWork = (s: State) => activityOf(s, 'local:1');
 
-test('deletingTask marks a local task with a worktree whatever the delete-activity scope and closes its terminals first (#573); a worker, no worktree, a source task or the mark already there are no-ops (#542)', () => {
+test('deletingTask marks a local task with a worktree whatever the delete-activity scope and closes its terminals first (#573); a worker, no worktree or the mark already there are no-ops (#542)', () => {
   const idle = deletable();
   const { state, effects } = reduce(idle, { type: 'deletingTask', taskId: 'local:1' });
   assert.equal(localWork(state)?.deleting, true, 'the scope keeps worktrees, yet excluir task… always removes it');
@@ -3469,11 +3469,12 @@ test('deletingTask marks a local task with a worktree whatever the delete-activi
   const noOps: [State, string, string][] = [
     [withActivity(idle, { ...localWork(idle)!, workerId: 's1' }), 'local:1', 'its stage run'],
     [withActivity(idle, bare), 'local:1', 'no worktree'],
-    [ranOnce(1), 'board:item1', 'a board task'],
     [state, 'local:1', 'already deleting'],
     [idle, 'nope', 'unknown'],
   ];
   for (const [s, id, why] of noOps) assert.equal(reduce(s, { type: 'deletingTask', taskId: id }).state, s, why);
+  const source = reduce(ranOnce(1), { type: 'deletingTask', taskId: 'board:item1' }).state;
+  assert.equal(activityOf(source, 'board:item1')?.deleting, true, 'a source\'s task is marked too (#1392)');
 });
 
 test('a fill after deletingTask leaves the task alone; taskDeleted drops it and fills; worktreeKept drops only the mark; taskDeleted ignores an unmarked task (#542)', () => {
