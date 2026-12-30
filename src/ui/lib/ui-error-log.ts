@@ -3,7 +3,7 @@
 // so any of them sends what the others left. ponytail: a daemon back on another port leaves the entries on the old one's origin; main.ts would
 // have to carry them over, if that loss ever matters. Nothing here raises a toast or rejects: a report about a report would loop.
 import { maskTokens } from '../../report-mask.js';
-import { UI_ERRORS_PATH, type UiError } from '../../ui-errors.js';
+import { firstLine, requestLabel, UI_ERRORS_PATH, type UiError } from '../../ui-errors.js';
 import { postJson } from './api.js';
 
 const KEY_PREFIX = 'hive.ui-error.';
@@ -16,7 +16,11 @@ type Outcome = 'sent' | 'dropped' | 'waiting';
 let isFlushing = false;
 
 // Masked before it is cut, or a token across the cut would leave its head
-const safeText = (text: string): string => maskTokens(text).slice(0, TEXT_MAX);
+const safeText = (text: string): string => maskTokens(firstLine(text)).slice(0, TEXT_MAX);
+const safeError = (error: UiError): UiError => ({
+  ...error, title: safeText(error.title), description: safeText(error.description),
+  ...(error.request === undefined ? {} : { request: { ...error.request, path: requestLabel(error.request.path) } }),
+});
 const queuedKeys = (): string[] => Object.keys(localStorage).filter((key) => key.startsWith(KEY_PREFIX)).sort();
 
 // One key per entry, so two windows never overwrite each other's; the time first, so the keys sort by it
@@ -73,7 +77,7 @@ export async function flushUiErrors(): Promise<void> {
 
 /** Reports an error toast just shown. Never rejects. */
 export async function reportUiError(error: UiError): Promise<void> {
-  const safe: UiError = { ...error, title: safeText(error.title), description: safeText(error.description) };
+  const safe = safeError(error);
   const outcome = await deliver(safe);
   if (outcome === 'waiting') enqueue(keyOf(safe), safe);
   if (outcome === 'sent') await flushUiErrors();

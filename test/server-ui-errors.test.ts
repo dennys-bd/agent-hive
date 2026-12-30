@@ -61,6 +61,13 @@ test('a token, a link and a home path in the text are masked on linux and on win
   assert.ok(win32.endsWith(": open '<path>' with <token>, see <url>"), win32);
 });
 
+test('only the first line of each text is logged: a failed setup\'s output is on the lines below it', () => {
+  const failed = 'step 2 of 3 `RUN ./setup.sh` failed: the command exited with code 1\nDATABASE_URL=postgres://app:hunter2@db/x';
+  const line = uiErrorLine(uiError({ request: undefined, title: failed, description: 'why\r\nhunter2' }), 'linux', HOME);
+  assert.match(line, /exited with code 1: why$/);
+  assert.ok(!line.includes('hunter2'), line);
+});
+
 test('the request keeps two segments, with no query, no fragment and no token', () => {
   const requestOf = (path: string): string | undefined => / request=(\S*) /.exec(uiErrorLine(uiError({ request: { path, status: 500 } }), 'linux', HOME))?.[1];
   assert.equal(requestOf('/activities/a1/secret-file?q=secret#secret'), '/activities/a1');
@@ -76,6 +83,7 @@ test('a malformed body is a 400 and writes nothing', async (t) => {
     [], {}, { ...uiError(), title: 1 }, { ...uiError(), description: undefined }, { ...uiError(), window: 'other' }, { ...uiError(), origin: 'a b' },
     { ...uiError(), origin: '' }, { ...uiError(), origin: 'x'.repeat(121) }, { ...uiError(), at: 'yesterday' }, { ...uiError(), at: '2026-12-30' }, { ...uiError(), at: 5 },
     { ...uiError(), request: null }, { ...uiError(), request: { path: 'tasks', status: 409 } }, { ...uiError(), request: { path: '/a b', status: 409 } },
+    { ...uiError(), request: { path: '/tasks/a\u0000status=200', status: 409 } }, { ...uiError(), request: { path: '/tasks/\u202ea', status: 409 } },
     { ...uiError(), request: { path: '/tasks', status: 99 } }, { ...uiError(), request: { path: '/tasks', status: 600 } }, { ...uiError(), request: { path: '/tasks', status: '409' } },
   ];
   for (const body of bad) assert.deepEqual(await post(body), [400, { error: 'body must be a UI error' }], JSON.stringify(body));
@@ -85,7 +93,7 @@ test('a malformed body is a 400 and writes nothing', async (t) => {
 test('in hive.log a text with line breaks is one line, and a very long one is cut after the origin, whatever the level', async (t) => {
   const home = await tempDir(t, 'ui-errors-');
   const post = await routes(t, createLogger(home, 'warn', { stderr: () => undefined }));
-  await post(uiError({ description: 'first\nsecond' }));
+  await post(uiError({ description: 'first\u2028second' })); // a separator no first-line cut sees: the logger's own cleaning
   await post(uiError({ title: 'x'.repeat(5000) }));
   const lines = (await readFile(join(home, LOG_FILE), 'utf8')).trimEnd().split('\n');
   assert.equal(lines.length, 2);

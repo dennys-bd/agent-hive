@@ -82,6 +82,14 @@ test('a token is masked before it is stored, one across the cut included, and ea
   expect(JSON.stringify(queued())).not.toContain('ghp_');
 });
 
+test('neither the wire nor the queue holds a text\'s lines below the first, nor a request\'s third segment', async () => {
+  fetchMock.mockImplementation(down);
+  await reportUiError(error('setup failed\nPASSWORD=hunter2', { description: 'why\nhunter2', request: { path: '/worktrees/ws/slug/remove', status: 500 } }));
+  const safe = error('setup failed', { description: 'why', request: { path: '/worktrees/ws', status: 500 } });
+  expect(sent()).toEqual([safe]);
+  expect(queued()).toEqual([safe]);
+});
+
 test('storage or a fetch that throws never reaches the caller', async () => {
   fetchMock.mockImplementation(() => { throw new Error('no network'); });
   const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
