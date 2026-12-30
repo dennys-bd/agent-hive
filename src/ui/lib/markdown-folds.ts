@@ -1,6 +1,7 @@
 // The editor's folds of a markdown file: one per heading's section, found line by line. Pure, no Monaco import.
 // ponytail: a scanner, not a parser: a heading inside a quote or a list item folds nothing, and a setext heading of several lines folds from
-// its last text line. A real markdown parser is the way past both, once one is a direct dependency.
+// its last text line. A real markdown parser is the way past both, once one is a direct dependency. It is also quadratic in the headings:
+// fine for a document, near a second at 10,000 of them; a stack of the open headings if that ever shows.
 
 /** A fold's first and last line, 1-based and inclusive, as Monaco's FoldingRange. */
 export interface LineFold { start: number; end: number }
@@ -10,7 +11,8 @@ interface Heading { start: number; last: number; level: number } // last: the he
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+// A fence can open on its list item's own line, and then closes at the item's indent, whatever its depth: marker is that prefix
+const FENCE = /^ {0,3}(?<marker>(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*)(?<mark>`{3,}(?=[^`]*$)|~{3,})/;
 const COMMENT = /^ {0,3}<!--/;
 // What no setext underline makes a heading: a quote, a list item, HTML, indented code, a table's row
 const NOT_PARAGRAPH = /^(?: {0,3}(?:>|<|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))| {4}|\t|.*\|)/;
@@ -23,15 +25,22 @@ function frontMatterEnd(lines: readonly string[]): number {
   return lines.findIndex((line, i) => i > 0 && line.trimEnd() === '---');
 }
 
-const closesFence = (line: string, fence: string): boolean => {
-  const mark = line.trim();
-  return /^ {0,3}\S/.test(line) && mark.length >= fence.length && [...mark].every((char) => char === fence[0]);
-};
+interface Fence { mark: string; isInItem: boolean }
+
+function openedFence(line: string): Fence | undefined {
+  const { marker, mark } = FENCE.exec(line)?.groups ?? {};
+  return mark === undefined ? undefined : { mark, isInItem: marker !== '' };
+}
+
+function closesFence(line: string, { mark, isInItem }: Fence): boolean {
+  const text = line.trim();
+  return (isInItem || /^ {0,3}\S/.test(line)) && text.length >= mark.length && [...text].every((char) => char === mark[0]);
+}
 
 // Whether each line is front matter, fenced code or a comment, where nothing is a heading
 function skippedLines(lines: readonly string[]): boolean[] {
   const frontEnd = frontMatterEnd(lines);
-  let fence: string | undefined;
+  let fence: Fence | undefined;
   let isComment = false;
   return lines.map((line, i) => {
     if (i <= frontEnd) return true;
@@ -43,7 +52,7 @@ function skippedLines(lines: readonly string[]): boolean[] {
       isComment = !line.includes('-->');
       return true;
     }
-    fence = FENCE.exec(line)?.[1];
+    fence = openedFence(line);
     if (fence !== undefined) return true;
     if (!COMMENT.test(line)) return false;
     isComment = !line.includes('-->');

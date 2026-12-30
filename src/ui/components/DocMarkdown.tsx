@@ -92,7 +92,7 @@ function componentsFor(onLink: (href: string) => void, onToggleFold: (id: string
   const heading = (tag: HeadingTag) => (props: ComponentProps<'h1'> & ExtraProps) => <FoldHeading {...props} tag={tag} onToggleFold={onToggleFold} />;
   return {
     h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4'), h5: heading('h5'), h6: heading('h6'),
-    a:({ node: _node, href, children, ...props }) => (href !== undefined && isExternalHref(href)
+    a: ({ node: _node, href, children, ...props }) => (href !== undefined && isExternalHref(href)
       ? <a {...props} href={href} target="_blank" rel="noreferrer">{children}</a>
       // auxclick: a middle click would otherwise open the file's or the anchor's URL in a new window of the Electron shell
       : <a {...props} href={href} onAuxClick={(event) => event.preventDefault()} onClick={(event) => { event.preventDefault(); if (href !== undefined) onLink(href); }}>{children}</a>),

@@ -32,6 +32,11 @@ test('a # in a fence, a comment or the front matter is no heading', () => {
   expect(folds('---', '# a', 'title: x', '---', '# Two', 'c')).toEqual([[5, 6]]);
 });
 
+test('a fence opened on a list item\'s line hides its # and ends at the item\'s indent, so the headings after it still fold', () => {
+  expect(folds('# One', '1. ```sh', '   # a', '   ```', '## Two', 'b', '## Three', 'c')).toEqual([[1, 8], [5, 6], [7, 8]]);
+  expect(folds('# One', '10. - ~~~', '# a', '      ~~~', '## Two', 'b')).toEqual([[1, 6], [5, 6]]);
+});
+
 test('an unclosed --- on line 1 is no front matter', () => {
   expect(folds('---', '# One', 'a')).toEqual([[2, 3]]);
 });

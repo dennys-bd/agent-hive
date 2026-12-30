@@ -103,18 +103,28 @@ function usePendingAnchor(activityId: string, path: string, isReady: boolean, ha
 }
 
 // The menu's items, mounted as it opens, so canFold reads the document as it is then
-function FoldItems({ folds }: { folds: PreviewFolds }) {
+function FoldItems({ folds, onPick }: { folds: PreviewFolds; onPick(): void }) {
   const isOff = !folds.canFold();
+  const pick = (act: () => void) => (): void => { onPick(); act(); };
   return (
     <>
-      <ContextMenuItem disabled={isOff} onSelect={folds.foldAll}>{t('shortcuts.foldAll')}<KeyHint id="foldAll" /></ContextMenuItem>
-      <ContextMenuItem disabled={isOff} onSelect={folds.unfoldAll}>{t('shortcuts.unfoldAll')}<KeyHint id="unfoldAll" /></ContextMenuItem>
+      <ContextMenuItem disabled={isOff} onSelect={pick(folds.foldAll)}>{t('shortcuts.foldAll')}<KeyHint id="foldAll" /></ContextMenuItem>
+      <ContextMenuItem disabled={isOff} onSelect={pick(folds.unfoldAll)}>{t('shortcuts.unfoldAll')}<KeyHint id="unfoldAll" /></ContextMenuItem>
     </>
   );
 }
 
 // The document's scroller under its fold menu. Focusable: a click in the document gives it the focus, which the fold keys need
 function PreviewScroller({ scroller, folds, children }: { scroller: RefObject<HTMLDivElement | null>; folds: PreviewFolds; children: ReactNode }) {
+  const hasPicked = useRef(false);
+  // The menu gives the focus back to the element that had it, which a fold may just have hidden: after a pick the scroller takes it, so the
+  // fold keys go on working
+  const onCloseAutoFocus = (event: Event): void => {
+    if (!hasPicked.current) return;
+    hasPicked.current = false;
+    event.preventDefault();
+    scroller.current?.focus({ preventScroll: true });
+  };
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -123,7 +133,7 @@ function PreviewScroller({ scroller, folds, children }: { scroller: RefObject<HT
           {children}
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent><FoldItems folds={folds} /></ContextMenuContent>
+      <ContextMenuContent onCloseAutoFocus={onCloseAutoFocus}><FoldItems folds={folds} onPick={() => { hasPicked.current = true; }} /></ContextMenuContent>
     </ContextMenu>
   );
 }

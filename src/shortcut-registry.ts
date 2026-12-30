@@ -5,7 +5,7 @@ import type { MessageKey } from './ui/i18n.js';
 
 /** Where a key acts (#585), the atalhos section's cards in order: everywhere, with an activity shown, with the focus in the files tree (#818), with the focus in the busca pane (#868),
  * with the focus in a markdown editor or a preview's group, with the flow shown, with the plugins view shown (#313), with the benchmark view shown (#458), in a dialog, on the Settings page (#689). */
-export const SHORTCUT_SCOPES = ['global', 'activities', 'files', 'search', 'markdown', 'flow','plugins', 'benchmark', 'dialogs', 'settings'] as const;
+export const SHORTCUT_SCOPES = ['global', 'activities', 'files', 'search', 'markdown', 'flow', 'plugins', 'benchmark', 'dialogs', 'settings'] as const;
 export type ShortcutScope = (typeof SHORTCUT_SCOPES)[number];
 
 /** A default per platform (#585): macOS's, and the one Linux and Windows share, where Ctrl alone would take a key the terminal reads. null:
