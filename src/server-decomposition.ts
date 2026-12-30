@@ -5,6 +5,7 @@ import { resultOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
 import { taskWorkspace } from './config.js';
 import { DONE_KEY, PR_KEY, type Recorded, type RecordedValue, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues, recordedNumbers } from './decomposition.js';
+import { noteWrite, type NotedWrite } from './decomposition-log.js';
 import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
 import { blocksOf, isWritable, qualifierOf, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition, writesOwnSource, unqualified } from './decomposition-write-source.js';
@@ -76,6 +77,7 @@ export interface Goal { task: Task; result: Record<string, unknown>; parsed: Par
 const TRANSIENT_CODE = 'transient'; // #702: the dialog tells this refusal apart (parseJson attaches code, #797)
 
 const refuse = (res: Response, refusal: Refusal, code?: string): void => {
+  res.locals.code = code; // #1352: the log's line of a write that stops
   res.status(refusal.status).json({ error: refusal.message, ...(code === undefined ? {} : { code }) });
 };
 
@@ -309,6 +311,16 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   res.json({ ok: true });
 }
 
+// #1352: the write's lines in hive.log, by the target the press asks for; none for an activity with no task, which is refused before any write
+function noteOf(deps: DecompositionRouteDeps, current: Live, activityId: string, body: unknown): NotedWrite | undefined {
+  const target = taskTarget(current.state, activityId);
+  if ('status' in target) return undefined;
+  const { item } = target.task;
+  const own = ownEntry(current.runtime.config, target.task);
+  const to = isHiveChoice(body) ? HIVE_SOURCE : writesOwnSource(own) ? own.type : 'github';
+  return noteWrite(deps.log, deps.dispatch, { id: item.id, target: to, recorded: recordedIssues(resultOf(current.state, item.itemId)) });
+}
+
 /** The decomposition's confirm (#865): GET reads the goal's decomposition.md for the dialog, POST writes it to GitHub with the Hive's own
  * login and ends the stage. One write per activity at a time: two quick presses never create issues twice. */
 export function registerDecompositionRoutes(app: Express, deps: DecompositionRouteDeps): void {
@@ -339,12 +351,14 @@ export function registerDecompositionRoutes(app: Express, deps: DecompositionRou
     const activityId = activityParam(req);
     if (writing.has(activityId)) return refuse(res, { status: HTTP_CONFLICT, message: WRITING_MESSAGE });
     writing.add(activityId);
+    const noted = noteOf(deps, current, activityId, req.body);
     try {
-      await write(deps, current, activityId, req.body, res);
+      await write(noted === undefined ? deps : { ...deps, dispatch: noted.dispatch }, current, activityId, req.body, res);
     } catch (err) {
       refuse(res, { status: HTTP_BAD_GATEWAY, message: errorMessage(err) });
     } finally {
       writing.delete(activityId);
+      noted?.ended(res.statusCode, (res.locals as { code?: string }).code);
     }
   });
 }

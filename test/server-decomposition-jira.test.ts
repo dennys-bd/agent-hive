@@ -85,13 +85,14 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
   const events: HiveEvent[] = [];
   const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); state = reduce(state, event).state; return []; };
   const { hosts, merged } = readyHosts();
+  const { log, lines } = fakeLog();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: githubOver(gql), log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined, docsStayLocal: () => late.staysLocal === true });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: githubOver(gql), log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined, docsStayLocal: () => late.staysLocal === true });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(goal.item.itemId))}/decomposition`;
-  return { url, events, calls, git, jira, merged, state: () => state };
+  return { lines, url, events, calls, git, jira, merged, state: () => state };
 }
 
 const post = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -193,4 +194,12 @@ test('with docsDelivery none a Jira goal\'s write leaves the file local: no comm
   assert.equal(s.git.some((args) => ['add', 'commit', 'push'].some((word) => args.includes(word))), false);
   assert.equal(s.calls.some((c) => c.query === CREATE_PULL_REQUEST), false);
   assert.deepEqual([s.jira.made.length, s.jira.made.some((f) => /^Design:/m.test(f.body ?? ''))], [6, false]);
+});
+
+test('a Jira goal\'s write logs its own source as the target (#1352)', async (t) => {
+  const { url, lines } = await routes(t);
+  assert.equal((await post(url, CHOICE)).status, 200);
+  assert.deepEqual(lines.map((line) => line.replace(/in [\d.]+ s/, 'in T')), [
+    'INFO decomposition #ABC-1: write to jira started, steps recorded: 0', 'INFO decomposition #ABC-1: write ended in T, created 6: 10101, 10102, 10103, 10104, 10105, 10106, PR #300',
+  ]);
 });

@@ -317,17 +317,29 @@ test('a GitHub error answers 502 with its message; the steps done stay recorded 
   assert.deepEqual(stepsOf(events), ['design=7', '1=101']);
 });
 
-test('a write still failing on a transient error after the retries answers 502 with code transient and logs gh\'s words at warn; another error carries no code and logs nothing (#702)', async (t) => {
+test('a write still failing on a transient error after the retries answers 502 with code transient and logs gh\'s words at warn; another error carries no code and its words are not logged (#702, #1352)', async (t) => {
   const message = 'HTTP 502: Bad Gateway (https://api.github.com/graphql)';
   const transient = await routes(t, { fail: message });
   const res = await post(transient.url, CHOICE);
   assert.deepEqual([res.status, await res.json()], [502, { error: message, code: 'transient' }]);
-  assert.deepEqual(transient.lines, [`WARN decomposition #7: GitHub still failing after the retries: ${message}`]);
+  assert.deepEqual(transient.lines, [
+    'INFO decomposition #7: write to github started, steps recorded: 0', `WARN decomposition #7: GitHub still failing after the retries: ${message}`,
+    'WARN decomposition #7: write stopped with 502 (transient), steps recorded: 2',
+  ]);
   assert.deepEqual(stepsOf(transient.events), ['design=7', '1=101']);
   assert.equal(transient.calls.filter((c) => c.query === CREATE_ISSUE).length, 4, 'one created, then three attempts at the second');
   const plain = await routes(t, { fail: 'was submitted too quickly' });
   const refused = await post(plain.url, CHOICE);
-  assert.deepEqual([refused.status, await refused.json(), plain.lines], [502, { error: 'was submitted too quickly' }, []]);
+  assert.deepEqual([refused.status, await refused.json()], [502, { error: 'was submitted too quickly' }]);
+  assert.deepEqual(plain.lines, ['INFO decomposition #7: write to github started, steps recorded: 0', 'WARN decomposition #7: write stopped with 502, steps recorded: 2']);
+});
+
+test('a write\'s lines tell its start, the issues it created and its PR, with no title, link or path (#1352)', async (t) => {
+  const { url, lines } = await routes(t);
+  assert.equal((await post(url, CHOICE)).status, 200);
+  assert.deepEqual(lines.map((line) => line.replace(/in [\d.]+ s/, 'in T')), [
+    'INFO decomposition #7: write to github started, steps recorded: 0', 'INFO decomposition #7: write ended in T, created 6: 101, 102, 103, 104, 105, 106, PR #300',
+  ]);
 });
 
 test('POST refuses 409 a decomposition already written (#865)', async (t) => {

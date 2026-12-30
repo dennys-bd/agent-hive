@@ -200,7 +200,10 @@ test('a write stopped halfway answers 502 with code hive and logs its words; wha
   const { url, events, lines, state, setState } = await routes(t, { onEvent });
   const res = await post(url, hive(ENTRY));
   assert.deepEqual([res.status, await res.json()], [502, { error: NOT_CREATED_MESSAGE, code: 'hive' }]);
-  assert.deepEqual(lines, [`WARN decomposition #HIVE-1: the hive write stopped: ${NOT_CREATED_MESSAGE}`]);
+  assert.deepEqual(lines, [
+    'INFO decomposition #HIVE-1: write to hive started, steps recorded: 0', `WARN decomposition #HIVE-1: the hive write stopped: ${NOT_CREATED_MESSAGE}`,
+    'WARN decomposition #HIVE-1: write stopped with 502 (hive), steps recorded: 1',
+  ]);
   assert.deepEqual(resultOf(state(), 'local:1'), { ...PENDING, decompositionTarget: 'hive', decompositionIssues: { '1': 2 } });
   setState({ ...state(), stages: flatten(state().flows).stages });
   const first = events.length;
@@ -282,4 +285,12 @@ test('with docsDelivery none the hive write leaves the file local: no commit, pu
   assert.equal(s.git.some((args) => ['add', 'commit', 'push'].some((word) => args.includes(word))), false);
   assert.equal(s.calls.some((c) => c.query === CREATE_PULL_REQUEST), false);
   assert.equal(s.state().tasks.some((task) => /^Design:/m.test(task.item.body)), false);
+});
+
+test('the hive write\'s lines tell its start, the tasks it created and its PR (#1352)', async (t) => {
+  const { url, lines } = await routes(t);
+  assert.equal((await post(url, hive(ENTRY))).status, 200);
+  assert.deepEqual(lines.map((line) => line.replace(/in [\d.]+ s/, 'in T')), [
+    'INFO decomposition #HIVE-1: write to hive started, steps recorded: 0', 'INFO decomposition #HIVE-1: write ended in T, created 4: 2, 3, 4, 5, PR #300',
+  ]);
 });
