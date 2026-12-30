@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import { resetApprovePresses } from '@/lib/approve-press';
 import { resetChecks } from '@/lib/check-session';
 import { resetDiagnostics } from '@/lib/diagnostics-store';
 import { resetSessions, setSocketFactory } from '@/lib/lsp-session';
@@ -20,6 +21,9 @@ afterAll(() => new Promise<void>((resolve) => { realSetTimeout(resolve, 0); }));
 
 // The view state (#484) is module state: a test's snapshot and pending posts never reach the next test
 afterEach(() => { resetViewState(); });
+
+// The approvals being pressed (#1352) are module state too: a request a test never answers would keep the next one's button off
+afterEach(() => { resetApprovePresses(); });
 
 // Each activity's open folders (#947) are module state too
 afterEach(() => { resetExpanded(); });

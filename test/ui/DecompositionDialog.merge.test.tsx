@@ -6,6 +6,7 @@ import { approvalMark, MergeToastHost } from '@/components/MergeToastHost';
 import { closeDecomposition, openDecomposition, resetDecompositionWrites, writeDecomposition } from '@/hooks/use-decomposition-write';
 import { setLanguage } from '@/i18n';
 import { approveTask } from '@/lib/approve';
+import { isPressed } from '@/lib/approve-press';
 import { MERGE_METHOD_KEY } from '@/lib/merge-method';
 import { forgetMerge } from '@/lib/merge-press';
 import { toast } from '@/lib/toast';
@@ -148,7 +149,7 @@ test('closed, the refusal is one toast in the window that pressed, with what was
   expect(openTask).toHaveBeenCalledWith('I1');
 });
 
-test('an approval pressed again tells only its own refusal, none another window pressed, and none its status box shows (#1240)', () => {
+test('an approval pressed again tells only its own refusal, none another window pressed, and none its status box shows (#1240)', async () => {
   const { rerender } = render(hosts(REFUSED));
   expect(toast.error).not.toHaveBeenCalled(); // not pressed here
   approveTask(AWAITED, REFUSED, ACTIVITY_ID);
@@ -158,6 +159,7 @@ test('an approval pressed again tells only its own refusal, none another window 
   rerender(hosts(REFUSED));
   expect(toast.error).toHaveBeenCalledTimes(1);
   expect(vi.mocked(toast.error).mock.calls[0]![1]).toEqual({ description: 'Um check obrigatório falhou. Corrija e aprove de novo.' });
+  await waitFor(() => expect(isPressed(ACTIVITY_ID)).toBe(false)); // the first press was answered, so the next one is sent
   approveTask(AWAITED, MERGING, ACTIVITY_ID);
   rerender(<><div {...approvalMark(ACTIVITY_ID)} />{hosts(REFUSED)}</>);
   expect(toast.error).toHaveBeenCalledTimes(1);

@@ -96,6 +96,13 @@ test('a letter runs the task menu\'s own item: A approves, S flips auto, I opens
   expect(posts()).toEqual(['/activities/a-I1/approve', '/tasks/I1/auto']);
 });
 
+test('A pressed twice in one tick approves once (#1352)', () => {
+  render(<Flow state={state([task('1', 'dev', { approval: { since } })])} flow={firstFlow(state([task('1', 'dev', { approval: { since } })]))} />);
+  fireEvent.keyDown(face('#1 Task 1'), { key: 'a' });
+  fireEvent.keyDown(face('#1 Task 1'), { key: 'a' });
+  expect(posts()).toEqual(['/activities/a-I1/approve']);
+});
+
 test('nothing on a key inside the task: its own button keeps it (#585)', () => {
   render(<Flow state={state([task('1', 'dev', { approval: { since } })])} flow={firstFlow(state([task('1', 'dev', { approval: { since } })]))} />);
   fireEvent.keyDown(within(face('#1 Task 1')).getByRole('button', { name: 'aprovar' }), { key: 's' });
