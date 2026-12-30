@@ -46,3 +46,6 @@ export const NO_SCRIPT_NODE: string | false = process.platform === 'win32' && 't
 
 // #971: the hangup and the group it goes to; on win32 the stop is taskkill, which kill-tree.test.ts checks through its exec
 export const NO_HANGUP: string | false = process.platform === 'win32' && 'win32 has no SIGHUP and no process group: a stop there is taskkill';
+
+// #971: the distro's stop reads /proc and its test starts a setsid child; macOS has neither, and the wsl-* lanes run it in a real distro
+export const ONLY_LINUX: string | false = process.platform !== 'linux' && 'Linux only: the script reads /proc, and the test starts a setsid child';
