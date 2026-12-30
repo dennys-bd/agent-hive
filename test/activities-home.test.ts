@@ -4,7 +4,7 @@ import type { Activity, ActivityRecord, Task, Worker } from '../src/types.js';
 import { setLanguage } from '../src/ui/i18n.js';
 import { pendingSessions, recentActivities, relativeTime } from '../src/ui/lib/home.js';
 import { WORKSPACE_PRESET_COLORS as PRESETS } from '../src/types.js';
-import { nextWorkspaceColor } from '../src/ui/lib/workspace-color.js';
+import { nextWorkspaceColor } from '../src/workspace-color.js';
 
 const task = (id: string): Task => ({
   item: { itemId: `I${id}`, id, title: `Task ${id}`, body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true,

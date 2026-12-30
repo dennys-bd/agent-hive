@@ -13,7 +13,7 @@ import { EMPTY_JIRA, type JiraDraft, jiraDraft, jiraProblem } from './settings-j
 import { endDraft, endFrom } from './settings-end.js';
 import { type EditorDraft, editorDraft, editorFrom, editorProblem } from './settings-format.js';
 import { type NestedRepoDraft, nestedPaths } from './settings-nested.js';
-import { nextWorkspaceColor } from './workspace-color.js';
+import { nextWorkspaceColor } from '../../workspace-color.js';
 import { switchAtId, switchAtName } from './settings-epics.js';
 import type { SettingsSection } from './settings-sections.js';
 import { isMac } from './shortcut-bindings.js';
