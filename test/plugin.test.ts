@@ -468,6 +468,20 @@ test('/hive:pr rendered with nested repos carries their PRs; without them it nam
   for (const part of ['<nested repo>', '<nested head>', '## Nested repo PRs', 'Code PR:']) assert.ok(!without.includes(part), `without: ${part}`);
 });
 
+test('/hive:pr --docs opens only the PR of the checkout that holds the file and marks it; a full run gives that PR a code PR\'s title and body (#1352)', async () => {
+  const text = await skillText('pr');
+  const nestedRepos: string[][] = [[], ['docs']];
+  for (const repos of nestedRepos) {
+    const body = flatOf(renderedFor(text, 'a', {}, { ...NO_BUILT_INS, nestedRepos: repos }));
+    for (const part of [
+      'an optional `--docs <path>`', 'the run opens one PR: that of the checkout that holds the file', 'no other PR is opened, pushed or edited',
+      '**Only the docs** (`--docs`).', '`<!-- hive:docs -->`', 'is kept: its head is pushed and its title and body are left alone',
+      'was opened by `--docs`', "gh pr edit <url> --title '<title>' --body-file \"$body\"", "glab mr update <iid> -R <project URL> --title '<title>' --description-file \"$body\"",
+      'the file is uncommitted, even when that head was pushed',
+    ]) assert.ok(body.includes(part), `${repos.length} nested: ${part}`);
+  }
+});
+
 test('/hive:pr rendered with a value for each variable carries each where it is used; another workspace keeps the defaults (#433)', async () => {
   const text = await skillText('pr');
   const mine = renderedFor(text, 'a', PR_VALUES);
