@@ -3193,6 +3193,7 @@ const en = {
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'No pinned activity',
+  'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'plugins.search': 'search',
   'plugins.loadFailed': 'could not read the plugins; see hive.log',
   'plugins.legend': 'states',
@@ -7716,6 +7717,7 @@ const pt: Record<MessageKey, string> = {
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'Nenhuma atividade fixada',
+  'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'plugins.search': 'buscar',
   'plugins.loadFailed': 'não foi possível ler os plugins; veja o hive.log',
   'plugins.legend': 'estados',
