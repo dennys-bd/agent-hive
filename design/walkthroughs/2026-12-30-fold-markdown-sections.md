@@ -59,7 +59,9 @@ None known. The editor's gutter, the menus on screen and the toggle's position n
 
 ## Tests
 
-`pnpm test:affected` on the final code: exit 0. Lint and types passed; node 8,481 passed, 0 failed, 55 skipped; vitest 4,559 passed in 686 files.
+`pnpm test:affected` on the finished code, before the last rebase: exit 0. Lint and types passed; node 8,481 passed, 0 failed, 55 skipped; vitest 4,559 passed in 686 files.
+
+After the rebase on the base branch, which had gained the log level setting: exit 1, for one node test. Lint and types passed; node 8,483 passed, 1 failed, 55 skipped; vitest 4,565 passed in 687 files. The failure is `the folder appears only after success; a second install while one runs is a 409 (#780)` in `test/editor-install.test.ts`, which ran for 35 seconds on a machine busy with other suites. This change touches nothing it uses, and the file passes when run alone.
 
 ## Manual checks
 
