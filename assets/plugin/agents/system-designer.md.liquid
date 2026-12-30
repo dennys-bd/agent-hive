@@ -166,7 +166,7 @@ over, say that the files are uncommitted, and commit only when the user asks for
 {%- if docsDelivery == "push" or docsDelivery == "pr" %} Then push it once: `git push -u origin <branch>` in the checkout that holds the folder, `<branch>` being the
   one it is on. The push is plain, never forced, and never on that checkout's default branch. One not made or refused is said in your
   answer: the commit stays.{% endif %}
-{%- if docsDelivery == "pr" %} Then run `/hive:pr --docs <a diagram's path>`, which opens that checkout's PR or keeps the one already open.
+{%- if docsDelivery == "pr" %} Once it is pushed, run `/hive:pr --docs <a diagram's path>`, which opens that checkout's PR or keeps the one already open.
   As a subagent, stop at the push and say that the calling session runs it.{% endif %}
 - **The handoff.** Write it and save it with `hive_handoff`, kind `systemDesign`. Its text is in {{ docsLanguage }}: the Hive writes the
   headings. Its fields hold what any handoff does{% if reviewRounds > 0 %}, the findings still blocking among what is open{% endif %}; its section `Diagrams` has one line per

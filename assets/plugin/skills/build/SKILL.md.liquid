@@ -348,7 +348,7 @@ commit: `git push -u origin <branch>` in each checkout that holds one,
 `<branch>` being the one it is on. The push is plain, never forced, and
 never on that checkout's default branch. A push not made or refused is said
 at "End": the commits stay and the run ends normally.
-{%- if docsDelivery == "pr" %} Then, for a nested
+{%- if docsDelivery == "pr" %} Once pushed, for a nested
 repository that holds them, run `/hive:pr --docs <a document's path>`, which
 opens its PR or keeps the one already open. Documents that live in this
 repository get none: its PR is the one the prompt said to skip.{% endif %}

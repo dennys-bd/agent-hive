@@ -211,7 +211,8 @@ git -C <path> log origin/<nested base>..<nested head> --oneline
 gh pr list -R <nested repo> --head <nested head> --json number,url
 ```
 
-No repository, no nested base, no nested head (a detached checkout) or
+No repository, no nested base, no nested head (a detached checkout), a
+nested head that is the nested base or its `origin`'s default branch, or
 nothing ahead: no PR for it and no push. Say why in the report and go on;
 this is never a stop. A PR already open for the nested head is kept.
 {% endif %}

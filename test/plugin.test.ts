@@ -482,6 +482,7 @@ test('/hive:pr --docs opens only the PR of the checkout that holds the file and 
       'was opened by `--docs`', "gh pr edit <url> --title '<title>' --body-file \"$body\"", "glab mr update <iid> -R <project URL> --title '<title>' --description-file \"$body\"",
       'the file is uncommitted, even when that head was pushed',
     ]) assert.ok(body.includes(part), `${repos.length} nested: ${part}`);
+    assert.equal(body.includes("a nested head that is the nested base or its `origin`'s default branch"), repos.length > 0, 'a nested default branch is never pushed');
   }
 });
 

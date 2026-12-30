@@ -157,7 +157,7 @@ When the round reads as the end of a pass (the user approves the screens, says t
 
 After the commit, push it once: `git push -u origin <branch>` in the checkout that holds the folder, `<branch>` being the one it is on. The push is plain, never forced, and never on that checkout's default branch. One not made or refused is said in your answer: the commit stays.
 {%- endif %}
-{%- if docsDelivery == "pr" %} Then run `/hive:pr --docs <a screen's path>`, which opens that checkout's PR or keeps the one already open. As a subagent, stop at the push and say that the calling session runs it.{% endif %}
+{%- if docsDelivery == "pr" %} Once it is pushed, run `/hive:pr --docs <a screen's path>`, which opens that checkout's PR or keeps the one already open. As a subagent, stop at the push and say that the calling session runs it.{% endif %}
 
 ## The design handoff
 

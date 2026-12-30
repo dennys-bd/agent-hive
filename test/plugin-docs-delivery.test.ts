@@ -43,6 +43,7 @@ test('each docs template says only its value\'s steps, with the same outline, no
         assert.equal(PUSH.test(body), docsDelivery === 'push' || docsDelivery === 'pr', `${label}: the push`);
         assert.equal(DOCS_PR.test(body), docsDelivery === 'pr', `${label}: the PR`);
         assert.equal(KEPT.test(flat(body)), docsDelivery === 'none', `${label}: uncommitted`);
+        if (docsDelivery === 'pr') assert.match(flat(body), /once (?:it is )?pushed,/i, `${label}: a push not made opens no PR`);
       }
     }
   }
