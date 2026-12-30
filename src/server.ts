@@ -439,13 +439,13 @@ export function createServer(deps: ServerDeps): HiveServer {
   const isStopped = unlessHeld(deps.isStopped ?? createIsStopped({ platform: process.platform, wsl: wslDeps }), nodes.stateOf); // #1320, #1314
   // #945: a distro's machine on win32 only; every process dependency is the server's, the env lent is the chosen login's (#961, #1329), and the
   // shims and the language are read at each start from the live config
-  const creatingOn = new Set<MachineId>(); // #1400: a distro a new workspace's folder is being made on, before any saved workspace names it
+  const creatingOn = new Set<{ machine: MachineId }>(); // #1400: the distros new workspaces' folders are being made on, before any saved workspace names them; one entry per creation
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
     hiveNodes: nodes, isUsed: (distro) => {
       const id: MachineId = `${WSL_MACHINE_PREFIX}${distro}`;
-      return creatingOn.has(id) || (live?.runtime.config.comb.workspaces.some((w) => w.machine === id) ?? false);
+      return [...creatingOn].some(({ machine }) => machine === id) || (live?.runtime.config.comb.workspaces.some((w) => w.machine === id) ?? false);
     },
     claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
     editor: () => live?.runtime.config.editor, lspMuxFile: lspMuxBundle(), // #1348: read before each agent run
@@ -1780,7 +1780,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     folder: {
       machineFor, facts: () => wslHost({ platform: process.platform, wsl: wslDeps }), workspaces: () => live?.runtime.config.comb.workspaces ?? [],
       refusalOf: (machine) => distroRefusal(machineDeps, machine),
-      hold: (machine) => { creatingOn.add(machine); return () => { creatingOn.delete(machine); }; },
+      hold: (machine) => { const held = { machine }; creatingOn.add(held); return () => { creatingOn.delete(held); }; },
     },
   });
   const teller = nodeTeller({ machines: machineDeps, isClosing: () => closing, send: notifyMachines, fail: (line) => log.error(line) });
