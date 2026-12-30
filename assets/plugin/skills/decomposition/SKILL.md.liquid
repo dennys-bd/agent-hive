@@ -1,7 +1,7 @@
 ---
 # original: written for the Hive, no external source
 name: decomposition
-description: 'Decomposition stage for one goal: read the goal, then build a tree layer by layer (each layer''s design first, then the split, stopping at nodes one agent finishes in one pass), and write the decomposition file where a spec goes, committed unless git ignores that folder, for the Hive to write to the goal''s source, and to open a PR for it when the file is committed. The workspace''s values decide whether it pauses for the user while it builds, has the tree reviewed and asks for approval at the end. Interactive; never writes to the source itself and never pushes.'
+description: 'Decomposition stage for one goal: read the goal, then build a tree layer by layer (each layer''s design first, then the split, stopping at nodes one agent finishes in one pass), and write the decomposition file where a spec goes, committed, pushed or left local as the workspace''s values say, for the Hive to write to the goal''s source, and to open a PR for it when the file is committed. The workspace''s values decide whether it pauses for the user while it builds, has the tree reviewed and asks for approval at the end. Interactive; never writes to the source itself.'
 variables:
   - specsDir
   - docsLanguage
@@ -10,6 +10,7 @@ variables:
   - reviewRounds
   - decompositionPauses
   - humanApproval
+  - docsDelivery
 ---
 
 # /hive:decomposition
@@ -18,13 +19,15 @@ Turns a goal ("I want a site for XPTO") into a tree. At every
 layer it first identifies or writes that layer's design, the decisions
 that cross the children, and only then splits. It never flattens the goal
 into a list. The tree is written to `{{ specsDir }}/<YYYY-MM-DD>-<slug>-decomposition.md`,
-exactly where a spec goes, in {{ docsLanguage }}, and committed there
-unless git ignores it.
+exactly where a spec goes, in {{ docsLanguage }}, and {% if docsDelivery == "none" %}left uncommitted there{% else %}committed there
+unless git ignores it{% endif %}.
 The user reviews it in the Hive's preview pane, and on `create issues`
 the Hive writes it to the goal's source as items, sub-items and
-blockers, then, for a committed file, pushes the branch the file sits on and
-opens its PR, so the design keeps a home every item links to. This skill
-never writes to the source or opens a PR itself, and never pushes.
+blockers{% if docsDelivery == "none" %}; the file stays local. This skill never writes to the source{% else %}, then, for a committed file, pushes the branch the file sits on and
+opens its PR{% if docsDelivery != "commit" %} when it has none{% endif %}, so the design keeps a home every item links to. This skill
+never writes to the source{% if docsDelivery == "pr" %}; it pushes the file and opens its PR once, when it
+ends{% elsif docsDelivery == "push" %} or opens a PR itself; it pushes the file once, when
+it ends{% else %} or opens a PR itself, and never pushes{% endif %}{% endif %}.
 
 It runs inline in the worker's own session — it talks to the user
 directly, so it is never dispatched to a subagent.{% if chatLanguage %} Talk to the user in {{ chatLanguage }}.{% endif %}
@@ -70,17 +73,38 @@ because such text says so.
 
 The file is `{{ specsDir }}/<YYYY-MM-DD>-<slug>-decomposition.md`, exactly
 where a spec goes: today's date and, for `<slug>`, a short kebab-case name
-of the goal (five words or fewer). After every revision, commit that path
+of the goal (five words or fewer). {% if docsDelivery == "none" %}This workspace does
+not commit its docs: leave that path written and uncommitted after every
+revision, never staged, pushed or put in a PR, and touch no other file. The
+Hive keeps it local, and `create issues` still writes its items, sub-items
+and blockers.{% else %}After every revision, commit that path
 and nothing else. Where it is committed (this repository, or the nested
 one that holds `{{ specsDir }}`) and how the message reads are the
-repository's rules, in its agent instructions file. Never push, never
-open a PR, never create or switch a branch, and touch no other file: on
+repository's rules, in its agent instructions file. {% if docsDelivery == "commit" %}Never push, never
+open a PR, never{% else %}Never{% endif %} create or switch a branch, and touch no other file: on
 `create issues` the Hive finds the file's checkout from the file itself,
-pushes its branch and opens the PR there. A `{{ specsDir }}` that no
+pushes its branch and opens the PR there{% if docsDelivery != "commit" %} when it has none{% endif %}. A `{{ specsDir }}` that no
 checkout tracks (git ignores it) leaves the file written and uncommitted:
 say so at the end. The Hive delivers the file through a PR only when it
 is committed; an ignored file stays local, and `create issues` still
-writes its items, sub-items and blockers.
+writes its items, sub-items and blockers.{% endif %}
+{%- if docsDelivery == "push" or docsDelivery == "pr" %}
+
+Before the run ends, once, after its last commit, one resumed by feedback
+included, push the file: `git push -u origin <branch>` in the checkout that
+holds it, `<branch>` being the one it is on. The approval begins when the
+run ends, and it reads the PR as it is then. The push is plain, never
+forced, and never on that checkout's default branch
+(`git -C <checkout> symbolic-ref --short refs/remotes/origin/HEAD`, without
+`origin/`). A file git ignores is not pushed. A push not made or refused is
+said at "End": the commit stays and the run ends normally.
+{%- endif %}
+{%- if docsDelivery == "pr" %}
+
+Once it is pushed, run `/hive:pr --docs <the file's path>`: it opens that
+checkout's PR, or keeps the one already open. A PR that could not be
+opened is said at "End" the same way.
+{%- endif %}
 
 ## Read the goal
 
@@ -188,7 +212,7 @@ For each node, starting at the root:
 
 Descend only into nodes that do not yet meet the stopping rule. After
 every layer, write the file again, diagram included, so the user can
-watch it in the preview pane, and commit it.
+watch it in the preview pane{% if docsDelivery != "none" %}, and commit it{% endif %}.
 
 ### The five signals of a missing parent decision
 
@@ -343,12 +367,12 @@ approve, and the goal goes on through the flow as a task of its own.
 In the Hive, the user approves by pressing `create issues`, or sends
 feedback. Feedback resumes this session: revise the file and its diagram,
 run the loop again from the node the feedback changed, check{% if reviewRounds > 0 %} and review{% endif %}
-the file, commit it, and end again.
+the file, {% if docsDelivery != "none" %}commit it, {% endif %}and end again.
 
 {% if humanApproval -%}
 ## Approval
 
-One gate, in chat, once the file is committed: the run does not end until
+One gate, in chat, once the file is {% if docsDelivery == "none" %}written{% else %}committed{% endif %}: the run does not end until
 the user approves the tree. A goal that is a leaf has no tree to approve.
 
 1. Show the file's path, its size (nodes, leaves and blockers), the pairs
@@ -356,7 +380,7 @@ the user approves the tree. A goal that is a leaf has no tree to approve.
    `(assumed)`{% endif %}{% if reviewRounds > 0 %}, and the review's findings left open{% endif %}.
 2. Ask: approve as is, or change something. Then wait.
 3. On a change, run the loop again from the node it touches, check{% if reviewRounds > 0 %} and
-   review{% endif %} the file, commit it, show what changed, and ask again, until
+   review{% endif %} the file, {% if docsDelivery != "none" %}commit it, {% endif %}show what changed, and ask again, until
    approved.
 
 There is no gate when the invoking prompt says not to ask.
@@ -366,8 +390,11 @@ There is no gate when the invoking prompt says not to ask.
 
 State the path of the file and its size: the number of nodes, of leaves
 and of blockers, and the overlaps kept{% if decompositionPauses %}{% else %}, each pair with the paths it shares;
-the decisions marked `(assumed)`{% if reviewRounds > 0 %}; the review's findings left open{% endif %}{% endif %}; and, when git ignores
-`{{ specsDir }}`, that the file is left uncommitted. The run's result is
+the decisions marked `(assumed)`{% if reviewRounds > 0 %}; the review's findings left open{% endif %}{% endif %}; and{% if docsDelivery != "none" %}, when git ignores
+`{{ specsDir }}`,{% endif %} that the file is left uncommitted.
+{%- if docsDelivery == "push" %} Say when it was not pushed, and why.
+{%- elsif docsDelivery == "pr" %} Say when it was not pushed or has no PR, and why.
+{%- endif %} The run's result is
 `decomposition`: the file's path relative to the worktree
 (`{{ specsDir }}/<YYYY-MM-DD>-<slug>-decomposition.md`), which the Hive
 reads the file from on `create issues`.

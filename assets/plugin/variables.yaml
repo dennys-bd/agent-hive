@@ -21,3 +21,4 @@ codeReview: { type: boolean, default: true }
 securityReview: { type: boolean, default: true }
 decompositionPauses: { type: boolean, default: true }
 decompositionLabel: { type: text, default: decomposed }
+docsDelivery: { type: list, values: [none, commit, push, pr], default: commit }

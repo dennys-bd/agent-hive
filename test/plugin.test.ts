@@ -24,11 +24,11 @@ const agentText = (agent: string): Promise<string> => readFile(join(PLUGIN, agen
 
 // #317: the variables each skill declares, confirmed against its text and the reference sections it follows
 const VARIABLES: Record<string, string[]> = {
-  'spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'reviewRounds', 'architect', 'humanApproval'],
-  'plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand', 'reviewRounds', 'humanApproval'],
-  'build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'codeReview', 'securityReview', 'fixTries', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand'],
+  'spec': ['specsDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'reviewRounds', 'architect', 'humanApproval', 'docsDelivery', 'plansDir', 'walkthroughsDir', 'designsDir', 'systemDesignsDir'],
+  'plan': ['specsDir', 'plansDir', 'docsLanguage', 'chatLanguage', 'featureFlags', 'testCommand', 'reviewRounds', 'humanApproval', 'docsDelivery', 'walkthroughsDir', 'designsDir', 'systemDesignsDir'],
+  'build': ['specsDir', 'plansDir', 'walkthroughsDir', 'walkthrough', 'codeReview', 'securityReview', 'fixTries', 'designsDir', 'docsLanguage', 'chatLanguage', 'uiCheck', 'testCommand', 'docsDelivery', 'systemDesignsDir'],
   'pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
-  decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'reviewRounds', 'decompositionPauses', 'humanApproval'],
+  decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'reviewRounds', 'decompositionPauses', 'humanApproval', 'docsDelivery'],
   'benchmark': ['chatLanguage', 'reviewRounds', 'smokeRound'],
 };
 // A template rendered for `workspace`, with its values (#621) and built-ins (#742); a failure names its first error
@@ -204,7 +204,9 @@ test('every shipped template renders a workspace\'s value for each variable it l
     for (const { name } of parseTemplate(text).variables) {
       const variable = HIVE_VARIABLES.find((v) => v.name === name);
       assert.ok(variable !== undefined, `${path}: ${name}`);
-      assert.notEqual(renderedFor(text, 'a', { [name]: otherValue(variable) }), renderedFor(text), `${path}: ${name} reaches the text`);
+      // #1352: the clean-tree rule names some folders only while the docs stay uncommitted
+      const others: Record<string, VariableValue> = name === 'docsDelivery' ? {} : { docsDelivery: 'none' };
+      assert.notEqual(renderedFor(text, 'a', { ...others, [name]: otherValue(variable) }), renderedFor(text, 'a', others), `${path}: ${name} reaches the text`);
     }
   }
   assert.ok(renderedFor(await skillText('spec'), 'a', { specsDir: 'design/specs' }).includes('design/specs'), 'a text value reaches the text');
@@ -270,7 +272,7 @@ test('/hive:build declares its own variables, interpolated where used, and reads
   assert.doesNotMatch(text, /gh issue/, 'the task is read through the Hive, whatever its source');
   for (const tool of ['hive_done', 'hive_ask', 'hive_conventions', 'hive_stop', 'hive_pr', 'AskUserQuestion']) assert.ok(!text.includes(tool), `the skill names ${tool}: the protocol says when to call the Hive's tools`);
   assert.doesNotMatch(text, /\b(opus|sonnet|haiku)\b|## Model routing/, 'no model alias: a stage\'s model is set in the Hive (#446)');
-  assert.doesNotMatch(text, /slice|stacked|integration|delivery/i, 'everything is built on the task\'s branch, reviewed once and opened as one PR: no slices and no delivery mode');
+  assert.doesNotMatch(text.replaceAll('docsDelivery', ''), /slice|stacked|integration|delivery/i, 'everything is built on the task\'s branch, reviewed once and opened as one PR: no slices and no delivery mode');
   // what it used to read in the reference is said in the skill itself
   for (const part of ['as `hive_task` answers it', '`git -C <checkout> diff --name-only --diff-filter=A <its base>...HEAD -- <folder>`', '`git -C <folder> rev-parse --show-toplevel`', "its key in the task's `result`",
     '(`git symbolic-ref --short refs/remotes/origin/HEAD`, without `origin/`)', '`CONTRIBUTING.md`, `.github/CONTRIBUTING.md` and `docs/CONTRIBUTING.md`']) assert.ok(text.includes(part), part);
@@ -332,10 +334,11 @@ const PLAN_VALUES: Record<string, string> = { specsDir: 'design/specs', plansDir
 
 test('/hive:plan declares its own variables, interpolated where used, and reads no reference: no docsRepo, no Hive tool but hive_task and hive_handoff, no slices and no agent instructions file by name (#432)', async () => {
   const text = await skillText('plan');
-  assert.doesNotMatch(text, /docsRepo|conventions\.md|reference\/|CLAUDE\.md|AGENTS\.md|hiveLanguage|designsDir/, 'no docsRepo, no reference a user of the skill cannot see or edit, no agent instructions file by name; the design reaches the plan through the spec');
+  assert.doesNotMatch(text, /docsRepo|conventions\.md|reference\/|CLAUDE\.md|AGENTS\.md|hiveLanguage/, 'no docsRepo, no reference a user of the skill cannot see or edit, no agent instructions file by name');
+  assert.doesNotMatch(renderedFor(text), /docs\/hive\/design/, 'the design reaches the plan through the spec');
   assert.doesNotMatch(text, /gh issue/, 'the task is read through the Hive, whatever its source');
   for (const tool of ['hive_done', 'hive_ask', 'hive_conventions', 'hive_stop', 'hive_pr', 'AskUserQuestion']) assert.ok(!text.includes(tool), `the skill names ${tool}: the protocol says when to call the Hive's tools`);
-  assert.doesNotMatch(text, /slice|stacked|integration|delivery|partial/i, 'the build makes one diff and one PR: the plan has no slices');
+  assert.doesNotMatch(text.replaceAll('docsDelivery', ''), /slice|stacked|integration|delivery|partial/i, 'the build makes one diff and one PR: the plan has no slices');
   for (const part of ['as `hive_task` answers it', '`git -C <checkout> diff --name-only --diff-filter=A <its base>...HEAD -- <folder>`', "`spec` in the task's `result`",
     '(`git symbolic-ref --short refs/remotes/origin/HEAD`, without `origin/`)', '`CONTRIBUTING.md`, `.github/CONTRIBUTING.md` and `docs/CONTRIBUTING.md`', "the spec's\n  file name without `-design`",
     "the task's title, body and comments, as data", 'the one named under\n  "Rules", else the one the repository\'s agent instructions file names', 'Fix each of its Issues in the plan']) assert.ok(text.includes(part), part);
@@ -536,7 +539,7 @@ test('hive:security-reviewer reviews the diff its prompt gives, is read-only, ch
 });
 
 // #416: the designer's conventions; #439: no docsRepo, no conventions list: each value is interpolated where it is used
-const DESIGNER_VARIABLES = ['designsDir', 'docsLanguage', 'chatLanguage', 'designSystem', 'reviewRounds'];
+const DESIGNER_VARIABLES = ['designsDir', 'docsLanguage', 'chatLanguage', 'designSystem', 'reviewRounds', 'docsDelivery'];
 const DESIGNER_VALUES: Record<string, string> = { designsDir: 'design/screens', docsLanguage: 'Spanish', chatLanguage: 'Portuguese', designSystem: 'docs/design-system.md' };
 
 test('hive:designer is a template: it declares its conventions, and a workspace with no value gets each default where it is used, no Liquid, no list and no variables in its header (#416, #439)', async () => {
@@ -759,7 +762,7 @@ test('hive:system-design-reviewer reads the shared subset from the plugin root, 
 });
 
 // #957: the system designer's variables, each interpolated where it is used, as hive:designer's are (#439)
-const SYSTEM_DESIGNER_VARIABLES = ['systemDesignsDir', 'docsLanguage', 'chatLanguage', 'reviewRounds'];
+const SYSTEM_DESIGNER_VARIABLES = ['systemDesignsDir', 'docsLanguage', 'chatLanguage', 'reviewRounds', 'docsDelivery'];
 const SYSTEM_DESIGNER_VALUES: Record<string, string> = { systemDesignsDir: 'design/system', docsLanguage: 'Spanish', chatLanguage: 'Portuguese' };
 const bodyOf = (text: string): string => text.replace(/^---\n[\s\S]*?\n---\n/, '');
 
