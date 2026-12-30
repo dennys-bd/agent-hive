@@ -280,7 +280,7 @@ export function fakeSourceFactory(resolveDelayMs = 0, quota?: SourceQuota, apply
       item: goneItem,
       async resolveFields() {
         if (resolveDelayMs > 0) await sleep(resolveDelayMs);
-        for (const { column, by } of citedColumns(config.stages, config.transitions, config.source.name)) {
+        for (const { column, by } of citedColumns(config.stages, config.transitions, config.source.name, config.end)) {
           if (!OPTIONS.includes(column)) throw new Error(`"${column}" (${by}) not found in source Status options: ${OPTIONS.join(', ')}`);
         }
       },

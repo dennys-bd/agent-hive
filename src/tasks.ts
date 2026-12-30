@@ -6,7 +6,7 @@ import { outOfRead } from './out-of-listing.js';
 import { flatten, flowOf } from './flows.js';
 import { autoFollowed, entryFor, placed, placesAgain } from './task-entry.js';
 import { hiveAction, holdsWorker, runsAgent } from './stage-agent.js';
-import type { Activity, Flow, SourceAction, SourceItem, SourceItemRead, SourceTree, Task, Session, TaskUsage, DeleteActivityScope, Stage, Config, Effect, Terminal, Transition, Worker, State, Item, WorktreeRow } from './types.js';
+import type { Activity, Flow, FlowEnd, SourceAction, SourceItem, SourceItemRead, SourceTree, Task, Session, TaskUsage, DeleteActivityScope, Stage, Config, Effect, Terminal, Transition, Worker, State, Item, WorktreeRow } from './types.js';
 
 /** What a task's workers are read from (#629): the workers point at the activity, the activity's record lists the task. */
 export type WorkersState = Pick<State, 'workers' | 'activities' | 'activityRecords'>;
@@ -67,14 +67,15 @@ export interface Citation {
 }
 
 /** Every source column the config cites for `source` (#180: that source's entries of the maps only), once each, first citation wins: each
- * stage's from and onStart moves, then every transition's source moves (#134). What its adapter validates and lists. */
-export function citedColumns(stages: Stage[], transitions: readonly Transition[], source: string): Citation[] {
+ * stage's from and onStart moves, then every transition's source moves (#134), then the end's (#1393). What its adapter validates and lists. */
+export function citedColumns(stages: Stage[], transitions: readonly Transition[], source: string, end?: FlowEnd): Citation[] {
   const mentions: Citation[] = [
     ...stages.flatMap((c) => [
       ...(onSource(c.from, source) ?? []).map((column) => ({ column, by: `${c.name}.from` })),
       ...movesOf(onSource(c.onStart, source)).map((column) => ({ column, by: `${c.name}.onStart` })),
     ]),
     ...transitions.flatMap((t) => movesOf(onSource(t.sources, source)).map((column) => ({ column, by: `${t.from} → ${t.to}.sources` }))),
+    ...movesOf(onSource(end?.sources, source)).map((column) => ({ column, by: 'end.sources' })),
   ];
   return mentions.filter((m, i) => mentions.findIndex((n) => n.column === m.column) === i);
 }

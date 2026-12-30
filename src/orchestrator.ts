@@ -509,8 +509,8 @@ function setStages(state: State, flows: Flow[], moves?: Record<string, string>):
 }
 
 // The Comb's workspaces, each source's default and each workspace's command names and colours, from the config on every save (#179, #180, #300, #78).
-function setWorkspaces(state: State, { workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines, readBeforeStart }: Extract<HiveEvent, { type: 'setWorkspaces' }>): Reduced {
-  return none(withLocalActivities({ ...state, workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines, ...(readBeforeStart === undefined ? {} : { readBeforeStart }) })); // an activity's workspace and machine (#931) are frozen at its birth (#629); #1256: an event without the list keeps the state's
+function setWorkspaces(state: State, { workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines, readBeforeStart, end }: Extract<HiveEvent, { type: 'setWorkspaces' }>): Reduced {
+  return none(withLocalActivities({ ...state, workspaces, sourceWorkspaces, commands, workspaceColors, workspaceMachines, ...(readBeforeStart === undefined ? {} : { readBeforeStart }), ...(end === undefined ? {} : { end }) })); // an activity's workspace and machine (#931) are frozen at its birth (#629); #1256: an event without the list keeps the state's
 }
 
 // The task with `name` as its workspace, when it may still change and the Comb has it (#179); undefined otherwise. An activity born in

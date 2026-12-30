@@ -448,6 +448,11 @@ export type ItemAction = Exclude<SourceAction, MoveAction>;
 export const LEAVING_ACTIONS: readonly SourceAction['type'][] = ['archive', 'remove', 'delete'];
 export const isLeaving = (a: SourceAction): boolean => LEAVING_ACTIONS.includes(a.type);
 
+/** What the end does to a task that reaches it (#1393), by a transition or by finish: its actions per source, as a transition's are read, and
+ * whether the task's activity is deleted first. */
+export interface FlowEnd { sources: Record<string, SourceAction[]>; deleteActivity: boolean }
+export const END_DEFAULTS: FlowEnd = { sources: {}, deleteActivity: false };
+
 /** Who takes source actions (#286, #1086): a source type, or the hive source under the name HIVE_SOURCE (tasks.ts) gives it. */
 export type ActionSourceType = SourceFields['type'] | 'hive';
 
@@ -1006,6 +1011,7 @@ export interface State {
   transitions: Transition[]; // #134: copied from the config with the stages, on boot and by setStages
   workspaces: string[]; // the Comb's workspace names, from the config on boot and on every save (#179); what resolveWorkspace reads
   readBeforeStart?: string[]; // #1256: names of the sources whose type reads a task live before it starts (READS_BEFORE_START), from the config on boot and on every save; optional so the State literals of the tests and an older state.json stay valid: absent reads as none
+  end?: FlowEnd; // #1393: what the end does, from the config on boot and on every save; optional for the reason readBeforeStart is, absent = END_DEFAULTS
   sourceWorkspaces: Record<string, string>; // source name → its default workspace (#179, #180), from the config on boot and on every save
   workspaceColors: Record<string, string>; // #78: the Comb's workspace colours by name, from the config like workspaces; never from state.json
   workspaceMachines: Record<string, MachineId>; // #931: workspace name -> its machine, only for workspaces not on 'local'; from the config like workspaceColors; never from state.json
@@ -1803,6 +1809,7 @@ export interface CombConfig {
   commands: Command[]; // #511: the Comb's run commands, each enabled in some workspaces; [] = none
   hiveSource: boolean; // #846: the hive source is on; false needs a source, and POST /settings refuses it while a created task exists
   createIn: string; // #846: the default destination of a new task: HIVE_SOURCE or a source with a repository
+  end?: FlowEnd; // #1393: one for the Comb, whatever flow a task ends in; the parser always fills it
 }
 
 /** The Hive's operations a key can start (#449, #585, #573: was OperationId, which named the operation, not its key);
@@ -2070,7 +2077,7 @@ export type HiveEvent =
   | { type: 'setKeepAwake'; on: boolean } // the footer's keep-awake toggle, or the daemon clearing it after the holder failed (#226)
   | { type: 'tick' } // the server's poll timer while shutdown-when-done is armed (#233): the reducer's final step reads the clock
   | { type: 'setStages'; flows: Flow[]; moves?: Record<string, string> } // moves (#368): a stage this save removes → the new stage its tasks go to; absent = destinationOf's own rule. #134: the transitions travel with the stages; #564: in their flows, the reducer derives the flattened pair
-  | { type: 'setWorkspaces'; workspaces: string[]; sourceWorkspaces: Record<string, string>; commands: Record<string, string[]>; workspaceColors: Record<string, string>; workspaceMachines: Record<string, MachineId>; readBeforeStart?: string[] } // like setStages: what the reducer resolves workspaces against (#179), and each workspace's command names (#300) and colour (#78), and machine (#931)
+  | { type: 'setWorkspaces'; workspaces: string[]; sourceWorkspaces: Record<string, string>; commands: Record<string, string[]>; workspaceColors: Record<string, string>; workspaceMachines: Record<string, MachineId>; readBeforeStart?: string[]; end?: FlowEnd } // like setStages: what the reducer resolves workspaces against (#179), and each workspace's command names (#300) and colour (#78), and machine (#931)
   | { type: 'setWorkspace'; taskId: string; workspace: string } // right-click › Workspace (#179)
   | { type: 'rateLimits'; agent: AgentId; ptyId?: string; rateLimits: RateLimits; replace?: boolean; account?: string } // account: the run's account for its agent's provider (#953), absent for the machine's login, the Hive's own reading and a pty with no entry; a Claude reading counts only on the selected account (#957). agent: whose plan (#929); no ptyId: the Hive's own reading; replace: the header's refresh, taken as read
   | { type: 'setAccounts'; accounts: AccountsConfig } // #957: from the config at boot and on a save that changed it
@@ -2385,6 +2392,8 @@ export interface SettingsBody {
   hiveSource?: boolean;
   /** comb.createIn (#846): the form always sends it; an API caller that omits it keeps the saved one. */
   createIn?: string;
+  /** comb.end (#1393): the form always sends it; an API caller that omits it keeps the saved one. */
+  end?: FlowEnd;
   /** Same rules as onClose (#727). */
   signals?: SignalSettings;
   /** Same rules as onClose (#780). */
@@ -2589,7 +2598,7 @@ export interface Source {
 }
 
 /** What one source adapter is built from (#180): that source (its epics keys included, #30), the Comb's stages and the transport. */
-export type SourceSpec = Pick<Config, 'auth'> & { source: SourceConfig; stages: Stage[]; transitions: Transition[] };
+export type SourceSpec = Pick<Config, 'auth'> & { source: SourceConfig; stages: Stage[]; transitions: Transition[]; end?: FlowEnd }; // end (#1393): its moves cite columns too
 
 /** `execFile` promisified. The git, gh and pkill calls take one, so tests never run a command. `maxBuffer` reaches execFile as is:
  * the task diff (#270) raises it past the 1 MB default and tells an overflow apart. `input` goes to the child's stdin (#592, #1329): a PR

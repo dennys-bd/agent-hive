@@ -729,9 +729,9 @@ test('a blocked rule (#441) parses with its operator alone; values (even []) or 
 });
 
 test('parseConfig reads a Comb with its prefix, its one workspace and its stages, with a source or without one', () => {
-  assert.deepEqual(parseConfig(GITHUB).comb, { prefix: 'HIVE', workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: [sourceEntry({ ...GITHUB_SOURCE, ...EPICS })], flows: [{ name: 'main', stages: chained(STAGES).stages, transitions: chained(STAGES).transitions }], commands: [], hiveSource: true, createIn: 'hive' });
+  assert.deepEqual(parseConfig(GITHUB).comb, { prefix: 'HIVE', workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: [sourceEntry({ ...GITHUB_SOURCE, ...EPICS })], flows: [{ name: 'main', stages: chained(STAGES).stages, transitions: chained(STAGES).transitions }], commands: [], end: { sources: {}, deleteActivity: false }, hiveSource: true, createIn: 'hive' });
   const bare = parseConfig(combConfig({ stages: LOCAL_STAGES, auth: undefined })).comb;
-  assert.deepEqual(bare, { prefix: 'HIVE', workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: [], flows: [{ name: 'main', stages: LOCAL_STAGES, transitions: transitionsOf(LOCAL_STAGES) }], commands: [], hiveSource: true, createIn: 'hive' });
+  assert.deepEqual(bare, { prefix: 'HIVE', workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources: [], flows: [{ name: 'main', stages: LOCAL_STAGES, transitions: transitionsOf(LOCAL_STAGES) }], commands: [], end: { sources: {}, deleteActivity: false }, hiveSource: true, createIn: 'hive' });
 });
 
 test('from, onStart and onFinish are maps keyed by source name: a key naming no source is refused, every source needs a from, and without sources no stage names one; auth.github is required when any source is GitHub (#180)', () => {
@@ -938,12 +938,12 @@ test('taskWorkspace resolves a task against the config\'s workspaces and source 
   const config = parseConfig(github({ workspaces: TWO, source: { ...GITHUB_SOURCE, taskProps: { defaults: { workspace: 'site', auto: true, entry: { flow: 'main' } }, rules: [] } } }));
   const task = { item: { itemId: 'I1', id: '1', title: 'T', body: '', url: '', source: 'board' } };
   assert.deepEqual(taskWorkspace(config, task), { name: 'site', path: '/site', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 70)' }, 'the source default');
-  assert.deepEqual(workspaceScope(config), { workspaces: ['hive', 'site'], sourceWorkspaces: { board: 'site' }, commands: { hive: [], site: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)', site: 'oklch(0.72 0.12 70)' }, workspaceMachines: {}, readBeforeStart: [] });
+  assert.deepEqual(workspaceScope(config), { workspaces: ['hive', 'site'], sourceWorkspaces: { board: 'site' }, commands: { hive: [], site: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)', site: 'oklch(0.72 0.12 70)' }, workspaceMachines: {}, readBeforeStart: [], end: { sources: {}, deleteActivity: false } });
   const routed = parseConfig(github({ workspaces: TWO, source: { ...GITHUB_SOURCE, taskProps: DYNAMIC } }));
   assert.deepEqual(workspaceScope(routed).sourceWorkspaces, {}, 'no default workspace: its rules route through the hint (#293)');
   const both = parseConfig(github({ workspaces: TWO, source: { ...GITHUB_SOURCE, taskProps: { ...DYNAMIC, defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } } } } }));
   assert.deepEqual(workspaceScope(both).sourceWorkspaces, { board: 'hive' }, 'a default next to rules is still the fallback (#688)');
-  assert.deepEqual(workspaceScope(parseConfig(GITHUB)), { workspaces: ['hive'], sourceWorkspaces: { board: 'hive' }, commands: { hive: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)' }, workspaceMachines: {}, readBeforeStart: [] }, 'the default source is fixed on the Comb\'s only workspace');
+  assert.deepEqual(workspaceScope(parseConfig(GITHUB)), { workspaces: ['hive'], sourceWorkspaces: { board: 'hive' }, commands: { hive: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)' }, workspaceMachines: {}, readBeforeStart: [], end: { sources: {}, deleteActivity: false } }, 'the default source is fixed on the Comb\'s only workspace');
   assert.deepEqual(workspaceScope(parseConfig(github({ commands: [FRONT] }))).commands, { hive: ['Run Frontend'] }, 'names only: never the line nor the env (#300)');
   assert.throws(() => requireWorkspace(config, { ...task, workspace: 'gone' }), { message: 'workspace gone is gone' });
   assert.throws(() => requireWorkspace(routed, task), { message: 'choose a workspace' });

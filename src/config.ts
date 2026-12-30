@@ -11,7 +11,7 @@ import { REPOSITORY } from './task-refs.js';
 import { checkEntries, parseSourceTaskProps } from './task-props.js';
 import { migrateConfig } from './config-migrate.js';
 import { checkEnabledAgents, checkStageModels, parseAgentArgs, parseAgentEnabled, parseAgentModels, parseAgentTiers } from './config-agent-args.js';
-import { checkClearedResumes, checkResumedAgents, parseVerdicts } from './config-transitions.js';
+import { checkClearedResumes, checkResumedAgents, parseEnd, parseVerdicts, type SourcesParser } from './config-transitions.js';
 import { hiveActionRaw, parseOnApprove, refuseRetired, parseStageAgent, runsAgentRaw } from './config-stage-agent.js';
 import { parseFork } from './fork.js';
 import { commandsIn, parseEnv, parseCommandSemaphores, parseCommands, parseStageCi, parseStageCommands, parseStageWait, parseStageEvaluate, parseTimeout } from './run-commands.js';
@@ -30,7 +30,7 @@ import { parseSignals } from './signals-config.js';
 import { parseMcp } from './mcp-settings.js';
 import { parseAccounts } from './accounts-config.js';
 import { type ConfigProblem, type ConfigProblemName, failConfig, failField, failWith, problem, isProblem, startError } from './reason.js';
-import { AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
+import { END_DEFAULTS, AGENT_ENABLED_FIRST_SETUP, AGENT_TIERS_DEFAULT, MCP_DEFAULTS, type AccountsConfig, type McpSettings, AGENT_IDS, REVIEWER_DEFAULTS, type ReviewerConfig, MEMORY_CAP_MAX, MEMORY_CAP_MIN, APPROVAL_HOLD_MAX_MIN, RATE_LIMIT_WAIT_MAX, SOURCE_ACTIONS, CLOSE_TAB_ACTIONS, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, FILE_ICON_SCOPES, FILE_ICON_SETS, FILTER_FIELDS, FILTER_OPS, GITHUB_AUTHS, isLeaving, NOTIFICATION_KINDS, ON_CLOSE, isPlanSource, PLAN_SOURCES, RULE_SIGNALS, RULE_SOURCES, SHUTDOWN_IDLE_MAX, THEMES, type AgentId, type AuthConfig, type SourceAction, type ActionSourceType, type SourceConfig, type SourceFields, type Budget, type Task, type TaskFilter, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type Stage, type StageAction, type CombConfig, type Config, type FileIcons, type FileIconScope, type FileIconSet, type SidebarsPerView, type SignalSettings, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type EditorConfig, type RuleSignal, type RuleSource, type SessionPolicy, type State, type Theme, type UsageRule } from './types.js';
 
 export const CONFIG_FILE = 'hive.config.json';
 
@@ -425,13 +425,15 @@ function parseComb(raw: unknown, semaphores: readonly string[]): CombConfig {
   const workspaces = parseWorkspaces(raw.workspaces);
   const sources = parseSources(raw.sources, workspaces);
   const commands = parseCommands(raw.commands, 'comb.commands', workspaces.map((p) => p.name), semaphores); // #511, #755: each command's lines name its workspaces; #796: and maybe a semaphore
+  const actions: SourcesParser = (value, field) => parseSourceMap(value, field, withHive(sources), requireActionList(false)); // #134: read as onStart is, a leaving action allowed last; #1086: hive too
   const flows = parseFlows(raw, sources.map((s) => s.name), {
     stage: (value, field) => parseStage(value, field, sources),
-    sources: (value, field) => parseSourceMap(value, field, withHive(sources), requireActionList(false)), // #134: read as onStart is, a leaving action allowed last; #1086: hive too
+    sources: actions,
   });
+  const end = raw.end === undefined ? END_DEFAULTS : parseEnd(raw.end, 'comb.end', actions); // #1393
   requireSwitchAt(sources, flatten(flows).stages); // #30: once the stages are known
   checkEntries(sources, flows); // #670: the entries name flows and stages, known only now
-  return { prefix, workspaces, sources, flows, commands, ...parseCreateIn(raw, sources) };
+  return { prefix, workspaces, sources, flows, commands, end, ...parseCreateIn(raw, sources) };
 }
 
 // #846: worded for the file; the form shows the same rules through t()
@@ -747,13 +749,14 @@ export function unnamedWorkspacePath(raw: unknown): string | undefined {
 }
 
 /** What the reducer resolves a task's workspace against (#179): the Comb's workspace names and each source's default workspace (#180, #688); the names of the commands the task menu offers in each workspace (#300, #511, #755). */
-export const workspaceScope = ({ comb }: Pick<Config, 'comb'>): WorkspaceNames & Pick<State, 'commands' | 'workspaceColors' | 'workspaceMachines' | 'readBeforeStart'> => ({
+export const workspaceScope = ({ comb }: Pick<Config, 'comb'>): WorkspaceNames & Pick<State, 'commands' | 'workspaceColors' | 'workspaceMachines' | 'readBeforeStart' | 'end'> => ({
   workspaces: comb.workspaces.map((p) => p.name),
   sourceWorkspaces: Object.fromEntries(comb.sources.flatMap((b) => (b.taskProps.defaults.workspace === undefined ? [] : [[b.name, b.taskProps.defaults.workspace]]))),
   commands: Object.fromEntries(comb.workspaces.map((p) => [p.name, commandsIn(comb.commands, p.name).map((c) => c.name)])),
   workspaceColors: Object.fromEntries(comb.workspaces.map((p) => [p.name, p.color])), // #78
   workspaceMachines: Object.fromEntries(comb.workspaces.flatMap((p) => (p.machine === LOCAL_MACHINE ? [] : [[p.name, p.machine]]))), // #931: only those not on local
   readBeforeStart: comb.sources.flatMap((b) => (READS_BEFORE_START[b.type] ? [b.name] : [])), // #1256
+  end: comb.end ?? END_DEFAULTS, // #1393
 });
 
 /** The task's workspace in `config` (#179): resolveWorkspace against the Comb's names and the sources' defaults, and the parent's when `tasks`
