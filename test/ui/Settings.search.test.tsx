@@ -121,7 +121,7 @@ test('⌘F focuses the search and selects its text; Esc twice never leaves Setti
 test('what the nav search found before is still found, now as settings (#510, #689)', async () => {
   const user = userEvent.setup();
   render(<Settings info={info} onSaved={vi.fn()} onCancel={vi.fn()} />);
-  for (const query of ['idioma', 'notificações', 'aprovação', 'prefixo', 'conexões', 'medida', 'ícones de arquivo', 'laterais por visão', 'formatar', 'sintaxe', 'em cada workspace', 'no menu', 'sinal', 'órfãs', 'pyright', 'ambiente', 'agente padrão', 'comandos']) {
+  for (const query of ['idioma', 'notificações', 'aprovação', 'prefixo', 'conexões', 'medida', 'ícones de arquivo', 'laterais por visão', 'formatar', 'sintaxe', 'em cada workspace', 'no menu', 'sinal', 'órfãs', 'pyright', 'ambiente', 'agente padrão', 'comandos', 'nível do log', 'debug']) {
     await user.clear(search());
     await user.type(search(), query);
     expect(screen.queryAllByRole('option').length, query).toBeGreaterThan(0);

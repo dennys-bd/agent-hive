@@ -1,4 +1,5 @@
 import { CHILD, FIELD, FIELD_LABEL, FIELD_ROW } from '@/components/settings/field-row';
+import { LogGroup, searchEntries as logEntries } from '@/components/settings/LogGroup';
 import { SettingSwitch } from '@/components/settings/SettingSwitch';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { searchEntries as tourEntries, ToursGroup, type ToursProps } from '@/components/settings/ToursGroup';
@@ -177,6 +178,7 @@ export function AppSection({ draft, onChange, tours }: AppSectionProps) {
       <TrustedDomainsGroup hosts={draft.trustedDomains} onChange={(trustedDomains) => onChange({ trustedDomains })} />
       <SidebarsPerViewGroup value={draft.sidebarsPerView} onChange={(sidebarsPerView) => onChange({ sidebarsPerView })} />
       {tours && <ToursGroup {...tours} />}
+      <LogGroup value={draft.logLevel} onChange={(logLevel) => onChange({ logLevel })} />
       {tours?.telemetry && <TelemetryGroup telemetry={tours.telemetry} />}
     </div>
   );
@@ -191,6 +193,7 @@ export function searchEntries(tours?: ToursProps): SettingEntry[] {
     settingEntry('settings.trustedDomains', 'app'),
     ...cardEntries('app', 'settings.sidebarsPerView', ['settings.sidebarsPerView.left', 'settings.sidebarsPerView.right', 'settings.sidebarsPerView.rightTab']),
     ...(tours === undefined ? [] : tourEntries(tours)),
+    ...logEntries(),
     ...(tours?.telemetry === undefined ? [] : telemetryEntries(tours.telemetry)),
   ];
 }

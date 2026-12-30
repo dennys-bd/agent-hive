@@ -121,7 +121,7 @@ test('draftFrom fills every field as strings from a github config, and defaults 
     hiveSource: true, createIn: 'hive',
     prefix: 'HIVE', workspaces: [{ name: '', savedName: '', path: '', env: [], ...NO_SETUP }], commands: [], commandSemaphores: [], editor: EDITOR_DEFAULTS, sources: [{ ...GH_ROW, name: '', savedName: '', owner: '@me', number: '', epics: 'show', epicFollows: 'aheadThenBehind', taskProps: { defaults: { workspace: '', auto: true, entry: { flowId: empty.flows[0].id } }, rules: [] } }],
     flows: [{ name: 'main' }], stages: [], transitions: [], language: 'en', branch: '', baseBranch: '', budgetHour: '', budgetDay: '', rules: [], auth: 'cli', onClose: 'menuBar',
-    deleteActivity: DELETE_ACTIVITY_DEFAULTS, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, shutdownIdleMinutes: String(SHUTDOWN_IDLE_DEFAULT), approvalMinutes: String(APPROVAL_MINUTES_DEFAULT), rateLimitWaitMinutes: String(RATE_LIMIT_WAIT_DEFAULT), showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, theme: 'system', terminalFont: '', trustedDomains: [], gitlabHosts: [], consoleLines: String(CONSOLE_LINES_DEFAULT), shortcuts: {},
+    deleteActivity: DELETE_ACTIVITY_DEFAULTS, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, shutdownIdleMinutes: String(SHUTDOWN_IDLE_DEFAULT), approvalMinutes: String(APPROVAL_MINUTES_DEFAULT), rateLimitWaitMinutes: String(RATE_LIMIT_WAIT_DEFAULT), showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, theme: 'system', terminalFont: '', trustedDomains: [], gitlabHosts: [], consoleLines: String(CONSOLE_LINES_DEFAULT), logLevel: 'info', shortcuts: {},
     defaultAgent: 'claude', // DEFAULT_AGENT on a first run (#516)
     agentArgs: { claude: '', codex: '', copilot: '' }, agentModels: { claude: '', codex: '', copilot: '' }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: { claude: { cheap: '', strong: '' }, codex: { cheap: '', strong: '' }, copilot: { cheap: '', strong: '' } }, claudePlanSidebar: false, // no saved list (#924)
     fileIcons: { set: 'material', scope: 'all', muted: true }, // FILE_ICONS_DEFAULTS on a new form (#754)
@@ -220,6 +220,7 @@ test('toSettingsBody emits only filled keys, keeps stage and rule order, and rea
     gitlabHosts: ['git.example.com'],
     shortcuts: { toggleRight: 'CmdOrCtrl+Shift+Y', clear: null },
     consoleLines: 20000,
+    logLevel: 'info',
     cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS,
     accounts: {}, // always sent (#964): CONFIG selects nothing
   });
@@ -448,6 +449,14 @@ test('the draft carries checkUpdates and toSettingsBody always sends it (#1165)'
   assert.equal(draftFrom(undefined).checkUpdates, true, 'a new form: the check on');
   assert.equal(draftFrom(info(CONFIG)).checkUpdates, false, 'CONFIG saves it off');
   assert.equal(toSettingsBody({ ...draftFrom(info(CONFIG)), checkUpdates: true }).checkUpdates, true);
+});
+
+test('the draft carries logLevel and toSettingsBody always sends it', () => {
+  assert.equal(draftFrom(undefined).logLevel, 'info', 'a new form: the parser\'s default');
+  const saved = draftFrom(info({ ...CONFIG, logLevel: 'debug' }));
+  assert.equal(saved.logLevel, 'debug');
+  assert.equal(toSettingsBody(saved).logLevel, 'debug', 'an untouched form saves the level it loaded');
+  assert.equal(toSettingsBody({ ...saved, logLevel: 'warn' }).logLevel, 'warn');
 });
 
 test('the draft carries onClose and toSettingsBody always sends it (#513)', () => {
