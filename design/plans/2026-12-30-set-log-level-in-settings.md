@@ -105,7 +105,7 @@ test('configFrom takes the log level the body sends over the saved one; a body w
 });
 ```
 
-In `test/server.test.ts`, right after the test `POST /settings re-reads logLevel from hive.config.json …`, which stays as it is:
+In `test/server.test.ts`, right after the test `POST /settings re-reads logLevel from hive.config.json …`, whose assertions stay as they are (its `formBody` becomes `partialBody`, with a comment saying that the form itself always sends the level):
 
 ```ts
 test('POST /settings with a logLevel writes it and switches the logger without a restart; a bad one is a 400 that changes nothing', async (t) => {
