@@ -2,21 +2,8 @@ name: probe-630
 on: { push: { branches: ['probe/630-health'] } }
 permissions: { contents: read }
 jobs:
-  native:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest, macos-latest] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with: { node-version: 24 }
-      - run: npm install --no-save --no-audit --no-fund node-pty@1.1.0
-      - run: node -e "require('fs').readdirSync('node_modules/node-pty/prebuilds').filter(d=>d.startsWith('darwin')).forEach(d=>require('fs').chmodSync('node_modules/node-pty/prebuilds/'+d+'/spawn-helper',0o755))"
-        if: runner.os == 'macOS'
-      - run: node probe.mjs
-  pressure:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest, macos-latest] } }
+  r2:
+    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, run: worker.mjs }, { os: windows-latest, run: worker.mjs }, { os: windows-latest, run: winpressure.mjs } ] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
@@ -24,32 +11,13 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with: { node-version: 24 }
-      - if: runner.os == 'Windows'
-        run: node winpressure.mjs
-      - if: runner.os == 'macOS'
-        run: |
-          s() { sysctl -n kern.memorystatus_vm_pressure_level; }
-          echo "idle $(s)"
-          for l in warn critical; do sudo memory_pressure -S -l $l -s 8 >/tmp/o 2>&1 & sleep 4; echo "simulated $l: $(s)"; wait; tail -2 /tmp/o; sleep 2; echo "after: $(s)"; done
-      - if: runner.os == 'Linux'
-        run: |
-          cat /proc/pressure/memory; NODE=$(command -v node)
-          sudo systemd-run --scope -q -p MemoryMax=300M -p MemorySwapMax=2G timeout 25 "$NODE" -e 'const b=Buffer.alloc(6e8,1);setInterval(()=>{for(let i=0;i<b.length;i+=4096)b[i]++},10)' &
-          for i in 1 2 3 4 5 6; do sleep 4; head -1 /proc/pressure/memory; done; wait || true; sleep 15; echo after; cat /proc/pressure/memory
-          echo "unprivileged trigger:"; python3 - <<'PY'
-          import os
-          for t in (b"some 150000 1000000\0", b"some 200000 2000000\0"):
-              fd=os.open("/proc/pressure/memory",os.O_RDWR|os.O_NONBLOCK)
-              try: os.write(fd,t); print(t,"accepted")
-              except OSError as e: print(t,e)
-          PY
+      - run: node ${{ matrix.run }}
   wsl:
     strategy:
       fail-fast: false
       matrix:
         include:
           - { wsl: 1, dist: 'https://unofficial-builds.nodejs.org/download/release', build: linux-x64-glibc-217 }
-          - { wsl: 2, dist: 'https://nodejs.org/dist', build: linux-x64 }
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -71,9 +39,5 @@ jobs:
         run: |
           wsl.exe -d Debian-13 --exec sh -c $env:LINE sh ${{ matrix.dist }} ${{ matrix.build }}
           foreach ($f in 'probe.mjs','sampler.mjs') { wsl.exe -d Debian-13 --exec cp "$(wsl.exe -d Debian-13 --exec wslpath -a (Resolve-Path $f).Path.Replace('\','/'))" "/tmp/$f" }
-      - run: wsl.exe -d Debian-13 --exec node /tmp/probe.mjs
-        shell: pwsh
-        continue-on-error: true
-        timeout-minutes: 4
-      - run: node wsl.mjs
+      - run: node map.mjs
         timeout-minutes: 4
