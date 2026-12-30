@@ -4,7 +4,7 @@
 import { gateOf, type Gate, signalAllows, startable } from './fill.js';
 import { hasRoom, stageHasRoom, stageWorkerCount } from './reducer-kit.js';
 import { durationMs, inFlow, isBlocked, isDue, isQueued, isStarted, resolveWorkspace, stageOf, taskId } from './tasks.js';
-import type { NextPicks, Stage, StartHold, State, Task } from './types.js';
+import type { EventsPayload, NextPicks, Stage, StartHold, State, Task } from './types.js';
 import { hasBudget, usageTotals, withinLimit } from './usage.js';
 
 interface Walk { places: Map<string, number>; past: Map<string, StartHold> }
@@ -85,3 +85,7 @@ export function nextPicks(state: State, now: number): NextPicks {
   });
   return { places: Object.fromEntries(places), holds: Object.fromEntries(holds) };
 }
+
+/** The part of a payload the clock moves on its own (#1394): the tick compares it with the last one sent. Undefined in setup mode. */
+export const picksSent = (payload: EventsPayload): Pick<Extract<EventsPayload, State>, 'effective' | 'picks'> | undefined =>
+  ('workers' in payload ? { effective: payload.effective, picks: payload.picks } : undefined);

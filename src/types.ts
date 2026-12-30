@@ -2445,8 +2445,9 @@ export interface NextPicks {
   holds: Record<string, StartHold[]>; // never empty; in the order of StartHold above
 }
 
-/** What `GET /events` streams: the whole State plus the server-computed effective signal, or a marker while the Hive has no config yet. */
-export type EventsPayload = (State & { effective: EffectiveLimits }) | { configured: false };
+/** What `GET /events` streams: the whole State plus what the server derives from it and the clock (the effective limits, and the automation's
+ * next picks, #1394), or a marker while the Hive has no config yet. */
+export type EventsPayload = (State & { effective: EffectiveLimits; picks: NextPicks }) | { configured: false };
 
 /** One comment on a task, as the source shows it. */
 export interface TaskComment {

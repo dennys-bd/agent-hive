@@ -16,6 +16,7 @@ const payload = (manual: Signal, effective: Signal, floor: Signal): EventsPayloa
   ...initialState(2),
   signal: manual,
   effective: { signal: effective, floor: { signal: floor }, signalRules: [], capRules: [], disabledRules: [], stageCaps: {}, stageCapRules: {} },
+  picks: { places: {}, holds: {} },
 });
 const GREEN: TraySignal = { manual: 'green', effective: 'green', floor: 'green' };
 const HELD: TraySignal = { manual: 'green', effective: 'red', floor: 'red' }; // a rule raised the user's green to red

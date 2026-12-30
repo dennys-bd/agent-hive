@@ -61,6 +61,7 @@ import { bracketedPaste } from './pty-paste.js';
 import { createBackoffTimers } from './backoff-timers.js';
 import { createKeepAwake, type KeepAwakeSpawn, spawnKeepAwake } from './keep-awake.js';
 import { syncsFor, treesFor, effectiveLimits, isChildSession, reduce, SIGNALS } from './orchestrator.js';
+import { nextPicks, picksSent } from './next-picks.js';
 import { shutdownCommand } from './platform-commands.js';
 import { POLL_INTERVAL_MS, shouldPoll } from './polling.js';
 import { type FindShell, findPosixShell } from './posix-shell.js';
@@ -616,7 +617,9 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
 
   function eventsPayload(): EventsPayload {
-    return live ? { ...live.state, effective: effectiveLimits(live.state, Date.now()) } : { configured: false };
+    if (!live) return { configured: false };
+    const now = Date.now();
+    return { ...live.state, effective: effectiveLimits(live.state, now), picks: nextPicks(live.state, now) };
   }
 
   const workerOf = (ptyId: string): Worker | undefined => live?.state.workers.find((s) => s.runId === ptyId);
@@ -634,9 +637,17 @@ export function createServer(deps: ServerDeps): HiveServer {
   // What the UI and the status line speak: the saved config's language, else the system's. Setup mode reads the fallback config too.
   const effectiveLanguage = (): Language => (live?.runtime.config ?? deps.setupFallback?.config)?.language ?? systemLanguage;
 
+  let sent: ReturnType<typeof picksSent>; // #1394: the limits and the picks the pages show now
   function broadcast(): void {
-    const data = `data: ${JSON.stringify(eventsPayload())}\n\n`;
+    const payload = eventsPayload();
+    sent = picksSent(payload);
+    const data = `data: ${JSON.stringify(payload)}\n\n`;
     for (const res of clients) res.write(data);
+  }
+
+  // #1394: a delay that ends, a budget window that moves on and a rule that fires by the clock change the picks with no event to say so
+  function broadcastIfMoved(): void {
+    if (!isDeepStrictEqual(picksSent(eventsPayload()), sent)) broadcast();
   }
 
   // A task's review file changed (#591): a named event, so the page's onmessage and the menu bar's frame reader never read it as a State
@@ -1128,6 +1139,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     const due = [...runtime.sources.keys()].filter((name) => shouldPoll(state, name, now));
     if (runtime.sources.size === 0 || due.length > 0) await poll(due);
     await Promise.all([ci.readAll(), approvals.readAll()]); // #1240: a running approval's merge one step on; #834: every tick, whatever shouldPoll says: a task holding no worker can delay the poll up to 5 minutes
+    broadcastIfMoved(); // it starts no task: the fill runs on events, as before
   }
 
   // On the worker's own machine (#948): a distro's worktree path means nothing to the host's git, so a host read left its branch unknown

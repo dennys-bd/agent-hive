@@ -104,7 +104,7 @@ test('the body is in the Hive\'s language (#199, #242)', (ctx) => {
 test('notificationFeed: the first payload, the first after a stream end and the first after setup mode are a baseline only; the toggles are read at each payload (#199)', () => {
   let enabled = ALL;
   const feed = notificationFeed(() => enabled);
-  const payload = (s: State): EventsPayload => ({ ...s, effective: EFFECTIVE });
+  const payload = (s: State): EventsPayload => ({ ...s, effective: EFFECTIVE, picks: { places: {}, holds: {} } });
   const quiet = payload(state());
   const asking = payload(state({ workers: [waiting(SINCE)] }));
   assert.deepEqual(feed(asking), [], 'a boot: the session was already waiting');
