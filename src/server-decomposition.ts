@@ -10,6 +10,7 @@ import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, typ
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
 import { blocksOf, isWritable, qualifierOf, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition, writesOwnSource, unqualified } from './decomposition-write-source.js';
 import { type ApprovalMerger, afterWrite } from './approval-merge.js';
+import { resumeWritten } from './decomposition-resume.js';
 import { resolveActivityPath } from './ide.js';
 import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
 import type { Logger } from './log.js';
@@ -351,8 +352,11 @@ export function registerDecompositionRoutes(app: Express, deps: DecompositionRou
     const activityId = activityParam(req);
     if (writing.has(activityId)) return refuse(res, { status: HTTP_CONFLICT, message: WRITING_MESSAGE });
     writing.add(activityId);
-    const noted = noteOf(deps, current, activityId, req.body);
+    let noted: NotedWrite | undefined;
     try {
+      const resumed = await resumeWritten(deps, current.state, activityId, req.body); // #1352: all written, so only the approval's end is left
+      if (resumed !== undefined) return answer(res, resumed);
+      noted = noteOf(deps, current, activityId, req.body);
       await write(noted === undefined ? deps : { ...deps, dispatch: noted.dispatch }, current, activityId, req.body, res);
     } catch (err) {
       refuse(res, { status: HTTP_BAD_GATEWAY, message: errorMessage(err) });

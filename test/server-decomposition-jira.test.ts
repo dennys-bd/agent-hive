@@ -9,7 +9,7 @@ import { initialState, reduce } from '../src/orchestrator.js';
 import { registerDecompositionRoutes } from '../src/server-decomposition.js';
 import { CREATE_PULL_REQUEST, PROJECT_FIELDS, REPOSITORY_BRANCH } from '../src/sources/github-queries.js';
 import { worktreePath } from '../src/worktree.js';
-import type { BlockerChange, CombConfig, DecompositionPreview, Exec, HiveEvent, Source, SourceConfig, Stage, State, Task, Transition } from '../src/types.js';
+import type { BlockerChange, CombConfig, DecompositionPreview, Exec, HiveEvent, Source, SourceConfig, Stage, State, Task, TaskPr, Transition } from '../src/types.js';
 import { CLICKUP_ENTRY, fakeGqlJson, fakeLog, GITHUB_ENTRY, goneItem, JIRA_ENTRY, githubOver } from './fakes.js';
 import { approvalsOf, readyHosts } from './fixtures/approvals.js';
 import { activityIdOf, withWork } from './fixtures/work.js';
@@ -51,14 +51,14 @@ function fakeSource() {
   return { source, made, related, comments };
 }
 
-async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN, onApprove: Stage['onApprove'] = ['createTasks'], goal: Task = GOAL, late: { staysLocal?: true } = {}) {
+async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN, onApprove: Stage['onApprove'] = ['createTasks'], goal: Task = GOAL, late: { staysLocal?: true; result?: Record<string, unknown>; prs?: TaskPr[] } = {}) {
   const stages: Stage[] = [{ name: 'spec', from: { tickets: ['To Do'] }, prompt: '/hive:spec {url}' }, { name: 'goal', from: { tickets: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true, onApprove }];
   const transitions: Transition[] = [{ from: 'goal', to: 'spec', when: 'approved' }];
   const repo = await realpath(await tempDir(t, 'hive-832-'));
   const worktree = worktreePath(HOST_PATHS, repo, SLUG);
   await mkdir(worktree, { recursive: true });
   await writeFile(join(worktree, 'decomposition.md'), EXAMPLE);
-  let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(stages, transitions), tasks: [goal] }, goal.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: PENDING });
+  let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(stages, transitions), tasks: [goal] }, goal.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: late.result ?? PENDING, prs: late.prs ?? [] });
   const comb: CombConfig = {
     prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], sources, commands: [],
     flows: mainFlows(stages, transitions),
@@ -202,4 +202,13 @@ test('a Jira goal\'s write logs its own source as the target (#1352)', async (t)
   assert.deepEqual(lines.map((line) => line.replace(/in [\d.]+ s/, 'in T')), [
     'INFO decomposition #ABC-1: write to jira started, steps recorded: 0', 'INFO decomposition #ABC-1: write ended in T, created 6: 10101, 10102, 10103, 10104, 10105, 10106, PR #300',
   ]);
+});
+
+test('a press after a Jira goal\'s full write starts the merge, with the file gone too (#1352)', async (t) => {
+  const pr = 'https://github.com/acme/docs/pull/300';
+  const result = { decomposition: 'nope.md', decompositionIssues: { done: 10001, pr: 300 } };
+  const s = await routes(t, undefined, undefined, ['createTasks', 'merge'], undefined, { result, prs: [{ url: pr, state: 'open' }] });
+  assert.equal((await post(s.url, { ...CHOICE, heads: { [pr]: 'a'.repeat(40) } })).status, 200);
+  await until(async () => s.merged.length > 0);
+  assert.deepEqual([s.merged, s.jira.made], [[pr], []]);
 });
