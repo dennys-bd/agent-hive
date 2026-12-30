@@ -1,8 +1,10 @@
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DocMarkdown } from '@/components/DocMarkdown';
+import { KeyHint } from '@/components/KeyHint';
 import { useOpenFile } from '@/components/terminal-tabs';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { useFileVersion } from '@/hooks/use-file-version';
-import { usePreviewFolds } from '@/hooks/use-preview-folds';
+import { type PreviewFolds, useFoldKeys, usePreviewFolds } from '@/hooks/use-preview-folds';
 import { t } from '@/i18n';
 import { type Activity, activityKey } from '@/lib/activities';
 import { fileRefPath } from '@/lib/center-layout';
@@ -29,14 +31,6 @@ function askAnchor(key: string, anchor: string): void {
   waiters.get(key)?.();
 }
 
-// The element of the document with that id or name, else the one the sanitizer prefixed: raw HTML's ids and names carry user-content- (#697).
-// Compared as attributes, never put in a selector
-function anchorIn(root: HTMLElement | null, id: string): Element | undefined {
-  const elements = [...(root?.querySelectorAll('[id], [name]') ?? [])];
-  const found = (attribute: string, value: string): Element | undefined => elements.find((element) => element.getAttribute(attribute) === value);
-  return found('id', id) ?? found('name', id) ?? found('id', `user-content-${id}`) ?? found('name', `user-content-${id}`);
-}
-const scrollTo = (root: HTMLElement | null, id: string): void => anchorIn(root, id)?.scrollIntoView({ block: 'start' });
 // The task's GitHub repository, for DocMarkdown's #N and @user links (#697); a local activity has none
 const repositoryOf = (activity: Activity): string | undefined => (activity.kind === 'task' ? activity.task.item.facets?.repository : undefined);
 
@@ -75,14 +69,14 @@ function usePreviewText(activityId: string, path: string, isShown: boolean): Rea
 
 // A link's click (#697): an anchor scrolls this pane; a file opens through the dock's opener, a markdown one as its preview with its anchor
 // kept for that pane; anything else does nothing
-function useLinks(activity: Activity, path: string, scroller: RefObject<HTMLDivElement | null>): (href: string) => void {
+function useLinks(activity: Activity, path: string, reveal: PreviewFolds['reveal']): (href: string) => void {
   const openFile = useOpenFile();
   return (href) => {
     const link = docLink(href, path);
-    if (link.kind === 'anchor') return scrollTo(scroller.current, link.id);
+    if (link.kind === 'anchor') return reveal(link.id);
     if (link.kind !== 'file') return;
     const ref = fileRefPath(link.path, activity.activity.worktree);
-    if (ref === path && link.anchor !== undefined) return scrollTo(scroller.current, link.anchor);
+    if (ref === path && link.anchor !== undefined) return reveal(link.anchor);
     if (ref !== undefined && link.isMarkdown && link.anchor !== undefined) askAnchor(anchorKey(activity.activity.id, ref), link.anchor);
     const isOpen = openFile?.(activityKey(activity), link.path, undefined, link.isMarkdown ? PREVIEW : undefined) ?? false;
     if (!isOpen && ref !== undefined) pendingAnchors.delete(anchorKey(activity.activity.id, ref));
@@ -91,7 +85,7 @@ function useLinks(activity: Activity, path: string, scroller: RefObject<HTMLDivE
 
 // The anchor another preview's link asked for, scrolled to once this pane shows its document, at once when it already does (#697). A document
 // that cannot be read drops it
-function usePendingAnchor(activityId: string, path: string, isReady: boolean, hasFailed: boolean, scroller: RefObject<HTMLDivElement | null>): void {
+function usePendingAnchor(activityId: string, path: string, isReady: boolean, hasFailed: boolean, reveal: PreviewFolds['reveal']): void {
   useEffect(() => {
     const key = anchorKey(activityId, path);
     if (hasFailed) pendingAnchors.delete(key);
@@ -100,35 +94,63 @@ function usePendingAnchor(activityId: string, path: string, isReady: boolean, ha
       const anchor = pendingAnchors.get(key);
       if (anchor === undefined) return;
       pendingAnchors.delete(key);
-      scrollTo(scroller.current, anchor);
+      reveal(anchor);
     };
     take();
     waiters.set(key, take);
     return () => { if (waiters.get(key) === take) waiters.delete(key); };
-  }, [activityId, path, isReady, hasFailed, scroller]);
+  }, [activityId, path, isReady, hasFailed, reveal]);
 }
 
-/** The preview pane (#697): one markdown file of an activity, rendered and read only, as VS Code's Markdown: Open Preview. The group's
- * PaneHeader reads Preview and the path; the pane's own bar shows the path. Collapsed like EditorPane while another tab
- * shows. */
+// The menu's items, mounted as it opens, so canFold reads the document as it is then
+function FoldItems({ folds }: { folds: PreviewFolds }) {
+  const isOff = !folds.canFold();
+  return (
+    <>
+      <ContextMenuItem disabled={isOff} onSelect={folds.foldAll}>{t('shortcuts.foldAll')}<KeyHint id="foldAll" /></ContextMenuItem>
+      <ContextMenuItem disabled={isOff} onSelect={folds.unfoldAll}>{t('shortcuts.unfoldAll')}<KeyHint id="unfoldAll" /></ContextMenuItem>
+    </>
+  );
+}
+
+// The document's scroller under its fold menu. Focusable: a click in the document gives it the focus, which the fold keys need
+function PreviewScroller({ scroller, folds, children }: { scroller: RefObject<HTMLDivElement | null>; folds: PreviewFolds; children: ReactNode }) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll area the keyboard reaches, where the fold keys act */}
+        <div ref={scroller} tabIndex={0} className="min-h-0 flex-1 overflow-auto px-6 py-4 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset">
+          {children}
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent><FoldItems folds={folds} /></ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** The preview pane (#697): one markdown file of an activity, rendered and read only, as VS Code's Markdown: Open Preview, its sections
+ * folded by heading. The group's PaneHeader reads Preview and the path; the pane's own bar shows the path. Collapsed like EditorPane while
+ * another tab shows. */
 export function PreviewPane({ activity, path, label, active }: PreviewPaneProps) {
   const activityId = activity.activity.id;
+  const pane = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const read = usePreviewText(activityId, path, active);
-  const { folded, toggle } = usePreviewFolds(activityId, path);
-  const onLink = useLinks(activity, path, scroller);
-  usePendingAnchor(activityId, path, active && read.status === 'ready', read.status === 'error', scroller);
+  const folds = usePreviewFolds(activityId, path, scroller);
+  const onLink = useLinks(activity, path, folds.reveal);
+  usePendingAnchor(activityId, path, active && read.status === 'ready', read.status === 'error', folds.reveal);
+  useFoldKeys(pane, active, folds);
   return (
-    <section aria-label={label} style={{ flex: active ? '1 1 0%' : '0 0 0%', opacity: active ? 1 : 0, pointerEvents: active ? 'auto' : 'none' }} className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+    <section ref={pane} aria-label={label} style={{ flex: active ? '1 1 0%' : '0 0 0%', opacity: active ? 1 : 0, pointerEvents: active ? 'auto' : 'none' }} className="flex min-h-0 min-w-0 flex-col overflow-hidden">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b px-3 text-muted-foreground text-xs">
         <span title={path} className="min-w-0 flex-1 truncate font-mono">{path}</span>
       </div>
       {read.status === 'loading' && <p className="p-3 text-muted-foreground text-xs">{t('files.loading')}</p>}
       {read.status === 'error' && <p role="alert" className="p-3 text-destructive text-xs">{read.message}</p>}
       {read.status === 'ready' && (
-        <div ref={scroller} className="min-h-0 flex-1 overflow-auto px-6 py-4">
-          <DocMarkdown text={read.text} repository={repositoryOf(activity)} folded={folded} onLink={onLink} onToggleFold={toggle} />
-        </div>
+        <PreviewScroller scroller={scroller} folds={folds}>
+          <DocMarkdown text={read.text} repository={repositoryOf(activity)} folded={folds.folded} onLink={onLink} onToggleFold={folds.toggle} />
+        </PreviewScroller>
       )}
     </section>
   );
