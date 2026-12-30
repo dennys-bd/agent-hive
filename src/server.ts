@@ -1190,7 +1190,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       if (workspace.machine === LOCAL_MACHINE) await excludeFromGit(machines.local, workspace.path);
       else log.info(`workspace ${workspace.name}: on ${workspace.machine}, its checkout is read when a route asks`);
     }
-    log.setLevel(config.logLevel); // read from the file on every save: a hand edit switches the level without a restart
+    log.setLevel(config.logLevel); // the config being saved, on every save: Settings or a hand edit switches the level without a restart
     wiring.facts.setLevel(config.logLevel); // one switch for both files (#742)
     log.info(`config port=${port} sources=${config.comb.sources.map((b) => `${b.name}:${b.type}`).join(',') || 'none'} logLevel=${config.logLevel} stages=${describeStages(flatten(config.comb.flows).stages)}`);
     return { config, sources, hooksPath, promptsDir, protocol, port };

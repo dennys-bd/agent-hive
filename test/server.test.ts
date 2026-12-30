@@ -829,6 +829,24 @@ test('POST /settings re-reads logLevel from hive.config.json and switches the lo
   assert.equal((JSON.parse(await readFile(file, 'utf8')) as { logLevel: string }).logLevel, 'debug', 'the save keeps the level it read');
 });
 
+test('POST /settings with a logLevel writes it and switches the logger without a restart; a bad one is a 400 that changes nothing', async (t) => {
+  const { log, lines } = fakeLog();
+  const { base, home, port } = await start(t, BODY, log);
+  const file = join(home, 'hive.config.json');
+  const savedLevel = async (): Promise<string> => (JSON.parse(await readFile(file, 'utf8')) as { logLevel: string }).logLevel;
+  assert.equal((await postJson(`${base}/settings`, { ...BODY, logLevel: 'debug' })).status, 200);
+  assert.equal(await savedLevel(), 'debug');
+  assert.equal(lines.filter((l) => l.startsWith('LEVEL')).at(-1), 'LEVEL debug');
+  assert.ok(lines.includes(`INFO config port=${port} sources=board:github logLevel=debug stages=fila`));
+
+  const switches = lines.filter((l) => l.startsWith('LEVEL')).length;
+  const refused = await postJson(`${base}/settings`, { ...BODY, logLevel: 'trace' });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(await refused.json(), { error: 'hive.config.json: "logLevel" must be one of: warn, info, debug' });
+  assert.equal(await savedLevel(), 'debug', 'the file is as it was');
+  assert.equal(lines.filter((l) => l.startsWith('LEVEL')).length, switches, 'the logger is as it was');
+});
+
 test('POST /settings reads the plan limits through the injected reader with no worker alive, and the timer reads again every 5 min', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] }); // before listen: the timer is armed there
   let reads = 0;

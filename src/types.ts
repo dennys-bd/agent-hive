@@ -1,5 +1,4 @@
 import type { AccountEnvDeps } from './account-env.js';
-import type { LogLevel } from './log.js';
 import type { Machine } from './machine.js';
 import type { PtyHost, PtyKeep } from './pty-host.js';
 import type { TerminalSize } from './terminal-wire.js';
@@ -34,6 +33,11 @@ export const SIDEBARS_PER_VIEW_DEFAULTS: SidebarsPerView = { left: false, right:
  * the workers keep running; quit = the Hive stops with its workers (asking first while workers run). */
 export const ON_CLOSE = ['menuBar', 'quit'] as const;
 export type OnClose = (typeof ON_CLOSE)[number];
+
+/** The threshold logLevel sets on hive.log and facts.jsonl (#742), from least to most written. Here, not in log.ts, whose node:fs the
+ * browser bundle cannot load: the parser and Settings' log card both read it. */
+export const LOG_LEVELS = ['warn', 'info', 'debug'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
 
 /** The transitions that show a macOS notification (#199), each its own switch in Settings › app, in the order notify.ts reports them. */
 export const NOTIFICATION_KINDS = ['waiting', 'approval', 'pr', 'failed'] as const;
@@ -2330,6 +2334,8 @@ export interface SettingsBody {
   notifications?: NotificationSettings;
   /** Same rules as onClose (#1165). */
   checkUpdates?: boolean;
+  /** The form always sends it; an API caller that omits it keeps the saved one. A first save without it writes info, the parser's default. */
+  logLevel?: LogLevel;
   /** The form always sends it; an API caller that omits it keeps the saved one. A first setup without it is a parse error naming deleteActivity (#236, #573). */
   deleteActivity?: DeleteActivityScope;
   /** The form always sends it; an API caller that omits it keeps the saved one, and a first save without it writes CLEAN_EXPERIMENT_DEFAULTS (#1110). */

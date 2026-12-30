@@ -1,8 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { LOCAL_MACHINE, WORKSPACE_HEX_COLOR, WORKSPACE_PRESET_COLORS } from './types.js';
+import { LOCAL_MACHINE, LOG_LEVELS, WORKSPACE_HEX_COLOR, WORKSPACE_PRESET_COLORS } from './types.js';
 import { parseWorkspaceMachine, requireWorkspacePath } from './config-machines.js';
-import { LOG_LEVELS } from './log.js';
 import { LANGUAGES } from './language.js';
 import { branchProblem, COMB_PREFIX, DURATION, WORKSPACE_NAME, RESERVED_SOURCE, HIVE_SOURCE, isReservedSource, type BranchProblem, type WorkspaceNames, resolveWorkspace } from './tasks.js';
 import { flatten } from './flows.js';
