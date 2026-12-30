@@ -100,7 +100,8 @@ its functions 50.
 
 - It reads the store and passes `folded` and `onToggleFold` down.
 - Fold all takes the ids of every heading with a toggle now in the document, nested ones included. Sections added later start open.
-- If fold all hides the focused element, the focus moves to the scroller, so the next key still works.
+- If fold all hides the focused element, the focus moves to the scroller, so the next key still works. A pick in the context menu
+  moves it there too, since the menu would give it back to an element that may just have been hidden.
 - The scroller gets `tabIndex={0}` with an inset focus ring, so a click in the document gives it the focus.
 - `onShortcutKey` handles `foldAll` and `unfoldAll`, accepting a key only while the pane is `active` and the event's target is inside its
   `[data-center-group]` (the pane itself when it has none). A click on the preview's tab is therefore enough. The pane never takes the
@@ -129,7 +130,9 @@ tab's folds before its early return for tabs with no buffer.
 - It reads ATX headings (up to three spaces, one to six `#`, then a space, a tab or the end) and setext ones (`===` or `---` under a
   paragraph line). A setext fold starts at the text line above the underline.
 - It skips fenced code (backticks or tildes, closed by a fence of the same character at least as long), HTML comments, and a front matter
-  block opened by `---` on line 1. An opening `---` with no closing one is not front matter.
+  block opened by `---` on line 1. An opening `---` with no closing one is not front matter. A fence may open on its list item's own line, and
+  then closes at any indent.
+- It scans in one pass and returns at most 5,000 folds, Monaco's own limit, so a file with a heading on every line does not block the window.
 - A `---` counts as an underline only below a plain paragraph line: not a blank, heading, list, quote or table line.
 - Headings inside quotes and list items are not read. A `ponytail:` comment names these limits and a real parser as the way past them.
 - `mergeFolds(headings, others)`: the headings first, then every other range that nests with them. One that partially overlaps a heading
@@ -142,10 +145,11 @@ Monaco's markdown language. That internal function is declared in `src/ui/monaco
 **`src/ui/lib/monaco.ts`.**
 
 - It calls `registerMarkdownFolding(monaco.languages)` once at setup.
-- `createEditor` sets `showFoldingControls: 'always'` for a markdown model and the default otherwise. Folding itself is on by default.
-- `createEditor` adds two actions, `hive.foldAll` and `hive.unfoldAll`, with the precondition `editorLangId == markdown` and their own context
+- `createEditor` calls `attachMarkdownFolding(editor, host)` of `monaco-markdown.ts`, which does the rest, and undoes its keys on dispose.
+- It sets `showFoldingControls: 'always'` for a markdown model and the default otherwise. Folding itself is on by default.
+- It adds two actions, `hive.foldAll` and `hive.unfoldAll`, with the precondition `editorLangId == markdown` and their own context
   menu group. They run Monaco's `editor.foldAll` and `editor.unfoldAll`. Labels are read when the editor is created.
-- `createEditor` listens through `onShortcutKey` for the two shortcuts, accepting a key only when its target is inside the host and the model
+- It listens through `onShortcutKey` for the two shortcuts, accepting a key only when its target is inside the host and the model
   is markdown. The listener goes with the editor's dispose. Monaco's own chords stay where they already work.
 
 **`src/ui/lib/gutter-marks.ts` and `src/ui/index.css`.** Monaco folds on a click 4px or more into the line decorations column.

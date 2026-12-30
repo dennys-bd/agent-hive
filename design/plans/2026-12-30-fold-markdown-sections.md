@@ -49,7 +49,7 @@
 | `src/ui/lib/monaco.ts` | modified — registers and attaches the folding (Task 7) |
 | `src/ui/lib/gutter-marks.ts` | modified — a click on a fold control opens no peek (Task 8) |
 | `src/ui/index.css` | modified — the change marks move to the column's left edge (Task 8) |
-| `test/shortcuts.test.ts`, `test/frame-keys.test.ts` | modified — the new scope (Task 1) |
+| `test/shortcuts.test.ts`, `test/frame-keys.test.ts`, `test/ui/ShortcutMapDialog.test.tsx` | modified — the new scope (Task 1) |
 | `test/ui/rehype-fold.test.tsx`, `test/ui/preview-folds.test.tsx`, `test/ui/PreviewPane.fold.test.tsx`, `test/ui/PreviewPane.fold-menu.test.tsx`, `test/ui/PreviewPane.unfold-menu.test.tsx`, `test/ui/markdown-folds.test.tsx`, `test/ui/monaco-markdown.test.tsx` | new — Tasks 2, 3, 4 and 5, 5, 5, 6, 7 |
 | `test/ui/use-file-opener.test.tsx`, `test/ui/DocMarkdown.test.tsx`, `test/ui/gutter-marks.test.tsx`, `test/ui/monaco-fake.ts` | modified — Tasks 3, 4, 8, 7 and 8 |
 
@@ -57,7 +57,7 @@
 
 | Task | Files | Lines | Risk |
 |---|---|---|---|
-| [Task 1: Shortcuts and their scope](#task-1-shortcuts-and-their-scope) | `src/types.ts`, `src/shortcut-registry.ts`, `src/shortcuts.ts`, `src/ui/components/settings/ShortcutsTab.tsx`, `src/ui/i18n.ts`, `test/shortcuts.test.ts`, `test/frame-keys.test.ts` | ~20 | Low |
+| [Task 1: Shortcuts and their scope](#task-1-shortcuts-and-their-scope) | `src/types.ts`, `src/shortcut-registry.ts`, `src/shortcuts.ts`, `src/ui/components/settings/ShortcutsTab.tsx`, `src/ui/i18n.ts`, `test/shortcuts.test.ts`, `test/frame-keys.test.ts`, `test/ui/ShortcutMapDialog.test.tsx` | ~20 | Low |
 | [Task 2: The rehype fold plugin](#task-2-the-rehype-fold-plugin) | `src/ui/lib/rehype-fold.ts`, `tsconfig.json`, `test/ui/rehype-fold.test.tsx` | ~75 | Low |
 | [Task 3: The preview fold store](#task-3-the-preview-fold-store) | `src/ui/lib/preview-folds.ts`, `src/ui/components/CenterGroup.tsx`, `src/ui/hooks/use-file-opener.ts`, `tsconfig.json`, `test/ui/preview-folds.test.tsx`, `test/ui/use-file-opener.test.tsx` | ~70 | Low |
 | [Task 4: Heading toggles in the preview](#task-4-heading-toggles-in-the-preview) | `src/ui/components/FoldHeading.tsx`, `src/ui/components/DocMarkdown.tsx`, `src/ui/components/MermaidDiagram.tsx`, `src/ui/hooks/use-preview-folds.ts`, `src/ui/components/PreviewPane.tsx`, `src/ui/i18n.ts`, `test/ui/DocMarkdown.test.tsx`, `test/ui/PreviewPane.fold.test.tsx` | ~100 | Medium |
@@ -81,7 +81,7 @@ Until Tasks 5 and 7 land, Settings lists the two keys and they do nothing. That 
 - Modify: `src/shortcuts.ts:118-122`
 - Modify: `src/ui/components/settings/ShortcutsTab.tsx` (`SCOPE_KEY`)
 - Modify: `src/ui/i18n.ts:2746`, `:2845`, `:7167`, `:7266`
-- Test: `test/shortcuts.test.ts`, `test/frame-keys.test.ts`
+- Test: `test/shortcuts.test.ts`, `test/frame-keys.test.ts`, `test/ui/ShortcutMapDialog.test.tsx`
 
 **Interfaces:**
 - Consumes: nothing.
@@ -191,12 +191,12 @@ Portuguese table, after `'shortcuts.searchReplaceAll': 'substituir tudo',` and a
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `pnpm test:affected`
-Expected: PASS. `ShortcutsTab.test.tsx` and `shortcut-map.test.ts` follow `SHORTCUT_SCOPES` and stay green unchanged.
+Expected: PASS. `ShortcutsTab.test.tsx` and `shortcut-map.test.ts` follow `SHORTCUT_SCOPES` and stay green unchanged; `ShortcutMapDialog.test.tsx` lists the section titles, so `'markdown'` goes after `'busca'` there.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/types.ts src/shortcut-registry.ts src/shortcuts.ts src/ui/components/settings/ShortcutsTab.tsx src/ui/i18n.ts test/shortcuts.test.ts test/frame-keys.test.ts
+git add src/types.ts src/shortcut-registry.ts src/shortcuts.ts src/ui/components/settings/ShortcutsTab.tsx src/ui/i18n.ts test/shortcuts.test.ts test/frame-keys.test.ts test/ui/ShortcutMapDialog.test.tsx
 git commit -m "feat: add the fold all and unfold all shortcuts in a markdown scope"
 ```
 
@@ -1000,7 +1000,7 @@ test('a link in another preview unfolds the target\'s section there too', async 
 `test/ui/PreviewPane.fold-menu.test.tsx` (one menu pick per file: Radix's ContextMenu opens once per file under jsdom, see `Flow.contextmenu.test.tsx`):
 
 ```tsx
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { PreviewPane } from '@/components/PreviewPane';
 import { setLanguage } from '@/i18n';
@@ -1014,15 +1014,18 @@ vi.mock('@/lib/monaco', async () => (await import('./monaco-fake')).monacoModule
 const task: Task = { item: { itemId: 'I1', id: '1', title: 'Task 1', body: '', url: '' }, stage: 'dev', boardColumn: 'Ready', auto: true };
 const activity: Activity = { kind: 'task', ...taskPairOf('I1', { worktree: '/w/hive-1' }), task, runs: [], sessions: [], status: 'working', worker: true };
 
-test('the preview\'s context menu folds every section, its shortcut beside it', async () => {
+test('the preview\'s context menu folds every section, its shortcut beside it, and leaves the focus where the fold keys work', async () => {
   setLanguage('en');
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => jsonResponse(url.includes('/file-version') ? { version: 'v1' } : { path: 'a.md', text: '# One\n\nfirst\n', version: 'v1' })));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => jsonResponse(url.includes('/file-version') ? { version: 'v1' } : { path: 'a.md', text: '# One\n\nfirst [link](#one)\n', version: 'v1' })));
   render(<PreviewPane activity={activity} path="a.md" label="preview" active />);
-  fireEvent.contextMenu(await screen.findByText('first'));
+  const link = await screen.findByRole('link', { name: 'link' });
+  link.focus();
+  fireEvent.contextMenu(link);
   const item = screen.getByRole('menuitem', { name: /^fold all sections/ });
   expect(item).toHaveTextContent('Ctrl+Alt+Shift+[');
   fireEvent.click(item);
-  expect(screen.getByText('first')).not.toBeVisible();
+  expect(link).not.toBeVisible();
+  await waitFor(() => expect(document.activeElement).toHaveAttribute('tabindex', '0'));
   vi.unstubAllGlobals();
 });
 ```
@@ -1205,18 +1208,28 @@ function usePendingAnchor(activityId: string, path: string, isReady: boolean, ha
 }
 
 // The menu's items, mounted as it opens, so canFold reads the document as it is then
-function FoldItems({ folds }: { folds: PreviewFolds }) {
+function FoldItems({ folds, onPick }: { folds: PreviewFolds; onPick(): void }) {
   const isOff = !folds.canFold();
+  const pick = (act: () => void) => (): void => { onPick(); act(); };
   return (
     <>
-      <ContextMenuItem disabled={isOff} onSelect={folds.foldAll}>{t('shortcuts.foldAll')}<KeyHint id="foldAll" /></ContextMenuItem>
-      <ContextMenuItem disabled={isOff} onSelect={folds.unfoldAll}>{t('shortcuts.unfoldAll')}<KeyHint id="unfoldAll" /></ContextMenuItem>
+      <ContextMenuItem disabled={isOff} onSelect={pick(folds.foldAll)}>{t('shortcuts.foldAll')}<KeyHint id="foldAll" /></ContextMenuItem>
+      <ContextMenuItem disabled={isOff} onSelect={pick(folds.unfoldAll)}>{t('shortcuts.unfoldAll')}<KeyHint id="unfoldAll" /></ContextMenuItem>
     </>
   );
 }
 
 // The document's scroller under its fold menu. Focusable: a click in the document gives it the focus, which the fold keys need
 function PreviewScroller({ scroller, folds, children }: { scroller: RefObject<HTMLDivElement | null>; folds: PreviewFolds; children: ReactNode }) {
+  const hasPicked = useRef(false);
+  // The menu gives the focus back to the element that had it, which a fold may just have hidden: after a pick the scroller takes it, so the
+  // fold keys go on working
+  const onCloseAutoFocus = (event: Event): void => {
+    if (!hasPicked.current) return;
+    hasPicked.current = false;
+    event.preventDefault();
+    scroller.current?.focus({ preventScroll: true });
+  };
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -1225,7 +1238,7 @@ function PreviewScroller({ scroller, folds, children }: { scroller: RefObject<HT
           {children}
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent><FoldItems folds={folds} /></ContextMenuContent>
+      <ContextMenuContent onCloseAutoFocus={onCloseAutoFocus}><FoldItems folds={folds} onPick={() => { hasPicked.current = true; }} /></ContextMenuContent>
     </ContextMenu>
   );
 }
@@ -1329,6 +1342,11 @@ test('a # in a fence, a comment or the front matter is no heading', () => {
   expect(folds('---', '# a', 'title: x', '---', '# Two', 'c')).toEqual([[5, 6]]);
 });
 
+test('a fence opened on a list item\'s line hides its # and ends at the item\'s indent, so the headings after it still fold', () => {
+  expect(folds('# One', '1. ```sh', '   # a', '   ```', '## Two', 'b', '## Three', 'c')).toEqual([[1, 8], [5, 6], [7, 8]]);
+  expect(folds('# One', '10. - ~~~', '# a', '      ~~~', '## Two', 'b')).toEqual([[1, 6], [5, 6]]);
+});
+
 test('an unclosed --- on line 1 is no front matter', () => {
   expect(folds('---', '# One', 'a')).toEqual([[2, 3]]);
 });
@@ -1337,6 +1355,13 @@ test('mergeFolds keeps the ranges that nest with the headings and drops one that
   const headings = [{ start: 5, end: 10 }];
   const nested = [{ start: 6, end: 8 }, { start: 1, end: 12 }, { start: 11, end: 12 }, { start: 1, end: 4 }];
   expect(mergeFolds(headings, [...nested, { start: 2, end: 6 }, { start: 8, end: 11 }, { start: 5, end: 7 }])).toEqual([...headings, ...nested]);
+});
+
+test('a file with a heading on each line up to the editor\'s size cap is scanned in one pass, its folds capped at Monaco\'s limit', () => {
+  const lines = Array.from({ length: 500_000 }, (_, i) => (i % 2 === 0 ? '#' : '##'));
+  const headings = headingFolds(lines); // quadratic, this took minutes: the test's timeout is the check
+  expect(headings).toHaveLength(5000);
+  expect(headings[0]).toEqual({ start: 1, end: 2 });
 });
 ```
 
@@ -1359,10 +1384,13 @@ export interface LineFold { start: number; end: number }
 
 interface Heading { start: number; last: number; level: number } // last: the heading's own last line, a setext one's underline
 
+const MAX_LEVEL = 6;
+const MAX_FOLDS = 5000; // Monaco's own limit (foldingMaximumRegions), which also bounds mergeFolds
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+// A fence can open on its list item's own line, and then closes at the item's indent, whatever its depth: marker is that prefix
+const FENCE = /^ {0,3}(?<marker>(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*)(?<mark>`{3,}(?=[^`]*$)|~{3,})/;
 const COMMENT = /^ {0,3}<!--/;
 // What no setext underline makes a heading: a quote, a list item, HTML, indented code, a table's row
 const NOT_PARAGRAPH = /^(?: {0,3}(?:>|<|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))| {4}|\t|.*\|)/;
@@ -1375,15 +1403,22 @@ function frontMatterEnd(lines: readonly string[]): number {
   return lines.findIndex((line, i) => i > 0 && line.trimEnd() === '---');
 }
 
-const closesFence = (line: string, fence: string): boolean => {
-  const mark = line.trim();
-  return /^ {0,3}\S/.test(line) && mark.length >= fence.length && [...mark].every((char) => char === fence[0]);
-};
+interface Fence { mark: string; isInItem: boolean }
+
+function openedFence(line: string): Fence | undefined {
+  const { marker, mark } = FENCE.exec(line)?.groups ?? {};
+  return mark === undefined ? undefined : { mark, isInItem: marker !== '' };
+}
+
+function closesFence(line: string, { mark, isInItem }: Fence): boolean {
+  const text = line.trim();
+  return (isInItem || /^ {0,3}\S/.test(line)) && text.length >= mark.length && [...text].every((char) => char === mark[0]);
+}
 
 // Whether each line is front matter, fenced code or a comment, where nothing is a heading
 function skippedLines(lines: readonly string[]): boolean[] {
   const frontEnd = frontMatterEnd(lines);
-  let fence: string | undefined;
+  let fence: Fence | undefined;
   let isComment = false;
   return lines.map((line, i) => {
     if (i <= frontEnd) return true;
@@ -1395,7 +1430,7 @@ function skippedLines(lines: readonly string[]): boolean[] {
       isComment = !line.includes('-->');
       return true;
     }
-    fence = FENCE.exec(line)?.[1];
+    fence = openedFence(line);
     if (fence !== undefined) return true;
     if (!COMMENT.test(line)) return false;
     isComment = !line.includes('-->');
@@ -1412,15 +1447,24 @@ function headingAt(lines: readonly string[], skipped: readonly boolean[], i: num
   return underline === undefined ? undefined : { start: i + 1, last: i + 2, level: underline.startsWith('=') ? 1 : 2 };
 }
 
-/** Each heading's section, from the heading's line to the line before the next heading of its level or above; none for an empty section. */
+// Each heading's section end, read from the last heading back with the nearest start of each level: one pass, since a file may hold a heading
+// on each of its lines and this runs on the UI's thread
+function sectionEnds(headings: readonly Heading[], lineCount: number): number[] {
+  const nextStart = Array<number>(MAX_LEVEL).fill(lineCount + 1);
+  return [...headings].reverse().map(({ start, level }) => {
+    const end = Math.min(...nextStart.slice(0, level)) - 1;
+    nextStart[level - 1] = start;
+    return end;
+  }).reverse();
+}
+
+/** Each heading's section, from the heading's line to the line before the next heading of its level or above; none for an empty section, nor
+ * past the first MAX_FOLDS. */
 export function headingFolds(lines: readonly string[]): LineFold[] {
   const skipped = skippedLines(lines);
   const headings = lines.flatMap((_, i) => headingAt(lines, skipped, i) ?? []);
-  return headings.flatMap(({ start, last, level }, i) => {
-    const next = headings.find((heading, j) => j > i && heading.level <= level);
-    const end = next === undefined ? lines.length : next.start - 1;
-    return lines.slice(last, end).some((line) => line.trim() !== '') ? [{ start, end }] : [];
-  });
+  const ends = sectionEnds(headings, lines.length);
+  return headings.flatMap(({ start, last }, i) => (lines.slice(last, ends[i]).some((line) => line.trim() !== '') ? [{ start, end: ends[i] }] : [])).slice(0, MAX_FOLDS);
 }
 
 /** The headings' folds, then every other one that nests with them: Monaco drops ranges that partly overlap. On one start line the heading's
@@ -1821,6 +1865,7 @@ Checked by reading only; no test, lint or build was run.
 - **Checked against the code:** Monaco's 4px fold offset and its `offsetLeft` base, the ids `editor.foldAll` and `editor.unfoldAll`, the signature of `computeRanges` and the ranges it gives a nested list, the option `showFoldingControls`, and the order and contiguity the registry's tests require.
 - **Fixed while checking:** the list range Task 7 expects includes the blank line under it; Task 5's inactive pane is asserted by the `hidden` attribute, since an inactive pane has no opacity; the plugin's look-ahead stops at the first node with content.
 - **Fixed after the review:** `FoldHeading`'s prop is `onToggleFold`, since `onToggle` is React's own on every element (Task 4); `isFoldClick` finds the line's row from the clicked decoration, so an undecorated line never reads another line's fold icon (Task 8). The reviewer's rounds ended there: these two fixes were checked by reading only.
+- **Changed by the build's reviews:** `markdown-folds.ts` reads a fence opened on a list item's line, scans in one pass and caps its folds at 5,000; the preview's menu gives the focus to the scroller after a pick; `ShortcutMapDialog.test.tsx` gained the new section title. The steps above show the code as built.
 - **By hand, at the end of the build:** the spec's `## Done` items that jsdom cannot show: the toggle's place in the padding, the gutter's controls and the bar's place beside them.
 
 Questions answered as `assumed`:
