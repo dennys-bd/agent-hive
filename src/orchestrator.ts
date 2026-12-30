@@ -760,8 +760,8 @@ function drainForShutdown(reduced: Reduced, now: number): Reduced {
   return { state: off, effects: [...closed.effects, { type: 'shutdown' }] };
 }
 
-// The remove of a source task out of the listing (#568), or of a stopped local task (#132), or a leaving task whose source action
-// succeeded (#286), or a local goal whose decomposition is on GitHub (#865), or any task whose leaving action the source confirmed (#856): the
+// A leaving task whose source action succeeded (#286), a local goal whose decomposition is on GitHub (#865), or any task whose leaving
+// action the source confirmed (#856); the user's own delete is taskDeleted (#1392): the
 // task goes, every session on it with it (the stage run, every session and its terminals, #164, #283); the worktree stays on disk (#182).
 function closeTask(state: State, id: string, confirmed: boolean): Reduced {
   const task = state.tasks.find((c) => taskId(c) === id);
