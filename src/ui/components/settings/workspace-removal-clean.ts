@@ -1,4 +1,5 @@
-import { activityDeletionUrl, type Refusal, type Removal, UNEXPECTED_REFUSAL } from '@/components/DeleteActivity';
+import { activityDeletionUrl, type Removal } from '@/components/DeleteActivity';
+import { type Refusal, UNEXPECTED_REFUSAL } from '@/lib/removal-refusal';
 import { removalUrl } from '@/components/settings/WorktreesTab';
 import { postJson } from '@/lib/api';
 import type { WorkspaceHoldings, WorktreeRow } from '../../../types';
