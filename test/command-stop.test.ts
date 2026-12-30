@@ -46,13 +46,15 @@ async function writeCommands(dir: string): Promise<void> {
   await writeFile(join(dir, 'outer'), '#!/bin/sh\n./shim & wait\n', { mode: SCRIPT_MODE });
 }
 
+const ended = new Set<number>(); // proved gone: their numbers may be another process's by the cleanup
+
 async function pidIn(t: TestContext, path: string): Promise<number> {
   const deadline = Date.now() + WAIT_MS;
   for (;;) {
     const match = /^(\d+);/.exec(await readFile(path, 'utf8').catch(() => ''));
     if (match) {
       const pid = Number(match[1]);
-      t.after(() => { if (isAlive(pid)) process.kill(pid, 'SIGKILL'); }); // a failed assertion must not leave it running
+      t.after(() => { if (!ended.has(pid) && isAlive(pid)) process.kill(pid, 'SIGKILL'); }); // a failed assertion must not leave it running
       return pid;
     }
     if (Date.now() > deadline) assert.fail(`no pid in ${path}`);
@@ -81,7 +83,10 @@ for (const { name, command, files } of SHAPES) test(`stopping a command ends ${n
   });
   const pids = await Promise.all(files.map((file) => pidIn(t, join(dir, file))));
   await handle.kill();
-  for (const [i, pid] of pids.entries()) assert.equal(await gone(pid), true, files[i]);
+  for (const [i, pid] of pids.entries()) {
+    assert.equal(await gone(pid), true, files[i]);
+    ended.add(pid);
+  }
   const [run] = runs.list();
   assert.deepEqual([run?.state, run?.exitCode, run?.stopped], ['done', 0, true]);
   assert.deepEqual(errors.filter((message) => message.startsWith('stop:')), []);

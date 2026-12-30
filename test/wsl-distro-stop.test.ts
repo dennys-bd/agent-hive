@@ -28,11 +28,13 @@ test('a distro that never answers is given up at the cap; the script\'s own fail
   await assert.rejects(stopInDistro(failing(new MachineError('the helper is gone')), 'P1'), { message: 'the helper is gone' });
 });
 
+const ended = new Set<number>(); // proved gone: their numbers may be another process's by the cleanup
+
 // `line` under sh as the run `ptyId`: the shell's pid and the pids the line prints before `ready`
 async function marked(t: TestContext, ptyId: string, line: string): Promise<number[]> {
   const child = spawn('sh', ['-c', line], { env: { ...process.env, HIVE_PTY_ID: ptyId }, stdio: ['ignore', 'pipe', 'ignore'] });
   const pids = [child.pid ?? assert.fail('the child did not start')];
-  t.after(() => { for (const pid of pids) if (isAlive(pid)) process.kill(pid, 'SIGKILL'); });
+  t.after(() => { for (const pid of pids) if (!ended.has(pid) && isAlive(pid)) process.kill(pid, 'SIGKILL'); });
   for await (const text of createInterface({ input: child.stdout ?? assert.fail('no stdout') })) {
     if (text === 'ready') break;
     pids.push(Number(text));
@@ -47,7 +49,10 @@ test('on Linux the script ends a run\'s shell, its nohup child and its setsid ch
   assert.deepEqual([mine.length, other.length], [3, 2]);
   const machine = fakeMachine({ exec: realExec });
   await stopInDistro(machine, ptyId);
-  for (const pid of mine) assert.equal(await gone(pid), true, String(pid));
+  for (const pid of mine) {
+    assert.equal(await gone(pid), true, String(pid));
+    ended.add(pid);
+  }
   assert.deepEqual(other.map(isAlive), [true, true]);
   await stopInDistro(machine, ptyId); // nothing left: no failure
 });

@@ -7,19 +7,34 @@ import { killTree } from './kill-tree.js';
 import { posixShell } from './posix-shell.js';
 import type { Exec } from './types.js';
 
-const LIST_CAP_MS = 5_000; // a hung sh.exe must not hold the stop: the pty is killed after it
+const EXEC_CAP_MS = 5_000; // a hung sh.exe or taskkill must not hold the stop: the pty is killed after it
+const MAX_PASSES = 5;
 const execFileAsync = promisify(execFile);
-const hiddenExec: Exec = (file, args, opts) => execFileAsync(file, args, { windowsHide: true, ...opts });
+const hiddenExec: Exec = (file, args, opts) => execFileAsync(file, args, { windowsHide: true, timeout: EXEC_CAP_MS, ...opts });
 
 /** $1 is the pty id. Prints the Windows pid of each MSYS process of the run, one per line; one gone meanwhile prints an empty line. No
  *  backslash: sh.exe collapses a doubled one. */
 // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell's own expansion
 export const LIST_SCRIPT = 'for f in $(grep -lzxF "HIVE_PTY_ID=$1" /proc/[0-9]*/environ 2>/dev/null); do cat "${f%/environ}/winpid" 2>/dev/null; echo; done';
 
+async function listRun(ptyId: string, exec: Exec, shell: string): Promise<number[]> {
+  try {
+    const { stdout } = await exec(shell, ['-c', LIST_SCRIPT, 'sh', ptyId]);
+    return stdout.split(/\s+/).filter((text) => /^\d+$/.test(text)).map(Number);
+  } catch (err) {
+    // execFile's message is the whole script, which says nothing on the error bar
+    throw new Error('processes of the command may still run: the listing failed', { cause: err });
+  }
+}
+
 /** Ends every process of the run `ptyId`, each with its tree, which takes the native ones (node, a hidden console's) an MSYS process
- *  started. Rejects when the listing fails. Known limit: a native process whose native parent already exited is not found. */
+ *  started. Listed again after each pass, for a script started meanwhile and a taskkill that failed. Rejects when the listing fails or some
+ *  are left. Known limit: a native process whose native parent already exited is not found. */
 export async function stopOnWindows(ptyId: string, exec: Exec = hiddenExec, shell: string = posixShell().shell): Promise<void> {
-  const { stdout } = await exec(shell, ['-c', LIST_SCRIPT, 'sh', ptyId], { timeout: LIST_CAP_MS });
-  const pids = stdout.split(/\s+/).filter((text) => /^\d+$/.test(text)).map(Number);
-  await Promise.all(pids.map((pid) => killTree(pid, 'win32', exec)));
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    const pids = await listRun(ptyId, exec, shell);
+    if (pids.length === 0) return;
+    await Promise.all(pids.map((pid) => killTree(pid, 'win32', exec)));
+  }
+  if ((await listRun(ptyId, exec, shell)).length > 0) throw new Error('some outlived taskkill');
 }
