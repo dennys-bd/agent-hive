@@ -60,31 +60,23 @@ None. The code review had no findings. The security review's one HIGH and two LO
 
 ## Done criteria not met
 
-- **1, in part:** `pnpm build` succeeds with the final code, but no complete run of `pnpm test:affected` with it exited 0. See `## Tests`.
 - **2 to 5** need the running app and were not run. They are the manual checks below.
 
-Criterion 6 is met: `test/server-ui-errors.test.ts` covers the masking of a token, a link and a home path, on Linux and Windows paths.
+Criterion 1 is met: see `## Tests`, and `pnpm build` succeeds. Criterion 6 is met: `test/server-ui-errors.test.ts` covers the masking of a token, a link and a home path, on Linux and Windows paths.
 
 ## Tests
 
-`pnpm test:affected`, with every code change in place:
+`pnpm test:affected`, on the final code rebased on the updated base branch, exits 0:
 
 | Part | Result |
 |---|---|
 | Lint and types | pass |
-| Node | 8549 tests: 8491 pass, 3 fail, 55 skipped |
-| Vitest | 4538 tests: 4537 pass, 1 fails |
+| Node | 8552 tests: 8497 pass, 0 fail, 55 skipped |
+| Vitest | 4544 tests: 4544 pass |
 
-The machine was overloaded by other work during the run (load average above 25). The four failures were waits that ran out:
-
-- `shell-init.test` (2) and `editor-install.test` (1) pass when their files run alone.
-- `App.test`, "a refused terminal's toast opens Settings on workspaces", passes and fails from one run to the next. It gives a button one
-  second to appear with the whole app rendered. It fails at the same line under load with the base branch's `src/ui/lib/toast.ts` in place,
-  so the new toast did not cause it. The test was left as it is.
-
-Earlier complete runs failed in other files, and those passed alone as well, except `wsl-machine-node.test` (1), which failed again when its
-file was rerun under load and passed in the last complete run. A run on an idle machine, or in CI, is still needed to see the whole suite
-green at once.
+Earlier runs, on a machine overloaded by other work, had a few waits run out: in tests that start processes, and in `App.test`, "a refused
+terminal's toast opens Settings on workspaces". That one gives a button one second to appear with the whole app rendered. It fails at the
+same line under load with the base branch's `src/ui/lib/toast.ts` in place, so the new toast did not cause it. No test was changed for it.
 
 ## Manual checks
 
