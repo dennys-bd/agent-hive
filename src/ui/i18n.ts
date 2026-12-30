@@ -2750,6 +2750,8 @@ const en = {
   'shortcuts.searchWholeWord': 'whole word',
   'shortcuts.searchRegex': 'regex',
   'shortcuts.searchReplaceAll': 'replace all',
+  'shortcuts.foldAll': 'fold all sections',
+  'shortcuts.unfoldAll': 'unfold all sections',
   'shortcuts.viewFlow': 'go to tasks', // #533
   'shortcuts.viewPlugins': 'go to plugins', // #313
   'shortcuts.viewBenchmark': 'go to benchmark', // #458
@@ -2849,6 +2851,7 @@ const en = {
   'shortcuts.scope.activities': 'activities',
   'shortcuts.scope.files': 'files tree',
   'shortcuts.scope.search': 'search pane',
+  'shortcuts.scope.markdown': 'markdown',
   'shortcuts.scope.flow': 'tasks',
   'shortcuts.scope.plugins': 'plugins',
   'shortcuts.scope.benchmark': 'benchmark', // #458
@@ -7177,6 +7180,8 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchWholeWord': 'palavra inteira',
   'shortcuts.searchRegex': 'regex',
   'shortcuts.searchReplaceAll': 'substituir tudo',
+  'shortcuts.foldAll': 'recolher todas as seções',
+  'shortcuts.unfoldAll': 'expandir todas as seções',
   'shortcuts.viewFlow': 'ir para tarefas',
   'shortcuts.viewPlugins': 'ir para plugins', // #313
   'shortcuts.viewBenchmark': 'ir para benchmark', // #458
@@ -7276,6 +7281,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.scope.activities': 'atividades',
   'shortcuts.scope.files': 'árvore de arquivos',
   'shortcuts.scope.search': 'busca',
+  'shortcuts.scope.markdown': 'markdown',
   'shortcuts.scope.flow': 'tarefas',
   'shortcuts.scope.plugins': 'plugins',
   'shortcuts.scope.benchmark': 'benchmark', // #458

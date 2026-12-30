@@ -120,13 +120,14 @@ test('confirm and feedbackQueue keep one default on every platform, never in a t
   assert.throws(() => parseShortcuts({ feedbackStart: 'Alt+Enter' }, MAC), { message: `hive.config.json: "shortcuts" names "feedbackStart", which is no shortcut (${IDS})` });
 });
 
-test('the registry is the map: the nine scopes in order, every row in its scope, the soon ones marked, and inTerminal for the global and activity keys (#585)', () => {
+test('the registry is the map: the ten scopes in order, every row in its scope, the soon ones marked, and inTerminal for the global and activity keys (#585)', () => {
   assert.deepEqual([...new Set(SHORTCUT_MAP.map((row) => row.scope))], [...SHORTCUT_SCOPES], 'contiguous, in scope order');
   const rows = (scope: ShortcutScope): string[] => SHORTCUT_MAP.filter((row) => row.scope === scope).map((row) => ('keys' in row ? `fixed:${row.id}` : row.id));
   assert.deepEqual(rows('global'), ['viewActivities', 'viewFlow', 'viewPlugins', 'viewBenchmark', 'search', 'searchOperations', 'newActivity', 'runCommand', 'toggleConsole', 'problems', 'fixed:signal', 'toggleLeft', 'toggleRight', 'fixed:settings', 'shortcutMap', 'fullScreen', 'closeWindow', 'fixed:quit']);
   assert.deepEqual(rows('activities'), ['newTerminal', 'newSession', 'newSessionDialog', 'openDiff', 'newFile', 'close', 'nextTab', 'prevTab', 'fixed:goToTab', 'fixed:copy', 'fixed:paste', 'fixed:selectAll', 'splitSame', 'splitTerminalVertical', 'splitTerminalHorizontal', 'clear', 'findInTerminal', 'searchInFiles', 'replaceInFiles', 'nextPane', 'prevPane', 'nextActivity', 'prevActivity', 'toggleSideTab', 'sleepSession', 'sleepAll']);
   assert.deepEqual(rows('files'), ['treeNewFile', 'treeNewFolder', 'treeRename', 'treeDelete', 'treeReveal', 'treeOpenTerminal', 'treeCopyPath', 'treeCopyRelativePath', 'treeCopyCheckoutPath', 'fixed:treeCut', 'fixed:treeCopy', 'fixed:treePaste']);
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
+  assert.deepEqual(rows('markdown'), ['foldAll', 'unfoldAll']);
   assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
   assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent', 'toggleEditorMode']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
@@ -373,4 +374,15 @@ test('the tarefas entries (#921): flowEntry0–9 are flow rows, ⌃n on macOS an
 
 test('pickSource keeps ⌥0–9 on macOS and has no key elsewhere (#921)', () => {
   assert.deepEqual(fixedShortcut('pickSource').keys, { mac: ['Alt+0', 'Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6', 'Alt+7', 'Alt+8', 'Alt+9'], other: [] });
+});
+
+test('foldAll and unfoldAll are Cmd/Ctrl+Alt+Shift+[ and ] on both tables, in the markdown scope, out of the terminal; they meet the views an editor sits in, never the flow', () => {
+  assert.deepEqual([pair('foldAll'), pair('unfoldAll')], [['CmdOrCtrl+Alt+Shift+[', 'CmdOrCtrl+Alt+Shift+['], ['CmdOrCtrl+Alt+Shift+]', 'CmdOrCtrl+Alt+Shift+]']]);
+  assert.equal(SHORTCUT_SCOPES[SHORTCUT_SCOPES.indexOf('search') + 1], 'markdown');
+  for (const id of ['foldAll', 'unfoldAll'] as const) assert.deepEqual([shortcutDef(id).scope, shortcutDef(id).inTerminal], ['markdown', false], id);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+  assert.deepEqual(collisions({ foldAll: 'CmdOrCtrl+J' }, MAC), [['toggleConsole', 'foldAll']], 'a global key reaches the markdown views');
+  assert.deepEqual(collisions({ foldAll: 'CmdOrCtrl+T' }, MAC), [['newTerminal', 'foldAll']], 'an activity\'s key acts beside the editor');
+  assert.deepEqual(collisions({ foldAll: 'CmdOrCtrl+I' }, MAC), [['foldAll', 'askAgent']], 'the plugins view holds markdown editors too');
+  assert.deepEqual(collisions({ foldAll: 'CmdOrCtrl+-' }, MAC), [], 'the flow\'s zoom: never both live');
 });
