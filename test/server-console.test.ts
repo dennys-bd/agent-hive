@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { CommandRun } from '../src/command-runs.js';
 import { type ChannelView, timeoutLine } from '../src/console.js';
 import { createServer, type HiveServer } from '../src/server.js';
 import type { Exec, OpenResult, Command, SettingsBody } from '../src/types.js';
@@ -31,8 +32,8 @@ const getJson = async (url: string): Promise<[number, unknown]> => {
 };
 const channelUrl = (base: string, id: string): string => `${base}/console/${encodeURIComponent(id)}`;
 
-// A Hive whose one workspace runs `command` (TEST unless given), with the task's worktree made by a plain terminal (ptys[0])
-async function start(t: TestContext, command: Command = TEST): Promise<{ base: string; ptys: FakePty[]; server: HiveServer }> {
+// A Hive whose one workspace runs `commands` (TEST unless given), with the task's worktree made by a plain terminal (ptys[0])
+async function start(t: TestContext, ...commands: Command[]): Promise<{ base: string; ptys: FakePty[]; server: HiveServer }> {
   const { home, repo } = await tempHive(t);
   const { spawnPty, ptys } = fakePtys();
   const server = createServer({ secret: SECRET, home, sourceFactory: fakeSourceFactory().factory, spawnPty, exec: withToplevel(noGit) });
@@ -42,7 +43,7 @@ async function start(t: TestContext, command: Command = TEST): Promise<{ base: s
     await server.close();
   });
   const base = `http://127.0.0.1:${port}`;
-  assert.equal((await postJson(`${base}/settings`, { ...BODY, workspaces: [{ name: WORKSPACE, path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], commands: [command] })).status, 200);
+  assert.equal((await postJson(`${base}/settings`, { ...BODY, workspaces: [{ name: WORKSPACE, path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], commands: commands.length === 0 ? [TEST] : commands })).status, 200);
   await server.poll();
   assert.equal((await postJson(`${base}/tasks/${TASK}/open`, { kind: 'terminal' })).status, 200);
   return { base, ptys, server };
@@ -54,6 +55,7 @@ test('GET /console is 409 before a setup; once configured it lists no channel, a
   const port = await bare.listen(0);
   t.after(() => bare.close());
   assert.equal((await hiveFetch(`http://127.0.0.1:${port}/console`)).status, 409);
+  assert.equal((await hiveFetch(`http://127.0.0.1:${port}/command-runs`)).status, 409);
   const { base, ptys } = await start(t);
   ptys[0].emit('a plain terminal prints\r\n');
   assert.deepEqual(await getJson(`${base}/console`), [200, [SETUP]], 'a plain terminal feeds no channel');
@@ -114,4 +116,98 @@ test('a run that ends before its timeout is never stopped by it; a command witho
   await postJson(`${open.base}${workPath(open.server, TASK)}/run`, { command: 'test' });
   await sleep(1_300);
   assert.deepEqual([quick.ptys[1].killed, open.ptys[1].killed], [0, 0]);
+});
+
+const LINT: Command = { ...TEST, name: 'lint', impls: [{ workspace: WORKSPACE, command: 'pnpm lint' }] };
+const LINT_CHANNEL = 'command:hive:lint';
+const runsOf = async (base: string): Promise<CommandRun[]> => {
+  const [status, runs] = await getJson(`${base}/command-runs`);
+  assert.equal(status, 200);
+  return runs as CommandRun[];
+};
+const activityOn = (server: HiveServer): string => server.getState()?.activities.find((a) => a.kind === 'task')?.id ?? assert.fail('no activity');
+const runCommand = async (base: string, server: HiveServer, command: string): Promise<string> =>
+  ((await (await postJson(`${base}${workPath(server, TASK)}/run`, { command })).json()) as OpenResult).ptyId ?? assert.fail('no ptyId');
+
+test('GET /command-runs lists a command while it runs, then how it ended; its next run\'s end replaces that (#971)', async (t) => {
+  const { base, ptys, server } = await start(t);
+  assert.deepEqual(await runsOf(base), [], 'a plain terminal is no command run');
+  const ptyId = await runCommand(base, server, 'test');
+  const [live] = await runsOf(base);
+  assert.deepEqual(live, { activityId: activityOn(server), name: 'test', ptyId, channelId: CHANNEL, state: 'running', startedAt: live?.startedAt });
+  assert.ok(!Number.isNaN(Date.parse(live?.startedAt ?? '')));
+  ptys[1].exit(1);
+  const [failed] = await runsOf(base);
+  assert.deepEqual(failed, { ...live, state: 'failed', exitCode: 1, endedAt: failed?.endedAt });
+  assert.ok(!Number.isNaN(Date.parse(failed?.endedAt ?? '')));
+  const second = await runCommand(base, server, 'test');
+  ptys[2].exit(0);
+  assert.deepEqual((await runsOf(base)).map((r) => [r.ptyId, r.state, r.exitCode]), [[second, 'done', 0]]);
+});
+
+test('two live commands of one worktree are both listed, each with its own channel holding only its output (#971)', async (t) => {
+  const { base, ptys, server } = await start(t, TEST, LINT);
+  await runCommand(base, server, 'test');
+  await runCommand(base, server, 'lint');
+  assert.deepEqual((await runsOf(base)).map((r) => [r.name, r.state, r.channelId]), [['test', 'running', CHANNEL], ['lint', 'running', LINT_CHANNEL]]);
+  ptys[1].emit('from test\r\n');
+  ptys[2].emit('from lint\r\n');
+  ptys[1].exit();
+  ptys[2].exit();
+  const historyOf = async (id: string): Promise<string> => ((await getJson(channelUrl(base, id)))[1] as ChannelView).history;
+  const [ofTest, ofLint] = [await historyOf(CHANNEL), await historyOf(LINT_CHANNEL)];
+  assert.deepEqual([ofTest.includes('from test'), ofTest.includes('from lint')], [true, false]);
+  assert.deepEqual([ofLint.includes('from test'), ofLint.includes('from lint')], [false, true]);
+});
+
+test('a command the user stopped is listed as done with stopped (#971)', async (t) => {
+  const { base, ptys, server } = await start(t);
+  const ptyId = await runCommand(base, server, 'test');
+  const stopping = postJson(`${base}/ptys/${ptyId}/stop`);
+  await waitFor(() => ptys[1].killed > 0);
+  ptys[1].exit(1); // what a killed ConPTY exits with
+  assert.equal((await stopping).status, 200);
+  const [run] = await runsOf(base);
+  assert.deepEqual([run?.state, run?.exitCode, run?.stopped], ['done', 0, true]);
+});
+
+test('a run whose activity left the state is not listed (#971)', async (t) => {
+  const { base, ptys, server } = await start(t);
+  await runCommand(base, server, 'test');
+  for (const pty of ptys) pty.exit();
+  assert.equal((await runsOf(base)).length, 1);
+  await server.dispatch({ type: 'worktreeGone', activityId: activityOn(server) }); // an activity with its worktree on disk outlives its task (#861)
+  await server.dispatch({ type: 'closeTask', taskId: TASK, confirmed: true });
+  assert.deepEqual(await runsOf(base), []);
+});
+
+// The page's /events stream: how many console events arrived so far, and its close, which the server's own close would wait for
+async function consoleEvents(base: string): Promise<{ count(): number; close(): void }> {
+  const abort = new AbortController();
+  const res = await hiveFetch(`${base}/events`, { signal: abort.signal });
+  assert.ok(res.body);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  const pump = async (): Promise<void> => {
+    for (let read = await reader.read(); !read.done; read = await reader.read()) text += decoder.decode(read.value, { stream: true });
+  };
+  void pump().catch(() => undefined); // the abort ends the read
+  return { count: () => text.split('event: console').length - 1, close: () => abort.abort() };
+}
+
+test('a page that reads the runs on a console event finds the run after its begin and its end (#971)', async (t) => {
+  const { base, ptys, server } = await start(t);
+  const events = await consoleEvents(base);
+  try {
+    await runCommand(base, server, 'test');
+    await waitFor(() => events.count() > 0);
+    assert.deepEqual((await runsOf(base)).map((r) => r.state), ['running']);
+    const before = events.count();
+    ptys[1].exit(1);
+    await waitFor(() => events.count() > before);
+    assert.deepEqual((await runsOf(base)).map((r) => r.state), ['failed']);
+  } finally {
+    events.close();
+  }
 });

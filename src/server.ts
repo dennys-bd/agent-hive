@@ -29,6 +29,7 @@ import { createLeftItems } from './left-items.js';
 import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace, loadConfigIfPresent } from './config.js';
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
 import { createConsoleStore } from './console.js';
+import { createCommandRunStore } from './command-runs.js';
 import { createEditorMachines } from './editor-machines.js';
 import { installRefusal } from './machine-refusals.js';
 import { createSchemaCatalog } from './json-schemas.js';
@@ -406,6 +407,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // The console's channels (#353), process state like the ptys: a Settings save reaches the next trim, a boot empties them. Before a config
   // nothing runs, so the default only types the read.
   const consoleStore = createConsoleStore(() => live?.runtime.config.consoleLines ?? CONSOLE_LINES_DEFAULT, notifyConsole);
+  const commandRuns = createCommandRunStore(); // #971: beside the console's history, and as short-lived: a restart empties both
   const launch = deps.launchPty ?? launchInternalPty;
   const spawnOptions = { ptys, secretFile: resolve(home, SECRET_FILE), commandShims: commandShimDir(resolve(home)) };
   const ptyPool = createPtyPool();
@@ -495,7 +497,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const claudeAdd = createClaudeAdd({ place: places.claude, save: (name, cred) => saveClaudeCredential(name, cred, deps.credentialsEnv), log });
   const githubAdd = deps.githubAdd ?? createGithubAdd({ place: places.gh, store: (token) => storeGithubLogin(token, deps.githubLogin ?? {}), log });
   const startup = startupGuard(deps.runMode, { dispatch, log, worker: (ptyId) => workerOf(ptyId) }); // #1083; workerOf is declared below, read only once a run starts
-  const spawner = createRunSpawner({ accountEnv: accountSeam, runAccounts, pool, log, dispatch, exitOf: (ptyId) => exitEvent(live, ptyId, machineFor), fail, isLive: (ptyId) => workerOf(ptyId) !== undefined, ptys, consoleStore, language: () => effectiveLanguage(), home, facts: wiring.facts, plugin: pluginRender, externalMcp, machineFor, startup }); // dispatch and fail are hoisted; workerOf is called later
+  const spawner = createRunSpawner({ accountEnv: accountSeam, runAccounts, pool, log, dispatch, exitOf: (ptyId) => exitEvent(live, ptyId, machineFor), fail, isLive: (ptyId) => workerOf(ptyId) !== undefined, ptys, consoleStore, commandRuns, language: () => effectiveLanguage(), home, facts: wiring.facts, plugin: pluginRender, externalMcp, machineFor, startup }); // dispatch and fail are hoisted; workerOf is called later
   // #755: a commands stage's commands, each in a pty of its own; a Stop during index 0's setup is read off the live State once it ends
   const stageCommands = createStageCommandRunner({ pool, ptys, consoleStore, dispatch, prepare: spawner.prepare, current: (activityId) => live?.state.activities.find((a) => a.id === activityId)?.commands, machineFor, language: () => effectiveLanguage() });
   // #877: an evaluate stage's reviewers and judge, headless in the task's worktree; a Stop or a Quit aborts them
@@ -1671,7 +1673,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerSemaphoreRoutes(app, { state: () => live?.state, semaphores: () => semaphores }); // #798: the shim's acquire and release under /hooks/, run now under /api/
   registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
   registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf, docsStayLocal: (name) => name !== undefined && docsStayLocal(renderOf(name)) }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
-  registerConsoleRoutes(app, { requireLive, consoleStore }); // GET /console and /console/:id (#353)
+  registerConsoleRoutes(app, { requireLive, consoleStore, commandRuns }); // GET /console and /console/:id (#353), GET /command-runs (#971)
   // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a server's processes on that machine stop before its folder goes (#1347)
   const stopServer: LspHost['stopServer'] = (id, machine) => lsp.stopServer(id, machine);
   const editors = createEditorMachines({
