@@ -149,6 +149,16 @@ test('on the Windows lane the tab\'s kill, killStray on claude\'s stray pattern,
   assert.equal(await gone(Number(child)), true, 'the child it started, through taskkill /T');
 });
 
+test('on the Windows lane taskkill on the pty\'s root ends a run command\'s background child (#971)', onWindows, async (t) => {
+  const node = process.execPath.replaceAll('\\', '/'); // sh reads a doubled backslash as one
+  const command = `"${node}" -e "console.log('pid=' + process.pid + ';'); setInterval(() => {}, 1000)" & wait`;
+  const run = await lane(t, { terminal: true, run: { command, env: {} } });
+  const [, child] = await until(run.output, /pid=(\d+);/);
+  t.after(() => killTree(Number(child), 'win32', realExec));
+  await killTree(run.host.pid(run.ptyId), 'win32', realExec);
+  assert.equal(await gone(Number(child)), true, 'the child, through the shell between it and the root');
+});
+
 const WIDE = { cols: 250, rows: 30 }; // the paths Get-Command prints stay on one line
 const literal = (text: string): RegExp => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 
