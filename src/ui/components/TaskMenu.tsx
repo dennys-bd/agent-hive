@@ -10,6 +10,8 @@ import { FeedbackDialog } from '@/components/ApprovalActions';
 import { Confirm } from '@/components/Confirm';
 import { AutoStartItem, deleteActivityMessage } from '@/components/DetailMenu';
 import { CONTEXT_KIT, type MenuKit } from '@/components/menu-kit';
+import { Reasoned } from '@/components/Reasoned';
+import { useFinishTask } from '@/components/FinishTask';
 import { MoveItems } from '@/components/MoveItems';
 import { DeleteActivity, deletionBlocker, taskDeletionUrl } from '@/components/DeleteActivity';
 import { RestartDialog } from '@/components/RestartDialog';
@@ -126,16 +128,6 @@ export function useDeleteActivity(task: Task, state: State, { Item }: MenuKit = 
   return { item, dialog };
 }
 
-// #576 decision 15: a disabled item's reason on a second line in 12px muted, the one shape trocar workspace › has had since #179
-function Reasoned({ label, reason }: { label: string; reason?: string }) {
-  return (
-    <span className="flex flex-col">
-      {label}
-      {reason !== undefined && <span className="text-muted-foreground text-xs">{reason}</span>}
-    </span>
-  );
-}
-
 // excluir task… (#355, #542): a Hive task only (#132), disabled with the reason while createdRemovalBlocker answers. Its confirm, beside the
 // menu for useSleepMenu's reason, says the worktree and the branch go too: POST close removes them before the task (server-tasks.ts)
 function useDeleteTask(task: Task, runs: Runs): { item: ReactNode; dialog: ReactNode } {
@@ -224,7 +216,7 @@ function WorkspaceSub({ task, state, id }: { task: Task; state: State; id: strin
  * awaits approval (#268, #315); executar etapas… and abrir sessão livre…, the Start dialog on the task in either mode (#543), disabled while
  * canOpenSession says no; reiniciar etapa…, today's restart dialog, only when startMode offers it (#283); executar › (#300) and dormir › (the
  * task's agent sessions, #343); the two diffs (#270); in the flow (#576) começar sozinho and mover para › (its stages by flow, then tirar do fluxo), outside it (#566) levar ao fluxo… in their place, with
- * executar etapas… reaching #580's destination block; then trocar workspace ›; excluir atividade… and,
+ * executar etapas… reaching #580's destination block; then trocar workspace ›; concluir… (#1393, outside the flow or after a failed end); excluir atividade… and,
  * on a Hive task, excluir task…. Every dialog and confirm lives beside the menu, which closes on the pick, so a click in them never reaches
  * the task. */
 export function TaskMenu({ task, state, children }: { task: Task; state: State; children: ReactNode }) {
@@ -234,6 +226,7 @@ export function TaskMenu({ task, state, children }: { task: Task; state: State; 
   const boundary = useContext(MenuBoundaryContext);
   const { items: sleepItems, dialog: sleepDialog } = useSleepMenu(task, state);
   const { items: runItems, dialog: runDialog } = useRunMenu(task, state);
+  const finish = useFinishTask(task, state);
   const deleteActivity = useDeleteActivity(task, state);
   const deleteTask = useDeleteTask(task, state);
   const id = encodeURIComponent(task.item.itemId);
@@ -259,6 +252,8 @@ export function TaskMenu({ task, state, children }: { task: Task; state: State; 
           <ContextMenuSeparator />
           <FlowItems task={task} state={state} onTakeToFlow={() => setDialog('takeToFlow')} />
           <WorkspaceSub task={task} state={state} id={id} />
+          {finish.item && <ContextMenuSeparator />}
+          {finish.item}
           {(deleteActivity.item || deleteTask.item) && <ContextMenuSeparator />}
           {deleteActivity.item}
           {deleteTask.item}
@@ -270,6 +265,7 @@ export function TaskMenu({ task, state, children }: { task: Task; state: State; 
       {feedback && <FeedbackDialog activity={answerableActivity(task, state)} openSession={openFeedbackSession(task, state) !== undefined} onClose={() => setFeedback(false)} />}
       {sleepDialog}
       {runDialog}
+      {finish.dialog}
       {deleteActivity.dialog}
       {deleteTask.dialog}
     </>

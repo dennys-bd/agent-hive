@@ -104,7 +104,7 @@ test('entry keys join a row id and a column, split on the first colon, and read 
 
 test('actionLabel names each action in the user\'s language (#515)', () => {
   setLanguage('pt');
-  assert.deepEqual([move('Done'), { type: 'remove' }, CLOSE, { type: 'delete' }, ARCHIVE].map((a) => actionLabel(a as SourceAction, 'github')), ['mover para Done', 'remover da source', 'concluir', 'apagar', 'arquivar']);
+  assert.deepEqual([move('Done'), { type: 'remove' }, CLOSE, { type: 'delete' }, ARCHIVE].map((a) => actionLabel(a as SourceAction, 'github')), ['mover para Done', 'remover da source', 'fechar', 'apagar', 'arquivar']);
 });
 
 test('stageFrom sends handoff only on a prompt stage that starts a new session; stageDraft reads it back (#692)', () => {
@@ -301,7 +301,7 @@ test('the hive source takes close alone, on start too, read as close the task (#
   setLanguage('pt');
   assert.equal(actionLabel(CLOSE, 'hive'), 'fechar a tarefa');
   setLanguage('en');
-  assert.deepEqual([actionLabel(CLOSE, 'hive'), actionLabel(CLOSE, 'github')], ['close the task', 'complete']);
+  assert.deepEqual([actionLabel(CLOSE, 'hive'), actionLabel(CLOSE, 'github')], ['close the task', 'close']);
 });
 
 test('what approving does is sent with the approval, an empty list when both are off, and never without it; a saved one is read back (#1240)', () => {

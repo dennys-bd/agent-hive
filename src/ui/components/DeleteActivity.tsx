@@ -57,6 +57,9 @@ interface DeleteActivityProps {
   // Set: the caller opens the confirm itself (the detail's ⋯ menu, redesign 06) and no trigger renders; a menu item closes its menu, so it
   // cannot hold a trigger the confirm would unmount with
   confirm?: { open: boolean; onOpenChange(open: boolean): void };
+  confirmLabel?: string; // #1393: the button and the confirm's action; delete activity's by default
+  failedText?: string; // the toast of a post that failed
+  forceTitle?: string; // the force popup's title
 }
 
 /**
@@ -67,14 +70,16 @@ interface DeleteActivityProps {
  * whatever either says: the task route marks the task deleting before git runs and that mark reaches the panel before the answer, so only
  * the trigger follows it; the popup must outlive it. A failure toasts the unexpected error.
  */
-export function DeleteActivity({ url, message, title = t('confirm.title.deleteActivity'), available, disabledReason, size, onDone, trigger, confirm }: DeleteActivityProps) {
+export function DeleteActivity({
+  url, message, title = t('confirm.title.deleteActivity'), available, disabledReason, size, onDone, trigger, confirm,
+  confirmLabel: label = t('detail.deleteActivity'), failedText = t('deleteActivity.failed'), forceTitle = t('confirm.title.forceDelete'),
+}: DeleteActivityProps) {
   const [refused, setRefused] = useState<Refusal>();
   const reasonId = useId();
-  const label = t('detail.deleteActivity');
   const remove = (body?: { force: true }): void => {
     postJson<Removal>(url, body)
       .then((answer) => setRefused(answer.removed ? undefined : answer.refused))
-      .catch(() => toast.error(t('deleteActivity.failed'))) // #660: never the server's message; git's words are in hive.log
+      .catch(() => toast.error(failedText)) // #660: never the server's message; git's words are in hive.log
       .finally(() => onDone?.());
   };
   return (
@@ -98,7 +103,7 @@ export function DeleteActivity({ url, message, title = t('confirm.title.deleteAc
       )}
       <Confirm
         open={refused !== undefined} onOpenChange={(open) => { if (!open) setRefused(undefined); }}
-        title={t('confirm.title.forceDelete')} message={`${refused === undefined ? '' : refusalText(refused)}\n\n${t('confirm.forceDeleteActivity')}`}
+        title={forceTitle} message={`${refused === undefined ? '' : refusalText(refused)}\n\n${t('confirm.forceDeleteActivity')}`}
         confirmLabel={t('task.force')} onConfirm={() => remove({ force: true })}
       />
     </>
