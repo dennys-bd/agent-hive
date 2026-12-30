@@ -42,7 +42,8 @@ function PinButton({ activity, name }: { activity: string; name: string }) {
 }
 
 // Two buttons side by side, since a button holds no button: the name and its numbers focus the panel, the pin pins. The numbers are health's (#985).
-// The name gives way first, down to 32px, then the open PR: just over 280px the two do not fit
+// The name gives way first, down to 32px, then the open PR: just over 280px the two do not fit. Its 54px are the dot, the two gaps and those 32px;
+// a flex-shrink on it would cut a fraction of a pixel off, enough for an ellipsis where the whole label fits
 function ActivityRow({ activity, branch, isFocused }: { activity: Activity; branch?: string | null; isFocused: boolean }) {
   const key = activityKey(activity);
   const name = nameOf(activity, branch);
@@ -56,9 +57,9 @@ function ActivityRow({ activity, branch, isFocused }: { activity: Activity; bran
       >
         <span className="flex min-w-0 items-center gap-2 @max-[280px]:col-span-full">
           <span aria-hidden="true" title={text} className={`size-1.5 flex-none rounded-full ${dot}`} />
-          <span className={`min-w-8 shrink-[999] truncate ${activity.runs.length === 0 ? soft : ''}`}>{name}</span>
+          <span className={`min-w-8 truncate ${activity.runs.length === 0 ? soft : ''}`}>{name}</span>
           <span className="sr-only">, {text}</span>
-          {isPrOpen && <span className="min-w-0 truncate text-[11px] text-external @max-[280px]:hidden">{t('task.prOpen')}</span>}
+          {isPrOpen && <span className="max-w-[calc(100%-54px)] flex-none truncate text-[11px] text-external @max-[280px]:hidden">{t('task.prOpen')}</span>}
         </span>
         <span title={t('monitor.sidebar.cpu')} className={`text-right ${soft}`}>—</span>
         <span title={t('monitor.sidebar.ram')} className={`text-right ${soft}`}>—</span>
