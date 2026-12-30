@@ -102,28 +102,28 @@ test('without a header, as in the terminal\'s harness, there is no rail (#220)',
   expect(screen.queryByRole('navigation', { name: 'views' })).not.toBeInTheDocument();
 });
 
-test("the rail's third view is plugins, Ctrl+3 as its click; Ctrl+1 and Ctrl+2 still reach atividades and fluxo (#313)", () => {
+test("the rail's third view is monitor, Ctrl+3 as its click; Ctrl+1 and Ctrl+2 still reach atividades and fluxo (#963)", () => {
   render(<Window />);
   fireEvent.keyDown(window, { key: '3', code: 'Digit3', ctrlKey: true });
-  expect(railButton('plugins')).toHaveAttribute('aria-current', 'page');
+  expect(railButton('monitor')).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('main', { hidden: true })).not.toBeVisible(); // the flow is not the center
   fireEvent.keyDown(window, { key: '2', code: 'Digit2', ctrlKey: true });
   expect(railButton('tarefas')).toHaveAttribute('aria-current', 'page');
   fireEvent.keyDown(window, { key: '1', code: 'Digit1', ctrlKey: true });
   expect(railButton('atividades')).toHaveAttribute('aria-current', 'page');
-  fireEvent.click(railButton('plugins'));
-  expect(railButton('plugins')).toHaveAttribute('aria-current', 'page');
+  fireEvent.click(railButton('monitor'));
+  expect(railButton('monitor')).toHaveAttribute('aria-current', 'page');
 });
 
-test("the rail's fourth view is benchmark, Ctrl+4 as its click; Ctrl+1 to Ctrl+3 still reach theirs (#461)", () => {
+test('plugins is the fourth view and benchmark the fifth, Ctrl+4 and Ctrl+5 as their clicks; Ctrl+1 to Ctrl+3 still reach theirs (#313, #461, #963)', () => {
   render(<Window />);
-  fireEvent.keyDown(window, { key: '4', code: 'Digit4', ctrlKey: true });
-  expect(railButton('benchmark')).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
-  for (const [digit, name] of [['3', 'plugins'], ['2', 'tarefas'], ['1', 'atividades']] as const) {
+  for (const [digit, name] of [['5', 'benchmark'], ['4', 'plugins'], ['3', 'monitor'], ['2', 'tarefas'], ['1', 'atividades']] as const) {
     fireEvent.keyDown(window, { key: digit, code: `Digit${digit}`, ctrlKey: true });
     expect(railButton(name)).toHaveAttribute('aria-current', 'page');
   }
-  fireEvent.click(railButton('benchmark'));
-  expect(railButton('benchmark')).toHaveAttribute('aria-current', 'page');
+  for (const name of ['plugins', 'benchmark']) {
+    fireEvent.click(railButton(name));
+    expect(railButton(name)).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
+  }
 });

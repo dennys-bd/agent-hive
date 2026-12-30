@@ -4,8 +4,8 @@
 // included: there is one user, so no migration. Which tab each group shows is not stored: it follows what the user last opened. The panel keys
 // live here too (#452): they name a side, not a panel. There is no bottom side since redesign 05: a layout that docks a panel there reads as
 // the defaults. There is no terminal panel since redesign 07: a run is a tab of its activity's center. Each view keeps its own sizes and open
-// flags (#821), the docks shared; a layout from before #821 reads as the defaults whole. plugins (#313) and benchmark (#461) are the third and fourth views; a layout from before
-// either reads with that view's defaults, the others kept.
+// flags (#821), the docks shared; a layout from before #821 reads as the defaults whole. monitor (#963), plugins (#313) and benchmark (#461) are the third, fourth and fifth views; a
+// layout from before any of them reads with that view's defaults, the others kept.
 import { isEditorKey } from '@/lib/monaco-keys';
 import { yieldsToSearchPane } from '@/lib/search-keys';
 import { isRecording, pressed, pressedFixed } from '@/lib/shortcut-bindings';
@@ -14,10 +14,10 @@ import type { FixedShortcutId } from '../../shortcut-registry';
 import type { OperationId } from '../../types';
 
 export type Side = 'left' | 'right';
-export type PanelId = 'automation' | 'activities' | 'plugins' | 'benchmark' | 'detail';
-/** The dashboard's three views (#533, #821, #313); use-activity's CenterMode is an alias of it. */
-export type ViewId = 'activities' | 'automation' | 'plugins' | 'benchmark';
-export const VIEWS: readonly ViewId[] = ['activities', 'automation', 'plugins', 'benchmark'];
+export type PanelId = 'automation' | 'activities' | 'monitor' | 'plugins' | 'benchmark' | 'detail';
+/** The dashboard's views (#533, #821, #963, #313, #461), in the rail's order; use-activity's CenterMode is an alias of it. */
+export type ViewId = 'activities' | 'automation' | 'monitor' | 'plugins' | 'benchmark';
+export const VIEWS: readonly ViewId[] = ['activities', 'automation', 'monitor', 'plugins', 'benchmark'];
 /** Whether a dock tab is a view's (#313): its click switches the center instead of opening its side. */
 export const isView = (panel: PanelId): panel is ViewId => (VIEWS as readonly PanelId[]).includes(panel);
 /** One view's sides as DockFrame draws them (#821). sizes: percent of the frame's width. open: whether each side's panel shows (#452). */
@@ -32,21 +32,21 @@ export type ActiveTabs = Partial<Record<Side, PanelId>>;
 
 export const SIDES: readonly Side[] = ['left', 'right'];
 /** Also the order of the tabs in a shared group: Activities first, the tab its side opens on (#457, #746), Automação right after it (#456). */
-export const PANELS: readonly PanelId[] = ['activities', 'automation', 'plugins', 'benchmark', 'detail'];
+export const PANELS: readonly PanelId[] = ['activities', 'automation', 'monitor', 'plugins', 'benchmark', 'detail'];
 /** The tabs that decide the center (#458), locked to the left panel: "the center follows the left tab" then has one meaning. */
-export const LOCKED_PANELS: readonly PanelId[] = ['activities', 'automation', 'plugins', 'benchmark'];
+export const LOCKED_PANELS: readonly PanelId[] = ['activities', 'automation', 'monitor', 'plugins', 'benchmark'];
 export const isLocked = (panel: PanelId): boolean => LOCKED_PANELS.includes(panel);
 // A group has one edge to drag, so the size belongs to the side. The bounds keep a column (or a strip) of the view visible.
 export const SIDE_BOUNDS: Record<Side, { min: number; max: number }> = { left: { min: 15, max: 70 }, right: { min: 15, max: 70 } };
 // The left panel starts open on Activities (#457, #746), with Automação (#456) beside it; the first task or session opens its own panel
 // through activation (#452).
 /** The same value for every view (#821). */
-export const inEveryView = <T>(value: T): Record<ViewId, T> => ({ activities: value, automation: value, plugins: value, benchmark: value });
+export const inEveryView = <T>(value: T): Record<ViewId, T> => ({ activities: value, automation: value, monitor: value, plugins: value, benchmark: value });
 
 export const DEFAULT_DOCK_LAYOUT: DockLayout = {
-  docks: { automation: 'left', activities: 'left', plugins: 'left', benchmark: 'left', detail: 'right' },
+  docks: { automation: 'left', activities: 'left', monitor: 'left', plugins: 'left', benchmark: 'left', detail: 'right' },
   sizes: inEveryView({ left: 30, right: 30 }),
-  open: inEveryView({ left: true, right: false }),
+  open: { ...inEveryView({ left: true, right: false }), monitor: { left: false, right: false } }, // #963: the monitor's grid takes the whole width until a side is asked for
 };
 
 export const clampSideSize = (side: Side, size: number): number => Math.min(SIDE_BOUNDS[side].max, Math.max(SIDE_BOUNDS[side].min, size));
@@ -67,7 +67,7 @@ export const sideOf = (layout: DockLayout, view: ViewId): ViewLayout => ({ docks
 // `value` on `side` in the `targets` views; every other view and side kept as it is
 function setIn<T>(byView: Record<ViewId, Record<Side, T>>, targets: readonly ViewId[], side: Side, value: T): Record<ViewId, Record<Side, T>> {
   const at = (view: ViewId): Record<Side, T> => (targets.includes(view) ? { ...byView[view], [side]: value } : byView[view]);
-  return { activities: at('activities'), automation: at('automation'), plugins: at('plugins'), benchmark: at('benchmark') };
+  return { activities: at('activities'), automation: at('automation'), monitor: at('monitor'), plugins: at('plugins'), benchmark: at('benchmark') };
 }
 
 /** `change` on `side` (#821): in `view` alone while the side is kept per view, else in every view, so the two stay equal and the side behaves as
@@ -103,27 +103,28 @@ function sidesOf<T>(value: unknown, isValue: SideCheck<T>): Record<Side, T> | un
 }
 
 // Every view's sides (#821); undefined when activities or automation is missing, which the flat shape from before #821 always is. A layout
-// from before #313 or #461 lacks plugins or benchmark: that view takes its defaults; one that has it must have it right
+// from before #313, #461 or #963 lacks plugins, benchmark or monitor: that view takes its defaults; one that has it must have it right
 function viewsOf<T>(value: unknown, isValue: SideCheck<T>, defaults: Record<ViewId, Record<Side, T>>): Record<ViewId, Record<Side, T>> | undefined {
   if (!isObject(value)) return undefined;
-  const later = (view: 'plugins' | 'benchmark'): Record<Side, T> | undefined => (value[view] === undefined ? defaults[view] : sidesOf(value[view], isValue));
+  const later = (view: 'monitor' | 'plugins' | 'benchmark'): Record<Side, T> | undefined => (value[view] === undefined ? defaults[view] : sidesOf(value[view], isValue));
   const activities = sidesOf(value.activities, isValue);
   const automation = sidesOf(value.automation, isValue);
+  const monitor = later('monitor');
   const plugins = later('plugins');
   const benchmark = later('benchmark');
-  return activities && automation && plugins && benchmark ? { activities, automation, plugins, benchmark } : undefined;
+  return activities && automation && monitor && plugins && benchmark ? { activities, automation, monitor, plugins, benchmark } : undefined;
 }
 
 // What writeDockLayout wrote, rebuilt from the known keys only; undefined for anything else, a layout from before #353, #456, #457 or #821 included.
 function parseLayout(value: unknown): DockLayout | undefined {
   if (!isObject(value) || !isObject(value.docks)) return undefined;
-  const { automation, activities, detail, plugins = 'left', benchmark = 'left' } = value.docks; // a stored console (before redesign 05) or terminal side (before redesign 07) is ignored
-  // Every panel is fixed (#458, #295): the four views on the left, Detalhes on the right; a layout with one elsewhere is not one
+  const { automation, activities, detail, monitor = 'left', plugins = 'left', benchmark = 'left' } = value.docks; // a stored console (before redesign 05) or terminal side (before redesign 07) is ignored
+  // Every panel is fixed (#458, #295): the views on the left, Detalhes on the right; a layout with one elsewhere is not one
   // writeDockLayout wrote since, and reads as the defaults whole (one user, no migration)
-  if (automation !== 'left' || activities !== 'left' || plugins !== 'left' || benchmark !== 'left' || detail !== 'right') return undefined;
+  if (automation !== 'left' || activities !== 'left' || monitor !== 'left' || plugins !== 'left' || benchmark !== 'left' || detail !== 'right') return undefined;
   const sizes = viewsOf(value.sizes, isSize, DEFAULT_DOCK_LAYOUT.sizes);
   const open = viewsOf(value.open, isFlag, DEFAULT_DOCK_LAYOUT.open);
-  return sizes && open ? { docks: { automation, activities, plugins, benchmark, detail }, sizes, open } : undefined;
+  return sizes && open ? { docks: { automation, activities, monitor, plugins, benchmark, detail }, sizes, open } : undefined;
 }
 
 /** The saved layout, or the defaults when there is none or it is not what writeDockLayout wrote. */
@@ -184,10 +185,10 @@ export const runShortcut = (id: OperationId): void => {
 /** The toggleLeft and toggleRight shortcuts call `toggle` with their side (#452; rebindable, #449). */
 export const onPanelKey = (toggle: (side: Side) => void): (() => void) => onShortcutKey(SIDE_SHORTCUTS, toggle);
 
-// The header's views (#533), activities first (#746): Cmd+1 atividades, the Atividades tab; Cmd+2 fluxo, the Automação tab; Cmd+3 plugins (#313), Cmd+4 benchmark (#461).
-export const VIEW_SHORTCUTS: ReadonlyArray<[PanelId, OperationId]> = [['activities', 'viewActivities'], ['automation', 'viewFlow'], ['plugins', 'viewPlugins'], ['benchmark', 'viewBenchmark']];
+// The header's views (#533), activities first (#746): Cmd+1 atividades, the Atividades tab; Cmd+2 fluxo, the Automação tab; Cmd+3 monitor (#963), Cmd+4 plugins (#313), Cmd+5 benchmark (#461).
+export const VIEW_SHORTCUTS: ReadonlyArray<[PanelId, OperationId]> = [['activities', 'viewActivities'], ['automation', 'viewFlow'], ['monitor', 'viewMonitor'], ['plugins', 'viewPlugins'], ['benchmark', 'viewBenchmark']];
 
-/** The viewActivities and viewFlow shortcuts call `go` with their tab. */
+/** Each view's shortcut calls `go` with its tab. */
 export const onViewKey = (go: (panel: PanelId) => void): (() => void) => onShortcutKey(VIEW_SHORTCUTS, go);
 
 /** What the activities home's keys do (redesign 08): nova atividade, buscar, buscar comandos (#584), a new terminal, run a command (#585)

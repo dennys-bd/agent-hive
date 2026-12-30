@@ -20,6 +20,7 @@ import { useSleptNotices } from '@/components/sleep-notice';
 import { DockBody } from '@/components/ViewRail';
 import { Openers } from '@/components/DockOpeners';
 import { useBenchmarkDock } from '@/components/benchmark/benchmark-dock';
+import { useMonitorDock } from '@/components/monitor/monitor-dock';
 import { usePluginsDock } from '@/components/plugins/plugins-dock';
 import { DesignLayer, DesignLayerProvider } from '@/components/DesignLayer';
 import type { OpenDiff, OpenFileHow, OpenPr, OpenRun } from '@/components/terminal-tabs';
@@ -29,7 +30,7 @@ import { type CenterLayouts, useCenterLayouts } from '@/hooks/use-center-layouts
 import { useCreateTaskDialog } from '@/hooks/use-create-task-dialog';
 import { useFileOpener } from '@/hooks/use-file-opener';
 import { useSearchSide } from '@/hooks/use-search-side';
-import { useDock } from '@/hooks/use-dock';
+import { SHARED_SIDEBARS, useDock } from '@/hooks/use-dock';
 import { type HeaderShell, useHeaderShell } from '@/hooks/use-header-shell';
 import { useWindowKeys } from '@/hooks/use-window-keys';
 import { t } from '@/i18n';
@@ -155,7 +156,7 @@ const shownIdOf = (selection: ActivitySelection): string | undefined => (selecti
 interface CenterArgs {
   activities: Activity[]; selection: ActivitySelection; layouts: CenterLayouts; fileLinks: boolean; fontFamily: string; flow: ReactNode; home: ReactNode; console?: ConsoleChannels; pane?: PaneContext;
   openProblem?(activityId: string, path: string, at: FileAt): void; // #225: a problem of the drawer's list, opened in its activity
-  views?: ReactNode; // #313, #461: the plugins and benchmark views' centres, null under the others
+  views?: ReactNode; // #313, #461, #963: the plugins, benchmark and monitor views' centres; the first two null under the others, the monitor's mounted and empty
 }
 
 // Whether the flow is what the center shows (#596): the flow and its sidebar stay mounted under Atividades, so what they must not do while
@@ -253,9 +254,6 @@ function useSideTab(selected: Selection | undefined, pageKey: string | undefined
   return [sideTab, setSideTab];
 }
 
-// Every side shared, as before #821: what the terminal's harness and a dock with no setting get
-const SHARED_SIDEBARS: SidebarsPerView = { left: false, right: false, rightTab: false };
-
 /** The main window's dock frame (#342): the Automação tab (#456) and the Activities tab (#457) on the left, the task detail (#341) on the
  * right, the activity sidebar with the files under Atividades (redesign 07); the console (#353) is a drawer over the center (redesign 05) and
  * a run's terminal a tab of its activity's center. Each side is a panel that opens and closes (#452). The center follows the left panel's
@@ -301,7 +299,7 @@ export function MainDock(props: MainDockProps) {
   const [sideTab, setSideTab] = useSideTab(selected, pageKey, activate, selection.center === 'activities' && current?.kind === 'task', keepTab);
   useEffect(() => onPanelKey(toggle), [toggle]); // Cmd+B, Cmd+Shift+B (#452)
   const hasHeader = header !== undefined;
-  useEffect(() => (hasHeader ? onViewKey(activateTab) : undefined), [hasHeader, activateTab]); // Cmd+1, Cmd+2 (#533)
+  useEffect(() => (hasHeader ? onViewKey(activateTab) : undefined), [hasHeader, activateTab]); // Cmd+1 to Cmd+5 (#533)
   useWindowKeys(hasHeader, search?.effective); // close window (#585)
   const detailSide = layout.docks.detail;
   const closeDetail = useCallback(() => close(detailSide), [close, detailSide]); // Escape on the shown Detalhes (#452); the X is the frame's close
@@ -328,7 +326,7 @@ export function MainDock(props: MainDockProps) {
     },
   };
   const quick = useQuickActions({ workspaces, current, openRun: openUserRun, newActivity: openNewActivity, hasKeys: hasHeader, search: searchHost });
-  const plugins = usePluginsDock({ isShown: selection.center === 'plugins', workspaces, activate, fontFamily }); // #313: the third view, wired beside MainDock
+  const plugins = usePluginsDock({ isShown: selection.center === 'plugins', workspaces, activate, fontFamily }); // #313: the fourth view, wired beside MainDock
   // The home has no worktree to show files or details of (redesign 08), nor a plugins list, update or mcp screen anything for it (#492): the
   // right side is hidden, not closed, so the saved layout keeps it. A local activity shows its checkout there (#633)
   const isRightHidden = (selection.center === 'activities' && current === undefined) || (selection.center === 'plugins' && plugins.isRightHidden);
@@ -361,13 +359,14 @@ export function MainDock(props: MainDockProps) {
   const automationPanel: DockPanel[] = automation === undefined ? [] : [{
     id: 'automation', title: t('dock.automation'), ownHeader: true, body: <FlowShownContext.Provider value={isFlow}>{automation(open)}</FlowShownContext.Provider>,
   }];
-  const benchmark = useBenchmarkDock({ isShown: selection.center === 'benchmark', experiments: props.experiments ?? NO_EXPERIMENTS, workspaces, activate, rateLimits: props.rateLimits, slots: { openFlowSettings: props.openFlowSettings } }); // #461: the fourth view
-  const viewRight = selection.center === 'plugins' ? plugins.right : selection.center === 'benchmark' ? benchmark.right : undefined;
+  const benchmark = useBenchmarkDock({ isShown: selection.center === 'benchmark', experiments: props.experiments ?? NO_EXPERIMENTS, workspaces, activate, rateLimits: props.rateLimits, slots: { openFlowSettings: props.openFlowSettings } }); // #461: the fifth view
+  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab }); // #963: the third view
+  const viewRight = selection.center === 'monitor' ? monitor.right : selection.center === 'plugins' ? plugins.right : selection.center === 'benchmark' ? benchmark.right : undefined;
   const panels: DockPanel[] = [
     // First in the list, as in PANELS: the tab a shared side opens on (#457, #746)
     activitiesPanel({ activities, selection, layouts, workspaces, sourceWorkspaces, flows: flows ?? NO_FLOWS, workers, nav: activitiesNav, isShown: shown[layout.docks.activities] === 'activities', openRun: openRunHere }),
     ...automationPanel,
-    ...(hasHeader ? [plugins.panel, benchmark.panel] : []), // #313, #461: reached only through the rail and ⌘3 / ⌘4, which only a window with a header has
+    ...(hasHeader ? [monitor.panel, plugins.panel, benchmark.panel] : []), // #963, #313, #461: reached only through the rail and ⌘3 to ⌘5, which only a window with a header has
     viewRight ?? detailPanel({ current: selection.center === 'activities' ? current : undefined, isShown: shown[detailSide] === 'detail', sideTab, detail, onClose: closeDetail, nav, activeFile: shownPath(layouts.layout) }),
   ];
   // #220: the rail's dot reads every workspace, as the window shows them all; the map opens through ⌘/'s own listener (search.openShortcuts is Settings › atalhos)
@@ -380,7 +379,7 @@ export function MainDock(props: MainDockProps) {
       <DockBody rail={hasHeader ? { center: selection.center, onView: activateTab, hasWaiting, onOpenShortcuts: () => runShortcut('shortcutMap'), onOpenSettings: search?.openSettings } : undefined}>
         <DockFrame layout={frameLayout} shown={shown} panels={panels} onActivate={activateTab} onResize={dock.resize} onClose={close}>
           <ConsoleChannelsContext.Provider value={consoleChannels}>
-            <CenterWithConsole activities={activities} selection={selection} layouts={layouts} fileLinks={fileLinks} fontFamily={fontFamily} flow={children} home={home} console={consoleChannels} pane={pane} openProblem={openFileOf} views={<>{plugins.center}{benchmark.center}</>} />
+            <CenterWithConsole activities={activities} selection={selection} layouts={layouts} fileLinks={fileLinks} fontFamily={fontFamily} flow={children} home={home} console={consoleChannels} pane={pane} openProblem={openFileOf} views={<>{monitor.center}{plugins.center}{benchmark.center}</>} />
           </ConsoleChannelsContext.Provider>
         </DockFrame>
       </DockBody>

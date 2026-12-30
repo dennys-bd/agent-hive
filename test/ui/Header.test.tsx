@@ -11,7 +11,7 @@ import type { EffectiveLimits, Signal, State } from '../../src/types';
 import { activityIdOf } from '../fixtures/work';
 import { stateOf } from './search-fixtures';
 
-const LAYOUT: ViewLayout = { docks: { automation: 'left', activities: 'left', plugins: 'left', benchmark: 'left', detail: 'right' }, sizes: { left: 30, right: 30 }, open: { left: true, right: true } };
+const LAYOUT: ViewLayout = { docks: { automation: 'left', activities: 'left', monitor: 'left', plugins: 'left', benchmark: 'left', detail: 'right' }, sizes: { left: 30, right: 30 }, open: { left: true, right: true } };
 const LEFT_CLOSED: ViewLayout = { ...LAYOUT, open: { left: false, right: true } };
 const shellOf = (extra: Partial<HeaderShell> = {}): HeaderShell => ({
   center: 'activities', layout: LAYOUT, rightShown: true, canOpenRight: true,
@@ -263,6 +263,13 @@ test('in benchmark every pane is disabled at .35, unavailable in benchmark, and 
   }
   rerender(header(shellOf({ center: 'plugins', panes: { active: 'variables', enabled: { files: false, search: false, details: false, variables: true }, pick: vi.fn() } })));
   expect(buttons()[0]).toHaveAttribute('title', 'arquivos · indisponível em plugins');
+});
+
+test('in the monitor every pane is disabled, unavailable in monitor, and variáveis is not rendered (#963)', () => {
+  render(header(shellOf({ center: 'monitor', panes: { active: undefined, enabled: { files: false, search: false, details: false, variables: false }, pick: vi.fn() } })));
+  const buttons = within(column('right') as HTMLElement).getAllByRole('button');
+  expect(buttons.map((b) => b.getAttribute('title'))).toEqual(['arquivos · indisponível em monitor', 'detalhes · indisponível em monitor', 'busca · indisponível em monitor']);
+  for (const button of buttons) expect(button).toBeDisabled();
 });
 
 test('on Windows the header carries data-window-overlay="columns", so index.css clears the caption buttons in its last column and its borders stay on the panes\'; not on macOS (#648)', () => {

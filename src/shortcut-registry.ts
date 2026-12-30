@@ -42,8 +42,9 @@ const fixed = (id: FixedShortcutId, scope: ShortcutScope, keys: FixedShortcut['k
 export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   row('viewActivities', both('CmdOrCtrl+1'), 'global'), // the header's first view takes Cmd+1 (#746)
   row('viewFlow', both('CmdOrCtrl+2'), 'global'),
-  row('viewPlugins', both('CmdOrCtrl+3'), 'global'), // #313: the rail's third view
-  row('viewBenchmark', both('CmdOrCtrl+4'), 'global'), // #458, #461: the rail's fourth view
+  row('viewMonitor', both('CmdOrCtrl+3'), 'global'), // #963: the rail's third view
+  row('viewPlugins', both('CmdOrCtrl+4'), 'global'), // #313: the rail's fourth view
+  row('viewBenchmark', both('CmdOrCtrl+5'), 'global'), // #458, #461: the rail's fifth view
   row('search', { mac: 'CmdOrCtrl+P', other: 'CmdOrCtrl+Shift+P' }, 'global'),
   row('searchOperations', { mac: 'CmdOrCtrl+Shift+P', other: 'F1' }, 'global'),
   row('newActivity', { mac: 'CmdOrCtrl+N', other: 'CmdOrCtrl+Shift+N' }, 'global'),
@@ -129,7 +130,7 @@ export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   // #911: back from an issue or PR page, as browsers and Finder bind ⌘[; Alt+Left elsewhere, the browsers' back. Before the zoom rows, so the
   // map's flow section still ends on them
   row('goBack', { mac: 'CmdOrCtrl+[', other: 'Alt+Left' }, 'flow'),
-  // #921, #1179: the tarefas entries by position, from ^0 (todas em lista) so the first flow is ^1. Off macOS Ctrl+1–4 are the views' CmdOrCtrl keys, so Alt; macOS ⌃0–9 meets goToTab's only across scopes
+  // #921, #1179: the tarefas entries by position, from ^0 (todas em lista) so the first flow is ^1. Off macOS Ctrl+1–5 are the views' CmdOrCtrl keys, so Alt; macOS ⌃0–9 meets goToTab's only across scopes
   ...FLOW_ENTRY_IDS.map((id, i) => row(id, { mac: `Ctrl+${i}`, other: `Alt+${i}` }, 'flow')),
   // #910: the canvas's zoom; + is the = key without Shift
   row('zoomOut', both('CmdOrCtrl+-'), 'flow'),

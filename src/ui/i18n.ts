@@ -28,7 +28,7 @@ const en = {
   'rail.flow': 'tasks',
   'rail.plugins': 'plugins',
   'rail.benchmark': 'benchmark',
-  'rail.monitor': 'monitor · soon',
+  'rail.monitor': 'monitor', // #963
   'rail.shortcutMap': 'shortcut map',
   'rail.settings': 'settings',
   'rail.report': 'report a problem', // #736: above the shortcut map
@@ -2757,6 +2757,7 @@ const en = {
   'shortcuts.foldAll': 'fold all sections',
   'shortcuts.unfoldAll': 'unfold all sections',
   'shortcuts.viewFlow': 'go to tasks', // #533
+  'shortcuts.viewMonitor': 'go to monitor', // #963
   'shortcuts.viewPlugins': 'go to plugins', // #313
   'shortcuts.viewBenchmark': 'go to benchmark', // #458
   'shortcuts.viewActivities': 'go to activities',
@@ -3103,6 +3104,8 @@ const en = {
   // #313: the plugins view
   'dock.plugins': 'Plugins',
   'dock.benchmark': 'Benchmark',
+  'dock.monitor': 'Monitor', // #963
+  'monitor.empty.pinned': 'No pinned activity',
   'plugins.search': 'search',
   'plugins.loadFailed': 'could not read the plugins; see hive.log',
   'plugins.legend': 'states',
@@ -4477,7 +4480,7 @@ const pt: Record<MessageKey, string> = {
   'rail.flow': 'tarefas',
   'rail.plugins': 'plugins',
   'rail.benchmark': 'benchmark',
-  'rail.monitor': 'monitor · em breve',
+  'rail.monitor': 'monitor',
   'rail.shortcutMap': 'mapa de atalhos',
   'rail.settings': 'configurações',
   'rail.report': 'reportar problema',
@@ -7191,6 +7194,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.foldAll': 'recolher todas as seções',
   'shortcuts.unfoldAll': 'expandir todas as seções',
   'shortcuts.viewFlow': 'ir para tarefas',
+  'shortcuts.viewMonitor': 'ir para monitor', // #963
   'shortcuts.viewPlugins': 'ir para plugins', // #313
   'shortcuts.viewBenchmark': 'ir para benchmark', // #458
   'shortcuts.viewActivities': 'ir para atividades',
@@ -7535,6 +7539,8 @@ const pt: Record<MessageKey, string> = {
   // #313: the plugins view
   'dock.plugins': 'Plugins',
   'dock.benchmark': 'Benchmark',
+  'dock.monitor': 'Monitor', // #963
+  'monitor.empty.pinned': 'Nenhuma atividade fixada',
   'plugins.search': 'buscar',
   'plugins.loadFailed': 'não foi possível ler os plugins; veja o hive.log',
   'plugins.legend': 'estados',
