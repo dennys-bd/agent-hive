@@ -1,15 +1,18 @@
-import type { MouseEvent } from 'react';
+import { isValidElement, type MouseEvent } from 'react';
 import { type Action, toast as sonner } from 'sonner';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
+import { noteFailure, resetFailures } from '@/lib/failed-requests';
 import { refusalToast } from '@/lib/refusal-toast';
 import { readOpenReport, resetReport } from '@/lib/report-store';
-import { toast } from '@/lib/toast';
+import { toast, toastFrom } from '@/lib/toast';
+import { reportUiError } from '@/lib/ui-error-log';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(() => 1), { error: vi.fn(() => 2), success: vi.fn(() => 3) }) }));
 
 const CLICK = {} as MouseEvent<HTMLButtonElement>;
 const lastData = () => vi.mocked(sonner.error).mock.calls.at(-1)?.[1];
+const lastReport = () => vi.mocked(reportUiError).mock.calls.at(-1)?.[0];
 
 beforeEach(() => {
   setLanguage('en');
@@ -17,7 +20,49 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetReport();
+  resetFailures();
+  window.history.replaceState(null, '', '/');
   vi.useRealTimers();
+});
+
+test('an error stays 15 seconds with a close and a copy button; what the call sets wins', () => {
+  toast.error('boom');
+  expect(lastData()).toMatchObject({ duration: 15_000, closeButton: true });
+  expect(isValidElement(lastData()?.cancel)).toBe(true);
+  const own: Action = { label: 'undo', onClick: vi.fn() };
+  toast.error('boom', { duration: Number.POSITIVE_INFINITY, closeButton: false, cancel: own });
+  expect(lastData()).toMatchObject({ duration: Number.POSITIVE_INFINITY, closeButton: false });
+  expect(lastData()?.cancel).toBe(own);
+  toast.error('boom', { cancel: null });
+  expect(lastData()?.cancel).toBeNull();
+});
+
+test('every error is reported with its texts, its module, its window and its time', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-30T14:32:08.101Z'));
+  expect(toastFrom('hooks/use-review').error('failed', { description: 'why' })).toBe(2);
+  expect(lastReport()).toEqual({ title: 'failed', description: 'why', window: 'main', origin: 'hooks/use-review', at: '2026-12-30T14:32:08.101Z' });
+  window.history.replaceState(null, '', '/?window=w1&activity=a1');
+  toast.error('failed');
+  expect(lastReport()).toMatchObject({ description: '', window: 'detached', origin: 'unknown' });
+  toast.success('saved');
+  expect(reportUiError).toHaveBeenCalledTimes(2);
+});
+
+test('a title that is a node is reported as no text, and has nothing to copy', () => {
+  toast.error(<b>failed</b>);
+  expect(lastReport()).toMatchObject({ title: '', description: '' });
+  expect(lastData()?.cancel).toBeUndefined();
+});
+
+test('a toast that shows a request\'s refusal carries the request, from its title or its description', () => {
+  noteFailure('already running', { path: '/tasks/a', status: 409 });
+  toast.error('already running');
+  expect(lastReport()?.request).toEqual({ path: '/tasks/a', status: 409 });
+  toast.error('Could not start', { description: 'already running' });
+  expect(lastReport()?.request).toEqual({ path: '/tasks/a', status: 409 });
+  toast.error('another');
+  expect(lastReport()).not.toHaveProperty('request');
 });
 
 test('toast.error adds the report… action; its click opens the report as a problem with the toast attached (#736)', () => {

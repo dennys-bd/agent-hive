@@ -33,6 +33,7 @@ const en = {
   'rail.settings': 'settings',
   'rail.report': 'report a problem', // #736: above the shortcut map
   'report.action': 'report…', // #736: every error toast's action
+  'toast.copyFailed': 'could not copy', // the mark on an error toast's copy button: a toast about a toast could loop
   'report.title': 'Report a problem',
   'report.context': 'becomes an issue in {repo}. you see and edit everything before it leaves.',
   'report.type': 'type',
@@ -4474,6 +4475,7 @@ const pt: Record<MessageKey, string> = {
   'rail.settings': 'configurações',
   'rail.report': 'reportar problema',
   'report.action': 'reportar…',
+  'toast.copyFailed': 'não foi possível copiar',
   'report.title': 'Reportar problema',
   'report.context': 'vira uma issue em {repo}. você vê e edita tudo antes de sair.',
   'report.type': 'tipo',
