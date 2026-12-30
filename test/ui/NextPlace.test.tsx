@@ -61,3 +61,8 @@ test('the title offers dragging only when another card of the stage has a place 
   show([idle(1), idle(2)], { I1: 1, I2: 2 });
   expect(card(1).getByText('próxima · 1ª')).toHaveAttribute('title', 'a 1ª que a automação começa · arraste o card na etapa para mudar · muda também se outra tarefa avançar de etapa antes');
 });
+
+test('the title offers no dragging beside a card with a priority alone: the priority goes over the stage\'s order (#1394)', () => {
+  show([idle(1), idle(2, { priority: 1 })], { I1: 2, I2: 1 });
+  expect(card(1).getByText('next · 2nd')).toHaveAttribute('title', 'the 2nd the automation starts · it also changes if another task moves on first');
+});

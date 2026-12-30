@@ -64,6 +64,7 @@ function holdsOf(state: State, gate: Gate, task: Task, stage: Stage, now: number
     ...(isBlocked(task.item) ? [{ kind: 'blocked' } as const] : []),
     ...(isDue(task, stage, now) ? [] : [delayHold(task, stage)]),
     ...(stageHasRoom(state, stage.name, gate.stageCaps) ? [] : [{ kind: 'stageLimit', used: stageWorkerCount(state, stage.name), ahead: 0, limit: gate.stageCaps[stage.name] } as const]),
+    // ponytail: under `tree` this walks the task's whole tree, for each task; decide once per root if a tree of hundreds ever slows a send
     ...(signalAllows(state, gate, task) ? [] : [signalHold(state, gate, task)]),
     ...budgetHolds(state, now),
     ...(limitInForce(state, gate) === 0 ? [{ kind: 'workerLimit' } as const] : []),

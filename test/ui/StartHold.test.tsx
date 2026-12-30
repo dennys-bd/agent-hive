@@ -141,6 +141,12 @@ test('turn on posts auto, choose workspace posts the one picked, and both show w
   expect(names).toEqual(['ligar', 'escolher workspace…']);
 });
 
+test('choose workspace is off, saying why, while the task has a worktree: its route refuses the change (#1394)', () => {
+  const { box } = show([{ kind: 'noWorkspace' }], { task: idle(1, { workspace: 'gone', worktree: '/w/1' }) });
+  expect(within(box).getByRole('button', { name: 'choose workspace…' })).toBeDisabled();
+  expect(within(box).getByText('delete the activity first')).toBeInTheDocument();
+});
+
 test('a hold the user cannot fix from there has no button, and a task with neither keeps its box (#1394)', () => {
   const { box, unmount } = show([{ kind: 'workerLimit' }]);
   expect(within(box).queryByRole('button')).not.toBeInTheDocument();

@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useContext } from 'react';
-import { sourceOf } from '../../tasks';
+import { canSetWorkspace, sourceOf } from '../../tasks';
 import type { StartHold, State, Task } from '../../types';
 import { act } from '@/components/actions';
 import { shownBlockerId } from '@/components/BlockerAddRow';
@@ -53,17 +53,19 @@ function HoldActions({ task, state, holds }: { task: Task; state: State; holds: 
   const path = `/tasks/${encodeURIComponent(task.item.itemId)}`;
   const has = (kind: StartHold['kind']): boolean => holds.some((hold) => hold.kind === kind);
   if (!NEEDS_USER.some(has)) return null;
+  const isLocked = !canSetWorkspace(task, state); // the route refuses it then, as the card's menu says
   return (
-    <div className="flex gap-1.5">
+    <div className="flex items-center gap-1.5">
       {has('autoOff') && <Button type="button" size="xs" variant="outline" onClick={() => void act(`${path}/auto`, { auto: true })}>{t('hold.turnOn')}</Button>}
       {has('noWorkspace') && (
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button type="button" size="xs" variant="outline" disabled={state.workspaces.length === 0}>{t('hold.chooseWorkspace')}</Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button type="button" size="xs" variant="outline" disabled={isLocked || state.workspaces.length === 0}>{t('hold.chooseWorkspace')}</Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             {state.workspaces.map((workspace) => <DropdownMenuItem key={workspace} onSelect={() => void act(`${path}/workspace`, { workspace })}>{workspace}</DropdownMenuItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      {has('noWorkspace') && isLocked && <span className="text-muted-foreground text-xs">{t('task.changeWorkspace.locked')}</span>}
     </div>
   );
 }

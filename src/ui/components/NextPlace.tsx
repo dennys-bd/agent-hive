@@ -5,12 +5,12 @@ import { t } from '@/i18n';
 import { byYou, ordinal, PicksContext } from '@/lib/picks';
 
 // The place in words: who put the task there, or what changes it. Dragging does only beside another card of the stage that has a place, and
-// never over a priority
+// never over a priority, this task's or the other's
 function placeTitle(task: Task, state: State, places: Record<string, number>, nth: string): string {
   const who = byYou(task);
   const place = t('pick.title', { nth });
   if (who !== undefined) return `${place} · ${who}`;
-  const hasPeer = state.tasks.some((other) => other !== task && other.stage === task.stage && places[other.item.itemId] !== undefined);
+  const hasPeer = state.tasks.some((other) => other !== task && other.stage === task.stage && other.priority === undefined && places[other.item.itemId] !== undefined);
   return [place, ...(hasPeer ? [t('pick.title.drag')] : []), t('pick.title.moves')].join(' · ');
 }
 
