@@ -4,6 +4,7 @@ import { HeaderSlotProvider, useHeaderSlotRef } from '@/components/HeaderSlot';
 import { MainDock } from '@/components/MainDock';
 import type { HeaderShell } from '@/hooks/use-header-shell';
 import { setLanguage } from '@/i18n';
+import { readMonitorFocus, resetMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
 import { resetViewState } from '@/lib/view-state';
 import { FakeWebSocket, resetFakes } from './xterm-fakes';
 
@@ -49,7 +50,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })));
   vi.stubGlobal('WebSocket', FakeWebSocket);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { resetMonitorFocus(); vi.unstubAllGlobals(); });
 
 test('Ctrl+3 and the rail\'s button show the monitor: its title in the header, the empty state in the centre, both sides closed; another view takes both away (#963)', () => {
   render(<Window />);
@@ -84,4 +85,36 @@ test('panel-left opens the monitor\'s own sidebar, empty until its leaf (#963)',
   fireEvent.keyDown(document.body, { key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true }); // toggleLeft off macOS
   expect(region('left')).toBeVisible();
   expect(region('left')).toBeEmptyDOMElement();
+});
+
+// ⌃3 on macOS; true when the key went on to the page
+const third = (target: Element | Window = window): boolean => fireEvent.keyDown(target, { key: '3', code: 'Digit3', altKey: true });
+
+test('with the monitor shown Alt+3 focuses the third panel in view, and a position with no panel changes nothing (#963)', () => {
+  render(<Window />);
+  setPanelsInView(['A', 'B', 'C']);
+  key('3');
+  expect(third()).toBe(false);
+  expect(readMonitorFocus().focused).toBe('C');
+  fireEvent.keyDown(window, { key: '9', code: 'Digit9', altKey: true });
+  expect(readMonitorFocus().focused).toBe('C');
+});
+
+test('Alt+3 does nothing with another view shown, inside a dialog or with Settings open (#963)', () => {
+  render(<Window />);
+  setPanelsInView(['A', 'B', 'C']);
+  third();
+  expect(readMonitorFocus().focused).toBe('A');
+  key('3');
+  const dialog = document.body.appendChild(document.createElement('div'));
+  dialog.setAttribute('role', 'dialog');
+  expect(third(dialog)).toBe(true);
+  dialog.remove();
+  const settings = document.body.appendChild(document.createElement('div'));
+  settings.setAttribute('data-settings-page', '');
+  expect(third()).toBe(true);
+  settings.remove();
+  expect(readMonitorFocus().focused).toBe('A');
+  third();
+  expect(readMonitorFocus().focused).toBe('C'); // the same key, with nothing in its way
 });

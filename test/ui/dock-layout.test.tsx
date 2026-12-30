@@ -1,7 +1,7 @@
 import { fireEvent } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
-  CENTER_MIN, clampSideSize, DEFAULT_DOCK_LAYOUT, type DockLayout, inEveryView, isView, LOCKED_PANELS, onPanelKey, onQuickKey, onShortcutKey, onViewKey, PANELS, readDockLayout, runShortcut, shownBySide, sideOf, syncSide,
+  CENTER_MIN, clampSideSize, DEFAULT_DOCK_LAYOUT, type DockLayout, inEveryView, isView, LOCKED_PANELS, onFixedKey, onPanelKey, onQuickKey, onShortcutKey, onViewKey, PANELS, readDockLayout, runShortcut, shownBySide, sideOf, syncSide,
   VIEW_SHORTCUTS, VIEWS, withSide, writeDockLayout,
 } from '@/lib/dock-layout';
 import { setShortcuts } from '@/lib/shortcut-bindings';
@@ -237,6 +237,23 @@ test('onShortcutKey with accepts acts only on a key it accepts, and leaves a ref
   inside.remove();
   outside.remove();
   expect(act.mock.calls).toEqual([['clear']]);
+});
+
+test('onFixedKey names the key by its index; with accepts, a refused key goes on to the page, not prevented (#963)', () => {
+  const act = vi.fn();
+  const inside = document.body.appendChild(document.createElement('button'));
+  const outside = document.body.appendChild(document.createElement('button'));
+  const third = { key: '3', code: 'Digit3', altKey: true };
+  const stop = onFixedKey('focusPanel', act, (event) => event.target === inside);
+  expect(fireEvent.keyDown(outside, third)).toBe(true);
+  expect(fireEvent.keyDown(inside, third)).toBe(false);
+  stop();
+  const stopAll = onFixedKey('focusPanel', act);
+  expect(fireEvent.keyDown(outside, { ...third, key: '1', code: 'Digit1' })).toBe(false);
+  stopAll();
+  inside.remove();
+  outside.remove();
+  expect(act.mock.calls).toEqual([[2], [0]]);
 });
 
 test('a side resized while the other is open stops where the center would go under 20% of the frame, never under its own bound; with the other closed it reaches 70; a stored 70 / 70 reads as is (#295)', () => {

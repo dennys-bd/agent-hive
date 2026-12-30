@@ -203,11 +203,12 @@ const QUICK_SHORTCUTS: ReadonlyArray<[QuickAction, OperationId]> = [
 export const onQuickKey = (act: (action: QuickAction) => void): (() => void) => onShortcutKey(QUICK_SHORTCUTS, act);
 
 /** A fixed row's keys (#585): `act` gets the index of the key pressed in this platform's list (the signal's rank, a source's digit). The same
- * capture-phase listener as a shortcut's, stopped there, so it works with the focus in a terminal. Returns the unsubscribe. */
-export function onFixedKey(id: FixedShortcutId, act: (index: number) => void): () => void {
+ * capture-phase listener as a shortcut's, stopped there, so it works with the focus in a terminal; a key `accepts` refuses goes on untouched, as
+ * onShortcutKey's does (#963). Returns the unsubscribe. */
+export function onFixedKey(id: FixedShortcutId, act: (index: number) => void, accepts: (event: KeyboardEvent) => boolean = () => true): () => void {
   const listener = (event: KeyboardEvent): void => {
     const index = isRecording(event.target) ? -1 : pressedFixed(event, id);
-    if (index < 0) return;
+    if (index < 0 || !accepts(event)) return;
     event.preventDefault();
     event.stopPropagation();
     act(index);

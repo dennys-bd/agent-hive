@@ -4,8 +4,8 @@ import type { OperationId } from './types.js';
 import type { MessageKey } from './ui/i18n.js';
 
 /** Where a key acts (#585), the atalhos section's cards in order: everywhere, with an activity shown, with the focus in the files tree (#818), with the focus in the busca pane (#868),
- * with the focus in a markdown editor or a preview's group, with the flow shown, with the plugins view shown (#313), with the benchmark view shown (#458), in a dialog, on the Settings page (#689). */
-export const SHORTCUT_SCOPES = ['global', 'activities', 'files', 'search', 'markdown', 'flow', 'plugins', 'benchmark', 'dialogs', 'settings'] as const;
+ * with the focus in a markdown editor or a preview's group, with the flow shown, with the monitor shown (#963), with the plugins view shown (#313), with the benchmark view shown (#458), in a dialog, on the Settings page (#689). */
+export const SHORTCUT_SCOPES = ['global', 'activities', 'files', 'search', 'markdown', 'flow', 'monitor', 'plugins', 'benchmark', 'dialogs', 'settings'] as const;
 export type ShortcutScope = (typeof SHORTCUT_SCOPES)[number];
 
 /** A default per platform (#585): macOS's, and the one Linux and Windows share, where Ctrl alone would take a key the terminal reads. null:
@@ -18,7 +18,7 @@ export interface ShortcutDef { id: OperationId; defaults: PlatformKeys; inTermin
 
 export type FixedShortcutId =
   | 'signal' | 'settings' | 'quit' | 'goToTab' | 'copy' | 'paste' | 'selectAll' | 'moveFocus' | 'openDetails' | 'closeDetails' | 'runStages' | 'freeSession' | 'approve'
-  | 'feedback' | 'openActivity' | 'autoTask' | 'taskMenu' | 'pickSource' | 'cancel' | 'treeCut' | 'treeCopy' | 'treePaste' | 'zoomFit';
+  | 'feedback' | 'openActivity' | 'autoTask' | 'taskMenu' | 'pickSource' | 'cancel' | 'treeCut' | 'treeCopy' | 'treePaste' | 'zoomFit' | 'focusPanel';
 
 /** A key that is no binding (#481, #585): listed read only, never in the config. keys: every key it acts on per platform, a range expanded. */
 export interface FixedShortcut { id: FixedShortcutId; label: MessageKey; scope: ShortcutScope; keys: { mac: string[]; other: string[] }; soon?: true }
@@ -30,10 +30,10 @@ const UNBOUND: PlatformKeys = { mac: null, other: null }; // #818
 const both = (binding: string): PlatformKeys => ({ mac: binding, other: binding });
 const same = (keys: string[]): FixedShortcut['keys'] => ({ mac: keys, other: keys });
 const digits = (prefix: string, from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, i) => `${prefix}${from + i}`);
-// The map's "(in terminal)" scopes: a global key and an activity's act with the focus in a terminal. `as const` keeps each label a key
-// tsc checks against i18n.ts
+// The map's "(in terminal)" scopes: a global key, an activity's and the monitor's (#963) act with the focus in a terminal. `as const` keeps each
+// label a key tsc checks against i18n.ts
 const row = (id: OperationId, defaults: PlatformKeys, scope: ShortcutScope, extra: { soon?: true } = {}): ShortcutDef =>
-  ({ id, defaults, inTerminal: scope === 'global' || scope === 'activities', label: `shortcuts.${id}` as const, scope, ...extra });
+  ({ id, defaults, inTerminal: scope === 'global' || scope === 'activities' || scope === 'monitor', label: `shortcuts.${id}` as const, scope, ...extra });
 const fixed = (id: FixedShortcutId, scope: ShortcutScope, keys: FixedShortcut['keys'], extra: { soon?: true } = {}): FixedShortcut =>
   ({ id, label: `shortcuts.fixed.${id}` as const, scope, keys, ...extra });
 
@@ -138,6 +138,8 @@ export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   row('zoomReset', both('CmdOrCtrl+0'), 'flow'),
   // The handoff's ⇧1: Shift+digit types and is no binding (#585), so fit is a fixed key the flow matches by hand, as it does I, L and A
   fixed('zoomFit', 'flow', same(['Shift+1'])),
+  // #963: the monitor's panels by position. macOS: loses to "switch to desktop N" when the user turns it on, as goToTab
+  fixed('focusPanel', 'monitor', { mac: digits('Ctrl+', 1, 9), other: digits('Alt+', 1, 9) }),
   row('searchPlugins', both('CmdOrCtrl+F'), 'plugins'), // #313, #1233: the open item's find, or the plugins sidebar's search with none open; it acts only with that view shown, so it meets no other ⌘F
   // #331: the editor footer's field. From the capture phase it wins over Monaco's own ⌘I (trigger suggest), which stays on Ctrl+Space
   row('askAgent', both('CmdOrCtrl+I'), 'plugins'),

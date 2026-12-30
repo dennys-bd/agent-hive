@@ -2848,6 +2848,7 @@ const en = {
   'shortcuts.fixed.taskMenu': "the task's menu",
   'shortcuts.fixed.pickSource': 'open source 1–9, 0 for the list',
   'shortcuts.fixed.zoomFit': 'fit the flow', // #910
+  'shortcuts.fixed.focusPanel': 'focus the panel by its position', // #963
   'shortcuts.fixed.cancel': 'cancel',
   'shortcuts.fixed.treeCut': 'cut',
   'shortcuts.fixed.treeCopy': 'copy',
@@ -2858,6 +2859,7 @@ const en = {
   'shortcuts.scope.search': 'search pane',
   'shortcuts.scope.markdown': 'markdown',
   'shortcuts.scope.flow': 'tasks',
+  'shortcuts.scope.monitor': 'monitor', // #963
   'shortcuts.scope.plugins': 'plugins',
   'shortcuts.scope.benchmark': 'benchmark', // #458
   'shortcuts.scope.dialogs': 'dialogs and feedback',
@@ -7285,6 +7287,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.fixed.taskMenu': 'o menu da tarefa',
   'shortcuts.fixed.pickSource': 'abrir source 1–9, 0 para a lista',
   'shortcuts.fixed.zoomFit': 'ajustar o fluxo',
+  'shortcuts.fixed.focusPanel': 'focar o painel pela posição', // #963
   'shortcuts.fixed.cancel': 'cancelar',
   'shortcuts.fixed.treeCut': 'recortar',
   'shortcuts.fixed.treeCopy': 'copiar',
@@ -7295,6 +7298,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.scope.search': 'busca',
   'shortcuts.scope.markdown': 'markdown',
   'shortcuts.scope.flow': 'tarefas',
+  'shortcuts.scope.monitor': 'monitor', // #963
   'shortcuts.scope.plugins': 'plugins',
   'shortcuts.scope.benchmark': 'benchmark', // #458
   'shortcuts.scope.dialogs': 'diálogos e feedback',
