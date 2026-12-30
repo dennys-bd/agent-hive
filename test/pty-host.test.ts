@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPtyHost, MODES_OFF, NO_PTY, PTY_SCROLLBACK_BYTES, releasedOnExit } from '../src/pty-host.js';
 import { SLEPT_MAX } from '../src/types.js';
-import { fakePtys } from './fakes.js';
+import { FAKE_PID, fakePtys } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
 
@@ -216,7 +216,7 @@ test('a sleeping run\'s replay ends as not killed, even for a run the host kille
 
 test('pid answers the pty\'s own process id, undefined for an unknown one (#696)', () => {
   const { host } = hosted();
-  assert.deepEqual([host.pid('W1'), host.pid('nope')], [4000, undefined]);
+  assert.deepEqual([host.pid('W1'), host.pid('nope')], [FAKE_PID, undefined]);
 });
 
 test('a kept terminal\'s exit writes its ring to its log, 0600, and keeps it for its sleeping tab past SLEPT_MAX agent runs (#696)', async (t) => {

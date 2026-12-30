@@ -354,7 +354,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
     const where = found ? { cwd: startDir, env } : await keptLaunch(machine, terminal, startDir, env); // a command's run is never kept (#696)
     pool.start({
       ptyId, machine,
-      spec: { ptyId, slug: workSlug(activity, task), workspace: workspace.name, terminal: true, ...where, ...sized(size), ...(found ? { run: { command: found.command, env: found.env } } : {}) },
+      spec: { ptyId, slug: workSlug(activity, task), workspace: workspace.name, terminal: true, ...where, ...sized(size), ...(found ? { run: { command: found.command, env: found.env, endTree: true as const } } : {}) },
       ...handlers(ptyId, workSlug(activity, task)),
     });
     await launched(ptyId);

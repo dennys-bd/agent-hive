@@ -191,8 +191,10 @@ export function windowsShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, 
 // keyboard (the console is read-only), so there is no trap and no interactive shell after it: the run ends when the command does.
 const COMMAND_ECHO = `printf '\\033[97m> %s\\033[0m\\r\\n'`;
 const CLOSING_LINE = `printf '\\r\\n── encerrado (código %s) ──\\r\\n' "$hive_code"`;
-const commandLine = ({ command, env }: NonNullable<PtyLaunch['run']>): string =>
-  `${Object.entries(env).map(([name, value]) => `export ${name}=${shellQuote(value)} && `).join('')}${COMMAND_ECHO} ${shellQuote(command)} && "\${SHELL:-sh}" -c ${shellQuote(command)}; hive_code=$?; ${CLOSING_LINE}; `;
+// ptyId, on win32 only (#971): the shell's $0, so its line in the process table names its run. Git's sh.exe leaves a gap in the parent chain
+// (on the Windows lane taskkill /T from the pty's root left the child alive), so a stop finds the shell by that id
+const commandLine = ({ command, env }: NonNullable<PtyLaunch['run']>, ptyId?: string): string =>
+  `${Object.entries(env).map(([name, value]) => `export ${name}=${shellQuote(value)} && `).join('')}${COMMAND_ECHO} ${shellQuote(command)} && "\${SHELL:-sh}" -c ${shellQuote(command)}${ptyId === undefined ? '' : ` ${shellQuote(ptyId)}`}; hive_code=$?; ${CLOSING_LINE}; `;
 
 // A launch word as the shell reads it (#924): one of the Hive's own flags bare with its value quoted, any other word quoted whole, as the
 // command line always had them
@@ -235,13 +237,14 @@ const TERMINAL_SHELL = [
 // (#259), and a workspace's run command (#300). The pty host runs it through `sh -c`, so there is no argv to pass. Everything user-controlled
 // goes through shellQuote: the agent's command (#633) and its argv, which its runner rendered (#924), word by word; a run command's line and env values are quoted
 // whole, and its env names passed ENV_NAME in the parser and the form, since `export NAME=` cannot quote a name.
-export function ptyCommand(o: PtyLaunch): string {
+// platform: the one the line runs on; a distro's caller leaves it out, as its line is POSIX whatever the host
+export function ptyCommand(o: PtyLaunch, platform?: NodeJS.Platform): string {
   // The secret from hive.secret, whose path the env ptyEnv gave the run holds (#467): curl reads the header from the file, so neither
   // sh -c's argv nor curl's ever holds the value
   const trailer = `curl -s -m 2 -X POST http://127.0.0.1:${o.port}/hooks/exit -H 'x-hive-pty: ${o.ptyId}' -H @"$HIVE_SECRET_FILE" --noproxy '*' >/dev/null`; // #696: never through a proxy
   // A terminal (#283, #647): the user's shell in the worktree, started on the Hive's init files (#259) and not exec'd, so the trailer still
   // reports its exit; or a run command, which ends with its command (#300, #353).
-  if (o.terminal && o.run) return `cd ${shellQuote(o.cwd)} && ${commandLine(o.run)}${trailer}; exit "$hive_code"`;
+  if (o.terminal && o.run) return `cd ${shellQuote(o.cwd)} && ${commandLine(o.run, platform === 'win32' && o.run.endTree ? o.ptyId : undefined)}${trailer}; exit "$hive_code"`;
   if (o.terminal) return `cd ${shellQuote(o.cwd)} && ${TERMINAL_SHELL}; ${trailer}`;
   if (o.agent === undefined) throw new Error('pty: a run launch with no agent');
   const line = [
