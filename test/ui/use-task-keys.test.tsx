@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { takeFeedbackRequest } from '@/components/ApprovalActions';
 import { Flow } from '@/components/Flow';
@@ -101,6 +101,19 @@ test('A pressed twice in one tick approves once (#1352)', () => {
   fireEvent.keyDown(face('#1 Task 1'), { key: 'a' });
   fireEvent.keyDown(face('#1 Task 1'), { key: 'a' });
   expect(posts()).toEqual(['/activities/a-I1/approve']);
+});
+
+test('A works again after a refused press, though the task was drawn while the press was out (#1352)', async () => {
+  const shown = state([task('1', 'dev', { approval: { since } })]);
+  let refuse = (): void => undefined;
+  fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { refuse = () => resolve(new Response('{"error":"moved"}', { status: 409, headers: { 'content-type': 'application/json' } })); }));
+  const { rerender } = render(<Flow state={shown} flow={firstFlow(shown)} />);
+  fireEvent.keyDown(face('#1 Task 1'), { key: 'a' });
+  const next = { ...shown };
+  rerender(<Flow state={next} flow={firstFlow(next)} />);
+  await act(async () => refuse());
+  fireEvent.keyDown(face('#1 Task 1'), { key: 'a' });
+  expect(posts()).toEqual(['/activities/a-I1/approve', '/activities/a-I1/approve']);
 });
 
 test('nothing on a key inside the task: its own button keeps it (#585)', () => {

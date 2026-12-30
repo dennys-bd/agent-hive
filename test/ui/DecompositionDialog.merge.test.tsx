@@ -234,3 +234,13 @@ test('two clicks in one tick send one request, on create and on approve and merg
   await act(async () => release());
   await waitFor(() => expect(button('aprovar e mergear')).toBeEnabled());
 });
+
+test('a write whose answer was lost leaves no error over what was created (#1352)', async () => {
+  const { show } = await open();
+  answer = () => Promise.reject(new TypeError('Failed to fetch'));
+  await act(async () => { fireEvent.click(button('criar issues e mergear')); });
+  await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Failed to fetch'));
+  show(awaitingState(WRITTEN));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^7 issues criadas\. Falta mergear os PRs\.$/));
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('Failed to fetch');
+});

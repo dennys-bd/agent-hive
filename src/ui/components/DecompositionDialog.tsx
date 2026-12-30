@@ -275,9 +275,9 @@ function useDialogMerge(activityId: string, state: State | undefined, write: Dec
 }
 
 // The error under the dialog: the merge's refusal (#1240), else a failed read first (#916), since it is why nothing can be created, else the write's
-function errorOf(refused: string | undefined, phase: DialogMerge['phase'], readFailure: string | undefined, writeFailure: string | undefined): string | undefined {
+function errorOf(refused: string | undefined, phase: DialogMerge['phase'], readFailure: string | undefined, writeFailure: string | undefined, isMergeRefusal: boolean): string | undefined {
   if (phase === 'merging') return undefined;
-  if (phase === 'created') return writeFailure; // #1352: the file may be gone by now, and nothing needs it
+  if (phase === 'created') return isMergeRefusal ? writeFailure : undefined; // #1352: the file may be gone, and an older write's error is over
   if (phase === 'refused') return refused ?? writeFailure;
   return readFailure === undefined ? writeFailure : t('decomposition.readFailed', { error: readFailure });
 }
@@ -310,7 +310,7 @@ function DecompositionDialog({ activityId, state }: { activityId: string; state?
   const onKeyDown = (e: KeyboardEvent): void => {
     if (confirm !== undefined && pressed(e.nativeEvent, 'confirm')) { e.preventDefault(); confirm(); }
   };
-  const error = errorOf(refusedLine(at, created), phase, readFailure, run.error);
+  const error = errorOf(refusedLine(at, created), phase, readFailure, run.error, run.hasCreated === true);
   const line = phase === 'merging' ? mergingLine(at, created) : phase === 'created' && error === undefined ? createdLine(created, hasPrs) : undefined;
   return (
     <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
