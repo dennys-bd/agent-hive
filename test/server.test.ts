@@ -822,8 +822,8 @@ test('POST /settings re-reads logLevel from hive.config.json and switches the lo
   const file = join(home, 'hive.config.json');
   const saved = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
   await writeFile(file, JSON.stringify({ ...saved, logLevel: 'debug' })); // the hand edit the spec describes
-  const formBody = BODY; // the form re-save: no logLevel in the body
-  assert.equal((await postJson(`${base}/settings`, formBody)).status, 200);
+  const partialBody = BODY; // a save that omits logLevel, as the partial ones do: the form itself always sends it
+  assert.equal((await postJson(`${base}/settings`, partialBody)).status, 200);
   assert.ok(lines.includes('LEVEL debug'), lines.filter((l) => l.startsWith('LEVEL')).join('\n'));
   assert.ok(lines.includes(`INFO config port=${port} sources=board:github logLevel=debug stages=fila`));
   assert.equal((JSON.parse(await readFile(file, 'utf8')) as { logLevel: string }).logLevel, 'debug', 'the save keeps the level it read');
