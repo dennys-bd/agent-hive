@@ -3864,7 +3864,7 @@ test('the last child reaching Done takes its epic review → done through that t
   const waiting = polled(done.state, [epic('Done'), listed(2, 'Done')]);
   assert.deepEqual([task(waiting.state, 1)?.stage, own(waiting.effects)], ['done', []], 'done\'s 12h have not passed: the epic stays in the Hive');
   const due = polled(aged(waiting.state, 'board:item1', 13 * HOUR_MS), [epic('Done'), listed(2, 'Done')]);
-  assert.deepEqual(own(due.effects), [{ type: 'sourceAction', itemId: 'board:item1', taskId: 'board:item1', action: { type: 'archive' } }]);
+  assert.deepEqual(own(due.effects), [{ type: 'sourceAction', itemId: 'board:item1', taskId: 'board:item1', action: { type: 'archive' }, end: 'last' }]);
   assert.ok(!due.effects.some((e) => e.type === 'deleteActivity'), 'done\'s action never runs for the epic');
   assert.deepEqual([task(due.state, 1)?.stage, task(due.state, 1)?.leaving], ['done', true]);
   const close: HiveEvent = { type: 'closeTask', taskId: 'board:item1' }; // what the server dispatches once the archive succeeded (#286)

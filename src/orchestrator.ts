@@ -23,7 +23,7 @@ import { answer, answerFeedback, approvalExpired, approve, awaitApproval, extend
 import { holdClosed, holdExpired, movedOn, releasedOnExit, releaseLeft, stopWithPlace, turnCame } from './semaphore-notice.js';
 import { answersForm, asked, formOpened, hasOpenQuestion, keepsQuestion } from './question-wait.js';
 import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.js';
-import { advance, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
+import { advance, clearedRun, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
 import { exitOf, transitionByKey } from './transitions.js';
 import { leaveFlow } from './leave-flow.js';
 import { beingDeleted, clearedError, deletingOf, continueInPlace, dropActivity, dropWorker, keptMarks, ensureActivity, emptyWorker, takeWorker, releaseWorker, liveWorker, none, occupiedCount, occupy, workerCount, patch, type Reduced, releaseRun, settleEntries, shouldWrite, slugTaken, unmarked, withError, withTask } from './reducer-kit.js';
@@ -765,7 +765,10 @@ function closeTask(state: State, id: string, confirmed: boolean): Reduced {
   if (!task || activityOf(state, id)?.deleting) return none(state);
   // #856: the source confirmed a leaving action, so the item is gone there whatever mark the task lost meanwhile (#802 lost its leaving one)
   if (!confirmed && !(task.outOfListing !== undefined || task.leaving || canRemoveCreated(task, state) || isWrittenGoal(state, task))) return none(state);
-  return dropTask(state, task);
+  const arrow = transitionByKey(state.transitions, task.ending); // #494, #1393: held at the end, its clearSession stage kept the session for a refusal
+  const cleared = arrow === undefined ? none(state) : clearedRun(state, task, arrow);
+  const dropped = dropTask(cleared.state, task);
+  return { state: dropped.state, effects: [...dropped.effects, ...cleared.effects] };
 }
 
 // #865: a local goal whose tree is on GitHub closes while its approval still holds the run: the decomposition route ends the stage with it.

@@ -950,10 +950,18 @@ export function createServer(deps: ServerDeps): HiveServer {
   // as sourceActionFailed with the adapter's words and whether the refused action was the leaving one. A transient error is made again first, four attempts at most (#1075); a rate limit goes to the source backoff as before. No source (removed in Settings, #180): nothing to write, and a leaving task is closed instead of left stuck.
   async function runSourceAction(runtime: Runtime, effect: Extract<Effect, { type: 'sourceAction' }>): Promise<void> {
     const name = itemSource(effect.itemId) ?? '';
+    // #1393: an earlier action of this end was refused, so the task stays: writing the next one, an archive say, would lose it
+    // A task not found is no refusal: a save that renamed sources changed its id mid-batch (#476)
+    const current = live?.state.tasks.find((c) => taskId(c) === effect.taskId);
+    if (effect.end !== undefined && current !== undefined && current.leaving !== true) {
+      log.info(`${describeEffect(effect)} skipped: the task no longer leaves`);
+      return;
+    }
+    const leaves = effect.end === undefined ? isLeaving(effect.action) : effect.end === 'last';
     // #353: the close time is the source's ok, not the action's start: a read begun while the write was in flight can still see the item.
     // Without a source nothing changed on one, so there is nothing to record
     const leave = async (applied: boolean): Promise<void> => {
-      if (!isLeaving(effect.action)) return;
+      if (!leaves) return;
       if (applied) leftItems.record(name, effect.itemId, Date.now());
       // #856: only the source's ok confirms the close; with no source nothing was confirmed and today's guard decides
       await dispatch(applied ? { type: 'closeTask', taskId: effect.taskId, confirmed: true } : { type: 'closeTask', taskId: effect.taskId });
@@ -974,7 +982,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     } catch (err) {
       await retryOf(name, err);
       await fail(sourceActionContext(target), err); // #1075 decision 8: the task named in hive.log and on the bar
-      await dispatch({ type: 'sourceActionFailed', taskId: effect.taskId, message: sourceActionMessage(effect.action.type, errorMessage(err)), leaving: isLeaving(effect.action) });
+      await dispatch({ type: 'sourceActionFailed', taskId: effect.taskId, message: sourceActionMessage(effect.action.type, errorMessage(err)), leaving: effect.end !== undefined || isLeaving(effect.action) });
       return;
     }
     log.info(`${describeEffect(effect)} ok`);

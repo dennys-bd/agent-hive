@@ -9,7 +9,7 @@ import { ciReadPassed } from './stage-ci.js';
 import { workerCount } from './reducer-kit.js';
 import { onSource, runTime, stageOf, taskId } from './tasks.js';
 import { outgoing } from './transitions.js';
-import { END, isLeaving, type AgentId, type EffectiveLimits, type SourceAction, type HiveEvent, type Signal, type State, type Task, type TaskPr, type Worker } from './types.js';
+import { END, END_DEFAULTS, isLeaving, type AgentId, type EffectiveLimits, type SourceAction, type HiveEvent, type Signal, type State, type Task, type TaskPr, type Worker } from './types.js';
 import { rulePercents } from './usage-rules.js';
 
 // The facts of one reduction for facts.jsonl (#742), derived from the two states and the event as describeChanges derives hive.log's lines:
@@ -83,10 +83,11 @@ const movedBy = (prev: State, task: Task, event: HiveEvent): MoveBy =>
 // written by a transition to end; none for a task no source action applies to (a local one, or no move)
 function finishVia(state: State, task: Task): FinishVia {
   const leaving = outgoing(state.transitions, task.stage);
-  const actions = (ends: boolean): SourceAction[] => leaving.filter((t) => !ends || t.to === END).flatMap((t) => onSource(t.sources, task.item.source) ?? []);
+  const ofEnd = onSource((state.end ?? END_DEFAULTS).sources, task.item.source) ?? []; // #1393
+  const actions = (ends: boolean): SourceAction[] => [...ofEnd, ...leaving.filter((t) => !ends || t.to === END).flatMap((t) => onSource(t.sources, task.item.source) ?? [])]; // the end's leaving action wins, as endActions has it
   if (task.leaving) {
     const type = actions(false).find(isLeaving)?.type;
-    return type === 'archive' || type === 'remove' || type === 'delete' ? type : 'none';
+    if (type === 'archive' || type === 'remove' || type === 'delete') return type;
   }
   return !task.created && actions(true).some((a) => a.type === 'move') ? 'move' : 'none';
 }

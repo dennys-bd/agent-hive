@@ -811,6 +811,7 @@ export interface Task {
   outOfListing?: OutOfListing; // #568: started, and the source's last listing did not bring it; the reason item() last answered. 'gone' never clears (#879)
   enteredAt?: string; // ISO, when the task entered its current stage: what `after` counts from. Stamped by the next poll when absent (upgrade)
   leaving?: true; // an archive / remove / delete is in flight on the source (#286): out of the fill, left unmarked by the poll, answered by closeTask or sourceActionFailed; never survives a boot
+  ending?: string; // #1393: the task reached the end and has not left: the transitionKey it came through, '' for finish outside the flow. Survives a boot; a move, leave-flow or a new run drops it
   pinned?: true; // moved by hand: holds the position it occupies in its stage across polls. Dropped by resetOrder and by a stage change (#123)
   created?: true; // created in the Hive (#132, #573: was local): never written to a source; leaves only through remove
   placedByHand?: true; // #670: a move-to, a leave-flow or a transition set it; the task properties never place it again
@@ -2242,7 +2243,7 @@ export interface SessionCopy { from: string; name?: string; notice?: string } //
 export type Effect =
   | { type: 'spawn'; worker: Worker; activity: Activity; task: Task; stage: Stage; session: SessionPolicy; run: SpawnRun; prompt?: string; result?: Record<string, unknown> /* #629: resultOf at the reduction: what {result.<path>} renders */ } // session already resolved: continue without an id runs as new; run: the prompt (#283); prompt: a handover's (#134), told instead of the run's own
   | { type: 'setColumn'; itemId: string; column: string }
-  | { type: 'sourceAction'; itemId: string; taskId: string; action: ItemAction } // what a stage's onStart / a transition's sources ask of the source beyond a move (#286, #515); a leaving one is answered with closeTask or sourceActionFailed
+  | { type: 'sourceAction'; itemId: string; taskId: string; action: ItemAction; end?: 'step' | 'last' } // what a stage's onStart / a transition's sources ask of the source beyond a move (#286, #515); a leaving one is answered with closeTask or sourceActionFailed; #1393: at the end, a refusal of any keeps the task and the last one's ok closes it
   | { type: 'kill'; slug: string; ptyId: string }
   | { type: 'continue'; ptyId: string; activity: Activity; task: Task; stage: Stage; prompt?: string; result?: Record<string, unknown> /* #629: resultOf at the reduction: what {result.<path>} renders */ } // answers the worker's Stop with `stage`'s prompt: same process, no spawn; prompt: a handover's or a handoff request (#134, #692), the reason instead of the stage's prompt
   | { type: 'captureCheckpoint'; activity: Activity; task: Task; stage: string; ended: 'done' } // #619: first in its batch, so the capture runs before a continue

@@ -80,6 +80,8 @@ test('a task that left is task.closed or task.deleted with finished (and the onF
   assert.deepEqual(left(task(1, 'dev', { created: true }), STOP), closed('dev', { reason: 'finished', via: 'none' }), 'a local task: no source action');
   assert.deepEqual(left(task(1, 'dev', { created: true }), CLOSE), [{ event: 'task.deleted', level: 'info', task_id: 'board:I1', task: '1', stage: 'dev', reason: 'hand' }]);
   assert.deepEqual(left(task(1), { type: 'taskDeleted', taskId: 'board:I1' }), [{ event: 'task.deleted', level: 'info', task_id: 'board:I1', task: '1', stage: 'dev', reason: 'hand' }]);
+  const ending: State = { ...base([task(1, 'review', { leaving: true })]), end: { sources: { board: [{ type: 'remove' }] }, deleteActivity: false } };
+  assert.deepEqual(deriveFacts(ending, base([]), CLOSE, NOW), closed('review', { reason: 'finished', via: 'remove' }), 'the end\'s own action (#1393)');
 });
 
 test('approve, feedback, extendApproval and approvalExpired write their approval event timed from approval.since; feedback carries only its text\'s reference (#742)', () => {
