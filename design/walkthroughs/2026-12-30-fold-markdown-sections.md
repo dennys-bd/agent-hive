@@ -59,9 +59,13 @@ None known. The editor's gutter, the menus on screen and the toggle's position n
 
 ## Tests
 
-`pnpm test:affected` on the finished code, before the last rebase: exit 0. Lint and types passed; node 8,481 passed, 0 failed, 55 skipped; vitest 4,559 passed in 686 files.
+The base branch moved twice after the code was finished, so there are three results. All the failures below were on a busy machine, and each file passes when run alone.
 
-After the rebase on the base branch, which had gained the log level setting: exit 1, for one node test. Lint and types passed; node 8,483 passed, 1 failed, 55 skipped; vitest 4,565 passed in 687 files. The failure is `the folder appears only after success; a second install while one runs is a 409 (#780)` in `test/editor-install.test.ts`, which ran for 35 seconds on a machine busy with other suites. This change touches nothing it uses, and the file passes when run alone.
+On the branch as it stands, rebased over the readable error toasts: lint, types and `tsc` passed, and so did the node tests of the shortcuts, frame keys, copy and editor install (143 passed). The rest of the node suite was not run again. Vitest: 4,579 passed, 6 skipped, 1 failed, and `test/ui/monaco-json.test.tsx` did not load real Monaco within its 10 seconds. The failed test is `a refused terminal's toast opens Settings on workspaces… (#1342)` in `test/ui/App.test.tsx`.
+
+`pnpm test:affected` on the finished code, before any later rebase: exit 0. Lint and types passed; node 8,481 passed, 0 failed, 55 skipped; vitest 4,559 passed in 686 files.
+
+`pnpm test:affected` after the first rebase, over the log level setting: exit 1, for one node test. Lint and types passed; node 8,483 passed, 1 failed, 55 skipped; vitest 4,565 passed in 687 files. The failure is `the folder appears only after success; a second install while one runs is a 409 (#780)` in `test/editor-install.test.ts`, which ran for 35 seconds on a machine busy with other suites. This change touches nothing it uses, and the file passes when run alone.
 
 ## Manual checks
 
