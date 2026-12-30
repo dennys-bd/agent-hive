@@ -93,6 +93,42 @@ export async function deleteActivityOnDisk(
     .catch((err: Error) => log.error(`transcripts #${task.item.id}: ${err.message}`));
 }
 
+/** One deletion of an activity's disk, asked by a route: `name` is what hive.log calls it. */
+export interface DeletionJob { task: Task; live: Activity; force: boolean; name: string }
+
+/** The git of the delete route and of finish (#1393): the mark, the removal, and on a failure the answer. True once git is through, `deleting`
+ * still set for the caller's own event; false when this already answered. */
+export async function runDeletion(deps: TaskRouteDeps, current: LiveView, { task, live, force, name }: DeletionJob, res: Response): Promise<boolean> {
+  const { dispatch, log } = deps;
+  const { config, promptsDir } = current.runtime;
+  const scope = current.state.deleteActivity;
+  const stranded = isStranded(config, live); // #746: its workspace left the Comb
+  // nothing to delete gets past removalRefusal only in a delete activity stage (#236): no git, no transcript, no workspace; the task just moves on
+  const nothing = nothingToDelete(current.state, task, scope);
+  const own = nothing || stranded ? undefined : workspaceOf(config, task, current.state.tasks); // the worktree's repo (#179)
+  if (own && 'status' in own) { refuse(res, own); return false; }
+  await dispatch({ type: 'deletingActivity', activityId: live.id });
+  try {
+    const sessions = sessionsOf(current.state, task.item.itemId);
+    const machine = deps.machineFor(live);
+    const workspace = stranded && !nothing ? await strandedWorkspace(machine, live, task) : own;
+    const prs = recordOf(current.state, live.id)?.prs ?? [];
+    if (workspace) await deleteActivityOnDisk({ workspace, activity: live, task, sessions, prs, branch: branchFor(config, task.item), scope, gitlabHosts: config.gitlabHosts, ...(force ? { force: { promptsDir } } : {}) }, deps);
+    else if (stranded && !nothing) await strandedTranscripts(machine, live, task, sessions, scope, log);
+    return true;
+  } catch (err) {
+    await dispatch({ type: 'activityKept', activityId: live.id });
+    const label = `${name} #${task.item.id}`;
+    if (!force) { res.json({ removed: false, refused: refusalOf(err, log, label) }); return false; }
+    log.error(`${label} forced: ${wordsOf(err)}`);
+    res.status(HTTP_SERVER_ERROR).json({ error: UNEXPECTED }); // #660: the UI toasts its own copy; git's words are in hive.log
+    return false;
+  }
+}
+
+/** Only a literal true forces (#182). */
+export const isForced = (req: Request): boolean => (req.body as { force?: unknown } | undefined)?.force === true;
+
 // The ⋯ menu's delete activity (#182, #210, #573), also posted by the Settings worktree row and `clean up all orphans` (#181). The task is
 // marked deleting before git, so no fill, manual start or delete-activity stage touches it while git runs; the answer drops the mark. Without
 // force it is the delete-activity stage's git (no --force, branch -d), all or nothing: a refusal removes nothing and is an expected answer, 200
@@ -102,7 +138,7 @@ export async function deleteActivityOnDisk(
 // stage's own deletion would (the reducer's activityRemoved, so every caller gets it). The mark lands synchronously inside dispatch, right after
 // the check, so the check and the mark cannot be split by another request.
 export function registerDeleteActivityRoute(app: Express, deps: TaskRouteDeps): void {
-  const { requireLive, dispatch, log } = deps;
+  const { requireLive, dispatch } = deps;
   app.post('/activities/:id/delete', async (req: Request, res: Response) => {
     const current = requireLive(res);
     if (!current) return;
@@ -111,30 +147,8 @@ export function registerDeleteActivityRoute(app: Express, deps: TaskRouteDeps): 
     const { activity: live } = target;
     const task = removalRefusal(current.state, target.task.item.itemId);
     if ('status' in task) return refuse(res, task);
-    const stranded = isStranded(current.runtime.config, live); // #746: its workspace left the Comb; a local one is just forgotten
-    if (live.local && !stranded) return refuse(res, { status: HTTP_CONFLICT, message: LOCAL_MESSAGE }); // #444: no worktree to remove
-    const scope = current.state.deleteActivity;
-    // nothing to delete gets past removalRefusal only in a delete activity stage (#236): no git, no transcript, no workspace; the task just moves on
-    const nothing = nothingToDelete(current.state, task, scope);
-    const own = nothing || stranded ? undefined : workspaceOf(current.runtime.config, task, current.state.tasks); // the worktree's repo (#179)
-    if (own && 'status' in own) return refuse(res, own);
-    const force = (req.body as { force?: unknown } | undefined)?.force === true; // only a literal true forces
-    const { config, promptsDir } = current.runtime;
-    await dispatch({ type: 'deletingActivity', activityId: live.id });
-    try {
-      const sessions = sessionsOf(current.state, task.item.itemId);
-      const machine = deps.machineFor(live);
-      const workspace = stranded && !nothing ? await strandedWorkspace(machine, live, task) : own;
-      if (workspace) await deleteActivityOnDisk({ workspace, activity: live, task, sessions, prs: recordOf(current.state, live.id)?.prs ?? [], branch: branchFor(config, task.item), scope, gitlabHosts: config.gitlabHosts, ...(force ? { force: { promptsDir } } : {}) }, deps);
-      else if (stranded && !nothing) await strandedTranscripts(machine, live, task, sessions, scope, log);
-    } catch (err) {
-      await dispatch({ type: 'activityKept', activityId: live.id });
-      const label = `deleteActivity #${task.item.id}`;
-      if (!force) return void res.json({ removed: false, refused: refusalOf(err, log, label) });
-      log.error(`${label} forced: ${wordsOf(err)}`);
-      res.status(HTTP_SERVER_ERROR).json({ error: UNEXPECTED }); // #660: the UI toasts its own copy; git's words are in hive.log
-      return;
-    }
+    if (live.local && !isStranded(current.runtime.config, live)) return refuse(res, { status: HTTP_CONFLICT, message: LOCAL_MESSAGE }); // #444: no worktree to remove; #746: a stranded local one is just forgotten
+    if (!(await runDeletion(deps, current, { task, live, force: isForced(req), name: 'deleteActivity' }, res))) return;
     await dispatch({ type: 'activityRemoved', activityId: live.id });
     res.json({ removed: true });
   });

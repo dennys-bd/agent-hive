@@ -26,6 +26,7 @@ import { askHandoff, needsHandoff, pendingEnd, withoutPending } from './handoff.
 import { advance, atEnd, clearedRun, dismissError, type EndOf, keepsRun, retry, take, unrouted, withVerdict } from './transit.js';
 import { exitOf, transitionByKey } from './transitions.js';
 import { leaveFlow } from './leave-flow.js';
+import { finishTask } from './finish.js';
 import { beingDeleted, clearedError, deletingOf, continueInPlace, dropActivity, dropWorker, ensureActivity, emptyWorker, takeWorker, releaseWorker, liveWorker, none, occupiedCount, occupy, workerCount, patch, type Reduced, releaseRun, settleEntries, shouldWrite, slugTaken, unmarked, withError, withTask } from './reducer-kit.js';
 import { clearLocalSession, copySession, dropCopiesAtBoot, forgetFailedLocal, forgetUnforked, forgetUnopenedLocal, newLocalSession, openLocalSession, settleCopy, withLocalTurn } from './session-copy.js';
 import { clearSession, renameSession } from './session-clear.js';
@@ -258,6 +259,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'worktreeReady': return worktreeReady(state, event); // no fill: a task with auto off is never a candidate
     case 'moveToStage': return fill(moveToStage(state, event)); // any task with auto that entered a prompt stage may take a free worker (#366, #708)
     case 'leaveFlow': return leaveFlow(state, event.taskId); // #566: frees no worker, so no fill
+    case 'finishTask': return fill(finishTask(state, event.taskId)); // #1393: a freed blocker may let another task start
     case 'approve': { // #1181: a wait's approval settles its condition, and a passed wait may enter an action stage
       const waited = answerWait(state, event.activityId, { kind: 'approve' });
       return waited === undefined ? fill(approve(state, liveTaskId(state, event.activityId), canContinue)) : afterCommands(state, waited); // a held worker goes on in place when canContinue allows (#321); else the fill decides
