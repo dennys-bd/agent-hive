@@ -161,6 +161,9 @@ import { registerViewStateRoutes } from './server-view-state.js';
 import type { DevTools } from './dev-tools.js';
 import { registerDevToolsRoutes } from './server-dev-tools.js';
 import { registerTelemetryRoutes } from './server-telemetry.js';
+import { healthOptions } from './health/options.js';
+import { createSampler, type StartHealthWorker } from './health/sampler.js';
+import { registerHealthRoute } from './server-health.js';
 import { registerUiErrorRoutes } from './server-ui-errors.js';
 import { NO_TELEMETRY, type Telemetry } from './telemetry.js';
 import { registerHoldingsRoute } from './server-holdings.js';
@@ -262,6 +265,7 @@ export interface ServerDeps {
   detected?: Detected;
   devTools?: DevTools; // #937: macOS's Developer Tools permission, built by bootHive for its home. Absent (tests, an embedded server): not supported
   telemetry?: Telemetry; // #761: opt-in telemetry, built by bootHive for its home; the fact log hands it every record, and close() closes it. Absent (tests, an embedded server): blocked
+  healthWorker?: StartHealthWorker; // #975: starts the sampling thread; run.ts injects the real one. Absent (tests, an embedded server): nothing is sampled
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
   benchmarkSeams?: { evaluateRun?: BenchEvaluatorDeps['evaluateRun']; io?: BenchRunnerDeps['io'] }; // #1201: tests hold a run's evaluation or an experiment's loop open
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
@@ -386,6 +390,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   const workerLsp = createWorkerLsp({ home, log }); // #803: one language-server plugin per workspace, for every claude run in it
   const pluginRender = createPluginRender({ home, pluginSource: shippedPlugin, log }); // #316: one plugin folder per workspace, which every agent run of it loads
   const telemetry = deps.telemetry ?? NO_TELEMETRY;
+  // #975: process state like the console's channels; the options are read at each sample, so a Settings save counts at the next one
+  const sampler = createSampler({ home, platform: process.platform, startWorker: deps.healthWorker, options: () => healthOptions(live?.runtime.config), log, now: Date.now });
   const keep = (fact: FactRecord): void => {
     deps.usage?.write(fact);
     telemetry.record(fact);
@@ -1617,6 +1623,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // GET /dev-tools and POST /dev-tools/open (#937): the permission the tour, its tip and Settings › app ask for
   registerDevToolsRoutes(app, { devTools: deps.devTools, log });
   registerTelemetryRoutes(app, { telemetry, log }); // #761: outside requireLive, as the tour asks in setup mode too
+  registerHealthRoute(app, { sampler }); // #975: outside requireLive, as the machine's health needs no config
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
   registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, hive: hiveVariables, log });
@@ -1872,6 +1879,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     pollTimer = setInterval(() => void tick(), POLL_INTERVAL_MS); // no-op until configured
     planLimitsTimer = setInterval(() => void refreshPlanLimits(), PLAN_LIMITS_INTERVAL_MS); // no-op until configured or without the dep
     readLoop?.start(); // #180: a round now, then every POLL_INTERVAL_MS
+    sampler.start(); // #975: in setup mode too; without healthWorker it starts nothing
     return bound;
   }
 
@@ -1903,6 +1911,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     backoffs.close(); // #805: no retry outlives the server
     treeWatch.close(); // #502: no watcher, poll or lease timer outlives the server
     keepAwake.stop(); // #226: no power assertion outlives the server
+    await sampler.stop(); // #975: no sampling thread outlives the server
     await Promise.all([distroInstalls.close(), pool.killAll()]); // #1338: the installs' terminals are outside the pool; children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
     registry.close(); // #945: no distro's helper outlives the Hive; after the kills, as the decision orders
     semaphores?.stop(); // #798: no sweep outlives the server; after the kills, whose exits free permits and could re-arm it
