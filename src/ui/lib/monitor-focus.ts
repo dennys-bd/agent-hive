@@ -3,11 +3,13 @@
 // monitor is the shown view.
 import { useSyncExternalStore } from 'react';
 
-/** inView: the panels' activityKeys in the grid's order. */
-export interface MonitorFocus { inView: readonly string[]; focused?: string; isExpanded: boolean }
+/** inView: the panels' activityKeys in the grid's order. keysRequest: grows each time the user asks for a panel (#964), so the panel's terminal
+ * takes the keyboard then and never on a focus that moved by itself. */
+export interface MonitorFocus { inView: readonly string[]; focused?: string; isExpanded: boolean; keysRequest: number }
 
-const NONE: MonitorFocus = { inView: [], isExpanded: false };
+const NONE: MonitorFocus = { inView: [], isExpanded: false, keysRequest: 0 };
 let current: MonitorFocus = NONE;
+let isRequested = false; // the last request is still to be taken
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
@@ -18,17 +20,28 @@ function set(next: MonitorFocus): void {
   for (const listener of listeners) listener();
 }
 
-/** The grid's list, its only writer. The focus settles here, on the write, so undoing a filter does not make it jump back. */
+/** The grid's list, its only writer. The focus settles here, on the write, so undoing a filter does not make it jump back. A focus that moves
+ * here was not asked for: a request not taken yet goes with the panel that left (#964). */
 export function setPanelsInView(keys: readonly string[]): void {
   if (keys.length === current.inView.length && keys.every((key, i) => key === current.inView[i])) return;
   const isKept = current.focused !== undefined && keys.includes(current.focused);
-  set({ inView: [...keys], focused: isKept ? current.focused : keys.at(0), isExpanded: isKept && current.isExpanded });
+  if (!isKept) isRequested = false;
+  set({ ...current, inView: [...keys], focused: isKept ? current.focused : keys.at(0), isExpanded: isKept && current.isExpanded });
 }
 
-/** The expansion stays as it is: it follows the focus. A panel out of view cannot take it. */
+/** The user asks for a panel: the focus, and the keyboard with it, also on the panel already focused, so its key brings the keyboard back from a
+ * sidebar (#964). The expansion stays as it is: it follows the focus. A panel out of view cannot take it. */
 export function focusPanel(key: string): void {
-  if (key === current.focused || !current.inView.includes(key)) return;
-  set({ ...current, focused: key });
+  if (!current.inView.includes(key)) return;
+  isRequested = true;
+  set({ ...current, focused: key, keysRequest: current.keysRequest + 1 });
+}
+
+/** True once per request, for the focused panel (#964): whoever gets it takes the DOM focus. */
+export function takeKeys(key: string): boolean {
+  if (!isRequested || key !== current.focused) return false;
+  isRequested = false;
+  return true;
 }
 
 export function setExpanded(isOn: boolean): void {
@@ -42,4 +55,5 @@ export const useMonitorFocus = (): MonitorFocus => useSyncExternalStore(subscrib
 /** Tests only: no panel in view. */
 export function resetMonitorFocus(): void {
   current = NONE;
+  isRequested = false;
 }
