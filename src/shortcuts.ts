@@ -117,9 +117,10 @@ export function effectiveBindings(shortcuts: Shortcuts, isMac: boolean): Binding
 
 // Two keys meet when one can fire where the other acts (#585): the same scope, or either one global. The flow's keys act only with the flow
 // shown and an activity's only with one shown, so Alt+1–9 can be both. The files tree sits inside the activities view, so its keys meet the
-// activities' too (#818), never the flow's.
-const isFilesAndActivities = (a: ShortcutScope, b: ShortcutScope): boolean => (a === 'files' && b === 'activities') || (a === 'activities' && b === 'files');
-const scopesMeet = (a: ShortcutScope, b: ShortcutScope): boolean => a === b || a === 'global' || b === 'global' || isFilesAndActivities(a, b);
+// activities' too (#818), never the flow's. A markdown editor sits in the activities and in the plugins view, so its keys meet both
+const NESTED_SCOPES: readonly (readonly [ShortcutScope, ShortcutScope])[] = [['files', 'activities'], ['markdown', 'activities'], ['markdown', 'plugins']];
+const isNested = (a: ShortcutScope, b: ShortcutScope): boolean => NESTED_SCOPES.some(([inner, outer]) => (a === inner && b === outer) || (a === outer && b === inner));
+const scopesMeet = (a: ShortcutScope, b: ShortcutScope): boolean => a === b || a === 'global' || b === 'global' || isNested(a, b);
 
 interface Held { binding: string; scope: ShortcutScope; id?: OperationId }
 

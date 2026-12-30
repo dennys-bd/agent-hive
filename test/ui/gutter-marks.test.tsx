@@ -102,3 +102,26 @@ test('reverting right after typing recomputes first, so the revert lands on the 
   fireEvent.click(screen.getByRole('button', { name: 'reverter este trecho' }));
   expect(push.mock.calls[0][1]).toEqual([{ range: { startLineNumber: 3, startColumn: 1, endLineNumber: 4, endColumn: 1 }, text: 'b\n' }]);
 });
+
+test('on a changed line with a fold control, a click on the control opens no peek and one on the bar does', async () => {
+  const { view } = attached(CHANGED);
+  await vi.waitFor(() => expect(view.decorations).toHaveLength(3));
+  view.clickGutter(2, { offsetX: 4, hasFoldControl: true });
+  expect(view.shownZones()).toEqual([]);
+  view.clickGutter(2, { offsetX: 3, hasFoldControl: true });
+  expect(view.shownZones()).toHaveLength(1);
+});
+
+test('on a changed line with no fold control the whole column opens the peek', async () => {
+  const { view } = attached(CHANGED);
+  await vi.waitFor(() => expect(view.decorations).toHaveLength(3));
+  view.clickGutter(2, { offsetX: 9 });
+  expect(view.shownZones()).toHaveLength(1);
+});
+
+test('a click on a line with no decoration opens the peek, another line\'s fold control notwithstanding', async () => {
+  const { view } = attached(CHANGED);
+  await vi.waitFor(() => expect(view.decorations).toHaveLength(3));
+  view.clickGutter(2, { offsetX: 9, isBare: true });
+  expect(view.shownZones()).toHaveLength(1);
+});

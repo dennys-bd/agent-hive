@@ -65,7 +65,7 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
     agentTiers: body.agentTiers ?? current?.agentTiers ?? DEFAULT_CONFIG.agentTiers, // #1129: the same rule as agentModels
     agentArgs: body.agentArgs ?? current?.agentArgs ?? DEFAULT_CONFIG.agentArgs, // the form always sends it (#924); an API caller that omits it keeps the saved lists
     branch: body.branch ?? current?.branch, // the form always sends it (empty field = key absent); an API caller that omits it keeps the current template
-    logLevel: current?.logLevel, // never in the body: the file is the switch
+    logLevel: body.logLevel ?? current?.logLevel, // the form always sends it; an API caller that omits it keeps the saved one
     budget: body.budget ?? current?.budget,
     usageRules: body.usageRules ?? renamedRules(current?.usageRules, stageRenames),
     language: body.language ?? current?.language, // the form always sends it; an API caller that omits it keeps the saved one

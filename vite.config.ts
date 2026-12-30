@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { toastOrigin } from './scripts/toast-origin.mjs';
 
 // Dev only: `pnpm dev` serves src/ui with HMR and forwards the API to a Hive already running (run:headless or hive).
 const API_ROUTES = ['/events', '/setup', '/ptys', '/tasks', '/config', '/signal', '/board', '/api'];
@@ -11,7 +12,7 @@ const page = (name: string): string => fileURLToPath(new URL(`./src/ui/${name}`,
 export default defineConfig({
   root: 'src/ui',
   base: './', // #1321: the start failure page loads from disk, where /assets/… is the disk's root
-  plugins: [react(), tailwindcss()],
+  plugins: [toastOrigin(), react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src/ui', import.meta.url)) } },
   // Two pages: the dashboard (#552), which a detached window loads too, in window mode (?window=…), and the start failure window's (#1321).
   // They land under dist/src/ui, where express.static serves the first; tsc writes i18n.js, highlight.js and lib/*.js in the same dir

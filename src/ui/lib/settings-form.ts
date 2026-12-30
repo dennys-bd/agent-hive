@@ -5,7 +5,7 @@ import { createInProblem } from '../../create-in.js';
 import { branchProblem, COMB_PREFIX, HIVE_SOURCE, DEFAULT_PREFIX, WORKSPACE_NAME, workspaceNameFor, isReservedSource } from '../../tasks.js';
 import { shortcutDef } from '../../shortcut-registry.js';
 import { collisions } from '../../shortcuts.js';
-import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
+import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type LogLevel, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
 import { type MessageKey, t } from '../i18n.js';
 import { type ClickupDraft, clickupDraft, clickupProblem, EMPTY_CLICKUP, nestedProblem } from './settings-clickup.js';
@@ -81,6 +81,7 @@ export interface SettingsDraft {
   trustedDomains: string[]; // the chips (#404, #513), normalized as added
   gitlabHosts: string[]; // the GitLab host chips (#1044), normalized as added; gitlab.com never among them
   consoleLines: string; // the Limits tab's field as typed (#353)
+  logLevel: LogLevel; // the log card's choice, edited on app
   shortcuts: Shortcuts; // only the user's changes, as the config holds them (#449): the atalhos tab edits the map itself
   accounts: AccountsDraft; // #964: one name per provider, '' = the machine's login, edited on execution
 }
@@ -160,6 +161,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
     approvalMinutes: String(config?.approvalMinutes ?? APPROVAL_MINUTES_DEFAULT), // 10 on a new form (#268); the parser still requires the key
     rateLimitWaitMinutes: String(config?.rateLimitWaitMinutes ?? RATE_LIMIT_WAIT_DEFAULT), // 300 on a new form (#805); the parser still requires the key
     consoleLines: String(config?.consoleLines ?? CONSOLE_LINES_DEFAULT), // 5000 on a new form (#353); the parser still requires the key
+    logLevel: config?.logLevel ?? 'info', // the parser's default (DEFAULT_CONFIG), which lives beside node imports the bundle cannot load
     showGithubQuota: config?.showGithubQuota ?? false, // off on a new form; the parser still requires the key
     closeSessionTab: config?.closeSessionTab ?? CLOSE_TAB_DEFAULTS.closeSessionTab, // keep on a new form (#614); the parser still requires the key
     closeStageTab: config?.closeStageTab ?? CLOSE_TAB_DEFAULTS.closeStageTab, // #614: the parser still requires the key
@@ -379,6 +381,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     trustedDomains: draft.trustedDomains, // always sent (#404), [] included: an emptied field un-trusts everything
     gitlabHosts: draft.gitlabHosts, // always sent (#1044), [] included: an emptied field leaves gitlab.com alone
     consoleLines: Number(draft.consoleLines.trim()), // always sent (#353); validateSettings ran first
+    logLevel: draft.logLevel, // always sent
     shortcuts: draft.shortcuts, // always sent (#449), {} included: Restaurar todos must reach the file
     accounts: accountsFrom(draft.accounts), // always sent (#964), {} included: choosing the machine's login drops the member
   };

@@ -33,6 +33,7 @@ const en = {
   'rail.settings': 'settings',
   'rail.report': 'report a problem', // #736: above the shortcut map
   'report.action': 'report…', // #736: every error toast's action
+  'toast.copyFailed': 'could not copy', // the mark on an error toast's copy button: a toast about a toast could loop
   'report.title': 'Report a problem',
   'report.context': 'becomes an issue in {repo}. you see and edit everything before it leaves.',
   'report.type': 'type',
@@ -1017,6 +1018,7 @@ const en = {
   'problems.empty': 'No problems in the activity', 'problems.emptyAll': 'No problems in the activities', 'problems.emptySources': '{sources} found nothing',
   'problems.running': '{checker} running · results from {time}', 'problems.runningFirst': '{checker} running', 'problems.failed': '{checker} failed',
   'preview.title': 'Preview', 'preview.tab': '{label} · Preview {name}',
+  'preview.fold': 'fold section', 'preview.unfold': 'unfold section',
   'operation.markdownPreview': 'Markdown: Open Preview',
   'operation.openChanges': 'Git: Open Changes',
   'preview.alert.note': 'Note', 'preview.alert.tip': 'Tip', 'preview.alert.important': 'Important', 'preview.alert.warning': 'Warning', 'preview.alert.caution': 'Caution',
@@ -1360,6 +1362,10 @@ const en = {
   'limits.github.none': 'no reading yet: the first GitHub source poll brings it',
   'settings.consoleLines': 'lines per channel',
   'settings.consoleLines.hint': 'in the console · 100 to 100,000; the oldest go first',
+  'settings.logLevel': 'log level',
+  'settings.logLevel.warn': 'writes only refusals and failures to hive.log',
+  'settings.logLevel.info': 'also writes what the Hive did',
+  'settings.logLevel.debug': 'also writes what the Hive received (debug), never a response or a token', // (debug): the search's word for the field
   'settings.rules.effect': 'consequence',
   'settings.rules.effect.maxWorkers': 'limit workers to',
   'settings.rules.effect.signal': 'set the signal to',
@@ -1461,6 +1467,7 @@ const en = {
   'settings.semaphores.foot.after': '; the same line can be in a semaphore in one workspace and in none in another · semaphores never compete with each other',
   'settings.group.appearance': 'appearance',
   'settings.group.terminal': 'terminal',
+  'settings.group.log': 'log',
   'settings.group.window': 'window and menu bar',
   'settings.group.window.windows': 'window and notification area', 'settings.group.window.linux': 'window and system tray', // #649
   'settings.group.orphans': 'worktrees',
@@ -2744,6 +2751,8 @@ const en = {
   'shortcuts.searchWholeWord': 'whole word',
   'shortcuts.searchRegex': 'regex',
   'shortcuts.searchReplaceAll': 'replace all',
+  'shortcuts.foldAll': 'fold all sections',
+  'shortcuts.unfoldAll': 'unfold all sections',
   'shortcuts.viewFlow': 'go to tasks', // #533
   'shortcuts.viewPlugins': 'go to plugins', // #313
   'shortcuts.viewBenchmark': 'go to benchmark', // #458
@@ -2843,6 +2852,7 @@ const en = {
   'shortcuts.scope.activities': 'activities',
   'shortcuts.scope.files': 'files tree',
   'shortcuts.scope.search': 'search pane',
+  'shortcuts.scope.markdown': 'markdown',
   'shortcuts.scope.flow': 'tasks',
   'shortcuts.scope.plugins': 'plugins',
   'shortcuts.scope.benchmark': 'benchmark', // #458
@@ -4469,6 +4479,7 @@ const pt: Record<MessageKey, string> = {
   'rail.settings': 'configurações',
   'rail.report': 'reportar problema',
   'report.action': 'reportar…',
+  'toast.copyFailed': 'não foi possível copiar',
   'report.title': 'Reportar problema',
   'report.context': 'vira uma issue em {repo}. você vê e edita tudo antes de sair.',
   'report.type': 'tipo',
@@ -5449,6 +5460,7 @@ const pt: Record<MessageKey, string> = {
   'problems.empty': 'Nenhum problema na atividade', 'problems.emptyAll': 'Nenhum problema nas atividades', 'problems.emptySources': '{sources} não acusaram nada',
   'problems.running': '{checker} executando · resultados de {time}', 'problems.runningFirst': '{checker} executando', 'problems.failed': '{checker} falhou',
   'preview.title': 'Preview', 'preview.tab': '{label} · Preview {name}',
+  'preview.fold': 'recolher seção', 'preview.unfold': 'expandir seção',
   'operation.markdownPreview': 'Markdown: Abrir Preview',
   'operation.openChanges': 'Git: Abrir Alterações',
   'preview.alert.note': 'Nota', 'preview.alert.tip': 'Dica', 'preview.alert.important': 'Importante', 'preview.alert.warning': 'Atenção', 'preview.alert.caution': 'Cuidado',
@@ -5788,6 +5800,10 @@ const pt: Record<MessageKey, string> = {
   'limits.github.none': 'nenhuma leitura ainda: a primeira leitura de uma source do GitHub traz a quota',
   'settings.consoleLines': 'linhas por canal',
   'settings.consoleLines.hint': 'no console · 100 a 100.000; as mais antigas saem primeiro',
+  'settings.logLevel': 'nível do log',
+  'settings.logLevel.warn': 'grava no hive.log só recusas e falhas',
+  'settings.logLevel.info': 'grava também o que o Hive fez',
+  'settings.logLevel.debug': 'grava também o que o Hive recebeu (debug), nunca uma resposta nem um token',
   'settings.rules.effect': 'consequência',
   'settings.rules.effect.maxWorkers': 'limitar workers a',
   'settings.rules.effect.signal': 'mudar o sinal para',
@@ -5889,6 +5905,7 @@ const pt: Record<MessageKey, string> = {
   'settings.semaphores.foot.after': '; a mesma linha pode estar num revezamento em um workspace e em nenhum em outro · revezamentos não disputam entre si',
   'settings.group.appearance': 'aparência',
   'settings.group.terminal': 'terminal',
+  'settings.group.log': 'log',
   'settings.group.window': 'janela e barra de menu',
   'settings.group.window.windows': 'janela e área de notificação', 'settings.group.window.linux': 'janela e bandeja do sistema',
   'settings.group.orphans': 'worktrees',
@@ -7165,6 +7182,8 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchWholeWord': 'palavra inteira',
   'shortcuts.searchRegex': 'regex',
   'shortcuts.searchReplaceAll': 'substituir tudo',
+  'shortcuts.foldAll': 'recolher todas as seções',
+  'shortcuts.unfoldAll': 'expandir todas as seções',
   'shortcuts.viewFlow': 'ir para tarefas',
   'shortcuts.viewPlugins': 'ir para plugins', // #313
   'shortcuts.viewBenchmark': 'ir para benchmark', // #458
@@ -7264,6 +7283,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.scope.activities': 'atividades',
   'shortcuts.scope.files': 'árvore de arquivos',
   'shortcuts.scope.search': 'busca',
+  'shortcuts.scope.markdown': 'markdown',
   'shortcuts.scope.flow': 'tarefas',
   'shortcuts.scope.plugins': 'plugins',
   'shortcuts.scope.benchmark': 'benchmark', // #458

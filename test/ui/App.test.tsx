@@ -451,8 +451,9 @@ test('a refused terminal\'s toast opens Settings on workspaces, also over an ope
   currentState = state([], worker());
   render(<App />);
   const refuse = (): void => { act(() => runRefusalToast(Object.assign(new Error('o terminal local precisa do Git for Windows: https://gitforwindows.org'), { code: 'machine_needs' }))); };
+  const SLOW_FIND_MS = 4000; // a role lookup over the whole app takes half of the default second on an idle machine, and more than it on a CI runner
   // fireEvent: once the focused element was removed, jsdom gives the next focus the document as relatedTarget, which sonner then tries to focus; a browser gives null
-  const follow = async (): Promise<void> => { fireEvent.click(await screen.findByRole('button', { name: 'instalar em configurações › workspaces' })); };
+  const follow = async (): Promise<void> => { fireEvent.click(await screen.findByRole('button', { name: 'instalar em configurações › workspaces' }, { timeout: SLOW_FIND_MS })); };
   refuse();
   await follow();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('workspaces');

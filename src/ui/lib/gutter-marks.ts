@@ -8,6 +8,14 @@ import { type LineChange, lineChanges } from '@/lib/line-changes';
 
 const RECOMPUTE_MS = 300; // after the last edit: a recompute runs once typing pauses, not on every key; a large file's diff is capped by MAX_COMPUTATION_MS
 const MARK_CLASS: Record<LineChange['kind'], string> = { add: 'hive-change-add', modify: 'hive-change-modify', delete: 'hive-change-delete' };
+const FOLD_CLICK_PX = 4; // from here into the column Monaco's folding takes the click (contrib/folding/browser/folding.js)
+
+// Whether a click in the marks' column is on its line's fold control, which shares it: that one folds and opens no peek
+function isFoldClick({ element, detail }: Pick<editor.IMouseTargetMargin, 'element' | 'detail'>): boolean {
+  const row = element?.closest('.cldr')?.parentElement; // an undecorated line's own row is the target: its parent holds every line
+  if (!element || !row || detail.offsetX - element.offsetLeft < FOLD_CLICK_PX) return false;
+  return row.querySelector('[class*="codicon-folding-"]') !== null;
+}
 
 /** The file the marks compare (#668): its activity and path, the file-base store's key. */
 export interface MarkedFile { activityId: string; path: string }
@@ -62,8 +70,9 @@ export function attachGutterMarks(monaco: PeekMonaco, view: editor.IStandaloneCo
     timer = undefined;
     recompute();
   };
-  const clicks = view.onMouseDown((event) => {
-    const index = event.target.type === monaco.editor.MouseTargetType.GUTTER_LINE_DECORATIONS ? changeAt(changes, event.target.position?.lineNumber ?? 0, lineCount()) : -1;
+  const clicks = view.onMouseDown(({ target }) => {
+    if (target.type !== monaco.editor.MouseTargetType.GUTTER_LINE_DECORATIONS || isFoldClick(target)) return;
+    const index = changeAt(changes, target.position.lineNumber, lineCount());
     if (index === -1 || shownBase === undefined) return;
     peek?.close();
     peek = openPeek(monaco, view, { changes, index, baseText: shownBase, flush }, () => { peek = undefined; });

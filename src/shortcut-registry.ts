@@ -4,8 +4,8 @@ import type { OperationId } from './types.js';
 import type { MessageKey } from './ui/i18n.js';
 
 /** Where a key acts (#585), the atalhos section's cards in order: everywhere, with an activity shown, with the focus in the files tree (#818), with the focus in the busca pane (#868),
- * with the flow shown, with the plugins view shown (#313), with the benchmark view shown (#458), in a dialog, on the Settings page (#689). */
-export const SHORTCUT_SCOPES = ['global', 'activities', 'files', 'search', 'flow', 'plugins', 'benchmark', 'dialogs', 'settings'] as const;
+ * with the focus in a markdown editor or a preview's group, with the flow shown, with the plugins view shown (#313), with the benchmark view shown (#458), in a dialog, on the Settings page (#689). */
+export const SHORTCUT_SCOPES = ['global', 'activities', 'files', 'search', 'markdown', 'flow', 'plugins', 'benchmark', 'dialogs', 'settings'] as const;
 export type ShortcutScope = (typeof SHORTCUT_SCOPES)[number];
 
 /** A default per platform (#585): macOS's, and the one Linux and Windows share, where Ctrl alone would take a key the terminal reads. null:
@@ -109,6 +109,9 @@ export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   row('searchWholeWord', { mac: 'CmdOrCtrl+Alt+W', other: 'Alt+W' }, 'search'),
   row('searchRegex', { mac: 'CmdOrCtrl+Alt+R', other: 'Alt+R' }, 'search'),
   row('searchReplaceAll', both('CmdOrCtrl+Alt+Enter'), 'search'),
+  // Beside Monaco's own fold keys. Its fold-all chords start with ⌘K, which on macOS is `clear` here and never reaches it; off macOS a plain Ctrl+Alt is AltGr
+  row('foldAll', both('CmdOrCtrl+Alt+Shift+['), 'markdown'),
+  row('unfoldAll', both('CmdOrCtrl+Alt+Shift+]'), 'markdown'),
   row('searchTasks', both('CmdOrCtrl+F'), 'flow'),
   fixed('moveFocus', 'flow', same(['Up', 'Down', 'Left', 'Right'])),
   fixed('openDetails', 'flow', same(['Enter'])),

@@ -51,3 +51,14 @@ test('POST /report never asks the run-mode gate: a read sent as a POST for its b
   expect(written).not.toHaveBeenCalled();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
+
+test('POST /ui-errors never asks the run-mode gate: the page reports a toast, the user did nothing', async () => {
+  vi.stubGlobal('fetch', fetchMock);
+  const ask = vi.fn(async () => undefined);
+  const written = vi.fn();
+  setWriteGate({ ask, written });
+  await sendJson('POST', '/ui-errors', {});
+  expect(ask).not.toHaveBeenCalled();
+  expect(written).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

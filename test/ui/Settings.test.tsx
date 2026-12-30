@@ -588,6 +588,19 @@ test('the general tab: the close select offers menu bar and quit, and the save s
   expect(order).toEqual(['viewer', 'saved']);
 });
 
+test('the log level chosen in app goes out with the save', async () => {
+  const user = userEvent.setup();
+  const onSaved = vi.fn(async () => undefined);
+  render(<Settings info={info} onSaved={onSaved} />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/settings/source-columns?type=github&owner=acme&number=1&auth=cli'));
+  await open(user, 'app');
+  await user.click(screen.getByRole('radio', { name: 'debug' }));
+  await user.click(screen.getByRole('button', { name: t('settings.save') }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  const [, init] = fetchMock.mock.calls.find(([url]) => url === '/settings')!;
+  expect(JSON.parse(String(init?.body)).logLevel).toBe('debug');
+});
+
 test('the general tab: what deleting an activity forgets besides its worktree, branch and terminals (#236, #573); the transcripts need the sessions, so they are greyed and turned off with them; the scope reaches POST /settings', async () => {
   const user = userEvent.setup();
   const onSaved = vi.fn();

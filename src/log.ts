@@ -6,11 +6,9 @@ import { activityOf, activityOfWorker, isLocalActivityId, localWorkspaceOf, task
 import { localSessionsOf } from './local-sessions.js';
 import { prNumber } from './pull-requests.js';
 import { flatten } from './flows.js';
-import type { BenchmarkEvent, Stage, Effect, HiveEvent, Worker, State } from './types.js';
+import type { BenchmarkEvent, Stage, Effect, HiveEvent, LogLevel, Worker, State } from './types.js';
 
-export type LogLevel = 'warn' | 'info' | 'debug'; // the threshold logLevel sets (#742: warn added)
 export type RecordLevel = 'error' | LogLevel; // what a line or a record carries: error passes every threshold
-export const LOG_LEVELS: readonly LogLevel[] = ['warn', 'info', 'debug'];
 export const LOG_FILE = 'hive.log';
 export const LOG_MAX_BYTES = 5 * 1024 * 1024;
 export const LOG_GENERATIONS = 5; // <file>.1 (newest) to <file>.5 (oldest), hive.log's and facts.jsonl's alike (#93): about 7 weeks of facts.jsonl

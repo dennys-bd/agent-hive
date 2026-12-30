@@ -1,6 +1,6 @@
 import 'katex/dist/katex.min.css';
 import { InfoIcon, LightbulbIcon, type LucideIcon, MessageSquareWarningIcon, OctagonAlertIcon, TriangleAlertIcon } from 'lucide-react';
-import { type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
+import { type ComponentProps, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
 import Markdown, { type Components, type ExtraProps, type Options } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
@@ -10,9 +10,11 @@ import remarkGemoji from 'remark-gemoji';
 import remarkGfm from 'remark-gfm';
 import remarkGithub from 'remark-github';
 import remarkMath from 'remark-math';
+import { FoldHeading, type HeadingTag } from '@/components/FoldHeading';
 import { MermaidDiagram } from '@/components/MermaidDiagram';
 import { type MessageKey, t } from '@/i18n';
 import { isExternalHref } from '@/lib/doc-links';
+import { rehypeFold } from '@/lib/rehype-fold';
 import { ALERT_KINDS, type AlertKind, isAlertKind, remarkAlerts } from '@/lib/remark-alerts';
 
 type Plugins = NonNullable<Options['remarkPlugins']>;
@@ -64,10 +66,10 @@ const PROSE = [
 
 // An alert (#697): its icon and title in muted-foreground over its body, inside a neutral border. GitHub colours each kind; the design system
 // keeps colour for status
-function AlertAside({ kind, children }: { kind: AlertKind; children: ReactNode }) {
+function AlertAside({ kind, hidden, children }: { kind: AlertKind; hidden?: boolean; children: ReactNode }) {
   const { Icon, title } = ALERT[kind];
   return (
-    <aside data-alert={kind} className="flex flex-col gap-1 rounded-md border px-3 py-2">
+    <aside data-alert={kind} hidden={hidden} className="flex flex-col gap-1 rounded-md border px-3 py-2">
       <p className="flex items-center gap-1.5 font-medium text-muted-foreground"><Icon aria-hidden="true" className="size-4" />{t(title)}</p>
       {children}
     </aside>
@@ -84,38 +86,42 @@ function mermaidCode(pre: HastElement | undefined): string | undefined {
 }
 
 // Links (#697): http(s) and mailto open outside, as IssueMarkdown's do; any other (an anchor, a file) goes to the preview's onLink. An aside
-// remark-alerts marked draws as its alert, a mermaid block as its diagram
-function componentsFor(onLink: (href: string) => void): Components {
+// remark-alerts marked draws as its alert, a mermaid block as its diagram, a heading with its fold toggle. The ones that draw their own
+// element pass `hidden` on: rehype-fold hides a closed section with it
+function componentsFor(onLink: (href: string) => void, onToggleFold: (id: string) => void): Components {
+  const heading = (tag: HeadingTag) => (props: ComponentProps<'h1'> & ExtraProps) => <FoldHeading {...props} tag={tag} onToggleFold={onToggleFold} />;
   return {
+    h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4'), h5: heading('h5'), h6: heading('h6'),
     a: ({ node: _node, href, children, ...props }) => (href !== undefined && isExternalHref(href)
       ? <a {...props} href={href} target="_blank" rel="noreferrer">{children}</a>
       // auxclick: a middle click would otherwise open the file's or the anchor's URL in a new window of the Electron shell
       : <a {...props} href={href} onAuxClick={(event) => event.preventDefault()} onClick={(event) => { event.preventDefault(); if (href !== undefined) onLink(href); }}>{children}</a>),
     aside: ({ node, children, ...props }) => {
       const kind = node?.properties.dataAlert;
-      return isAlertKind(kind) ? <AlertAside kind={kind}>{children}</AlertAside> : <aside {...props}>{children}</aside>;
+      return isAlertKind(kind) ? <AlertAside kind={kind} hidden={props.hidden}>{children}</AlertAside> : <aside {...props}>{children}</aside>;
     },
     pre: ({ node, children, ...props }) => {
       const code = mermaidCode(node);
-      return code === undefined ? <pre {...props}>{children}</pre> : <MermaidDiagram code={code} />;
+      return code === undefined ? <pre {...props}>{children}</pre> : <MermaidDiagram code={code} hidden={props.hidden} />;
     },
   };
 }
 
-/** repository: the task's `owner/name` (item.facets.repository), for its #N and @user links; undefined, they stay text. */
-export interface DocMarkdownProps { text: string; repository?: string; onLink(href: string): void }
+/** repository: the task's `owner/name` (item.facets.repository), for its #N and @user links; undefined, they stay text. folded: the ids of
+ * the headings whose section is hidden; onToggleFold: a click on a heading's toggle. */
+export interface DocMarkdownProps { text: string; repository?: string; folded: ReadonlySet<string>; onLink(href: string): void; onToggleFold(id: string): void }
 
 /** A markdown document from the disk, rendered as GitHub renders it (#697): the preview pane's body. IssueMarkdown stays as it is: an issue
  * body keeps raw HTML off. */
-export function DocMarkdown({ text, repository, onLink }: DocMarkdownProps) {
+export function DocMarkdown({ text, repository, folded, onLink, onToggleFold }: DocMarkdownProps) {
   // Built once (#906): a new components object each render gives react-markdown new component types, and React mounts every diagram
-  // again, its code back in its place until mermaid draws it; the links read the latest onLink instead
-  const latestOnLink = useRef(onLink);
-  useLayoutEffect(() => { latestOnLink.current = onLink; });
-  const components = useMemo(() => componentsFor((href) => latestOnLink.current(href)), []);
+  // again, its code back in its place until mermaid draws it; the links and the toggles read the latest callbacks instead
+  const latest = useRef({ onLink, onToggleFold });
+  useLayoutEffect(() => { latest.current = { onLink, onToggleFold }; });
+  const components = useMemo(() => componentsFor((href) => latest.current.onLink(href), (id) => latest.current.onToggleFold(id)), []);
   return (
     <div className={PROSE}>
-      <Markdown remarkPlugins={remarkFor(repository)} rehypePlugins={REHYPE} components={components}>{text}</Markdown>
+      <Markdown remarkPlugins={remarkFor(repository)} rehypePlugins={[...REHYPE, [rehypeFold, { folded }]]} components={components}>{text}</Markdown>
     </div>
   );
 }

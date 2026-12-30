@@ -38,7 +38,7 @@ const cachedDrawing = (key: string): Drawn => {
 
 /** A ```mermaid block as its diagram (#697), drawn again when its code or the app's theme changes, the previous drawing kept meanwhile
  * (#906). Before its first drawing, the code block; on a parse error, the code block and the message. */
-export function MermaidDiagram({ code }: { code: string }) {
+export function MermaidDiagram({ code, hidden }: { code: string; hidden?: boolean }) {
   const id = `mermaid-${useId().replace(/[^\w-]/g, '')}`; // mermaid takes it as a CSS id: useId's colons and guillemets go
   const theme = useSyncExternalStore(subscribeTheme, themeNow);
   const host = useRef<HTMLDivElement>(null);
@@ -65,9 +65,9 @@ export function MermaidDiagram({ code }: { code: string }) {
   useLayoutEffect(() => {
     if (drawn.status === 'ready' && host.current !== null) host.current.innerHTML = drawn.svg;
   }, [drawn]);
-  if (drawn.status === 'ready') return <div ref={host} data-mermaid="" className="flex justify-center overflow-auto py-2" />;
+  if (drawn.status === 'ready') return <div ref={host} hidden={hidden} data-mermaid="" className="flex justify-center overflow-auto py-2" />;
   return (
-    <div className="flex flex-col gap-1">
+    <div hidden={hidden} className="flex flex-col gap-1">
       <pre><code className="language-mermaid">{code}</code></pre>
       {drawn.status === 'error' && <p role="alert" className="text-muted-foreground text-xs">{drawn.message}</p>}
     </div>

@@ -132,3 +132,9 @@ test('forwardFrameKeys reads the shortcuts at each key: a Settings save reaches 
   shortcuts = { toggleLeft: null };
   assert.equal(press(inputOf('CmdOrCtrl+Shift+B', false)), false);
 });
+
+test('a frame keeps the markdown scope\'s fold keys: they mean nothing outside a markdown view', () => {
+  for (const isMac of PLATFORMS) {
+    for (const binding of ['CmdOrCtrl+Alt+Shift+[', 'CmdOrCtrl+Alt+Shift+]']) assert.equal(forwards(binding, isMac), false, binding);
+  }
+});

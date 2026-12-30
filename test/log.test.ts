@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createAppender, createLogger, describeChanges, describeEffect, describeEvent, generations, LOG_FILE, LOG_GENERATIONS, LOG_LEVELS, MESSAGE_MAX, passes, shortId } from '../src/log.js';
+import { createAppender, createLogger, describeChanges, describeEffect, describeEvent, generations, LOG_FILE, LOG_GENERATIONS, MESSAGE_MAX, passes, shortId } from '../src/log.js';
 import { initialState } from '../src/orchestrator.js';
 import { localActivityId } from '../src/activities.js';
 import { activityIdOf, withLocal, withWork, type WithWork } from './fixtures/work.js';
-import { SIGNALS_DEFAULTS, type Activity, type Checkpoint, type HookPayload, type Task, type Stage, type Worker, type State, type Item } from '../src/types.js';
+import { LOG_LEVELS, SIGNALS_DEFAULTS, type Activity, type Checkpoint, type HookPayload, type Task, type Stage, type Worker, type State, type Item } from '../src/types.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
 

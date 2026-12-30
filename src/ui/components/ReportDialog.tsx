@@ -34,12 +34,13 @@ function useReportRead(prefill: ReportPrefill | undefined): ReportAttachments | 
   return attachments;
 }
 
-// decision 13: a refusal toasts with no report action, since the toast must not offer to report its own failure, and rejects so the dialog stays
+// decision 13: a refusal toasts with no report action, since the toast must not offer to report its own failure, and no copy button, since the
+// clipboard just refused; it rejects so the dialog stays
 async function copyReport(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
   } catch (err) {
-    toast.error(t('report.copyFailed'), { action: null });
+    toast.error(t('report.copyFailed'), { action: null, cancel: null });
     throw err;
   }
 }

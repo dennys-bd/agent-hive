@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { createAppender, generations, type Logger, type LoggerOptions, type LogLevel, passes, type RecordLevel, shortId, UNSAFE_CHARS } from './log.js';
-import type { AgentId, MemoryKind, MemoryRefusalCode, Signal } from './types.js';
+import { createAppender, generations, type Logger, type LoggerOptions, passes, type RecordLevel, shortId, UNSAFE_CHARS } from './log.js';
+import type { AgentId, LogLevel, MemoryKind, MemoryRefusalCode, Signal } from './types.js';
 
 // facts.jsonl (#742): the fact log, one JSON object per line beside hive.log, for statistics over the Hive's facts. Never a prompt, an output, a title, a
 // path, a link, an account or a token: a user's or an agent's text only as its length and the head of its sha256.

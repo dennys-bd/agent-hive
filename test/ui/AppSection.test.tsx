@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { AppSection, searchEntries } from '@/components/settings/AppSection';
 import { setLanguage, t } from '@/i18n';
 import { draftFrom } from '@/lib/settings-form';
-import { settingAnchor } from '@/lib/settings-search';
+import { searchSettings, settingAnchor } from '@/lib/settings-search';
 
 beforeEach(() => setLanguage('pt'));
 
@@ -150,4 +150,29 @@ test('the sidebars per view card: left and right off with the right tab on in a 
   const tab = within(card).getByRole('switch', { name: t('settings.sidebarsPerView.rightTab') });
   expect(tab).toBeDisabled();
   expect(tab).toHaveAttribute('aria-checked', 'true');
+});
+
+test('the log card is there with and without the tours card, after it, and a choice patches the draft\'s level', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const draft = draftFrom(undefined);
+  const { rerender } = render(<AppSection draft={draft} onChange={onChange} />);
+  expect(screen.getByRole('radio', { name: 'info' })).toHaveAttribute('aria-checked', 'true');
+  await user.click(screen.getByRole('radio', { name: 'debug' }));
+  expect(onChange).toHaveBeenLastCalledWith({ logLevel: 'debug' });
+
+  const tours = { devTools: { info: undefined, known: undefined, refresh: async () => undefined }, onReplay: vi.fn() };
+  rerender(<AppSection draft={{ ...draft, logLevel: 'warn' }} onChange={onChange} tours={tours} />);
+  expect(screen.getByRole('radio', { name: 'warn' })).toHaveAttribute('aria-checked', 'true');
+  const cards = screen.getAllByRole('region').map((card) => card.id);
+  expect(cards.slice(-2)).toEqual([settingAnchor('settings.tours'), settingAnchor('settings.group.log')]);
+});
+
+test('the Settings search lands on the log level by its name and by "debug"', () => {
+  render(<AppSection draft={draftFrom(undefined)} onChange={vi.fn()} />);
+  for (const query of ['nível do log', 'log level', 'debug']) {
+    const [hit] = searchSettings(query, searchEntries(), 'pt');
+    expect(hit?.entry.anchor, query).toBe(settingAnchor('settings.logLevel'));
+  }
+  expect(document.getElementById(settingAnchor('settings.logLevel'))).toContainElement(screen.getByRole('radio', { name: 'debug' }));
 });

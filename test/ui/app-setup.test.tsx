@@ -2,10 +2,11 @@ import { renderHook } from '@testing-library/react';
 import { toast } from '@/lib/toast';
 import { afterEach, expect, test, vi } from 'vitest';
 import { closeTabSettings, editorLanguagesOf, useAppSetup } from '@/app-setup';
+import { flushUiErrors } from '@/lib/ui-error-log';
 import { initialState } from '../../src/orchestrator';
 import type { SettingsInfo } from '../../src/types';
 
-vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 
 // What App and a detached window share (#553): the window opens no Settings, so its notices and its editor have no link there
 const INFO: SettingsInfo = { configured: true, home: '/home', language: 'pt', tools: [], agents: [] };
@@ -45,4 +46,20 @@ test('the bar\'s toast shows an account refusal\'s copy and any other error as t
   expect(toast.error).toHaveBeenCalledWith('could not reach GitHub to check the login chosen in Settings: try again');
   renderHook(() => useAppSetup({ info, reload: async () => info, connected: true, state: { ...initialState(0), error: 'workspace "api" não existe mais' } }));
   expect(toast.error).toHaveBeenCalledWith('workspace "api" não existe mais');
+});
+
+test('a lost connection\'s toast leaves when the connection is back, and what waited for it is sent then and on load', () => {
+  vi.mocked(flushUiErrors).mockClear();
+  vi.mocked(toast.dismiss).mockClear();
+  const info = { ...INFO, language: 'en' as const };
+  const reload = async () => info;
+  const { rerender } = renderHook(({ connected }) => useAppSetup({ info, reload, connected }), { initialProps: { connected: true } });
+  expect(flushUiErrors).toHaveBeenCalledTimes(1);
+  rerender({ connected: false });
+  expect(toast.error).toHaveBeenCalledWith('connection to the Agent Hive lost; reconnecting…', { id: 'disconnected' });
+  expect(toast.dismiss).not.toHaveBeenCalled();
+  expect(flushUiErrors).toHaveBeenCalledTimes(1);
+  rerender({ connected: true });
+  expect(toast.dismiss).toHaveBeenCalledWith('disconnected');
+  expect(flushUiErrors).toHaveBeenCalledTimes(2);
 });

@@ -121,6 +121,18 @@ test('configFrom writes the flows the body sends, a flow without transitions get
   assert.deepEqual((await configFrom(home, { prefix: 'HIVE', flows: bare })).comb.flows, [{ name: 'main', stages: [{ name: 'dev', from: {} }], transitions: [{ from: 'dev', to: 'end', when: 'done' }] }]);
 });
 
+test('configFrom takes the log level the body sends over the saved one; a body without it keeps the saved one, info when the file has none', async (t) => {
+  const bare = await savedHome(t, TWO); // combConfig writes no logLevel
+  assert.equal((await configFrom(bare, { prefix: 'HIVE' })).logLevel, 'info');
+  assert.equal((await configFrom(bare, { prefix: 'HIVE', logLevel: 'debug' })).logLevel, 'debug');
+  const home = await tempDir(t, 'home-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify({ ...combConfig({ flows: TWO }), logLevel: 'debug' }));
+  assert.equal((await configFrom(home, { prefix: 'HIVE' })).logLevel, 'debug', 'an API caller that omits it');
+  assert.equal((await configFrom(home, { prefix: 'HIVE', logLevel: 'warn' })).logLevel, 'warn');
+  const bad = JSON.parse('{ "prefix": "HIVE", "logLevel": "trace" }') as Parameters<typeof configFrom>[1]; // what an API caller can send
+  await assert.rejects(configFrom(home, bad), { message: 'hive.config.json: "logLevel" must be one of: warn, info, debug' });
+});
+
 const inStage = (stage: string, n = 1): Task => ({ item: { itemId: `board:${n}`, id: String(n), title: 'T', body: '', url: '', source: 'board' }, stage, boardColumn: 'Ready', auto: true });
 const holding = (...stages: string[]): { tasks: Task[] } => ({ tasks: stages.map((s, i) => inStage(s, i + 1)) });
 

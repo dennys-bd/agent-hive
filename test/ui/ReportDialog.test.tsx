@@ -143,7 +143,7 @@ test('a clipboard refusal toasts without a report action and keeps the dialog op
   show(PREFILL);
   await waitFor(() => expect(button(/open on GitHub/)).toBeEnabled());
   await user.click(button(/open on GitHub/));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('the clipboard refused the report', { action: null }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('the clipboard refused the report', { action: null, cancel: null }));
   expect(open).not.toHaveBeenCalled();
   expect(dialog()).toBeInTheDocument();
 });

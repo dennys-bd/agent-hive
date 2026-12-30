@@ -12,7 +12,7 @@ const GUTTER_GLYPH_MARGIN = 2; // monaco.editor.MouseTargetType's
 const GUTTER_LINE_DECORATIONS = 4; // monaco.editor.MouseTargetType's
 /** A decoration as the marks set it (#668). */
 export interface FakeDecoration { range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }; options: { glyphMarginClassName?: string; linesDecorationsClassName?: string; className?: string; inlineClassName?: string; isWholeLine?: boolean } }
-type MouseListener = (event: { target: { type: number; position: Position | null } }) => void;
+type MouseListener = (event: { target: { type: number; position: Position | null; element: HTMLElement | null; detail: { offsetX: number } } }) => void;
 /** A selection as Monaco's cursor event carries it (#331). */
 export interface FakeSelection { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
 type SelectionListener = (event: { selection: FakeSelection }) => void;
@@ -148,13 +148,17 @@ export class FakeEditor {
   revealRangeInCenter({ startLineNumber }: { startLineNumber: number }): void { this.centred = startLineNumber; }
   ran: string[] = []; // #1233: the actions run, by id
   getAction(id: string): { run(): Promise<void> } { return { run: async () => { this.ran = [...this.ran, id]; } }; }
+  actions: { id: string; label: string; precondition?: string; contextMenuGroupId?: string }[] = [];
+  addAction(action: { id: string; label: string; precondition?: string; contextMenuGroupId?: string }): void { this.actions = [...this.actions, action]; }
+  showFoldingControls?: string;
   revealPositionInCenter(_position: Position): void {}
   focus(): void {}
   glyphMargin = false; // #1233: the real one gives the column no width until it is asked for
-  updateOptions({ fontFamily, readOnly, glyphMargin }: { fontFamily?: string; readOnly?: boolean; glyphMargin?: boolean }): void {
+  updateOptions({ fontFamily, readOnly, glyphMargin, showFoldingControls }: { fontFamily?: string; readOnly?: boolean; glyphMargin?: boolean; showFoldingControls?: string }): void {
     if (fontFamily !== undefined) this.fontFamily = fontFamily;
     if (readOnly !== undefined) this.readOnly = readOnly;
     if (glyphMargin !== undefined) this.glyphMargin = glyphMargin;
+    if (showFoldingControls !== undefined) this.showFoldingControls = showFoldingControls;
   }
   setHiddenAreas(ranges: { startLineNumber: number; endLineNumber: number }[]): void { this.hiddenAreas = ranges.map(({ startLineNumber, endLineNumber }) => ({ startLineNumber, endLineNumber })); }
   revealLineInCenter(_line: number): void {}
@@ -189,13 +193,22 @@ export class FakeEditor {
   getSelection(): FakeSelection | null { return this.selection ?? null; }
   /** Monaco's setSelection (#982): its selection event reports the new one. */
   setSelection(selection: FakeSelection): void { this.select(selection); }
-  /** What a click on the gutter's mark column at `line` does. */
-  clickGutter(line: number): void {
-    for (const listener of this.mouse) listener({ target: { type: GUTTER_LINE_DECORATIONS, position: { lineNumber: line, column: 1 } } });
+  /** What a click on the gutter's mark column at `line` does, `offsetX` px into it; hasFoldControl: the line shows Monaco's fold icon there;
+   * isBare: the line has no decoration, so Monaco's target is its row, beside one that has a fold icon. */
+  clickGutter(line: number, { offsetX = 0, hasFoldControl = false, isBare = false }: { offsetX?: number; hasFoldControl?: boolean; isBare?: boolean } = {}): void {
+    const lines = document.createElement('div');
+    const row = lines.appendChild(document.createElement('div'));
+    const mark = document.createElement('div');
+    mark.className = 'cldr';
+    if (!isBare) row.append(mark);
+    const element = isBare ? row : mark;
+    const iconRow = isBare ? lines.appendChild(document.createElement('div')) : row;
+    if (hasFoldControl || isBare) iconRow.appendChild(document.createElement('div')).className = 'cldr codicon codicon-folding-expanded';
+    for (const listener of this.mouse) listener({ target: { type: GUTTER_LINE_DECORATIONS, position: { lineNumber: line, column: 1 }, element, detail: { offsetX } } });
   }
   /** What a click on the glyph margin at `line` does (#980). */
   clickGlyph(line: number): void {
-    for (const listener of this.mouse) listener({ target: { type: GUTTER_GLYPH_MARGIN, position: { lineNumber: line, column: 1 } } });
+    for (const listener of this.mouse) listener({ target: { type: GUTTER_GLYPH_MARGIN, position: { lineNumber: line, column: 1 }, element: null, detail: { offsetX: 0 } } });
   }
   changeViewZones(change: (accessor: { addZone(zone: FakeZone): string; removeZone(id: string): void }) => void): void {
     change({

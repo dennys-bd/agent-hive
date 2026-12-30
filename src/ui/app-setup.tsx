@@ -17,6 +17,7 @@ import { setShortcuts } from '@/lib/shortcut-bindings';
 import { refPrefixes } from '@/lib/task-refs';
 import { applyTheme, type ResolvedTheme } from '@/lib/theme';
 import { onTrust, setTrustedDomains } from '@/lib/trusted-links';
+import { flushUiErrors } from '@/lib/ui-error-log';
 import {
   CLOSE_TAB_DEFAULTS, DEFAULT_AGENT, EDITOR_DEFAULTS, FILE_ICONS_DEFAULTS, type Language, type LanguageId, type MachineId, SLEEP_NOTICE_DEFAULTS, type SettingsInfo, type SettingsResult, type State, type Theme,
 } from '../types';
@@ -45,6 +46,8 @@ export const editorLanguagesOf = (info: SettingsInfo | undefined, openLanguage?:
 // A task reference clicked in a terminal (#588): App opens its panel, a detached window asks the main window to (#553)
 export const taskRefsOf = (info: SettingsInfo, openTask: (taskId: string) => void): TaskRefs =>
   ({ prefixes: info.config ? refPrefixes(info.config) : [], openTask });
+
+const DISCONNECTED_TOAST = 'disconnected';
 
 export interface AppSetupInput { info?: SettingsInfo; reload(): Promise<SettingsInfo>; state?: State; connected: boolean; openLanguage?(language: LanguageId, machine?: MachineId): void }
 export interface AppSetup {
@@ -77,7 +80,16 @@ export function useAppSetup({ info, reload, state, connected, openLanguage }: Ap
   useEffect(() => setShortcuts(info?.config?.shortcuts ?? {}), [info]);
   useEffect(() => onTrust(() => void reload().catch((err: Error) => toast.error(err.message))), [reload]);
   useEffect(() => { if (state?.error) toast.error(barError(state.error)); }, [state?.error]); // #953: an account refusal in the viewer's language
-  useEffect(() => { if (!connected) toast.error(t('error.disconnected')); }, [connected]);
+  // The toast says "reconnecting", so it leaves once that is done. connected starts true: a page that just loaded sends what it, or another
+  // window, could not while the daemon was away
+  useEffect(() => {
+    if (connected) {
+      void flushUiErrors();
+      return undefined;
+    }
+    toast.error(t('error.disconnected'), { id: DISCONNECTED_TOAST });
+    return () => { toast.dismiss(DISCONNECTED_TOAST); };
+  }, [connected]);
   const editorLanguages = useMemo(() => editorLanguagesOf(info, openLanguage), [info, openLanguage]); // one value per info, so an attached model is not detached on every render (#780)
   const offered = useMemo(() => offeredAgents(info?.agents ?? [], info?.config?.agentEnabled), [info]);
   return { language, applyLanguage, theme, resolvedTheme, offered, editorLanguages };
