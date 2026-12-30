@@ -46,3 +46,10 @@ test('mergeFolds keeps the ranges that nest with the headings and drops one that
   const nested = [{ start: 6, end: 8 }, { start: 1, end: 12 }, { start: 11, end: 12 }, { start: 1, end: 4 }];
   expect(mergeFolds(headings, [...nested, { start: 2, end: 6 }, { start: 8, end: 11 }, { start: 5, end: 7 }])).toEqual([...headings, ...nested]);
 });
+
+test('a file with a heading on each line up to the editor\'s size cap is scanned in one pass, its folds capped at Monaco\'s limit', () => {
+  const lines = Array.from({ length: 500_000 }, (_, i) => (i % 2 === 0 ? '#' : '##'));
+  const headings = headingFolds(lines); // quadratic, this took minutes: the test's timeout is the check
+  expect(headings).toHaveLength(5000);
+  expect(headings[0]).toEqual({ start: 1, end: 2 });
+});

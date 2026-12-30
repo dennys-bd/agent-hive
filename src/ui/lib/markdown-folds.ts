@@ -1,13 +1,14 @@
 // The editor's folds of a markdown file: one per heading's section, found line by line. Pure, no Monaco import.
 // ponytail: a scanner, not a parser: a heading inside a quote or a list item folds nothing, and a setext heading of several lines folds from
-// its last text line. A real markdown parser is the way past both, once one is a direct dependency. It is also quadratic in the headings:
-// fine for a document, near a second at 10,000 of them; a stack of the open headings if that ever shows.
+// its last text line. A real markdown parser is the way past both, once one is a direct dependency.
 
 /** A fold's first and last line, 1-based and inclusive, as Monaco's FoldingRange. */
 export interface LineFold { start: number; end: number }
 
 interface Heading { start: number; last: number; level: number } // last: the heading's own last line, a setext one's underline
 
+const MAX_LEVEL = 6;
+const MAX_FOLDS = 5000; // Monaco's own limit (foldingMaximumRegions), which also bounds mergeFolds
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
@@ -69,15 +70,24 @@ function headingAt(lines: readonly string[], skipped: readonly boolean[], i: num
   return underline === undefined ? undefined : { start: i + 1, last: i + 2, level: underline.startsWith('=') ? 1 : 2 };
 }
 
-/** Each heading's section, from the heading's line to the line before the next heading of its level or above; none for an empty section. */
+// Each heading's section end, read from the last heading back with the nearest start of each level: one pass, since a file may hold a heading
+// on each of its lines and this runs on the UI's thread
+function sectionEnds(headings: readonly Heading[], lineCount: number): number[] {
+  const nextStart = Array<number>(MAX_LEVEL).fill(lineCount + 1);
+  return [...headings].reverse().map(({ start, level }) => {
+    const end = Math.min(...nextStart.slice(0, level)) - 1;
+    nextStart[level - 1] = start;
+    return end;
+  }).reverse();
+}
+
+/** Each heading's section, from the heading's line to the line before the next heading of its level or above; none for an empty section, nor
+ * past the first MAX_FOLDS. */
 export function headingFolds(lines: readonly string[]): LineFold[] {
   const skipped = skippedLines(lines);
   const headings = lines.flatMap((_, i) => headingAt(lines, skipped, i) ?? []);
-  return headings.flatMap(({ start, last, level }, i) => {
-    const next = headings.find((heading, j) => j > i && heading.level <= level);
-    const end = next === undefined ? lines.length : next.start - 1;
-    return lines.slice(last, end).some((line) => line.trim() !== '') ? [{ start, end }] : [];
-  });
+  const ends = sectionEnds(headings, lines.length);
+  return headings.flatMap(({ start, last }, i) => (lines.slice(last, ends[i]).some((line) => line.trim() !== '') ? [{ start, end: ends[i] }] : [])).slice(0, MAX_FOLDS);
 }
 
 /** The headings' folds, then every other one that nests with them: Monaco drops ranges that partly overlap. On one start line the heading's
