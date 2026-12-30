@@ -8,7 +8,7 @@ import { needsGithubToken, type NewSource } from '@/lib/flow-sources';
 import type { SourceDraft, SettingsDraft } from '@/lib/settings-form';
 import { scopedRows } from '@/lib/settings-clickup';
 import { cardEntries, type SettingEntry, settingEntry } from '@/lib/settings-search';
-import type { AgentAvailability, FilterOptions, Flow, GithubAuthStatus, ProjectSummary, Task } from '../../../types';
+import type { AgentAvailability, FilterOptions, Flow, GithubAuthStatus, ProjectSummary, State, Task } from '../../../types';
 
 export interface FlowProps {
   focus?: TransitionFocus;
@@ -24,10 +24,10 @@ export interface FlowProps {
   onLoadClickup(source: SourceDraft): void; // #1249: a new team or scope's reads
   onOpenSource(id?: string): void; onAddSource(added: NewSource): void; onOpenRules(): void;
 }
-interface FlowSectionProps { draft: SettingsDraft; source?: SourceDraft; flow: FlowProps; agents: readonly AgentAvailability[]; launchWorkspace?: string; onChange(patch: Partial<SettingsDraft>): void }
+interface FlowSectionProps { draft: SettingsDraft; source?: SourceDraft; flow: FlowProps; agents: readonly AgentAvailability[]; launchWorkspace?: string; state?: State; onChange(patch: Partial<SettingsDraft>): void }
 
 // Settings › fluxo (#514): the list, or one source's detail when the view names a row. Every edit is a draft edit; the page saves.
-export function FlowSection({ draft, source, flow, agents, launchWorkspace, onChange }: FlowSectionProps) {
+export function FlowSection({ draft, source, flow, agents, launchWorkspace, state, onChange }: FlowSectionProps) {
   if (!source) {
     return (
       <CombTab
@@ -40,7 +40,7 @@ export function FlowSection({ draft, source, flow, agents, launchWorkspace, onCh
   return (
     <SourceDetail
       key={source.id} source={source} flows={draft.flows} stages={draft.stages} workspaces={workspaces} githubProjects={flow.githubProjects[source.id] ?? []} needsToken={needsGithubToken(draft.auth, flow.github)}
-      auth={draft.auth} filterOptions={flow.filterOptions[source.id]}
+      auth={draft.auth} filterOptions={flow.filterOptions[source.id]} state={state}
       onChange={(patch) => onChange({ sources: draft.sources.map((b) => (b.id === source.id ? { ...b, ...patch } : b)) })}
       onRemove={() => { onChange({ sources: draft.sources.filter((b) => b.id !== source.id) }); flow.onOpenSource(undefined); }}
       jira={flow.jiraOptions[source.id]} columns={flow.options[source.id]} onLoadJira={(jira, load) => flow.onLoadJira({ ...source, jira }, load)}
