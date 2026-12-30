@@ -104,3 +104,13 @@ test('a hive write posts the hive and its entry; failing with the hive code it k
   await act(() => writeDecomposition(ID, HIVE_CHOICE));
   expect(result.current.write.error).toBe('as tarefas desta decomposição já estão sendo criadas');
 });
+
+test('any failed write that also merges reads the PRs again: it may have pushed before it stopped; one that only creates does not (#1352)', async () => {
+  const reads = (): number => fetchMock.mock.calls.filter((call) => String((call as unknown[])[0]).endsWith('/approval/merge')).length;
+  answer = () => json({ error: 'Bad credentials' }, 502);
+  act(() => openDecomposition(ID, '#1'));
+  await act(() => writeDecomposition(ID, CHOICE));
+  expect(reads()).toBe(0);
+  await act(() => writeDecomposition(ID, CHOICE, { methods: {}, heads: {} }));
+  expect(reads()).toBe(1);
+});
