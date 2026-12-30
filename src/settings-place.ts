@@ -83,7 +83,7 @@ async function factsFor(path: string, machine: MachineId | undefined, isSaved: b
 }
 
 // ~ is the distro's to know. info() answers only after a call has waited for the distro's helper, which the stat is
-async function atHome({ machine: id, path }: Place, machineFor: MachineFor): Promise<{ path: string } | { refusal: Refusal }> {
+export async function atHome({ machine: id, path }: Place, machineFor: MachineFor): Promise<{ path: string } | { refusal: Refusal }> {
   if (distroOf(id) === undefined || !path.startsWith(HOME)) return { path };
   const machine = machineFor({ machine: id });
   const refusal = await waitRefusal(machine, '/');
