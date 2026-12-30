@@ -48,6 +48,15 @@ test('nothing moves the task while the end deletes, and one a save moved ends no
   assert.deepEqual([after.effects, after.state.tasks[0].stage, after.state.tasks[0].leaving, live(after.state)?.worktree], [[], 'Review', undefined, undefined]);
 });
 
+test('an approve while a delete by hand runs is ignored: no second git on the worktree, and the approval stays (#1393)', () => {
+  const approval = { since: '2026-12-30T10:00:00.000Z' };
+  const state = { ...at(TASK, { ...WORK, deleting: true, approval }), ...flowed([BUILD, REVIEW], [{ ...OUT, when: 'approved' }]) };
+  const { effects, state: after } = reduce(state, { type: 'approve', activityId: activityIdOf(ID) });
+  assert.deepEqual([effects, live(after)?.approval], [[], approval]);
+  const { deleting: _deleting, ...idle } = live(state)!;
+  assert.deepEqual(types(reduce({ ...state, activities: [idle] }, { type: 'approve', activityId: activityIdOf(ID) }).effects), ['deleteActivity']);
+});
+
 test('a refused deletion keeps the task in its stage with git\'s error and the arrow it came through (#1393)', () => {
   const failed = reduce(ended(at()).state, { type: 'deleteActivityFailed', activityId: activityIdOf(ID), message: 'has changes' });
   assert.deepEqual([failed.state.tasks[0].stage, failed.state.tasks[0].ending, live(failed.state)?.error, live(failed.state)?.deleting, live(failed.state)?.worktree], ['Build', KEY, 'has changes', undefined, '/w']);

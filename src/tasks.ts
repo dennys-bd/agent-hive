@@ -333,6 +333,7 @@ export function renameSources(state: State, renames: Record<string, string>): St
     activityRecords: state.activityRecords.map((r) => (r.taskIds.some((id) => renamedId(id, renames) !== id) ? { ...r, taskIds: r.taskIds.map((id) => renamedId(id, renames)) } : r)),
     syncs: Object.fromEntries(keyed(state.syncs)),
     trees: Object.fromEntries(keyed(state.trees).map(([name, tree]) => [name, renamedTree(tree, renames)])),
+    ...(state.end && { end: { ...state.end, sources: Object.fromEntries(keyed(state.end.sources)) } }), // #1393: setWorkspaces brings the save's own later
   };
 }
 

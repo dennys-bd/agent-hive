@@ -9,7 +9,7 @@ import { PROMPT_MESSAGE, promptText } from './merge-prompt.js';
 import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
 import { createsPending, heldConditions, isApprovalHeld, isApprovalMerging, isMergingNow, MERGING_MESSAGE, pendingConditions } from './on-approve.js';
 import { withoutControls } from './pty-paste.js';
-import type { TaskRouteDeps, Refusal } from './server-tasks.js';
+import { DELETING_MESSAGE, type TaskRouteDeps, type Refusal } from './server-tasks.js';
 import { type Config, type Task, type TaskApproval, FEEDBACK_MAX, type HiveEvent, type State, type Trigger } from './types.js';
 
 const HTTP_BAD_REQUEST = 400;
@@ -40,6 +40,7 @@ function awaiting(state: State, activityId: string, held: boolean): Awaiting | R
   if ('status' in target) return target;
   const { approval } = target.activity;
   if (!approval) return { status: HTTP_CONFLICT, message: NOT_AWAITING_MESSAGE };
+  if (target.activity.deleting) return { status: HTTP_CONFLICT, message: DELETING_MESSAGE }; // #1393: the reducer ignores the answer then
   return held && approval.until === undefined ? { status: HTTP_CONFLICT, message: NOT_HELD_MESSAGE } : { task: target.task, approval, isWaiting: target.activity.wait !== undefined };
 }
 

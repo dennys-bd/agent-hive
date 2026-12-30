@@ -58,7 +58,7 @@ test('the deleted activity goes even when the task moved or was renamed while gi
   const deleting = at(OUTSIDE, { worktree: '/w', deleting: true }, [{ type: 'close' }], true);
   const moved = finished({ ...deleting, tasks: [{ ...OUTSIDE, stage: 'fila' }] });
   assert.deepEqual([actions(moved.effects), activityOf(moved.state, ID)?.deleting, activityOf(moved.state, ID)?.worktree, moved.state.tasks[0].stage], [[], undefined, undefined, 'fila']);
-  const renamed = reduce({ ...deleting, end: { sources: { work: [{ type: 'close' }] }, deleteActivity: true } }, { type: 'renameSources', renames: { board: 'work' } }).state;
+  const renamed = reduce(deleting, { type: 'renameSources', renames: { board: 'work' } }).state;
   const { state, effects } = finished(renamed);
   assert.deepEqual([actions(effects), state.tasks[0].item.itemId, state.tasks[0].leaving, activityOf(state, 'work:I1')?.deleting], [[['close', 'last']], 'work:I1', true, undefined]);
 });

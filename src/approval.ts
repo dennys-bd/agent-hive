@@ -28,11 +28,12 @@ export function withoutHold(state: State, task: Task): State {
 
 interface Awaiting { task: Task; activity: Activity & Required<Pick<Activity, 'approval'>> }
 
-// The task awaiting the user, and its activity, which carries the approval (#629)
+// The task awaiting the user, and its activity, which carries the approval (#629). None while git deletes it (#1393): an answer would move the
+// task, or start the end's own deletion of the same worktree
 function awaiting(state: State, id: string): Awaiting | undefined {
   const task = state.tasks.find((c) => taskId(c) === id);
   const activity = task && activityOf(state, id);
-  return task && activity?.approval ? { task, activity: { ...activity, approval: activity.approval } } : undefined;
+  return task && activity?.approval && !activity.deleting ? { task, activity: { ...activity, approval: activity.approval } } : undefined;
 }
 
 // The activity with its approval answered
