@@ -45,6 +45,7 @@ function fakeHost(): FakeHost {
         return () => { fake.unsubscribed += 1; };
       },
       kill: () => false,
+      killWith: async () => false,
       pid: () => undefined,
       restore: () => undefined,
       forget: () => undefined,
