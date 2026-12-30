@@ -9,6 +9,7 @@ import type { Logger } from '../log.js';
 import { SECRET_HEADER } from '../secret.js';
 import { HOOKS_PREFIX, WRITE_METHODS } from '../server-facts.js';
 import { isJsonObject } from '../state-guards.js';
+import { UI_ERRORS_PATH } from '../ui-errors.js';
 import { BENCH_TOKEN, EXPERIMENT_ID, type Intervention, type State } from '../types.js';
 import { INTERVENTIONS_FILE, interventionsOf, RUN_ROUTE } from './metrics.js';
 import { MARKER_FILE, type RunMarker } from './run-home.js';
@@ -113,11 +114,11 @@ const REPORT_PATH = '/report'; // #736: POST /report reads the report's attachme
 export interface RunMode { marker: RunMarker; recorder: InterventionRecorder; home: string }
 
 // What the user did in the run's window. The viewer's page authenticates with its HttpOnly cookie and cannot send x-hive-secret, which a
-// worker, the CLI, the menu bar and the main Hive always send. The view state is the window's layout, the hooks are the workers' and POST
-// /report is a read (#736), so none is the user's act
+// worker, the CLI, the menu bar and the main Hive always send. The view state is the window's layout, the hooks are the workers', POST
+// /report is a read (#736) and POST /ui-errors logs a toast the page showed, so none is the user's act
 const isViewerWrite = (req: Request): boolean =>
   WRITE_METHODS.includes(req.method) && req.header(SECRET_HEADER) === undefined && !req.path.startsWith(HOOKS_PREFIX)
-  && !req.path.startsWith(VIEW_STATE_PREFIX) && req.path !== REPORT_PATH;
+  && !req.path.startsWith(VIEW_STATE_PREFIX) && req.path !== REPORT_PATH && req.path !== UI_ERRORS_PATH;
 
 /** Mounted right after server.ts's secret gate, before the body parser: GET /benchmark-run (2.9's shell and the main Hive's watcher), and
  *  each viewer write refused when frozen (the run branch must not change after its evaluation) or recorded once it answered below 400. */

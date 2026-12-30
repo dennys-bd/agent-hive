@@ -7,6 +7,7 @@ import type { Logger } from './log.js';
 import { taskOfActivity } from './activities.js';
 import { taskId } from './tasks.js';
 import { NO_PR_SEEN, parsePrActivity, prActivityQuery, prActivityRecords, type PrActivity, type PrSeen } from './pull-requests.js';
+import { UI_ERRORS_PATH } from './ui-errors.js';
 import type { Effect, HiveEvent, HookPayload, Signal, SourceItem, State, Worker } from './types.js';
 import type { TurnUsage } from './usage.js';
 
@@ -38,8 +39,9 @@ type ErrorLog = Pick<Logger, 'error'>;
 const HTTP_ERROR = 400; // a status at or above it is a refusal or a failure
 const HTTP_OK = 200;
 const HTTP_REDIRECT = 300; // ui.action is 2xx only
-// Layout and filter writes (#484): the UI's, but no intervention, and frequent enough to crowd facts.jsonl's rotation
-const NOT_ACTIONS: readonly string[] = ['/view-state/:key'];
+// Layout and filter writes (#484) and the error toasts' reports: the UI's, but no intervention, and the first are frequent enough to crowd
+// facts.jsonl's rotation
+const NOT_ACTIONS: readonly string[] = ['/view-state/:key', UI_ERRORS_PATH];
 export const HOOKS_PREFIX = '/hooks/';
 export const UI_HEADER = 'x-hive-ui'; // every dashboard write carries it; the value is irrelevant
 export const WRITE_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE']; // #591: the review's PUT and DELETE routes too; #315: a version's rename

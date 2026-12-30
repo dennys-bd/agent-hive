@@ -240,6 +240,7 @@ test('a UI write answered 2xx is ui.action with the route\'s pattern, the method
   app.get('/state', ok);
   app.post('/go/:id', (_req, res) => res.redirect(303, '/state'));
   app.post('/view-state/:key', ok);
+  app.post('/ui-errors', ok);
   app.post('/ptys/:id/stop', ok);
   app.post('/hooks/event', ok);
   app.post('/signal', (_req, res) => { res.status(400).json({ error: 'no' }); });
@@ -256,6 +257,7 @@ test('a UI write answered 2xx is ui.action with the route\'s pattern, the method
   await call('GET', '/state');
   await call('POST', '/go/board:I1');
   await call('POST', '/view-state/dock');
+  await call('POST', '/ui-errors'); // an error shown is no action of the user's
   await call('POST', '/hooks/event');
   await call('POST', '/signal');
   await call('PUT', '/activities/a-board:I1/x', { 'content-type': 'application/json' });
