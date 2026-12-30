@@ -4380,7 +4380,7 @@ const en = {
   'tasks.needsYou.waiting': '{n} awaiting you', // #1128: a needs-you dot's tooltip, one per status
   'tasks.needsYou.approval': '{n} in review',
   'tasks.outside.started': 'started', // #578: the outside-the-flow grid's groups and their hints (handoff §7)
-  'tasks.outside.startedHint': 'started · stay until you remove them or take them to a flow',
+  'tasks.outside.startedHint': 'stay until you delete them or take them to a flow',
   'tasks.outside.new': 'new',
   'tasks.outside.newHint': 'no activity · they go if they leave the listing',
   'tasks.outside.empty': 'no task outside the flow',
@@ -8830,8 +8830,8 @@ const pt: Record<MessageKey, string> = {
   'tasks.list.more': '+{n} tarefas',
   'tasks.needsYou.waiting': '{n} aguardando você',
   'tasks.needsYou.approval': '{n} em review',
-  'tasks.outside.started': 'com atividade',
-  'tasks.outside.startedHint': 'iniciadas · ficam até você remover ou levar ao fluxo',
+  'tasks.outside.started': 'iniciadas', // #1392: they ran, and may have no activity left
+  'tasks.outside.startedHint': 'ficam até você excluir ou levar ao fluxo',
   'tasks.outside.new': 'novas',
   'tasks.outside.newHint': 'sem atividade · somem se saírem da listagem',
   'tasks.outside.empty': 'nenhuma tarefa fora do fluxo',
