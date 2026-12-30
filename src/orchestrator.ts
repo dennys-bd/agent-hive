@@ -259,7 +259,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'worktreeReady': return worktreeReady(state, event); // no fill: a task with auto off is never a candidate
     case 'moveToStage': return fill(moveToStage(state, event)); // any task with auto that entered a prompt stage may take a free worker (#366, #708)
     case 'leaveFlow': return leaveFlow(state, event.taskId); // #566: frees no worker, so no fill
-    case 'finishTask': return fill(finishTask(state, event.taskId)); // #1393: a freed blocker may let another task start
+    case 'finishTask': return fill(finishTask(state, event)); // #1393: a freed blocker may let another task start
     case 'approve': { // #1181: a wait's approval settles its condition, and a passed wait may enter an action stage
       const waited = answerWait(state, event.activityId, { kind: 'approve' });
       return waited === undefined ? fill(approve(state, liveTaskId(state, event.activityId), canContinue)) : afterCommands(state, waited); // a held worker goes on in place when canContinue allows (#321); else the fill decides
@@ -705,6 +705,8 @@ function activityDeleted(state: State, activityId: string): Reduced {
     const out = atEnd(clearedError(deleteWork(state, task, activity), task), task, task.ending);
     return runActions(out.state, out.effects);
   }
+  // #1393: put in another stage while git ran (a save that moved it): that stage did not end
+  if (stageOf(state.stages, task.stage)?.action !== 'deleteActivity') return none(deleteWork(state, task, activity));
   const { state: advanced, effects } = advance(deleteWork(state, task, activity), task, { trigger: 'done' });
   return runActions(advanced, effects);
 }

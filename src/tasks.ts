@@ -254,7 +254,7 @@ export function seenAgain(task: Task, seen: SourceItem, flows: readonly Flow[], 
   const refreshed: Task = { ...rest, item: seen.item, boardColumn: seen.column };
   if (placesAgain(task, runs)) return placed(autoFollowed(refreshed), entryFor(flows, seen)); // #670, #688: a new task follows its entry and its auto until it starts or is placed by hand
   const held = activityOf(runs, taskId(task)); // #755, #834: a stage action in flight holds its stage as a worker does
-  const entry = inFlow(task) && seen.column !== task.boardColumn && held?.workerId === undefined && !inAction(held) ? entryStage(flatten(flows).stages, seen.item.source, seen.column) : undefined; // #670: a new task is placed by its source's entry instead (task-entry.ts)
+  const entry = inFlow(task) && seen.column !== task.boardColumn && held?.workerId === undefined && !held?.deleting && !inAction(held) ? entryStage(flatten(flows).stages, seen.item.source, seen.column) : undefined; // #670: a new task is placed by its source's entry instead (task-entry.ts)
   return entry && entry.name !== task.stage ? enter(refreshed, entry) : refreshed; // same stage through another door: the clock keeps running
 }
 
@@ -648,10 +648,10 @@ export const canDismissError = (task: Task, state: WorkersState): boolean =>
   && !workersOf(state, task).some((s) => !s.freeSession);
 
 /** A task the user may move to another stage (#164, #366, #708), by right-click → move to or by a drag, auto on or off: still on the
- * source, not leaving it, and held by no stage run. A free session or a terminal on it holds nothing: the session is the user's own and
+ * source, not leaving it, its activity not being deleted (#1393), and held by no stage run. A free session or a terminal on it holds nothing: the session is the user's own and
  * has no stage (#283). The reducer, the route, the menu and the drag share it. */
 export const canMoveToStage = (task: Task, state: WorkersState): boolean =>
-  task.item.epic === undefined && canDismissError(task, state); // #31: its children decide its stage; the rule would move it back at the next reduction
+  task.item.epic === undefined && !activityOf(state, taskId(task))?.deleting && canDismissError(task, state); // #31: its children decide its stage; the rule would move it back at the next reduction
 
 /** What a workspace's shell (#292) is named by in place of a task's slug: its launch's slug, which the kill effect and the log name. */
 export const LOCAL_SLUG = 'workspace';

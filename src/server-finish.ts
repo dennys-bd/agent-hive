@@ -24,7 +24,7 @@ export function registerFinishRoute(app: Express, deps: TaskRouteDeps): void {
     if (blocker !== undefined) return refuse(res, { status: HTTP_CONFLICT, message: finishMessage(blocker) });
     const live = deletedAtEnd(task, current.state);
     if (live !== undefined && !(await runDeletion(deps, current, { task, live, force: isForced(req), name: 'finish' }, res))) return;
-    await deps.dispatch({ type: 'finishTask', taskId });
+    await deps.dispatch({ type: 'finishTask', taskId, ...(live && { activityId: live.id }) }); // the id outlives a rename of the source while git ran
     res.json({ removed: true });
   });
 }

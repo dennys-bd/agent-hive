@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import { UNKNOWN_STAGE_MESSAGE } from './create-task.js';
 import { type LeaveBlocker, leaveBlocker } from './leave-flow.js';
 import { beforeRefusal, DELETING_MESSAGE, type Refusal, refuse, RUNNING_MESSAGE, type TaskRouteDeps, UNKNOWN_TASK_MESSAGE } from './server-tasks.js';
+import { activityOf } from './activities.js';
 import { canMoveToStage, stageOf } from './tasks.js';
 import type { HiveEvent, State, Task } from './types.js';
 
@@ -22,6 +23,7 @@ const leaveMessage = (blocker: LeaveBlocker): string => ({
 /** Why a move to `stage` would be a no-op in the reducer (#164, #366); the task and the stage already exist. A drop's `before` must be a
  * task of that stage: the drop line only ever shows between the target's tasks. */
 function moveToRefusal(state: State, task: Task, stage: string, before?: string): Refusal | undefined {
+  if (activityOf(state, task.item.itemId)?.deleting) return { status: HTTP_CONFLICT, message: DELETING_MESSAGE }; // #1393: its end may be what deletes it
   if (!canMoveToStage(task, state)) return { status: HTTP_CONFLICT, message: RUNNING_MESSAGE }; // its stage run holds it, or it is leaving (#286)
   if (stage === task.stage) return { status: HTTP_CONFLICT, message: SAME_STAGE_MESSAGE };
   return before === undefined ? undefined : beforeRefusal(state, before, stage);

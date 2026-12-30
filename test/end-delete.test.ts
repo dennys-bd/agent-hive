@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activityOf } from '../src/activities.js';
 import { initialState, reduce } from '../src/orchestrator.js';
-import { enter, leave } from '../src/tasks.js';
+import { canMoveToStage, enter, leave, seenAgain } from '../src/tasks.js';
 import { advance } from '../src/transit.js';
 import { transitionKey } from '../src/transitions.js';
 import { END, SESSION_RUNNING, type Activity, type Effect, type Stage, type State, type Task, type Transition, type Worker } from '../src/types.js';
@@ -34,6 +34,18 @@ test('the end deletes the activity first, its terminals before git; once git ans
   assert.deepEqual(types(written.effects), ['sourceAction']);
   assert.deepEqual([live(written.state)?.worktree, written.state.tasks[0].leaving, written.state.tasks[0].ending], [undefined, true, KEY]);
   assert.deepEqual(reduce(written.state, { type: 'closeTask', taskId: ID, confirmed: true }).state.tasks, []);
+});
+
+test('nothing moves the task while the end deletes, and one a save moved ends no stage it never ran (#1393)', () => {
+  const { state } = ended(at());
+  const [task] = state.tasks;
+  assert.equal(canMoveToStage(task, state), false);
+  assert.equal(reduce(state, { type: 'moveToStage', taskId: ID, stage: 'Review' }).state.tasks[0].stage, 'Build');
+  const seen = seenAgain(task, { item: task.item, column: 'Review' }, state.flows, state, '2026-12-30T10:00:00.000Z');
+  assert.deepEqual([seen.stage, seen.ending], ['Build', KEY]);
+  const on: State = { ...state, ...flowed([BUILD, REVIEW], [OUT, { ...OUT, from: 'Review' }]), tasks: [enter(task, REVIEW)] };
+  const after = reduce(on, { type: 'activityDeleted', activityId: activityIdOf(ID) });
+  assert.deepEqual([after.effects, after.state.tasks[0].stage, after.state.tasks[0].leaving, live(after.state)?.worktree], [[], 'Review', undefined, undefined]);
 });
 
 test('a refused deletion keeps the task in its stage with git\'s error and the arrow it came through (#1393)', () => {

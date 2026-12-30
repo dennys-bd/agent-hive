@@ -19,6 +19,7 @@ const OUT: Transition = { from: 'fila', to: END, when: 'done', sources: { board:
 const at = (task: Task = OUTSIDE, work: Partial<Activity> = {}, end: SourceAction[] = [], deleteActivity = false): State => withWork({
   ...initialState(0), workspaces: ['hive'], syncs: { board: {} }, ...flowed([{ name: 'fila', from: { board: ['Ready'] } }], [OUT]), tasks: [task], end: { sources: { board: end }, deleteActivity },
 }, ID, work);
+const finished = (state: State) => reduce(state, { type: 'finishTask', taskId: ID, activityId: activityIdOf(ID) }); // after the route's git
 const finish = (state: State) => reduce(state, { type: 'finishTask', taskId: ID });
 const actions = (effects: Effect[]) => effects.flatMap((e) => (e.type === 'sourceAction' ? [[e.action.type, e.end]] : []));
 
@@ -49,8 +50,17 @@ test('finishing a task whose end failed in a flow runs its transition\'s actions
 });
 
 test('after git, finishTask drops the activity it was deleting and leaves no old error (#1393)', () => {
-  const { state } = finish(at(OUTSIDE, { worktree: '/w', deleting: true, error: 'old' }, [{ type: 'close' }], true));
+  const { state } = finished(at(OUTSIDE, { worktree: '/w', deleting: true, error: 'old' }, [{ type: 'close' }], true));
   assert.deepEqual([activityOf(state, ID)?.worktree, activityOf(state, ID)?.error, state.tasks[0].leaving], [undefined, undefined, true]);
+});
+
+test('the deleted activity goes even when the task moved or was renamed while git ran (#1393)', () => {
+  const deleting = at(OUTSIDE, { worktree: '/w', deleting: true }, [{ type: 'close' }], true);
+  const moved = finished({ ...deleting, tasks: [{ ...OUTSIDE, stage: 'fila' }] });
+  assert.deepEqual([actions(moved.effects), activityOf(moved.state, ID)?.deleting, activityOf(moved.state, ID)?.worktree, moved.state.tasks[0].stage], [[], undefined, undefined, 'fila']);
+  const renamed = reduce({ ...deleting, end: { sources: { work: [{ type: 'close' }] }, deleteActivity: true } }, { type: 'renameSources', renames: { board: 'work' } }).state;
+  const { state, effects } = finished(renamed);
+  assert.deepEqual([actions(effects), state.tasks[0].item.itemId, state.tasks[0].leaving, activityOf(state, 'work:I1')?.deleting], [[['close', 'last']], 'work:I1', true, undefined]);
 });
 
 test('a finished hive task closes the ref on the task it blocked and counts as a closed child of its parent (#56, #782, #1393)', () => {
@@ -113,7 +123,7 @@ test('POST finish with the deletion off leaves the worktree on disk and takes th
 });
 
 test('after a source refusal the task stays, without its worktree; a second finish runs no git and the whole list again (#1393)', async (t) => {
-  const deleted = finish(at(OUTSIDE, { worktree: '/w', deleting: true }, [{ type: 'close' }], true)).state;
+  const deleted = finished(at(OUTSIDE, { worktree: '/w', deleting: true }, [{ type: 'close' }], true)).state;
   const refused = reduce(deleted, { type: 'sourceActionFailed', taskId: ID, message: 'no rights', leaving: true }).state;
   assert.deepEqual([refused.tasks[0].leaving, refused.tasks[0].ending, activityOf(refused, ID)?.error], [undefined, '', 'no rights']);
   const { post, events, current } = await route(t, refused);

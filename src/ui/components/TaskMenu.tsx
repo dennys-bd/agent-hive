@@ -154,12 +154,13 @@ function useDeleteTask(task: Task, runs: Runs): { item: ReactNode; dialog: React
 }
 
 // mover para › (#164, #366, #708, #1176): on every task, auto on or off, disabled while canMoveToStage refuses, as the route and the drag do (#566),
-// with the reason on a second line. A refusal the route still answers (a delete activity under way) is act's toast. Inside, MoveItems' stages by
+// with the reason on a second line. Inside, MoveItems' stages by
 // flow, then tirar do fluxo (leave-flow), which needs no reason of its own. The view stays; the next state moves the card.
-// The reason reads canMoveToStage's own causes in its order: an epic, a source action in flight (task.leaving), else a run holding the task
+// The reason reads canMoveToStage's own causes in its order: an epic, a deletion (#1393), a source action in flight (task.leaving), else a run holding the task
 function moveReason(task: Task, state: State): string | undefined {
   if (canMoveToStage(task, state)) return undefined;
   if (task.item.epic !== undefined) return t('tasks.menu.leaveFlow.epic');
+  if (activityOf(state, task.item.itemId)?.deleting) return t('detail.deleteActivityBlocked.deleting');
   return t(task.leaving ? 'tasks.menu.leaveFlow.leaving' : 'detail.deleteActivityBlocked.running');
 }
 

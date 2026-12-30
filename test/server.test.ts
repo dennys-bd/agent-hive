@@ -1153,6 +1153,41 @@ test('a save\'s sourceAction effects stay pinned to that save\'s own runtime eve
   assert.deepEqual(applied, ['I1 archive', 'I2 archive'], 'I2\'s effect was not dropped as "no board" by save #2\'s runtime');
 });
 
+test('a source renamed while an end is in flight: a refusal still stops the list and an ok still takes the task out (#476, #1393)', async (t) => {
+  const applied: string[] = [];
+  let release: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const issue = (n: number) => ({ item: { itemId: `I${n}`, id: `${n}`, title: `Task ${n}`, body: '', url: `https://github.com/acme/r/issues/${n}` }, column: 'Ready' });
+  const factory = (): Source => ({
+    item: goneItem,
+    async resolveFields() {},
+    async listItems() {
+      return [issue(1), issue(2)];
+    },
+    async setColumn() {},
+    async apply(itemId, action) {
+      applied.push(`${itemId} ${action.type}`);
+      if (itemId !== 'I1') return;
+      await held;
+      throw new Error('drafts cannot be closed');
+    },
+    async settingsOptions() {
+      return OPTIONS;
+    },
+  });
+  const { base, server } = await start(t, idle(), undefined, {}, { sourceFactory: factory });
+  const stages: LegacyStage[] = [{ name: 'fila', from: { board: ['Ready'] }, action: 'deleteActivity', onFinish: { board: [{ type: 'close' }, { type: 'archive' }] } }];
+  assert.equal((await postJson(`${base}/settings`, onOwnStages({ ...BODY, flows: bodyFlows(stages) }))).status, 200);
+  await waitFor(() => applied.length === 1);
+  const renamed: LegacyStage[] = [{ name: 'fila', from: { board2: ['Ready'] }, prompt: 'x' }];
+  const save2 = await postJson(`${base}/settings`, { ...BODY, flows: bodyFlows(renamed), sources: [{ ...GITHUB_ENTRY, name: 'board2' }], renames: { board: 'board2' } });
+  assert.equal(save2.status, 200, await save2.clone().text());
+  release!();
+  await waitFor(() => applied.includes('I2 archive') && server.getState()?.tasks.length === 1);
+  assert.deepEqual(applied, ['I1 close', 'I2 close', 'I2 archive']);
+  assert.deepEqual([task0(server).item.itemId, task0(server).leaving, work0(server)?.error], ['board2:I1', undefined, 'source action failed: close · drafts cannot be closed']);
+});
+
 test('GET / serves the built index.html and its hashed asset through express.static; the old /ui/*.js routes are gone', async (t) => {
   const server = createServer({ secret: SECRET, home: await tempDir(t, 'home-'), sourceFactory: fakeSourceFactory().factory, launchPty: fakeSpawn().spawn, exec: withToplevel(noGit) }); // setup mode: the page must load before any config
   const port = await server.listen(0);

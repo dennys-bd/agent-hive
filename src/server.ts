@@ -23,7 +23,7 @@ import { type Exec as GhExec, gqlFor, selectedGhExec } from './sources/github-gq
 import { createGithubAccount, ghEnvOf, ghLoginsOf, ghMachines, selectionOf, switchSelection, withGhEnv, type GhEnv, type GithubAccount } from './github-account.js';
 import { createDistroGhToken, createGhToken, type GhToken } from './github-token.js';
 import { listFilterOptions, listProjects } from './sources/github.js';
-import { branchFor, sessionsOf, taskId, taskLabel, itemSource } from './tasks.js';
+import { branchFor, sessionsOf, taskId, taskLabel, itemSource, renamedId } from './tasks.js';
 import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker } from './activities.js';
 import { createLeftItems } from './left-items.js';
 import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace, loadConfigIfPresent } from './config.js';
@@ -196,7 +196,7 @@ import {
   WSL_MACHINE_PREFIX,
   type AuthConfig, type Source, type SourceSpec, type Config, type Effect, type EventsPayload, type Exec, type Experiment, type GithubAuth, type Gql,
   type AgentId, type EditorInstallEvent, type GithubAuthStatus, type HiveEvent, type HookPayload, type Language, type PlanLimitsReader, type LivePty, type SettingsBody, type SettingsInfo, type SettingsResult,
-  type Credentials, type Signal, type SourceItem, type Worker, type LaunchPty, type State, type TreeChange,
+  type Credentials, type Signal, type SourceItem, type Task, type Worker, type LaunchPty, type State, type TreeChange,
   type MachineId, type MachineInstallEvent, type MachinesEvent,
 } from './types.js';
 import { flatten } from './flows.js';
@@ -945,15 +945,23 @@ export function createServer(deps: ServerDeps): HiveServer {
   // #353: the items a leaving action closed, so a poll whose read began before the close cannot bring them back
   const leftItems = createLeftItems();
 
+  // The renames of the save that replaced each runtime (#1393): an effect keeps the runtime and the ids it was reduced with (#476), so its answer
+  // is taken to the id its task has now. Kept per runtime, so a new source that takes an old name is never mistaken for the renamed one
+  const replaced = new WeakMap<Runtime, { renames: Record<string, string>; by: Runtime }>();
+  const idSince = (runtime: Runtime, id: string): string => {
+    const next = replaced.get(runtime);
+    return next === undefined ? id : idSince(next.by, renamedId(id, next.renames));
+  };
+
   // #286, #515: the source takes an action of a stage's onStart / onFinish. Awaited like the delete activity, so the answer lands inside this batch:
   // a leaving action closes the task once the source confirms (task and session go, the worktree stays), a refusal is logged and handed back
   // as sourceActionFailed with the adapter's words and whether the refused action was the leaving one. A transient error is made again first, four attempts at most (#1075); a rate limit goes to the source backoff as before. No source (removed in Settings, #180): nothing to write, and a leaving task is closed instead of left stuck.
   async function runSourceAction(runtime: Runtime, effect: Extract<Effect, { type: 'sourceAction' }>): Promise<void> {
     const name = itemSource(effect.itemId) ?? '';
+    const idNow = (): string => idSince(runtime, effect.taskId); // read at each use: a save may rename the source while the action is in flight
+    const taskNow = (): Task | undefined => live?.state.tasks.find((c) => taskId(c) === idNow());
     // #1393: an earlier action of this end was refused, so the task stays: writing the next one, an archive say, would lose it
-    // A task not found is no refusal: a save that renamed sources changed its id mid-batch (#476)
-    const current = live?.state.tasks.find((c) => taskId(c) === effect.taskId);
-    if (effect.end !== undefined && current !== undefined && current.leaving !== true) {
+    if (effect.end !== undefined && taskNow()?.leaving !== true) {
       log.info(`${describeEffect(effect)} skipped: the task no longer leaves`);
       return;
     }
@@ -962,9 +970,10 @@ export function createServer(deps: ServerDeps): HiveServer {
     // Without a source nothing changed on one, so there is nothing to record
     const leave = async (applied: boolean): Promise<void> => {
       if (!leaves) return;
-      if (applied) leftItems.record(name, effect.itemId, Date.now());
+      const id = idNow();
+      if (applied) leftItems.record(itemSource(id) ?? '', id, Date.now());
       // #856: only the source's ok confirms the close; with no source nothing was confirmed and today's guard decides
-      await dispatch(applied ? { type: 'closeTask', taskId: effect.taskId, confirmed: true } : { type: 'closeTask', taskId: effect.taskId });
+      await dispatch(applied ? { type: 'closeTask', taskId: id, confirmed: true } : { type: 'closeTask', taskId: id });
     };
     const source = runtime.sources.get(name);
     if (!source) {
@@ -972,17 +981,17 @@ export function createServer(deps: ServerDeps): HiveServer {
       await leave(false);
       return;
     }
-    const task = live?.state.tasks.find((c) => taskId(c) === effect.taskId);
+    const task = taskNow();
     const url = task?.item.url ?? ''; // #568: an issue off the Project is reached by its url
     const target: SourceActionTarget = { action: effect.action.type, task: task?.item.id ?? effect.taskId, taskId: effect.taskId };
     const retry = { sleep: deps.sourceActionSleep ?? delay, warn: (line: string) => log.warn(line) };
     try {
       // source.action (#742) records the whole retried call once; the task keeps its leaving mark through the waits (#1075 decision 2)
-      await wiring.sourceAction(live?.state, effect.taskId, effect.action.type, applyRetrying(() => source.apply(effect.itemId, effect.action, url), target, retry));
+      await wiring.sourceAction(live?.state, idNow(), effect.action.type, applyRetrying(() => source.apply(effect.itemId, effect.action, url), target, retry));
     } catch (err) {
       await retryOf(name, err);
       await fail(sourceActionContext(target), err); // #1075 decision 8: the task named in hive.log and on the bar
-      await dispatch({ type: 'sourceActionFailed', taskId: effect.taskId, message: sourceActionMessage(effect.action.type, errorMessage(err)), leaving: effect.end !== undefined || isLeaving(effect.action) });
+      await dispatch({ type: 'sourceActionFailed', taskId: idNow(), message: sourceActionMessage(effect.action.type, errorMessage(err)), leaving: effect.end !== undefined || isLeaving(effect.action) });
       return;
     }
     log.info(`${describeEffect(effect)} ok`);
@@ -1224,11 +1233,13 @@ export function createServer(deps: ServerDeps): HiveServer {
 
   async function reconfigure(config: Config, sources: Map<string, Source>, renames: Record<string, string>, stageRenames: Record<string, string>, moves: Record<string, string>): Promise<void> {
     if (!live) throw new Error('Hive não configurado: use configure()');
+    const previous = live.runtime;
     const runtime = await activate(config, sources);
     live = { runtime, state: live.state };
     semaphores?.apply(config); // #798: a removed semaphore lets its line go, a new limit holds from now
     await installShims(config); // #800: a line removed takes its shim with it before the save answers
     // First (#278): every fill below, setSources and the poll see the tasks under the names the new runtime has
+    replaced.set(previous, { renames, by: runtime }); // right before the state takes the new ids, with no await between them
     if (Object.keys(renames).length > 0) await dispatch({ type: 'renameSources', renames });
     if (Object.keys(stageRenames).length > 0) await dispatch({ type: 'renameStages', renames: stageRenames }); // #861: before setStages, so no renamed stage reads as deleted
     // #957: awaited before the fills below, so none reads the old account's windows. It fills only when it dropped them, and then can spawn
