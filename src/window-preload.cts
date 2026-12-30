@@ -84,6 +84,10 @@ ipcRenderer.on('window:frameKey', (_event, value: unknown) => {
 let updateListener: ((state: unknown) => void) | undefined;
 ipcRenderer.on('window:update', (_event, state: unknown) => updateListener?.(state));
 
+// The detached windows' tabs changed (#964): nothing is held, since the page asks detachedTabs as it subscribes
+let detachedListener: (() => void) | undefined;
+ipcRenderer.on('window:detachedChanged', () => detachedListener?.());
+
 const bridge: HiveWindow = {
   chooseFolder: () => invoke('window:chooseFolder'),
   onSelect: (callback) => {
@@ -97,6 +101,12 @@ const bridge: HiveWindow = {
   moveToWindow: (tab) => invoke('window:moveToWindow', tab), // #552
   focusTab: (activity, key) => invoke('window:focusTab', activity, key),
   detachedTabs: () => invoke('window:detachedTabs'),
+  onDetachedChanged: (callback) => {
+    detachedListener = callback;
+    return () => {
+      if (detachedListener === callback) detachedListener = undefined;
+    };
+  },
   onOpen,
   dock: (tab) => invoke('window:dock', tab),
   onClosing: (callback) => {
