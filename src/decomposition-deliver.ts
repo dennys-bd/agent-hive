@@ -121,8 +121,9 @@ async function isOnDefaultBranch(exec: Exec, { toplevel, path }: FileCheckout, d
 /** The delivery, or the error that stopped reading it (#783): read once per request and handed to both targets, each reading the error its own way. */
 export type DeliveryRead = { delivery: Delivery } | { error: unknown };
 
-/** What reading a delivery needs (#1053): the Hive's GitHub login, the live config's GitLab hosts and each host's account. */
-export interface DeliveryReadDeps { gql: GqlJson; gitlabHosts: readonly string[]; gitlabAccess: GitlabAccess }
+/** What reading a delivery needs (#1053): the Hive's GitHub login, the live config's GitLab hosts and each host's account. staysLocal (#1352): the
+ * goal's workspace does not commit its docs. */
+export interface DeliveryReadDeps { gql: GqlJson; gitlabHosts: readonly string[]; gitlabAccess: GitlabAccess; staysLocal: boolean }
 
 // The host's account, or the refusal that names the host
 async function gitlabOf(access: GitlabAccess, host: string): Promise<GitlabApi> {
@@ -133,7 +134,8 @@ async function gitlabOf(access: GitlabAccess, host: string): Promise<GitlabApi> 
 
 export async function readDelivery(machine: DeliveryMachine, deps: DeliveryReadDeps, file: string): Promise<DeliveryRead> {
   try {
-    const checkout = await fileCheckout(machine, file, deps.gitlabHosts);
+    const found = await fileCheckout(machine, file, deps.gitlabHosts);
+    const checkout = deps.staysLocal ? { ...found, ignored: true } : found; // every reader of `ignored` then keeps it local
     const docs = checkout.host === GITHUB_HOST
       ? await readRepository(deps.gql, checkout.repository)
       : await readProject(await gitlabOf(deps.gitlabAccess, checkout.host), checkout.repository);

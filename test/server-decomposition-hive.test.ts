@@ -37,6 +37,7 @@ const ENTRIES: TaskEntry[] = [null, { flow: 'main' }, { flow: 'main', stage: 'go
 
 interface Setup {
   task?: Task; others?: Task[]; result?: Record<string, unknown>; to?: string; hiveSource?: boolean; merges?: true; docsOrigin?: string; noCheckout?: boolean; branch?: string;
+  staysLocal?: true;
   onEvent?(event: HiveEvent, state: State): State; // a change of the state right after a dispatch: a stage removed mid-write
 }
 
@@ -85,7 +86,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const { hosts, merged } = readyHosts();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: (machine) => { assert.equal(machine, 'wsl:X'); return githubOver(gql)(machine); }, log, machineFor: () => fakeMachine({ exec, id: 'wsl:X' }), sleep: async () => undefined, gitlabAccess: async () => undefined });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: (machine) => { assert.equal(machine, 'wsl:X'); return githubOver(gql)(machine); }, log, machineFor: () => fakeMachine({ exec, id: 'wsl:X' }), sleep: async () => undefined, gitlabAccess: async () => undefined, docsStayLocal: () => setup.staysLocal === true });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(task.item.itemId))}/decomposition`;
@@ -272,4 +273,13 @@ test('a hive goal in a stage that also merges: its tasks, its PR merged, then th
   assert.equal((await post(s.url, { source: 'hive', entry: { flow: 'main', stage: 'spec' } })).status, 200);
   await until(async () => s.events.at(-1)?.type === 'approve');
   assert.deepEqual([s.merged, s.events.at(-2)?.type], [['https://github.com/acme/docs/pull/300'], 'markEpic']);
+});
+
+test('with docsDelivery none the hive write leaves the file local: no commit, push, PR or Design line (#1352)', async (t) => {
+  const s = await routes(t, { staysLocal: true });
+  assert.equal((await read(s.url)).hive?.delivery?.local, true);
+  assert.equal((await post(s.url, hive(ENTRY))).status, 200);
+  assert.equal(s.git.some((args) => ['add', 'commit', 'push'].some((word) => args.includes(word))), false);
+  assert.equal(s.calls.some((c) => c.query === CREATE_PULL_REQUEST), false);
+  assert.equal(s.state().tasks.some((task) => /^Design:/m.test(task.item.body)), false);
 });

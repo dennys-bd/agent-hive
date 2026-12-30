@@ -56,6 +56,7 @@ export interface DecompositionRouteDeps {
   latest(): State | undefined; // #783: the state after each hive step's dispatch, which checks the step landed
   githubOn: GithubOn; // gh api graphql --input - on the goal's machine (#1329), with its login, as the issue page's writes (#757)
   gitlabAccess: GitlabAccess; // #1053: a GitLab host's account: a checkout on GitLab reads its project and opens its merge request with it
+  docsStayLocal(workspace: string | undefined): boolean; // #1352: the goal's workspace does not commit its docs, so the file is never pushed
   log: Logger; // #702: gh's words for a write that gave up on a transient error; the dialog shows its own copy
   sleep?(ms: number): Promise<void>; // the write's retry wait (#702); absent: a real timer. Tests pass a no-op
 }
@@ -220,7 +221,7 @@ async function sourceChoice(current: Live, goal: Goal, body: unknown): Promise<{
 // As the GitHub target reads it: a read error is thrown (a 502), a refused delivery writes nothing, a file git ignores stays local (#741)
 async function shippedOf(deps: GoalRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<{ delivery?: Delivery } | Refusal> {
   if (recorded[PR_KEY] !== undefined) return {};
-  const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
+  const read = await readDelivery(goal.machine, deliveryDeps(deps, current, goal.task), goal.file);
   if ('error' in read) return accountRefusal(read.error); // #1053: no GitLab account is a 409; any other read error is thrown, a 502
   const refusal = refusalOf(read.delivery, recorded);
   if (refusal !== undefined) return { status: HTTP_CONFLICT, message: refusal };
@@ -281,7 +282,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   const record = async (id: string, value: RecordedValue): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, value }); };
   const recorded = recordedNumbers(goal.result);
   // Once pr is recorded nothing is delivered, so the checkout is not read: a moved or removed one cannot block finishing `done`
-  const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file) : undefined;
+  const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current, goal.task), goal.file) : undefined;
   if (read !== undefined && 'error' in read) return refuse(res, accountRefusal(read.error)); // #1053: no GitLab account is a 409; any other read error is thrown, the 502 with its words as before
   const delivery = read?.delivery;
   const refusal = delivery === undefined ? undefined : refusalOf(delivery, recorded); // before any issue: a refused delivery writes nothing
@@ -322,7 +323,7 @@ export function registerDecompositionRoutes(app: Express, deps: DecompositionRou
       if ('status' in goal) return refuse(res, goal);
       const recorded = recordedIssues(goal.result);
       // #783: read once, for both targets; nothing once pr is recorded
-      const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(on, current), goal.file) : undefined;
+      const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(on, current, goal.task), goal.file) : undefined;
       const name = goal.task.item.source ?? '';
       const sources = goal.key === undefined ? await sourcesOf(current.runtime.config, on.gql, goal.task.item.source) : await ownSourceOf(current, name);
       const shown = preview(goal, sources, deliveryPreview(read, recorded));

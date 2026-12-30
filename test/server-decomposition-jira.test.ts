@@ -51,7 +51,7 @@ function fakeSource() {
   return { source, made, related, comments };
 }
 
-async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN, onApprove: Stage['onApprove'] = ['createTasks'], goal: Task = GOAL) {
+async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, JIRA_ENTRY], docsOrigin = DOCS_ORIGIN, onApprove: Stage['onApprove'] = ['createTasks'], goal: Task = GOAL, late: { staysLocal?: true } = {}) {
   const stages: Stage[] = [{ name: 'spec', from: { tickets: ['To Do'] }, prompt: '/hive:spec {url}' }, { name: 'goal', from: { tickets: ['Goals'] }, prompt: '/hive:decomposition {url}', approval: true, onApprove }];
   const transitions: Transition[] = [{ from: 'goal', to: 'spec', when: 'approved' }];
   const repo = await realpath(await tempDir(t, 'hive-832-'));
@@ -64,7 +64,9 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
     flows: mainFlows(stages, transitions),
     hiveSource: false, createIn: 'hive',
   };
+  const git: string[][] = [];
   const exec: Exec = async (_file, args) => {
+    git.push(args);
     if (args.includes('--show-toplevel')) return { stdout: `${worktree}\n` };
     if (args.includes('check-ignore')) throw Object.assign(new Error('Command failed: git check-ignore'), { code: 1, stderr: '' });
     if (args.includes('--name-only')) return { stdout: 'decomposition.md\0' }; // #1240
@@ -85,11 +87,11 @@ async function routes(t: TestContext, sources: SourceConfig[] = [GITHUB_ENTRY, J
   const { hosts, merged } = readyHosts();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: githubOver(gql), log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: live } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: githubOver(gql), log: fakeLog().log, machineFor: () => fakeMachine({ exec }), sleep: async () => undefined, gitlabAccess: async () => undefined, docsStayLocal: () => late.staysLocal === true });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(goal.item.itemId))}/decomposition`;
-  return { url, events, calls, jira, merged, state: () => state };
+  return { url, events, calls, git, jira, merged, state: () => state };
 }
 
 const post = (url: string, body: unknown): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -183,4 +185,12 @@ test('POST on a goal of a source under qualifyId names it by its unqualified key
   assert.match(jira.made[0]?.body ?? '', /^Parent: ABC-1$/m);
   const [pr] = calls.filter((c) => c.query === CREATE_PULL_REQUEST).map((c) => c.variables);
   assert.equal(pr?.title, 'docs: decomposition for ABC-1: Site for XPTO');
+});
+
+test('with docsDelivery none a Jira goal\'s write leaves the file local: no commit, push, PR or Design line (#1352)', async (t) => {
+  const s = await routes(t, undefined, undefined, undefined, undefined, { staysLocal: true });
+  assert.equal((await post(s.url, CHOICE)).status, 200);
+  assert.equal(s.git.some((args) => ['add', 'commit', 'push'].some((word) => args.includes(word))), false);
+  assert.equal(s.calls.some((c) => c.query === CREATE_PULL_REQUEST), false);
+  assert.deepEqual([s.jira.made.length, s.jira.made.some((f) => /^Design:/m.test(f.body ?? ''))], [6, false]);
 });

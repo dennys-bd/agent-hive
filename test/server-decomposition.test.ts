@@ -46,6 +46,7 @@ interface Setup {
   machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; merges?: true; hostFails?: true; prs?: TaskPr[]; // #1240 // #936: the file's checkout as git answers it
   docsOrigin?: string; gitlab?: GitlabAccess; // #1053: the file's checkout's origin, and the GitLab accounts
   alsoCode?: true; // #1240: the branch carries code beside the decomposition
+  staysLocal?: true; // #1352: the workspace's docsDelivery is none
   waitsCi?: true; // #1240: the goal's stage is a wait on approval and ci, its ci still to pass
   onDistro?: true; // #1329
 }
@@ -108,7 +109,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const { hosts, merged } = readyHosts();
   const approvals = approvalsOf(() => state, comb, dispatch, setup.hostFails === true ? undefined : hosts);
   const { log, lines } = fakeLog();
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, githubOn: (machine) => { asked.push(machine); return githubOver(gql)(machine); }, log, machineFor: () => setup.machine ?? fakeMachine({ exec, ...(setup.onDistro === true ? { id: 'wsl:X' } : {}) }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined) });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, githubOn: (machine) => { asked.push(machine); return githubOver(gql)(machine); }, log, machineFor: () => setup.machine ?? fakeMachine({ exec, ...(setup.onDistro === true ? { id: 'wsl:X' } : {}) }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined), docsStayLocal: () => setup.staysLocal === true });
   registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch, approvals });
   const server = app.listen(0);
   t.after(() => server.close());
@@ -283,6 +284,17 @@ test('an ignored file stays local: its issues are written with no Design: line, 
   const local = await routes(t, { task: LOCAL, origin: 'git@github.com:acme/hive.git', ignored: true });
   assert.equal((await post(local.url, CHOICE)).status, 200);
   assert.deepEqual(stepsOf(local.events), ['root=101', '1=102', '1.1=103', '1.2=104', '2=105', '2.1=106', '2.2=107', 'done=101', 'closeTask']);
+});
+
+test('with docsDelivery none the preview says the file stays local, and the write commits, pushes and opens nothing and links no design (#1352)', async (t) => {
+  const s = await routes(t, { staysLocal: true, dirty: true });
+  assert.equal(((await (await fetch(s.url)).json()) as DecompositionPreview).delivery?.local, true);
+  const res = await post(s.url, CHOICE);
+  assert.deepEqual([res.status, await res.json()], [200, { ok: true }]);
+  assert.equal(s.git.some((args) => ['add', 'commit', 'push'].some((word) => args.includes(word))), false);
+  assert.equal(s.calls.some((c) => c.query === CREATE_PULL_REQUEST), false);
+  const bodies = s.calls.filter((c) => c.query === CREATE_ISSUE).map((c) => String(c.variables.body));
+  assert.deepEqual([bodies.length, bodies.some((body) => /^Design:/m.test(body))], [6, false]);
 });
 
 test('a recorded pr never reads the checkout, so a moved one cannot block done (#936)', async (t) => {
